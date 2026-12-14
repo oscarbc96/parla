@@ -135,6 +135,10 @@ pub fn implemented(c: Capabilities) -> Capabilities {
         typing: c.typing,
         presence: c.presence,
         open_direct: c.open_direct,
+        // The one open call makes a group from two or more people, and the
+        // prefs write carries `is_open`: both ride on the same capability.
+        group_direct: c.open_direct,
+        close_direct: c.open_direct,
         member_lookup: c.member_lookup,
         search: c.search,
         // Upload, fetch and download are driven (`upload_bytes`, `server_e2e`).
@@ -750,6 +754,23 @@ fn reaction(r: &p::Reaction) -> domain::Reaction {
 
 // ---- events
 
+/// The visibility change a `prefs_changed` event carries (`is_open`), which
+/// `event` leaves out: sent before it so a conversation closed or reopened on
+/// another device hides or shows here.
+pub fn prefs_visibility(e: &p::Event) -> Option<ProviderEvent> {
+    let p::Event::PrefsChanged {
+        conversation,
+        prefs,
+    } = e
+    else {
+        return None;
+    };
+    let open = prefs.is_open?;
+    let mut m = domain::ConversationMeta::new(cid(conversation));
+    m.is_open = Some(open);
+    Some(ProviderEvent::ConversationMetaChanged(m))
+}
+
 /// The domain event for a durable protocol event, if the domain has a
 /// counterpart. Unknown event types and ones with no counterpart give `None`.
 pub fn event(e: p::Event) -> Option<ProviderEvent> {
@@ -1088,6 +1109,30 @@ mod tests {
         assert_eq!(f.thumbs.len(), 1);
         assert!(f.download.is_some());
         assert!(!f.tombstone);
+    }
+
+    #[test]
+    fn prefs_changed_with_is_open_gives_a_visibility_meta() {
+        let ev = |prefs: serde_json::Value| -> p::Event {
+            serde_json::from_value(
+                serde_json::json!({ "type": "prefs_changed", "conversation": "c1", "prefs": prefs }),
+            )
+            .unwrap()
+        };
+        match prefs_visibility(&ev(serde_json::json!({ "is_open": false }))) {
+            Some(ProviderEvent::ConversationMetaChanged(m)) => {
+                assert_eq!((&*m.id.0, m.is_open), ("c1", Some(false)));
+            }
+            other => panic!("{other:?}"),
+        }
+        assert!(prefs_visibility(&ev(serde_json::json!({ "is_muted": true }))).is_none());
+    }
+
+    #[test]
+    fn group_and_close_follow_open_direct() {
+        let c = implemented(capabilities(&["open_direct".to_owned()]));
+        assert!(c.group_direct && c.close_direct);
+        assert!(!implemented(Capabilities::default()).group_direct);
     }
 
     #[test]

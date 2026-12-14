@@ -93,7 +93,7 @@ impl WebClient {
     }
 
     /// `conversations.open` with `return_im`: opens (or creates) the direct
-    /// message with `user` and returns it. Unverified against a capture.
+    /// message with `user` and returns it (a comma list of users makes the group).
     pub async fn conversations_open(&self, user: &str) -> Result<Conversation, ApiError> {
         let r: ConversationInfo = self
             .call(
@@ -103,6 +103,17 @@ impl WebClient {
             )
             .await?;
         Ok(r.channel)
+    }
+
+    /// `conversations.open` with several people: opens (or finds) the group
+    /// conversation with them (`users` is a comma list of the other people,
+    /// self left out; any order answers the same conversation). Captured on
+    /// 2026-12-14, see docs/providers/slack/web-client/conversations.md.
+    pub async fn conversations_open_group(
+        &self,
+        users: &[&str],
+    ) -> Result<Conversation, ApiError> {
+        self.conversations_open(&users.join(",")).await
     }
 
     pub async fn users_info(&self, user: &str) -> Result<User, ApiError> {

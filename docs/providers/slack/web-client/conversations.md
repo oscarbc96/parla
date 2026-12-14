@@ -92,6 +92,10 @@ Not verified against a capture: no `client.userBoot` response is saved yet (see
 the public conversation object. A live `message` in a closed conversation
 reopens it in the app.
 
+Closing is no longer only inferred: Parla closes a direct or group DM itself
+with `conversations.close`, and the events `im_open`, `im_close`, `mpim_open`,
+`mpim_close` and `mpim_joined` set `is_open` live (see "Group DMs" below).
+
 ## Peer names
 
 A DM is named after its peer: display name, else real name, else handle, else
@@ -232,3 +236,35 @@ a new group DM (a new conversation id) and shares no history with the old one.
   response plus `is_frozen`, `priority`; `ws-0011-mpim_joined.json`) and
   `member_joined_channel` (`channel`, `channel_type` (seen `C`), `user`,
   `inviter`, `team`, `ts`, `event_ts`; `ws-0012-member_joined_channel.json`).
+
+## Group DMs: open several people, close, leave
+
+Captured 2026-12-14 in a test workspace by calling the public methods with the
+session token (not by watching the web client UI), redacted, `recon:check`
+clean. Fixtures: `crates/providers/slack/api/tests/fixtures/group-dms/` and
+`crates/providers/slack/realtime/tests/fixtures/group-dms/` (plus
+`group-dm-add/` for `mpim_open` and `mpim_joined`).
+
+- `conversations.open` (`0003-conversations.open-group.json`): form POST with
+  `users=<id>,<id>` (comma list of the other people, the signed-in user left
+  out) and `return_im=true`. Answer `{ok, channel}` with `is_mpim` true,
+  `is_open` true, `members` (the signed-in user included) and a generated
+  `name`. Opening again with the same people, in any order, answers the same
+  conversation id. With one person it is the one-to-one call above. Parla
+  sends the people sorted and, when it already holds a group with exactly
+  these people, opens that without a call.
+- `conversations.close` (`0005`, group DM; `0006`, one-to-one DM): form POST
+  with `channel`. Answer `{ok: true}`; a repeat on a closed one-to-one DM
+  answers `{ok: true, already_closed: true, no_op: true}`, which is not an
+  error.
+- `conversations.leave` on a group DM (`0009`) answers `ok: false`,
+  `error: method_not_supported_for_channel_type`. Slack has no leave for group
+  DMs, so Parla offers close only.
+- Frames: `mpim_open` (`ws-0003`: `channel`, `user` (self), `is_mpim`,
+  `event_ts`), `mpim_close` (`ws-0004`: the same fields), `im_close` (`ws-0005`:
+  `channel`, `user` (the peer), `event_ts`), `im_open` (not captured, the same
+  shape as `im_close`) and `mpim_joined` (`group-dm-add/ws-0011`, a `channel`
+  object). The mapper turns each into a conversation metadata change with
+  `is_open` (true for the opens, false for the closes) and, for `mpim_joined`,
+  `is_member` true. Adding a person to a DM is `conversations.open` with the
+  old peer plus the new people: it starts a new group DM and shares no history.

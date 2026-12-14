@@ -538,6 +538,8 @@ impl SlackProvider {
             presence: true,
             presence_watch: true,
             open_direct: true,
+            group_direct: true,
+            close_direct: true,
             // `users.list` stops at USERS_MAX_PAGES and streams after boot.
             members_partial: true,
             scheduled_send: true,
@@ -2338,6 +2340,36 @@ impl ChatProvider for SlackProvider {
             self.sh.cache_conversation(&c);
             Ok(c)
         })
+    }
+
+    /// `conversations.open` with several people: the group conversation,
+    /// created when new (the same people answer the same one).
+    fn open_group(
+        &self,
+        users: &[UserId],
+    ) -> BoxFuture<'_, Result<domain::Conversation, ProviderError>> {
+        let users: Vec<String> = users.iter().map(|u| u.0.to_string()).collect();
+        Box::pin(async move {
+            let ids: Vec<&str> = users.iter().map(String::as_str).collect();
+            let raw = self
+                .sh
+                .client
+                .conversations_open_group(&ids)
+                .await
+                .or_fail(&self.sh)?;
+            let mut c = map_conversation(&raw, None, &|_| None);
+            c.kind = ConversationKind::Group;
+            c.is_open = true;
+            c.is_member = true;
+            self.sh.cache_conversation(&c);
+            Ok(c)
+        })
+    }
+
+    /// `conversations.close`: hides a direct or group conversation.
+    fn close_conversation(&self, c: &ConversationId) -> BoxFuture<'_, Result<(), ProviderError>> {
+        let c = c.0.to_string();
+        Box::pin(async move { self.sh.client.close_conversation(&c).await.or_fail(&self.sh) })
     }
 
     fn dnd(&self) -> BoxFuture<'_, Result<DndStatus, ProviderError>> {

@@ -1,0 +1,89 @@
+{
+  "method": "POST",
+  "request": {
+    "body": {
+      "form": [
+        [
+          "token",
+          "REDACTED"
+        ],
+        [
+          "users",
+          "U0000003,U0000002"
+        ],
+        [
+          "return_im",
+          "true"
+        ]
+      ]
+    },
+    "headers": [],
+    "query": []
+  },
+  "response": {
+    "body": {
+      "json": {
+        "channel": {
+          "context_team_id": "T0000001",
+          "created": 1797172569,
+          "creator": "U0000001",
+          "id": "C0000006",
+          "is_archived": false,
+          "is_channel": true,
+          "is_ext_shared": false,
+          "is_frozen": false,
+          "is_general": false,
+          "is_group": false,
+          "is_im": false,
+          "is_member": true,
+          "is_mpim": true,
+          "is_open": true,
+          "is_org_shared": false,
+          "is_pending_ext_shared": false,
+          "is_private": true,
+          "is_shared": false,
+          "is_slackbot_channel_ai_restricted": false,
+          "is_slackbot_channel_eligible": false,
+          "is_slackbot_channel_enabled": false,
+          "is_slackbot_channel_posting_restricted": false,
+          "last_read": "0000000000.000000",
+          "latest": null,
+          "members": [
+            "U0000003",
+            "U0000001",
+            "U0000002"
+          ],
+          "name": "Name 11",
+          "name_normalized": "Name 11",
+          "parent_conversation": null,
+          "pending_connected_team_ids": [],
+          "pending_shared": [],
+          "priority": 0,
+          "properties": {},
+          "purpose": {
+            "creator": "U0000001",
+            "last_set": 1797172569,
+            "value": "lorem ipsum dolor sit amet consectetur"
+          },
+          "shared_team_ids": [
+            "T0000001"
+          ],
+          "topic": {
+            "creator": "",
+            "last_set": 0,
+            "value": ""
+          },
+          "unlinked": 0,
+          "unread_count": 0,
+          "unread_count_display": 0,
+          "updated": 1797172569557
+        },
+        "ok": true
+      }
+    },
+    "headers": [],
+    "mime": "application/json",
+    "status": 200
+  },
+  "url": "https://workspace.slack.com/api/conversations.open"
+}

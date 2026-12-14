@@ -10,6 +10,12 @@ pub struct Capabilities {
     pub presence_watch: bool,
     /// A direct message can be opened with anyone (`ChatProvider::open_direct`).
     pub open_direct: bool,
+    /// A group conversation can be opened with several people
+    /// (`ChatProvider::open_group`).
+    pub group_direct: bool,
+    /// A direct or group conversation can be hidden
+    /// (`ChatProvider::close_conversation`).
+    pub close_direct: bool,
     pub scheduled_send: bool,
     pub live_calls: bool,
     /// People can be rung into a live call (`ChatProvider::invite_to_live_call`).

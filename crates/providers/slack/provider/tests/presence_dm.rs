@@ -202,3 +202,81 @@ async fn an_opened_direct_message_is_joined_without_the_im_flag() {
     assert_eq!(c.peer, Some(uid("U0000002")));
     assert!(c.is_member);
 }
+
+fn group_fixture(name: &str) -> serde_json::Value {
+    let s = std::fs::read_to_string(format!(
+        "{}/../api/tests/fixtures/group-dms/{name}",
+        env!("CARGO_MANIFEST_DIR")
+    ))
+    .unwrap();
+    let v: serde_json::Value = serde_json::from_str(&s).unwrap();
+    let mut body = v["response"]["body"]["json"].clone();
+    body["ok"] = true.into();
+    body
+}
+
+/// Group DMs (2026-12-14 capture): open with several people, close.
+#[tokio::test]
+async fn opening_a_group_maps_a_member_open_group() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/conversations.open"))
+        .and(Field("users", "U0000002,U0000003"))
+        .and(Field("return_im", "true"))
+        .respond_with(json(
+            group_fixture("0003-conversations.open-group.json").to_string(),
+        ))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api/conversations.close"))
+        .and(Field("channel", "C0000006"))
+        .respond_with(json(
+            group_fixture("0005-conversations.close.json").to_string(),
+        ))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let (p, _ws) = provider(&server).await;
+    let caps = p.capabilities();
+    assert!(caps.group_direct && caps.close_direct);
+    let c = p
+        .open_group(&[uid("U0000002"), uid("U0000003")])
+        .await
+        .unwrap();
+    assert_eq!(&*c.id.0, "C0000006");
+    assert_eq!(c.kind, ConversationKind::Group);
+    assert!(c.is_open && c.is_member);
+    assert_eq!(c.member_ids.len(), 3);
+    p.close_conversation(&c.id).await.unwrap();
+}
+
+#[test]
+fn group_events_map_to_is_open_metas() {
+    let frame = |t: &str, ch: &str| {
+        slack_realtime::event::parse_frame(&format!(
+            r#"{{"type":"{t}","channel":"{ch}","user":"U0000001"}}"#
+        ))
+        .unwrap()
+    };
+    let meta = |t: &str| match slack::map_events_as(frame(t, "C0000006"), Some("U0000001"))
+        .as_slice()
+    {
+        [domain::ProviderEvent::ConversationMetaChanged(m)] => m.clone(),
+        other => panic!("{t}: {other:?}"),
+    };
+    for (t, open) in [
+        ("im_open", true),
+        ("mpim_open", true),
+        ("im_close", false),
+        ("mpim_close", false),
+    ] {
+        let m = meta(t);
+        assert_eq!(m.is_open, Some(open), "{t}");
+        assert_eq!(m.is_member, None, "{t}");
+        assert_eq!(&*m.id.0, "C0000006");
+    }
+    let m = meta("mpim_joined");
+    assert_eq!((m.is_open, m.is_member), (Some(true), Some(true)));
+}

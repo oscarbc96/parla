@@ -79,6 +79,11 @@ pub enum SessionEvent {
     /// The direct message asked for could not be opened.
     /// The reason is in the active language.
     DirectFailed(UserId, String),
+    /// The group conversation asked for (several people) is open now.
+    GroupOpened(ConversationId),
+    /// The group conversation asked for could not be opened.
+    /// The reason is in the active language.
+    GroupFailed(String),
     /// A channel admin call finished; the error is in the active language.
     AdminFinished {
         call: domain::AdminCall,
@@ -2583,6 +2588,19 @@ impl WorkspaceSession {
             Some(id) => self.open(id, cx),
             // None yet: the provider opens it; the answer navigates (`feed_back`).
             None => self.apply(Input::OpenDirect(user), cx),
+        }
+    }
+
+    /// Opens the group conversation with `users` (the other people): goes to
+    /// the held one with exactly these people, else the provider opens it and
+    /// the answer navigates (`feed_back`). One person is a direct message.
+    pub fn open_group_now(&mut self, users: Vec<UserId>, cx: &mut Context<Self>) {
+        match self.state.group_direct_with(&users).map(|c| c.id.clone()) {
+            Some(id) => {
+                self.apply(Input::OpenGroup(users), cx);
+                self.open(id, cx);
+            }
+            None => self.apply(Input::OpenGroup(users), cx),
         }
     }
 
