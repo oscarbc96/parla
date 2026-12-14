@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.0.14](https://github.com/oscarbc96/parla/compare/android-v0.0.13...android-v0.0.14) (2026-12-14)
+
+
+### Features
+
+* **android:** shared sign-in bridge for the Android and iOS apps ([#647](https://github.com/oscarbc96/parla/issues/647)) ([320a916](https://github.com/oscarbc96/parla/commit/320a91642ef5c0b56de5ff9211c3f25518bccd3b))
+* **android:** sync reminders with Slack, remind me about a message ([#651](https://github.com/oscarbc96/parla/issues/651)) ([2e0d7f9](https://github.com/oscarbc96/parla/commit/2e0d7f90fe3970f37e83463373cbac89b1961f83))
+
 ## [0.0.13](https://github.com/oscarbc96/parla/compare/android-v0.0.12...android-v0.0.13) (2026-12-14)
 
 
