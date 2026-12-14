@@ -83,6 +83,7 @@ method!(CONVERSATIONS_RENAME, "conversations.rename", T2);
 method!(CONVERSATIONS_SET_TOPIC, "conversations.setTopic", T3);
 method!(CONVERSATIONS_SET_PURPOSE, "conversations.setPurpose", T3);
 method!(CONVERSATIONS_INVITE, "conversations.invite", T3);
+method!(CONVERSATIONS_KICK, "conversations.kick", T3);
 method!(CONVERSATIONS_MEMBERS, "conversations.members", T4);
 method!(STARS_ADD, "stars.add", T2);
 method!(STARS_REMOVE, "stars.remove", T2);

@@ -3653,6 +3653,15 @@ impl RootView {
                     cx.notify();
                 }
                 ChannelDetailsEvent::PopOut => this.pop_out_conversation(window, cx),
+                ChannelDetailsEvent::RemoveMember(user) => {
+                    let open = this
+                        .ready
+                        .as_ref()
+                        .and_then(|r| r.session.read(cx).selected().cloned());
+                    if let Some(c) = open {
+                        this.confirm_remove(c, user.clone(), window, cx);
+                    }
+                }
                 ChannelDetailsEvent::ToggleStar
                 | ChannelDetailsEvent::LiveCall
                 | ChannelDetailsEvent::Files

@@ -1943,6 +1943,26 @@ impl ChatProvider for FakeProvider {
         })
     }
 
+    fn remove_member(
+        &self,
+        c: &ConversationId,
+        user: &UserId,
+    ) -> BoxFuture<'_, Result<(), ProviderError>> {
+        let (id, user) = (c.clone(), user.clone());
+        self.m3(self.caps.remove_member, Op::Admin, move |g| {
+            g.calls.push(Call::Admin(crate::AdminCall::Remove {
+                conversation: id.clone(),
+                user: user.clone(),
+            }));
+            if let Some(m) = g.channel_members.get_mut(&id) {
+                m.retain(|u| *u != user);
+            }
+            if let Some(c) = g.conversations.iter_mut().find(|c| c.id == id) {
+                c.member_count = c.member_count.map(|n| n.saturating_sub(1));
+            }
+        })
+    }
+
     fn conversation_members(
         &self,
         c: &ConversationId,

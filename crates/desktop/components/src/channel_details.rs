@@ -55,6 +55,10 @@ pub trait ChannelDetailsSource: NotifyControls {
     fn details_message(&mut self, _user: UserId, _cx: &mut App) {}
     /// The member menu's View profile: shows `user`'s profile.
     fn details_profile(&mut self, _user: UserId, _cx: &mut App) {}
+    /// Whether the member menu offers Remove from channel for `user`.
+    fn details_can_remove(&self, _user: &UserId) -> bool {
+        false
+    }
     /// Whether the provider can list everyone in the open conversation: the
     /// Members tab then offers Show all members while it holds only part.
     fn details_can_list_members(&self) -> bool {
@@ -74,7 +78,7 @@ pub enum DetailsTab {
 }
 
 /// What the panel tells its host.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ChannelDetailsEvent {
     /// Esc or the close button: the host removes the panel.
     Close,
@@ -97,6 +101,16 @@ pub enum ChannelDetailsEvent {
     Files,
     /// The About links card's Pinned messages row: the host opens the pins.
     Pins,
+    /// The member menu's Remove from channel: the host asks before removing.
+    RemoveMember(UserId),
+}
+
+/// What a member menu row does.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum MemberAction {
+    Message,
+    Profile,
+    Remove,
 }
 
 /// One person in the members tab.
@@ -440,18 +454,16 @@ impl<S: ChannelDetailsSource + 'static> ChannelDetailsPanel<S> {
                     .any(|c| c.kind == ConversationKind::Direct && c.peer.as_ref() == Some(user)))
     }
 
-    fn pick_member_action(&mut self, message: bool, cx: &mut Context<Self>) {
+    fn pick_member_action(&mut self, action: MemberAction, cx: &mut Context<Self>) {
         let Some(user) = self.member_menu.take() else {
             return;
         };
         cx.notify();
-        self.session.update(cx, |s, cx| {
-            if message {
-                s.details_message(user, cx);
-            } else {
-                s.details_profile(user, cx);
-            }
-        });
+        match action {
+            MemberAction::Message => self.session.update(cx, |s, cx| s.details_message(user, cx)),
+            MemberAction::Profile => self.session.update(cx, |s, cx| s.details_profile(user, cx)),
+            MemberAction::Remove => cx.emit(ChannelDetailsEvent::RemoveMember(user)),
+        }
     }
 
     /// Sets the members filter (the field is typed into in the app).
@@ -1074,7 +1086,8 @@ impl<S: ChannelDetailsSource + 'static> ChannelDetailsPanel<S> {
     }
 
     /// The open member menu, under its button and right-aligned with it:
-    /// Message (when one can be sent) and View profile. Every row is a tab
+    /// Message (when one can be sent), View profile and Remove from channel
+    /// (when the host offers it). Every row is a tab
     /// stop with the focus ring; Escape or a press outside closes it.
     fn member_menu_view(
         &self,
@@ -1084,30 +1097,33 @@ impl<S: ChannelDetailsSource + 'static> ChannelDetailsPanel<S> {
         cx: &Context<Self>,
     ) -> impl IntoElement {
         let colors = *theme.colors();
-        let row = |id: &'static str, icon: IconName, label: String| {
-            div()
-                .id(id)
-                .debug_selector(move || id.to_string())
-                .flex()
-                .items_center()
-                .gap(themes::metrics::SPACE_4)
-                .h(themes::metrics::LAYOUT_MENU_ROW)
-                .px(themes::metrics::SPACE_4)
-                .rounded(themes::metrics::RADIUS_SM)
-                .text_size(themes::metrics::FONT_SIZE_SM)
-                .text_color(colors.text)
-                .cursor_pointer()
-                .hover(|h| h.bg(colors.element_hover))
-                .focus_visible(crate::controls::focus_style(&colors))
-                .role(gpui::Role::MenuItem)
-                .child(
-                    Icon::new(icon)
-                        .size(themes::metrics::ICON_SIZE_MD)
-                        .color(colors.text_muted),
-                )
-                .child(div().min_w_0().truncate().child(label))
-        };
+        let danger = theme.status().error;
+        let row =
+            |id: &'static str, icon: IconName, label: String, text: gpui::Hsla, ic: gpui::Hsla| {
+                div()
+                    .id(id)
+                    .debug_selector(move || id.to_string())
+                    .flex()
+                    .items_center()
+                    .gap(themes::metrics::SPACE_4)
+                    .h(themes::metrics::LAYOUT_MENU_ROW)
+                    .px(themes::metrics::SPACE_4)
+                    .rounded(themes::metrics::RADIUS_SM)
+                    .text_size(themes::metrics::FONT_SIZE_SM)
+                    .text_color(text)
+                    .cursor_pointer()
+                    .hover(|h| h.bg(colors.element_hover))
+                    .focus_visible(crate::controls::focus_style(&colors))
+                    .role(gpui::Role::MenuItem)
+                    .child(
+                        Icon::new(icon)
+                            .size(themes::metrics::ICON_SIZE_MD)
+                            .color(ic),
+                    )
+                    .child(div().min_w_0().truncate().child(label))
+            };
         let message = self.can_message(user, cx);
+        let remove = self.session.read(cx).details_can_remove(user);
         let mut first = Some(self.menu_focus.clone());
         let mut focus = |el: gpui::Stateful<gpui::Div>| match first.take() {
             Some(f) => el.track_focus(&f),
@@ -1147,9 +1163,11 @@ impl<S: ChannelDetailsSource + 'static> ChannelDetailsPanel<S> {
                         "details-member-message",
                         IconName::Message,
                         t!(l, "details-member-message").into_owned(),
+                        colors.text,
+                        colors.text_muted,
                     )),
                     cx,
-                    |this, _, cx| this.pick_member_action(true, cx),
+                    |this, _, cx| this.pick_member_action(MemberAction::Message, cx),
                 ))
             })
             .child(crate::controls::on_activate(
@@ -1157,10 +1175,25 @@ impl<S: ChannelDetailsSource + 'static> ChannelDetailsPanel<S> {
                     "details-member-profile",
                     IconName::User,
                     t!(l, "details-member-profile").into_owned(),
+                    colors.text,
+                    colors.text_muted,
                 )),
                 cx,
-                |this, _, cx| this.pick_member_action(false, cx),
-            ));
+                |this, _, cx| this.pick_member_action(MemberAction::Profile, cx),
+            ))
+            .when(remove, |d| {
+                d.child(crate::controls::on_activate(
+                    focus(row(
+                        "details-member-remove",
+                        IconName::X,
+                        t!(l, "details-member-remove").into_owned(),
+                        danger,
+                        danger,
+                    )),
+                    cx,
+                    |this, _, cx| this.pick_member_action(MemberAction::Remove, cx),
+                ))
+            });
         gpui::deferred(div().absolute().right_0().top_full().child(list)).priority(1)
     }
 

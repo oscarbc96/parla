@@ -426,6 +426,24 @@ impl components::ChannelDetailsSource for ScenarioSession {
     fn details_can_list_members(&self) -> bool {
         self.details_can_admin()
     }
+    /// As the app does: the provider can remove members, in a channel the
+    /// user is in, for someone else.
+    fn details_can_remove(&self, user: &UserId) -> bool {
+        self.state.caps.remove_member
+            && self.state.self_user.as_ref() != Some(user)
+            && self
+                .selected
+                .as_ref()
+                .and_then(|c| self.state.conversations.get(c))
+                .is_some_and(|c| {
+                    matches!(
+                        c.kind,
+                        domain::ConversationKind::Channel
+                            | domain::ConversationKind::PrivateChannel
+                    ) && c.is_member
+                        && !c.is_archived
+                })
+    }
     /// As the app does: channel admin on a channel the user is in.
     fn details_can_admin(&self) -> bool {
         self.state.caps.channel_admin

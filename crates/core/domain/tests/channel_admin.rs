@@ -419,6 +419,95 @@ fn an_invite_counts_only_the_people_added() {
     assert_eq!(st.conversations[&cid("c1")].member_count, Some(4));
 }
 
+fn remove_state() -> WorkspaceState {
+    let mut st = state();
+    st.caps.remove_member = true;
+    st
+}
+
+fn remove_op() -> AdminCall {
+    AdminCall::Remove {
+        conversation: cid("c1"),
+        user: uid("u2"),
+    }
+}
+
+#[test]
+fn removing_a_member_is_gated_by_its_own_capability() {
+    // channel_admin alone is not enough.
+    let mut st = state();
+    assert_eq!(call_of(&reduce(&mut st, Input::Admin(remove_op()))), None);
+    let mut st = remove_state();
+    st.caps.channel_admin = false;
+    assert_eq!(
+        call_of(&reduce(&mut st, Input::Admin(remove_op()))),
+        Some(remove_op())
+    );
+    assert_eq!(remove_op().conversation(), Some(&cid("c1")));
+}
+
+#[test]
+fn a_removal_with_a_held_list_drops_the_user_and_the_count() {
+    let mut st = remove_state();
+    let c = st.conversations.get_mut(&cid("c1")).unwrap();
+    c.member_ids = Arc::from([uid("u1"), uid("u2")]);
+    c.member_count = Some(2);
+    let fx = finished(&mut st, remove_op(), CallOutput::None);
+    let c = &st.conversations[&cid("c1")];
+    assert_eq!(c.member_ids.to_vec(), [uid("u1")]);
+    assert_eq!(c.member_count, Some(1));
+    assert!(changed(&fx));
+    // The provider's own member-left event afterwards changes nothing more.
+    reduce(
+        &mut st,
+        Input::Provider(ProviderEvent::ConversationMemberChanged {
+            conversation: cid("c1"),
+            user: uid("u2"),
+            joined: false,
+        }),
+    );
+    assert_eq!(st.conversations[&cid("c1")].member_count, Some(1));
+}
+
+#[test]
+fn a_member_left_event_before_the_removal_finishes_counts_once() {
+    let mut st = remove_state();
+    let c = st.conversations.get_mut(&cid("c1")).unwrap();
+    c.member_ids = Arc::from([uid("u1"), uid("u2")]);
+    c.member_count = Some(2);
+    reduce(
+        &mut st,
+        Input::Provider(ProviderEvent::ConversationMemberChanged {
+            conversation: cid("c1"),
+            user: uid("u2"),
+            joined: false,
+        }),
+    );
+    assert_eq!(st.conversations[&cid("c1")].member_count, Some(1));
+    finished(&mut st, remove_op(), CallOutput::None);
+    let c = &st.conversations[&cid("c1")];
+    assert_eq!(c.member_ids.to_vec(), [uid("u1")]);
+    assert_eq!(c.member_count, Some(1));
+}
+
+#[test]
+fn a_removal_without_a_held_list_changes_nothing_until_the_event() {
+    let mut st = remove_state();
+    st.conversations.get_mut(&cid("c1")).unwrap().member_count = Some(5);
+    let fx = finished(&mut st, remove_op(), CallOutput::None);
+    assert_eq!(st.conversations[&cid("c1")].member_count, Some(5));
+    assert!(!changed(&fx));
+    reduce(
+        &mut st,
+        Input::Provider(ProviderEvent::ConversationMemberChanged {
+            conversation: cid("c1"),
+            user: uid("u2"),
+            joined: false,
+        }),
+    );
+    assert_eq!(st.conversations[&cid("c1")].member_count, Some(4));
+}
+
 #[test]
 fn the_fake_provider_has_simple_name_rules() {
     let p = fake();

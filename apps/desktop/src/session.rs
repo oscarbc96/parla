@@ -2342,6 +2342,11 @@ impl WorkspaceSession {
         self.joining.remove(c);
     }
 
+    /// Whether the provider can remove a person from a channel.
+    pub fn can_remove_members(&self) -> bool {
+        self.state.caps.remove_member
+    }
+
     /// Whether the provider has channel admin (create, browse, join, ...).
     pub fn can_admin(&self) -> bool {
         self.state.caps.channel_admin
@@ -5451,6 +5456,24 @@ impl components::ChannelDetailsSource for WorkspaceSession {
 
     fn details_profile(&mut self, user: UserId, cx: &mut App) {
         components::TimelineSource::open_profile(self, user, cx)
+    }
+
+    /// Remove from channel: the provider can, in a channel the user is in and
+    /// that is not archived, for someone other than the user.
+    fn details_can_remove(&self, user: &UserId) -> bool {
+        self.state.caps.remove_member
+            && self.state.self_user.as_ref() != Some(user)
+            && self
+                .selected()
+                .and_then(|c| self.state.conversations.get(c))
+                .is_some_and(|c| {
+                    matches!(
+                        c.kind,
+                        domain::ConversationKind::Channel
+                            | domain::ConversationKind::PrivateChannel
+                    ) && c.is_member
+                        && !c.is_archived
+                })
     }
 
     /// The provider lists a channel's members for the invite picker

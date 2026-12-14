@@ -534,6 +534,7 @@ fn open() -> Rig {
             thread_follow: true,
             notify_prefs: true,
             channel_admin: true,
+            remove_member: true,
             conversation_stars: true,
             thread_inbox: true,
             member_lookup: true,
@@ -760,6 +761,10 @@ fn every_admin_call_reaches_the_provider_as_that_call() {
         AdminCall::Invite {
             conversation: cid("c1"),
             users: vec![uid("u2")],
+        },
+        AdminCall::Remove {
+            conversation: cid("c1"),
+            user: uid("u2"),
         },
     ];
     for a in table {

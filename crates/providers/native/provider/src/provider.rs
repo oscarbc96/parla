@@ -580,6 +580,18 @@ impl ChatProvider for NativeProvider {
         }))
     }
 
+    fn remove_member(
+        &self,
+        c: &ConversationId,
+        user: &UserId,
+    ) -> BoxFuture<'_, Result<(), ProviderError>> {
+        let (c, user) = (c.clone(), user.clone());
+        Box::pin(crate::send::sendable(async move {
+            let path = p::paths::conversation_member(self.w(), &c.0, &user.0);
+            self.api.delete(&path).await
+        }))
+    }
+
     fn delete(&self, id: &MessageId) -> BoxFuture<'_, Result<(), ProviderError>> {
         let id = id.clone();
         Box::pin(crate::send::sendable(async move {

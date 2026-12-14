@@ -315,3 +315,34 @@ async fn members_stop_on_a_repeated_cursor() {
         .unwrap();
     assert_eq!(m, ["U0000001"]);
 }
+
+/// The captured `conversations.kick` answer (2026-12-13, `fixtures/kick`).
+fn kick_answer() -> String {
+    let raw = std::fs::read_to_string(format!(
+        "{}/tests/fixtures/kick/0001-conversations.kick.json",
+        env!("CARGO_MANIFEST_DIR")
+    ))
+    .unwrap();
+    let v: serde_json::Value = serde_json::from_str(&raw).unwrap();
+    v["response"]["body"]["json"].to_string()
+}
+
+#[tokio::test]
+async fn kick_sends_channel_user_and_the_web_clients_reason() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/conversations.kick"))
+        .and(|r: &Request| {
+            field(r, "channel", "C0000002")
+                && field(r, "user", "U0000003")
+                && field(r, "_x_reason", "submitKickFromChannel")
+        })
+        .respond_with(json(kick_answer()))
+        .expect(1)
+        .mount(&server)
+        .await;
+    client(&server)
+        .kick_from_channel("C0000002", "U0000003")
+        .await
+        .unwrap();
+}

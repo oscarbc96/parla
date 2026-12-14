@@ -420,7 +420,7 @@ fn with_admin_about_shows_the_description_and_offers_edit_and_add_people(cx: &mu
     let sink = seen.clone();
     let sub = vcx.update(|_, cx| {
         cx.subscribe(&panel, move |_, ev: &ChannelDetailsEvent, _| {
-            sink.lock().unwrap().push(*ev);
+            sink.lock().unwrap().push(ev.clone());
         })
     });
     std::mem::forget(sub);
@@ -489,11 +489,16 @@ impl ChannelDetailsSource for MenuSrc {
     fn details_profile(&mut self, user: domain::UserId, _cx: &mut gpui::App) {
         self.asked.profiles.push(user);
     }
+    fn details_can_remove(&self, user: &domain::UserId) -> bool {
+        self.can_remove && *user != uid("u1")
+    }
 }
 
 struct MenuSrc {
     inner: Src,
     asked: Asked,
+    /// The source lets people be removed from the channel.
+    can_remove: bool,
 }
 
 impl NotifyControls for MenuSrc {}
@@ -515,6 +520,7 @@ fn menu_setup(
     let s = cx.new(|_| MenuSrc {
         inner,
         asked: Asked::default(),
+        can_remove: false,
     });
     let s2 = s.clone();
     let (panel, vcx) = cx.add_window_view(move |_, cx| ChannelDetailsPanel::new(s2, cx));
@@ -631,4 +637,36 @@ fn show_all_members_asks_for_the_whole_list_once(cx: &mut TestAppContext) {
     panel.update(vcx, |p, cx| p.set_tab(DetailsTab::Members, cx));
     vcx.update(|window, cx| window.draw(cx).clear(cx));
     assert!(vcx.debug_bounds("details-members-show-all").is_none());
+}
+
+/// The member menu's "Remove from channel" is offered only where the source
+/// allows it for that person; picking it closes the menu and tells the host
+/// (which asks before removing).
+#[gpui::test]
+fn the_member_menu_offers_remove_only_when_allowed(cx: &mut TestAppContext) {
+    let (s, panel, vcx) = menu_setup(cx, true);
+    click(vcx, "details-member-more-u2");
+    assert!(vcx.debug_bounds("details-member-remove").is_none());
+    click(vcx, "details-member-more-u2");
+
+    s.update(vcx, |s, _| s.can_remove = true);
+    let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let sink = seen.clone();
+    let sub = vcx.update(|_, cx| {
+        cx.subscribe(&panel, move |_, ev: &ChannelDetailsEvent, _| {
+            sink.lock().unwrap().push(ev.clone());
+        })
+    });
+    std::mem::forget(sub);
+    click(vcx, "details-member-more-u2");
+    assert!(vcx.debug_bounds("details-member-remove").is_some());
+    click(vcx, "details-member-remove");
+    assert!(vcx.debug_bounds("details-member-menu").is_none());
+    assert_eq!(
+        *seen.lock().unwrap(),
+        [ChannelDetailsEvent::RemoveMember(uid("u2"))]
+    );
+    // Not for yourself.
+    click(vcx, "details-member-more-u1");
+    assert!(vcx.debug_bounds("details-member-remove").is_none());
 }

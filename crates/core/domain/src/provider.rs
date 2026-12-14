@@ -510,6 +510,14 @@ pub trait ChatProvider: Send + Sync + 'static {
     ) -> BoxFuture<'_, Result<crate::InviteReport, ProviderError>> {
         unsupported()
     }
+    /// Removes one person from a channel.
+    fn remove_member(
+        &self,
+        _c: &ConversationId,
+        _user: &UserId,
+    ) -> BoxFuture<'_, Result<(), ProviderError>> {
+        unsupported()
+    }
     /// Everyone in a channel (all pages), for the invite picker.
     fn conversation_members(
         &self,

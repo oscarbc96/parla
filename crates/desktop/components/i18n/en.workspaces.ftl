@@ -95,6 +95,7 @@ details-bot = App
 details-member-options = Member options
 details-member-message = Message
 details-member-profile = View profile
+details-member-remove = Remove from channel
 details-members-search = Find members
 details-members-recent = Showing people who wrote here recently. The full member list is not available.
 details-members-none = No members to show yet.

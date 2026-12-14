@@ -488,6 +488,8 @@ impl SlackProvider {
             member_lookup: true,
             // Seen in the 2026-11-24 web-client capture (conversations.md "Channel admin").
             channel_admin: true,
+            // `conversations.kick`, captured 2026-12-13 (conversations.md "Removing a member").
+            remove_member: true,
             // `chat.command` with `/yo`, captured 2026-12-13 (messages.md "/me").
             me_messages: true,
             // `conversations.info`, for a live change to a channel not held yet.
@@ -2243,6 +2245,15 @@ impl ChatProvider for SlackProvider {
     ) -> BoxFuture<'_, Result<domain::InviteReport, ProviderError>> {
         let (c, users) = (c.clone(), users.to_vec());
         Box::pin(async move { self.do_invite(&c.0, &users).await })
+    }
+
+    fn remove_member(
+        &self,
+        c: &ConversationId,
+        user: &UserId,
+    ) -> BoxFuture<'_, Result<(), ProviderError>> {
+        let (c, user) = (c.clone(), user.clone());
+        Box::pin(async move { self.do_admin(AdminOp::Kick(&c.0, &user.0)).await })
     }
 
     fn conversation_members(

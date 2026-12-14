@@ -95,6 +95,7 @@ details-bot = App
 details-member-options = Opcions del membre
 details-member-message = Missatge
 details-member-profile = Mostra el perfil
+details-member-remove = Treu del canal
 details-members-search = Cerca membres
 details-members-recent = Es mostren les persones que han escrit aquí fa poc. La llista completa de membres no està disponible.
 details-members-none = Encara no hi ha membres per mostrar.
