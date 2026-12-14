@@ -444,6 +444,8 @@ pub struct Scenario {
     pub notify: Option<NotifyStage>,
     /// Conversations the user starred (Parla's own list).
     pub starred: Vec<ConversationId>,
+    /// Conversations whose previews are collapsed (Parla's own list).
+    pub previews_collapsed: Vec<ConversationId>,
     /// The profile panel is open in the right column.
     pub profile: Option<ProfileStage>,
     /// Profiles the store already holds (no panel open).
@@ -656,6 +658,7 @@ fn scenario(name: &'static str, provider: FakeProvider) -> Scenario {
         aggregate: None,
         notify: None,
         starred: Vec::new(),
+        previews_collapsed: Vec::new(),
         profile: None,
         profiles: Vec::new(),
         details: None,
@@ -3425,6 +3428,45 @@ fn timeline_bot_alert() -> Scenario {
     let mut bot = member("u5", "Alert Bot");
     bot.is_bot = true;
     s.provider.add_member(bot);
+    s
+}
+
+/// A conversation with collapsed previews: an image file as a click-to-show
+/// card, and a bot alert whose card waits behind "Show previews".
+fn timeline_previews_collapsed() -> Scenario {
+    let t = |s: &str| text(s, false, false, false);
+    let card = domain::Card {
+        color: Some(0xa30200),
+        author: None,
+        title: Some(text("High error rate on checkout", true, false, false)),
+        body: vec![Block::Paragraph(vec![t(
+            "Error rate is 7.2% over the last 5 minutes.",
+        )])],
+        fields: Vec::new(),
+        image: None,
+        thumb: None,
+        footer: None,
+    };
+    let mut alert = from("C1", &at(T0 + 60, 1), "u5", "High error rate on checkout");
+    alert.ext = ProviderExt::new(RichExt(RichText {
+        blocks: Arc::from(vec![
+            Block::Paragraph(vec![t("Alert firing for checkout")]),
+            Block::Card(card),
+        ]),
+    }));
+    let mut image = from("C1", &at(T0, 1), "u2", "Screenshot attached.");
+    image.files = Arc::from([file(
+        "F1",
+        "screenshot.png",
+        "image/png",
+        48_000,
+        FileKind::Image,
+    )]);
+    let mut s = general("timeline_previews_collapsed", vec![image, alert]);
+    let mut bot = member("u5", "Alert Bot");
+    bot.is_bot = true;
+    s.provider.add_member(bot);
+    s.previews_collapsed = vec![cid("C1")];
     s
 }
 
@@ -6386,6 +6428,7 @@ pub fn all() -> Vec<Scenario> {
         timeline_date_menu(),
         timeline_markup(),
         timeline_bot_alert(),
+        timeline_previews_collapsed(),
         shared_channel(),
         timeline_system_line(),
         timeline_states(),

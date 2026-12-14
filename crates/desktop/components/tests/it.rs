@@ -20,6 +20,7 @@ mod clip_controls;
 mod clip_recorder;
 mod clock;
 mod code_viewer;
+mod collapsed_previews;
 mod collections_ui;
 mod command_palette;
 mod completion;

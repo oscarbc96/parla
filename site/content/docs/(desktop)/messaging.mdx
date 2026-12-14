@@ -411,6 +411,11 @@ Type `/` at the start of an empty composer to list commands. Parla supports
 - `/me <text>` sends an action line, like "/me waves", when the service
   supports it. It works in a conversation, not in a thread's reply box, where
   the composer says so. The message appears when the service delivers it.
+- `/collapse` hides the previews of the open conversation (images, clips,
+  link cards) behind a click; `/expand` shows them again. The choice is per
+  conversation, stays on this device and is not sent to the service. Each
+  preview then opens with a click or a "Show previews" row under the message.
+  The conversation's title menu offers the same.
 
 `/invite`, `/topic` and `/leave` work only in a channel; in a direct message the
 composer says so. If a command fails, a notice says why. A command Parla cannot run shows "/name is not supported in Parla"

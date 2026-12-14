@@ -5626,6 +5626,29 @@ impl RootView {
                 .after_notifications(),
             );
         }
+        let collapsed = session.read(cx).previews_collapsed(&c);
+        let (c_previews, s_previews) = (c.clone(), session.clone());
+        extra.push(
+            components::MenuExtra::new(
+                if collapsed {
+                    t!(l, "menu-expand-previews")
+                } else {
+                    t!(l, "menu-collapse-previews")
+                }
+                .into_owned(),
+                std::rc::Rc::new(move |_, cx| {
+                    s_previews.update(cx, |s, cx| {
+                        s.set_previews_collapsed(c_previews.clone(), !collapsed, cx)
+                    });
+                }),
+            )
+            .icon(if collapsed {
+                components::IconName::Eye
+            } else {
+                components::IconName::EyeOff
+            })
+            .after_notifications(),
+        );
         // Only a binding the keymap really has is shown.
         let pop_out_key = window
             .bindings_for_action(&PopOutConversation)

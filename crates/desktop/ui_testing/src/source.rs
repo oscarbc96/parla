@@ -326,6 +326,7 @@ impl ScenarioSession {
             .map(|h| (h.conversation.clone(), h.clone()))
             .collect();
         state.starred = s.starred.iter().cloned().collect();
+        state.previews_collapsed = s.previews_collapsed.iter().cloned().collect();
         if let Some(n) = &s.notify {
             state.local_notify_prefs = n.levels.iter().cloned().collect();
             state.local_notify_extras = n.extras.iter().cloned().collect();
@@ -780,6 +781,9 @@ impl TimelineSource for ScenarioSession {
     }
     fn window(&self, c: &ConversationId) -> Option<&MessageWindow> {
         self.state.windows.get(c)
+    }
+    fn previews_collapsed(&self, c: &ConversationId, _cx: &App) -> bool {
+        self.state.previews_collapsed.contains(c)
     }
     fn thread_open(&self, root: &MessageId) -> bool {
         self.state.threads.contains_key(root)

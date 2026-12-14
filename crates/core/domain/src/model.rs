@@ -502,6 +502,12 @@ pub enum PersistOp {
         conversation: ConversationId,
         starred: bool,
     },
+    /// Collapses or expands the link previews and images of a conversation
+    /// (kept by Parla only; the provider never hears of it).
+    LocalPreviewsCollapsedPut {
+        conversation: ConversationId,
+        collapsed: bool,
+    },
     /// Adds or replaces a reminder kept by Parla itself (the provider keeps none).
     LocalReminderPut(crate::reminder::Reminder),
     LocalReminderRemove(crate::reminder::ReminderId),

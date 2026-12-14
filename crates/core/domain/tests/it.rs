@@ -46,6 +46,7 @@ mod scheduling;
 mod search_query;
 mod sidebar_sections;
 mod slash;
+mod previews_collapsed;
 mod starred;
 mod sync;
 mod thread_follow;

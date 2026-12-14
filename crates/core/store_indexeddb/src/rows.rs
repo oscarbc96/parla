@@ -471,6 +471,7 @@ pub fn decode_user_group(v: &JsValue) -> Result<UserGroup, StoreError> {
 pub const LOCAL_PREFS: &str = "prefs";
 pub const LOCAL_EXTRAS: &str = "extras";
 pub const LOCAL_STARRED: &str = "starred";
+pub const LOCAL_PREVIEWS_COLLAPSED: &str = "previews_collapsed";
 pub const LOCAL_COLLAPSED: &str = "collapsed";
 pub const LOCAL_LAST_OPEN: &str = "last_open";
 pub const LOCAL_DRAFTS_SYNCED: &str = "drafts_synced";

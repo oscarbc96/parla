@@ -574,3 +574,28 @@ fn a_provider_without_repeat_or_others_refuses_them_by_name() {
     assert!(run("/remind @ana x in 2 hours", &s).is_ok());
     assert!(run("/remind me stretch every monday", &s).is_ok());
 }
+
+#[test]
+fn collapse_and_expand_parse_without_arguments() {
+    assert_eq!(ok("/collapse"), SlashCommand::Collapse);
+    assert_eq!(ok("/EXPAND"), SlashCommand::Expand);
+    assert!(matches!(err("/collapse now"), SlashError::Usage(_)));
+    assert!(matches!(err("/expand all"), SlashError::Usage(_)));
+}
+
+#[test]
+fn collapse_and_expand_set_previews_of_the_open_conversation() {
+    let st = WorkspaceState::new(WorkspaceKey::new("fake", "w1"), 100);
+    for (cmd, want) in [(SlashCommand::Collapse, true), (SlashCommand::Expand, false)] {
+        match to_action(cmd, &st, NOW, &cid("c1")) {
+            Ok(SlashAction::Apply(Input::SetPreviewsCollapsed {
+                conversation,
+                collapsed,
+            })) => {
+                assert_eq!(conversation, cid("c1"));
+                assert_eq!(collapsed, want);
+            }
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+}

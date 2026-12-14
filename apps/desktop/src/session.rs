@@ -208,6 +208,7 @@ impl From<Changed> for SessionEvent {
             Changed::Pins(id) => SessionEvent::Pins(id),
             Changed::Bookmarks(id) => SessionEvent::Bookmarks(id),
             Changed::Saved => SessionEvent::Saved,
+            Changed::PreviewsCollapsed(id) => SessionEvent::Timeline(id),
             Changed::ThreadInbox => SessionEvent::ThreadInbox,
         }
     }
@@ -555,6 +556,7 @@ impl WorkspaceSession {
         this.load_local_notify_prefs(cx);
         this.load_local_notify_extras(cx);
         this.load_starred(cx);
+        this.load_previews_collapsed(cx);
         this.load_collapsed(cx);
         this.load_last_open(cx);
         this.load_drafts(cx);
@@ -615,6 +617,7 @@ impl WorkspaceSession {
         self.load_local_notify_prefs(cx);
         self.load_local_notify_extras(cx);
         self.load_starred(cx);
+        self.load_previews_collapsed(cx);
         self.load_collapsed(cx);
         self.load_last_open(cx);
         if reminders {
@@ -1377,6 +1380,25 @@ impl WorkspaceSession {
                 .map(|c| domain::PersistOp::LocalStarredPut {
                     conversation: c.clone(),
                     starred: false,
+                }),
+        );
+        ops.extend(
+            self.state
+                .previews_collapsed
+                .iter()
+                .map(|c| domain::PersistOp::LocalPreviewsCollapsedPut {
+                    conversation: c.clone(),
+                    collapsed: true,
+                }),
+        );
+        ops.extend(
+            self.state
+                .previews_collapsed_touched
+                .iter()
+                .filter(|c| !self.state.previews_collapsed.contains(*c))
+                .map(|c| domain::PersistOp::LocalPreviewsCollapsedPut {
+                    conversation: c.clone(),
+                    collapsed: false,
                 }),
         );
         ops.extend(
@@ -3920,6 +3942,7 @@ impl WorkspaceSession {
                     | Changed::Thread(_)
                     | Changed::Emoji
                     | Changed::Jump(_)
+                    | Changed::PreviewsCollapsed(_)
                     | Changed::LiveCalls => self.timeline_rev += 1,
                     Changed::Conversations => {
                         let digest = conversations_digest(&self.state);
@@ -4890,6 +4913,9 @@ impl TimelineSource for WorkspaceSession {
     }
     fn members_rev(&self) -> Option<u64> {
         Some(self.members_rev)
+    }
+    fn previews_collapsed(&self, c: &ConversationId, _cx: &App) -> bool {
+        self.state.previews_collapsed.contains(c)
     }
     fn shown_rev(&self) -> Option<u64> {
         Some(self.timeline_rev)
