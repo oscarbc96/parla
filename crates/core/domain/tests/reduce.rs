@@ -615,6 +615,52 @@ fn session_expired_sets_state() {
 }
 
 #[test]
+fn session_expires_at_is_held_and_cleared_by_expiry() {
+    let mut s = state(200);
+    assert_eq!(s.session_expires_at, None);
+    let fx = reduce(
+        &mut s,
+        Input::Provider(ProviderEvent::SessionExpiresAt(Some(5_000))),
+    );
+    assert_eq!(s.session_expires_at, Some(5_000));
+    assert!(changed(&fx, &Changed::Session));
+    // The same answer again changes nothing.
+    let fx = reduce(
+        &mut s,
+        Input::Provider(ProviderEvent::SessionExpiresAt(Some(5_000))),
+    );
+    assert!(!changed(&fx, &Changed::Session));
+    let fx = reduce(
+        &mut s,
+        Input::Provider(ProviderEvent::SessionExpiresAt(None)),
+    );
+    assert_eq!(s.session_expires_at, None);
+    assert!(changed(&fx, &Changed::Session));
+    reduce(
+        &mut s,
+        Input::Provider(ProviderEvent::SessionExpiresAt(Some(9))),
+    );
+    reduce(&mut s, Input::Provider(ProviderEvent::SessionExpired));
+    assert_eq!(s.session_expires_at, None);
+}
+
+#[test]
+fn session_expiring_soon_counts_from_the_lead() {
+    use domain::SESSION_EXPIRY_LEAD_SECS as L;
+    let mut s = state(200);
+    assert_eq!(s.session_warning_at(), None);
+    reduce(
+        &mut s,
+        Input::Provider(ProviderEvent::SessionExpiresAt(Some(10_000))),
+    );
+    assert_eq!(s.session_warning_at(), Some(10_000 - L));
+    assert!(!s.session_expiring_soon(10_000 - L - 1));
+    assert!(s.session_expiring_soon(10_000 - L));
+    reduce(&mut s, Input::Provider(ProviderEvent::SessionExpired));
+    assert!(!s.session_expiring_soon(10_000));
+}
+
+#[test]
 fn cache_loaded_paints_without_persisting() {
     let mut s = state(50);
     let fx = reduce(

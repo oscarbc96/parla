@@ -39,6 +39,9 @@ pub enum Session {
     Expired,
 }
 
+/// How long before the session ends the "ends soon" warning shows (2 hours).
+pub const SESSION_EXPIRY_LEAD_SECS: i64 = 2 * 60 * 60;
+
 #[derive(Clone, Debug)]
 pub struct WorkspaceState {
     pub workspace: WorkspaceKey,
@@ -76,6 +79,8 @@ pub struct WorkspaceState {
     pub(crate) user_groups_fresh: bool,
     pub connection: Connection,
     pub session: Session,
+    /// When the session ends (Unix seconds), as the provider last reported it.
+    pub session_expires_at: Option<i64>,
     /// Lean mode: no message windows held, counts and notifications only.
     pub lean: bool,
     /// Conversations asked for by id and not yet answered (a live change to one
@@ -210,6 +215,22 @@ pub struct WorkspaceState {
 }
 
 impl WorkspaceState {
+    /// The instant (Unix seconds) the "session ends soon" warning starts
+    /// showing: `SESSION_EXPIRY_LEAD_SECS` before the reported end. `None`
+    /// when no end is known or the session already expired.
+    pub fn session_warning_at(&self) -> Option<i64> {
+        if self.session != Session::Valid {
+            return None;
+        }
+        self.session_expires_at
+            .map(|at| at.saturating_sub(SESSION_EXPIRY_LEAD_SECS))
+    }
+
+    /// Whether the warning shows at `now` (Unix seconds).
+    pub fn session_expiring_soon(&self, now: i64) -> bool {
+        self.session_warning_at().is_some_and(|w| now >= w)
+    }
+
     /// Whether a read mark of ours is on record for `c`: `Some(true)` once the
     /// provider confirmed it, `Some(false)` while it is unsettled.
     #[cfg(feature = "test-support")]
@@ -263,6 +284,7 @@ impl WorkspaceState {
             user_groups_fresh: false,
             connection: Connection::Connecting,
             session: Session::Valid,
+            session_expires_at: None,
             lean: false,
             opened: None,
             refetching: None,

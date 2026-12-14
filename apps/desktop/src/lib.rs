@@ -27,6 +27,7 @@ pub use settings_window::device_check;
 pub mod diagnostics;
 pub mod drafts;
 pub mod error_text;
+pub mod expiring_banner;
 pub mod expiry_banner;
 pub mod files;
 pub mod fonts;

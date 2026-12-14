@@ -12,6 +12,7 @@ mod huddles;
 mod later;
 mod limit;
 mod me_command;
+mod megaphone;
 mod no_resend;
 mod people;
 mod pins_web;

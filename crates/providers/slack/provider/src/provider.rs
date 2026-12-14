@@ -302,6 +302,23 @@ impl Shared {
         }
     }
 
+    /// Reads the server's "session ends soon" notice and tells the app when the
+    /// session ends. Best effort: only an auth failure ends the session; any
+    /// other failure leaves the last answer as it was.
+    async fn refresh_session_expiry(&self) {
+        match self.client.session_warning().await {
+            Ok(w) => {
+                let now = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0, |d| d.as_secs() as i64);
+                self.emit(ProviderEvent::SessionExpiresAt(expires_at(w, now)));
+            }
+            Err(e) => {
+                let _ = self.fail(&e);
+            }
+        }
+    }
+
     fn emit(&self, e: ProviderEvent) {
         let _ = self.tx.send(e);
     }
@@ -623,6 +640,9 @@ async fn pump(sh: Arc<Shared>, mut rx: mpsc::Receiver<ConnEvent>) {
             ConnEvent::Connected { reconnect } => {
                 sh.emit(ProviderEvent::Connected { reconnect });
                 sh.send_presence();
+                // Asked on every connect, never on a timer.
+                let sh = sh.clone();
+                tokio::spawn(async move { sh.refresh_session_expiry().await });
                 // Catch-up after a reconnect is planned by `domain::sync`, driven
                 // by the `Connected { reconnect: true }` event.
             }
@@ -2477,6 +2497,11 @@ fn map_scheduled(r: slack_api::ScheduledRaw) -> Option<ScheduledMessage> {
         text: r.text.into(),
         post_at: r.post_at,
     })
+}
+
+/// When the session ends (Unix seconds) given the warning read at `now`.
+fn expires_at(w: slack_api::SessionWarning, now: i64) -> Option<i64> {
+    w.minutes().map(|m| now + i64::from(m) * 60)
 }
 
 /// Events from the broadcast; a lagged receiver lost events, so it yields a

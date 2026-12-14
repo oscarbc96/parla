@@ -39,6 +39,11 @@ macro_rules! method {
 method!(AUTH_TEST, "auth.test", T4);
 
 method!(TEAM_INFO, "team.info", T3);
+method!(
+    MEGAPHONE_NOTIFICATIONS_LIST,
+    "megaphone.notifications.list",
+    T3
+);
 
 method!(USERS_CONVERSATIONS, "users.conversations", T3);
 method!(CONVERSATIONS_HISTORY, "conversations.history", T3);

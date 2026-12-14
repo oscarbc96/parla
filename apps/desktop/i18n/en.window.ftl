@@ -64,6 +64,8 @@ thread-close-window = Close thread
 expiry-message = Your { $workspace } session expired.
 expiry-detail = You can still read cached messages.
 expiry-sign-in-again = Sign in again
+expiring-message = Your { $workspace } session ends soon.
+expiring-detail = Sign in again now to avoid losing your place.
 offline-queued = { $count ->
     [0] You are offline. Messages you send will go out when you are back online.
     [one] You are offline. 1 message will send when you are back online.
