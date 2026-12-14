@@ -38,7 +38,7 @@ use components::keycap::Glyphs;
 use components::settings_controls::{
     ThemePreview, add_keyword, choice_card_with_art, density_card, import_theme_card, keyword_chip,
     keyword_field, nav_item, notice, parse_time, radio_card, searchable_select, segment,
-    segment_icon, segment_keys, segmented, select, select_option, select_trigger,
+    segment_icon, segment_keys, segmented, segmented_group, select, select_option, select_trigger,
     settings_danger_section, settings_row, settings_row_keys, settings_section, slider, stepper,
     stepper_button, switch, theme_card, time_field,
 };
@@ -53,8 +53,8 @@ use gpui::{
 use plugins::previews::LinkPreviews;
 use settings::{
     AccentPreset, AppIconStyle, Clock, Density, DesktopNotifications, DockIcon, InlineImages,
-    LocaleSetting, QuietHours, SendKey, Settings, SettingsStore, SidebarSort, ThemeMode,
-    UI_FONT_SIZE_RANGE, UpdateChannel, Weekday,
+    LocaleSetting, QuietHours, ReduceMotion, SendKey, Settings, SettingsStore, SidebarSort,
+    ThemeMode, UI_FONT_SIZE_RANGE, UpdateChannel, Weekday,
 };
 use themes::{ActiveTheme as _, Appearance, ThemeKind, ThemeRegistry, metrics};
 
@@ -344,6 +344,7 @@ pub enum AppearanceChange {
     ThemeLight(String),
     ThemeDark(String),
     Density(Density),
+    ReduceMotion(ReduceMotion),
     Accent(AccentPreset),
     AppIcon(AppIconStyle),
     SendKey(SendKey),
@@ -362,6 +363,7 @@ impl AppearanceChange {
             Self::ThemeLight(_) => &["theme", "light"],
             Self::ThemeDark(_) => &["theme", "dark"],
             Self::Density(_) => &["density"],
+            Self::ReduceMotion(_) => &["reduce_motion"],
             Self::Accent(_) => &["accent_preset"],
             Self::AppIcon(_) => &["app_icon"],
             Self::SendKey(_) => &["send_key"],
@@ -379,6 +381,7 @@ impl AppearanceChange {
             Self::ThemeMode(v) => json_text(v),
             Self::ThemeLight(v) | Self::ThemeDark(v) => json_text(v),
             Self::Density(v) => json_text(v),
+            Self::ReduceMotion(v) => json_text(v),
             Self::Accent(v) => json_text(v),
             Self::AppIcon(v) => json_text(v),
             Self::SendKey(v) => json_text(v),
@@ -412,6 +415,7 @@ pub struct AppearanceModel {
     pub light: String,
     pub dark: String,
     pub density: Density,
+    pub reduce_motion: ReduceMotion,
     pub accent: AccentPreset,
     pub app_icon: AppIconStyle,
     pub send_key: SendKey,
@@ -430,6 +434,7 @@ impl AppearanceModel {
             light: s.theme.light.clone(),
             dark: s.theme.dark.clone(),
             density: s.density,
+            reduce_motion: s.reduce_motion,
             accent: s.accent_preset,
             app_icon: s.app_icon,
             send_key: s.send_key,
@@ -2064,6 +2069,53 @@ impl SettingsView {
                 Density::Cozy,
             ));
 
+        let motion_seg = |this: &Self,
+                          cx: &mut Context<Self>,
+                          id: &'static str,
+                          label: String,
+                          v: ReduceMotion| {
+            let el = segment(id, label, m.reduce_motion == v, &colors);
+            this.wire(el, cx, move |v_, _, cx| {
+                v_.apply(AppearanceChange::ReduceMotion(v), cx)
+            })
+        };
+        let motion_seg_control = segmented_group(
+            "settings-motion",
+            t!(l, "settings-motion-row").into_owned(),
+            [
+                motion_seg(
+                    self,
+                    cx,
+                    "settings-motion-system",
+                    t!(l, "settings-motion-system").into_owned(),
+                    ReduceMotion::System,
+                ),
+                motion_seg(
+                    self,
+                    cx,
+                    "settings-motion-on",
+                    t!(l, "settings-motion-on").into_owned(),
+                    ReduceMotion::On,
+                ),
+                motion_seg(
+                    self,
+                    cx,
+                    "settings-motion-off",
+                    t!(l, "settings-motion-off").into_owned(),
+                    ReduceMotion::Off,
+                ),
+            ],
+            &colors,
+        )
+        .self_start();
+        let motion_body = settings_row(
+            t!(l, "settings-motion-row").into_owned(),
+            Some(t!(l, "settings-motion-row-desc").into_owned().into()),
+            motion_seg_control,
+            &colors,
+            subtle,
+        );
+
         // Typography: interface font, text size and code font.
         let fonts = self.font_names(cx);
         let ui_family = m.ui_font_family.clone();
@@ -2479,6 +2531,14 @@ impl SettingsView {
                 false,
                 cx,
             ))
+            .child(Self::section(
+                l,
+                "settings-motion-title",
+                "settings-motion-desc",
+                motion_body,
+                false,
+                cx,
+            ))
             .pb(metrics::SPACE_7)
     }
 
@@ -2559,6 +2619,9 @@ impl SettingsView {
         }
         if now.density != d.density {
             self.apply(AppearanceChange::Density(d.density), cx);
+        }
+        if now.reduce_motion != d.reduce_motion {
+            self.apply(AppearanceChange::ReduceMotion(d.reduce_motion), cx);
         }
         if now.accent_preset != d.accent_preset {
             self.apply(AppearanceChange::Accent(d.accent_preset), cx);

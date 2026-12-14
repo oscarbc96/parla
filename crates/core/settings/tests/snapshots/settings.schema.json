@@ -53,6 +53,11 @@
       "$ref": "#/$defs/AppIconStyle",
       "default": "auto"
     },
+    "reduce_motion": {
+      "description": "Reduce motion: follow the system, or force it on or off.",
+      "$ref": "#/$defs/ReduceMotion",
+      "default": "system"
+    },
     "send_key": {
       "description": "Composer send key.",
       "$ref": "#/$defs/SendKey",
@@ -302,6 +307,26 @@
           "description": "The logo in the colours of the active theme.",
           "type": "string",
           "const": "themed"
+        }
+      ]
+    },
+    "ReduceMotion": {
+      "description": "Whether motion is reduced: GIF and animated emoji autoplay, animations.",
+      "oneOf": [
+        {
+          "description": "Follow the operating system's setting.",
+          "type": "string",
+          "const": "system"
+        },
+        {
+          "description": "Always reduce motion.",
+          "type": "string",
+          "const": "on"
+        },
+        {
+          "description": "Never reduce motion, whatever the system says.",
+          "type": "string",
+          "const": "off"
         }
       ]
     },

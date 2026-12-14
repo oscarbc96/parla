@@ -338,6 +338,10 @@ fn appearance_changes_name_their_key_and_json_value() {
         ("density".into(), "\"cozy\"".into())
     );
     assert_eq!(
+        c(AppearanceChange::ReduceMotion(settings::ReduceMotion::On)),
+        ("reduce_motion".into(), "\"on\"".into())
+    );
+    assert_eq!(
         c(AppearanceChange::Accent(settings::AccentPreset::Coral)),
         ("accent_preset".into(), "\"coral\"".into())
     );
@@ -433,6 +437,19 @@ fn appearance_controls_write_theme_density_and_sidebar(cx: &mut TestAppContext) 
     assert!(!s.sidebar.show_unreads_section, "the switch was on");
     assert!(!s.messages.show_avatars, "the switch was on");
     assert_eq!(s.sidebar.sort, SidebarSort::Recent);
+}
+
+#[gpui::test]
+fn the_motion_control_writes_reduce_motion(cx: &mut TestAppContext) {
+    let (_dir, paths) = setup(cx);
+    let (_view, vcx) = open_on(cx, &paths, Page::Appearance);
+    assert_eq!(stored(&paths).reduce_motion, settings::ReduceMotion::System);
+    click(vcx, "settings-motion-on");
+    assert_eq!(stored(&paths).reduce_motion, settings::ReduceMotion::On);
+    click(vcx, "settings-motion-off");
+    assert_eq!(stored(&paths).reduce_motion, settings::ReduceMotion::Off);
+    click(vcx, "settings-motion-system");
+    assert_eq!(stored(&paths).reduce_motion, settings::ReduceMotion::System);
 }
 
 #[gpui::test]

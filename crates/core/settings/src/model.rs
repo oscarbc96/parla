@@ -184,6 +184,30 @@ pub enum SendKey {
     CmdEnter,
 }
 
+/// Whether motion is reduced: GIF and animated emoji autoplay, animations.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ReduceMotion {
+    /// Follow the operating system's setting.
+    #[default]
+    System,
+    /// Always reduce motion.
+    On,
+    /// Never reduce motion, whatever the system says.
+    Off,
+}
+
+impl ReduceMotion {
+    /// Whether motion is reduced, given what the operating system asks.
+    pub fn resolve(self, os_reduces: bool) -> bool {
+        match self {
+            Self::System => os_reduces,
+            Self::On => true,
+            Self::Off => false,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Density {
@@ -1062,6 +1086,8 @@ pub struct Settings {
     /// App icon style: Dock and app switcher (macOS), window icons (Windows,
     /// Linux X11; Wayland follows the desktop's icon theme).
     pub app_icon: AppIconStyle,
+    /// Reduce motion: follow the system, or force it on or off.
+    pub reduce_motion: ReduceMotion,
     /// Composer send key.
     pub send_key: SendKey,
     pub composer: ComposerSettings,
@@ -1109,6 +1135,7 @@ impl Default for Settings {
             density: Density::Compact,
             accent_preset: AccentPreset::Brand,
             app_icon: AppIconStyle::Auto,
+            reduce_motion: ReduceMotion::System,
             send_key: SendKey::Enter,
             composer: ComposerSettings::default(),
             sidebar: SidebarSettings::default(),

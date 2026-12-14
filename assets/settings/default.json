@@ -11,6 +11,7 @@
   "ui_font_size": 14.0,
   "buffer_font_family": "JetBrains Mono", // code blocks
   "density": "compact", // compact | cozy
+  "reduce_motion": "system", // system | on | off; on or system with the OS asking stops GIF and animated emoji autoplay and animations
   "composer": {
     "external_editor": "" // Open in editor: a command such as "zed --wait", "code --wait" or "subl -w" (no shell); empty: a GUI $VISUAL/$EDITOR, else the default text app
   },
