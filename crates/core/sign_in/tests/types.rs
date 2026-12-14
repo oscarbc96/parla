@@ -1,5 +1,6 @@
 use sign_in::{
-    AddState, Candidate, Capability, PLANNED_SERVICES, RefreshOutcome, SignInError, SignInInsets, SignInText,
+    AddState, Candidate, Capability, PLANNED_SERVICES, RefreshOutcome, SignInError, SignInInsets,
+    SignInText,
 };
 
 #[test]
