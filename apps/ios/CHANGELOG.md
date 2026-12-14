@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.0.14](https://github.com/oscarbc96/parla/compare/ios-v0.0.13...ios-v0.0.14) (2026-12-14)
+
+
+### Features
+
+* **ios:** pin and unpin messages, with pins made elsewhere showing live ([#627](https://github.com/oscarbc96/parla/issues/627)) ([ea71c1c](https://github.com/oscarbc96/parla/commit/ea71c1c60dccc9ef8e1d357e1c05fdc5c83ebbf5))
+* **ios:** welcome and choose-service screens ([#639](https://github.com/oscarbc96/parla/issues/639)) ([82432b2](https://github.com/oscarbc96/parla/commit/82432b2cb85fdf4b81dd22c315dc3b8d32be4466))
+
 ## [0.0.13](https://github.com/oscarbc96/parla/compare/ios-v0.0.12...ios-v0.0.13) (2026-12-14)
 
 
