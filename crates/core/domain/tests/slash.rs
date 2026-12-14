@@ -356,6 +356,43 @@ fn parses_invite_topic_leave_mute_msg() {
     );
     assert!(matches!(err("/msg"), SlashError::Usage(_)));
     assert!(matches!(err("/msg ana hi"), SlashError::Usage(_)));
+    assert_eq!(
+        ok("/me  waves hello "),
+        SlashCommand::Me("waves hello".into())
+    );
+    assert!(matches!(err("/me"), SlashError::Usage(_)));
+    assert!(matches!(err("/me   "), SlashError::Usage(_)));
+}
+
+#[test]
+fn me_maps_to_a_me_message_in_the_open_conversation() {
+    let s = state();
+    for here in ["C2", "D1"] {
+        match run_in("/me waves", here, &s) {
+            Ok(SlashAction::Apply(Input::SendMe { conversation, text })) => {
+                assert_eq!(conversation, cid(here));
+                assert_eq!(&*text, "waves");
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+}
+
+#[test]
+fn me_is_only_requested_when_the_provider_has_it() {
+    let mut s = state();
+    let input = Input::SendMe {
+        conversation: cid("C1"),
+        text: "waves".into(),
+    };
+    let fx = reduce(&mut s, input.clone());
+    assert!(fx.iter().all(|e| !matches!(e, domain::Effect::Call(_))));
+    s.caps.me_messages = true;
+    let fx = reduce(&mut s, input);
+    assert!(
+        fx.iter()
+            .any(|e| matches!(e, domain::Effect::Call(domain::ProviderCall::SendMe { .. })))
+    );
 }
 
 /// The admin call a command run in `here` asks for.

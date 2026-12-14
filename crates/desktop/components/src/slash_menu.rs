@@ -76,7 +76,7 @@ impl SlashEntry {
 /// Every built-in command with the capability that enables it.
 type Enabled = fn(&Capabilities) -> bool;
 
-const COMMANDS: [(&str, Enabled); 11] = [
+const COMMANDS: [(&str, Enabled); 12] = [
     ("remind", |c| c.reminders),
     ("dnd", |c| c.dnd),
     ("status", |c| c.status),
@@ -90,6 +90,7 @@ const COMMANDS: [(&str, Enabled); 11] = [
     // through the provider's ordinary calls: no capability.
     ("mute", |_| true),
     ("msg", |_| true),
+    ("me", |c| c.me_messages),
     // Appends a shrug to the message; Parla does it, so no capability.
     (SHRUG, |_| true),
 ];
@@ -217,6 +218,7 @@ pub fn description(l: &Localizer, name: &str) -> String {
         "leave" => t!(l, "slash-desc-leave"),
         "mute" => t!(l, "slash-desc-mute"),
         "msg" => t!(l, "slash-desc-msg"),
+        "me" => t!(l, "slash-desc-me"),
         "shrug" => t!(l, "slash-desc-shrug"),
         "gif" => t!(l, "slash-desc-gif"),
         _ => return String::new(),
@@ -237,6 +239,7 @@ pub fn usage(l: &Localizer, name: &str) -> String {
         "leave" => t!(l, "slash-usage-leave"),
         "mute" => t!(l, "slash-usage-mute"),
         "msg" => t!(l, "slash-usage-msg"),
+        "me" => t!(l, "slash-usage-me"),
         "shrug" => t!(l, "slash-usage-shrug"),
         "gif" => t!(l, "slash-usage-gif"),
         other => return format!("/{other}"),

@@ -52,6 +52,9 @@ pub struct Capabilities {
     /// given a topic and a description, and people invited to them
     /// (`ChatProvider::create_channel` and the methods after it).
     pub channel_admin: bool,
+    /// A me-message ("/me waves", shown as an action line) can be sent
+    /// (`ChatProvider::send_me`).
+    pub me_messages: bool,
     /// A conversation can be fetched by id (`ChatProvider::conversation`), for
     /// a live change to one the app does not hold yet.
     pub conversation_lookup: bool,

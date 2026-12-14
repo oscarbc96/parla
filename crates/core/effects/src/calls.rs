@@ -75,6 +75,10 @@ pub async fn call(p: &dyn ChatProvider, c: ProviderCall) -> Result<CallOutput, P
             .set_conversation_starred(&conversation, starred)
             .await
             .map(|()| CallOutput::None),
+        ProviderCall::SendMe { conversation, text } => p
+            .send_me(&conversation, &text)
+            .await
+            .map(|()| CallOutput::None),
         ProviderCall::Admin(a) => admin(p, a).await,
     }
 }

@@ -399,6 +399,16 @@ impl<T> OrFail<T> for Result<T, ApiError> {
     }
 }
 
+/// A unique id for one `chat.command` call (the web client's `client_token`):
+/// the clock and a process counter, never reused.
+fn client_token() -> String {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    format!("{nanos:x}-{}", NEXT.fetch_add(1, Ordering::Relaxed))
+}
+
 pub struct SlackProvider {
     ws: WorkspaceKey,
     caps: Capabilities,
@@ -468,6 +478,8 @@ impl SlackProvider {
             member_lookup: true,
             // Seen in the 2026-11-24 web-client capture (conversations.md "Channel admin").
             channel_admin: true,
+            // `chat.command` with `/yo`, captured 2026-12-13 (messages.md "/me").
+            me_messages: true,
             // `conversations.info`, for a live change to a channel not held yet.
             conversation_lookup: true,
             conversation_stars: true,
@@ -2047,6 +2059,23 @@ impl ChatProvider for SlackProvider {
     ) -> BoxFuture<'_, Result<domain::Conversation, ProviderError>> {
         let c = c.clone();
         Box::pin(async move { self.do_join(&c).await })
+    }
+
+    fn send_me(&self, c: &ConversationId, text: &str) -> BoxFuture<'_, Result<(), ProviderError>> {
+        let (c, out) = (c.clone(), slack_markup::outgoing(text));
+        Box::pin(async move {
+            self.sh
+                .client
+                .me_command(
+                    &c.0,
+                    &self.ws.id.0,
+                    &out.text,
+                    out.blocks.as_deref(),
+                    &client_token(),
+                )
+                .await
+                .or_fail(&self.sh)
+        })
     }
 
     fn leave_conversation(&self, c: &ConversationId) -> BoxFuture<'_, Result<(), ProviderError>> {

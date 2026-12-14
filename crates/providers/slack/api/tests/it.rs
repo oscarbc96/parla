@@ -10,6 +10,7 @@ mod collections;
 mod files;
 mod huddles;
 mod limit;
+mod me_command;
 mod no_resend;
 mod people;
 mod pins_web;

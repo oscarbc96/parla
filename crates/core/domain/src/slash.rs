@@ -24,6 +24,7 @@ const INVITE_USAGE: &str = "usage: /invite @person [@person ...] [#channel]";
 const TOPIC_USAGE: &str = "usage: /topic <text>";
 const LEAVE_USAGE: &str = "usage: /leave";
 const MUTE_USAGE: &str = "usage: /mute";
+const ME_USAGE: &str = "usage: /me <text>";
 const MSG_USAGE: &str = "usage: /msg <@person|#channel> [text]";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -97,6 +98,8 @@ pub enum SlashCommand {
         to: MsgTo,
         text: String,
     },
+    /// A me-message in the open conversation.
+    Me(String),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -137,6 +140,8 @@ pub fn parse_slash(input: &str) -> Option<Result<SlashCommand, SlashError>> {
         "mute" if args.is_empty() => Ok(SlashCommand::Mute),
         "mute" => Err(SlashError::Usage(MUTE_USAGE)),
         "msg" => parse_msg(args),
+        "me" if !args.is_empty() => Ok(SlashCommand::Me(args.to_string())),
+        "me" => Err(SlashError::Usage(ME_USAGE)),
         "away" => Err(SlashError::Usage(AWAY_USAGE)),
         "active" => Err(SlashError::Usage(ACTIVE_USAGE)),
         _ => Err(SlashError::Unknown(command)),
@@ -205,6 +210,10 @@ pub fn slash_to_input(
                 }
             })
         }
+        SlashCommand::Me(text) => SlashAction::Apply(Input::SendMe {
+            conversation: here.clone(),
+            text: Arc::from(text),
+        }),
         SlashCommand::Msg { to, text } => {
             let to = match to {
                 MsgTo::Channel(name) => {
@@ -289,6 +298,7 @@ fn simple_input(
         | SlashCommand::Topic(_)
         | SlashCommand::Leave
         | SlashCommand::Mute
+        | SlashCommand::Me(_)
         | SlashCommand::Msg { .. } => return Err(SlashError::Unknown(String::new())),
     })
 }

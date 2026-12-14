@@ -67,6 +67,7 @@ fn all_caps() -> Capabilities {
         status: true,
         presence: true,
         channel_admin: true,
+        me_messages: true,
         ..Default::default()
     }
 }
@@ -112,9 +113,9 @@ fn text(v: &Entity<Composer<Src>>, vcx: &mut VisualTestContext) -> String {
 fn names(v: &Entity<Composer<Src>>, vcx: &mut VisualTestContext) -> Option<Vec<&'static str>> {
     v.read_with(vcx, |c, _| {
         // Every row here is a built-in, so its name is one of these.
-        const BUILTIN: [&str; 12] = [
+        const BUILTIN: [&str; 13] = [
             "remind", "dnd", "status", "away", "active", "invite", "topic", "leave", "mute", "msg",
-            "shrug", "gif",
+            "me", "shrug", "gif",
         ];
         c.slash_items().map(|i| {
             i.iter()
@@ -138,7 +139,7 @@ fn slash_menu_lists_capable_commands(cx: &mut TestAppContext) {
         names(&v, vcx),
         Some(vec![
             "remind", "dnd", "status", "away", "active", "invite", "topic", "leave", "mute", "msg",
-            "shrug"
+            "me", "shrug"
         ])
     );
     vcx.simulate_input("a");
@@ -163,6 +164,17 @@ fn slash_menu_lists_capable_commands(cx: &mut TestAppContext) {
     let (v, _e, _l, vcx) = setup(cx, Capabilities::default());
     vcx.simulate_input("/");
     assert_eq!(names(&v, vcx), Some(vec!["mute", "msg", "shrug"]));
+
+    // /me follows the me-message capability.
+    let (v, _e, _l, vcx) = setup(
+        cx,
+        Capabilities {
+            me_messages: true,
+            ..Default::default()
+        },
+    );
+    vcx.simulate_input("/");
+    assert_eq!(names(&v, vcx), Some(vec!["mute", "msg", "me", "shrug"]));
 
     // The channel commands follow channel admin.
     let (v, _e, _l, vcx) = setup(
@@ -340,7 +352,7 @@ fn every_row_has_a_one_line_description(cx: &mut TestAppContext) {
     vcx.update(|_, cx| {
         for n in [
             "remind", "dnd", "status", "away", "active", "invite", "topic", "leave", "mute", "msg",
-            "shrug",
+            "me", "shrug",
         ] {
             let d = components::slash_menu::description(cx.localizer(), n);
             assert!(!d.is_empty() && !d.contains('\n'), "{n}: {d}");
@@ -589,6 +601,32 @@ fn the_composer_hands_the_command_its_conversation_and_msg_text(cx: &mut TestApp
     ));
     // The plain composer encodes as plain text.
     assert_eq!(log.ran[1], (cid("C1"), Some("hello there".into())));
+    drop(log);
+
+    vcx.simulate_input("/me waves hello");
+    vcx.dispatch_action(Send);
+    let log = l.borrow();
+    assert_eq!(
+        log.commands.last(),
+        Some(&SlashCommand::Me("waves hello".into()))
+    );
+    assert_eq!(log.ran[2], (cid("C1"), Some("waves hello".into())));
+}
+
+#[gpui::test]
+fn me_in_a_thread_composer_says_it_does_not_work_there(cx: &mut TestAppContext) {
+    let (v, _e, l, vcx) = setup(cx, all_caps());
+    vcx.update(|_, cx| {
+        v.update(cx, |c, cx| {
+            c.set_reply_root(Some(domain::test_support::mid("C1", "1.0")), cx)
+        })
+    });
+    vcx.simulate_input("/me waves");
+    vcx.dispatch_action(Send);
+    assert!(l.borrow().commands.is_empty());
+    assert_eq!(text(&v, vcx), "/me waves", "the line stays");
+    let notice = vcx.update(|_, cx| v.read(cx).slash_notice(cx.localizer()));
+    assert_eq!(notice.as_deref(), Some("/me does not work in a thread"));
 }
 
 #[gpui::test]

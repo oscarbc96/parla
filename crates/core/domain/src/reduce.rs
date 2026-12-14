@@ -344,6 +344,12 @@ pub enum Input {
     /// A channel admin write (create, join, leave, ...), when the provider
     /// has `Capabilities::channel_admin`.
     Admin(crate::channel_admin::AdminCall),
+    /// Send a me-message in a conversation, when the provider has
+    /// `Capabilities::me_messages` (no row is added: it comes back live).
+    SendMe {
+        conversation: ConversationId,
+        text: Arc<str>,
+    },
     /// Show a conversation's pins, loading them once.
     OpenPins(ConversationId),
     /// Show a conversation's bookmarks, loading them once.
@@ -1095,6 +1101,11 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
         Input::WatchPresence(users) => presence_logic::watch(state, users, &mut fx),
         Input::OpenDirect(u) => presence_logic::open_direct(state, u, &mut fx),
         Input::Admin(call) => crate::channel_admin::request(state, call, &mut fx),
+        Input::SendMe { conversation, text } => {
+            if state.caps.me_messages {
+                fx.push(Effect::Call(ProviderCall::SendMe { conversation, text }));
+            }
+        }
         Input::OpenProfile(u) => profiles::open(state, u, &mut fx),
         Input::CloseProfile => state.open_profile = None,
         Input::Edit { id, text } => fx.push(Effect::CallEdit { id, text }),

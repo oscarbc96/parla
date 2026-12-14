@@ -50,7 +50,7 @@ means `crates/core/domain/src`. Tickets live in the owner's local tracker
 | Ephemeral messages | missing: no special rendering of messages only you can see | `realtime/event.rs` | |
 | Undo send | missing | | |
 | Edit history of a message | missing | | |
-| `/me` messages | missing | | PAR-080 |
+| `/me` messages | done: `chat.command` with `/yo`, text as one `rich_text` text element (no mention or link blocks); the row arrives as a `me_message` frame and shows as a plain message | `slack_api` `writes.rs`, `slack` `send_me` | PAR-080 |
 | Message length limit guard | missing | | |
 
 ## Formatting
@@ -224,7 +224,7 @@ means `crates/core/domain/src`. Tickets live in the owner's local tracker
 
 | Feature | Status | Where | Ticket |
 | --- | --- | --- | --- |
-| Built-in slash commands | partial: `/remind`, `/dnd`, `/status`, `/away`, `/active`, `/invite`, `/topic`, `/leave`, `/mute`, `/msg`, `/shrug`, `/gif`; `/me` pending (PAR-080), `/collapse` and `/expand` pending (PAR-106); others say "not supported" with a link to Slack | `domain/slash.rs`, `components/slash_menu.rs` | PAR-080 |
+| Built-in slash commands | partial: `/remind`, `/dnd`, `/status`, `/away`, `/active`, `/invite`, `/topic`, `/leave`, `/mute`, `/msg`, `/me`, `/shrug`, `/gif`; `/collapse` and `/expand` pending (PAR-106); others say "not supported" with a link to Slack | `domain/slash.rs`, `components/slash_menu.rs` | PAR-080 |
 | App slash commands | missing: no command list or run call | `components/slash_menu.rs` | PAR-104 |
 | Interactive Block Kit (buttons, selects, modals) | missing: controls render disabled; no `block_actions`, `views.open`/`views.submit` | `markup/blocks.rs` | PAR-082 |
 | Message and global shortcuts | missing | | PAR-082 |
