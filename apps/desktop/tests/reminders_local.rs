@@ -382,7 +382,9 @@ async fn remind_someone_else_is_refused_without_a_call(cx: &mut TestAppContext) 
         Some(Ok(c)) => c,
         other => panic!("{other:?}"),
     };
-    let res = s.update(cx, |s, cx| ComposerSource::run_slash(s, cmd, cx));
+    let res = s.update(cx, |s, cx| {
+        ComposerSource::run_slash(s, cmd, &cid("C1"), None, cx)
+    });
     assert_eq!(res, Err(domain::SlashError::RemindOthersUnsupported));
     cx.run_until_parked();
     assert!(
