@@ -1,5 +1,40 @@
 # Changelog
 
+## [0.0.11](https://github.com/oscarbc96/parla/compare/desktop-v0.0.10...desktop-v0.0.11) (2026-12-14)
+
+
+### Features
+
+* **calls:** read and reply to the call's thread in a chat panel in the call window ([#652](https://github.com/oscarbc96/parla/issues/652)) ([4f0bea8](https://github.com/oscarbc96/parla/commit/4f0bea88ddbaabfb93fd2ad58f9c96505afbd411))
+* **calls:** rejoin a call by itself after the connection drops ([#582](https://github.com/oscarbc96/parla/issues/582)) ([e9c84ae](https://github.com/oscarbc96/parla/commit/e9c84aeaa996eeb5a392de021bdd65e27f4e6617))
+* **calls:** share your screen in calls on Windows and Linux ([#602](https://github.com/oscarbc96/parla/issues/602)) ([494089d](https://github.com/oscarbc96/parla/commit/494089d8ab803cbce242e3a9edb130b9e20b1d6f))
+* **calls:** show everyone in a call, with their picture when the camera is off ([#604](https://github.com/oscarbc96/parla/issues/604)) ([d8796ac](https://github.com/oscarbc96/parla/commit/d8796acba2d8ec679e13814c8a36fce293e9aafc))
+* **calls:** Speaker view in the call window, with a Grid / Speaker switch ([#615](https://github.com/oscarbc96/parla/issues/615)) ([4dd32d7](https://github.com/oscarbc96/parla/commit/4dd32d702878c7ba570ef52090fa8f0dcd0120a0))
+* **components:** show status emoji next to names in the sidebar, People and @ suggestions ([#617](https://github.com/oscarbc96/parla/issues/617)) ([ededcfb](https://github.com/oscarbc96/parla/commit/ededcfba937af285431daac18ffc8a839c206e6a))
+* **composer:** run /invite, /topic, /leave, /mute and /msg in Parla ([#624](https://github.com/oscarbc96/parla/issues/624)) ([047434d](https://github.com/oscarbc96/parla/commit/047434d73a8bd7b78452bd34dcccd17751803c97))
+* **composer:** send /me as a me-message where the service has them ([#635](https://github.com/oscarbc96/parla/issues/635)) ([d88fad6](https://github.com/oscarbc96/parla/commit/d88fad6fcaac4490e4a0f4d1ccd0e72621c5b169))
+* **ios:** welcome and choose-service screens ([#606](https://github.com/oscarbc96/parla/issues/606)) ([e910342](https://github.com/oscarbc96/parla/commit/e910342f0057d727b15e7001bda2b0979360a02d))
+* **mobile:** shared sign-in bridge for the Android and iOS apps ([#647](https://github.com/oscarbc96/parla/issues/647)) ([6a0c128](https://github.com/oscarbc96/parla/commit/6a0c1288d5008c399c139aafa77be91136db1350))
+* **plugins:** let plugins open web pages in a panel or window ([#616](https://github.com/oscarbc96/parla/issues/616)) ([c7687ba](https://github.com/oscarbc96/parla/commit/c7687ba7d1cf161c78e7efe4fada8d5581fd2672))
+* **plugins:** stop installs and updates when the signed plugin index has expired ([#643](https://github.com/oscarbc96/parla/issues/643)) ([915104a](https://github.com/oscarbc96/parla/commit/915104adb0763b704b22c2dc37c4b9da142442d2))
+* **plugins:** turn off official plugins the signed index blocks ([#640](https://github.com/oscarbc96/parla/issues/640)) ([9975a06](https://github.com/oscarbc96/parla/commit/9975a06f3dcc19eaf17727dae92ba4b0e61e163e))
+* **settings:** switch plugin auto-update on or off ([#600](https://github.com/oscarbc96/parla/issues/600)) ([98b4cfe](https://github.com/oscarbc96/parla/commit/98b4cfe88ed4d2d6ae10e6e1d3d5cedc225e2fca))
+* **settings:** type to filter long selects such as fonts, languages and devices ([#610](https://github.com/oscarbc96/parla/issues/610)) ([aa0bb70](https://github.com/oscarbc96/parla/commit/aa0bb702513021fefc2839a317aecb528888db9c))
+* **slack:** pin and unpin messages, with pins made elsewhere showing live ([#627](https://github.com/oscarbc96/parla/issues/627)) ([dc7e13e](https://github.com/oscarbc96/parla/commit/dc7e13e1dc4dd2292bf752b701344c85b51e2fbc))
+* **slack:** send lists, underline and formatting as rich text ([#620](https://github.com/oscarbc96/parla/issues/620)) ([9917069](https://github.com/oscarbc96/parla/commit/9917069703bd8678c6f9788a91db5a7aa9da0183))
+* **slack:** show channel bookmarks and edit them ([#629](https://github.com/oscarbc96/parla/issues/629)) ([b276e8e](https://github.com/oscarbc96/parla/commit/b276e8ebc8bbe3f3710b723144d2b694d50a151f))
+* **slack:** show conversations starred in Slack, kept in sync live ([#649](https://github.com/oscarbc96/parla/issues/649)) ([7fcae3b](https://github.com/oscarbc96/parla/commit/7fcae3b0e79aa2d1e8c1d27d0baec6e37dfbc6b2))
+* **slack:** show the Threads view for Slack workspaces ([#628](https://github.com/oscarbc96/parla/issues/628)) ([57affc6](https://github.com/oscarbc96/parla/commit/57affc692c0599f832995539a6fa89855cb5f822))
+* **slack:** sync reminders with Slack, remind me about a message ([#651](https://github.com/oscarbc96/parla/issues/651)) ([3aa10a4](https://github.com/oscarbc96/parla/commit/3aa10a4c4ce88bba7a99ae6db4eefa14bc335487))
+
+
+### Fixes
+
+* **calls:** stop losing a Windows video frame after the decoder holds one ([#586](https://github.com/oscarbc96/parla/issues/586)) ([463bc20](https://github.com/oscarbc96/parla/commit/463bc20f429d0d779825b2a6fcfbb40e30da29f0))
+* **release:** publish desktop downloads again ([#634](https://github.com/oscarbc96/parla/issues/634)) ([93d2d57](https://github.com/oscarbc96/parla/commit/93d2d573618b15e54cfbf5070a6faf95d36e8a8c))
+* **settings:** drag the text size slider to change the size ([#608](https://github.com/oscarbc96/parla/issues/608)) ([5e9b589](https://github.com/oscarbc96/parla/commit/5e9b589a2d9faaeeb14e7c7f89289c9017a6a840))
+* **settings:** restart the notification sound preview on a second press ([#607](https://github.com/oscarbc96/parla/issues/607)) ([8bf3290](https://github.com/oscarbc96/parla/commit/8bf32909939b8da132a7584a9721d5e793cb296a))
+
 ## [0.0.10](https://github.com/oscarbc96/parla/compare/desktop-v0.0.9...desktop-v0.0.10) (2026-12-13)
 
 
