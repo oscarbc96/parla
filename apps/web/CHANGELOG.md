@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.0.17](https://github.com/oscarbc96/parla/compare/web-v0.0.16...web-v0.0.17) (2026-12-14)
+
+
+### Features
+
+* **calls:** read and reply to the call's thread in a chat panel in the call window ([#652](https://github.com/oscarbc96/parla/issues/652)) ([4f0bea8](https://github.com/oscarbc96/parla/commit/4f0bea88ddbaabfb93fd2ad58f9c96505afbd411))
+* **web:** light and dark app icon, and an App icon style setting ([#621](https://github.com/oscarbc96/parla/issues/621)) ([d86b1c6](https://github.com/oscarbc96/parla/commit/d86b1c652774d90a8985e48e1df026ee95da275b))
+* **web:** mark shared channels and show the organisation of people from outside ([#655](https://github.com/oscarbc96/parla/issues/655)) ([d1e366d](https://github.com/oscarbc96/parla/commit/d1e366dc9ba17cc8060ff931fb3061a5cbad07c4))
+* **web:** shared sign-in bridge for the Android and iOS apps ([#647](https://github.com/oscarbc96/parla/issues/647)) ([676ca93](https://github.com/oscarbc96/parla/commit/676ca9364713d7ce33882eba6483bf48699862f4))
+* **web:** show channel bookmarks and edit them ([#629](https://github.com/oscarbc96/parla/issues/629)) ([1f54914](https://github.com/oscarbc96/parla/commit/1f549143c959cf4e7bcac4baa17ea3d27785864a))
+* **web:** Speaker view in the call window, with a Grid / Speaker switch ([#615](https://github.com/oscarbc96/parla/issues/615)) ([8b8c977](https://github.com/oscarbc96/parla/commit/8b8c9776d66114d2668a078eda8f62228492f40e))
+* **web:** sync reminders with Slack, remind me about a message ([#651](https://github.com/oscarbc96/parla/issues/651)) ([beb80e6](https://github.com/oscarbc96/parla/commit/beb80e60f51e411a6446004aededbf8f492316f6))
+* **web:** warn before a workspace session ends ([#609](https://github.com/oscarbc96/parla/issues/609)) ([799088a](https://github.com/oscarbc96/parla/commit/799088addcfc054bbc2b475541093f55065749c6))
+
 ## [0.0.16](https://github.com/oscarbc96/parla/compare/web-v0.0.15...web-v0.0.16) (2026-12-14)
 
 
