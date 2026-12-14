@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.0.16](https://github.com/oscarbc96/parla/compare/android-v0.0.15...android-v0.0.16) (2026-12-14)
+
+
+### Features
+
+* **android:** light and dark app icon, and an App icon style setting ([#621](https://github.com/oscarbc96/parla/issues/621)) ([deaef6e](https://github.com/oscarbc96/parla/commit/deaef6eaf7cb5cd44edc3823758ab1fcee96002b))
+* **android:** warn before a workspace session ends ([#609](https://github.com/oscarbc96/parla/issues/609)) ([8a9af3e](https://github.com/oscarbc96/parla/commit/8a9af3e56dd05b35ca4d85ec1b07615282cc17ea))
+
 ## [0.0.15](https://github.com/oscarbc96/parla/compare/android-v0.0.14...android-v0.0.15) (2026-12-14)
 
 
