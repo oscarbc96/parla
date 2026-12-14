@@ -759,3 +759,13 @@ reason = "system prompt sent to the user's own model server for the cross-worksp
 path = "apps/desktop/src/catch_up_all.rs"
 literal = "Each line is a summary of chat messages as \"workspace: summary\". List the tasks the reader should do, at most five, most urgent first. Answer one task per line, each starting with \"- \", in a few words. If there is none, answer with nothing. No other text. Write in the language with the BCP 47 tag {lang}."
 reason = "system prompt sent to the user's own model server for the cross-workspace catch-up action items; never shown in the UI"
+
+[[allow]]
+path = "apps/desktop/src/platform/mod.rs"
+literal = "ReadOne"
+reason = "D-Bus method name of the XDG settings portal, not user-facing"
+
+[[allow]]
+path = "apps/desktop/src/platform/mod.rs"
+literal = "Read"
+reason = "D-Bus method name of the XDG settings portal (older portals), not user-facing"
