@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.0.13](https://github.com/oscarbc96/parla/compare/web-v0.0.12...web-v0.0.13) (2026-12-14)
+
+
+### Features
+
+* **web:** rejoin a call by itself after the connection drops ([#582](https://github.com/oscarbc96/parla/issues/582)) ([cc78cb9](https://github.com/oscarbc96/parla/commit/cc78cb9f1da516bda9ab95a46396356484729377))
+* **web:** run /invite, /topic, /leave, /mute and /msg in Parla ([#624](https://github.com/oscarbc96/parla/issues/624)) ([e6c0510](https://github.com/oscarbc96/parla/commit/e6c0510dbb61bf8f08148ef8d40c5aa1078ae570))
+* **web:** share your screen in calls on Windows and Linux ([#602](https://github.com/oscarbc96/parla/issues/602)) ([fb7442f](https://github.com/oscarbc96/parla/commit/fb7442f1dd380435b499e88986f5e0e0748c7929))
+* **web:** show everyone in a call, with their picture when the camera is off ([#604](https://github.com/oscarbc96/parla/issues/604)) ([c72c67b](https://github.com/oscarbc96/parla/commit/c72c67b7f2a8eb977e673be8b4e9a2dfccb77c6d))
+
+
+### Fixes
+
+* **web:** drag the text size slider to change the size ([#608](https://github.com/oscarbc96/parla/issues/608)) ([3bd1083](https://github.com/oscarbc96/parla/commit/3bd108393718c42f84288e37d0b72ff93a837b2c))
+
 ## [0.0.12](https://github.com/oscarbc96/parla/compare/web-v0.0.11...web-v0.0.12) (2026-12-13)
 
 
