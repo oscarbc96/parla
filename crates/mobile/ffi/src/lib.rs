@@ -19,7 +19,7 @@ use settings::{ConfigPaths, Settings, SettingsStore, WorkspaceKey};
 
 mod providers;
 mod welcome;
-pub use providers::{sign_in_selection, SignInOption, SignInSections};
+pub use providers::{SignInOption, SignInSections, sign_in_selection};
 pub use welcome::{MobilePlatform, WelcomeFeature};
 
 uniffi::setup_scaffolding!("parla");

@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use parla_ffi::{sign_in_selection, ParlaCore, SignInOption};
+use parla_ffi::{ParlaCore, SignInOption, sign_in_selection};
 
 fn core() -> (tempfile::TempDir, std::sync::Arc<ParlaCore>) {
     let dir = tempfile::tempdir().expect("tempdir");
