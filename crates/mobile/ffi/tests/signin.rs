@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use parla_ffi::{
     CandidateView, KeychainEntry, KeychainFailure, ParlaCore, ParlaError, PlatformHost,
-    PlatformKeychain, SignInListener, SignInService,
+    PlatformKeychain, SignInChoice, SignInListener, SignInService,
 };
 use sign_in::{
     Candidate, HostTask, RefreshOutcome, RefreshStep, SignIn, SignInError, SignInHost,
@@ -397,6 +397,48 @@ fn unknown_provider_or_option_is_invalid_input() {
     }
     // Native is wired too.
     assert!(service.start("native".into(), "browser".into()).is_ok());
+}
+
+#[test]
+fn options_list_a_providers_choices_in_its_order() {
+    let (svc, _host) = fake_service(Behavior::Done);
+    assert_eq!(
+        svc.options("fake".into()),
+        vec![SignInChoice {
+            id: "only".into(),
+            label: "Only".into()
+        }]
+    );
+}
+
+#[test]
+fn options_of_an_unknown_provider_are_empty() {
+    let (svc, _host) = fake_service(Behavior::Done);
+    assert!(svc.options("nope".into()).is_empty());
+}
+
+#[test]
+fn options_match_each_forms_label_and_follow_set_locale() {
+    let (_dir, core, host) = real_core();
+    let service = core
+        .sign_in(host, Arc::new(MemoryKeychain::default()))
+        .unwrap();
+    let en = service.options(MANUAL_FORM.0.into());
+    assert!(en.iter().any(|c| c.id == MANUAL_FORM.1));
+    for c in &en {
+        let form = service
+            .clone()
+            .start(MANUAL_FORM.0.into(), c.id.clone())
+            .unwrap()
+            .form();
+        assert_eq!(form.label, c.label);
+        assert!(!c.label.is_empty());
+    }
+    core.set_locale("es".into());
+    let es = service.options(MANUAL_FORM.0.into());
+    let ids = |v: &[SignInChoice]| v.iter().map(|c| c.id.clone()).collect::<Vec<_>>();
+    assert_eq!(ids(&en), ids(&es));
+    assert_ne!(en, es);
 }
 
 // ---- runs (fake provider) ----

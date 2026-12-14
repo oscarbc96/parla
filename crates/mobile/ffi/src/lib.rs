@@ -25,7 +25,8 @@ pub use providers::{
 };
 pub use signin::{
     CandidateView, KeychainAdapter, KeychainEntry, KeychainFailure, PlatformHost, PlatformKeychain,
-    ProviderFactory, SignInForm, SignInFormField, SignInListener, SignInService, SignInSession,
+    ProviderFactory, SignInChoice, SignInForm, SignInFormField, SignInListener, SignInService,
+    SignInSession,
 };
 pub use welcome::{MobilePlatform, WelcomeFeature};
 

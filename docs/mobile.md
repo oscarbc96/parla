@@ -115,6 +115,11 @@ render and forward input: no URL building, token parsing, validation or retry.
   `Ok`; `read` of a missing entry is `None`. Secrets cross the boundary as
   bytes; the core zeroizes its copies, and `KeychainEntry`'s `Debug` redacts
   the secret.
+- `SignInService.options(provider_id)` lists the provider's sign-in options as
+  `SignInChoice(id, label)`, in the provider's order (the first is the default),
+  labelled in the core's current language (call it again after `set_locale`).
+  Pass an `id` to `start`. An unknown provider or a dead bridge gives an empty
+  list.
 - `SignInSession.form()` returns the option's fields, help, steps, warning,
   guide url and copy text in the core's current language; call it again after
   `set_locale`. `field_status(field_id, value)` gives a "looks right" line or
