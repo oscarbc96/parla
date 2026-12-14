@@ -305,6 +305,9 @@ pub enum PeopleEvent {
     ViewGroup(Arc<str>),
 }
 
+/// The groups matching a query, by `(members revision, query)`.
+type GroupRows = ((u64, String), Arc<[GroupEntry]>);
+
 #[derive(Clone, PartialEq, Eq)]
 struct RowsKey {
     query: String,
@@ -365,7 +368,7 @@ pub struct PeopleDirectory<S: PeopleSource + 'static> {
     groups: Option<(u64, Vec<GroupEntry>)>,
     /// The groups matching the query (at most [`MAX_GROUP_ROWS`]), by
     /// `(revision, query)`.
-    group_rows: Option<((u64, String), Arc<[GroupEntry]>)>,
+    group_rows: Option<GroupRows>,
     labels: Labels,
     times: TimeLines,
     /// `(people, workspace)` and the header count built for them.
@@ -556,7 +559,7 @@ impl<S: PeopleSource + 'static> PeopleDirectory<S> {
                     .people_state()
                     .user_groups
                     .values()
-                    .map(|g| GroupEntry::new(g, &l))
+                    .map(|g| GroupEntry::new(g, l))
                     .collect();
                 all.sort_by(|a, b| a.handle.cmp(&b.handle).then_with(|| a.id.cmp(&b.id)));
                 self.groups = Some((rev, all));

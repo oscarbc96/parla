@@ -15,7 +15,7 @@ use gpui::{
     App, Context, Entity, EventEmitter, FocusHandle, Focusable, IntoElement, KeyDownEvent, Render,
     SharedString, Subscription, UniformListScrollHandle, Window, div, prelude::*, uniform_list,
 };
-use i18n::{Localizer, Translate as _};
+use i18n::Localizer;
 use themes::ActiveTheme;
 use themes::metrics::{
     FONT_SIZE_2XL, FONT_SIZE_LG, FONT_SIZE_MD, FONT_SIZE_SM, FONT_WEIGHT_BOLD,
@@ -211,7 +211,7 @@ impl<S: GroupSource + 'static> GroupPanel<S> {
             return m.clone();
         }
         let l = i18n::Translate::localizer(cx);
-        let model = Arc::new(group_model(src.group_state(), &self.id, &l));
+        let model = Arc::new(group_model(src.group_state(), &self.id, l));
         self.builds += 1;
         self.built = Some((rev, model.clone()));
         model
