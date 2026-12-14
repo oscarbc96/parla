@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.0.15](https://github.com/oscarbc96/parla/compare/web-v0.0.14...web-v0.0.15) (2026-12-14)
+
+
+### Features
+
+* **web:** type to filter long selects such as fonts, languages and devices ([#610](https://github.com/oscarbc96/parla/issues/610)) ([ab71432](https://github.com/oscarbc96/parla/commit/ab714325dce77c35d3d7691a1bf1de4b66fc99f0))
+
 ## [0.0.14](https://github.com/oscarbc96/parla/compare/web-v0.0.13...web-v0.0.14) (2026-12-14)
 
 
