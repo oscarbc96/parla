@@ -168,6 +168,7 @@ pub enum Op {
     SetPinned,
     Bookmarks,
     AddBookmark,
+    EditBookmark,
     RemoveBookmark,
     Saved,
     SetSaved,
@@ -372,6 +373,12 @@ pub enum Call {
     },
     AddBookmark {
         conversation: ConversationId,
+        title: String,
+        link: String,
+    },
+    EditBookmark {
+        conversation: ConversationId,
+        id: BookmarkId,
         title: String,
         link: String,
     },
@@ -2599,6 +2606,41 @@ impl ChatProvider for FakeProvider {
             g.bookmarks.entry(c.clone()).or_default().push(b.clone());
             g.calls.push(Call::AddBookmark {
                 conversation: c,
+                title,
+                link,
+            });
+            b
+        })
+    }
+
+    fn edit_bookmark(
+        &self,
+        c: &ConversationId,
+        id: &BookmarkId,
+        title: &str,
+        link: &str,
+    ) -> BoxFuture<'_, Result<Bookmark, ProviderError>> {
+        let (c, id, title, link) = (c.clone(), id.clone(), title.to_owned(), link.to_owned());
+        self.m3(self.caps.bookmarks, Op::EditBookmark, move |g| {
+            let mut b = Bookmark {
+                id: id.clone(),
+                conversation: c.clone(),
+                title: Arc::from(title.as_str()),
+                link: Arc::from(link.as_str()),
+                emoji: None,
+            };
+            if let Some(x) = g
+                .bookmarks
+                .get_mut(&c)
+                .and_then(|v| v.iter_mut().find(|x| x.id == id))
+            {
+                x.title = b.title.clone();
+                x.link = b.link.clone();
+                b.emoji = x.emoji.clone();
+            }
+            g.calls.push(Call::EditBookmark {
+                conversation: c,
+                id,
                 title,
                 link,
             });

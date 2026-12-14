@@ -156,7 +156,7 @@ scenarios = ["channel_create*", "channel_browser*", "channel_edit", "channel_inv
 
 [[map]]
 glob = "crates/desktop/components/src/{pins_popover,bookmarks_bar}.rs"
-scenarios = ["pins_popover", "bookmarks_bar"]
+scenarios = ["pins_popover", "bookmarks_bar", "bookmarks_bar_editing"]
 
 [[map]]
 glob = "crates/desktop/components/src/audit_log.rs"

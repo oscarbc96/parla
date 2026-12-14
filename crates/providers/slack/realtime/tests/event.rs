@@ -442,6 +442,24 @@ fn bookmark_events_parse() {
 }
 
 #[test]
+fn captured_bookmark_events_parse() {
+    // The 2026-12-13 capture: `channel` (not `channel_id`), `bookmark_updated` for an edit.
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/bookmarks-web");
+    for name in [
+        "ws-0007-bookmark_added.json",
+        "ws-0012-bookmark_updated.json",
+        "ws-0016-bookmark_removed.json",
+    ] {
+        let v: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(dir.join(name)).unwrap()).unwrap();
+        match parse_frame(&v["data"]["json"].to_string()).unwrap() {
+            SlackEvent::BookmarksChanged { channel } => assert_eq!(channel, "C0000002", "{name}"),
+            other => panic!("{name}: {other:?}"),
+        }
+    }
+}
+
+#[test]
 fn saved_events_parse() {
     for n in ["saved_added", "saved_removed"] {
         assert!(

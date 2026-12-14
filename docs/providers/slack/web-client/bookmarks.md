@@ -61,6 +61,7 @@ Fixtures in `crates/providers/slack/realtime/tests/fixtures/bookmarks-web/`.
 | `bookmark_removed` | `bookmark`, `channel`, `ts`, `event_ts` | `ws-0016-bookmark_removed.json` |
 | `channel_updated` | `channel`, `updates.properties.tabs[]` and `tabz[]` (canvas, list tabs), `who_can_manage_tabs` | `ws-0005-channel_updated.json` |
 
-The frames carry metadata only (no title or link): a client refetches the bar
-(`bookmarks.list`, see [conversations](conversations.md)) or merges the REST answer.
+`bookmark_added` and `bookmark_updated` carry the bookmark's `title` and `link` (`ws-0007`,
+`ws-0012`), `bookmark_removed` only its id. Parla still refetches the bar
+(`bookmarks.list`, see [conversations](conversations.md)) rather than merging a frame.
 A bookmark add also sends `channel_updated` with the channel tab list.

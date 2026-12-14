@@ -885,7 +885,13 @@ impl Stage {
                 let bookmarks = c.bookmarks.as_ref().map(|_| {
                     let ss = session.clone();
                     let o = open.clone();
-                    cx.new(|cx| components::BookmarksBar::new(ss, o, cx))
+                    let bar = cx.new(|cx| components::BookmarksBar::new(ss, o, cx));
+                    if let Some(id) = c.editing_bookmark.clone() {
+                        bar.update(cx, |b, cx| {
+                            b.start_edit(id, cx);
+                        });
+                    }
+                    bar
                 });
                 (collection, pins, bookmarks)
             }

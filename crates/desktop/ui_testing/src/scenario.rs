@@ -167,6 +167,8 @@ pub struct Collections {
     /// Messages the lists show that the open conversation does not hold.
     pub held: Vec<Message>,
     pub show: CollectionsShow,
+    /// The bookmarks bar has its edit form open on this bookmark.
+    pub editing_bookmark: Option<domain::BookmarkId>,
     /// The message actions menu is open on this message.
     pub menu: Option<MessageTs>,
 }
@@ -4954,9 +4956,11 @@ fn collections(name: &'static str, show: CollectionsShow, menu: bool) -> Scenari
         }),
         held: vec![design, older],
         show,
+        editing_bookmark: (name == "bookmarks_bar_editing")
+            .then(|| domain::BookmarkId(Arc::from("B2"))),
         menu: menu.then(|| ts(&menu_at)),
     });
-    if show == CollectionsShow::Pins || name == "bookmarks_bar" {
+    if show == CollectionsShow::Pins || name.starts_with("bookmarks_bar") {
         s.chrome = Some(Chrome {
             me: false,
             icon: None,
@@ -6208,6 +6212,7 @@ pub fn all() -> Vec<Scenario> {
         collections("message_actions_menu", CollectionsShow::Nothing, true),
         collections("pins_popover", CollectionsShow::Pins, false),
         collections("bookmarks_bar", CollectionsShow::Nothing, false),
+        collections("bookmarks_bar_editing", CollectionsShow::Nothing, false),
         collections("later_view", CollectionsShow::Later, false),
         collections("threads_view", CollectionsShow::Threads, false),
         reminders_view("reminders_view", false),

@@ -33,8 +33,6 @@ workspace-picker-nothing-added = No s'ha pogut afegir cap espai de treball.
 
 # The label of an icon-only close button.
 close-label = Tanca
-# The label of an icon-only remove button.
-remove-label = Treu
 picker-hint-navigate = navegar
 picker-hint-select = obre
 picker-hint-close = tancar

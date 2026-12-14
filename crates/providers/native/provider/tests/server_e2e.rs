@@ -1394,6 +1394,13 @@ async fn bookmarks_are_added_listed_and_removed() {
     let list = bob.bookmarks(&general).await.unwrap();
     assert_eq!(list.len(), 1);
     assert_eq!(list[0].id, b.id);
+    let e = alice
+        .edit_bookmark(&general, &b.id, "Wiki", "https://example.org/wiki")
+        .await
+        .unwrap();
+    assert_eq!(e.id, b.id);
+    assert_eq!(&*e.title, "Wiki");
+    assert_eq!(&*e.link, "https://example.org/wiki");
     alice.remove_bookmark(&general, &b.id).await.unwrap();
     assert!(alice.bookmarks(&general).await.unwrap().is_empty());
 }

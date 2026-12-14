@@ -500,6 +500,38 @@ pub(crate) fn add_bookmark(
     }));
 }
 
+pub(crate) fn edit_bookmark(
+    state: &mut WorkspaceState,
+    conversation: ConversationId,
+    id: BookmarkId,
+    title: std::sync::Arc<str>,
+    link: std::sync::Arc<str>,
+    fx: &mut Vec<Effect>,
+) {
+    state
+        .collections
+        .bookmark
+        .entry(conversation.clone())
+        .or_default()
+        .begin();
+    if let Some(b) = state
+        .bookmarks
+        .get_mut(&conversation)
+        .and_then(|list| list.iter_mut().find(|b| b.id == id))
+        && (b.title != title || b.link != link)
+    {
+        b.title = title.clone();
+        b.link = link.clone();
+        fx.push(Effect::Changed(Changed::Bookmarks(conversation.clone())));
+    }
+    fx.push(Effect::Call(ProviderCall::EditBookmark {
+        conversation,
+        id,
+        title,
+        link,
+    }));
+}
+
 pub(crate) fn remove_bookmark(
     state: &mut WorkspaceState,
     conversation: ConversationId,
@@ -577,6 +609,28 @@ pub(crate) fn call_finished(
             }
             Err(_) => {}
         },
+        ProviderCall::EditBookmark { conversation, .. } => {
+            let st = settle_key(&mut state.collections.bookmark, conversation, err);
+            let mut stale = st.refetch;
+            if let Ok(CallOutput::Bookmark(b)) = result {
+                if state.collections.bookmark.contains_key(conversation) {
+                    // Newer writes are in flight: this answer may predate
+                    // them, so read the list again once they settle.
+                    stale = true;
+                } else {
+                    replace_bookmark(state, b.clone(), fx);
+                }
+            }
+            if stale && state.bookmarks.contains_key(conversation) {
+                state
+                    .collections
+                    .bookmarks_sync
+                    .entry(conversation.clone())
+                    .or_default()
+                    .stale = true;
+            }
+            pump_bookmarks(state, conversation, fx);
+        }
         ProviderCall::RemoveBookmark { conversation, .. } => {
             let st = settle_key(&mut state.collections.bookmark, conversation, err);
             if st.refetch && state.bookmarks.contains_key(conversation) {
@@ -590,6 +644,20 @@ pub(crate) fn call_finished(
             pump_bookmarks(state, conversation, fx);
         }
         _ => {}
+    }
+}
+
+/// Replace a held bookmark with the provider's copy; never adds one.
+fn replace_bookmark(state: &mut WorkspaceState, b: Bookmark, fx: &mut Vec<Effect>) {
+    let c = b.conversation.clone();
+    if let Some(x) = state
+        .bookmarks
+        .get_mut(&c)
+        .and_then(|list| list.iter_mut().find(|x| x.id == b.id))
+        && *x != b
+    {
+        *x = b;
+        fx.push(Effect::Changed(Changed::Bookmarks(c)));
     }
 }
 

@@ -115,6 +115,17 @@ async fn delete_scheduled_is_sent_once() {
 }
 
 #[tokio::test]
+async fn bookmarks_edit_is_sent_once() {
+    let s = failing("/api/bookmarks.edit").await;
+    assert!(
+        client(&s)
+            .bookmarks_edit("C1", "Bk1", "t", "https://example.com")
+            .await
+            .is_err()
+    );
+}
+
+#[tokio::test]
 async fn bookmarks_remove_is_sent_once() {
     let s = failing("/api/bookmarks.remove").await;
     assert!(client(&s).bookmarks_remove("C1", "Bk1").await.is_err());

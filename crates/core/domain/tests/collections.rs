@@ -838,3 +838,113 @@ fn referenced_copy_is_dropped_when_an_older_page_joins_the_window() {
     );
     assert!(s.referenced.is_empty(), "held by the window now");
 }
+
+fn edit_bookmark_input(id: &str, title: &str, link: &str) -> Input {
+    Input::EditBookmark {
+        conversation: cid("c1"),
+        id: BookmarkId(Arc::from(id)),
+        title: Arc::from(title),
+        link: Arc::from(link),
+    }
+}
+
+#[test]
+fn bookmark_edit_is_optimistic_and_the_answer_replaces_it() {
+    let mut s = state();
+    bookmarks_loaded(&mut s, &["b1", "b2"]);
+    let fx = reduce(
+        &mut s,
+        edit_bookmark_input("b1", "New", "https://example.com/new"),
+    );
+    assert!(has(&fx, Changed::Bookmarks(cid("c1"))));
+    let held = &s.bookmarks[&cid("c1")][0];
+    assert_eq!(&*held.title, "New");
+    assert_eq!(&*held.link, "https://example.com/new");
+    assert_eq!(&*s.bookmarks[&cid("c1")][1].title, "b2", "others untouched");
+    let call = calls(&fx).remove(0);
+    assert!(matches!(call, ProviderCall::EditBookmark { .. }));
+    // A snapshot read while the edit is in flight is dropped.
+    bookmarks_loaded(&mut s, &["b1", "b2"]);
+    assert_eq!(&*s.bookmarks[&cid("c1")][0].title, "New");
+    // The provider's answer replaces the entry.
+    let mut answer = bookmark("b1");
+    answer.title = Arc::from("Server");
+    answer.link = Arc::from("https://example.com/new");
+    let fx = reduce(
+        &mut s,
+        Input::CallFinished {
+            call,
+            result: Ok(CallOutput::Bookmark(answer)),
+        },
+    );
+    assert!(has(&fx, Changed::Bookmarks(cid("c1"))));
+    assert_eq!(&*s.bookmarks[&cid("c1")][0].title, "Server");
+}
+
+#[test]
+fn bookmark_edit_failure_rereads_the_list() {
+    let mut s = state();
+    bookmarks_loaded(&mut s, &["b1"]);
+    let fx = reduce(
+        &mut s,
+        edit_bookmark_input("b1", "New", "https://example.com/new"),
+    );
+    let call = calls(&fx).remove(0);
+    let fx = finish(&mut s, call, false);
+    assert!(matches!(&loads(&fx)[..], [Load::Bookmarks(_)]));
+}
+
+#[test]
+fn bookmark_edit_answer_does_not_resurrect_a_removed_bookmark() {
+    let mut s = state();
+    bookmarks_loaded(&mut s, &["b1", "b2"]);
+    let fx = reduce(
+        &mut s,
+        edit_bookmark_input("b1", "New", "https://example.com/new"),
+    );
+    let edit = calls(&fx).remove(0);
+    reduce(
+        &mut s,
+        Input::RemoveBookmark {
+            conversation: cid("c1"),
+            id: BookmarkId(Arc::from("b1")),
+        },
+    );
+    let mut answer = bookmark("b1");
+    answer.title = Arc::from("Server");
+    reduce(
+        &mut s,
+        Input::CallFinished {
+            call: edit,
+            result: Ok(CallOutput::Bookmark(answer)),
+        },
+    );
+    let ids: Vec<_> = s.bookmarks[&cid("c1")].iter().map(|b| &*b.id.0).collect();
+    assert_eq!(ids, ["b2"]);
+}
+
+#[test]
+fn older_bookmark_edit_answer_does_not_overwrite_a_newer_edit() {
+    let mut s = state();
+    bookmarks_loaded(&mut s, &["b1"]);
+    let first = calls(&reduce(
+        &mut s,
+        edit_bookmark_input("b1", "One", "https://example.com/1"),
+    ))
+    .remove(0);
+    reduce(
+        &mut s,
+        edit_bookmark_input("b1", "Two", "https://example.com/2"),
+    );
+    let mut answer = bookmark("b1");
+    answer.title = Arc::from("One");
+    answer.link = Arc::from("https://example.com/1");
+    reduce(
+        &mut s,
+        Input::CallFinished {
+            call: first,
+            result: Ok(CallOutput::Bookmark(answer)),
+        },
+    );
+    assert_eq!(&*s.bookmarks[&cid("c1")][0].title, "Two");
+}

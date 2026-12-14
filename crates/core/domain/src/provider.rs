@@ -379,6 +379,15 @@ pub trait ChatProvider: Send + Sync + 'static {
     ) -> BoxFuture<'_, Result<Bookmark, ProviderError>> {
         unsupported()
     }
+    fn edit_bookmark(
+        &self,
+        _c: &ConversationId,
+        _id: &BookmarkId,
+        _title: &str,
+        _link: &str,
+    ) -> BoxFuture<'_, Result<Bookmark, ProviderError>> {
+        unsupported()
+    }
     fn remove_bookmark(
         &self,
         _c: &ConversationId,

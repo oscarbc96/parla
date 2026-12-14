@@ -1,5 +1,6 @@
 //! Pins, bookmarks, saved items, the Threads inbox and single-message fetch
-//! (synthetic fixtures; the endpoints are unverified, see
+//! (bookmarks follow the 2026-12-13 capture, docs/providers/slack/web-client/bookmarks.md;
+//! the rest are synthetic fixtures, the endpoints unverified, see
 //! docs/providers/slack/web-client/messages.md).
 
 use std::time::Duration;
@@ -96,12 +97,23 @@ async fn pin_errors_keep_their_code() {
     }
 }
 
+/// The response body of a captured exchange (fixtures/bookmarks-web).
+fn captured(name: &str) -> String {
+    let v: serde_json::Value = serde_json::from_str(&fixture("bookmarks-web", name)).unwrap();
+    v["response"]["body"]["json"].to_string()
+}
+
 #[tokio::test]
-async fn bookmarks_list_add_remove() {
+async fn bookmarks_list_add_edit_remove() {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
         .and(path("/api/bookmarks.list"))
-        .and(|r: &Request| has(r, "channel_id", "C0000001"))
+        .and(|r: &Request| {
+            has(r, "channel", "C0000001")
+                && has(r, "include_folders", "true")
+                && has(r, "include_legacy_workflows", "true")
+                && has(r, "_x_reason", "bookmarks-store/conditional-fetching")
+        })
         .respond_with(json(fixture("bookmarks", "list.json")))
         .expect(1)
         .mount(&server)
@@ -109,37 +121,89 @@ async fn bookmarks_list_add_remove() {
     Mock::given(method("POST"))
         .and(path("/api/bookmarks.add"))
         .and(|r: &Request| {
-            has(r, "channel_id", "C0000001")
-                && has(r, "title", "Design doc")
-                && has(r, "link", "https://example.com/design")
+            has(r, "channel", "C0000002")
+                && has(r, "title", "lorem ipsum")
+                && has(r, "link", "https://example.com")
                 && has(r, "type", "link")
+                && has(r, "_x_reason", "bookmarks-add-api")
         })
-        .respond_with(json(fixture("bookmarks", "add.json")))
+        .respond_with(json(captured("0006-bookmarks.add.json")))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api/bookmarks.edit"))
+        .and(|r: &Request| {
+            has(r, "channel", "C0000002")
+                && has(r, "bookmark", "Bk0CS8R5RAMA")
+                && has(r, "title", "lorem ipsum")
+                && has(r, "link", "https://example.com")
+                && has(r, "_x_reason", "bookmarks-edit-api")
+        })
+        .respond_with(json(captured("0008-bookmarks.edit.json")))
         .expect(1)
         .mount(&server)
         .await;
     Mock::given(method("POST"))
         .and(path("/api/bookmarks.remove"))
-        .and(|r: &Request| has(r, "channel_id", "C0000001") && has(r, "bookmark_id", "Bk0000003"))
-        .respond_with(json(fixture("bookmarks", "ok.json")))
+        .and(|r: &Request| {
+            has(r, "channel", "C0000002")
+                && has(r, "bookmark", "Bk0CS8R5RAMA")
+                && has(r, "_x_reason", "bookmarks-remove-api")
+        })
+        .respond_with(json(captured("0009-bookmarks.remove.json")))
         .expect(1)
         .mount(&server)
         .await;
     let c = client(&server);
     let list = c.bookmarks_list("C0000001").await.unwrap();
-    assert_eq!(list.len(), 2, "an entry without an id is skipped");
-    assert_eq!(list[0].id, "Bk0000001");
+    let ids: Vec<_> = list.iter().map(|b| b.id.as_str()).collect();
+    assert_eq!(
+        ids,
+        ["Bk0000001", "Bk0000002", "Bk0000011", "Bk0000013"],
+        "links only (also inside a folder, and untyped); folders, canvases and no id skipped"
+    );
     assert_eq!(list[0].title, "Runbook");
     assert_eq!(list[0].link, "https://example.com/runbook");
     assert_eq!(list[0].emoji.as_deref(), Some(":book:"));
     assert_eq!(list[1].emoji, None);
     let b = c
-        .bookmarks_add("C0000001", "Design doc", "https://example.com/design")
+        .bookmarks_add("C0000002", "lorem ipsum", "https://example.com")
         .await
         .unwrap();
-    assert_eq!(b.id, "Bk0000003");
-    assert_eq!(b.channel, "C0000001");
-    c.bookmarks_remove("C0000001", "Bk0000003").await.unwrap();
+    assert_eq!(b.id, "Bk0CS8R5RAMA");
+    assert_eq!(b.channel, "C0000002");
+    let e = c
+        .bookmarks_edit(
+            "C0000002",
+            "Bk0CS8R5RAMA",
+            "lorem ipsum",
+            "https://example.com",
+        )
+        .await
+        .unwrap();
+    assert_eq!(e.id, "Bk0CS8R5RAMA");
+    assert_eq!(e.title, "lorem ipsum");
+    c.bookmarks_remove("C0000002", "Bk0CS8R5RAMA")
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn bookmark_edit_without_bookmark_is_an_error() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/bookmarks.edit"))
+        .respond_with(json(fixture("bookmarks", "add_no_bookmark.json")))
+        .mount(&server)
+        .await;
+    match client(&server)
+        .bookmarks_edit("C0000001", "Bk1", "x", "https://example.com")
+        .await
+    {
+        Err(ApiError::Slack { error, .. }) => assert_eq!(error, "no_bookmark_in_response"),
+        other => panic!("{other:?}"),
+    }
 }
 
 #[tokio::test]

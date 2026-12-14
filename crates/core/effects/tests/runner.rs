@@ -678,6 +678,20 @@ fn every_call_reaches_the_provider_as_that_call() {
             },
         ),
         (
+            ProviderCall::EditBookmark {
+                conversation: cid("c1"),
+                id: domain::BookmarkId("b1".into()),
+                title: "t2".into(),
+                link: "https://example.test/2".into(),
+            },
+            Call::EditBookmark {
+                conversation: cid("c1"),
+                id: domain::BookmarkId("b1".into()),
+                title: "t2".into(),
+                link: "https://example.test/2".into(),
+            },
+        ),
+        (
             ProviderCall::RemoveBookmark {
                 conversation: cid("c1"),
                 id: domain::BookmarkId("b1".into()),

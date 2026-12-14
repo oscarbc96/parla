@@ -477,12 +477,14 @@ impl SlackProvider {
             reminders: true,
             reminder_snooze: true,
             message_reminders: true,
-            // `bookmarks` and `saved` stay off until a capture confirms the routes
+            // `saved` stays off until a capture confirms the routes
             // (docs/providers/slack/web-client/messages.md).
             // Recorded live on 2026-12-13 (threads.md).
             thread_inbox: true,
             // Recorded live on 2026-12-13 (pins.md).
             pins: true,
+            // Channel bookmarks: recorded live on 2026-12-13 (bookmarks.md).
+            bookmarks: true,
             member_lookup: true,
             // Seen in the 2026-11-24 web-client capture (conversations.md "Channel admin").
             channel_admin: true,
@@ -1598,6 +1600,25 @@ impl ChatProvider for SlackProvider {
                 .sh
                 .client
                 .bookmarks_add(&c.0, &title, &link)
+                .await
+                .or_fail(&self.sh)?;
+            Ok(map_bookmark(b))
+        })
+    }
+
+    fn edit_bookmark(
+        &self,
+        c: &ConversationId,
+        id: &BookmarkId,
+        title: &str,
+        link: &str,
+    ) -> BoxFuture<'_, Result<Bookmark, ProviderError>> {
+        let (c, id, title, link) = (c.clone(), id.clone(), title.to_string(), link.to_string());
+        Box::pin(async move {
+            let b = self
+                .sh
+                .client
+                .bookmarks_edit(&c.0, &id.0, &title, &link)
                 .await
                 .or_fail(&self.sh)?;
             Ok(map_bookmark(b))

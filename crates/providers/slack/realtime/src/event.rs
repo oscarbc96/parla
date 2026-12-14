@@ -98,8 +98,10 @@ pub enum SlackEvent {
         channel: String,
         ts: String,
     },
-    /// `bookmark_added`, `bookmark_changed` and `bookmark_removed`; the added and removed
-    /// frames were captured on 2026-12-13 alongside pins.
+    /// `bookmark_added`, `bookmark_updated` and `bookmark_removed` (captured 2026-12-13;
+    /// `bookmark_added` and `bookmark_updated` carry `title` and `link`, but a client
+    /// still reads the bar again). `bookmark_changed`
+    /// is also accepted.
     BookmarksChanged {
         channel: String,
     },
@@ -412,13 +414,10 @@ pub fn parse_frame(text: &str) -> Result<SlackEvent, FrameError> {
             }
             None => unknown()?,
         },
-        "bookmark_added" | "bookmark_changed" | "bookmark_removed" => {
-            // The capture carries `channel`; synthetic frames use `channel_id`.
+        "bookmark_added" | "bookmark_updated" | "bookmark_changed" | "bookmark_removed" => {
             SlackEvent::BookmarksChanged {
-                channel: match str_of(&v, kind, "channel_id") {
-                    Ok(c) => c,
-                    Err(_) => channel_of(&v, kind)?,
-                },
+                // The capture carries `channel`; the older synthetic frames `channel_id`.
+                channel: str_of(&v, kind, "channel").or_else(|_| str_of(&v, kind, "channel_id"))?,
             }
         }
         "saved_added" | "saved_updated" | "saved_deleted" => SlackEvent::SavedItemChanged,
