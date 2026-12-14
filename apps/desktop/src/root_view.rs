@@ -684,6 +684,27 @@ pub struct RootView {
     _plugin_ui_sub: Option<Subscription>,
 }
 
+/// Registers the navigation actions that need no window or focus
+/// (`PrevUnread`, `NextConversation`, `PrevConversation`) once for the app,
+/// so the root view's render does not pay a listener for each per frame.
+pub fn register_actions(cx: &mut gpui::App) {
+    fn root(cx: &mut gpui::App, f: impl FnOnce(&mut RootView, &mut Context<RootView>) + 'static) {
+        // The key window; with none active (headless tests) the first main window.
+        let root = cx
+            .active_window()
+            .and_then(|w| w.downcast::<RootView>())
+            .or_else(|| cx.windows().iter().find_map(|w| w.downcast::<RootView>()));
+        if let Some(root) = root {
+            cx.defer(move |cx| {
+                let _ = root.update(cx, |this, _, cx| f(this, cx));
+            });
+        }
+    }
+    cx.on_action(|_: &PrevUnread, cx| root(cx, |this, cx| this.prev_unread(cx)));
+    cx.on_action(|_: &NextConversation, cx| root(cx, |this, cx| this.step_conversation(true, cx)));
+    cx.on_action(|_: &PrevConversation, cx| root(cx, |this, cx| this.step_conversation(false, cx)));
+}
+
 impl RootView {
     /// Starts every registered account; the last active one is shown. Test
     /// helper: the app creates its workspaces first and calls
@@ -2547,7 +2568,7 @@ impl RootView {
     }
 
     /// `sidebar::PrevUnread` from anywhere in the window: opens the previous unread conversation.
-    fn prev_unread(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn prev_unread(&mut self, cx: &mut Context<Self>) {
         let Some(r) = &self.ready else { return };
         let prev = {
             let s = r.session.read(cx);
@@ -2560,7 +2581,7 @@ impl RootView {
 
     /// `sidebar::NextConversation` / `PrevConversation` from anywhere in the
     /// window: opens the neighbour in sidebar order.
-    fn step_conversation(&mut self, forward: bool, cx: &mut Context<Self>) {
+    pub(crate) fn step_conversation(&mut self, forward: bool, cx: &mut Context<Self>) {
         let Some(r) = &self.ready else { return };
         let target = {
             let s = r.session.read(cx);
@@ -6742,13 +6763,6 @@ impl Render for RootView {
                 this.switch_workspace(k, cx)
             }))
             .on_action(cx.listener(|this, _: &NextUnread, _, cx| this.next_unread(cx)))
-            .on_action(cx.listener(|this, _: &PrevUnread, _, cx| this.prev_unread(cx)))
-            .on_action(
-                cx.listener(|this, _: &NextConversation, _, cx| this.step_conversation(true, cx)),
-            )
-            .on_action(
-                cx.listener(|this, _: &PrevConversation, _, cx| this.step_conversation(false, cx)),
-            )
             .on_action(cx.listener(|this, _: &MarkConversationRead, window, cx| {
                 if !this.mark_shown_read(window, cx) {
                     cx.propagate();

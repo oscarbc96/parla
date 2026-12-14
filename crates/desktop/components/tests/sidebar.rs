@@ -5,9 +5,8 @@ use std::sync::Arc;
 use std::collections::HashSet;
 
 use components::{
-    MemberIndex, NextConversation, NextUnread, Open, PrevConversation, PrevUnread, SelectNext,
-    SelectPrev, Sidebar, SidebarRow, SidebarSource, adjacent_conversation, build_rows,
-    build_rows_pinned, next_unread, prev_unread,
+    MemberIndex, NextUnread, Open, SelectNext, SelectPrev, Sidebar, SidebarRow, SidebarSource,
+    adjacent_conversation, build_rows, build_rows_pinned, next_unread, prev_unread,
 };
 use domain::{
     Conversation, ConversationId, ConversationKind, Member, MessageTs, ProviderExt, UserId,
@@ -486,48 +485,6 @@ fn adjacent_conversation_is_none_without_another_one() {
     assert_eq!(adjacent_conversation(&rows, Some(&id("C1")), true), None);
     assert_eq!(adjacent_conversation(&rows, Some(&id("C1")), false), None);
     assert_eq!(adjacent_conversation(&[], None, true), None);
-}
-
-fn dispatch_with_selected<A: gpui::Action + Clone>(
-    cx: &mut TestAppContext,
-    selected: &str,
-    actions: &[A],
-) -> Vec<ConversationId> {
-    let (src, view, vcx) = setup(cx, 3);
-    let mut s = state(vec![
-        unread(conv("C1", ConversationKind::Channel, "a"), 0, "1.000001"),
-        conv("C2", ConversationKind::Channel, "b"),
-        unread(conv("C3", ConversationKind::Channel, "c"), 0, "3.000001"),
-    ]);
-    s.conversations.remove(&ConversationId(Arc::from("C00000")));
-    let sel = ConversationId(Arc::from(selected));
-    src.update(vcx, |src, cx| {
-        src.rows = rows_for(&s, Some(&sel));
-        cx.notify();
-    });
-    vcx.update(|w, cx| w.focus(&view.read(cx).focus_handle(cx), cx));
-    for a in actions {
-        vcx.dispatch_action(a.clone());
-    }
-    src.read_with(vcx, |s, _| s.opened.clone())
-}
-
-#[gpui::test]
-fn prev_unread_action_wraps(cx: &mut TestAppContext) {
-    let opened = dispatch_with_selected(cx, "C1", &[PrevUnread]);
-    assert_eq!(opened, vec![ConversationId(Arc::from("C3"))]);
-}
-
-#[gpui::test]
-fn conversation_actions_open_the_neighbours(cx: &mut TestAppContext) {
-    let opened = dispatch_with_selected(cx, "C2", &[NextConversation]);
-    assert_eq!(opened, vec![ConversationId(Arc::from("C3"))]);
-}
-
-#[gpui::test]
-fn prev_conversation_action_opens_the_one_above(cx: &mut TestAppContext) {
-    let opened = dispatch_with_selected(cx, "C2", &[PrevConversation]);
-    assert_eq!(opened, vec![ConversationId(Arc::from("C1"))]);
 }
 
 #[test]

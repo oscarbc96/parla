@@ -1786,40 +1786,17 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
         self.step(false, cx);
     }
 
-    fn open_target(&mut self, target: Option<ConversationId>, cx: &mut Context<Self>) {
-        if let Some(id) = target {
+    fn next_unread(&mut self, _: &NextUnread, _: &mut Window, cx: &mut Context<Self>) {
+        let selected = self.rows.iter().find_map(|r| match r {
+            SidebarRow::Conversation { id, selected, .. } if *selected => Some(id.clone()),
+            _ => None,
+        });
+        if let Some(id) = next_unread(&self.rows, selected.as_ref()) {
             self.cursor = Some(id.clone());
             self.cursor_section = None;
             self.cursor_row = None;
             self.session.update(cx, |s, cx| s.open(id, cx));
         }
-    }
-
-    fn selected_id(&self) -> Option<ConversationId> {
-        self.rows.iter().find_map(|r| match r {
-            SidebarRow::Conversation { id, selected, .. } if *selected => Some(id.clone()),
-            _ => None,
-        })
-    }
-
-    fn next_unread(&mut self, _: &NextUnread, _: &mut Window, cx: &mut Context<Self>) {
-        let target = next_unread(&self.rows, self.selected_id().as_ref());
-        self.open_target(target, cx);
-    }
-
-    fn prev_unread(&mut self, _: &PrevUnread, _: &mut Window, cx: &mut Context<Self>) {
-        let target = prev_unread(&self.rows, self.selected_id().as_ref());
-        self.open_target(target, cx);
-    }
-
-    fn next_conversation(&mut self, _: &NextConversation, _: &mut Window, cx: &mut Context<Self>) {
-        let target = adjacent_conversation(&self.rows, self.selected_id().as_ref(), true);
-        self.open_target(target, cx);
-    }
-
-    fn prev_conversation(&mut self, _: &PrevConversation, _: &mut Window, cx: &mut Context<Self>) {
-        let target = adjacent_conversation(&self.rows, self.selected_id().as_ref(), false);
-        self.open_target(target, cx);
     }
 
     fn open(&mut self, _: &Open, window: &mut Window, cx: &mut Context<Self>) {
@@ -2917,9 +2894,6 @@ impl<S: SidebarSource + 'static> Render for Sidebar<S> {
             .on_action(cx.listener(Self::select_next))
             .on_action(cx.listener(Self::select_prev))
             .on_action(cx.listener(Self::next_unread))
-            .on_action(cx.listener(Self::prev_unread))
-            .on_action(cx.listener(Self::next_conversation))
-            .on_action(cx.listener(Self::prev_conversation))
             .on_action(cx.listener(Self::open))
             .size_full()
             .bg(tokens.sidebar_background)
