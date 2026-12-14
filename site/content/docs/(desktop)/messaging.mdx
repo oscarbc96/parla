@@ -425,11 +425,18 @@ focus returns to the search field.
 Filters work as words in the field:
 
 - `in:#channel` and `from:@name`.
-- `before:` and `after:` with a date such as `2026-11-01`.
+- `to:@name` finds messages sent to that person in a direct conversation (not
+  the ones they wrote); `with:@name` finds every message in your direct
+  conversation with them. Use `me` for yourself.
+- `before:` and `after:` with a date such as `2026-11-01`, `on:` for one day
+  (`on:2026-11-01`) and `during:` for one month (`during:2026-11`).
 - `has:file`, `has:link`, `has:reaction` or `has:pin`.
+- `is:thread` finds thread starters that have replies, and the replies.
+- A word starting with `-` leaves out messages that contain it: `-staging`, or
+  `-"rolled back"` for a phrase.
 
-The buttons under the field add `in:`, `from:`, `before:` or `has:` for you to
-complete. A filter the field already holds shows its value on its button; click
+The buttons under the field add `in:`, `from:`, `before:` (end date), `after:`
+(start date) or `has:` for you to complete. A filter the field already holds shows its value on its button; click
 it to remove the filter. The **x** in the field clears it. The count above the
 results says how many came from the server and how many from this device.
 
@@ -439,6 +446,12 @@ order. A newest or oldest sort mixes the device's and the server's results by
 time. The server returns its results newest first; when it has more to give and
 cannot apply the order you chose, the panel says **Sorted within loaded
 results**: only what has loaded so far is in that order.
+
+While the field is empty, the panel lists your recent searches (the last ten
+you opened a result with, newest first) instead of the hint. Click one, or
+select it with the arrow keys and press Enter, to run it again. **Clear** at
+the end of the heading forgets them. They are kept on this device for each
+workspace.
 
 Use the arrow keys to move through results and Enter to open one. A message
 opens its conversation scrolled to it. A person opens their profile. Escape

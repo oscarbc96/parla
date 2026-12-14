@@ -41,8 +41,11 @@ fn free_text(text: &str) -> String {
     loop {
         rest = rest.trim_start();
         let Some(c) = rest.chars().next() else { break };
-        if c == '"' {
-            let end = rest[1..].find('"').map_or(rest.len(), |i| i + 2);
+        // `"phrase"` or `-"phrase"` (an excluded phrase) stays one token.
+        let neg = usize::from(rest.starts_with("-\""));
+        if c == '"' || neg == 1 {
+            let at = neg + 1;
+            let end = rest[at..].find('"').map_or(rest.len(), |i| at + i + 1);
             out.push(rest[..end].to_string());
             rest = &rest[end..];
         } else {
@@ -85,6 +88,17 @@ pub fn to_query(
             Some(n) if safe(&n) => parts.push(format!("from:@{n}")),
             _ => parts.push(format!("from:<@{}>", u.0)),
         }
+    }
+    for (key, people) in [("to", &q.to), ("with", &q.with)] {
+        for u in people {
+            match user_name(u) {
+                Some(n) if safe(&n) => parts.push(format!("{key}:@{n}")),
+                _ => parts.push(format!("{key}:<@{}>", u.0)),
+            }
+        }
+    }
+    if q.is_thread {
+        parts.push("is:thread".into());
     }
     if let Some(d) = q.before {
         parts.push(format!("before:{d}"));

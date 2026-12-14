@@ -244,3 +244,23 @@ async fn provider_maps_hits_with_remote_source() {
     assert_eq!(c[0].kind, ConversationKind::Channel);
     assert_eq!(c[1].kind, ConversationKind::PrivateChannel);
 }
+
+#[test]
+fn query_has_thread_to_with_and_negation() {
+    let q = SearchQuery {
+        text: Arc::from("deploy -staging -\"rolled back\""),
+        to: vec![uid("U1"), uid("U9")],
+        with: vec![uid("U2")],
+        is_thread: true,
+        ..SearchQuery::default()
+    };
+    assert_eq!(
+        to_query(&q, &names, &people),
+        "deploy -staging -\"rolled back\" to:@ana to:<@U9> with:<@U2> is:thread"
+    );
+    let q = SearchQuery {
+        text: Arc::from("-\"x y\" z"),
+        ..SearchQuery::default()
+    };
+    assert_eq!(to_query(&q, &names, &people), "-\"x y\" z");
+}

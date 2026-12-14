@@ -86,6 +86,8 @@ pub fn files_page(messages: Vec<Message>, limit: usize) -> domain::Page<domain::
 
 /// Recent emoji kept per workspace.
 pub const RECENT_EMOJI_CAP: usize = 36;
+/// Recent searches kept per workspace.
+pub const RECENT_SEARCH_CAP: usize = 10;
 
 /// Unix seconds at 00:00:00 UTC on `d`. Local search treats `before:` and
 /// `after:` as whole UTC days (both exclusive).
@@ -273,10 +275,33 @@ pub trait Store: Send + Sync + 'static {
         e: EmojiRef,
         at_ms: i64,
     ) -> BoxFuture<'_, Result<(), StoreError>>;
+    /// Recent search queries, most recent first.
+    fn recent_searches(
+        &self,
+        ws: &WorkspaceKey,
+        limit: usize,
+    ) -> BoxFuture<'_, Result<Vec<Arc<str>>, StoreError>>;
+    /// Records a search at `at_ms`, deduplicated by its trimmed text (a reuse
+    /// moves it to the top); keeps the newest [`RECENT_SEARCH_CAP`]. A blank
+    /// query is ignored.
+    fn search_used(
+        &self,
+        ws: &WorkspaceKey,
+        query: Arc<str>,
+        at_ms: i64,
+    ) -> BoxFuture<'_, Result<(), StoreError>>;
+    /// Forgets every recent search of the workspace.
+    fn clear_recent_searches(&self, ws: &WorkspaceKey) -> BoxFuture<'_, Result<(), StoreError>>;
     /// Text (when non-empty) plus the query's filters, applied locally.
     /// Dates are exclusive whole UTC days; `Has::File` and `Has::Reaction`
-    /// are honoured, `Link` and `Pin` are not stored and are ignored. Every
-    /// hit carries its message, so a search is one read.
+    /// are honoured, `Link` and `Pin` are not stored and are ignored.
+    /// `is_thread` keeps thread roots with replies and replies;
+    /// `exclude_authors` drops those authors' messages (authorless ones
+    /// stay); a text word starting with `-` (`-deploy`, `-"rolled back"`)
+    /// drops messages containing it, and with only such words every other
+    /// message matches. `with` and `to` are not read here: the caller lowers
+    /// them to `conversations` (`domain::local_query`). Every hit carries
+    /// its message, so a search is one read.
     fn search_filtered(
         &self,
         ws: &WorkspaceKey,

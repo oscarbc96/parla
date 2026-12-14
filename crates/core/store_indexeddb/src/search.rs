@@ -10,6 +10,8 @@ struct Term {
     text: String,
     prefix: bool,
     phrase: bool,
+    /// A leading `-` before an alphanumeric or a quote: exclude.
+    negated: bool,
 }
 
 fn parse(user: &str) -> Vec<Term> {
@@ -18,7 +20,22 @@ fn parse(user: &str) -> Vec<Term> {
     while let Some(&c) = chars.peek() {
         if c.is_whitespace() {
             chars.next();
-        } else if c == '"' {
+            continue;
+        }
+        let mut negated = false;
+        if c == '-' {
+            let mut ahead = chars.clone();
+            ahead.next();
+            if ahead
+                .peek()
+                .is_some_and(|n| n.is_alphanumeric() || *n == '"')
+            {
+                chars.next();
+                negated = true;
+            }
+        }
+        let c = chars.peek().copied().unwrap_or(' ');
+        if c == '"' {
             chars.next();
             let mut s = String::new();
             for c in chars.by_ref() {
@@ -32,6 +49,7 @@ fn parse(user: &str) -> Vec<Term> {
                     text: s,
                     prefix: false,
                     phrase: true,
+                    negated,
                 });
             }
         } else {
@@ -52,6 +70,7 @@ fn parse(user: &str) -> Vec<Term> {
                     text: s,
                     prefix,
                     phrase: false,
+                    negated,
                 });
             }
         }
@@ -102,6 +121,7 @@ impl Matcher {
     pub fn new(user: &str) -> Option<Self> {
         let terms: Vec<(Vec<String>, bool)> = parse(user)
             .into_iter()
+            .filter(|t| !t.negated)
             .filter_map(|t| {
                 let toks: Vec<String> = tokens(&t.text).collect();
                 (!toks.is_empty()).then_some((toks, t.prefix && !t.phrase))
@@ -159,6 +179,37 @@ impl Matcher {
             .unwrap_or(0);
         let start = at.saturating_sub(WORDS / 2);
         Arc::from(words[start..(start + WORDS).min(words.len())].join(" "))
+    }
+}
+
+/// The negated terms of a query (`-word`, `-"a phrase"`): a row containing
+/// any of them is left out.
+pub struct Exclusions {
+    terms: Vec<(Vec<String>, bool)>,
+}
+
+impl Exclusions {
+    pub fn new(user: &str) -> Self {
+        let terms = parse(user)
+            .into_iter()
+            .filter(|t| t.negated)
+            .filter_map(|t| {
+                let toks: Vec<String> = tokens(&t.text).collect();
+                (!toks.is_empty()).then_some((toks, t.prefix && !t.phrase))
+            })
+            .collect();
+        Self { terms }
+    }
+
+    /// Whether `plain` contains one of the negated terms.
+    pub fn hits(&self, plain: &str) -> bool {
+        if self.terms.is_empty() {
+            return false;
+        }
+        let hay: Vec<String> = tokens(plain).collect();
+        self.terms
+            .iter()
+            .any(|(toks, prefix)| occurrences(&hay, toks, *prefix) > 0)
     }
 }
 

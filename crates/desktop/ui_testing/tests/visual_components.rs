@@ -675,6 +675,7 @@ plain_tests!(
     files_upload_progress,
     files_upload_failed,
     search_results,
+    search_recent,
     search_offline,
     search_preview,
     search_sort_menu,

@@ -13,6 +13,8 @@ struct Term {
     text: String,
     prefix: bool,
     phrase: bool,
+    /// A leading `-` (before an alphanumeric or a quote): exclude.
+    negated: bool,
 }
 
 fn parse(user: &str) -> Vec<Term> {
@@ -21,7 +23,22 @@ fn parse(user: &str) -> Vec<Term> {
     while let Some(&c) = chars.peek() {
         if c.is_whitespace() {
             chars.next();
-        } else if c == '"' {
+            continue;
+        }
+        let mut negated = false;
+        if c == '-' {
+            let mut ahead = chars.clone();
+            ahead.next();
+            if ahead
+                .peek()
+                .is_some_and(|n| n.is_alphanumeric() || *n == '"')
+            {
+                chars.next();
+                negated = true;
+            }
+        }
+        let c = chars.peek().copied().unwrap_or(' ');
+        if c == '"' {
             chars.next();
             let mut s = String::new();
             for c in chars.by_ref() {
@@ -35,6 +52,7 @@ fn parse(user: &str) -> Vec<Term> {
                     text: s,
                     prefix: false,
                     phrase: true,
+                    negated,
                 });
             }
         } else {
@@ -55,6 +73,7 @@ fn parse(user: &str) -> Vec<Term> {
                     text: s,
                     prefix,
                     phrase: false,
+                    negated,
                 });
             }
         }
@@ -62,26 +81,41 @@ fn parse(user: &str) -> Vec<Term> {
     out
 }
 
+fn quoted(t: &Term) -> String {
+    let q = t.text.replace('"', "\"\"");
+    if t.prefix {
+        format!("\"{q}\"*")
+    } else {
+        format!("\"{q}\"")
+    }
+}
+
+/// The positive terms ANDed and the negated terms ORed, each a safe FTS5
+/// query; either is `None` when the input has none.
+fn fts_parts(user: &str) -> (Option<String>, Option<String>) {
+    let terms = parse(user);
+    let join = |neg: bool, sep: &str| {
+        let parts: Vec<String> = terms
+            .iter()
+            .filter(|t| t.negated == neg)
+            .map(quoted)
+            .collect();
+        (!parts.is_empty()).then(|| parts.join(sep))
+    };
+    (join(false, " "), join(true, " OR "))
+}
+
 /// Turns user input into a safe FTS5 query: every term is a quoted string
 /// (`"` doubled), a trailing `*` keeps prefix search, a quoted phrase stays
-/// one phrase. `None` when there is nothing to search for.
+/// one phrase, a `-` term is appended with `NOT`. `None` when there is no
+/// positive term to search for.
 pub fn fts_query(user: &str) -> Option<String> {
-    let terms = parse(user);
-    if terms.is_empty() {
-        return None;
-    }
-    let parts: Vec<String> = terms
-        .iter()
-        .map(|t| {
-            let q = t.text.replace('"', "\"\"");
-            if t.prefix {
-                format!("\"{q}\"*")
-            } else {
-                format!("\"{q}\"")
-            }
-        })
-        .collect();
-    Some(parts.join(" "))
+    let (pos, neg) = fts_parts(user);
+    let pos = pos?;
+    Some(match neg {
+        Some(n) => format!("{pos} NOT ({n})"),
+        None => pos,
+    })
 }
 
 /// Lowercased, accent-folded alphanumeric runs of `s`: the same split the FTS index
@@ -103,6 +137,7 @@ pub(crate) struct Target {
 pub(crate) fn targets(user: &str) -> Vec<Target> {
     parse(user)
         .into_iter()
+        .filter(|t| !t.negated)
         .filter_map(|t| {
             let mut toks = tokens(&t.text);
             let text = toks.next()?;
@@ -144,6 +179,7 @@ const PLAIN_COL: usize = 6;
 /// the query-plan test.
 pub(crate) fn filtered_sql(q: &SearchQuery, limit: usize) -> (String, Vec<Value>) {
     let fts = fts_query(&q.text);
+    let (positive, negatives) = fts_parts(&q.text);
     let mut args: Vec<Value> = Vec::new();
     let mut wh: Vec<String> = Vec::new();
     let push = |args: &mut Vec<Value>, v: Value| {
@@ -153,6 +189,29 @@ pub(crate) fn filtered_sql(q: &SearchQuery, limit: usize) -> (String, Vec<Value>
     if let Some(f) = &fts {
         let p = push(&mut args, Value::Text(f.clone()));
         wh.push(format!("messages_fts MATCH {p}"));
+    } else if let Some(n) = negatives.filter(|_| positive.is_none()) {
+        // Only exclusions: no MATCH to drive the scan, so leave out the
+        // messages the index finds for the negated terms.
+        let p = push(&mut args, Value::Text(n));
+        wh.push(format!(
+            "NOT EXISTS (SELECT 1 FROM messages_fts_map nf \
+             WHERE nf.conversation_id = m.conversation_id AND nf.ts = m.ts \
+             AND nf.rowid IN (SELECT rowid FROM messages_fts WHERE messages_fts MATCH {p}))"
+        ));
+    }
+    if q.is_thread {
+        wh.push("(m.thread_ts IS NOT NULL OR m.reply_count > 0)".into());
+    }
+    let excluded: Vec<&domain::UserId> = q.exclude_authors.iter().collect();
+    if !excluded.is_empty() {
+        let ps: Vec<String> = excluded
+            .iter()
+            .map(|a| push(&mut args, Value::Text(a.0.to_string())))
+            .collect();
+        wh.push(format!(
+            "(m.author IS NULL OR m.author NOT IN ({}))",
+            ps.join(",")
+        ));
     }
     if !q.conversations.is_empty() {
         let ps: Vec<String> = q

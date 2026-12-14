@@ -178,7 +178,7 @@ async fn migration_0004_applies_on_m2_database() {
         .await
         .unwrap();
     assert_eq!(n, 0);
-    assert_eq!(s.pragma(&w, "user_version").await.unwrap(), "31");
+    assert_eq!(s.pragma(&w, "user_version").await.unwrap(), "32");
 }
 
 /// Remove workspace takes the semantic index with it: the vectors live in

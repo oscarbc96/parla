@@ -12,8 +12,9 @@ The database name is a parameter (`IdbStore::open_with(name, ..)`). Keys are
 arrays `[provider, workspace, ...]`; a prefix read is a key range that ends at
 an empty-array sentinel. The row key path is `k`; `o` is the order field.
 
-Version 2 has 11 object stores: `messages`, `conversations`, `members`, `gaps`,
-`outbox`, `drafts`, `schedules`, `reminders`, `emoji`, `user_groups`, `local`.
+Version 3 has 12 object stores: `messages`, `conversations`, `members`, `gaps`,
+`outbox`, `drafts`, `schedules`, `reminders`, `emoji`, `user_groups`, `local`,
+`searches` (version 3: recent search queries, newest 10 per workspace).
 There is no `prefs`, `extras` or `opened` store. Indexes:
 
 | store | index | use |
@@ -23,6 +24,7 @@ There is no `prefs`, `extras` or `opened` store. Indexes:
 | `outbox` | `created` | send order |
 | `schedules`, `reminders` | `due` | due order |
 | `emoji` | `used` | recently used, eviction |
+| `searches` | `used` | recent searches, eviction |
 
 Sparse indexes work through an optional field, so a row without it is absent
 from the index.

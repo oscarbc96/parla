@@ -298,6 +298,9 @@ pub struct WorkspaceSession {
     encoder: Arc<dyn domain::ContentEncoder>,
     /// Emoji used in this workspace, newest first (mirrors the store).
     recent_emoji: Vec<EmojiRef>,
+    /// Queries the user opened a hit with, newest first (mirrors the store;
+    /// at most `store::RECENT_SEARCH_CAP`).
+    recent_searches: Vec<Arc<str>>,
     provider_name: String,
     this: WeakEntity<WorkspaceSession>,
     /// Wakes this session when a link preview changes (built once).
@@ -532,6 +535,7 @@ impl WorkspaceSession {
     ) -> Self {
         let mut this = Self::build(provider, store, None, cx);
         this.load_recent_emoji(cx);
+        this.load_recent_searches(cx);
         this.load_local_notify_prefs(cx);
         this.load_local_notify_extras(cx);
         this.load_starred(cx);
@@ -590,6 +594,7 @@ impl WorkspaceSession {
     ) {
         self.load_cache(bootstrap, drafts, cx);
         self.load_recent_emoji(cx);
+        self.load_recent_searches(cx);
         self.load_local_notify_prefs(cx);
         self.load_local_notify_extras(cx);
         self.load_starred(cx);
@@ -662,6 +667,7 @@ impl WorkspaceSession {
             content: Arc::new(PlainParser),
             encoder: Arc::new(domain::PlainEncoder),
             recent_emoji: Vec::new(),
+            recent_searches: Vec::new(),
             provider_name,
             this: cx.weak_entity(),
             notify: session_notifier(cx.weak_entity()),
@@ -1981,14 +1987,13 @@ impl WorkspaceSession {
         };
         match scope {
             SearchScope::Messages => {
-                let local_ok = domain::local_supported(&q);
-                let lq = q.clone();
+                let local = domain::local_query(&q, &self.state);
                 self.run(
                     cx,
                     async move {
-                        if !local_ok {
+                        let Some(lq) = local else {
                             return Vec::new();
-                        }
+                        };
                         // One read: every hit carries its message.
                         st.search_filtered(&ws, &lq, LIMIT)
                             .await
@@ -2288,6 +2293,66 @@ impl WorkspaceSession {
                 let mut list = components::emoji_picker::canonical_list(list);
                 list.truncate(store::RECENT_EMOJI_CAP);
                 s.recent_emoji = list;
+            },
+        );
+    }
+
+    /// Records a search the user opened a hit with: it leads the recent
+    /// searches (a repeat moves up) and the store keeps it for the next start.
+    pub(crate) fn search_used(&mut self, query: &str, cx: &mut Context<Self>) {
+        let q: Arc<str> = Arc::from(query.trim());
+        if q.is_empty() {
+            return;
+        }
+        self.recent_searches.retain(|r| *r != q);
+        self.recent_searches.insert(0, q.clone());
+        self.recent_searches.truncate(store::RECENT_SEARCH_CAP);
+        cx.notify();
+        let at_ms = components::now(cx).as_millisecond();
+        let (st, ws) = (self.store.clone(), self.state.workspace.clone());
+        self.run(
+            cx,
+            async move {
+                st.search_used(&ws, q, at_ms).await.ok();
+            },
+            |_, _, _| {},
+        );
+    }
+
+    /// Forgets the recent searches, here and in the store.
+    pub(crate) fn clear_recent_searches(&mut self, cx: &mut Context<Self>) {
+        self.recent_searches.clear();
+        cx.notify();
+        let (st, ws) = (self.store.clone(), self.state.workspace.clone());
+        self.run(
+            cx,
+            async move {
+                st.clear_recent_searches(&ws).await.ok();
+            },
+            |_, _, _| {},
+        );
+    }
+
+    /// Reads the persisted recent searches; ones made before it arrives stay in front.
+    fn load_recent_searches(&self, cx: &mut Context<Self>) {
+        let (st, ws) = (self.store.clone(), self.state.workspace.clone());
+        self.run(
+            cx,
+            async move {
+                st.recent_searches(&ws, store::RECENT_SEARCH_CAP)
+                    .await
+                    .unwrap_or_default()
+            },
+            |s, stored, cx| {
+                let mut list = std::mem::take(&mut s.recent_searches);
+                for q in stored {
+                    if !list.contains(&q) {
+                        list.push(q);
+                    }
+                }
+                list.truncate(store::RECENT_SEARCH_CAP);
+                s.recent_searches = list;
+                cx.notify();
             },
         );
     }
@@ -4483,6 +4548,19 @@ impl SearchSource for WorkspaceSession {
 
     fn search_results(&self) -> &SearchResults {
         &self.search_results
+    }
+
+    fn recent_searches(&self) -> &[Arc<str>] {
+        &self.recent_searches
+    }
+
+    fn remember_search(&mut self, query: &str, cx: &mut App) {
+        let q = query.to_string();
+        self.defer_to(cx, move |s, cx| s.search_used(&q, cx));
+    }
+
+    fn clear_recent_searches(&mut self, cx: &mut App) {
+        self.defer_to(cx, |s, cx| WorkspaceSession::clear_recent_searches(s, cx));
     }
 
     fn more(&mut self, cx: &mut App) {

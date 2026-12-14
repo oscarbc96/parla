@@ -38,9 +38,23 @@ impl SearchSort {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SearchQuery {
+    /// Free text. A word starting with `-` (`-deploy`, `-"rolled back"`)
+    /// excludes messages containing it; it stays inside `text` for the
+    /// provider and the local index to read.
     pub text: Arc<str>,
     pub conversations: Vec<ConversationId>,
     pub authors: Vec<UserId>,
+    /// Direct conversations with these people (`with:`).
+    pub with: Vec<UserId>,
+    /// Messages in a direct conversation with these people that they did
+    /// not write (`to:`).
+    pub to: Vec<UserId>,
+    /// Thread roots with replies, and replies (`is:thread`).
+    pub is_thread: bool,
+    /// Local-only: messages by these authors are left out. Set by
+    /// [`crate::local_query`] when lowering `to`; providers ignore it and
+    /// [`crate::resolve_query`] never sets it.
+    pub exclude_authors: Vec<UserId>,
     pub before: Option<jiff::civil::Date>,
     pub after: Option<jiff::civil::Date>,
     pub has: Vec<Has>,

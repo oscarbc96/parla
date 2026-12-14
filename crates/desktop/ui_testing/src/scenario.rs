@@ -517,6 +517,8 @@ pub struct SearchStage {
     /// The provider's server applies every order itself, so the panel does
     /// not note that only the loaded hits are sorted.
     pub server_sorts: bool,
+    /// The recent searches listed while the field is blank, newest first.
+    pub recent: Vec<String>,
 }
 
 /// The rail and header of a workspace scenario.
@@ -3636,6 +3638,24 @@ fn search_results() -> Scenario {
     s
 }
 
+/// The field is blank and the user has searched before: the recent searches
+/// take the place of the hint, with "Clear".
+fn search_recent() -> Scenario {
+    let mut s = search_results();
+    s.name = "search_recent";
+    s.jump = None;
+    s.search = Some(SearchStage {
+        remote: true,
+        recent: vec![
+            "in:#general cache".into(),
+            "from:@ana deploy".into(),
+            "before:2023-11-01 release notes".into(),
+        ],
+        ..Default::default()
+    });
+    s
+}
+
 /// One local hit selected: the "In context" pane shows it among the held
 /// messages around it, with "Jump to message".
 fn search_preview() -> Scenario {
@@ -6579,6 +6599,7 @@ pub fn all() -> Vec<Scenario> {
         sidebar_timed_mute(),
         sidebar_starred(),
         search_results(),
+        search_recent(),
         search_offline(),
         search_preview(),
         search_sort_menu(),

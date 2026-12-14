@@ -469,11 +469,19 @@ vuelve al campo de búsqueda.
 Los filtros funcionan como palabras en el campo:
 
 - `in:#canal` y `from:@nombre`.
-- `before:` y `after:` con una fecha como `2026-11-01`.
+- `to:@nombre` encuentra los mensajes enviados a esa persona en una conversación
+  directa (no los que escribió ella); `with:@nombre` encuentra todos los
+  mensajes de tu conversación directa con ella. Usa `me` para ti.
+- `before:` y `after:` con una fecha como `2026-11-01`, `on:` para un día
+  (`on:2026-11-01`) y `during:` para un mes (`during:2026-11`).
 - `has:file`, `has:link`, `has:reaction` o `has:pin`.
+- `is:thread` encuentra los mensajes que inician un hilo con respuestas y las
+  respuestas.
+- Una palabra que empieza por `-` deja fuera los mensajes que la contienen:
+  `-staging`, o `-"rolled back"` para una frase.
 
-Los botones bajo el campo añaden `in:`, `from:`, `before:` o `has:` para que lo
-completes. Un filtro que el campo ya tiene muestra su valor en su botón; haz clic
+Los botones bajo el campo añaden `in:`, `from:`, `before:` (fecha de fin),
+`after:` (fecha de inicio) o `has:` para que lo completes. Un filtro que el campo ya tiene muestra su valor en su botón; haz clic
 en él para quitarlo. La **x** del campo lo vacía. El recuento sobre los
 resultados indica cuántos vienen del servidor y cuántos de este dispositivo.
 
@@ -484,6 +492,12 @@ del dispositivo y los del servidor. El servidor devuelve sus resultados de más
 reciente a más antiguo; cuando tiene más que dar y no puede aplicar el orden
 elegido, el panel indica **Ordenado dentro de los resultados cargados**: solo lo
 que se ha cargado hasta ahora sigue ese orden.
+
+Mientras el campo está vacío, el panel lista tus búsquedas recientes (las diez
+últimas con las que abriste un resultado, la más reciente primero) en lugar de
+la pista. Haz clic en una, o selecciónala con las flechas y pulsa Intro, para
+repetirla. **Borrar**, al final del encabezado, las olvida. Se guardan en este
+dispositivo, por espacio de trabajo.
 
 Usa las flechas para moverte por los resultados e Intro para abrir uno. Un
 mensaje abre su conversación desplazada hasta él. Una persona abre su perfil.

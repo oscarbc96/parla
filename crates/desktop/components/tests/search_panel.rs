@@ -27,6 +27,10 @@ struct Src {
     sorts: Vec<SearchSort>,
     /// The orders the provider's server applies itself.
     server_sorts: &'static [SearchSort],
+    /// The recent searches, newest first.
+    recents: Vec<std::sync::Arc<str>>,
+    /// The queries a hit was opened with, in order.
+    remembered: Vec<String>,
 }
 
 impl SearchSource for Src {
@@ -53,6 +57,17 @@ impl SearchSource for Src {
     }
     fn remote_search(&self) -> bool {
         self.remote
+    }
+    fn recent_searches(&self) -> &[std::sync::Arc<str>] {
+        &self.recents
+    }
+    fn remember_search(&mut self, query: &str, _: &mut App) {
+        self.remembered.push(query.to_string());
+        self.recents.retain(|r| &**r != query);
+        self.recents.insert(0, query.into());
+    }
+    fn clear_recent_searches(&mut self, _: &mut App) {
+        self.recents.clear();
     }
     fn message_link(&self, id: &domain::MessageId) -> Option<String> {
         self.link
@@ -101,6 +116,8 @@ fn setup(cx: &mut TestAppContext) -> Setup<'_> {
         remote: false,
         sorts: vec![],
         server_sorts: &[],
+        recents: vec![],
+        remembered: vec![],
     });
     let s = src.clone();
     let (view, vcx) = cx.add_window_view(|_, cx| SearchPanel::new(s, cx));
@@ -665,4 +682,151 @@ fn people_and_conversations_have_no_sort(cx: &mut TestAppContext) {
     view.update(vcx, |v, cx| v.set_scope(SearchScope::People, cx));
     vcx.run_until_parked();
     assert!(vcx.debug_bounds("search-sort").is_none());
+}
+
+#[gpui::test]
+fn the_after_button_adds_and_removes_the_filter(cx: &mut TestAppContext) {
+    let (_src, view, vcx, _) = setup(cx);
+    view.update(vcx, |v, cx| v.set_query("deploy", cx));
+    vcx.run_until_parked();
+    // in:, from:, before:, after:, has:
+    let after = vcx.debug_bounds("search-filter-3").expect("after: button");
+    vcx.simulate_click(after.center(), gpui::Modifiers::none());
+    vcx.run_until_parked();
+    assert_eq!(
+        view.read_with(vcx, |v, _| v.query().to_string()),
+        "deploy after:"
+    );
+    view.update(vcx, |v, cx| v.set_query("deploy after:2024-01-01", cx));
+    vcx.run_until_parked();
+    let after = vcx.debug_bounds("search-filter-3").expect("after: button");
+    vcx.simulate_click(after.center(), gpui::Modifiers::none());
+    vcx.run_until_parked();
+    assert_eq!(view.read_with(vcx, |v, _| v.query().to_string()), "deploy");
+    assert_eq!(components::FILTERS[3].0, "after:");
+    assert_eq!(components::FILTERS[2].0, "before:");
+}
+
+fn with_recents(src: &Entity<Src>, vcx: &mut VisualTestContext, list: &[&str]) {
+    src.update(vcx, |s, cx| {
+        s.recents = list.iter().map(|q| (*q).into()).collect();
+        cx.notify();
+    });
+    vcx.run_until_parked();
+}
+
+#[gpui::test]
+fn a_blank_field_lists_the_recent_searches(cx: &mut TestAppContext) {
+    let (src, view, vcx, _) = setup(cx);
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("search-recent-header").is_none(),
+        "no recents, no header"
+    );
+    with_recents(&src, vcx, &["deploy", "in:#general cache"]);
+    assert!(vcx.debug_bounds("search-recent-header").is_some());
+    assert!(vcx.debug_bounds("search-recent-0").is_some());
+    assert!(vcx.debug_bounds("search-recent-1").is_some());
+    assert!(vcx.debug_bounds("search-recent-2").is_none());
+    assert_eq!(
+        view.read_with(vcx, |v, _| v.recent()),
+        [
+            std::sync::Arc::<str>::from("deploy"),
+            "in:#general cache".into()
+        ]
+    );
+    // Typing replaces the list with the hits' own state.
+    view.update(vcx, |v, cx| v.set_query("dep", cx));
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("search-recent-header").is_none());
+}
+
+#[gpui::test]
+fn enter_on_a_recent_search_runs_it(cx: &mut TestAppContext) {
+    let (src, view, vcx, events) = setup(cx);
+    with_recents(&src, vcx, &["alpha", "beta"]);
+    vcx.simulate_keystrokes("down enter");
+    vcx.run_until_parked();
+    assert_eq!(view.read_with(vcx, |v, _| v.query().to_string()), "beta");
+    // At once, not after the debounce.
+    assert_eq!(
+        src.read_with(vcx, |s, _| s.queries.last().cloned()),
+        Some("beta".into())
+    );
+    assert!(events.borrow().is_empty(), "running a search opens nothing");
+    assert!(src.read_with(vcx, |s, _| s.remembered.is_empty()));
+}
+
+#[gpui::test]
+fn clicking_a_recent_search_runs_it(cx: &mut TestAppContext) {
+    let (src, view, vcx, _) = setup(cx);
+    with_recents(&src, vcx, &["alpha", "beta"]);
+    let b = vcx.debug_bounds("search-recent-0").expect("first recent");
+    vcx.simulate_click(b.center(), gpui::Modifiers::none());
+    vcx.run_until_parked();
+    assert_eq!(view.read_with(vcx, |v, _| v.query().to_string()), "alpha");
+    assert_eq!(
+        src.read_with(vcx, |s, _| s.queries.last().cloned()),
+        Some("alpha".into())
+    );
+}
+
+#[gpui::test]
+fn opening_a_hit_remembers_the_search(cx: &mut TestAppContext) {
+    let (src, view, vcx, events) = setup(cx);
+    vcx.simulate_input("  deploy ");
+    vcx.executor().advance_clock(Duration::from_millis(400));
+    vcx.run_until_parked();
+    assert!(
+        src.read_with(vcx, |s, _| s.remembered.is_empty()),
+        "typing remembers nothing"
+    );
+    src.update(vcx, |s, _| {
+        s.results = SearchResults {
+            query: "deploy".into(),
+            rows: vec![row("1.000001", "deploy one"), row("2.000001", "deploy two")],
+            ..Default::default()
+        }
+    });
+    view.update(vcx, |_, cx| cx.notify());
+    vcx.simulate_keystrokes("enter");
+    assert_eq!(src.read_with(vcx, |s, _| s.remembered.clone()), ["deploy"]);
+    assert_eq!(events.borrow().len(), 1);
+    // A click and the jump button remember it too.
+    vcx.run_until_parked();
+    let hit = vcx.debug_bounds("search-hit-1").expect("second hit");
+    vcx.simulate_click(hit.center(), gpui::Modifiers::none());
+    assert_eq!(src.read_with(vcx, |s, _| s.remembered.len()), 2);
+    // The session's notification reads the selected hit's context.
+    src.update(vcx, |_, cx| cx.notify());
+    vcx.run_until_parked();
+    view.update(vcx, |v, cx| v.jump(cx));
+    assert_eq!(src.read_with(vcx, |s, _| s.remembered.len()), 3);
+}
+
+#[gpui::test]
+fn an_empty_query_remembers_nothing(cx: &mut TestAppContext) {
+    let (src, view, vcx, _) = setup(cx);
+    src.update(vcx, |s, _| {
+        s.results = SearchResults {
+            query: "".into(),
+            rows: vec![row("1.000001", "x")],
+            ..Default::default()
+        }
+    });
+    view.update(vcx, |_, cx| cx.notify());
+    vcx.simulate_keystrokes("enter");
+    assert!(src.read_with(vcx, |s, _| s.remembered.is_empty()));
+}
+
+#[gpui::test]
+fn clear_empties_the_recent_searches(cx: &mut TestAppContext) {
+    let (src, view, vcx, _) = setup(cx);
+    with_recents(&src, vcx, &["alpha", "beta"]);
+    let clear = vcx.debug_bounds("search-recent-clear").expect("Clear");
+    vcx.simulate_click(clear.center(), gpui::Modifiers::none());
+    vcx.run_until_parked();
+    assert!(src.read_with(vcx, |s, _| s.recents.is_empty()));
+    assert!(view.read_with(vcx, |v, _| v.recent().is_empty()));
+    assert!(vcx.debug_bounds("search-recent-header").is_none());
 }
