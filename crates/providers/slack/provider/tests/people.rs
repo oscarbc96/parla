@@ -18,7 +18,7 @@ use slack_realtime::event::parse_frame;
 use slack_realtime::fake_server::{FakeServer, Script, Step};
 use url::Url;
 use wiremock::matchers::{method, path};
-use wiremock::{Match, Mock, MockServer, Request, Respond, ResponseTemplate};
+use wiremock::{Match, Mock, MockServer, Request, ResponseTemplate};
 
 fn map_events(e: slack_realtime::event::SlackEvent) -> Vec<ProviderEvent> {
     slack::map_events_as(e, None)
