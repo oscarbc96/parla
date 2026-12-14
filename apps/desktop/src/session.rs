@@ -4560,7 +4560,7 @@ impl SearchSource for WorkspaceSession {
     }
 
     fn clear_recent_searches(&mut self, cx: &mut App) {
-        self.defer_to(cx, |s, cx| WorkspaceSession::clear_recent_searches(s, cx));
+        self.defer_to(cx, WorkspaceSession::clear_recent_searches);
     }
 
     fn more(&mut self, cx: &mut App) {
