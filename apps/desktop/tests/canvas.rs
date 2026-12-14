@@ -91,6 +91,23 @@ async fn the_canvas_tab_reads_the_canvas_and_shows_its_title(cx: &mut TestAppCon
 }
 
 #[gpui::test]
+async fn a_too_large_canvas_says_so_and_offers_no_retry(cx: &mut TestAppContext) {
+    let _dir = init(cx);
+    let (_, _, vcx) = app(
+        cx,
+        fake()
+            .with_canvas(&cid("C1"), sample_canvas("F9"))
+            .with_canvas_too_large(),
+    );
+    let tab = vcx.debug_bounds("header-tab-canvas").expect("canvas tab");
+    vcx.simulate_click(tab.center(), gpui::Modifiers::none());
+    redraw(vcx);
+    assert!(vcx.debug_bounds("canvas-too-large").is_some());
+    assert!(vcx.debug_bounds("canvas-error").is_none());
+    assert!(vcx.debug_bounds("canvas-retry").is_none());
+}
+
+#[gpui::test]
 async fn a_canvas_without_the_capability_asks_nothing_and_has_no_tab(cx: &mut TestAppContext) {
     let _dir = init(cx);
     let p = FakeProvider::new("w1", uid("u1"));
@@ -98,6 +115,89 @@ async fn a_canvas_without_the_capability_asks_nothing_and_has_no_tab(cx: &mut Te
     p.add_member(member("u1", "Me"));
     let (_, _, vcx) = app(cx, p.with_canvas(&cid("C1"), sample_canvas("F9")));
     assert!(vcx.debug_bounds("header-tab-canvas").is_none());
+}
+
+async fn open_canvas_tab(
+    view: &Entity<RootView>,
+    vcx: &mut VisualTestContext,
+) {
+    let tab = vcx.debug_bounds("header-tab-canvas").expect("canvas tab");
+    vcx.simulate_click(tab.center(), gpui::Modifiers::none());
+    redraw(vcx);
+    assert_eq!(
+        view.read_with(vcx, |v, _| v.conversation_tab()),
+        components::ConversationTab::Canvas
+    );
+}
+
+#[gpui::test]
+async fn a_late_no_canvas_answer_drops_the_shown_tab_for_messages(cx: &mut TestAppContext) {
+    let _dir = init(cx);
+    let (view, _, vcx) = app(cx, fake().with_canvas(&cid("C1"), sample_canvas("F9")));
+    open_canvas_tab(&view, vcx).await;
+    view.update(vcx, |v, cx| v.set_canvas(cid("C1"), None, cx));
+    redraw(vcx);
+    assert_eq!(
+        view.read_with(vcx, |v, _| v.conversation_tab()),
+        components::ConversationTab::Messages
+    );
+    assert!(view.read_with(vcx, |v, _| v.canvas_view().is_none()));
+    assert!(vcx.debug_bounds("canvas-view").is_none());
+    assert!(vcx.debug_bounds("header-tab-canvas").is_none());
+}
+
+#[gpui::test]
+async fn an_answer_that_lands_after_a_channel_switch_gives_the_new_channel_no_canvas(
+    cx: &mut TestAppContext,
+) {
+    let _dir = init(cx);
+    let p = fake();
+    p.add_conversation(conv("C2", "random"));
+    let (view, session, vcx) = app(cx, p.with_canvas(&cid("C1"), sample_canvas("F9")));
+    session.update(vcx, |s, cx| {
+        components::SidebarSource::open(s, cid("C2"), cx)
+    });
+    redraw(vcx);
+    // The answer for C1 arrives only now.
+    view.update(vcx, |v, cx| v.set_canvas(cid("C1"), Some(FileId("F9".into())), cx));
+    redraw(vcx);
+    assert!(vcx.debug_bounds("header-tab-canvas").is_none());
+    assert!(view.read_with(vcx, |v, _| v.canvas_view().is_none()));
+    assert_eq!(
+        view.read_with(vcx, |v, _| v.conversation_tab()),
+        components::ConversationTab::Messages
+    );
+}
+
+#[gpui::test]
+async fn a_mention_in_the_canvas_tab_opens_the_conversation_and_the_profile(
+    cx: &mut TestAppContext,
+) {
+    let _dir = init(cx);
+    let p = fake();
+    p.add_conversation(conv("C2", "random"));
+    let (view, session, vcx) = app(cx, p.with_canvas(&cid("C1"), sample_canvas("F9")));
+    open_canvas_tab(&view, vcx).await;
+    let (open_c, open_u) = view.read_with(vcx, |v, cx| {
+        v.canvas_view().unwrap().read(cx).mention_actions()
+    });
+    vcx.update(|window, cx| open_u(uid("u1"), window, cx));
+    redraw(vcx);
+    assert_eq!(
+        session.read_with(vcx, |s, _| s.state().open_profile.clone()),
+        Some(uid("u1"))
+    );
+    vcx.update(|window, cx| open_c(cid("C2"), window, cx));
+    redraw(vcx);
+    assert_eq!(
+        session.read_with(vcx, |s, _| s.selected().cloned()),
+        Some(cid("C2"))
+    );
+    // Moving to another conversation leaves the tab.
+    assert_eq!(
+        view.read_with(vcx, |v, _| v.conversation_tab()),
+        components::ConversationTab::Messages
+    );
 }
 
 fn canvas_file() -> FileRef {
@@ -140,4 +240,47 @@ async fn a_canvas_file_opens_the_read_only_viewer_window(cx: &mut TestAppContext
         vcx.update(|_, cx| parla::canvas_viewer::open_window(cx))
             .is_none()
     );
+}
+
+#[gpui::test]
+async fn the_canvas_card_is_a_tab_stop_that_enter_opens(cx: &mut TestAppContext) {
+    let _dir = init(cx);
+    let p = fake().with_canvas(&cid("C1"), sample_canvas("F9"));
+    let mut m = domain::test_support::msg("C1", "1000.000001", "the handbook");
+    m.files = Arc::from([canvas_file()]);
+    p.add_message(m);
+    let (_, _, vcx) = app(cx, p);
+    assert!(vcx.debug_bounds("file-card-F9").is_some(), "the card is drawn");
+    assert!(
+        vcx.update(|_, cx| parla::canvas_viewer::open_window(cx))
+            .is_none()
+    );
+    // Tab through the window; on each stop inside the timeline press Enter.
+    // The card is one of them and opens the viewer with the keyboard alone.
+    for _ in 0..60 {
+        vcx.update(|window, cx| window.focus_next(cx));
+        redraw(vcx);
+        let in_timeline = vcx.update(|window, _| {
+            window
+                .context_stack()
+                .iter()
+                .any(|c| format!("{c:?}").contains("Timeline"))
+        });
+        if in_timeline {
+            vcx.simulate_keystrokes("enter");
+            vcx.run_until_parked();
+            if vcx
+                .update(|_, cx| parla::canvas_viewer::open_window(cx))
+                .is_some()
+            {
+                break;
+            }
+        }
+    }
+    assert!(
+        vcx.update(|_, cx| parla::canvas_viewer::open_window(cx))
+            .is_some(),
+        "Enter on the focused card opens the viewer"
+    );
+    vcx.update(|_, cx| parla::canvas_viewer::close(cx));
 }

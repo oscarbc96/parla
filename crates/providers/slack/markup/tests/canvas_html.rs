@@ -238,3 +238,37 @@ fn fixture_file_parses() {
         }
     )));
 }
+
+#[test]
+fn a_message_permalink_stays_a_link_not_a_mention() {
+    let b = blocks(
+        "<p><a href=\"https://a.slack.com/archives/C0000001/p1700000000000100\">msg</a> <a href=\"https://a.slack.com/team/U0000001/extra\">who</a></p>",
+    );
+    let Block::Paragraph(p) = &b[0] else { panic!() };
+    assert!(matches!(&p[0], Inline::Link { .. }), "{p:?}");
+    assert!(matches!(&p[2], Inline::Link { .. }), "{p:?}");
+}
+
+/// A pathological ~1 MiB input must finish quickly (linear work).
+fn fast(name: &str, html: String) {
+    assert!(html.len() >= 1 << 20, "{name} too small");
+    let t0 = std::time::Instant::now();
+    let _ = canvas_to_rich(&html);
+    let took = t0.elapsed();
+    assert!(took.as_millis() < 800, "{name} took {took:?}");
+}
+
+#[test]
+fn pathological_inputs_are_linear() {
+    let mib = 1 << 20;
+    fast("unterminated end tags", "</".repeat(mib / 2 + 1));
+    fast("end tags, one > at the end", "</".repeat(mib / 2 + 1) + ">");
+    fast("unterminated open tags", "<a ".repeat(mib / 3 + 1));
+    fast("unterminated quotes", "<a x=\"".repeat(mib / 6 + 1));
+    fast("ampersands", "&".repeat(mib));
+    fast("raw text tags", "<script>x</script>".repeat(mib / 18 + 1));
+    fast("unclosed raw text tags", "<style>".repeat(mib / 7 + 1));
+    fast("adjacent same-style text", "<span>a</span>".repeat(mib / 14 + 1));
+    fast("line breaks", "<br>".repeat(mib / 4 + 1));
+    fast("entities", "&amp;".repeat(mib / 5 + 1));
+}

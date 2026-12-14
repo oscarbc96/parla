@@ -3591,6 +3591,26 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 if c != files::Card::Tombstone {
                     let sel = f.id.0.clone();
                     card = card.debug_selector(move || format!("file-card-{sel}"));
+                    if let files::Card::Canvas { name } = &c {
+                        // A canvas card opens the viewer: a tab stop that
+                        // Enter and Space activate, named for a screen reader.
+                        card = card
+                            .tab_stop(true)
+                            .focusable()
+                            .focus_visible(crate::controls::focus_style(colors))
+                            .role(gpui::Role::Button)
+                            .aria_label(SharedString::from(name.to_string()))
+                            // Enter is the timeline's "message actions" key and
+                            // would win over the keyboard click: the card takes
+                            // it first. Space clicks through the card's focus.
+                            .on_action({
+                                let (kf, km) = (file.clone(), msg_id.clone());
+                                cx.listener(move |this, _: &OpenActions, _, cx| {
+                                    this.file_click(kf.clone(), km.clone(), cx);
+                                    cx.stop_propagation();
+                                })
+                            });
+                    }
                     card = card.on_click(cx.listener(move |this, _, _, cx| {
                         this.file_click(file.clone(), msg_id.clone(), cx)
                     }));

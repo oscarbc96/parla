@@ -5,6 +5,8 @@
 //! opens (and again on Retry); nothing is cached beyond the view.
 
 use domain::{Canvas, ConversationId, FileId, RichText};
+use std::rc::Rc;
+
 use gpui::{
     App, Context, Entity, FocusHandle, IntoElement, Render, ScrollHandle, SharedString, Window,
     div, prelude::*,
@@ -16,12 +18,24 @@ use themes::metrics::{
 };
 
 use crate::icon::{Icon, IconName};
-use crate::rich_text::{OpenUrl, RichColors, RichTextCx, open_link_external, render_rich_text};
+use crate::rich_text::{
+    CodeHighlights, OpenConversation, OpenUrl, OpenUser, RichColors, RichTextCx,
+    open_link_external, render_rich_text,
+};
 use crate::timeline::TimelineSource;
 
 /// Answers a canvas read: the canvas, or why it failed. Runs on the main
 /// thread.
-pub type CanvasDone = Box<dyn FnOnce(Result<Canvas, String>, &mut App)>;
+pub type CanvasDone = Box<dyn FnOnce(Result<Canvas, CanvasError>, &mut App)>;
+
+/// Why a canvas read failed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CanvasError {
+    /// The body is over the provider's cap; a retry would fail the same way.
+    TooLarge,
+    /// Anything else (offline, expired, gone): worth a retry.
+    Failed,
+}
 
 /// Answers a [`CanvasSource::load_conversation_canvas`] call.
 pub type CanvasIdDone = Box<dyn FnOnce(Option<FileId>, &mut App)>;
@@ -41,6 +55,8 @@ pub trait CanvasSource: TimelineSource + 'static {
 pub enum CanvasLoad {
     Loading,
     Failed,
+    /// Over the size cap: shown as such, with no Retry.
+    TooLarge,
     Ready,
 }
 
@@ -55,6 +71,13 @@ pub struct CanvasView<S: CanvasSource> {
     /// Bumped on each load so an answer for an older one is dropped.
     generation: u64,
     open_url: Option<OpenUrl>,
+    /// A mention opens its conversation or profile through the session; built
+    /// once, not per frame.
+    open_conversation: OpenConversation,
+    open_user: OpenUser,
+    /// The highlighted code blocks of the canvas shown: one entry per block,
+    /// replaced when the canvas is read again, dropped with the view.
+    code: Rc<CodeHighlights>,
     scroll: ScrollHandle,
     focus: FocusHandle,
 }
@@ -68,6 +91,13 @@ impl<S: CanvasSource> CanvasView<S> {
         open_url: Option<OpenUrl>,
         cx: &mut Context<Self>,
     ) -> Self {
+        let for_conversation = session.clone();
+        let for_user = session.clone();
+        let open_conversation: OpenConversation = Rc::new(move |id, _, cx| {
+            for_conversation.update(cx, |s, cx| s.open_conversation(id, cx))
+        });
+        let open_user: OpenUser =
+            Rc::new(move |user, _, cx| for_user.update(cx, |s, cx| s.open_profile(user, cx)));
         let mut this = Self {
             session,
             id,
@@ -77,6 +107,9 @@ impl<S: CanvasSource> CanvasView<S> {
             open_label: None,
             generation: 0,
             open_url,
+            open_conversation,
+            open_user,
+            code: Rc::new(CodeHighlights::default()),
             scroll: ScrollHandle::new(),
             focus: cx.focus_handle().tab_stop(true),
         };
@@ -93,8 +126,19 @@ impl<S: CanvasSource> CanvasView<S> {
         self.canvas.as_ref()
     }
 
+    /// The canvas title, once it is read (the window title follows it).
+    pub fn title(&self) -> Option<&SharedString> {
+        (self.load == CanvasLoad::Ready).then_some(&self.title)
+    }
+
     pub fn focus_handle(&self) -> FocusHandle {
         self.focus.clone()
+    }
+
+    /// What a click on a mention in the body calls: open the conversation,
+    /// open the profile.
+    pub fn mention_actions(&self) -> (OpenConversation, OpenUser) {
+        (self.open_conversation.clone(), self.open_user.clone())
     }
 
     /// Reads the canvas again (on open, or Retry).
@@ -115,7 +159,7 @@ impl<S: CanvasSource> CanvasView<S> {
         cx.notify();
     }
 
-    fn answered(&mut self, generation: u64, r: Result<Canvas, String>, cx: &mut Context<Self>) {
+    fn answered(&mut self, generation: u64, r: Result<Canvas, CanvasError>, cx: &mut Context<Self>) {
         if generation != self.generation {
             return;
         }
@@ -131,11 +175,15 @@ impl<S: CanvasSource> CanvasView<S> {
                     .is_some()
                     .then(|| SharedString::from(t!(cx, "canvas-open-browser").into_owned()));
                 self.canvas = Some(c);
+                self.code = Rc::new(CodeHighlights::default());
                 self.load = CanvasLoad::Ready;
             }
-            Err(_) => {
+            Err(e) => {
                 self.canvas = None;
-                self.load = CanvasLoad::Failed;
+                self.load = match e {
+                    CanvasError::TooLarge => CanvasLoad::TooLarge,
+                    CanvasError::Failed => CanvasLoad::Failed,
+                };
             }
         }
         cx.notify();
@@ -157,6 +205,9 @@ impl<S: CanvasSource> CanvasView<S> {
             crate::time_zone(cx),
         );
         rcx.on_open_url = self.open_url.clone();
+        rcx.on_open_conversation = Some(self.open_conversation.clone());
+        rcx.on_open_user = Some(self.open_user.clone());
+        rcx.code = Some(&self.code);
         rcx.code_font = crate::live_settings::code_font(cx);
         if media::has_image_cache(cx) {
             rcx.image = Some(&media::image_hook);
@@ -179,6 +230,8 @@ impl<S: CanvasSource> Render for CanvasView<S> {
         let root = div()
             .id("canvas-view")
             .debug_selector(|| "canvas-view".into())
+            .track_focus(&self.focus)
+            .key_context("CanvasView")
             .flex()
             .flex_col()
             .size_full()
@@ -188,6 +241,12 @@ impl<S: CanvasSource> Render for CanvasView<S> {
                 "canvas-loading",
                 3,
                 t!(cx, "canvas-loading").into_owned(),
+                cx,
+            )),
+            (CanvasLoad::TooLarge, _) => root.child(crate::load_state::load_notice(
+                "canvas-too-large",
+                t!(cx, "canvas-too-large-title").into_owned(),
+                t!(cx, "canvas-too-large-hint").into_owned(),
                 cx,
             )),
             (CanvasLoad::Failed, _) | (CanvasLoad::Ready, None) => {
@@ -212,6 +271,7 @@ impl<S: CanvasSource> Render for CanvasView<S> {
                             crate::controls::ButtonKind::Secondary,
                             &colors,
                         )
+                        .flex_none()
                         .debug_selector(|| "canvas-open-browser".into()),
                         {
                             let this = cx.entity();

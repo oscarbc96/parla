@@ -1173,7 +1173,7 @@ impl components::CanvasSource for ScenarioSession {
             .map(|(_, c)| c)
             .filter(|c| c.id == id)
             .cloned();
-        cx.defer(move |cx| done(found.ok_or_else(|| "no such canvas".to_string()), cx));
+        cx.defer(move |cx| done(found.ok_or(components::CanvasError::Failed), cx));
     }
     fn load_conversation_canvas(
         &mut self,

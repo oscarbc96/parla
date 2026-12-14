@@ -11,7 +11,7 @@ use gpui::{
 use themes::ActiveTheme as _;
 use themes::metrics as m;
 
-use components::canvas_view::{CanvasDone, CanvasIdDone, CanvasSource, CanvasView};
+use components::canvas_view::{CanvasDone, CanvasError, CanvasIdDone, CanvasSource, CanvasView};
 use components::{Icon, IconName};
 use domain::{ConversationId, FileId};
 
@@ -26,7 +26,12 @@ impl CanvasSource for WorkspaceSession {
             let lost = done.clone();
             s.run_or(
                 cx,
-                async move { p.canvas(&id).await.map_err(|e| e.to_string()) },
+                async move {
+                    p.canvas(&id).await.map_err(|e| match e {
+                        domain::ProviderError::TooLarge => CanvasError::TooLarge,
+                        _ => CanvasError::Failed,
+                    })
+                },
                 move |_, r, cx| {
                     if let Some(d) = done.borrow_mut().take() {
                         d(r, cx);
@@ -34,7 +39,7 @@ impl CanvasSource for WorkspaceSession {
                 },
                 move |_, cx| {
                     if let Some(d) = lost.borrow_mut().take() {
-                        d(Err("lost".into()), cx);
+                        d(Err(CanvasError::Failed), cx);
                     }
                 },
             );
@@ -72,16 +77,23 @@ fn open_link(url: &str, cx: &mut App) {
         crate::links::ResolvedLink::Ignored => {
             crate::link_handler::LinkHandlers::forward_unhandled(url, cx);
         }
-        _ => {}
+        // A permalink to a message or thread: the main window shows it.
+        crate::links::ResolvedLink::Jump { .. } | crate::links::ResolvedLink::OpenThread { .. } => {
+            crate::links::open_in_main_window(url.to_string(), cx);
+        }
     }
 }
 
 /// The window's root: a titlebar strip over the canvas.
 pub struct CanvasViewer {
     view: Entity<CanvasView<WorkspaceSession>>,
+    /// The "Canvas" fallback, until the canvas is read.
     title: gpui::SharedString,
+    /// The title last given to the window.
+    shown: gpui::SharedString,
     focus: gpui::FocusHandle,
     _sub: gpui::Subscription,
+    _view_sub: gpui::Subscription,
 }
 
 fn window_title(cx: &App) -> gpui::SharedString {
@@ -100,11 +112,15 @@ impl CanvasViewer {
             v.title = window_title(cx);
             cx.notify();
         });
+        // The title follows the canvas once it is read.
+        let on_view = cx.observe(&view, |_, _, cx| cx.notify());
         Self {
             view,
             title: window_title(cx),
+            shown: gpui::SharedString::default(),
             focus: cx.focus_handle(),
             _sub: on_locale,
+            _view_sub: on_view,
         }
     }
 
@@ -117,7 +133,17 @@ impl CanvasViewer {
 }
 
 impl Render for CanvasViewer {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let title = self
+            .view
+            .read(cx)
+            .title()
+            .cloned()
+            .unwrap_or_else(|| self.title.clone());
+        if self.shown != title {
+            window.set_window_title(&title);
+            self.shown = title.clone();
+        }
         let colors = *cx.theme().colors();
         let tokens = themes::parla_tokens(cx.theme());
         let (ui_family, ui_size) = components::live_settings::ui_font(cx);
@@ -149,7 +175,8 @@ impl Render for CanvasViewer {
                 .debug_selector(|| "canvas-viewer-title".into())
                 .text_size(m::FONT_SIZE_SM)
                 .font_weight(m::FONT_WEIGHT_SEMIBOLD)
-                .child(self.title.clone()),
+                .truncate()
+                .child(title),
         );
         div()
             .id("canvas-viewer")

@@ -41,14 +41,15 @@ fn channel_canvas_is_the_first_canvas_tab() {
 }
 
 #[test]
-fn canvas_file_falls_back_to_meeting_notes_and_tolerates_gaps() {
+fn canvas_file_ignores_meeting_notes_and_tolerates_gaps() {
     let notes = conv(serde_json::json!({
         "id": "C1",
         "properties": {"tabs": [{"id": "Ct1", "type": "list", "data": {"file_id": "F9"}},
                                  {"id": "Ct2", "type": "canvas"}],
                        "meeting_notes": {"file_id": "F2"}}
     }));
-    assert_eq!(notes.canvas_file_id().as_deref(), Some("F2"));
+    // Only a canvas tab counts; meeting notes are not the channel canvas.
+    assert_eq!(notes.canvas_file_id(), None);
     assert_eq!(conv(serde_json::json!({"id": "C1"})).canvas_file_id(), None);
     assert_eq!(
         conv(serde_json::json!({"id": "C1", "properties": {"tabs": "odd"}})).canvas_file_id(),

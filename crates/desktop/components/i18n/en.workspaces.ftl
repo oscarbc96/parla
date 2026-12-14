@@ -170,3 +170,6 @@ canvas-load-error-hint = Check your connection, then try again.
 canvas-untitled = Untitled canvas
 canvas-open-browser = Open in browser
 canvas-viewer-title = Canvas
+canvas-check-read-only = Read-only
+canvas-too-large-title = This canvas is too large to show here
+canvas-too-large-hint = Open it in the browser.

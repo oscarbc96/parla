@@ -2467,7 +2467,9 @@ impl RootView {
         });
     }
 
-    fn set_canvas(
+    /// Takes the answer of [`Self::ask_canvas`] for `c`. A late `None` while
+    /// the Canvas tab is shown drops the tab and its view for Messages.
+    pub fn set_canvas(
         &mut self,
         c: ConversationId,
         id: Option<domain::FileId>,
@@ -2481,6 +2483,9 @@ impl RootView {
             return;
         }
         chat.canvas = id;
+        if chat.canvas.is_none() {
+            chat.canvas_view = None;
+        }
         cx.notify();
     }
 
@@ -2635,6 +2640,14 @@ impl RootView {
             }
         }
         cx.notify();
+    }
+
+    /// The Canvas tab's view, while it is the tab shown.
+    pub fn canvas_view(&self) -> Option<&Entity<components::CanvasView<WorkspaceSession>>> {
+        self.ready
+            .as_ref()
+            .and_then(|r| r.chat.as_ref())
+            .and_then(|c| c.canvas_view.as_ref())
     }
 
     /// The tab the open conversation shows.
@@ -5423,7 +5436,9 @@ impl RootView {
             .get(&c)
             .is_some_and(|conv| !components::header::has_tabs(conv));
         if no_tabs {
-            let (label, tab) = if self.conversation_tab() == components::ConversationTab::Files {
+            // Only Messages and Files exist here (a canvas needs the tab row).
+            let (label, tab) = if self.conversation_tab() != components::ConversationTab::Messages
+            {
                 (
                     i18n::gpui::localizer(cx)
                         .format("components", "header-tab-messages", None)

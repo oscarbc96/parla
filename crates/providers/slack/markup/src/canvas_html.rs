@@ -81,6 +81,9 @@ fn parse(html: &str) -> Vec<Node> {
         children: Vec::new(),
     }];
     let mut text_start = 0;
+    // Where the next `>` is (`Some(None)`: there is none), so a run of broken
+    // end tags does not rescan the rest of the input each time.
+    let mut gt: Option<Option<usize>> = None;
     macro_rules! flush_text {
         ($end:expr) => {
             if $end > text_start {
@@ -104,30 +107,36 @@ fn parse(html: &str) -> Vec<Node> {
             i += rest.find('>').map_or(rest.len(), |e| e + 1);
             text_start = i;
         } else if rest.starts_with("</") {
-            let Some(end) = rest.find('>') else {
-                i += 1;
+            let Some(gt_at) = next_gt(html, i, &mut gt) else {
+                // No `>` anywhere after: the rest is text.
+                i = b.len();
                 continue;
             };
-            let name = rest[2..end].trim().to_ascii_lowercase();
-            if name.is_empty() || !name.bytes().all(|c| c.is_ascii_alphanumeric()) {
+            let end = gt_at - i;
+            let raw = rest[2..end].trim();
+            if raw.is_empty()
+                || raw.len() > MAX_TAG_NAME
+                || !raw.bytes().all(|c| c.is_ascii_alphanumeric())
+            {
                 i += 1;
                 continue;
             }
+            let name = raw.to_ascii_lowercase();
             flush_text!(i);
             close(&mut stack, &name);
             i += end + 1;
             text_start = i;
         } else if rest.len() > 1 && rest.as_bytes()[1].is_ascii_alphabetic() {
             let Some((end, tag, attrs, self_close)) = open_tag(rest) else {
-                i += 1;
+                // An unterminated tag: the rest is text, scanned once.
+                i = b.len();
                 continue;
             };
             flush_text!(i);
             i += end;
             text_start = i;
             if SKIP.contains(&tag.as_str()) && !self_close {
-                let lower = html[i..].to_ascii_lowercase();
-                i += lower.find(&format!("</{tag}")).unwrap_or(lower.len());
+                i = find_close_tag(html, i, &tag).unwrap_or(html.len());
                 i += html[i..].find('>').map_or(html.len() - i, |e| e + 1);
                 text_start = i;
                 continue;
@@ -153,6 +162,41 @@ fn parse(html: &str) -> Vec<Node> {
         pop(&mut stack);
     }
     stack.pop().map(|r| r.children).unwrap_or_default()
+}
+
+/// Longest end tag name taken as one (real names are far shorter).
+const MAX_TAG_NAME: usize = 32;
+
+/// Position of the next `>` at or after `from`, cached across calls.
+fn next_gt(html: &str, from: usize, cache: &mut Option<Option<usize>>) -> Option<usize> {
+    match *cache {
+        Some(None) => None,
+        Some(Some(p)) if p >= from => Some(p),
+        _ => {
+            let found = html[from..].find('>').map(|e| e + from);
+            *cache = Some(found);
+            found
+        }
+    }
+}
+
+/// Position of the next `</tag` (any case) at or after `from`, without
+/// copying the text.
+fn find_close_tag(html: &str, from: usize, tag: &str) -> Option<usize> {
+    let b = html.as_bytes();
+    let t = tag.as_bytes();
+    let mut i = from;
+    while let Some(at) = b[i..].iter().position(|&c| c == b'<') {
+        let p = i + at;
+        if b.get(p + 1) == Some(&b'/')
+            && b.len() >= p + 2 + t.len()
+            && b[p + 2..p + 2 + t.len()].eq_ignore_ascii_case(t)
+        {
+            return Some(p);
+        }
+        i = p + 1;
+    }
+    None
 }
 
 fn top(stack: &mut [Element]) -> &mut Element {
@@ -289,7 +333,10 @@ fn decode(s: &str) -> String {
     while let Some(at) = rest.find('&') {
         out.push_str(&rest[..at]);
         rest = &rest[at..];
-        let end = rest.find(';').filter(|&e| e <= 10);
+        // Names are short: look only a few bytes ahead.
+        let end = rest.as_bytes()[..rest.len().min(11)]
+            .iter()
+            .position(|&c| c == b';');
         let decoded = end.and_then(|e| entity(&rest[1..e]).map(|c| (c, e)));
         match decoded {
             Some((c, e)) => {
@@ -817,6 +864,10 @@ fn mention_link(href: &str, label: Option<Arc<str>>) -> Option<Inline> {
     let mut segs = path.split('/').filter(|s| !s.is_empty());
     let kind = segs.next()?;
     let id = segs.next()?;
+    if segs.next().is_some() {
+        // A message permalink or deeper path stays a plain link.
+        return None;
+    }
     if id.len() < 2
         || !id
             .chars()
@@ -917,37 +968,55 @@ fn push_inline_text(run: &mut Vec<Inline>, text: &str, style: Style) {
     if t.is_empty() {
         return;
     }
-    if let Some(Inline::Text {
-        text: prev,
-        style: ps,
-    }) = run.last_mut()
-        && *ps == style
-    {
-        let mut s = prev.to_string();
-        s.push_str(&t);
-        *prev = s.into();
-        return;
-    }
     run.push(Inline::Text {
         text: t.into(),
         style,
     });
 }
 
-/// Trims the ends and drops empty text; a run of only line breaks is empty.
-fn finish(mut run: Vec<Inline>) -> Vec<Inline> {
-    while matches!(run.first(), Some(Inline::LineBreak)) {
-        run.remove(0);
+/// Merges adjacent same-style text (one pass, each string built once), trims
+/// the ends and drops empty text; a run of only line breaks is empty.
+fn finish(run: Vec<Inline>) -> Vec<Inline> {
+    let mut out: Vec<Inline> = Vec::with_capacity(run.len());
+    let mut acc: Option<(String, Style)> = None;
+    fn flush(acc: &mut Option<(String, Style)>, out: &mut Vec<Inline>) {
+        if let Some((text, style)) = acc.take() {
+            out.push(Inline::Text {
+                text: text.into(),
+                style,
+            });
+        }
     }
-    while matches!(run.last(), Some(Inline::LineBreak)) {
-        run.pop();
+    for i in run {
+        match i {
+            Inline::Text { text, style } => match &mut acc {
+                Some((buf, s)) if *s == style => buf.push_str(&text),
+                _ => {
+                    flush(&mut acc, &mut out);
+                    acc = Some((text.to_string(), style));
+                }
+            },
+            other => {
+                flush(&mut acc, &mut out);
+                out.push(other);
+            }
+        }
     }
-    if let Some(Inline::Text { text, .. }) = run.first_mut() {
+    flush(&mut acc, &mut out);
+    let lead = out
+        .iter()
+        .take_while(|i| matches!(i, Inline::LineBreak))
+        .count();
+    out.drain(..lead);
+    while matches!(out.last(), Some(Inline::LineBreak)) {
+        out.pop();
+    }
+    if let Some(Inline::Text { text, .. }) = out.first_mut() {
         *text = text.trim_start_matches(' ').into();
     }
-    if let Some(Inline::Text { text, .. }) = run.last_mut() {
+    if let Some(Inline::Text { text, .. }) = out.last_mut() {
         *text = text.trim_end_matches(' ').into();
     }
-    run.retain(|i| !matches!(i, Inline::Text { text, .. } if text.is_empty()));
-    run
+    out.retain(|i| !matches!(i, Inline::Text { text, .. } if text.is_empty()));
+    out
 }

@@ -170,3 +170,6 @@ canvas-load-error-hint = Comprova la teva connexió i torna-ho a provar.
 canvas-untitled = Canvas sense títol
 canvas-open-browser = Obre al navegador
 canvas-viewer-title = Canvas
+canvas-check-read-only = Només lectura
+canvas-too-large-title = Aquest canvas és massa gran per mostrar-lo aquí
+canvas-too-large-hint = Obre'l al navegador.

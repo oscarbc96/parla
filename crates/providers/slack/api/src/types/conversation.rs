@@ -39,15 +39,13 @@ pub struct Conversation {
 }
 
 impl Conversation {
-    /// File id of the channel canvas: the first `canvas` tab that names a
-    /// file, else the meeting notes.
+    /// File id of the channel canvas: the first `canvas` tab that names a file.
     pub fn canvas_file_id(&self) -> Option<String> {
         let p = self.properties.as_ref()?;
         p.tabs
             .iter()
             .filter(|t| t.kind == "canvas")
             .find_map(|t| t.data.as_ref()?.file_id.clone())
-            .or_else(|| p.meeting_notes.as_ref()?.file_id.clone())
             .filter(|f| !f.is_empty())
     }
 }
@@ -58,7 +56,6 @@ impl Conversation {
 pub struct Properties {
     #[serde(deserialize_with = "lenient_vec")]
     pub tabs: Vec<Tab>,
-    pub meeting_notes: Option<TabData>,
 }
 
 /// One channel tab (`canvas`, `list`, `bookmarks`, `folder`, ...).

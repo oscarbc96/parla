@@ -86,9 +86,9 @@ unknown tags descend into their children):
 Kind: http, the usual `conversations.info` (`channel` param). Verified
 2026-12-14: `channel.properties.tabs[]` items `{id, type, label?, data:
 {file_id, shared_ts}}` with `type` `canvas` (also `list`, `bookmarks`,
-`folder`), and `channel.properties.meeting_notes: {file_id}`. The channel
-canvas is the first `canvas` tab with a `data.file_id`, else
-`meeting_notes.file_id`. Fixture `conversations.info.json` (synthetic ids).
+`folder`). `channel.properties.meeting_notes: {file_id}` also exists but is
+not the channel canvas and is ignored. The channel canvas is the first
+`canvas` tab with a `data.file_id`. Fixture `conversations.info.json` (synthetic ids).
 
 ## Frames
 

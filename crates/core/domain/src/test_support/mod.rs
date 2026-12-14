@@ -618,6 +618,7 @@ struct Inner {
     user_groups: Vec<crate::UserGroup>,
     user_group_members: HashMap<String, Vec<UserId>>,
     canvases: HashMap<crate::FileId, crate::Canvas>,
+    canvas_too_large: bool,
     conversation_canvases: HashMap<ConversationId, crate::FileId>,
     files: HashMap<RemoteUrl, Vec<u8>>,
     message_hits: Vec<MessageHit>,
@@ -937,6 +938,12 @@ impl FakeProvider {
     /// answers its id, `canvas` its body).
     pub fn with_canvas(self, conversation: &ConversationId, canvas: crate::Canvas) -> Self {
         self.add_canvas(Some(conversation), canvas);
+        self
+    }
+
+    /// Makes every `canvas` read answer `ProviderError::TooLarge`.
+    pub fn with_canvas_too_large(self) -> Self {
+        self.lock().canvas_too_large = true;
         self
     }
 
@@ -1553,12 +1560,16 @@ impl ChatProvider for FakeProvider {
     }
 
     fn canvas(&self, file: &crate::FileId) -> BoxFuture<'_, Result<crate::Canvas, ProviderError>> {
-        let r = self
-            .lock()
-            .canvases
-            .get(file)
-            .cloned()
-            .ok_or_else(|| ProviderError::Other("canvas not found".into()));
+        let g = self.lock();
+        let r = if g.canvas_too_large {
+            Err(ProviderError::TooLarge)
+        } else {
+            g.canvases
+                .get(file)
+                .cloned()
+                .ok_or_else(|| ProviderError::Other("canvas not found".into()))
+        };
+        drop(g);
         Box::pin(ready(r))
     }
 

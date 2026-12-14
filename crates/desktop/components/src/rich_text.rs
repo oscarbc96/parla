@@ -1025,29 +1025,23 @@ fn syntax_line(
 /// its state.
 fn check_item(checked: bool, t: &TextNode, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement {
     let c = cx.colors;
-    let box_ = div()
-        .debug_selector(move || {
-            if checked {
-                "canvas-check-checked".into()
-            } else {
-                "canvas-check-unchecked".into()
-            }
-        })
-        .flex()
-        .flex_none()
-        .items_center()
-        .justify_center()
-        .mt(themes::metrics::SPACE_1)
-        .size(themes::metrics::SPACE_6)
-        .rounded(themes::metrics::RADIUS_XS)
-        .border_1()
-        .border_color(if checked { c.accent } else { c.border_control })
-        .bg(if checked { c.accent } else { c.raised })
-        .children(checked.then(|| {
-            crate::icon::Icon::new(crate::icon::IconName::Check)
-                .size(themes::metrics::ICON_SIZE_SM)
-                .color(c.on_accent)
-        }));
+    let box_ = crate::controls::check_box_small_parts(
+        checked,
+        crate::controls::BoxColors {
+            fill: c.accent,
+            ground: c.raised,
+            mark: c.on_accent,
+            border: c.border_control,
+        },
+    )
+    .debug_selector(move || {
+        if checked {
+            "canvas-check-checked".into()
+        } else {
+            "canvas-check-unchecked".into()
+        }
+    })
+    .mt(themes::metrics::SPACE_1);
     div()
         .id(next_id(cx, ids))
         .flex()
@@ -1055,6 +1049,9 @@ fn check_item(checked: bool, t: &TextNode, cx: &RichTextCx, ids: &Cell<usize>) -
         .gap(themes::metrics::SPACE_4)
         .role(gpui::Role::CheckBox)
         .aria_label(SharedString::from(t.text.clone()))
+        .aria_description(SharedString::from(
+            t!(cx.localizer, "canvas-check-read-only").into_owned(),
+        ))
         .aria_toggled(if checked {
             gpui::Toggled::True
         } else {
@@ -1134,7 +1131,7 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement {
         } => div()
             .flex()
             .flex_col()
-            .pl(px(16.0 * (*indent as f32 + 1.0)))
+            .pl(themes::metrics::SPACE_6 * (*indent as f32 + 1.0))
             .children(items.iter().map(|t| check_item(*checked, t, cx, ids)))
             .into_any_element(),
         Node::Divider => div()
