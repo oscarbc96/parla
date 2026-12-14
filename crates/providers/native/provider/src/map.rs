@@ -831,6 +831,7 @@ pub fn event(e: p::Event) -> Option<ProviderEvent> {
                 member_count: c.member_count,
                 purpose: Some(c.purpose),
                 external: None,
+                is_open: None,
             })
         }
         E::ConversationRemoved { conversation } => {
@@ -843,6 +844,7 @@ pub fn event(e: p::Event) -> Option<ProviderEvent> {
                 member_count: None,
                 purpose: None,
                 external: None,
+                is_open: None,
             })
         }
         E::WorkspaceUpdated { workspace } => ProviderEvent::WorkspaceRenamed {

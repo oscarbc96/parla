@@ -373,6 +373,7 @@ pub(crate) fn conversation_loaded(
             member_count: c.member_count,
             purpose: (!c.purpose.is_empty()).then(|| c.purpose.clone()),
             external: Some(c.external),
+            is_open: None,
         };
         apply_meta(state, meta, fx);
         return;

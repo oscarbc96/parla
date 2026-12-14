@@ -724,6 +724,7 @@ fn conversation_meta_changed_merges_only_metadata() {
             member_count: Some(7),
             purpose: None,
             external: None,
+            is_open: None,
         })),
     );
     let c = &s.conversations[&cid("c1")];
@@ -757,6 +758,7 @@ fn conversation_meta_changed_ignores_unknown_and_unchanged() {
             member_count: None,
             purpose: None,
             external: None,
+            is_open: None,
         }))
     };
     assert!(reduce(&mut s, meta("nope", "x")).is_empty());
