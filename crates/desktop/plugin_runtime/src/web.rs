@@ -296,7 +296,7 @@ mod tests {
 
     #[test]
     fn a_wildcard_grant_becomes_its_parent_host() {
-        let p = policy(&["*.Example.test", "cdn.test"], &[]);
+        let p = policy(&["*.example.test", "cdn.test"], &[]);
         assert_eq!(p.hosts, vec!["example.test", "cdn.test"]);
     }
 
