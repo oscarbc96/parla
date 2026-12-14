@@ -380,6 +380,16 @@ struct InstalledPlugin {
     version: String,
     manifest: Arc<Manifest>,
     grant: Arc<Grant>,
+    /// Whose data it keeps: the install row's source and authors.
+    owner: super::web::PluginOwner,
+}
+
+/// Whose data a plugin keeps: its install row's source and authors.
+fn owner_of_row(source: &str, authors: Option<&str>) -> super::web::PluginOwner {
+    super::web::PluginOwner {
+        source: source.to_owned(),
+        authors: authors.unwrap_or_default().to_owned(),
+    }
 }
 
 /// One precompile job: nothing waits for it.
@@ -683,12 +693,17 @@ impl State {
             let Some(grant) = installer.grant(&manifest.id) else {
                 continue;
             };
+            let owner = installer
+                .row(&manifest.id)
+                .map(|row| owner_of_row(&row.source, row.authors.as_deref()))
+                .unwrap_or_default();
             map.insert(
                 manifest.id.as_str().to_owned(),
                 InstalledPlugin {
                     version: manifest.version.to_string(),
                     manifest: manifest.clone(),
                     grant: Arc::new(grant.clone()),
+                    owner,
                 },
             );
         }
@@ -928,7 +943,24 @@ impl PluginManager {
             self.notify_blocked(id, entry);
         }
         let first = !self.state.loaded.swap(true, Ordering::Relaxed);
+        // Every install row, loaded or not, owns its web data store.
+        let stores = if first {
+            installer.rows().await.ok().map(|rows| {
+                rows.iter()
+                    .map(|row| {
+                        let owner = owner_of_row(&row.source, row.authors.as_deref());
+                        super::web::data_store_id(&row.id, &owner)
+                    })
+                    .collect::<Vec<_>>()
+            })
+        } else {
+            None
+        };
         drop(guard);
+        if let Some(stores) = stores {
+            // The retry of a removal that failed: once, at start.
+            self.state.config.ui.installed_stores(stores);
+        }
         if first {
             self.migrate_renamed(plugins).await;
             // The cached index right away. A plugin built for an old plugin
@@ -1884,6 +1916,11 @@ impl PluginManager {
         let Some(installer) = guard.as_mut() else {
             return Err(GifError::Failed("the installer is unavailable".to_owned()));
         };
+        // Its web data store, named before the install row is gone.
+        let store = self
+            .state
+            .installed(id)
+            .map(|p| super::web::data_store_id(id, &p.owner));
         let removed = installer
             .uninstall(plugin, false)
             .await
@@ -1900,7 +1937,7 @@ impl PluginManager {
         // Its open panels and pending write prompts go with it.
         self.stop(id);
         // The web data it kept goes too, once its views are closed.
-        self.state.config.ui.uninstalled(id);
+        self.state.config.ui.uninstalled(id, store);
         self.state
             .keys
             .lock()
@@ -3303,6 +3340,17 @@ impl PluginManager {
     /// Settings card reads its capabilities and declared settings from here.
     pub fn installed_manifest(&self, id: &str) -> Option<Arc<Manifest>> {
         self.state.installed(id).map(|p| p.manifest)
+    }
+
+    /// The grant the user accepted for installed `id`, as the host checks
+    /// its calls against (a web page's navigation policy is built from it).
+    pub fn installed_grant(&self, id: &str) -> Option<Arc<Grant>> {
+        self.state.installed(id).map(|p| p.grant)
+    }
+
+    /// Whose data installed `id` keeps (install source and authors).
+    pub fn installed_owner(&self, id: &str) -> Option<super::web::PluginOwner> {
+        self.state.installed(id).map(|p| p.owner)
     }
 
     /// `renderer.render` for `url` in the first matching renderer plugin.

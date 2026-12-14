@@ -128,8 +128,14 @@ pub trait UiSink: Send + Sync {
     }
 
     /// `plugin` was uninstalled (after [`Self::stopped`]): the app removes
-    /// the web data it kept for it. The default does nothing.
-    fn uninstalled(&self, _plugin: &str) {}
+    /// the web data store `store` it kept for it (`None` when it is not
+    /// known; the startup sweep finds it). The default does nothing.
+    fn uninstalled(&self, _plugin: &str, _store: Option<[u8; 16]>) {}
+
+    /// The installed plugins were read at start: `stores` are the web data
+    /// stores of all of them, and the app removes any other plugin store
+    /// left behind. The default does nothing.
+    fn installed_stores(&self, _stores: Vec<[u8; 16]>) {}
 
     /// The manager queued a pin notice (an automatic install could not keep
     /// a plugin's pin): the app shows the pending ones as toasts, whichever
@@ -269,8 +275,12 @@ impl UiSink for ScopedUi {
         self.inner.web(plugin, request, own)
     }
 
-    fn uninstalled(&self, plugin: &str) {
-        self.inner.uninstalled(plugin);
+    fn uninstalled(&self, plugin: &str, store: Option<[u8; 16]>) {
+        self.inner.uninstalled(plugin, store);
+    }
+
+    fn installed_stores(&self, stores: Vec<[u8; 16]>) {
+        self.inner.installed_stores(stores);
     }
 
     fn pin_notices(&self) {
@@ -312,6 +322,8 @@ pub enum PluginUiEvent {
 /// Panels and one-shot refresh timers, all on the UI thread.
 pub struct PluginUi {
     panels: HashMap<ViewId, Entity<PluginPanel>>,
+    /// The app is locked: no web page may float above its cover.
+    locked: bool,
 }
 
 impl EventEmitter<PluginUiEvent> for PluginUi {}
@@ -320,6 +332,7 @@ impl PluginUi {
     fn new() -> Self {
         Self {
             panels: HashMap::new(),
+            locked: false,
         }
     }
 
@@ -350,7 +363,22 @@ impl PluginUi {
         cx: &mut Context<Self>,
     ) -> ViewId {
         let policy = super::web::NavPolicy::of_plugin(plugin, cx);
-        let body = WebBody::new(page.url, super::web::factory(plugin, policy));
+        let owner = super::web::store_owner_of(plugin, cx);
+        let factory = super::web::factory(plugin, owner, policy);
+        self.open_web_with(plugin, page, window, factory, cx)
+    }
+
+    /// [`Self::open_web`] with the surface factory given (tests make fakes).
+    pub fn open_web_with(
+        &mut self,
+        plugin: &str,
+        page: WebPage,
+        window: Option<WebWindow>,
+        factory: components::plugin_web::WebFactory,
+        cx: &mut Context<Self>,
+    ) -> ViewId {
+        let body = WebBody::new(page.url, factory);
+        body.set_locked(self.locked);
         // The header comes from the page's spec; there is no view tree.
         let tree = ViewTree {
             nodes: Vec::new(),
@@ -516,20 +544,38 @@ impl PluginUi {
         }
     }
 
-    /// Tells the web pages which panel is on show and whether a host overlay
-    /// covers it: a native web view sits above everything GPUI draws, so the
-    /// others and a covered one are hidden. Pages in windows of their own are
-    /// not affected (they have no right column to lose).
-    pub fn sync_web(&self, shown: Option<&ViewId>, covered: bool, cx: &App) {
+    /// Tells the web pages of one window which panel is docked in its right
+    /// column and whether an overlay covers that window: a native web view
+    /// sits above everything GPUI draws, so the others and a covered one are
+    /// hidden. Only the pages that window owns or docks are touched; another
+    /// window's pages keep their state. Pages in windows of their own are not
+    /// affected (they have no right column to lose).
+    pub fn sync_web(
+        &self,
+        window: gpui::WindowId,
+        docked: Option<&ViewId>,
+        covered: bool,
+        cx: &App,
+    ) {
         for (view, panel) in &self.panels {
             let panel = panel.read(cx);
             if panel.is_windowed() {
                 continue;
             }
             if let Some(web) = panel.web() {
-                let on_show = shown == Some(view);
-                web.set_shown(on_show);
-                web.set_covered(covered);
+                web.sync_docked(window, docked == Some(view), covered);
+            }
+        }
+    }
+
+    /// The app locked or unlocked: every page, docked or in a window of its
+    /// own, is hidden while the cover is up, and pages opened meanwhile start
+    /// hidden.
+    pub fn set_locked(&mut self, locked: bool, cx: &App) {
+        self.locked = locked;
+        for panel in self.panels.values() {
+            if let Some(web) = panel.read(cx).web() {
+                web.set_locked(locked);
             }
         }
     }
@@ -550,6 +596,14 @@ impl PluginUi {
             self.close(view, cx);
         }
         views.len()
+    }
+}
+
+/// The app locked or unlocked: hides every plugin web page while the cover is
+/// up (docked or in a window of its own) and shows them again after.
+pub fn set_locked(locked: bool, cx: &mut App) {
+    if let Some(handle) = cx.try_global::<PluginUiHandle>().cloned() {
+        handle.0.update(cx, |ui, cx| ui.set_locked(locked, cx));
     }
 }
 
@@ -617,7 +671,8 @@ enum UiJob {
         oneshot::Sender<Result<UiReply, ApiError>>,
     ),
     /// [`UiSink::uninstalled`].
-    Uninstalled(String),
+    Uninstalled(Option<[u8; 16]>),
+    SweepStores(Vec<[u8; 16]>),
     /// [`UiSink::wrote`].
     Wrote(String),
     /// [`UiSink::denied`]: the plugin and the denial text.
@@ -669,10 +724,12 @@ impl UiSink for UiBridge {
         })
     }
 
-    fn uninstalled(&self, plugin: &str) {
-        let _ = self
-            .tx
-            .unbounded_send(UiJob::Uninstalled(plugin.to_owned()));
+    fn uninstalled(&self, _plugin: &str, store: Option<[u8; 16]>) {
+        let _ = self.tx.unbounded_send(UiJob::Uninstalled(store));
+    }
+
+    fn installed_stores(&self, stores: Vec<[u8; 16]>) {
+        let _ = self.tx.unbounded_send(UiJob::SweepStores(stores));
     }
 
     fn wrote(&self, plugin: &str) {
@@ -751,7 +808,13 @@ pub fn install(cx: &mut App) {
                 }
                 // After the `Stopped` job before it: no view of the plugin
                 // holds its web data store any more.
-                UiJob::Uninstalled(plugin) => cx.update(|_| super::web::remove_data_store(&plugin)),
+                UiJob::Uninstalled(store) => cx.update(|_| {
+                    if let Some(id) = store {
+                        super::web::remove_data_store(id);
+                    }
+                }),
+                // Once, at start: the stores no installed plugin owns go.
+                UiJob::SweepStores(keep) => cx.update(|_| super::web::sweep_orphans(keep)),
                 // The cards under the messages are fetched again the next
                 // time they are drawn.
                 UiJob::Wrote(plugin) => cx.update(|cx| {

@@ -859,3 +859,153 @@ fn a_plugin_window_is_sized_between_the_popout_and_the_plugin_tokens() {
         (gpui::px(1000.0), gpui::px(750.0))
     );
 }
+
+mod web_surfaces {
+    use std::cell::{Cell, RefCell};
+    use std::rc::Rc;
+
+    use client_plugin_host::backend::WebPage;
+    use components::plugin_web::{WebFactory, WebSurface};
+
+    use super::*;
+
+    /// What the fake web views did: how many were made, how many live, in
+    /// which window each was made, and whether the last one is shown.
+    #[derive(Default)]
+    pub struct Stats {
+        pub made: Cell<usize>,
+        pub live: Cell<usize>,
+        pub windows: RefCell<Vec<gpui::WindowId>>,
+        pub shown: Cell<bool>,
+    }
+
+    struct Fake(Rc<Stats>);
+
+    impl WebSurface for Fake {
+        fn set_bounds(&self, _: gpui::Bounds<gpui::Pixels>) {}
+        fn set_visible(&self, visible: bool) {
+            self.0.shown.set(visible);
+        }
+        fn load_url(&self, _: &str) {}
+    }
+
+    impl Drop for Fake {
+        fn drop(&mut self) {
+            self.0.live.set(self.0.live.get() - 1);
+        }
+    }
+
+    pub fn factory(stats: &Rc<Stats>) -> WebFactory {
+        let stats = stats.clone();
+        Rc::new(move |_, window, _| {
+            stats.made.set(stats.made.get() + 1);
+            stats.live.set(stats.live.get() + 1);
+            stats
+                .windows
+                .borrow_mut()
+                .push(window.window_handle().window_id());
+            Some(Box::new(Fake(stats.clone())) as Box<dyn WebSurface>)
+        })
+    }
+
+    /// Opens a web panel the way the plugin UI does, with a fake surface.
+    pub fn open(stats: &Rc<Stats>, cx: &mut VisualTestContext) -> String {
+        let handle = cx.update(|_, cx| cx.global::<PluginUiHandle>().clone());
+        let factory = factory(stats);
+        let view = cx.update(|_, cx| {
+            handle.0.update(cx, |ui, cx| {
+                ui.open_web_with(
+                    PLUGIN,
+                    WebPage {
+                        url: "https://example.org/".into(),
+                        title: "Page".into(),
+                        header: None,
+                    },
+                    None,
+                    factory,
+                    cx,
+                )
+            })
+        });
+        cx.run_until_parked();
+        view
+    }
+
+    #[gpui::test]
+    async fn replacing_the_right_column_closes_a_web_panel_for_good(cx: &mut TestAppContext) {
+        let _dir = init(cx);
+        let (view, cx) = window(cx);
+        let seen = observe(cx);
+        let stats = Rc::new(Stats::default());
+        let mut previous: Option<String> = None;
+        for round in 1..=4 {
+            let id = open(&stats, cx);
+            assert_eq!(stats.live.get(), 1, "round {round}: one live surface");
+            assert_eq!(stats.made.get(), round);
+            if let Some(old) = previous.replace(id) {
+                assert!(!has_panel(&old, cx), "round {round}: the old panel is gone");
+                assert_eq!(
+                    events_of_view(&seen, &old, &ViewEvent::Closed),
+                    1,
+                    "round {round}: the plugin was told"
+                );
+            }
+        }
+        // Another view in the right column closes it the same way.
+        let last = previous.unwrap();
+        view.update_in(cx, |v, window, cx| v.open_search(window, cx));
+        cx.run_until_parked();
+        assert_eq!(stats.live.get(), 0, "no web view is left");
+        assert!(!has_panel(&last, cx));
+        assert_eq!(events_of_view(&seen, &last, &ViewEvent::Closed), 1);
+    }
+
+    fn events_of_view(seen: &Seen, view: &str, wanted: &ViewEvent) -> usize {
+        seen.lock()
+            .unwrap()
+            .iter()
+            .filter(|(v, event)| v == view && event == wanted)
+            .count()
+    }
+
+    #[gpui::test]
+    async fn the_lock_hides_every_page_and_unlock_shows_them_again(cx: &mut TestAppContext) {
+        let _dir = init(cx);
+        let (_view, cx) = window(cx);
+        let stats = Rc::new(Stats::default());
+        let _id = open(&stats, cx);
+        assert!(stats.shown.get());
+        cx.update(|_, cx| parla::plugins::ui::set_locked(true, cx));
+        cx.run_until_parked();
+        assert!(!stats.shown.get(), "hidden under the cover");
+        // A repaint of the window while locked does not bring it back.
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+        assert!(!stats.shown.get());
+        cx.update(|_, cx| parla::plugins::ui::set_locked(false, cx));
+        cx.run_until_parked();
+        assert!(stats.shown.get(), "shown again after unlock");
+    }
+
+    #[gpui::test]
+    async fn popping_out_makes_one_surface_in_the_new_window_only(cx: &mut TestAppContext) {
+        let _dir = init(cx);
+        let (view, cx) = window(cx);
+        let stats = Rc::new(Stats::default());
+        let id = open(&stats, cx);
+        let main_window = cx.update(|window, _| window.window_handle().window_id());
+        assert_eq!(*stats.windows.borrow(), vec![main_window]);
+        let button = cx
+            .debug_bounds("plugin-panel-pop-out")
+            .expect("the panel has a pop out button");
+        cx.simulate_click(button.center(), gpui::Modifiers::none());
+        cx.run_until_parked();
+        let popped_window = popped(&id, cx).expect("a window shows the view");
+        assert!(shown(&view, cx).is_none());
+        let windows = stats.windows.borrow().clone();
+        assert_eq!(windows.len(), 2, "exactly one new surface: {windows:?}");
+        assert_eq!(windows[1], popped_window.window_id());
+        assert_ne!(windows[1], main_window);
+        assert_eq!(stats.live.get(), 1, "none is left in the main window");
+    }
+}

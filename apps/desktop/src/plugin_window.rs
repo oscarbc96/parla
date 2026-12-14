@@ -45,6 +45,11 @@ impl PluginWindow {
         cx: &mut Context<Self>,
     ) -> Self {
         let mut subs = Vec::new();
+        // The page of a web panel is drawn by this window and no other: its
+        // native view is made here, and the docked copy never draws again.
+        if let Some(web) = panel.read(cx).web() {
+            web.bind(window.window_handle().window_id());
+        }
         // Both callbacks run inside an update of this view: they use `this`,
         // never a second update through a handle.
         subs.push(cx.subscribe_in(

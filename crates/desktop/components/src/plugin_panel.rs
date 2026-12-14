@@ -387,10 +387,17 @@ impl PluginPanel {
     /// the right-hand panel again (`None`).
     pub fn set_window_chrome(&mut self, chrome: Option<WindowChrome>, cx: &mut Context<Self>) {
         if self.window != chrome {
-            // A page belongs to the window it was made in: the next window
-            // that draws the body makes its own.
+            // A page belongs to the window it was made in. Going to a window
+            // of its own, the body holds until that window binds it (the
+            // docked copy of the panel must not draw a new page meanwhile);
+            // coming back to the right column, the next window to draw it
+            // makes its own.
             if let Some(web) = &self.web {
-                web.release();
+                if chrome.is_some() {
+                    web.hold();
+                } else {
+                    web.release();
+                }
                 web.set_shown(true);
             }
             self.window = chrome;

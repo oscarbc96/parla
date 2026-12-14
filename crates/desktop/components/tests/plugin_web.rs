@@ -120,9 +120,17 @@ fn release_drops_the_surface_and_the_next_paint_makes_another(cx: &mut TestAppCo
     assert_eq!(log.borrow().made.len(), 2);
 }
 
+fn window_id(vcx: &mut VisualTestContext) -> gpui::WindowId {
+    vcx.update(|window, _| window.window_handle().window_id())
+}
+
 #[gpui::test]
-fn moving_to_a_window_drops_the_surface(cx: &mut TestAppContext) {
+fn moving_to_a_window_drops_the_surface_and_the_docked_body_does_not_paint_again(
+    cx: &mut TestAppContext,
+) {
     let (view, body, log, vcx) = setup(cx, true);
+    let docked = window_id(vcx);
+    assert_eq!(body.owner(), Some(docked));
     view.update(vcx, |p, cx| {
         p.set_window_chrome(
             Some(WindowChrome {
@@ -132,11 +140,83 @@ fn moving_to_a_window_drops_the_surface(cx: &mut TestAppContext) {
             cx,
         )
     });
-    // The window change released the surface; the repaint made a new one.
-    vcx.run_until_parked();
+    // The surface of the main window is gone and the docked body, still
+    // drawn there until the right column lets go, makes no new one.
+    repaint(&view, vcx);
+    repaint(&view, vcx);
     assert_eq!(log.borrow().dropped, 1);
+    assert!(!body.has_surface());
+    assert_eq!(
+        log.borrow().made.len(),
+        1,
+        "no stray view in the main window"
+    );
+    // The pop-out window binds the body: exactly one new surface.
+    body.bind(docked);
+    repaint(&view, vcx);
     assert!(body.has_surface());
     assert_eq!(log.borrow().made.len(), 2);
+    assert_eq!(log.borrow().dropped, 1);
+}
+
+#[gpui::test]
+fn a_body_never_makes_or_moves_a_surface_in_a_window_it_was_not_made_in(cx: &mut TestAppContext) {
+    let (_view, body, log, vcx) = setup(cx, true);
+    let first = window_id(vcx);
+    assert_eq!(body.owner(), Some(first));
+    let bounds_before = log.borrow().bounds.len();
+    // A second window draws a panel that shares the body.
+    let shared = body.clone();
+    let (other, ovcx) = vcx.add_window_view(|_, cx| {
+        let mut p = PluginPanel::new("p:2".into(), "Board".into(), "Page".into(), cx);
+        p.set_web(Some(shared), cx);
+        p
+    });
+    ovcx.run_until_parked();
+    repaint(&other, ovcx);
+    assert_ne!(window_id(ovcx), first);
+    assert_eq!(body.owner(), Some(first));
+    assert_eq!(log.borrow().made.len(), 1);
+    assert_eq!(log.borrow().bounds.len(), bounds_before);
+}
+
+#[gpui::test]
+fn a_window_syncs_only_the_bodies_it_owns_or_docks(cx: &mut TestAppContext) {
+    let (_view, body, log, vcx) = setup(cx, true);
+    let mine = window_id(vcx);
+    let (_, other_vcx) = vcx
+        .add_window_view(|_, cx| PluginPanel::new("p:9".into(), "Other".into(), "Page".into(), cx));
+    let theirs = window_id(other_vcx);
+    assert_ne!(mine, theirs);
+    assert!(body.is_visible());
+    let n = log.borrow().visible.len();
+    // Another window's render (nothing docked there, an overlay up) must not
+    // touch this window's surface.
+    body.sync_docked(theirs, false, true);
+    assert!(body.is_visible());
+    assert_eq!(log.borrow().visible.len(), n);
+    // Its own window hides it when another panel is docked, shows it docked.
+    body.sync_docked(mine, false, false);
+    assert!(!body.is_visible());
+    body.sync_docked(mine, true, false);
+    assert!(body.is_visible());
+    body.sync_docked(mine, true, true);
+    assert!(!body.is_visible());
+}
+
+#[gpui::test]
+fn a_locked_app_hides_the_surface_and_unlock_shows_it_again(cx: &mut TestAppContext) {
+    let (_view, body, log, vcx) = setup(cx, true);
+    let _ = vcx;
+    assert!(body.is_visible());
+    body.set_locked(true);
+    assert!(!body.is_visible());
+    assert_eq!(log.borrow().visible.last().copied(), Some(false));
+    // A sync that says "shown, not covered" does not lift the lock.
+    body.sync_docked(body.owner().unwrap(), true, false);
+    assert!(!body.is_visible());
+    body.set_locked(false);
+    assert!(body.is_visible());
 }
 
 #[gpui::test]

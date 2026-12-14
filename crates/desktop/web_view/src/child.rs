@@ -208,6 +208,15 @@ pub fn remove_data_store(id: [u8; 16], done: impl FnOnce(Result<(), wry::Error>)
     WebView::remove_data_store(&id, done);
 }
 
+/// Lists the persistent data stores this app holds (macOS 14 and later) and
+/// hands them to `done` on the main thread, later. An error means they could
+/// not be listed.
+pub fn fetch_data_store_identifiers(
+    done: impl FnOnce(Vec<[u8; 16]>) + Send + 'static,
+) -> Result<(), wry::Error> {
+    WebView::fetch_data_store_identifiers(done)
+}
+
 /// Hand a link to the default browser. The child is reaped on a short-lived
 /// thread so it never lingers as a zombie.
 pub fn open_external(url: &Url) {
