@@ -425,7 +425,7 @@ impl<S: CollectionsSource + 'static> Render for BookmarksBar<S> {
         if self.adding || editing {
             row = row
                 .child(field(&self.title, themes::metrics::LAYOUT_FIELD_XS, cx))
-                .child(field(&self.link, themes::metrics::LAYOUT_FIELD_SM, cx))
+                .child(field(&self.link, themes::metrics::LAYOUT_FIELD_MD, cx))
                 .when(self.invalid, |d| {
                     d.child(
                         div()
