@@ -89,6 +89,57 @@ The Welcome and Choose service screens are thin SwiftUI views over the bridge:
   `mise run mobile:logo` (`-- --check` fails on drift).
 - `ParlaTests` holds the Swift unit tests (selection state).
 
+## Sign-in bridge
+
+`ParlaCore::sign_in(host, keychain)` returns a `SignInService` that drives the
+registered providers' `sign_in::SignIn` impls with real stores. The apps only
+render and forward input: no URL building, token parsing, validation or retry.
+
+- The app implements two foreign traits: `PlatformHost.open_url(url)` (fire and
+  forget) and `PlatformKeychain` (`read`, `write`, `delete` per url; failures are
+  `KeychainFailure` `Locked`, `Denied` or `Failed`). Slack credentials and the
+  native secrets live in that keychain; accounts are `<data_dir>/accounts.json`
+  and `<data_dir>/native_accounts.json`, as on the desktop.
+- `ParlaCore::sign_in` returns a `Result` (Kotlin: throws `ParlaException.Io`
+  when the bridge thread cannot be spawned). `SignInService.start(provider_id,
+  option_id)` gives a `SignInSession`; an unknown id is
+  `ParlaError.InvalidInput` and a dead bridge (a panic outside a run) is
+  `ParlaError.Io`.
+- `PlatformKeychain` contract: `write` is an upsert (a second write for the same
+  url replaces the entry, never duplicates it); `delete` of a missing entry is
+  `Ok`; `read` of a missing entry is `None`. Secrets cross the boundary as
+  bytes; the core zeroizes its copies, and `KeychainEntry`'s `Debug` redacts
+  the secret.
+- `SignInSession.form()` returns the option's fields, help, steps, warning,
+  guide url and copy text in the core's current language; call it again after
+  `set_locale`. `field_status(field_id, value)` gives a "looks right" line or
+  nothing (both are empty if the bridge is dead).
+- `SignInSession.run(values, listener)` returns at once. The `SignInListener`
+  gets `on_progress` lines, then exactly one of `on_done(candidates)`,
+  `on_switch(option_id, reason)` or `on_failed(text)`. `run` on a session
+  silences its live run (the old listener hears nothing more) and starts a new
+  one.
+- `cancel()` is a guarantee: once it returns, no callback of that run is
+  running or will start. It takes the run's lock, so it waits for a callback in
+  flight, except when called from inside a callback on the bridge thread, where
+  it only sets the flag. Cancel after the run ended is a no-op.
+- Re-entry: a listener callback or `PlatformHost.open_url` may call `start`,
+  `form`, `field_status`, `run` and `cancel`. Calls made on the bridge thread
+  are handled inline, so they never wait on their own thread.
+- Panics are contained. A panicking run ends with exactly one
+  `on_failed("Sign-in was interrupted.")` and its slot is freed; a panicking
+  listener is not retried. The bridge thread survives both.
+- Callbacks arrive on a bridge thread, never the main thread, so the app hops
+  to main.
+- Each service owns one bridge thread (a current-thread runtime and a
+  `LocalSet`, because the sign-ins are `!Send`) and a small multi-thread runtime
+  for network work. Dropping the service ends them and any run still live ends
+  with no callback.
+- `Restart(candidates)` ends the run as `on_done(candidates)` (the saved
+  workspaces). A `Pick` result (the workspace picker, S3) ends the run as
+  `on_failed` with the generic "Sign-in was interrupted." text until S3 lands.
+  `RefreshOutcome::Updated` progress is not reported yet (S3).
+
 ## Tasks
 
 ```sh

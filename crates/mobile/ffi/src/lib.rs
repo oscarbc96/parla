@@ -18,8 +18,13 @@ use std::sync::{Arc, Mutex};
 use settings::{ConfigPaths, Settings, SettingsStore, WorkspaceKey};
 
 mod providers;
+mod signin;
 mod welcome;
-pub use providers::{SignInOption, SignInSections, sign_in_selection};
+pub use providers::{SignInOption, SignInSections, sign_in_selection, wired_secret_store};
+pub use signin::{
+    CandidateView, KeychainAdapter, KeychainEntry, KeychainFailure, PlatformHost, PlatformKeychain,
+    ProviderFactory, SignInForm, SignInFormField, SignInListener, SignInService, SignInSession,
+};
 pub use welcome::{MobilePlatform, WelcomeFeature};
 
 uniffi::setup_scaffolding!("parla");
@@ -64,6 +69,9 @@ pub struct ParlaCore {
     paths: ConfigPaths,
     settings: Mutex<SettingsStore>,
     localizer: Mutex<i18n::Localizer>,
+    /// The code `localizer` was built for, shared with sign-in services so
+    /// their strings follow `set_locale`.
+    locale: Arc<Mutex<String>>,
     /// The wired providers' name, description and capabilities, read on the
     /// first `sign_in_sections` and kept (they never change in a run).
     providers: std::sync::OnceLock<Vec<providers::ProviderMeta>>,
@@ -71,7 +79,7 @@ pub struct ParlaCore {
 
 /// The localizer for a locale code: the code negotiated against the shipped
 /// locales, ending in English. An unparsable code gives English.
-fn localizer_for(code: &str) -> i18n::Localizer {
+pub(crate) fn localizer_for(code: &str) -> i18n::Localizer {
     let pref = code
         .replace('_', "-")
         .parse::<i18n::LanguageIdentifier>()
@@ -120,6 +128,7 @@ impl ParlaCore {
             paths,
             settings: Mutex::new(settings),
             localizer: Mutex::new(localizer_for("en")),
+            locale: Arc::new(Mutex::new("en".to_string())),
             providers: std::sync::OnceLock::new(),
         }))
     }
@@ -160,6 +169,7 @@ impl ParlaCore {
     /// A language Parla does not ship, or a malformed code, gives English.
     pub fn set_locale(&self, code: String) {
         *self.localizer.lock().unwrap_or_else(|p| p.into_inner()) = localizer_for(&code);
+        *self.locale.lock().unwrap_or_else(|p| p.into_inner()) = code;
     }
 
     /// The shared mobile string `id` in the current language, with the Fluent
@@ -182,6 +192,23 @@ impl ParlaCore {
             }
         }
         localizer.format(ns, &id, Some(&fluent)).into_owned()
+    }
+
+    /// A sign-in service over the wired providers, with their accounts under
+    /// the data directory and their secrets in `keychain`. Each call makes a
+    /// service with its own bridge thread; keep one for the sign-in screen.
+    /// `Io` when the thread cannot start.
+    pub fn sign_in(
+        &self,
+        host: Arc<dyn PlatformHost>,
+        keychain: Arc<dyn PlatformKeychain>,
+    ) -> Result<Arc<SignInService>, ParlaError> {
+        let data_dir = self.paths.root.clone();
+        SignInService::with_providers(
+            self.locale.clone(),
+            host,
+            Box::new(move |rt| providers::wired(rt, &data_dir, keychain)),
+        )
     }
 
     /// The effective settings as JSON, matching `settings.json`.

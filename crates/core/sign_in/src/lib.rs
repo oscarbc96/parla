@@ -14,6 +14,8 @@ use domain::ImageRef;
 use futures::channel::mpsc::UnboundedSender;
 use settings::WorkspaceKey;
 
+#[cfg(feature = "tokio")]
+pub use host::AbortOnDrop;
 pub use host::ready as host_ready;
 pub use host::{
     HostTask, HostWindow, LocalizerSource, OVERLAY_BAR_HEIGHT, Rect, SignInHost, overlay_bounds,

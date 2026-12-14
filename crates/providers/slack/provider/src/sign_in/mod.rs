@@ -241,12 +241,16 @@ impl SignIn for SlackSignIn {
                 let rt = self.rt.clone();
                 let _ = progress;
                 Box::pin(async move {
-                    rt.spawn(
-                        async move { complete_manual(&*backend, &path, &cookie, &config).await },
-                    )
-                    .await
-                    .unwrap_or_else(|_| Err(SignInError::Failed(text("signin-error-interrupted"))))
-                    .map(SignInResult::Workspaces)
+                    // Dropping the task (a cancelled sign-in) aborts the work.
+                    let mut task = sign_in::AbortOnDrop(rt.spawn(async move {
+                        complete_manual(&*backend, &path, &cookie, &config).await
+                    }));
+                    (&mut task.0)
+                        .await
+                        .unwrap_or_else(|_| {
+                            Err(SignInError::Failed(text("signin-error-interrupted")))
+                        })
+                        .map(SignInResult::Workspaces)
                 })
             }
             OPTION_WINDOW => self.run_window(progress, host.window()),

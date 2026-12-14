@@ -14,6 +14,18 @@ use raw_window_handle::HasWindowHandle;
 /// Work the host drives on its own thread: dropping it cancels the work.
 pub type HostTask<T> = Pin<Box<dyn Future<Output = T>>>;
 
+/// Aborts a spawned task when dropped, so a [`HostTask`] that is dropped (a
+/// cancelled sign-in) stops the work it started and frees what it holds.
+#[cfg(feature = "tokio")]
+pub struct AbortOnDrop<T>(pub tokio::task::JoinHandle<T>);
+
+#[cfg(feature = "tokio")]
+impl<T> Drop for AbortOnDrop<T> {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
 /// A ready [`HostTask`].
 pub fn ready<T: 'static>(value: T) -> HostTask<T> {
     Box::pin(std::future::ready(value))

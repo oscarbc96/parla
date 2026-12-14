@@ -39,7 +39,10 @@ pub use ext::{codec, encoder, parser};
 pub use factory::{NativeAccount, NativeFactory, SignedIn, signed_in};
 pub use provider::NativeProvider;
 pub use runtime::{EventSocket, Runtime, SocketError, SocketMessage, SocketStream, Transport};
-pub use secrets::{MemorySecrets, SecretStore, decode as decode_tokens, encode as encode_tokens};
+pub use secrets::{
+    KEYCHAIN_ACCOUNT, MemorySecrets, SecretStore, decode as decode_tokens, encode as encode_tokens,
+    keychain_url,
+};
 #[cfg(feature = "desktop")]
 pub use sign_in::NativeSignIn;
 
