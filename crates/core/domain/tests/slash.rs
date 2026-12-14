@@ -1,11 +1,19 @@
 use std::sync::Arc;
 
-use domain::test_support::{conv, member, uid};
+use domain::test_support::{cid, conv, member, uid};
 use domain::{
-    Bootstrap, Input, PresenceSetting, RemindTarget, SlashCommand, SlashError, WorkspaceState,
-    parse_slash, reduce, slash_to_input,
+    AdminCall, Bootstrap, ConversationId, ConversationKind, ConversationPrefs, Input,
+    MessageTarget, MsgTo, PresenceSetting, RemindTarget, SlashAction, SlashCommand, SlashError,
+    WorkspaceState, parse_slash, reduce, slash_to_input as to_action,
 };
 use settings::WorkspaceKey;
+
+fn direct(id: &str, peer: &str) -> domain::Conversation {
+    let mut c = conv(id, "dm");
+    c.kind = ConversationKind::Direct;
+    c.peer = Some(uid(peer));
+    c
+}
 
 /// A fixed wall clock, so `/dnd 2h` maps to a stable deadline.
 const NOW: i64 = 1_700_000_000;
@@ -24,6 +32,22 @@ fn err(input: &str) -> SlashError {
     }
 }
 
+/// The reducer input of a command run from `#ops`.
+fn slash_to_input(
+    cmd: SlashCommand,
+    state: &WorkspaceState,
+    now_unix: i64,
+) -> Result<Input, SlashError> {
+    match to_action(cmd, state, now_unix, &cid("C1"))? {
+        SlashAction::Apply(i) => Ok(i),
+        other => panic!("not an input: {other:?}"),
+    }
+}
+
+fn run_in(input: &str, here: &str, s: &WorkspaceState) -> Result<SlashAction, SlashError> {
+    to_action(ok(input), s, NOW, &cid(here))
+}
+
 fn state() -> WorkspaceState {
     let mut s = WorkspaceState::new(WorkspaceKey::new("fake", "w1"), 200);
     reduce(
@@ -31,7 +55,7 @@ fn state() -> WorkspaceState {
         Input::Bootstrapped(Bootstrap {
             self_user: uid("me"),
             workspace_name: Arc::from("W"),
-            conversations: vec![conv("C1", "ops")],
+            conversations: vec![conv("C1", "ops"), conv("C2", "dev"), direct("D1", "U1")],
             members: vec![member("U1", "Ana"), member("U2", "Bo")],
         }),
     );
@@ -286,4 +310,200 @@ fn maps_dnd_status_and_presence_to_inputs() {
         }
         other => panic!("{other:?}"),
     }
+}
+
+#[test]
+fn parses_invite_topic_leave_mute_msg() {
+    assert_eq!(
+        ok("/invite @ana @bo #dev"),
+        SlashCommand::Invite {
+            people: vec!["ana".into(), "bo".into()],
+            channel: Some("dev".into()),
+        }
+    );
+    assert_eq!(
+        ok("/invite @ana"),
+        SlashCommand::Invite {
+            people: vec!["ana".into()],
+            channel: None,
+        }
+    );
+    assert!(matches!(err("/invite"), SlashError::Usage(_)));
+    assert!(matches!(err("/invite #dev"), SlashError::Usage(_)));
+    assert!(matches!(err("/invite ana"), SlashError::Usage(_)));
+    assert_eq!(
+        ok("/topic  Ship it  "),
+        SlashCommand::Topic("Ship it".into())
+    );
+    assert!(matches!(err("/topic"), SlashError::Usage(_)));
+    assert_eq!(ok("/leave"), SlashCommand::Leave);
+    assert!(matches!(err("/leave now"), SlashError::Usage(_)));
+    assert_eq!(ok("/mute"), SlashCommand::Mute);
+    assert!(matches!(err("/mute x"), SlashError::Usage(_)));
+    assert_eq!(
+        ok("/msg @ana hello there"),
+        SlashCommand::Msg {
+            to: MsgTo::Person("ana".into()),
+            text: "hello there".into(),
+        }
+    );
+    assert_eq!(
+        ok("/msg #dev"),
+        SlashCommand::Msg {
+            to: MsgTo::Channel("dev".into()),
+            text: String::new(),
+        }
+    );
+    assert!(matches!(err("/msg"), SlashError::Usage(_)));
+    assert!(matches!(err("/msg ana hi"), SlashError::Usage(_)));
+}
+
+/// The admin call a command run in `here` asks for.
+fn admin(input: &str, here: &str, s: &WorkspaceState) -> Result<AdminCall, SlashError> {
+    match run_in(input, here, s)? {
+        SlashAction::Apply(Input::Admin(a)) => Ok(a),
+        other => panic!("{input:?}: {other:?}"),
+    }
+}
+
+/// The notify prefs a command run in `here` sets, and whether the provider keeps them.
+fn prefs(input: &str, here: &str, s: &WorkspaceState) -> (ConversationId, ConversationPrefs, bool) {
+    match run_in(input, here, s) {
+        Ok(SlashAction::Apply(Input::SetNotifyPrefs {
+            conversation,
+            prefs,
+        })) => (conversation, prefs, true),
+        Ok(SlashAction::Apply(Input::SetLocalNotifyPrefs {
+            conversation,
+            prefs,
+        })) => (conversation, prefs, false),
+        other => panic!("{input:?}: {other:?}"),
+    }
+}
+
+fn message(input: &str, s: &WorkspaceState) -> Result<(MessageTarget, Option<String>), SlashError> {
+    match run_in(input, "C1", s)? {
+        SlashAction::Message { to, text } => Ok((to, text)),
+        other => panic!("{input:?}: {other:?}"),
+    }
+}
+
+#[test]
+fn invite_resolves_people_and_channel() {
+    let s = state();
+    assert_eq!(
+        admin("/invite @ana @bo", "C1", &s),
+        Ok(AdminCall::Invite {
+            conversation: cid("C1"),
+            users: vec![uid("U1"), uid("U2")],
+        })
+    );
+    assert_eq!(
+        admin("/invite @ana #dev", "C1", &s),
+        Ok(AdminCall::Invite {
+            conversation: cid("C2"),
+            users: vec![uid("U1")],
+        })
+    );
+    assert_eq!(
+        admin("/invite @nobody", "C1", &s),
+        Err(SlashError::UnknownName("nobody".into()))
+    );
+    assert_eq!(
+        admin("/invite @ana #nope", "C1", &s),
+        Err(SlashError::UnknownName("nope".into()))
+    );
+}
+
+#[test]
+fn topic_and_leave_act_on_the_open_channel() {
+    let s = state();
+    assert_eq!(
+        admin("/topic Ship it", "C1", &s),
+        Ok(AdminCall::SetTopic {
+            conversation: cid("C1"),
+            topic: "Ship it".into(),
+        })
+    );
+    assert_eq!(admin("/leave", "C2", &s), Ok(AdminCall::Leave(cid("C2"))));
+}
+
+#[test]
+fn channel_only_commands_refuse_a_direct_message() {
+    let s = state();
+    for (line, name) in [
+        ("/invite @ana", "invite"),
+        ("/topic x", "topic"),
+        ("/leave", "leave"),
+    ] {
+        assert_eq!(
+            admin(line, "D1", &s),
+            Err(SlashError::NotHere(name.into())),
+            "{line}"
+        );
+    }
+    // A direct conversation as the invite target is refused too.
+    assert_eq!(
+        admin("/invite @ana #dm", "C1", &s),
+        Err(SlashError::NotHere("invite".into()))
+    );
+}
+
+#[test]
+fn mute_toggles_through_the_provider_or_locally() {
+    let mut s = state();
+    s.caps.notify_prefs = true;
+    let on = ConversationPrefs {
+        muted: true,
+        ..Default::default()
+    };
+    assert_eq!(prefs("/mute", "C1", &s), (cid("C1"), on, true));
+    s.notify_prefs.insert(cid("C1"), on);
+    assert_eq!(
+        prefs("/mute", "C1", &s),
+        (cid("C1"), ConversationPrefs::default(), true)
+    );
+    // Muted by the provider without prefs: the command unmutes.
+    s.notify_prefs.clear();
+    s.conversations.get_mut(&cid("C2")).unwrap().is_muted = true;
+    assert_eq!(
+        prefs("/mute", "C2", &s),
+        (cid("C2"), ConversationPrefs::default(), true)
+    );
+    // No provider levels: Parla keeps its own.
+    s.caps.notify_prefs = false;
+    assert_eq!(prefs("/mute", "C1", &s), (cid("C1"), on, false));
+}
+
+#[test]
+fn msg_targets() {
+    let s = state();
+    // A known direct message resolves to its conversation.
+    assert_eq!(
+        message("/msg @ana hi there", &s),
+        Ok((
+            MessageTarget::Conversation(cid("D1")),
+            Some("hi there".into())
+        ))
+    );
+    // No direct message yet: the provider has to open it.
+    assert_eq!(
+        message("/msg @bo", &s),
+        Ok((MessageTarget::Direct(uid("U2")), None))
+    );
+    assert_eq!(
+        message("/msg #dev ship it", &s),
+        Ok((
+            MessageTarget::Conversation(cid("C2")),
+            Some("ship it".into())
+        ))
+    );
+    assert_eq!(
+        message("/msg @nobody hi", &s),
+        Err(SlashError::UnknownName("nobody".into()))
+    );
+    assert_eq!(
+        message("/msg #nope", &s),
+        Err(SlashError::UnknownName("nope".into()))
+    );
 }

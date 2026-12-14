@@ -1,0 +1,17 @@
+{
+  "data": {
+    "json": {
+      "channel": "C0000006",
+      "channel_type": "C",
+      "event_ts": "1797172569.000100",
+      "inviter": "U0000001",
+      "team": "T0000001",
+      "ts": "1797172569.000100",
+      "type": "member_joined_channel",
+      "user": "U0000002"
+    }
+  },
+  "direction": "receive",
+  "opcode": 1,
+  "url": "wss://wss-primary.slack.com/?frt=REDACTED&token=REDACTED&sync_desync=1&slack_client=desktop&start_args=%3Fagent%3Dclient%26org_wide_aware%3Dtrue%26agent_version%3D1797167857%26eac_cache_ts%3Dtrue%26cache_ts%3D0%26name_tagging%3Dtrue%26only_self_subteams%3Dtrue%26connect_only%3Dtrue%26ms_latest%3Dtrue&no_query_on_subscribe=1&flannel=3&lazy_channels=1&gateway_server=T0000001-4&batch_presence_aware=1"
+}

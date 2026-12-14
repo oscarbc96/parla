@@ -272,6 +272,7 @@ export const DESKTOP_CRATES = [
   "crates/desktop/settings_window",
   "crates/desktop/sign_in_api",
   "crates/desktop/themes",
+  "crates/desktop/web_view",
   "crates/plugins/client_plugin_host",
   "crates/plugins/client_plugin_view",
   "crates/plugins/parla_client_plugin_api",

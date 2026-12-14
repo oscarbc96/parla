@@ -18,8 +18,9 @@ use gpui::{
 };
 use themes::{ActiveTheme, metrics, parla_tokens};
 
-use crate::badge::initials;
+use crate::badge::initials_shared;
 use crate::icon::{Icon, IconName};
+use crate::message_row::avatar_sized_with;
 
 /// Camera tiles the grid shows at most, the self view included.
 pub const MAX_VIDEO_TILES: usize = 9;
@@ -40,6 +41,12 @@ pub struct VideoTileModel {
     pub own: bool,
     /// The call reports the person's microphone muted: a badge on the tile.
     pub muted: bool,
+    /// The person's camera (or the shared screen) streams: the host gives
+    /// the tile frames. Without it the tile is an avatar and asks for none.
+    pub camera: bool,
+    /// The person's profile picture, for a tile without a camera (none: the
+    /// initials).
+    pub avatar: Option<domain::ImageRef>,
 }
 
 /// What the stage shows: the cameras in the call's order (the self view
@@ -71,6 +78,10 @@ pub struct VideoTileContent {
     pub speaking: bool,
     pub own: bool,
     pub muted: bool,
+    pub camera: bool,
+    pub avatar: Option<domain::ImageRef>,
+    /// The name's initials, for the avatar's fallback face.
+    pub initials: SharedString,
     /// The accessible label ("Ada, speaking", "Ada, muted").
     pub label: SharedString,
 }
@@ -185,7 +196,8 @@ impl VideoStageModel {
 
     /// The active speaker alone, for the mini call window: the first other
     /// camera that speaks, else the first other camera; never the self view
-    /// or a shared screen. Empty when nobody else shows a camera.
+    /// or a shared screen. Empty when nobody else is in the call (a person
+    /// without a camera shows as an avatar tile).
     pub fn speaker_only(&self) -> Self {
         let others = || self.cameras.iter().filter(|t| !t.own);
         let pick = others().find(|t| t.speaking).or_else(|| others().next());
@@ -196,12 +208,14 @@ impl VideoStageModel {
         }
     }
 
-    /// The tiles that want frames: what [`layout`](Self::layout) paints.
+    /// The tiles that want frames: what [`layout`](Self::layout) paints,
+    /// without the avatar tiles (no camera, nothing to convert or upload).
     pub fn visible_ids(&self) -> Vec<SharedString> {
         let l = self.layout();
         l.screen
             .iter()
             .chain(l.tiles.iter())
+            .filter(|t| t.camera)
             .map(|t| t.id.clone())
             .collect()
     }
@@ -216,6 +230,9 @@ impl VideoStageModel {
             speaking: t.speaking,
             own: t.own,
             muted: t.muted,
+            camera: t.camera,
+            avatar: t.avatar.clone(),
+            initials: initials_shared(&t.name),
             label: if t.speaking {
                 t!(l, "call-video-speaking", name = t.name.to_string())
                     .into_owned()
@@ -235,6 +252,9 @@ impl VideoStageModel {
                 speaking: false,
                 own: false,
                 muted: false,
+                camera: true,
+                avatar: None,
+                initials: SharedString::default(),
                 label: t!(l, "call-video-screen-of", name = s.name.to_string())
                     .into_owned()
                     .into(),
@@ -342,7 +362,8 @@ pub fn video_stage_with(
                 width: Pixels,
                 height: Pixels,
                 selector: Option<String>| {
-        let face = match image(&t.id) {
+        let frame = if t.camera { image(&t.id) } else { None };
+        let face = match frame {
             Some(frame) => div()
                 .debug_selector(move || format!("video-tile-{i}-image"))
                 .size_full()
@@ -354,24 +375,18 @@ pub fn video_stage_with(
                 let small = height < metrics::LAYOUT_VIDEO_TILE;
                 let avatar = div()
                     .debug_selector(move || format!("video-tile-{i}-initials"))
-                    .size(if small {
-                        metrics::LAYOUT_AVATAR_SM
-                    } else {
-                        metrics::LAYOUT_AVATAR_LG
-                    })
-                    .rounded_full()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .bg(tokens.sidebar_active)
-                    .text_color(tokens.sidebar_text_strong)
-                    .text_size(if small {
-                        metrics::FONT_SIZE_XS
-                    } else {
-                        metrics::FONT_SIZE_LG
-                    })
-                    .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
-                    .child(SharedString::from(initials(&t.name)));
+                    .flex_none()
+                    .child(avatar_sized_with(
+                        t.name.clone(),
+                        t.initials.clone(),
+                        theme,
+                        if small {
+                            metrics::LAYOUT_AVATAR_SM
+                        } else {
+                            metrics::LAYOUT_AVATAR_LG
+                        },
+                        t.avatar.as_ref(),
+                    ));
                 if small {
                     div()
                         .size_full()

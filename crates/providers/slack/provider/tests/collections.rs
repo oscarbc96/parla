@@ -1,5 +1,5 @@
 //! Pins, bookmarks, saved items, the Threads inbox and single-message fetch through the
-//! provider (synthetic fixtures; endpoints unverified, see
+//! provider (the Threads view from web-client captures, the rest synthetic; see
 //! docs/providers/slack/web-client/messages.md).
 
 use std::sync::Arc;
@@ -125,8 +125,8 @@ async fn pins_list_and_toggle_map_to_domain() {
         !p.capabilities().pins
             && !p.capabilities().bookmarks
             && !p.capabilities().saved
-            && !p.capabilities().thread_inbox,
-        "off until a capture confirms the routes"
+            && p.capabilities().thread_inbox,
+        "pins, bookmarks and saved stay off until a capture; the Threads view is on"
     );
     let pins = p
         .pins(&ConversationId(Arc::from("C0000001")))
@@ -233,26 +233,57 @@ async fn saved_pages_and_toggles() {
 
 #[tokio::test]
 async fn inbox_maps_unread_and_mentions() {
+    // The real capture: every thread is read, so no hydration call.
     let server = MockServer::start().await;
     Mock::given(method("POST"))
-        .and(path("/api/subscriptions.thread.getView"))
-        .respond_with(json(fixture("inbox", "list.json")))
+        .and(path("/api/subscriptions.thread.getTimestamps"))
+        .respond_with(json(fixture("inbox", "timestamps_all_read.json")))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api/conversations.replies"))
+        .respond_with(json(fixture("inbox", "replies_unread.json")))
+        .expect(0)
         .mount(&server)
         .await;
     let (p, _ws) = provider(&server).await;
     let page = p.thread_inbox(None).await.unwrap();
-    assert_eq!(page.next.as_deref(), Some("t2"));
-    assert_eq!(page.items.len(), 2);
-    let t = &page.items[0];
-    assert_eq!(t.root, mid("C0000001", "1800000000.000100"));
-    assert_eq!(t.unread_replies, 2);
+    assert_eq!(page.next, None);
+    assert_eq!(page.items.len(), 3);
+    assert!(
+        page.items
+            .iter()
+            .all(|t| t.unread_replies == 0 && t.mentions == 0)
+    );
+
+    // One thread with unread replies, one of which mentions the signed-in user.
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/subscriptions.thread.getTimestamps"))
+        .respond_with(json(fixture("inbox", "timestamps_unread.json")))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api/conversations.replies"))
+        .and(Field("ts", "1797015690.872359"))
+        .and(Field("latest", "1797015730.825599"))
+        .and(Field("inclusive", "true"))
+        .respond_with(json(fixture("inbox", "replies_unread.json")))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let (p, _ws) = provider(&server).await;
+    let page = p.thread_inbox(None).await.unwrap();
+    assert_eq!(page.items.len(), 3);
+    let t = &page.items[2];
+    assert_eq!(t.root, mid("D0000003", "1797015690.872359"));
+    assert_eq!(t.unread_replies, 3);
     assert_eq!(
         t.mentions, 1,
         "only the reply that mentions the signed-in user"
     );
-    assert_eq!(&*t.latest.0, "1800000600.000100");
-    assert_eq!(page.items[1].unread_replies, 0);
-    assert_eq!(page.items[1].mentions, 0);
+    assert_eq!(&*t.latest.0, "1797015730.825599");
+    assert_eq!(page.items[0].unread_replies, 0);
 }
 
 #[tokio::test]

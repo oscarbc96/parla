@@ -117,7 +117,7 @@ Parla.
 - **`[capabilities]`**: els permisos que mostra el diàleg d'instal·lació. Les
   claus són `network` (servidors exactes, només HTTPS), `workspace_read` i
   `workspace_write` (àrees com `messages:read` o `reactions:write`), `storage`,
-  `windows`, `panel`, `notifications`, `clipboard_write` i `exec`.
+  `web` (més avall), `windows`, `panel`, `notifications`, `clipboard_write` i `exec`.
 - **`[limits]`**: `memory_mb`, d'1 a 64 (16 per defecte).
 - **Contribucions que s'executen avui**: `[[message_actions]]`,
   `[[composer_transforms]]` amb `kind = "check"`, `[[renderers]]` (patrons
@@ -146,6 +146,25 @@ interfícies WASI permeses.
   **Connectors** al menú d'un missatge amb el nom del connector. El text i els
   enllaços del missatge només arriben al connector amb
   `workspace_read = ["messages:read"]`.
+- **Pàgines web.** Un connector que vol mostrar una pàgina web, com una pissarra,
+  llista els servidors que pot obrir a `web = ["excalidraw.com", "*.example.org"]`.
+  Les entrades són noms de servidor en minúscules, amb un `*.` inicial opcional
+  per a tots els subdominis; sense esquema, port, ruta ni adreça IP. El diàleg
+  d'instal·lació els mostra, i una llista nova o més àmplia torna a demanar
+  consentiment, també en una actualització automàtica. `web.open-panel` (necessita
+  `panel` i un id de `[[panels]]` declarat) i `web.open-window` (necessita
+  `windows` i compta per a les 2 finestres) reben una pàgina: una URL `https` d'un
+  servidor de la llista, sense port ni usuari, un títol d'un màxim de 100 bytes i
+  una capçalera opcional. `web.navigate` porta una pàgina que el connector ha
+  obert a una altra URL amb les mateixes regles. Parla dibuixa la pàgina dins del
+  seu propi marc de finestra i el connector mai no en veu el contingut. Crida
+  abans `web.available`: no necessita permís i és fals on Parla no té vista web
+  integrada; allà les crides d'obrir i navegar retornen `unsupported`, així que
+  fes servir `ui.open-url`. `ui.close` tanca una pàgina web, `ui.update` i
+  `ui.patch` retornen `unsupported` sobre ella, i els clics de la capçalera i el
+  tancament de la pàgina arriben per `view-event`. L'SDK de Rust té
+  `web::available`, `open_panel`, `open_window` i `navigate`, amb un simulat a
+  `FakeHost`.
 
 ## Compilar i provar
 

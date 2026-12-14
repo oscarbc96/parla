@@ -1,0 +1,450 @@
+{
+  "method": "POST",
+  "request": {
+    "body": {
+      "form": [
+        [
+          "token",
+          "REDACTED"
+        ],
+        [
+          "_x_reason",
+          "MemberProfileFlexpane"
+        ],
+        [
+          "_x_mode",
+          "online"
+        ],
+        [
+          "_x_app_name",
+          "client"
+        ],
+        [
+          "_x_sonic",
+          "true"
+        ]
+      ]
+    },
+    "headers": [],
+    "query": [
+      [
+        "_x_id",
+        "97fb112e-1797172500.382"
+      ],
+      [
+        "_x_gantry",
+        "true"
+      ],
+      [
+        "_x_desktop_ia",
+        "4"
+      ],
+      [
+        "_x_ia_version",
+        "ia4"
+      ],
+      [
+        "_x_csid",
+        "Nn-jK1DhDY0"
+      ],
+      [
+        "slack_route",
+        "T0000001"
+      ],
+      [
+        "_x_version_ts",
+        "1797167857"
+      ],
+      [
+        "_x_foreground",
+        "true"
+      ],
+      [
+        "_x_fg_v2",
+        "true"
+      ],
+      [
+        "_x_fg_src",
+        "focus_event"
+      ],
+      [
+        "_x_fg_chk",
+        "001100000"
+      ],
+      [
+        "_x_frontend_build_type",
+        "next-8e48c84f87f5"
+      ],
+      [
+        "fp",
+        "66"
+      ],
+      [
+        "_x_num_retries",
+        "0"
+      ]
+    ]
+  },
+  "response": {
+    "body": {
+      "json": {
+        "ok": true,
+        "profile": {
+          "fields": [
+            {
+              "field_name": "Start Date",
+              "hint": "",
+              "id": "Xf0CJVH5A0QH",
+              "is_hidden": false,
+              "label": "lorem ipsum dolor",
+              "options": {
+                "is_protected": false,
+                "is_scim": false
+              },
+              "ordering": 0,
+              "permissions": {
+                "api": [],
+                "scim": false,
+                "ui": true
+              },
+              "possible_values": null,
+              "section_id": "Ps0CJN2T1Q2H",
+              "type": "date"
+            },
+            {
+              "field_name": "organization",
+              "hint": "",
+              "id": "Xf0CJT5Y0HS6",
+              "is_hidden": true,
+              "label": "lorem",
+              "options": {
+                "is_protected": true,
+                "is_scim": true
+              },
+              "ordering": 1,
+              "permissions": {
+                "api": [
+                  "ORG_ADMIN",
+                  "ORG_OWNER",
+                  "ORG_PRIMARY_OWNER",
+                  "WORKSPACE_ADMIN",
+                  "WORKSPACE_OWNER",
+                  "WORKSPACE_PRIMARY_OWNER"
+                ],
+                "scim": false,
+                "ui": false
+              },
+              "possible_values": null,
+              "section_id": "Ps0CJT5WTT18",
+              "type": "text"
+            },
+            {
+              "field_name": "managerId",
+              "hint": "",
+              "id": "Xf0CJC0AEV63",
+              "is_hidden": true,
+              "is_inverse": false,
+              "label": "lorem",
+              "options": {
+                "is_protected": true,
+                "is_scim": true
+              },
+              "ordering": 1,
+              "permissions": {
+                "api": [
+                  "ORG_ADMIN",
+                  "ORG_OWNER",
+                  "ORG_PRIMARY_OWNER",
+                  "WORKSPACE_ADMIN",
+                  "WORKSPACE_OWNER",
+                  "WORKSPACE_PRIMARY_OWNER"
+                ],
+                "scim": false,
+                "ui": false
+              },
+              "possible_values": null,
+              "section_id": "Ps0CJX2MFDB6",
+              "type": "user"
+            },
+            {
+              "field_name": "division",
+              "hint": "",
+              "id": "Xf0CJX2NK492",
+              "is_hidden": true,
+              "label": "lorem",
+              "options": {
+                "is_protected": true,
+                "is_scim": true
+              },
+              "ordering": 2,
+              "permissions": {
+                "api": [
+                  "ORG_ADMIN",
+                  "ORG_OWNER",
+                  "ORG_PRIMARY_OWNER",
+                  "WORKSPACE_ADMIN",
+                  "WORKSPACE_OWNER",
+                  "WORKSPACE_PRIMARY_OWNER"
+                ],
+                "scim": false,
+                "ui": false
+              },
+              "possible_values": null,
+              "section_id": "Ps0CJT5WTT18",
+              "type": "text"
+            },
+            {
+              "field_name": "department",
+              "hint": "",
+              "id": "Xf0CJM4NNF4K",
+              "is_hidden": true,
+              "label": "lorem",
+              "options": {
+                "is_protected": true,
+                "is_scim": true
+              },
+              "ordering": 3,
+              "permissions": {
+                "api": [
+                  "ORG_ADMIN",
+                  "ORG_OWNER",
+                  "ORG_PRIMARY_OWNER",
+                  "WORKSPACE_ADMIN",
+                  "WORKSPACE_OWNER",
+                  "WORKSPACE_PRIMARY_OWNER"
+                ],
+                "scim": false,
+                "ui": false
+              },
+              "possible_values": null,
+              "section_id": "Ps0CJT5WTT18",
+              "type": "text"
+            },
+            {
+              "field_name": "title",
+              "hint": "",
+              "id": "Xf0CJX2MS9SQ",
+              "is_hidden": false,
+              "label": "lorem",
+              "options": {
+                "is_protected": true,
+                "is_scim": true
+              },
+              "ordering": 3,
+              "permissions": {
+                "api": [],
+                "scim": false,
+                "ui": true
+              },
+              "possible_values": null,
+              "section_id": "Ps0CJRCD3JTY",
+              "type": "text"
+            },
+            {
+              "field_name": "costCenter",
+              "hint": "",
+              "id": "Xf0CJC0A6FBR",
+              "is_hidden": true,
+              "label": "lorem ipsum dolor",
+              "options": {
+                "is_protected": true,
+                "is_scim": true
+              },
+              "ordering": 4,
+              "permissions": {
+                "api": [
+                  "ORG_ADMIN",
+                  "ORG_OWNER",
+                  "ORG_PRIMARY_OWNER",
+                  "WORKSPACE_ADMIN",
+                  "WORKSPACE_OWNER",
+                  "WORKSPACE_PRIMARY_OWNER"
+                ],
+                "scim": false,
+                "ui": false
+              },
+              "possible_values": null,
+              "section_id": "Ps0CJT5WTT18",
+              "type": "text"
+            },
+            {
+              "field_name": "Name Recording",
+              "hint": "",
+              "id": "Xf0CJMDN5EMR",
+              "is_hidden": false,
+              "label": "lorem ipsum dolor",
+              "options": {
+                "is_protected": false,
+                "is_scim": false
+              },
+              "ordering": 5,
+              "permissions": {
+                "api": [],
+                "scim": false,
+                "ui": true
+              },
+              "possible_values": null,
+              "section_id": "Ps0CJRCD3JTY",
+              "type": "file"
+            },
+            {
+              "field_name": "Name Pronunciation",
+              "hint": "",
+              "id": "Xf0CJRMDKADC",
+              "is_hidden": false,
+              "label": "lorem ipsum dolor",
+              "options": {
+                "is_protected": false,
+                "is_scim": false
+              },
+              "ordering": 6,
+              "permissions": {
+                "api": [],
+                "scim": false,
+                "ui": true
+              },
+              "possible_values": null,
+              "section_id": "Ps0CJRCD3JTY",
+              "type": "text"
+            },
+            {
+              "field_name": "locality",
+              "hint": "",
+              "id": "Xf0CJV85102V",
+              "is_hidden": true,
+              "label": "lorem",
+              "options": {
+                "is_protected": true,
+                "is_scim": true
+              },
+              "ordering": 7,
+              "permissions": {
+                "api": [
+                  "ORG_ADMIN",
+                  "ORG_OWNER",
+                  "ORG_PRIMARY_OWNER",
+                  "WORKSPACE_ADMIN",
+                  "WORKSPACE_OWNER",
+                  "WORKSPACE_PRIMARY_OWNER"
+                ],
+                "scim": false,
+                "ui": false
+              },
+              "possible_values": null,
+              "section_id": "Ps0CJRCD3JTY",
+              "type": "text"
+            },
+            {
+              "field_name": "region",
+              "hint": "",
+              "id": "Xf0CJM4MUU9H",
+              "is_hidden": true,
+              "label": "lorem ipsum dolor",
+              "options": {
+                "is_protected": true,
+                "is_scim": true
+              },
+              "ordering": 8,
+              "permissions": {
+                "api": [
+                  "ORG_ADMIN",
+                  "ORG_OWNER",
+                  "ORG_PRIMARY_OWNER",
+                  "WORKSPACE_ADMIN",
+                  "WORKSPACE_OWNER",
+                  "WORKSPACE_PRIMARY_OWNER"
+                ],
+                "scim": false,
+                "ui": false
+              },
+              "possible_values": null,
+              "section_id": "Ps0CJRCD3JTY",
+              "type": "text"
+            },
+            {
+              "field_name": "country",
+              "hint": "",
+              "id": "Xf0CJC09D8T1",
+              "is_hidden": true,
+              "label": "lorem",
+              "options": {
+                "is_protected": true,
+                "is_scim": true
+              },
+              "ordering": 9,
+              "permissions": {
+                "api": [
+                  "ORG_ADMIN",
+                  "ORG_OWNER",
+                  "ORG_PRIMARY_OWNER",
+                  "WORKSPACE_ADMIN",
+                  "WORKSPACE_OWNER",
+                  "WORKSPACE_PRIMARY_OWNER"
+                ],
+                "scim": false,
+                "ui": false
+              },
+              "possible_values": null,
+              "section_id": "Ps0CJRCD3JTY",
+              "type": "text"
+            }
+          ],
+          "sections": [
+            {
+              "id": "Ps0CJN2T1Q2H",
+              "is_hidden": false,
+              "label": "lorem ipsum dolor",
+              "order": 5,
+              "section_type": "additional_info",
+              "team_id": "T0000001"
+            },
+            {
+              "id": "Ps0CJRCD3JTY",
+              "is_hidden": false,
+              "label": "lorem",
+              "order": 1,
+              "section_type": "header",
+              "team_id": "T0000001"
+            },
+            {
+              "id": "Ps0CJRCDB486",
+              "is_hidden": false,
+              "label": "lorem ipsum",
+              "order": 6,
+              "section_type": "other_scim_fields",
+              "team_id": "T0000001"
+            },
+            {
+              "id": "Ps0CJT5WTT18",
+              "is_hidden": false,
+              "label": "lorem",
+              "order": 4,
+              "section_type": "affiliations",
+              "team_id": "T0000001"
+            },
+            {
+              "id": "Ps0CJV84PHAM",
+              "is_hidden": false,
+              "label": "lorem ipsum dolor",
+              "order": 2,
+              "section_type": "contact",
+              "team_id": "T0000001"
+            },
+            {
+              "id": "Ps0CJX2MFDB6",
+              "is_hidden": false,
+              "label": "lorem",
+              "order": 3,
+              "section_type": "people",
+              "team_id": "T0000001"
+            }
+          ]
+        }
+      }
+    },
+    "headers": [],
+    "mime": "application/json; charset=utf-8",
+    "status": 200
+  },
+  "url": "https://workspace.slack.com/api/team.profile.get?_x_id=97fb112e-1797172500.382&_x_gantry=true&_x_desktop_ia=4&_x_ia_version=ia4&_x_csid=Nn-jK1DhDY0&slack_route=T0000001&_x_version_ts=1797167857&_x_foreground=true&_x_fg_v2=true&_x_fg_src=focus_event&_x_fg_chk=001100000&_x_frontend_build_type=next-8e48c84f87f5&fp=66&_x_num_retries=0"
+}

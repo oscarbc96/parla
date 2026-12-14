@@ -9,9 +9,9 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use gpui::{
-    App, Bounds, Div, Entity, FocusHandle, InteractiveElement as _, IntoElement, KeyDownEvent,
-    MouseButton, MouseDownEvent, ParentElement as _, Pixels, SharedString, Stateful,
-    StatefulInteractiveElement as _, Styled as _, Window, div, prelude::*, relative,
+    App, Bounds, Context, Div, Entity, FocusHandle, InteractiveElement as _, IntoElement,
+    KeyDownEvent, MouseButton, MouseDownEvent, ParentElement as _, Pixels, Render, SharedString,
+    Stateful, StatefulInteractiveElement as _, Styled as _, Window, div, prelude::*, relative,
 };
 use themes::{ThemeColors, metrics};
 
@@ -1198,11 +1198,28 @@ pub fn import_theme_card(
         .child(label.into())
 }
 
+/// The drag a [`slider`] press starts: it names the slider, so another
+/// slider's drag is ignored. A drag lives in the app, not in the view, so it
+/// survives the re-render each value change causes.
+struct SliderDrag {
+    id: SharedString,
+}
+
+/// The empty preview a slider drag shows under the pointer.
+struct SliderNoPreview;
+
+impl Render for SliderNoPreview {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+    }
+}
+
 /// Called with a [`slider`]'s new, snapped value.
 pub type SliderChange = Rc<dyn Fn(f32, &mut Window, &mut App)>;
 
 /// A horizontal slider over `min..=max`: a press sets the value at the
-/// pointer, Left/Right (and Up/Down) step it, Home/End go to the ends. It is
+/// pointer, dragging it follows the pointer (measured from the slider's own
+/// hit box, so it works anywhere in the window), Left/Right (and Up/Down) step it, Home/End go to the ends. It is
 /// a tab stop with the focus ring and speaks its value; `on_change` gets the
 /// snapped value.
 #[allow(clippy::too_many_arguments)]
@@ -1270,7 +1287,10 @@ pub fn slider(
         );
     let down = on_change.clone();
     let down_bounds = bounds.clone();
+    let moves = on_change.clone();
     let keys = on_change;
+    let drag_id = id.clone();
+    let mine = id.clone();
     div()
         .id(id)
         .debug_selector(move || selector.clone())
@@ -1298,6 +1318,20 @@ pub fn slider(
                 }
             },
         )
+        .on_drag(
+            SliderDrag { id: drag_id },
+            |_: &SliderDrag, _, _, cx: &mut App| cx.new(|_| SliderNoPreview),
+        )
+        .on_drag_move::<SliderDrag>(move |ev, window: &mut Window, cx: &mut App| {
+            if ev.drag(cx).id != mine {
+                return;
+            }
+            let b = ev.bounds;
+            if b.size.width > gpui::px(0.0) {
+                let f = ((ev.event.position.x - b.origin.x) / b.size.width).clamp(0.0, 1.0);
+                moves(snap_to(min + f * (max - min), min, max, step), window, cx);
+            }
+        })
         .on_key_down(
             move |ev: &KeyDownEvent, window: &mut Window, cx: &mut App| {
                 let next = match ev.keystroke.key.as_str() {

@@ -109,6 +109,8 @@ enum SlashNotice {
     Usage(String),
     /// A `@name` or `#name` the workspace does not know.
     UnknownName(String),
+    /// A channel command typed in a conversation that is not one.
+    NotHere(String),
 }
 
 /// The open slash menu.
@@ -597,9 +599,13 @@ pub trait ComposerSource {
         None
     }
     /// Runs a built-in slash command; errors are shown under the composer.
+    /// `here` is the conversation of the composer; `text` the encoded rest of
+    /// a `/msg` line (mentions and links kept), `None` for other commands.
     fn run_slash(
         &mut self,
         _cmd: domain::SlashCommand,
+        _here: &ConversationId,
+        _text: Option<String>,
         _cx: &mut App,
     ) -> Result<(), domain::SlashError> {
         Ok(())
@@ -2709,6 +2715,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
             SlashNotice::Unsupported(name) => t!(l, "slash-unsupported", name = name).into_owned(),
             SlashNotice::Usage(name) => slash_menu::usage(l, name),
             SlashNotice::UnknownName(name) => t!(l, "slash-unknown-name", name = name).into_owned(),
+            SlashNotice::NotHere(name) => t!(l, "slash-not-here", name = name).into_owned(),
         })
     }
 
@@ -2734,7 +2741,8 @@ impl<S: ComposerSource + 'static> Composer<S> {
     }
 
     /// Runs the slash command `text`. True when it ran (the composer then empties).
-    fn run_slash(&mut self, text: &str, cx: &mut Context<Self>) -> bool {
+    fn run_slash(&mut self, body: &ComposedText, cx: &mut Context<Self>) -> bool {
+        let text = body.text.as_ref();
         let name = text
             .trim_start()
             .trim_start_matches('/')
@@ -2750,12 +2758,26 @@ impl<S: ComposerSource + 'static> Composer<S> {
             Some(Err(SlashError::Unknown(n))) => notice(SlashNotice::Unsupported(n)),
             Some(Err(SlashError::Usage(_))) => notice(SlashNotice::Usage(name)),
             Some(Err(SlashError::UnknownName(n))) => notice(SlashNotice::UnknownName(n)),
-            Some(Ok(cmd)) => match self.session.update(cx, |s, cx| s.run_slash(cmd, cx)) {
-                Ok(()) => None,
-                Err(SlashError::Unknown(n)) => notice(SlashNotice::Unsupported(n)),
-                Err(SlashError::Usage(_)) => notice(SlashNotice::Usage(name)),
-                Err(SlashError::UnknownName(n)) => notice(SlashNotice::UnknownName(n)),
-            },
+            Some(Err(SlashError::NotHere(n))) => notice(SlashNotice::NotHere(n)),
+            Some(Ok(cmd)) => {
+                let here = self.conversation.clone();
+                // `/msg`'s text goes out as the composer would send it, mentions and links kept.
+                let msg = matches!(cmd, domain::SlashCommand::Msg { .. })
+                    .then(|| slash_menu::words_after(body, 2))
+                    .flatten()
+                    .filter(|t| !t.text.is_empty())
+                    .map(|t| ComposerSource::encode(self.session.read(cx), &t));
+                let ran = self
+                    .session
+                    .update(cx, |s, cx| s.run_slash(cmd, &here, msg, cx));
+                match ran {
+                    Ok(()) => None,
+                    Err(SlashError::Unknown(n)) => notice(SlashNotice::Unsupported(n)),
+                    Err(SlashError::Usage(_)) => notice(SlashNotice::Usage(name)),
+                    Err(SlashError::UnknownName(n)) => notice(SlashNotice::UnknownName(n)),
+                    Err(SlashError::NotHere(n)) => notice(SlashNotice::NotHere(n)),
+                }
+            }
         };
         let ran = self.slash_notice.is_none();
         if ran {
@@ -3808,7 +3830,8 @@ impl<S: ComposerSource + 'static> Composer<S> {
             if self.run_gif_command(&line, window, cx) {
                 return;
             }
-            self.run_slash(&line, cx);
+            let b = b.clone();
+            self.run_slash(&b, cx);
             return;
         }
         if self.editing.is_none() {

@@ -117,7 +117,7 @@ desde Parla.
 - **`[capabilities]`**: los permisos que muestra el diálogo de instalación. Las
   claves son `network` (servidores exactos, solo HTTPS), `workspace_read` y
   `workspace_write` (áreas como `messages:read` o `reactions:write`), `storage`,
-  `windows`, `panel`, `notifications`, `clipboard_write` y `exec`.
+  `web` (más abajo), `windows`, `panel`, `notifications`, `clipboard_write` y `exec`.
 - **`[limits]`**: `memory_mb`, de 1 a 64 (16 por defecto).
 - **Contribuciones que se ejecutan hoy**: `[[message_actions]]`,
   `[[composer_transforms]]` con `kind = "check"`, `[[renderers]]` (patrones de
@@ -147,6 +147,26 @@ interfaces WASI permitidas.
   **Complementos** en el menú de un mensaje con el nombre del complemento. El
   texto y los enlaces del mensaje solo llegan al complemento con
   `workspace_read = ["messages:read"]`.
+- **Páginas web.** Un complemento que quiere mostrar una página web, como una
+  pizarra, lista los servidores que puede abrir en
+  `web = ["excalidraw.com", "*.example.org"]`. Las entradas son nombres de
+  servidor en minúsculas, con un `*.` inicial opcional para todos los
+  subdominios; sin esquema, puerto, ruta ni dirección IP. El diálogo de
+  instalación los muestra, y una lista nueva o más amplia vuelve a pedir
+  consentimiento, también en una actualización automática. `web.open-panel`
+  (necesita `panel` y un id de `[[panels]]` declarado) y `web.open-window`
+  (necesita `windows` y cuenta para las 2 ventanas) reciben una página: una URL
+  `https` de un servidor de la lista, sin puerto ni usuario, un título de como
+  máximo 100 bytes y una cabecera opcional. `web.navigate` lleva una página que
+  el complemento abrió a otra URL con las mismas reglas. Parla dibuja la página
+  dentro de su propio marco de ventana y el complemento nunca ve su contenido.
+  Llama antes a `web.available`: no necesita permiso y es falso donde Parla no
+  tiene vista web integrada; allí las llamadas de abrir y navegar devuelven
+  `unsupported`, así que usa `ui.open-url`. `ui.close` cierra una página web,
+  `ui.update` y `ui.patch` devuelven `unsupported` sobre ella, y los clics de la
+  cabecera y el cierre de la página llegan por `view-event`. El SDK de Rust tiene
+  `web::available`, `open_panel`, `open_window` y `navigate`, con un simulado en
+  `FakeHost`.
 
 ## Compilar y probar
 

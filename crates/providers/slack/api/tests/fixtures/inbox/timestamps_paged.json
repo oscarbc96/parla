@@ -1,0 +1,38 @@
+{
+ "ok": true,
+ "response_metadata": {
+  "next_cursor": "t2"
+ },
+ "subscriptions": [
+  {
+   "channel_id": "C0000002",
+   "date_created": 1797175362,
+   "last_read": "1797175362.522439",
+   "latest": "1797175362.522439",
+   "priority": false,
+   "timestamp": "1797175347.642239"
+  },
+  {
+   "channel_id": "D0000003",
+   "date_created": 1797171030,
+   "last_read": "1797171062.976269",
+   "latest": "1797171062.976269",
+   "priority": false,
+   "timestamp": "1797170999.466029"
+  },
+  {
+   "channel_id": "D0000003",
+   "date_created": 1797015706,
+   "last_read": "1797015730.825599",
+   "latest": "1797015730.825599",
+   "priority": false,
+   "timestamp": "1797015690.872359"
+  },
+  {
+   "channel_id": "",
+   "timestamp": "1797000000.000100",
+   "last_read": "1",
+   "latest": "2"
+  }
+ ]
+}

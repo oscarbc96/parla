@@ -1,0 +1,220 @@
+{
+  "method": "POST",
+  "request": {
+    "body": {
+      "form": [
+        [
+          "token",
+          "REDACTED"
+        ],
+        [
+          "file",
+          "F0000001"
+        ],
+        [
+          "page",
+          "1"
+        ],
+        [
+          "count",
+          "500"
+        ],
+        [
+          "truncate",
+          "true"
+        ],
+        [
+          "_x_reason",
+          "files-store.ConditionalFetchManager.fetch"
+        ],
+        [
+          "_x_mode",
+          "online"
+        ],
+        [
+          "_x_app_name",
+          "client"
+        ],
+        [
+          "_x_sonic",
+          "true"
+        ]
+      ]
+    },
+    "headers": [],
+    "query": [
+      [
+        "_x_id",
+        "97fb112e-1797172399.404"
+      ],
+      [
+        "_x_gantry",
+        "true"
+      ],
+      [
+        "_x_desktop_ia",
+        "4"
+      ],
+      [
+        "_x_ia_version",
+        "ia4"
+      ],
+      [
+        "_x_csid",
+        "Nn-jK1DhDY0"
+      ],
+      [
+        "slack_route",
+        "T0000001"
+      ],
+      [
+        "_x_version_ts",
+        "1797167857"
+      ],
+      [
+        "_x_foreground",
+        "true"
+      ],
+      [
+        "_x_fg_v2",
+        "true"
+      ],
+      [
+        "_x_fg_src",
+        "focus_event"
+      ],
+      [
+        "_x_fg_chk",
+        "001101000"
+      ],
+      [
+        "_x_frontend_build_type",
+        "next-8e48c84f87f5"
+      ],
+      [
+        "fp",
+        "66"
+      ],
+      [
+        "_x_num_retries",
+        "0"
+      ]
+    ]
+  },
+  "response": {
+    "body": {
+      "json": {
+        "comments": [],
+        "file": {
+          "access": "owner",
+          "canvas_creator_id": "U0000001",
+          "canvas_printing_enabled": true,
+          "canvas_readtime": 0.24488157366519,
+          "channels": [],
+          "comments_count": 0,
+          "created": 1797172296,
+          "display_as_bot": false,
+          "dm_mpdm_users_with_file_access": [
+            {
+              "access": "write",
+              "user_id": "U0000001"
+            }
+          ],
+          "edit_timestamp": 1797172397,
+          "editable": true,
+          "editors": [
+            "U0000001"
+          ],
+          "external_type": "",
+          "favorites": [],
+          "file_access": "visible",
+          "filetype": "quip",
+          "groups": [
+            "C0000002"
+          ],
+          "has_more_shares": false,
+          "has_rich_preview": false,
+          "id": "F0000001",
+          "ims": [],
+          "is_ai_suggested": false,
+          "is_external": false,
+          "is_modified_by_ai": false,
+          "is_public": false,
+          "is_restricted_sharing_enabled": false,
+          "is_starred": false,
+          "last_read": 1797172384811,
+          "mimetype": "application/vnd.slack-docs",
+          "mode": "quip",
+          "name": "Name 5",
+          "org_or_workspace_access": "none",
+          "permalink": "https://files.example.test/file/1",
+          "permalink_public": "https://files.example.test/file/2",
+          "pretty_type": "Canvas",
+          "private_channels_with_file_access_count": 0,
+          "public_url_shared": false,
+          "quip_thread_id": "DGC9AAlX063",
+          "shares": {
+            "private": {
+              "C0000002": [
+                {
+                  "access": "write",
+                  "channel_name": "parla-recon-test",
+                  "is_silent_share": true,
+                  "reply_count": 0,
+                  "reply_users": [],
+                  "reply_users_count": 0,
+                  "share_user_id": "U0000001",
+                  "source": "CHANNEL_TAB",
+                  "team_id": "T0000001",
+                  "ts": "1797172297.462169"
+                }
+              ]
+            }
+          },
+          "show_badge": false,
+          "size": 1379,
+          "team_pref_version_history_enabled": true,
+          "teams_shared_with": [],
+          "timestamp": 1797172296,
+          "title": "lorem",
+          "title_blocks": [
+            {
+              "block_id": "temp:C:DGC77dbd9c2f80d47c0bc59b4569",
+              "elements": [
+                {
+                  "elements": [
+                    {
+                      "text": "lorem ipsum",
+                      "type": "text"
+                    }
+                  ],
+                  "type": "rich_text_section"
+                }
+              ],
+              "type": "rich_text"
+            }
+          ],
+          "update_notification": 1797172315,
+          "updated": 1797172397,
+          "url_private": "https://files.example.test/file/3",
+          "url_private_download": "https://files.example.test/file/4",
+          "url_static_preview": "https://workspace.slack.com/docs/T0000001/F0000001/mobile",
+          "user": "U0000001",
+          "user_team": "T0000001",
+          "username": ""
+        },
+        "ok": true,
+        "paging": {
+          "count": 0,
+          "page": 1,
+          "pages": 0,
+          "total": 0
+        }
+      }
+    },
+    "headers": [],
+    "mime": "application/json; charset=utf-8",
+    "status": 200
+  },
+  "url": "https://workspace.slack.com/api/files.info?_x_id=97fb112e-1797172399.404&_x_gantry=true&_x_desktop_ia=4&_x_ia_version=ia4&_x_csid=Nn-jK1DhDY0&slack_route=T0000001&_x_version_ts=1797167857&_x_foreground=true&_x_fg_v2=true&_x_fg_src=focus_event&_x_fg_chk=001101000&_x_frontend_build_type=next-8e48c84f87f5&fp=66&_x_num_retries=0"
+}

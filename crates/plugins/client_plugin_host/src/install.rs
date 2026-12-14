@@ -55,7 +55,7 @@ use crate::lifecycle::{
 };
 use crate::manifest::{
     self, DEFAULT_MEMORY_MB, LocalisedText, Manifest, ManifestSource, NetworkHost, PluginId,
-    ReadArea, WriteArea,
+    ReadArea, WebHost, WriteArea,
 };
 use crate::package::{self, Package, PackageError, PackageSource};
 use crate::registry::InstalledSet;
@@ -1422,6 +1422,9 @@ pub fn grant_rows(g: &Grant, granted_at_ms: i64) -> Vec<GrantRow> {
     for h in &g.network {
         push("network", json(h));
     }
+    for h in &g.web {
+        push("web", json(h));
+    }
     for (cap, on) in [
         ("storage", g.storage),
         ("windows", g.windows),
@@ -1457,6 +1460,7 @@ pub fn grant_from_rows(rows: &[GrantRow]) -> Grant {
             "read" => g.read.extend(parse::<ReadArea>(v)),
             "write" => g.write.extend(parse::<WriteArea>(v)),
             "network" => g.network.extend(parse::<NetworkHost>(v)),
+            "web" => g.web.extend(parse::<WebHost>(v)),
             "storage" => g.storage = true,
             "windows" => g.windows = true,
             "panel" => g.panel = true,

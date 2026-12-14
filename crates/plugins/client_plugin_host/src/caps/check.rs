@@ -121,6 +121,11 @@ pub enum HostCall {
     Http {
         url: Url,
     },
+    /// `web.open-panel`, `open-window`, `navigate`: an https page on a host
+    /// of the `web` grant.
+    Web {
+        url: Url,
+    },
     Storage,
     /// A plugin's own secrets; no capability.
     Secrets,
@@ -210,6 +215,8 @@ pub enum Need {
     Write(WriteArea),
     /// The host the call tried to reach.
     Network(String),
+    /// The host of the web page the call tried to open.
+    Web(String),
     Storage,
     Windows,
     Panel,
@@ -224,6 +231,7 @@ impl fmt::Display for Need {
             Self::Read(a) => write!(f, "workspace_read: {a}"),
             Self::Write(a) => write!(f, "workspace_write: {a}"),
             Self::Network(h) => write!(f, "network: {h}"),
+            Self::Web(h) => write!(f, "web: {h}"),
             Self::Storage => f.write_str("storage"),
             Self::Windows => f.write_str("windows"),
             Self::Panel => f.write_str("panel"),
@@ -352,7 +360,7 @@ pub fn check_result(
 ///    (`WorkspaceNotEnabled`; `list-workspaces` has no target, the host
 ///    filters its answer);
 /// 2. hooks cannot write (`HooksCannotWrite`);
-/// 3. the call's own form: an `http` or `open-url` URL (`NotHttps`,
+/// 3. the call's own form: an `http`, `web` or `open-url` URL (`NotHttps`,
 ///    `InvalidUrl`);
 /// 4. the grant (`Missing`), with the in-context rules for reads; for
 ///    `exec` the program is granted, then it resolves where it did at
@@ -395,6 +403,16 @@ pub fn check(grant: &Grant, call: &HostCall, cx: &CallContext<'_>) -> Result<(),
             need(
                 g.network.iter().any(|h| h.matches(host)),
                 Need::Network(host.trim_end_matches('.').to_owned()),
+            )
+        }
+        HostCall::Web { url } => {
+            let host = https_host(url).map_err(|e| match e {
+                BadUrl::NotHttps => Denied::NotHttps,
+                BadUrl::Invalid => Denied::InvalidUrl,
+            })?;
+            need(
+                g.web.iter().any(|h| h.matches(host)),
+                Need::Web(host.trim_end_matches('.').to_owned()),
             )
         }
         HostCall::Storage => need(g.storage, Need::Storage),

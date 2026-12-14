@@ -2543,41 +2543,54 @@ impl CallManager {
     }
 
     /// Whether the video stage has nothing to show (the call window says so
-    /// instead of an empty grid).
+    /// instead of an empty grid): no video engine, or nobody in the call and
+    /// no stream.
     pub fn video_stage_empty(&self) -> bool {
         let Some(n) = self.native.as_ref().filter(|n| n.video_ok) else {
             return true;
         };
-        let camera = matches!(n.camera, Video::Starting | Video::On)
-            || n.streams.iter().any(|s| s.key.kind == VideoKind::Camera);
-        let screen = n.streams.iter().any(|s| s.key.kind == VideoKind::Screen);
-        !camera && !screen
+        let camera = matches!(n.camera, Video::Starting | Video::On);
+        n.people.is_empty() && n.streams.is_empty() && !camera
     }
 
-    /// The mini window has no camera to show (it shows the speaker's
-    /// initials instead).
+    /// The mini window has nobody to show (it shows the speaker's initials
+    /// instead).
     pub fn mini_stage_empty(&self, cx: &App) -> bool {
         self.video_stage_empty() || self.video_stage(cx).speaker_only().is_empty()
     }
 
-    /// The video stage's tiles: remote cameras (named from the workspace's
-    /// members, with the speaking ring), the self view while the camera is
-    /// on or starting, and the first shared screen.
+    /// The video stage's tiles: everyone in the call (a camera while it
+    /// streams, else their avatar; named from the workspace's members, with
+    /// the speaking ring and the mute), the self view last (always, with this
+    /// user's avatar while the camera is off), and the first shared screen.
     pub fn video_stage(&self, cx: &App) -> VideoStageModel {
-        let Some(n) = self.native.as_ref().filter(|n| n.video_ok) else {
+        if self.video_stage_empty() {
+            return VideoStageModel::default();
+        }
+        let Some(n) = self.native.as_ref() else {
             return VideoStageModel::default();
         };
         let session = cx
             .try_global::<Notifications>()
             .and_then(|h| h.session(&n.key.workspace));
         let state = session.as_ref().map(|s| s.read(cx).state());
+        let me = state.and_then(|s| s.self_user.as_ref());
         let l = i18n::gpui::localizer(cx);
-        let name = |user: &str| {
+        let member = |user: &str| {
             state
                 .and_then(|s| call_member(&s.members, user))
-                .and_then(|(_, m)| components::sidebar::best_name(m))
+                .map(|(_, m)| m)
+        };
+        let name = |user: &str| {
+            member(user)
+                .and_then(components::sidebar::best_name)
                 .map(|n| n.to_string())
                 .unwrap_or_else(|| t!(l, "call-person-unknown").into_owned())
+        };
+        let avatar = |user: &str| {
+            member(user)
+                .and_then(|m| m.avatar_for(themes::metrics::LAYOUT_AVATAR_LG.as_f32()))
+                .cloned()
         };
         // The stream list may not say who an attendee is; the roster does.
         let person = |stream: &RemoteVideo| -> String {
@@ -2601,31 +2614,68 @@ impl CallManager {
                 && n.people
                     .iter()
                     .any(|p| p.attendee_id == stream.key.user && p.muted),
+            camera: true,
+            avatar: None,
         };
-        let mut cameras: Vec<VideoTileModel> = n
-            .streams
-            .iter()
-            .filter(|s| s.key.kind == VideoKind::Camera)
-            .map(tile)
-            .collect();
-        if matches!(n.camera, Video::Starting | Video::On) {
-            let me = state.and_then(|s| s.self_user.as_ref());
-            // The self view rings when this user speaks: attendee ids are
-            // what the call reports, user ids are what the workspace knows.
-            let own_attendee = me.and_then(|me| {
-                n.people
-                    .iter()
-                    .find(|p| p.external_user_id == *me.0)
-                    .map(|p| p.attendee_id.clone())
-            });
-            cameras.push(VideoTileModel {
-                id: OWN_TILE.into(),
-                name: t!(l, "call-video-you").into_owned().into(),
-                speaking: own_attendee.is_some_and(|a| n.speaking.contains(&a)),
-                own: true,
-                muted: n.muted,
+        let is_me = |external: &str| {
+            let who = state
+                .and_then(|s| call_member(&s.members, external))
+                .map(|(id, _)| id);
+            me.is_some_and(|me| *me.0 == *external || who.as_ref() == Some(me))
+        };
+        let camera_stream = |attendee: &str| {
+            n.streams
+                .iter()
+                .find(|s| s.key.kind == VideoKind::Camera && s.key.user == attendee)
+        };
+        let mut cameras: Vec<VideoTileModel> = Vec::new();
+        for p in n.people.iter().filter(|p| !is_me(&p.external_user_id)) {
+            let speaking = n.speaking.contains(&p.attendee_id);
+            cameras.push(match camera_stream(&p.attendee_id) {
+                Some(stream) => VideoTileModel {
+                    name: name(&p.external_user_id).into(),
+                    speaking,
+                    muted: p.muted,
+                    ..tile(stream)
+                },
+                None => VideoTileModel {
+                    id: format!("avatar:{}", p.attendee_id).into(),
+                    name: name(&p.external_user_id).into(),
+                    speaking,
+                    own: false,
+                    muted: p.muted,
+                    camera: false,
+                    avatar: avatar(&p.external_user_id),
+                },
             });
         }
+        // Streams of people the roster does not list (yet) still show.
+        cameras.extend(
+            n.streams
+                .iter()
+                .filter(|s| {
+                    s.key.kind == VideoKind::Camera
+                        && !n.people.iter().any(|p| p.attendee_id == s.key.user)
+                })
+                .map(tile),
+        );
+        // The self view rings when this user speaks: attendee ids are what
+        // the call reports, user ids are what the workspace knows.
+        let own_attendee = me.and_then(|me| {
+            n.people
+                .iter()
+                .find(|p| p.external_user_id == *me.0)
+                .map(|p| p.attendee_id.clone())
+        });
+        cameras.push(VideoTileModel {
+            id: OWN_TILE.into(),
+            name: t!(l, "call-video-you").into_owned().into(),
+            speaking: own_attendee.is_some_and(|a| n.speaking.contains(&a)),
+            own: true,
+            muted: n.muted,
+            camera: matches!(n.camera, Video::Starting | Video::On),
+            avatar: me.and_then(|me| avatar(&me.0)),
+        });
         let screen = n
             .streams
             .iter()

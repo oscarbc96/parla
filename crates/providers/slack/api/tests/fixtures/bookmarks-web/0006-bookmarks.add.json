@@ -1,0 +1,141 @@
+{
+  "method": "POST",
+  "request": {
+    "body": {
+      "form": [
+        [
+          "token",
+          "REDACTED"
+        ],
+        [
+          "channel",
+          "C0000002"
+        ],
+        [
+          "link",
+          "https://example.com"
+        ],
+        [
+          "title",
+          "lorem ipsum"
+        ],
+        [
+          "type",
+          "link"
+        ],
+        [
+          "parent_id",
+          "Bk0CSZFKMCD6"
+        ],
+        [
+          "_x_reason",
+          "bookmarks-add-api"
+        ],
+        [
+          "_x_mode",
+          "online"
+        ],
+        [
+          "_x_app_name",
+          "client"
+        ],
+        [
+          "_x_sonic",
+          "true"
+        ]
+      ]
+    },
+    "headers": [],
+    "query": [
+      [
+        "_x_id",
+        "97fb112e-1797175457.765"
+      ],
+      [
+        "_x_gantry",
+        "true"
+      ],
+      [
+        "_x_desktop_ia",
+        "4"
+      ],
+      [
+        "_x_ia_version",
+        "ia4"
+      ],
+      [
+        "_x_csid",
+        "R0gdAQrC0LA"
+      ],
+      [
+        "slack_route",
+        "T0000001"
+      ],
+      [
+        "_x_version_ts",
+        "1797167857"
+      ],
+      [
+        "_x_foreground",
+        "true"
+      ],
+      [
+        "_x_fg_v2",
+        "true"
+      ],
+      [
+        "_x_fg_src",
+        "focus_event"
+      ],
+      [
+        "_x_fg_chk",
+        "001101000"
+      ],
+      [
+        "_x_frontend_build_type",
+        "next-8e48c84f87f5"
+      ],
+      [
+        "fp",
+        "cf"
+      ],
+      [
+        "_x_num_retries",
+        "0"
+      ]
+    ]
+  },
+  "response": {
+    "body": {
+      "json": {
+        "bookmark": {
+          "app_action_id": "",
+          "app_id": "",
+          "channel_id": "C0000002",
+          "date_create": 1797175457,
+          "date_created": 1797175457,
+          "date_update": 0,
+          "date_updated": 0,
+          "emoji": null,
+          "entity_id": null,
+          "icon_url": null,
+          "id": "Bk0CS8R5RAMA",
+          "image_url": null,
+          "last_updated_by_team_id": "T0000001",
+          "last_updated_by_user_id": "U0000001",
+          "link": "https://example.com",
+          "parent_id": "Bk0CSZFKMCD6",
+          "rank": "U",
+          "shortcut_id": "",
+          "title": "lorem ipsum",
+          "type": "link"
+        },
+        "ok": true
+      }
+    },
+    "headers": [],
+    "mime": "application/json; charset=utf-8",
+    "status": 200
+  },
+  "url": "https://workspace.slack.com/api/bookmarks.add?_x_id=97fb112e-1797175457.765&_x_gantry=true&_x_desktop_ia=4&_x_ia_version=ia4&_x_csid=R0gdAQrC0LA&slack_route=T0000001&_x_version_ts=1797167857&_x_foreground=true&_x_fg_v2=true&_x_fg_src=focus_event&_x_fg_chk=001101000&_x_frontend_build_type=next-8e48c84f87f5&fp=cf&_x_num_retries=0"
+}

@@ -73,6 +73,8 @@ struct RawCapabilities {
     #[serde(default)]
     network: Vec<String>,
     #[serde(default)]
+    web: Vec<String>,
+    #[serde(default)]
     storage: bool,
     #[serde(default)]
     windows: bool,
@@ -427,6 +429,7 @@ fn bounds(r: &RawManifest, source: ManifestSource, sink: &mut Sink<'_>) {
             "capabilities.network",
             sink,
         );
+        count(c.web.len(), MAX_WEB_HOSTS, "capabilities.web", sink);
         count(c.exec.len(), MAX_EXEC_RULES, "capabilities.exec", sink);
         for (i, e) in c.exec.iter().enumerate() {
             for (list, shapes) in [("allow", &e.allow), ("write", &e.write)] {
@@ -771,6 +774,18 @@ fn capabilities(c: RawCapabilities, sink: &mut Sink<'_>) -> CapabilitySet {
             }
         })
         .collect();
+    let web = c
+        .web
+        .into_iter()
+        .enumerate()
+        .filter_map(|(i, h)| match web_host(&h) {
+            Ok(()) => Some(WebHost(h)),
+            Err((kind, detail)) => {
+                sink.push(format!("capabilities.web[{i}]"), kind, detail);
+                None
+            }
+        })
+        .collect();
     let exec = c
         .exec
         .into_iter()
@@ -781,6 +796,7 @@ fn capabilities(c: RawCapabilities, sink: &mut Sink<'_>) -> CapabilitySet {
         workspace_read,
         workspace_write,
         network,
+        web,
         storage: c.storage,
         windows: c.windows,
         panel: c.panel,
@@ -823,6 +839,26 @@ pub(super) fn network_host(h: &str) -> Result<(), (ErrorKind, &'static str)> {
             "not a host name (lowercase, no port, no path)",
         ))
     }
+}
+
+/// `capabilities.web`: the `network` host rules, with an optional leading
+/// `*.` (every subdomain of the name after it) and no `localhost`.
+pub(super) fn web_host(h: &str) -> Result<(), (ErrorKind, &'static str)> {
+    let name = h.strip_prefix("*.").unwrap_or(h);
+    if name.contains('*') {
+        return Err((
+            ErrorKind::NetworkWildcard,
+            "only a leading `*.` is allowed, as in `*.example.org`",
+        ));
+    }
+    network_host(name)?;
+    if name == "localhost" {
+        return Err((
+            ErrorKind::NetworkInvalidHost,
+            "not a host name (lowercase, no port, no path)",
+        ));
+    }
+    Ok(())
 }
 
 /// A label a resolver may read as a number (`1`, `0x7f`): a last label

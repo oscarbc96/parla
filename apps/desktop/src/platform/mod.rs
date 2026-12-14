@@ -1,5 +1,7 @@
 //! Platform-specific pieces. Windows and Linux are no-ops until M7.
 
+pub mod playback;
+
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(target_os = "windows")]

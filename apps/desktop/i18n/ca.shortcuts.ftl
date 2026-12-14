@@ -106,6 +106,8 @@ code-viewer-lines =
 # Cerca de GIF (la pàgina Connectors)
 settings-gif-title = Connectors
 settings-gif-subtitle = Connectors WebAssembly aïllats per cercar GIF i previsualitzar enllaços. Cadascun rep només els permisos que indica la seva targeta.
+settings-plugins-auto-update = Actualitza els connectors automàticament
+settings-plugins-auto-update-help = Instal·la una versió més recent d'un connector oficial en iniciar Parla, si no demana permisos nous.
 settings-open-plugins-folder = Obre la carpeta de connectors
 settings-gif-providers-title = Cerca de GIF
 settings-gif-providers-desc = Res surt del teu ordinador fins que afegeixis una clau i activis un proveïdor. Les claus es guarden a la clau del sistema, mai a settings.json.
@@ -286,6 +288,10 @@ plugin-cap-writes-detail = Les escriptures actuen en el teu nom. Parla pregunta 
 plugin-cap-network = { $count ->
     [one] Connectar-se a un servidor
    *[other] Connectar-se a { $count } servidors
+}
+plugin-cap-web = { $count ->
+    [one] Mostrar pàgines web d'un lloc al seu propi panell o finestra
+   *[other] Mostrar pàgines web de { $count } llocs al seu propi panell o finestra
 }
 plugin-cap-storage = Tenir el seu propi emmagatzematge
 plugin-cap-windows = Obrir la seva pròpia finestra
