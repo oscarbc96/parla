@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.0.15](https://github.com/oscarbc96/parla/compare/android-v0.0.14...android-v0.0.15) (2026-12-14)
+
+
+### Features
+
+* **android:** read and reply to the call's thread in a chat panel in the call window ([#652](https://github.com/oscarbc96/parla/issues/652)) ([5561600](https://github.com/oscarbc96/parla/commit/5561600e09f4f25a0dba2fdea57e9a6b25fe60bb))
+* **android:** show channel bookmarks and edit them ([#629](https://github.com/oscarbc96/parla/issues/629)) ([2c44957](https://github.com/oscarbc96/parla/commit/2c44957199efa4756e700744e78f0a24a9146e93))
+
 ## [0.0.14](https://github.com/oscarbc96/parla/compare/android-v0.0.13...android-v0.0.14) (2026-12-14)
 
 
