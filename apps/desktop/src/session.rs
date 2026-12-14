@@ -3942,7 +3942,6 @@ impl WorkspaceSession {
                     | Changed::Thread(_)
                     | Changed::Emoji
                     | Changed::Jump(_)
-                    | Changed::PreviewsCollapsed(_)
                     | Changed::LiveCalls => self.timeline_rev += 1,
                     Changed::Conversations => {
                         let digest = conversations_digest(&self.state);
