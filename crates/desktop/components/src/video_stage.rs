@@ -128,6 +128,8 @@ pub struct VideoStageContent {
     pub more: usize,
     /// "+3 more", for the tile after the shown ones.
     pub more_label: SharedString,
+    /// The layout toggle's label: the layout it switches to.
+    pub layout_label: SharedString,
     /// Fill the window (the call window).
     pub fill: bool,
 }
@@ -349,6 +351,12 @@ impl VideoStageModel {
             more_label: t!(l, "call-video-more", count = layout.more)
                 .into_owned()
                 .into(),
+            layout_label: match self.mode {
+                StageLayout::Speaker => t!(l, "call-layout-grid"),
+                StageLayout::Grid => t!(l, "call-layout-speaker"),
+            }
+            .into_owned()
+            .into(),
             fill: self.fill,
         }
     }
@@ -666,7 +674,7 @@ pub fn video_stage_full(
         }
         strip
     };
-    let layout_toggle = toggle.map(|t| layout_toggle_button(t, cx));
+    let layout_toggle = toggle.map(|t| layout_toggle_button(t, content.layout_label.clone(), cx));
     if content.screen.is_some() {
         stage = stage.child(make_strip(0));
         return stage;
@@ -769,12 +777,11 @@ pub fn video_stage_full(
 
 /// The Speaker / Grid button: it names the layout it switches to (Grid view
 /// while in the speaker view, Speaker view while in the grid).
-fn layout_toggle_button(t: LayoutToggle, cx: &App) -> impl IntoElement {
+fn layout_toggle_button(t: LayoutToggle, label: SharedString, cx: &App) -> impl IntoElement {
     let colors = *cx.theme().colors();
-    let l = i18n::Translate::localizer(cx);
-    let (icon, label) = match t.mode {
-        StageLayout::Speaker => (IconName::Grid, t!(l, "call-layout-grid").into_owned()),
-        StageLayout::Grid => (IconName::User, t!(l, "call-layout-speaker").into_owned()),
+    let icon = match t.mode {
+        StageLayout::Speaker => IconName::Grid,
+        StageLayout::Grid => IconName::User,
     };
     let on = t.on;
     div()

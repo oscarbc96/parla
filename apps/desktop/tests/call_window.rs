@@ -964,3 +964,41 @@ async fn everyone_in_the_call_gets_a_tile_avatar_when_there_is_no_camera(cx: &mu
     let stage = cx.update(|cx| manager(cx).video_stage(cx));
     assert!(stage.cameras.iter().any(|t| !t.camera && t.speaking));
 }
+
+#[gpui::test]
+async fn the_speaker_view_asks_for_frames_of_the_tiles_it_shows(cx: &mut TestAppContext) {
+    let r = setup(cx);
+    join(&r, cx);
+    let others: Vec<String> = (0..10).map(|i| format!("a-p{i}")).collect();
+    let mut people = vec![attendee("a-me", "u1", false)];
+    people.extend(
+        others
+            .iter()
+            .enumerate()
+            .map(|(i, a)| attendee(a, &format!("u{}", i + 2), false)),
+    );
+    r.engine.say(CallEvent::Participants(people));
+    let refs: Vec<&str> = others.iter().map(String::as_str).collect();
+    r.engine.say(CallEvent::VideoStreams(streams(&refs)));
+    // The tenth person talks, then goes quiet: the focus stays on them.
+    r.engine.say(CallEvent::Speaking(vec!["a-p9".into()]));
+    cx.run_until_parked();
+    r.engine.say(CallEvent::Speaking(vec![]));
+    cx.run_until_parked();
+    cx.update(|cx| CallManager::toggle_video_window(cx));
+    cx.run_until_parked();
+
+    let shown = cx.update(|cx| {
+        let v = window_video(cx);
+        v.read(cx).shown().to_vec()
+    });
+    let focus = TileKey::new("a-p9", VideoKind::Camera);
+    assert!(
+        shown.iter().any(|(_, k)| *k == focus),
+        "the focused speaker gets frames: {shown:?}"
+    );
+    assert!(
+        shown.len() <= components::MAX_STRIP_TILES,
+        "only the focus and the strip ask for frames, not the grid: {shown:?}"
+    );
+}

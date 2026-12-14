@@ -161,15 +161,19 @@ impl CallVideoView {
             self.deactivate(cx);
             return;
         }
-        let (mut model, frames, keys) = match cx.try_global::<CallManagerHandle>() {
+        let fill = self.fill;
+        let (model, frames, keys) = match cx.try_global::<CallManagerHandle>() {
             Some(h) => {
                 let m = h.0.read(cx);
                 let model = m.video_stage(cx);
-                let model = if self.place == VideoPlace::Mini {
+                let mut model = if self.place == VideoPlace::Mini {
                     model.speaker_only()
                 } else {
                     model
                 };
+                // Before visible_ids: the fill decides the layout, so the
+                // frames asked for are the tiles this view paints.
+                model.fill = fill;
                 let keys: Vec<(SharedString, TileKey)> = model
                     .visible_ids()
                     .into_iter()
@@ -177,9 +181,15 @@ impl CallVideoView {
                     .collect();
                 (model, m.frames(), keys)
             }
-            None => (VideoStageModel::default(), None, Vec::new()),
+            None => (
+                VideoStageModel {
+                    fill,
+                    ..VideoStageModel::default()
+                },
+                None,
+                Vec::new(),
+            ),
         };
-        model.fill = self.fill;
         self.mode = model.mode;
         let content = model.content(cx);
         let same = match (&self.frames, &frames) {
