@@ -244,8 +244,9 @@ means `crates/core/domain/src`. Tickets live in the owner's local tracker
 
 | Feature | Status | Where | Ticket |
 | --- | --- | --- | --- |
-| Save a message, Later view | partial: `saved.list`/`add`/`delete` and the view are built, but the `saved` capability is off for Slack | `api/saved.rs`, `components/saved_view.rs` | PAR-076 |
-| Mark complete, archive, set a due date | missing (write route not captured) | `api/saved.rs` | PAR-076 |
+| Save a message, Later view | supported (`saved.add`, `saved.list`; `saved` capability on; tabs In progress, Completed read `todo_with_completed`, the Archived listing reads `saved_with_archived`; live `saved_added`, `saved_updated`) | `api/saved.rs`, `components/saved_view.rs` | PAR-076 |
+| Mark complete, set or clear a due date | supported (`saved.update`, captured; `saved_manage` capability) | `api/saved.rs` | PAR-076 |
+| Archive a saved item | pending capture: the archive listing (`saved_with_archived`) is wired, but the Archived tab is hidden for Slack (`saved_archive` off) until the archive call is captured (`saved.update` archive param not seen; refused unsent) | `api/saved.rs` | PAR-076 |
 
 ## Reminders
 

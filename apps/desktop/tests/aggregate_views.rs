@@ -401,12 +401,31 @@ fn later_env(cx: &mut TestAppContext) -> Env {
             let mut m = msg("D1", "1.000000", &format!("saved in {id}"));
             m.author = Some(uid("u2"));
             if *id != "w2" {
-                p.set_saved_items(vec![domain::SavedItem {
+                let mut items = vec![domain::SavedItem {
                     message: m.id.clone(),
                     saved_at: 5,
                     due: None,
                     done: false,
-                }]);
+                    archived: false,
+                }];
+                if *id == "w1" {
+                    // A done item counts (the Done chip); an archived one does not.
+                    for (ts, done, archived) in
+                        [("2.000000", true, false), ("3.000000", false, true)]
+                    {
+                        let mut extra = msg("D1", ts, "extra");
+                        extra.author = Some(uid("u2"));
+                        items.push(domain::SavedItem {
+                            message: extra.id.clone(),
+                            saved_at: 4,
+                            due: None,
+                            done,
+                            archived,
+                        });
+                        p.add_message(extra);
+                    }
+                }
+                p.set_saved_items(items);
             }
             p.add_message(m);
             p
@@ -452,6 +471,18 @@ async fn later_aside_merges_workspaces_and_opens_the_message_in_its_own(cx: &mut
         ],
         "every workspace's Later, grouped in workspace order"
     );
+    // In progress: the archived item never counts; the Done chip lists the done one.
+    let in_progress = agg.read_with(cx, |a, _| a.later_shown()[0].rows.len());
+    assert_eq!(in_progress, 1, "the archived item is not listed");
+    agg.update(cx, |a, cx| a.set_later_done(true, cx));
+    let done_ts: Vec<bool> = agg.read_with(cx, |a, _| {
+        a.later_shown()
+            .iter()
+            .flat_map(|g| g.rows.iter().map(|r| r.item.done))
+            .collect()
+    });
+    assert_eq!(done_ts, [true], "the Done chip shows the done item");
+    agg.update(cx, |a, cx| a.set_later_done(false, cx));
     // Click w3's row: the window switches to w3 and shows the message's conversation.
     settle_visual(cx);
     let row = cx

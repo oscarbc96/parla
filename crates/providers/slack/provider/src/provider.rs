@@ -2,7 +2,11 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
-use domain::{Bookmark, BookmarkId, InboxThread, Pin, SavedItem};
+/// Most `saved.list` requests one `saved()` call makes while the tab's filter
+/// leaves nothing.
+const SAVED_READS: usize = 5;
+
+use domain::{Bookmark, BookmarkId, InboxThread, Pin, SavedChange, SavedFilter, SavedItem};
 use domain::{
     Bootstrap, CallSurface, Capabilities, ChatProvider, ClientMsgId, ContentParser,
     ConversationCounts, ConversationId, ConversationKind, CustomEmoji, EmojiRef, ExtCodec,
@@ -477,8 +481,12 @@ impl SlackProvider {
             reminders: true,
             reminder_snooze: true,
             message_reminders: true,
-            // `saved` stays off until a capture confirms the routes
-            // (docs/providers/slack/web-client/messages.md).
+            // `saved.list`, `saved.add` and `saved.update` were captured on 2026-12-13
+            // (saved.md); archiving is not, so the Later view cannot archive yet.
+            saved: true,
+            saved_manage: true,
+            // The archive call is not captured yet (PAR-076, saved.md).
+            saved_archive: false,
             // Recorded live on 2026-12-13 (threads.md).
             thread_inbox: true,
             // Recorded live on 2026-12-13 (pins.md).
@@ -1642,19 +1650,66 @@ impl ChatProvider for SlackProvider {
 
     fn saved(
         &self,
+        filter: SavedFilter,
         cursor: Option<Arc<str>>,
     ) -> BoxFuture<'_, Result<Page<SavedItem>, ProviderError>> {
+        // The Later view lists to-do and completed items; the archive is a different filter.
+        let wire = match filter {
+            SavedFilter::Active | SavedFilter::InProgress | SavedFilter::Completed => {
+                "todo_with_completed"
+            }
+            SavedFilter::Archived => "saved_with_archived",
+        };
         Box::pin(async move {
-            let p = self
-                .sh
-                .client
-                .saved_list(cursor.as_deref())
-                .await
-                .or_fail(&self.sh)?;
+            // One wire filter covers several tabs, so a page can come back
+            // short or empty: read on until an item fits, at most
+            // `SAVED_READS` requests per call.
+            let mut cursor: Option<String> = cursor.as_deref().map(str::to_owned);
+            let mut items = Vec::new();
+            for _ in 0..SAVED_READS {
+                let p = self
+                    .sh
+                    .client
+                    .saved_list(wire, cursor.as_deref())
+                    .await
+                    .or_fail(&self.sh)?;
+                items.extend(
+                    p.items
+                        .into_iter()
+                        .map(map_saved)
+                        .filter(|i| filter.admits(i)),
+                );
+                cursor = p.next;
+                if !items.is_empty() || cursor.is_none() {
+                    break;
+                }
+            }
             Ok(Page {
-                items: p.items.into_iter().map(map_saved).collect(),
-                next: p.next.map(|c| Arc::from(c.as_str())),
+                items,
+                next: cursor.map(|c| Arc::from(c.as_str())),
             })
+        })
+    }
+
+    fn update_saved(
+        &self,
+        id: &MessageId,
+        change: SavedChange,
+    ) -> BoxFuture<'_, Result<(), ProviderError>> {
+        let id = id.clone();
+        Box::pin(async move {
+            let (c, ts) = (&*id.conversation.0, &*id.ts.0);
+            let update = slack_api::SavedUpdate {
+                done: change.done,
+                // `0` clears the due date.
+                due: change.due.map(|d| d.unwrap_or(0)),
+                archived: change.archived,
+            };
+            self.sh
+                .client
+                .saved_update(c, ts, update)
+                .await
+                .or_fail(&self.sh)
         })
     }
 

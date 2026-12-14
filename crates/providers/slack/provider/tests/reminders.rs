@@ -427,7 +427,7 @@ async fn gone_and_unknown_ids_are_not_allowed() {
 }
 
 #[test]
-fn later_item_frames_mean_the_reminders_changed() {
+fn later_item_frames_mean_the_reminders_and_the_later_list_changed() {
     use domain::ProviderEvent;
     let raw = std::fs::read_to_string(format!(
         "{}/../realtime/tests/fixtures/reminders-web/ws-0013-saved_added.json",
@@ -438,6 +438,6 @@ fn later_item_frames_mean_the_reminders_changed() {
     let ev = slack_realtime::event::parse_frame(&v["data"]["json"].to_string()).unwrap();
     assert!(matches!(
         slack::map_events_as(ev, None).as_slice(),
-        [ProviderEvent::RemindersChanged]
+        [ProviderEvent::RemindersChanged, ProviderEvent::SavedChanged]
     ));
 }

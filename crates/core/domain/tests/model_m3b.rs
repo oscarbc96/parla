@@ -6,7 +6,7 @@ use domain::test_support::{Call, FakeFactory, FakeProvider, cid, conv, mid, msg,
 use domain::{
     AccountInfo, Block, BookmarkId, CallCard, CallKind, Capabilities, ChatProvider, ComposedSpan,
     ComposedText, ContentEncoder, EmojiRef, InboxThread, Inline, LiveCall, LiveCallId, Page,
-    PlainEncoder, ProviderError, ProviderFactory, RichText, SavedItem,
+    PlainEncoder, ProviderError, ProviderFactory, RichText, SavedFilter, SavedItem,
 };
 use futures::executor::block_on;
 use settings::WorkspaceKey;
@@ -100,6 +100,8 @@ fn all_caps() -> Capabilities {
         pins: true,
         bookmarks: true,
         saved: true,
+        saved_manage: true,
+        saved_archive: true,
         thread_inbox: true,
         ..Default::default()
     }
@@ -144,10 +146,16 @@ async fn fake_scripts_live_calls_and_pins_async() {
     assert!(p.bookmarks(&cid("C1")).await.unwrap().is_empty());
 
     p.set_saved(&id, true).await.unwrap();
-    let page = p.saved(None).await.unwrap();
+    let page = p.saved(SavedFilter::InProgress, None).await.unwrap();
     assert_eq!(page.items.len(), 1);
     p.set_saved(&id, false).await.unwrap();
-    assert!(p.saved(None).await.unwrap().items.is_empty());
+    assert!(
+        p.saved(SavedFilter::InProgress, None)
+            .await
+            .unwrap()
+            .items
+            .is_empty()
+    );
 
     p.set_thread_inbox(vec![InboxThread {
         root: id.clone(),
@@ -191,7 +199,10 @@ async fn m3b_unsupported_async() {
         p.live_calls().await.unwrap_err(),
         ProviderError::Unsupported
     );
-    assert_eq!(p.saved(None).await.unwrap_err(), ProviderError::Unsupported);
+    assert_eq!(
+        p.saved(SavedFilter::InProgress, None).await.unwrap_err(),
+        ProviderError::Unsupported
+    );
     assert!(p.live_call_url(&cid("C1")).is_none());
 }
 
@@ -212,6 +223,7 @@ fn factory_stays_object_safe() {
             saved_at: 0,
             due: None,
             done: false,
+            archived: false,
         },
         Page::<SavedItem> {
             items: vec![],

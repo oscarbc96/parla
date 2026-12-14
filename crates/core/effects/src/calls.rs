@@ -59,6 +59,9 @@ pub async fn call(p: &dyn ChatProvider, c: ProviderCall) -> Result<CallOutput, P
         ProviderCall::SetPinned { id, pinned } => {
             p.set_pinned(&id, pinned).await.map(|()| CallOutput::None)
         }
+        ProviderCall::UpdateSaved { id, change } => {
+            p.update_saved(&id, change).await.map(|()| CallOutput::None)
+        }
         ProviderCall::SetSaved { id, saved } => {
             p.set_saved(&id, saved).await.map(|()| CallOutput::None)
         }
@@ -119,7 +122,10 @@ pub async fn load(p: &dyn ChatProvider, l: Load) -> Result<Loaded, ProviderError
         Load::LiveCalls => p.live_calls().await.map(Loaded::LiveCalls),
         Load::Pins(c) => p.pins(&c).await.map(|v| Loaded::Pins(c, v)),
         Load::Bookmarks(c) => p.bookmarks(&c).await.map(|v| Loaded::Bookmarks(c, v)),
-        Load::Saved { cursor } => p.saved(cursor).await.map(Loaded::Saved),
+        Load::Saved { filter, cursor } => p
+            .saved(filter, cursor)
+            .await
+            .map(|page| Loaded::Saved(filter, page)),
         Load::ThreadInbox { cursor } => p.thread_inbox(cursor).await.map(Loaded::ThreadInbox),
         Load::Message(id) => p.message(&id).await.map(Loaded::Message),
         Load::Conversation(id) => p.conversation(&id).await.map(Loaded::Conversation),

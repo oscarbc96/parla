@@ -506,6 +506,29 @@ fn later_item_frames_parse() {
 }
 
 #[test]
+fn saved_frames_from_the_later_and_reminders_captures() {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    let files = [
+        "later-web/ws-0004-saved_added.json",
+        "later-web/ws-0009-saved_updated.json",
+        "reminders-web/ws-0004-saved_updated.json",
+        "reminders-web/ws-0013-saved_added.json",
+        "reminders-web/ws-0017-saved_updated.json",
+    ];
+    for f in files {
+        let text = std::fs::read_to_string(dir.join(f)).unwrap();
+        let v: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert!(
+            matches!(
+                parse_frame(&v["data"]["json"].to_string()).unwrap(),
+                SlackEvent::SavedItemChanged
+            ),
+            "{f}"
+        );
+    }
+}
+
+#[test]
 fn thread_inbox_frames_from_capture() {
     // The captured `thread_subscribed` names the thread and whether it is followed.
     assert!(matches!(

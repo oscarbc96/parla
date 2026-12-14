@@ -4919,6 +4919,18 @@ impl components::CollectionsSource for WorkspaceSession {
         self.state.thread_inbox.as_ref()
     }
 
+    fn saved_manage(&self) -> bool {
+        self.provider.capabilities().saved_manage
+    }
+
+    fn saved_archive(&self) -> bool {
+        self.provider.capabilities().saved_archive
+    }
+
+    fn saved_filter(&self) -> domain::SavedFilter {
+        self.state.saved_filter
+    }
+
     fn referenced(&self, id: &MessageId) -> Option<&Message> {
         self.state.referenced.get(id).or_else(|| {
             self.state

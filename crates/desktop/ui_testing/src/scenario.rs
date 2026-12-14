@@ -171,6 +171,12 @@ pub struct Collections {
     pub editing_bookmark: Option<domain::BookmarkId>,
     /// The message actions menu is open on this message.
     pub menu: Option<MessageTs>,
+    /// The provider manages saved items (tabs and row actions in Later).
+    pub saved_manage: bool,
+    /// The provider archives saved items (the Archived tab).
+    pub saved_archive: bool,
+    /// The tab Later shows.
+    pub saved_filter: domain::SavedFilter,
 }
 
 /// The profile panel (and the status dialog) of a scenario.
@@ -4920,6 +4926,7 @@ fn collections(name: &'static str, show: CollectionsShow, menu: bool) -> Scenari
                     saved_at: (T0 + 30) as i64,
                     due: Some((T0 + 3 * DAY) as i64),
                     done: false,
+                    archived: false,
                 },
                 domain::SavedItem {
                     message: design.id.clone(),
@@ -4927,12 +4934,14 @@ fn collections(name: &'static str, show: CollectionsShow, menu: bool) -> Scenari
                     // Due earlier today: the board's "Overdue · 09:00" pill.
                     due: Some((NOW_SECS - 2 * 3_600) as i64),
                     done: false,
+                    archived: false,
                 },
                 domain::SavedItem {
                     message: older.id.clone(),
                     saved_at: (T0 - 3_600) as i64,
                     due: None,
                     done: true,
+                    archived: false,
                 },
             ],
             next: Some(Arc::from("more")),
@@ -4959,6 +4968,7 @@ fn collections(name: &'static str, show: CollectionsShow, menu: bool) -> Scenari
         editing_bookmark: (name == "bookmarks_bar_editing")
             .then(|| domain::BookmarkId(Arc::from("B2"))),
         menu: menu.then(|| ts(&menu_at)),
+        ..Default::default()
     });
     if show == CollectionsShow::Pins || name.starts_with("bookmarks_bar") {
         s.chrome = Some(Chrome {
@@ -4966,6 +4976,29 @@ fn collections(name: &'static str, show: CollectionsShow, menu: bool) -> Scenari
             icon: None,
             rail: None,
         });
+    }
+    s
+}
+
+/// The Later view on a provider that manages saved items: the tabs over the
+/// list and the row actions. In progress holds a due and an overdue item;
+/// Completed holds done ones.
+fn later_tab(name: &'static str, filter: domain::SavedFilter) -> Scenario {
+    let mut s = collections(name, CollectionsShow::Later, false);
+    let c = s.collections.as_mut().expect("collections");
+    c.saved_manage = true;
+    c.saved_archive = true;
+    c.saved_filter = filter;
+    if let Some(page) = c.saved.as_mut() {
+        page.items.retain(|i| filter.admits(i));
+        if filter == domain::SavedFilter::Completed {
+            let mut more = page.items[0].clone();
+            more.due = Some((NOW_SECS - 3 * DAY) as i64);
+            more.saved_at -= 7_200;
+            more.message = c.held[0].id.clone();
+            page.items.push(more);
+        }
+        page.next = None;
     }
     s
 }
@@ -6214,6 +6247,8 @@ pub fn all() -> Vec<Scenario> {
         collections("bookmarks_bar", CollectionsShow::Nothing, false),
         collections("bookmarks_bar_editing", CollectionsShow::Nothing, false),
         collections("later_view", CollectionsShow::Later, false),
+        later_tab("later_view_in_progress", domain::SavedFilter::InProgress),
+        later_tab("later_view_completed", domain::SavedFilter::Completed),
         collections("threads_view", CollectionsShow::Threads, false),
         reminders_view("reminders_view", false),
         drafts_view("drafts_view", false),

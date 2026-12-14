@@ -262,17 +262,20 @@ async fn saved_list_pages_and_toggles() {
         .mount(&server)
         .await;
     let c = client(&server);
-    let p1 = c.saved_list(None).await.unwrap();
+    let p1 = c.saved_list("todo_with_completed", None).await.unwrap();
     assert_eq!(p1.next.as_deref(), Some("c2"));
     assert_eq!(p1.items.len(), 2, "the file item is skipped");
     assert_eq!(p1.items[0].channel, "C0000001");
     assert_eq!(p1.items[0].ts, "1800000000.000100");
     assert_eq!(p1.items[0].saved_at, 1_800_000_200);
     assert_eq!(p1.items[0].due, None, "0 means no due date");
-    assert!(!p1.items[0].done);
+    assert!(!p1.items[0].done && !p1.items[0].archived);
     assert_eq!(p1.items[1].due, Some(1_800_009_999));
     assert!(p1.items[1].done);
-    let p2 = c.saved_list(Some("c2")).await.unwrap();
+    let p2 = c
+        .saved_list("todo_with_completed", Some("c2"))
+        .await
+        .unwrap();
     assert_eq!(p2.next, None, "an empty cursor is the last page");
     assert_eq!(p2.items.len(), 1);
     assert_eq!(p2.items[0].due, None, "null due");

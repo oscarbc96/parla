@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 use domain::{
     Block, ChatProvider, ClientMsgId, ComposedSpan, ComposedText, ConversationId, ConversationKind,
     ExtKind, Inline, Message, MessageId, MessageTs, ProviderError, ProviderEvent, ProviderFactory,
-    UserId,
+    SavedChange, SavedFilter, UserId,
 };
 use futures::StreamExt;
 use futures::stream::BoxStream;
@@ -1346,22 +1346,138 @@ async fn saved_items_are_set_listed_and_cleared() {
         return;
     };
     let (alice, bob) = (srv.provider("alice").await, srv.provider("bob").await);
-    assert!(alice.capabilities().saved);
+    assert!(
+        alice.capabilities().saved
+            && alice.capabilities().saved_manage
+            && alice.capabilities().saved_archive
+    );
     let general = conv(&alice, "general").await;
     let m = alice.send(&general, "keep this", None, cm()).await.unwrap();
     let mut ev = alice.events();
     connected(&mut ev).await;
     alice.set_saved(&m.id, true).await.unwrap();
     next(&mut ev, |e| matches!(e, ProviderEvent::SavedChanged)).await;
-    let page = alice.saved(None).await.unwrap();
+    let page = alice.saved(SavedFilter::InProgress, None).await.unwrap();
     assert_eq!(page.items.len(), 1);
     assert_eq!(page.items[0].message, m.id);
     assert!(!page.items[0].done);
     assert!(page.items[0].saved_at > 0);
     assert!(alice.message(&m.id).await.unwrap().saved);
-    assert!(bob.saved(None).await.unwrap().items.is_empty());
+    assert!(
+        bob.saved(SavedFilter::InProgress, None)
+            .await
+            .unwrap()
+            .items
+            .is_empty()
+    );
+    // Due date, done, archived and back, each read under its own tab.
+    alice
+        .update_saved(
+            &m.id,
+            SavedChange {
+                due: Some(Some(2_000_000_000)),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    let page = alice.saved(SavedFilter::InProgress, None).await.unwrap();
+    assert_eq!(page.items[0].due, Some(2_000_000_000));
+    alice
+        .update_saved(
+            &m.id,
+            SavedChange {
+                done: Some(true),
+                due: Some(None),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    assert!(
+        alice
+            .saved(SavedFilter::InProgress, None)
+            .await
+            .unwrap()
+            .items
+            .is_empty()
+    );
+    let done = alice.saved(SavedFilter::Completed, None).await.unwrap();
+    assert!(done.items[0].done && done.items[0].due.is_none());
+    // Active lists open and done items together.
+    assert_eq!(
+        alice
+            .saved(SavedFilter::Active, None)
+            .await
+            .unwrap()
+            .items
+            .len(),
+        1
+    );
+    alice
+        .update_saved(
+            &m.id,
+            SavedChange {
+                archived: Some(true),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    assert!(
+        alice
+            .saved(SavedFilter::Completed, None)
+            .await
+            .unwrap()
+            .items
+            .is_empty()
+    );
+    assert!(
+        alice
+            .saved(SavedFilter::Archived, None)
+            .await
+            .unwrap()
+            .items[0]
+            .archived
+    );
+    // The archived item is not Active: the unfiltered listing is cut client side.
+    assert!(
+        alice
+            .saved(SavedFilter::Active, None)
+            .await
+            .unwrap()
+            .items
+            .is_empty()
+    );
+    alice
+        .update_saved(
+            &m.id,
+            SavedChange {
+                archived: Some(false),
+                done: Some(false),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        alice
+            .saved(SavedFilter::InProgress, None)
+            .await
+            .unwrap()
+            .items
+            .len(),
+        1
+    );
     alice.set_saved(&m.id, false).await.unwrap();
-    assert!(alice.saved(None).await.unwrap().items.is_empty());
+    assert!(
+        alice
+            .saved(SavedFilter::InProgress, None)
+            .await
+            .unwrap()
+            .items
+            .is_empty()
+    );
     // Clearing what is not saved is harmless.
     alice.set_saved(&m.id, false).await.unwrap();
 }

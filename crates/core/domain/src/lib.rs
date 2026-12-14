@@ -124,7 +124,7 @@ pub use rich::{
     Block, Broadcast, CallCard, CallKind, Card, ContextItem, Control, ControlKind, EmojiRef,
     ImageRef, Inline, ListStyle, Mention, RichText, Style,
 };
-pub use saved::{Bookmark, BookmarkId, InboxThread, Pin, SavedItem};
+pub use saved::{Bookmark, BookmarkId, InboxThread, Pin, SavedChange, SavedFilter, SavedItem};
 pub use schedule::{LocalSchedule, LocalScheduleState, ScheduleId, ScheduledMessage};
 #[cfg(feature = "test-support")]
 pub use scheduling::LATE_AFTER_SECS;

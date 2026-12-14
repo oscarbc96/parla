@@ -63,10 +63,21 @@ Kind: http. Params: `item_type`, `item_id`, `ts` (messages only), `mark`
 saved message while marking it open (`0003`), complete it (`0005`), complete a reminder
 (`0007`). Response `{ok, item}`. Snooze (`date_snoozed_until`) was not exercised.
 
+What Parla sends (`api/saved.rs`, `saved_update`): `item_type=message`, `item_id`, `ts`, then
+only the fields of the change. Done: `mark=completed` with `todo_state=completed`, reopen:
+`mark=uncompleted` with `todo_state=to_do`. Due date: `date_due=<secs>`, `0` clears it. The
+web client also sends `date_due=0` when it completes an item and the current due date when it
+reopens one; Parla leaves `date_due` out unless the edit sets it. `_x_reason` is not sent.
+Archiving has no capture, so an archive-only change is refused before any request and an
+`archived` flag next to other fields is not sent (`// PAR-076: archive param pending capture`).
+
 ### saved.list
 
-Kind: http. Params: `limit` (15), `filter`, `include_tombstones=true`, `cursor` (optional).
-`filter` seen: `todo_with_completed` (the Later view), `saved_with_archived` (the
+Kind: http. Params: `limit` (15; Parla sends 50), `filter`, `cursor` (optional). The web client also
+sends `include_tombstones=true`; Parla leaves it out (deviation), because a tombstoned item
+would show as an unresolved row. Parla sends `todo_with_completed` for the Active (the default, open and done), In progress and Completed tabs
+and `saved_with_archived` for Archived, then keeps the items the tab admits (a page can come
+back short or empty; Parla reads up to 5 pages per call until one item fits, and keeps the cursor). `filter` seen: `todo_with_completed` (the Later view), `saved_with_archived` (the
 "Guardados" sidebar view). `_x_reason=saved-api/savedList`. Fixtures
 `later-web/0005-saved.list.json`, `reminders-web/0004-saved.list.json`,
 `stars-web/0007-saved.list.json`.
@@ -86,10 +97,10 @@ Kind: http. Params: `limit` (15), `filter`, `include_tombstones=true`, `cursor` 
 | `item_id` | string (channel id for a message, `Sa...` for a reminder) | no |
 | `ts` | string | yes (messages only) |
 | `description` | array<rich_text block> | yes (reminders only) |
-| `state` | string (`in_progress`, `completed` seen) | no |
+| `state` | string (`in_progress`, `completed` seen; Parla also reads `todo_state == completed` as done) | no |
 | `todo_state` | string (`to_do`, `completed` seen) | no |
 | `date_created`, `date_updated`, `date_due`, `date_completed`, `date_snoozed_until` | number (s; `0` is unset) | no |
-| `is_archived` | bool | no |
+| `is_archived` | bool (Parla reads it as archived) | no |
 
 ## Frames
 
@@ -100,7 +111,7 @@ Fixtures in `crates/providers/slack/realtime/tests/fixtures/later-web/` and `rem
 | `saved_added` | `saved` (item), `counts` (as in `saved.list`), `client_id` (reminders), `event_ts` | `later-web/ws-0004-saved_added.json`, `reminders-web/ws-0013-saved_added.json` |
 | `saved_updated` | `saved`, `counts`, `event_ts` | `later-web/ws-0009-saved_updated.json`, `reminders-web/ws-0004`, `ws-0009`, `ws-0017` |
 
-Every call is echoed to the user's own sockets, with fresh `counts`. No delete or archive
+Every call is echoed to the user's own sockets, with fresh `counts`. Parla maps `saved_added` and `saved_updated` to a Later list refresh (`SlackEvent::SavedChanged`). No delete or archive
 call was captured, so `saved_deleted` and archive are not documented. `client.counts` also
 carries `saved.*` counts ([threads](threads.md)).
 

@@ -22,7 +22,7 @@ use crate::people::{ConversationPrefs, DndStatus, PresenceSetting, Profile, Stat
 use crate::reactions::CustomEmoji;
 use crate::reminder::{Reminder, ReminderId};
 use crate::rich::EmojiRef;
-use crate::saved::{Bookmark, BookmarkId, InboxThread, Pin, SavedItem};
+use crate::saved::{Bookmark, BookmarkId, InboxThread, Pin, SavedChange, SavedFilter, SavedItem};
 use crate::schedule::ScheduledMessage;
 use crate::search::{AroundPage, FileHit, MessageHit, Page, SearchQuery};
 use crate::sync_types::ConversationCounts;
@@ -397,8 +397,18 @@ pub trait ChatProvider: Send + Sync + 'static {
     }
     fn saved(
         &self,
+        _filter: SavedFilter,
         _cursor: Option<Arc<str>>,
     ) -> BoxFuture<'_, Result<Page<SavedItem>, ProviderError>> {
+        unsupported()
+    }
+    /// Mark a saved item done or not, archive it or give it a due date
+    /// (`Capabilities::saved_manage`).
+    fn update_saved(
+        &self,
+        _id: &MessageId,
+        _change: SavedChange,
+    ) -> BoxFuture<'_, Result<(), ProviderError>> {
         unsupported()
     }
     fn set_saved(&self, _id: &MessageId, _saved: bool) -> BoxFuture<'_, Result<(), ProviderError>> {

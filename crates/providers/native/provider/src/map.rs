@@ -150,6 +150,8 @@ pub fn implemented(c: Capabilities) -> Capabilities {
         dnd: c.dnd,
         bookmarks: c.bookmarks,
         saved: c.saved,
+        saved_manage: c.saved,
+        saved_archive: c.saved,
         thread_inbox: c.thread_inbox,
         notify_prefs: c.notify_prefs,
         custom_emoji: c.custom_emoji,
@@ -498,6 +500,34 @@ pub fn saved(s: p::SavedItem) -> domain::SavedItem {
         saved_at: secs(s.saved_at),
         due: s.due.map(secs),
         done: s.state == p::SavedState::Done,
+        archived: s.state == p::SavedState::Archived,
+    }
+}
+
+/// The `state` query value of a Later tab; `None` (no query) lists every
+/// state, so the caller keeps what the tab admits.
+pub fn saved_state(f: domain::SavedFilter) -> Option<p::SavedState> {
+    match f {
+        domain::SavedFilter::Active => None,
+        domain::SavedFilter::InProgress => Some(p::SavedState::Open),
+        domain::SavedFilter::Completed => Some(p::SavedState::Done),
+        domain::SavedFilter::Archived => Some(p::SavedState::Archived),
+    }
+}
+
+/// The `PUT /saved/{c}/{ts}` body of an edit: archived wins over done, a
+/// reopen (done or archived turned off) is `open`, and the due date is
+/// written in microseconds (`Some(None)` clears it).
+pub fn put_saved(c: &domain::SavedChange) -> p::PutSaved {
+    let state = match (c.archived, c.done) {
+        (Some(true), _) => Some(p::SavedState::Archived),
+        (_, Some(true)) => Some(p::SavedState::Done),
+        (Some(false), _) | (_, Some(false)) => Some(p::SavedState::Open),
+        (None, None) => None,
+    };
+    p::PutSaved {
+        due: c.due.map(|d| d.map(|s| (s.max(0) as u64) * 1_000_000)),
+        state,
     }
 }
 
@@ -1145,8 +1175,53 @@ mod tests {
             "state": "done"}))
         .unwrap();
         let s = saved(s);
-        assert!(s.done && s.due.is_none());
+        assert!(s.done && !s.archived && s.due.is_none());
         assert_eq!(s.saved_at, 2);
+        let a: p::SavedItem = serde_json::from_value(serde_json::json!({
+            "message": {"conversation": "c1", "ts": 9_000_000}, "state": "archived"}))
+        .unwrap();
+        assert!(saved(a).archived);
+    }
+
+    #[test]
+    fn saved_edits_become_a_state_and_a_due_in_microseconds() {
+        use domain::{SavedChange, SavedFilter};
+        assert_eq!(saved_state(SavedFilter::Active), None);
+        assert_eq!(
+            saved_state(SavedFilter::InProgress),
+            Some(p::SavedState::Open)
+        );
+        assert_eq!(
+            saved_state(SavedFilter::Completed),
+            Some(p::SavedState::Done)
+        );
+        assert_eq!(
+            saved_state(SavedFilter::Archived),
+            Some(p::SavedState::Archived)
+        );
+        let b = put_saved(&SavedChange {
+            done: Some(true),
+            ..Default::default()
+        });
+        assert_eq!(b.state, Some(p::SavedState::Done));
+        assert_eq!(b.due, None);
+        let b = put_saved(&SavedChange {
+            done: Some(true),
+            archived: Some(true),
+            due: Some(Some(7)),
+        });
+        assert_eq!(b.state, Some(p::SavedState::Archived));
+        assert_eq!(b.due, Some(Some(7_000_000)));
+        let b = put_saved(&SavedChange {
+            archived: Some(false),
+            ..Default::default()
+        });
+        assert_eq!(b.state, Some(p::SavedState::Open));
+        let b = put_saved(&SavedChange {
+            due: Some(None),
+            ..Default::default()
+        });
+        assert_eq!((b.state, b.due), (None, Some(None)));
     }
 
     #[test]
@@ -1188,7 +1263,14 @@ mod tests {
         );
         let i = implemented(all);
         assert!(i.scheduled_send && i.reminders && i.dnd && i.bookmarks);
-        assert!(i.saved && i.thread_inbox && i.notify_prefs && i.custom_emoji);
+        assert!(
+            i.saved
+                && i.saved_manage
+                && i.saved_archive
+                && i.thread_inbox
+                && i.notify_prefs
+                && i.custom_emoji
+        );
         assert!(i.live_calls && i.call_surface, "calls are driven now");
         assert!(i.files, "upload and fetch are driven");
         // Without the capability there are no files.

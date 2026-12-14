@@ -17,7 +17,7 @@ use crate::flight::{Flight, settle};
 use crate::ids::{ConversationId, MessageId};
 use crate::model::{Message, ProviderError};
 use crate::reduce::{Changed, Effect, Input};
-use crate::saved::{Bookmark, BookmarkId, Pin, SavedItem};
+use crate::saved::{Bookmark, BookmarkId, Pin, SavedChange, SavedFilter, SavedItem};
 use crate::search::Page;
 use crate::state::WorkspaceState;
 use crate::threads::{self, Touched};
@@ -72,6 +72,11 @@ pub(crate) struct CollectionsBook {
     pins_sync: HashMap<ConversationId, ListSync>,
     bookmarks_sync: HashMap<ConversationId, ListSync>,
     saved: ListSync,
+    /// Bumped on every Later tab change; a saved answer is current only when
+    /// it was asked for in the current epoch.
+    saved_epoch: u64,
+    /// The epoch of the saved read in flight.
+    saved_load_epoch: u64,
     inbox: ListSync,
     /// Messages asked for and not yet answered.
     fetching: HashSet<MessageId>,
@@ -300,7 +305,11 @@ fn request_bookmarks(state: &mut WorkspaceState, c: &ConversationId, fx: &mut Ve
 fn pump_saved(state: &mut WorkspaceState, fx: &mut Vec<Effect>) {
     let blocked = !state.collections.save.is_empty();
     if state.collections.saved.pump(blocked) {
-        fx.push(Effect::Load(Load::Saved { cursor: None }));
+        state.collections.saved_load_epoch = state.collections.saved_epoch;
+        fx.push(Effect::Load(Load::Saved {
+            filter: state.saved_filter,
+            cursor: None,
+        }));
     }
 }
 
@@ -348,6 +357,19 @@ pub(crate) fn open_saved(state: &mut WorkspaceState, fx: &mut Vec<Effect>) {
     }
 }
 
+/// Show another Later tab: drop the old page and read the first page of the
+/// new one (after any answer still out for the old one, which is ignored).
+pub(crate) fn saved_filter(state: &mut WorkspaceState, f: SavedFilter, fx: &mut Vec<Effect>) {
+    if state.saved_filter == f {
+        return;
+    }
+    state.saved_filter = f;
+    state.collections.saved_epoch += 1;
+    state.saved = None;
+    fx.push(Effect::Changed(Changed::Saved));
+    request_saved(state, fx);
+}
+
 pub(crate) fn open_inbox(state: &mut WorkspaceState, fx: &mut Vec<Effect>) {
     if state.thread_inbox.is_none() && state.collections.inbox.idle() {
         request_inbox(state, fx);
@@ -364,7 +386,9 @@ pub(crate) fn more_saved(state: &mut WorkspaceState, fx: &mut Vec<Effect>) {
         return;
     }
     state.collections.saved.inflight = Some(Fetch::More);
+    state.collections.saved_load_epoch = state.collections.saved_epoch;
     fx.push(Effect::Load(Load::Saved {
+        filter: state.saved_filter,
         cursor: Some(cursor),
     }));
 }
@@ -414,12 +438,13 @@ fn pins_set(state: &mut WorkspaceState, id: &MessageId, pinned: bool, by: bool) 
 
 fn saved_set(state: &mut WorkspaceState, id: &MessageId, saved: bool) -> bool {
     let at = state.now_unix;
+    let filter = state.saved_filter;
     let Some(page) = state.saved.as_mut() else {
         return false;
     };
     let pos = page.items.iter().position(|i| i.message == *id);
     match (saved, pos) {
-        (true, None) => {
+        (true, None) if matches!(filter, SavedFilter::InProgress | SavedFilter::Active) => {
             page.items.insert(
                 0,
                 SavedItem {
@@ -427,6 +452,7 @@ fn saved_set(state: &mut WorkspaceState, id: &MessageId, saved: bool) -> bool {
                     saved_at: at,
                     due: None,
                     done: false,
+                    archived: false,
                 },
             );
             page.items.truncate(MAX_LIST);
@@ -485,6 +511,39 @@ pub(crate) fn set_saved(
         fx.push(Effect::Changed(Changed::Saved));
     }
     fx.push(Effect::Call(ProviderCall::SetSaved { id, saved }));
+}
+
+pub(crate) fn update_saved(
+    state: &mut WorkspaceState,
+    id: MessageId,
+    change: SavedChange,
+    fx: &mut Vec<Effect>,
+) {
+    // The UI hides what the provider cannot do; refuse it here too.
+    if !state.caps.saved_manage || (change.archived.is_some() && !state.caps.saved_archive) {
+        return;
+    }
+    state
+        .collections
+        .save
+        .entry(id.clone())
+        .or_default()
+        .begin();
+    let filter = state.saved_filter;
+    let mut list = false;
+    if let Some(page) = state.saved.as_mut()
+        && let Some(i) = page.items.iter().position(|x| x.message == id)
+    {
+        change.apply(&mut page.items[i]);
+        if !filter.admits(&page.items[i]) {
+            page.items.remove(i);
+        }
+        list = true;
+    }
+    if list {
+        fx.push(Effect::Changed(Changed::Saved));
+    }
+    fx.push(Effect::Call(ProviderCall::UpdateSaved { id, change }));
 }
 
 pub(crate) fn add_bookmark(
@@ -586,7 +645,7 @@ pub(crate) fn call_finished(
             }
             pump_pins(state, c, fx);
         }
-        ProviderCall::SetSaved { id, .. } => {
+        ProviderCall::SetSaved { id, .. } | ProviderCall::UpdateSaved { id, .. } => {
             let st = settle_key(&mut state.collections.save, id, err);
             if !state.collections.save.contains_key(id) {
                 state.collections.want_save.remove(id);
@@ -688,7 +747,7 @@ pub(crate) fn handle_loaded(
     match r {
         Ok(Loaded::Pins(c, list)) => pins_loaded(state, c, list, fx),
         Ok(Loaded::Bookmarks(c, list)) => bookmarks_loaded(state, c, list, fx),
-        Ok(Loaded::Saved(page)) => saved_loaded(state, page.clone(), fx),
+        Ok(Loaded::Saved(f, page)) => saved_loaded(state, *f, page.clone(), fx),
         Ok(Loaded::ThreadInbox(page)) => inbox_loaded(state, page.clone(), fx),
         Ok(Loaded::Message(m)) => message_loaded(state, m, fx),
         Err((Load::Message(id), e)) => {
@@ -715,9 +774,14 @@ pub(crate) fn handle_loaded(
             }
             pump_bookmarks(state, c, fx);
         }
-        Err((Load::Saved { .. }, _)) => {
+        Err((Load::Saved { filter, .. }, _)) => {
             state.collections.saved.inflight = None;
-            state.collections.saved.stale = false;
+            // A failed read for a tab left meanwhile keeps the new tab's
+            // pending first page.
+            if *filter == state.saved_filter {
+                state.collections.saved.stale = false;
+            }
+            pump_saved(state, fx);
         }
         Err((Load::ThreadInbox { .. }, _)) => {
             state.collections.inbox.inflight = None;
@@ -815,8 +879,20 @@ fn merge_page<T: Clone + PartialEq>(
     true
 }
 
-fn saved_loaded(state: &mut WorkspaceState, page: Page<SavedItem>, fx: &mut Vec<Effect>) {
+fn saved_loaded(
+    state: &mut WorkspaceState,
+    filter: SavedFilter,
+    page: Page<SavedItem>,
+    fx: &mut Vec<Effect>,
+) {
     let kind = state.collections.saved.inflight.take();
+    if filter != state.saved_filter
+        || state.collections.saved_load_epoch != state.collections.saved_epoch
+    {
+        // The tab changed while this was out: its first page is pending.
+        pump_saved(state, fx);
+        return;
+    }
     if !state.collections.save.is_empty() {
         // Saves in flight: this page may predate them. Read again after.
         state.collections.saved.stale = true;

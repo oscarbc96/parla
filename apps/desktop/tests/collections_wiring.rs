@@ -89,6 +89,7 @@ async fn later_view_opens_and_a_row_jumps_to_its_message(cx: &mut TestAppContext
         saved_at: 5,
         due: None,
         done: false,
+        archived: false,
     }]);
     let session = view.read_with(cx, |v, _| v.session().unwrap().clone());
     session.read_with(cx, |s, _| assert_eq!(s.later_entry(), Some(0)));

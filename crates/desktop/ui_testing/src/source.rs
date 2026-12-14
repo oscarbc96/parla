@@ -498,6 +498,18 @@ impl components::CollectionsSource for ScenarioSession {
     fn thread_inbox(&self) -> Option<&domain::Page<domain::InboxThread>> {
         self.collections.as_ref()?.inbox.as_ref()
     }
+    fn saved_manage(&self) -> bool {
+        self.collections.as_ref().is_some_and(|c| c.saved_manage)
+    }
+    fn saved_archive(&self) -> bool {
+        self.collections.as_ref().is_some_and(|c| c.saved_archive)
+    }
+    fn saved_filter(&self) -> domain::SavedFilter {
+        self.collections
+            .as_ref()
+            .map(|c| c.saved_filter)
+            .unwrap_or_default()
+    }
     fn referenced(&self, id: &MessageId) -> Option<&Message> {
         self.collections
             .as_ref()?

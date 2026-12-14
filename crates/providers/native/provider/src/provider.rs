@@ -1555,16 +1555,26 @@ impl ChatProvider for NativeProvider {
 
     fn saved(
         &self,
+        filter: domain::SavedFilter,
         cursor: Option<Arc<str>>,
     ) -> BoxFuture<'_, Result<Page<domain::SavedItem>, ProviderError>> {
         Box::pin(crate::send::sendable(async move {
             let mut path = format!("{}?limit=50", p::paths::saved(self.w()));
+            if let Some(state) = map::saved_state(filter) {
+                path.push_str(&format!("&state={}", state.as_str()));
+            }
             if let Some(c) = &cursor {
                 path.push_str(&format!("&cursor={}", p::encode_component(c)));
             }
             let page: p::Page<p::SavedItem> = self.api.get(&path).await?;
             Ok(Page {
-                items: page.items.into_iter().map(map::saved).collect(),
+                // Without a `state` query the server lists every state.
+                items: page
+                    .items
+                    .into_iter()
+                    .map(map::saved)
+                    .filter(|i| filter.admits(i))
+                    .collect(),
                 next: page.next_cursor.map(|c| c.as_str().into()),
             })
         }))
@@ -1579,6 +1589,18 @@ impl ChatProvider for NativeProvider {
             } else {
                 self.api.delete(&path).await
             }
+        }))
+    }
+
+    fn update_saved(
+        &self,
+        id: &MessageId,
+        change: domain::SavedChange,
+    ) -> BoxFuture<'_, Result<(), ProviderError>> {
+        let id = id.clone();
+        Box::pin(crate::send::sendable(async move {
+            let path = p::paths::saved_item(self.w(), &id.conversation.0, micros(&id.ts)?);
+            self.api.put_json(&path, &map::put_saved(&change)).await
         }))
     }
 

@@ -184,7 +184,7 @@ method!(BOOKMARKS_EDIT, "bookmarks.edit", T2);
 method!(BOOKMARKS_REMOVE, "bookmarks.remove", T2);
 
 // Pins, saved items, the Threads view (UNVERIFIED: documented or assumed shape, no
-// capture; see docs/providers/slack/web-client/messages.md).
+// capture, except saved.list, saved.add and saved.update; see docs/providers/slack/web-client/messages.md).
 method!(PINS_LIST, "pins.list", T2);
 method!(PINS_ADD, "pins.add", T2);
 method!(PINS_REMOVE, "pins.remove", T2);
