@@ -9,11 +9,12 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use gpui::{
-    App, Bounds, Context, Div, Entity, FocusHandle, InteractiveElement as _, IntoElement,
-    KeyDownEvent, MouseButton, MouseDownEvent, ParentElement as _, Pixels, Render, SharedString,
-    Stateful, StatefulInteractiveElement as _, Styled as _, Window, div, prelude::*, relative,
+    App, Bounds, Context, Div, Entity, FocusHandle, Focusable as _, InteractiveElement as _,
+    IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, ParentElement as _, Pixels, Render,
+    SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, Window, div, prelude::*,
+    relative,
 };
-use themes::{ThemeColors, metrics};
+use themes::{ActiveTheme as _, ThemeColors, metrics};
 
 use crate::controls::focus_style;
 use crate::text_input::TextInput;
@@ -668,6 +669,22 @@ struct SelectState {
     trigger_bounds: Rc<Cell<Bounds<Pixels>>>,
 }
 
+/// A pick run from a key press (Enter in a select's search field).
+type PickFn = Rc<dyn Fn(&mut Window, &mut App)>;
+
+/// The search field on top of a select's list (see [`searchable_select`]).
+struct SelectSearch {
+    input: Entity<TextInput>,
+    /// Enter in the field: picks the first visible match, `None` when there is
+    /// none.
+    first: Option<PickFn>,
+    /// The muted "No matches" row, shown while the list has no row.
+    empty: SharedString,
+    border: gpui::Hsla,
+    /// The field has the keyboard focus: it draws the focus ring.
+    focused: bool,
+}
+
 /// A select: `trigger` (from [`select_trigger`]) and, while `options` is
 /// given, its list floating over the page. The list hangs under the
 /// trigger, right-aligned with it, or sits above it when the window has no
@@ -705,6 +722,23 @@ pub fn select_below(
     trigger: Stateful<Div>,
     height: Pixels,
     options: Option<Vec<Stateful<Div>>>,
+    colors: &ThemeColors,
+    on_dismiss: impl Fn(&mut Window, &mut App) + 'static,
+    window: &mut Window,
+    cx: &mut App,
+) -> Div {
+    select_core(
+        id, trigger, height, options, None, colors, on_dismiss, window, cx,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn select_core(
+    id: impl Into<SharedString>,
+    trigger: Stateful<Div>,
+    height: Pixels,
+    options: Option<Vec<Stateful<Div>>>,
+    search: Option<SelectSearch>,
     colors: &ThemeColors,
     on_dismiss: impl Fn(&mut Window, &mut App) + 'static,
     window: &mut Window,
@@ -750,11 +784,49 @@ pub fn select_below(
         return root;
     };
     let on_dismiss = Rc::new(on_dismiss);
+    let field_focus = search.as_ref().map(|s| s.input.focus_handle(cx));
+    let first = search.as_ref().and_then(|s| s.first.clone());
     let keys = {
-        let (trigger_focus, focus, on_dismiss) =
-            (trigger_focus.clone(), focus.clone(), on_dismiss.clone());
+        let (trigger_focus, focus, on_dismiss, field_focus, first) = (
+            trigger_focus.clone(),
+            focus.clone(),
+            on_dismiss.clone(),
+            field_focus.clone(),
+            first.clone(),
+        );
         move |ev: &KeyDownEvent, window: &mut Window, cx: &mut App| {
             let k = &ev.keystroke;
+            let tab = k.key == "tab";
+            let forward = k.key == "down" || (tab && !k.modifiers.shift);
+            let back = k.key == "up" || (tab && k.modifiers.shift);
+            if field_focus.as_ref().is_some_and(|f| f.is_focused(window)) {
+                // In the search field: Escape closes, Down and Tab walk into
+                // the options, Enter picks the first match; the rest types.
+                if k.key == "escape" {
+                    on_dismiss(window, cx);
+                    window.focus(&trigger_focus, cx);
+                } else if forward {
+                    match focus.first() {
+                        Some(f) => window.focus(f, cx),
+                        None if tab => {
+                            on_dismiss(window, cx);
+                            window.focus(&trigger_focus, cx);
+                            return;
+                        }
+                        None => {}
+                    }
+                } else if tab && back {
+                    window.focus(&trigger_focus, cx);
+                } else if k.key == "enter" {
+                    if let Some(first) = &first {
+                        first(window, cx);
+                    }
+                } else {
+                    return;
+                }
+                cx.stop_propagation();
+                return;
+            }
             let at = if trigger_focus.is_focused(window) {
                 None
             } else if let Some(i) = focus.iter().position(|f| f.is_focused(window)) {
@@ -762,27 +834,28 @@ pub fn select_below(
             } else {
                 return;
             };
-            let tab = k.key == "tab";
-            let forward = k.key == "down" || (tab && !k.modifiers.shift);
-            let back = k.key == "up" || (tab && k.modifiers.shift);
             if k.key == "escape" {
                 on_dismiss(window, cx);
                 window.focus(&trigger_focus, cx);
             } else if forward {
                 let next = at.map_or(0, |i| i + 1);
-                match focus.get(next) {
-                    Some(f) => window.focus(f, cx),
-                    None if tab => {
-                        // Past the last option: close and let Tab move on.
-                        on_dismiss(window, cx);
-                        window.focus(&trigger_focus, cx);
-                        return;
-                    }
-                    None => {}
+                match (at, &field_focus) {
+                    // From the trigger the search field comes first.
+                    (None, Some(field)) => window.focus(field, cx),
+                    _ => match focus.get(next) {
+                        Some(f) => window.focus(f, cx),
+                        None if tab => {
+                            // Past the last option: close and let Tab move on.
+                            on_dismiss(window, cx);
+                            window.focus(&trigger_focus, cx);
+                            return;
+                        }
+                        None => {}
+                    },
                 }
             } else if back {
                 match at {
-                    Some(0) => window.focus(&trigger_focus, cx),
+                    Some(0) => window.focus(field_focus.as_ref().unwrap_or(&trigger_focus), cx),
                     Some(i) => window.focus(&focus[i - 1], cx),
                     None if tab => {
                         on_dismiss(window, cx);
@@ -802,25 +875,74 @@ pub fn select_below(
             .on_click(move |_, window, cx| window.focus(&to_trigger, cx))
     });
     let back_on_pick = trigger_focus.clone();
+    let dismiss_out = move |_: &MouseDownEvent, window: &mut Window, cx: &mut App| {
+        if !bounds.get().contains(&window.mouse_position()) {
+            on_dismiss(window, cx);
+        }
+    };
+    let selector = format!("{id}-list");
     // A long list (the installed fonts) scrolls inside its popover.
-    let list = select_list(options, colors)
-        .id(SharedString::from(format!("{id}-list")))
-        .overflow_y_scroll()
-        .debug_selector({
-            let selector = format!("{id}-list");
-            move || selector.clone()
-        })
-        .on_mouse_down_out(move |_, window, cx| {
-            if !bounds.get().contains(&window.mouse_position()) {
-                on_dismiss(window, cx);
-            }
-        });
+    let list = match &search {
+        None => select_list(options, colors)
+            .id(SharedString::from(selector.clone()))
+            .overflow_y_scroll()
+            .debug_selector(move || selector.clone())
+            .on_mouse_down_out(dismiss_out),
+        Some(s) => {
+            let rows: Vec<_> = options.collect();
+            let empty_selector = format!("{id}-empty");
+            let field_selector = format!("{id}-search");
+            let body = if rows.is_empty() {
+                div()
+                    .debug_selector(move || empty_selector.clone())
+                    .px(metrics::SPACE_5)
+                    .h(metrics::LAYOUT_MENU_ROW)
+                    .flex()
+                    .items_center()
+                    .text_size(metrics::FONT_SIZE_SM)
+                    .text_color(colors.text_muted)
+                    .child(s.empty.clone())
+                    .into_any_element()
+            } else {
+                div()
+                    .id(SharedString::from(format!("{id}-rows")))
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .children(rows)
+                    .into_any_element()
+            };
+            // The field stays on top; only the rows scroll.
+            select_list(std::iter::empty::<Stateful<Div>>(), colors)
+                .id(SharedString::from(selector.clone()))
+                .debug_selector(move || selector.clone())
+                .on_mouse_down_out(dismiss_out)
+                .child(
+                    crate::controls::field_frame(s.focused, colors, s.border)
+                        .debug_selector(move || field_selector.clone())
+                        .flex_none()
+                        .text_size(metrics::FONT_SIZE_SM)
+                        .mb(metrics::SPACE_2)
+                        .child(s.input.clone()),
+                )
+                .child(body)
+        }
+    };
     root.on_key_down(keys)
         .capture_key_down(move |ev: &KeyDownEvent, window, cx| {
             // Enter or Space picks the focused option and closes the list;
             // the focus goes back to the trigger once the pick has run.
             let k = ev.keystroke.key.as_str();
-            if matches!(k, "enter" | "space") && !back_on_pick.is_focused(window) {
+            // In the search field Space types, and Enter picks only a match.
+            let in_field = field_focus.as_ref().is_some_and(|f| f.is_focused(window));
+            let picks = match k {
+                "enter" => !in_field || first.is_some(),
+                "space" => !in_field,
+                _ => false,
+            };
+            if picks && !back_on_pick.is_focused(window) {
                 let f = back_on_pick.clone();
                 window.defer(cx, move |window, cx| window.focus(&f, cx));
             }
@@ -838,6 +960,181 @@ pub fn select_below(
                 .priority(1),
             ),
         )
+}
+
+/// A select with more items than this shows a search field at the top of its
+/// list.
+pub const SELECT_SEARCH_MIN: usize = 12;
+
+/// What a searchable select keeps between frames: the search field, made on
+/// the first open of a long list, and whether this open has focused it.
+struct SearchState {
+    input: Option<Entity<TextInput>>,
+    armed: bool,
+}
+
+/// `text` as the filter compares it: accents dropped, lower case.
+fn fold_query(text: &str) -> String {
+    domain::fold_diacritics(text.trim()).to_lowercase()
+}
+
+/// Whether `label` contains `query` (from [`fold_query`]), ignoring case and
+/// accents. An ASCII label is compared in place; only a label with accents
+/// is folded into a new string.
+fn label_matches(label: &str, query: &str) -> bool {
+    if query.is_empty() {
+        return true;
+    }
+    if label.is_ascii() {
+        return label
+            .as_bytes()
+            .windows(query.len())
+            .any(|w| w.eq_ignore_ascii_case(query.as_bytes()));
+    }
+    domain::fold_diacritics(label)
+        .to_lowercase()
+        .contains(query)
+}
+
+/// The indexes of `items` that match `text`, in order.
+pub fn select_matches(items: &[SharedString], text: &str) -> Vec<usize> {
+    let query = fold_query(text);
+    (0..items.len())
+        .filter(|&i| label_matches(&items[i], &query))
+        .collect()
+}
+
+/// A [`select`] that builds its own rows from `items` (ids from `option_id`,
+/// `selected` carries the check mark). A list longer than
+/// [`SELECT_SEARCH_MIN`] shows a search field on top, focused when the list
+/// opens and cleared when it closes: typing keeps the rows whose label holds
+/// the text, ignoring case and accents, and Enter in the field picks the
+/// first. `on_pick` gets the index in `items`, also for a filtered row, and
+/// the caller closes the list. A short list behaves as [`select`]. The field
+/// is `<id>-search`, the "No matches" row `<id>-empty`.
+#[allow(clippy::too_many_arguments)]
+pub fn searchable_select(
+    id: impl Into<SharedString>,
+    trigger: Stateful<Div>,
+    open: bool,
+    items: &[SharedString],
+    selected: Option<usize>,
+    option_id: impl Fn(usize) -> SharedString,
+    colors: &ThemeColors,
+    on_pick: impl Fn(usize, &mut Window, &mut App) + 'static,
+    on_dismiss: impl Fn(&mut Window, &mut App) + 'static,
+    window: &mut Window,
+    cx: &mut App,
+) -> Div {
+    let id = id.into();
+    let row = |i: usize| select_option(option_id(i), items[i].clone(), selected == Some(i), colors);
+    let on_pick = Rc::new(on_pick);
+    let wire = |i: usize| {
+        let on_pick = on_pick.clone();
+        move |window: &mut Window, cx: &mut App| on_pick(i, window, cx)
+    };
+    if items.len() <= SELECT_SEARCH_MIN {
+        let rows = open.then(|| {
+            (0..items.len())
+                .map(|i| crate::controls::on_activate_app(row(i), wire(i)))
+                .collect::<Vec<_>>()
+        });
+        return select_core(
+            id,
+            trigger,
+            metrics::LAYOUT_ROW_COZY,
+            rows,
+            None,
+            colors,
+            on_dismiss,
+            window,
+            cx,
+        );
+    }
+    let state = window.use_keyed_state(
+        SharedString::from(format!("{id}-search-state")),
+        cx,
+        |_, _| SearchState {
+            input: None,
+            armed: false,
+        },
+    );
+    if !open {
+        // Closed: forget the text and the focus, so the next open is fresh.
+        let (input, armed) = {
+            let s = state.read(cx);
+            (s.input.clone(), s.armed)
+        };
+        if armed {
+            state.update(cx, |s, _| s.armed = false);
+        }
+        if let Some(input) = input
+            && !input.read(cx).text().is_empty()
+        {
+            input.update(cx, |i, cx| i.set_text("", cx));
+        }
+        return select_core(
+            id,
+            trigger,
+            metrics::LAYOUT_ROW_COZY,
+            None,
+            None,
+            colors,
+            on_dismiss,
+            window,
+            cx,
+        );
+    }
+    let input = match state.read(cx).input.clone() {
+        Some(input) => input,
+        None => {
+            let placeholder = t!(cx, "select-search-placeholder").into_owned();
+            let label = t!(cx, "select-search-label").into_owned();
+            let input = cx.new(|cx| {
+                let mut i = TextInput::new(cx);
+                i.set_single_line(true);
+                i.set_intercept_down(true);
+                i.set_placeholder(placeholder);
+                i.set_aria_label(label);
+                i
+            });
+            state.update(cx, |s, _| s.input = Some(input.clone()));
+            input
+        }
+    };
+    if !state.read(cx).armed {
+        state.update(cx, |s, _| s.armed = true);
+        let field = input.focus_handle(cx);
+        window.defer(cx, move |window, cx| window.focus(&field, cx));
+    }
+    let matches = select_matches(items, input.read(cx).text());
+    let rows = matches
+        .iter()
+        .map(|&i| crate::controls::on_activate_app(row(i), wire(i)))
+        .collect::<Vec<_>>();
+    let first = matches.first().map(|&i| {
+        let pick = wire(i);
+        Rc::new(pick) as PickFn
+    });
+    let focused = input.focus_handle(cx).is_focused(window);
+    let search = SelectSearch {
+        input,
+        first,
+        empty: t!(cx, "select-no-matches").into_owned().into(),
+        border: themes::parla_tokens(cx.theme()).border_control,
+        focused,
+    };
+    select_core(
+        id,
+        trigger,
+        metrics::LAYOUT_ROW_COZY,
+        Some(rows),
+        Some(search),
+        colors,
+        on_dismiss,
+        window,
+        cx,
+    )
 }
 
 /// A label with an optional line of help under it, and its control at the

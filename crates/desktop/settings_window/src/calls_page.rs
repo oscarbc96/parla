@@ -8,8 +8,7 @@
 
 use components::icon::IconName;
 use components::settings_controls::{
-    segment, segment_icon, segmented, select, select_option, select_trigger_with, settings_row,
-    switch,
+    searchable_select, segment, segment_icon, segmented, select_trigger_with, settings_row, switch,
 };
 use gpui::{Context, Window, div, prelude::*};
 use settings::JoinWith;
@@ -424,34 +423,39 @@ impl SettingsView {
             cx,
             move |v, _, cx| v.toggle_device_select(side, cx),
         );
-        let options = open.then(|| {
-            let names = match side {
-                DeviceSide::Input => self.device_names.0.clone(),
-                DeviceSide::Output => self.device_names.1.clone(),
-                DeviceSide::Camera => self.camera_names.clone(),
-            };
-            let mut options = vec![self.wire(
-                select_option(format!("{id}-default"), default, chosen.is_none(), &colors),
-                cx,
-                move |v, _, cx| v.apply(change(None), cx),
-            )];
-            for (i, name) in names.into_iter().enumerate() {
-                let selected = chosen.as_deref() == Some(name.as_str());
-                let el = select_option(format!("{id}-{i}"), name.clone(), selected, &colors);
-                options.push(self.wire(el, cx, move |v, _, cx| {
-                    v.apply(change(Some(name.clone())), cx)
-                }));
-            }
-            options
-        });
-        let this = cx.entity();
-        select(
+        // Row 0 is "System default"; the devices follow.
+        let mut names = vec![gpui::SharedString::from(default)];
+        // Always the full list, so a long one keeps its search state while
+        // the select is closed.
+        let devices = match side {
+            DeviceSide::Input => &self.device_names.0,
+            DeviceSide::Output => &self.device_names.1,
+            DeviceSide::Camera => &self.camera_names,
+        };
+        names.extend(devices.iter().cloned().map(gpui::SharedString::from));
+        let current = match chosen.as_deref() {
+            None => Some(0),
+            Some(c) => names.iter().position(|n| n.as_ref() == c),
+        };
+        let (pick, close) = (cx.entity(), cx.entity());
+        let devices = names.clone();
+        searchable_select(
             id,
             trigger,
-            options,
+            open,
+            &names,
+            current,
+            |i| match i {
+                0 => format!("{id}-default").into(),
+                n => format!("{id}-{}", n - 1).into(),
+            },
             &colors,
+            move |i, _, cx| {
+                let device = (i > 0).then(|| devices[i].to_string());
+                pick.update(cx, |v, cx| v.apply(change(device), cx))
+            },
             move |_, cx| {
-                this.update(cx, |v, cx| {
+                close.update(cx, |v, cx| {
                     v.device_open = None;
                     cx.notify();
                 })

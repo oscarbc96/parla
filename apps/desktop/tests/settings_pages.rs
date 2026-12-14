@@ -539,6 +539,33 @@ fn calls_openh264_switch_is_linux_only_and_writes_its_key(cx: &mut TestAppContex
 }
 
 #[gpui::test]
+fn a_long_device_list_is_filtered_by_typing(cx: &mut TestAppContext) {
+    let (_dir, paths) = setup(cx);
+    cx.update(|cx| {
+        cx.set_global(parla::call_manager::DeviceLister(std::sync::Arc::new(
+            || {
+                let mut mics: Vec<String> = (0..14).map(|i| format!("Microphone {i}")).collect();
+                mics.push("USB Café Mic".into());
+                (mics, vec!["Built-in Speakers".into()])
+            },
+        )))
+    });
+    let (_view, vcx) = open_on(cx, &paths, Page::Calls);
+    click(vcx, "settings-calls-input");
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("settings-calls-input-search").is_some());
+    assert!(vcx.debug_bounds("settings-calls-input-0").is_some());
+    // The field has the focus on open: typing filters, ignoring case and accents.
+    vcx.simulate_input("usb cafe");
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("settings-calls-input-0").is_none());
+    assert!(vcx.debug_bounds("settings-calls-input-14").is_some());
+    // The short speaker list has no field.
+    click(vcx, "settings-calls-output");
+    assert!(vcx.debug_bounds("settings-calls-output-search").is_none());
+}
+
+#[gpui::test]
 fn calls_device_pickers_save_the_choice(cx: &mut TestAppContext) {
     let (_dir, paths) = setup(cx);
     cx.update(|cx| {

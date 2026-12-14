@@ -3210,17 +3210,29 @@ fn settings_calls() {
 /// Speaker row below it instead of pushing it down.
 #[test]
 fn settings_calls_select_open() {
+    settings_calls_select(
+        "settings_calls_select_open",
+        vec!["Built-in Microphone".into(), "USB Microphone".into()],
+    );
+}
+
+/// The microphone select with a long list: the search field on top, focused,
+/// above the first rows.
+#[test]
+fn settings_calls_select_search() {
+    let mut mics: Vec<String> = vec!["Built-in Microphone".into(), "USB Microphone".into()];
+    mics.extend((1..=14).map(|i| format!("Studio Microphone {i}")));
+    settings_calls_select("settings_calls_select_search", mics);
+}
+
+fn settings_calls_select(name: &str, mics: Vec<String>) {
     for v in Variant::defaults() {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
+        let mics = mics.clone();
         h.app().update(|cx| {
             parla::settings_window::install_host(cx);
             cx.set_global(parla::call_manager::DeviceLister(std::sync::Arc::new(
-                || {
-                    (
-                        vec!["Built-in Microphone".into(), "USB Microphone".into()],
-                        vec!["Built-in Speakers".into()],
-                    )
-                },
+                move || (mics.clone(), vec!["Built-in Speakers".into()]),
             )))
         });
         let w = h.open_sized(
@@ -3240,13 +3252,7 @@ fn settings_calls_select_open() {
             .update(|cx| w.update(cx, |v, _, cx| v.open_input_select(cx)))
             .unwrap();
         let img = h.capture(w.into()).unwrap();
-        assert_matches(
-            SUITE,
-            "settings_calls_select_open",
-            &v,
-            &img,
-            Tolerance::default(),
-        );
+        assert_matches(SUITE, name, &v, &img, Tolerance::default());
     }
 }
 
