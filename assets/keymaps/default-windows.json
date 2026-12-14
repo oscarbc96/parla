@@ -4,6 +4,12 @@
     "bindings": {
       "ctrl-/": "app::OpenKeyboardShortcuts",
       "alt-shift-down": "sidebar::NextUnread",
+      "alt-shift-up": "sidebar::PrevUnread",
+      "alt-down": "sidebar::NextConversation",
+      "alt-up": "sidebar::PrevConversation",
+      "escape": "workspace::MarkConversationRead",
+      "shift-escape": "workspace::MarkAllRead",
+      "ctrl-f": "workspace::Search",
       "ctrl-q": "app::Quit",
       "ctrl-,": "app::OpenSettings",
       "ctrl-w": "app::CloseWindow",

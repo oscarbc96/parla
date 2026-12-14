@@ -959,6 +959,15 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         cx.notify();
     }
 
+    /// Whether something in the timeline takes Escape itself: the message
+    /// actions menu, the "Remind me" presets, an inline editor or a picker.
+    pub fn has_open_overlay(&self) -> bool {
+        self.menu.is_some()
+            || self.remind_menu.is_some()
+            || self.inline.is_some()
+            || self.picker.is_some()
+    }
+
     /// The open inline editor, if a message is being edited in place.
     pub fn inline_editor(&self) -> Option<&Entity<crate::inline_editor::InlineEditor>> {
         self.inline.as_ref().map(|(e, _)| e)

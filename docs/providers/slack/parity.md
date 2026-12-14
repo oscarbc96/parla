@@ -302,10 +302,10 @@ means `crates/core/domain/src`. Tickets live in the owner's local tracker
 | --- | --- | --- | --- |
 | Quick switcher (Cmd+K), shortcuts list (Cmd+/) | supported | `components/shortcuts_sheet.rs` | |
 | Next unread conversation (Alt+Shift+Down) | supported | `desktop/root_view.rs` | |
-| Previous unread conversation (Alt+Shift+Up) | missing | `assets/keymaps/default-macos.json` | PAR-075 |
-| Previous and next conversation (Alt+Up/Down) | missing | | PAR-075 |
+| Previous unread conversation (Alt+Shift+Up) | supported | `desktop/root_view.rs` | PAR-075 |
+| Previous and next conversation (Alt+Up/Down) | supported | `desktop/root_view.rs` | PAR-075 |
 | Back and forward (Cmd+[ and Cmd+]) | supported | `desktop/nav_history.rs` | |
-| Mark conversation read (Esc), mark all read (Shift+Esc) | missing: Esc closes a panel; mark all read is a button | `desktop/root_view.rs` | PAR-075 |
+| Mark conversation read (Esc), mark all read (Shift+Esc) | supported: Esc marks read only when nothing else uses it (a panel, menu or edit closes first); Shift+Esc opens All unreads and asks first | `desktop/root_view.rs` | PAR-075 |
 | All unreads (Cmd+Shift+A), edit last (Up), react (Cmd+Shift+\\) | supported | `site/content/docs` keymap | |
 | Threads view (Cmd+Shift+T) | partial: Cmd+Shift+T opens the selected message's thread; the Threads view opens from the sidebar and Activity | | |
-| Search in the conversation (Cmd+F) | missing | | PAR-075 |
+| Search in the conversation (Cmd+F) | supported: opens search limited to the conversation | `desktop/root_view.rs` | PAR-075 |

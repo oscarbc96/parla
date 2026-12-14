@@ -148,6 +148,7 @@ fn shipped_defaults_are_valid() {
                 + 1 // a message's actions (enter)
                 + 1 // the keyboard shortcuts sheet
                 + 2 // the Cmd-Enter send key's enter and cmd-enter
+                + 6 // previous unread, previous and next conversation, mark read, mark all read, find
                 + 1 // a new main window
                 + 1 // show or hide the sidebar
                 + window_keys

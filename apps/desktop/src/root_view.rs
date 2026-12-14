@@ -32,8 +32,8 @@ use themes::ActiveTheme;
 use themes::parla_tokens;
 
 use crate::actions::{
-    DeleteAllData, PauseNotifications, PopOutConversation, PopOutThread, RebuildCache,
-    RemoveWorkspace, SetStatus, SignInAgain, SignOut, ToggleSidebar,
+    DeleteAllData, MarkAllRead, MarkConversationRead, PauseNotifications, PopOutConversation,
+    PopOutThread, RebuildCache, RemoveWorkspace, SetStatus, SignInAgain, SignOut, ToggleSidebar,
 };
 use crate::app_confirm::{self, ConfirmPane};
 use crate::expiring_banner::expiring_banner;
@@ -47,7 +47,6 @@ use crate::store_banner::store_banner;
 use crate::titlebar;
 use crate::toast::ConfigBanner;
 use crate::workspaces::{Workspaces, WorkspacesEvent, WorkspacesHandle};
-use components::NextUnread;
 use components::rail::{
     ActivateWorkspace1, ActivateWorkspace2, ActivateWorkspace3, ActivateWorkspace4,
     ActivateWorkspace5, ActivateWorkspace6, ActivateWorkspace7, ActivateWorkspace8,
@@ -55,6 +54,7 @@ use components::rail::{
 };
 use components::sidebar_handle::{HandleAction, SidebarEdgeDrag, SidebarHandle};
 use components::sidebar_resize::{DragPreview, SidebarWidth};
+use components::{NextConversation, NextUnread, PrevConversation, PrevUnread};
 
 /// The committed sidebar (chosen width, closed or not), one for the whole
 /// app: every main window reads and observes it, and the saved file is
@@ -696,6 +696,27 @@ pub struct RootView {
     /// Focus for the lock screen's Unlock while the idle lock is on.
     lock_focus: Option<gpui::FocusHandle>,
     _plugin_ui_sub: Option<Subscription>,
+}
+
+/// Registers the navigation actions that need no window or focus
+/// (`PrevUnread`, `NextConversation`, `PrevConversation`) once for the app,
+/// so the root view's render does not pay a listener for each per frame.
+pub fn register_actions(cx: &mut gpui::App) {
+    fn root(cx: &mut gpui::App, f: impl FnOnce(&mut RootView, &mut Context<RootView>) + 'static) {
+        // The key window; with none active (headless tests) the first main window.
+        let root = cx
+            .active_window()
+            .and_then(|w| w.downcast::<RootView>())
+            .or_else(|| cx.windows().iter().find_map(|w| w.downcast::<RootView>()));
+        if let Some(root) = root {
+            cx.defer(move |cx| {
+                let _ = root.update(cx, |this, _, cx| f(this, cx));
+            });
+        }
+    }
+    cx.on_action(|_: &PrevUnread, cx| root(cx, |this, cx| this.prev_unread(cx)));
+    cx.on_action(|_: &NextConversation, cx| root(cx, |this, cx| this.step_conversation(true, cx)));
+    cx.on_action(|_: &PrevConversation, cx| root(cx, |this, cx| this.step_conversation(false, cx)));
 }
 
 impl RootView {
@@ -2569,6 +2590,100 @@ impl RootView {
         };
         if let Some(id) = next {
             r.session.update(cx, |s, cx| s.open(id, cx));
+        }
+    }
+
+    /// `sidebar::PrevUnread` from anywhere in the window: opens the previous unread conversation.
+    pub(crate) fn prev_unread(&mut self, cx: &mut Context<Self>) {
+        let Some(r) = &self.ready else { return };
+        let prev = {
+            let s = r.session.read(cx);
+            components::prev_unread(&SidebarSource::rows(s, cx), s.selected())
+        };
+        if let Some(id) = prev {
+            r.session.update(cx, |s, cx| s.open(id, cx));
+        }
+    }
+
+    /// `sidebar::NextConversation` / `PrevConversation` from anywhere in the
+    /// window: opens the neighbour in sidebar order.
+    pub(crate) fn step_conversation(&mut self, forward: bool, cx: &mut Context<Self>) {
+        let Some(r) = &self.ready else { return };
+        let target = {
+            let s = r.session.read(cx);
+            components::adjacent_conversation(&SidebarSource::rows(s, cx), s.selected(), forward)
+        };
+        if let Some(id) = target {
+            r.session.update(cx, |s, cx| s.open(id, cx));
+        }
+    }
+
+    /// Whether a window-level overlay or dialog is open (not a panel or the
+    /// aggregate views): the global navigation keys leave the key to it.
+    fn overlay_open(&self) -> bool {
+        self.switcher.is_some()
+            || self.status.is_some()
+            || self.delete_confirm.is_some()
+            || self.app_confirm.is_some()
+            || self.admin.is_some()
+            || self.menu.is_some()
+            || self.command_palette.is_some()
+            || self.shortcuts_sheet.is_some()
+            || self.tour.is_some()
+    }
+
+    /// `workspace::MarkConversationRead` (Escape, no context): marks the shown
+    /// conversation read, but only when nothing else wants the key: no panel,
+    /// view or overlay is open, the focus is in the chat and the conversation
+    /// is unread. Returns whether it acted; otherwise the caller propagates.
+    fn mark_shown_read(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(r) = &self.ready else { return false };
+        let Some(chat) = &r.chat else { return false };
+        if self.overlay_open()
+            || self.aggregate.is_some()
+            || r.right.is_some()
+            || r.collection.is_some()
+            || r.pins.is_some()
+        {
+            return false;
+        }
+        // The composer runs `composer::Cancel` first and only propagates when it
+        // has nothing to close. The timeline's own Escape handlers (actions menu,
+        // "Remind me" presets, inline edit) are key-down listeners that run after
+        // key bindings: leave the key to them while one is open, and act only
+        // when the timeline root itself holds the focus.
+        let timeline = chat.timeline.read(cx);
+        let in_chat = chat.composer.focus_handle(cx).contains_focused(window, cx)
+            || (timeline.focus_handle(cx).is_focused(window) && !timeline.has_open_overlay());
+        let unread = r
+            .session
+            .read(cx)
+            .state()
+            .conversations
+            .get(&chat.conversation)
+            .is_some_and(|c| c.unread);
+        if !in_chat || !unread {
+            return false;
+        }
+        let c = chat.conversation.clone();
+        r.session
+            .update(cx, |s, cx| s.mark_conversation_read(&c, cx));
+        true
+    }
+
+    /// `workspace::MarkAllRead` (Shift+Escape): shows the Unreads view with
+    /// its "Mark all read" confirmation. Nothing is marked until it is confirmed.
+    fn ask_mark_all_read(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.ready.is_none() || self.overlay_open() {
+            cx.propagate();
+            return;
+        }
+        // Asking for the open kind would close it: only open when it is not.
+        if self.aggregate_kind() != Some(AggregateKind::Unreads) {
+            self.open_aggregate(AggregateKind::Unreads, window, cx);
+        }
+        if let Some(view) = self.aggregate.as_ref().map(|a| a.view.clone()) {
+            view.update(cx, |v, cx| v.request_mark_all_read(cx));
         }
     }
 
@@ -6761,6 +6876,14 @@ impl Render for RootView {
                 this.switch_workspace(k, cx)
             }))
             .on_action(cx.listener(|this, _: &NextUnread, _, cx| this.next_unread(cx)))
+            .on_action(cx.listener(|this, _: &MarkConversationRead, window, cx| {
+                if !this.mark_shown_read(window, cx) {
+                    cx.propagate();
+                }
+            }))
+            .on_action(
+                cx.listener(|this, _: &MarkAllRead, window, cx| this.ask_mark_all_read(window, cx)),
+            )
             .on_action(cx.listener(|this, _: &Search, window, cx| this.open_search(window, cx)))
             .on_action(
                 cx.listener(|this, _: &QuickSwitch, window, cx| {

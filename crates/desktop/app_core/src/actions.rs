@@ -57,7 +57,9 @@ actions!(
         PopOutConversation,
         PopOutThread,
         NewWindow,
-        ToggleSidebar
+        ToggleSidebar,
+        MarkConversationRead,
+        MarkAllRead
     ]
 );
 
@@ -125,6 +127,9 @@ pub const KNOWN: &[&str] = &[
     "sidebar::SelectPrev",
     "sidebar::Open",
     "sidebar::NextUnread",
+    "sidebar::PrevUnread",
+    "sidebar::NextConversation",
+    "sidebar::PrevConversation",
     "timeline::MarkUnread",
     "timeline::JumpToLatest",
     "timeline::TogglePin",
@@ -136,6 +141,8 @@ pub const KNOWN: &[&str] = &[
     "workspace::GoForward",
     "workspace::ToggleSidebar",
     "workspace::AllUnreads",
+    "workspace::MarkConversationRead",
+    "workspace::MarkAllRead",
     "workspace::AllMentions",
     "workspace::AllScheduled",
     "workspace::CatchUp",

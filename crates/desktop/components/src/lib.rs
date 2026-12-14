@@ -244,10 +244,11 @@ pub use share_picker::{
     system_share_name,
 };
 pub use sidebar::{
-    DraggedRow, DraggedSection, MemberIndex, NextUnread, Open, SelectNext, SelectPrev, Sidebar,
-    SidebarEvent, SidebarOption, SidebarRow, SidebarSection, SidebarSource, SidebarView, best_name,
-    build_rows, build_rows_indexed, build_rows_pinned, build_rows_sections, build_rows_with,
-    conversation_label, header_chevron, next_unread,
+    DraggedRow, DraggedSection, MemberIndex, NextConversation, NextUnread, Open, PrevConversation,
+    PrevUnread, SelectNext, SelectPrev, Sidebar, SidebarEvent, SidebarOption, SidebarRow,
+    SidebarSection, SidebarSource, SidebarView, adjacent_conversation, best_name, build_rows,
+    build_rows_indexed, build_rows_pinned, build_rows_sections, build_rows_with,
+    conversation_label, header_chevron, next_unread, prev_unread,
 };
 pub use sidebar_sections::{
     ChangeContext, DirtyPush, RemoteCall, SECTION_NAME_MAX, SectionApplied, SectionJob,
