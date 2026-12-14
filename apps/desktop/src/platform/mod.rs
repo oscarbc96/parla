@@ -178,13 +178,118 @@ pub fn dock_visible(tray_on: bool, setting: settings::DockIcon, window_visible: 
     }
 }
 
-/// Whether the OS asks apps to reduce motion (macOS "Reduce motion"); `false`
-/// where the platform has no such query yet.
+/// Whether the OS asks apps to reduce motion: macOS "Reduce motion", Windows
+/// "Show animations" off, the desktop's animations setting on Linux.
 pub fn reduce_motion() -> bool {
     #[cfg(target_os = "macos")]
     return macos::reduce_motion();
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "windows")]
+    return windows_reduce_motion();
+    #[cfg(target_os = "linux")]
+    return linux_reduces_motion(
+        portal_animations(),
+        gtk_settings_ini("gtk-4.0").as_deref(),
+        gtk_settings_ini("gtk-3.0").as_deref(),
+    );
+    #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
     false
+}
+
+/// Windows "Show animations in Windows" (`SPI_GETCLIENTAREAANIMATION`): off
+/// means reduce motion. A failed query reads as animations on.
+#[cfg(target_os = "windows")]
+fn windows_reduce_motion() -> bool {
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn SystemParametersInfoW(action: u32, param: u32, pv_param: *mut i32, win_ini: u32) -> i32;
+    }
+    const SPI_GETCLIENTAREAANIMATION: u32 = 0x1042;
+    let mut animations: i32 = 1;
+    // SAFETY: `animations` outlives the call and is the BOOL the action fills.
+    let ok = unsafe { SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &mut animations, 0) };
+    ok != 0 && animations == 0
+}
+
+/// What a GTK `settings.ini` says about animations: `Some(false)` for
+/// `gtk-enable-animations=false` (or 0) in `[Settings]`, `Some(true)` for any
+/// other value, `None` when the key is absent.
+pub fn gtk_animations_setting(ini: &str) -> Option<bool> {
+    let mut in_settings = false;
+    let mut setting = None;
+    for line in ini.lines() {
+        let line = line.trim();
+        if let Some(name) = line.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
+            in_settings = name.trim().eq_ignore_ascii_case("settings");
+            continue;
+        }
+        if !in_settings {
+            continue;
+        }
+        if let Some((key, value)) = line.split_once('=')
+            && key.trim() == "gtk-enable-animations"
+        {
+            let value = value.trim();
+            setting = Some(!(value.eq_ignore_ascii_case("false") || value == "0"));
+        }
+    }
+    setting
+}
+
+/// Whether Linux animations are off: the settings portal's
+/// `org.gnome.desktop.interface enable-animations` first, then the GTK 4 and
+/// GTK 3 `settings.ini` in that order; animations on when none says.
+pub fn linux_reduces_motion(portal: Option<bool>, gtk4: Option<&str>, gtk3: Option<&str>) -> bool {
+    let enabled = portal
+        .or_else(|| gtk4.and_then(gtk_animations_setting))
+        .or_else(|| gtk3.and_then(gtk_animations_setting))
+        .unwrap_or(true);
+    !enabled
+}
+
+/// The user's GTK `settings.ini` of major version `gtk` ("gtk-3.0",
+/// "gtk-4.0"), when there is one.
+#[cfg(target_os = "linux")]
+fn gtk_settings_ini(gtk: &str) -> Option<String> {
+    let dir = std::env::var_os("XDG_CONFIG_HOME")
+        .map(std::path::PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".config")));
+    dir.and_then(|d| std::fs::read_to_string(d.join(gtk).join("settings.ini")).ok())
+}
+
+/// `enable-animations` from the XDG desktop portal (`ReadOne`, else `Read`,
+/// whose value is wrapped in one more variant). One call on a short-lived
+/// session bus connection with a timeout; any failure reads as "not said".
+#[cfg(target_os = "linux")]
+fn portal_animations() -> Option<bool> {
+    use zbus::zvariant::Value;
+    fn bool_of(v: &Value<'_>) -> Option<bool> {
+        match v {
+            Value::Bool(b) => Some(*b),
+            Value::Value(inner) => bool_of(inner),
+            _ => None,
+        }
+    }
+    let connection = zbus::blocking::connection::Builder::session()
+        .ok()?
+        .method_timeout(std::time::Duration::from_millis(300))
+        .build()
+        .ok()?;
+    let call = |method: &str| {
+        connection
+            .call_method(
+                Some("org.freedesktop.portal.Desktop"),
+                "/org/freedesktop/portal/desktop",
+                Some("org.freedesktop.portal.Settings"),
+                method,
+                &("org.gnome.desktop.interface", "enable-animations"),
+            )
+            .ok()
+    };
+    let reply = call("ReadOne").or_else(|| call("Read"))?;
+    let body = reply.body();
+    let value: Value<'_> = body.deserialize().ok()?;
+    bool_of(&value)
 }
 
 /// The system's text caret blink rate, `None` when the system turns blinking
@@ -204,12 +309,7 @@ pub fn caret_blink() -> Option<components::caret::BlinkRate> {
 #[cfg(target_os = "linux")]
 pub fn caret_blink() -> Option<components::caret::BlinkRate> {
     use components::caret::BlinkRate;
-    let dir = std::env::var_os("XDG_CONFIG_HOME")
-        .map(std::path::PathBuf::from)
-        .filter(|p| p.is_absolute())
-        .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".config")));
-    let ini = dir.and_then(|d| std::fs::read_to_string(d.join("gtk-3.0/settings.ini")).ok());
-    match ini {
+    match gtk_settings_ini("gtk-3.0") {
         Some(ini) => BlinkRate::from_gtk_settings(&ini),
         None => Some(BlinkRate::DEFAULT),
     }

@@ -19,6 +19,7 @@ fn defaults_match_spec() {
     assert_eq!(s.gifs.send_as, GifSendAs::Upload);
     assert_eq!(s.theme.mode, ThemeMode::System);
     assert_eq!(s.density, Density::Compact);
+    assert_eq!(s.reduce_motion, ReduceMotion::System);
     assert!(s.calls.ring && s.calls.mute_on_join && !s.calls.camera_on_join);
     assert_eq!(s.calls.ringtone, "parla-chime");
     assert_eq!(s.calls.join_with, JoinWith::Native);
@@ -568,4 +569,17 @@ fn app_icon_defaults_to_auto_and_reads_lowercase_names() {
         assert_eq!(serde_json::to_string(&want).unwrap(), format!("\"{name}\""));
     }
     assert_eq!(AppIconStyle::ALL.len(), 4);
+}
+
+#[test]
+fn reduce_motion_parses_and_resolves() {
+    let on = parse_layers(&[default_layer(), user(r#"{"reduce_motion": "on"}"#)]).unwrap();
+    assert_eq!(on.reduce_motion, ReduceMotion::On);
+    let off = parse_layers(&[default_layer(), user(r#"{"reduce_motion": "off"}"#)]).unwrap();
+    assert_eq!(off.reduce_motion, ReduceMotion::Off);
+    for os in [false, true] {
+        assert_eq!(ReduceMotion::System.resolve(os), os);
+        assert!(ReduceMotion::On.resolve(os));
+        assert!(!ReduceMotion::Off.resolve(os));
+    }
 }
