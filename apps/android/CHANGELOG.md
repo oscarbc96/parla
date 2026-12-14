@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.0.12](https://github.com/oscarbc96/parla/compare/android-v0.0.11...android-v0.0.12) (2026-12-14)
+
+
+### Features
+
+* **android:** pick up 5 changes from shared code ([8326208](https://github.com/oscarbc96/parla/commit/8326208bc97e6b07b272529ac3f94b3b9d2de31a))
+* **android:** welcome and choose-service screens ([#639](https://github.com/oscarbc96/parla/issues/639)) ([6176b71](https://github.com/oscarbc96/parla/commit/6176b71a25b1526f757914f5022dc89af25b3015))
+* **ios:** welcome and choose-service screens ([#606](https://github.com/oscarbc96/parla/issues/606)) ([e910342](https://github.com/oscarbc96/parla/commit/e910342f0057d727b15e7001bda2b0979360a02d))
+
 ## [0.0.11](https://github.com/oscarbc96/parla/compare/android-v0.0.10...android-v0.0.11) (2026-12-13)
 
 
