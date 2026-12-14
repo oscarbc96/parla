@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.0.19](https://github.com/oscarbc96/parla/compare/android-v0.0.18...android-v0.0.19) (2026-12-14)
+
+
+### Features
+
+* **android:** shortcuts for previous unread, previous and next conversation, mark read and search in conversation ([#622](https://github.com/oscarbc96/parla/issues/622)) ([bbc1adb](https://github.com/oscarbc96/parla/commit/bbc1adbe946b55adb503ddaadbff5367a20096d4))
+
 ## [0.0.18](https://github.com/oscarbc96/parla/compare/android-v0.0.17...android-v0.0.18) (2026-12-14)
 
 
