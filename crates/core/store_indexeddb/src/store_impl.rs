@@ -899,6 +899,9 @@ impl Inner {
             q.has.contains(&domain::Has::Reaction),
         );
         let matcher = Rc::new(matcher);
+        let exclusions = crate::search::Exclusions::new(&q.text);
+        let excluded: HashSet<domain::UserId> = q.exclude_authors.iter().cloned().collect();
+        let is_thread = q.is_thread;
         let keep = {
             let matcher = matcher.clone();
             move |m: &Message| {
@@ -906,6 +909,15 @@ impl Inner {
                     return None;
                 }
                 if !authors.is_empty() && !m.author.as_ref().is_some_and(|a| authors.contains(a)) {
+                    return None;
+                }
+                if m.author.as_ref().is_some_and(|a| excluded.contains(a)) {
+                    return None;
+                }
+                if is_thread && m.thread_root.is_none() && m.reply_count == 0 {
+                    return None;
+                }
+                if exclusions.hits(&m.plain) {
                     return None;
                 }
                 if file && m.files.is_empty() {
@@ -1607,6 +1619,49 @@ impl Inner {
         end(tx, r).await
     }
 
+    async fn search_used(
+        &self,
+        ws: &WorkspaceKey,
+        query: &str,
+        at_ms: i64,
+    ) -> Result<(), StoreError> {
+        let query = query.trim();
+        if query.is_empty() {
+            return Ok(());
+        }
+        let tx = self.tx(&["searches"], true)?;
+        let r = async {
+            let store = tx.store("searches")?;
+            put(&store, &rows::encode_search(ws, query, at_ms))?;
+            // Keep the newest `RECENT_SEARCH_CAP`: the keys after them go. The
+            // store holds at most that many rows between calls, so the new
+            // row makes one more.
+            let ix = store.index(js::IX_USED).map_err(err)?;
+            let range = range_val(&js::prefix(ws, [])?);
+            let keys = items(
+                request(
+                    ix.get_all_keys_with_key_and_limit(&range, lim(store::RECENT_SEARCH_CAP + 1)),
+                )?
+                .await?,
+            );
+            for k in keys.iter().skip(store::RECENT_SEARCH_CAP) {
+                del(&store, k)?;
+            }
+            Ok(())
+        }
+        .await;
+        end(tx, r).await
+    }
+
+    async fn clear_recent_searches(&self, ws: &WorkspaceKey) -> Result<(), StoreError> {
+        let tx = self.tx(&["searches"], true)?;
+        let r = (|| {
+            let range = range_val(&js::prefix(ws, [])?);
+            del(&tx.store("searches")?, &range)
+        })();
+        end(tx, r).await
+    }
+
     async fn last_open(&self, ws: &WorkspaceKey) -> Result<Option<ConversationId>, StoreError> {
         let tx = self.tx(&["local"], false)?;
         let r = get_one(
@@ -2030,6 +2085,42 @@ impl Store for IdbStore {
     ) -> BoxFuture<'_, Result<(), StoreError>> {
         let ws = ws.clone();
         self.run(move |i| async move { i.emoji_used(&ws, e, at_ms).await })
+    }
+
+    fn recent_searches(
+        &self,
+        ws: &WorkspaceKey,
+        limit: usize,
+    ) -> BoxFuture<'_, Result<Vec<Arc<str>>, StoreError>> {
+        let ws = ws.clone();
+        self.run(move |i| async move {
+            if limit == 0 {
+                return Ok(Vec::new());
+            }
+            i.read_by_index(
+                "searches",
+                js::IX_USED,
+                &ws,
+                Some(limit),
+                rows::decode_search,
+            )
+            .await
+        })
+    }
+
+    fn search_used(
+        &self,
+        ws: &WorkspaceKey,
+        query: Arc<str>,
+        at_ms: i64,
+    ) -> BoxFuture<'_, Result<(), StoreError>> {
+        let ws = ws.clone();
+        self.run(move |i| async move { i.search_used(&ws, &query, at_ms).await })
+    }
+
+    fn clear_recent_searches(&self, ws: &WorkspaceKey) -> BoxFuture<'_, Result<(), StoreError>> {
+        let ws = ws.clone();
+        self.run(move |i| async move { i.clear_recent_searches(&ws).await })
     }
 
     fn search_filtered(

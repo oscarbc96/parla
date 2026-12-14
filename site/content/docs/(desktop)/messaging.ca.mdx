@@ -470,11 +470,19 @@ cerca.
 Els filtres funcionen com a paraules al camp:
 
 - `in:#canal` i `from:@nom`.
-- `before:` i `after:` amb una data com `2026-11-01`.
+- `to:@nom` troba els missatges enviats a aquesta persona en una conversa
+  directa (no els que va escriure ella); `with:@nom` troba tots els missatges de
+  la teva conversa directa amb ella. Usa `me` per a tu.
+- `before:` i `after:` amb una data com `2026-11-01`, `on:` per a un dia
+  (`on:2026-11-01`) i `during:` per a un mes (`during:2026-11`).
 - `has:file`, `has:link`, `has:reaction` o `has:pin`.
+- `is:thread` troba els missatges que inicien un fil amb respostes i les
+  respostes.
+- Una paraula que comença per `-` deixa fora els missatges que la contenen:
+  `-staging`, o `-"rolled back"` per a una frase.
 
-Els botons sota el camp afegeixen `in:`, `from:`, `before:` o `has:` perquè ho
-completis. Un filtre que el camp ja té mostra el seu valor al botó; fes-hi clic
+Els botons sota el camp afegeixen `in:`, `from:`, `before:` (data de fi),
+`after:` (data d'inici) o `has:` perquè ho completis. Un filtre que el camp ja té mostra el seu valor al botó; fes-hi clic
 per treure'l. La **x** del camp el buida. El recompte sobre els resultats indica
 quants vénen del servidor i quants d'aquest dispositiu.
 
@@ -485,6 +493,12 @@ del dispositiu i els del servidor. El servidor retorna els resultats del més
 recent al més antic; quan en té més i no pot aplicar l'ordre triat, el panell
 indica **Ordenat dins dels resultats carregats**: només el que s'ha carregat fins
 ara segueix aquest ordre.
+
+Mentre el camp és buit, el panell llista les teves cerques recents (les deu
+últimes amb què has obert un resultat, la més recent primer) en lloc de la
+pista. Fes clic en una, o selecciona-la amb les fletxes i prem Retorn, per
+repetir-la. **Esborra**, al final de la capçalera, les oblida. Es guarden en
+aquest dispositiu, per espai de treball.
 
 Usa les fletxes per moure't pels resultats i Retorn per obrir-ne un. Un missatge
 obre la seva conversa desplaçada fins a ell. Una persona obre el seu perfil.

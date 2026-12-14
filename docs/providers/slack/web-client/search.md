@@ -36,8 +36,11 @@ until someone captures it with the `web-client-recon` skill and the fixtures are
 - Query text: free text with `"` balanced (an unpaired last quote is dropped) and every word containing `:` quoted so it cannot act as an operator,
   `in:#name` or `in:<#C..>`, `from:@name` or `from:<@U..>` (the id form when
   the name has spaces or quotes, or is unknown; the provider currently always
-  sends the id form), `before:YYYY-MM-DD`, `after:YYYY-MM-DD`, and
-  `has:file|link|reaction|pin`.
+  sends the id form), `to:@name` or `to:<@U..>` and `with:@name` or
+  `with:<@U..>` (same forms as `from:`), `is:thread`, `before:YYYY-MM-DD`,
+  `after:YYYY-MM-DD`, and `has:file|link|reaction|pin`. A free-text word
+  starting with `-` (`-word`, `-"a phrase"`) is sent as typed, unquoted, and
+  excludes messages containing it.
 - Dates: the server reads `before:`/`after:` as days in the user's time zone;
   the local store reads them as whole UTC days. The two can differ by up to a
   day at the edges; not reconciled.

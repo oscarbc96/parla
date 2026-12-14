@@ -117,6 +117,10 @@ impl WebSession {
         cx.spawn(async move |this, cx| {
             let outbox = st.outbox(&ws).await;
             let drafts = st.drafts(&ws).await;
+            let searches = st
+                .recent_searches(&ws, ::store::RECENT_SEARCH_CAP)
+                .await
+                .unwrap_or_default();
             this.update(cx, |s, cx| {
                 // Signed out while the store was answering: nothing comes back.
                 if s.closed {
@@ -130,6 +134,7 @@ impl WebSession {
                     Ok(all) => s.merge_drafts(all, cx),
                     Err(e) => log::warn!("could not read the drafts: {e}"),
                 }
+                s.merge_recent_searches(searches);
                 s.drafts_loaded = true;
                 // The open composer may be waiting for its draft.
                 cx.notify();
@@ -207,6 +212,45 @@ impl WebSession {
         ));
     }
 
+    /// Adds the recent searches the store held behind the ones made since.
+    fn merge_recent_searches(&mut self, stored: Vec<Arc<str>>) {
+        for q in stored {
+            if !self.recent_searches.contains(&q) {
+                self.recent_searches.push(q);
+            }
+        }
+        self.recent_searches.truncate(::store::RECENT_SEARCH_CAP);
+    }
+
+    /// Records a search the user opened a hit with: it leads the recent
+    /// searches (a repeat moves up) and the store keeps it.
+    pub(super) fn search_used(&mut self, query: &str, cx: &mut Context<Self>) {
+        let q: Arc<str> = Arc::from(query.trim());
+        if self.closed || q.is_empty() {
+            return;
+        }
+        self.recent_searches.retain(|r| *r != q);
+        self.recent_searches.insert(0, q.clone());
+        self.recent_searches.truncate(::store::RECENT_SEARCH_CAP);
+        self.writer.push(Write::SearchUsed {
+            ws: self.state.workspace.clone(),
+            query: q,
+            at_ms: components::now(cx).as_millisecond(),
+        });
+        cx.notify();
+    }
+
+    /// Forgets the recent searches, here and in the store.
+    pub(super) fn clear_recent_searches(&mut self, cx: &mut Context<Self>) {
+        if self.closed {
+            return;
+        }
+        self.recent_searches.clear();
+        self.writer
+            .push(Write::ClearSearches(self.state.workspace.clone()));
+        cx.notify();
+    }
+
     /// Adds the drafts the store held. One saved or deleted this session wins.
     fn merge_drafts(&mut self, all: Vec<::store::Draft>, cx: &mut Context<Self>) {
         let mut changed = false;
@@ -233,6 +277,7 @@ impl WebSession {
         self.catch_up_queue.clear();
         self.drop_search();
         self.drafts.clear();
+        self.recent_searches.clear();
         self.writer.push(Write::Wipe(self.state.workspace.clone()));
         self.writer.flushed()
     }

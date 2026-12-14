@@ -242,6 +242,18 @@ impl Store for CountingStore {
         self.write();
         self.inner.emoji_used(ws, e, at_ms)
     }
+    fn recent_searches(&self, ws: &WorkspaceKey, limit: usize) -> R<'_, Vec<std::sync::Arc<str>>> {
+        self.read();
+        self.inner.recent_searches(ws, limit)
+    }
+    fn search_used(&self, ws: &WorkspaceKey, query: std::sync::Arc<str>, at_ms: i64) -> R<'_, ()> {
+        self.write();
+        self.inner.search_used(ws, query, at_ms)
+    }
+    fn clear_recent_searches(&self, ws: &WorkspaceKey) -> R<'_, ()> {
+        self.write();
+        self.inner.clear_recent_searches(ws)
+    }
     fn search_filtered(
         &self,
         ws: &WorkspaceKey,

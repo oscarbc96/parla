@@ -66,3 +66,18 @@ async fn oldest_first_filter_search_is_not_sorted() {
     };
     assert_ordered_by_index(&plan(q).await);
 }
+
+#[tokio::test]
+async fn negative_only_and_thread_searches_are_not_sorted() {
+    let q = SearchQuery {
+        text: Arc::from("-deploy"),
+        ..Default::default()
+    };
+    assert_ordered_by_index(&plan(q).await);
+    let q = SearchQuery {
+        is_thread: true,
+        exclude_authors: vec![domain::UserId(Arc::from("u1"))],
+        ..Default::default()
+    };
+    assert_ordered_by_index(&plan(q).await);
+}

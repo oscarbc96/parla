@@ -133,6 +133,7 @@ pub struct ScenarioSession {
     search: components::SearchResults,
     remote_search: bool,
     server_sorts: bool,
+    recent_searches: Vec<Arc<str>>,
     own_presence: Option<domain::PresenceSetting>,
     can_start_live_call: bool,
     in_call: bool,
@@ -378,6 +379,11 @@ impl ScenarioSession {
                 .unwrap_or_default(),
             remote_search: s.search.as_ref().is_some_and(|x| x.remote),
             server_sorts: s.search.as_ref().is_some_and(|x| x.server_sorts),
+            recent_searches: s
+                .search
+                .as_ref()
+                .map(|x| x.recent.iter().map(|q| Arc::from(q.as_str())).collect())
+                .unwrap_or_default(),
             own_presence,
             can_start_live_call: s.start_live_call,
             in_call: s.call.is_some(),
@@ -929,6 +935,9 @@ impl components::SearchSource for ScenarioSession {
     }
     fn provider_name(&self) -> &str {
         "Example"
+    }
+    fn recent_searches(&self) -> &[Arc<str>] {
+        &self.recent_searches
     }
     fn context(&self, id: &MessageId, cx: &App) -> Vec<components::PreviewLine> {
         let Some(msgs) = self

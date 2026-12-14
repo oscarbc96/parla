@@ -170,6 +170,9 @@ pub struct WebSession {
     notify: notify::NotifyState,
     /// Emoji used in this session, newest first (bounded, see `emoji.rs`).
     recent_emoji: Vec<EmojiRef>,
+    /// Queries the user opened a hit with, newest first (mirrors the store,
+    /// at most `::store::RECENT_SEARCH_CAP`).
+    recent_searches: Vec<Arc<str>>,
     /// The custom emoji load: how many were asked for, and the one in flight.
     emoji_wanted: u64,
     emoji_inflight: Option<u64>,
@@ -333,6 +336,7 @@ impl WebSession {
             files: files::Files::new(),
             notify: notify::NotifyState::new(cx),
             recent_emoji: Vec::new(),
+            recent_searches: Vec::new(),
             emoji_wanted: 0,
             emoji_inflight: None,
             search: search::Search::default(),

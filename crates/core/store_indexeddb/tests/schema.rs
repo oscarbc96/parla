@@ -43,8 +43,8 @@ fn v3_fails(u: &Upgrade<'_>) -> Result<(), StoreError> {
     Err(StoreError::Migration("this step fails".into()))
 }
 
-const TWO: &[Step] = &[STEPS[0], STEPS[1], v3];
-const BROKEN: &[Step] = &[STEPS[0], STEPS[1], v3_fails];
+const TWO: &[Step] = &[STEPS[0], STEPS[1], STEPS[2], v3];
+const BROKEN: &[Step] = &[STEPS[0], STEPS[1], STEPS[2], v3_fails];
 
 fn store_names(s: &IdbStore) -> Vec<String> {
     let list = s.raw_db().object_store_names();
@@ -63,9 +63,10 @@ fn index_names(s: &IdbStore, store: &str) -> Vec<String> {
 async fn the_schema_creates_every_store_and_index() {
     let name = unique_name("schema-v1");
     let s = open(&name, STEPS).await.unwrap();
-    assert_eq!(s.schema_version(), 2);
+    assert_eq!(s.schema_version(), 3);
     let stores = store_names(&s);
     for n in [
+        "searches",
         "conversations",
         "members",
         "messages",
@@ -116,7 +117,7 @@ async fn an_upgrade_from_v2_keeps_the_data_and_adds_the_new_parts() {
     drop(s);
 
     let s = open(&name, TWO).await.unwrap();
-    assert_eq!(s.schema_version(), 3);
+    assert_eq!(s.schema_version(), 4);
     assert!(store_names(&s).iter().any(|n| n == "added_in_v2"));
     assert!(
         index_names(&s, "messages")
@@ -149,7 +150,7 @@ async fn a_failed_step_leaves_the_database_as_it_was() {
     let err = open(&name, BROKEN).await.err().expect("the step fails");
     assert!(matches!(err, StoreError::Migration(_)), "{err:?}");
     let s = open(&name, STEPS).await.unwrap();
-    assert_eq!(s.schema_version(), 2);
+    assert_eq!(s.schema_version(), 3);
     assert!(!store_names(&s).iter().any(|n| n == "half_done"));
     drop(s);
     IdbStore::delete_database(&name).await.unwrap();
@@ -247,7 +248,7 @@ async fn upgrading_from_v1_leaves_old_rows_searchable_through_the_unindexed_walk
     tx.finish().await.unwrap();
     drop(s);
     let s = open(&name, STEPS).await.unwrap();
-    assert_eq!(s.schema_version(), 2);
+    assert_eq!(s.schema_version(), 3);
     let q = domain::SearchQuery {
         text: "needle".into(),
         ..Default::default()
