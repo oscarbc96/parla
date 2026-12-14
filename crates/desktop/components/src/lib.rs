@@ -42,6 +42,7 @@ pub mod files;
 pub mod files_tab;
 pub mod format_toolbar;
 pub mod gif_picker;
+pub mod group_panel;
 pub mod header;
 pub mod icon;
 pub mod index_progress;
@@ -171,6 +172,7 @@ pub use emoji_picker::{
 };
 pub use files::{FileNotice, StagedFile, StagedSnippet, StagedState};
 pub use files_tab::{FileOpen, FilesDone, FilesLoad, FilesSource, FilesTab};
+pub use group_panel::{GroupBody, GroupModel, GroupPanel, GroupPanelEvent, GroupSource, MemberRow};
 pub use header::{
     ConversationTab, HeaderAction, HeaderActions, HeaderInfo, HeaderTitlebar, NotifyMenuFn, PinsFn,
     TabFn, ToggleFn, conversation_header, dm_presence, header_info, menu_anchor,
@@ -189,8 +191,8 @@ pub use notify_menu::{
     default_level as notify_default_level, display_binding, paused_text,
 };
 pub use people_directory::{
-    CARDS_PER_ROW, PeopleDirectory, PeopleEvent, PeopleFilter, PeopleFilters, PeopleIndex,
-    PeopleSource, PersonEntry,
+    CARDS_PER_ROW, GroupEntry, MAX_GROUP_ROWS, PeopleDirectory, PeopleEvent, PeopleFilter,
+    PeopleFilters, PeopleIndex, PeopleSource, PersonEntry,
 };
 pub use picker::{MAX_ROWS, PasteOutcome, Picker, PickerDelegate, PickerEvent};
 pub use pins_popover::PinsPopover;
@@ -216,9 +218,9 @@ pub use reminders_view::{
 };
 pub use render_cache::RenderCache;
 pub use rich_text::{
-    CodeHighlights, ImageHook, Node, OpenConversation, OpenUrl, OpenUser, RichColors, RichTextCx,
-    Role, Span, TextNode, break_long_tokens, build_nodes, code_block_builds, render_rich_text,
-    role_highlight,
+    CodeHighlights, ImageHook, Node, OpenConversation, OpenGroup, OpenUrl, OpenUser, RichColors,
+    RichTextCx, Role, Span, TextNode, break_long_tokens, build_nodes, code_block_builds,
+    render_rich_text, role_highlight,
 };
 pub use ring_banner::{RingBannerData, ring_banner};
 pub use saved_view::{

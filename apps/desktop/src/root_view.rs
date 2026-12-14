@@ -269,6 +269,8 @@ struct Ready {
 enum RightPanel {
     Search(SearchPane),
     Profile(ProfilePane),
+    /// A user group: its description and members (read-only).
+    Group(GroupPane),
     Details(DetailsPane),
     Thread(ThreadPane),
     /// A view opened by a plugin (`ui.open-panel`).
@@ -286,6 +288,7 @@ impl RightPanel {
         match self {
             RightPanel::Search(p) => p.panel.focus_handle(cx),
             RightPanel::Profile(p) => p.panel.focus_handle(cx),
+            RightPanel::Group(p) => p.panel.focus_handle(cx),
             RightPanel::Details(p) => p.panel.focus_handle(cx),
             RightPanel::Thread(p) => p.panel.focus_handle(cx),
             RightPanel::Plugin(p) => p.panel.focus_handle(cx),
@@ -297,15 +300,20 @@ impl Ready {
     /// Empties the right column. A thread there keeps its composer text as a
     /// draft and is closed on the session.
     fn close_right(&mut self, cx: &mut App) {
-        if let Some(RightPanel::Thread(t)) = self.right.take() {
-            let panel = t.panel.read(cx);
-            let root = panel.root().clone();
-            let composer = panel.composer().clone();
-            let text = composer.update(cx, |c, cx| c.release_draft(cx));
-            self.session.update(cx, |s, cx| {
-                s.set_draft(thread_key(&root), text, cx);
-                s.close_thread(root, cx)
-            });
+        match self.right.take() {
+            Some(RightPanel::Thread(t)) => {
+                let panel = t.panel.read(cx);
+                let root = panel.root().clone();
+                let composer = panel.composer().clone();
+                let text = composer.update(cx, |c, cx| c.release_draft(cx));
+                self.session.update(cx, |s, cx| {
+                    s.set_draft(thread_key(&root), text, cx);
+                    s.close_thread(root, cx)
+                });
+            }
+            // The member list on the session goes with the panel.
+            Some(RightPanel::Group(_)) => self.session.update(cx, |s, cx| s.hide_user_group(cx)),
+            _ => {}
         }
     }
 
@@ -435,6 +443,11 @@ struct DetailsPane {
 
 struct ProfilePane {
     panel: Entity<ProfilePanel<WorkspaceSession>>,
+    _sub: Subscription,
+}
+
+struct GroupPane {
+    panel: Entity<components::GroupPanel<WorkspaceSession>>,
     _sub: Subscription,
 }
 
@@ -2257,6 +2270,7 @@ impl RootView {
                 SessionEvent::DirectOpened(u) => this.direct_opened(u, window, cx),
                 SessionEvent::DirectFailed(u, why) => this.direct_failed(u, why, cx),
                 SessionEvent::ShowProfile => this.open_profile_panel(window, cx),
+                SessionEvent::ShowUserGroup(id) => this.open_group_panel(id.clone(), window, cx),
                 SessionEvent::AdminFinished { call, result } => {
                     this.admin_finished(call, result, window, cx)
                 }
@@ -3039,6 +3053,12 @@ impl RootView {
                     components::PeopleEvent::ViewProfile(u) => {
                         this.profile_from_people(u.clone(), window, cx)
                     }
+                    components::PeopleEvent::ViewGroup(id) => {
+                        if let Some(s) = this.ready.as_ref().map(|r| r.session.clone()) {
+                            s.update(cx, |s, cx| s.show_user_group(id.clone(), cx));
+                            this.open_group_panel(id.clone(), window, cx);
+                        }
+                    }
                 },
             );
             ready.set_collection(
@@ -3740,6 +3760,75 @@ impl RootView {
             let focus = p.panel.read(cx).focus_handle(cx);
             window.focus(&focus, cx);
         }
+        cx.notify();
+    }
+
+    /// The open group panel, if any.
+    pub fn group_panel(&self) -> Option<&Entity<components::GroupPanel<WorkspaceSession>>> {
+        self.ready
+            .as_ref()
+            .and_then(|r| match &r.right {
+                Some(RightPanel::Group(p)) => Some(p),
+                _ => None,
+            })
+            .map(|p| &p.panel)
+    }
+
+    /// Shows user group `id` (already asked for on the session) in the right
+    /// column. A group panel already open for another group is replaced
+    /// without closing the session's member list, which now belongs to `id`.
+    pub fn open_group_panel(
+        &mut self,
+        id: std::sync::Arc<str>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(ready) = self.ready.as_mut() else {
+            return;
+        };
+        let shown = matches!(&ready.right, Some(RightPanel::Group(p)) if p.panel.read(cx).group_id() == &id);
+        if !shown {
+            if matches!(ready.right, Some(RightPanel::Group(_))) {
+                ready.right = None;
+            } else {
+                ready.close_right(cx);
+            }
+            let session = ready.session.clone();
+            let panel = cx.new(|cx| components::GroupPanel::new(session, id, cx));
+            let sub = cx.subscribe_in(
+                &panel,
+                window,
+                |this, _, ev: &components::GroupPanelEvent, window, cx| match ev {
+                    components::GroupPanelEvent::Close => this.close_group_panel(window, cx),
+                    components::GroupPanelEvent::ViewProfile(u) => {
+                        this.profile_from_people(u.clone(), window, cx)
+                    }
+                },
+            );
+            ready.right = Some(RightPanel::Group(GroupPane { panel, _sub: sub }));
+        }
+        if let Some(RightPanel::Group(p)) = &ready.right {
+            let focus = p.panel.read(cx).focus_handle(cx);
+            window.focus(&focus, cx);
+        }
+        cx.notify();
+    }
+
+    fn close_group_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(ready) = self.ready.as_mut() else {
+            return;
+        };
+        if matches!(ready.right, Some(RightPanel::Group(_))) {
+            ready.close_right(cx);
+        }
+        // The directory the group came from is still open in the centre.
+        if let Some(CollectionKind::People(v)) = ready.collection.as_ref().map(|c| &c.kind) {
+            let focus = v.read(cx).grid_focus();
+            window.focus(&focus, cx);
+            cx.notify();
+            return;
+        }
+        self.focus_composer(window, cx);
         cx.notify();
     }
 
@@ -6460,6 +6549,7 @@ impl Render for RootView {
                 .map(|p| match p {
                     RightPanel::Search(p) => p.panel.clone().into_any_element(),
                     RightPanel::Profile(p) => p.panel.clone().into_any_element(),
+                    RightPanel::Group(p) => p.panel.clone().into_any_element(),
                     RightPanel::Details(p) => p.panel.clone().into_any_element(),
                     RightPanel::Thread(p) => p.panel.clone().into_any_element(),
                     RightPanel::Plugin(p) => p.panel.clone().into_any_element(),
@@ -7087,6 +7177,7 @@ fn header_actions(
     root: gpui::WeakEntity<RootView>,
 ) -> components::HeaderActions {
     let for_user = session.clone();
+    let for_group = session.clone();
     let menu_root = root.clone();
     let details_root = root.clone();
     let members_root = root.clone();
@@ -7165,6 +7256,11 @@ fn header_actions(
         user: Some(std::rc::Rc::new(move |user, _, cx| {
             for_user.update(cx, |s, cx| {
                 components::TimelineSource::open_profile(s, user, cx)
+            })
+        })),
+        group: Some(std::rc::Rc::new(move |id, _, cx| {
+            for_group.update(cx, |s, cx| {
+                components::TimelineSource::open_user_group(s, id, cx)
             })
         })),
     }

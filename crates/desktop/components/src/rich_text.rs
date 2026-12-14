@@ -129,6 +129,8 @@ impl RichColors {
 pub type OpenConversation = Rc<dyn Fn(ConversationId, &mut Window, &mut App)>;
 /// Called with the user of a clicked `@mention`.
 pub type OpenUser = Rc<dyn Fn(UserId, &mut Window, &mut App)>;
+/// Called with the id of the user group of a clicked group mention.
+pub type OpenGroup = Rc<dyn Fn(Arc<str>, &mut Window, &mut App)>;
 pub type OpenUrl = Rc<dyn Fn(String, &mut Window, &mut App)>;
 
 /// Opens a vetted external URL through the host's handler, else the app.
@@ -174,6 +176,7 @@ pub struct RichTextCx<'a> {
     pub id: usize,
     pub on_open_conversation: Option<OpenConversation>,
     pub on_open_user: Option<OpenUser>,
+    pub on_open_group: Option<OpenGroup>,
     pub on_open_url: Option<OpenUrl>,
     /// Renders images (media pipeline); alt text is shown without it.
     pub image: Option<ImageHook<'a>>,
@@ -210,6 +213,7 @@ impl<'a> RichTextCx<'a> {
             id: 0,
             on_open_conversation: None,
             on_open_user: None,
+            on_open_group: None,
             on_open_url: None,
             image: None,
             emoji: None,
@@ -227,8 +231,13 @@ pub enum Role {
     Link(Arc<str>),
     Mention {
         me: bool,
-        /// The mentioned person; `None` for groups and broadcasts.
+        /// The mentioned person; `None` for broadcasts.
         user: Option<UserId>,
+    },
+    /// A mention of a user group; a click opens the group.
+    Group {
+        me: bool,
+        id: Arc<str>,
     },
     Conversation(ConversationId),
     /// A custom emoji whose image is known; the text is `:shortcode:`.
@@ -432,9 +441,9 @@ fn text_node(items: &[Inline], cx: &RichTextCx) -> TextNode {
                 out.push(
                     &s,
                     plain,
-                    Some(Role::Mention {
+                    Some(Role::Group {
                         me: group.is_some_and(|g| g.is_member),
-                        user: None,
+                        id: id.clone(),
                     }),
                 );
             }
@@ -680,6 +689,7 @@ enum Target {
     Url(Arc<str>),
     Conversation(ConversationId),
     User(UserId),
+    Group(Arc<str>),
 }
 
 /// A key for element ids that follows the message, not its row: ids derived
@@ -742,7 +752,7 @@ pub fn role_highlight(role: Option<&Role>, colors: &RichColors) -> HighlightStyl
                 wavy: false,
             });
         }
-        Some(Role::Mention { .. }) => {
+        Some(Role::Mention { .. } | Role::Group { .. }) => {
             h.color = Some(colors.mention_text);
             h.font_weight = Some(FontWeight::SEMIBOLD);
             h.background_color = Some(colors.mention_bg);
@@ -909,6 +919,10 @@ fn text_element(t: &TextNode, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement 
                 ranges.push(s.range.clone());
                 targets.push(Target::User(u.clone()));
             }
+            Some(Role::Group { id, .. }) => {
+                ranges.push(s.range.clone());
+                targets.push(Target::Group(id.clone()));
+            }
             _ => {}
         }
     }
@@ -925,6 +939,7 @@ fn text_element(t: &TextNode, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement 
     }
     let open = cx.on_open_conversation.clone();
     let open_user = cx.on_open_user.clone();
+    let open_group = cx.on_open_group.clone();
     let open_url = cx.on_open_url.clone();
     let text =
         InteractiveText::new(next_id(cx, ids), styled).on_click(ranges, move |ix, window, app| {
@@ -938,6 +953,11 @@ fn text_element(t: &TextNode, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement 
                 Target::User(u) => {
                     if let Some(f) = &open_user {
                         f(u.clone(), window, app);
+                    }
+                }
+                Target::Group(g) => {
+                    if let Some(f) = &open_group {
+                        f(g.clone(), window, app);
                     }
                 }
             }

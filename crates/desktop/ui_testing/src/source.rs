@@ -283,6 +283,14 @@ impl ScenarioSession {
         if s.expired {
             state.session = domain::Session::Expired;
         }
+        if let Some(g) = &s.group {
+            let members = block_on(p.user_group_members(g.id)).expect("fake group members");
+            state.user_group_members = Some(domain::GroupMembers {
+                id: g.id.into(),
+                members: (!g.loading).then_some(members),
+                failed: false,
+            });
+        }
         let mut own_presence = None;
         if let Some(pf) = &s.profile {
             let u = pf.profile.user.clone();
@@ -553,6 +561,15 @@ impl components::RemindersSource for ScenarioSession {
     }
     fn time_config(&self, cx: &App) -> components::SendLaterConfig {
         components::ScheduledSource::send_later_config(self, cx)
+    }
+}
+
+impl components::GroupSource for ScenarioSession {
+    fn group_state(&self) -> &WorkspaceState {
+        &self.state
+    }
+    fn members_revision(&self) -> u64 {
+        1
     }
 }
 

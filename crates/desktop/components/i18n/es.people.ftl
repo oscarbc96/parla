@@ -22,6 +22,22 @@ people-empty = Revisa la ortografía o desactiva un filtro.
 people-none-title = Aún no hay personas
 people-none = Las personas aparecen aquí a medida que el espacio de trabajo las carga.
 people-partial = Muestra las personas que Parla ha cargado. Un espacio de trabajo muy grande puede tener más.
+people-view-group = Ver el grupo { $name }
+people-groups-title = Grupos
+people-group-members =
+    { $count ->
+        [one] { $count } miembro
+       *[other] { $count } miembros
+    }
+group-panel-title = Grupo
+group-panel-close = Cerrar grupo
+group-panel-loading = Cargando miembros
+group-panel-error-title = No se pudieron cargar los miembros
+group-panel-error-hint = Inténtalo de nuevo en un momento.
+group-panel-gone-title = Este grupo ya no existe
+group-panel-gone-hint = Puede que se haya eliminado.
+group-panel-empty = Aún no hay miembros.
+group-panel-member = Abrir el perfil de { $name }
 
 ## Primer inicio (bienvenida, selector de proveedor, primera sincronización) y la visita guiada
 

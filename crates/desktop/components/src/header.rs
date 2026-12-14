@@ -173,6 +173,7 @@ fn topic_element(
     );
     rcx.on_open_conversation = actions.conversation.clone();
     rcx.on_open_user = actions.user.clone();
+    rcx.on_open_group = actions.group.clone();
     if media::has_image_cache(cx) {
         rcx.emoji = Some(&media::emoji_hook);
     }
@@ -196,6 +197,8 @@ fn topic_element(
 pub struct HeaderActions {
     pub conversation: Option<OpenConversation>,
     pub user: Option<OpenUser>,
+    /// A group mention in the topic was clicked.
+    pub group: Option<crate::rich_text::OpenGroup>,
     /// The bell: opens the notification controls (level and mute) of the
     /// conversation under the button.
     pub notify_menu: Option<NotifyMenuFn>,

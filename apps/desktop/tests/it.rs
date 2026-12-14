@@ -30,6 +30,7 @@ mod drafts;
 mod files;
 mod files_tab;
 mod follow_remind_wiring;
+mod group_wiring;
 mod high_contrast;
 mod idle_lock;
 mod instance;

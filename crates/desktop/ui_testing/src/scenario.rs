@@ -463,6 +463,8 @@ pub struct Scenario {
     pub expired: bool,
     /// The People directory is open in the right column.
     pub people: Option<PeopleStage>,
+    /// A user group's panel is open in the right column.
+    pub group: Option<GroupStage>,
     /// The open conversation shows its Files tab instead of the messages.
     pub files_tab: bool,
     /// Cards the plugin renders under messages in the open conversation.
@@ -472,6 +474,15 @@ pub struct Scenario {
     /// The shot is taken after the loading spinner's delay, so it shows the
     /// spinner (a frozen first frame: the simulated clock does not move).
     pub spinner_shown: bool,
+}
+
+/// The user group panel of a scenario.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct GroupStage {
+    /// The group shown.
+    pub id: &'static str,
+    /// The members are still being fetched (the spinner).
+    pub loading: bool,
 }
 
 /// What the People directory shows in a scenario.
@@ -638,6 +649,7 @@ fn scenario(name: &'static str, provider: FakeProvider) -> Scenario {
         offline: false,
         expired: false,
         people: None,
+        group: None,
         files_tab: false,
         plugin_previews: Vec::new(),
         plugin_panel: None,
@@ -4517,6 +4529,51 @@ fn people_directory(name: &'static str, query: &'static str) -> Scenario {
     s
 }
 
+/// Adds the groups of the group scenarios: "Design crew" with a description
+/// and "Desktop app" without one (its description row is hidden).
+fn add_design_groups(s: &Scenario) {
+    for (id, handle, name, desc, mine, members) in [
+        (
+            "S1",
+            "design",
+            "Design crew",
+            "Everyone who makes the product look right.",
+            true,
+            &["u1", "u2", "u3", "u4", "u5", "u6"][..],
+        ),
+        ("S2", "desktop", "Desktop app", "", false, &["u3", "u7"][..]),
+    ] {
+        s.provider.add_user_group(domain::UserGroup {
+            id: id.into(),
+            handle: handle.into(),
+            name: name.into(),
+            member_count: members.len() as u32,
+            is_member: mine,
+            description: desc.into(),
+        });
+        s.provider
+            .add_user_group_members(id, members.iter().map(|u| uid(u)).collect());
+    }
+}
+
+/// People search for "des": the groups whose handle or name matches show in a
+/// "Groups" section above the people.
+fn people_directory_groups() -> Scenario {
+    let s = people_directory("people_directory_groups", "des");
+    add_design_groups(&s);
+    s
+}
+
+/// The group panel beside the conversation: handle, name, description, the
+/// member count and the members (or the spinner while they load).
+fn group_panel(name: &'static str, loading: bool) -> Scenario {
+    let mut s = people_directory(name, "");
+    s.people = None;
+    add_design_groups(&s);
+    s.group = Some(GroupStage { id: "S1", loading });
+    s
+}
+
 /// Ana Reyes' profile beside the conversation: status, local time, pause,
 /// live_call, contact details and custom fields, with a "Message" button.
 fn profile_panel() -> Scenario {
@@ -6278,6 +6335,9 @@ pub fn all() -> Vec<Scenario> {
         profile_load_error(),
         people_directory("people_directory", ""),
         people_directory("people_directory_empty_search", "zebra"),
+        people_directory_groups(),
+        group_panel("group_panel", false),
+        group_panel("group_panel_loading", true),
         channel_details(
             "channel_details_about",
             components::DetailsTab::About,

@@ -87,6 +87,8 @@ pub enum SessionEvent {
     LateEditorDraft(LateDraft),
     /// A person's profile was asked for (author, mention, search, switcher).
     ShowProfile,
+    /// A user group was asked for (a group mention, a People search row).
+    ShowUserGroup(Arc<str>),
     /// A jump target was set or a window detached or reattached.
     Jump(ConversationId),
     Reminders,
@@ -2318,6 +2320,19 @@ impl WorkspaceSession {
         self.apply(Input::OpenProfile(user), cx);
         cx.emit(SessionEvent::ShowProfile);
         cx.notify();
+    }
+
+    /// Shows the user group `id` in the right panel (the window opens it) and
+    /// asks for its members.
+    pub fn show_user_group(&mut self, id: Arc<str>, cx: &mut Context<Self>) {
+        self.apply(Input::ShowUserGroup(id.clone()), cx);
+        cx.emit(SessionEvent::ShowUserGroup(id));
+        cx.notify();
+    }
+
+    /// Closes the member list of the group on show.
+    pub fn hide_user_group(&mut self, cx: &mut Context<Self>) {
+        self.apply(Input::HideUserGroup, cx);
     }
 
     /// Closes the profile panel's subject.
@@ -4862,6 +4877,10 @@ impl TimelineSource for WorkspaceSession {
         self.defer_to(cx, move |s, cx| s.show_profile(user, cx));
     }
 
+    fn open_user_group(&mut self, id: Arc<str>, cx: &mut App) {
+        self.defer_to(cx, move |s, cx| s.show_user_group(id, cx));
+    }
+
     fn download(&mut self, file: &domain::FileRef, cx: &mut App) {
         let file = file.clone();
         self.defer_to(cx, move |s, cx| WorkspaceSession::download(s, &file, cx));
@@ -5682,6 +5701,16 @@ impl components::PeopleSource for WorkspaceSession {
                 s.sync_presence_watch(cx);
             }
         });
+    }
+}
+
+impl components::GroupSource for WorkspaceSession {
+    fn group_state(&self) -> &domain::WorkspaceState {
+        &self.state
+    }
+
+    fn members_revision(&self) -> u64 {
+        self.members_rev
     }
 }
 
