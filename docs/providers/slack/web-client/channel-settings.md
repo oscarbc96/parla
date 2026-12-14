@@ -70,10 +70,25 @@ it, set it back to all. Fixtures `crates/providers/slack/api/tests/fixtures/noti
 `ws-0008-pref_change.json`). `_x_reason=prefs-store/setMultiChannelNotificationOverride`.
 
 Params: `global=false`, `channel_ids` (the channel, required), `prefs` (required, a JSON
-array of `{name, value, sync}`; the pref names are redacted in the fixtures as
-`Name <n>`, so the real names are unverified), `sync` (`true` or `false`). Mentions only
-sent two prefs (value `mentions_dms`, `sync=true`, presumably desktop and mobile); mute sent
-one pref with value `true` and `sync=false`; all sent two prefs with value `everything`.
+array of `{name, value, sync}`), `sync` (`true` or `false`). The fixtures redact the pref
+names as `Name <n>`; resolved from the capture (owner's id map): `Name 43` is `desktop`,
+`Name 44` `follow_all_threads`, `Name 45` `suppress_at_channel`, `Name 46` `muted`,
+`Name 47` `badge_all_unreads`, and `Name 48` (the `pref_change` name) is
+`all_notifications_prefs`. Mentions only sent `{desktop, "mentions_dms", sync: true}` plus
+the two `false` flags above, top-level `sync=true` (the server also sets mobile); mute sent
+`[{muted, "true", sync: false}]` with top-level `sync=false`; all sent `desktop` `everything`.
+
+Parla sends one call per change: `[{desktop, <level>, sync: true}, {muted, "true"|"false",
+sync: false}]`, `global=false`, `channel_ids`, `sync=true`, and the `_x_reason` above, and
+ignores the reply's prefs (they list only conversations with overrides); the echoed
+`pref_change` refetches the full prefs. Levels written: `everything` and `mentions_dms`
+(captured), `nothing` and `default` (not captured: assumed). Parla reads `mentions_dms` and
+`mentions` as mentions only.
+
+Highlight keywords: `global.global_keywords` (comma list, empty in the capture); Parla also
+reads the `highlight_words` pref of `users.prefs.get` (unverified) and unions both. Keywords
+are read only; a `pref_change` for `all_notifications_prefs`, `muted_channels` or
+`highlight_words` refetches `users.prefs.get`.
 
 Response `{ok, all_notifications_prefs}`: `channels.<id>` (`desktop`, `mobile`: `everything` or
 `mentions_dms`; `muted` bool, `temp_mute_expiration_ts` number, `follow_all_threads`,

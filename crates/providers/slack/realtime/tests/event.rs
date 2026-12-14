@@ -559,3 +559,29 @@ fn member_frames_parse_for_anyone() {
         other => panic!("{other:?}"),
     }
 }
+
+#[test]
+fn pref_change_of_notification_prefs_and_highlight_words_trigger_a_refresh() {
+    use slack_realtime::event::NOTIFY_PREF_NAMES;
+    assert!(NOTIFY_PREF_NAMES.contains(&"highlight_words"));
+    assert!(NOTIFY_PREF_NAMES.contains(&"all_notifications_prefs"));
+}
+
+#[test]
+fn captured_notification_pref_change_carries_the_prefs_as_a_json_string() {
+    let text = std::fs::read_to_string(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/notify-web/ws-0008-pref_change.json"),
+    )
+    .unwrap();
+    let v: serde_json::Value = serde_json::from_str(&text).unwrap();
+    match parse_frame(&v["data"]["json"].to_string()).unwrap() {
+        SlackEvent::PrefChange { value, .. } => {
+            let s: String = serde_json::from_str(value.get()).unwrap();
+            let all: serde_json::Value = serde_json::from_str(&s).unwrap();
+            assert_eq!(all["channels"]["C0000002"]["desktop"], "everything");
+            assert_eq!(all["global"]["global_keywords"], "");
+        }
+        other => panic!("{other:?}"),
+    }
+}

@@ -54,6 +54,7 @@ fn run_on(
         focused,
         window_active: active,
         user_groups: None,
+        provider_keywords: &[],
         readable: None,
     };
     decide(&ctx, &ws(), c, m, "Ann")

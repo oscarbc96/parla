@@ -116,6 +116,9 @@ pub struct WorkspaceState {
     pub dnd: HashMap<UserId, DndStatus>,
     /// Per-conversation notification levels and mute flags.
     pub notify_prefs: HashMap<ConversationId, ConversationPrefs>,
+    /// Highlight keywords the provider keeps (empty when it keeps none); they
+    /// notify in addition to Parla's own keywords.
+    pub provider_keywords: Vec<Arc<str>>,
     /// Levels and mute flags kept by Parla when the provider cannot store them
     /// (`caps.notify_prefs` is false); persisted in the store.
     pub local_notify_prefs: HashMap<ConversationId, ConversationPrefs>,
@@ -299,6 +302,7 @@ impl WorkspaceState {
             reminders_sync: Default::default(),
             dnd: HashMap::new(),
             notify_prefs: HashMap::new(),
+            provider_keywords: Vec::new(),
             local_notify_prefs: HashMap::new(),
             local_notify_extras: HashMap::new(),
             starred: std::collections::HashSet::new(),

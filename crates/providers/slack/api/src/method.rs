@@ -162,7 +162,12 @@ method!(USERS_PROFILE_GET, "users.profile.get", T4);
 method!(USERS_PROFILE_SET, "users.profile.set", T3);
 method!(USERS_SET_PRESENCE, "users.setPresence", T2);
 method!(USERS_PREFS_GET, "users.prefs.get", T3);
-method!(USERS_PREFS_SET, "users.prefs.set", T3);
+method!(
+    /// Captured from the web client (2026-12 notify-web capture); the tier is assumed.
+    USERS_PREFS_SET_NOTIFICATIONS,
+    "users.prefs.setNotifications",
+    T3
+);
 method!(DND_INFO, "dnd.info", T3);
 method!(DND_TEAM_INFO, "dnd.teamInfo", T2);
 method!(DND_SET_SNOOZE, "dnd.setSnooze", T2);

@@ -1,5 +1,6 @@
 //! Profiles, status, presence, DND and notification prefs against synthetic fixtures.
-//! The endpoints are unverified against a capture.
+//! The notification-prefs writes replay the captured `users.prefs.setNotifications` exchanges
+//! (fixtures `notify-web/`); the other endpoints are unverified against a capture.
 
 use std::time::Duration;
 
@@ -320,6 +321,34 @@ async fn prefs_json_maps_levels_and_mutes() {
 }
 
 #[tokio::test]
+async fn prefs_entry_mute_flag_wins_over_the_muted_channels_list() {
+    let server = MockServer::start().await;
+    mount(
+        &server,
+        "users.prefs.get",
+        r#"{"ok":true,"prefs":{"all_notifications_prefs":"{\"channels\":{\"C0000001\":{\"desktop\":\"everything\",\"muted\":false},\"C0000002\":{\"desktop\":\"everything\"}}}","muted_channels":"C0000001,C0000002"}}"#.to_string(),
+    )
+    .await;
+    let p = client(&server).prefs_get().await.unwrap();
+    let by = |id: &str| p.channels.iter().find(|c| c.id == id).cloned().unwrap();
+    // Unmuted in its entry: the stale list does not mute it again.
+    assert!(!by("C0000001").muted);
+    // No flag in its entry: the list still mutes it.
+    assert!(by("C0000002").muted);
+}
+
+#[tokio::test]
+async fn set_notifications_reply_without_prefs_is_still_a_success() {
+    let server = MockServer::start().await;
+    mount_set_notifications(&server, r#"{"ok":true}"#.to_string()).await;
+    let p = client(&server)
+        .prefs_set_notifications("C0000001", "everything", false)
+        .await
+        .unwrap();
+    assert!(p.channels.is_empty());
+}
+
+#[tokio::test]
 async fn prefs_flat_shape_and_nulls_and_garbage() {
     let server = MockServer::start().await;
     mount(&server, "users.prefs.get", fixture("prefs/get_flat.json")).await;
@@ -350,143 +379,218 @@ async fn prefs_flat_shape_and_nulls_and_garbage() {
     assert!(p.channels[0].muted);
 }
 
-#[tokio::test]
-async fn set_conversation_prefs_writes_merged_json_and_muted_list() {
-    let server = MockServer::start().await;
-    mount(&server, "users.prefs.get", fixture("prefs/get.json")).await;
-    let writes = std::sync::Arc::new(std::sync::Mutex::new(Vec::<(String, String)>::new()));
-    let w = writes.clone();
-    Mock::given(method("POST"))
-        .and(path("/api/users.prefs.set"))
-        .and(move |r: &Request| {
-            w.lock().unwrap().push((
-                field(r, "name").unwrap_or_default(),
-                field(r, "value").unwrap_or_default(),
-            ));
-            true
-        })
-        .respond_with(json(fixture("prefs/set_ok.json")))
-        .mount(&server)
-        .await;
-    client(&server)
-        .prefs_set_conversation("C0000001", Some("nothing"), true)
-        .await
-        .unwrap();
-    let writes = writes.lock().unwrap().clone();
-    let all = writes
-        .iter()
-        .find(|(n, _)| n == "all_notifications_prefs")
-        .expect("all_notifications_prefs written");
-    let v: serde_json::Value = serde_json::from_str(&all.1).unwrap();
-    assert_eq!(v["channels"]["C0000001"]["desktop"], "nothing");
-    assert_eq!(v["channels"]["C0000001"]["muted"], true);
-    // Other channels and unknown keys survive.
-    assert_eq!(v["channels"]["C0000002"]["desktop"], "nothing");
-    assert_eq!(v["global"]["global_desktop"], "everything");
-    let muted = writes
-        .iter()
-        .find(|(n, _)| n == "muted_channels")
-        .expect("muted_channels written");
-    let mut ids: Vec<&str> = muted.1.split(',').collect();
-    ids.sort();
-    assert_eq!(ids, vec!["C0000001", "C0000002", "C0000003"]);
+fn notify_web(name: &str) -> serde_json::Value {
+    serde_json::from_str(&fixture(&format!("notify-web/{name}"))).unwrap()
 }
 
-#[tokio::test]
-async fn set_conversation_prefs_default_level_removes_desktop() {
-    let server = MockServer::start().await;
-    mount(&server, "users.prefs.get", fixture("prefs/get.json")).await;
-    let writes = std::sync::Arc::new(std::sync::Mutex::new(Vec::<(String, String)>::new()));
-    let w = writes.clone();
-    Mock::given(method("POST"))
-        .and(path("/api/users.prefs.set"))
-        .and(move |r: &Request| {
-            w.lock().unwrap().push((
-                field(r, "name").unwrap_or_default(),
-                field(r, "value").unwrap_or_default(),
-            ));
-            true
-        })
-        .respond_with(json(fixture("prefs/set_ok.json")))
-        .mount(&server)
-        .await;
-    client(&server)
-        .prefs_set_conversation("C0000002", None, false)
-        .await
-        .unwrap();
-    let writes = writes.lock().unwrap().clone();
-    let all = writes
-        .iter()
-        .find(|(n, _)| n == "all_notifications_prefs")
-        .unwrap();
-    let v: serde_json::Value = serde_json::from_str(&all.1).unwrap();
-    assert!(v["channels"]["C0000002"].get("desktop").is_none());
-    assert_eq!(v["channels"]["C0000002"]["muted"], false);
-    let muted = writes.iter().find(|(n, _)| n == "muted_channels").unwrap();
-    assert_eq!(muted.1, "C0000003");
+/// The captured response body of a `users.prefs.setNotifications` exchange.
+fn captured_response(name: &str) -> String {
+    notify_web(name)["response"]["body"]["json"].to_string()
 }
 
-async fn set_count(server: &MockServer) -> usize {
-    server
-        .received_requests()
-        .await
+/// The form fields of a captured request, as (name, value).
+fn captured_form(name: &str) -> Vec<(String, String)> {
+    notify_web(name)["request"]["body"]["form"]
+        .as_array()
         .unwrap()
         .iter()
-        .filter(|r| r.url.path() == "/api/users.prefs.set")
-        .count()
+        .map(|p| {
+            (
+                p[0].as_str().unwrap().to_string(),
+                p[1].as_str().unwrap().to_string(),
+            )
+        })
+        .collect()
 }
 
-#[tokio::test]
-async fn set_conversation_prefs_refuses_when_stored_prefs_are_unreadable() {
-    for (get, why) in [
-        ("prefs/get_nulls.json", "null"),
-        ("prefs/get_garbage.json", "garbage"),
-    ] {
-        let server = MockServer::start().await;
-        mount(&server, "users.prefs.get", fixture(get)).await;
-        mount(&server, "users.prefs.set", fixture("prefs/set_ok.json")).await;
-        let r = client(&server)
-            .prefs_set_conversation("C0000001", Some("nothing"), false)
-            .await;
-        assert!(r.is_err(), "{why}: must not overwrite what was not read");
-        assert_eq!(set_count(&server).await, 0, "{why}: nothing written");
+/// The `prefs` array of a captured request with the redacted names resolved.
+fn captured_prefs(name: &str) -> serde_json::Value {
+    let raw = captured_form(name)
+        .into_iter()
+        .find(|(k, _)| k == "prefs")
+        .unwrap()
+        .1;
+    let mut v: serde_json::Value = serde_json::from_str(&raw).unwrap();
+    for p in v.as_array_mut().unwrap() {
+        let resolved = match p["name"].as_str().unwrap() {
+            "Name 43" => "desktop",
+            "Name 44" => "follow_all_threads",
+            "Name 45" => "suppress_at_channel",
+            "Name 46" => "muted",
+            "Name 47" => "badge_all_unreads",
+            other => other,
+        };
+        p["name"] = resolved.into();
     }
+    v
+}
+
+async fn mount_set_notifications(server: &MockServer, body: String) {
+    mount(server, "users.prefs.setNotifications", body).await;
+}
+
+async fn sent_set_notifications(server: &MockServer) -> Request {
+    let reqs = server.received_requests().await.unwrap();
+    let mut it = reqs
+        .into_iter()
+        .filter(|r| r.url.path() == "/api/users.prefs.setNotifications");
+    let r = it.next().expect("one call");
+    assert!(it.next().is_none(), "exactly one call");
+    r
 }
 
 #[tokio::test]
-async fn set_conversation_prefs_refuses_when_muted_channels_is_missing() {
+async fn set_notifications_sends_what_the_web_client_sends() {
+    // Mentions-only capture: desktop level with sync, top-level sync true.
+    let server = MockServer::start().await;
+    mount_set_notifications(
+        &server,
+        captured_response("0001-users.prefs.setNotifications.json"),
+    )
+    .await;
+    client(&server)
+        .prefs_set_notifications("C0000002", "mentions_dms", false)
+        .await
+        .unwrap();
+    let r = sent_set_notifications(&server).await;
+    for (k, v) in [
+        ("global", "false"),
+        ("channel_ids", "C0000002"),
+        ("sync", "true"),
+        (
+            "_x_reason",
+            "prefs-store/setMultiChannelNotificationOverride",
+        ),
+    ] {
+        assert!(has(&r, k, v), "{k}={v}");
+    }
+    let prefs: serde_json::Value = serde_json::from_str(&field(&r, "prefs").unwrap()).unwrap();
+    assert_eq!(
+        prefs,
+        serde_json::json!([
+            {"name": "desktop", "value": "mentions_dms", "sync": true},
+            {"name": "muted", "value": "false", "sync": false},
+        ])
+    );
+    // The captured request carried the same desktop entry.
+    let captured = captured_prefs("0001-users.prefs.setNotifications.json");
+    assert_eq!(captured[0], prefs[0]);
+    let captured = captured_prefs("0004-users.prefs.setNotifications.json");
+    assert_eq!(captured[0]["value"], "everything");
+    assert_eq!(captured[0]["sync"], true);
+}
+
+#[tokio::test]
+async fn set_notifications_sends_the_mute_flag_as_a_string() {
+    let server = MockServer::start().await;
+    mount_set_notifications(
+        &server,
+        captured_response("0002-users.prefs.setNotifications.json"),
+    )
+    .await;
+    client(&server)
+        .prefs_set_notifications("C0000002", "default", true)
+        .await
+        .unwrap();
+    let r = sent_set_notifications(&server).await;
+    let prefs: serde_json::Value = serde_json::from_str(&field(&r, "prefs").unwrap()).unwrap();
+    assert_eq!(
+        prefs[1],
+        serde_json::json!({"name": "muted", "value": "true", "sync": false})
+    );
+    assert_eq!(prefs[0]["value"], "default");
+}
+
+#[tokio::test]
+async fn set_notifications_parses_the_object_response() {
+    let server = MockServer::start().await;
+    mount_set_notifications(
+        &server,
+        captured_response("0004-users.prefs.setNotifications.json"),
+    )
+    .await;
+    let p = client(&server)
+        .prefs_set_notifications("C0000002", "everything", false)
+        .await
+        .unwrap();
+    assert_eq!(p.channels.len(), 1);
+    assert_eq!(p.channels[0].id, "C0000002");
+    assert_eq!(p.channels[0].desktop.as_deref(), Some("everything"));
+    assert!(!p.channels[0].muted);
+    assert!(p.keywords.is_empty());
+}
+
+#[tokio::test]
+async fn set_notifications_response_keywords_and_mentions_dms_level() {
+    let server = MockServer::start().await;
+    mount_set_notifications(
+        &server,
+        r#"{"ok":true,"all_notifications_prefs":{"channels":{"C0000002":{"desktop":"mentions_dms","muted":true}},"global":{"global_keywords":" deploy, ,Oncall,deploy "}}}"#
+            .to_string(),
+    )
+    .await;
+    let p = client(&server)
+        .prefs_set_notifications("C0000002", "mentions_dms", true)
+        .await
+        .unwrap();
+    assert_eq!(p.channels[0].desktop.as_deref(), Some("mentions_dms"));
+    assert!(p.channels[0].muted);
+    assert_eq!(p.keywords, vec!["deploy".to_string(), "Oncall".to_string()]);
+}
+
+#[tokio::test]
+async fn set_notifications_error_is_surfaced() {
+    let server = MockServer::start().await;
+    mount_set_notifications(
+        &server,
+        r#"{"ok":false,"error":"channel_not_found"}"#.to_string(),
+    )
+    .await;
+    let r = client(&server)
+        .prefs_set_notifications("C0000002", "everything", false)
+        .await;
+    assert!(r.is_err());
+}
+
+#[tokio::test]
+async fn prefs_get_reads_global_keywords_and_highlight_words() {
     let server = MockServer::start().await;
     mount(
         &server,
         "users.prefs.get",
-        r#"{"ok":true,"prefs":{"all_notifications_prefs":"{\"channels\":{}}"}}"#.to_string(),
+        r#"{"ok":true,"prefs":{"all_notifications_prefs":"{\"channels\":{},\"global\":{\"global_keywords\":\"alpha, beta\"}}","muted_channels":"","highlight_words":"beta,gamma, "}}"#.to_string(),
     )
     .await;
-    mount(&server, "users.prefs.set", fixture("prefs/set_ok.json")).await;
-    let r = client(&server)
-        .prefs_set_conversation("C0000001", Some("nothing"), true)
-        .await;
-    assert!(r.is_err());
-    assert_eq!(set_count(&server).await, 0);
+    let p = client(&server).prefs_get().await.unwrap();
+    assert_eq!(
+        p.keywords,
+        vec!["alpha".to_string(), "beta".to_string(), "gamma".to_string()]
+    );
 }
 
 #[tokio::test]
-async fn set_conversation_prefs_leaves_mobile_untouched() {
+async fn pref_change_value_parses_like_the_response() {
+    // The realtime frame carries the same object as a JSON string.
+    let frame: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(format!(
+            "{}/../realtime/tests/fixtures/notify-web/ws-0008-pref_change.json",
+            env!("CARGO_MANIFEST_DIR")
+        ))
+        .unwrap(),
+    )
+    .unwrap();
+    let value = frame["data"]["json"]["value"].as_str().unwrap();
+    let all: serde_json::Value = serde_json::from_str(value).unwrap();
+    assert_eq!(all["channels"]["C0000002"]["desktop"], "everything");
     let server = MockServer::start().await;
-    mount(&server, "users.prefs.get", fixture("prefs/get.json")).await;
-    mount(&server, "users.prefs.set", fixture("prefs/set_ok.json")).await;
-    client(&server)
-        .prefs_set_conversation("C0000001", Some("nothing"), false)
+    mount_set_notifications(
+        &server,
+        serde_json::json!({"ok": true, "all_notifications_prefs": all}).to_string(),
+    )
+    .await;
+    let p = client(&server)
+        .prefs_set_notifications("C0000002", "everything", false)
         .await
         .unwrap();
-    let reqs = server.received_requests().await.unwrap();
-    let all = reqs
-        .iter()
-        .filter(|r| r.url.path() == "/api/users.prefs.set")
-        .filter_map(|r| field(r, "value"))
-        .find(|v| v.contains("channels"))
-        .expect("all_notifications_prefs written");
-    let v: serde_json::Value = serde_json::from_str(&all).unwrap();
-    assert_eq!(v["channels"]["C0000001"]["desktop"], "nothing");
-    assert_eq!(v["channels"]["C0000001"]["mobile"], "mentions");
+    assert_eq!(p.channels[0].desktop.as_deref(), Some("everything"));
 }

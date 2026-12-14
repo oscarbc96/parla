@@ -31,6 +31,7 @@ mod notify_text;
 mod outbox;
 mod presence;
 mod profiles;
+mod provider_keywords;
 mod prune;
 mod reactions;
 mod reduce;

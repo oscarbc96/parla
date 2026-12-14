@@ -32,8 +32,8 @@ use crate::files::map_file;
 use crate::huddles::map_room;
 use crate::map::{
     group_dm_fallback_open, level_value, map_bookmark, map_conversation, map_counts, map_dnd,
-    map_error, map_events_as, map_inbox, map_message_as, map_notify_prefs, map_pin, map_profile,
-    map_saved, thread_mentions_of, ts_opt, user_id,
+    map_error, map_events_as, map_inbox, map_keywords, map_message_as, map_notify_prefs, map_pin,
+    map_profile, map_saved, thread_mentions_of, ts_opt, user_id,
 };
 use crate::reminders;
 
@@ -108,7 +108,7 @@ pub(crate) struct Shared {
     files_pending: Mutex<HashSet<String>>,
     /// One file refresh at a time, so an older `files.info` never lands after a newer one.
     files_read: tokio::sync::Mutex<()>,
-    /// Serialises the notification-prefs read-modify-write so two writes never lose one.
+    /// One notification-prefs write at a time, so writes reach the workspace in order.
     prefs_write: tokio::sync::Mutex<()>,
     /// One notification-prefs refetch at a time.
     prefs_read: tokio::sync::Mutex<()>,
@@ -311,6 +311,12 @@ impl Shared {
         }
     }
 
+    /// Emits the conversations' levels and mutes and the highlight keywords of a read.
+    fn emit_notify_prefs(&self, raw: &slack_api::NotifyPrefsRaw) {
+        self.emit(ProviderEvent::NotifyPrefsChanged(map_notify_prefs(raw)));
+        self.emit(ProviderEvent::NotifyKeywordsChanged(map_keywords(raw)));
+    }
+
     /// Re-reads the notification prefs after a `pref_change` frame and emits them. Best effort:
     /// one attempt at background priority per read, one read at a time. A frame that lands
     /// during a read queues one more refresh (the pending flag is re-checked after it).
@@ -324,7 +330,7 @@ impl Shared {
             // Cleared before the read so a change that lands during it queues another.
             self.prefs_pending.store(false, Ordering::SeqCst);
             match self.client.prefs_get_once().await {
-                Ok(raw) => self.emit(ProviderEvent::NotifyPrefsChanged(map_notify_prefs(&raw))),
+                Ok(raw) => self.emit_notify_prefs(&raw),
                 Err(e) => {
                     let _ = self.fail(&e);
                 }
@@ -537,7 +543,7 @@ impl SlackProvider {
             search: true,
             dnd: true,
             status: true,
-            notify_prefs: false,
+            notify_prefs: true,
             // Reminders are Later items with a due date, recorded in the web client
             // (docs/providers/slack/web-client/saved.md); snooze and a message reminder use the
             // same `saved.update` and `saved.add`.
@@ -2092,6 +2098,8 @@ impl ChatProvider for SlackProvider {
     ) -> BoxFuture<'_, Result<HashMap<ConversationId, ConversationPrefs>, ProviderError>> {
         Box::pin(async move {
             let raw = self.sh.client.prefs_get().await.or_fail(&self.sh)?;
+            self.sh
+                .emit(ProviderEvent::NotifyKeywordsChanged(map_keywords(&raw)));
             Ok(map_notify_prefs(&raw))
         })
     }
@@ -2104,10 +2112,14 @@ impl ChatProvider for SlackProvider {
         let c = c.clone();
         Box::pin(async move {
             let _serial = self.sh.prefs_write.lock().await;
+            // The reply lists only conversations with overrides (a mute kept in the older
+            // `muted_channels` list is missing), so it is not emitted as a snapshot: the write is
+            // echoed by a `pref_change` frame, whose refresh reads the full prefs.
             self.sh
                 .client
-                .prefs_set_conversation(&c.0, level_value(p.level), p.muted)
+                .prefs_set_notifications(&c.0, level_value(p.level), p.muted)
                 .await
+                .map(drop)
                 .or_fail(&self.sh)
         })
     }

@@ -2501,7 +2501,7 @@ impl WorkspaceSession {
             .state
             .conversations
             .get(c)
-            .filter(|conv| conv.unread && !conv.is_muted)
+            .filter(|conv| conv.unread && !self.state.is_muted(conv))
             .map(|conv| conv.id.clone());
         self.selected = Some(c.clone());
         self.sidebar_cache.borrow_mut().rows = None;
@@ -3169,6 +3169,7 @@ impl WorkspaceSession {
             focused: focused.as_ref(),
             window_active,
             user_groups: Some(&self.state.user_groups),
+            provider_keywords: &self.state.provider_keywords,
             readable: Some(&readable),
         };
         if let Some(n) = decide(&ctx, &self.state.workspace, conv, m, &author) {

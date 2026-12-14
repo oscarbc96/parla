@@ -92,16 +92,12 @@ top level; both are read. `desktop` `everything` / `mentions` / `nothing` maps t
 level, anything else to the default; a conversation is muted when its entry says so or it
 is in `muted_channels`.
 
-`users.prefs.set` (form `name`, `value`, shape from the first captures) is a
-read-modify-write: Parla reads the current prefs, changes only that conversation's entry
-(`desktop` set to the level, or removed for the default; `muted`; `mobile` is left
-untouched) keeping
-every other key, writes `all_notifications_prefs`, and writes `muted_channels` when the
-mute changed. Two writes are not atomic: a failure after the first leaves the second
-undone and the domain refetches. Nothing is written unless `all_notifications_prefs` parsed as
-a JSON object and `muted_channels` is present (a null or garbled read is an error, not an
-empty start), and the provider runs one such write at a time. The `notify_prefs` capability
-stays off until a capture confirms this shape.
+Writes use `users.prefs.setNotifications` (captured, see channel-settings.md): one call
+sets a conversation's `desktop` level and `muted` flag. Its reply lists only conversations
+with overrides, so Parla does not emit it; the echoed `pref_change` refetches the full prefs.
+An entry's own `muted` flag wins over `muted_channels`, which these writes do not update. The provider runs one write at a time. The `notify_prefs`
+capability is on. Highlight keywords come from `global.global_keywords` and the
+`highlight_words` pref and are emitted as `NotifyKeywordsChanged` after each read.
 
 The `pref_change` frame (`name`, `value`) for `all_notifications_prefs` or
 `muted_channels` queues one coalesced `users.prefs.get` and a `NotifyPrefsChanged`
