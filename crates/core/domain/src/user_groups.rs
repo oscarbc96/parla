@@ -220,13 +220,13 @@ pub(crate) fn members_changed(
         }
         fx.push(Effect::Persist(PersistOp::UserGroupUpsert(g.clone())));
     }
-    if let Some(slot) = state.user_group_members.as_mut().filter(|m| &m.id == id) {
-        if let Some(list) = &mut slot.members {
-            list.retain(|u| !removed.contains(u));
-            for u in added {
-                if !list.contains(u) && list.len() < MAX_GROUP_MEMBERS {
-                    list.push(u.clone());
-                }
+    if let Some(slot) = state.user_group_members.as_mut().filter(|m| &m.id == id)
+        && let Some(list) = &mut slot.members
+    {
+        list.retain(|u| !removed.contains(u));
+        for u in added {
+            if !list.contains(u) && list.len() < MAX_GROUP_MEMBERS {
+                list.push(u.clone());
             }
         }
     }

@@ -232,3 +232,10 @@ fn frames_without_a_group_id_are_ignored() {
         assert!(slack::map_events_as(e, Some("U0000001")).is_empty(), "{f}");
     }
 }
+
+#[test]
+fn live_group_without_a_handle_is_ignored() {
+    let frame = r#"{"type":"subteam_updated","subteam":{"id":"S0000001","handle":"","name":"x","date_delete":0}}"#;
+    let ev = slack_realtime::event::parse_frame(frame).unwrap();
+    assert!(slack::map_events_as(ev, Some("U0000001")).is_empty());
+}

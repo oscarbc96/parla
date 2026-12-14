@@ -58,7 +58,7 @@ pub enum GroupBody {
 
 /// One member row, as drawn.
 #[derive(Clone, Debug)]
-pub struct MemberRow {
+pub struct GroupMemberRow {
     pub id: UserId,
     pub name: SharedString,
     pub initials: SharedString,
@@ -78,7 +78,7 @@ pub struct GroupModel {
     pub description: SharedString,
     /// "3 members".
     pub count: SharedString,
-    pub members: Arc<[MemberRow]>,
+    pub members: Arc<[GroupMemberRow]>,
 }
 
 /// The model of group `id` in `state`.
@@ -105,7 +105,7 @@ pub fn group_model(state: &WorkspaceState, id: &str, l: &Localizer) -> GroupMode
         Some(s) => match &s.members {
             None => (GroupBody::Loading, Vec::new()),
             Some(list) => {
-                let mut rows: Vec<(String, MemberRow)> = list
+                let mut rows: Vec<(String, GroupMemberRow)> = list
                     .iter()
                     .map(|u| {
                         let m = state.members.get(u);
@@ -113,7 +113,7 @@ pub fn group_model(state: &WorkspaceState, id: &str, l: &Localizer) -> GroupMode
                             .and_then(crate::sidebar::best_name)
                             .unwrap_or_else(|| u.0.clone());
                         let label = t!(l, "group-panel-member", name = &*name).into_owned();
-                        let row = MemberRow {
+                        let row = GroupMemberRow {
                             id: u.clone(),
                             initials: crate::badge::initials(&name).into(),
                             avatar: m

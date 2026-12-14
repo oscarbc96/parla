@@ -718,6 +718,8 @@ pub fn map_events_as(e: SlackEvent, me: Option<&str>) -> Vec<ProviderEvent> {
         SlackEvent::UserGroupUpserted { id, deleted: true, .. } => {
             vec![ProviderEvent::UserGroupRemoved(Arc::from(id.as_str()))]
         }
+        // A live group without a handle cannot be mentioned or shown.
+        SlackEvent::UserGroupUpserted { handle, .. } if handle.is_empty() => Vec::new(),
         SlackEvent::UserGroupUpserted {
             id,
             handle,
