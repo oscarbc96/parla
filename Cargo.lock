@@ -8787,6 +8787,7 @@ dependencies = [
  "lru",
  "minisign",
  "minisign-verify",
+ "objc2-foundation 0.3.2",
  "parla_client_plugin_api",
  "reqwest",
  "semver",
