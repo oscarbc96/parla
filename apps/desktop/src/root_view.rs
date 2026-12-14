@@ -3055,8 +3055,8 @@ impl RootView {
                     }
                     components::PeopleEvent::ViewGroup(id) => {
                         if let Some(s) = this.ready.as_ref().map(|r| r.session.clone()) {
+                            // The session's `ShowUserGroup` event opens the panel.
                             s.update(cx, |s, cx| s.show_user_group(id.clone(), cx));
-                            this.open_group_panel(id.clone(), window, cx);
                         }
                     }
                 },

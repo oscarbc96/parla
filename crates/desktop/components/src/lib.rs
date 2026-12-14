@@ -173,7 +173,7 @@ pub use emoji_picker::{
 pub use files::{FileNotice, StagedFile, StagedSnippet, StagedState};
 pub use files_tab::{FileOpen, FilesDone, FilesLoad, FilesSource, FilesTab};
 pub use group_panel::{
-    GroupBody, GroupMemberRow, GroupModel, GroupPanel, GroupPanelEvent, GroupSource,
+    GroupBody, GroupMemberRow, GroupModel, GroupPanel, GroupPanelEvent, GroupSource, group_model,
 };
 pub use header::{
     ConversationTab, HeaderAction, HeaderActions, HeaderInfo, HeaderTitlebar, NotifyMenuFn, PinsFn,

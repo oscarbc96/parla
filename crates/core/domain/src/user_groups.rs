@@ -230,6 +230,19 @@ pub(crate) fn members_changed(
             }
         }
     }
+    // A held list is exact: a replayed or duplicate event does not drift the count.
+    if let Some(n) = state
+        .user_group_members
+        .as_ref()
+        .filter(|m| &m.id == id)
+        .and_then(|m| m.members.as_ref())
+        .map(|l| u32::try_from(l.len()).unwrap_or(u32::MAX))
+        && let Some(g) = state.user_groups.get_mut(id)
+        && g.member_count != n
+    {
+        g.member_count = n;
+        fx.push(Effect::Persist(PersistOp::UserGroupUpsert(g.clone())));
+    }
     if state.user_groups.get(id).is_some_and(|g| g.is_member) != was_member {
         recount(state, fx);
     }

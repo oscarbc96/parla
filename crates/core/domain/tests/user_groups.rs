@@ -507,6 +507,16 @@ fn members_changed_adjusts_count_membership_and_slot() {
         .clone()
         .unwrap();
     assert_eq!(list, vec![uid("b"), uid("me"), uid("c")]);
+    // A replayed event leaves the held list, and so the count, as it was.
+    reduce(
+        &mut s,
+        Input::Provider(ProviderEvent::UserGroupMembersChanged {
+            id: "S1".into(),
+            added: vec![uid("me"), uid("c")],
+            removed: vec![uid("a")],
+        }),
+    );
+    assert_eq!(s.user_groups["S1"].member_count, 3);
     assert!(
         persisted(&fx)
             .iter()
