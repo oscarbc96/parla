@@ -600,8 +600,12 @@ async fn stopping_a_plugin_closes_its_panels_and_keeps_another_plugins(cx: &mut 
     let (popped_id, _panel, _) = pop_out(&view, cx);
     let docked_id = open_panel(cx);
     let other_id = open_panel_of("standup-notes", tree(), cx);
-    assert!(has_panel(&docked_id, cx) && has_panel(&other_id, cx));
+    // The other plugin's panel replaced the docked one: closed for good, and
+    // told `Closed` once (the way the user closing it is).
+    assert!(!has_panel(&docked_id, cx) && has_panel(&other_id, cx));
     assert!(popped(&popped_id, cx).is_some());
+    let replaced = events_of(&seen, &ViewEvent::Closed);
+    assert_eq!(replaced, 1);
 
     // The other plugin's panel is the one docked now; stopping the first
     // plugin closes its window and its (undocked) panel, not this one.
@@ -617,7 +621,11 @@ async fn stopping_a_plugin_closes_its_panels_and_keeps_another_plugins(cx: &mut 
         other_id
     );
     assert_eq!(cx.update(|_, cx| cx.windows().len()), 1);
-    assert_eq!(events_of(&seen, &ViewEvent::Closed), 0, "nobody is told");
+    assert_eq!(
+        events_of(&seen, &ViewEvent::Closed),
+        replaced,
+        "nobody is told of the stop"
+    );
 
     // A late update from the old instance does not bring the view back.
     let bridge = cx.update(|_, cx| cx.global::<UiBridge>().clone());
@@ -637,7 +645,7 @@ async fn stopping_a_plugin_closes_its_panels_and_keeps_another_plugins(cx: &mut 
     cx.run_until_parked();
     assert!(!has_panel(&other_id, cx));
     assert!(shown(&view, cx).is_none());
-    assert_eq!(events_of(&seen, &ViewEvent::Closed), 0);
+    assert_eq!(events_of(&seen, &ViewEvent::Closed), replaced);
 }
 
 /// A call of an instance made before the plugin stopped is refused on the UI
@@ -700,7 +708,11 @@ async fn editing_the_settings_file_to_disable_a_plugin_closes_its_panels(cx: &mu
     write(on.clone(), cx);
     let mine = open_panel(cx);
     let other = open_panel_of("standup-notes", tree(), cx);
-    assert!(has_panel(&mine, cx) && has_panel(&other, cx));
+    assert!(
+        !has_panel(&mine, cx),
+        "replaced by the other plugin's panel"
+    );
+    assert!(has_panel(&other, cx));
 
     write(
         serde_json::json!({ PLUGIN: { "enabled": false }, "standup-notes": { "enabled": true } }),
@@ -732,7 +744,8 @@ async fn a_reload_closes_the_plugins_panels(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert!(!has_panel(&mine, cx));
     assert!(has_panel(&other, cx));
-    assert_eq!(events_of(&seen, &ViewEvent::Closed), 0);
+    // Only the replacement told its plugin; the reload tells nobody.
+    assert_eq!(events_of(&seen, &ViewEvent::Closed), 1);
 }
 
 /// `ui.open-window` opens a window with the view's panel and nothing else:

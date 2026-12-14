@@ -41,7 +41,7 @@ struct Inner {
     shown: bool,
     /// A host overlay (a dialog, a menu, the switcher) is open.
     covered: bool,
-    /// The header's More menu is open.
+    /// A popover, menu or picker is open in the window (set at paint).
     menu_open: bool,
     /// The app is locked: its cover is up and nothing may float above it.
     locked: bool,
@@ -134,7 +134,7 @@ impl WebBody {
         }
     }
 
-    /// The header's More menu opened or closed.
+    /// A popover opened or closed in the window (paint sets it too).
     pub fn set_menu_open(&self, open: bool) {
         let mut inner = self.0.borrow_mut();
         if inner.menu_open != open {
@@ -232,6 +232,12 @@ impl WebBody {
                 None => inner.failed = true,
             }
         }
+        // Any popover, menu or picker open in this window floats above the
+        // page: the page hides while one is (the panel repaints when the
+        // count moves, see `PluginPanel::new`).
+        let popovers = crate::popover::OpenPopovers::any_in(id, cx);
+        let covered_changed = inner.menu_open != popovers;
+        inner.menu_open = popovers;
         let moved = inner.bounds != Some(bounds);
         inner.bounds = Some(bounds);
         if let Some(surface) = &inner.surface
@@ -239,6 +245,8 @@ impl WebBody {
         {
             surface.set_bounds(bounds);
             surface.set_visible(inner.visible());
+        } else if covered_changed {
+            inner.apply_visibility();
         }
     }
 }

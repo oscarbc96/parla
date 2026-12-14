@@ -987,11 +987,16 @@ impl RootView {
         let Some(ready) = self.ready.as_ref() else {
             return;
         };
+        // The aggregate pane takes the right column's place: no page shows.
         let shown = match &ready.right {
-            Some(RightPanel::Plugin(p)) => Some(p.panel.read(cx).view_id().clone()),
+            Some(RightPanel::Plugin(p)) if self.aggregate.is_none() => {
+                Some(p.panel.read(cx).view_id())
+            }
             _ => None,
         };
         let covered = covered
+            || self.tour.is_some()
+            || self.notice.is_some()
             || self.switcher.is_some()
             || self.status.is_some()
             || self.delete_confirm.is_some()
@@ -1000,12 +1005,10 @@ impl RootView {
             || self.menu.is_some()
             || self.command_palette.is_some()
             || self.shortcuts_sheet.is_some();
-        handle.0.read(cx).sync_web(
-            window.window_handle().window_id(),
-            shown.as_ref(),
-            covered,
-            cx,
-        );
+        handle
+            .0
+            .read(cx)
+            .sync_web(window.window_handle().window_id(), shown, covered, cx);
     }
 
     /// The panel of `view` has its window: the right column lets it go.

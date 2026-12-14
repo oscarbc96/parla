@@ -102,11 +102,6 @@ pub fn data_store(plugin: &str, owner: Option<&PluginOwner>, major: Option<u32>)
     }
 }
 
-/// The major version in `sw_vers -productVersion` output (`14.5`, `26.0.1`).
-pub fn parse_major(output: &str) -> Option<u32> {
-    output.trim().split('.').next()?.parse().ok()
-}
-
 /// What to do with a navigation request.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Route {
@@ -198,19 +193,15 @@ mod mac {
     use gpui::{Bounds, Pixels};
     use web_view::{ChildWebView, open_external};
 
-    use super::{
-        DataStore, NavPolicy, PluginOwner, Route, data_store, orphaned_stores, parse_major,
-    };
+    use super::{DataStore, NavPolicy, PluginOwner, Route, data_store, orphaned_stores};
 
-    /// The macOS major version, read once.
+    /// The macOS major version, read once from the process info.
     fn macos_major() -> Option<u32> {
         static MAJOR: OnceLock<Option<u32>> = OnceLock::new();
         *MAJOR.get_or_init(|| {
-            let out = std::process::Command::new("sw_vers")
-                .arg("-productVersion")
-                .output()
-                .ok()?;
-            parse_major(&String::from_utf8_lossy(&out.stdout))
+            use objc2_foundation::NSProcessInfo;
+            let v = NSProcessInfo::processInfo().operatingSystemVersion();
+            u32::try_from(v.majorVersion).ok()
         })
     }
 
@@ -413,14 +404,6 @@ mod tests {
         assert!(orphaned_stores(&[], &[a]).is_empty());
         // Nothing installed: every plugin store is an orphan.
         assert_eq!(orphaned_stores(&[a, foreign, c], &[]), vec![a, c]);
-    }
-
-    #[test]
-    fn the_macos_major_is_read_from_sw_vers_output() {
-        assert_eq!(parse_major("14.5\n"), Some(14));
-        assert_eq!(parse_major("26.0.1"), Some(26));
-        assert_eq!(parse_major(""), None);
-        assert_eq!(parse_major("x.1"), None);
     }
 
     #[test]

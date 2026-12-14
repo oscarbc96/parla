@@ -429,6 +429,12 @@ impl PluginPanel {
 
     /// Makes the body a web page (the header still comes from the tree).
     pub fn set_web(&mut self, web: Option<WebBody>, cx: &mut Context<Self>) {
+        // A popover, menu or picker opening or closing in the window shows or
+        // hides the page above it: repaint so the page learns at paint.
+        if web.is_some() && self.web.is_none() {
+            self._subs
+                .push(cx.observe_global::<crate::popover::OpenPopovers>(|_, cx| cx.notify()));
+        }
         self.web = web;
         cx.notify();
     }
@@ -504,9 +510,6 @@ impl Render for PluginPanel {
                     t!(l, "plugin-header-more").into_owned().into(),
                     &on_event,
                     self.menu_open,
-                    web.clone().map(|web| {
-                        Rc::new(move |open| web.set_menu_open(open)) as plugin_header::OnMenuOpen
-                    }),
                 )
             })
             .unwrap_or_default();

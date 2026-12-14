@@ -243,3 +243,74 @@ fn a_surface_that_cannot_be_made_is_not_retried_on_every_paint(cx: &mut TestAppC
     assert!(!body.has_surface());
     assert_eq!(log.borrow().made.len(), 1);
 }
+
+/// Any popover open in the window hides the page behind it, whatever view the
+/// popover is in, and the page comes back when it closes (Escape, a press
+/// outside or the trigger), with no callback from the popover's owner.
+struct WithPopover {
+    panel: Entity<PluginPanel>,
+}
+
+impl gpui::Render for WithPopover {
+    fn render(
+        &mut self,
+        _: &mut gpui::Window,
+        _: &mut gpui::Context<Self>,
+    ) -> impl gpui::IntoElement {
+        use gpui::{InteractiveElement as _, ParentElement as _, Styled as _};
+        gpui::div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .child(
+                components::popover::Popover::new("elsewhere")
+                    .trigger(
+                        gpui::div()
+                            .debug_selector(|| "elsewhere-trigger".into())
+                            .w(gpui::px(80.))
+                            .h(gpui::px(32.))
+                            .child("Open"),
+                    )
+                    .content(|_, _, _| gpui::div().w(gpui::px(60.)).h(gpui::px(40.)).child("Menu")),
+            )
+            .child(gpui::div().flex_1().child(self.panel.clone()))
+    }
+}
+
+#[gpui::test]
+fn any_open_popover_hides_the_page_and_closing_it_shows_it_again(cx: &mut TestAppContext) {
+    use gpui::Modifiers;
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+    });
+    let log = Rc::new(RefCell::new(Log::default()));
+    let body = WebBody::new("https://example.org/", factory(&log, true));
+    let (_, vcx) = cx.add_window_view({
+        let body = body.clone();
+        move |_, cx| {
+            let panel = cx.new(|cx| {
+                let mut p = PluginPanel::new("p:1".into(), "Board".into(), "Page".into(), cx);
+                p.set_web(Some(body), cx);
+                p
+            });
+            WithPopover { panel }
+        }
+    });
+    vcx.run_until_parked();
+    vcx.update(|window, cx| window.draw(cx).clear(cx));
+    assert!(body.is_visible(), "no popover open");
+
+    let trigger = vcx.debug_bounds("elsewhere-trigger").expect("drawn");
+    vcx.simulate_click(trigger.center(), Modifiers::none());
+    vcx.run_until_parked();
+    vcx.update(|window, cx| window.draw(cx).clear(cx));
+    vcx.run_until_parked();
+    assert!(!body.is_visible(), "a popover is open");
+
+    vcx.simulate_keystrokes("escape");
+    vcx.run_until_parked();
+    vcx.update(|window, cx| window.draw(cx).clear(cx));
+    vcx.run_until_parked();
+    assert!(body.is_visible(), "closed again");
+}

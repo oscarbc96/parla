@@ -38,6 +38,9 @@ minisign-verify.workspace = true
 dirs.workspace = true
 jiff.workspace = true
 
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSProcessInfo"] }
+
 [dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }
 domain = { path = "../../core/domain", features = ["test-support"] }
