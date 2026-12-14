@@ -121,6 +121,19 @@ plugin and permission shows until you dismiss it.
 A plugin that checks messages before they are sent never blocks you: one that
 does not answer quickly is skipped for that message.
 
+## When the plugin index blocks a plugin
+
+The signed plugin index can name a plugin, or one version of it, that must not
+run, for example because it leaks data. When Parla learns of that, it stops the
+plugin and turns it off, shows a notice ("GIPHY was turned off. Reason: it leaks keys")
+with **Learn more** when the index links an advisory, and the plugin's card
+shows the reason and the same link instead of the switch. A blocked plugin
+cannot be turned back on or updated in place. Parla keeps it blocked at every
+launch, from the saved index, and also when no signed index can be read; only a
+signed index that no longer lists the plugin lifts the block, and that takes
+effect at the next launch. Uninstall it, or install a version the index does not
+block.
+
 ## Remove
 
 **Uninstall** on the plugin's card removes its files, its settings, its saved

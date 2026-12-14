@@ -870,6 +870,39 @@ async fn quarantined_under_block_survives_restart() {
 }
 
 #[tokio::test]
+async fn enforce_blocklist_blocks_a_loaded_plugin_once() {
+    let rig = Rig::new();
+    let mut inst = rig.installer();
+    rig.install(&mut inst).await;
+    let now = Instant::now();
+    // Not listed: nothing happens.
+    assert!(inst.enforce_blocklist(now).await.newly.is_empty());
+    assert_eq!(inst.lifecycle(&id()).unwrap().state, PluginState::Installed);
+
+    let entry = BlockEntry {
+        reason: "bad".into(),
+        advisory: Some("https://example.com/a".into()),
+        malicious: false,
+    };
+    *rig.blocked.0.lock().unwrap() = Some(entry.clone());
+    let newly = inst.enforce_blocklist(now).await.newly;
+    assert_eq!(newly, vec![(id(), entry.clone())]);
+    let lc = inst.lifecycle(&id()).unwrap();
+    assert_eq!(lc.state, PluginState::Blocked);
+    assert_eq!(lc.block.as_ref(), Some(&entry));
+    assert_eq!(&*rig.store.plugins().await.unwrap()[0].state, "blocked");
+    assert_eq!(inst.blocks(), vec![(id(), entry)]);
+    assert_eq!(
+        inst.installed()
+            .contributions(ContributionKind::Command)
+            .count(),
+        0
+    );
+    // Again: already blocked, not reported twice.
+    assert!(inst.enforce_blocklist(now).await.newly.is_empty());
+}
+
+#[tokio::test]
 async fn load_blocks_a_newly_listed_plugin_and_honours_the_setting() {
     let rig = Rig::new();
     let mut inst = rig.installer();
@@ -879,13 +912,22 @@ async fn load_blocks_a_newly_listed_plugin_and_honours_the_setting() {
         advisory: Some("https://example.com/a".into()),
         malicious: true,
     };
-    *rig.blocked.0.lock().unwrap() = Some(entry);
+    *rig.blocked.0.lock().unwrap() = Some(entry.clone());
     let mut fresh = rig.installer();
     fresh
         .load(&Default::default(), Instant::now())
         .await
         .unwrap();
     assert_eq!(fresh.lifecycle(&id()).unwrap().state, PluginState::Blocked);
+    assert_eq!(fresh.take_newly_blocked(), vec![(id(), entry)]);
+    assert!(fresh.take_newly_blocked().is_empty());
+    // A second load reads the row as blocked already: nothing is new.
+    let mut again = rig.installer();
+    again
+        .load(&Default::default(), Instant::now())
+        .await
+        .unwrap();
+    assert!(again.take_newly_blocked().is_empty());
     assert_eq!(&*rig.store.plugins().await.unwrap()[0].state, "blocked");
     assert_eq!(
         fresh

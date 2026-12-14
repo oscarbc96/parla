@@ -258,6 +258,15 @@ plugin-denied-review = Revisa
 plugin-pin-dropped = { $name } { $pinned } ja no està disponible; s'ha instal·lat { $installed }.
 plugin-auto-updated = { $name } s'ha actualitzat a { $version }.
 plugin-update-needs-consent = { $name } { $version } demana permisos nous.
+plugin-blocked = { $name } s'ha desactivat. Motiu: { $reason }
+plugin-blocked-no-reason = { $name } s'ha desactivat perquè ja no es considera segur.
+plugin-blocked-malicious = { $name } s'ha desactivat perquè s'ha marcat com a maliciós.
+plugin-blocked-learn-more = Més informació
+plugin-blocked-card-title = { $name } s'ha desactivat
+plugin-blocked-card-no-reason = Ja no es considera segur.
+plugin-blocked-card-malicious = Marcat com a maliciós.
+plugin-blocked-card-advisory = Més informació
+plugin-blocked-card-advisory-label = Més informació sobre per què s'ha desactivat { $name }
 plugin-window-title = { $title } - { $plugin }
 
 # Plugin install dialog: one row per capability (client_plugin_host card rows)

@@ -1439,6 +1439,78 @@ fn a_stopped_plugin_card_offers_view_log_disable_and_restart(cx: &mut TestAppCon
     assert!(vcx.debug_bounds("settings-plugin-github-stopped").is_none());
 }
 
+/// A plugin the signed index turned off shows its blocked block on the card:
+/// the reason and the advisory link, with no switch to turn it back on.
+#[gpui::test]
+fn a_blocked_plugin_card_shows_the_reason_and_no_switch(cx: &mut TestAppContext) {
+    use parla::plugins::PluginBlock;
+    use parla::settings_window::PinnedPluginBlocks;
+
+    let (_dir, paths) = setup(cx);
+    std::fs::write(
+        &paths.settings,
+        serde_json::json!({ "plugins": { "github": { "enabled": true } } }).to_string(),
+    )
+    .unwrap();
+    empty_plugin_manager(cx, &paths);
+    cx.update(|cx| {
+        cx.global_mut::<SettingsStore>().reload();
+        cx.set_global(GithubExecState {
+            detected: Some(PathBuf::from("/usr/local/bin/gh")),
+            user_path: String::new(),
+            path_problem: None,
+            installed: true,
+            enabled: true,
+        });
+    });
+    let (_view, vcx) = open_on(cx, &paths, Page::Plugins);
+    draw(vcx);
+    assert!(vcx.debug_bounds("settings-plugin-github-enabled").is_some());
+    assert!(vcx.debug_bounds("settings-plugin-github-blocked").is_none());
+
+    vcx.update(|_, cx| {
+        cx.set_global(PinnedPluginBlocks(vec![(
+            "github".into(),
+            PluginBlock {
+                reason: "it leaks tokens".into(),
+                advisory: Some("https://example.org/advisory".into()),
+                malicious: false,
+            },
+        )]));
+        cx.refresh_windows();
+    });
+    draw(vcx);
+    assert!(vcx.debug_bounds("settings-plugin-github-blocked").is_some());
+    assert!(
+        vcx.debug_bounds("settings-plugin-github-blocked-advisory")
+            .is_some(),
+        "the advisory link is drawn"
+    );
+    assert!(
+        vcx.debug_bounds("settings-plugin-github-enabled").is_none(),
+        "no switch for a blocked plugin"
+    );
+
+    // Without an advisory the link goes; the block stays.
+    vcx.update(|_, cx| {
+        cx.set_global(PinnedPluginBlocks(vec![(
+            "github".into(),
+            PluginBlock {
+                reason: String::new(),
+                advisory: None,
+                malicious: true,
+            },
+        )]));
+        cx.refresh_windows();
+    });
+    draw(vcx);
+    assert!(vcx.debug_bounds("settings-plugin-github-blocked").is_some());
+    assert!(
+        vcx.debug_bounds("settings-plugin-github-blocked-advisory")
+            .is_none()
+    );
+}
+
 /// The Calls page has "Test sound" under the output device (board
 /// SettingsCalls).
 #[gpui::test]

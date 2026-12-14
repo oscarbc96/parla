@@ -258,6 +258,15 @@ plugin-denied-review = Review
 plugin-pin-dropped = { $name } { $pinned } is no longer available; installed { $installed }.
 plugin-auto-updated = { $name } updated to { $version }.
 plugin-update-needs-consent = { $name } { $version } asks for new permissions.
+plugin-blocked = { $name } was turned off. Reason: { $reason }
+plugin-blocked-no-reason = { $name } was turned off because it is no longer considered safe.
+plugin-blocked-malicious = { $name } was turned off because it was flagged as malicious.
+plugin-blocked-learn-more = Learn more
+plugin-blocked-card-title = { $name } was turned off
+plugin-blocked-card-no-reason = It is no longer considered safe.
+plugin-blocked-card-malicious = Flagged as malicious.
+plugin-blocked-card-advisory = Learn more
+plugin-blocked-card-advisory-label = Learn more about why { $name } was turned off
 plugin-window-title = { $title } - { $plugin }
 
 # Plugin install dialog: one row per capability (client_plugin_host card rows)
