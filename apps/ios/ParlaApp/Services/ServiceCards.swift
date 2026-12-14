@@ -25,9 +25,11 @@ struct ServiceSelection: Equatable {
     let available: [ServiceCard]
     let planned: [ServiceCard]
     private(set) var selectedID: String?
+    private let sections: SignInSections
 
     /// The core splits the services and names the default; this only maps them.
     init(sections: SignInSections) {
+        self.sections = sections
         available = sections.available.map(ServiceCard.init)
         planned = sections.planned.map(ServiceCard.init)
         selectedID = sections.defaultId
@@ -35,11 +37,9 @@ struct ServiceSelection: Equatable {
 
     var selected: ServiceCard? { available.first { $0.id == selectedID } }
 
-    /// Picks a service. A planned or unknown id changes nothing.
+    /// Picks a service. The core decides: a planned or unknown id changes nothing.
     mutating func select(_ id: String) {
-        if available.contains(where: { $0.id == id }) {
-            selectedID = id
-        }
+        selectedID = signInSelection(sections: sections, current: selectedID, picked: id)
     }
 
     func isSelected(_ card: ServiceCard) -> Bool { card.id == selectedID }
