@@ -40,6 +40,7 @@ gif-install-retry = Reintentar
 gif-install-hosts = Se comunica con: { $hosts }
 gif-install-verified = Se descarga de la versión de Parla y se verifica antes de instalarse.
 gif-install-failed = No se ha podido instalar { $title }. Comprueba la conexión e inténtalo de nuevo.
+gif-install-failed-index-expired = La lista de complementos está desactualizada, así que Parla no puede instalar complementos. Comprueba la conexión y la fecha y hora del dispositivo, e inténtalo de nuevo más tarde.
 gif-unavailable = Este proveedor de GIF no está disponible en esta versión.
 gif-my-gifs = Mis GIF
 gif-folder-title = Elige una carpeta para Mis GIF

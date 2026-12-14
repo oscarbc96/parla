@@ -70,6 +70,7 @@ mod plugins_blocklist;
 mod plugins_gifs;
 mod plugins_github;
 mod plugins_index;
+mod plugins_index_expiry;
 mod plugins_local;
 mod plugins_presend;
 mod plugins_versions;

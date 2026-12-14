@@ -322,7 +322,14 @@ impl SettingsView {
             .as_ref()
             .map(|b| (b.tab, b.category, b.error.clone(), b.index_loading))
             .unwrap_or_default();
-        let error = error.or_else(|| self.plugin_file_error());
+        // An expired signed index stops installs and updates; say so once
+        // at the top (checked now, no timer).
+        let expired = cx
+            .try_global::<PluginManager>()
+            .is_some_and(|m| m.index_expired());
+        let error = error
+            .or_else(|| self.plugin_file_error())
+            .or_else(|| expired.then(|| t!(l, "plugin-install-error-index-expired").into_owned()));
         let query = search.read(cx).text().to_string();
         let all = listings(&self.path, l, cx);
 

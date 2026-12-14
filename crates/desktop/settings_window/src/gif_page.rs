@@ -241,6 +241,7 @@ pub fn install_failure_text(
         }
         InstallFailure::NotInBuild => t!(l, "plugin-install-error-not-in-build"),
         InstallFailure::IndexUnavailable => t!(l, "plugin-install-error-index-unavailable"),
+        InstallFailure::IndexExpired => t!(l, "plugin-install-error-index-expired"),
         InstallFailure::Offline => t!(l, "plugin-install-error-offline"),
         InstallFailure::NotPublished => t!(l, "plugin-install-error-not-published"),
         InstallFailure::Download => t!(l, "plugin-install-error-download"),
@@ -1274,8 +1275,12 @@ impl SettingsView {
                 .text_color(tokens.text_subtle)
                 .child(t!(l, "settings-gif-version", version = v.to_string()).into_owned())
         });
+        // No Update chip while the signed index is expired: it would refuse.
+        let expired = cx
+            .try_global::<PluginManager>()
+            .is_some_and(|m| m.index_expired());
         let update = listing
-            .filter(|x| x.outdated())
+            .filter(|x| x.outdated() && !expired)
             .and_then(|x| x.latest.as_ref())
             .map(|latest| {
                 let selector = format!("{prefix}-{id}-update");

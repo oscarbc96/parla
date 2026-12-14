@@ -35,6 +35,7 @@ tempfile.workspace = true
 thiserror.workspace = true
 minisign-verify.workspace = true
 dirs.workspace = true
+jiff.workspace = true
 
 [dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }

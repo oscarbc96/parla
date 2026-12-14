@@ -131,6 +131,9 @@ pub struct ManagerConfig {
     loading_marker: Option<Arc<LoadingMarker>>,
     /// Multiplies every plugin deadline; 1 in the app.
     deadline_scale: u32,
+    /// What "now" is when the held index's `expires` is checked (tests set
+    /// it; the app reads the wall clock at the moment of the action).
+    clock: Arc<dyn Fn() -> jiff::Timestamp + Send + Sync>,
 }
 
 impl ManagerConfig {
@@ -162,7 +165,14 @@ impl ManagerConfig {
             confirmer: None,
             loading_marker: None,
             deadline_scale: 1,
+            clock: Arc::new(jiff::Timestamp::now),
         }
+    }
+
+    /// Tests only: the time the index's `expires` is compared with.
+    pub fn with_clock(mut self, clock: Arc<dyn Fn() -> jiff::Timestamp + Send + Sync>) -> Self {
+        self.clock = clock;
+        self
     }
 
     pub fn with_compiler_program(mut self, program: impl Into<PathBuf>) -> Self {
@@ -740,6 +750,9 @@ pub enum InstallFailure {
     /// The plugin index could not be loaded (offline, nothing cached, or
     /// refused), so whether a package exists is unknown.
     IndexUnavailable,
+    /// The signed plugin index held is past its `expires` and no fresh one
+    /// could be fetched: installs and updates wait for one.
+    IndexExpired,
     /// The download could not reach the server.
     Offline,
     /// The release has no such package (HTTP 404).
@@ -978,6 +991,10 @@ impl PluginManager {
     /// plugin's failure never stops the others; a failure leaves no notice,
     /// so the next launch tries again.
     async fn auto_update(&self, plugins: &PluginsSettings) {
+        if self.index_expired() {
+            app_core::log::info("plugin index: expired, no automatic updates");
+            return;
+        }
         for official in official::all() {
             if let Err(e) = self.auto_update_one(official.id, plugins).await {
                 app_core::log::warn(&format!("plugin {}: auto-update: {e}", official.id));
@@ -1320,7 +1337,10 @@ impl PluginManager {
     /// then [`Self::commit_install`] with the manifest's own capabilities.
     /// For a caller that cannot show the install dialog (the GIF picker).
     pub async fn install(&self, id: &str) -> Result<(), GifError> {
-        let gif_error = |e: InstallFailure| GifError::Failed(format!("{e:?}"));
+        let gif_error = |e: InstallFailure| match e {
+            InstallFailure::IndexExpired => GifError::IndexExpired,
+            e => GifError::Failed(format!("{e:?}")),
+        };
         let entry = self.entry_in_file(id);
         let package = self
             .prepare_pick(id, &entry, None, true)
@@ -1474,6 +1494,11 @@ impl PluginManager {
         if refresh {
             self.refresh_index().await;
         }
+        // Checked after the refresh: a fresh index clears it.
+        if self.index_expired() {
+            app_core::log::warn(&format!("plugin {id}: the plugin index has expired"));
+            return Err(InstallFailure::IndexExpired);
+        }
         let Some(package) = self.package_for(id, entry, version.as_ref(), follow_pin) else {
             if version.is_some() && !self.index_expected_but_missing() {
                 app_core::log::warn(&format!("plugin {id}: that version is not in the index"));
@@ -1591,6 +1616,12 @@ impl PluginManager {
         latest: bool,
         only_if: Option<&AutoUpdateGuard>,
     ) -> Result<bool, InstallFailure> {
+        // The dialog may have stayed open, or the download run long, past
+        // the index's expiry.
+        if self.index_expired() {
+            drop(staged);
+            return Err(InstallFailure::IndexExpired);
+        }
         let mut guard = self.state.installer.lock().await;
         let Some(installer) = guard.as_mut() else {
             return Err(InstallFailure::Failed);
@@ -2008,6 +2039,24 @@ impl PluginManager {
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
                 .is_none()
+    }
+
+    /// Whether the signed index held is past its `expires` now. Installs,
+    /// version picks and updates are refused meanwhile; installed plugins
+    /// keep running and the index's block list still applies. Read at the
+    /// moment of the action: no timer. A local (unsigned) index or none held
+    /// never expires.
+    pub fn index_expired(&self) -> bool {
+        let current = self
+            .state
+            .index
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        match current.as_deref() {
+            Some(CurrentIndex::Signed(index)) => index.expired_at((self.state.config.clock)()),
+            _ => false,
+        }
     }
 
     /// Fetches the signed plugin index once, verifies it and keeps it (in
