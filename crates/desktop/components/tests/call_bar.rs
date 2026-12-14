@@ -777,6 +777,38 @@ fn in_the_call_window_chat_opens_the_live_calls_conversation(cx: &mut TestAppCon
 }
 
 #[gpui::test]
+fn the_chat_control_shows_the_panel_state_and_repaints_only_on_change(cx: &mut TestAppContext) {
+    let mut m = model();
+    m.in_window = true;
+    m.show_window = false;
+    let (b, vcx) = bar(cx, m);
+    vcx.run_until_parked();
+    assert_eq!(b.read_with(vcx, |b, _| b.chat()), None, "no thread known");
+
+    // A known thread: the control is a toggle, closed at first.
+    b.update(vcx, |b, cx| b.set_chat(Some(false), cx));
+    vcx.run_until_parked();
+    assert_eq!(b.read_with(vcx, |b, _| b.chat()), Some(false));
+    let seen = recorder(&b, vcx);
+    click_on(vcx, "call-bar-chat");
+    assert_eq!(*seen.lock().unwrap(), [CallBarEvent::OpenChat]);
+
+    // Open: pressed. The same state again does not repaint the bar.
+    b.update(vcx, |b, cx| b.set_chat(Some(true), cx));
+    vcx.run_until_parked();
+    assert_eq!(b.read_with(vcx, |b, _| b.chat()), Some(true));
+    let before = b.read_with(vcx, |b, _| b.renders());
+    b.update(vcx, |b, cx| b.set_chat(Some(true), cx));
+    vcx.run_until_parked();
+    assert_eq!(b.read_with(vcx, |b, _| b.renders()), before);
+
+    // The thread goes away: back to opening the conversation.
+    b.update(vcx, |b, cx| b.set_chat(None, cx));
+    vcx.run_until_parked();
+    assert_eq!(b.read_with(vcx, |b, _| b.chat()), None);
+}
+
+#[gpui::test]
 fn the_call_window_row_hints_the_bound_shortcuts(cx: &mut TestAppContext) {
     let mut m = model();
     m.in_window = true;
@@ -918,6 +950,7 @@ fn header(cx: &mut TestAppContext, live: bool, in_call: bool) -> Entity<Src> {
                 created_by: None,
                 is_dm: false,
                 webinar: None,
+                thread: None,
             },
         );
     }

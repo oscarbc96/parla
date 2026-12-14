@@ -14,19 +14,72 @@
 //!
 //! Board LiveCall adds: how many people are in the call at the right of the top
 //! strip, a mute badge on the tile of anyone the call reports muted, Chat in
-//! the control row (it opens the live_call's conversation in the main window)
-//! and the bound call shortcuts at the row's right. Only what the call
-//! reports is shown: it reports no recording, raised hands or reactions.
+//! the control row and the bound call shortcuts at the row's right. Chat shows
+//! or hides a panel at the right of the stage with the call's thread (read and
+//! reply without leaving the call; its Close hides it, its pop-out opens the
+//! thread in a window of its own); in a window narrower than
+//! `LAYOUT_CALL_WINDOW_WIDTH` the panel takes the stage's whole width. A call
+//! with no known thread has no panel: Chat opens the live_call's conversation
+//! in the main window. Only what the call reports is shown: it reports no
+//! recording, raised hands or reactions.
 
-use components::{CallBar, CallBarEvent, CallShortcut, CallShortcutKind, SharePickerModel};
+use calls::CallKey;
+use components::{
+    CallBar, CallBarEvent, CallShortcut, CallShortcutKind, SharePickerModel, ThreadPanel,
+    ThreadPanelEvent,
+};
+use domain::MessageId;
 use gpui::{
     App, AppContext as _, Context, Entity, FocusHandle, IntoElement, Render, SharedString,
     Subscription, Window, div, prelude::*,
 };
+use settings::WorkspaceKey;
 use themes::{ActiveTheme, metrics};
 
 use crate::call_manager::{CallManager, CallManagerHandle};
 use crate::call_video::CallVideoView;
+use crate::notifications::Notifications;
+use crate::session::WorkspaceSession;
+use crate::window_state::PopOutTarget;
+
+/// The thread of the running call's message, where the session knows one.
+#[derive(Clone)]
+struct CallThread {
+    session: Entity<WorkspaceSession>,
+    workspace: WorkspaceKey,
+    root: MessageId,
+}
+
+/// The open chat panel and what releases it.
+struct ChatPanel {
+    panel: Entity<ThreadPanel<WorkspaceSession>>,
+    thread: CallThread,
+    _sub: Subscription,
+}
+
+/// The call's thread: the root its live call carries in the session's state.
+/// Read untracked by the caller's observer, so a session change repaints
+/// nothing here.
+fn call_thread(key: &CallKey, cx: &App) -> Option<CallThread> {
+    let session = cx
+        .try_global::<Notifications>()
+        .and_then(|n| n.session(&key.workspace))?;
+    let ts = session
+        .read(cx)
+        .state()
+        .live_calls
+        .get(&key.conversation)?
+        .thread
+        .clone()?;
+    Some(CallThread {
+        session,
+        workspace: key.workspace.clone(),
+        root: MessageId {
+            conversation: key.conversation.clone(),
+            ts,
+        },
+    })
+}
 
 pub struct CallWindow {
     video: Entity<CallVideoView>,
@@ -48,6 +101,11 @@ pub struct CallWindow {
     sharing: Option<SharedString>,
     /// The share is a region of a display: the pill offers Change region.
     sharing_region: bool,
+    /// The running call's thread, when the session knows one (Chat toggles the
+    /// panel; without it Chat opens the conversation in the main window).
+    thread: Option<CallThread>,
+    /// The chat panel, while it is open.
+    chat: Option<ChatPanel>,
     /// How many times the window has rendered (a test hook: a frame or a
     /// speaking update repaints the stage or the bar, not this shell).
     renders: usize,
@@ -61,9 +119,19 @@ impl CallWindow {
         let video = cx.new(CallVideoView::new_fill);
         let bar = cx.new(|cx| CallBar::new(empty_model(), cx));
         cx.new(|cx| {
-            let bar_sub = cx.subscribe(&bar, |_, _, e: &CallBarEvent, cx| {
+            let bar_sub = cx.subscribe(&bar, |this: &mut Self, _, e: &CallBarEvent, cx| {
+                if matches!(e, CallBarEvent::OpenChat) && this.toggle_chat(cx) {
+                    return;
+                }
                 CallManager::bar_event(e.clone(), cx);
             });
+            // The window going away releases the thread the panel holds open.
+            cx.on_release(|this: &mut Self, cx: &mut App| {
+                if let Some(c) = this.chat.take() {
+                    release_thread(&c.thread, cx);
+                }
+            })
+            .detach();
             let manager = cx
                 .try_global::<CallManagerHandle>()
                 .map(|h| h.0.clone())
@@ -80,6 +148,8 @@ impl CallWindow {
                 people: 0,
                 sharing: None,
                 sharing_region: false,
+                thread: None,
+                chat: None,
                 renders: 0,
                 _bar: bar_sub,
                 _manager: manager,
@@ -97,6 +167,92 @@ impl CallWindow {
         self.renders
     }
 
+    /// The chat panel, while it is open (tests).
+    pub fn chat_panel(&self) -> Option<Entity<ThreadPanel<WorkspaceSession>>> {
+        self.chat.as_ref().map(|c| c.panel.clone())
+    }
+
+    /// Chat: toggles the panel when the call has a known thread; `false` when
+    /// it has none (the caller falls back to the main window).
+    fn toggle_chat(&mut self, cx: &mut Context<Self>) -> bool {
+        // The session may have learnt the thread since the last sync.
+        if self.thread.is_none() {
+            let key = cx
+                .try_global::<CallManagerHandle>()
+                .map(|h| h.0.clone())
+                .and_then(|h| h.read(cx).call_key(cx));
+            self.thread = key.and_then(|k| call_thread(&k, cx));
+        }
+        let Some(thread) = self.thread.clone() else {
+            return false;
+        };
+        if self.chat.is_some() {
+            self.close_chat(cx);
+        } else {
+            self.open_chat(thread, cx);
+        }
+        true
+    }
+
+    fn open_chat(&mut self, thread: CallThread, cx: &mut Context<Self>) {
+        let clock = cx
+            .global::<settings::SettingsStore>()
+            .current()
+            .messages
+            .clock;
+        let (session, root) = (thread.session.clone(), thread.root.clone());
+        let panel = cx.new(|cx| ThreadPanel::new(session.clone(), root.clone(), clock, cx));
+        let composer = panel.read(cx).composer().clone();
+        crate::root_view::restore_draft_for(
+            &thread.session,
+            &composer,
+            &crate::root_view::thread_key(&thread.root),
+            cx,
+        );
+        let sub = cx.subscribe(
+            &panel,
+            |this: &mut Self, _, ev: &ThreadPanelEvent, cx| match ev {
+                ThreadPanelEvent::Close(_) => this.close_chat(cx),
+                ThreadPanelEvent::PopOut(root) => {
+                    if let Some(t) = &this.thread {
+                        crate::popout::open(
+                            PopOutTarget::thread(
+                                t.workspace.clone(),
+                                root.conversation.clone(),
+                                root.ts.clone(),
+                            ),
+                            cx,
+                        );
+                    }
+                    // One composer per thread: the pop-out takes it over.
+                    this.close_chat(cx);
+                }
+            },
+        );
+        self.chat = Some(ChatPanel {
+            panel,
+            thread,
+            _sub: sub,
+        });
+        self.push_chat(cx);
+        cx.notify();
+    }
+
+    /// Hides the panel and lets the session drop the thread it held open.
+    fn close_chat(&mut self, cx: &mut Context<Self>) {
+        if let Some(c) = self.chat.take() {
+            release_thread(&c.thread, cx);
+            self.push_chat(cx);
+            cx.notify();
+        }
+    }
+
+    /// The bar's Chat control follows what is known and open.
+    fn push_chat(&self, cx: &mut Context<Self>) {
+        let state = self.thread.as_ref().map(|_| self.chat.is_some());
+        self.bar.update(cx, |b, cx| b.set_chat(state, cx));
+    }
+
     /// The call changed: the bar takes the new model, and the window repaints
     /// only when its own content changed (the stage is an entity of its own and
     /// repaints itself as frames arrive).
@@ -109,6 +265,8 @@ impl CallWindow {
             return;
         };
         let m = handle.read(cx);
+        let key = m.call_key(cx);
+        let thread = key.and_then(|k| call_thread(&k, cx));
         let empty = m.video_stage_empty();
         let mut changed = empty != self.empty || m.keep_on_top() != self.keep_on_top;
         self.empty = empty;
@@ -147,10 +305,26 @@ impl CallWindow {
                 b.set_shortcuts(shortcuts, cx);
             });
         }
+        // The call's thread: a panel open on another thread (or on none) goes.
+        let root = thread.as_ref().map(|t| &t.root);
+        if let Some(c) = self.chat.take_if(|c| root != Some(&c.thread.root)) {
+            release_thread(&c.thread, cx);
+            changed = true;
+        }
+        if thread.as_ref().map(|t| &t.root) != self.thread.as_ref().map(|t| &t.root) {
+            self.thread = thread;
+        }
+        self.push_chat(cx);
         if changed {
             cx.notify();
         }
     }
+}
+
+/// Lets the session drop the thread the panel held open.
+fn release_thread(t: &CallThread, cx: &mut App) {
+    let root = t.root.clone();
+    t.session.update(cx, |s, cx| s.close_thread(root, cx));
 }
 
 /// The call shortcuts the keymap binds now, for the control row's hint: the
@@ -221,6 +395,30 @@ impl Render for CallWindow {
                 )
             })
             .children((!empty).then(|| self.video.clone()));
+        // The chat panel sits at the right of the stage; in a narrow window it
+        // takes the stage's whole width instead.
+        let wide = components::call_window_wide(window);
+        let chat = self.chat.as_ref().map(|c| {
+            div()
+                .debug_selector(|| "call-window-chat".to_string())
+                .flex_none()
+                .min_w_0()
+                .h_full()
+                .when(wide, |d| d.w(metrics::LAYOUT_DETAIL_PANEL))
+                .when(!wide, |d| d.flex_1())
+                .bg(colors.panel_background)
+                .border_l_1()
+                .border_color(colors.border)
+                .child(c.panel.clone())
+        });
+        let stage_shown = wide || chat.is_none();
+        let stage = div()
+            .flex()
+            .flex_row()
+            .flex_1()
+            .min_h_0()
+            .when(stage_shown, |d| d.child(area.min_w_0()))
+            .children(chat);
         // On macOS the top strip is the window's titlebar: it shows the call's
         // title and drags the window. Elsewhere the native titlebar stays.
         let strip = cfg!(target_os = "macos").then(|| {
@@ -284,7 +482,7 @@ impl Render for CallWindow {
             .size_full()
             .bg(colors.background)
             .text_color(colors.text)
-            .child(area)
+            .child(stage)
             .child(self.bar.clone())
             .children(pill)
             .children(picker);

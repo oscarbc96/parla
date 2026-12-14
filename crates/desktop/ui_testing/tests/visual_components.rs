@@ -704,6 +704,15 @@ fn call_window_on_top() {
 }
 
 #[test]
+fn call_window_chat() {
+    run("call_window_chat", || StageOptions {
+        call_window: true,
+        call_chat: true,
+        ..Default::default()
+    });
+}
+
+#[test]
 fn call_share_picker() {
     run("call_share_picker", || StageOptions {
         call_window: true,

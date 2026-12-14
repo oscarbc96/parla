@@ -2044,20 +2044,25 @@ impl CallManager {
             .unwrap_or_default()
     }
 
-    /// The running call is the live_call of `c` in `ws` (the call bar shows it,
-    /// so the conversation offers no Start or Join).
-    /// The call in progress (joining or live), with the name of its
-    /// conversation; `None` when idle.
-    pub fn active(&self, cx: &App) -> Option<(CallKey, String)> {
-        let key = match &self.native {
-            Some(n) => n.key.clone(),
+    /// The workspace and conversation of the call in progress; `None` when idle.
+    pub fn call_key(&self, cx: &App) -> Option<CallKey> {
+        match &self.native {
+            Some(n) => Some(n.key.clone()),
             None => self.controller.as_ref().and_then(|ctl| {
                 let st = ctl.read(cx).state();
                 (st.phase != CallPhase::Idle)
                     .then(|| st.key.clone())
                     .flatten()
-            })?,
-        };
+            }),
+        }
+    }
+
+    /// The running call is the live_call of `c` in `ws` (the call bar shows it,
+    /// so the conversation offers no Start or Join).
+    /// The call in progress (joining or live), with the name of its
+    /// conversation; `None` when idle.
+    pub fn active(&self, cx: &App) -> Option<(CallKey, String)> {
+        let key = self.call_key(cx)?;
         let title = self.title(&key, cx);
         Some((key, title))
     }

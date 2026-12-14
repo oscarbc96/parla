@@ -206,6 +206,7 @@ pub fn live_call(c: &p::Call) -> domain::LiveCall {
         // The typed call keeps no kind: the caller adds it from the JSON
         // (`webinar::live_call_webinar`).
         webinar: None,
+        thread: c.message.map(ts_from_micros),
     }
 }
 
@@ -1227,6 +1228,19 @@ mod tests {
             "id": "k1", "conversation": "c1", "started": 5_000_000, "created_by": "u1",
             "participants": participants, "is_direct": true, "kind": "meeting"
         })
+    }
+
+    #[test]
+    fn a_calls_message_is_the_live_calls_thread() {
+        let mut v = call_json(&["u1"]);
+        let c: p::Call = serde_json::from_value(v.clone()).unwrap();
+        assert_eq!(live_call(&c).thread, None);
+        v["message"] = serde_json::json!(1_763_640_200_000_001u64);
+        let c: p::Call = serde_json::from_value(v).unwrap();
+        assert_eq!(
+            live_call(&c).thread.as_ref().map(|t| &*t.0),
+            Some("1763640200.000001")
+        );
     }
 
     #[test]

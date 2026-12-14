@@ -301,6 +301,7 @@ async fn a_live_call_update_draws_the_timeline(cx: &mut TestAppContext) {
         created_by: Some(uid("u2")),
         is_dm: false,
         webinar: None,
+        thread: None,
     };
     assert!(drawn_by(&r, cx, ProviderEvent::LiveCallUpdated(call)) > 0);
 }

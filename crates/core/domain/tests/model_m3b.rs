@@ -122,6 +122,7 @@ async fn fake_scripts_live_calls_and_pins_async() {
         created_by: Some(uid("U2")),
         is_dm: false,
         webinar: None,
+        thread: None,
     };
     p.set_live_calls(vec![h.clone()]);
     assert_eq!(p.live_calls().await.unwrap().len(), 1);

@@ -27,6 +27,8 @@ pub struct Room {
     pub huddle_link: Option<String>,
     /// The keys of the object form seen in captures (a plain list is accepted too).
     pub pending_invitees: Vec<String>,
+    /// The `ts` of the message the huddle's thread hangs from (empty on the wire = `None`).
+    pub thread_root_ts: Option<String>,
 }
 
 fn strings(v: Option<&Value>) -> Vec<String> {
@@ -75,6 +77,9 @@ impl Room {
                 .unwrap_or(false),
             huddle_link: str_of("huddle_link"),
             pending_invitees: keys_or_strings(o.get("pending_invitees")),
+            // An all-zero ts ("0000000000.000000") is Slack's "no thread".
+            thread_root_ts: str_of("thread_root_ts")
+                .filter(|t| t.chars().any(|c| c != '0' && c != '.')),
         })
     }
 
@@ -197,6 +202,7 @@ impl Room {
             has_ended: false,
             huddle_link: None,
             pending_invitees: keys_or_strings(o.get("pending_invitees")),
+            thread_root_ts: None,
         })
     }
 }
