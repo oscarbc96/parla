@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.0.13](https://github.com/oscarbc96/parla/compare/ios-v0.0.12...ios-v0.0.13) (2026-12-14)
+
+
+### Features
+
+* **ios:** pick up 5 changes from shared code ([122b538](https://github.com/oscarbc96/parla/commit/122b53876350e1b418ecb97f4058f9542a31daff))
+* **ios:** welcome and choose-service screens ([#606](https://github.com/oscarbc96/parla/issues/606)) ([e910342](https://github.com/oscarbc96/parla/commit/e910342f0057d727b15e7001bda2b0979360a02d))
+
 ## [0.0.12](https://github.com/oscarbc96/parla/compare/ios-v0.0.11...ios-v0.0.12) (2026-12-13)
 
 
