@@ -52,15 +52,15 @@ fn ready() -> Option<GroupMembers> {
     })
 }
 
-fn setup(
-    cx: &mut TestAppContext,
+fn setup<'a>(
+    cx: &'a mut TestAppContext,
     st: WorkspaceState,
     id: &str,
 ) -> (
     Entity<Src>,
     Entity<GroupPanel<Src>>,
     Rc<RefCell<Vec<GroupPanelEvent>>>,
-    &mut VisualTestContext,
+    &'a mut VisualTestContext,
 ) {
     cx.update(|cx| {
         themes::init_default(cx);
