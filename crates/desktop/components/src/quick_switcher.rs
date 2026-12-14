@@ -31,6 +31,9 @@ pub enum SwitchTarget {
     Thread(MessageId),
     /// A file opened lately in a viewer.
     File(FileId),
+    /// The "Message several people" action row of New message: it opens a
+    /// picker, not a conversation, so it is never a recent.
+    NewGroup,
 }
 
 /// What the switcher was opened for: the host builds the items to match, the
@@ -61,6 +64,8 @@ pub enum SwitchKind {
     Thread,
     /// A file opened lately.
     File,
+    /// The "Message several people" action row.
+    NewGroup,
 }
 
 /// The section a row is drawn under.
@@ -70,6 +75,8 @@ pub enum SwitchGroup {
     Channels,
     People,
     Recent,
+    /// Action rows (no heading), drawn before every section.
+    Actions,
 }
 
 impl SwitchGroup {
@@ -78,6 +85,15 @@ impl SwitchGroup {
             SwitchGroup::Channels => 0,
             SwitchGroup::People => 1,
             SwitchGroup::Recent => 2,
+            SwitchGroup::Actions => 3,
+        }
+    }
+
+    /// Where the section sits on screen: actions first, then by `index`.
+    fn order(self) -> usize {
+        match self {
+            SwitchGroup::Actions => 0,
+            other => other.index() + 1,
         }
     }
 }
@@ -200,6 +216,20 @@ fn file_kind_label(file: &FileRef, l: &Localizer) -> String {
     .into_owned()
 }
 
+/// The "Message several people..." row New message offers first.
+pub fn new_group_item(workspace: WorkspaceKey, label: String) -> SwitchItem {
+    let mut item = recent_item(
+        workspace,
+        SharedString::default(),
+        SwitchTarget::NewGroup,
+        label,
+        SwitchKind::NewGroup,
+        None,
+    );
+    item.group = SwitchGroup::Actions;
+    item
+}
+
 fn recent_item(
     workspace: WorkspaceKey,
     workspace_name: SharedString,
@@ -292,6 +322,9 @@ pub fn rank(items: &[SwitchItem], query: &str, recent: &[RecentKey]) -> Vec<usiz
 /// The section a row belongs to: anything opened lately (and every thread or
 /// file row) is a recent, the rest are split into channels and people.
 fn group_for(it: &SwitchItem, recent: &[RecentKey]) -> SwitchGroup {
+    if it.target == SwitchTarget::NewGroup {
+        return SwitchGroup::Actions;
+    }
     if recent
         .iter()
         .any(|(w, t)| *w == it.workspace && *t == it.target)
@@ -301,6 +334,7 @@ fn group_for(it: &SwitchItem, recent: &[RecentKey]) -> SwitchGroup {
     match it.kind {
         SwitchKind::Channel | SwitchKind::PrivateChannel => SwitchGroup::Channels,
         SwitchKind::Thread | SwitchKind::File => SwitchGroup::Recent,
+        SwitchKind::NewGroup => SwitchGroup::Actions,
         SwitchKind::Direct | SwitchKind::Group | SwitchKind::Person => SwitchGroup::People,
     }
 }
@@ -384,7 +418,7 @@ pub struct SwitchDelegate {
     recent: Vec<RecentKey>,
     matches: Vec<SwitchItem>,
     /// How many matches each section holds, in [`SwitchGroup`] order.
-    group_counts: [usize; 3],
+    group_counts: [usize; 4],
     chosen: Option<SwitchItem>,
     on_paste: Option<PasteHandler>,
     scope: SwitchScope,
@@ -401,7 +435,7 @@ impl SwitchDelegate {
             found: Vec::new(),
             recent,
             matches: Vec::new(),
-            group_counts: [0; 3],
+            group_counts: [0; 4],
             chosen: None,
             on_paste: None,
             scope: SwitchScope::All,
@@ -458,8 +492,8 @@ impl SwitchDelegate {
             it.highlights = highlight_ranges(query, it.label.as_ref());
         }
         // Group first, keeping the ranking inside each section.
-        matches.sort_by_key(|it| it.group.index());
-        self.group_counts = [0; 3];
+        matches.sort_by_key(|it| it.group.order());
+        self.group_counts = [0; 4];
         for it in &matches {
             self.group_counts[it.group.index()] += 1;
         }
@@ -490,7 +524,7 @@ impl SwitchDelegate {
                 .size(ICON_SIZE_MD)
                 .color(color)
                 .into_any_element(),
-            SwitchKind::Group => Icon::new(IconName::Users)
+            SwitchKind::Group | SwitchKind::NewGroup => Icon::new(IconName::Users)
                 .size(ICON_SIZE_MD)
                 .color(color)
                 .into_any_element(),
@@ -588,7 +622,7 @@ impl PickerDelegate for SwitchDelegate {
 
     fn render_group(&self, i: usize, cx: &mut App) -> Option<AnyElement> {
         let it = self.matches.get(i)?;
-        if i > 0 && self.matches[i - 1].group == it.group {
+        if it.group == SwitchGroup::Actions || (i > 0 && self.matches[i - 1].group == it.group) {
             return None;
         }
         let tokens = themes::parla_tokens(cx.theme());
@@ -596,6 +630,7 @@ impl PickerDelegate for SwitchDelegate {
             SwitchGroup::Channels => t!(cx, "switcher-group-channels"),
             SwitchGroup::People => t!(cx, "switcher-group-people"),
             SwitchGroup::Recent => t!(cx, "switcher-group-recent"),
+            SwitchGroup::Actions => return None,
         }
         .into_owned()
         .to_uppercase()

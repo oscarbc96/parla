@@ -156,7 +156,7 @@ scenarios = ["status_dialog", "profile_editor", "status_dialog_custom", "status_
 
 [[map]]
 glob = "crates/desktop/components/src/channel_admin.rs"
-scenarios = ["channel_create*", "channel_browser*", "channel_edit", "channel_invite", "channel_*_confirm", "workspace_remove_confirm", "delete_all_confirm", "channel_details_about_admin", "channel_details_settings_admin"]
+scenarios = ["channel_create*", "channel_browser*", "channel_edit", "channel_invite", "new_message_group", "group_add_people", "channel_*_confirm", "workspace_remove_confirm", "delete_all_confirm", "channel_details_about_admin", "channel_details_settings_admin"]
 
 [[map]]
 glob = "crates/desktop/components/src/{pins_popover,bookmarks_bar}.rs"

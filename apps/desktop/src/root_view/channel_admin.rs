@@ -64,6 +64,177 @@ fn is_channel(c: &Conversation) -> bool {
 }
 
 impl RootView {
+    /// The active session when its provider can start group messages.
+    fn group_session(&self, cx: &Context<Self>) -> Option<Entity<WorkspaceSession>> {
+        let s = self.ready.as_ref()?.session.clone();
+        s.read(cx).state().caps.group_direct.then_some(s)
+    }
+
+    /// New message, "Message several people": the people picker. One person
+    /// is a direct message, two or more start a group message.
+    pub fn message_several(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(session) = self.group_session(cx) else {
+            return;
+        };
+        let l = i18n::gpui::localizer(cx);
+        let people = crate::call_invite::invite_rows(session.read(cx).state(), |_| false);
+        let dialog = cx.new(|cx| {
+            InviteDialog::new(t!(l, "shell-group-title").into_owned(), people, cx)
+                .with_submit_label(t!(l, "shell-group-start").into_owned())
+        });
+        self.show_group_dialog(session, dialog, Vec::new(), window, cx);
+    }
+
+    /// Row menu "Add people...": picks who joins `c`'s people in a new group
+    /// message (the earlier messages stay in `c`).
+    pub fn add_to_conversation(
+        &mut self,
+        c: ConversationId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(session) = self.group_session(cx) else {
+            return;
+        };
+        let must_ask = {
+            let st = session.read(cx).state();
+            let Some(conv) = st.conversations.get(&c) else {
+                return;
+            };
+            // A group without a member list yet: ask the provider first.
+            conv.kind == ConversationKind::Group && conv.member_ids.is_empty()
+        };
+        if !must_ask {
+            let inside = {
+                let st = session.read(cx).state();
+                st.conversations
+                    .get(&c)
+                    .map(|conv| components::channel_details::conversation_people(st, conv).0)
+                    .unwrap_or_default()
+            };
+            self.show_add_to(session, inside, window, cx);
+            return;
+        }
+        let root = cx.entity().downgrade();
+        let handle = window.window_handle();
+        session.update(cx, |s, cx| {
+            s.conversation_members(c, cx, move |_, r, cx| {
+                let inside = r.unwrap_or_default();
+                cx.defer(move |cx| {
+                    handle
+                        .update(cx, |_, window, cx| {
+                            root.update(cx, |this, cx| {
+                                if let Some(session) = this.group_session(cx) {
+                                    this.show_add_to(session, inside, window, cx);
+                                }
+                            })
+                            .ok();
+                        })
+                        .ok();
+                });
+            })
+        });
+    }
+
+    fn show_add_to(
+        &mut self,
+        session: Entity<WorkspaceSession>,
+        inside: Vec<domain::UserId>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let l = i18n::gpui::localizer(cx);
+        let (people, keep) = {
+            let st = session.read(cx).state();
+            let keep: Vec<domain::UserId> = inside
+                .iter()
+                .filter(|u| Some(*u) != st.self_user.as_ref())
+                .cloned()
+                .collect();
+            (crate::call_invite::invite_rows(st, |u| inside.contains(u)), keep)
+        };
+        let dialog = cx.new(|cx| {
+            InviteDialog::new(t!(l, "shell-group-add-title").into_owned(), people, cx)
+                .with_note(t!(l, "shell-group-add-note").into_owned())
+                .with_submit_label(t!(l, "shell-group-start").into_owned())
+        });
+        self.show_group_dialog(session, dialog, keep, window, cx);
+    }
+
+    /// Hosts a people picker whose answer is a conversation with `keep` and
+    /// the picked people.
+    fn show_group_dialog(
+        &mut self,
+        session: Entity<WorkspaceSession>,
+        dialog: Entity<InviteDialog>,
+        keep: Vec<domain::UserId>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let target = session.clone();
+        let sub = cx.subscribe_in(
+            &dialog,
+            window,
+            move |this, _, ev: &InviteEvent, window, cx| {
+                if let InviteEvent::Invite(users) = ev {
+                    let mut all = keep.clone();
+                    for u in users {
+                        if !all.contains(u) {
+                            all.push(u.clone());
+                        }
+                    }
+                    this.start_conversation_with(&target, all, window, cx);
+                }
+                this.close_admin(window, cx);
+            },
+        );
+        self.show_admin(session, AdminDialog::Invite(dialog), sub, window, cx);
+    }
+
+    /// Opens the conversation with exactly `users` (the other people): the
+    /// direct message for one, a group message for more. The window waits
+    /// for the provider (`group_opened`, `group_failed`).
+    fn start_conversation_with(
+        &mut self,
+        session: &Entity<WorkspaceSession>,
+        users: Vec<domain::UserId>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match users.as_slice() {
+            [] => {}
+            [one] => {
+                let name = {
+                    let l = i18n::gpui::localizer(cx);
+                    components::user_name(session.read(cx).state().members.get(one), &l)
+                };
+                self.message_person(one.clone(), name, window, cx);
+            }
+            _ => {
+                self.notice = None;
+                self.pending_group = true;
+                session.update(cx, |s, cx| s.open_group_now(users, cx));
+            }
+        }
+    }
+
+    /// The group message asked for is open: its composer gets the keyboard.
+    pub(super) fn group_opened(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if std::mem::take(&mut self.pending_group) {
+            cx.defer_in(window, |this, window, cx| this.focus_composer(window, cx));
+        }
+    }
+
+    /// The group message could not be opened: say so.
+    pub(super) fn group_failed(&mut self, why: &str, cx: &mut Context<Self>) {
+        if !std::mem::take(&mut self.pending_group) {
+            return;
+        }
+        let l = i18n::gpui::localizer(cx);
+        self.notice = Some(t!(l, "shell-group-failed", reason = why.to_string()).into_owned());
+        cx.notify();
+    }
+
     /// The active session when its provider has channel admin.
     fn admin_session(&self, cx: &Context<Self>) -> Option<Entity<WorkspaceSession>> {
         let s = self.ready.as_ref()?.session.clone();

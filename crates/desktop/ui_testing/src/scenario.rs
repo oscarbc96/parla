@@ -294,6 +294,10 @@ pub enum AdminStage {
         title: &'static str,
         people: Vec<components::InviteRow>,
         picked: Vec<usize>,
+        /// A line under the title.
+        note: Option<&'static str>,
+        /// The confirm button's text, instead of the channel invite one.
+        submit: Option<&'static str>,
     },
     /// The leave or archive confirm.
     Confirm {
@@ -5432,6 +5436,37 @@ fn invite_stage() -> AdminStage {
             row("u6", "Chen Wei", ""),
         ],
         picked: vec![1],
+        note: None,
+        submit: None,
+    }
+}
+
+/// The row menu's "Add people...": a note says what it does.
+fn group_add_stage() -> AdminStage {
+    let AdminStage::Invite { people, .. } = invite_stage() else {
+        unreachable!("invite_stage is an invite")
+    };
+    AdminStage::Invite {
+        title: "Add people to this conversation",
+        people,
+        picked: vec![1],
+        note: Some("This starts a new group message. Earlier messages stay here."),
+        submit: Some("Start"),
+    }
+}
+
+/// New message, "Message several people": the same picker, started from
+/// the New message action.
+fn new_message_stage() -> AdminStage {
+    let AdminStage::Invite { people, .. } = invite_stage() else {
+        unreachable!("invite_stage is an invite")
+    };
+    AdminStage::Invite {
+        title: "New message",
+        people,
+        picked: vec![0, 2],
+        note: None,
+        submit: Some("Start"),
     }
 }
 
@@ -7233,6 +7268,8 @@ pub fn all() -> Vec<Scenario> {
             },
         ),
         channel_admin("channel_invite", invite_stage()),
+        channel_admin("new_message_group", new_message_stage()),
+        channel_admin("group_add_people", group_add_stage()),
         channel_admin(
             "channel_leave_confirm",
             AdminStage::Confirm {

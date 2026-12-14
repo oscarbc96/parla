@@ -693,6 +693,8 @@ pub struct RootView {
     /// New message picked a person without a direct message: waiting for the
     /// provider to open one (workspace, person, name for a failure notice).
     pending_dm: Option<(WorkspaceKey, domain::UserId, String)>,
+    /// A group message was asked for and the provider has not answered.
+    pending_group: bool,
     /// The account being shown (or being signed in again).
     account: Option<WorkspaceKey>,
     /// Sign-in shown in the main window: only when there is no account yet.
@@ -860,6 +862,7 @@ impl RootView {
             registry: registry.clone(),
             notice: None,
             pending_dm: None,
+            pending_group: false,
             account: None,
             sign_in: None,
             sign_in_window: None,
@@ -2380,6 +2383,8 @@ impl RootView {
                 SessionEvent::DraftChanged(late) => this.apply_remote_draft_change(late, cx),
                 SessionEvent::DirectOpened(u) => this.direct_opened(u, window, cx),
                 SessionEvent::DirectFailed(u, why) => this.direct_failed(u, why, cx),
+                SessionEvent::GroupOpened(_) => this.group_opened(window, cx),
+                SessionEvent::GroupFailed(why) => this.group_failed(why, cx),
                 SessionEvent::ShowProfile => this.open_profile_panel(window, cx),
                 SessionEvent::ShowUserGroup(id) => this.open_group_panel(id.clone(), window, cx),
                 SessionEvent::AdminFinished { call, result } => {
@@ -6024,6 +6029,55 @@ impl RootView {
                 .danger(),
             ]);
         }
+        // Direct and group messages: start a group with more people, or hide it.
+        let (can_group, can_close) = {
+            let st = session.read(cx).state();
+            let kind = st.conversations.get(&c).map(|conv| {
+                let own = conv.kind == domain::ConversationKind::Direct
+                    && conv.peer.is_some()
+                    && conv.peer == st.self_user;
+                (
+                    matches!(
+                        conv.kind,
+                        domain::ConversationKind::Direct | domain::ConversationKind::Group
+                    ),
+                    own,
+                )
+            });
+            match kind {
+                Some((true, own)) => (st.caps.group_direct && !own, st.caps.close_direct),
+                _ => (false, false),
+            }
+        };
+        if can_group {
+            let (root, c_add) = (cx.entity().downgrade(), c.clone());
+            extra.push(
+                components::MenuExtra::new(
+                    t!(l, "menu-add-people").into_owned(),
+                    std::rc::Rc::new(move |window, cx| {
+                        root.update(cx, |this, cx| {
+                            this.add_to_conversation(c_add.clone(), window, cx)
+                        })
+                        .ok();
+                    }),
+                )
+                .icon(components::IconName::Users)
+                .after_notifications(),
+            );
+        }
+        if can_close {
+            let (s_close, c_close) = (session.clone(), c.clone());
+            extra.push(
+                components::MenuExtra::new(
+                    t!(l, "menu-close-conversation").into_owned(),
+                    std::rc::Rc::new(move |_, cx| {
+                        s_close.update(cx, |s, cx| s.close_conversation_now(c_close.clone(), cx));
+                    }),
+                )
+                .icon(components::IconName::EyeOff)
+                .after_notifications(),
+            );
+        }
         self.open_menu(session, components::MenuKind::Row(c), extra, at, window, cx);
     }
 
@@ -6081,6 +6135,8 @@ impl RootView {
                 self.navigate_thread(item.workspace, root, None, window, cx)
             }
             SwitchTarget::File(_) => self.reopen_file(&item, window, cx),
+            // Only New message offers it, through `pick_scoped`.
+            SwitchTarget::NewGroup => {}
             SwitchTarget::Person(u) => {
                 // The DM, when there is one, else the profile.
                 let Some(session) = self.workspaces.read(cx).session(&item.workspace) else {
@@ -6131,6 +6187,10 @@ impl RootView {
         cx: &mut Context<Self>,
     ) {
         use components::SwitchScope;
+        if item.target == SwitchTarget::NewGroup {
+            self.message_several(window, cx);
+            return;
+        }
         if scope == SwitchScope::All {
             self.pick(item, window, cx);
             return;
@@ -6153,9 +6213,10 @@ impl RootView {
                 }
                 self.pick(item, window, cx);
             }
-            SwitchTarget::Conversation(_) | SwitchTarget::Thread(_) | SwitchTarget::File(_) => {
-                self.pick(item, window, cx)
-            }
+            SwitchTarget::Conversation(_)
+            | SwitchTarget::Thread(_)
+            | SwitchTarget::File(_)
+            | SwitchTarget::NewGroup => self.pick(item, window, cx),
         }
         // The composer of what opens gets the keyboard once it is on screen.
         cx.defer_in(window, |this, window, cx| this.focus_composer(window, cx));
@@ -6179,7 +6240,7 @@ impl RootView {
             return Vec::new();
         };
         let state = session.read(cx).state();
-        items
+        let mut items = items
             .into_iter()
             .filter(|i| i.workspace == active)
             .filter(|i| {
@@ -6191,9 +6252,10 @@ impl RootView {
                                 | domain::ConversationKind::PrivateChannel
                         )
                     }),
-                    SwitchTarget::Person(_) | SwitchTarget::Thread(_) | SwitchTarget::File(_) => {
-                        false
-                    }
+                    SwitchTarget::Person(_)
+                    | SwitchTarget::Thread(_)
+                    | SwitchTarget::File(_)
+                    | SwitchTarget::NewGroup => false,
                 };
                 match scope {
                     SwitchScope::Channels => channel,
@@ -6201,7 +6263,19 @@ impl RootView {
                     SwitchScope::All | SwitchScope::Compose => true,
                 }
             })
-            .collect()
+            .collect::<Vec<_>>();
+        // New message leads with the action to message several people.
+        if scope == SwitchScope::Compose && state.caps.group_direct {
+            let l = i18n::gpui::localizer(cx);
+            items.insert(
+                0,
+                components::quick_switcher::new_group_item(
+                    active,
+                    t!(l, "switcher-new-group").into_owned(),
+                ),
+            );
+        }
+        items
     }
 
     /// What was opened lately (conversations, threads, files), newest first.

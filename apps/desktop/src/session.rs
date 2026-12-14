@@ -2604,6 +2604,13 @@ impl WorkspaceSession {
         }
     }
 
+    /// Closes a direct or group conversation: hidden at once, shown again by
+    /// a new message; the provider is told. When it is the shown one, the
+    /// next sidebar row opens (`apply`).
+    pub fn close_conversation_now(&mut self, c: ConversationId, cx: &mut Context<Self>) {
+        self.apply(Input::CloseConversation(c), cx);
+    }
+
     /// `/msg`: goes to the conversation (the provider opens a direct message
     /// first when it is not known) and sends `text` there.
     fn message_to(
@@ -3128,6 +3135,18 @@ impl WorkspaceSession {
                 .iter()
                 .find(|c| self.selected.as_ref() == Some(c))
                 .cloned(),
+            // Closed here: it leaves the sidebar, so the shown one moves on.
+            Input::CloseConversation(c)
+                if self.state.caps.close_direct
+                    && self.state.conversations.get(c).is_some_and(|c| {
+                        matches!(
+                            c.kind,
+                            domain::ConversationKind::Direct | domain::ConversationKind::Group
+                        )
+                    }) =>
+            {
+                Some(c.clone())
+            }
             _ => None,
         }
         .filter(|c| self.selected.as_ref() == Some(c))

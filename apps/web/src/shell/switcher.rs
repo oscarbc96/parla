@@ -117,7 +117,7 @@ impl Shell {
                 true
             }
             SwitchTarget::Person(u) => s.open_direct(u, cx),
-            SwitchTarget::Thread(_) | SwitchTarget::File(_) => false,
+            SwitchTarget::Thread(_) | SwitchTarget::File(_) | SwitchTarget::NewGroup => false,
         });
     }
 

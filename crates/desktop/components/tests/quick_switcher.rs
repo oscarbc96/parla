@@ -568,3 +568,19 @@ fn highlighted_matches_are_styled_ranges_of_one_text(cx: &mut TestAppContext) {
         }
     });
 }
+
+#[gpui::test]
+fn the_new_group_action_leads(cx: &mut TestAppContext) {
+    let items = vec![
+        item("w1", "C1", "general", true),
+        person("w1", "u2", "Ada"),
+        components::quick_switcher::new_group_item(ws("w1"), "Message several people…".into()),
+    ];
+    let (picker, cx) =
+        cx.add_window_view(|_, cx| QuickSwitcher::new(SwitchDelegate::new(items, vec![]), cx));
+    cx.update(|_, cx| {
+        let d = picker.read(cx).delegate();
+        assert_eq!(d.matches()[0].target, SwitchTarget::NewGroup);
+        assert_eq!(d.matches()[0].group, SwitchGroup::Actions);
+    });
+}

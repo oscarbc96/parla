@@ -635,6 +635,8 @@ plain_tests!(
     channel_browser,
     channel_edit,
     channel_invite,
+    new_message_group,
+    group_add_people,
     channel_leave_confirm,
     channel_archive_confirm,
     workspace_remove_confirm,
