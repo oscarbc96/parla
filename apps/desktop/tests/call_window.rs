@@ -445,6 +445,8 @@ async fn tiles_past_the_grid_are_not_shown_and_visible_frames_reach_images(
     cx.run_until_parked();
 
     cx.update(CallManager::show_window);
+    // The grid, not the default Speaker view.
+    cx.update(CallManager::toggle_stage_layout);
     cx.run_until_parked();
     let frames = r.engine.frames();
     assert_eq!(
