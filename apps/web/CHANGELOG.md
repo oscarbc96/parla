@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.0.14](https://github.com/oscarbc96/parla/compare/web-v0.0.13...web-v0.0.14) (2026-12-14)
+
+
+### Features
+
+* **web:** send lists, underline and formatting as rich text ([#620](https://github.com/oscarbc96/parla/issues/620)) ([29232f5](https://github.com/oscarbc96/parla/commit/29232f53e3a31b0754af707a5281629c9ba2e645))
+* **web:** welcome and choose-service screens ([#606](https://github.com/oscarbc96/parla/issues/606)) ([639c741](https://github.com/oscarbc96/parla/commit/639c74107e6ea32c592b2564a06306a0085f6a02))
+
 ## [0.0.13](https://github.com/oscarbc96/parla/compare/web-v0.0.12...web-v0.0.13) (2026-12-14)
 
 
