@@ -54,8 +54,7 @@ use plugins::previews::LinkPreviews;
 use settings::{
     AccentPreset, AppIconStyle, Clock, Density, DesktopNotifications, DockIcon, InlineImages,
     LocaleSetting, QuietHours, ReduceMotion, SendKey, Settings, SettingsStore, SidebarSort,
-    ThemeMode,
-    UI_FONT_SIZE_RANGE, UpdateChannel, Weekday,
+    ThemeMode, UI_FONT_SIZE_RANGE, UpdateChannel, Weekday,
 };
 use themes::{ActiveTheme as _, Appearance, ThemeKind, ThemeRegistry, metrics};
 
