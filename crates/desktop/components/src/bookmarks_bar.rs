@@ -306,7 +306,15 @@ impl<S: CollectionsSource + 'static> Render for BookmarksBar<S> {
             .items_center()
             .gap(themes::metrics::SPACE_2)
             .on_key_down(cx.listener(Self::on_key_down));
-        for (ix, chip) in self.chips(cx).unwrap_or_default().into_iter().enumerate() {
+        // An open form takes the chips' place so its fields keep their width
+        // in the narrow tab row.
+        let form_open = self.adding || self.editing.is_some();
+        let chips = if form_open {
+            Vec::new()
+        } else {
+            self.chips(cx).unwrap_or_default()
+        };
+        for (ix, chip) in chips.into_iter().enumerate() {
             let (open_id, remove_id, edit_id) = (chip.id.clone(), chip.id.clone(), chip.id.clone());
             let group = SharedString::from(format!("bookmark-chip-{ix}"));
             let (edit_label, remove_label) = (
@@ -332,7 +340,7 @@ impl<S: CollectionsSource + 'static> Render for BookmarksBar<S> {
                     .flex()
                     .flex_none()
                     .items_center()
-                    .group(group)
+                    .group(group.clone())
                     .child(
                         link(
                             gpui::ElementId::Name(format!("bookmark-{ix}").into()),
@@ -353,7 +361,9 @@ impl<S: CollectionsSource + 'static> Render for BookmarksBar<S> {
                             .h_full()
                             .flex()
                             .items_center()
-                            .bg(colors.surface_background)
+                            // Backed only while revealed, so the idle chip
+                            // title stays fully visible.
+                            .group_hover(group, |s| s.bg(colors.surface_background))
                             .child(
                                 reveal.clone()(crate::controls::icon_button_sized(
                                     ("bookmark-edit", ix),
@@ -398,11 +408,13 @@ impl<S: CollectionsSource + 'static> Render for BookmarksBar<S> {
             row = row
                 .child(
                     div()
+                        .flex_none()
                         .w(themes::metrics::LAYOUT_FIELD_XS)
                         .child(self.title.clone()),
                 )
                 .child(
                     div()
+                        .flex_none()
                         .w(themes::metrics::LAYOUT_FIELD_SM)
                         .child(self.link.clone()),
                 )

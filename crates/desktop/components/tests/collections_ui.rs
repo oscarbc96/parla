@@ -380,7 +380,7 @@ fn bookmarks_bar_edit_prefills_and_dispatches(cx: &mut TestAppContext) {
         Some(id.clone())
     );
     vcx.run_until_parked();
-    assert!(vcx.debug_bounds("bookmark-edit-0").is_some());
+    assert!(vcx.debug_bounds("bookmarks-save").is_some());
 
     // Invalid input is refused and keeps the form open.
     assert!(!bar.update(vcx, |b, cx| b.edit(
@@ -453,6 +453,35 @@ fn bookmarks_bar_add_button_stays_inside_the_bar_with_three_chips(cx: &mut TestA
     // The per-chip buttons stay in the tree.
     assert!(vcx.debug_bounds("bookmark-edit-2").is_some());
     assert!(vcx.debug_bounds("bookmark-remove-2").is_some());
+}
+
+#[gpui::test]
+fn bookmarks_bar_open_form_hides_chips_so_the_fields_fit(cx: &mut TestAppContext) {
+    init(cx);
+    let s = src(cx, |s| {
+        s.bookmarks = Some(vec![
+            bookmark("B1", "Docs", "https://example.com/1"),
+            bookmark("B2", "Roadmap", "https://example.com/2"),
+        ]);
+    });
+    let (bar, vcx) = cx.add_window_view(move |_w, cx| BookmarksBar::new(s, cid("C1"), cx));
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("bookmark-0").is_some());
+    let id = BookmarkId(Arc::from("B2"));
+    assert!(bar.update(vcx, |b, cx| b.start_edit(id, cx)));
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("bookmark-0").is_none(),
+        "chips hide while editing"
+    );
+    assert!(vcx.debug_bounds("bookmarks-save").is_some());
+    bar.update(vcx, |b, cx| b.cancel(cx));
+    bar.update(vcx, |b, cx| b.toggle_add(cx));
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("bookmark-0").is_none(),
+        "chips hide while adding"
+    );
 }
 
 fn saved(ts: &str, at: i64, done: bool) -> SavedItem {
