@@ -1223,7 +1223,11 @@ fn direct_message_header_shows_the_peer(cx: &mut TestAppContext) {
     assert_eq!(*opened.borrow(), ["u:u2"]);
 }
 
-fn header_of(cx: &mut TestAppContext, s: Src, conversation: Conversation) -> &mut gpui::VisualTestContext {
+fn header_of(
+    cx: &mut TestAppContext,
+    s: Src,
+    conversation: Conversation,
+) -> &mut gpui::VisualTestContext {
     cx.update(|cx| {
         themes::init_default(cx);
         components::init(cx);
