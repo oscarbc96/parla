@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.0.13](https://github.com/oscarbc96/parla/compare/android-v0.0.12...android-v0.0.13) (2026-12-14)
+
+
+### Features
+
+* **android:** pin and unpin messages, with pins made elsewhere showing live ([#627](https://github.com/oscarbc96/parla/issues/627)) ([8ac5b94](https://github.com/oscarbc96/parla/commit/8ac5b94d1c24d876d711b34fc2198979a7763e20))
+* **android:** send /me as a me-message where the service has them ([#635](https://github.com/oscarbc96/parla/issues/635)) ([1171ed5](https://github.com/oscarbc96/parla/commit/1171ed53e9b63affc9d63be02c28cb24b5bbdc48))
+* **android:** show conversations starred in Slack, kept in sync live ([#649](https://github.com/oscarbc96/parla/issues/649)) ([4977374](https://github.com/oscarbc96/parla/commit/49773741ca7b76e33689a2e9e2dd93718827512a))
+
 ## [0.0.12](https://github.com/oscarbc96/parla/compare/android-v0.0.11...android-v0.0.12) (2026-12-14)
 
 
