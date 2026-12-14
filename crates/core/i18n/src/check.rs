@@ -65,14 +65,25 @@ type ForeignUse = (String, String);
 
 /// The namespace a crate declares with `i18n::namespace!("<ns>")`.
 fn namespace_of(crate_dir: &Path) -> Option<String> {
-    let re = Regex::new(r#"namespace!\(\s*"([^"]+)""#).expect("valid regex");
     let mut files = Vec::new();
     rs_files(&crate_dir.join("src"), &mut files);
     files.sort();
     files.iter().find_map(|f| {
         let text = std::fs::read_to_string(f).ok()?;
-        re.captures(&text).map(|c| c[1].to_string())
+        namespace_in(&text)
     })
+}
+
+/// The first `namespace!("<ns>")` call in `text`, ignoring comment lines (doc
+/// examples such as `/// i18n::namespace!("<ns>");`).
+fn namespace_in(text: &str) -> Option<String> {
+    let re = Regex::new(r#"namespace!\(\s*"([^"]+)""#).expect("valid regex");
+    let code = text
+        .lines()
+        .filter(|l| !l.trim_start().starts_with("//"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    re.captures(&code).map(|c| c[1].to_string())
 }
 
 /// Uses of a catalog namespace from other crates, by namespace: calls that name
@@ -498,5 +509,17 @@ fn rs_files(dir: &Path, out: &mut Vec<PathBuf>) {
         } else if p.extension().is_some_and(|x| x == "rs") {
             out.push(p);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::namespace_in;
+
+    #[test]
+    fn namespace_skips_comment_examples() {
+        let text =
+            "/// i18n::namespace!(\"<ns>\");\n// namespace!(\"other\")\nnamespace!(\"x\");\n";
+        assert_eq!(namespace_in(text).as_deref(), Some("x"));
     }
 }

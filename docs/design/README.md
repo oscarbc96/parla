@@ -12,6 +12,11 @@ reference and are not published; the tokens, the built-in themes, the
   is the **source of truth**. Primitives come from the Parla logo (navy
   `#211E4C`, amber `#FFA611`, orange `#FE6129`, coral `#FD3459`); semantic
   tokens per theme (`theme.light`, `theme.dark`) reference the primitives.
+  The `opacity` group holds the unitless dimming (`opacity.dimmed`, 0.5) for
+  disabled and not-yet-available controls. The `mobile` group holds sizes only
+  the native mobile apps use (`Npx` or a `{space.N}` alias); the desktop themes
+  and `tokens.css` ignore it, and `mise run mobile:tokens` (PR #603) turns it
+  into `mobile*` constants.
 - `tokens.css`: CSS variables from the tokens, for the site and for mockups.
   No generator exists: keep it in step by hand, in the same change as the tokens.
 

@@ -10,6 +10,9 @@ case "$profile" in
   *) dir=$profile ;;
 esac
 
+: "${IPHONEOS_DEPLOYMENT_TARGET:?set in mise.toml [env]}"
+export IPHONEOS_DEPLOYMENT_TARGET
+
 rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios
 
 # Bindings come from a host build: the metadata is identical on every slice,

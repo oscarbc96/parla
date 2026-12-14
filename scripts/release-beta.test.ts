@@ -459,7 +459,7 @@ describe("changed paths", () => {
       ["mise.toml#aqua:Kitware/CMake", ["desktop"]],
     ];
     for (const [f, want] of table) expect(cuts(f), f).toEqual(want);
-    for (const f of ["crates/core/domain/src/lib.rs", "apps/server/a.rs", "plugins/client/giphy/src/lib.rs", "apps/web/src/a.rs", "crates/server/base/src/a.rs"]) {
+    for (const f of ["crates/core/store/src/lib.rs", "apps/server/a.rs", "plugins/client/giphy/src/lib.rs", "apps/web/src/a.rs", "crates/server/base/src/a.rs"]) {
       expect(belongsTo(f, comp("android")), f).toBe(false);
       expect(belongsTo(f, comp("ios")), f).toBe(false);
     }

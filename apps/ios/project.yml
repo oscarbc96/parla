@@ -35,3 +35,25 @@ targets:
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         TARGETED_DEVICE_FAMILY: "1,2"
         CODE_SIGN_STYLE: Automatic
+  ParlaTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - ParlaTests
+    dependencies:
+      - target: Parla
+      - package: ParlaKit
+        product: ParlaKit
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_VERSION: "6.0"
+        CODE_SIGNING_ALLOWED: NO
+schemes:
+  Parla:
+    build:
+      targets:
+        Parla: all
+    test:
+      targets:
+        - ParlaTests

@@ -1,4 +1,6 @@
-use sign_in::{AddState, Capability, RefreshOutcome, SignInError, SignInInsets, SignInText};
+use sign_in::{
+    AddState, Capability, PLANNED_SERVICES, RefreshOutcome, SignInError, SignInInsets, SignInText,
+};
 
 #[test]
 fn plain_text_resolves_to_itself() {
@@ -118,5 +120,53 @@ mod host {
         let host = Host(NoWindow);
         let r = futures::executor::block_on(Fake.run("go", Vec::new(), tx, &host));
         assert!(matches!(r, Ok(SignInResult::Workspaces(v)) if v.is_empty()));
+    }
+}
+
+#[test]
+fn capability_labels_follow_the_language() {
+    let all = [
+        Capability::Messages,
+        Capability::Threads,
+        Capability::LiveCalls,
+        Capability::Calls,
+        Capability::Files,
+    ];
+    let labels = |code: &str| {
+        let l = i18n::Localizer::new(vec![code.parse().unwrap()], &[]).unwrap();
+        all.map(|c| c.label(&l))
+    };
+    assert_eq!(
+        labels("en"),
+        ["Messages", "Threads", "Live calls", "Calls", "Files"]
+    );
+    assert_eq!(labels("es")[0], "Mensajes");
+    assert_eq!(labels("ca")[0], "Missatges");
+}
+
+#[test]
+fn capability_ids_are_stable() {
+    assert_eq!(Capability::Messages.id(), "messages");
+    assert_eq!(Capability::LiveCalls.id(), "live-calls");
+}
+
+#[test]
+fn initials_take_two_letters() {
+    assert_eq!(sign_in::provider_initials("Example"), "Ex");
+    assert_eq!(sign_in::provider_initials("North Wind"), "NW");
+    assert_eq!(sign_in::provider_initials(""), "");
+}
+
+#[test]
+fn planned_services_have_unique_ids_and_english_descriptions() {
+    let l = i18n::Localizer::new(vec!["en".parse().unwrap()], &[]).unwrap();
+    let mut ids: Vec<_> = PLANNED_SERVICES.iter().map(|p| p.id).collect();
+    assert_eq!(ids.len(), 5);
+    ids.sort();
+    ids.dedup();
+    assert_eq!(ids.len(), PLANNED_SERVICES.len());
+    for p in PLANNED_SERVICES {
+        let d = p.description(&l);
+        assert!(!d.is_empty() && !d.contains(p.id), "{}: {d}", p.id);
     }
 }

@@ -1,8 +1,18 @@
-import SwiftUI
 import ParlaKit
+import SwiftUI
 
 @main
 struct ParlaApp: App {
+    init() {
+        // No separator line or shadow under the status bar on pushed screens.
+        let appearance = UINavigationBarAppearance()
+        appearance.configureWithTransparentBackground()
+        appearance.shadowColor = nil
+        UINavigationBar.appearance().standardAppearance = appearance
+        UINavigationBar.appearance().scrollEdgeAppearance = appearance
+        UINavigationBar.appearance().compactAppearance = appearance
+    }
+
     var body: some Scene {
         WindowGroup {
             RootView()
@@ -10,12 +20,22 @@ struct ParlaApp: App {
     }
 }
 
+/// Where the first-run flow can go from Welcome.
+private enum Route: Hashable {
+    case service
+    case signIn(String)
+}
+
 /// Shows the animated brand intro while the core starts, then fades into the
-/// first screen. The intro also covers the native launch screen, so the splash
-/// is the same mark in both light and dark.
+/// first-run flow: Welcome, Choose service, then sign-in (a placeholder until
+/// that screen lands). The intro also covers the native launch screen, so the
+/// splash is the same mark in both light and dark.
 struct RootView: View {
     @State private var showingSplash = true
-    @State private var status = "Starting Parla…"
+    @State private var core: ParlaCore?
+    @State private var sections: SignInSections?
+    @State private var failure: String?
+    @State private var path: [Route] = StartRoute.parse(ProcessInfo.processInfo.arguments) == .service ? [.service] : []
 
     var body: some View {
         ZStack {
@@ -23,18 +43,47 @@ struct RootView: View {
             if showingSplash {
                 SplashView()
                     .transition(.opacity)
+            } else if let core {
+                flow(core)
+                    .transition(.opacity)
             } else {
-                LaunchView(status: status)
+                LaunchFailureView(message: failure ?? "")
                     .transition(.opacity)
             }
         }
         .task { await start() }
     }
 
+    private func flow(_ core: ParlaCore) -> some View {
+        let strings = Strings(core: core)
+        let sections = sections ?? SignInSections(available: [], planned: [], defaultId: nil)
+        return NavigationStack(path: $path) {
+            WelcomeView(strings: strings, features: core.welcomeFeatures(platform: .ios)) { path.append(.service) }
+                .toolbar(.hidden, for: .navigationBar)
+                .toolbarBackground(.hidden, for: .navigationBar)
+                .navigationDestination(for: Route.self) { route in
+                    switch route {
+                    case .service:
+                        ServiceView(
+                            strings: strings,
+                            selection: ServiceSelection(sections: sections),
+                            onContinue: { path.append(.signIn($0.id)) }
+                        )
+                    case .signIn(let id):
+                        if let card = (sections.available + sections.planned).first(where: { $0.id == id }).map(ServiceCard.init) {
+                            SignInPlaceholderView(
+                                strings: strings, card: card
+                            )
+                        }
+                    }
+                }
+        }
+    }
+
     private func start() async {
-        let started = ContinuousClock.now
-        status = await Task.detached(priority: .userInitiated) {
-            do {
+        let launched = ContinuousClock.now
+        let result = await Task.detached(priority: .userInitiated) { () -> Result<(ParlaCore, SignInSections), Error> in
+            Result {
                 let support = FileManager.default.urls(
                     for: .applicationSupportDirectory,
                     in: .userDomainMask
@@ -42,14 +91,18 @@ struct RootView: View {
                 let core = try ParlaCore(
                     dataDir: support.appendingPathComponent("Parla", isDirectory: true).path
                 )
-                let info = core.info()
-                return "\(info.name) \(info.version) · \(core.ping())"
-            } catch {
-                return "Parla core failed: \(error)"
+                core.followSystemLanguage()
+                return (core, core.signInSections())
             }
         }.value
+        switch result {
+        case .success(let (opened, loaded)):
+            sections = loaded
+            core = opened
+        case .failure(let error): failure = "\(error)"
+        }
         let minimum = Duration.milliseconds(2200)
-        let elapsed = ContinuousClock.now - started
+        let elapsed = ContinuousClock.now - launched
         if elapsed < minimum {
             try? await Task.sleep(for: minimum - elapsed)
         }
@@ -59,14 +112,27 @@ struct RootView: View {
     }
 }
 
-/// Placeholder for the first native screen. It proves the Rust core is linked
-/// and callable from Swift; replace the body with the real views.
-struct LaunchView: View {
-    let status: String
+/// Shown only when the Rust core cannot open its data directory.
+struct LaunchFailureView: View {
+    let message: String
 
     var body: some View {
-        Text(status)
+        Text(message)
+            .parlaFont(ParlaTokens.fontSizeMd)
+            .foregroundStyle(ParlaTokens.textMuted)
             .multilineTextAlignment(.center)
-            .padding(24)
+            .padding(ParlaTokens.space8)
+    }
+}
+
+/// Keeps the interactive back swipe working when a stack's root hides its bar.
+extension UINavigationController: @retroactive UIGestureRecognizerDelegate {
+    override open func viewDidLoad() {
+        super.viewDidLoad()
+        interactivePopGestureRecognizer?.delegate = self
+    }
+
+    public func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        viewControllers.count > 1
     }
 }

@@ -30,6 +30,13 @@ name = "it"
 path = "tests/it.rs"
 
 [dependencies]
+i18n.path = "../../core/i18n"
+sign_in.path = "../../core/sign_in"
+# The registered providers, named only in src/providers.rs.
+native = { path = "../../providers/native/provider" }
+slack = { path = "../../providers/slack/provider" }
+slack_auth = { path = "../../providers/slack/auth" }
+tokio = { workspace = true, features = ["rt"] }
 settings = { path = "../../core/settings", default-features = false, features = ["fs"] }
 serde_json.workspace = true
 thiserror.workspace = true

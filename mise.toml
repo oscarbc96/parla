@@ -57,6 +57,11 @@ TURBO_TELEMETRY_DISABLED = "1"
 ANDROID_NDK_VERSION = "30.0.16248370"
 ANDROID_PLATFORM = "android-37.2"
 ANDROID_BUILD_TOOLS = "37.0.0"
+# iOS minimum for every Rust iOS build (rustc and the C deps such as aws-lc-sys
+# read it). Keep equal to deploymentTarget in apps/ios/project.yml and to
+# platforms in apps/ios/ParlaCore/Package.swift; a lower value links C objects
+# built for a newer iOS and fails on ___chkstk_darwin.
+IPHONEOS_DEPLOYMENT_TARGET = "16.0"
 # Opt-in compile cache: PARLA_SCCACHE=1 uses sccache when it is installed (scripts/sccache-env.sh).
 _.source = "scripts/sccache-env.sh"
 
