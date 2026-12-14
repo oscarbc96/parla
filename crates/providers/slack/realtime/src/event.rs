@@ -89,6 +89,32 @@ pub enum SlackEvent {
         file_id: String,
     },
     EmojiChanged,
+    /// `subteam_created` / `subteam_updated` (UNVERIFIED, synthetic): a user group
+    /// was created, renamed or deleted (`deleted`: `date_delete` is set). `users`
+    /// is `None` when the frame leaves the member ids out.
+    UserGroupUpserted {
+        id: String,
+        handle: String,
+        name: String,
+        description: String,
+        deleted: bool,
+        user_count: u32,
+        users: Option<Vec<String>>,
+        /// `subteam_created` (a new group) rather than an update.
+        created: bool,
+    },
+    /// `subteam_members_changed` (UNVERIFIED, synthetic).
+    UserGroupMembersChanged {
+        id: String,
+        added: Vec<String>,
+        removed: Vec<String>,
+    },
+    /// `subteam_self_added` / `subteam_self_removed` (UNVERIFIED, synthetic): the
+    /// signed-in user joined or left the group.
+    UserGroupSelf {
+        id: String,
+        joined: bool,
+    },
     /// A message was pinned (`pin_added`).
     PinAdded {
         channel: String,
@@ -239,6 +265,25 @@ fn str_of(v: &Value, kind: &str, name: &'static str) -> Result<String, FrameErro
         .and_then(Value::as_str)
         .map(str::to_string)
         .ok_or_else(field(kind, name))
+}
+
+/// A JSON array of strings (other entries dropped); `None` for anything else.
+fn strings_of(v: &Value) -> Option<Vec<String>> {
+    v.as_array().map(|a| {
+        a.iter()
+            .filter_map(Value::as_str)
+            .map(str::to_string)
+            .collect()
+    })
+}
+
+/// A number or numeric string, else 0.
+fn number_of(v: Option<&Value>) -> u64 {
+    v.and_then(|v| {
+        v.as_u64()
+            .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
+    })
+    .unwrap_or(0)
 }
 
 /// A channel given as `"C1"` or `{"id":"C1"}`.
@@ -404,6 +449,48 @@ pub fn parse_frame(text: &str) -> Result<SlackEvent, FrameError> {
             file_id: str_of(&v, kind, "file_id")?,
         },
         "emoji_changed" => SlackEvent::EmojiChanged,
+        "subteam_created" | "subteam_updated" => {
+            let g = v.get("subteam").ok_or_else(field(kind, "subteam"))?;
+            let text = |k: &str| {
+                g.get(k)
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string()
+            };
+            SlackEvent::UserGroupUpserted {
+                id: text("id"),
+                handle: text("handle"),
+                name: text("name"),
+                description: text("description"),
+                deleted: number_of(g.get("date_delete")) != 0,
+                user_count: u32::try_from(number_of(g.get("user_count"))).unwrap_or(u32::MAX),
+                users: g.get("users").and_then(strings_of),
+                created: kind == "subteam_created",
+            }
+        }
+        "subteam_members_changed" => SlackEvent::UserGroupMembersChanged {
+            id: v
+                .get("subteam_id")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string(),
+            added: v
+                .get("added_users")
+                .and_then(strings_of)
+                .unwrap_or_default(),
+            removed: v
+                .get("removed_users")
+                .and_then(strings_of)
+                .unwrap_or_default(),
+        },
+        "subteam_self_added" | "subteam_self_removed" => SlackEvent::UserGroupSelf {
+            id: v
+                .get("subteam_id")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string(),
+            joined: kind == "subteam_self_added",
+        },
         "pin_added" | "pin_removed" => match item_message(&v) {
             Some((channel, ts)) => {
                 if kind == "pin_added" {

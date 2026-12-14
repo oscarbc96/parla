@@ -714,6 +714,67 @@ pub fn map_events_as(e: SlackEvent, me: Option<&str>) -> Vec<ProviderEvent> {
         }
         SlackEvent::Huddle { event, .. } => crate::huddles::map_huddle(event, me),
         SlackEvent::EmojiChanged => vec![ProviderEvent::CustomEmojiChanged],
+        SlackEvent::UserGroupUpserted { id, .. } if id.is_empty() => Vec::new(),
+        SlackEvent::UserGroupUpserted { id, deleted: true, .. } => {
+            vec![ProviderEvent::UserGroupRemoved(Arc::from(id.as_str()))]
+        }
+        SlackEvent::UserGroupUpserted {
+            id,
+            handle,
+            name,
+            description,
+            user_count,
+            users,
+            created,
+            ..
+        } => {
+            // Without member ids an update cannot say whether the signed-in user
+            // is still in the group: the domain keeps what it holds.
+            let known = users.is_some() || created;
+            let users = users.unwrap_or_default();
+            let group = domain::UserGroup {
+                is_member: me.is_some_and(|m| users.iter().any(|u| u == m)),
+                member_count: user_count.max(u32::try_from(users.len()).unwrap_or(u32::MAX)),
+                id: Arc::from(id.as_str()),
+                handle: Arc::from(handle.as_str()),
+                name: Arc::from(name.as_str()),
+                description: Arc::from(description.as_str()),
+            };
+            vec![if known {
+                ProviderEvent::UserGroupChanged(group)
+            } else {
+                ProviderEvent::UserGroupDetailsChanged(group)
+            }]
+        }
+        SlackEvent::UserGroupMembersChanged { id, added, removed } => {
+            let ids = |l: Vec<String>| {
+                l.into_iter()
+                    .filter(|u| !u.is_empty())
+                    .map(|u| UserId(Arc::from(u.as_str())))
+                    .collect::<Vec<_>>()
+            };
+            if id.is_empty() {
+                Vec::new()
+            } else {
+                vec![ProviderEvent::UserGroupMembersChanged {
+                    id: Arc::from(id.as_str()),
+                    added: ids(added),
+                    removed: ids(removed),
+                }]
+            }
+        }
+        SlackEvent::UserGroupSelf { id, joined } => match me {
+            Some(me) if !id.is_empty() => {
+                let me = vec![UserId(Arc::from(me))];
+                let none = Vec::new();
+                vec![ProviderEvent::UserGroupMembersChanged {
+                    id: Arc::from(id.as_str()),
+                    added: if joined { me.clone() } else { none.clone() },
+                    removed: if joined { none } else { me },
+                }]
+            }
+            _ => Vec::new(),
+        },
         SlackEvent::TeamRename { name } => vec![ProviderEvent::WorkspaceRenamed {
             name: Arc::from(name.as_str()),
         }],

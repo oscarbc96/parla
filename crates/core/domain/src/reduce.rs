@@ -1746,6 +1746,10 @@ fn provider(state: &mut WorkspaceState, e: ProviderEvent, fx: &mut Vec<Effect>) 
         } => reactions_logic::changed(state, id, emoji, user, added, fx),
         ProviderEvent::CustomEmojiChanged => fx.push(Effect::FetchCustomEmoji),
         ProviderEvent::UserGroupChanged(g) => crate::user_groups::changed(state, g, fx),
+        ProviderEvent::UserGroupDetailsChanged(mut g) => {
+            g.is_member = state.user_groups.get(&g.id).is_some_and(|x| x.is_member);
+            crate::user_groups::changed(state, g, fx)
+        }
         ProviderEvent::UserGroupRemoved(id) => crate::user_groups::removed(state, &id, fx),
         ProviderEvent::UserGroupMembersChanged { id, added, removed } => {
             crate::user_groups::members_changed(state, &id, &added, &removed, fx)

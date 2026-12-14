@@ -109,6 +109,7 @@ method!(REACTIONS_ADD, "reactions.add", T3);
 method!(REACTIONS_REMOVE, "reactions.remove", T3);
 method!(EMOJI_LIST, "emoji.list", T2);
 method!(USERGROUPS_LIST, "usergroups.list", T2);
+method!(USERGROUPS_USERS_LIST, "usergroups.users.list", T2);
 method!(SUBSCRIPTIONS_THREAD_MARK, "subscriptions.thread.mark", T3);
 // Thread follow, recorded live from the web client on 2026-11-24 (messages.md).
 method!(SUBSCRIPTIONS_THREAD_GET, "subscriptions.thread.get", T3);

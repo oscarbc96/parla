@@ -107,20 +107,36 @@ The `pref_change` frame (`name`, `value`) for `all_notifications_prefs` or
 `muted_channels` queues one coalesced `users.prefs.get` and a `NotifyPrefsChanged`
 event; other names are ignored.
 
-## User groups (`usergroups.list`)
+## User groups (`usergroups.list`, `usergroups.users.list`, `subteam_*`)
 
 **Unverified, needs recon confirmation**: written from the public method, not from a
 capture of the web client's own call. Tested against the synthetic fixture
 `crates/providers/slack/api/tests/fixtures/usergroups/list.json`. Form
 `include_count=true`, `include_users=true`, `include_disabled=false`; read once per
 bootstrap (tier 2, background). Each entry of `usergroups` gives `id`, `handle`, `name`,
-`user_count` (a number, or a numeric string) and `users` (member ids). Entries with an
+`description` (empty when absent), `user_count` (a number, or a numeric string) and `users` (member ids). Entries with an
 empty `id` or `handle`, or a non-zero `date_delete`, are dropped. The provider maps each to
 a neutral user group with `is_member` set when `users` holds the signed-in user, and the
 domain keeps at most `MAX_USER_GROUPS` per workspace. A group mention is written
 `<!subteam^ID>` and read from `<!subteam^ID|@handle>` or a rich-text `usergroup` element.
-The `subteam_created`, `subteam_updated` and `subteam_members_changed` frames are not
-handled yet: groups refresh on the next bootstrap.
+`usergroups.users.list` (unverified, synthetic; fixture
+`crates/providers/slack/api/tests/fixtures/usergroups/users_list.json`, added 2026-12-14):
+form `usergroup=<id>`, `include_disabled=false`, tier 2, user priority (a person opened the
+group's panel). The response is `users`, an array of member ids; empty ids are dropped.
+
+Realtime frames (unverified, synthetic; fixtures under
+`crates/providers/slack/realtime/tests/fixtures/usergroups/`, added 2026-12-14):
+
+| Frame | Fields read | Event |
+| --- | --- | --- |
+| `subteam_created`, `subteam_updated` | `subteam`: `id`, `handle`, `name`, `description`, `date_delete`, `user_count`, `users` (all tolerate absence and null) | `UserGroupChanged`, or `UserGroupRemoved` when `date_delete` is non-zero |
+| `subteam_members_changed` | `subteam_id`, `added_users`, `removed_users` | `UserGroupMembersChanged` |
+| `subteam_self_added`, `subteam_self_removed` | `subteam_id` | `UserGroupMembersChanged` with the signed-in user in `added` or `removed` |
+
+Frames with an empty id are ignored. `is_member` on `UserGroupChanged` comes from `users`
+holding the signed-in user. A `subteam_updated` without `users` maps to
+`UserGroupDetailsChanged`, which keeps the membership the client holds; a
+`subteam_created` without `users` is a group the user is not in. Management (create, edit, add or remove members) stays in Slack.
 
 Verify every item above with a capture before treating it as settled.
 

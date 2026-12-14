@@ -430,6 +430,33 @@ fn group_changed_upserts_keeps_incoming_membership_and_respects_the_bound() {
 }
 
 #[test]
+fn group_details_changed_keeps_my_membership() {
+    let mut s = with_groups("me");
+    let was = s.user_groups["S1"].is_member;
+    let mut renamed = group("S1", "engineering", 7, !was);
+    renamed.description = "builds".into();
+    let fx = reduce(
+        &mut s,
+        Input::Provider(ProviderEvent::UserGroupDetailsChanged(renamed)),
+    );
+    assert_eq!(&*s.user_groups["S1"].handle, "engineering");
+    assert_eq!(&*s.user_groups["S1"].description, "builds");
+    assert_eq!(s.user_groups["S1"].member_count, 7);
+    assert_eq!(s.user_groups["S1"].is_member, was);
+    assert!(persisted(&fx).iter().any(
+        |p| matches!(p, PersistOp::UserGroupUpsert(g) if &*g.id == "S1" && g.is_member == was)
+    ));
+    // A group not held yet is added as one the user is not in.
+    reduce(
+        &mut s,
+        Input::Provider(ProviderEvent::UserGroupDetailsChanged(group(
+            "S8", "new", 1, true,
+        ))),
+    );
+    assert!(!s.user_groups["S8"].is_member);
+}
+
+#[test]
 fn group_removed_deletes_persists_and_clears_the_slot() {
     let mut s = with_groups("me");
     reduce(&mut s, Input::ShowUserGroup("S1".into()));

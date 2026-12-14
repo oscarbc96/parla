@@ -316,6 +316,10 @@ pub enum ProviderEvent {
     CustomEmojiChanged,
     /// A user group was created or updated (`is_member` as the provider says).
     UserGroupChanged(crate::user_groups::UserGroup),
+    /// A user group's name, handle, description or count changed, where the
+    /// provider cannot say whether the signed-in user is in it: the held
+    /// `is_member` is kept (false for a group not held yet).
+    UserGroupDetailsChanged(crate::user_groups::UserGroup),
     /// A user group was deleted.
     UserGroupRemoved(Arc<str>),
     /// People joined or left a user group.

@@ -2159,9 +2159,22 @@ impl ChatProvider for SlackProvider {
                     handle: g.handle.into(),
                     name: g.name.into(),
                     member_count: g.user_count,
-                    description: "".into(),
+                    description: g.description.into(),
                 })
                 .collect())
+        })
+    }
+
+    fn user_group_members(&self, id: &str) -> BoxFuture<'_, Result<Vec<UserId>, ProviderError>> {
+        let id = id.to_string();
+        Box::pin(async move {
+            let raw = self
+                .sh
+                .client
+                .usergroups_users_list(&id)
+                .await
+                .or_fail(&self.sh)?;
+            Ok(raw.into_iter().map(|u| UserId(u.into())).collect())
         })
     }
 
