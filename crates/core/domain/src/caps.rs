@@ -51,6 +51,11 @@ pub struct Capabilities {
     pub pins: bool,
     pub bookmarks: bool,
     pub saved: bool,
+    /// Saved items can be marked done, archived and given a due date
+    /// (`ChatProvider::update_saved`).
+    pub saved_manage: bool,
+    /// Saved items can be archived and unarchived (`SavedChange::archived`).
+    pub saved_archive: bool,
     pub thread_inbox: bool,
     /// Threads can be followed and unfollowed (`ChatProvider::set_thread_followed`).
     pub thread_follow: bool,

@@ -261,6 +261,7 @@ pub(crate) fn map_saved(r: slack_api::SavedRaw) -> domain::SavedItem {
         saved_at: r.saved_at,
         due: r.due,
         done: r.done,
+        archived: r.archived,
     }
 }
 
@@ -676,7 +677,10 @@ pub fn map_events_as(e: SlackEvent, me: Option<&str>) -> Vec<ProviderEvent> {
                 starred,
             }]
         }
-        SlackEvent::SavedItemChanged => vec![ProviderEvent::RemindersChanged],
+        // One frame feeds both lists: Reminders and the Later view are read again.
+        SlackEvent::SavedItemChanged => {
+            vec![ProviderEvent::RemindersChanged, ProviderEvent::SavedChanged]
+        }
         // Section frames need the order of the whole list (system sections included), which
         // only the provider holds: the pump maps them (`sections::change_of`).
         SlackEvent::SectionUpserted { .. }

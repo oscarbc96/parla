@@ -50,7 +50,7 @@ pub use page::{Paged, ResponseMetadata};
 pub use people::{PresenceMode, ProfileRaw};
 pub use pins::PinRaw;
 pub use prefs::{ChannelPrefRaw, NotifyPrefsRaw};
-pub use saved::{SavedPage, SavedRaw};
+pub use saved::{SavedPage, SavedRaw, SavedUpdate};
 pub use scheduled::ScheduledRaw;
 pub use search::{SearchFile, SearchMessage, SearchResults};
 pub use secret::{CredentialError, Secret, SessionCookie, XoxcToken};

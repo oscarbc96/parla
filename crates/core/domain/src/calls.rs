@@ -9,7 +9,7 @@ use crate::live_call::{LiveCall, LiveCallId};
 use crate::model::{Conversation, Member, Message};
 use crate::people::{ConversationPrefs, DndStatus, PresenceSetting, Profile, Status};
 use crate::reminder::{Reminder, ReminderId};
-use crate::saved::{Bookmark, BookmarkId, InboxThread, Pin, SavedItem};
+use crate::saved::{Bookmark, BookmarkId, InboxThread, Pin, SavedChange, SavedFilter, SavedItem};
 use crate::schedule::ScheduledMessage;
 use crate::search::Page;
 
@@ -69,6 +69,10 @@ pub enum ProviderCall {
     SetPinned {
         id: MessageId,
         pinned: bool,
+    },
+    UpdateSaved {
+        id: MessageId,
+        change: SavedChange,
     },
     SetSaved {
         id: MessageId,
@@ -137,6 +141,7 @@ pub enum Load {
     Pins(ConversationId),
     Bookmarks(ConversationId),
     Saved {
+        filter: SavedFilter,
         cursor: Option<Arc<str>>,
     },
     ThreadInbox {
@@ -165,7 +170,8 @@ pub enum Loaded {
     LiveCalls(Vec<LiveCall>),
     Pins(ConversationId, Vec<Pin>),
     Bookmarks(ConversationId, Vec<Bookmark>),
-    Saved(Page<SavedItem>),
+    /// A page of the tab `SavedFilter`.
+    Saved(SavedFilter, Page<SavedItem>),
     ThreadInbox(Page<InboxThread>),
     Message(Message),
     /// A conversation by id; `None` fields are unknown, not empty.

@@ -574,6 +574,8 @@ plain_tests!(
     bookmarks_bar,
     bookmarks_bar_editing,
     later_view,
+    later_view_in_progress,
+    later_view_completed,
     threads_view,
     reminders_view,
     reminders_empty,

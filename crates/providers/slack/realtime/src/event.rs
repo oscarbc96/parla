@@ -135,7 +135,7 @@ pub enum SlackEvent {
     BookmarksChanged {
         channel: String,
     },
-    /// A message was saved or unsaved (`star_added`, `star_removed`; UNVERIFIED).
+    /// A message star (`star_added`, `star_removed`; UNVERIFIED).
     SavedChanged,
     /// A conversation was starred or unstarred (`star_added`, `star_removed`
     /// with a `channel`, `im` or `group` item; captured 2026-12-13).

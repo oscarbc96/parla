@@ -6,6 +6,7 @@ use std::sync::Arc;
 use domain::test_support::{Call, Op, cid, cmid, mid, msg, ts, uid};
 use domain::{
     CallOutput, Effect, EmojiRef, Input, Load, Loaded, PersistOp, ProviderCall, ProviderError,
+    SavedChange, SavedFilter,
 };
 use effects::Settled;
 
@@ -530,6 +531,8 @@ fn open() -> Rig {
             live_calls: true,
             pins: true,
             saved: true,
+            saved_manage: true,
+            saved_archive: true,
             bookmarks: true,
             thread_follow: true,
             notify_prefs: true,
@@ -666,6 +669,22 @@ fn every_call_reaches_the_provider_as_that_call() {
             },
         ),
         (
+            ProviderCall::UpdateSaved {
+                id: mid("c1", "1.0"),
+                change: SavedChange {
+                    done: Some(true),
+                    ..Default::default()
+                },
+            },
+            Call::UpdateSaved {
+                id: mid("c1", "1.0"),
+                change: SavedChange {
+                    done: Some(true),
+                    ..Default::default()
+                },
+            },
+        ),
+        (
             ProviderCall::AddBookmark {
                 conversation: cid("c1"),
                 title: "t".into(),
@@ -798,7 +817,13 @@ fn every_load_asks_the_provider_once_and_answers_as_that_load() {
         (Load::LiveCalls, "LiveCalls("),
         (Load::Pins(cid("c1")), "Pins("),
         (Load::Bookmarks(cid("c1")), "Bookmarks("),
-        (Load::Saved { cursor: None }, "Saved("),
+        (
+            Load::Saved {
+                filter: SavedFilter::InProgress,
+                cursor: None,
+            },
+            "Saved(",
+        ),
         (Load::ThreadInbox { cursor: None }, "ThreadInbox("),
         (Load::Message(mid("c1", "1.0")), "Message("),
         (Load::Conversation(cid("c1")), "Conversation("),

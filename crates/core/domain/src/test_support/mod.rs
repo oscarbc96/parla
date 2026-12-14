@@ -19,7 +19,7 @@ use settings::{ProviderId, WorkspaceKey};
 use crate::{
     AccountInfo, Bookmark, BookmarkId, CallSurface, ContentEncoder, InboxThread, LiveCall,
     LiveCallId, MediaCapability, NativeCallJoin, Pin, PlainEncoder, RelayCallJoin, RelayTransport,
-    RelayTransportKind, SavedItem, SecretText,
+    RelayTransportKind, SavedChange, SavedFilter, SavedItem, SecretText,
 };
 use crate::{
     Bootstrap, Capabilities, ChatProvider, ClientMsgId, ContentParser, Conversation,
@@ -192,6 +192,7 @@ pub enum Op {
     RemoveBookmark,
     Saved,
     SetSaved,
+    UpdateSaved,
     ThreadInbox,
     SetThreadFollowed,
     /// Every channel admin write (`create_channel` ... `invite`).
@@ -405,6 +406,10 @@ pub enum Call {
     RemoveBookmark {
         conversation: ConversationId,
         id: BookmarkId,
+    },
+    UpdateSaved {
+        id: MessageId,
+        change: SavedChange,
     },
     SetSaved {
         id: MessageId,
@@ -2702,11 +2707,31 @@ impl ChatProvider for FakeProvider {
 
     fn saved(
         &self,
+        filter: SavedFilter,
         _cursor: Option<Arc<str>>,
     ) -> BoxFuture<'_, Result<Page<SavedItem>, ProviderError>> {
-        self.m3(self.caps.saved, Op::Saved, |g| Page {
-            items: g.saved.clone(),
+        self.m3(self.caps.saved, Op::Saved, move |g| Page {
+            items: g
+                .saved
+                .iter()
+                .filter(|i| filter.admits(i))
+                .cloned()
+                .collect(),
             next: None,
+        })
+    }
+
+    fn update_saved(
+        &self,
+        id: &MessageId,
+        change: SavedChange,
+    ) -> BoxFuture<'_, Result<(), ProviderError>> {
+        let id = id.clone();
+        self.m3(self.caps.saved_manage, Op::UpdateSaved, move |g| {
+            if let Some(i) = g.saved.iter_mut().find(|s| s.message == id) {
+                change.apply(i);
+            }
+            g.calls.push(Call::UpdateSaved { id, change });
         })
     }
 
@@ -2732,6 +2757,7 @@ impl ChatProvider for FakeProvider {
                     saved_at: 0,
                     due: None,
                     done: false,
+                    archived: false,
                 });
             }
             if let Some(m) = g

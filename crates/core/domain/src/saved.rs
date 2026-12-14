@@ -32,6 +32,56 @@ pub struct SavedItem {
     pub saved_at: i64,
     pub due: Option<i64>,
     pub done: bool,
+    /// Moved out of the list into the archive.
+    pub archived: bool,
+}
+
+/// Which tab of the Later view is shown.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum SavedFilter {
+    /// Open and done, not archived: what the aggregate views count.
+    #[default]
+    Active,
+    /// Not done and not archived.
+    InProgress,
+    /// Done and not archived.
+    Completed,
+    Archived,
+}
+
+impl SavedFilter {
+    /// Whether `item` belongs under this tab.
+    pub fn admits(&self, item: &SavedItem) -> bool {
+        match self {
+            Self::Active => !item.archived,
+            Self::InProgress => !item.done && !item.archived,
+            Self::Completed => item.done && !item.archived,
+            Self::Archived => item.archived,
+        }
+    }
+}
+
+/// An edit to a saved item; `None` leaves a field as it is.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SavedChange {
+    pub done: Option<bool>,
+    pub archived: Option<bool>,
+    /// Unix seconds; `Some(None)` clears the due date.
+    pub due: Option<Option<i64>>,
+}
+
+impl SavedChange {
+    pub fn apply(&self, item: &mut SavedItem) {
+        if let Some(d) = self.done {
+            item.done = d;
+        }
+        if let Some(a) = self.archived {
+            item.archived = a;
+        }
+        if let Some(due) = self.due {
+            item.due = due;
+        }
+    }
 }
 
 /// One thread in the aggregate Threads view.

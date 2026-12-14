@@ -108,7 +108,7 @@ scenarios = ["people_directory*"]
 
 [[map]]
 glob = "crates/desktop/components/src/{aggregate_views,saved_view,scheduled_view,reminders_view,drafts_view}.rs"
-scenarios = ["all_*", "later_view", "scheduled_*", "reminders_*", "reminder_*", "drafts_*"]
+scenarios = ["all_*", "later_view*", "scheduled_*", "reminders_*", "reminder_*", "drafts_*"]
 
 [[map]]
 glob = "crates/desktop/components/src/aggregate_views/later.rs"

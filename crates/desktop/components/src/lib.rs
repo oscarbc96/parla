@@ -226,7 +226,8 @@ pub use rich_text::{
 };
 pub use ring_banner::{RingBannerData, ring_banner};
 pub use saved_view::{
-    CollectionEvent, CollectionsSource, Preview, PreviewCache, SavedRow, SavedView, preview,
+    CollectionEvent, CollectionsSource, DueChoice, DueRow, Preview, PreviewCache, SavedRow,
+    SavedView, preview,
 };
 pub use scheduled_view::{
     DayGroup, ScheduledEvent, ScheduledFilter, ScheduledRow, ScheduledSource, ScheduledView,

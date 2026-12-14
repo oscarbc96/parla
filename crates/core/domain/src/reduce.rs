@@ -405,6 +405,15 @@ pub enum Input {
         id: MessageId,
         saved: bool,
     },
+    /// Mark a saved item done, archive it or set its due date; optimistic,
+    /// a failure refetches.
+    UpdateSaved {
+        id: MessageId,
+        change: crate::saved::SavedChange,
+    },
+    /// Show another Later tab; its first page is loaded and a page for the
+    /// old tab that lands later is ignored.
+    SavedFilter(crate::saved::SavedFilter),
     /// Add a bookmark to a conversation.
     AddBookmark {
         conversation: ConversationId,
@@ -1139,6 +1148,8 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
         Input::MoreThreadInbox => collections::more_inbox(state, &mut fx),
         Input::SetPinned { id, pinned } => collections::set_pinned(state, id, pinned, &mut fx),
         Input::SetSaved { id, saved } => collections::set_saved(state, id, saved, &mut fx),
+        Input::UpdateSaved { id, change } => collections::update_saved(state, id, change, &mut fx),
+        Input::SavedFilter(f) => collections::saved_filter(state, f, &mut fx),
         Input::AddBookmark {
             conversation,
             title,

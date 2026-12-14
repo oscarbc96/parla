@@ -32,6 +32,14 @@ The sidebar lists your conversations in these sections:
 open in the main area, in place of the conversation. Press `escape`, click the
 close button or use Back (`workspace::GoBack`) to return to it.
 
+When the service lets you manage saved items, **Later** has three tabs over the
+list: **In progress**, **Completed** and **Archived** (the last only where the
+service can archive). Each item has buttons to mark it done or not done, to set
+a due date, to archive or unarchive it, and **Remove**. The due date menu offers
+your send-later presets (`send_later.presets`), **Custom...** for a date and
+time, and **Clear due date** when the item has one. Where the service cannot
+manage saved items, the list stays as it is, with **Remove** only.
+
 Channels carry a hash, private channels a lock, and people show their avatar
 with a presence dot. An unread conversation is bold; your own messages never make it unread, so it stays in place while you send. A red count shows the
 mentions in it and in its threads; a mention in a thread stays counted until
@@ -191,8 +199,8 @@ with the saved items of every workspace, grouped under each workspace's name:
 items with a due date first, soonest first, then the newest saved. A due date
 shows as a pill, red with **Overdue** once the time has passed. **In progress**
 and **Done** switch between open and completed items. Click an item to open its
-message in its own workspace. Items are completed in the provider's own client;
-Parla does not mark them done yet.
+message in its own workspace. This panel only lists items: mark them done, archive them or set
+a due date in the workspace's own **Later** view.
 
 Messages from apps and bots carry an **APP** tag after the author's name.
 

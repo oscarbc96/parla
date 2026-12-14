@@ -18,6 +18,7 @@ mod people;
 mod pins_web;
 mod reads;
 mod record;
+mod saved_web;
 mod scheduled;
 mod search;
 mod secret;

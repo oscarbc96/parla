@@ -6,13 +6,17 @@ use domain::test_support::{cid, conv, mid, msg, ts, uid};
 use domain::{
     Bookmark, BookmarkId, Bootstrap, CallOutput, Capabilities, Changed, Effect, HistoryPage,
     InboxThread, Input, Load, Loaded, MessageId, Page, Pin, ProviderCall, ProviderError,
-    ProviderEvent, SavedItem, WorkspaceState, reduce,
+    ProviderEvent, SavedChange, SavedFilter, SavedItem, WorkspaceState, reduce,
 };
 use settings::WorkspaceKey;
 
 fn state() -> WorkspaceState {
     let mut s = WorkspaceState::new(WorkspaceKey::new("fake", "w1"), 200);
     s.now_unix = 1_700_000_000;
+    s.caps.saved_manage = true;
+    s.caps.saved_archive = true;
+    // Most tests below drive the In progress tab; Active is the default.
+    s.saved_filter = SavedFilter::InProgress;
     reduce(
         &mut s,
         Input::Bootstrapped(Bootstrap {
@@ -63,6 +67,14 @@ fn item(t: &str) -> SavedItem {
         saved_at: 5,
         due: None,
         done: false,
+        archived: false,
+    }
+}
+
+fn item_done(t: &str) -> SavedItem {
+    SavedItem {
+        done: true,
+        ..item(t)
     }
 }
 
@@ -265,10 +277,13 @@ fn save_toggle_optimistic_and_rollback() {
     hold(&mut s, &["1.1"]);
     reduce(
         &mut s,
-        Input::Loaded(Ok(Loaded::Saved(Page {
-            items: vec![],
-            next: None,
-        }))),
+        Input::Loaded(Ok(Loaded::Saved(
+            SavedFilter::InProgress,
+            Page {
+                items: vec![],
+                next: None,
+            },
+        ))),
     );
     let id = mid("c1", "1.1");
     let fx = reduce(
@@ -285,7 +300,7 @@ fn save_toggle_optimistic_and_rollback() {
     assert!(
         loads(&fx)
             .iter()
-            .any(|l| matches!(l, Load::Saved { cursor: None }))
+            .any(|l| matches!(l, Load::Saved { cursor: None, .. }))
     );
 }
 
@@ -293,27 +308,37 @@ fn save_toggle_optimistic_and_rollback() {
 fn saved_paging_appends() {
     let mut s = state();
     let fx = reduce(&mut s, Input::OpenSaved);
-    assert!(matches!(loads(&fx)[..], [Load::Saved { cursor: None }]));
+    assert!(matches!(loads(&fx)[..], [Load::Saved { cursor: None, .. }]));
     reduce(
         &mut s,
-        Input::Loaded(Ok(Loaded::Saved(Page {
-            items: vec![item("1.1")],
-            next: Some(Arc::from("c2")),
-        }))),
+        Input::Loaded(Ok(Loaded::Saved(
+            SavedFilter::InProgress,
+            Page {
+                items: vec![item("1.1")],
+                next: Some(Arc::from("c2")),
+            },
+        ))),
     );
     let fx = reduce(&mut s, Input::MoreSaved);
     match &loads(&fx)[..] {
-        [Load::Saved { cursor: Some(c) }] => assert_eq!(&**c, "c2"),
+        [
+            Load::Saved {
+                cursor: Some(c), ..
+            },
+        ] => assert_eq!(&**c, "c2"),
         other => panic!("{other:?}"),
     }
     // A second request while one is in flight is ignored.
     assert!(loads(&reduce(&mut s, Input::MoreSaved)).is_empty());
     let fx = reduce(
         &mut s,
-        Input::Loaded(Ok(Loaded::Saved(Page {
-            items: vec![item("1.1"), item("2.2")],
-            next: None,
-        }))),
+        Input::Loaded(Ok(Loaded::Saved(
+            SavedFilter::InProgress,
+            Page {
+                items: vec![item("1.1"), item("2.2")],
+                next: None,
+            },
+        ))),
     );
     assert!(has(&fx, Changed::Saved));
     let p = s.saved.as_ref().unwrap();
@@ -471,10 +496,13 @@ fn pins_loaded(s: &mut WorkspaceState, ts: &[&str]) -> Vec<Effect> {
 fn saved_loaded(s: &mut WorkspaceState, ts: &[&str], next: Option<&str>) -> Vec<Effect> {
     reduce(
         s,
-        Input::Loaded(Ok(Loaded::Saved(Page {
-            items: ts.iter().map(|t| item(t)).collect(),
-            next: next.map(Arc::from),
-        }))),
+        Input::Loaded(Ok(Loaded::Saved(
+            SavedFilter::InProgress,
+            Page {
+                items: ts.iter().map(|t| item(t)).collect(),
+                next: next.map(Arc::from),
+            },
+        ))),
     )
 }
 
@@ -689,7 +717,7 @@ fn saved_answers_during_writes_are_dropped_and_read_again() {
     let fx = finish(&mut s, ProviderCall::SetSaved { id, saved: true }, true);
     assert!(matches!(
         loads(&fx).iter().find(|l| matches!(l, Load::Saved { .. })),
-        Some(Load::Saved { cursor: None })
+        Some(Load::Saved { cursor: None, .. })
     ));
     saved_loaded(&mut s, &["1.1"], Some("c2"));
     // Next page: dropped while saves are in flight, then the first page again.
@@ -723,7 +751,7 @@ fn saved_answers_during_writes_are_dropped_and_read_again() {
     assert!(
         loads(&fx)
             .iter()
-            .any(|l| matches!(l, Load::Saved { cursor: None }))
+            .any(|l| matches!(l, Load::Saved { cursor: None, .. }))
     );
 }
 
@@ -848,6 +876,27 @@ fn edit_bookmark_input(id: &str, title: &str, link: &str) -> Input {
     }
 }
 
+fn saved_ids(s: &WorkspaceState) -> Vec<MessageId> {
+    s.saved
+        .as_ref()
+        .map(|p| p.items.iter().map(|i| i.message.clone()).collect())
+        .unwrap_or_default()
+}
+
+fn answer(s: &mut WorkspaceState, f: SavedFilter, items: Vec<SavedItem>) -> Vec<Effect> {
+    reduce(
+        s,
+        Input::Loaded(Ok(Loaded::Saved(f, Page { items, next: None }))),
+    )
+}
+
+fn done(v: bool) -> SavedChange {
+    SavedChange {
+        done: Some(v),
+        ..SavedChange::default()
+    }
+}
+
 #[test]
 fn bookmark_edit_is_optimistic_and_the_answer_replaces_it() {
     let mut s = state();
@@ -947,4 +996,384 @@ fn older_bookmark_edit_answer_does_not_overwrite_a_newer_edit() {
         },
     );
     assert_eq!(&*s.bookmarks[&cid("c1")][0].title, "Two");
+}
+
+#[test]
+fn saved_filter_switch_loads_the_new_filter_and_drops_a_stale_page() {
+    let mut s = state();
+    let fx = reduce(&mut s, Input::OpenSaved);
+    assert!(matches!(
+        loads(&fx)[..],
+        [Load::Saved {
+            filter: SavedFilter::InProgress,
+            cursor: None
+        }]
+    ));
+    answer(&mut s, SavedFilter::InProgress, vec![item("1.1")]);
+    // Same filter again: nothing to do.
+    assert!(loads(&reduce(&mut s, Input::SavedFilter(SavedFilter::InProgress))).is_empty());
+    let fx = reduce(&mut s, Input::SavedFilter(SavedFilter::Completed));
+    assert_eq!(s.saved_filter, SavedFilter::Completed);
+    assert!(s.saved.is_none(), "the old tab's page is dropped");
+    assert!(matches!(
+        loads(&fx)[..],
+        [Load::Saved {
+            filter: SavedFilter::Completed,
+            cursor: None
+        }]
+    ));
+    // Switch again while that load is out: it waits, and its page is ignored.
+    let fx = reduce(&mut s, Input::SavedFilter(SavedFilter::Archived));
+    assert!(loads(&fx).is_empty());
+    let fx = answer(&mut s, SavedFilter::Completed, vec![item_done("2.2")]);
+    assert!(s.saved.is_none(), "a page for another filter is ignored");
+    assert!(matches!(
+        loads(&fx)[..],
+        [Load::Saved {
+            filter: SavedFilter::Archived,
+            cursor: None
+        }]
+    ));
+    let mut a = item("3.3");
+    a.archived = true;
+    answer(&mut s, SavedFilter::Archived, vec![a]);
+    assert_eq!(saved_ids(&s), vec![mid("c1", "3.3")]);
+    // Paging keeps the filter.
+    reduce(&mut s, Input::SavedFilter(SavedFilter::InProgress));
+    answer(&mut s, SavedFilter::InProgress, vec![item("1.1")]);
+    reduce(
+        &mut s,
+        Input::Loaded(Ok(Loaded::Saved(
+            SavedFilter::InProgress,
+            Page {
+                items: vec![item("1.1")],
+                next: Some(Arc::from("c2")),
+            },
+        ))),
+    );
+    let fx = reduce(&mut s, Input::MoreSaved);
+    assert!(matches!(
+        loads(&fx)[..],
+        [Load::Saved {
+            filter: SavedFilter::InProgress,
+            cursor: Some(_)
+        }]
+    ));
+}
+
+#[test]
+fn update_saved_applies_optimistically_and_leaves_the_tab_when_it_no_longer_fits() {
+    let mut s = state();
+    reduce(&mut s, Input::OpenSaved);
+    answer(
+        &mut s,
+        SavedFilter::InProgress,
+        vec![item("1.1"), item("2.2")],
+    );
+    let id = mid("c1", "1.1");
+    // A due date stays in the tab and is applied.
+    let due = SavedChange {
+        due: Some(Some(900)),
+        ..SavedChange::default()
+    };
+    let fx = reduce(
+        &mut s,
+        Input::UpdateSaved {
+            id: id.clone(),
+            change: due.clone(),
+        },
+    );
+    assert_eq!(s.saved.as_ref().unwrap().items[0].due, Some(900));
+    assert!(has(&fx, Changed::Saved));
+    assert!(matches!(calls(&fx)[..], [ProviderCall::UpdateSaved { .. }]));
+    finish(
+        &mut s,
+        ProviderCall::UpdateSaved {
+            id: id.clone(),
+            change: due,
+        },
+        true,
+    );
+    // Clearing it.
+    let clear = SavedChange {
+        due: Some(None),
+        ..SavedChange::default()
+    };
+    reduce(
+        &mut s,
+        Input::UpdateSaved {
+            id: id.clone(),
+            change: clear.clone(),
+        },
+    );
+    assert_eq!(s.saved.as_ref().unwrap().items[0].due, None);
+    finish(
+        &mut s,
+        ProviderCall::UpdateSaved {
+            id: id.clone(),
+            change: clear,
+        },
+        true,
+    );
+    // Mark done: it leaves In progress.
+    let fx = reduce(
+        &mut s,
+        Input::UpdateSaved {
+            id: id.clone(),
+            change: done(true),
+        },
+    );
+    assert_eq!(saved_ids(&s), vec![mid("c1", "2.2")]);
+    assert!(has(&fx, Changed::Saved));
+    finish(
+        &mut s,
+        ProviderCall::UpdateSaved {
+            id: id.clone(),
+            change: done(true),
+        },
+        true,
+    );
+    // It shows up under Completed after the switch, from the provider's answer.
+    let fx = reduce(&mut s, Input::SavedFilter(SavedFilter::Completed));
+    assert!(matches!(
+        loads(&fx)[..],
+        [Load::Saved {
+            filter: SavedFilter::Completed,
+            cursor: None
+        }]
+    ));
+    answer(&mut s, SavedFilter::Completed, vec![item_done("1.1")]);
+    assert_eq!(saved_ids(&s), vec![id.clone()]);
+    // Reopening it there removes it from Completed.
+    reduce(
+        &mut s,
+        Input::UpdateSaved {
+            id: id.clone(),
+            change: done(false),
+        },
+    );
+    assert!(saved_ids(&s).is_empty());
+    // Archiving from In progress removes it too.
+    finish(
+        &mut s,
+        ProviderCall::UpdateSaved {
+            id,
+            change: done(false),
+        },
+        true,
+    );
+    reduce(&mut s, Input::SavedFilter(SavedFilter::InProgress));
+    answer(&mut s, SavedFilter::InProgress, vec![item("5.5")]);
+    reduce(
+        &mut s,
+        Input::UpdateSaved {
+            id: mid("c1", "5.5"),
+            change: SavedChange {
+                archived: Some(true),
+                ..SavedChange::default()
+            },
+        },
+    );
+    assert!(saved_ids(&s).is_empty());
+}
+
+#[test]
+fn a_failed_saved_update_reads_the_loaded_list_again() {
+    let mut s = state();
+    reduce(&mut s, Input::OpenSaved);
+    answer(&mut s, SavedFilter::InProgress, vec![item("1.1")]);
+    let id = mid("c1", "1.1");
+    reduce(
+        &mut s,
+        Input::UpdateSaved {
+            id: id.clone(),
+            change: done(true),
+        },
+    );
+    assert!(saved_ids(&s).is_empty());
+    // An answer meanwhile may predate the write: dropped, no load yet.
+    let fx = answer(&mut s, SavedFilter::InProgress, vec![item("1.1")]);
+    assert!(loads(&fx).is_empty());
+    assert!(s.saved.is_some());
+    let fx = finish(
+        &mut s,
+        ProviderCall::UpdateSaved {
+            id,
+            change: done(true),
+        },
+        false,
+    );
+    assert!(matches!(
+        loads(&fx).iter().find(|l| matches!(l, Load::Saved { .. })),
+        Some(Load::Saved {
+            filter: SavedFilter::InProgress,
+            cursor: None
+        })
+    ));
+}
+
+#[test]
+fn saved_filters_admit_by_state() {
+    let mut d = item("1.1");
+    d.done = true;
+    let mut a = item("1.1");
+    a.archived = true;
+    a.done = true;
+    let open = item("1.1");
+    assert!(SavedFilter::InProgress.admits(&open));
+    assert!(!SavedFilter::InProgress.admits(&d));
+    assert!(SavedFilter::Completed.admits(&d));
+    assert!(!SavedFilter::Completed.admits(&a));
+    assert!(SavedFilter::Archived.admits(&a));
+    assert!(!SavedFilter::Archived.admits(&open));
+    let mut x = open.clone();
+    SavedChange {
+        done: Some(true),
+        archived: Some(true),
+        due: Some(Some(3)),
+    }
+    .apply(&mut x);
+    assert!(x.done && x.archived && x.due == Some(3));
+}
+
+#[test]
+fn saving_inserts_into_the_list_only_on_the_in_progress_tab() {
+    let mut s = state();
+    hold(&mut s, &["1.1"]);
+    reduce(&mut s, Input::OpenSaved);
+    answer(&mut s, SavedFilter::InProgress, vec![]);
+    reduce(&mut s, Input::SavedFilter(SavedFilter::Completed));
+    answer(&mut s, SavedFilter::Completed, vec![]);
+    reduce(
+        &mut s,
+        Input::SetSaved {
+            id: mid("c1", "1.1"),
+            saved: true,
+        },
+    );
+    assert!(saved_ids(&s).is_empty());
+}
+
+fn fresh() -> WorkspaceState {
+    let mut s = state();
+    s.saved_filter = SavedFilter::default();
+    s
+}
+
+#[test]
+fn the_default_saved_filter_is_active_and_admits_open_and_done_not_archived() {
+    assert_eq!(SavedFilter::default(), SavedFilter::Active);
+    let mut a = item("1.1");
+    a.archived = true;
+    assert!(SavedFilter::Active.admits(&item("1.1")));
+    assert!(SavedFilter::Active.admits(&item_done("1.1")));
+    assert!(!SavedFilter::Active.admits(&a));
+    let mut s = fresh();
+    let fx = reduce(&mut s, Input::OpenSaved);
+    assert!(matches!(
+        loads(&fx)[..],
+        [Load::Saved {
+            filter: SavedFilter::Active,
+            cursor: None
+        }]
+    ));
+}
+
+#[test]
+fn a_late_more_page_from_an_older_visit_to_the_same_filter_is_dropped() {
+    let mut s = state();
+    reduce(&mut s, Input::OpenSaved);
+    reduce(
+        &mut s,
+        Input::Loaded(Ok(Loaded::Saved(
+            SavedFilter::InProgress,
+            Page {
+                items: vec![item("1.1")],
+                next: Some(Arc::from("c2")),
+            },
+        ))),
+    );
+    let fx = reduce(&mut s, Input::MoreSaved);
+    assert!(matches!(
+        loads(&fx)[..],
+        [Load::Saved {
+            cursor: Some(_),
+            ..
+        }]
+    ));
+    reduce(&mut s, Input::SavedFilter(SavedFilter::Completed));
+    reduce(&mut s, Input::SavedFilter(SavedFilter::InProgress));
+    // The More answer of the first visit arrives now.
+    let fx = reduce(
+        &mut s,
+        Input::Loaded(Ok(Loaded::Saved(
+            SavedFilter::InProgress,
+            Page {
+                items: vec![item("9.9")],
+                next: None,
+            },
+        ))),
+    );
+    assert!(s.saved.is_none(), "the old visit's page is not merged");
+    assert!(matches!(
+        loads(&fx)[..],
+        [Load::Saved {
+            filter: SavedFilter::InProgress,
+            cursor: None
+        }]
+    ));
+    answer(&mut s, SavedFilter::InProgress, vec![item("1.1")]);
+    assert_eq!(saved_ids(&s), vec![mid("c1", "1.1")]);
+}
+
+#[test]
+fn update_saved_is_refused_without_the_capabilities() {
+    let archive = SavedChange {
+        archived: Some(true),
+        ..SavedChange::default()
+    };
+    // No saved_archive: an archive change is refused, a done change goes on.
+    let mut s = state();
+    s.caps.saved_archive = false;
+    reduce(&mut s, Input::OpenSaved);
+    answer(&mut s, SavedFilter::InProgress, vec![item("1.1")]);
+    let fx = reduce(
+        &mut s,
+        Input::UpdateSaved {
+            id: mid("c1", "1.1"),
+            change: archive.clone(),
+        },
+    );
+    assert!(calls(&fx).is_empty());
+    assert_eq!(saved_ids(&s), vec![mid("c1", "1.1")]);
+    let fx = reduce(
+        &mut s,
+        Input::UpdateSaved {
+            id: mid("c1", "1.1"),
+            change: due_only(),
+        },
+    );
+    assert!(matches!(calls(&fx)[..], [ProviderCall::UpdateSaved { .. }]));
+    // No saved_manage: nothing at all.
+    let mut s = state();
+    s.caps.saved_manage = false;
+    reduce(&mut s, Input::OpenSaved);
+    answer(&mut s, SavedFilter::InProgress, vec![item("1.1")]);
+    let fx = reduce(
+        &mut s,
+        Input::UpdateSaved {
+            id: mid("c1", "1.1"),
+            change: due_only(),
+        },
+    );
+    assert!(calls(&fx).is_empty());
+    assert!(!has(&fx, Changed::Saved));
+    assert_eq!(s.saved.as_ref().unwrap().items[0].due, None);
+}
+
+fn due_only() -> SavedChange {
+    SavedChange {
+        due: Some(Some(900)),
+        ..SavedChange::default()
+    }
 }
