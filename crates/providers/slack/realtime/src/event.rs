@@ -89,7 +89,7 @@ pub enum SlackEvent {
         file_id: String,
     },
     EmojiChanged,
-    /// A message was pinned (`pin_added`; UNVERIFIED: no capture).
+    /// A message was pinned (`pin_added`).
     PinAdded {
         channel: String,
         ts: String,
@@ -98,7 +98,8 @@ pub enum SlackEvent {
         channel: String,
         ts: String,
     },
-    /// `bookmark_added`, `bookmark_changed` and `bookmark_removed` (UNVERIFIED).
+    /// `bookmark_added`, `bookmark_changed` and `bookmark_removed`; the added and removed
+    /// frames were captured on 2026-12-13 alongside pins.
     BookmarksChanged {
         channel: String,
     },
@@ -392,8 +393,12 @@ pub fn parse_frame(text: &str) -> Result<SlackEvent, FrameError> {
             None => unknown()?,
         },
         "bookmark_added" | "bookmark_changed" | "bookmark_removed" => {
+            // The capture carries `channel`; synthetic frames use `channel_id`.
             SlackEvent::BookmarksChanged {
-                channel: str_of(&v, kind, "channel_id")?,
+                channel: match str_of(&v, kind, "channel_id") {
+                    Ok(c) => c,
+                    Err(_) => channel_of(&v, kind)?,
+                },
             }
         }
         "star_added" | "star_removed" => match item_message(&v) {

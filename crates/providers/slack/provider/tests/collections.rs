@@ -122,11 +122,8 @@ async fn pins_list_and_toggle_map_to_domain() {
         .await;
     let (p, _ws) = provider(&server).await;
     assert!(
-        !p.capabilities().pins
-            && !p.capabilities().bookmarks
-            && !p.capabilities().saved
-            && p.capabilities().thread_inbox,
-        "pins, bookmarks and saved stay off until a capture; the Threads view is on"
+        !p.capabilities().bookmarks && !p.capabilities().saved && p.capabilities().thread_inbox,
+        "bookmarks and saved stay off until a capture; the Threads view is on"
     );
     let pins = p
         .pins(&ConversationId(Arc::from("C0000001")))
@@ -424,6 +421,13 @@ fn pin_and_saved_events_map() {
             ProviderEvent::ThreadInboxChanged
         ]
     ));
+}
+
+#[tokio::test]
+async fn slack_reports_the_pins_capability() {
+    let server = MockServer::start().await;
+    let (p, _ws) = provider(&server).await;
+    assert!(p.capabilities().pins);
 }
 
 #[test]

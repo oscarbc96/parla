@@ -118,10 +118,10 @@ Superseded in part by captures: [pins](pins.md), [bookmarks](bookmarks.md) (the 
 
 None of these was captured, so the shapes come from the documented API and the web client's
 known behaviour, the fixtures are synthetic (`crates/providers/slack/api/tests/fixtures/{pins,bookmarks,saved,messages}/`)
-and the `pins`, `bookmarks` and `saved` capabilities stay `false` until a
-capture confirms the routes. A capture of pin and unpin, a bookmark add and remove, save and
-unsave, opening Later and a permalink to an old message flips each to
-`true` (or changes the client to what the capture shows). The Threads view is captured and
+and the `bookmarks` and `saved` capabilities stay `false` until a
+capture confirms the routes. A bookmark add and remove, save and unsave, opening Later and a
+permalink to an old message flips each to `true` (or changes the client to what the capture
+shows). Pins are captured and on (`pins`); see [pins](pins.md). The Threads view is captured and
 on (`thread_inbox`); see [threads](threads.md).
 
 - `pins.list`: form `channel`. Response `items[]` with `type` (`message` or `file`; files are

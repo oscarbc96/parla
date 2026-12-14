@@ -12,6 +12,7 @@ mod huddles;
 mod limit;
 mod no_resend;
 mod people;
+mod pins_web;
 mod reads;
 mod record;
 mod reminders;
