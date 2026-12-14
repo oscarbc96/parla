@@ -987,7 +987,7 @@ async fn the_speaker_view_asks_for_frames_of_the_tiles_it_shows(cx: &mut TestApp
     cx.run_until_parked();
     r.engine.say(CallEvent::Speaking(vec![]));
     cx.run_until_parked();
-    cx.update(|cx| CallManager::toggle_video_window(cx));
+    cx.update(CallManager::toggle_video_window);
     cx.run_until_parked();
 
     let shown = cx.update(|cx| {
