@@ -19,7 +19,7 @@ use protocol as p;
 use settings::WorkspaceKey;
 use sign_in::RefreshStep;
 use sign_in::{AbortOnDrop, HostTask, SignIn, SignInHost, SignInResult};
-use sign_in::{Candidate, Capability, SignInError, SignInField, SignInOption, SignInText};
+use sign_in::{Candidate, Capability, SignInError, SignInField, SignInFieldKind, SignInOption, SignInText};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::{TcpListener, TcpStream};
 
@@ -283,7 +283,7 @@ impl SignIn for NativeSignIn {
             fields: vec![SignInField {
                 id: FIELD_ADDRESS.to_string(),
                 label: text("signin-field-address"),
-                secret: false,
+                kind: SignInFieldKind::Url,
             }],
             help: Some(text("signin-help-browser")),
             copy: None,

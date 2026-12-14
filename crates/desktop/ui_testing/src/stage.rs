@@ -178,7 +178,7 @@ impl SignIn for ExampleSignIn {
                         "Session token"
                     }
                     .into(),
-                    secret: true,
+                    kind: components::sign_in::SignInFieldKind::Secret,
                 }],
                 help: Some(
                     if self.long {

@@ -5,7 +5,7 @@
 use std::rc::Rc;
 
 use components::sign_in::{
-    HostTask, SignIn, SignInError, SignInField, SignInHost, SignInOption, SignInResult, SignInText,
+    HostTask, SignIn, SignInError, SignInField, SignInFieldKind, SignInHost, SignInOption, SignInResult, SignInText,
 };
 use components::workspace_picker::RefreshStep;
 use futures::channel::mpsc::UnboundedSender;
@@ -93,7 +93,7 @@ impl SignIn for WebSignIn {
                 fields: vec![SignInField {
                     id: FIELD_SERVER.into(),
                     label: LocalizedText::new("web", "server-address").into(),
-                    secret: false,
+                    kind: SignInFieldKind::Url,
                 }],
                 help: Some(LocalizedText::new("web", "server-address-help").into()),
                 copy: None,

@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use parla_ffi::{
     CandidateView, KeychainEntry, KeychainFailure, ParlaCore, ParlaError, PlatformHost,
-    PlatformKeychain, SignInChoice, SignInListener, SignInService,
+    PlatformKeychain, SignInChoice, SignInFieldKind, SignInListener, SignInService,
 };
 use sign_in::{
     Candidate, HostTask, RefreshOutcome, RefreshStep, SignIn, SignInError, SignInHost,
@@ -341,7 +341,11 @@ fn the_manual_form_has_fields_steps_warning_and_copy() {
     assert_eq!(form.option_id, MANUAL_FORM.1);
     let ids: Vec<&str> = form.fields.iter().map(|f| f.id.as_str()).collect();
     assert_eq!(ids, ["cookie", "config"]);
-    assert!(form.fields.iter().all(|f| f.secret));
+    assert!(
+        form.fields
+            .iter()
+            .all(|f| f.kind == SignInFieldKind::Secret)
+    );
     assert!(!form.steps.is_empty());
     assert!(form.warning.is_some());
     assert!(form.guide_url.is_some());
@@ -826,4 +830,60 @@ fn the_native_secret_store_maps_keychain_failures_to_text() {
             assert_eq!(store.delete(&ws).await.unwrap_err(), text);
         });
     }
+}
+
+#[test]
+fn the_native_address_field_is_a_url() {
+    let (_dir, core, host) = real_core();
+    let service = core
+        .sign_in(host, Arc::new(MemoryKeychain::default()))
+        .unwrap();
+    let choices = service.options("native".into());
+    assert!(!choices.is_empty());
+    let session = service
+        .start("native".into(), choices[0].id.clone())
+        .unwrap();
+    let form = session.form();
+    assert_eq!(form.fields.len(), 1);
+    assert_eq!(form.fields[0].kind, SignInFieldKind::Url);
+}
+
+#[test]
+fn error_text_is_localized_for_each_error() {
+    let (svc, _host) = fake_service(Behavior::Done);
+    let io = || ParlaError::Io { detail: "x".into() };
+    let bad = || ParlaError::InvalidInput { detail: "x".into() };
+    let other = || ParlaError::Settings { detail: "x".into() };
+    assert_eq!(svc.error_text(io()), "Sign-in was interrupted.");
+    assert_eq!(
+        svc.error_text(bad()),
+        "This way of signing in is not available."
+    );
+    assert_eq!(svc.error_text(other()), "Sign-in was interrupted.");
+}
+
+#[test]
+fn error_text_follows_the_locale_and_works_with_a_dead_bridge() {
+    let locale = Arc::new(Mutex::new("es".to_string()));
+    let svc = SignInService::with_providers(
+        locale.clone(),
+        Arc::new(RecordingHost::default()),
+        Box::new(|_rt| panic!("provider construction panics (test)")),
+    )
+    .unwrap();
+    // The bridge thread is dead after the panic; the text still resolves.
+    assert!(svc.start("fake".into(), "only".into()).is_err());
+    assert_eq!(
+        svc.error_text(ParlaError::Io { detail: "x".into() }),
+        "El inicio de sesión se ha interrumpido."
+    );
+    assert_eq!(
+        svc.error_text(ParlaError::InvalidInput { detail: "x".into() }),
+        "Esta forma de iniciar sesión no está disponible."
+    );
+    *locale.lock().unwrap() = "ca".into();
+    assert_eq!(
+        svc.error_text(ParlaError::InvalidInput { detail: "x".into() }),
+        "Aquesta manera d'iniciar la sessió no està disponible."
+    );
 }

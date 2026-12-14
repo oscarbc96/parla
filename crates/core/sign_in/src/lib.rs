@@ -58,6 +58,12 @@ impl SignInText {
         i18n::LocalizedText::new("i18n", "signin-error-interrupted").into()
     }
 
+    /// "This way of signing in is not available.": the option or provider
+    /// cannot be used (core `i18n` catalog).
+    pub fn unavailable() -> Self {
+        i18n::LocalizedText::new("i18n", "signin-error-unavailable").into()
+    }
+
     /// "The session has expired.": a refresh that needs the user again (core
     /// `i18n` catalog).
     pub fn expired() -> Self {
@@ -83,13 +89,26 @@ impl From<&str> for SignInText {
     }
 }
 
+/// What a sign-in field holds. It picks the keyboard and whether the field is
+/// masked (only `Secret` is).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SignInFieldKind {
+    /// Free text.
+    Text,
+    /// A web or server address.
+    Url,
+    /// An email address.
+    Email,
+    /// A password, token or cookie: shown masked.
+    Secret,
+}
+
 /// One input the user fills in for a sign-in option.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SignInField {
     pub id: String,
     pub label: SignInText,
-    /// Shown masked.
-    pub secret: bool,
+    pub kind: SignInFieldKind,
 }
 
 /// One way to sign in, as a button (and a form when it has fields).

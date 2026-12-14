@@ -1,5 +1,6 @@
 use sign_in::{
-    AddState, Capability, PLANNED_SERVICES, RefreshOutcome, SignInError, SignInInsets, SignInText,
+    AddState, Capability, PLANNED_SERVICES, RefreshOutcome, SignInError, SignInField,
+    SignInFieldKind, SignInInsets, SignInText,
 };
 
 #[test]
@@ -169,4 +170,25 @@ fn planned_services_have_unique_ids_and_english_descriptions() {
         let d = p.description(&l);
         assert!(!d.is_empty() && !d.contains(p.id), "{}: {d}", p.id);
     }
+}
+
+#[test]
+fn a_field_has_a_kind_and_only_secret_is_masked() {
+    let f = SignInField {
+        id: "address".into(),
+        label: "Address".into(),
+        kind: SignInFieldKind::Url,
+    };
+    assert_eq!(f.kind, SignInFieldKind::Url);
+    assert_ne!(SignInFieldKind::Text, SignInFieldKind::Secret);
+    let masked: Vec<bool> = [
+        SignInFieldKind::Text,
+        SignInFieldKind::Url,
+        SignInFieldKind::Email,
+        SignInFieldKind::Secret,
+    ]
+    .into_iter()
+    .map(|k| k == SignInFieldKind::Secret)
+    .collect();
+    assert_eq!(masked, [false, false, false, true]);
 }

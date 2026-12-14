@@ -58,12 +58,7 @@ rich-image = [imagen]
 rich-image-alt = [imagen: { $alt }]
 
 ## Inicio de sesión
-sign-in-title = Iniciar sesión en { $provider }
-sign-in-waiting = Esperando el inicio de sesión...
-sign-in-cancel = Cancelar
 sign-in-back = Atrás
-sign-in-copy = Copiar
-sign-in-submit = Iniciar sesión
 sign-in-pick = Elige un espacio de trabajo
 sign-in-no-workspace = No se pudo verificar ningún espacio de trabajo.
 sign-in-wordmark = Parla
@@ -77,7 +72,6 @@ sign-in-show-secret = Mostrar
 sign-in-hide-secret = Ocultar
 sign-in-paste-secret = Pegar
 sign-in-where = Dónde encontrarlos
-sign-in-guide = Guía paso a paso
 sign-in-aside-title = Inicia sesión como siempre
 sign-in-aside-body = Usa la página de la derecha igual que tu navegador. Cuando llegues a tu espacio de trabajo, Parla recogerá la sesión y cerrará esta ventana.
 sign-in-aside-step-address = Dirección del espacio de trabajo

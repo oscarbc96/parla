@@ -15,7 +15,7 @@ use native::{Runtime, SecretStore};
 use serde::{Deserialize, Serialize};
 use settings::WorkspaceKey;
 use sign_in::{
-    Candidate, HostTask, RefreshStep, SignIn, SignInError, SignInField, SignInHost, SignInOption,
+    Candidate, HostTask, RefreshStep, SignIn, SignInError, SignInField, SignInFieldKind, SignInHost, SignInOption,
     SignInResult, SignInText,
 };
 
@@ -302,7 +302,7 @@ impl SignIn for WebSignIn {
             fields: vec![SignInField {
                 id: FIELD_ADDRESS.to_string(),
                 label: text("signin-field-address"),
-                secret: false,
+                kind: SignInFieldKind::Url,
             }],
             help: Some(text("signin-help-browser")),
             copy: None,
