@@ -22,6 +22,7 @@ signin-capability-calls = Llamadas
 signin-capability-files = Archivos
 signin-error-interrupted = El inicio de sesión se ha interrumpido.
 signin-error-expired = La sesión ha caducado.
+signin-error-no-workspace = No se pudo verificar ningún espacio de trabajo.
 signin-planned-teams-description = Chats y canales de tu cuenta de trabajo o de estudios.
 signin-planned-google-chat-description = Espacios y mensajes directos de tu cuenta de Google.
 signin-planned-mattermost-description = Chat de equipo autoalojado en tu propio servidor.

@@ -1,5 +1,5 @@
 use sign_in::{
-    AddState, Capability, PLANNED_SERVICES, RefreshOutcome, SignInError, SignInInsets, SignInText,
+    AddState, Candidate, Capability, PLANNED_SERVICES, RefreshOutcome, SignInError, SignInInsets, SignInText,
 };
 
 #[test]
@@ -169,4 +169,28 @@ fn planned_services_have_unique_ids_and_english_descriptions() {
         let d = p.description(&l);
         assert!(!d.is_empty() && !d.contains(p.id), "{}: {d}", p.id);
     }
+}
+
+#[test]
+fn ready_candidates_keeps_only_verified_ones() {
+    let cand = |id: &str, ready| Candidate {
+        key: settings::WorkspaceKey::new("p", id),
+        name: id.into(),
+        ready,
+    };
+    let kept = sign_in::ready_candidates(vec![cand("a", false), cand("b", true)]).unwrap();
+    assert_eq!(kept, vec![cand("b", true)]);
+    assert_eq!(
+        sign_in::ready_candidates(vec![cand("a", false)]),
+        Err(SignInText::no_workspace())
+    );
+    assert_eq!(
+        sign_in::ready_candidates(Vec::new()),
+        Err(SignInText::no_workspace())
+    );
+    let l = i18n::Localizer::new(vec!["en".parse().unwrap()], &[]).unwrap();
+    assert_eq!(
+        SignInText::no_workspace().resolve(&l),
+        "No workspace could be verified."
+    );
 }
