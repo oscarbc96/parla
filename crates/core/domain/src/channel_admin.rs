@@ -25,6 +25,8 @@ pub enum AdminCall {
     Join(ConversationId),
     Leave(ConversationId),
     Archive(ConversationId),
+    /// Brings an archived channel back.
+    Unarchive(ConversationId),
     Rename {
         conversation: ConversationId,
         name: Arc<str>,
@@ -49,7 +51,7 @@ impl AdminCall {
     pub fn conversation(&self) -> Option<&ConversationId> {
         match self {
             Self::Create { .. } => None,
-            Self::Join(c) | Self::Leave(c) | Self::Archive(c) => Some(c),
+            Self::Join(c) | Self::Leave(c) | Self::Archive(c) | Self::Unarchive(c) => Some(c),
             Self::Rename { conversation, .. }
             | Self::SetTopic { conversation, .. }
             | Self::SetPurpose { conversation, .. }
@@ -155,6 +157,14 @@ pub(crate) fn call_finished(
             state,
             ConversationMeta {
                 is_archived: Some(true),
+                ..ConversationMeta::new(c.clone())
+            },
+            fx,
+        ),
+        (AdminCall::Unarchive(c), _) => apply_meta(
+            state,
+            ConversationMeta {
+                is_archived: Some(false),
                 ..ConversationMeta::new(c.clone())
             },
             fx,

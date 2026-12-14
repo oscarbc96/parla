@@ -2341,9 +2341,10 @@ impl ChatProvider for SlackProvider {
         query: &str,
         cursor: Option<Arc<str>>,
         limit: u32,
+        archived: bool,
     ) -> BoxFuture<'_, Result<domain::Page<domain::Conversation>, ProviderError>> {
         let query = query.to_string();
-        Box::pin(async move { self.do_browse(&query, cursor, limit).await })
+        Box::pin(async move { self.do_browse(&query, cursor, limit, archived).await })
     }
 
     fn join_conversation(
@@ -2379,6 +2380,14 @@ impl ChatProvider for SlackProvider {
     fn archive_conversation(&self, c: &ConversationId) -> BoxFuture<'_, Result<(), ProviderError>> {
         let c = c.clone();
         Box::pin(async move { self.do_admin(AdminOp::Archive(&c.0)).await })
+    }
+
+    fn unarchive_conversation(
+        &self,
+        c: &ConversationId,
+    ) -> BoxFuture<'_, Result<(), ProviderError>> {
+        let c = c.clone();
+        Box::pin(async move { self.do_admin(AdminOp::Unarchive(&c.0)).await })
     }
 
     fn rename_conversation(

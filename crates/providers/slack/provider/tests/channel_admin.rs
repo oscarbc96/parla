@@ -210,6 +210,13 @@ async fn writes_reach_their_methods() {
     .await;
     expect(
         &server,
+        "conversations.unarchive",
+        vec![Field("channel", "C0000020")],
+        "unarchive.json",
+    )
+    .await;
+    expect(
+        &server,
         "conversations.rename",
         vec![Field("channel", "C0000020"), Field("name", "launch-day")],
         "rename.json",
@@ -247,6 +254,7 @@ async fn writes_reach_their_methods() {
     let c = cid("C0000020");
     p.leave_conversation(&c).await.unwrap();
     p.archive_conversation(&c).await.unwrap();
+    p.unarchive_conversation(&c).await.unwrap();
     p.rename_conversation(&c, "launch-day").await.unwrap();
     p.set_topic(&c, "Ship on Friday").await.unwrap();
     p.set_purpose(&c, "Plans for the launch").await.unwrap();
@@ -275,12 +283,27 @@ async fn browsing_pages_by_number() {
     )
     .await;
     let (p, _ws) = provider(&server).await;
-    let page = p.browse_channels("", None, 2).await.unwrap();
+    let page = p.browse_channels("", None, 2, false).await.unwrap();
     assert_eq!(page.items.len(), 2);
     assert!(!page.items[0].is_member);
     assert_eq!(&*page.items[0].purpose, "Show work early");
     assert_eq!(page.items[1].member_count, Some(12));
     assert_eq!(page.next.as_deref(), Some("2"));
+}
+
+#[tokio::test]
+async fn browsing_archived_channels_sends_the_archived_type() {
+    let server = MockServer::start().await;
+    expect(
+        &server,
+        "search.modules.channels",
+        vec![Field("channel_type", "archived")],
+        "browse.json",
+    )
+    .await;
+    let (p, _ws) = provider(&server).await;
+    let page = p.browse_channels("", None, 2, true).await.unwrap();
+    assert_eq!(page.items.len(), 2);
 }
 
 fn events_of(frame: &str, me: Option<&str>) -> Vec<domain::ProviderEvent> {

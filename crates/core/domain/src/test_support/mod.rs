@@ -1825,6 +1825,7 @@ impl ChatProvider for FakeProvider {
         query: &str,
         _cursor: Option<Arc<str>>,
         limit: u32,
+        archived: bool,
     ) -> BoxFuture<'_, Result<crate::search::Page<Conversation>, ProviderError>> {
         let needle = query.trim().to_lowercase();
         let typed = query.to_string();
@@ -1838,7 +1839,7 @@ impl ChatProvider for FakeProvider {
                         matches!(
                             c.kind,
                             ConversationKind::Channel | ConversationKind::PrivateChannel
-                        ) && !c.is_archived
+                        ) && c.is_archived == archived
                             && (c.kind == ConversationKind::Channel || c.is_member)
                             && c.name.to_lowercase().contains(&needle)
                     })
@@ -1898,6 +1899,20 @@ impl ChatProvider for FakeProvider {
                 .push(Call::Admin(crate::AdminCall::Archive(id.clone())));
             if let Some(c) = g.conversations.iter_mut().find(|c| c.id == id) {
                 c.is_archived = true;
+            }
+        })
+    }
+
+    fn unarchive_conversation(
+        &self,
+        c: &ConversationId,
+    ) -> BoxFuture<'_, Result<(), ProviderError>> {
+        let id = c.clone();
+        self.m3(self.caps.channel_admin, Op::Admin, move |g| {
+            g.calls
+                .push(Call::Admin(crate::AdminCall::Unarchive(id.clone())));
+            if let Some(c) = g.conversations.iter_mut().find(|c| c.id == id) {
+                c.is_archived = false;
             }
         })
     }

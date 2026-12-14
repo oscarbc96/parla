@@ -4489,7 +4489,7 @@ impl RootView {
         let root = cx.entity().downgrade();
         let asked = q.clone();
         let abort = session.update(cx, |s, cx| {
-            s.browse_channels(q, None, cx, move |s, r, cx| {
+            s.browse_channels(q, None, false, cx, move |s, r, cx| {
                 let Ok(page) = r else { return };
                 // Public channels the user is not in; the rest are listed.
                 let found: Vec<domain::Conversation> = page

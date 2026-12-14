@@ -2373,13 +2373,15 @@ impl WorkspaceSession {
         std::rc::Rc::new(move |typed: &str| p.check_channel_name(typed))
     }
 
-    /// One page of the channel browser; `then` gets the answer (or why not,
+    /// One page of the channel browser (the archived channels when
+    /// `archived`, else the active ones); `then` gets the answer (or why not,
     /// in the active language). Aborting the returned handle drops the
     /// request (a newer query replaced it); `then` is not called then.
     pub fn browse_channels(
         &self,
         query: String,
         cursor: Option<std::sync::Arc<str>>,
+        archived: bool,
         cx: &mut Context<Self>,
         then: impl FnOnce(
             &mut Self,
@@ -2389,7 +2391,8 @@ impl WorkspaceSession {
     ) -> futures::future::AbortHandle {
         let p = self.provider.clone();
         let (fut, abort) = futures::future::abortable(async move {
-            p.browse_channels(&query, cursor, BROWSE_PAGE).await
+            p.browse_channels(&query, cursor, BROWSE_PAGE, archived)
+                .await
         });
         self.run(cx, fut, move |s, r, cx| {
             let Ok(r) = r else { return };

@@ -170,6 +170,44 @@ async fn the_channels_plus_opens_the_browser_and_join_opens_the_channel(cx: &mut
 }
 
 #[gpui::test]
+async fn the_archived_chip_lists_archived_channels_and_unarchive_opens_the_channel(
+    cx: &mut TestAppContext,
+) {
+    let _dir = init(cx);
+    let p = fake();
+    let mut old = conv("C4", "old-launch");
+    old.is_archived = true;
+    old.is_member = false;
+    p.add_conversation(old);
+    let (view, cx) = start(cx, p.clone()).await;
+    view.update_in(cx, |v, window, cx| v.browse_channels(window, cx));
+    cx.run_until_parked();
+    let browser = view
+        .read_with(cx, |v, _| v.channel_browser().cloned())
+        .expect("the browser is open");
+    // Active channels only until the chip is picked.
+    browser.read_with(cx, |b, _| {
+        assert!(b.rows().iter().all(|r| !r.archived));
+    });
+    click(cx, "browse-filter-archived");
+    browser.read_with(cx, |b, _| {
+        let names: Vec<_> = b.rows().iter().map(|r| r.name.to_string()).collect();
+        assert_eq!(names, ["old-launch"]);
+        assert!(b.rows()[0].archived);
+    });
+    click(cx, "browse-unarchive-0");
+    assert_eq!(admin_calls(&p), [AdminCall::Unarchive(cid("C4"))]);
+    let s = session(&view, cx);
+    s.read_with(cx, |s, _| {
+        assert_eq!(s.selected(), Some(&cid("C4")));
+        if let Some(c) = s.state().conversations.get(&cid("C4")) {
+            assert!(!c.is_archived);
+        }
+    });
+    assert!(view.read_with(cx, |v, _| v.channel_browser().is_none()));
+}
+
+#[gpui::test]
 async fn the_create_dialog_checks_the_name_then_creates(cx: &mut TestAppContext) {
     let _dir = init(cx);
     let p = fake();

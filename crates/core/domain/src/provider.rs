@@ -469,11 +469,14 @@ pub trait ChatProvider: Send + Sync + 'static {
     }
     /// Channels the user can see, members or not, matching `query` (all when
     /// blank), a page at a time; `purpose` and `member_count` filled when known.
+    /// `archived` asks for only the archived channels; false lists only the
+    /// active ones.
     fn browse_channels(
         &self,
         _query: &str,
         _cursor: Option<Arc<str>>,
         _limit: u32,
+        _archived: bool,
     ) -> BoxFuture<'_, Result<Page<Conversation>, ProviderError>> {
         unsupported()
     }
@@ -488,6 +491,13 @@ pub trait ChatProvider: Send + Sync + 'static {
         unsupported()
     }
     fn archive_conversation(
+        &self,
+        _c: &ConversationId,
+    ) -> BoxFuture<'_, Result<(), ProviderError>> {
+        unsupported()
+    }
+    /// Brings an archived channel back.
+    fn unarchive_conversation(
         &self,
         _c: &ConversationId,
     ) -> BoxFuture<'_, Result<(), ProviderError>> {

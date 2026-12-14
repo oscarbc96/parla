@@ -34,6 +34,8 @@ pub(super) struct AdminPane {
     session: Entity<WorkspaceSession>,
     /// The browser's text and where its next page starts.
     query: String,
+    /// The Archived chip is on: the browser lists only archived channels.
+    archived: bool,
     next: Option<Arc<str>>,
     /// Bumped by each new search, so a late page of an old one is dropped.
     generation: u64,
@@ -50,6 +52,7 @@ fn browse_row(c: &Conversation) -> BrowseRow {
         purpose: c.purpose.to_string().into(),
         members: c.member_count,
         is_member: c.is_member,
+        archived: c.is_archived,
     }
 }
 
@@ -87,6 +90,7 @@ impl RootView {
             dialog,
             session,
             query: String::new(),
+            archived: false,
             next: None,
             generation: 0,
             loading: None,
@@ -159,6 +163,16 @@ impl RootView {
                     let call = AdminCall::Join(c.clone());
                     target.update(cx, |s, cx| s.admin(call, cx));
                 }
+                ChannelBrowserEvent::Unarchive(c) => {
+                    let call = AdminCall::Unarchive(c.clone());
+                    target.update(cx, |s, cx| s.admin(call, cx));
+                }
+                ChannelBrowserEvent::Archived(on) => {
+                    if let Some(p) = this.admin.as_mut() {
+                        p.archived = *on;
+                    }
+                    this.load_browse(true, cx);
+                }
                 ChannelBrowserEvent::Open(c) => {
                     let c = c.clone();
                     target.update(cx, |s, cx| s.open(c, cx));
@@ -190,10 +204,11 @@ impl RootView {
         } else if p.next.is_none() {
             return;
         }
-        let (generation, query, cursor) = (p.generation, p.query.clone(), p.next.clone());
+        let (generation, query, cursor, archived) =
+            (p.generation, p.query.clone(), p.next.clone(), p.archived);
         let root = cx.entity().downgrade();
         let abort = p.session.update(cx, |s, cx| {
-            s.browse_channels(query, cursor, cx, move |_, r, cx| {
+            s.browse_channels(query, cursor, archived, cx, move |_, r, cx| {
                 root.update(cx, |this, cx| this.browse_loaded(generation, first, r, cx))
                     .ok();
             })
@@ -216,6 +231,7 @@ impl RootView {
             return;
         }
         let b = b.clone();
+        let archived = p.archived;
         p.loading = None;
         match r {
             Ok(page) => {
@@ -223,7 +239,7 @@ impl RootView {
                 let rows = page
                     .items
                     .iter()
-                    .filter(|c| is_channel(c) && !c.is_archived)
+                    .filter(|c| is_channel(c) && c.is_archived == archived)
                     .map(browse_row)
                     .collect();
                 let more = page.next.is_some();
@@ -487,11 +503,23 @@ impl RootView {
             (Some(AdminDialog::Browse(_)), AdminCall::Join(_), Ok(())) => {
                 self.close_admin(window, cx);
             }
+            // The channel is back: the person goes to it.
+            (Some(AdminDialog::Browse(_)), AdminCall::Unarchive(c), Ok(())) => {
+                let c = c.clone();
+                if let Some(session) = self.admin_session(cx) {
+                    session.update(cx, |s, cx| s.open(c, cx));
+                }
+                self.close_admin(window, cx);
+            }
             (Some(AdminDialog::Create(d)), AdminCall::Create { .. }, Err(why)) => {
                 let (d, why) = (d.clone(), why.clone());
                 d.update(cx, |d, cx| d.set_error(Some(why), cx));
             }
-            (Some(AdminDialog::Browse(b)), AdminCall::Join(_), Err(why)) => {
+            (
+                Some(AdminDialog::Browse(b)),
+                AdminCall::Join(_) | AdminCall::Unarchive(_),
+                Err(why),
+            ) => {
                 let (b, why) = (b.clone(), why.clone());
                 b.update(cx, |b, cx| b.set_error(Some(why), cx));
             }

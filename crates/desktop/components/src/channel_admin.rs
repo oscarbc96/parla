@@ -702,6 +702,8 @@ pub struct BrowseRow {
     pub purpose: SharedString,
     pub members: Option<u32>,
     pub is_member: bool,
+    /// The channel is archived (listed under the Archived chip).
+    pub archived: bool,
 }
 
 /// A browser row's words, built when the rows or the join change, not per frame.
@@ -709,34 +711,39 @@ pub struct BrowseRow {
 pub struct BrowseRowText {
     /// "12 members".
     pub meta: SharedString,
-    /// The button's text: Join, Joining… or Open.
+    /// The button's text: Join, Joining…, Open, Unarchive or Unarchiving….
     pub action: SharedString,
     /// The button's accessible name: "Join #design".
     pub action_label: SharedString,
 }
 
 /// Which channels the browser shows (its chips). The provider pages by
-/// query only, so a filter applies to the pages loaded.
+/// query only, so a filter applies to the pages loaded; Archived is the
+/// exception: it changes what the provider is asked for ([`ChannelBrowserEvent::Archived`]).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum BrowseFilter {
     #[default]
     All,
     Joined,
     NotJoined,
+    /// Only the archived channels; the others show only the active ones.
+    Archived,
 }
 
 impl BrowseFilter {
-    pub const ALL: [BrowseFilter; 3] = [
+    pub const ALL: [BrowseFilter; 4] = [
         BrowseFilter::All,
         BrowseFilter::Joined,
         BrowseFilter::NotJoined,
+        BrowseFilter::Archived,
     ];
 
     fn keeps(self, r: &BrowseRow) -> bool {
         match self {
-            BrowseFilter::All => true,
-            BrowseFilter::Joined => r.is_member,
-            BrowseFilter::NotJoined => !r.is_member,
+            BrowseFilter::All => !r.archived,
+            BrowseFilter::Joined => !r.archived && r.is_member,
+            BrowseFilter::NotJoined => !r.archived && !r.is_member,
+            BrowseFilter::Archived => r.archived,
         }
     }
 
@@ -745,6 +752,7 @@ impl BrowseFilter {
             BrowseFilter::All => "all",
             BrowseFilter::Joined => "joined",
             BrowseFilter::NotJoined => "not-joined",
+            BrowseFilter::Archived => "archived",
         }
     }
 
@@ -753,6 +761,7 @@ impl BrowseFilter {
             BrowseFilter::All => t!(l, "channel-browse-filter-all").into_owned(),
             BrowseFilter::Joined => t!(l, "channel-browse-filter-joined").into_owned(),
             BrowseFilter::NotJoined => t!(l, "channel-browse-filter-not-joined").into_owned(),
+            BrowseFilter::Archived => t!(l, "channel-browse-filter-archived").into_owned(),
         }
     }
 }
@@ -823,6 +832,11 @@ pub enum ChannelBrowserEvent {
     /// The next page for the current text.
     More,
     Join(ConversationId),
+    /// Bring an archived channel back.
+    Unarchive(ConversationId),
+    /// The Archived chip went on or off: the host drops any page on its way
+    /// and loads the first one of the archived (or the active) channels.
+    Archived(bool),
     /// A channel the user is in already: go to it.
     Open(ConversationId),
     /// Create a channel instead.
@@ -839,10 +853,12 @@ pub struct ChannelBrowser {
     private_label: SharedString,
     /// "Joined", beside the name of a channel the user is in.
     joined_label: SharedString,
+    /// "Archived", beside the name of an archived channel.
+    archived_label: SharedString,
     loading: bool,
     has_more: bool,
     error: Option<String>,
-    /// The channel a join is on its way for.
+    /// The channel a join or an unarchive is on its way for.
     joining: Option<ConversationId>,
     filter: BrowseFilter,
     sort: BrowseSort,
@@ -886,6 +902,7 @@ impl ChannelBrowser {
             pending: None,
             private_label: t!(l, "channel-create-private").into_owned().into(),
             joined_label: t!(l, "channel-browse-joined").into_owned().into(),
+            archived_label: t!(l, "channel-browse-archived").into_owned().into(),
             loading: true,
             has_more: false,
             error: None,
@@ -908,9 +925,24 @@ impl ChannelBrowser {
 
     /// A filter chip: shows the loaded channels it keeps; later pages
     /// ("Show more", a new query) go through it too.
+    /// Going into or out of Archived asks the provider for another list: the
+    /// rows are dropped, the browser waits, and the host is told.
     pub fn set_filter(&mut self, filter: BrowseFilter, cx: &mut Context<Self>) {
+        let was = self.filter == BrowseFilter::Archived;
+        let now = filter == BrowseFilter::Archived;
         self.filter = filter;
-        self.reshow();
+        if was != now {
+            self.rows.clear();
+            self.texts.clear();
+            self.shown.clear();
+            self.has_more = false;
+            self.loading = true;
+            self.error = None;
+            self.joining = None;
+            cx.emit(ChannelBrowserEvent::Archived(now));
+        } else {
+            self.reshow();
+        }
         cx.notify();
     }
 
@@ -935,7 +967,9 @@ impl ChannelBrowser {
     /// Whether the filter or the order hides something of what the provider
     /// has not sent yet, so the browser says it applies to the loaded pages.
     pub fn within_loaded(&self) -> bool {
-        self.has_more && (self.filter != BrowseFilter::All || self.sort != BrowseSort::Recommended)
+        self.has_more
+            && (matches!(self.filter, BrowseFilter::Joined | BrowseFilter::NotJoined)
+                || self.sort != BrowseSort::Recommended)
     }
 
     fn reshow(&mut self) {
@@ -971,7 +1005,16 @@ impl ChannelBrowser {
                     meta.push_str(&t!(l, "channel-browse-members", count = n));
                 }
                 let name = r.name.to_string();
-                let (action, action_label) = if r.is_member {
+                let (action, action_label) = if r.archived {
+                    (
+                        if self.joining.as_ref() == Some(&r.id) {
+                            t!(l, "channel-browse-unarchiving")
+                        } else {
+                            t!(l, "channel-browse-unarchive")
+                        },
+                        t!(l, "channel-browse-unarchive-label", name = name),
+                    )
+                } else if r.is_member {
                     (
                         t!(l, "channel-browse-open"),
                         t!(l, "channel-browse-open-label", name = name),
@@ -1034,7 +1077,15 @@ impl ChannelBrowser {
         let Some(r) = self.shown.get(ix).and_then(|&i| self.rows.get(i)) else {
             return;
         };
-        if r.is_member {
+        if r.archived {
+            if self.joining.is_none() {
+                let id = r.id.clone();
+                self.joining = Some(id.clone());
+                self.relabel(cx);
+                cx.emit(ChannelBrowserEvent::Unarchive(id));
+                cx.notify();
+            }
+        } else if r.is_member {
             cx.emit(ChannelBrowserEvent::Open(r.id.clone()));
         } else if self.joining.is_none() {
             let id = r.id.clone();
@@ -1082,7 +1133,9 @@ impl Render for ChannelBrowser {
             .filter_map(|&i| Some((self.rows.get(i)?, self.texts.get(i)?)));
         for (ix, (r, text)) in shown.enumerate() {
             let busy = self.joining.as_ref() == Some(&r.id);
-            let sel = if r.is_member {
+            let sel = if r.archived {
+                format!("browse-unarchive-{ix}")
+            } else if r.is_member {
                 format!("browse-open-{ix}")
             } else {
                 format!("browse-join-{ix}")
@@ -1092,7 +1145,7 @@ impl Render for ChannelBrowser {
                 crate::controls::button(
                     ("browse-action", ix),
                     text.action.clone(),
-                    if r.is_member {
+                    if r.is_member || r.archived {
                         ButtonKind::Secondary
                     } else {
                         ButtonKind::Primary
@@ -1156,7 +1209,30 @@ impl Render for ChannelBrowser {
                                     .text_size(metrics::FONT_SIZE_MD)
                                     .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
                                     .child(div().min_w_0().truncate().child(r.name.clone()))
-                                    .when(r.is_member, |d| {
+                                    .when(r.archived, |d| {
+                                        d.child(
+                                            div()
+                                                .debug_selector(move || {
+                                                    format!("browse-archived-{ix}")
+                                                })
+                                                .flex()
+                                                .flex_none()
+                                                .items_center()
+                                                .gap(metrics::SPACE_1)
+                                                .text_size(metrics::FONT_SIZE_XS)
+                                                .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                                                .text_color(colors.text_muted)
+                                                .child(
+                                                    crate::icon::Icon::new(
+                                                        crate::icon::IconName::Archive,
+                                                    )
+                                                    .size(metrics::ICON_SIZE_SM)
+                                                    .color(colors.text_muted),
+                                                )
+                                                .child(self.archived_label.clone()),
+                                        )
+                                    })
+                                    .when(r.is_member && !r.archived, |d| {
                                         d.child(
                                             div()
                                                 .debug_selector(move || {

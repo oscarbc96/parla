@@ -130,7 +130,7 @@ means `crates/core/domain/src`. Tickets live in the owner's local tracker
 | Join and leave | supported (`conversations.join`/`leave`) | `components/channel_details.rs` | |
 | Create a public or private channel | supported | `components/channel_admin.rs` | |
 | Rename, edit topic and purpose | supported | `components/channel_admin.rs` | |
-| Archive | partial: archive works; no unarchive and no archived-channel browsing | `components/channel_details.rs` | PAR-096 |
+| Archive | supported: archive, unarchive, and an Archived filter in the channel browser | `components/channel_details.rs` | PAR-096 |
 | Channel details and members | supported (`conversations.members`, live member events) | `components/channel_details.rs` | |
 | Invite members | supported (`conversations.invite`, not captured) | `components/channel_details.rs` | |
 | Remove a member | missing: `conversations.kick` captured in PR 611 | `components/channel_details.rs` | PAR-097 |

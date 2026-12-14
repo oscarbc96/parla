@@ -106,6 +106,10 @@ struct ChannelsResp {
 /// Most results the server returns per call; larger requests are clamped.
 pub const MAX_COUNT: u32 = 100;
 
+/// The `channel_type` the browser sends for the archived channels. A best
+/// guess, awaiting a live capture of the web client's archived filter.
+const BROWSE_ARCHIVED: &str = "archived";
+
 impl WebClient {
     async fn search<R: serde::de::DeserializeOwned>(
         &self,
@@ -240,12 +244,13 @@ impl WebClient {
     /// The channel browser: every channel the user can see, members or not,
     /// by name, with the params the web client's browser sends (2026-11-24
     /// capture). A blank query lists them all. Pages are numbered from 1
-    /// (`cursor` "2", "3", ...).
+    /// (`cursor` "2", "3", ...). `archived` lists only the archived channels.
     pub async fn browse_channels(
         &self,
         query: &str,
         cursor: Option<&str>,
         count: u32,
+        archived: bool,
     ) -> Result<SearchResults<Conversation>, ApiError> {
         let r: ChannelsResp = self
             .search(
@@ -256,7 +261,10 @@ impl WebClient {
                 count,
                 &[
                     ("sort", "recommended"),
-                    ("channel_type", "all"),
+                    (
+                        "channel_type",
+                        if archived { BROWSE_ARCHIVED } else { "all" },
+                    ),
                     ("exclude_my_channels", "0"),
                     ("search_only_my_channels", "false"),
                     ("search_context", "desktop_channel_browser"),

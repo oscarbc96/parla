@@ -2081,6 +2081,11 @@ fn admin_dialog(a: crate::scenario::AdminStage, cx: &mut App) -> (gpui::AnyView,
             d.set_filter(filter, cx);
             d.set_sort(sort, cx);
         }),
+        AdminStage::BrowseArchived(rows) => browser(cx, &move |d, cx| {
+            // The chip first: it drops the rows, then the page of archived ones.
+            d.set_filter(components::BrowseFilter::Archived, cx);
+            d.set_page(rows.clone(), true, false, cx);
+        }),
         AdminStage::BrowseLoading => browser(cx, &|_, _| {}),
         AdminStage::BrowseEmpty => browser(cx, &|d, cx| d.set_page(Vec::new(), true, false, cx)),
         AdminStage::BrowseError(why) => {
