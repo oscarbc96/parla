@@ -1299,6 +1299,7 @@ impl ChatProvider for NativeProvider {
         &self,
         text: &str,
         when: &str,
+        _due: Option<&domain::Due>,
         user: Option<&UserId>,
     ) -> BoxFuture<'_, Result<domain::Reminder, ProviderError>> {
         let (text, when, user) = (text.to_owned(), when.to_owned(), user.cloned());

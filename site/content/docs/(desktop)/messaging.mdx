@@ -477,6 +477,17 @@ notification when one is due, as long as Parla is running. You can snooze,
 complete, edit or delete a reminder from the list. A daily or weekly reminder
 keeps its time of day when daylight saving time starts or ends.
 
+In a Slack workspace the reminders are Slack's own (items in Later with a due
+date), so they show on every device and completing, snoozing or deleting one
+here changes it there too. **Remind me about this** in a message's menu adds a
+reminder about that message. Slack has no repeating reminders and no reminders
+for someone else, so Parla refuses those in a Slack workspace and says so (in
+the Reminders view and for `/remind`). Editing a reminder is not offered in a
+Slack workspace. Deleting a reminder about a message keeps the message in Later.
+Reminders Parla kept itself before are moved to Slack once, the next time Parla
+starts (a repeating one goes as a single reminder at its next time); one Slack
+refuses stays in Parla and is tried again at the next start.
+
 ## People, profiles and status
 
 **People** opens the workspace directory. Each card shows a person's picture,

@@ -3776,6 +3776,9 @@ impl WorkspaceSession {
                 if c == Changed::Reminders && !self.state.caps.reminders {
                     self.arm_reminder_wake(cx);
                 }
+                if c == Changed::Reminders && self.state.caps.reminders {
+                    self.fill_reminder_links(cx);
+                }
                 cx.emit(SessionEvent::from(c));
                 cx.notify();
             }
@@ -4870,7 +4873,8 @@ impl TimelineSource for WorkspaceSession {
     }
 
     fn can_remind(&self) -> bool {
-        !self.state.caps.reminders && self.state.self_user.is_some()
+        self.state.self_user.is_some()
+            && (!self.state.caps.reminders || self.state.caps.message_reminders)
     }
 
     fn remind_about(&mut self, id: MessageId, at: i64, cx: &mut App) {
@@ -5387,7 +5391,14 @@ impl ComposerSource for WorkspaceSession {
         if let (Some(encoded), Input::SendMe { text: plain, .. }) = (text, &mut input) {
             *plain = Arc::from(encoded);
         }
-        if let Input::AddReminder { text, when, user } = &input
+        if let Input::AddReminder { when, due, .. } = &mut input
+            && self.state.caps.reminders
+        {
+            *due = self.local_when(when, cx);
+        }
+        if let Input::AddReminder {
+            text, when, user, ..
+        } = &input
             && !self.state.caps.reminders
         {
             // No provider reminders: Parla keeps it, for the user alone.

@@ -134,6 +134,8 @@ pub enum Op {
     DeleteScheduled,
     Reminders,
     AddReminder,
+    SnoozeReminder,
+    RemindMessage,
     CompleteReminder,
     DeleteReminder,
     Profile,
@@ -249,7 +251,16 @@ pub enum Call {
     AddReminder {
         text: String,
         when: String,
+        due: Option<crate::Due>,
         user: Option<UserId>,
+    },
+    SnoozeReminder {
+        id: ReminderId,
+        until: i64,
+    },
+    RemindMessage {
+        id: MessageId,
+        due: i64,
     },
     CompleteReminder(ReminderId),
     DeleteReminder(ReminderId),
@@ -1574,9 +1585,11 @@ impl ChatProvider for FakeProvider {
         &self,
         text: &str,
         when: &str,
+        due: Option<&crate::Due>,
         user: Option<&UserId>,
     ) -> BoxFuture<'_, Result<Reminder, ProviderError>> {
         let (text, when, user) = (text.to_owned(), when.to_owned(), user.cloned());
+        let due = due.copied();
         self.m3(self.caps.reminders, Op::AddReminder, move |g| {
             g.next_id += 1;
             let r = Reminder {
@@ -1595,7 +1608,57 @@ impl ChatProvider for FakeProvider {
                 snoozed_until: None,
             };
             g.reminders.push(r.clone());
-            g.calls.push(Call::AddReminder { text, when, user });
+            g.calls.push(Call::AddReminder {
+                text,
+                when,
+                due,
+                user,
+            });
+            r
+        })
+    }
+
+    fn snooze_reminder(
+        &self,
+        id: &ReminderId,
+        until: i64,
+    ) -> BoxFuture<'_, Result<(), ProviderError>> {
+        let id = id.clone();
+        self.m3(self.caps.reminder_snooze, Op::SnoozeReminder, move |g| {
+            for r in g.reminders.iter_mut().filter(|r| r.id == id) {
+                r.due = Some(until);
+                r.completed = false;
+            }
+            g.calls.push(Call::SnoozeReminder { id, until });
+        })
+    }
+
+    fn remind_message(
+        &self,
+        id: &MessageId,
+        due: i64,
+    ) -> BoxFuture<'_, Result<Reminder, ProviderError>> {
+        let id = id.clone();
+        self.m3(self.caps.message_reminders, Op::RemindMessage, move |g| {
+            g.next_id += 1;
+            let r = Reminder {
+                id: ReminderId(Arc::from(format!("rem-{}", g.next_id))),
+                text: Arc::from(""),
+                due: Some(due),
+                recurring: false,
+                completed: false,
+                fired: false,
+                interval_secs: 0,
+                for_user: g.self_user.clone().expect("self user"),
+                link: Some(crate::ReminderLink {
+                    message: id.clone(),
+                    author: None,
+                    excerpt: Arc::from(""),
+                }),
+                snoozed_until: None,
+            };
+            g.reminders.push(r.clone());
+            g.calls.push(Call::RemindMessage { id, due });
             r
         })
     }

@@ -250,7 +250,28 @@ pub enum Input {
     AddReminder {
         text: Arc<str>,
         when: Arc<str>,
+        /// The time Parla read from `when` in the user's zone; `None` when it could not.
+        due: Option<crate::Due>,
         user: Option<crate::ids::UserId>,
+    },
+    /// Ask a provider that keeps reminders about messages to remind the user
+    /// about `message` at `due` (unix seconds); `link` is what Parla knows of it.
+    RemindAboutMessage {
+        message: crate::ids::MessageId,
+        due: i64,
+        link: crate::reminder::ReminderLink,
+    },
+    /// The text of the messages provider reminders are about, read by the
+    /// session from messages it holds: fills the links that came without it,
+    /// with one change for all.
+    ReminderLinkText(Vec<crate::reminder::LinkText>),
+    /// Parla's own reminders found in the store when the provider keeps
+    /// reminders now: they move to the provider, once per start (`now` is
+    /// unix seconds). Needs `reminders` and `message_reminders` (the provider
+    /// takes a resolved time); otherwise nothing happens.
+    MigrateLocalReminders {
+        rows: Vec<crate::reminder::Reminder>,
+        now: i64,
     },
     CompleteReminder(ReminderId),
     DeleteReminder(ReminderId),
@@ -1034,8 +1055,20 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
             scheduling::late_answer(state, ids, send, &mut fx);
         }
         Input::LocalSent { id, result } => scheduling::local_sent(state, id, result, &mut fx),
-        Input::AddReminder { text, when, user } => {
-            reminders_logic::add(text, when, user, &mut fx);
+        Input::AddReminder {
+            text,
+            when,
+            due,
+            user,
+        } => {
+            reminders_logic::add(text, when, due, user, &mut fx);
+        }
+        Input::RemindAboutMessage { message, due, link } => {
+            reminders_logic::remind_message(state, message, due, link, &mut fx);
+        }
+        Input::ReminderLinkText(fills) => reminders_logic::link_text(state, &fills, &mut fx),
+        Input::MigrateLocalReminders { rows, now } => {
+            reminders_logic::migrate(state, rows, now, &mut fx)
         }
         Input::CompleteReminder(id) => reminders_logic::complete(state, id, &mut fx),
         Input::DeleteReminder(id) => reminders_logic::delete(state, id, &mut fx),
@@ -1572,6 +1605,7 @@ fn provider(state: &mut WorkspaceState, e: ProviderEvent, fx: &mut Vec<Effect>) 
             fx.push(Effect::Changed(Changed::Connection));
             outbox_logic::flush(state, fx);
             if reconnect {
+                state.collections.forget_failed();
                 threads::refetch_open(state, fx);
                 refetch_opened(state, fx);
                 // Stars changed while offline sent no event.
@@ -1691,7 +1725,7 @@ fn provider(state: &mut WorkspaceState, e: ProviderEvent, fx: &mut Vec<Effect>) 
         } => crate::typing::event(state, conversation, user, thread, fx),
         ProviderEvent::Presence { user, active } => presence_logic::event(state, user, active, fx),
         ProviderEvent::ScheduledChanged => scheduling::refetch(fx),
-        ProviderEvent::RemindersChanged => reminders_logic::changed(fx),
+        ProviderEvent::RemindersChanged => reminders_logic::changed(state, fx),
         ProviderEvent::StarredChanged {
             conversation,
             starred,

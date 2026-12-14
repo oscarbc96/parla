@@ -14,7 +14,29 @@ All calls are form POSTs with `token`, the tail `_x_reason`, `_x_mode=online`, `
 No `reminders.*` call was seen in this web client. A reminder is a saved item: a message
 saved with `date_due` (`saved.add` / `saved.update`, `item_type=message`), or a free-text
 reminder (`saved.add` with `item_type=reminder`, `description`, `date_due`).
-[reminders](reminders.md) (the `reminders.*` routes) stays unverified for this session.
+[reminders](reminders.md) (the `reminders.*` routes) is not used by Parla.
+
+## What Parla uses
+
+Parla's reminders view for a Slack workspace is this list: the `reminder` items and the
+`message` items with `date_due > 0` (archived items and tombstones skipped). The list read
+follows `response_metadata.next_cursor` (limit 50, `filter=todo_with_completed`,
+`include_tombstones=true`) up to 20 pages.
+
+| Parla | Call | Verified |
+|---|---|---|
+| add a reminder | `saved.add` `item_type=reminder`, `description`, `client_id` (fresh uuid), `date_due` | captured (`reminders-web/0006`) |
+| remind me about a message | `saved.add` `item_type=message`, `item_id`, `ts`, `date_due`, `todo_state=to_do`; on any Slack error (already saved) `saved.update` with the date | add captured (`later-web/0001`); the already-saved error code is not |
+| complete | `saved.update` `mark=completed`, `todo_state=completed`, `date_due=0` | captured (`0005`, `0007`) |
+| snooze | `saved.update` `date_due=<until>`, `mark=uncompleted`, `todo_state=to_do` (as `0003`) | not captured |
+| delete a reminder item | `saved.delete` `item_type=reminder`, `item_id` | not captured; the params are the ones `saved_remove` sends |
+| delete a message reminder | `saved.update` `date_due=0`, `mark=uncompleted`, `todo_state=to_do` (the message stays in Later) | not captured |
+
+A message completed through the web client has `date_due=0`, so a completed message
+reminder drops out of the next read. A reminder item keeps its row. The `saved_added`,
+`saved_updated` and `saved_deleted` (assumed, not captured) frames all mean "re-read the
+reminders". Parla offers no repeating reminders and none for another user in a Slack
+workspace: Later keeps neither.
 
 ## Methods
 

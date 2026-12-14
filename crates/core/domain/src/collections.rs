@@ -75,6 +75,9 @@ pub(crate) struct CollectionsBook {
     inbox: ListSync,
     /// Messages asked for and not yet answered.
     fetching: HashSet<MessageId>,
+    /// Messages whose fetch failed, not asked for again until a reconnect
+    /// (bounded by `MAX_REFERENCED`).
+    failed: HashSet<MessageId>,
     /// Insertion order of `referenced`, oldest first.
     order: VecDeque<MessageId>,
 }
@@ -84,6 +87,12 @@ impl CollectionsBook {
     pub(crate) fn release(&mut self) {
         self.order.clear();
         self.fetching.clear();
+        self.failed.clear();
+    }
+
+    /// A reconnect gives failed fetches another chance.
+    pub(crate) fn forget_failed(&mut self) {
+        self.failed.clear();
     }
 }
 
@@ -146,15 +155,24 @@ fn in_inbox(state: &WorkspaceState, id: &MessageId) -> bool {
         .is_some_and(|p| p.items.iter().any(|i| i.root == *id))
 }
 
+fn in_reminders(state: &WorkspaceState, id: &MessageId) -> bool {
+    state.caps.reminders
+        && state
+            .reminders
+            .iter()
+            .flatten()
+            .any(|r| r.link.as_ref().is_some_and(|l| l.message == *id))
+}
+
 /// Some loaded list shows this message.
 fn wanted(state: &WorkspaceState, id: &MessageId) -> bool {
-    in_pins(state, id) || in_saved(state, id) || in_inbox(state, id)
+    in_pins(state, id) || in_saved(state, id) || in_inbox(state, id) || in_reminders(state, id)
 }
 
 /// One `Load(Message)` per message that is neither held nor already asked
 /// for, at most `MAX_FETCH`. Lean mode holds no messages, so none is asked
 /// for; `wake` asks again when it ends.
-fn fetch_missing<'a>(
+pub(crate) fn fetch_missing<'a>(
     state: &mut WorkspaceState,
     ids: impl Iterator<Item = &'a MessageId>,
     fx: &mut Vec<Effect>,
@@ -167,7 +185,10 @@ fn fetch_missing<'a>(
         if n >= MAX_FETCH {
             break;
         }
-        if held(state, id) || state.collections.fetching.contains(id) {
+        if held(state, id)
+            || state.collections.fetching.contains(id)
+            || state.collections.failed.contains(id)
+        {
             continue;
         }
         state.collections.fetching.insert(id.clone());
@@ -190,6 +211,17 @@ pub(crate) fn wake(state: &mut WorkspaceState, fx: &mut Vec<Effect>) {
     }
     if let Some(p) = &state.thread_inbox {
         ids.extend(p.items.iter().map(|i| i.root.clone()));
+    }
+    if state.caps.reminders {
+        ids.extend(
+            state
+                .reminders
+                .iter()
+                .flatten()
+                .filter_map(|r| r.link.as_ref())
+                .filter(|l| l.excerpt.is_empty())
+                .map(|l| l.message.clone()),
+        );
     }
     fetch_missing(state, ids.iter(), fx);
 }
@@ -591,8 +623,15 @@ pub(crate) fn handle_loaded(
         Ok(Loaded::Saved(page)) => saved_loaded(state, page.clone(), fx),
         Ok(Loaded::ThreadInbox(page)) => inbox_loaded(state, page.clone(), fx),
         Ok(Loaded::Message(m)) => message_loaded(state, m, fx),
-        Err((Load::Message(id), _)) => {
-            state.collections.fetching.remove(id);
+        Err((Load::Message(id), e)) => {
+            // Only a refusal is remembered: a network error or rate limit is
+            // asked again on the next list load.
+            if state.collections.fetching.remove(id) && matches!(e, ProviderError::NotAllowed(_)) {
+                if state.collections.failed.len() >= MAX_REFERENCED {
+                    state.collections.failed.clear();
+                }
+                state.collections.failed.insert(id.clone());
+            }
         }
         Err((Load::Pins(c), _)) => {
             if let Some(s) = state.collections.pins_sync.get_mut(c) {
@@ -796,6 +835,9 @@ fn message_loaded(state: &mut WorkspaceState, m: &Message, fx: &mut Vec<Effect>)
     }
     if in_saved(state, &id) {
         fx.push(Effect::Changed(Changed::Saved));
+    }
+    if in_reminders(state, &id) {
+        fx.push(Effect::Changed(Changed::Reminders));
     }
     if in_inbox(state, &id) {
         fx.push(Effect::Changed(Changed::ThreadInbox));

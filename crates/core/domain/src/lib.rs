@@ -117,7 +117,7 @@ pub use reactions::{CustomEmoji, Reaction};
 pub use reduce::{Changed, Effect, Input, reduce};
 pub use remind_when::{Due, RemindPreset, is_repeating_when, is_when, parse_when, split_when};
 pub use reminder::{
-    REMINDER_EXCERPT_CHARS, Reminder, ReminderId, ReminderLink, ReminderRepeat, excerpt,
+    LinkText, REMINDER_EXCERPT_CHARS, Reminder, ReminderId, ReminderLink, ReminderRepeat, excerpt,
 };
 pub use reminders_logic::next_reminder_due;
 pub use rich::{

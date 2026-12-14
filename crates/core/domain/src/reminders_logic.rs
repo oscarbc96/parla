@@ -8,14 +8,149 @@ use std::sync::Arc;
 use jiff::tz::TimeZone;
 
 use crate::calls::{CallOutput, Load, Loaded, ProviderCall};
-use crate::ids::UserId;
+use crate::ids::{MessageId, UserId};
 use crate::model::{PersistOp, ProviderError};
 use crate::reduce::{Changed, Effect};
-use crate::reminder::{Reminder, ReminderId, ReminderLink, ReminderRepeat};
+use crate::remind_when::Due;
+use crate::reminder::{LinkText, Reminder, ReminderId, ReminderLink, ReminderRepeat};
 use crate::state::WorkspaceState;
 
-pub(crate) fn add(text: Arc<str>, when: Arc<str>, user: Option<UserId>, fx: &mut Vec<Effect>) {
-    fx.push(Effect::Call(ProviderCall::AddReminder { text, when, user }));
+pub(crate) fn add(
+    text: Arc<str>,
+    when: Arc<str>,
+    due: Option<Due>,
+    user: Option<UserId>,
+    fx: &mut Vec<Effect>,
+) {
+    fx.push(Effect::Call(ProviderCall::AddReminder {
+        text,
+        when,
+        due,
+        user,
+    }));
+}
+
+/// Asks a provider that keeps reminders about messages for one.
+pub(crate) fn remind_message(
+    state: &WorkspaceState,
+    message: MessageId,
+    due: i64,
+    link: ReminderLink,
+    fx: &mut Vec<Effect>,
+) {
+    if state.caps.reminders && state.caps.message_reminders {
+        fx.push(Effect::Call(ProviderCall::RemindMessage {
+            message,
+            due,
+            link,
+        }));
+    }
+}
+
+/// Fills the author and text of provider reminders whose link came without
+/// them: one change for all the fills.
+pub(crate) fn link_text(state: &mut WorkspaceState, fills: &[LinkText], fx: &mut Vec<Effect>) {
+    if !state.caps.reminders {
+        return;
+    }
+    let mut any = false;
+    for fill in fills {
+        for link in state
+            .reminders
+            .iter_mut()
+            .flatten()
+            .filter_map(|r| r.link.as_mut())
+            .filter(|l| l.message == fill.message)
+        {
+            if link.excerpt.is_empty() && !fill.excerpt.is_empty() {
+                link.excerpt = fill.excerpt.clone();
+                any = true;
+            }
+            if link.author.is_none() && fill.author.is_some() {
+                link.author = fill.author.clone();
+                any = true;
+            }
+        }
+    }
+    if any {
+        fx.push(Effect::Changed(Changed::Reminders));
+    }
+}
+
+/// Moves Parla's own reminders, found in the store, to a provider that keeps
+/// reminders now. Only for a provider that takes a resolved time and keeps
+/// message reminders (`message_reminders`): others read a phrase (`when`),
+/// and had no local rows anyway. Completed rows are only dropped. An open one
+/// goes as a one-off at its next alert (a series at its next occurrence, a
+/// time already past becomes `now`): about a message as a message reminder,
+/// else as text. The local row goes once the provider accepted
+/// (`ProviderCall::MigrateReminder`); a refusal keeps it for the next start.
+pub(crate) fn migrate(state: &WorkspaceState, rows: Vec<Reminder>, now: i64, fx: &mut Vec<Effect>) {
+    if !state.caps.reminders || !state.caps.message_reminders {
+        return;
+    }
+    for r in rows {
+        let at = r.next_at().unwrap_or(now).max(now);
+        let call = match r.link {
+            _ if r.completed => {
+                fx.push(Effect::Persist(PersistOp::LocalReminderRemove(r.id)));
+                continue;
+            }
+            Some(link) => ProviderCall::RemindMessage {
+                message: link.message.clone(),
+                due: at,
+                link,
+            },
+            None if r.text.is_empty() => {
+                fx.push(Effect::Persist(PersistOp::LocalReminderRemove(r.id)));
+                continue;
+            }
+            None => ProviderCall::AddReminder {
+                text: r.text,
+                when: Arc::from(""),
+                due: Some(Due {
+                    at,
+                    recurring: false,
+                    interval_secs: 0,
+                }),
+                user: None,
+            },
+        };
+        fx.push(Effect::Call(ProviderCall::MigrateReminder {
+            from: r.id,
+            call: Box::new(call),
+        }));
+    }
+}
+
+/// Provider reminders about a message whose link has no text yet.
+fn missing_text(all: &[Reminder]) -> impl Iterator<Item = &MessageId> {
+    all.iter()
+        .filter_map(|r| r.link.as_ref())
+        .filter(|l| l.excerpt.is_empty())
+        .map(|l| &l.message)
+}
+
+/// Moves a provider's reminder to `until` right away; the provider is told,
+/// and the list is read again when it refuses.
+fn snooze_provider(state: &mut WorkspaceState, id: &ReminderId, until: i64, fx: &mut Vec<Effect>) {
+    if !state.caps.reminder_snooze {
+        return;
+    }
+    let Some(r) = state
+        .reminders
+        .as_mut()
+        .and_then(|all| all.iter_mut().find(|r| r.id == *id))
+    else {
+        return;
+    };
+    r.due = Some(until);
+    r.completed = false;
+    fx.push(Effect::Changed(Changed::Reminders));
+    fx.push(Effect::Call(ProviderCall::SnoozeReminder {
+        id: id.clone(),
+        until,
+    }));
 }
 
 pub(crate) fn complete(state: &mut WorkspaceState, id: ReminderId, fx: &mut Vec<Effect>) {
@@ -66,15 +201,30 @@ pub(crate) fn delete(state: &mut WorkspaceState, id: ReminderId, fx: &mut Vec<Ef
     fx.push(Effect::Call(ProviderCall::DeleteReminder(id)));
 }
 
-pub(crate) fn open(state: &WorkspaceState, fx: &mut Vec<Effect>) {
+pub(crate) fn open(state: &mut WorkspaceState, fx: &mut Vec<Effect>) {
     // Without the provider's reminders the list comes from the store at startup.
     if state.reminders.is_none() && state.caps.reminders {
-        fx.push(Effect::Load(Load::Reminders));
+        changed(state, fx);
     }
 }
 
-/// The provider changed reminders server-side; reload the list.
-pub(crate) fn changed(fx: &mut Vec<Effect>) {
+/// The provider's reminder list loader: at most one read in flight, and one
+/// more when something changed meanwhile, so an old answer never lands over
+/// a newer one.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Loader {
+    inflight: bool,
+    stale: bool,
+}
+
+/// The provider changed reminders server-side; reload the list, or mark it
+/// stale while a read is out.
+pub(crate) fn changed(state: &mut WorkspaceState, fx: &mut Vec<Effect>) {
+    if state.reminders_sync.inflight {
+        state.reminders_sync.stale = true;
+        return;
+    }
+    state.reminders_sync.inflight = true;
     fx.push(Effect::Load(Load::Reminders));
 }
 
@@ -85,12 +235,32 @@ pub(crate) fn call_finished(
     fx: &mut Vec<Effect>,
 ) {
     match call {
+        // Accepted: the local row is no longer needed, and the list is read
+        // again so it shows the moved reminder. Refused: the row stays and the
+        // next start tries again.
+        ProviderCall::MigrateReminder { from, .. } => {
+            if result.is_ok() {
+                fx.push(Effect::Persist(PersistOp::LocalReminderRemove(from)));
+                changed(state, fx);
+            }
+        }
+        ProviderCall::RemindMessage { link, .. } => match result {
+            // The provider may know no text of the message: keep what Parla sent.
+            Ok(CallOutput::Reminder(mut r)) => {
+                if r.link.as_ref().is_none_or(|l| l.excerpt.is_empty()) {
+                    r.link = Some(link);
+                }
+                insert(state, r, fx);
+            }
+            _ => changed(state, fx),
+        },
+        ProviderCall::SnoozeReminder { .. } if result.is_err() => changed(state, fx),
         ProviderCall::AddReminder { .. } => match result {
             Ok(CallOutput::Reminder(r)) => insert(state, r, fx),
-            Ok(_) => changed(fx),
+            Ok(_) => changed(state, fx),
             // The request went out, so the reminder may be stored even though the answer
             // failed or lacked it; reload once so it shows if it is.
-            Err(_) => changed(fx),
+            Err(_) => changed(state, fx),
         },
         // The reminder is gone (or cannot be changed): do not roll back into a
         // stale item, drop any undo entry and fetch the server's truth.
@@ -98,7 +268,7 @@ pub(crate) fn call_finished(
             if matches!(result, Err(ProviderError::NotAllowed(_))) =>
         {
             state.reminders_undo.retain(|(_, r)| r.id != id);
-            changed(fx);
+            changed(state, fx);
         }
         ProviderCall::CompleteReminder(id) if result.is_err() => {
             rollback_complete(state, &id, fx);
@@ -119,10 +289,21 @@ pub(crate) fn handle_loaded(
     r: Result<Loaded, (Load, ProviderError)>,
     fx: &mut Vec<Effect>,
 ) {
+    let answered = matches!(&r, Ok(Loaded::Reminders(_)) | Err((Load::Reminders, _)));
     if let Ok(Loaded::Reminders(all)) = r {
+        let ids: Vec<MessageId> = missing_text(&all).cloned().collect();
         state.reminders = Some(all);
         state.reminders_undo.clear();
         fx.push(Effect::Changed(Changed::Reminders));
+        // The text of the messages they are about, fetched as the Later view does.
+        crate::collections::fetch_missing(state, ids.iter(), fx);
+    }
+    if answered {
+        state.reminders_sync.inflight = false;
+        // Something changed while this read was out: read once more.
+        if std::mem::take(&mut state.reminders_sync.stale) {
+            changed(state, fx);
+        }
     }
 }
 
@@ -213,6 +394,10 @@ pub(crate) fn snooze(
     until: i64,
     fx: &mut Vec<Effect>,
 ) {
+    if state.caps.reminders {
+        snooze_provider(state, id, until, fx);
+        return;
+    }
     let Some(r) = local_mut(state, id) else {
         return;
     };

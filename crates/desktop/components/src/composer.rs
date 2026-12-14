@@ -113,6 +113,10 @@ enum SlashNotice {
     NotHere(String),
     /// A command that has no thread form, typed in a thread's composer.
     NotInThread(String),
+    /// A repeating reminder the provider cannot keep.
+    RemindRepeat,
+    /// A reminder for someone else the provider cannot send.
+    RemindOthers,
 }
 
 /// The open slash menu.
@@ -2721,6 +2725,8 @@ impl<S: ComposerSource + 'static> Composer<S> {
             SlashNotice::NotInThread(name) => {
                 t!(l, "slash-not-in-thread", name = name).into_owned()
             }
+            SlashNotice::RemindRepeat => t!(l, "slash-remind-repeat-unsupported").into_owned(),
+            SlashNotice::RemindOthers => t!(l, "slash-remind-others-unsupported").into_owned(),
         })
     }
 
@@ -2768,6 +2774,8 @@ impl<S: ComposerSource + 'static> Composer<S> {
             Some(Ok(domain::SlashCommand::Me(_))) if self.thread_ts().is_some() => {
                 notice(SlashNotice::NotInThread(name))
             }
+            Some(Err(SlashError::RemindRepeatUnsupported)) => notice(SlashNotice::RemindRepeat),
+            Some(Err(SlashError::RemindOthersUnsupported)) => notice(SlashNotice::RemindOthers),
             Some(Ok(cmd)) => {
                 let here = self.conversation.clone();
                 // `/msg`'s text goes out as the composer would send it, mentions and links kept.
@@ -2790,6 +2798,8 @@ impl<S: ComposerSource + 'static> Composer<S> {
                     Err(SlashError::Usage(_)) => notice(SlashNotice::Usage(name)),
                     Err(SlashError::UnknownName(n)) => notice(SlashNotice::UnknownName(n)),
                     Err(SlashError::NotHere(n)) => notice(SlashNotice::NotHere(n)),
+                    Err(SlashError::RemindRepeatUnsupported) => notice(SlashNotice::RemindRepeat),
+                    Err(SlashError::RemindOthersUnsupported) => notice(SlashNotice::RemindOthers),
                 }
             }
         };

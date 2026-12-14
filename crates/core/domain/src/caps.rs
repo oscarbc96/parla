@@ -34,6 +34,18 @@ pub struct Capabilities {
     pub user_groups: bool,
     pub search: bool,
     pub reminders: bool,
+    /// The provider moves one of its reminders to a later time
+    /// (`ChatProvider::snooze_reminder`). Needs `reminders`.
+    pub reminder_snooze: bool,
+    /// The provider keeps reminders about a message
+    /// (`ChatProvider::remind_message`). Needs `reminders`.
+    pub message_reminders: bool,
+    /// The provider keeps repeating reminders ("every monday"). Needs
+    /// `reminders`; without it Parla refuses a repeating time.
+    pub reminder_repeat: bool,
+    /// The provider reminds other people or conversations (`/remind @ana ..`).
+    /// Needs `reminders`; without it Parla refuses a target other than the user.
+    pub reminder_for_others: bool,
     pub dnd: bool,
     pub status: bool,
     pub pins: bool,

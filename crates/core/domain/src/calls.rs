@@ -25,7 +25,28 @@ pub enum ProviderCall {
     AddReminder {
         text: Arc<str>,
         when: Arc<str>,
+        /// The time Parla read from `when` in the user's zone; `None` when it could not.
+        due: Option<crate::Due>,
         user: Option<UserId>,
+    },
+    /// Move a provider reminder to `until` (unix seconds).
+    SnoozeReminder {
+        id: ReminderId,
+        until: i64,
+    },
+    /// Remind about a message at `due` (unix seconds); `link` is what Parla
+    /// knows of the message, kept when the provider's reminder lacks it.
+    RemindMessage {
+        message: crate::ids::MessageId,
+        due: i64,
+        link: crate::reminder::ReminderLink,
+    },
+    /// One of Parla's own reminders sent to the provider that keeps reminders
+    /// now (`call` asks for it); the local row `from` goes only once the
+    /// provider accepted.
+    MigrateReminder {
+        from: ReminderId,
+        call: Box<ProviderCall>,
     },
     CompleteReminder(ReminderId),
     DeleteReminder(ReminderId),

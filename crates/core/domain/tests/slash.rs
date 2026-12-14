@@ -226,7 +226,9 @@ fn not_a_command() {
 fn resolves_person_and_conversation_names() {
     let s = state();
     match slash_to_input(ok("/remind @ana stretch in 20 minutes"), &s, NOW) {
-        Ok(Input::AddReminder { text, when, user }) => {
+        Ok(Input::AddReminder {
+            text, when, user, ..
+        }) => {
             assert_eq!(&*text, "stretch");
             assert_eq!(&*when, "in 20 minutes");
             assert_eq!(user, Some(uid("U1")));
@@ -543,4 +545,32 @@ fn msg_targets() {
         message("/msg #nope", &s),
         Err(SlashError::UnknownName("nope".into()))
     );
+}
+
+fn run(text: &str, s: &WorkspaceState) -> Result<Input, SlashError> {
+    slash_to_input(ok(text), s, NOW)
+}
+
+#[test]
+fn a_provider_without_repeat_or_others_refuses_them_by_name() {
+    let mut s = state();
+    s.caps.reminders = true;
+    assert_eq!(
+        run("/remind @ana x in 2 hours", &s).unwrap_err(),
+        SlashError::RemindOthersUnsupported
+    );
+    assert_eq!(
+        run("/remind #ops x in 2 hours", &s).unwrap_err(),
+        SlashError::RemindOthersUnsupported
+    );
+    assert_eq!(
+        run("/remind me stretch every monday", &s).unwrap_err(),
+        SlashError::RemindRepeatUnsupported
+    );
+    assert!(run("/remind me stretch in 2 hours", &s).is_ok());
+    // With the capabilities, both go through.
+    s.caps.reminder_repeat = true;
+    s.caps.reminder_for_others = true;
+    assert!(run("/remind @ana x in 2 hours", &s).is_ok());
+    assert!(run("/remind me stretch every monday", &s).is_ok());
 }

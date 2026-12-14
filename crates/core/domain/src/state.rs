@@ -105,6 +105,8 @@ pub struct WorkspaceState {
     /// Reminders removed optimistically, with the id they followed, for
     /// rollback when the provider refuses the delete.
     pub(crate) reminders_undo: Vec<(Option<ReminderId>, Reminder)>,
+    /// The provider's reminder list loader: one read in flight, one pending.
+    pub(crate) reminders_sync: crate::reminders_logic::Loader,
     /// Do-not-disturb status per user (self and people on screen).
     pub dnd: HashMap<UserId, DndStatus>,
     /// Per-conversation notification levels and mute flags.
@@ -272,6 +274,7 @@ impl WorkspaceState {
             local_schedules: Vec::new(),
             reminders: None,
             reminders_undo: Vec::new(),
+            reminders_sync: Default::default(),
             dnd: HashMap::new(),
             notify_prefs: HashMap::new(),
             local_notify_prefs: HashMap::new(),

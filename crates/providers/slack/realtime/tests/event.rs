@@ -454,6 +454,39 @@ fn saved_events_parse() {
     }
 }
 
+/// The inner frame of a Later capture (`reminders-web`, `later-web`).
+fn later_frame(name: &str) -> String {
+    let p = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures")
+        .join(name);
+    let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(p).unwrap()).unwrap();
+    v["data"]["json"].to_string()
+}
+
+#[test]
+fn later_item_frames_parse() {
+    for n in [
+        "reminders-web/ws-0004-saved_updated.json",
+        "reminders-web/ws-0013-saved_added.json",
+        "later-web/ws-0004-saved_added.json",
+        "later-web/ws-0009-saved_updated.json",
+    ] {
+        assert!(
+            matches!(
+                parse_frame(&later_frame(n)).unwrap(),
+                SlackEvent::SavedItemChanged
+            ),
+            "{n}"
+        );
+    }
+    // `saved_deleted` was not captured; it is assumed to name the same kind of change.
+    let deleted = r#"{"type":"saved_deleted","saved":{"item_id":"Sa1","item_type":"reminder"},"event_ts":"1.2"}"#;
+    assert!(matches!(
+        parse_frame(deleted).unwrap(),
+        SlackEvent::SavedItemChanged
+    ));
+}
+
 #[test]
 fn thread_inbox_frames_from_capture() {
     // The captured `thread_subscribed` names the thread and whether it is followed.

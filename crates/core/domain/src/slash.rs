@@ -11,7 +11,7 @@ use crate::ids::{ConversationId, UserId};
 use crate::model::ConversationKind;
 use crate::people::{ConversationPrefs, PresenceSetting, Status};
 use crate::reduce::Input;
-use crate::remind_when::is_when;
+use crate::remind_when::{is_repeating_when, is_when};
 use crate::rich::EmojiRef;
 use crate::state::WorkspaceState;
 
@@ -111,6 +111,11 @@ pub enum SlashError {
     /// The command needs a channel and the conversation is not one; carries
     /// the command name without the slash.
     NotHere(String),
+    /// A repeating reminder to a provider that keeps none.
+    RemindRepeatUnsupported,
+    /// A reminder for someone else or a conversation, to a provider that
+    /// reminds only the user.
+    RemindOthersUnsupported,
 }
 
 /// `None` when the text is not a command; `Some(Err(..))` when it is one
@@ -262,6 +267,15 @@ fn simple_input(
 ) -> Result<Input, SlashError> {
     Ok(match cmd {
         SlashCommand::Remind { target, what, when } => {
+            // A provider that keeps reminders says what it cannot keep.
+            if state.caps.reminders {
+                if target != RemindTarget::Me && !state.caps.reminder_for_others {
+                    return Err(SlashError::RemindOthersUnsupported);
+                }
+                if is_repeating_when(&when) && !state.caps.reminder_repeat {
+                    return Err(SlashError::RemindRepeatUnsupported);
+                }
+            }
             let user = match target {
                 RemindTarget::Me => None,
                 RemindTarget::Person(name) => Some(resolve_member(&name, state)?),
@@ -273,6 +287,7 @@ fn simple_input(
             Input::AddReminder {
                 text: Arc::from(what),
                 when: Arc::from(when),
+                due: None,
                 user,
             }
         }

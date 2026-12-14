@@ -250,9 +250,9 @@ means `crates/core/domain/src`. Tickets live in the owner's local tracker
 
 | Feature | Status | Where | Ticket |
 | --- | --- | --- | --- |
-| Create, list, complete, snooze, edit | partial: local reminders on the device work; `reminders.*` is built but the `reminders` capability is off for Slack, so nothing syncs | `desktop/reminders.rs`, `components/reminders_view.rs` | PAR-083 |
-| Remind me about a message | partial: local only; the menu entry is never added to the message actions | `desktop/reminders.rs`, `components/message_actions.rs` | PAR-083 |
-| `/remind` | partial: works when typed, hidden from the slash menu | `domain/slash.rs`, `components/slash_menu.rs` | PAR-083 |
+| Create, list, complete, snooze, edit | supported: reminders are Later items with a due date (`saved.*`), listed, added, completed, snoozed and deleted in sync with Slack; no repeating reminders and none for someone else (Later keeps neither); snooze and delete not captured; no edit (not offered); refused kinds say so; reminders Parla kept locally before move to Slack once at start, a refused one stays and retries next start | `desktop/reminders.rs`, `components/reminders_view.rs` | PAR-083 |
+| Remind me about a message | supported: "Remind me about this" in the message menu saves the message with a due date (`saved.add`) | `desktop/reminders.rs`, `components/message_actions.rs` | PAR-083 |
+| `/remind` | supported: adds a Slack reminder for yourself; a repeating time or another user is refused with a message | `domain/slash.rs`, `components/slash_menu.rs` | PAR-083 |
 
 ## Scheduled messages
 
