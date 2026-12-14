@@ -148,4 +148,6 @@ slash-unsupported = /{ $name } is not supported in Parla
 slash-unknown-name = No person or conversation is named { $name }
 slash-not-here = /{ $name } works only in a channel
 slash-not-in-thread = /{ $name } does not work in a thread
+slash-remind-repeat-unsupported = This provider cannot keep repeating reminders
+slash-remind-others-unsupported = This provider cannot remind other people or conversations
 composer-send-later-files = Send later is not available while files are attached

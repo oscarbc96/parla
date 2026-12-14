@@ -1300,7 +1300,7 @@ async fn reminders_are_added_listed_completed_and_deleted() {
     connected(&mut ev).await;
     let me = alice.bootstrap().await.unwrap().self_user;
     let r = alice
-        .add_reminder("buy milk", "in 1 hour", None)
+        .add_reminder("buy milk", "in 1 hour", None, None)
         .await
         .unwrap();
     assert_eq!(&*r.text, "buy milk");
@@ -1314,7 +1314,12 @@ async fn reminders_are_added_listed_completed_and_deleted() {
     assert_eq!(list[0].id, r.id);
     assert!(bob.reminders().await.unwrap().is_empty());
     // A phrase nobody can read is refused, not guessed.
-    assert!(alice.add_reminder("x", "whenever", None).await.is_err());
+    assert!(
+        alice
+            .add_reminder("x", "whenever", None, None)
+            .await
+            .is_err()
+    );
     alice.complete_reminder(&r.id).await.unwrap();
     assert!(alice.reminders().await.unwrap()[0].completed);
     alice.delete_reminder(&r.id).await.unwrap();
@@ -1328,7 +1333,7 @@ async fn a_daily_reminder_recurs() {
     };
     let alice = srv.provider("alice").await;
     let r = alice
-        .add_reminder("stretch", "every day", None)
+        .add_reminder("stretch", "every day", None, None)
         .await
         .unwrap();
     assert!(r.recurring);

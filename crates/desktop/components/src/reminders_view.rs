@@ -53,6 +53,11 @@ pub trait RemindersSource {
     fn local(&self) -> bool {
         false
     }
+    /// The provider moves its reminders to a later time (Parla's own always
+    /// can: see [`RemindersSource::local`]).
+    fn can_snooze(&self) -> bool {
+        false
+    }
     /// Zone and clock the times are shown in.
     fn time_config(&self, cx: &App) -> SendLaterConfig;
     /// Moves one of Parla's own reminders to `until` (unix seconds).
@@ -402,13 +407,19 @@ impl<S: RemindersSource + 'static> RemindersView<S> {
         self.session.read(cx).local()
     }
 
+    /// Snooze is offered: Parla keeps the reminders, or the provider moves them.
+    fn snoozable(&self, cx: &App) -> bool {
+        let s = self.session.read(cx);
+        s.local() || s.can_snooze()
+    }
+
     pub fn snooze_open(&self) -> Option<&ReminderId> {
         self.snooze_open.as_ref()
     }
 
     /// Opens (or closes) the snooze menu of `id`.
     pub fn toggle_snooze(&mut self, id: ReminderId, cx: &mut Context<Self>) {
-        if !self.editable(cx) {
+        if !self.snoozable(cx) {
             return;
         }
         self.snooze_open = if self.snooze_open.as_ref() == Some(&id) {
@@ -457,7 +468,7 @@ impl<S: RemindersSource + 'static> RemindersView<S> {
     }
 
     pub fn snooze(&mut self, id: ReminderId, preset: RemindPreset, cx: &mut Context<Self>) {
-        if !self.editable(cx) {
+        if !self.snoozable(cx) {
             return;
         }
         self.snooze_open = None;
@@ -1215,6 +1226,7 @@ impl<S: RemindersSource + 'static> Render for RemindersView<S> {
         let tokens = themes::parla_tokens(&theme);
         let groups = self.groups(cx);
         let local = self.session.read(cx).local();
+        let snoozable = self.snoozable(cx);
         let editing = self.editing.clone();
         let snooze_open = self.snooze_open.clone();
         let snooze_first = self.snooze_first.clone();
@@ -1314,7 +1326,7 @@ impl<S: RemindersSource + 'static> Render for RemindersView<S> {
                         // Row actions (the Reminders board): Snooze, Done on an
                         // overdue one, edit, then delete, as icon buttons.
                         let mut actions = div().flex().flex_none().items_center().gap(SPACE_1);
-                        if local && !done {
+                        if snoozable && !done {
                             let open = snooze_open.as_ref() == Some(&r.id);
                             let snooze = snooze_button(
                                 n,

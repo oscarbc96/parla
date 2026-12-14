@@ -151,12 +151,6 @@ method!(
     T3
 );
 
-// Reminders (UNVERIFIED: documented shape, no capture).
-method!(REMINDERS_ADD, "reminders.add", T2);
-method!(REMINDERS_LIST, "reminders.list", T2);
-method!(REMINDERS_COMPLETE, "reminders.complete", T2);
-method!(REMINDERS_DELETE, "reminders.delete", T2);
-
 // People, DND and notification prefs (UNVERIFIED: documented shape, no capture; see
 // docs/providers/slack/web-client/people.md). `users.prefs.set` was captured in the spike.
 method!(USERS_PROFILE_GET, "users.profile.get", T4);
@@ -194,3 +188,5 @@ method!(BOOKMARKS_REMOVE, "bookmarks.remove", T2);
 method!(SAVED_LIST, "saved.list", T2);
 method!(SAVED_ADD, "saved.add", T2);
 method!(SAVED_DELETE, "saved.delete", T2);
+// Captured with a due date and a completion (fixtures/reminders-web, later-web).
+method!(SAVED_UPDATE, "saved.update", T2);

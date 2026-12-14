@@ -111,6 +111,10 @@ pub enum SlackEvent {
         channel: String,
         starred: bool,
     },
+    /// `saved_added`, `saved_updated` (captured 2026-12) and `saved_deleted` (assumed): a Later
+    /// item, so a reminder, changed on some device. The frame carries the item and counts, but
+    /// the provider re-reads the list.
+    SavedItemChanged,
     /// `channel_section_upserted` (captured 2026-12-11): a sidebar section was
     /// created, renamed or moved. `next` is the section below it in the whole
     /// list, system sections included; `kind` is `standard` for the user's own.
@@ -417,6 +421,7 @@ pub fn parse_frame(text: &str) -> Result<SlackEvent, FrameError> {
                 },
             }
         }
+        "saved_added" | "saved_updated" | "saved_deleted" => SlackEvent::SavedItemChanged,
         "star_added" | "star_removed" => match item_message(&v) {
             Some(_) => SlackEvent::SavedChanged,
             None => match conversation_item(&v) {

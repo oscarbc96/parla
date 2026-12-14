@@ -144,6 +144,9 @@ pub fn implemented(c: Capabilities) -> Capabilities {
         status: c.status,
         scheduled_send: c.scheduled_send,
         reminders: c.reminders,
+        // The server stores a recurrence and a target user or channel.
+        reminder_repeat: c.reminders,
+        reminder_for_others: c.reminders,
         dnd: c.dnd,
         bookmarks: c.bookmarks,
         saved: c.saved,

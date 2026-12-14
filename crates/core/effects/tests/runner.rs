@@ -521,6 +521,7 @@ fn open() -> Rig {
         domain::Capabilities {
             scheduled_send: true,
             reminders: true,
+            reminder_snooze: true,
             status: true,
             presence: true,
             presence_watch: true,
@@ -581,12 +582,24 @@ fn every_call_reaches_the_provider_as_that_call() {
             ProviderCall::AddReminder {
                 text: "tea".into(),
                 when: "in 5".into(),
+                due: None,
                 user: Some(uid("u2")),
             },
             Call::AddReminder {
                 text: "tea".into(),
                 when: "in 5".into(),
+                due: None,
                 user: Some(uid("u2")),
+            },
+        ),
+        (
+            ProviderCall::SnoozeReminder {
+                id: domain::ReminderId("r1".into()),
+                until: 900,
+            },
+            Call::SnoozeReminder {
+                id: domain::ReminderId("r1".into()),
+                until: 900,
             },
         ),
         (

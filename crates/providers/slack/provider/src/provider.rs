@@ -16,7 +16,8 @@ use futures::future::BoxFuture;
 use futures::stream::BoxStream;
 use settings::WorkspaceKey;
 use slack_api::{
-    ApiError, ClientConfig, PresenceMode, Priority, SessionCookie, WebClient, XoxcToken,
+    ApiError, ClientConfig, LaterTarget, PresenceMode, Priority, SessionCookie, WebClient,
+    XoxcToken,
 };
 use slack_auth::WorkspaceCredentials;
 use slack_realtime::conn::{ConnConfig, ConnEvent, RealtimeHandle, spawn};
@@ -34,6 +35,7 @@ use crate::map::{
     map_error, map_events_as, map_inbox, map_message_as, map_notify_prefs, map_pin, map_profile,
     map_saved, map_user, thread_mentions_of, ts_opt, user_id,
 };
+use crate::reminders;
 
 /// Upper bound on `chat.scheduledMessages.list` pages fetched in all.
 const MAX_SCHEDULED_PAGES: usize = 20;
@@ -469,6 +471,12 @@ impl SlackProvider {
             dnd: true,
             status: true,
             notify_prefs: false,
+            // Reminders are Later items with a due date, recorded in the web client
+            // (docs/providers/slack/web-client/saved.md); snooze and a message reminder use the
+            // same `saved.update` and `saved.add`.
+            reminders: true,
+            reminder_snooze: true,
+            message_reminders: true,
             // `bookmarks` and `saved` stay off until a capture confirms the routes
             // (docs/providers/slack/web-client/messages.md).
             // Recorded live on 2026-12-13 (threads.md).
@@ -1693,48 +1701,140 @@ impl ChatProvider for SlackProvider {
 
     fn reminders(&self) -> BoxFuture<'_, Result<Vec<Reminder>, ProviderError>> {
         Box::pin(async move {
-            let all = self.sh.client.reminders_list().await.or_fail(&self.sh)?;
-            Ok(all.into_iter().map(map_reminder).collect())
+            let mut out = Vec::new();
+            let mut cursor: Option<String> = None;
+            let mut truncated = false;
+            for n in 0..reminders::LIST_MAX_PAGES {
+                let page = self
+                    .sh
+                    .client
+                    .later_list(cursor.as_deref())
+                    .await
+                    .or_fail(&self.sh)?;
+                out.extend(
+                    page.items
+                        .iter()
+                        .filter_map(|i| reminders::map_item(i, &self.sh.self_user)),
+                );
+                match page.next {
+                    Some(_) if n + 1 == reminders::LIST_MAX_PAGES => truncated = true,
+                    Some(next) => cursor = Some(next),
+                    None => break,
+                }
+            }
+            if truncated {
+                log::warn!(
+                    "reminders list cut after {} pages; older items are not shown",
+                    reminders::LIST_MAX_PAGES
+                );
+            }
+            Ok(out)
         })
     }
 
     fn add_reminder(
         &self,
         text: &str,
-        when: &str,
+        _when: &str,
+        due: Option<&domain::Due>,
         user: Option<&UserId>,
     ) -> BoxFuture<'_, Result<Reminder, ProviderError>> {
-        let (text, when, user) = (text.to_string(), when.to_string(), user.cloned());
+        let (text, due, user) = (text.to_string(), due.copied(), user.cloned());
         Box::pin(async move {
-            let r = self
+            // Slack's Later keeps neither repeating reminders nor reminders for someone else.
+            let Some(due) = due else {
+                return Err(ProviderError::Other(
+                    "the reminder time could not be read".into(),
+                ));
+            };
+            if due.recurring || user.as_ref().is_some_and(|u| *u.0 != *self.sh.self_user) {
+                return Err(ProviderError::NotAllowed("later_reminder_kind".into()));
+            }
+            let client_id = uuid::Uuid::new_v4().to_string();
+            let it = self
                 .sh
                 .client
-                .reminders_add(&text, &when, user.as_ref().map(|u| &*u.0))
+                .later_add_reminder(&text, due.at, &client_id)
                 .await
                 .or_fail(&self.sh)?;
-            Ok(map_reminder(r))
+            reminders::map_item(&it, &self.sh.self_user)
+                .ok_or_else(|| ProviderError::Other("no reminder in the response".into()))
+        })
+    }
+
+    fn remind_message(
+        &self,
+        id: &MessageId,
+        due: i64,
+    ) -> BoxFuture<'_, Result<Reminder, ProviderError>> {
+        let id = id.clone();
+        Box::pin(async move {
+            let (channel, ts) = (id.conversation.0.as_ref(), id.ts.0.as_ref());
+            let client = &self.sh.client;
+            let it = match client.later_add_message(channel, ts, due).await {
+                Ok(it) => it,
+                // Saved already: set the date on the existing item. Any other
+                // refusal (auth, a channel that is gone, ...) is the answer.
+                Err(ApiError::Slack { ref error, .. }) if reminders::already_saved(error) => client
+                    .later_set_due(LaterTarget::Message { channel, ts }, due)
+                    .await
+                    .or_fail(&self.sh)?,
+                Err(e) => return Err(self.sh.fail(&e)),
+            };
+            reminders::map_item(&it, &self.sh.self_user)
+                .ok_or_else(|| ProviderError::Other("no reminder in the response".into()))
+        })
+    }
+
+    fn snooze_reminder(
+        &self,
+        id: &ReminderId,
+        until: i64,
+    ) -> BoxFuture<'_, Result<(), ProviderError>> {
+        let key = reminders::Key::decode(id);
+        Box::pin(async move {
+            let key = key?;
+            // Not captured: the date set as a due date reopens the item (saved.md).
+            self.sh
+                .client
+                .later_set_due(key.target(), until)
+                .await
+                .map(|_| ())
+                .map_err(|e| self.reminder_fail(&e))
         })
     }
 
     fn complete_reminder(&self, id: &ReminderId) -> BoxFuture<'_, Result<(), ProviderError>> {
-        let id = id.clone();
+        let key = reminders::Key::decode(id);
         Box::pin(async move {
+            let key = key?;
             self.sh
                 .client
-                .reminders_complete(&id.0)
+                .later_complete(key.target())
                 .await
+                .map(|_| ())
                 .map_err(|e| self.reminder_fail(&e))
         })
     }
 
     fn delete_reminder(&self, id: &ReminderId) -> BoxFuture<'_, Result<(), ProviderError>> {
-        let id = id.clone();
+        let key = reminders::Key::decode(id);
         Box::pin(async move {
-            self.sh
-                .client
-                .reminders_delete(&id.0)
-                .await
-                .map_err(|e| self.reminder_fail(&e))
+            let key = key?;
+            let client = &self.sh.client;
+            // A message stays in Later; only its reminder (the date) goes.
+            if key.message() {
+                client
+                    .later_set_due(key.target(), 0)
+                    .await
+                    .map(|_| ())
+                    .map_err(|e| self.reminder_fail(&e))
+            } else {
+                client
+                    .later_delete(key.target())
+                    .await
+                    .map_err(|e| self.reminder_fail(&e))
+            }
         })
     }
 
@@ -2356,21 +2456,6 @@ fn map_scheduled(r: slack_api::ScheduledRaw) -> Option<ScheduledMessage> {
         text: r.text.into(),
         post_at: r.post_at,
     })
-}
-
-fn map_reminder(r: slack_api::ReminderRaw) -> Reminder {
-    Reminder {
-        id: ReminderId(r.id.into()),
-        text: r.text.into(),
-        due: r.time,
-        recurring: r.recurring,
-        completed: r.complete_ts.is_some(),
-        fired: false,
-        interval_secs: 0,
-        for_user: UserId(r.user.into()),
-        link: None,
-        snoozed_until: None,
-    }
 }
 
 /// Events from the broadcast; a lagged receiver lost events, so it yields a

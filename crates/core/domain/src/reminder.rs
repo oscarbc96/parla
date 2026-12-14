@@ -22,10 +22,11 @@ pub struct Reminder {
     /// not raised again (kept across restarts). Always false for a provider's.
     pub fired: bool,
     pub for_user: UserId,
-    /// The message this reminder is about (Parla's own reminders only).
+    /// The message this reminder is about (Parla's own reminders, and a provider's that keeps them about a message).
     pub link: Option<ReminderLink>,
     /// One occurrence of a recurring local reminder moved by a snooze; the
-    /// series keeps `due`. Always `None` for a provider's.
+    /// series keeps `due`. Always `None` for a provider's (a provider that
+    /// snoozes moves `due` itself).
     pub snoozed_until: Option<i64>,
 }
 
@@ -53,6 +54,15 @@ pub struct ReminderLink {
     pub message: MessageId,
     pub author: Option<UserId>,
     /// The start of the message text.
+    pub excerpt: Arc<str>,
+}
+
+/// The text of a message a provider reminder is about, read from a message
+/// the session holds, to fill a link that came without it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LinkText {
+    pub message: MessageId,
+    pub author: Option<UserId>,
     pub excerpt: Arc<str>,
 }
 

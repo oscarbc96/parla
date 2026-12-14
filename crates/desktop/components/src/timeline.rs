@@ -385,7 +385,8 @@ pub trait TimelineSource {
     fn set_saved(&mut self, _id: MessageId, _saved: bool, _cx: &mut App) {}
     /// Marks everything from `id` on as unread again (the read marker moves before it).
     fn mark_unread(&mut self, _id: MessageId, _cx: &mut App) {}
-    /// "Remind me about this" is offered: Parla keeps the reminders itself.
+    /// "Remind me about this" is offered: Parla keeps the reminders itself, or
+    /// the provider keeps reminders about a message.
     fn can_remind(&self) -> bool {
         false
     }

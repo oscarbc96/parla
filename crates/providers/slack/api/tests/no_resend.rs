@@ -109,18 +109,6 @@ async fn saved_add_is_sent_once() {
 }
 
 #[tokio::test]
-async fn reminders_complete_is_sent_once() {
-    let s = failing("/api/reminders.complete").await;
-    assert!(client(&s).reminders_complete("Rm1").await.is_err());
-}
-
-#[tokio::test]
-async fn reminders_delete_is_sent_once() {
-    let s = failing("/api/reminders.delete").await;
-    assert!(client(&s).reminders_delete("Rm1").await.is_err());
-}
-
-#[tokio::test]
 async fn delete_scheduled_is_sent_once() {
     let s = failing("/api/chat.deleteScheduledMessage").await;
     assert!(client(&s).delete_scheduled("C1", "Q1").await.is_err());

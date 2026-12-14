@@ -245,7 +245,26 @@ pub trait ChatProvider: Send + Sync + 'static {
         &self,
         _text: &str,
         _when: &str,
+        _due: Option<&crate::Due>,
         _user: Option<&UserId>,
+    ) -> BoxFuture<'_, Result<Reminder, ProviderError>> {
+        unsupported()
+    }
+    /// Moves one of the provider's reminders to `until` (unix seconds); it is
+    /// open again. Needs `Capabilities::reminder_snooze`.
+    fn snooze_reminder(
+        &self,
+        _id: &ReminderId,
+        _until: i64,
+    ) -> BoxFuture<'_, Result<(), ProviderError>> {
+        unsupported()
+    }
+    /// Reminds the user about a message at `due` (unix seconds). Needs
+    /// `Capabilities::message_reminders`.
+    fn remind_message(
+        &self,
+        _id: &MessageId,
+        _due: i64,
     ) -> BoxFuture<'_, Result<Reminder, ProviderError>> {
         unsupported()
     }

@@ -145,4 +145,6 @@ slash-unsupported = /{ $name } no és compatible amb Parla
 slash-unknown-name = No hi ha cap persona ni conversa anomenada { $name }
 slash-not-here = /{ $name } només funciona en un canal
 slash-not-in-thread = /{ $name } no funciona en un fil
+slash-remind-repeat-unsupported = Aquest proveïdor no pot guardar recordatoris que es repeteixen
+slash-remind-others-unsupported = Aquest proveïdor no pot recordar a altres persones ni converses
 composer-send-later-files = Enviar més tard no està disponible amb fitxers adjunts

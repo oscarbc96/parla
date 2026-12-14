@@ -15,10 +15,24 @@ pub async fn call(p: &dyn ChatProvider, c: ProviderCall) -> Result<CallOutput, P
             .await
             .map(CallOutput::Scheduled),
         ProviderCall::DeleteScheduled(s) => p.delete_scheduled(&s).await.map(|()| CallOutput::None),
-        ProviderCall::AddReminder { text, when, user } => p
-            .add_reminder(&text, &when, user.as_ref())
+        ProviderCall::AddReminder {
+            text,
+            when,
+            due,
+            user,
+        } => p
+            .add_reminder(&text, &when, due.as_ref(), user.as_ref())
             .await
             .map(CallOutput::Reminder),
+        ProviderCall::SnoozeReminder { id, until } => p
+            .snooze_reminder(&id, until)
+            .await
+            .map(|()| CallOutput::None),
+        ProviderCall::RemindMessage { message, due, .. } => p
+            .remind_message(&message, due)
+            .await
+            .map(CallOutput::Reminder),
+        ProviderCall::MigrateReminder { call: inner, .. } => Box::pin(call(p, *inner)).await,
         ProviderCall::CompleteReminder(id) => {
             p.complete_reminder(&id).await.map(|()| CallOutput::None)
         }
