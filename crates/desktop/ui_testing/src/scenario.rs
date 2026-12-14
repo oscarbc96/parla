@@ -661,6 +661,7 @@ fn live_call(c: &str, who: &[&str], mins: u64) -> domain::LiveCall {
         created_by: who.first().map(|u| uid(u)),
         is_dm: false,
         webinar: None,
+        thread: None,
     }
 }
 
@@ -998,6 +999,43 @@ fn call_video_live() -> Scenario {
 fn call_window_on_top() -> Scenario {
     let mut s = call_window_screen();
     s.name = "call_window_on_top";
+    s
+}
+
+/// The call window with its chat panel open: the call's thread (a root and
+/// two replies) at the right of the stage, Chat pressed.
+fn call_window_chat() -> Scenario {
+    let mut s = call_window_screen();
+    s.name = "call_window_chat";
+    let root_ts = at(T0, 1);
+    let mut root = from(
+        "C1",
+        &root_ts,
+        "u2",
+        "Notes for the call: agenda and links.",
+    );
+    root.reply_count = 2;
+    root.latest_reply = Some(ts(&at(T0 + 120, 1)));
+    root.reply_users = Arc::from([uid("u3"), uid("u4")]);
+    let mut r1 = from(
+        "C1",
+        &at(T0 + 60, 1),
+        "u3",
+        "Added the design doc to the list.",
+    );
+    r1.thread_root = Some(ts(&root_ts));
+    let mut r2 = from(
+        "C1",
+        &at(T0 + 120, 1),
+        "u4",
+        "Thanks, I will read it first.",
+    );
+    r2.thread_root = Some(ts(&root_ts));
+    s.provider.add_messages(&cid("C1"), vec![root, r1, r2]);
+    s.thread = Some(ts(&root_ts));
+    for c in &mut s.live_calls {
+        c.thread = Some(ts(&root_ts));
+    }
     s
 }
 
@@ -6236,6 +6274,7 @@ pub fn all() -> Vec<Scenario> {
         call_window_avatars(),
         call_window_speaker(),
         call_window_on_top(),
+        call_window_chat(),
         call_mini_window(),
         call_share_picker(),
         call_share_picker_window(),

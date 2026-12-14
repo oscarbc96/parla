@@ -329,3 +329,36 @@ async fn rooms_start_sends_the_web_client_start_params() {
         assert!(body.contains(&part), "missing param {k}");
     }
 }
+
+#[tokio::test]
+async fn get_reads_the_threads_root_from_the_room() {
+    let ex = active_exchange("0054-huddles.get.json");
+    let body = ex["response"]["body"]["json"].clone();
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/huddles.get"))
+        .respond_with(json(body.to_string()))
+        .mount(&server)
+        .await;
+    let r = client(&server)
+        .huddles_get("R0000012")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(r.thread_root_ts.as_deref(), Some("1794994794.922689"));
+
+    let r = slack_api::Room::parse(&join_body()["huddle"]).unwrap();
+    assert_eq!(r.thread_root_ts.as_deref(), Some("1790000000.000100"));
+
+    let none = serde_json::json!({"id":"R1","thread_root_ts":""});
+    assert_eq!(slack_api::Room::parse(&none).unwrap().thread_root_ts, None);
+    let missing = serde_json::json!({"id":"R1"});
+    assert_eq!(
+        slack_api::Room::parse(&missing).unwrap().thread_root_ts,
+        None
+    );
+
+    // Zeros and a dot are no thread either.
+    let zeros = serde_json::json!({"id":"R1","thread_root_ts":"0000000000.000000"});
+    assert_eq!(slack_api::Room::parse(&zeros).unwrap().thread_root_ts, None);
+}

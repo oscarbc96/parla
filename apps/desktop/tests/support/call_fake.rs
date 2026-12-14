@@ -190,6 +190,7 @@ fn live_call() -> LiveCall {
         created_by: Some(uid("u2")),
         is_dm: false,
         webinar: None,
+        thread: None,
     }
 }
 

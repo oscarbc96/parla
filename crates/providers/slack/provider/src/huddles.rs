@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use domain::{ConversationId, LiveCall, LiveCallId, ProviderEvent, UserId};
+use domain::{ConversationId, LiveCall, LiveCallId, MessageTs, ProviderEvent, UserId};
 use slack_api::Room;
 use slack_realtime::huddle::HuddleEvent;
 
@@ -22,6 +22,7 @@ pub(crate) fn map_room(r: &Room) -> Option<LiveCall> {
         created_by: r.created_by.as_deref().map(|u| UserId(Arc::from(u))),
         is_dm: r.is_dm_call,
         webinar: None,
+        thread: r.thread_root_ts.as_deref().map(|t| MessageTs(t.into())),
     })
 }
 

@@ -344,6 +344,10 @@ pub struct CallBar {
     shortcuts: Vec<CallShortcut>,
     /// The guest link action and its note, when the host offers one.
     guest_link: Option<GuestLinkControl>,
+    /// The call window's chat panel: `None` when the call has no known thread
+    /// (Chat opens the conversation in the main window), else whether the
+    /// panel is open.
+    chat: Option<bool>,
 }
 
 /// The time since a call started as the bar shows it: "06:12" under an hour,
@@ -584,6 +588,7 @@ impl CallBar {
             renders: 0,
             shortcuts: Vec::new(),
             guest_link: None,
+            chat: None,
         }
     }
 
@@ -696,6 +701,21 @@ impl CallBar {
             self.shortcuts = shortcuts;
             cx.notify();
         }
+    }
+
+    /// The call window's chat panel state (`None`: the call has no known
+    /// thread; `Some(open)`: Show or Hide, pressed while open); repaints only
+    /// when it changes.
+    pub fn set_chat(&mut self, chat: Option<bool>, cx: &mut Context<Self>) {
+        if chat != self.chat {
+            self.chat = chat;
+            cx.notify();
+        }
+    }
+
+    /// The chat panel state the bar shows (tests).
+    pub fn chat(&self) -> Option<bool> {
+        self.chat
     }
 
     pub fn open_chat(&mut self, cx: &mut Context<Self>) {
@@ -1250,16 +1270,22 @@ impl Render for CallBar {
                     .pipe_activate(cx, |this, _, cx| this.open_in_browser(cx)),
                 );
             }
-            // The call window's Chat (board LiveCall footer): calls carry no
-            // chat of their own, so it opens the live call's conversation in the
+            // The call window's Chat (board LiveCall footer): with a known
+            // thread it shows or hides the window's chat panel (pressed while
+            // open); otherwise it opens the live call's conversation in the
             // main window.
             if in_window {
+                let chat_label = match self.chat {
+                    None => t!(l, "call-bar-chat").into_owned(),
+                    Some(false) => t!(l, "call-bar-chat-show").into_owned(),
+                    Some(true) => t!(l, "call-bar-chat-hide").into_owned(),
+                };
                 controls = controls.child(
                     icon_control(
                         "call-bar-chat",
                         IconName::Message,
-                        t!(l, "call-bar-chat").into_owned(),
-                        None,
+                        chat_label,
+                        self.chat,
                         Look::Neutral,
                     )
                     .pipe_activate(cx, |this, _, cx| this.open_chat(cx)),

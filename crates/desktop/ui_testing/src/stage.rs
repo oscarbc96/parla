@@ -75,6 +75,9 @@ pub struct StageOptions {
     pub keep_on_top: bool,
     /// With `call_window`: render at the window's minimum size.
     pub call_min_size: bool,
+    /// With `call_window`: the chat panel is open at the right of the stage,
+    /// showing the scenario's thread (as `parla::call_window` draws it).
+    pub call_chat: bool,
     /// Show the scenario's call as the mini call window does (no video: the
     /// speaker's initials).
     pub call_mini: bool,
@@ -505,6 +508,8 @@ pub struct Stage {
     /// The body is a call window (video over the call's controls).
     call_window: bool,
     keep_on_top: bool,
+    /// The call window's chat panel is open.
+    call_chat: bool,
     /// Screen sharing over the call window: the picker, the pill, the
     /// viewer's controls; the focus handle takes the picker's keys.
     share: Option<(crate::scenario::ShareStage, gpui::FocusHandle)>,
@@ -525,6 +530,7 @@ impl Stage {
     ) -> Self {
         let call_window = opts.call_window;
         let keep_on_top = opts.keep_on_top;
+        let call_chat = opts.call_chat;
         if let Some(make) = opts.toasts.take() {
             for t in make(cx) {
                 components::Toasts::push(cx, t);
@@ -555,6 +561,7 @@ impl Stage {
                 body: Body::SignIn(screen),
                 call_window,
                 keep_on_top,
+                call_chat,
                 share: None,
                 call_mini: None,
                 region: None,
@@ -589,6 +596,7 @@ impl Stage {
                 body: Body::WorkspacePicker(picker),
                 call_window,
                 keep_on_top,
+                call_chat,
                 share: None,
                 call_mini: None,
                 region: None,
@@ -905,6 +913,10 @@ impl Stage {
                         }],
                         cx,
                     );
+                    // The chat panel is open: Chat shows pressed.
+                    if call_chat {
+                        bar.set_chat(Some(true), cx);
+                    }
                 }
                 bar
             })
@@ -1018,6 +1030,7 @@ impl Stage {
                 body: Body::Popout(panel),
                 call_window,
                 keep_on_top,
+                call_chat,
                 share: None,
                 call_mini: None,
                 region: None,
@@ -1187,6 +1200,7 @@ impl Stage {
             rail_scroll: Default::default(),
             call_window,
             keep_on_top,
+            call_chat,
             share,
             call_mini,
             region,
@@ -1367,7 +1381,34 @@ impl Render for Stage {
                                 .flex_col()
                                 .flex_1()
                                 .min_h_0()
-                                .child(div().flex().flex_col().flex_1().min_h_0().children(stage))
+                                .child(
+                                    div()
+                                        .flex()
+                                        .flex_row()
+                                        .flex_1()
+                                        .min_h_0()
+                                        .child(
+                                            div()
+                                                .flex()
+                                                .flex_col()
+                                                .flex_1()
+                                                .min_w_0()
+                                                .min_h_0()
+                                                .children(stage),
+                                        )
+                                        .children(thread.as_ref().filter(|_| self.call_chat).map(
+                                            |t| {
+                                                div()
+                                                    .flex_none()
+                                                    .w(themes::metrics::LAYOUT_DETAIL_PANEL)
+                                                    .h_full()
+                                                    .bg(colors.panel_background)
+                                                    .border_l_1()
+                                                    .border_color(colors.border)
+                                                    .child(t.clone())
+                                            },
+                                        )),
+                                )
                                 .child(bar)
                                 .children(pill)
                                 .children(picker),

@@ -170,7 +170,14 @@ fn sync_participants(
     changed
 }
 
-fn upsert(state: &mut WorkspaceState, h: LiveCall) -> bool {
+fn upsert(state: &mut WorkspaceState, mut h: LiveCall) -> bool {
+    // An update that names no thread keeps the one known for the same call.
+    if h.thread.is_none()
+        && let Some(known) = state.live_calls.get(&h.conversation)
+        && known.id == h.id
+    {
+        h.thread = known.thread.clone();
+    }
     let old = state.live_calls.insert(h.conversation.clone(), h.clone());
     let changed = old.as_ref() != Some(&h);
     sync_participants(state, old.as_ref(), Some(&h)) | changed

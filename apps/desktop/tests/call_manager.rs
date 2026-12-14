@@ -106,6 +106,7 @@ fn live_call(p: &FakeProvider, c: &str, with_me: bool) {
         created_by: Some(uid("u2")),
         is_dm: false,
         webinar: None,
+        thread: None,
     }));
 }
 

@@ -941,6 +941,7 @@ fn header_shows_the_live_call_pill_and_join_live_call(cx: &mut TestAppContext) {
             created_by: None,
             is_dm: false,
             webinar: None,
+            thread: None,
         },
     );
     let actions = components::HeaderActions {

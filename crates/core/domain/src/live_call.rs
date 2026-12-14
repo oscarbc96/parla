@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use crate::ids::{ConversationId, UserId};
+use crate::ids::{ConversationId, MessageTs, UserId};
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct LiveCallId(pub Arc<str>);
@@ -19,6 +19,9 @@ pub struct LiveCall {
     /// The call is a webinar (a stage and an audience); `None` for a
     /// meeting (design doc `2026-11-29-call-webinars-design.md` §3.1).
     pub webinar: Option<LiveCallWebinar>,
+    /// The root of the call's message thread in `conversation` (where its
+    /// people chat), when the provider says.
+    pub thread: Option<MessageTs>,
 }
 
 /// What a webinar's call object says beside the stage people.

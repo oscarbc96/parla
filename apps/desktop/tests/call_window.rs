@@ -10,7 +10,7 @@ use crate::support::call_fake::{Fake, Silent};
 use calls::frames::LocalVideoState;
 use calls::frames::{TileKey, VideoFrame, VideoFrames, VideoKind};
 use calls::native::{CallEvent, CallEvents, Participant, RemoteVideo};
-use domain::test_support::{FakeProvider, cid, conv, member, uid};
+use domain::test_support::{FakeProvider, cid, conv, member, msg, ts, uid};
 use domain::{Capabilities, ChatProvider, LiveCall, LiveCallId, NativeCallJoin};
 use gpui::{AppContext as _, Entity, TestAppContext};
 use parla::call_manager::{
@@ -154,6 +154,10 @@ fn setup(cx: &mut TestAppContext) -> Rig {
 }
 
 fn join(r: &Rig, cx: &mut TestAppContext) {
+    join_with_thread(r, None, cx)
+}
+
+fn join_with_thread(r: &Rig, thread: Option<domain::MessageTs>, cx: &mut TestAppContext) {
     r.provider
         .push(domain::ProviderEvent::LiveCallUpdated(LiveCall {
             id: LiveCallId(Arc::from("H-C1")),
@@ -163,6 +167,7 @@ fn join(r: &Rig, cx: &mut TestAppContext) {
             created_by: Some(uid("u2")),
             is_dm: false,
             webinar: None,
+            thread,
         }));
     cx.run_until_parked();
     r.session.update(cx, |s, cx| {
@@ -889,6 +894,90 @@ async fn chat_opens_the_live_calls_conversation_in_the_main_window(cx: &mut Test
     assert!(
         vcx.update(|_, cx| window_open(cx)),
         "the call window stays open"
+    );
+}
+
+/// The open call window's chat panel.
+fn window_chat(cx: &mut gpui::App) -> Option<Entity<components::ThreadPanel<WorkspaceSession>>> {
+    let handle = cx
+        .global::<CallManagerHandle>()
+        .0
+        .read(cx)
+        .video_window()
+        .expect("the call window is open");
+    handle
+        .update(cx, |w, _, _| w.chat_panel())
+        .expect("the call window view")
+}
+
+fn thread_root() -> domain::MessageId {
+    domain::MessageId {
+        conversation: cid("C1"),
+        ts: ts("1700000000.000100"),
+    }
+}
+
+#[gpui::test]
+async fn chat_with_a_known_thread_toggles_a_panel_showing_it(cx: &mut TestAppContext) {
+    let r = setup(cx);
+    r.provider
+        .add_message(msg("C1", "1700000000.000100", "Notes for the call"));
+    cx.run_until_parked();
+    join_with_thread(&r, Some(ts("1700000000.000100")), cx);
+    r.session.update(cx, |s, cx| s.open(cid("C1"), cx));
+    cx.run_until_parked();
+    cx.update(CallManager::show_window);
+    cx.run_until_parked();
+    let vcx = window_context(cx);
+    assert!(
+        vcx.debug_bounds("call-window-chat").is_none(),
+        "closed at first"
+    );
+    assert!(vcx.cx.update(window_chat).is_none());
+
+    click(vcx, "call-bar-chat");
+    let panel = vcx.cx.update(window_chat).expect("Chat opens the panel");
+    assert!(vcx.debug_bounds("call-window-chat").is_some());
+    assert_eq!(
+        panel.read_with(vcx, |p, _| p.root().clone()),
+        thread_root(),
+        "the call's thread"
+    );
+    assert!(
+        r.session
+            .read_with(vcx, |s, _| s.state().threads.contains_key(&thread_root())),
+        "the session holds the thread open"
+    );
+    assert!(vcx.update(|_, cx| window_open(cx)), "the call window stays");
+
+    click(vcx, "call-bar-chat");
+    assert!(vcx.cx.update(window_chat).is_none(), "hidden again");
+    assert!(vcx.debug_bounds("call-window-chat").is_none());
+    assert!(
+        !r.session
+            .read_with(vcx, |s, _| s.state().threads.contains_key(&thread_root())),
+        "the thread is released"
+    );
+}
+
+#[gpui::test]
+async fn chat_without_a_thread_opens_no_panel(cx: &mut TestAppContext) {
+    let r = setup(cx);
+    r.provider.add_conversation(conv("C2", "random"));
+    cx.run_until_parked();
+    join(&r, cx);
+    r.session.update(cx, |s, cx| s.open(cid("C2"), cx));
+    cx.run_until_parked();
+    cx.update(CallManager::show_window);
+    cx.run_until_parked();
+    let vcx = window_context(cx);
+    click(vcx, "call-bar-chat");
+    assert!(vcx.cx.update(window_chat).is_none(), "no panel");
+    assert!(vcx.debug_bounds("call-window-chat").is_none());
+    assert_eq!(
+        r.session.read_with(vcx, |s, _| s.selected().cloned()),
+        Some(cid("C1")),
+        "the conversation opens in the main window as before"
     );
 }
 

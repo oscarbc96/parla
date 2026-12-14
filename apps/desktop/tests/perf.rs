@@ -800,6 +800,7 @@ async fn sidebar_rows_are_cheap_to_redraw(cx: &mut TestAppContext) {
         created_by: Some(uid("u1")),
         is_dm: false,
         webinar: None,
+        thread: None,
     }));
     cx.run_until_parked();
     cx.update(|_, cx| cx.refresh_windows());

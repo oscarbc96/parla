@@ -63,6 +63,13 @@ Fixtures: `ws-sh_room_join.json`, `ws-sh_room_update.json`,
 Parla can show "in a huddle" from `user_huddle_changed` alone; `sh_room_*` adds
 participants.
 
+### Thread
+
+`huddle.thread_root_ts` (in `huddles.get`, `rooms.join` and the `sh_room_*` events; empty
+when none) is the `ts` of the message in the huddle's channel that roots the huddle's
+thread, where its people chat. Parla keeps it in `slack_api::Room::thread_root_ts` and maps
+it to the neutral live call's `thread`; a later update without it keeps the known one.
+
 ### Direct huddle URL
 
 `huddle.huddle_link` in `rooms.join` and `huddles.get` (fixtured in

@@ -70,10 +70,14 @@ is never shown in both places at once. There is no default shortcut for the
 window; you can bind `call::ToggleVideoWindow` in `keymap.json`.
 
 The call window also says how many people are in the call (at the right of the
-title strip, on macOS), and its row of controls has **Open the call's
-conversation**: calls have no chat of their own, so it shows the call's
-conversation in the main window and brings that window forward. At the row's
-right it names the call shortcuts you have bound, such as the mute shortcut
+title strip, on macOS), and its row of controls has **Show the call's chat**
+(**Hide the call's chat** while it is open): it opens a panel at the window's
+side with the call's thread, where you read and reply without leaving the call.
+**Close** in the panel hides it, and its pop-out button opens the thread in a
+window of its own. In a narrow window the panel takes the place of the video
+while it is open. Where the call has no thread, the control is **Open the call's
+conversation** and shows the conversation in the main window, bringing that
+window forward, as before. At the row's right it names the call shortcuts you have bound, such as the mute shortcut
 (`call::ToggleMute`, `cmd-shift-m` by default on macOS). Parla does not show recording,
 raised hands or reactions in a call: the call does not report them.
 

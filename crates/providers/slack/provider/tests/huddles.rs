@@ -359,3 +359,15 @@ fn live_huddle_appears_rings_updates_and_ends() {
         }
     }
 }
+
+/// The room's `thread_root_ts` is the live call's thread.
+#[test]
+fn live_call_thread_is_the_rooms_thread_root() {
+    let ev = map_events_as(live_frame("ws-7087-sh_room_join.json"), Some("U0000014"));
+    match ev.first() {
+        Some(ProviderEvent::LiveCallUpdated(h)) => {
+            assert_eq!(h.thread.as_ref().map(|t| &*t.0), Some("1794996140.642719"));
+        }
+        other => panic!("{other:?}"),
+    }
+}
