@@ -3895,9 +3895,7 @@ impl RootView {
                             components::ProfileSource::save_profile(s, edit, cx)
                         });
                     }
-                    components::ProfileEditorEvent::Cancel => {
-                        this.close_profile_editor(window, cx)
-                    }
+                    components::ProfileEditorEvent::Cancel => this.close_profile_editor(window, cx),
                 }
             },
         );

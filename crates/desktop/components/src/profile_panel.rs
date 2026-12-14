@@ -585,6 +585,7 @@ impl<S: ProfileSource + 'static> ProfilePanel<S> {
         self.photo_rejected = false;
         self.photo_removing = false;
         self.session.update(cx, |s, cx| s.set_photo(path, cx));
+        cx.notify();
     }
 
     /// The host's confirmation was answered yes: removes the own photo.
