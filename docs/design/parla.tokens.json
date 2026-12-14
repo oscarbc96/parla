@@ -402,6 +402,7 @@
     },
     "provider-tile": { "$value": "44px", "$description": "Side of a service's initials tile (radius.lg)." },
     "chip-height": { "$value": "{space.8}", "$description": "Height of a capability or status chip." },
+    "step-circle": { "$value": "26px", "$description": "Diameter of a numbered step's circle on the iOS Sign in screen (board IosSignIn)." },
     "android": {
       "welcome-top-padding": { "$value": "88px", "$description": "Space above the logo on the Android Welcome screen (board AndroidWelcome)." },
       "planned-padding-y": { "$value": "10px", "$description": "Vertical padding of a planned service row." },

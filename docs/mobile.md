@@ -315,3 +315,15 @@ depend on `store_sqlite`: SQLCipher's vendored OpenSSL is a separate
 cross-compilation problem. The first mobile slice only needs the settings
 contract; the store lands behind a feature once its OpenSSL build is verified on
 both platforms.
+
+### iOS glue
+
+`apps/ios` implements the two foreign traits in `Services/`: `KeychainStore`
+(generic passwords keyed by url, `AfterFirstUnlockThisDeviceOnly`, upsert
+write, missing delete is fine, `errSecInteractionNotAllowed` is `locked`,
+`errSecAuthFailed` and `errSecMissingEntitlement` are `denied`) and `SignInHost`
+(`open_url` hops to the main thread and shows an `SFSafariViewController`
+sheet, not `ASWebAuthenticationSession`, because the core waits for a loopback
+redirect). The app holds one `SignInService`; `SignInModel` hops every callback
+to the main actor, cancels on disappear or when the user closes the sheet, and
+re-reads `options` and `form` after a locale change.

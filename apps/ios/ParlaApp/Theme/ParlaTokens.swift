@@ -162,6 +162,7 @@ enum ParlaTokens {
     static let mobileCardRing: CGFloat = 2
     static let mobileProviderTile: CGFloat = 44
     static let mobileChipHeight: CGFloat = 24
+    static let mobileStepCircle: CGFloat = 26
     static let mobileFontLargeTitle: CGFloat = 34
     static let mobileFontBody: CGFloat = 16
 
