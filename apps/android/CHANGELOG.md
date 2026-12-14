@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.0.18](https://github.com/oscarbc96/parla/compare/android-v0.0.17...android-v0.0.18) (2026-12-14)
+
+
+### Features
+
+* **android:** browse user groups and their members ([#654](https://github.com/oscarbc96/parla/issues/654)) ([fcb39be](https://github.com/oscarbc96/parla/commit/fcb39beaa4b16c03115e2dc6726686c987b41460))
+* **android:** find by to:, with:, is:thread and -word, filter by start date and see recent searches ([#648](https://github.com/oscarbc96/parla/issues/648)) ([926d23b](https://github.com/oscarbc96/parla/commit/926d23b95bdfa51185d719b7c0fc4bdbe6329f7f))
+* **android:** pick up 2 changes from shared code ([786b27a](https://github.com/oscarbc96/parla/commit/786b27a92941ed079c757770c7bc9eb1765626aa))
+* **android:** save messages for later, mark them done and set due dates in the Later view ([#663](https://github.com/oscarbc96/parla/issues/663)) ([54b2aac](https://github.com/oscarbc96/parla/commit/54b2aac9b032588472d75b89b9c6e065fbca016b))
+* **android:** sync mute, notification levels and highlight keywords with the workspace ([#650](https://github.com/oscarbc96/parla/issues/650)) ([13a0c36](https://github.com/oscarbc96/parla/commit/13a0c362e5c8118addfcaa99199acc9ab12add2c))
+
 ## [0.0.17](https://github.com/oscarbc96/parla/compare/android-v0.0.16...android-v0.0.17) (2026-12-14)
 
 
