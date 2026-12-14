@@ -162,13 +162,6 @@ enum ParlaTokens {
     static let mobileCardRing: CGFloat = 2
     static let mobileProviderTile: CGFloat = 44
     static let mobileChipHeight: CGFloat = 24
-    static let mobileAndroidWelcomeTopPadding: CGFloat = 88
-    static let mobileAndroidFontSizeTitle: CGFloat = 36
-    static let mobileAndroidFontSizeTitleLine: CGFloat = 44
-    static let mobileAndroidCardRadius: CGFloat = 16
-    static let mobileAndroidPlannedPaddingX: CGFloat = 20
-    static let mobileAndroidPlannedPaddingY: CGFloat = 10
-    static let mobileAndroidPlannedTile: CGFloat = 36
     static let mobileFontLargeTitle: CGFloat = 34
     static let mobileFontBody: CGFloat = 16
 

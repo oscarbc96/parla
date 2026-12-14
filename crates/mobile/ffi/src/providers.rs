@@ -95,6 +95,23 @@ pub struct SignInSections {
     pub default_id: Option<String>,
 }
 
+/// The selection after the user picks `picked`: `Some(picked)` when it is the
+/// id of an available service, otherwise `current` unchanged. A planned or
+/// unknown id never becomes the selection; both apps call this instead of
+/// repeating the rule.
+#[uniffi::export]
+pub fn sign_in_selection(
+    sections: SignInSections,
+    current: Option<String>,
+    picked: String,
+) -> Option<String> {
+    if sections.available.iter().any(|o| o.id == picked) {
+        Some(picked)
+    } else {
+        current
+    }
+}
+
 /// The sections in the language of `l`.
 pub(crate) fn sign_in_sections(meta: &[ProviderMeta], l: &i18n::Localizer) -> SignInSections {
     let (available, planned): (Vec<_>, Vec<_>) = sign_in_options(meta, l)

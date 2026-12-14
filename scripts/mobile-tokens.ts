@@ -29,6 +29,9 @@ export interface Tokens {
   opacity?: Tree;
 }
 
+/** The platform a generated file is for. */
+export type Platform = "android" | "ios";
+
 const THEMES: [string, string][] = [
   ["light", "ParlaLight"],
   ["dark", "ParlaDark"],
@@ -80,8 +83,8 @@ function colorLeaves(tree: Tree, prefix = ""): [string, string][] {
   return out;
 }
 
-/** Size tokens shared by both platforms: `[name, pixels]`, named by token path. A `mobile` group (screen metrics) is emitted as `mobile*`; Kotlin uses `sp` for names with `font`. */
-export function sizes(tokens: Tokens): [string, number][] {
+/** Size tokens shared by both platforms: `[name, pixels]`, named by token path. A `mobile` group (screen metrics) is emitted as `mobile*`, except that `mobile.android.*` goes only to Kotlin and `mobile.ios.*` only to Swift (pass `target`); Kotlin uses `sp` for names with `font`. */
+export function sizes(tokens: Tokens, target?: Platform): [string, number][] {
   const groups: [string, Tree][] = [
     ["space", tokens.space],
     ["radius", tokens.radius],
@@ -94,7 +97,11 @@ export function sizes(tokens: Tokens): [string, number][] {
       out.push([camel(`${prefix}.${key}`), dimension(tokens, (value as Leaf).$value, `${prefix}.${key}`)]);
     }
   }
-  if (tokens.mobile) out.push(...dimensionLeaves(tokens, tokens.mobile, "mobile"));
+  if (tokens.mobile) {
+    const other = target === "android" ? "ios" : target === "ios" ? "android" : undefined;
+    const mobile = Object.fromEntries(Object.entries(tokens.mobile).filter(([key]) => key !== other));
+    out.push(...dimensionLeaves(tokens, mobile, "mobile"));
+  }
   return out;
 }
 
@@ -197,7 +204,7 @@ export function generate(tokens: Tokens): string {
 
   out.push("/** Space, radius and font-size tokens, named by token path (`space6`, `radiusLg`, `fontSizeMd`). */");
   out.push("object ParlaTokens {");
-  for (const [name, px] of sizes(tokens)) {
+  for (const [name, px] of sizes(tokens, "android")) {
     out.push(`    val ${name} = ${px}.${/font/i.test(name) ? "sp" : "dp"}`);
   }
   for (const [name, value] of numbers(tokens)) out.push(`    const val ${name} = ${value}f`);
@@ -252,7 +259,7 @@ export function generateSwift(tokens: Tokens): string {
     out.push(`    static let accentPreset${key[0]!.toUpperCase()}${key.slice(1)} = dynamic(${l}, ${d}, ${l}, ${d})`);
   }
   out.push("", "    // MARK: Space, radius and font size (points)", "");
-  for (const [name, px] of sizes(tokens)) out.push(`    static let ${name}: CGFloat = ${px}`);
+  for (const [name, px] of sizes(tokens, "ios")) out.push(`    static let ${name}: CGFloat = ${px}`);
   const opacities = numbers(tokens);
   if (opacities.length) out.push("", "    // MARK: Opacity", "");
   for (const [name, value] of opacities) out.push(`    static let ${name}: Double = ${value}`);

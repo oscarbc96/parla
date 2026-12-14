@@ -1,47 +1,44 @@
 package com.justparla.parla
 
+import com.justparla.parla.core.SignInOption
+import com.justparla.parla.core.SignInSections
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+// The rule "only an available id is selectable" lives in the core
+// (`signInSelection`) and is tested there; the native library cannot load on
+// the JVM, so these cover what the screen derives from a given selectedId.
 class ServiceSelectionTest {
-    private fun card(id: String, available: Boolean) =
-        ServiceCard(id, id.uppercase(), id.take(2), "about $id", available, emptyList())
+    private fun option(id: String, available: Boolean) =
+        SignInOption(id, id.uppercase(), id.take(2), "about $id", available, emptyList())
 
-    private val available = listOf(card("a", true), card("b", true))
-    private val planned = listOf(card("p", false))
+    private val available = listOf(option("a", true), option("b", true))
+    private val planned = listOf(option("p", false))
+
+    private fun selection(selectedId: String?, available: List<SignInOption> = this.available) =
+        ServiceSelection(SignInSections(available, planned, selectedId), selectedId)
 
     @Test
     fun startsOnTheDefaultTheCoreNames() {
-        val selection = ServiceSelection(available, planned, "a")
+        val selection = selection("a")
         assertEquals("a", selection.selected?.id)
         assertTrue(selection.isSelected(available[0]))
-    }
-
-    @Test
-    fun pickingAnAvailableServiceMovesTheSelection() {
-        val selection = ServiceSelection(available, planned, "a").select("b")
-        assertEquals("b", selection.selected?.id)
-    }
-
-    @Test
-    fun aPlannedOrUnknownIdChangesNothing() {
-        val selection = ServiceSelection(available, planned, "a")
-        assertEquals("a", selection.select("p").selected?.id)
-        assertEquals("a", selection.select("zzz").selected?.id)
+        assertFalse(selection.isSelected(available[1]))
     }
 
     @Test
     fun nothingWiredMeansNothingSelected() {
-        val selection = ServiceSelection(emptyList(), planned, null)
-        assertNull(selection.selected)
-        assertNull(selection.select("p").selected)
+        assertNull(selection(null, emptyList()).selected)
     }
 
     @Test
     fun aDefaultThatIsNotAvailableSelectsNothing() {
-        assertNull(ServiceSelection(available, planned, "p").selected)
+        val selection = selection("p")
+        assertNull(selection.selected)
+        assertFalse(selection.isSelected(planned[0]))
     }
 
     @Test

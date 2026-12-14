@@ -45,6 +45,27 @@ describe("mobile tokens", () => {
     expect(new Map(sizes(tokens)).has("mobileWelcomeGap")).toBe(Boolean(tokens.mobile));
   });
 
+  test("mobile.android tokens reach only Kotlin and mobile.ios only Swift", () => {
+    const scoped = {
+      ...tokens,
+      mobile: {
+        $type: "dimension",
+        shared: { $value: "10px" },
+        android: { "only-droid": { $value: "11px" } },
+        ios: { "only-apple": { $value: "12px" } },
+      },
+    } as Tokens;
+    const files = expectedFiles(scoped);
+    const kt = files.get(OUTPUT)!;
+    const swift = files.get(SWIFT_OUTPUT)!;
+    expect(kt).toContain("val mobileShared = 10.dp");
+    expect(swift).toContain("static let mobileShared: CGFloat = 10");
+    expect(kt).toContain("val mobileAndroidOnlyDroid = 11.dp");
+    expect(swift).not.toContain("mobileAndroidOnlyDroid");
+    expect(swift).toContain("static let mobileIosOnlyApple: CGFloat = 12");
+    expect(kt).not.toContain("mobileIosOnlyApple");
+  });
+
   test("an optional opacity group emits unitless numbers on both platforms", () => {
     const withOpacity = {
       ...tokens,

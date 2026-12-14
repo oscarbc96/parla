@@ -1,31 +1,26 @@
 package com.justparla.parla
 
-/** One service on "Choose where you chat", as the core describes it. */
-internal data class ServiceCard(
-    val id: String,
-    val name: String,
-    val initials: String,
-    val description: String,
-    val available: Boolean,
-    val capabilities: List<String>,
-)
+import com.justparla.parla.core.SignInOption
+import com.justparla.parla.core.SignInSections
+import com.justparla.parla.core.signInSelection
 
 /**
- * What can be picked and what is picked. The core splits the services and
- * names the default; this only holds the choice.
+ * What can be picked and what is picked. The core splits the services, names
+ * the default and decides which id may be selected ([signInSelection]); this
+ * only holds the choice.
  */
 internal data class ServiceSelection(
-    val available: List<ServiceCard>,
-    val planned: List<ServiceCard>,
+    val sections: SignInSections,
     val selectedId: String?,
 ) {
-    val selected: ServiceCard? get() = available.firstOrNull { it.id == selectedId }
+    val available: List<SignInOption> get() = sections.available
+    val planned: List<SignInOption> get() = sections.planned
+    val selected: SignInOption? get() = available.firstOrNull { it.id == selectedId }
 
-    fun isSelected(card: ServiceCard): Boolean = card.available && card.id == selected?.id
+    fun isSelected(option: SignInOption): Boolean = option.available && option.id == selected?.id
 
-    /** Picks a service. A planned or unknown id changes nothing. */
-    fun select(id: String): ServiceSelection =
-        if (available.any { it.id == id }) copy(selectedId = id) else this
+    /** Picks a service; the core ignores a planned or unknown id. */
+    fun select(id: String): ServiceSelection = copy(selectedId = signInSelection(sections, selectedId, id))
 }
 
 /** The glyph of a Welcome row; the core sends neutral icon ids. */

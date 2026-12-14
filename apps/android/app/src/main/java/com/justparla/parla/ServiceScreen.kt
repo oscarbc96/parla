@@ -23,6 +23,8 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -49,6 +51,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
+import com.justparla.parla.core.SignInOption
 import com.justparla.parla.theme.ParlaThemeTokens
 import com.justparla.parla.theme.ParlaTokens
 
@@ -60,7 +63,7 @@ internal fun ServiceScreen(
     selection: ServiceSelection,
     onSelect: (String) -> Unit,
     onBack: () -> Unit,
-    onContinue: (ServiceCard) -> Unit,
+    onContinue: (SignInOption) -> Unit,
 ) {
     val colors = ParlaThemeTokens.colors
     // Platform collapsing title: large while at the top, inline once the list scrolls.
@@ -95,7 +98,7 @@ internal fun ServiceScreen(
                         // and predictive back go through the same BackHandler.
                         IconButton(onClick = onBack) {
                             Icon(
-                                imageVector = BackGlyph,
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                                 contentDescription = strings("onboarding-back"),
                                 tint = colors.textDefault,
                             )
@@ -215,12 +218,12 @@ internal fun ServiceScreen(
 @Composable
 private fun AvailableCard(
     strings: Strings,
-    card: ServiceCard,
+    card: SignInOption,
     selected: Boolean,
     onClick: () -> Unit,
 ) {
     val colors = ParlaThemeTokens.colors
-    val shape = RoundedCornerShape(ParlaTokens.mobileAndroidCardRadius)
+    val shape = RoundedCornerShape(ParlaTokens.radiusXl)
     Row(
         horizontalArrangement = Arrangement.spacedBy(ParlaTokens.space6),
         modifier = Modifier
@@ -268,7 +271,7 @@ private fun AvailableCard(
 
 /** A roadmap service: dimmed, informational, never selectable. */
 @Composable
-private fun PlannedRow(strings: Strings, card: ServiceCard) {
+private fun PlannedRow(strings: Strings, card: SignInOption) {
     val colors = ParlaThemeTokens.colors
     val hint = strings("mobile-service-planned-hint")
     Row(
@@ -279,7 +282,7 @@ private fun PlannedRow(strings: Strings, card: ServiceCard) {
             .alpha(ParlaTokens.opacityDimmed)
             .semantics(mergeDescendants = true) { stateDescription = hint }
             .padding(
-                horizontal = ParlaTokens.mobileAndroidPlannedPaddingX,
+                horizontal = ParlaTokens.space7,
                 vertical = ParlaTokens.mobileAndroidPlannedPaddingY,
             ),
     ) {

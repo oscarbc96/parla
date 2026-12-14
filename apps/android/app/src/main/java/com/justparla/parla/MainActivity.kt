@@ -35,7 +35,6 @@ import com.airbnb.lottie.compose.LottieCompositionSpec
 import com.airbnb.lottie.compose.rememberLottieComposition
 import com.justparla.parla.core.MobilePlatform
 import com.justparla.parla.core.ParlaCore
-import com.justparla.parla.core.SignInOption
 import com.justparla.parla.core.SignInSections
 import com.justparla.parla.core.WelcomeFeature
 import com.justparla.parla.theme.ParlaThemeTokens
@@ -85,7 +84,7 @@ private fun ParlaApp(dataDir: String) {
                     core.signInSections(),
                 )
             } catch (error: Exception) {
-                failure = "Parla core failed: ${error.message}"
+                failure = error.toString()
             }
         }
         val elapsed = SystemClock.elapsedRealtime() - started
@@ -120,11 +119,7 @@ private fun ParlaApp(dataDir: String) {
 private fun FirstScreens(data: StartData) {
     var screen by rememberSaveable { mutableStateOf(Screen.WELCOME) }
     var selectedId by rememberSaveable { mutableStateOf(data.sections.defaultId) }
-    val selection = ServiceSelection(
-        available = data.sections.available.map { it.toCard() },
-        planned = data.sections.planned.map { it.toCard() },
-        selectedId = selectedId,
-    )
+    val selection = ServiceSelection(data.sections, selectedId)
     when (screen) {
         Screen.WELCOME -> WelcomeScreen(data.strings, data.features) { screen = Screen.SERVICE }
         Screen.SERVICE -> {
@@ -145,9 +140,6 @@ private fun FirstScreens(data: StartData) {
         }
     }
 }
-
-private fun SignInOption.toCard() =
-    ServiceCard(id, name, initials, description, available, capabilities)
 
 /** Stands in until the sign-in screen lands. */
 @Composable

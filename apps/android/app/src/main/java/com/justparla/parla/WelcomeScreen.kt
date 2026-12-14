@@ -18,6 +18,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -72,9 +73,7 @@ internal fun WelcomeScreen(
                     Text(
                         text = strings("mobile-welcome-title"),
                         color = colors.textDefault,
-                        fontSize = ParlaTokens.mobileAndroidFontSizeTitle,
-                        lineHeight = ParlaTokens.mobileAndroidFontSizeTitleLine,
-                        fontWeight = FontWeight.Normal,
+                        style = MaterialTheme.typography.displaySmall,
                         modifier = Modifier.semantics { heading() },
                     )
                     Text(
