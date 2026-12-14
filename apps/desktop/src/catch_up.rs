@@ -186,7 +186,7 @@ fn picks(state: &WorkspaceState) -> Vec<&Conversation> {
     let mut all: Vec<&Conversation> = state
         .conversations
         .values()
-        .filter(|c| c.unread && !c.is_archived && (!c.is_muted || c.mentions > 0))
+        .filter(|c| c.unread && !c.is_archived && (!state.is_muted(c) || c.mentions > 0))
         .collect();
     all.sort_by(|a, b| {
         b.mentions

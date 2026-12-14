@@ -15,7 +15,11 @@ use crate::huddle::HuddleEvent;
 pub const PRESENCE_SUB_MAX_IDS: usize = 750;
 
 /// Preference names whose change means the notification prefs changed.
-pub const NOTIFY_PREF_NAMES: [&str; 2] = ["all_notifications_prefs", "muted_channels"];
+pub const NOTIFY_PREF_NAMES: [&str; 3] = [
+    "all_notifications_prefs",
+    "muted_channels",
+    "highlight_words",
+];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Presence {

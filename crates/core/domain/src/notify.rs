@@ -42,6 +42,8 @@ pub struct NotifyContext<'a> {
     pub window_active: bool,
     /// The workspace's user groups, so a mention of one the user is in counts.
     pub user_groups: Option<&'a crate::user_groups::UserGroups>,
+    /// Highlight keywords the provider keeps; matched like `settings.keywords`.
+    pub provider_keywords: &'a [Arc<str>],
     /// Builds the message as readable text ([`readable_text`] of its parsed
     /// rich text); called only for a notification that shows its preview.
     /// `None` falls back to the provider's plain text.
@@ -293,10 +295,10 @@ pub struct SessionExpiredNotice {
 }
 
 /// Case-insensitive whole-word match.
-fn has_keyword(text: &str, keywords: &[String]) -> bool {
+fn has_keyword<K: AsRef<str>>(text: &str, keywords: &[K]) -> bool {
     let text = text.to_lowercase();
     keywords.iter().any(|k| {
-        let k = k.trim().to_lowercase();
+        let k = k.as_ref().trim().to_lowercase();
         if k.is_empty() {
             return false;
         }
@@ -373,6 +375,7 @@ pub fn decide(
                 (conv.kind == ConversationKind::Direct && conv.is_member)
                     || mentions_self(m, ctx.self_user, conv.kind, ctx.user_groups)
                     || has_keyword(&plain, &s.keywords)
+                    || has_keyword(&plain, ctx.provider_keywords)
             }
         }
     };

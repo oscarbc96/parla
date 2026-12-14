@@ -1808,6 +1808,12 @@ fn provider(state: &mut WorkspaceState, e: ProviderEvent, fx: &mut Vec<Effect>) 
         ProviderEvent::NotifyPrefsChanged(prefs) => {
             dnd_logic::handle_loaded(state, &Ok(Loaded::NotifyPrefs(prefs)), fx)
         }
+        ProviderEvent::NotifyKeywordsChanged(keywords) => {
+            if state.provider_keywords != keywords {
+                state.provider_keywords = keywords;
+                fx.push(Effect::Changed(Changed::NotifyPrefs));
+            }
+        }
         ProviderEvent::MessageUpdated(m) => {
             reminders_logic::message_changed(state, &m.id, Some(&m.plain), fx);
             message_events::updated(state, m, fx)

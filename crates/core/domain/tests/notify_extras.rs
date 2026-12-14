@@ -48,6 +48,7 @@ fn run(
         focused: None,
         window_active: false,
         user_groups: None,
+        provider_keywords: &[],
         readable: None,
     };
     decide(&ctx, &ws(), &conv("c1", "gen"), m, "Ann")

@@ -340,6 +340,9 @@ pub enum ProviderEvent {
         conversation: ConversationId,
         starred: bool,
     },
+    /// The highlight keywords the provider keeps for the user (a true snapshot).
+    /// They notify next to Parla's own keyword list.
+    NotifyKeywordsChanged(Vec<Arc<str>>),
     /// Reserved: no bundled provider emits it yet; a provider with
     /// reminders may, and tests drive it directly.
     RemindersChanged,

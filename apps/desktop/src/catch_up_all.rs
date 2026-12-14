@@ -91,7 +91,7 @@ fn picks(state: &WorkspaceState, cutoff: i64) -> Vec<&Conversation> {
     let mut all: Vec<&Conversation> = state
         .conversations
         .values()
-        .filter(|c| c.unread && !c.is_archived && (!c.is_muted || c.mentions > 0))
+        .filter(|c| c.unread && !c.is_archived && (!state.is_muted(c) || c.mentions > 0))
         .filter(|c| {
             c.latest
                 .as_ref()

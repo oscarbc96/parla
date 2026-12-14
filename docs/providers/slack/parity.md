@@ -138,7 +138,7 @@ means `crates/core/domain/src`. Tickets live in the owner's local tracker
 | Leave or close a DM or group DM | missing | | PAR-077 |
 | Convert a group DM to a channel | missing | | |
 | Shared channels (Slack Connect) | supported: shared mark on channels; people from other organisations show their organisation; no invitations | `provider/ext.rs` | PAR-093 |
-| Mute a conversation | partial: works in Parla only; Slack's `muted_channels` is neither read nor written (`notify_prefs` capability off) | `components/notify_menu.rs` | PAR-074 |
+| Mute a conversation | supported: kept in the workspace both ways (`users.prefs.setNotifications`, `pref_change`) | `components/notify_menu.rs`, `api/prefs.rs` | |
 | Star a conversation | done (full): `stars.add`/`remove` are sent; the stars section of `users.channelSections.list` (hand-built, unverified) is read at start-up and after a reconnect, and `star_added`/`star_removed` channel frames update it live | `domain/stars_logic.rs`, `provider/sections.rs` | PAR-078 |
 | Open a DM with anyone | supported | `desktop/root_view.rs` | |
 | Channel settings (posting permissions, huddles, channel managers) | missing; partly captured in PR 611 (`channel-settings.md`) | | |
@@ -161,8 +161,8 @@ means `crates/core/domain/src`. Tickets live in the owner's local tracker
 | Feature | Status | Where | Ticket |
 | --- | --- | --- | --- |
 | Desktop notifications (all, mentions and DMs, nothing) | supported | `domain/notify.rs`, `desktop/notifications.rs` | |
-| Per-conversation notification levels | partial: kept in Parla only; `users.prefs.get/set` (`all_notifications_prefs`) is built but the `notify_prefs` capability is off | `api/prefs.rs`, `domain/state.rs` | PAR-074 |
-| Keywords | partial: a local list; Slack's keywords pref is not read | `domain/notify.rs` | PAR-074 |
+| Per-conversation notification levels and mute | supported: both ways through `users.prefs.setNotifications` and `pref_change` (`nothing` and `default` values unverified) | `api/prefs.rs`, `domain/state.rs` | PAR-074 |
+| Keywords | supported: the workspace's highlight keywords (`global_keywords`, `highlight_words`) notify next to Parla's own list; read only, edited in Slack | `api/prefs.rs`, `domain/notify.rs` | PAR-074 |
 | Pause notifications (DND) | supported (`dnd.*`, `dnd_updated`, `/dnd`, Cmd+Shift+D) | `api/dnd.rs`, `desktop/notify_controls.rs` | |
 | Notification schedule | partial: Slack's schedule is read and obeyed but not editable; Parla has its own quiet hours | `domain/dnd_logic.rs` | |
 | Sounds | partial: Subtle or None | `desktop/notifications.rs` | PAR-070, PAR-071 |

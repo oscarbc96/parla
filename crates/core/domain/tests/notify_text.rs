@@ -235,6 +235,7 @@ fn ctx_decide(
         focused: None,
         window_active: false,
         user_groups: None,
+        provider_keywords: &[],
         readable: readable.is_some().then_some(build),
     };
     decide(
@@ -337,6 +338,7 @@ fn the_readable_text_is_built_only_when_shown() {
             focused: None,
             window_active: false,
             user_groups: None,
+            provider_keywords: &[],
             readable: Some(&build),
         };
         decide(

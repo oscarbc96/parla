@@ -5830,7 +5830,7 @@ impl RootView {
                         .to_string()
                         .into(),
                     workspace_name: name.clone(),
-                    unread: c.unread && !c.is_muted,
+                    unread: c.unread && !state.is_muted(c),
                     mentions: c.mentions,
                     joined: joined(c),
                     kind,

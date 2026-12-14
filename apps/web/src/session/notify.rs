@@ -238,6 +238,7 @@ impl WebSession {
             focused,
             window_active: page.tab_active(),
             user_groups: Some(&self.state.user_groups),
+            provider_keywords: &self.state.provider_keywords,
             readable: Some(&readable),
         };
         let Some(n) = decide(&ctx, &self.state.workspace, conv, m, &author) else {

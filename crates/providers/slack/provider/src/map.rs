@@ -481,7 +481,8 @@ pub(crate) fn map_notify_prefs(p: &NotifyPrefsRaw) -> HashMap<ConversationId, Co
         .map(|c| {
             let level = match c.desktop.as_deref() {
                 Some("everything") => NotifyLevel::All,
-                Some("mentions") => NotifyLevel::Mentions,
+                // The web client writes `mentions_dms`; `mentions` is the older spelling.
+                Some("mentions_dms" | "mentions") => NotifyLevel::Mentions,
                 Some("nothing") => NotifyLevel::Nothing,
                 _ => NotifyLevel::Default,
             };
@@ -496,14 +497,20 @@ pub(crate) fn map_notify_prefs(p: &NotifyPrefsRaw) -> HashMap<ConversationId, Co
         .collect()
 }
 
-/// The stored `desktop` value of a level; `None` removes it.
-pub(crate) fn level_value(l: NotifyLevel) -> Option<&'static str> {
+/// The `desktop` value sent for a level. `everything` and `mentions_dms` are captured;
+/// `nothing` and `default` are unverified.
+pub(crate) fn level_value(l: NotifyLevel) -> &'static str {
     match l {
-        NotifyLevel::Default => None,
-        NotifyLevel::All => Some("everything"),
-        NotifyLevel::Mentions => Some("mentions"),
-        NotifyLevel::Nothing => Some("nothing"),
+        NotifyLevel::Default => "default",
+        NotifyLevel::All => "everything",
+        NotifyLevel::Mentions => "mentions_dms",
+        NotifyLevel::Nothing => "nothing",
     }
+}
+
+/// The provider's highlight keywords as the event payload.
+pub(crate) fn map_keywords(p: &NotifyPrefsRaw) -> Vec<Arc<str>> {
+    p.keywords.iter().map(|k| Arc::from(k.as_str())).collect()
 }
 
 pub(crate) fn map_counts(c: &ChannelCount, threads: &ThreadCounts) -> ConversationCounts {

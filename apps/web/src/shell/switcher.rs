@@ -167,7 +167,7 @@ impl Shell {
                     .to_string()
                     .into(),
                 workspace_name: Default::default(),
-                unread: c.unread && !c.is_muted,
+                unread: c.unread && !state.is_muted(c),
                 mentions: c.mentions,
                 joined: true,
                 kind,
