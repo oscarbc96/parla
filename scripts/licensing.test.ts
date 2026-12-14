@@ -155,4 +155,12 @@ describe("licensing", () => {
     expect(task).toContain("cat NOTICE > \"$out\"");
     expect(task).toContain("cargo about generate about.hbs >> \"$out\"");
   });
+
+  // cargo-about runs only in release builds, so a licence allowed in deny.toml
+  // (checked on every PR) but missing from about.toml breaks every release.
+  test("about.toml accepts exactly the licences deny.toml allows", () => {
+    const deny = (Bun.TOML.parse(read("deny.toml")) as { licenses: { allow: string[] } }).licenses.allow;
+    const about = (Bun.TOML.parse(read("about.toml")) as { accepted: string[] }).accepted;
+    expect([...about].sort()).toEqual([...deny].sort());
+  });
 });
