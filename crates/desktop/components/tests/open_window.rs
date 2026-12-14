@@ -45,3 +45,22 @@ fn a_cancelled_request_finishes_false_and_frees_the_slot() {
     assert!(o.finish(second));
     assert!(!o.busy());
 }
+
+#[gpui::test]
+fn the_opened_hook_runs_before_the_callback(cx: &mut TestAppContext) {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static HOOKED: AtomicUsize = AtomicUsize::new(0);
+    cx.update(|cx| {
+        components::open_window::set_opened_hook(cx, |_| {
+            HOOKED.fetch_add(1, Ordering::SeqCst);
+        });
+        components::open_window::open_then(
+            cx,
+            gpui::WindowOptions::default(),
+            |_, cx| cx.new(|_| Root),
+            |_, _| assert_eq!(HOOKED.load(Ordering::SeqCst), 1),
+        );
+    });
+    cx.run_until_parked();
+    assert_eq!(HOOKED.load(Ordering::SeqCst), 1);
+}

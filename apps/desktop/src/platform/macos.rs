@@ -187,37 +187,91 @@ pub fn set_badge(count: Option<u32>) {
         .setBadgeLabel(label.as_deref());
 }
 
-/// Whether the paused badge is drawn now, so a repeat call does nothing.
-static PAUSED_BADGE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// What the Dock icon shows: the base icon (`None`: the bundle's own, which
+/// follows the system appearance; `Some`: the chosen style's SVG) and whether
+/// the paused badge is drawn over it. The single source of truth, so a style
+/// change while paused keeps the badge and the badge draws over the chosen icon.
+#[derive(Clone, PartialEq, Default)]
+struct DockIconState {
+    base_svg: Option<String>,
+    paused: bool,
+}
+
+static DOCK_ICON: std::sync::Mutex<Option<DockIconState>> = std::sync::Mutex::new(None);
 
 /// The paused badge's diameter as a share of the icon's width.
 const PAUSED_BADGE_SHARE: f64 = 0.36;
+
+/// Sets the base Dock icon: `svg` is the style's artwork, `None` the bundle
+/// icon (style Auto). The icon is drawn from the SVG by AppKit; if AppKit
+/// cannot read it the bundle icon stays.
+pub fn set_app_icon(_style: settings::AppIconStyle, svg: Option<String>) {
+    update_dock_icon(|s| s.base_svg = svg);
+}
 
 /// Draws the paused badge over the dock icon: a grey disc (the system grey,
 /// like the system's own badge colours) with a white crescent moon, top
 /// right where the count badge sits. `NSDockTile`'s badge is a red label
 /// only, so the badge is drawn into the application icon image; `false`
-/// restores the bundle's icon.
+/// removes it.
 pub fn set_paused_badge(paused: bool) {
-    use objc2::runtime::Bool;
-    use objc2_app_kit::{NSBezierPath, NSColor, NSImage};
-    use objc2_foundation::{NSPoint, NSRect, NSSize};
-    use std::sync::atomic::Ordering;
+    update_dock_icon(|s| s.paused = paused);
+}
 
+/// Draws the paused badge again over the bundle icon as it looks now. The badge
+/// is baked into an image of the bundle icon, which follows the system
+/// appearance on its own; after an appearance flip or a Dock policy change the
+/// baked copy is stale. A no-op unless the badge is up over the bundle icon.
+pub fn refresh_dock_icon() {
     let Some(mtm) = MainThreadMarker::new() else {
         return;
     };
-    if PAUSED_BADGE.swap(paused, Ordering::Relaxed) == paused {
+    let state = DOCK_ICON.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    if let Some(state) = state.filter(|s| s.paused && s.base_svg.is_none()) {
+        apply_dock_icon(mtm, &state);
+    }
+}
+
+fn update_dock_icon(change: impl FnOnce(&mut DockIconState)) {
+    let Some(mtm) = MainThreadMarker::new() else {
+        return;
+    };
+    let mut guard = DOCK_ICON.lock().unwrap_or_else(|e| e.into_inner());
+    let before = guard.clone();
+    let mut state = before.clone().unwrap_or_default();
+    change(&mut state);
+    if before.as_ref() == Some(&state) || (before.is_none() && state == DockIconState::default()) {
+        *guard = Some(state);
         return;
     }
+    *guard = Some(state.clone());
+    drop(guard);
+    apply_dock_icon(mtm, &state);
+}
+
+fn apply_dock_icon(mtm: MainThreadMarker, state: &DockIconState) {
+    use objc2::AnyThread as _;
+    use objc2::runtime::Bool;
+    use objc2_app_kit::{NSBezierPath, NSColor, NSImage};
+    use objc2_foundation::{NSData, NSPoint, NSRect, NSSize};
+
     let app = NSApplication::sharedApplication(mtm);
     // SAFETY: AppKit documents `nil` as "restore the bundle's icon".
     unsafe { app.setApplicationIconImage(None) };
-    if !paused {
+    let chosen = state.base_svg.as_ref().and_then(|svg| {
+        let data = NSData::with_bytes(svg.as_bytes());
+        NSImage::initWithData(NSImage::alloc(), &data)
+    });
+    if !state.paused {
+        if let Some(icon) = chosen {
+            // SAFETY: a valid image, set on the main thread.
+            unsafe { app.setApplicationIconImage(Some(&icon)) };
+        }
         return;
     }
-    // The bundle's icon, read after the reset so it is never a badged copy.
-    let Some(icon) = app.applicationIconImage() else {
+    // The base icon: the chosen one, else the bundle's, read after the reset
+    // so it is never a badged copy.
+    let Some(icon) = chosen.or_else(|| app.applicationIconImage()) else {
         return;
     };
     let size = icon.size();
@@ -349,6 +403,8 @@ pub fn set_dock_visible(visible: bool) {
         NSApplicationActivationPolicy::Accessory
     };
     NSApplication::sharedApplication(mtm).setActivationPolicy(policy);
+    // The Dock tile is rebuilt on a policy change; redraw the paused badge.
+    refresh_dock_icon();
 }
 
 /// Makes a GPUI window ignore mouse events (`setIgnoresMouseEvents: YES`) and

@@ -306,6 +306,13 @@ pub(crate) fn set_active(cx: &mut App, theme: Arc<Theme>) {
     cx.set_global(GlobalTheme(theme));
 }
 
+/// Runs `f` each time the active theme is replaced (a theme or appearance
+/// change, an accent preset), for the life of the app. Event-driven: the
+/// global's own change notification, no polling.
+pub fn observe_theme(cx: &mut App, mut f: impl FnMut(&mut App) + 'static) {
+    cx.observe_global::<GlobalTheme>(move |cx| f(cx)).detach();
+}
+
 /// Whether [`crate::init`] has activated a theme yet.
 pub(crate) fn has_active(cx: &App) -> bool {
     cx.try_global::<GlobalTheme>().is_some()

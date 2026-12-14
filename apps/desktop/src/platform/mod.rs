@@ -84,6 +84,57 @@ pub fn set_paused_badge(paused: bool) {
     let _ = paused;
 }
 
+/// Redraws the paused badge over the current bundle icon (macOS only; a no-op
+/// elsewhere). Called after the system appearance changed.
+pub fn refresh_dock_icon() {
+    #[cfg(target_os = "macos")]
+    macos::refresh_dock_icon();
+}
+
+/// Sets the Dock and app-switcher icon for the App icon setting (macOS):
+/// `svg` is the chosen style's artwork, `None` the bundle icon. A no-op elsewhere.
+pub fn set_app_icon(style: settings::AppIconStyle, svg: Option<String>) {
+    #[cfg(target_os = "macos")]
+    macos::set_app_icon(style, svg);
+    #[cfg(not(target_os = "macos"))]
+    let _ = (style, svg);
+}
+
+/// Hands the platform the window icon of the App icon setting (Windows and
+/// Linux): `render` draws `variant` at a pixel size. Windows keeps an icon
+/// pair for [`apply_window_icon`]; Linux sets the icon of windows opened from
+/// now on (X11 reads it at creation; GPUI cannot change a live window's).
+/// False when the icons could not be built (Windows); the caller retries later.
+#[cfg(not(target_os = "macos"))]
+pub fn set_window_icons(
+    variant: &crate::app_icon::IconVariant,
+    render: fn(&crate::app_icon::IconVariant, u32) -> image::RgbaImage,
+) -> bool {
+    #[cfg(target_os = "windows")]
+    return self::windows::set_window_icons(variant, render);
+    #[cfg(not(target_os = "windows"))]
+    {
+        crate::window_options::set_window_icon(Some(std::sync::Arc::new(render(variant, 64))));
+        true
+    }
+}
+
+/// Gives `window` the icon set by [`set_window_icons`] (Windows: WM_SETICON on
+/// its HWND; a no-op elsewhere and in tests).
+pub fn apply_window_icon(window: &gpui::Window) {
+    #[cfg(target_os = "windows")]
+    self::windows::apply_window_icon(window);
+    #[cfg(not(target_os = "windows"))]
+    let _ = window;
+}
+
+/// Frees what [`set_window_icons`] replaced, after every open window got the
+/// new icon (Windows; a no-op elsewhere).
+pub fn release_old_window_icons() {
+    #[cfg(target_os = "windows")]
+    self::windows::release_old_window_icons();
+}
+
 /// Shows or hides the Dock icon (macOS only; headless mode hides it until a
 /// window is shown).
 pub fn set_dock_visible(visible: bool) {

@@ -48,6 +48,11 @@
       "$ref": "#/$defs/AccentPreset",
       "default": "brand"
     },
+    "app_icon": {
+      "description": "App icon style: Dock and app switcher (macOS), window icons (Windows,\nLinux X11; Wayland follows the desktop's icon theme).",
+      "$ref": "#/$defs/AppIconStyle",
+      "default": "auto"
+    },
     "send_key": {
       "description": "Composer send key.",
       "$ref": "#/$defs/SendKey",
@@ -273,6 +278,31 @@
         "amber",
         "coral",
         "ink"
+      ]
+    },
+    "AppIconStyle": {
+      "description": "Which icon Parla shows: the Dock and app switcher (macOS), the title bar and\ntaskbar of its windows (Windows), the icon of windows opened afterwards\n(Linux X11).",
+      "oneOf": [
+        {
+          "description": "The icon that follows the system light or dark appearance.",
+          "type": "string",
+          "const": "auto"
+        },
+        {
+          "description": "The light icon.",
+          "type": "string",
+          "const": "light"
+        },
+        {
+          "description": "The dark icon.",
+          "type": "string",
+          "const": "dark"
+        },
+        {
+          "description": "The logo in the colours of the active theme.",
+          "type": "string",
+          "const": "themed"
+        }
       ]
     },
     "SendKey": {

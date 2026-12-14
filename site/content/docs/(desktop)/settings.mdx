@@ -92,6 +92,7 @@ they keep opening in your browser. Copy one and paste it into the quick switcher
 | Theme cards              | Choose the light theme and the dark theme separately                         |
 | Accent                   | Brand, Ember, Amber, Coral or Ink                                            |
 | Density                  | Compact or Cozy                                                              |
+| App icon                 | Auto, Light, Dark or Themed                                                  |
 | Send key                 | Enter sends, or Command-Enter sends                                          |
 | Interface font           | Any installed font family                                                    |
 | Text size                | 10 to 24 px, with the slider or the arrow keys                               |
@@ -108,6 +109,31 @@ and density. **Reset to defaults**, at the bottom of the page, puts every
 Appearance setting back to its default. The accent
 changes buttons, focus and selection in both themes. High contrast themes ignore
 the accent.
+
+### App icon
+
+The **App icon** choice sets the icon Parla shows while it runs:
+
+- **Auto** follows the system light or dark appearance.
+- **Light** and **Dark** always use that icon.
+- **Themed** draws the logo in the colours of the active theme, and follows the
+  theme when you change it.
+
+On macOS the choice changes the Dock icon and the icon in the app switcher
+(Command-Tab) while Parla runs, and the paused badge is drawn over it. Finder,
+Launchpad, Spotlight and the Dock icon while Parla is not running always use the
+icon of the app bundle: on macOS 26 it is light or dark with the system
+appearance, and older macOS shows the dark icon.
+
+On Windows the choice changes the icon in the title bar of every Parla window and
+on the taskbar while Parla runs, and Auto follows the system light or dark mode.
+The installer, the Start menu entry and the file icon of `parla.exe` always keep
+the default dark icon. The window of a web call keeps the default icon. On Linux with X11 it changes the window icon of windows
+opened after the change (restart Parla or reopen a window to see it on an
+existing one). On Wayland there is no per-window icon: the desktop shows the
+icon of the installed app from its icon theme, whatever you pick. The .deb and
+AppImage also install the icons `parla-light` and `parla-dark`, for an icon
+theme or a desktop entry that wants a fixed one.
 
 Parla ships **Parla Light**, **Parla Dark**, **Parla High Contrast Light** and
 **Parla High Contrast Dark**. On macOS, Parla uses the high contrast themes

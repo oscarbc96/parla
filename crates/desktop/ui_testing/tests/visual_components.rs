@@ -2894,6 +2894,41 @@ fn settings_appearance() {
     }
 }
 
+/// How far the Appearance page scrolls to bring the "App icon" row into view.
+const SETTINGS_APPEARANCE_APP_ICON_SCROLL: f32 = 400.0;
+
+/// The Appearance page scrolled to the "App icon" row, with Light selected.
+#[test]
+fn settings_appearance_app_icon() {
+    for v in Variant::defaults() {
+        settings_capture_then(
+            &v,
+            "settings_appearance_app_icon",
+            false,
+            false,
+            parla::settings_window::Page::Appearance,
+            Some(r#"{ "app_icon": "light" }"#),
+            |_| {},
+            |_, window, cx| {
+                let size = window.bounds().size;
+                window.dispatch_event(
+                    gpui::PlatformInput::Scroll(gpui::ScrollEvent {
+                        position: gpui::point(size.width * 0.6, size.height * 0.5),
+                        delta: gpui::ScrollDelta::Pixels(gpui::point(
+                            gpui::px(0.0),
+                            gpui::px(-SETTINGS_APPEARANCE_APP_ICON_SCROLL),
+                        )),
+                        modifiers: gpui::Modifiers::none(),
+                        touch_phase: gpui::TouchPhase::Moved,
+                        source: gpui::ScrollSource::Pointer,
+                    }),
+                    cx,
+                );
+            },
+        );
+    }
+}
+
 /// The Appearance page under "Increase contrast": the high contrast cards
 /// are marked, the accent presets are disabled with their hint, and the
 /// keyboard focus ring sits on the first control (one Tab).

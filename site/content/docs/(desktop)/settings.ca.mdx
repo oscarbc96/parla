@@ -97,6 +97,7 @@ ràpid (`cmd-k`, `ctrl-k` a Linux i Windows) per obrir-lo a Parla.
 | Targetes de tema             | Tria el tema clar i el fosc per separat                                                |
 | Accent                       | Brand, Ember, Amber, Coral o Ink                                                       |
 | Densitat                     | Compacta o Còmoda                                                                      |
+| Icona de l'app               | Automàtic, Clar, Fosc o Amb tema                                                       |
 | Tecla d'enviament            | Retorn envia, o Comanda-Retorn envia                                                   |
 | Font de la interfície        | Qualsevol família de fonts instal·lada                                                 |
 | Mida del text                | De 10 a 24 px, amb el control lliscant o les fletxes                                   |
@@ -113,6 +114,32 @@ mostra una finestra petita amb el tema, l'accent i la densitat actuals.
 **Restableix els valors predeterminats**, al peu de la pàgina, torna cada
 paràmetre d'Aparença al seu valor predeterminat. L'accent canvia botons, focus i selecció als dos
 temes. Els temes d'alt contrast ignoren l'accent.
+
+### Icona de l'app
+
+L'opció **Icona de l'app** tria la icona que Parla mostra mentre s'executa:
+
+- **Automàtic** segueix l'aparença clara o fosca del sistema.
+- **Clar** i **Fosc** usen sempre aquesta icona.
+- **Amb tema** dibuixa el logotip amb els colors del tema actiu i el segueix quan
+  canvies de tema.
+
+A macOS l'opció canvia la icona del Dock i la del canviador d'apps (Comanda-Tab)
+mentre Parla s'executa, i la insígnia de pausa es dibuixa a sobre. Finder,
+Launchpad, Spotlight i la icona del Dock quan Parla no s'executa usen sempre la
+icona del paquet de l'app: a macOS 26 és clara o fosca segons l'aparença del
+sistema, i en versions anteriors de macOS es mostra la icona fosca.
+
+A Windows l'opció canvia la icona de la barra de títol de cada finestra de Parla
+i la de la barra de tasques mentre Parla s'executa, i Auto segueix el mode clar o
+fosc del sistema. L'instal·lador, l'entrada del menú Inici i la icona del fitxer
+`parla.exe` mantenen sempre la icona fosca per defecte. La finestra d'una trucada web manté la icona per defecte. A Linux amb X11 canvia la
+icona de les finestres que s'obren després del canvi (reinicia Parla o torna a
+obrir una finestra per veure-la en una d'existent). A Wayland no hi ha icona per
+finestra: l'escriptori mostra la icona de l'app instal·lada del seu tema
+d'icones, triïs el que triïs. El .deb i l'AppImage també instal·len les icones
+`parla-light` i `parla-dark`, per a un tema d'icones o una entrada d'escriptori
+que en vulgui una de fixa.
 
 Parla inclou **Parla Light**, **Parla Dark**, **Parla High Contrast Light** i
 **Parla High Contrast Dark**. A macOS, Parla usa els temes d'alt contrast mentre

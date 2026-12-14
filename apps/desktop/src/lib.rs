@@ -7,6 +7,7 @@ pub mod about;
 pub use app_core::actions;
 pub use app_core::ai_backend;
 pub use app_core::app_confirm;
+pub mod app_icon;
 mod app_state;
 pub mod ask;
 pub mod call_manager;

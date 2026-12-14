@@ -135,6 +135,43 @@ impl AccentPreset {
     }
 }
 
+/// Which icon Parla shows: the Dock and app switcher (macOS), the title bar and
+/// taskbar of its windows (Windows), the icon of windows opened afterwards
+/// (Linux X11).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum AppIconStyle {
+    /// The icon that follows the system light or dark appearance.
+    #[default]
+    Auto,
+    /// The light icon.
+    Light,
+    /// The dark icon.
+    Dark,
+    /// The logo in the colours of the active theme.
+    Themed,
+}
+
+impl AppIconStyle {
+    /// Every style, in the order the Appearance page lists them.
+    pub const ALL: [AppIconStyle; 4] = [
+        AppIconStyle::Auto,
+        AppIconStyle::Light,
+        AppIconStyle::Dark,
+        AppIconStyle::Themed,
+    ];
+
+    /// The `snake_case` name used in the settings file and in ids.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::Light => "light",
+            Self::Dark => "dark",
+            Self::Themed => "themed",
+        }
+    }
+}
+
 /// Which key sends from the composer. Shift-Enter always inserts a newline; a
 /// plain Enter does when Cmd-Enter sends, and Cmd-Enter does nothing when Enter sends.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -1022,6 +1059,9 @@ pub struct Settings {
     pub density: Density,
     /// Global accent preset, applied live to both themes. Not the workspace `accent`.
     pub accent_preset: AccentPreset,
+    /// App icon style: Dock and app switcher (macOS), window icons (Windows,
+    /// Linux X11; Wayland follows the desktop's icon theme).
+    pub app_icon: AppIconStyle,
     /// Composer send key.
     pub send_key: SendKey,
     pub composer: ComposerSettings,
@@ -1068,6 +1108,7 @@ impl Default for Settings {
             locale: LocaleSetting::System,
             density: Density::Compact,
             accent_preset: AccentPreset::Brand,
+            app_icon: AppIconStyle::Auto,
             send_key: SendKey::Enter,
             composer: ComposerSettings::default(),
             sidebar: SidebarSettings::default(),

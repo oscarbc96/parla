@@ -1,14 +1,34 @@
 //! Options of every app window, with the minimum size that keeps its controls
 //! reachable (layout tokens in `themes::metrics`).
 
+use std::sync::{Arc, RwLock};
+
 use gpui::{Bounds, Pixels, WindowBounds, WindowOptions, size};
 use themes::metrics as m;
+
+/// The icon every new window gets (the App icon setting). Only X11 reads it,
+/// as `_NET_WM_ICON` at creation; Windows sets its icons on the HWND and
+/// macOS has a Dock icon, so there it stays unused.
+static WINDOW_ICON: RwLock<Option<Arc<image::RgbaImage>>> = RwLock::new(None);
+
+/// Sets (or clears) the icon of windows opened from now on.
+pub fn set_window_icon(icon: Option<Arc<image::RgbaImage>>) {
+    *WINDOW_ICON.write().unwrap_or_else(|e| e.into_inner()) = icon;
+}
+
+fn window_icon() -> Option<Arc<image::RgbaImage>> {
+    WINDOW_ICON
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone()
+}
 
 fn base(bounds: Bounds<Pixels>, min: gpui::Size<Pixels>, strip: Pixels) -> WindowOptions {
     WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
         window_min_size: Some(min),
         titlebar: crate::titlebar::options(strip),
+        icon: window_icon(),
         ..Default::default()
     }
 }
@@ -163,6 +183,7 @@ pub fn call_mini(bounds: Bounds<Pixels>) -> WindowOptions {
         titlebar: None,
         is_resizable: false,
         is_minimizable: false,
+        icon: window_icon(),
         ..Default::default()
     }
 }

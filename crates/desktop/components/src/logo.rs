@@ -55,9 +55,40 @@ fn set_attr(svg: &mut String, class: &str, attr: &str, value: &str) {
 /// The logo SVG with `tokens` substituted. A fully transparent rim removes the
 /// bubble outline.
 pub fn logo_svg(tokens: &LogoTokens) -> String {
+    logo_svg_at(tokens, RASTER_PX)
+}
+
+/// The macOS icon canvas, its body (the rounded plate) and the body's corner radius.
+const ICON_CANVAS: u32 = 1024;
+const ICON_BODY: u32 = 824;
+const ICON_INSET: u32 = 100;
+const ICON_RADIUS: u32 = 185;
+
+/// The app icon for `tokens`: the logo on a rounded plate in `tokens.background`,
+/// drawn into the macOS icon shape (a 1024 canvas, an 824 body inset 100,
+/// corner radius 185) so the Dock icon sits as large as the other apps'.
+pub fn app_icon_svg(tokens: &LogoTokens) -> String {
+    let logo = logo_svg_at(tokens, ICON_CANVAS);
+    let open_end = logo.find('>').map_or(0, |i| i + 1);
+    let close = logo.rfind("</svg>").unwrap_or(logo.len());
+    let scale = f64::from(ICON_BODY) / f64::from(ICON_CANVAS);
+    format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {c} {c}\" width=\"{c}\" height=\"{c}\">\n\
+         <rect class=\"plate\" x=\"{i}\" y=\"{i}\" width=\"{b}\" height=\"{b}\" rx=\"{r}\" fill=\"{bg}\"/>\n\
+         <g transform=\"translate({i} {i}) scale({scale})\">{body}</g>\n</svg>\n",
+        c = ICON_CANVAS,
+        i = ICON_INSET,
+        b = ICON_BODY,
+        r = ICON_RADIUS,
+        bg = hex(tokens.background),
+        body = &logo[open_end..close],
+    )
+}
+
+fn logo_svg_at(tokens: &LogoTokens, px: u32) -> String {
     let mut svg = MARK.replacen(
         "width=\"1024\" height=\"1024\"",
-        &format!("width=\"{RASTER_PX}\" height=\"{RASTER_PX}\""),
+        &format!("width=\"{px}\" height=\"{px}\""),
         1,
     );
     set_attr(&mut svg, "bubble", "fill", &hex(tokens.bubble));

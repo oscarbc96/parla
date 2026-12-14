@@ -3,11 +3,15 @@
 //! `assets/icons/app/icon-<px>.png`, and the light plate
 //! (`assets/brand/logo-light.svg`) to `assets/icons/app/light/icon-<px>.png`.
 //! Then packs the dark PNGs up to 256 px into `assets/icons/app/icon.ico`, the
-//! Windows app and installer icon. Run it with `mise run assets:icons`.
+//! Windows app and installer icon, and the light PNGs into
+//! `assets/icons/app/icon-light.ico` (the light variant of the App icon
+//! setting; the app renders its window icons itself, so this file is the
+//! shipped asset for the light choice). Run it with `mise run assets:icons`.
 //!
-//! It also writes the Icon Composer source `assets/icons/app/Parla.icon` (the
-//! dark logo without its background plate as `Assets/mark.svg`, the plate colour
-//! as the `icon.json` fill) and, on macOS with `xcrun actool`, compiles it to
+//! It also writes the Icon Composer source `assets/icons/app/Parla.icon`: the
+//! light logo without its background plate as `Assets/mark-light.svg` and its
+//! plate colour as the default fill, the dark logo as `Assets/mark.svg` and its
+//! plate colour for the dark appearance. Then, on macOS with `xcrun actool`, compiles it to
 //! `assets/icons/app/Assets.car`, which macOS 26 needs to draw the icon without
 //! a grey frame. Elsewhere the committed `Assets.car` is left as it is.
 
@@ -87,14 +91,27 @@ fn plate_fill(logo: &str) -> String {
 }
 
 /// `icon.json` of the Icon Composer bundle: one flat layer on the plate colour,
-/// no glass, shadow or translucency, for macOS only.
-fn icon_json(fill: &str) -> String {
+/// no glass, shadow or translucency, for macOS only. The light plate is the
+/// default appearance and the dark plate the `dark` one.
+fn icon_json(light_fill: &str, dark_fill: &str) -> String {
     format!(
         r#"{{
-  "fill" : {{ "solid" : "{fill}" }},
+  "fill-specializations" : [
+    {{ "value" : {{ "solid" : "{light_fill}" }} }},
+    {{ "appearance" : "dark", "value" : {{ "solid" : "{dark_fill}" }} }}
+  ],
   "groups" : [
     {{
-      "layers" : [ {{ "glass" : false, "image-name" : "mark.svg", "name" : "mark" }} ],
+      "layers" : [
+        {{
+          "glass" : false,
+          "image-name-specializations" : [
+            {{ "value" : "mark-light.svg" }},
+            {{ "appearance" : "dark", "value" : "mark.svg" }}
+          ],
+          "name" : "mark"
+        }}
+      ],
       "shadow" : {{ "kind" : "none", "opacity" : 0 }},
       "translucency" : {{ "enabled" : false, "value" : 0 }}
     }}
@@ -108,12 +125,18 @@ fn icon_json(fill: &str) -> String {
 /// Writes the `.icon` bundle and compiles `Assets.car` when `xcrun actool` exists.
 fn icon_bundle(root: &Path) {
     let dir = root.join("assets/icons/app");
-    let logo = std::fs::read_to_string(root.join("assets/brand/logo-dark.svg")).expect("logo");
+    let dark = std::fs::read_to_string(root.join("assets/brand/logo-dark.svg")).expect("logo");
+    let light = std::fs::read_to_string(root.join("assets/brand/logo-light.svg")).expect("logo");
     let bundle = dir.join("Parla.icon");
     std::fs::create_dir_all(bundle.join("Assets")).expect("create the icon bundle");
-    std::fs::write(bundle.join("Assets/mark.svg"), mark_svg(&logo)).expect("write mark.svg");
-    std::fs::write(bundle.join("icon.json"), icon_json(&plate_fill(&logo)))
-        .expect("write icon.json");
+    std::fs::write(bundle.join("Assets/mark.svg"), mark_svg(&dark)).expect("write mark.svg");
+    std::fs::write(bundle.join("Assets/mark-light.svg"), mark_svg(&light))
+        .expect("write mark-light.svg");
+    std::fs::write(
+        bundle.join("icon.json"),
+        icon_json(&plate_fill(&light), &plate_fill(&dark)),
+    )
+    .expect("write icon.json");
     println!("wrote {}", bundle.display());
 
     let have_actool = cfg!(target_os = "macos")
@@ -177,17 +200,22 @@ fn main() {
         }
     }
     let dir = root.join("assets/icons/app");
-    let pngs: Vec<(u32, Vec<u8>)> = ICO_SIZES
-        .iter()
-        .map(|px| {
-            (
-                *px,
-                std::fs::read(dir.join(file_name(*px))).expect("read png"),
-            )
-        })
-        .collect();
-    let out = dir.join("icon.ico");
-    std::fs::write(&out, ico(&pngs)).expect("write ico");
-    println!("wrote {}", out.display());
+    for (png_dir, name) in [
+        (dir.clone(), "icon.ico"),
+        (dir.join("light"), "icon-light.ico"),
+    ] {
+        let pngs: Vec<(u32, Vec<u8>)> = ICO_SIZES
+            .iter()
+            .map(|px| {
+                (
+                    *px,
+                    std::fs::read(png_dir.join(file_name(*px))).expect("read png"),
+                )
+            })
+            .collect();
+        let out = dir.join(name);
+        std::fs::write(&out, ico(&pngs)).expect("write ico");
+        println!("wrote {}", out.display());
+    }
     icon_bundle(&root);
 }
