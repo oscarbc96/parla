@@ -109,10 +109,7 @@ impl WebClient {
     /// conversation with them (`users` is a comma list of the other people,
     /// self left out; any order answers the same conversation). Captured on
     /// 2026-12-14, see docs/providers/slack/web-client/conversations.md.
-    pub async fn conversations_open_group(
-        &self,
-        users: &[&str],
-    ) -> Result<Conversation, ApiError> {
+    pub async fn conversations_open_group(&self, users: &[&str]) -> Result<Conversation, ApiError> {
         self.conversations_open(&users.join(",")).await
     }
 

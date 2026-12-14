@@ -260,12 +260,11 @@ fn group_events_map_to_is_open_metas() {
         ))
         .unwrap()
     };
-    let meta = |t: &str| match slack::map_events_as(frame(t, "C0000006"), Some("U0000001"))
-        .as_slice()
-    {
-        [domain::ProviderEvent::ConversationMetaChanged(m)] => m.clone(),
-        other => panic!("{t}: {other:?}"),
-    };
+    let meta =
+        |t: &str| match slack::map_events_as(frame(t, "C0000006"), Some("U0000001")).as_slice() {
+            [domain::ProviderEvent::ConversationMetaChanged(m)] => m.clone(),
+            other => panic!("{t}: {other:?}"),
+        };
     for (t, open) in [
         ("im_open", true),
         ("mpim_open", true),

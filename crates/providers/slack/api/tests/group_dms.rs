@@ -75,7 +75,10 @@ async fn one_to_one_open_is_unchanged() {
         .expect(1)
         .mount(&server)
         .await;
-    client(&server).conversations_open("U0000002").await.unwrap();
+    client(&server)
+        .conversations_open("U0000002")
+        .await
+        .unwrap();
 }
 
 #[tokio::test]

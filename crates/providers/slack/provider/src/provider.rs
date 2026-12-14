@@ -2369,7 +2369,13 @@ impl ChatProvider for SlackProvider {
     /// `conversations.close`: hides a direct or group conversation.
     fn close_conversation(&self, c: &ConversationId) -> BoxFuture<'_, Result<(), ProviderError>> {
         let c = c.0.to_string();
-        Box::pin(async move { self.sh.client.close_conversation(&c).await.or_fail(&self.sh) })
+        Box::pin(async move {
+            self.sh
+                .client
+                .close_conversation(&c)
+                .await
+                .or_fail(&self.sh)
+        })
     }
 
     fn dnd(&self) -> BoxFuture<'_, Result<DndStatus, ProviderError>> {

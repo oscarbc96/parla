@@ -89,7 +89,8 @@ fn a_held_group_with_the_same_people_is_reopened_without_a_call() {
     assert!(st.conversations.values().next().unwrap().is_open);
     assert!(changed(&fx));
     assert_eq!(
-        st.group_direct_with(&[uid("u2"), uid("u3")]).map(|c| c.id.clone()),
+        st.group_direct_with(&[uid("u2"), uid("u3")])
+            .map(|c| c.id.clone()),
         Some(domain::test_support::cid("g1"))
     );
     // A different set is not that group.
@@ -97,7 +98,10 @@ fn a_held_group_with_the_same_people_is_reopened_without_a_call() {
         &mut st,
         Input::OpenGroup(vec![uid("u2"), uid("u3"), uid("u4")]),
     );
-    assert!(matches!(calls(&fx).as_slice(), [ProviderCall::OpenGroup(_)]));
+    assert!(matches!(
+        calls(&fx).as_slice(),
+        [ProviderCall::OpenGroup(_)]
+    ));
 }
 
 #[test]
@@ -113,7 +117,10 @@ fn an_opened_group_joins_the_list_open_and_member() {
             result: Ok(CallOutput::Conversation(g)),
         },
     );
-    let c = st.conversations.get(&domain::test_support::cid("g9")).unwrap();
+    let c = st
+        .conversations
+        .get(&domain::test_support::cid("g9"))
+        .unwrap();
     assert!(c.is_open && c.is_member);
     assert!(changed(&fx));
     assert!(fx.iter().any(|e| matches!(e, Effect::Persist(_))));

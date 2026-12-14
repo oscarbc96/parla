@@ -125,10 +125,8 @@ pub(crate) fn call_finished(
         }
         return;
     }
-    let (
-        ProviderCall::OpenDirect(_) | ProviderCall::OpenGroup(_),
-        Ok(CallOutput::Conversation(c)),
-    ) = (call, result)
+    let (ProviderCall::OpenDirect(_) | ProviderCall::OpenGroup(_), Ok(CallOutput::Conversation(c))) =
+        (call, result)
     else {
         return;
     };
