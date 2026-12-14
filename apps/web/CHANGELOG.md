@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.0.18](https://github.com/oscarbc96/parla/compare/web-v0.0.17...web-v0.0.18) (2026-12-14)
+
+
+### Features
+
+* **slack:** sync mute, notification levels and highlight keywords with the workspace ([#650](https://github.com/oscarbc96/parla/issues/650)) ([e91d106](https://github.com/oscarbc96/parla/commit/e91d1069e47dbfe3dd1aa33ce5697fce2238f454))
+* **web:** browse user groups and their members ([#654](https://github.com/oscarbc96/parla/issues/654)) ([e673fb8](https://github.com/oscarbc96/parla/commit/e673fb882955916d7461655aba3246e56be56e7a))
+
 ## [0.0.17](https://github.com/oscarbc96/parla/compare/web-v0.0.16...web-v0.0.17) (2026-12-14)
 
 
