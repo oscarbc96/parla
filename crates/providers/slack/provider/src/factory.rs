@@ -129,7 +129,16 @@ impl ProviderFactory for SlackFactory {
                 SessionStatus::Expired => return Err(ProviderError::SessionExpired),
                 SessionStatus::Unreachable(m) => return Err(ProviderError::Network(m)),
             }
-            let p = SlackProvider::start_with(creds, cfg, self.ws.clone(), &self.rt);
+            // The stored account knows the organisation before the boot
+            // payload does; an account without one is a non-Grid workspace.
+            let enterprise = AccountIndex::load(&self.accounts_path).ok().and_then(|i| {
+                i.accounts()
+                    .iter()
+                    .find(|a| a.workspace == ws)
+                    .map(|a| a.enterprise_id.clone().filter(|e| !e.is_empty()))
+            });
+            let p =
+                SlackProvider::start_with_home(creds, cfg, self.ws.clone(), enterprise, &self.rt);
             // Off the start path: `team.info` never delays the workspace.
             p.spawn_account_refresh(self.accounts_path.clone(), &self.rt);
             Ok(Arc::new(p) as Arc<dyn ChatProvider>)

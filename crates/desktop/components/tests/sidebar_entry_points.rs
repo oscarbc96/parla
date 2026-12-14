@@ -35,6 +35,7 @@ fn conv(id: &str, kind: ConversationKind, name: &str) -> Conversation {
         member_count: None,
         purpose: Default::default(),
         ext: ProviderExt::none(),
+        external: false,
     }
 }
 

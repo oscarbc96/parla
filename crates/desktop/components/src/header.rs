@@ -460,7 +460,17 @@ fn title_name(
                 .text_size(themes::metrics::FONT_SIZE_XL)
                 .font_weight(themes::metrics::FONT_WEIGHT_BOLD)
                 .child(name.to_string()),
-        );
+        )
+        // A channel shared with other organisations: the globe after the name.
+        .when(c.external && kind_icon.is_some(), |d| {
+            d.child(crate::external::shared_mark(
+                "header-external",
+                || "header-external".to_string(),
+                crate::external::shared_label(l),
+                themes::metrics::ICON_SIZE_MD,
+                colors.text_muted,
+            ))
+        });
     let Some(open) = actions.title_menu.clone() else {
         return parts.into_any_element();
     };
@@ -555,6 +565,9 @@ pub fn conversation_header(
             &l,
         )
     });
+    let dm_org = peer
+        .as_ref()
+        .and_then(|p| crate::external::org_label(state.members.get(p), &l));
     let in_titlebar = actions.titlebar.is_some();
     let mut title = div()
         .flex()
@@ -569,7 +582,22 @@ pub fn conversation_header(
                 tokens.presence_away,
             ))
         })
-        .child(title_name(c, kind_icon, name, colors, &tokens, actions, &l));
+        .child(title_name(c, kind_icon, name, colors, &tokens, actions, &l))
+        // A direct message with someone from another organisation: theirs,
+        // muted, after the name.
+        .when_some(dm_org, |d, org| {
+            d.child(
+                div()
+                    .debug_selector(|| "header-dm-org".into())
+                    .min_w_0()
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .text_ellipsis()
+                    .text_size(themes::metrics::FONT_SIZE_SM)
+                    .text_color(colors.text_muted)
+                    .child(org),
+            )
+        });
     if let Some(toggle) = actions.star.clone() {
         let id = c.id.clone();
         let label = if actions.starred {
@@ -1119,6 +1147,7 @@ mod tests {
             member_count: None,
             purpose: Default::default(),
             ext: ProviderExt::none(),
+            external: false,
         }
     }
 
@@ -1181,6 +1210,8 @@ mod tests {
                 tz: None,
                 avatar: None,
                 ext: domain::ProviderExt::none(),
+                external: false,
+                org: None,
             },
         );
         assert_eq!(
@@ -1283,6 +1314,8 @@ mod tests {
                 tz: None,
                 avatar: None,
                 ext: domain::ProviderExt::none(),
+                external: false,
+                org: None,
             },
         );
         st.self_user = Some(uid);

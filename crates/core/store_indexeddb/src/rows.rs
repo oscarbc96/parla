@@ -67,6 +67,7 @@ pub fn encode_conversation(ws: &WorkspaceKey, codec: &Codec, c: &Conversation) -
         .opt_int("mc", c.member_count.map(i64::from))
         .flag("op", c.is_open)
         .str("pp", &c.purpose)
+        .flag("xt", c.external)
         .value()
 }
 
@@ -95,6 +96,7 @@ pub fn decode_conversation(v: &JsValue, codec: &Codec) -> Result<Conversation, S
         topic: r.opt_str("tp").map(Arc::<str>::from).unwrap_or_default(),
         member_count: r.opt_int("mc").map(|v| u32::try_from(v).unwrap_or(0)),
         purpose: r.opt_str("pp").map(Arc::<str>::from).unwrap_or_default(),
+        external: r.flag("xt"),
         ext: store::rows::decode_ext(codec, ExtKind::Conversation, r.bytes("ex")),
     })
 }
@@ -126,6 +128,8 @@ pub fn encode_member(ws: &WorkspaceKey, codec: &Codec, m: &Member) -> JsValue {
                 .map(|a| store::rows::encode_avatar(&a.large))
                 .as_deref(),
         )
+        .flag("xt", m.external)
+        .opt_str("og", m.org.as_deref())
         .bytes(
             "ex",
             store::rows::encode_ext(codec, ExtKind::Member, &m.ext).as_deref(),
@@ -148,6 +152,8 @@ pub fn decode_member(v: &JsValue, codec: &Codec) -> Result<Member, StoreError> {
         title: r.opt_str("ti").map(Arc::from),
         tz: r.opt_str("tz").map(Arc::from),
         avatar: domain::Avatar::new(image("av"), image("al")),
+        external: r.flag("xt"),
+        org: r.opt_str("og").map(Arc::from),
         ext: store::rows::decode_ext(codec, ExtKind::Member, r.bytes("ex")),
     })
 }

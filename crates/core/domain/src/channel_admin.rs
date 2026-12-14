@@ -122,6 +122,7 @@ pub(crate) fn call_finished(
                         m.purpose = c.purpose.clone();
                     }
                     m.member_count = c.member_count.or(m.member_count);
+                    m.external = c.external;
                     m.is_archived = c.is_archived;
                     m
                 }
@@ -248,6 +249,7 @@ pub(crate) fn apply_meta(state: &mut WorkspaceState, meta: ConversationMeta, fx:
     };
     flag(&mut c.is_archived, meta.is_archived);
     flag(&mut c.is_member, meta.is_member);
+    flag(&mut c.external, meta.external);
     if let Some(n) = meta.member_count
         && c.member_count != Some(n)
     {
@@ -304,6 +306,9 @@ fn merge_hint(into: &mut ConversationMeta, from: ConversationMeta) {
     if from.purpose.is_some() {
         into.purpose = from.purpose;
     }
+    if from.external.is_some() {
+        into.external = from.external;
+    }
 }
 
 /// `Loaded::Conversation`: the answer to [`ask_for`]. A conversation not held
@@ -328,6 +333,7 @@ pub(crate) fn conversation_loaded(
             is_member: None,
             member_count: c.member_count,
             purpose: (!c.purpose.is_empty()).then(|| c.purpose.clone()),
+            external: Some(c.external),
         };
         apply_meta(state, meta, fx);
         return;
@@ -350,6 +356,9 @@ pub(crate) fn conversation_loaded(
         }
         if c.member_count.is_none() {
             c.member_count = h.member_count;
+        }
+        if let Some(v) = h.external {
+            c.external = v;
         }
     }
     let id = c.id.clone();

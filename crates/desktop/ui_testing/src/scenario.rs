@@ -3225,6 +3225,37 @@ fn timeline_bot_alert() -> Scenario {
     s
 }
 
+/// A channel shared with other organisations: the globe after its name in the
+/// sidebar and the header, and the organisation (or "External") after the name
+/// of each author from another organisation.
+fn shared_channel() -> Scenario {
+    let p = base();
+    p.add_conversation(conv("C1", "general"));
+    p.add_conversation(domain::test_support::external_conv("C2", "partners"));
+    p.add_member(domain::test_support::external_member(
+        "u8",
+        "Dana Whitfield",
+        // A long name, so the label's truncation is covered.
+        Some("Northwind Traders International Holdings and Partners Group"),
+    ));
+    p.add_member(domain::test_support::external_member(
+        "u9",
+        "Eli Moreno",
+        None,
+    ));
+    p.add_messages(
+        &cid("C2"),
+        vec![
+            from("C2", &at(T0 + 10, 1), "u2", "Welcome, both of you."),
+            from("C2", &at(T0 + 70, 1), "u8", "Thanks, glad to be here."),
+            from("C2", &at(T0 + 400, 1), "u9", "The contract draft is ready."),
+        ],
+    );
+    let mut s = scenario("shared_channel", p);
+    s.open = Some(cid("C2"));
+    s
+}
+
 /// A provider's system line (no author) between two people's messages: it has
 /// no header or avatar and reads in the muted text colour.
 fn timeline_system_line() -> Scenario {
@@ -5954,6 +5985,7 @@ pub fn all() -> Vec<Scenario> {
         timeline_unread_divider(),
         timeline_markup(),
         timeline_bot_alert(),
+        shared_channel(),
         timeline_system_line(),
         timeline_states(),
         timeline_offline(),

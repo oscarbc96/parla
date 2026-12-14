@@ -5621,6 +5621,10 @@ impl components::ProfileSource for WorkspaceSession {
         self.state.profiles.get(u)
     }
 
+    fn member(&self, u: &UserId) -> Option<&domain::Member> {
+        self.state.members.get(u)
+    }
+
     fn dnd(&self, u: &UserId) -> Option<&domain::DndStatus> {
         self.state.dnd.get(u)
     }

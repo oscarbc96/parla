@@ -526,6 +526,10 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> ThreadPanel<S>
             }),
             author,
             status: None,
+            org: crate::external::org_label(
+                m.author.as_ref().and_then(|u| ThreadSource::member(s, u)),
+                l,
+            ),
             is_bot: m
                 .author
                 .as_ref()

@@ -64,3 +64,43 @@ async fn team_info_is_a_single_attempt() {
     assert!(client(&server).team_info().await.is_err());
     server.verify().await;
 }
+
+#[tokio::test]
+async fn team_info_of_sends_the_team_param_and_reads_its_name() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/team.info"))
+        .and(|req: &wiremock::Request| {
+            String::from_utf8_lossy(&req.body).contains("name=\"team\"\r\n\r\nT0000002\r\n")
+        })
+        .respond_with(ResponseTemplate::new(200).set_body_raw(
+            fixture("shared-channels/team_info_other.json"),
+            "application/json",
+        ))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let t = client(&server).team_info_of("T0000002").await.unwrap();
+    assert_eq!(t.id, "T0000002");
+    assert_eq!(t.name, "Acme Partners");
+    server.verify().await;
+}
+
+#[tokio::test]
+async fn users_info_reads_team_and_enterprise_ids() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/users.info"))
+        .respond_with(ResponseTemplate::new(200).set_body_raw(
+            fixture("shared-channels/user_external.json"),
+            "application/json",
+        ))
+        .mount(&server)
+        .await;
+    let u = client(&server).users_info("U0000003").await.unwrap();
+    assert_eq!(u.team_id, "T0000002");
+    assert_eq!(
+        u.enterprise_user.map(|e| e.enterprise_id).as_deref(),
+        Some("E0000002")
+    );
+}

@@ -11,6 +11,7 @@ mod factory;
 mod files;
 mod huddles;
 mod map;
+mod orgs;
 mod permalink;
 mod provider;
 mod search;
@@ -21,7 +22,8 @@ pub use ext::{SlackCodec, SlackConversationExt, SlackMessageExt, SlackParser};
 pub use factory::{CredentialBackend, CredentialSource, SlackFactory, factory, refresh_account};
 pub use files::map_file;
 pub use map::{
-    group_dm_fallback_open, map_conversation, map_events_as, map_message, map_message_as, map_user,
+    Home, group_dm_fallback_open, map_conversation, map_events_as, map_message, map_message_as,
+    map_user, map_user_in,
 };
 pub use permalink::{LINK_SCHEMES, parse_permalink};
 pub use provider::{ConnTune, SlackProvider, WsOptions};

@@ -10,7 +10,7 @@ use domain::{
 use slack_api::{SearchFile, SearchMessage};
 
 use crate::SlackProvider;
-use crate::map::{map_conversation, map_message_parsed, map_user, ts_opt};
+use crate::map::{map_conversation, map_message_parsed, ts_opt};
 use crate::provider::OrFail;
 
 /// Match delimiters the server wraps around hits when `highlight` is on.
@@ -204,7 +204,7 @@ impl SlackProvider {
             .search_people(text, limit)
             .await
             .or_fail(&self.sh)?;
-        Ok(users.into_iter().map(map_user).collect())
+        Ok(users.into_iter().map(|u| self.sh.map_member(u)).collect())
     }
 
     pub(crate) async fn do_search_conversations(

@@ -77,6 +77,7 @@ sidebar-reminders = Recordatoris
 
 ## Profile panel
 profile-title = Perfil
+profile-organisation = Organització
 profile-loading = Carregant el perfil...
 profile-load-error-title = No s'ha pogut carregar aquest perfil
 profile-load-error-hint = Torna-ho a provar d'aquí a un moment.

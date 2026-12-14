@@ -361,6 +361,8 @@ pub fn member(m: p::Member) -> Member {
         title: None,
         tz: m.tz.as_deref().filter(|t| !t.is_empty()).map(Into::into),
         avatar: domain::Avatar::new(avatar.clone(), avatar),
+        external: false,
+        org: None,
         ext: ProviderExt::none(),
     }
 }
@@ -396,6 +398,7 @@ pub fn conversation(c: p::Conversation) -> domain::Conversation {
         member_count: c.member_count,
         purpose: c.purpose.as_str().into(),
         member_ids: member_ids.into(),
+        external: false,
         ext: ProviderExt::none(),
     }
 }
@@ -759,6 +762,7 @@ pub fn event(e: p::Event) -> Option<ProviderEvent> {
                 is_member: Some(c.is_member),
                 member_count: c.member_count,
                 purpose: Some(c.purpose),
+                external: None,
             })
         }
         E::ConversationRemoved { conversation } => {
@@ -770,6 +774,7 @@ pub fn event(e: p::Event) -> Option<ProviderEvent> {
                 is_member: Some(false),
                 member_count: None,
                 purpose: None,
+                external: None,
             })
         }
         E::WorkspaceUpdated { workspace } => ProviderEvent::WorkspaceRenamed {

@@ -58,6 +58,8 @@ pub struct Conversation {
     /// What the channel is for (its description); empty when none or not
     /// known yet. Not persisted: the provider refills it.
     pub purpose: Arc<str>,
+    /// Shared with people from another organisation. Persisted.
+    pub external: bool,
     pub ext: ProviderExt,
 }
 
@@ -80,6 +82,8 @@ pub struct ConversationMeta {
     pub member_count: Option<u32>,
     /// The description (what the channel is for).
     pub purpose: Option<Arc<str>>,
+    /// Shared with people from another organisation.
+    pub external: Option<bool>,
 }
 
 impl ConversationMeta {
@@ -93,6 +97,7 @@ impl ConversationMeta {
             is_member: None,
             member_count: None,
             purpose: None,
+            external: None,
         }
     }
 }
@@ -175,6 +180,11 @@ pub struct Member {
     /// The profile picture, sized for list rows (`None` when the person has
     /// none): shown in place of the initials once loaded.
     pub avatar: Option<Arc<Avatar>>,
+    /// From another organisation than the signed-in user. Persisted.
+    pub external: bool,
+    /// That organisation's name when known; `None` for own people or not
+    /// known yet. Persisted.
+    pub org: Option<Arc<str>>,
     pub ext: ProviderExt,
 }
 

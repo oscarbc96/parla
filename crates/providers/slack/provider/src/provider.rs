@@ -32,7 +32,7 @@ use crate::huddles::map_room;
 use crate::map::{
     group_dm_fallback_open, level_value, map_bookmark, map_conversation, map_counts, map_dnd,
     map_error, map_events_as, map_inbox, map_message_as, map_notify_prefs, map_pin, map_profile,
-    map_saved, map_user, thread_mentions_of, ts_opt, user_id,
+    map_saved, thread_mentions_of, ts_opt, user_id,
 };
 
 /// Upper bound on `chat.scheduledMessages.list` pages fetched in all.
@@ -120,9 +120,42 @@ pub(crate) struct Shared {
     /// The whole section list in order, from the last read of it; live section
     /// frames are read against it. One entry per section, replaced on each read.
     pub(crate) section_order: Mutex<Option<crate::sections::Order>>,
+    /// The signed-in workspace's team and organisation, to tell people from
+    /// another organisation from the own ones. The organisation is read from
+    /// the boot payload.
+    home: Mutex<crate::map::Home>,
+    /// Names of the organisations of external people (bounded, see `orgs`).
+    orgs: Mutex<crate::orgs::Orgs>,
 }
 
 impl Shared {
+    /// Maps a directory user against the signed-in workspace. An external
+    /// person gets the organisation's name when it is known; otherwise the
+    /// team is asked once in the background (`team.info` with `team=<id>`, no
+    /// retry this session) and the member is re-emitted with the name.
+    pub(crate) fn map_member(self: &Arc<Self>, u: slack_api::User) -> domain::Member {
+        let home = self.home.lock().unwrap().clone();
+        let team = u.team_id.clone();
+        let mut m = crate::map::map_user_in(u, &home);
+        if m.external && self.orgs.lock().unwrap().note(&team, &mut m) {
+            let sh = self.clone();
+            tokio::spawn(async move { sh.ask_org(team).await });
+        }
+        m
+    }
+
+    async fn ask_org(self: Arc<Self>, team: String) {
+        match self.client.team_info_of(&team).await {
+            Ok(t) if !t.name.is_empty() => {
+                let members = self.orgs.lock().unwrap().named(&team, &t.name);
+                for m in members {
+                    self.emit(ProviderEvent::MemberUpdated(m));
+                }
+            }
+            _ => self.orgs.lock().unwrap().failed(&team),
+        }
+    }
+
     /// Remembers the facts a call title needs, so a conversation opened after
     /// bootstrap is named too.
     pub(crate) fn cache_conversation(&self, conv: &domain::Conversation) {
@@ -252,7 +285,7 @@ impl Shared {
                 (Ok(v), true) => first.extend(v),
                 (Ok(v), false) => {
                     for u in v {
-                        let m = map_user(u);
+                        let m = self.map_member(u);
                         index_member_names(&mut self.member_names.lock().unwrap(), &m);
                         self.emit(ProviderEvent::MemberUpdated(m));
                     }
@@ -444,6 +477,23 @@ impl SlackProvider {
         ws: WsOptions,
         rt: &tokio::runtime::Handle,
     ) -> SlackProvider {
+        Self::start_with_home(creds, cfg, ws, None, rt)
+    }
+
+    /// Like `start_with`, with the signed-in organisation known up front:
+    /// `enterprise` is the stored account's enterprise id (`Some(None)` for a
+    /// stored account without one, a known non-Grid workspace; `None` when
+    /// there is no stored account, the organisation is then read from the boot
+    /// payload). Seeding it means directory pages mapped before the boot
+    /// payload arrives already tell sibling workspaces from other
+    /// organisations. The boot payload still overrides it.
+    pub fn start_with_home(
+        creds: WorkspaceCredentials,
+        cfg: ClientConfig,
+        ws: WsOptions,
+        enterprise: Option<Option<String>>,
+        rt: &tokio::runtime::Handle,
+    ) -> SlackProvider {
         let (tx, first_rx) = broadcast::channel(EVENT_BUFFER);
         let caps = Capabilities {
             threads: true,
@@ -527,6 +577,11 @@ impl SlackProvider {
             conversations: Mutex::new(HashMap::new()),
             member_names: Mutex::new(HashMap::new()),
             section_order: Mutex::new(None),
+            home: Mutex::new(match enterprise {
+                Some(e) => crate::map::Home::new(creds.workspace.id.0.to_string(), e),
+                None => crate::map::Home::unknown_enterprise(creds.workspace.id.0.to_string()),
+            }),
+            orgs: Mutex::new(crate::orgs::Orgs::default()),
         });
         let provider = SlackProvider {
             ws: creds.workspace.clone(),
@@ -636,6 +691,15 @@ async fn pump(sh: Arc<Shared>, mut rx: mpsc::Receiver<ConnEvent>) {
                         let sh = sh.clone();
                         tokio::spawn(async move { sh.refresh_notify_prefs().await });
                     }
+                    continue;
+                }
+                if let SlackEvent::UserChange { user } = &e
+                    && !user.id.is_empty()
+                {
+                    let m = sh.map_member((**user).clone());
+                    let id = m.id.clone();
+                    sh.emit(ProviderEvent::MemberUpdated(m));
+                    sh.emit(ProviderEvent::ProfileChanged(id));
                     continue;
                 }
                 let section = crate::sections::change_of(&mut sh.section_order.lock().unwrap(), &e);
@@ -776,6 +840,8 @@ fn bot_member(id: &str, name: &str, icon: Option<domain::ImageRef>) -> domain::M
         title: None,
         tz: None,
         avatar: domain::Avatar::new(icon.clone(), icon),
+        external: false,
+        org: None,
         ext: domain::ProviderExt::none(),
     }
 }
@@ -795,7 +861,8 @@ impl SlackProvider {
                 bot_member(&id, &b.name, icon)
             })
         } else {
-            self.sh.client.users_info(&id).await.map(map_user)
+            let u = self.sh.client.users_info(&id).await?;
+            Ok(self.sh.map_member(u))
         }
     }
 
@@ -1143,7 +1210,11 @@ impl ChatProvider for SlackProvider {
             let boot = boot.or_fail(&self.sh)?;
             let counts = counts.or_fail(&self.sh)?;
             let users = users.or_fail(&self.sh)?;
-            let members: Vec<_> = users.into_iter().map(map_user).collect();
+            *self.sh.home.lock().unwrap() = crate::map::Home::new(
+                self.ws.id.0.to_string(),
+                boot.team.enterprise_id.clone().filter(|e| !e.is_empty()),
+            );
+            let members: Vec<_> = users.into_iter().map(|u| self.sh.map_member(u)).collect();
             let names = names_of(&members);
             let by_id: HashMap<&str, &slack_api::ChannelCount> = counts
                 .channels

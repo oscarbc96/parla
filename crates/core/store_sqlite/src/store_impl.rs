@@ -350,6 +350,7 @@ fn conversation_from_row(r: &Row, codec: &Codec) -> Result<Conversation, StoreEr
         topic: os(13)?.map(Arc::<str>::from).unwrap_or_default(),
         member_count: r.get::<_, Option<u32>>(14).map_err(db)?,
         purpose: os(16)?.map(Arc::<str>::from).unwrap_or_default(),
+        external: flag(18).map_err(db)?,
         ext: store::rows::decode_ext(codec, ExtKind::Conversation, r.get(11).map_err(db)?),
     })
 }
@@ -382,6 +383,8 @@ fn member_from_row(r: &Row, codec: &Codec) -> Result<Member, StoreError> {
             };
             domain::Avatar::new(get(9)?, get(10)?)
         },
+        external: flag(11).map_err(db)?,
+        org: opt(12).map_err(db)?,
         ext: store::rows::decode_ext(codec, ExtKind::Member, r.get(5).map_err(db)?),
     })
 }
@@ -407,8 +410,8 @@ fn apply_op(c: &Connection, codec: &Codec, op: PersistOp) -> Result<(), StoreErr
                 .prepare_cached(
                     "INSERT INTO conversations (id, kind, name, peer, is_member, is_archived, \
                      is_muted, last_read, latest, unread, mentions, ext, participants, topic, \
-                     member_count, is_open, purpose, thread_mentions) \
-                     VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18) \
+                     member_count, is_open, purpose, thread_mentions, external) \
+                     VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19) \
                      ON CONFLICT (id) DO UPDATE SET kind = excluded.kind, name = excluded.name, \
                      peer = excluded.peer, is_member = excluded.is_member, \
                      is_archived = excluded.is_archived, is_muted = excluded.is_muted, \
@@ -416,7 +419,8 @@ fn apply_op(c: &Connection, codec: &Codec, op: PersistOp) -> Result<(), StoreErr
                      unread = excluded.unread, mentions = excluded.mentions, ext = excluded.ext, \
                      participants = excluded.participants, topic = excluded.topic, \
                      member_count = excluded.member_count, is_open = excluded.is_open, \
-                     purpose = excluded.purpose, thread_mentions = excluded.thread_mentions",
+                     purpose = excluded.purpose, thread_mentions = excluded.thread_mentions, \
+                     external = excluded.external",
                 )
                 .map_err(db)?;
             for v in cs {
@@ -439,6 +443,7 @@ fn apply_op(c: &Connection, codec: &Codec, op: PersistOp) -> Result<(), StoreErr
                     v.is_open,
                     &*v.purpose,
                     v.thread_mentions,
+                    v.external,
                 ])
                 .map_err(db)?;
             }
@@ -447,8 +452,8 @@ fn apply_op(c: &Connection, codec: &Codec, op: PersistOp) -> Result<(), StoreErr
             let mut st = c
                 .prepare_cached(
                     "INSERT OR REPLACE INTO members \
-                     (id, display_name, real_name, is_bot, deleted, ext, handle, title, tz, avatar, avatar_lg) \
-                     VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",
+                     (id, display_name, real_name, is_bot, deleted, ext, handle, title, tz, avatar, avatar_lg, external, org) \
+                     VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)",
                 )
                 .map_err(db)?;
             for m in ms {
@@ -468,6 +473,8 @@ fn apply_op(c: &Connection, codec: &Codec, op: PersistOp) -> Result<(), StoreErr
                     m.avatar
                         .as_ref()
                         .map(|a| store::rows::encode_avatar(&a.large)),
+                    m.external,
+                    m.org.as_deref(),
                 ])
                 .map_err(db)?;
             }
@@ -743,7 +750,7 @@ impl Store for SqliteStore {
                 .prepare_cached(
                     "SELECT id, kind, name, peer, is_member, is_archived, is_muted, last_read, \
                      latest, unread, mentions, ext, participants, topic, member_count, is_open, \
-                     purpose, thread_mentions FROM conversations ORDER BY id",
+                     purpose, thread_mentions, external FROM conversations ORDER BY id",
                 )
                 .map_err(db)?;
             let mut rows = st.query([]).map_err(db)?;
@@ -759,7 +766,7 @@ impl Store for SqliteStore {
         self.read(ws, |c, codec| {
             let mut st = c
                 .prepare_cached(
-                    "SELECT id, display_name, real_name, is_bot, deleted, ext, handle, title, tz, avatar, avatar_lg \
+                    "SELECT id, display_name, real_name, is_bot, deleted, ext, handle, title, tz, avatar, avatar_lg, external, org \
                      FROM members ORDER BY id",
                 )
                 .map_err(db)?;

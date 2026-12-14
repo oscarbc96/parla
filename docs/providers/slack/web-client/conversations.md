@@ -52,6 +52,16 @@ conversation objects carry them (`users.conversations`, `conversations.info`).
 Boot payloads that leave them out show a header with the name only; they are
 not stored in the local cache and fill in from the next listing.
 
+## Shared channels (`is_ext_shared`)
+
+A conversation row (boot, `conversations.info`, `users.conversations`) maps
+`is_ext_shared == true` to `Conversation.external` (shared with people from another
+organisation: Slack Connect). `is_org_shared` is the same organisation's Enterprise Grid and
+`is_shared` alone only says it spans workspaces; neither marks it external. A provider
+re-send of the conversation carries the flag again and the reducer follows it. The extension
+`SlackConversationExt.shared` (any of the three) is unchanged and still guards removal
+detection above. Synthetic, unverified against a capture.
+
 ## Opening a direct message (`conversations.open`)
 
 The profile panel's "Message" button opens the one-to-one conversation with a

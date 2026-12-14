@@ -41,6 +41,19 @@ pub struct User {
     pub tz: Option<String>,
     #[serde(deserialize_with = "null_default")]
     pub profile: Profile,
+    /// The workspace the person belongs to; empty when the payload omits it.
+    #[serde(deserialize_with = "null_default")]
+    pub team_id: String,
+    /// Present on Enterprise Grid: the organisation the person belongs to.
+    pub enterprise_user: Option<EnterpriseUser>,
+}
+
+/// `enterprise_user` of a user object (Enterprise Grid).
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct EnterpriseUser {
+    #[serde(deserialize_with = "null_default")]
+    pub enterprise_id: String,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]

@@ -59,7 +59,27 @@ impl Icon {
     }
 }
 
+/// A team's id and name, as `team.info` with `team=<id>` answers it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TeamName {
+    pub id: String,
+    pub name: String,
+}
+
 impl WebClient {
+    /// `team.info` for another team (`team=<id>`, public documented parameter):
+    /// the name of the organisation a person from outside belongs to. One
+    /// attempt at background priority; the caller decides about retries.
+    pub async fn team_info_of(&self, team: &str) -> Result<TeamName, ApiError> {
+        let e: Envelope = self
+            .call_once(method::TEAM_INFO, &[("team", team)], Priority::Background)
+            .await?;
+        Ok(TeamName {
+            id: e.team.id,
+            name: e.team.name,
+        })
+    }
+
     /// One attempt per workspace start (no retry); refreshes the cached name, icon and org.
     pub async fn team_info(&self) -> Result<TeamInfo, ApiError> {
         let e: Envelope = self

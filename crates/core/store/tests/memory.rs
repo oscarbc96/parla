@@ -144,6 +144,7 @@ fn read_marker_updates_conversation() {
         member_count: None,
         purpose: Default::default(),
         ext: ProviderExt::none(),
+        external: false,
     };
     block_on(s.apply(&w, PersistOp::Conversations(vec![c]))).unwrap();
     block_on(s.apply(

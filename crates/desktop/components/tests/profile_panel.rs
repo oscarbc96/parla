@@ -75,6 +75,7 @@ struct Src {
     opened_dms: Vec<UserId>,
     can_call: bool,
     live_calls: Vec<UserId>,
+    members: HashMap<UserId, domain::Member>,
     closed: usize,
     presences: Vec<PresenceSetting>,
     failed: bool,
@@ -84,6 +85,9 @@ struct Src {
 impl ProfileSource for Src {
     fn profile(&self, u: &UserId) -> Option<&Profile> {
         self.profiles.get(u)
+    }
+    fn member(&self, u: &UserId) -> Option<&domain::Member> {
+        self.members.get(u)
     }
     fn profile_failed(&self, _: &UserId) -> bool {
         self.failed
@@ -1375,4 +1379,44 @@ fn no_open_row_for_a_picture_the_app_cannot_open(cx: &mut TestAppContext) {
     click(vcx, "profile-picture-view");
     assert!(vcx.debug_bounds("profile-picture-fill").is_some());
     assert!(vcx.debug_bounds("profile-picture-open").is_none());
+}
+
+#[test]
+fn model_names_the_organisation_of_an_external_person() {
+    let mut s = with(profile("u2", "Bob"));
+    assert_eq!(model(&s, "u2", "UTC").org, None);
+    s.members.insert(
+        uid("u2"),
+        domain::test_support::external_member("u2", "Bob", Some("Acme Ltd")),
+    );
+    assert_eq!(model(&s, "u2", "UTC").org.as_deref(), Some("Acme Ltd"));
+    s.members.insert(
+        uid("u2"),
+        domain::test_support::external_member("u2", "Bob", None),
+    );
+    assert_eq!(model(&s, "u2", "UTC").org.as_deref(), Some("External"));
+    s.members
+        .insert(uid("u2"), domain::test_support::member("u2", "Bob"));
+    assert_eq!(model(&s, "u2", "UTC").org, None);
+}
+
+#[gpui::test]
+fn panel_shows_the_organisation_line_for_an_external_person(cx: &mut TestAppContext) {
+    let mut s = with(profile("u2", "Bob"));
+    s.members.insert(
+        uid("u2"),
+        domain::test_support::external_member("u2", "Bob", Some("Acme Ltd")),
+    );
+    s.shown = Some(uid("u2"));
+    let (_src, _panel, vcx) = setup(cx, s);
+    assert!(vcx.debug_bounds("profile-organisation").is_some());
+}
+
+#[gpui::test]
+fn panel_has_no_organisation_line_for_a_colleague(cx: &mut TestAppContext) {
+    let mut s = with(profile("u2", "Bob"));
+    s.shown = Some(uid("u2"));
+    let (_src, _panel, vcx) = setup(cx, s);
+    assert!(vcx.debug_bounds("profile-name").is_some());
+    assert!(vcx.debug_bounds("profile-organisation").is_none());
 }

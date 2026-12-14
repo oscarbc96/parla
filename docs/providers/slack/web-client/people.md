@@ -29,6 +29,35 @@ check as file downloads, `is_file_host`) is fetched through the session; any oth
 (a gravatar) is fetched without credentials; a non-https URL is dropped.
 Members with no picture show initials.
 
+## People from another organisation (`team_id`, `enterprise_user`, `team.info`)
+
+Unverified: written from the public user object docs and synthetic fixtures
+(`crates/providers/slack/api/tests/fixtures/shared-channels/`); the `user_change` frame
+fixture (`realtime/tests/fixtures/spike/ws-user_change.json`) shows `team_id`.
+
+A user (`users.list`, `users.info`, search, `user_change`) carries `team_id` (the person's
+own workspace) and, on Enterprise Grid, `enterprise_user.enterprise_id`. Either may be
+absent or null. A person is **external** (`Member.external`) when:
+
+- their `team_id` is non-empty and is not the signed-in workspace's team id, and
+- their `enterprise_user.enterprise_id` is not the signed-in workspace's enterprise id (a
+  person from a sibling workspace of the same Grid organisation is not external). When
+  the signed-in workspace is on Grid and the user has no `enterprise_user` (search
+  results and `user_change` frames may omit it) they are not called external; when it is
+  not on Grid, no `enterprise_user` means external.
+
+The signed-in enterprise id is seeded at start from the stored account (an account with
+none is a non-Grid workspace) and replaced by `team.enterprise_id` from `client.userBoot`.
+With no stored account it is unknown until boot has been read, and a person who has an
+organisation of their own is then not called external (no guessing).
+
+The organisation's name is `team.info` with form `team=<id>` (public documented
+parameter; the answer's `team.name`). Parla asks once per unknown team and session, at
+background priority, with no retry; a failure leaves the name empty. The provider keeps at
+most 64 names (the oldest is dropped), asks about at most 256 teams per session and holds at
+most 256 external members until their name arrives; when it does, those members are
+emitted again as member updates with `org` set, and members mapped later get it at once.
+
 ## Own status (`users.profile.set`)
 
 Form `profile` = JSON `{"status_text", "status_emoji", "status_expiration"}`. Clearing

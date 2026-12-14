@@ -104,3 +104,7 @@ tour-keys-body =
         [none] Open the shortcuts sheet to see every key. Change any of them in Settings, Keymap.
        *[other] Press { $keys } to see every key. Change any of them in Settings, Keymap.
     }
+
+## Shared channels and people from other organisations
+shared-channel-label = Shared with other organisations
+person-external = External

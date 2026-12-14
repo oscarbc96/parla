@@ -104,3 +104,7 @@ tour-keys-body =
         [cap] Obre el full de dreceres per veure totes les tecles. Canvia-les a Paràmetres, Tecles.
        *[other] Prem { $keys } per veure totes les tecles. Canvia-les a Paràmetres, Tecles.
     }
+
+## Shared channels and people from other organisations
+shared-channel-label = Compartit amb altres organitzacions
+person-external = Extern

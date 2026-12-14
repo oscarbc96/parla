@@ -36,6 +36,7 @@ fn conv(id: &str, kind: ConversationKind, name: &str) -> Conversation {
         member_count: None,
         purpose: Default::default(),
         ext: ProviderExt::none(),
+        external: false,
     }
 }
 
@@ -116,6 +117,8 @@ fn rows_grouped_and_sorted() {
             tz: None,
             avatar: None,
             ext: ProviderExt::none(),
+            external: false,
+            org: None,
         },
     );
     let rows = rows_for(&s, Some(&ConversationId(Arc::from("C2"))));
@@ -423,6 +426,8 @@ fn member_with_handle(id: &str, name: &str, handle: &str) -> Member {
         tz: None,
         avatar: None,
         ext: ProviderExt::none(),
+        external: false,
+        org: None,
     }
 }
 
@@ -631,6 +636,8 @@ fn big_account() -> WorkspaceState {
                 tz: None,
                 avatar: None,
                 ext: ProviderExt::none(),
+                external: false,
+                org: None,
             },
         );
     }
@@ -785,6 +792,8 @@ fn person(id: &str, handle: &str, display: &str, real: &str) -> Member {
         tz: None,
         avatar: None,
         ext: ProviderExt::none(),
+        external: false,
+        org: None,
     }
 }
 
@@ -1050,6 +1059,8 @@ fn channel_and_private_rows_draw_their_icon_and_dms_their_avatar(cx: &mut TestAp
             tz: None,
             avatar: None,
             ext: ProviderExt::none(),
+            external: false,
+            org: None,
         },
     );
     s.presence.insert(uid, true);
@@ -1497,4 +1508,55 @@ fn thread_mentions_badge_the_row_without_making_it_unread() {
     };
     assert_eq!(badge("C1"), Some((false, 2)));
     assert_eq!(badge("D1"), Some((false, 1)));
+}
+
+/// Only a channel shared with other organisations carries the globe after its
+/// name; its row says so in its accessible name.
+#[gpui::test]
+fn a_shared_channel_row_draws_the_shared_mark_after_its_name(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+    });
+    let s = state(vec![
+        conv("C1", ConversationKind::Channel, "general"),
+        Conversation {
+            external: true,
+            ..conv("C2", ConversationKind::Channel, "partners")
+        },
+    ]);
+    let rows = rows_for(&s, None);
+    assert!(
+        rows.iter().any(|r| matches!(
+            r,
+            SidebarRow::Conversation { label, external: true, .. } if &**label == "partners"
+        )),
+        "the row carries the flag"
+    );
+    let src = cx.new(|_| Src {
+        rows,
+        opened: vec![],
+        calls: Default::default(),
+        toggles: 0,
+        workspace_name: None,
+        connection: None,
+    });
+    let (view, vcx) = cx.add_window_view(move |_w, cx| Sidebar::new(src, cx));
+    vcx.run_until_parked();
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    // The rows: Channels header, general, partners.
+    let texts = view.read_with(vcx, |v, _| v.row_texts().to_vec());
+    assert_eq!(&texts[1..], ["general", "partners"]);
+    assert!(
+        vcx.debug_bounds("sidebar-external-1").is_none(),
+        "an ordinary channel has no mark"
+    );
+    assert!(
+        vcx.debug_bounds("sidebar-external-2").is_some(),
+        "a shared channel has the globe"
+    );
+    assert!(
+        vcx.debug_bounds("sidebar-kind-2").is_some(),
+        "the hash stays"
+    );
 }
