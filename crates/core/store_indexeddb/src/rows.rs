@@ -429,6 +429,7 @@ pub fn encode_user_group(ws: &WorkspaceKey, g: &UserGroup) -> JsValue {
         .str("nm", &g.name)
         .int("mc", i64::from(g.member_count))
         .flag("mb", g.is_member)
+        .str("ds", &g.description)
         .value()
 }
 
@@ -440,6 +441,7 @@ pub fn decode_user_group(v: &JsValue) -> Result<UserGroup, StoreError> {
         name: Arc::from(r.str("nm")?),
         member_count: r.count("mc"),
         is_member: r.flag("mb"),
+        description: Arc::from(r.opt_str("ds").unwrap_or_default()),
     })
 }
 

@@ -3654,6 +3654,24 @@ impl WorkspaceSession {
                     },
                 );
             }
+            Effect::FetchUserGroupMembers(id) => {
+                let p = self.provider.clone();
+                let key = id.clone();
+                self.run(
+                    cx,
+                    async move { effects::user_group_members(&*p, &key).await },
+                    move |s, r, cx| match r {
+                        Ok(members) => s.apply(Input::UserGroupMembersLoaded { id, members }, cx),
+                        Err(e) => {
+                            crate::log::warn(&format!(
+                                "user group members load failed: {}",
+                                error_kind(&e)
+                            ));
+                            s.apply(Input::UserGroupMembersFailed(id), cx)
+                        }
+                    },
+                );
+            }
             Effect::Outbox(op) => {
                 // One ordered writer: a Put(Sending) and the Remove after it
                 // must reach the store in that order.

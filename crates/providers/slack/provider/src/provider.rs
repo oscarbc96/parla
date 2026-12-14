@@ -2159,6 +2159,7 @@ impl ChatProvider for SlackProvider {
                     handle: g.handle.into(),
                     name: g.name.into(),
                     member_count: g.user_count,
+                    description: "".into(),
                 })
                 .collect())
         })

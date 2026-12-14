@@ -5136,7 +5136,12 @@ fn composer_mention_groups() -> Scenario {
             name: name.into(),
             member_count: count,
             is_member: mine,
+            description: format!("{name}: the people who make it").into(),
         });
+        s.provider.add_user_group_members(
+            id,
+            ["u1", "u2", "u3"].map(domain::test_support::uid).to_vec(),
+        );
     }
     s
 }

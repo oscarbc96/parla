@@ -227,6 +227,7 @@ fn group_mentions_show_the_handle_and_highlight_my_groups() {
                 name: handle.into(),
                 member_count: 3,
                 is_member: mine,
+                description: "".into(),
             },
         );
     }

@@ -433,6 +433,10 @@ pub trait ChatProvider: Send + Sync + 'static {
     ) -> BoxFuture<'_, Result<Vec<crate::user_groups::UserGroup>, ProviderError>> {
         unsupported()
     }
+    /// The members of user group `id` (`Capabilities::user_groups`).
+    fn user_group_members(&self, _id: &str) -> BoxFuture<'_, Result<Vec<UserId>, ProviderError>> {
+        unsupported()
+    }
     /// Sends `text` (encoded as a message) as a me-message in `c`. No row is
     /// answered: it arrives as a live event (`Capabilities::me_messages`).
     fn send_me(

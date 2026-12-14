@@ -77,6 +77,8 @@ pub struct WorkspaceState {
     pub user_groups: crate::user_groups::UserGroups,
     /// The provider answered with the groups, so a late store read is ignored.
     pub(crate) user_groups_fresh: bool,
+    /// The one group whose members are shown (never more than one, no cache).
+    pub user_group_members: Option<crate::user_groups::GroupMembers>,
     pub connection: Connection,
     pub session: Session,
     /// When the session ends (Unix seconds), as the provider last reported it.
@@ -282,6 +284,7 @@ impl WorkspaceState {
             custom_emoji: HashMap::new(),
             user_groups: HashMap::new(),
             user_groups_fresh: false,
+            user_group_members: None,
             connection: Connection::Connecting,
             session: Session::Valid,
             session_expires_at: None,

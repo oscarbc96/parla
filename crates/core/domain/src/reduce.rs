@@ -185,6 +185,18 @@ pub enum Input {
     UserGroupsLoaded(Vec<crate::user_groups::UserGroup>),
     /// The user groups the store held at startup; never written back.
     UserGroupsCached(Vec<crate::user_groups::UserGroup>),
+    /// Opens a user group's member list: sets the one slot and asks for the
+    /// members (`Effect::FetchUserGroupMembers`).
+    ShowUserGroup(Arc<str>),
+    /// The members of a group (`Effect::FetchUserGroupMembers`).
+    UserGroupMembersLoaded {
+        id: Arc<str>,
+        members: Vec<UserId>,
+    },
+    /// The members of a group could not be loaded.
+    UserGroupMembersFailed(Arc<str>),
+    /// Closes the member list: clears the slot.
+    HideUserGroup,
     /// A `Effect::Call` finished.
     CallFinished {
         call: ProviderCall,
@@ -533,6 +545,9 @@ pub enum Effect {
     FetchCustomEmoji,
     /// Lists the workspace's user groups; answered with `Input::UserGroupsLoaded`.
     FetchUserGroups,
+    /// Lists one group's members; answered with `Input::UserGroupMembersLoaded`
+    /// (`Input::UserGroupMembersFailed` on error).
+    FetchUserGroupMembers(Arc<str>),
     CallEdit {
         id: MessageId,
         text: Arc<str>,
@@ -977,6 +992,14 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
         Input::CustomEmojiLoaded(all) => reactions_logic::emoji_loaded(state, all, &mut fx),
         Input::UserGroupsLoaded(all) => crate::user_groups::loaded(state, all, &mut fx),
         Input::UserGroupsCached(all) => crate::user_groups::cached(state, all, &mut fx),
+        Input::ShowUserGroup(id) => crate::user_groups::show(state, id, &mut fx),
+        Input::UserGroupMembersLoaded { id, members } => {
+            crate::user_groups::members_loaded(state, &id, members, &mut fx)
+        }
+        Input::UserGroupMembersFailed(id) => {
+            crate::user_groups::members_failed(state, &id, &mut fx)
+        }
+        Input::HideUserGroup => crate::user_groups::hide(state, &mut fx),
         Input::CallFinished { call, result } => {
             dnd_logic::call_finished(state, &call, &result, &mut fx);
             collections::call_finished(state, &call, &result, &mut fx);
@@ -1722,6 +1745,11 @@ fn provider(state: &mut WorkspaceState, e: ProviderEvent, fx: &mut Vec<Effect>) 
             added,
         } => reactions_logic::changed(state, id, emoji, user, added, fx),
         ProviderEvent::CustomEmojiChanged => fx.push(Effect::FetchCustomEmoji),
+        ProviderEvent::UserGroupChanged(g) => crate::user_groups::changed(state, g, fx),
+        ProviderEvent::UserGroupRemoved(id) => crate::user_groups::removed(state, &id, fx),
+        ProviderEvent::UserGroupMembersChanged { id, added, removed } => {
+            crate::user_groups::members_changed(state, &id, &added, &removed, fx)
+        }
         ProviderEvent::ReadMarker { conversation, ts } => {
             if let Some(c) = state.conversations.get_mut(&conversation) {
                 c.last_read = Some(ts.clone());

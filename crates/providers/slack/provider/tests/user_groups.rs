@@ -110,6 +110,7 @@ async fn user_groups_map_handle_name_count_and_my_membership() {
                 name: "Engineering".into(),
                 member_count: 3,
                 is_member: true,
+                description: "".into(),
             },
             UserGroup {
                 id: "S0000002".into(),
@@ -117,6 +118,7 @@ async fn user_groups_map_handle_name_count_and_my_membership() {
                 name: "Design crew".into(),
                 member_count: 2,
                 is_member: false,
+                description: "".into(),
             },
         ]
     );

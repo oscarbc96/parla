@@ -1126,7 +1126,9 @@ impl Inner {
             | PersistOp::LocalNotifyExtrasPut { .. }
             | PersistOp::LocalStarredPut { .. } => &["local"],
             PersistOp::LocalReminderPut(_) | PersistOp::LocalReminderRemove(_) => &["reminders"],
-            PersistOp::UserGroups(_) => &["user_groups"],
+            PersistOp::UserGroups(_)
+            | PersistOp::UserGroupUpsert(_)
+            | PersistOp::UserGroupRemove(_) => &["user_groups"],
             PersistOp::DeleteConversation(_) => CONVERSATION,
         };
         let tx = self.tx(stores, true)?;
@@ -1369,8 +1371,43 @@ impl Inner {
                     put(&store, &rows::encode_user_group(ws, g))?;
                 }
             }
+            PersistOp::UserGroupUpsert(g) => {
+                let store = tx.store("user_groups")?;
+                // The key holds the handle, which an update may change: drop
+                // the group's old row first.
+                let kept = self.drop_user_group(&store, ws, &g.id).await?;
+                if kept < domain::MAX_USER_GROUPS {
+                    put(&store, &rows::encode_user_group(ws, &g))?;
+                }
+            }
+            PersistOp::UserGroupRemove(id) => {
+                let store = tx.store("user_groups")?;
+                self.drop_user_group(&store, ws, &id).await?;
+            }
         }
         Ok(())
+    }
+
+    /// Deletes the row of group `id`; the number of other groups held.
+    async fn drop_user_group(
+        &self,
+        store: &IdbObjectStore,
+        ws: &WorkspaceKey,
+        id: &str,
+    ) -> Result<usize, StoreError> {
+        let mut others = 0;
+        for row in self
+            .all(store, ws, vec![], Some(domain::MAX_USER_GROUPS + 1))
+            .await?
+        {
+            if &*rows::decode_user_group(&row)?.id == id {
+                let key = Reflect::get(&row, &js::s(js::F_KEY)).map_err(err)?;
+                del(store, &key)?;
+            } else {
+                others += 1;
+            }
+        }
+        Ok(others)
     }
 
     async fn stored_gaps(

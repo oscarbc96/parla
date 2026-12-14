@@ -21,7 +21,7 @@ mod writer;
 pub use calls::{call, load};
 pub use messages::{
     between, custom_emoji, delete, edit, history, mark_thread_read, react, replies, reply, send,
-    user_groups,
+    user_group_members, user_groups,
 };
 pub use runner::{Runner, Settled};
 pub use window::{Older, around, newer, newer_stuck, older};

@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use domain::{
     ChatProvider, ClientMsgId, ConversationId, CustomEmoji, EmojiRef, HistoryPage, Message,
-    MessageId, MessageTs, ProviderError, UserGroup,
+    MessageId, MessageTs, ProviderError, UserGroup, UserId,
 };
 
 /// One history page of `c`, older than `before` (the newest when `None`).
@@ -86,6 +86,14 @@ pub async fn custom_emoji(p: &dyn ChatProvider) -> Result<Vec<CustomEmoji>, Prov
 /// The workspace's user groups.
 pub async fn user_groups(p: &dyn ChatProvider) -> Result<Vec<UserGroup>, ProviderError> {
     p.user_groups().await
+}
+
+/// The members of user group `id`.
+pub async fn user_group_members(
+    p: &dyn ChatProvider,
+    id: &str,
+) -> Result<Vec<UserId>, ProviderError> {
+    p.user_group_members(id).await
 }
 
 /// The messages strictly between `after` (the start when `None`) and `before`,

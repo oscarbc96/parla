@@ -492,6 +492,7 @@ mod data {
             name: name.into(),
             member_count: n,
             is_member: false,
+            description: "".into(),
         }
     }
 

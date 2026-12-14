@@ -335,6 +335,15 @@ impl Store for MemoryStore {
                 all.truncate(domain::MAX_USER_GROUPS);
                 w.user_groups = all;
             }
+            PersistOp::UserGroupUpsert(g) => {
+                w.user_groups.retain(|x| x.id != g.id);
+                if w.user_groups.len() < domain::MAX_USER_GROUPS {
+                    w.user_groups.push(g);
+                    w.user_groups
+                        .sort_by(|a, b| a.handle.cmp(&b.handle).then_with(|| a.id.cmp(&b.id)));
+                }
+            }
+            PersistOp::UserGroupRemove(id) => w.user_groups.retain(|x| x.id != id),
             PersistOp::FileDeleted(file) => {
                 for m in w.messages.values_mut().flat_map(|map| map.values_mut()) {
                     domain::tombstone_file(&mut m.files, &file);

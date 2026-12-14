@@ -201,6 +201,14 @@ impl Runner {
                 }
             }
             .boxed(),
+            Effect::FetchUserGroupMembers(id) => async move {
+                match messages::user_group_members(&*p, &id).await {
+                    Ok(members) => Settled::Input(Input::UserGroupMembersLoaded { id, members }),
+                    // The slot says it could not load; nothing to retry.
+                    Err(_) => Settled::Input(Input::UserGroupMembersFailed(id)),
+                }
+            }
+            .boxed(),
             Effect::FetchAround { target } => {
                 let (st, ws) = (self.store.clone(), self.workspace.clone());
                 async move {

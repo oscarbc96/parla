@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use crate::ids::UserId;
 use crate::model::PersistOp;
 use crate::reduce::{Changed, Effect};
 use crate::rich::Mention;
@@ -20,6 +21,21 @@ pub struct UserGroup {
     pub member_count: u32,
     /// The signed-in user is in the group, so its mentions are theirs.
     pub is_member: bool,
+    /// What the group is for; empty when none.
+    pub description: Arc<str>,
+}
+
+/// Most members kept for the group on show; a longer list is cut.
+pub const MAX_GROUP_MEMBERS: usize = 20_000;
+
+/// The members of the one group on show.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GroupMembers {
+    pub id: Arc<str>,
+    /// `None` while loading (or after a failure, see `failed`).
+    pub members: Option<Vec<UserId>>,
+    /// The provider could not list the members.
+    pub failed: bool,
 }
 
 /// The workspace's groups by id.
@@ -80,6 +96,143 @@ pub(crate) fn cached(state: &mut WorkspaceState, all: Vec<UserGroup>, fx: &mut V
     }
     replace(state, &bounded(all));
     recount(state, fx);
+    fx.push(Effect::Changed(Changed::Members));
+}
+
+/// Opens the member list of group `id`: one slot, replaced by the next call.
+pub(crate) fn show(state: &mut WorkspaceState, id: Arc<str>, fx: &mut Vec<Effect>) {
+    state.user_group_members = Some(GroupMembers {
+        id: id.clone(),
+        members: None,
+        failed: false,
+    });
+    if state.caps.user_groups {
+        fx.push(Effect::FetchUserGroupMembers(id));
+    }
+    fx.push(Effect::Changed(Changed::Members));
+}
+
+/// Closes the member list.
+pub(crate) fn hide(state: &mut WorkspaceState, fx: &mut Vec<Effect>) {
+    if state.user_group_members.take().is_some() {
+        fx.push(Effect::Changed(Changed::Members));
+    }
+}
+
+fn is_self(state: &WorkspaceState, u: &UserId) -> bool {
+    state.self_user.as_ref() == Some(u)
+}
+
+/// The provider's member list: fills the slot when it still shows the group,
+/// and brings the group's count and membership in line with it.
+pub(crate) fn members_loaded(
+    state: &mut WorkspaceState,
+    id: &Arc<str>,
+    mut members: Vec<UserId>,
+    fx: &mut Vec<Effect>,
+) {
+    if state.user_group_members.as_ref().map(|m| &m.id) != Some(id) {
+        return;
+    }
+    members.truncate(MAX_GROUP_MEMBERS);
+    let mine = members.iter().any(|u| is_self(state, u));
+    let n = members.len() as u32;
+    if let Some(slot) = &mut state.user_group_members {
+        slot.members = Some(members);
+        slot.failed = false;
+    }
+    if let Some(g) = state.user_groups.get_mut(id) {
+        let was_member = g.is_member;
+        if g.member_count != n || g.is_member != mine {
+            g.member_count = n;
+            g.is_member = mine;
+            fx.push(Effect::Persist(PersistOp::UserGroupUpsert(g.clone())));
+        }
+        if was_member != mine {
+            recount(state, fx);
+        }
+    }
+    fx.push(Effect::Changed(Changed::Members));
+}
+
+/// The member list could not be loaded.
+pub(crate) fn members_failed(state: &mut WorkspaceState, id: &Arc<str>, fx: &mut Vec<Effect>) {
+    if let Some(slot) = state.user_group_members.as_mut().filter(|m| &m.id == id) {
+        slot.members = None;
+        slot.failed = true;
+        fx.push(Effect::Changed(Changed::Members));
+    }
+}
+
+/// A group was created or updated.
+pub(crate) fn changed(state: &mut WorkspaceState, g: UserGroup, fx: &mut Vec<Effect>) {
+    if !state.user_groups.contains_key(&g.id) && state.user_groups.len() >= MAX_USER_GROUPS {
+        return;
+    }
+    let was_member = state.user_groups.get(&g.id).is_some_and(|x| x.is_member);
+    let mine = g.is_member;
+    state.user_groups.insert(g.id.clone(), g.clone());
+    fx.push(Effect::Persist(PersistOp::UserGroupUpsert(g)));
+    if was_member != mine {
+        recount(state, fx);
+    }
+    fx.push(Effect::Changed(Changed::Members));
+}
+
+/// A group was deleted.
+pub(crate) fn removed(state: &mut WorkspaceState, id: &Arc<str>, fx: &mut Vec<Effect>) {
+    let Some(g) = state.user_groups.remove(id) else {
+        return;
+    };
+    if state.user_group_members.as_ref().map(|m| &m.id) == Some(id) {
+        state.user_group_members = None;
+    }
+    fx.push(Effect::Persist(PersistOp::UserGroupRemove(id.clone())));
+    if g.is_member {
+        recount(state, fx);
+    }
+    fx.push(Effect::Changed(Changed::Members));
+}
+
+/// People joined or left a group. A group not known is ignored.
+pub(crate) fn members_changed(
+    state: &mut WorkspaceState,
+    id: &Arc<str>,
+    added: &[UserId],
+    removed: &[UserId],
+    fx: &mut Vec<Effect>,
+) {
+    if !state.user_groups.contains_key(id) {
+        return;
+    }
+    let joined = added.iter().any(|u| is_self(state, u));
+    let left = removed.iter().any(|u| is_self(state, u));
+    let was_member = state.user_groups.get(id).is_some_and(|g| g.is_member);
+    if let Some(g) = state.user_groups.get_mut(id) {
+        g.member_count = g
+            .member_count
+            .saturating_add(added.len() as u32)
+            .saturating_sub(removed.len() as u32);
+        if joined && !left {
+            g.is_member = true;
+        } else if left && !joined {
+            g.is_member = false;
+        }
+        fx.push(Effect::Persist(PersistOp::UserGroupUpsert(g.clone())));
+    }
+    if let Some(slot) = state.user_group_members.as_mut().filter(|m| &m.id == id) {
+        if let Some(list) = &mut slot.members {
+            list.retain(|u| !removed.contains(u));
+            for u in added {
+                if !list.contains(u) && list.len() < MAX_GROUP_MEMBERS {
+                    list.push(u.clone());
+                }
+            }
+        }
+    }
+    if state.user_groups.get(id).is_some_and(|g| g.is_member) != was_member {
+        recount(state, fx);
+    }
     fx.push(Effect::Changed(Changed::Members));
 }
 
