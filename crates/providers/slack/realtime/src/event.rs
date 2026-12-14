@@ -99,7 +99,8 @@ pub enum SlackEvent {
         ts: String,
     },
     /// `bookmark_added`, `bookmark_updated` and `bookmark_removed` (captured 2026-12-13;
-    /// metadata only, no title or link, so a client reads the bar again). `bookmark_changed`
+    /// `bookmark_added` and `bookmark_updated` carry `title` and `link`, but a client
+    /// still reads the bar again). `bookmark_changed`
     /// is also accepted.
     BookmarksChanged {
         channel: String,

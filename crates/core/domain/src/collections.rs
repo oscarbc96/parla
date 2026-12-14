@@ -611,10 +611,17 @@ pub(crate) fn call_finished(
         },
         ProviderCall::EditBookmark { conversation, .. } => {
             let st = settle_key(&mut state.collections.bookmark, conversation, err);
+            let mut stale = st.refetch;
             if let Ok(CallOutput::Bookmark(b)) = result {
-                insert_bookmark(state, b.clone(), fx);
+                if state.collections.bookmark.contains_key(conversation) {
+                    // Newer writes are in flight: this answer may predate
+                    // them, so read the list again once they settle.
+                    stale = true;
+                } else {
+                    replace_bookmark(state, b.clone(), fx);
+                }
             }
-            if st.refetch && state.bookmarks.contains_key(conversation) {
+            if stale && state.bookmarks.contains_key(conversation) {
                 state
                     .collections
                     .bookmarks_sync
@@ -637,6 +644,20 @@ pub(crate) fn call_finished(
             pump_bookmarks(state, conversation, fx);
         }
         _ => {}
+    }
+}
+
+/// Replace a held bookmark with the provider's copy; never adds one.
+fn replace_bookmark(state: &mut WorkspaceState, b: Bookmark, fx: &mut Vec<Effect>) {
+    let c = b.conversation.clone();
+    if let Some(x) = state
+        .bookmarks
+        .get_mut(&c)
+        .and_then(|list| list.iter_mut().find(|x| x.id == b.id))
+        && *x != b
+    {
+        *x = b;
+        fx.push(Effect::Changed(Changed::Bookmarks(c)));
     }
 }
 

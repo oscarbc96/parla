@@ -64,6 +64,11 @@ impl<S: CollectionsSource + 'static> BookmarksBar<S> {
         }
     }
 
+    fn clear_inputs(&self, cx: &mut Context<Self>) {
+        self.title.update(cx, |i, cx| i.set_text("", cx));
+        self.link.update(cx, |i, cx| i.set_text("", cx));
+    }
+
     /// Shows another conversation's bookmarks.
     pub fn set_conversation(&mut self, c: ConversationId, cx: &mut Context<Self>) {
         if self.conversation == c {
@@ -73,6 +78,7 @@ impl<S: CollectionsSource + 'static> BookmarksBar<S> {
         self.adding = false;
         self.editing = None;
         self.invalid = false;
+        self.clear_inputs(cx);
         self.session
             .update(cx, |s, cx| s.dispatch(Input::OpenBookmarks(c), cx));
         cx.notify();
@@ -206,6 +212,14 @@ impl<S: CollectionsSource + 'static> BookmarksBar<S> {
         true
     }
 
+    /// The title and link currently typed in the form.
+    pub fn input_texts(&self, cx: &App) -> (String, String) {
+        (
+            self.title.read(cx).text().to_string(),
+            self.link.read(cx).text().to_string(),
+        )
+    }
+
     /// The bookmark being edited, if the form is open for one.
     pub fn editing(&self) -> Option<&BookmarkId> {
         self.editing.as_ref()
@@ -219,14 +233,18 @@ impl<S: CollectionsSource + 'static> BookmarksBar<S> {
         self.adding = !self.adding;
         self.editing = None;
         self.invalid = false;
+        if self.adding {
+            self.clear_inputs(cx);
+        }
         cx.notify();
     }
 
     /// Closes the form (add or edit) without saving.
-    fn cancel(&mut self, cx: &mut Context<Self>) {
+    pub fn cancel(&mut self, cx: &mut Context<Self>) {
         self.adding = false;
         self.editing = None;
         self.invalid = false;
+        self.clear_inputs(cx);
         cx.notify();
     }
 
@@ -290,11 +308,31 @@ impl<S: CollectionsSource + 'static> Render for BookmarksBar<S> {
             .on_key_down(cx.listener(Self::on_key_down));
         for (ix, chip) in self.chips(cx).unwrap_or_default().into_iter().enumerate() {
             let (open_id, remove_id, edit_id) = (chip.id.clone(), chip.id.clone(), chip.id.clone());
+            let group = SharedString::from(format!("bookmark-chip-{ix}"));
+            let (edit_label, remove_label) = (
+                t!(cx, "bookmarks-edit", title = chip.title.as_str()).into_owned(),
+                t!(cx, "bookmarks-remove", title = chip.title.as_str()).into_owned(),
+            );
+            // The edit and remove buttons stay in the tree and focusable but
+            // show only on hover or keyboard focus, overlaid on the chip's
+            // trailing edge so they take no row width.
+            let reveal = {
+                let group = group.clone();
+                move |b: gpui::Stateful<gpui::Div>| {
+                    b.opacity(0.0)
+                        .group_hover(group, |s| s.opacity(1.0))
+                        .focus_visible(move |s| {
+                            crate::controls::focus_style(colors)(s).opacity(1.0)
+                        })
+                }
+            };
             row = row.child(
                 div()
+                    .relative()
                     .flex()
                     .flex_none()
                     .items_center()
+                    .group(group)
                     .child(
                         link(
                             gpui::ElementId::Name(format!("bookmark-{ix}").into()),
@@ -308,38 +346,50 @@ impl<S: CollectionsSource + 'static> Render for BookmarksBar<S> {
                         })),
                     )
                     .child(
-                        crate::controls::icon_button_sized(
-                            ("bookmark-edit", ix),
-                            crate::icon::IconName::Pencil,
-                            t!(cx, "bookmarks-edit").into_owned(),
-                            crate::controls::IconButtonSize::Small,
-                            colors,
-                            {
-                                let this = cx.entity();
-                                move |_, cx| {
-                                    this.update(cx, |this, cx| {
-                                        this.start_edit(edit_id.clone(), cx);
-                                    })
-                                }
-                            },
-                        )
-                        .debug_selector(move || format!("bookmark-edit-{ix}")),
-                    )
-                    .child(
-                        crate::controls::icon_button_sized(
-                            ("bookmark-remove", ix),
-                            crate::icon::IconName::X,
-                            t!(cx, "remove-label").into_owned(),
-                            crate::controls::IconButtonSize::Small,
-                            colors,
-                            {
-                                let this = cx.entity();
-                                move |_, cx| {
-                                    this.update(cx, |this, cx| this.remove(remove_id.clone(), cx))
-                                }
-                            },
-                        )
-                        .debug_selector(move || format!("bookmark-remove-{ix}")),
+                        div()
+                            .absolute()
+                            .top_0()
+                            .right_0()
+                            .h_full()
+                            .flex()
+                            .items_center()
+                            .bg(colors.surface_background)
+                            .child(
+                                reveal.clone()(crate::controls::icon_button_sized(
+                                    ("bookmark-edit", ix),
+                                    crate::icon::IconName::Pencil,
+                                    edit_label,
+                                    crate::controls::IconButtonSize::Small,
+                                    colors,
+                                    {
+                                        let this = cx.entity();
+                                        move |_, cx| {
+                                            this.update(cx, |this, cx| {
+                                                this.start_edit(edit_id.clone(), cx);
+                                            })
+                                        }
+                                    },
+                                ))
+                                .debug_selector(move || format!("bookmark-edit-{ix}")),
+                            )
+                            .child(
+                                reveal(crate::controls::icon_button_sized(
+                                    ("bookmark-remove", ix),
+                                    crate::icon::IconName::X,
+                                    remove_label,
+                                    crate::controls::IconButtonSize::Small,
+                                    colors,
+                                    {
+                                        let this = cx.entity();
+                                        move |_, cx| {
+                                            this.update(cx, |this, cx| {
+                                                this.remove(remove_id.clone(), cx)
+                                            })
+                                        }
+                                    },
+                                ))
+                                .debug_selector(move || format!("bookmark-remove-{ix}")),
+                            ),
                     ),
             );
         }

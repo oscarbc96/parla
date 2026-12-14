@@ -33,8 +33,6 @@ workspace-picker-nothing-added = No workspace could be added.
 
 # The label of an icon-only close button.
 close-label = Close
-# The label of an icon-only remove button.
-remove-label = Remove
 picker-hint-navigate = navigate
 picker-hint-select = open
 picker-hint-close = close

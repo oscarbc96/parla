@@ -564,6 +564,7 @@ plain_tests!(
     message_actions_menu,
     pins_popover,
     bookmarks_bar,
+    bookmarks_bar_editing,
     later_view,
     threads_view,
     reminders_view,

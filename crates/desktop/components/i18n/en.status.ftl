@@ -312,5 +312,6 @@ region-hint = Drag or press an arrow key to select a region. Enter shares, Esc c
 region-size = { $width } × { $height } pt
 region-selection = Selected region, { $width } by { $height } points
 region-toolbar = Region actions
-bookmarks-edit = Edit bookmark
+bookmarks-edit = Edit { $title }
+bookmarks-remove = Remove { $title }
 bookmarks-save-edit = Save

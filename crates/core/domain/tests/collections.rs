@@ -893,3 +893,58 @@ fn bookmark_edit_failure_rereads_the_list() {
     let fx = finish(&mut s, call, false);
     assert!(matches!(&loads(&fx)[..], [Load::Bookmarks(_)]));
 }
+
+#[test]
+fn bookmark_edit_answer_does_not_resurrect_a_removed_bookmark() {
+    let mut s = state();
+    bookmarks_loaded(&mut s, &["b1", "b2"]);
+    let fx = reduce(
+        &mut s,
+        edit_bookmark_input("b1", "New", "https://example.com/new"),
+    );
+    let edit = calls(&fx).remove(0);
+    reduce(
+        &mut s,
+        Input::RemoveBookmark {
+            conversation: cid("c1"),
+            id: BookmarkId(Arc::from("b1")),
+        },
+    );
+    let mut answer = bookmark("b1");
+    answer.title = Arc::from("Server");
+    reduce(
+        &mut s,
+        Input::CallFinished {
+            call: edit,
+            result: Ok(CallOutput::Bookmark(answer)),
+        },
+    );
+    let ids: Vec<_> = s.bookmarks[&cid("c1")].iter().map(|b| &*b.id.0).collect();
+    assert_eq!(ids, ["b2"]);
+}
+
+#[test]
+fn older_bookmark_edit_answer_does_not_overwrite_a_newer_edit() {
+    let mut s = state();
+    bookmarks_loaded(&mut s, &["b1"]);
+    let first = calls(&reduce(
+        &mut s,
+        edit_bookmark_input("b1", "One", "https://example.com/1"),
+    ))
+    .remove(0);
+    reduce(
+        &mut s,
+        edit_bookmark_input("b1", "Two", "https://example.com/2"),
+    );
+    let mut answer = bookmark("b1");
+    answer.title = Arc::from("One");
+    answer.link = Arc::from("https://example.com/1");
+    reduce(
+        &mut s,
+        Input::CallFinished {
+            call: first,
+            result: Ok(CallOutput::Bookmark(answer)),
+        },
+    );
+    assert_eq!(&*s.bookmarks[&cid("c1")][0].title, "Two");
+}
