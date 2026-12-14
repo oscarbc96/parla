@@ -902,6 +902,7 @@ fn call_video(name: &'static str, screen: bool) -> Scenario {
         muted: false,
         camera: true,
         avatar: None,
+        face_name: own.then(|| "Ana Ruiz".into()),
     };
     s.video = Some(VideoStageModel {
         cameras: vec![
@@ -913,6 +914,8 @@ fn call_video(name: &'static str, screen: bool) -> Scenario {
         ],
         screen: screen.then(|| tile("screen:u3", "Cleo Diaz", false, false)),
         fill: false,
+        focus: None,
+        mode: components::StageLayout::Grid,
     });
     s.chrome = Some(Chrome {
         me: false,
@@ -969,6 +972,7 @@ fn call_video_live() -> Scenario {
         muted: false,
         camera: true,
         avatar: None,
+        face_name: own.then(|| "Ana Ruiz".into()),
     };
     s.video = Some(VideoStageModel {
         cameras: vec![
@@ -979,6 +983,8 @@ fn call_video_live() -> Scenario {
         ],
         screen: None,
         fill: false,
+        focus: None,
+        mode: components::StageLayout::Grid,
     });
     s.chrome = Some(Chrome {
         me: false,
@@ -1230,6 +1236,7 @@ fn call_window_screen() -> Scenario {
         muted: false,
         camera: true,
         avatar: None,
+        face_name: own.then(|| "Ana Ruiz".into()),
     };
     s.video = Some(VideoStageModel {
         cameras: vec![
@@ -1239,6 +1246,8 @@ fn call_window_screen() -> Scenario {
         ],
         screen: Some(tile("pending:screen:u3", "Cleo Diaz", false, false)),
         fill: false,
+        focus: None,
+        mode: components::StageLayout::Grid,
     });
     s.chrome = Some(Chrome {
         me: false,
@@ -1303,6 +1312,7 @@ fn call_window_live_call() -> Scenario {
         muted,
         camera: true,
         avatar: None,
+        face_name: own.then(|| "Ana Ruiz".into()),
     };
     s.video = Some(VideoStageModel {
         cameras: vec![
@@ -1313,6 +1323,8 @@ fn call_window_live_call() -> Scenario {
         ],
         screen: None,
         fill: false,
+        focus: None,
+        mode: components::StageLayout::Grid,
     });
     s.chrome = Some(Chrome {
         me: false,
@@ -1377,6 +1389,7 @@ fn call_window_avatars() -> Scenario {
             muted,
             camera,
             avatar: None,
+            face_name: own.then(|| "Ana Ruiz".into()),
         }
     };
     s.video = Some(VideoStageModel {
@@ -1388,6 +1401,85 @@ fn call_window_avatars() -> Scenario {
         ],
         screen: None,
         fill: false,
+        focus: None,
+        mode: components::StageLayout::Grid,
+    });
+    s.chrome = Some(Chrome {
+        me: false,
+        icon: None,
+        rail: None,
+    });
+    s
+}
+
+/// The call window in the speaker view: Dev (speaking, no camera) large, and
+/// Bob (camera), Cleo (muted, avatar) and this user in the strip below.
+fn call_window_speaker() -> Scenario {
+    use components::{
+        CallBarModel, CallBarPhase, CallPerson, MediaState, VideoControl, VideoControls,
+        VideoStageModel, VideoTileModel,
+    };
+    let mut s = general("call_window_speaker", Vec::new());
+    for (id, n) in [
+        ("u2", "Bob Reyes"),
+        ("u3", "Cleo Diaz"),
+        ("u4", "Dev Patel"),
+    ] {
+        s.provider.add_member(member(id, n));
+    }
+    s.live_calls = vec![live_call("C1", &["u1", "u2", "u3", "u4"], 4)];
+    let person = |name: &str, speaking: bool, muted: bool| CallPerson {
+        name: name.to_string().into(),
+        speaking,
+        muted,
+    };
+    s.call = Some(CallBarModel {
+        started: Some(NOW_SECS as i64 - 372),
+        channel: true,
+        in_window: true,
+        title: "general".into(),
+        phase: CallBarPhase::Live,
+        mic: MediaState::Active,
+        camera: MediaState::Inactive,
+        participants: 4,
+        load_slow: false,
+        screen_share_unavailable: false,
+        show_window: false,
+        people: vec![
+            person("Bob Reyes", false, false),
+            person("Cleo Diaz", false, true),
+            person("Dev Patel", true, false),
+        ],
+        devices: None,
+        video: Some(VideoControls {
+            camera: VideoControl::Off,
+            screen: VideoControl::Off,
+            latest: None,
+        }),
+    });
+    let tile = |id: &str, name: &str, speaking: bool, own: bool, muted: bool, camera: bool| {
+        VideoTileModel {
+            id: id.to_string().into(),
+            name: name.to_string().into(),
+            speaking,
+            own,
+            muted,
+            camera,
+            avatar: None,
+            face_name: own.then(|| "Ana Ruiz".into()),
+        }
+    };
+    s.video = Some(VideoStageModel {
+        cameras: vec![
+            tile("camera:u2", "Bob Reyes", false, false, false, true),
+            tile("avatar:u3", "Cleo Diaz", false, false, true, false),
+            tile("avatar:u4", "Dev Patel", true, false, false, false),
+            tile("own", "You", false, true, false, false),
+        ],
+        screen: None,
+        fill: false,
+        focus: Some("avatar:u4".into()),
+        mode: components::StageLayout::Speaker,
     });
     s.chrome = Some(Chrome {
         me: false,
@@ -6142,6 +6234,7 @@ pub fn all() -> Vec<Scenario> {
         call_window_screen(),
         call_window_live_call(),
         call_window_avatars(),
+        call_window_speaker(),
         call_window_on_top(),
         call_mini_window(),
         call_share_picker(),

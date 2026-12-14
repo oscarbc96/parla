@@ -46,6 +46,19 @@ view is named **You**; a speaking camera has a ring and a small speaker mark in
 its name tag, and the call bar names the speaker too. A tile of someone the
 call reports muted has a crossed-out microphone in its top right corner.
 
+In the call window the video opens in the **Speaker view**: the person who is
+speaking is large, and everyone else, you included, sits in a strip below (four
+tiles at most, then "+N more"; people who speak come first). The large tile is
+sticky: it moves to someone else only when the person shown is not speaking and
+someone else starts speaking, never to your own tile while anyone else is in the
+call. Before anyone speaks it is the first other person, and when that person
+leaves it moves to whoever is speaking, else the first other person. The
+**Grid view** / **Speaker view** button at the top left of the video switches to
+the equal grid and back; the choice lasts for the session. You can bind
+`call::ToggleStageLayout` to it in `keymap.json` (no default shortcut). The
+stage under the call bar always shows the grid, a shared screen stays large in
+both views, and the mini window shows the same person as the Speaker view.
+
 The call bar's controls are **Start video**, **Share screen** and **Show call
 window**. **Start video** and **Share screen** start and stop what you send;
 while a start is pending, the same button cancels it. **Show call window** opens

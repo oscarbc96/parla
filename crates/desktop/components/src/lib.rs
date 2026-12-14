@@ -270,9 +270,10 @@ pub use toast_stack::{
 pub use truncate::{Ellipsize, truncated_label};
 pub use typing_dots::TypingDots;
 pub use video_stage::{
-    MAX_STRIP_TILES, MAX_VIDEO_TILES, ScreenFit, ScreenViewer, ScreenViewerEvent, VideoGrid,
-    VideoStageContent, VideoStageLayout, VideoStageModel, VideoStrip, VideoTileContent,
-    VideoTileModel, frame_image, video_grid, video_stage, video_stage_with, video_strip,
+    LayoutToggle, MAX_STRIP_TILES, MAX_VIDEO_TILES, OnLayoutToggle, ScreenFit, ScreenViewer,
+    ScreenViewerEvent, StageLayout, VideoGrid, VideoStageContent, VideoStageLayout,
+    VideoStageModel, VideoStrip, VideoTileContent, VideoTileModel, frame_image, video_grid,
+    video_stage, video_stage_full, video_stage_with, video_strip,
 };
 
 pub use media::{Motion, NowGlobal, motion, now, now_secs, set_motion, set_now};

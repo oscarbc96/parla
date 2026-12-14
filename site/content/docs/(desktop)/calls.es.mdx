@@ -49,6 +49,20 @@ anillo y una pequeña marca de altavoz en su etiqueta, y la barra de llamada
 también nombra a quien habla. El recuadro de alguien que la llamada indica como
 silenciado tiene un micrófono tachado en la esquina superior derecha.
 
+En la ventana de la llamada el vídeo se abre en la **Vista de orador**: quien
+habla se ve grande, y todos los demás, tú incluido, van en una tira debajo
+(cuatro recuadros como máximo, luego "+N más"; quienes hablan van primero). El
+recuadro grande es fijo: pasa a otra persona solo cuando la que se muestra no
+habla y otra empieza a hablar, y nunca a tu propio recuadro mientras haya alguien
+más en la llamada. Antes de que hable nadie es la primera otra persona, y cuando
+esa persona se va pasa a quien esté hablando o, si no, a la primera otra
+persona. El botón **Vista de cuadrícula** / **Vista de orador**, arriba a la
+izquierda del vídeo, cambia a la cuadrícula uniforme y vuelve; la elección dura
+toda la sesión. Puedes asignarle `call::ToggleStageLayout` en `keymap.json` (sin
+atajo predeterminado). El vídeo bajo la barra de llamada siempre es la
+cuadrícula, una pantalla compartida sigue grande en ambas vistas y la ventana
+mini muestra a la misma persona que la Vista de orador.
+
 Los controles de la barra de llamada son **Activar vídeo**, **Compartir
 pantalla** y **Mostrar ventana de la llamada**. **Activar vídeo** y **Compartir
 pantalla** inician y detienen lo que envías; mientras un inicio está pendiente,

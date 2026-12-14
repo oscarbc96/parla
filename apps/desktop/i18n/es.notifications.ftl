@@ -60,6 +60,7 @@ action-call-leave = Salir de la llamada
 action-call-show-window = Mostrar la ventana de la llamada
 action-call-toggle-video-window = Mostrar u ocultar la ventana de la llamada
 action-call-toggle-keep-on-top = Mantener o no la ventana de la llamada en primer plano
+action-call-toggle-stage-layout = Cambiar la ventana de la llamada entre la vista de orador y la cuadrícula
 action-call-show-mini-window = Mostrar la ventana mini de la llamada
 
 ## Llamadas

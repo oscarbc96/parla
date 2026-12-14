@@ -60,6 +60,7 @@ action-call-leave = Surt de la trucada
 action-call-show-window = Mostra la finestra de la trucada
 action-call-toggle-video-window = Mostra o amaga la finestra de la trucada
 action-call-toggle-keep-on-top = Mantén o no la finestra de la trucada en primer pla
+action-call-toggle-stage-layout = Canvia la finestra de la trucada entre la vista d'orador i la graella
 action-call-show-mini-window = Mostra la finestra mini de la trucada
 
 ## Trucades

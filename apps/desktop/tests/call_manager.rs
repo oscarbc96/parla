@@ -2709,3 +2709,125 @@ async fn the_third_drop_in_a_call_ends_it(cx: &mut TestAppContext) {
     assert_eq!(native_join_calls(&r), 3);
     ended_with_notice(&r, cx);
 }
+
+fn focus_of(cx: &mut TestAppContext) -> Option<String> {
+    stage(cx).focus.map(|f| f.to_string())
+}
+
+fn roster(e: &FakeEngine, who: &[&str]) {
+    e.say(CallEvent::Participants(
+        std::iter::once(person("a-me", "u1"))
+            .chain(who.iter().map(|a| person(a, &format!("u-{a}"))))
+            .collect(),
+    ));
+}
+
+#[gpui::test]
+async fn the_speaker_focus_is_sticky_and_never_the_self_view(cx: &mut TestAppContext) {
+    let (r, e) = video_setup(cx);
+    join(&r.session, "C1", cx);
+    e.say(CallEvent::Live);
+    roster(&e, &["a-ada", "a-bob"]);
+    cx.run_until_parked();
+    assert_eq!(
+        focus_of(cx).as_deref(),
+        Some("avatar:a-ada"),
+        "before anyone speaks: the first other person"
+    );
+    assert_eq!(
+        stage(cx).mode,
+        components::StageLayout::Speaker,
+        "the call window opens in the speaker view"
+    );
+
+    e.say(CallEvent::Speaking(vec!["a-bob".into()]));
+    cx.run_until_parked();
+    assert_eq!(focus_of(cx).as_deref(), Some("avatar:a-bob"), "A is quiet");
+
+    e.say(CallEvent::Speaking(vec!["a-bob".into(), "a-ada".into()]));
+    cx.run_until_parked();
+    assert_eq!(
+        focus_of(cx).as_deref(),
+        Some("avatar:a-bob"),
+        "the focused person still speaks: no move"
+    );
+
+    e.say(CallEvent::Speaking(vec!["a-ada".into()]));
+    cx.run_until_parked();
+    assert_eq!(
+        focus_of(cx).as_deref(),
+        Some("avatar:a-ada"),
+        "B went quiet"
+    );
+
+    e.say(CallEvent::Speaking(vec!["a-me".into()]));
+    cx.run_until_parked();
+    assert_eq!(
+        focus_of(cx).as_deref(),
+        Some("avatar:a-ada"),
+        "the self view never takes the focus"
+    );
+
+    e.say(CallEvent::Speaking(vec![]));
+    cx.run_until_parked();
+    assert_eq!(focus_of(cx).as_deref(), Some("avatar:a-ada"), "sticky");
+}
+
+#[gpui::test]
+async fn the_focus_falls_back_when_the_focused_person_leaves(cx: &mut TestAppContext) {
+    let (r, e) = video_setup(cx);
+    join(&r.session, "C1", cx);
+    e.say(CallEvent::Live);
+    roster(&e, &["a-ada", "a-bob", "a-cy"]);
+    cx.run_until_parked();
+    e.say(CallEvent::Speaking(vec!["a-ada".into()]));
+    cx.run_until_parked();
+    assert_eq!(focus_of(cx).as_deref(), Some("avatar:a-ada"));
+
+    // Ada keeps the focus while she and Cy speak; she leaves: Cy, a current
+    // speaker.
+    e.say(CallEvent::Speaking(vec!["a-ada".into(), "a-cy".into()]));
+    cx.run_until_parked();
+    assert_eq!(focus_of(cx).as_deref(), Some("avatar:a-ada"));
+    roster(&e, &["a-bob", "a-cy"]);
+    cx.run_until_parked();
+    assert_eq!(focus_of(cx).as_deref(), Some("avatar:a-cy"));
+
+    // Cy leaves and nobody speaks: the first other person.
+    e.say(CallEvent::Speaking(vec![]));
+    roster(&e, &["a-bob"]);
+    cx.run_until_parked();
+    assert_eq!(focus_of(cx).as_deref(), Some("avatar:a-bob"));
+    roster(&e, &[]);
+    cx.run_until_parked();
+    assert_eq!(focus_of(cx), None, "alone: no focus, the host shows self");
+}
+
+#[gpui::test]
+async fn the_stage_layout_toggles_and_lasts_for_the_session(cx: &mut TestAppContext) {
+    let (r, e) = video_setup(cx);
+    join(&r.session, "C1", cx);
+    e.say(CallEvent::Live);
+    roster(&e, &["a-ada"]);
+    cx.run_until_parked();
+    assert_eq!(stage(cx).mode, components::StageLayout::Speaker);
+    cx.update(CallManager::toggle_stage_layout);
+    assert_eq!(stage(cx).mode, components::StageLayout::Grid);
+    cx.update(CallManager::toggle_stage_layout);
+    assert_eq!(stage(cx).mode, components::StageLayout::Speaker);
+}
+
+#[gpui::test]
+async fn the_mini_window_follows_the_sticky_focus(cx: &mut TestAppContext) {
+    let (r, e) = video_setup(cx);
+    join(&r.session, "C1", cx);
+    e.say(CallEvent::Live);
+    roster(&e, &["a-ada", "a-bob"]);
+    e.say(CallEvent::Speaking(vec!["a-ada".into()]));
+    cx.run_until_parked();
+    e.say(CallEvent::Speaking(vec!["a-ada".into(), "a-bob".into()]));
+    cx.run_until_parked();
+    let only = stage(cx).speaker_only();
+    assert_eq!(only.cameras.len(), 1);
+    assert_eq!(only.cameras[0].id.as_ref(), "avatar:a-ada");
+}
