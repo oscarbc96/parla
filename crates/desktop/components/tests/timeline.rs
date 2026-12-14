@@ -159,6 +159,7 @@ struct Src {
     unreads: Vec<MessageId>,
     focus: Vec<(ConversationId, bool, bool)>,
     latest: Vec<ConversationId>,
+    jumps: Vec<(ConversationId, domain::MessageTs)>,
     profiles: Vec<UserId>,
     retries: Vec<domain::ClientMsgId>,
     discards: Vec<domain::ClientMsgId>,
@@ -229,6 +230,9 @@ impl TimelineSource for Src {
     }
     fn jump_to_latest(&mut self, c: ConversationId, _cx: &mut App) {
         self.latest.push(c);
+    }
+    fn jump_to_date(&mut self, c: ConversationId, at: domain::MessageTs, _cx: &mut App) {
+        self.jumps.push((c, at));
     }
     fn edit(&mut self, id: MessageId, text: String, _cx: &mut App) {
         self.edits.push((id, text));
@@ -323,6 +327,7 @@ fn setup_with(
         unreads: vec![],
         focus: vec![],
         latest: vec![],
+        jumps: vec![],
         profiles: vec![],
         retries: vec![],
         discards: vec![],
@@ -1153,6 +1158,7 @@ fn open_with_marker_at(
         unreads: vec![],
         focus: vec![],
         latest: vec![],
+        jumps: vec![],
         profiles: vec![],
         retries: vec![],
         discards: vec![],
@@ -1861,4 +1867,115 @@ fn an_untracked_source_repaints_on_every_notification(cx: &mut TestAppContext) {
         draw(vcx);
     }
     assert_eq!(view.read_with(vcx, |v, _| v.renders()), renders + 3);
+}
+
+/// The day divider's date menu. The clock is 1970-01-12 13:55 UTC, so
+/// yesterday starts at 864000 (1970-01-11) and the messages sit on "today".
+mod date_menu {
+    use super::*;
+
+    const NOW: i64 = 1_001_000;
+
+    fn dated(
+        cx: &mut TestAppContext,
+    ) -> (
+        Entity<Src>,
+        Entity<Timeline<Src>>,
+        &mut gpui::VisualTestContext,
+    ) {
+        cx.update(|cx| {
+            components::set_time_zone(cx, TimeZone::UTC);
+            components::set_now(
+                cx,
+                Arc::new(domain::FixedNow(jiff::Timestamp::from_second(NOW).unwrap())),
+            );
+        });
+        setup(cx, n_msgs(3), false, all_caps())
+    }
+
+    fn click(vcx: &mut gpui::VisualTestContext, selector: &'static str) {
+        let b = vcx
+            .debug_bounds(selector)
+            .unwrap_or_else(|| panic!("{selector} is not drawn"));
+        vcx.simulate_click(b.center(), gpui::Modifiers::none());
+        vcx.run_until_parked();
+    }
+
+    fn jumps(src: &Entity<Src>, vcx: &mut gpui::VisualTestContext) -> Vec<String> {
+        src.read_with(vcx, |s, _| {
+            s.jumps.iter().map(|(_, t)| t.0.to_string()).collect()
+        })
+    }
+
+    #[gpui::test]
+    fn the_pill_opens_and_closes_the_menu(cx: &mut TestAppContext) {
+        let (_s, _v, vcx) = dated(cx);
+        assert!(vcx.debug_bounds("timeline-date-menu").is_none());
+        click(vcx, "timeline-day-divider-pill");
+        assert!(vcx.debug_bounds("timeline-date-menu").is_some());
+        click(vcx, "timeline-day-divider-pill");
+        assert!(
+            vcx.debug_bounds("timeline-date-menu").is_none(),
+            "a press on the pill closes the open menu"
+        );
+    }
+
+    #[gpui::test]
+    fn the_hairlines_do_not_open_it(cx: &mut TestAppContext) {
+        let (_s, _v, vcx) = dated(cx);
+        let row = vcx.debug_bounds("timeline-day-divider").unwrap();
+        vcx.simulate_click(
+            point(row.left() + px(40.0), row.center().y),
+            gpui::Modifiers::none(),
+        );
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("timeline-date-menu").is_none());
+    }
+
+    #[gpui::test]
+    fn yesterday_jumps_to_its_start_and_closes(cx: &mut TestAppContext) {
+        let (src, _v, vcx) = dated(cx);
+        click(vcx, "timeline-day-divider-pill");
+        click(vcx, "timeline-date-yesterday");
+        assert_eq!(jumps(&src, vcx), ["864000.000000"]);
+        assert!(vcx.debug_bounds("timeline-date-menu").is_none());
+    }
+
+    #[gpui::test]
+    fn a_calendar_day_jumps_and_a_later_day_does_nothing(cx: &mut TestAppContext) {
+        let (src, _v, vcx) = dated(cx);
+        click(vcx, "timeline-day-divider-pill");
+        // 1970-01-13 is after today (1970-01-12).
+        click(vcx, "timeline-date-day-1970-01-13");
+        assert!(jumps(&src, vcx).is_empty());
+        assert!(vcx.debug_bounds("timeline-date-menu").is_some());
+        // 1970-01-05 starts at 4 * 86400.
+        click(vcx, "timeline-date-day-1970-01-05");
+        assert_eq!(jumps(&src, vcx), ["345600.000000"]);
+        assert!(vcx.debug_bounds("timeline-date-menu").is_none());
+    }
+
+    #[gpui::test]
+    fn escape_closes_it(cx: &mut TestAppContext) {
+        let (src, _v, vcx) = dated(cx);
+        click(vcx, "timeline-day-divider-pill");
+        vcx.simulate_keystrokes("escape");
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("timeline-date-menu").is_none());
+        assert!(jumps(&src, vcx).is_empty());
+    }
+
+    #[gpui::test]
+    fn the_month_buttons_move_the_calendar(cx: &mut TestAppContext) {
+        let (_s, v, vcx) = dated(cx);
+        click(vcx, "timeline-day-divider-pill");
+        assert_eq!(v.read_with(vcx, |v, _| v.date_menu_view()), Some((1970, 1)));
+        click(vcx, "timeline-date-prev-month");
+        assert_eq!(
+            v.read_with(vcx, |v, _| v.date_menu_view()),
+            Some((1969, 12))
+        );
+        click(vcx, "timeline-date-next-month");
+        assert_eq!(v.read_with(vcx, |v, _| v.date_menu_view()), Some((1970, 1)));
+    }
 }

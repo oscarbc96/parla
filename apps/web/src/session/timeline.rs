@@ -30,6 +30,9 @@ impl TimelineSource for WebSession {
     fn jump_to_latest(&mut self, c: ConversationId, cx: &mut App) {
         self.defer_to(cx, move |s, cx| WebSession::jump_to_latest(s, c, cx));
     }
+    fn jump_to_date(&mut self, c: ConversationId, at: MessageTs, cx: &mut App) {
+        self.defer_to(cx, move |s, cx| WebSession::jump_to_date(s, c, at, cx));
+    }
     fn retry_history(&mut self, c: ConversationId, cx: &mut App) {
         self.defer_to(cx, move |s, cx| {
             if s.history_failed.contains(&c) {

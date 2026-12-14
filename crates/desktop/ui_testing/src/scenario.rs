@@ -428,6 +428,9 @@ pub struct Scenario {
     pub sidebar_settings: bool,
     /// The menu of this custom section is open.
     pub section_menu: Option<u32>,
+    /// The timeline's "Jump to a date" menu is open on the day divider above
+    /// this message.
+    pub date_menu: Option<MessageTs>,
     /// The provider has pins, bookmarks, saved items and the Threads inbox.
     pub collections: Option<Collections>,
     /// The search panel is open in the right column.
@@ -641,6 +644,7 @@ fn scenario(name: &'static str, provider: FakeProvider) -> Scenario {
         sidebar_organise: false,
         sidebar_settings: false,
         section_menu: None,
+        date_menu: None,
         collections: None,
         search: None,
         jump: None,
@@ -3238,6 +3242,36 @@ fn timeline_unread_divider() -> Scenario {
     );
     let mut s = scenario("timeline_unread_divider", p);
     s.open = Some(cid("C1"));
+    s
+}
+
+/// The "Jump to a date" menu open under the day divider of the first day.
+fn timeline_date_menu() -> Scenario {
+    let yesterday = T0 + DAY;
+    let today = T0 + 2 * DAY;
+    let p = base();
+    p.add_conversation(conv("C1", "general"));
+    p.add_messages(
+        &cid("C1"),
+        vec![
+            from("C1", &at(yesterday, 1), "u2", "Release branch is cut."),
+            from(
+                "C1",
+                &at(yesterday + 600, 1),
+                "u3",
+                "Changelog looks good to me.",
+            ),
+            from(
+                "C1",
+                &at(today, 1),
+                "u2",
+                "Morning. Tagging the release now.",
+            ),
+        ],
+    );
+    let mut s = scenario("timeline_date_menu", p);
+    s.open = Some(cid("C1"));
+    s.date_menu = Some(ts(&at(yesterday, 1)));
     s
 }
 
@@ -6301,6 +6335,7 @@ pub fn all() -> Vec<Scenario> {
         sidebar_collapsed(),
         timeline_rich(),
         timeline_unread_divider(),
+        timeline_date_menu(),
         timeline_markup(),
         timeline_bot_alert(),
         shared_channel(),

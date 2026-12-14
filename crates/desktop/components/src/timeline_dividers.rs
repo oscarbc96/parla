@@ -2,7 +2,7 @@
 //! window change (never per frame): pure functions over the loaded messages.
 
 use domain::{DeliveryState, Message, MessageTs, UserId};
-use gpui::{AnyElement, div, prelude::*};
+use gpui::{AnyElement, Div, Stateful, div, prelude::*};
 use i18n::Localizer;
 use jiff::{Timestamp, civil::Date, tz::TimeZone};
 use themes::{Theme, metrics, parla_tokens};
@@ -137,10 +137,71 @@ pub fn day_text(day: DayLabel, tz: &TimeZone, l: &Localizer) -> String {
     }
 }
 
-/// The day divider element: a pill centred on a hairline.
-pub fn render_day(text: String, theme: &Theme) -> AnyElement {
+/// The first instant of local day `date` in `tz`, as the timestamp a jump
+/// asks the source for (`<seconds>.000000`). A day whose midnight does not
+/// exist (a DST gap) starts at the zone's first instant of that day.
+pub fn start_of_day_ts(date: Date, tz: &TimeZone) -> Option<MessageTs> {
+    let start = date
+        .to_zoned_datetime(tz.clone())
+        .ok()?
+        .start_of_day()
+        .ok()?;
+    Some(MessageTs(std::sync::Arc::from(format!(
+        "{}.000000",
+        start.timestamp().as_second()
+    ))))
+}
+
+/// The quick jump targets for `today`: yesterday, seven days back and the
+/// same day one month back (clamped to the month's end).
+pub fn quick_dates(today: Date) -> [Date; 3] {
+    [
+        today.yesterday().unwrap_or(today),
+        today
+            .checked_sub(jiff::Span::new().days(7))
+            .unwrap_or(today),
+        today
+            .checked_sub(jiff::Span::new().months(1))
+            .unwrap_or(today),
+    ]
+}
+
+/// The day divider element: a pill centred on a hairline. `press` adds the
+/// press behaviour to the pill (the hairlines are not clickable); `menu` is
+/// the date menu drawn under it while open.
+pub fn render_day(
+    ix: usize,
+    text: String,
+    label: String,
+    theme: &Theme,
+    press: impl FnOnce(Stateful<Div>) -> Stateful<Div>,
+    menu: Option<AnyElement>,
+) -> AnyElement {
     let c = theme.colors();
     let rule = || div().h(gpui::px(1.0)).flex_1().bg(c.border);
+    let hover = c.element_hover;
+    let pill = div()
+        .id(("timeline-day-pill", ix))
+        .debug_selector(|| "timeline-day-divider-pill".into())
+        .role(gpui::Role::Button)
+        .aria_label(label)
+        .h(metrics::SPACE_8)
+        .flex()
+        .items_center()
+        .px(metrics::SPACE_5)
+        .rounded(metrics::RADIUS_FULL)
+        .border_1()
+        .border_color(c.border)
+        .bg(c.surface_background)
+        .text_size(metrics::FONT_SIZE_XS)
+        .font_weight(gpui::FontWeight::SEMIBOLD)
+        .text_color(c.text_muted)
+        .cursor_pointer()
+        .tab_stop(true)
+        .focusable()
+        .focus_visible(crate::controls::focus_style(c))
+        .hover(move |d| d.bg(hover))
+        .child(text);
     div()
         .debug_selector(|| "timeline-day-divider".into())
         .w_full()
@@ -152,24 +213,23 @@ pub fn render_day(text: String, theme: &Theme) -> AnyElement {
         .pb(metrics::SPACE_3)
         .child(rule())
         .child(
-            div()
-                .h(metrics::SPACE_8)
-                .flex()
-                .items_center()
-                .px(metrics::SPACE_5)
-                .rounded(metrics::RADIUS_FULL)
-                .border_1()
-                .border_color(c.border)
-                .bg(c.surface_background)
-                .text_size(metrics::FONT_SIZE_XS)
-                .font_weight(gpui::FontWeight::SEMIBOLD)
-                .text_color(c.text_muted)
-                .child(text),
+            // The menu hangs from a zero-size box under the pill, so it
+            // never takes layout space in the list.
+            div().relative().child(press(pill)).when_some(menu, |d, m| {
+                d.child(
+                    div()
+                        .absolute()
+                        .bottom_0()
+                        .left_0()
+                        .w(gpui::px(0.0))
+                        .h(gpui::px(0.0))
+                        .child(m),
+                )
+            }),
         )
         .child(rule())
         .into_any_element()
 }
-
 /// The "New" divider element: a signal-coloured label and line.
 pub fn render_new(l: &Localizer, theme: &Theme) -> AnyElement {
     let tk = parla_tokens(theme);
@@ -188,4 +248,51 @@ pub fn render_new(l: &Localizer, theme: &Theme) -> AnyElement {
         .child(div().h(gpui::px(1.0)).flex_1().bg(tk.signal))
         .child(t!(l, "timeline-new-divider").to_uppercase())
         .into_any_element()
+}
+
+#[cfg(test)]
+mod jump_tests {
+    use super::*;
+
+    fn date(y: i16, m: i8, d: i8) -> Date {
+        Date::new(y, m, d).unwrap()
+    }
+
+    #[test]
+    fn start_of_day_is_local_midnight_in_the_zone() {
+        // 2024-03-10: America/New_York springs forward at 02:00 (UTC-5 to -4),
+        // so the day starts at 05:00 UTC and is 23 hours long.
+        let ny = TimeZone::get("America/New_York").unwrap();
+        let ts = start_of_day_ts(date(2024, 3, 10), &ny).unwrap();
+        assert_eq!(&*ts.0, "1710046800.000000");
+        // The next day starts 23 hours later, at 04:00 UTC.
+        let next = start_of_day_ts(date(2024, 3, 11), &ny).unwrap();
+        assert_eq!(&*next.0, "1710129600.000000");
+        // UTC is plain midnight.
+        let utc = start_of_day_ts(date(2024, 3, 10), &TimeZone::UTC).unwrap();
+        assert_eq!(&*utc.0, "1710028800.000000");
+    }
+
+    #[test]
+    fn start_of_day_survives_a_midnight_gap() {
+        // America/Sao_Paulo skipped 00:00 on 2018-11-04 (DST began at
+        // midnight): the day starts at 01:00 local (03:00 UTC).
+        let sp = TimeZone::get("America/Sao_Paulo").unwrap();
+        let ts = start_of_day_ts(date(2018, 11, 4), &sp).unwrap();
+        assert_eq!(&*ts.0, "1541300400.000000");
+    }
+
+    #[test]
+    fn quick_dates_are_yesterday_a_week_and_a_month_back() {
+        assert_eq!(
+            quick_dates(date(2024, 3, 15)),
+            [date(2024, 3, 14), date(2024, 3, 8), date(2024, 2, 15)]
+        );
+        // A month back clamps to the shorter month's end.
+        assert_eq!(quick_dates(date(2024, 3, 31))[2], date(2024, 2, 29));
+        assert_eq!(
+            quick_dates(date(2024, 1, 3)),
+            [date(2024, 1, 2), date(2023, 12, 27), date(2023, 12, 3)]
+        );
+    }
 }

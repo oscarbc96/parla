@@ -56,7 +56,43 @@ fn open_reply(
     }
 }
 
+pub(crate) fn jump_to_date(
+    state: &mut WorkspaceState,
+    c: ConversationId,
+    at: MessageTs,
+    fx: &mut Vec<Effect>,
+) {
+    let target = state.windows.get(&c).and_then(|w| {
+        let msgs = w.messages();
+        match msgs.iter().position(|m| m.id.ts >= at) {
+            // The first message of the day is only known when nothing older
+            // can hide before it.
+            Some(i) if i > 0 || !w.has_more_before() => Some(msgs[i].id.clone()),
+            Some(_) => None,
+            // Every held message is older and nothing newer exists: the day
+            // has no messages yet, land on the newest.
+            None if w.is_live() => msgs.last().map(|m| m.id.clone()),
+            None => None,
+        }
+    });
+    match target {
+        Some(id) => {
+            state.date_jump = None;
+            mark(state, id, fx);
+        }
+        None => {
+            let id = MessageId {
+                conversation: c,
+                ts: at,
+            };
+            state.date_jump = Some(id.clone());
+            fx.push(Effect::FetchAround { target: id });
+        }
+    }
+}
+
 pub(crate) fn jump_to(state: &mut WorkspaceState, id: MessageId, fx: &mut Vec<Effect>) {
+    state.date_jump = None;
     match held(state, &id) {
         Some((m, in_channel)) => match m.thread_root.clone() {
             Some(r) if !(in_channel && m.broadcast) => open_reply(state, m, r, fx),
@@ -83,6 +119,35 @@ pub(crate) fn around_loaded(
 ) {
     let c = target.conversation.clone();
     state.newer_inflight.remove(&c);
+    if state.date_jump.as_ref() == Some(&target) && !page.messages.is_empty() {
+        state.date_jump = None;
+        let chosen = page
+            .messages
+            .iter()
+            .find(|m| m.id.ts >= target.ts)
+            .or(page.messages.last())
+            .map(|m| m.id.clone());
+        window(state, &c).replace(
+            page.messages.clone(),
+            chosen.as_ref(),
+            page.has_more_before,
+            page.has_more_after,
+        );
+        fx.push(Effect::Persist(PersistOp::Page {
+            conversation: c.clone(),
+            messages: page.messages,
+            more_before: page.has_more_before,
+            above: above(page.has_more_after),
+        }));
+        fx.push(Effect::Changed(Changed::Timeline(c)));
+        if let Some(id) = chosen {
+            mark(state, id, fx);
+        }
+        return;
+    }
+    if state.date_jump.as_ref() == Some(&target) {
+        state.date_jump = None;
+    }
     let found = page.messages.iter().find(|m| m.id == target).cloned();
     if let Some(m) = &found
         && let Some(r) = m.thread_root.clone()
@@ -168,6 +233,9 @@ pub(crate) fn newer_loaded(
 pub(crate) fn to_latest(state: &mut WorkspaceState, c: ConversationId, fx: &mut Vec<Effect>) {
     state.windows.remove(&c);
     state.newer_inflight.remove(&c);
+    if state.date_jump.as_ref().is_some_and(|d| d.conversation == c) {
+        state.date_jump = None;
+    }
     if state.jump.as_ref().is_some_and(|j| j.conversation == c) {
         state.jump = None;
     }

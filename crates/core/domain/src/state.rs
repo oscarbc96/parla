@@ -101,6 +101,9 @@ pub struct WorkspaceState {
     pub(crate) refetching: Option<ConversationId>,
     /// The row the timeline scrolls to and highlights once (a jump).
     pub jump: Option<MessageId>,
+    /// The pending date jump: the `FetchAround` target whose answer marks the
+    /// first message at or after its ts rather than the exact message.
+    pub(crate) date_jump: Option<MessageId>,
     /// From `performance.message_window` (default 200).
     pub window_capacity: usize,
     /// Provider-side scheduled sends, by `post_at`.
@@ -297,6 +300,7 @@ impl WorkspaceState {
             opened: None,
             refetching: None,
             jump: None,
+            date_jump: None,
             conversation_fetching: HashMap::new(),
             conversation_pending: HashMap::new(),
             window_capacity,

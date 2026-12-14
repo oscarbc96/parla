@@ -257,6 +257,9 @@ pub trait TimelineSource {
     }
     /// Leaves a detached window (opened by a jump) for the newest messages.
     fn jump_to_latest(&mut self, _c: ConversationId, _cx: &mut App) {}
+    /// Jumps `c` to the first message at or after `at` (the start of a local
+    /// day), fetching around it when the window does not hold it.
+    fn jump_to_date(&mut self, _c: ConversationId, _at: MessageTs, _cx: &mut App) {}
     fn edit(&mut self, id: MessageId, text: String, cx: &mut App);
     fn delete(&mut self, id: MessageId, cx: &mut App);
     /// Deletes a file the user uploaded (`Capabilities::delete_files`); the
@@ -595,6 +598,15 @@ pub fn intro_copy(
     (name, line)
 }
 
+/// The open "Jump to a date" menu of a day divider.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct DateMenu {
+    /// Timestamp of the message whose row carries the divider.
+    ix_ts: MessageTs,
+    /// The `(year, month)` the calendar shows.
+    view: (i16, i8),
+}
+
 pub struct Timeline<S: TimelineSource + 'static> {
     session: Entity<S>,
     conversation: ConversationId,
@@ -681,6 +693,11 @@ pub struct Timeline<S: TimelineSource + 'static> {
     /// The press that is starting closed that menu from outside: its More
     /// leaves it closed (`crate::menu_toggle`).
     menu_just_closed: crate::menu_toggle::JustClosed<MessageId>,
+    /// The day divider whose "Jump to a date" menu is open.
+    date_menu: Option<DateMenu>,
+    /// The press that is starting closed the date menu from outside: the
+    /// day divider's pill leaves it closed.
+    date_menu_just_closed: crate::menu_toggle::JustClosed,
     /// A menu or picker closed because its message left the window: the next
     /// render takes the focus back.
     refocus: bool,
@@ -881,6 +898,8 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             activation: None,
             menu: None,
             menu_just_closed: Default::default(),
+            date_menu: None,
+            date_menu_just_closed: Default::default(),
             refocus: false,
             remind_menu: None,
             remind_first: cx.focus_handle().tab_stop(true),
@@ -2272,6 +2291,84 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         }
     }
 
+    /// Opens the date menu of the divider above message `ts`, or closes it
+    /// when it is that divider's menu already. The calendar starts on the
+    /// divider's month.
+    fn toggle_date_menu(&mut self, ts: MessageTs, window: &mut Window, cx: &mut Context<Self>) {
+        if self.date_menu_just_closed.take(&()) {
+            return;
+        }
+        if self.date_menu.as_ref().is_some_and(|m| m.ix_ts == ts) {
+            self.close_date_menu(window, cx);
+            return;
+        }
+        if self.open_date_menu(ts, cx) {
+            // Escape reaches the timeline from the pill, and from here when
+            // the click did not focus it.
+            if !self.focus.contains_focused(window, cx) {
+                window.focus(&self.focus, cx);
+            }
+        }
+    }
+
+    /// Opens the date menu of the divider above message `ts` on that day's
+    /// month. False when the timestamp has no readable day.
+    pub fn open_date_menu(&mut self, ts: MessageTs, cx: &mut Context<Self>) -> bool {
+        let day =
+            ts.0.split('.')
+                .next()
+                .and_then(|s| s.parse::<i64>().ok())
+                .and_then(|s| timeline_dividers::local_day(s, &self.tz))
+                .or_else(|| timeline_dividers::local_day(crate::now_secs(cx), &self.tz));
+        let Some(day) = day else {
+            return false;
+        };
+        self.menu = None;
+        self.date_menu = Some(DateMenu {
+            ix_ts: ts,
+            view: (day.year(), day.month()),
+        });
+        cx.notify();
+        true
+    }
+
+    /// Closes the date menu, the focus back on the timeline.
+    pub fn close_date_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.date_menu.take().is_some() {
+            window.focus(&self.focus, cx);
+            cx.notify();
+        }
+    }
+
+    /// The `(year, month)` the open date menu's calendar shows.
+    pub fn date_menu_view(&self) -> Option<(i16, i8)> {
+        self.date_menu.as_ref().map(|m| m.view)
+    }
+
+    fn shift_date_month(&mut self, delta: i8, cx: &mut Context<Self>) {
+        if let Some(m) = &mut self.date_menu {
+            m.view = crate::datetime_picker::shift_month(m.view.0, m.view.1, delta);
+            cx.notify();
+        }
+    }
+
+    /// Jumps to the start of local day `date` and closes the date menu.
+    /// A day after today does nothing; returns whether it jumped.
+    fn jump_date(&mut self, date: jiff::civil::Date, cx: &mut Context<Self>) -> bool {
+        let today = timeline_dividers::local_day(crate::now_secs(cx), &self.tz);
+        if today.is_some_and(|t| date > t) {
+            return false;
+        }
+        let Some(at) = timeline_dividers::start_of_day_ts(date, &self.tz) else {
+            return false;
+        };
+        self.date_menu = None;
+        cx.notify();
+        let c = self.conversation.clone();
+        self.session.update(cx, |s, cx| s.jump_to_date(c, at, cx));
+        true
+    }
+
     /// Runs a menu action on message `id` and closes the menu. An action the
     /// message does not offer does nothing.
     pub fn run_action(
@@ -3091,6 +3188,22 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                     && (self.hovered.as_ref() == Some(&m.id) || menu_open);
                 hovered.then(|| (m.id.clone(), m.saved, menu_open))
             });
+        // The date menu of this row's day divider (the one row whose divider
+        // has it open builds it; the others only clone the timestamp).
+        let day_ts = if self.leads.get(ix).is_some_and(|ld| ld.day.is_some()) {
+            self.src(cx)
+                .window(&self.conversation)
+                .and_then(|w| w.messages().get(ix))
+                .map(|m| m.id.ts.clone())
+        } else {
+            None
+        };
+        let date_menu = match &day_ts {
+            Some(ts) if self.date_menu.as_ref().is_some_and(|d| &d.ix_ts == ts) => {
+                self.render_date_menu(&theme, &l, cx)
+            }
+            _ => None,
+        };
         let hovered = pre.is_some();
         // The keyboard's way in (board A11yFocus): on the selected row, while
         // the timeline has the focus and no menu or hover bar shows.
@@ -3802,9 +3915,19 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         }
         let mut col = div().w_full().flex().flex_col().children(intro);
         if let Some(day) = lead.day {
+            let ts = day_ts.clone();
             col = col.child(timeline_dividers::render_day(
+                ix,
                 timeline_dividers::day_text(day, &self.tz, &l),
+                t!(l, "timeline-jump-date").into_owned(),
                 &theme,
+                |pill| match ts {
+                    Some(ts) => crate::controls::on_activate(pill, cx, move |this, window, cx| {
+                        this.toggle_date_menu(ts.clone(), window, cx)
+                    }),
+                    None => pill,
+                },
+                date_menu,
             ));
         }
         if lead.new {
@@ -3969,6 +4092,198 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             peer,
             channel: None,
         })
+    }
+
+    /// The "Jump to a date" menu hanging under a day divider: Yesterday, Last
+    /// week, Last month, then a month calendar whose days after today do
+    /// nothing. Built only for the one divider whose menu is open.
+    fn render_date_menu(
+        &self,
+        theme: &themes::Theme,
+        l: &i18n::Localizer,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let view = self.date_menu.as_ref()?.view;
+        let colors = theme.colors();
+        let tokens = parla_tokens(theme);
+        let today = timeline_dividers::local_day(crate::now_secs(cx), &self.tz)?;
+        let hover = colors.element_hover;
+        let quick = timeline_dividers::quick_dates(today);
+        let mut rows = div().flex().flex_col().px(themes::metrics::SPACE_2);
+        let items: [(&'static str, String, jiff::civil::Date); 3] = [
+            (
+                "timeline-date-yesterday",
+                t!(l, "timeline-jump-yesterday").into_owned(),
+                quick[0],
+            ),
+            (
+                "timeline-date-last-week",
+                t!(l, "timeline-jump-last-week").into_owned(),
+                quick[1],
+            ),
+            (
+                "timeline-date-last-month",
+                t!(l, "timeline-jump-last-month").into_owned(),
+                quick[2],
+            ),
+        ];
+        for (id, label, date) in items {
+            rows = rows.child(crate::controls::on_activate(
+                div()
+                    .id(id)
+                    .debug_selector(move || id.to_string())
+                    .role(gpui::Role::MenuItem)
+                    .aria_label(label.clone())
+                    .flex()
+                    .items_center()
+                    .h(themes::metrics::LAYOUT_MENU_ROW_LG)
+                    .px(themes::metrics::SPACE_4)
+                    .rounded(themes::metrics::RADIUS_SM)
+                    .cursor_pointer()
+                    .tab_stop(true)
+                    .focusable()
+                    .focus_visible(crate::controls::focus_style(colors))
+                    .hover(move |d| d.bg(hover))
+                    .child(label),
+                cx,
+                move |this, window, cx| {
+                    if this.jump_date(date, cx) {
+                        window.focus(&this.focus, cx);
+                    }
+                },
+            ));
+        }
+        let nav = |id: &'static str,
+                   icon: crate::icon::IconName,
+                   label: String,
+                   delta: i8,
+                   cx: &mut Context<Self>| {
+            crate::controls::on_activate(
+                div()
+                    .id(id)
+                    .debug_selector(move || id.to_string())
+                    .role(gpui::Role::Button)
+                    .aria_label(label)
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .justify_center()
+                    .size(themes::metrics::LAYOUT_ICON_BUTTON_SM)
+                    .rounded(themes::metrics::RADIUS_SM)
+                    .cursor_pointer()
+                    .tab_stop(true)
+                    .focusable()
+                    .focus_visible(crate::controls::focus_style(colors))
+                    .hover(move |d| d.bg(hover))
+                    .child(
+                        crate::icon::Icon::new(icon)
+                            .size(themes::metrics::ICON_SIZE_SM)
+                            .color(tokens.text_subtle),
+                    ),
+                cx,
+                move |this, _, cx| this.shift_date_month(delta, cx),
+            )
+        };
+        let heading = t!(
+            l,
+            "send-later-month",
+            month = crate::datetime_picker::month_name(view.1, l),
+            year = view.0.to_string()
+        )
+        .into_owned();
+        let menu = div()
+            .id("timeline-date-menu")
+            .debug_selector(|| "timeline-date-menu".into())
+            .role(gpui::Role::Menu)
+            .aria_label(t!(l, "timeline-jump-date").into_owned())
+            .on_mouse_down_out(cx.listener(|this, _, window, cx| {
+                if this.date_menu.is_some() {
+                    this.date_menu_just_closed.closed(());
+                }
+                this.close_date_menu(window, cx)
+            }))
+            .occlude()
+            .w(themes::metrics::LAYOUT_POPOVER_SEND_LATER)
+            .py(themes::metrics::SPACE_2)
+            .flex()
+            .flex_col()
+            .rounded(themes::metrics::RADIUS_LG)
+            .border_1()
+            .border_color(colors.border)
+            .bg(colors.elevated_surface_background)
+            .text_color(colors.text)
+            .text_size(themes::metrics::FONT_SIZE_SM)
+            .shadow_lg()
+            .child(rows)
+            .child(
+                div()
+                    .h(gpui::px(1.0))
+                    .mx(themes::metrics::SPACE_4)
+                    .my(themes::metrics::SPACE_2)
+                    .bg(colors.border),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .px(themes::metrics::SPACE_4)
+                    .pb(themes::metrics::SPACE_2)
+                    .child(nav(
+                        "timeline-date-prev-month",
+                        crate::icon::IconName::ChevLeft,
+                        t!(l, "send-later-prev-month").into_owned(),
+                        -1,
+                        cx,
+                    ))
+                    .child(
+                        div()
+                            .debug_selector(|| "timeline-date-month".into())
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .text_center()
+                            .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                            .child(heading),
+                    )
+                    .child(nav(
+                        "timeline-date-next-month",
+                        crate::icon::IconName::ChevRight,
+                        t!(l, "send-later-next-month").into_owned(),
+                        1,
+                        cx,
+                    )),
+            )
+            .child(crate::datetime_picker::weekday_head(
+                "timeline-date",
+                &tokens,
+                l,
+            ))
+            .child(crate::datetime_picker::calendar_grid(
+                "timeline-date",
+                view,
+                None,
+                today,
+                Some(today),
+                colors,
+                &tokens,
+                cx,
+                |this: &mut Self, date, cx| {
+                    this.jump_date(date, cx);
+                },
+            ));
+        Some(
+            gpui::deferred(
+                gpui::anchored()
+                    .anchor(gpui::Anchor::TopLeft)
+                    .offset(gpui::point(
+                        themes::metrics::SPACE_0,
+                        themes::metrics::SPACE_2,
+                    ))
+                    .snap_to_window_with_margin(themes::metrics::SPACE_2)
+                    .child(menu),
+            )
+            .into_any_element(),
+        )
     }
 
     /// The start of a direct message or group: avatar, name, a line, and View
@@ -4455,7 +4770,10 @@ impl<S: TimelineSource + 'static> Render for Timeline<S> {
             .track_focus(&self.focus)
             // Runs before the menu's press-outside: a stale "just closed"
             // never stops a later press on More.
-            .capture_any_mouse_down(cx.listener(|this, _, _, _| this.menu_just_closed.clear()))
+            .capture_any_mouse_down(cx.listener(|this, _, _, _| {
+                this.menu_just_closed.clear();
+                this.date_menu_just_closed.clear();
+            }))
             .on_action(cx.listener(Self::open_actions))
             .on_action(cx.listener(Self::edit_message))
             .on_action(cx.listener(Self::delete_message))
@@ -4471,6 +4789,9 @@ impl<S: TimelineSource + 'static> Render for Timeline<S> {
             .on_key_down(cx.listener(|this, ev: &gpui::KeyDownEvent, window, cx| {
                 if ev.keystroke.key == "escape" && this.menu.is_some() {
                     this.close_menu(window, cx);
+                    cx.stop_propagation();
+                } else if ev.keystroke.key == "escape" && this.date_menu.is_some() {
+                    this.close_date_menu(window, cx);
                     cx.stop_propagation();
                 }
             }))
