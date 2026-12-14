@@ -43,8 +43,12 @@ impl<S: CollectionsSource + 'static> BookmarksBar<S> {
             t!(cx, "bookmarks-add-title").into_owned(),
             t!(cx, "bookmarks-add-link").into_owned(),
         );
-        title.update(cx, |i, _| i.set_placeholder(th));
-        link.update(cx, |i, _| i.set_placeholder(lh));
+        for (input, ph) in [(&title, th), (&link, lh)] {
+            input.update(cx, |i, _| {
+                i.set_single_line(true);
+                i.set_placeholder(ph);
+            });
+        }
         let subs = vec![
             cx.observe(&session, |_, _, cx| cx.notify()),
             cx.observe(&title, |_, _, cx| cx.notify()),
@@ -272,9 +276,23 @@ impl<S: CollectionsSource + 'static> BookmarksBar<S> {
 }
 
 impl<S: CollectionsSource + 'static> Render for BookmarksBar<S> {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
         let colors = theme.colors();
+        let border = themes::parla_tokens(&theme).border_control;
+        // A compact bordered field that fits the tab row's height.
+        let field = |input: &Entity<TextInput>, width: gpui::Pixels, cx: &App| {
+            let focus = input.read(cx).focus_handle(cx);
+            crate::controls::field_frame(focus.is_focused(window), colors, border)
+                .flex_none()
+                .w(width)
+                .min_h(themes::metrics::LAYOUT_MENU_ROW)
+                .py_0()
+                .px(themes::metrics::SPACE_3)
+                .overflow_hidden()
+                .text_size(themes::metrics::FONT_SIZE_XS)
+                .child(input.clone())
+        };
         let hover = colors.element_hover;
         let muted = colors.text_muted;
         let strong = colors.text;
@@ -406,18 +424,8 @@ impl<S: CollectionsSource + 'static> Render for BookmarksBar<S> {
         let editing = self.editing.is_some();
         if self.adding || editing {
             row = row
-                .child(
-                    div()
-                        .flex_none()
-                        .w(themes::metrics::LAYOUT_FIELD_XS)
-                        .child(self.title.clone()),
-                )
-                .child(
-                    div()
-                        .flex_none()
-                        .w(themes::metrics::LAYOUT_FIELD_SM)
-                        .child(self.link.clone()),
-                )
+                .child(field(&self.title, themes::metrics::LAYOUT_FIELD_XS, cx))
+                .child(field(&self.link, themes::metrics::LAYOUT_FIELD_SM, cx))
                 .when(self.invalid, |d| {
                     d.child(
                         div()
