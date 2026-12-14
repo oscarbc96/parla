@@ -15,9 +15,14 @@ path = "src/lib.rs"
 name = "it"
 path = "tests/it.rs"
 
+[features]
+# `AbortOnDrop`, for providers that run work on a tokio runtime (not the browser).
+tokio = ["dep:tokio"]
+
 [dependencies]
 domain.path = "../domain"
 settings = { path = "../settings", default-features = false }
 i18n.path = "../i18n"
 futures.workspace = true
+tokio = { version = "1", default-features = false, features = ["rt"], optional = true }
 raw-window-handle = "0.6"

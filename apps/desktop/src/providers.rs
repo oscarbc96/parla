@@ -277,14 +277,14 @@ enum Request {
     Delete(WorkspaceKey, Reply<()>),
 }
 
-/// The keychain item of a provider secret: one per workspace, next to the
-/// Slack provider's `parla://workspace/{id}` items.
+/// The keychain item of a provider secret and its account label, shared with
+/// the mobile bridge (`native::keychain_url`).
 fn secret_url(ws: &WorkspaceKey) -> String {
-    format!("parla://account/{}/{}", ws.provider.0, ws.id.0)
+    native::keychain_url(ws)
 }
 
 /// The account label of those items.
-const SECRET_USER: &str = "parla";
+const SECRET_USER: &str = native::KEYCHAIN_ACCOUNT;
 
 fn keychain_err(e: impl std::fmt::Display) -> AuthError {
     AuthError::Keychain(e.to_string())

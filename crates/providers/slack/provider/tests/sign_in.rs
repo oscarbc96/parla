@@ -806,3 +806,120 @@ async fn refresh_reports_the_refreshed_key_without_a_pick() {
         "refreshed key reported without a pick"
     );
 }
+
+/// A host a paste run never asks anything of.
+struct IdleHost(Arc<i18n::Localizer>);
+
+struct NoWindow;
+
+impl raw_window_handle::HasWindowHandle for NoWindow {
+    fn window_handle(
+        &self,
+    ) -> Result<raw_window_handle::WindowHandle<'_>, raw_window_handle::HandleError> {
+        Err(raw_window_handle::HandleError::NotSupported)
+    }
+}
+
+impl sign_in::HostWindow for NoWindow {
+    fn size(&self) -> (f32, f32) {
+        (0.0, 0.0)
+    }
+}
+
+impl sign_in::LocalizerSource for IdleHost {
+    fn localizer(&self) -> Arc<i18n::Localizer> {
+        self.0.clone()
+    }
+}
+
+impl sign_in::SignInHost for IdleHost {
+    fn window(&self) -> &dyn sign_in::HostWindow {
+        &NoWindow
+    }
+    fn url_opener(&self) -> Rc<dyn Fn(&str)> {
+        Rc::new(|_| {})
+    }
+}
+
+/// Tells when a save started and when the save future was dropped.
+struct HangingBackend {
+    started: Arc<tokio::sync::Notify>,
+    dropped: Arc<tokio::sync::Notify>,
+}
+
+struct NotifyOnDrop(Arc<tokio::sync::Notify>);
+
+impl Drop for NotifyOnDrop {
+    fn drop(&mut self) {
+        self.0.notify_one();
+    }
+}
+
+impl slack::CredentialSource for HangingBackend {
+    fn load<'a>(
+        &'a self,
+        _ws: &'a WorkspaceKey,
+    ) -> futures::future::BoxFuture<'a, Result<Option<WorkspaceCredentials>, AuthError>> {
+        Box::pin(std::future::ready(Ok(None)))
+    }
+}
+
+impl CredentialBackend for HangingBackend {
+    fn save<'a>(
+        &'a self,
+        _c: &'a WorkspaceCredentials,
+    ) -> futures::future::BoxFuture<'a, Result<(), AuthError>> {
+        let (started, dropped) = (self.started.clone(), self.dropped.clone());
+        Box::pin(async move {
+            let _guard = NotifyOnDrop(dropped);
+            started.notify_one();
+            std::future::pending::<()>().await;
+            Ok(())
+        })
+    }
+    fn delete<'a>(
+        &'a self,
+        _ws: &'a WorkspaceKey,
+    ) -> futures::future::BoxFuture<'a, Result<(), AuthError>> {
+        Box::pin(std::future::ready(Ok(())))
+    }
+}
+
+#[tokio::test]
+async fn dropping_a_paste_run_aborts_its_task() {
+    let s = server(OK).await;
+    let dir = tempfile::tempdir().unwrap();
+    let started = Arc::new(tokio::sync::Notify::new());
+    let dropped = Arc::new(tokio::sync::Notify::new());
+    let backend = Arc::new(HangingBackend {
+        started: started.clone(),
+        dropped: dropped.clone(),
+    });
+    let si = SlackSignIn::new(
+        tokio::runtime::Handle::current(),
+        dir.path().join("accounts.json"),
+        backend,
+    );
+    let localizer =
+        Arc::new(i18n::Localizer::new(vec!["en".parse().unwrap()], &[slack::catalog()]).unwrap());
+    let (tx, _rx) = futures::channel::mpsc::unbounded();
+    let mut run = si.run(
+        "paste",
+        vec![
+            ("cookie".to_string(), COOKIE.to_string()),
+            ("config".to_string(), config(&s.uri())),
+        ],
+        tx,
+        &IdleHost(localizer),
+    );
+    // The save is under way inside the spawned task...
+    tokio::select! {
+        _ = &mut run => panic!("the hanging save finished"),
+        _ = tokio::time::timeout(std::time::Duration::from_secs(10), started.notified()) => {}
+    }
+    // ...and dropping the run aborts it, which drops the save future.
+    drop(run);
+    tokio::time::timeout(std::time::Duration::from_secs(10), dropped.notified())
+        .await
+        .expect("the task was aborted");
+}

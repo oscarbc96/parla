@@ -2978,8 +2978,10 @@ dependencies = [
 name = "ffi"
 version = "0.0.10"
 dependencies = [
+ "futures",
  "i18n",
  "native",
+ "raw-window-handle",
  "serde_json",
  "settings",
  "sign_in",
@@ -2989,6 +2991,7 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "uniffi",
+ "zeroize",
 ]
 
 [[package]]
@@ -10576,6 +10579,7 @@ dependencies = [
  "i18n",
  "raw-window-handle",
  "settings",
+ "tokio",
 ]
 
 [[package]]
@@ -10710,6 +10714,7 @@ dependencies = [
  "jiff 1.1.1",
  "log",
  "opus",
+ "raw-window-handle",
  "redact",
  "serde",
  "serde_json",

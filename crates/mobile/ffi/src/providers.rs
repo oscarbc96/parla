@@ -5,9 +5,14 @@
 //! planned ones are neutral data
 //! (`sign_in::PLANNED_SERVICES`).
 
+use std::path::Path;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use sign_in::SignIn;
+use slack_auth::KeychainStore;
+
+use crate::signin::{KeychainAdapter, PlatformKeychain};
 
 /// One service on the "Choose where you chat" screen, ready to show.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -150,6 +155,43 @@ fn sign_in_options(meta: &[ProviderMeta], l: &i18n::Localizer) -> Vec<SignInOpti
         capabilities: Vec::new(),
     }));
     out
+}
+
+/// The wired providers' sign-ins over the app's keychain, with their account
+/// files under `data_dir` (`accounts.json`, `native_accounts.json`, as the
+/// desktop). Built on the bridge thread: the sign-ins are `!Send`.
+pub(crate) fn wired(
+    rt: tokio::runtime::Handle,
+    data_dir: &Path,
+    keychain: Arc<dyn PlatformKeychain>,
+) -> Vec<(String, Rc<dyn SignIn>)> {
+    let adapter = KeychainAdapter::new(keychain);
+    let slack_in = slack::SlackSignIn::new(
+        rt.clone(),
+        data_dir.join("accounts.json"),
+        Arc::new(KeychainStore::new(adapter.clone())),
+    );
+    let native_in = native::NativeSignIn::new(
+        rt,
+        data_dir.join("native_accounts.json"),
+        Arc::new(native::KeychainSecrets::new(adapter)),
+    );
+    vec![
+        ("slack".to_string(), Rc::new(slack_in) as Rc<dyn SignIn>),
+        ("native".to_string(), Rc::new(native_in)),
+    ]
+}
+
+/// The wired provider and option whose form is a manual entry with fields,
+/// steps, a warning and a copy snippet, so tests outside this file need not
+/// name a provider.
+#[doc(hidden)]
+pub const MANUAL_FORM: (&str, &str) = ("slack", "paste");
+
+/// The native provider's secret store over `keychain`, for tests of its layout.
+#[doc(hidden)]
+pub fn wired_secret_store(keychain: Arc<dyn PlatformKeychain>) -> Arc<dyn native::SecretStore> {
+    Arc::new(native::KeychainSecrets::new(KeychainAdapter::new(keychain)))
 }
 
 #[cfg(test)]

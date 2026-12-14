@@ -36,7 +36,10 @@ sign_in.path = "../../core/sign_in"
 native = { path = "../../providers/native/provider" }
 slack = { path = "../../providers/slack/provider" }
 slack_auth = { path = "../../providers/slack/auth" }
-tokio = { workspace = true, features = ["rt"] }
+tokio = { workspace = true, features = ["rt", "sync", "time"] }
+futures.workspace = true
+zeroize.workspace = true
+raw-window-handle = "0.6"
 settings = { path = "../../core/settings", default-features = false, features = ["fs"] }
 serde_json.workspace = true
 thiserror.workspace = true

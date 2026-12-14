@@ -22,6 +22,7 @@ path = "tests/it.rs"
 default = ["desktop"]
 desktop = [
   "dep:sign_in",
+  "sign_in/tokio",
   "dep:tokio-tungstenite",
   "tokio/rt",
   "tokio/time",

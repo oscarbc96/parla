@@ -9,7 +9,8 @@ use futures::future::BoxFuture;
 use settings::{ProviderId, WorkspaceKey};
 use slack_api::{ClientConfig, WebClient};
 use slack_auth::{
-    AccountIndex, AuthError, CredentialStore, MemoryStore, SessionStatus, WorkspaceCredentials,
+    AccountIndex, AuthError, CredentialStore, KeychainStore, MemoryStore, SessionStatus,
+    WorkspaceCredentials,
 };
 use url::Url;
 
@@ -45,6 +46,41 @@ impl CredentialBackend for MemoryStore {
     fn delete<'a>(&'a self, ws: &'a WorkspaceKey) -> BoxFuture<'a, Result<(), AuthError>> {
         Box::pin(CredentialStore::delete(self, ws))
     }
+}
+
+/// The keychain-backed store as a source, for hosts whose keychain answers on
+/// the calling thread ([`sign_in::ImmediateKeychain`]: `Keychain` futures are
+/// not `Send`, so a pending call is an error). A host that hops to a UI thread
+/// bridges the store itself.
+impl<K: sign_in::ImmediateKeychain> CredentialSource for KeychainStore<K> {
+    fn load<'a>(
+        &'a self,
+        ws: &'a WorkspaceKey,
+    ) -> BoxFuture<'a, Result<Option<WorkspaceCredentials>, AuthError>> {
+        Box::pin(std::future::ready(settled(CredentialStore::load(self, ws))))
+    }
+}
+
+impl<K: sign_in::ImmediateKeychain> CredentialBackend for KeychainStore<K> {
+    fn save<'a>(&'a self, c: &'a WorkspaceCredentials) -> BoxFuture<'a, Result<(), AuthError>> {
+        Box::pin(std::future::ready(settled(CredentialStore::save(self, c))))
+    }
+
+    fn delete<'a>(&'a self, ws: &'a WorkspaceKey) -> BoxFuture<'a, Result<(), AuthError>> {
+        Box::pin(std::future::ready(settled(CredentialStore::delete(
+            self, ws,
+        ))))
+    }
+}
+
+/// The result of a store call over an immediate keychain, which is ready when
+/// first polled.
+fn settled<T>(
+    call: impl std::future::Future<Output = Result<T, AuthError>>,
+) -> Result<T, AuthError> {
+    use futures::FutureExt;
+    call.now_or_never()
+        .unwrap_or_else(|| Err(AuthError::Keychain("keychain did not answer".to_string())))
 }
 
 pub struct SlackFactory {

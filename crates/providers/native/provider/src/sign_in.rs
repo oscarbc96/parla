@@ -18,8 +18,8 @@ use futures::channel::mpsc::UnboundedSender;
 use protocol as p;
 use settings::WorkspaceKey;
 use sign_in::RefreshStep;
+use sign_in::{AbortOnDrop, HostTask, SignIn, SignInHost, SignInResult};
 use sign_in::{Candidate, Capability, SignInError, SignInField, SignInOption, SignInText};
-use sign_in::{HostTask, SignIn, SignInHost, SignInResult};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::{TcpListener, TcpStream};
 
@@ -232,15 +232,6 @@ pub async fn browser_flow(
         name: row.name,
         ready: true,
     })
-}
-
-/// Aborts a task when dropped: a cancelled sign-in frees its port.
-struct AbortOnDrop<T>(tokio::task::JoinHandle<T>);
-
-impl<T> Drop for AbortOnDrop<T> {
-    fn drop(&mut self) {
-        self.0.abort();
-    }
 }
 
 pub struct NativeSignIn {
