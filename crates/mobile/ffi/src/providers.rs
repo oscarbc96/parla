@@ -182,6 +182,12 @@ pub(crate) fn wired(
     ]
 }
 
+/// The wired provider and option whose form is a manual entry with fields,
+/// steps, a warning and a copy snippet, so tests outside this file need not
+/// name a provider.
+#[doc(hidden)]
+pub const MANUAL_FORM: (&str, &str) = ("slack", "paste");
+
 /// The native provider's secret store over `keychain`, for tests of its layout.
 #[doc(hidden)]
 pub fn wired_secret_store(keychain: Arc<dyn PlatformKeychain>) -> Arc<dyn native::SecretStore> {

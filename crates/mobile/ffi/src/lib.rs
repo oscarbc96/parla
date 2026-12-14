@@ -20,7 +20,9 @@ use settings::{ConfigPaths, Settings, SettingsStore, WorkspaceKey};
 mod providers;
 mod signin;
 mod welcome;
-pub use providers::{SignInOption, SignInSections, sign_in_selection, wired_secret_store};
+pub use providers::{
+    MANUAL_FORM, SignInOption, SignInSections, sign_in_selection, wired_secret_store,
+};
 pub use signin::{
     CandidateView, KeychainAdapter, KeychainEntry, KeychainFailure, PlatformHost, PlatformKeychain,
     ProviderFactory, SignInForm, SignInFormField, SignInListener, SignInService, SignInSession,

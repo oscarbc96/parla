@@ -1,6 +1,7 @@
 //! The sign-in bridge: keychain adapter, forms, runs and cancellation. Real
 //! providers are used for forms (no network); runs use a fake `SignIn`.
 
+use parla_ffi::MANUAL_FORM;
 use std::collections::HashMap;
 use std::collections::VecDeque;
 use std::rc::Rc;
@@ -328,14 +329,16 @@ fn real_core() -> (tempfile::TempDir, Arc<ParlaCore>, Arc<RecordingHost>) {
 }
 
 #[test]
-fn slack_paste_form_has_fields_steps_warning_and_copy() {
+fn the_manual_form_has_fields_steps_warning_and_copy() {
     let (_dir, core, host) = real_core();
     let service = core
         .sign_in(host, Arc::new(MemoryKeychain::default()))
         .unwrap();
-    let session = service.start("slack".into(), "paste".into()).unwrap();
+    let session = service
+        .start(MANUAL_FORM.0.into(), MANUAL_FORM.1.into())
+        .unwrap();
     let form = session.form();
-    assert_eq!(form.option_id, "paste");
+    assert_eq!(form.option_id, MANUAL_FORM.1);
     let ids: Vec<&str> = form.fields.iter().map(|f| f.id.as_str()).collect();
     assert_eq!(ids, ["cookie", "config"]);
     assert!(form.fields.iter().all(|f| f.secret));
@@ -351,7 +354,9 @@ fn form_strings_follow_set_locale_when_asked_again() {
     let service = core
         .sign_in(host, Arc::new(MemoryKeychain::default()))
         .unwrap();
-    let session = service.start("slack".into(), "paste".into()).unwrap();
+    let session = service
+        .start(MANUAL_FORM.0.into(), MANUAL_FORM.1.into())
+        .unwrap();
     let en = session.form();
     core.set_locale("es".into());
     let es = session.form();
@@ -366,7 +371,9 @@ fn field_status_confirms_shape_and_ignores_garbage() {
     let service = core
         .sign_in(host, Arc::new(MemoryKeychain::default()))
         .unwrap();
-    let session = service.start("slack".into(), "paste".into()).unwrap();
+    let session = service
+        .start(MANUAL_FORM.0.into(), MANUAL_FORM.1.into())
+        .unwrap();
     let ok = session.field_status("cookie".into(), "xoxd-abc".into());
     assert!(ok.is_some_and(|t| !t.is_empty()));
     assert_eq!(
@@ -381,7 +388,7 @@ fn unknown_provider_or_option_is_invalid_input() {
     let service = core
         .sign_in(host, Arc::new(MemoryKeychain::default()))
         .unwrap();
-    for (p, o) in [("nope", "paste"), ("slack", "nope")] {
+    for (p, o) in [("nope", MANUAL_FORM.1), (MANUAL_FORM.0, "nope")] {
         match service.clone().start(p.into(), o.into()) {
             Err(ParlaError::InvalidInput { .. }) => {}
             Err(other) => panic!("wrong error {other:?}"),
