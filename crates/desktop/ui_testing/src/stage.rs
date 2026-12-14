@@ -343,6 +343,7 @@ enum Body {
         /// The call's video stage and each tile's test image.
         video: Option<StageVideo>,
         profile: Option<Entity<components::ProfilePanel<ScenarioSession>>>,
+        group: Option<Entity<components::GroupPanel<ScenarioSession>>>,
         details: Option<Entity<components::ChannelDetailsPanel<ScenarioSession>>>,
         /// A plugin view beside the timeline.
         plugin_panel: Option<Entity<PluginPanel>>,
@@ -937,6 +938,11 @@ impl Stage {
             let o = open.clone();
             cx.new(|cx| components::LiveCallBar::new(ss, o, cx))
         });
+        let group = s.group.as_ref().map(|g| {
+            let ss = session.clone();
+            let id: Arc<str> = g.id.into();
+            cx.new(|cx| components::GroupPanel::new(ss, id, cx))
+        });
         let profile = s.profile.as_ref().map(|_| {
             let ss = session.clone();
             let view = s
@@ -1080,6 +1086,7 @@ impl Stage {
         }
         if s.chrome.is_some()
             || s.people.is_some()
+            || s.group.is_some()
             || s.custom_emoji_capability
             || s.draft.as_ref().is_some_and(|d| d.gif_picker.is_some())
             || s.profile
@@ -1237,6 +1244,7 @@ impl Stage {
                 call_title,
                 video,
                 profile,
+                group,
                 details,
                 plugin_panel,
                 dialog,
@@ -1290,6 +1298,7 @@ impl Render for Stage {
                 call_title,
                 video,
                 profile,
+                group,
                 details,
                 plugin_panel,
                 dialog,
@@ -1718,6 +1727,17 @@ impl Render for Stage {
                         ));
                 }
                 if let Some(v) = profile {
+                    root = root.child(
+                        div()
+                            .w(themes::metrics::LAYOUT_DETAIL_PANEL)
+                            .h_full()
+                            .bg(colors.panel_background)
+                            .border_l_1()
+                            .border_color(colors.border)
+                            .child(div().size_full().child(v.clone())),
+                    );
+                }
+                if let Some(v) = group {
                     root = root.child(
                         div()
                             .w(themes::metrics::LAYOUT_DETAIL_PANEL)

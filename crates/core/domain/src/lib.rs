@@ -147,7 +147,9 @@ pub use thread_follow::MAX_THREAD_FOLLOW;
 pub use threads::ThreadWindow;
 pub use typing::{TYPERS_MAX, TYPING_PLACES_MAX, TYPING_SEND_EVERY, TYPING_TTL, Typer};
 pub use unread::{UnreadTotals, mentions_self};
-pub use user_groups::{MAX_USER_GROUPS, UserGroup, UserGroups, resolve_group_text};
+pub use user_groups::{
+    GroupMembers, MAX_GROUP_MEMBERS, MAX_USER_GROUPS, UserGroup, UserGroups, resolve_group_text,
+};
 pub use webinar::{
     CallAttendee, CallAttendeePage, CallQuestion, CallQuestionState, CallRole, CallSignal,
     CallSignals, WebinarStart,

@@ -22,6 +22,22 @@ people-empty = Revisa l'ortografia o desactiva un filtre.
 people-none-title = Encara no hi ha persones
 people-none = Les persones apareixen aquí a mesura que l'espai de treball les carrega.
 people-partial = Mostra les persones que Parla ha carregat. Un espai de treball molt gran en pot tenir més.
+people-view-group = Mostra el grup { $name }
+people-groups-title = Grups
+people-group-members =
+    { $count ->
+        [one] { $count } membre
+       *[other] { $count } membres
+    }
+group-panel-title = Grup
+group-panel-close = Tanca el grup
+group-panel-loading = Carregant els membres
+group-panel-error-title = No s'han pogut carregar els membres
+group-panel-error-hint = Torna-ho a provar d'aquí a un moment.
+group-panel-gone-title = Aquest grup ja no existeix
+group-panel-gone-hint = Potser s'ha eliminat.
+group-panel-empty = Encara no hi ha membres.
+group-panel-member = Obre el perfil de { $name }
 
 ## Primer inici (benvinguda, selector de proveïdor, primera sincronització) i la visita guiada
 

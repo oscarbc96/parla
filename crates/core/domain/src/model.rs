@@ -314,6 +314,20 @@ pub enum ProviderEvent {
     /// message carrying it and keeps the rest of the message.
     FileChanged(FileRef),
     CustomEmojiChanged,
+    /// A user group was created or updated (`is_member` as the provider says).
+    UserGroupChanged(crate::user_groups::UserGroup),
+    /// A user group's name, handle, description or count changed, where the
+    /// provider cannot say whether the signed-in user is in it: the held
+    /// `is_member` is kept (false for a group not held yet).
+    UserGroupDetailsChanged(crate::user_groups::UserGroup),
+    /// A user group was deleted.
+    UserGroupRemoved(Arc<str>),
+    /// People joined or left a user group.
+    UserGroupMembersChanged {
+        id: Arc<str>,
+        added: Vec<UserId>,
+        removed: Vec<UserId>,
+    },
     DndChanged {
         user: UserId,
         status: DndStatus,
@@ -482,4 +496,8 @@ pub enum PersistOp {
     LocalReminderRemove(crate::reminder::ReminderId),
     /// Replaces the workspace's user groups (already bounded).
     UserGroups(Vec<crate::user_groups::UserGroup>),
+    /// Adds or replaces one user group (a live change; the set stays bounded).
+    UserGroupUpsert(crate::user_groups::UserGroup),
+    /// Removes one user group by id.
+    UserGroupRemove(Arc<str>),
 }

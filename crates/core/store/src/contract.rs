@@ -68,6 +68,7 @@ macro_rules! contract_cases {
         wipe_clears_local_schedules_and_recent_emoji,
         local_reminders_round_trip_and_wipe,
         user_groups_replace_whole_set_per_workspace_and_wipe,
+        user_group_upsert_and_remove_change_one_group,
         conversation_files_newest_first,
         conversation_files_pages_are_bounded,
         conversation_files_ties_never_skip,
@@ -1387,6 +1388,7 @@ pub async fn user_groups_replace_whole_set_per_workspace_and_wipe(s: &dyn Store)
         name: format!("{handle} team").into(),
         member_count: n,
         is_member: mine,
+        description: format!("about {handle}").into(),
     };
     let (a, b) = (ws("a"), ws("b"));
     s.apply(
@@ -1414,6 +1416,64 @@ pub async fn user_groups_replace_whole_set_per_workspace_and_wipe(s: &dyn Store)
     s.wipe(&a).await.unwrap();
     assert!(s.user_groups(&a).await.unwrap().is_empty());
     assert_eq!(s.user_groups(&b).await.unwrap().len(), 1);
+}
+
+pub async fn user_group_upsert_and_remove_change_one_group(s: &dyn Store) {
+    let g = |id: &str, handle: &str, n: u32, desc: &str| domain::UserGroup {
+        id: id.into(),
+        handle: handle.into(),
+        name: format!("{handle} team").into(),
+        member_count: n,
+        is_member: false,
+        description: desc.into(),
+    };
+    let (a, b) = (ws("a"), ws("b"));
+    s.apply(&a, PersistOp::UserGroups(vec![g("S1", "eng", 3, "")]))
+        .await
+        .unwrap();
+    s.apply(&b, PersistOp::UserGroups(vec![g("S9", "ops", 1, "")]))
+        .await
+        .unwrap();
+    // A new group is added, in handle order.
+    s.apply(
+        &a,
+        PersistOp::UserGroupUpsert(g("S2", "design", 5, "pixels")),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        s.user_groups(&a).await.unwrap(),
+        vec![g("S2", "design", 5, "pixels"), g("S1", "eng", 3, "")]
+    );
+    // An update replaces the group, even when its handle changed.
+    s.apply(
+        &a,
+        PersistOp::UserGroupUpsert(g("S1", "zeta", 4, "renamed")),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        s.user_groups(&a).await.unwrap(),
+        vec![
+            g("S2", "design", 5, "pixels"),
+            g("S1", "zeta", 4, "renamed")
+        ]
+    );
+    s.apply(&a, PersistOp::UserGroupRemove("S2".into()))
+        .await
+        .unwrap();
+    s.apply(&a, PersistOp::UserGroupRemove("nope".into()))
+        .await
+        .unwrap();
+    assert_eq!(
+        s.user_groups(&a).await.unwrap(),
+        vec![g("S1", "zeta", 4, "renamed")]
+    );
+    assert_eq!(
+        s.user_groups(&b).await.unwrap().len(),
+        1,
+        "other workspace untouched"
+    );
 }
 
 fn shared(id: &str, name: &str, tombstone: bool) -> FileRef {

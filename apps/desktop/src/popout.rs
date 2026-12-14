@@ -321,6 +321,7 @@ impl PopoutView {
         let session = self.session.clone();
         let star_session = session.clone();
         let user_session = session.clone();
+        let group_session = session.clone();
         let view = cx.entity().downgrade();
         let notify: components::NotifyMenuFn = std::rc::Rc::new(move |id, at, window, cx| {
             view.update(cx, |this, cx| this.press_bell(id.clone(), at, window, cx))
@@ -370,6 +371,11 @@ impl PopoutView {
             user: Some(std::rc::Rc::new(move |user, _, cx| {
                 user_session.update(cx, |s, cx| {
                     components::TimelineSource::open_profile(s, user, cx)
+                })
+            })),
+            group: Some(std::rc::Rc::new(move |id, _, cx| {
+                group_session.update(cx, |s, cx| {
+                    components::TimelineSource::open_user_group(s, id, cx)
                 })
             })),
             bookmarks,

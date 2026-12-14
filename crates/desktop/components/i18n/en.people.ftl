@@ -22,6 +22,22 @@ people-empty = Check the spelling, or turn a filter off.
 people-none-title = No people yet
 people-none = People appear here as the workspace loads them.
 people-partial = Lists the people Parla has loaded. A very large workspace can have more.
+people-view-group = View group { $name }
+people-groups-title = Groups
+people-group-members =
+    { $count ->
+        [one] { $count } member
+       *[other] { $count } members
+    }
+group-panel-title = Group
+group-panel-close = Close group
+group-panel-loading = Loading members
+group-panel-error-title = Couldn't load the members
+group-panel-error-hint = Try again in a moment.
+group-panel-gone-title = This group no longer exists
+group-panel-gone-hint = It may have been removed.
+group-panel-empty = No members yet.
+group-panel-member = Open profile of { $name }
 
 ## First run (Welcome, provider picker, first sync) and the tour
 

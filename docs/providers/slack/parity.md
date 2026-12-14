@@ -188,7 +188,7 @@ means `crates/core/domain/src`. Tickets live in the owner's local tracker
 | View a profile (local time, pronouns, custom fields) | supported, read-only | `components/profile_panel.rs` | PAR-024, PAR-049 |
 | Edit own profile fields | missing (`users.profile.set` used for status only) | | PAR-094 |
 | Upload a profile photo | missing | | PAR-094 |
-| User groups | partial: `@` completion and mention chips only; no group list or members | `domain/user_groups.rs` | PAR-095 |
+| User groups | supported: browse via the group panel and People search, live updates; management stays in Slack | `domain/user_groups.rs`, `provider/provider.rs` (`usergroups.users.list`) | |
 
 ## Calls and huddles
 

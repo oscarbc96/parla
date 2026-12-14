@@ -515,6 +515,7 @@ struct Inner {
     counts: Option<Vec<ConversationCounts>>,
     emoji: Vec<CustomEmoji>,
     user_groups: Vec<crate::UserGroup>,
+    user_group_members: HashMap<String, Vec<UserId>>,
     files: HashMap<RemoteUrl, Vec<u8>>,
     message_hits: Vec<MessageHit>,
     file_hits: Vec<FileHit>,
@@ -827,6 +828,13 @@ impl FakeProvider {
     /// Adds a user group to `user_groups()`'s answer.
     pub fn add_user_group(&self, g: crate::UserGroup) {
         self.lock().user_groups.push(g);
+    }
+
+    /// Sets the members `user_group_members(id)` answers.
+    pub fn add_user_group_members(&self, id: &str, members: Vec<UserId>) {
+        self.lock()
+            .user_group_members
+            .insert(id.to_string(), members);
     }
 
     /// Serve `bytes` for `url` from `fetch` and `download`.
@@ -1422,6 +1430,13 @@ impl ChatProvider for FakeProvider {
 
     fn user_groups(&self) -> BoxFuture<'_, Result<Vec<crate::UserGroup>, ProviderError>> {
         Box::pin(ready(Ok(self.lock().user_groups.clone())))
+    }
+
+    fn user_group_members(&self, id: &str) -> BoxFuture<'_, Result<Vec<UserId>, ProviderError>> {
+        let r = self.lock().user_group_members.get(id).cloned();
+        Box::pin(ready(
+            r.ok_or_else(|| ProviderError::Other("no such group".into())),
+        ))
     }
 
     fn fetch(

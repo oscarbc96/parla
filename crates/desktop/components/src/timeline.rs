@@ -310,6 +310,8 @@ pub trait TimelineSource {
     fn open_direct(&mut self, _user: UserId, _cx: &mut App) {}
     /// Shows the profile of `user` (an author or a mention was clicked).
     fn open_profile(&mut self, _user: UserId, _cx: &mut App) {}
+    /// Shows the user group `id` (a group mention was clicked).
+    fn open_user_group(&mut self, _id: Arc<str>, _cx: &mut App) {}
     /// Downloads `file` through the provider (host-checked) into the downloads folder.
     fn download(&mut self, _file: &FileRef, _cx: &mut App) {}
     /// Opens the media viewer on `gallery` (an image or PDF was clicked). A
@@ -696,7 +698,12 @@ pub struct Timeline<S: TimelineSource + 'static> {
     open_url: Option<OpenUrl>,
     /// The rows' open conversation, open user and join live call callbacks: the
     /// same for every row, so built once instead of on each row's redraw.
-    row_fns: Option<(OpenConversation, OpenUser, OpenConversation)>,
+    row_fns: Option<(
+        OpenConversation,
+        OpenUser,
+        OpenConversation,
+        crate::rich_text::OpenGroup,
+    )>,
     /// Row density, refreshed from the settings global (never read per row).
     density: settings::Density,
     /// `messages.show_avatars`, refreshed from the settings global.
@@ -3148,7 +3155,8 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             )
         };
         let for_author = session_entity.clone();
-        let (open_c, open_u, join) = self
+        let for_group = session_entity.clone();
+        let (open_c, open_u, join, open_g) = self
             .row_fns
             .get_or_insert_with(|| {
                 let for_live_call = session_entity.clone();
@@ -3162,11 +3170,13 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                     Rc::new(move |c, _, cx| {
                         for_live_call.update(cx, |s, cx| s.join_live_call(c, cx))
                     }),
+                    Rc::new(move |g, _, cx| for_group.update(cx, |s, cx| s.open_user_group(g, cx))),
                 )
             })
             .clone();
         rcx.on_open_conversation = Some(open_c);
         rcx.on_open_user = Some(open_u);
+        rcx.on_open_group = Some(open_g);
         rcx.on_join_live_call = Some(join);
         let author_id = m.author.clone();
         let avatar = author_member.and_then(|mem| {

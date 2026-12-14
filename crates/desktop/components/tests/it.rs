@@ -47,6 +47,7 @@ mod gif_folder;
 mod gif_picker;
 mod glyph_guard;
 mod group_mentions;
+mod group_panel;
 mod icon;
 mod keycap;
 mod live_calls_ui;

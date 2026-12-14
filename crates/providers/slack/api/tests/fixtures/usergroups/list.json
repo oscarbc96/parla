@@ -6,6 +6,7 @@
       "team_id": "T0000001",
       "is_usergroup": true,
       "name": "Engineering",
+      "description": "Builds the product",
       "handle": "eng",
       "is_external": false,
       "date_delete": 0,

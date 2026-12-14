@@ -675,22 +675,26 @@ fn apply_op(c: &Connection, codec: &Codec, op: PersistOp) -> Result<(), StoreErr
         PersistOp::LocalReminderRemove(id) => crate::reminders::remove_reminder(c, &id)?,
         PersistOp::UserGroups(all) => {
             c.execute("DELETE FROM user_groups", []).map_err(db)?;
-            let mut st = c
-                .prepare_cached(
-                    "INSERT OR REPLACE INTO user_groups \
-                     (id, handle, name, member_count, is_member) VALUES (?1,?2,?3,?4,?5)",
+            for g in all.iter().take(domain::MAX_USER_GROUPS) {
+                put_user_group(c, g)?;
+            }
+        }
+        PersistOp::UserGroupUpsert(g) => {
+            let known: i64 = c
+                .query_row(
+                    "SELECT COUNT(*) FROM user_groups WHERE id != ?1",
+                    [&*g.id],
+                    |r| r.get(0),
                 )
                 .map_err(db)?;
-            for g in all.iter().take(domain::MAX_USER_GROUPS) {
-                st.execute(params![
-                    &*g.id,
-                    &*g.handle,
-                    &*g.name,
-                    g.member_count,
-                    g.is_member
-                ])
-                .map_err(db)?;
+            // The bound holds for single changes too: a new group past it is dropped.
+            if (known as usize) < domain::MAX_USER_GROUPS {
+                put_user_group(c, &g)?;
             }
+        }
+        PersistOp::UserGroupRemove(id) => {
+            c.execute("DELETE FROM user_groups WHERE id = ?1", [&*id])
+                .map_err(db)?;
         }
         PersistOp::FileDeleted(file) => {
             // `message_files` lists the messages holding the file by primary key, so
@@ -1228,7 +1232,7 @@ impl Store for SqliteStore {
         self.read(ws, |c, _| {
             let mut st = c
                 .prepare_cached(
-                    "SELECT id, handle, name, member_count, is_member FROM user_groups \
+                    "SELECT id, handle, name, member_count, is_member, description FROM user_groups \
                      ORDER BY handle, id LIMIT ?1",
                 )
                 .map_err(db)?;
@@ -1240,6 +1244,7 @@ impl Store for SqliteStore {
                         name: r.get::<_, String>(2)?.into(),
                         member_count: r.get(3)?,
                         is_member: r.get(4)?,
+                        description: r.get::<_, String>(5)?.into(),
                     })
                 })
                 .map_err(db)?;
@@ -1279,4 +1284,22 @@ impl Store for SqliteStore {
             .map_err(db)
         })
     }
+}
+
+fn put_user_group(c: &rusqlite::Connection, g: &domain::UserGroup) -> Result<(), StoreError> {
+    c.prepare_cached(
+        "INSERT OR REPLACE INTO user_groups \
+         (id, handle, name, member_count, is_member, description) VALUES (?1,?2,?3,?4,?5,?6)",
+    )
+    .map_err(db)?
+    .execute(params![
+        &*g.id,
+        &*g.handle,
+        &*g.name,
+        g.member_count,
+        g.is_member,
+        &*g.description
+    ])
+    .map_err(db)?;
+    Ok(())
 }
