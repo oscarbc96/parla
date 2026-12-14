@@ -28,6 +28,8 @@ pub struct Capabilities {
     /// Guest links can be made for a call (`ChatProvider::call_guest_link`).
     pub call_guests: bool,
     pub custom_emoji: bool,
+    /// Canvas documents can be read (`ChatProvider::canvas` and
+    /// `ChatProvider::conversation_canvas`).
     pub canvases: bool,
     pub lists: bool,
     pub workflows: bool,

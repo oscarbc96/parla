@@ -89,3 +89,4 @@ sign-in-aside-keeps-list = Tu lista de espacios de trabajo
 sign-in-aside-keeps-password = Tu contraseña, nunca
 sign-in-aside-info = La contraseña se queda dentro de esta página. Las credenciales van directamente al llavero de tu sistema, nunca a un servidor nuestro.
 sign-in-aside-manual = Entrar manualmente
+file-canvas = Canvas

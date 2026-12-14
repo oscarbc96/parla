@@ -14,6 +14,7 @@ pub mod call_manager;
 pub mod call_mini_window;
 pub mod call_video;
 pub mod call_window;
+pub mod canvas_viewer;
 pub mod catch_up;
 pub mod catch_up_all;
 pub mod clip_recorder;

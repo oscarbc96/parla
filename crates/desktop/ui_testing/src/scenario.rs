@@ -479,6 +479,11 @@ pub struct Scenario {
     pub group: Option<GroupStage>,
     /// The open conversation shows its Files tab instead of the messages.
     pub files_tab: bool,
+    /// The open conversation has this canvas and shows its Canvas tab instead
+    /// of the messages (`canvas_tab`), or only offers the tab (`canvas`).
+    pub canvas: Option<domain::Canvas>,
+    /// Show the Canvas tab's body (needs `canvas`).
+    pub canvas_tab: bool,
     /// Cards the plugin renders under messages in the open conversation.
     pub plugin_previews: Vec<PluginPreview>,
     /// A plugin view open beside the timeline.
@@ -665,6 +670,8 @@ fn scenario(name: &'static str, provider: FakeProvider) -> Scenario {
         people: None,
         group: None,
         files_tab: false,
+        canvas: None,
+        canvas_tab: false,
         plugin_previews: Vec::new(),
         plugin_panel: None,
         spinner_shown: false,
@@ -5454,6 +5461,30 @@ fn files_tab(name: &'static str, with_files: bool) -> Scenario {
     s
 }
 
+/// `#general`'s Canvas tab: the channel's canvas (`sample_canvas`) read-only,
+/// in place of the messages.
+fn canvas_tab(name: &'static str) -> Scenario {
+    let mut s = general(
+        name,
+        vec![from(
+            "C1",
+            &at(T0, 1),
+            "u2",
+            "The handbook is pinned as a canvas.",
+        )],
+    );
+    let canvas = domain::test_support::sample_canvas("F9");
+    s.provider.add_canvas(Some(&cid("C1")), canvas.clone());
+    s.canvas = Some(canvas);
+    s.canvas_tab = true;
+    s.chrome = Some(Chrome {
+        me: false,
+        icon: None,
+        rail: None,
+    });
+    s
+}
+
 /// Rust source of `lines` lines, for the snippet scenarios.
 fn rust_source(lines: usize) -> String {
     let head = [
@@ -6686,6 +6717,7 @@ pub fn all() -> Vec<Scenario> {
         files("files", Vec::new()),
         files_tab("files_tab", true),
         files_tab("files_tab_empty", false),
+        canvas_tab("canvas_tab"),
         files(
             "files_upload_progress",
             vec![("design-review.mov".into(), UploadState::Progress(0.4))],

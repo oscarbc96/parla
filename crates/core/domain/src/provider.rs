@@ -9,6 +9,7 @@ use url::Url;
 
 use crate::accounts::AccountInfo;
 use crate::call_surface::{CallMedia, CallMediaAnswer, CallSurface, NativeCallJoin, RelayCallJoin};
+use crate::canvas::Canvas;
 use crate::caps::Capabilities;
 use crate::compose::{ContentEncoder, PlainEncoder};
 use crate::content::{ContentParser, ExtCodec};
@@ -834,6 +835,19 @@ pub trait ChatProvider: Send + Sync + 'static {
         _c: &ConversationId,
         _call: &str,
     ) -> BoxFuture<'_, Result<String, ProviderError>> {
+        unsupported()
+    }
+    /// Reads the canvas document `file` (its title, body and web link).
+    /// Needs `Capabilities::canvases`.
+    fn canvas(&self, _file: &FileId) -> BoxFuture<'_, Result<Canvas, ProviderError>> {
+        unsupported()
+    }
+    /// The file id of the canvas pinned to conversation `c`, `None` when it
+    /// has none. Needs `Capabilities::canvases`.
+    fn conversation_canvas(
+        &self,
+        _c: &ConversationId,
+    ) -> BoxFuture<'_, Result<Option<FileId>, ProviderError>> {
         unsupported()
     }
     /// Tells the provider we left the live call for `c` (default: nothing to do).

@@ -34,6 +34,80 @@ use crate::{
 
 // ---- builders ----------------------------------------------------------
 
+/// A canvas with every block the reader shows: heading, a paragraph with
+/// bold, link and mention, bullet and ordered lists, two checklist items
+/// (the second checked), a quote, code and a divider.
+pub fn sample_canvas(id: &str) -> crate::Canvas {
+    use crate::{Block, Inline, ListStyle, RichText, Style};
+    let t = |s: &str| Inline::Text {
+        text: s.into(),
+        style: Style::default(),
+    };
+    let bold = |s: &str| Inline::Text {
+        text: s.into(),
+        style: Style {
+            bold: true,
+            ..Style::default()
+        },
+    };
+    let check = |label: &str, checked: bool| Block::List {
+        style: ListStyle::Check { checked },
+        indent: 0,
+        items: vec![vec![t(label)]],
+    };
+    let blocks = vec![
+        Block::Heading(vec![t("Getting started")]),
+        Block::Paragraph(vec![
+            t("Read the "),
+            bold("rules"),
+            t(" at "),
+            Inline::Link {
+                url: "https://example.test/rules".into(),
+                label: Some("the wiki".into()),
+                style: Style::default(),
+            },
+            t(", ask "),
+            Inline::User {
+                id: UserId("U1".into()),
+                label: Some("ana".into()),
+            },
+            t(" in "),
+            Inline::Conversation {
+                id: ConversationId("C1".into()),
+                label: Some("general".into()),
+            },
+            t("."),
+        ]),
+        Block::List {
+            style: ListStyle::Bullet,
+            indent: 0,
+            items: vec![vec![t("First point")], vec![t("Second point")]],
+        },
+        Block::List {
+            style: ListStyle::Ordered { start: 1 },
+            indent: 0,
+            items: vec![vec![t("Step one")], vec![t("Step two")]],
+        },
+        check("Write the draft", false),
+        check("Review the draft", true),
+        Block::Quote(vec![Block::Paragraph(vec![t("Ship small, ship often.")])]),
+        Block::Code {
+            lang: None,
+            text: "cargo build".into(),
+        },
+        Block::Divider,
+        Block::Paragraph(vec![t("The end.")]),
+    ];
+    crate::Canvas {
+        id: crate::FileId(id.into()),
+        title: "Team handbook".into(),
+        body: RichText {
+            blocks: blocks.into(),
+        },
+        web_url: Some(format!("https://example.test/docs/{id}").into()),
+    }
+}
+
 pub fn cid(s: &str) -> ConversationId {
     ConversationId(Arc::from(s))
 }
@@ -543,6 +617,8 @@ struct Inner {
     emoji: Vec<CustomEmoji>,
     user_groups: Vec<crate::UserGroup>,
     user_group_members: HashMap<String, Vec<UserId>>,
+    canvases: HashMap<crate::FileId, crate::Canvas>,
+    conversation_canvases: HashMap<ConversationId, crate::FileId>,
     files: HashMap<RemoteUrl, Vec<u8>>,
     message_hits: Vec<MessageHit>,
     file_hits: Vec<FileHit>,
@@ -855,6 +931,22 @@ impl FakeProvider {
 
     pub fn add_custom_emoji(&self, e: CustomEmoji) {
         self.lock().emoji.push(e);
+    }
+
+    /// Seeds `canvas` and pins it to `conversation` (`conversation_canvas`
+    /// answers its id, `canvas` its body).
+    pub fn with_canvas(self, conversation: &ConversationId, canvas: crate::Canvas) -> Self {
+        self.add_canvas(Some(conversation), canvas);
+        self
+    }
+
+    /// Seeds `canvas`, pinned to `conversation` when given.
+    pub fn add_canvas(&self, conversation: Option<&ConversationId>, canvas: crate::Canvas) {
+        let mut g = self.lock();
+        if let Some(c) = conversation {
+            g.conversation_canvases.insert(c.clone(), canvas.id.clone());
+        }
+        g.canvases.insert(canvas.id.clone(), canvas);
     }
 
     /// Adds a user group to `user_groups()`'s answer.
@@ -1458,6 +1550,23 @@ impl ChatProvider for FakeProvider {
             None => Ok(g.emoji.clone()),
         };
         Self::answer(&mut g, Op::CustomEmoji, r)
+    }
+
+    fn canvas(&self, file: &crate::FileId) -> BoxFuture<'_, Result<crate::Canvas, ProviderError>> {
+        let r = self
+            .lock()
+            .canvases
+            .get(file)
+            .cloned()
+            .ok_or_else(|| ProviderError::Other("canvas not found".into()));
+        Box::pin(ready(r))
+    }
+
+    fn conversation_canvas(
+        &self,
+        c: &ConversationId,
+    ) -> BoxFuture<'_, Result<Option<crate::FileId>, ProviderError>> {
+        Box::pin(ready(Ok(self.lock().conversation_canvases.get(c).cloned())))
     }
 
     fn user_groups(&self) -> BoxFuture<'_, Result<Vec<crate::UserGroup>, ProviderError>> {

@@ -5071,6 +5071,11 @@ impl TimelineSource for WorkspaceSession {
         cx.defer(move |cx| crate::code_viewer::open(gallery, host, cx));
     }
 
+    fn open_canvas(&mut self, file: &domain::FileRef, cx: &mut App) {
+        let (this, id) = (self.this.clone(), file.id.clone());
+        cx.defer(move |cx| crate::canvas_viewer::open(this, id, cx));
+    }
+
     fn stage(
         &mut self,
         c: ConversationId,

@@ -4,6 +4,7 @@
 //! its own `[[test]]` entry in Cargo.toml).
 
 mod boot;
+mod canvas;
 mod channel_admin;
 mod client;
 mod collections;

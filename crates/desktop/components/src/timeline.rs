@@ -334,6 +334,11 @@ pub trait TimelineSource {
             self.download(&file, cx);
         }
     }
+    /// Opens canvas file `file` in the read-only canvas viewer. A source
+    /// without one downloads the file instead.
+    fn open_canvas(&mut self, file: &domain::FileRef, cx: &mut App) {
+        self.download(file, cx);
+    }
     /// Opens the media viewer on the clip of `gallery`, playing on from
     /// `clip` (Open in viewer on a video clip), full screen when asked, then
     /// calls `done` with whether the viewer opened (`Err` gives the clip
@@ -1567,6 +1572,8 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             cx.notify();
         } else if let Some(g) = self.gallery(&f, &msg, cx) {
             self.session.update(cx, |s, cx| s.open_media(g, cx));
+        } else if f.kind == domain::FileKind::Canvas && !f.tombstone {
+            self.session.update(cx, |s, cx| s.open_canvas(&f, cx));
         } else if crate::code_viewer::is_code(&f) {
             self.open_code(f, msg, cx);
         } else if !f.tombstone {

@@ -32,6 +32,69 @@ pub struct Conversation {
     /// `member_count` in `search.modules.channels` items.
     #[serde(alias = "member_count")]
     pub num_members: Option<u32>,
+    /// `conversations.info` only: the channel's tabs and meeting notes. An
+    /// odd shape reads as absent rather than failing the whole conversation.
+    #[serde(deserialize_with = "lenient")]
+    pub properties: Option<Properties>,
+}
+
+impl Conversation {
+    /// File id of the channel canvas: the first `canvas` tab that names a
+    /// file, else the meeting notes.
+    pub fn canvas_file_id(&self) -> Option<String> {
+        let p = self.properties.as_ref()?;
+        p.tabs
+            .iter()
+            .filter(|t| t.kind == "canvas")
+            .find_map(|t| t.data.as_ref()?.file_id.clone())
+            .or_else(|| p.meeting_notes.as_ref()?.file_id.clone())
+            .filter(|f| !f.is_empty())
+    }
+}
+
+/// `channel.properties`.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct Properties {
+    #[serde(deserialize_with = "lenient_vec")]
+    pub tabs: Vec<Tab>,
+    pub meeting_notes: Option<TabData>,
+}
+
+/// One channel tab (`canvas`, `list`, `bookmarks`, `folder`, ...).
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct Tab {
+    pub id: String,
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub label: Option<String>,
+    pub data: Option<TabData>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct TabData {
+    pub file_id: Option<String>,
+    pub shared_ts: Option<String>,
+}
+
+fn lenient<'de, D, T>(d: D) -> Result<Option<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: serde::de::DeserializeOwned,
+{
+    let v = serde_json::Value::deserialize(d)?;
+    Ok(serde_json::from_value(v).ok())
+}
+
+fn lenient_vec<'de, D, T>(d: D) -> Result<Vec<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: serde::de::DeserializeOwned,
+{
+    let v = serde_json::Value::deserialize(d)?;
+    Ok(serde_json::from_value(v).unwrap_or_default())
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]

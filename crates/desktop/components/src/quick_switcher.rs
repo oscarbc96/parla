@@ -184,6 +184,7 @@ fn file_kind_label(file: &FileRef, l: &Localizer) -> String {
         FileKind::Audio => t!(l, "switcher-file-audio"),
         FileKind::Pdf => t!(l, "switcher-file-pdf"),
         FileKind::Snippet => t!(l, "switcher-file-snippet"),
+        FileKind::Canvas => t!(l, "switcher-file-canvas"),
         FileKind::Other => {
             let ext = std::path::Path::new(file.name.as_ref())
                 .extension()
