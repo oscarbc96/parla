@@ -728,8 +728,7 @@ impl<S: PeopleSource + 'static> PeopleDirectory<S> {
                 let name_el = div()
                     .id(("people-profile", n))
                     .debug_selector(move || format!("people-profile-{n}"))
-                    .w_full()
-                    .mt(SPACE_1)
+                    .min_w_0()
                     .overflow_hidden()
                     .whitespace_nowrap()
                     .text_ellipsis()
@@ -748,6 +747,29 @@ impl<S: PeopleSource + 'static> PeopleDirectory<S> {
                 let name_el = crate::controls::on_activate_app(name_el, move |_, cx| {
                     this.update(cx, |v, cx| v.view_profile(n, cx)).ok();
                 });
+                // The status emoji sits right after the name; the name still
+                // cuts with an ellipsis before it.
+                let mark = crate::status_mark::StatusMark::of_user(
+                    self.session.read(cx).people_state(),
+                    &e.id,
+                )
+                .filter(|m| m.visible(crate::now_secs(cx)));
+                let name_line = div()
+                    .w_full()
+                    .mt(SPACE_1)
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .gap(themes::metrics::SPACE_2)
+                    .child(name_el)
+                    .children(mark.map(|m| {
+                        crate::status_mark::status_mark_element(
+                            ("people-status", n),
+                            move || format!("people-status-{n}"),
+                            &m,
+                            colors.text,
+                        )
+                    }));
                 let card = div()
                     .id(("people-card", n))
                     .debug_selector(move || format!("people-card-{n}"))
@@ -776,7 +798,7 @@ impl<S: PeopleSource + 'static> PeopleDirectory<S> {
                         ("people-dot", colors.surface_background),
                         e.avatar.as_ref(),
                     ))
-                    .child(name_el)
+                    .child(name_line)
                     .child(sub(title))
                     .child(sub(time))
                     .child(

@@ -178,7 +178,7 @@ means `crates/core/domain/src`. Tickets live in the owner's local tracker
 | Presence of others | supported (`presence_sub`, `presence_change`) | `realtime/event.rs` | |
 | Set yourself away or active | supported (`users.setPresence`, `/away`, `/active`) | `components/profile_panel.rs` | |
 | Custom status with emoji and expiry, clear status | supported (`users.profile.set`); presets are Parla's, not the workspace's | `components/status_dialog.rs` | |
-| Status shown next to names | partial: header, message author and profile; not on sidebar DM rows or People cards | `components/header.rs`, `components/message_row.rs` | PAR-079 |
+| Status shown next to names | supported: header, message author, profile, sidebar DM rows, People cards and `@` mention suggestions (emoji with the text on hover) | `components/header.rs`, `components/message_row.rs`, `components/sidebar.rs`, `components/people_directory.rs`, `components/composer.rs` | PAR-079 |
 | Pause notifications from the status dialog | supported | `components/status_dialog.rs` | |
 
 ## Profiles

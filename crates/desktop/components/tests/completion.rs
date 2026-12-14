@@ -15,6 +15,8 @@ struct Src {
     caps: Capabilities,
     recent: Vec<EmojiRef>,
     used: Used,
+    /// The member behind `U1`, with a status.
+    ana: domain::Member,
 }
 
 fn emoji(code: &str, glyph: Option<&str>) -> EmojiRef {
@@ -31,6 +33,9 @@ impl ComposerSource for Src {
     }
     fn self_user(&self) -> Option<&UserId> {
         Some(&self.me)
+    }
+    fn completion_member(&self, id: &UserId) -> Option<&domain::Member> {
+        (id.0.as_ref() == "U1").then_some(&self.ana)
     }
     fn capabilities(&self) -> &Capabilities {
         &self.caps
@@ -139,6 +144,15 @@ fn setup(
         caps: Capabilities::default(),
         recent,
         used: u,
+        ana: {
+            let mut m = domain::test_support::member("U1", "Ana Lopez");
+            m.status = Some(domain::Status {
+                emoji: Some(emoji("headphones", Some("🎧"))),
+                text: "Focus".into(),
+                expires: None,
+            });
+            m
+        },
     });
     let (view, vcx) = cx.add_window_view(move |_w, cx| Composer::new(src, cid("C1"), cx));
     let events: Events = Rc::default();
@@ -568,4 +582,13 @@ mod data {
         assert_eq!(standard[0].label.as_ref(), "\u{1f389}");
         assert!(standard[0].image.is_none());
     }
+}
+
+#[gpui::test]
+fn a_person_row_shows_the_status_glyph_and_a_group_does_not(cx: &mut TestAppContext) {
+    let (_v, _, _, vcx) = setup(cx, vec![]);
+    vcx.simulate_input("@an");
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("completion-status-0").is_some(), "Ana");
+    assert!(vcx.debug_bounds("completion-status-1").is_none(), "Anselm");
 }

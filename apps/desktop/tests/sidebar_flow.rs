@@ -330,6 +330,50 @@ async fn group_dm_label_follows_members_arriving_later(cx: &mut TestAppContext) 
     assert_eq!(group_label(cx), "Amy A, bob");
 }
 
+/// A peer's status shows on their direct message row: a member update that
+/// changes only the status (same name) must rebuild the cached rows.
+#[gpui::test]
+async fn dm_row_follows_a_status_change_of_the_peer(cx: &mut TestAppContext) {
+    let _dir = init(cx);
+    let p = provider();
+    let mut dm = conv("D1", "");
+    dm.kind = domain::ConversationKind::Direct;
+    dm.peer = Some(uid("u2"));
+    p.add_conversation(dm);
+    p.add_member(member("u2", "Amy"));
+    let mut registry = ProviderRegistry::new();
+    registry.add(FakeFactory::default().with_provider(p.clone()));
+    let (view, cx) = cx.add_window_view(|window, cx| RootView::new(&registry, store(), window, cx));
+    cx.run_until_parked();
+    let session = view.read_with(cx, |v, _| v.session().unwrap().clone());
+    let glyph = |cx: &mut gpui::VisualTestContext| {
+        session
+            .read_with(cx, SidebarSource::rows)
+            .into_iter()
+            .find_map(|r| match r {
+                SidebarRow::Conversation { id, status, .. } if id.0.as_ref() == "D1" => {
+                    Some(status.map(|s| s.glyph.to_string()))
+                }
+                _ => None,
+            })
+            .expect("the DM row")
+    };
+    assert_eq!(glyph(cx), None);
+    let mut amy = member("u2", "Amy");
+    amy.status = Some(domain::Status {
+        emoji: Some(domain::EmojiRef {
+            shortcode: "headphones".into(),
+            unicode: Some("🎧".into()),
+            skin_tone: None,
+        }),
+        text: Arc::from("Focus"),
+        expires: None,
+    });
+    p.push_event(domain::ProviderEvent::MemberUpdated(amy));
+    cx.run_until_parked();
+    assert_eq!(glyph(cx).as_deref(), Some("🎧"));
+}
+
 /// The "still connecting" strip must go once bootstrap answered, on a fresh
 /// start and on a start that painted the cache first.
 #[gpui::test]

@@ -1633,13 +1633,15 @@ impl WorkspaceSession {
         self.member_patched = true;
         let is_self = self.state.self_user.as_ref() == Some(&m.id);
         let old = self.state.members.get(&m.id);
+        // A peer's status shows on a direct message row whatever the label.
+        let status_changed = old.is_some_and(|o| o.status != m.status);
         let mut cache = self.sidebar_cache.borrow_mut();
         let changed = match cache.index.as_mut() {
             Some(index) => Arc::make_mut(index).update(old, m, is_self),
             // No index yet: nothing cached to patch.
             None => false,
         };
-        if changed {
+        if changed || status_changed {
             cache.rows = None;
         }
     }
@@ -1657,6 +1659,7 @@ impl WorkspaceSession {
             | Changed::Lean
             | Changed::NotifyPrefs
             | Changed::Presence
+            | Changed::Profile(_)
             | Changed::LiveCalls => cache.rows = None,
             _ => {}
         }

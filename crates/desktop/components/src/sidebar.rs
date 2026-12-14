@@ -210,6 +210,9 @@ pub enum SidebarRow {
         members: u32,
         /// A live call is live here: the number of people in it.
         live_call: Option<u32>,
+        /// A direct message's peer's status mark (their custom status emoji),
+        /// before expiry is checked at render.
+        status: Option<crate::status_mark::StatusMark>,
     },
     /// Ends the "Direct messages" section when it holds more than
     /// [`DIRECT_MESSAGES_SHOWN`]: expands the rest, or collapses it again.
@@ -521,6 +524,12 @@ fn row(
             .live_calls
             .get(&c.id)
             .map(|h| u32::try_from(h.participants.len()).unwrap_or(u32::MAX)),
+        status: match (&c.kind, &c.peer) {
+            (ConversationKind::Direct, Some(p)) => {
+                crate::status_mark::StatusMark::of_user(state, p)
+            }
+            _ => None,
+        },
     }
 }
 
@@ -942,6 +951,8 @@ pub struct Sidebar<S: SidebarSource + 'static> {
     /// Set until the list has had rows, so the first fill scrolls to the top
     /// (or to the selected conversation).
     placed: bool,
+    /// The earliest peer status expiry and the timer that repaints at it.
+    status_wake: Option<(i64, gpui::Task<()>)>,
 }
 
 /// The popover's options as the app-wide settings hold them: show Unreads, sort.
@@ -1015,12 +1026,14 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
     pub fn new(session: Entity<S>, cx: &mut Context<Self>) -> Self {
         cx.observe(&session, |this, _, cx| {
             if this.refresh(cx) {
+                this.arm_status_wake(cx);
                 cx.notify();
             }
         })
         .detach();
         cx.observe_global::<SettingsStore>(|this, cx| {
             if this.refresh(cx) {
+                this.arm_status_wake(cx);
                 cx.notify();
             }
         })
@@ -1028,6 +1041,7 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
         // A language switch rebuilds the section headers.
         cx.observe_global::<i18n::gpui::I18n>(|this, cx| {
             if this.refresh(cx) {
+                this.arm_status_wake(cx);
                 cx.notify();
             }
         })
@@ -1088,11 +1102,58 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
             first_rendered: 0,
             renders: 0,
             placed: false,
+            status_wake: None,
         };
         this.rebuild_texts();
         this.sync_sections(cx);
         this.place();
+        this.arm_status_wake(cx);
         this
+    }
+
+    /// The earliest expiry among the visible peer statuses of the rows.
+    fn next_status_expiry(&self, now: i64) -> Option<i64> {
+        crate::status_mark::earliest_expiry(
+            self.rows.iter().filter_map(|r| match r {
+                SidebarRow::Conversation { status, .. } => status.as_ref(),
+                _ => None,
+            }),
+            now,
+        )
+    }
+
+    /// Keeps one timer on the earliest peer status expiry: when it fires the
+    /// rows draw again without that status. Re-armed only when the rows
+    /// change or it fires; nothing runs while no status expires (and nothing
+    /// in frozen screenshots).
+    fn arm_status_wake(&mut self, cx: &mut Context<Self>) {
+        let now = crate::now_secs(cx);
+        let next = if crate::motion(cx) == crate::Motion::Frozen {
+            None
+        } else {
+            self.next_status_expiry(now)
+        };
+        if self.status_wake.as_ref().map(|(at, _)| *at) == next {
+            return;
+        }
+        self.status_wake = next.map(|at| {
+            let wait = std::time::Duration::from_secs(u64::try_from(at - now).unwrap_or(0));
+            (
+                at,
+                cx.spawn(async move |this, cx| {
+                    cx.background_executor().timer(wait).await;
+                    this.update(cx, |t, cx| {
+                        t.status_wake = None;
+                        t.arm_status_wake(cx);
+                        // Draw only when the deadline really passed.
+                        if at <= crate::now_secs(cx) {
+                            cx.notify();
+                        }
+                    })
+                    .ok();
+                }),
+            )
+        });
     }
 
     /// Marks the view open in the centre column (`None`: a conversation).
@@ -2011,6 +2072,7 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
                     presence,
                     members: _,
                     live_call,
+                    status: peer_status,
                 } => {
                     let cursor = ring_ix == Some(ix);
                     // A view open in the centre column holds the selection.
@@ -2145,20 +2207,39 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
                                 )
                             },
                         )
-                        .child(
-                            // One line, cut with an ellipsis at the column edge.
-                            div()
+                        .child({
+                            // One line, cut with an ellipsis at the column edge;
+                            // a peer's status emoji follows the name. Rows without
+                            // a status keep a single element (redraw allocations).
+                            let now = crate::now_secs(cx);
+                            let label_el = div()
                                 .id(("sidebar-label", ix))
-                                .debug_selector(|| format!("sidebar-label-{ix}"))
-                                .flex_1()
+                                .debug_selector(move || format!("sidebar-label-{ix}"))
                                 .min_w_0()
                                 .overflow_hidden()
                                 .whitespace_nowrap()
                                 .text_ellipsis()
                                 .child(
                                     self.texts.get(ix).cloned().unwrap_or_else(|| label.clone()),
-                                ),
-                        );
+                                );
+                            match peer_status.as_ref().filter(|m| m.visible(now)) {
+                                None => label_el.flex_1().into_any_element(),
+                                Some(mark) => div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .flex()
+                                    .items_center()
+                                    .gap(themes::metrics::SPACE_2)
+                                    .child(label_el)
+                                    .child(crate::status_mark::status_mark_element(
+                                        ("sidebar-status", ix),
+                                        move || format!("sidebar-status-{ix}"),
+                                        mark,
+                                        fg,
+                                    ))
+                                    .into_any_element(),
+                            }
+                        });
                     if *draft {
                         el = el.child(
                             div()
@@ -3219,6 +3300,7 @@ mod tests {
                 presence: None,
                 members: 0,
                 live_call: None,
+                status: None,
             };
             let SidebarRow::Conversation { label, .. } = row else {
                 unreachable!()

@@ -593,3 +593,25 @@ fn escape_closes_and_the_cards_on_screen_are_watched(cx: &mut TestAppContext) {
     vcx.simulate_keystrokes("escape");
     assert_eq!(*log.borrow(), [PeopleEvent::Close]);
 }
+
+#[gpui::test]
+fn a_card_shows_the_status_glyph_after_the_name(cx: &mut TestAppContext) {
+    let mut people = sample();
+    people[1].status = Some(domain::Status {
+        emoji: Some(domain::EmojiRef {
+            shortcode: "headphones".into(),
+            unicode: Some("🎧".into()),
+            skin_tone: None,
+        }),
+        text: Arc::from("Focus"),
+        expires: None,
+    });
+    let (_src, _view, vcx) = setup(cx, state(people));
+    // Sorted: aiko Tanaka (the member with the status) is card 0.
+    let mark = vcx
+        .debug_bounds("people-status-0")
+        .expect("glyph on card 0");
+    let name = vcx.debug_bounds("people-profile-0").unwrap();
+    assert!(mark.left() >= name.right(), "the glyph follows the name");
+    assert!(vcx.debug_bounds("people-status-1").is_none());
+}

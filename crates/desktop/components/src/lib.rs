@@ -99,6 +99,7 @@ pub mod snippet;
 pub mod snippet_highlight;
 pub mod spinner;
 pub mod status_dialog;
+pub mod status_mark;
 pub mod submenu;
 pub mod text_input;
 pub mod thread_panel;
