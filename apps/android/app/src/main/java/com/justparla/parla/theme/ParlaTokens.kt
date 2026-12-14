@@ -455,7 +455,10 @@ object ParlaTokens {
     val mobileCardRing = 2.dp
     val mobileProviderTile = 44.dp
     val mobileChipHeight = 24.dp
-    val mobileFontLargeTitle = 34.dp
-    val mobileFontBody = 16.dp
+    val mobileAndroidWelcomeTopPadding = 88.dp
+    val mobileAndroidPlannedPaddingY = 10.dp
+    val mobileAndroidPlannedTile = 36.dp
+    val mobileFontLargeTitle = 34.sp
+    val mobileFontBody = 16.sp
     const val opacityDimmed = 0.5f
 }

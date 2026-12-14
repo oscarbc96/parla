@@ -84,7 +84,9 @@ The Welcome and Choose service screens are thin SwiftUI views over the bridge:
   the core `i18n` catalog (`signin-capability-*`), shared with the desktop.
 - Sizes of these screens are the `mobile` group, and dimming is the `opacity`
   group, of `docs/design/parla.tokens.json`. `mise run mobile:tokens` generates
-  them with the rest into `ParlaTokens.swift` (and the Kotlin `ParlaTokens.kt`).
+  them with the rest into `ParlaTokens.swift` (and the Kotlin `ParlaTokens.kt`). Tokens under `mobile.android` go only into Kotlin and `mobile.ios` only into Swift.
+  The Android logo drawables are generated from `assets/brand/logo-{light,dark}.svg` by
+  `mise run mobile:logo` (`-- --check` fails on drift).
 - `ParlaTests` holds the Swift unit tests (selection state).
 
 ## Tasks
@@ -92,6 +94,7 @@ The Welcome and Choose service screens are thin SwiftUI views over the bridge:
 ```sh
 mise run mobile:test     # cargo test -p ffi
 mise run mobile:icons    # regenerate app icons from the desktop brand mark
+mise run mobile:logo     # generate the Android logo drawables from assets/brand (needs Bun)
 mise run mobile:tokens   # generate the Android Compose theme tokens from docs/design/parla.tokens.json (needs Bun)
 mise run mobile:lottie   # sync the brand intro animation into both apps (needs Bun)
 mise run mobile:check    # host build and both bindings, needs no SDKs
@@ -99,7 +102,7 @@ mise run mobile:ios      # XCFramework and Swift bindings
 mise run mobile:android  # one .so per ABI and Kotlin bindings
 mise run mobile:ios-project   # regenerate the Xcode project
 mise run mobile:ios-app       # unsigned simulator build
-mise run mobile:android-app   # Gradle assembleDebug
+mise run mobile:android-app   # Gradle assembleDebug and the JVM unit tests
 mise run mobile:android-release  # release APK and AAB (signed with keystore env)
 mise run mobile:ios-store     # archive + export IPA, upload with ASC_API_KEY_PATH
 ```

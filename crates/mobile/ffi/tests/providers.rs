@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use parla_ffi::{ParlaCore, SignInOption};
+use parla_ffi::{ParlaCore, SignInOption, sign_in_selection};
 
 fn core() -> (tempfile::TempDir, std::sync::Arc<ParlaCore>) {
     let dir = tempfile::tempdir().expect("tempdir");
@@ -133,4 +133,31 @@ fn planned_descriptions_follow_the_language_too() {
     let en = planned(&core);
     core.set_locale("es".into());
     assert_ne!(en, planned(&core));
+}
+
+#[test]
+fn only_an_available_id_is_selectable() {
+    let (_dir, core) = core();
+    let sections = core.sign_in_sections();
+    let first = sections.available[0].id.clone();
+    let planned = sections.planned[0].id.clone();
+    let other = sections
+        .available
+        .get(1)
+        .map(|o| o.id.clone())
+        .unwrap_or_else(|| first.clone());
+    assert_eq!(
+        sign_in_selection(sections.clone(), Some(first.clone()), other.clone()),
+        Some(other)
+    );
+    assert_eq!(
+        sign_in_selection(sections.clone(), Some(first.clone()), planned.clone()),
+        Some(first.clone())
+    );
+    assert_eq!(
+        sign_in_selection(sections.clone(), Some(first.clone()), "zzz".into()),
+        Some(first)
+    );
+    assert_eq!(sign_in_selection(sections.clone(), None, planned), None);
+    assert_eq!(sign_in_selection(sections, None, "zzz".into()), None);
 }
