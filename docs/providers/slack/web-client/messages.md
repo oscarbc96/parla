@@ -24,6 +24,29 @@ dedupes on `client_msg_id`; only a 429 is retried.
 channel" (the result has subtype `thread_broadcast`). Hand-written fixture, not
 captured yet.
 
+## Rich text `blocks` (`chat.postMessage`, `chat.update`, `chat.scheduleMessage`)
+
+Unverified: the shape follows Slack's public `rich_text` block reference, not a fresh capture of
+the web client's traffic (`crates/providers/slack/markup/src/outgoing.rs`).
+
+All three methods take the optional form field `blocks`, a JSON array with one `rich_text`
+block, next to `text`, which stays the mrkdwn version of the same message (the fallback for
+notifications and clients that ignore blocks). It is sent only when every part of the message
+has a rich text form; a date token, an unknown `<!command>` or a skin-toned emoji sends `text`
+only. An empty message has no `blocks`.
+
+- `rich_text_section`: `elements` of `text` (with `style` `bold`, `italic`, `strike`,
+  `underline`, `code`), `link` (`url`, optional `text`, `style`; a bare `http(s)://` address
+  becomes a `link`), `user` (`user_id`), `channel` (`channel_id`), `usergroup`
+  (`usergroup_id`), `broadcast` (`range` `here`, `channel` or `everyone`) and `emoji` (`name`).
+  Paragraphs that follow each other are one section, a `"\n\n"` text apart.
+- `rich_text_list`: `style` `bullet` or `ordered`, `indent` (nesting depth), `offset` (first
+  number minus one, only when above 0), `border` 0, and one `rich_text_section` per item.
+- `rich_text_quote` and `rich_text_preformatted`: `elements` and `border` 0.
+
+An incoming `style.underline` shows as underline, and editing a message whose blocks hold
+underline rebuilds the edit text from the blocks, since its mrkdwn `text` cannot say underline.
+
 ## Reactions (`reactions.add`, `reactions.remove`)
 
 Form `channel`, `timestamp`, `name` (skin tone as `name::skin-tone-N`, N 2 to 6: Parla's tone 1 to 5 plus one). Errors
@@ -75,8 +98,8 @@ followed and error replies are synthetic).
 Unverified: written from the public method docs, tested against synthetic fixtures
 (`crates/providers/slack/api/tests/fixtures/scheduled/`), no capture yet.
 
-- `chat.scheduleMessage`: form `channel`, `text`, `post_at` (unix seconds), `thread_ts`
-  only for a thread reply. Response `channel`, `scheduled_message_id`, `post_at`,
+- `chat.scheduleMessage`: form `channel`, `text`, optional `blocks`, `post_at` (unix seconds),
+  `thread_ts` only for a thread reply. Response `channel`, `scheduled_message_id`, `post_at`,
   `message.text`. Errors seen in the docs: `time_too_far` (past the 120 day limit) and
   `time_in_past`; both surface with the code kept.
 - `chat.scheduledMessages.list`: optional `cursor`. Response `scheduled_messages[]`

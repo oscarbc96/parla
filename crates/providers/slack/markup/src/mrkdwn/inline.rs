@@ -23,7 +23,8 @@ fn slot(ch: char) -> usize {
     match ch {
         '*' => 0,
         '_' => 1,
-        _ => 2,
+        '~' => 2,
+        _ => 3,
     }
 }
 
@@ -31,7 +32,8 @@ fn styled(i: Inline, ch: char) -> Inline {
     let set = |s: &mut Style| match ch {
         '*' => s.bold = true,
         '_' => s.italic = true,
-        _ => s.strike = true,
+        '~' => s.strike = true,
+        _ => s.underline = true,
     };
     match i {
         Inline::Text { text, mut style } => {
@@ -50,19 +52,24 @@ fn styled(i: Inline, ch: char) -> Inline {
     }
 }
 
+/// An unresolved delimiter shows as itself; the underline marker is never shown.
+fn literal(ch: char) -> Option<Inline> {
+    (ch != '\u{2}').then(|| text(&ch.to_string()))
+}
+
 pub(super) fn inline(line: &str) -> Vec<Inline> {
     let mut frames = vec![Frame {
         ch: '\0',
         children: Vec::new(),
     }];
-    let mut present = [false; 3];
+    let mut present = [false; 4];
     // Fold every frame above `keep` into its parent, markers back as text.
-    fn collapse(frames: &mut Vec<Frame>, present: &mut [bool; 3], keep: usize) {
+    fn collapse(frames: &mut Vec<Frame>, present: &mut [bool; 4], keep: usize) {
         while frames.len() > keep + 1 {
             let f = frames.pop().expect("len checked");
             present[slot(f.ch)] = false;
             let parent = frames.last_mut().expect("base frame");
-            parent.children.push(text(&f.ch.to_string()));
+            parent.children.extend(literal(f.ch));
             parent.children.extend(f.children);
         }
     }
@@ -91,7 +98,7 @@ pub(super) fn inline(line: &str) -> Vec<Inline> {
                         .last_mut()
                         .expect("base")
                         .children
-                        .push(text(&ch.to_string()));
+                        .extend(literal(ch));
                 } else if open && !present[slot(ch)] {
                     present[slot(ch)] = true;
                     frames.push(Frame {
@@ -103,7 +110,7 @@ pub(super) fn inline(line: &str) -> Vec<Inline> {
                         .last_mut()
                         .expect("base")
                         .children
-                        .push(text(&ch.to_string()));
+                        .extend(literal(ch));
                 }
             }
         }

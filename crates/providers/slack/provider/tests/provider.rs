@@ -738,6 +738,120 @@ async fn send_maps_to_post_message() {
     assert_eq!(&*m.text, "hello");
 }
 
+/// A multipart text field's value, for a check on its content.
+struct FieldWith(&'static str, fn(&str) -> bool);
+
+impl Match for FieldWith {
+    fn matches(&self, r: &Request) -> bool {
+        let b = String::from_utf8_lossy(&r.body);
+        let head = format!("name=\"{}\"\r\n\r\n", self.0);
+        b.split_once(&head)
+            .and_then(|(_, rest)| rest.split_once("\r\n--"))
+            .is_some_and(|(v, _)| (self.1)(v))
+    }
+}
+
+const U: &str = domain::UNDERLINE_MARK;
+
+fn wire() -> String {
+    format!("see {U}this{U}\n- one\n- two")
+}
+
+fn plain_text_no_marker(v: &str) -> bool {
+    v == "see this\n- one\n- two" && !v.contains('\u{2}')
+}
+
+fn blocks_with_list_and_underline(v: &str) -> bool {
+    let Ok(b) = serde_json::from_str::<serde_json::Value>(v) else {
+        return false;
+    };
+    let els = &b[0]["elements"];
+    b[0]["type"] == "rich_text"
+        && els[0]["type"] == "rich_text_section"
+        && els[0]["elements"][1]["text"] == "this"
+        && els[0]["elements"][1]["style"]["underline"] == true
+        && els[1]["type"] == "rich_text_list"
+        && els[1]["style"] == "bullet"
+        && els[1]["elements"].as_array().is_some_and(|a| a.len() == 2)
+        && !v.contains('\u{2}')
+}
+
+#[tokio::test]
+async fn send_carries_rich_text_blocks_and_plain_text_fallback() {
+    let server = MockServer::start().await;
+    base_mocks(&server).await;
+    Mock::given(method("POST"))
+        .and(path("/api/chat.postMessage"))
+        .and(FieldWith("text", plain_text_no_marker))
+        .and(FieldWith("blocks", blocks_with_list_and_underline))
+        .respond_with(json(
+            r#"{"ok":true,"channel":"C1","ts":"1700000007.000100","message":{"type":"message","user":"U0000001","text":"see this\n- one\n- two","ts":"1700000007.000100","blocks":[{"type":"rich_text","elements":[{"type":"rich_text_section","elements":[{"type":"text","text":"see "},{"type":"text","text":"this","style":{"underline":true}}]}]}]}}"#,
+        ))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let ws_server = FakeServer::start(vec![]).await;
+    let p = SlackProvider::start_with(
+        creds(&server),
+        cfg(&server),
+        ws(Some(&ws_server)),
+        &tokio::runtime::Handle::current(),
+    );
+    let m = p
+        .send(
+            &ConversationId("C1".into()),
+            &wire(),
+            None,
+            ClientMsgId("cmid-1".into()),
+        )
+        .await
+        .unwrap();
+    // Editing the echo keeps the underline.
+    assert!(m.text.contains(U), "{:?}", m.text);
+}
+
+#[tokio::test]
+async fn edit_and_schedule_carry_blocks_too() {
+    let server = MockServer::start().await;
+    base_mocks(&server).await;
+    Mock::given(method("POST"))
+        .and(path("/api/chat.update"))
+        .and(FieldWith("text", plain_text_no_marker))
+        .and(FieldWith("blocks", blocks_with_list_and_underline))
+        .respond_with(json(r#"{"ok":true}"#))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api/chat.scheduleMessage"))
+        .and(FieldWith("text", plain_text_no_marker))
+        .and(FieldWith("blocks", blocks_with_list_and_underline))
+        .respond_with(json(&sched_fx("schedule_ok.json")))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let ws_server = FakeServer::start(vec![]).await;
+    let p = SlackProvider::start_with(
+        creds(&server),
+        cfg(&server),
+        ws(Some(&ws_server)),
+        &tokio::runtime::Handle::current(),
+    );
+    let id = domain::MessageId {
+        conversation: ConversationId("C1".into()),
+        ts: domain::MessageTs("1700000007.000100".into()),
+    };
+    p.edit(&id, &wire()).await.unwrap();
+    p.schedule(
+        &ConversationId("C0000001".into()),
+        None,
+        &wire(),
+        1_800_000_000,
+    )
+    .await
+    .unwrap();
+}
+
 #[tokio::test]
 async fn edit_delete_mark_and_foreign_fetch_refused() {
     let server = MockServer::start().await;

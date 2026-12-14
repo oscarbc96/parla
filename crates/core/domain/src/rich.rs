@@ -28,6 +28,7 @@ pub struct Style {
     pub bold: bool,
     pub italic: bool,
     pub strike: bool,
+    pub underline: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -183,6 +183,9 @@ pub(crate) fn map_message_parsed(
         m.room.as_deref(),
     );
     let reactions = reactions(&m, me);
+    // Editing keeps underline, which mrkdwn text cannot say; a message without it
+    // costs one substring search of its blocks.
+    let edit_text = slack_markup::edit_text(m.blocks.as_deref());
     let files: Arc<[domain::FileRef]> =
         m.files_typed().iter().map(crate::files::map_file).collect();
     Message {
@@ -192,7 +195,7 @@ pub(crate) fn map_message_parsed(
         },
         author: m.user.as_deref().or(m.bot_id.as_deref()).map(user_id),
         plain: Arc::from(rich.plain_text()),
-        text: Arc::from(m.text.as_str()),
+        text: Arc::from(edit_text.as_deref().unwrap_or(&m.text)),
         thread_root,
         reply_count: m.reply_count.unwrap_or(0),
         edited: m.edited.as_ref().map(|e| ts_of(&e.ts)),

@@ -30,7 +30,7 @@ pub fn parse(text: &str) -> RichText {
         code = code.strip_suffix('\n').unwrap_or(code);
         out.push(Block::Code {
             lang: None,
-            text: decode(code).into(),
+            text: decode(code).replace('\u{2}', "").into(),
         });
         rest = &after[close + 3..];
     }

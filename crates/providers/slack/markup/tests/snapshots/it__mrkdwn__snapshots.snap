@@ -12,6 +12,7 @@ RichText {
                         bold: true,
                         italic: false,
                         strike: false,
+                        underline: false,
                     },
                 },
                 Text {
@@ -20,6 +21,7 @@ RichText {
                         bold: false,
                         italic: false,
                         strike: false,
+                        underline: false,
                     },
                 },
                 User {
@@ -36,6 +38,7 @@ RichText {
                         bold: false,
                         italic: false,
                         strike: false,
+                        underline: false,
                     },
                 },
                 Conversation {
@@ -52,6 +55,7 @@ RichText {
                         bold: false,
                         italic: false,
                         strike: false,
+                        underline: false,
                     },
                 },
                 Emoji(
@@ -75,6 +79,7 @@ RichText {
                                 bold: false,
                                 italic: false,
                                 strike: false,
+                                underline: false,
                             },
                         },
                         Text {
@@ -83,6 +88,7 @@ RichText {
                                 bold: false,
                                 italic: true,
                                 strike: false,
+                                underline: false,
                             },
                         },
                     ],
@@ -100,6 +106,7 @@ RichText {
                             bold: false,
                             italic: false,
                             strike: false,
+                            underline: false,
                         },
                     },
                 ],
@@ -110,6 +117,7 @@ RichText {
                             bold: false,
                             italic: false,
                             strike: false,
+                            underline: false,
                         },
                     },
                 ],
@@ -127,6 +135,7 @@ RichText {
                         bold: false,
                         italic: false,
                         strike: false,
+                        underline: false,
                     },
                 },
                 Link {
@@ -138,6 +147,7 @@ RichText {
                         bold: false,
                         italic: false,
                         strike: false,
+                        underline: false,
                     },
                 },
                 Text {
@@ -146,6 +156,7 @@ RichText {
                         bold: false,
                         italic: false,
                         strike: false,
+                        underline: false,
                     },
                 },
                 Date {
@@ -158,6 +169,7 @@ RichText {
                         bold: false,
                         italic: false,
                         strike: false,
+                        underline: false,
                     },
                 },
                 Broadcast(

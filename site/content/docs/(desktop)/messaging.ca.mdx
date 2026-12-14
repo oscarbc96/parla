@@ -313,7 +313,7 @@ vegada per desactivar-lo.
 | ----------------- | --------------- | -------------------------- |
 | `cmd-b`           | Negreta         | `*text*`                   |
 | `cmd-i`           | Cursiva         | `_text_`                   |
-| `cmd-u`           | Subratllat      | sense marques              |
+| `cmd-u`           | Subratllat      | sense marques visibles     |
 | `cmd-shift-x`     | Ratllat         | `~text~`                   |
 | `cmd-e`           | Codi            | `` `text` ``               |
 | `cmd-alt-shift-c` | Bloc de codi    | tres accents greus         |
@@ -358,8 +358,13 @@ escriure un `*` o un `_` literal. Res es converteix dins del codi en línia ni
 d'un bloc de codi. En enganxar, el text es queda tal qual, sense conversió, i en
 copiar text amb estil es copia el seu marcatge.
 
-El subratllat es veu al compositor, però el proveïdor actual no té marcatge de
-subratllat, així que el text s'envia com a text sense format.
+Amb Slack, un missatge surt com a text enriquit, igual que l'envien les apps de
+Slack: les llistes són llistes de debò, les cites i els blocs de codi conserven
+la forma, i la negreta, la cursiva, el ratllat i el subratllat continuen sent
+estils, així que es veuen en qualsevol client de Slack. La versió en text sense
+format del missatge s'envia amb ell. En editar un missatge es conserva el seu
+subratllat. Un missatge amb alguna cosa que el text enriquit no pot dur, com una
+data, s'envia només com a text sense format.
 
 Una menció es dibuixa com una píndola ressaltada i actua com un sol bloc:
 Retrocés o Supr l'esborren sencera, el cursor i les fletxes la salten, i la

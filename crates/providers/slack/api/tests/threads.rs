@@ -144,11 +144,11 @@ async fn reply_broadcast_flag_only_when_asked() {
         .await;
     let c = client(&server);
     let p = c
-        .post_reply("C0000001", "1700000000.000100", "x", true, "id-1")
+        .post_reply("C0000001", "1700000000.000100", "x", None, true, "id-1")
         .await
         .unwrap();
     assert_eq!(p.message.subtype.as_deref(), Some("thread_broadcast"));
-    c.post_reply("C0000001", "1700000000.000100", "x", false, "id-2")
+    c.post_reply("C0000001", "1700000000.000100", "x", None, false, "id-2")
         .await
         .unwrap();
 }
@@ -350,4 +350,30 @@ async fn thread_subscription_and_follow_report_api_errors() {
             .await
             .is_err()
     );
+}
+
+#[tokio::test]
+async fn reply_sends_blocks_when_given() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/chat.postMessage"))
+        .and(|r: &Request| {
+            has(r, "blocks", "[{\"type\":\"rich_text\",\"elements\":[]}]")
+                && has(r, "thread_ts", "1700000000.000100")
+        })
+        .respond_with(json(fixture("chat/post_ok.json")))
+        .expect(1)
+        .mount(&server)
+        .await;
+    client(&server)
+        .post_reply(
+            "C0000001",
+            "1700000000.000100",
+            "x",
+            Some("[{\"type\":\"rich_text\",\"elements\":[]}]"),
+            false,
+            "id-3",
+        )
+        .await
+        .unwrap();
 }

@@ -30,6 +30,7 @@ fn st(s: &str, bold: bool, italic: bool, strike: bool) -> Inline {
             bold,
             italic,
             strike,
+            underline: false,
         },
     }
 }
@@ -598,4 +599,40 @@ fn parsed_text_matches_the_one_shot_functions() {
             }
         }
     }
+}
+
+fn ul(s: &str, bold: bool) -> Inline {
+    Inline::Text {
+        text: s.into(),
+        style: Style {
+            bold,
+            italic: false,
+            strike: false,
+            underline: true,
+        },
+    }
+}
+
+#[test]
+fn underline_marker_pairs_are_underline() {
+    let m = domain::UNDERLINE_MARK;
+    assert_eq!(
+        inlines(&format!("a {m}b{m} c")),
+        vec![t("a "), ul("b", false), t(" c")]
+    );
+    assert_eq!(
+        inlines(&format!("h{m}ell{m}o")),
+        vec![t("h"), ul("ell", false), t("o")]
+    );
+    assert_eq!(inlines(&format!("{m}*b*{m}")), vec![ul("b", true)]);
+}
+
+#[test]
+fn unpaired_underline_marker_is_dropped_never_shown() {
+    let m = domain::UNDERLINE_MARK;
+    assert_eq!(inlines(&format!("a {m}b")), vec![t("a b")]);
+    assert_eq!(inlines(&format!("a b{m}")), vec![t("a b")]);
+    assert_eq!(inlines(&format!("a {m}{m} b")), vec![t("a  b")]);
+    let any = plain_text(&format!("x {m}y {m}z `{m}c` ```\n{m}d\n```"));
+    assert!(!any.contains('\u{2}'), "{any:?}");
 }

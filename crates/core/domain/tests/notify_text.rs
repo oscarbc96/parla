@@ -144,6 +144,7 @@ fn styles_and_code_keep_their_text_only() {
         bold: true,
         italic: true,
         strike: true,
+        underline: false,
     };
     let r = RichText {
         blocks: Arc::from(vec![

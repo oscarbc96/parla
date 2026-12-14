@@ -223,3 +223,30 @@ fn factory_stays_object_safe() {
         },
     );
 }
+
+#[test]
+fn plain_encoder_strips_the_underline_marker() {
+    let m = domain::UNDERLINE_MARK;
+    let t = ComposedText::plain(&format!("a {m}b{m} c"));
+    assert_eq!(PlainEncoder.encode(&t), "a b c");
+}
+
+#[test]
+fn without_underline_marks_keeps_spans_on_their_text() {
+    let m = domain::UNDERLINE_MARK;
+    let text = format!("{m}x{m} @bob");
+    let start = text.find('@').unwrap();
+    let t = ComposedText::new(
+        &text,
+        vec![domain::ComposedSpan {
+            range: start..start + 4,
+            inline: domain::Inline::User {
+                id: domain::UserId("u2".into()),
+                label: None,
+            },
+        }],
+    );
+    let s = t.without_underline_marks();
+    assert_eq!(&*s.text, "x @bob");
+    assert_eq!(&s.text[s.spans[0].range.clone()], "@bob");
+}

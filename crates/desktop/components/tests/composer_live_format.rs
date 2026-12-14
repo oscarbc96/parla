@@ -175,19 +175,19 @@ fn a_draft_round_trips_through_the_input(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn underline_styles_but_sends_no_markers(cx: &mut TestAppContext) {
+fn underline_sends_the_neutral_marker(cx: &mut TestAppContext) {
     let (v, events, vcx) = setup(cx);
     vcx.simulate_input("plain");
     vcx.dispatch_action(SelectAll);
     vcx.dispatch_action(Underline);
     assert_eq!(ranges(&v, vcx, StyleKind::Underline), vec![0..5]);
-    assert_eq!(&*marked(&v, vcx).text, "plain");
+    assert_eq!(&*marked(&v, vcx).text, "\u{2}plain\u{2}");
     vcx.dispatch_action(components::Send);
     let ev = events.borrow();
     let [ComposerEvent::Submit { body }] = ev.as_slice() else {
         panic!("one submit");
     };
-    assert_eq!(&*body.text, "plain");
+    assert_eq!(&*body.text, "\u{2}plain\u{2}");
 }
 
 #[gpui::test]
