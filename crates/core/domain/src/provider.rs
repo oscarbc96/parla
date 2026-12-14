@@ -178,8 +178,10 @@ pub trait ChatProvider: Send + Sync + 'static {
     /// including `ts`, then `limit / 2` after it.
     ///
     /// `history_between` answers newest first, so the messages right after
-    /// `ts` are only reachable by paging down from the newest; the default
-    /// pages at most [`AROUND_MAX_PAGES`] times and fails beyond that. A
+    /// `ts` are reached by paging down from an upper bound: an hour, a day,
+    /// a week, a month and a year after `ts`, then none. The first bound
+    /// whose range holds `limit / 2` messages is paged through, at most
+    /// [`AROUND_MAX_PAGES`] pages, and fails when that is not enough. A
     /// provider with an oldest-anchored read overrides this.
     fn history_around(
         &self,
@@ -191,28 +193,45 @@ pub trait ChatProvider: Send + Sync + 'static {
         Box::pin(async move {
             let half = (limit / 2).max(1);
             let upto = self.history(&c, Some(ts.just_after()), half).await?;
+            let secs = ts.0.split('.').next().and_then(|s| s.parse::<u64>().ok());
+            let mut bounds: Vec<Option<MessageTs>> = match secs {
+                Some(s) => [3_600u64, 86_400, 7 * 86_400, 30 * 86_400, 365 * 86_400]
+                    .into_iter()
+                    .map(|d| Some(MessageTs(Arc::from(format!("{}.000000", s.saturating_add(d))))))
+                    .collect(),
+                None => Vec::new(),
+            };
+            bounds.push(None);
             let mut after: Vec<Message> = Vec::new();
-            let mut before_bound: Option<MessageTs> = None;
-            let mut pages = 0;
-            loop {
-                let page = self
-                    .history_between(&c, ts.clone(), before_bound.clone(), half)
-                    .await?;
-                before_bound = page.messages.iter().map(|m| m.id.ts.clone()).min();
-                let more = page.has_more && before_bound.is_some();
-                after.extend(page.messages);
-                if !more {
-                    break;
+            let mut has_more_after = false;
+            for bound in bounds {
+                after.clear();
+                let mut before = bound.clone();
+                let mut pages = 0;
+                loop {
+                    let page = self
+                        .history_between(&c, ts.clone(), before.clone(), half)
+                        .await?;
+                    before = page.messages.iter().map(|m| m.id.ts.clone()).min();
+                    let more = page.has_more && before.is_some();
+                    after.extend(page.messages);
+                    if !more {
+                        break;
+                    }
+                    pages += 1;
+                    if pages >= AROUND_MAX_PAGES {
+                        return Err(ProviderError::Other(
+                            "message is too far from the newest one".into(),
+                        ));
+                    }
                 }
-                pages += 1;
-                if pages >= AROUND_MAX_PAGES {
-                    return Err(ProviderError::Other(
-                        "message is too far from the newest one".into(),
-                    ));
+                if after.len() >= half as usize || bound.is_none() {
+                    has_more_after = after.len() > half as usize
+                        || (bound.is_some() && after.len() >= half as usize);
+                    break;
                 }
             }
             after.sort_by(|a, b| a.id.ts.cmp(&b.id.ts));
-            let has_more_after = after.len() > half as usize;
             after.truncate(half as usize);
             let mut messages = upto.messages;
             messages.extend(after);

@@ -409,3 +409,40 @@ fn stale_date_answer_after_jump_to_latest_is_not_a_date_answer() {
     );
     assert!(s.jump.is_none());
 }
+
+#[test]
+fn date_jump_empty_answer_leaves_the_window_alone() {
+    let mut s = state(200, 100);
+    reduce(
+        &mut s,
+        Input::JumpToDate {
+            conversation: cid("c1"),
+            at: at(10),
+        },
+    );
+    let before: Vec<_> = s.windows[&cid("c1")]
+        .messages()
+        .iter()
+        .map(|m| m.id.clone())
+        .collect();
+    let fx = reduce(
+        &mut s,
+        Input::AroundLoaded {
+            target: mid("c1", &t(10)),
+            page: AroundPage {
+                messages: vec![],
+                has_more_before: false,
+                has_more_after: false,
+            },
+        },
+    );
+    let after: Vec<_> = s.windows[&cid("c1")]
+        .messages()
+        .iter()
+        .map(|m| m.id.clone())
+        .collect();
+    assert_eq!(before, after);
+    assert!(s.date_jump.is_none());
+    assert!(s.jump.is_none());
+    assert!(fx.is_empty(), "{fx:?}");
+}

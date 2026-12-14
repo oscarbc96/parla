@@ -119,7 +119,12 @@ pub(crate) fn around_loaded(
 ) {
     let c = target.conversation.clone();
     state.newer_inflight.remove(&c);
-    if state.date_jump.as_ref() == Some(&target) && !page.messages.is_empty() {
+    if state.date_jump.as_ref() == Some(&target) && page.messages.is_empty() {
+        // A date with no messages around it: the window stays as it is.
+        state.date_jump = None;
+        return;
+    }
+    if state.date_jump.as_ref() == Some(&target) {
         state.date_jump = None;
         let chosen = page
             .messages
@@ -144,9 +149,6 @@ pub(crate) fn around_loaded(
             mark(state, id, fx);
         }
         return;
-    }
-    if state.date_jump.as_ref() == Some(&target) {
-        state.date_jump = None;
     }
     let found = page.messages.iter().find(|m| m.id == target).cloned();
     if let Some(m) = &found

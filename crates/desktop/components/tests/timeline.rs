@@ -1869,7 +1869,7 @@ fn an_untracked_source_repaints_on_every_notification(cx: &mut TestAppContext) {
     assert_eq!(view.read_with(vcx, |v, _| v.renders()), renders + 3);
 }
 
-/// The day divider's date menu. The clock is 1970-01-12 13:55 UTC, so
+/// The day divider's date menu. The clock is 1970-01-12 14:03 UTC, so
 /// yesterday starts at 864000 (1970-01-11) and the messages sit on "today".
 mod date_menu {
     use super::*;
@@ -1909,15 +1909,16 @@ mod date_menu {
 
     #[gpui::test]
     fn the_pill_opens_and_closes_the_menu(cx: &mut TestAppContext) {
-        let (_s, _v, vcx) = dated(cx);
+        let (src, _v, vcx) = dated(cx);
         assert!(vcx.debug_bounds("timeline-date-menu").is_none());
-        click(vcx, "timeline-day-divider-pill");
+        click(vcx, "timeline-day-divider-pill-0");
         assert!(vcx.debug_bounds("timeline-date-menu").is_some());
-        click(vcx, "timeline-day-divider-pill");
+        click(vcx, "timeline-day-divider-pill-0");
         assert!(
             vcx.debug_bounds("timeline-date-menu").is_none(),
             "a press on the pill closes the open menu"
         );
+        assert!(jumps(&src, vcx).is_empty());
     }
 
     #[gpui::test]
@@ -1935,7 +1936,7 @@ mod date_menu {
     #[gpui::test]
     fn yesterday_jumps_to_its_start_and_closes(cx: &mut TestAppContext) {
         let (src, _v, vcx) = dated(cx);
-        click(vcx, "timeline-day-divider-pill");
+        click(vcx, "timeline-day-divider-pill-0");
         click(vcx, "timeline-date-yesterday");
         assert_eq!(jumps(&src, vcx), ["864000.000000"]);
         assert!(vcx.debug_bounds("timeline-date-menu").is_none());
@@ -1944,7 +1945,7 @@ mod date_menu {
     #[gpui::test]
     fn a_calendar_day_jumps_and_a_later_day_does_nothing(cx: &mut TestAppContext) {
         let (src, _v, vcx) = dated(cx);
-        click(vcx, "timeline-day-divider-pill");
+        click(vcx, "timeline-day-divider-pill-0");
         // 1970-01-13 is after today (1970-01-12).
         click(vcx, "timeline-date-day-1970-01-13");
         assert!(jumps(&src, vcx).is_empty());
@@ -1958,7 +1959,7 @@ mod date_menu {
     #[gpui::test]
     fn escape_closes_it(cx: &mut TestAppContext) {
         let (src, _v, vcx) = dated(cx);
-        click(vcx, "timeline-day-divider-pill");
+        click(vcx, "timeline-day-divider-pill-0");
         vcx.simulate_keystrokes("escape");
         vcx.run_until_parked();
         assert!(vcx.debug_bounds("timeline-date-menu").is_none());
@@ -1968,7 +1969,7 @@ mod date_menu {
     #[gpui::test]
     fn the_month_buttons_move_the_calendar(cx: &mut TestAppContext) {
         let (_s, v, vcx) = dated(cx);
-        click(vcx, "timeline-day-divider-pill");
+        click(vcx, "timeline-day-divider-pill-0");
         assert_eq!(v.read_with(vcx, |v, _| v.date_menu_view()), Some((1970, 1)));
         click(vcx, "timeline-date-prev-month");
         assert_eq!(
@@ -1977,5 +1978,77 @@ mod date_menu {
         );
         click(vcx, "timeline-date-next-month");
         assert_eq!(v.read_with(vcx, |v, _| v.date_menu_view()), Some((1970, 1)));
+    }
+
+    /// Two days of messages: a divider above each.
+    fn two_days(
+        cx: &mut TestAppContext,
+    ) -> (
+        Entity<Src>,
+        Entity<Timeline<Src>>,
+        &mut gpui::VisualTestContext,
+    ) {
+        cx.update(|cx| {
+            components::set_time_zone(cx, TimeZone::UTC);
+            components::set_now(
+                cx,
+                Arc::new(domain::FixedNow(jiff::Timestamp::from_second(NOW).unwrap())),
+            );
+        });
+        let mut a = m("900000.000001", "u2");
+        a.text = Arc::from("older");
+        let mut b = m("1000000.000001", "u2");
+        b.text = Arc::from("newer");
+        setup(cx, vec![a, b], false, all_caps())
+    }
+
+    #[gpui::test]
+    fn a_press_on_another_dividers_pill_opens_that_menu(cx: &mut TestAppContext) {
+        let (_s, v, vcx) = two_days(cx);
+        click(vcx, "timeline-day-divider-pill-0");
+        let first = v.read_with(vcx, |v, _| v.date_menu_ts().cloned());
+        assert!(first.is_some());
+        click(vcx, "timeline-day-divider-pill-1");
+        let second = v.read_with(vcx, |v, _| v.date_menu_ts().cloned());
+        assert!(second.is_some(), "the press on B's pill opens B's menu");
+        assert_ne!(first, second);
+    }
+
+    #[gpui::test]
+    fn the_menu_flips_above_the_pill_when_there_is_no_room_below(cx: &mut TestAppContext) {
+        let (_s, _v, vcx) = dated(cx);
+        vcx.simulate_resize(gpui::size(px(800.0), px(360.0)));
+        vcx.run_until_parked();
+        click(vcx, "timeline-day-divider-pill-0");
+        let pill = vcx.debug_bounds("timeline-day-divider-pill-0").unwrap();
+        let menu = vcx.debug_bounds("timeline-date-menu").unwrap();
+        assert!(
+            menu.bottom() <= pill.top() || menu.top() >= pill.bottom(),
+            "the menu {menu:?} covers its pill {pill:?}"
+        );
+    }
+
+    #[gpui::test]
+    fn opening_the_menu_focuses_its_first_item(cx: &mut TestAppContext) {
+        let (_s, v, vcx) = dated(cx);
+        click(vcx, "timeline-day-divider-pill-0");
+        assert!(vcx.update(|w, cx| v.read(cx).date_menu_focus().is_focused(w)));
+    }
+
+    #[gpui::test]
+    fn a_calendar_pick_returns_the_focus_to_the_timeline(cx: &mut TestAppContext) {
+        let (_s, v, vcx) = dated(cx);
+        click(vcx, "timeline-day-divider-pill-0");
+        click(vcx, "timeline-date-day-1970-01-05");
+        assert!(vcx.update(|w, cx| v.read(cx).focus_handle(cx).is_focused(w)));
+    }
+
+    #[gpui::test]
+    fn the_menu_closes_when_its_message_leaves_the_window(cx: &mut TestAppContext) {
+        let (s, v, vcx) = dated(cx);
+        click(vcx, "timeline-day-divider-pill-0");
+        assert!(v.read_with(vcx, |v, _| v.date_menu_view()).is_some());
+        delete_remote(&s, vcx, &id_at(0));
+        assert_eq!(v.read_with(vcx, |v, _| v.date_menu_view()), None);
     }
 }

@@ -141,11 +141,7 @@ pub fn day_text(day: DayLabel, tz: &TimeZone, l: &Localizer) -> String {
 /// asks the source for (`<seconds>.000000`). A day whose midnight does not
 /// exist (a DST gap) starts at the zone's first instant of that day.
 pub fn start_of_day_ts(date: Date, tz: &TimeZone) -> Option<MessageTs> {
-    let start = date
-        .to_zoned_datetime(tz.clone())
-        .ok()?
-        .start_of_day()
-        .ok()?;
+    let start = date.to_zoned(tz.clone()).ok()?;
     Some(MessageTs(std::sync::Arc::from(format!(
         "{}.000000",
         start.timestamp().as_second()
@@ -172,7 +168,7 @@ pub fn quick_dates(today: Date) -> [Date; 3] {
 pub fn render_day(
     ix: usize,
     text: String,
-    label: String,
+    label: gpui::SharedString,
     theme: &Theme,
     press: impl FnOnce(Stateful<Div>) -> Stateful<Div>,
     menu: Option<AnyElement>,
@@ -182,7 +178,7 @@ pub fn render_day(
     let hover = c.element_hover;
     let pill = div()
         .id(("timeline-day-pill", ix))
-        .debug_selector(|| "timeline-day-divider-pill".into())
+        .debug_selector(move || format!("timeline-day-divider-pill-{ix}"))
         .role(gpui::Role::Button)
         .aria_label(label)
         .h(metrics::SPACE_8)
@@ -230,6 +226,7 @@ pub fn render_day(
         .child(rule())
         .into_any_element()
 }
+
 /// The "New" divider element: a signal-coloured label and line.
 pub fn render_new(l: &Localizer, theme: &Theme) -> AnyElement {
     let tk = parla_tokens(theme);
