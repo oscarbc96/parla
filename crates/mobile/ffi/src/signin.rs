@@ -150,6 +150,16 @@ pub struct SignInFormField {
     pub secret: bool,
 }
 
+/// One entry of a provider's sign-in option list: the id to pass to
+/// [`SignInService::start`] and its label in the core's current language.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct SignInChoice {
+    /// The option id, as `start(provider_id, option_id)` takes it.
+    pub id: String,
+    /// The option's name, resolved when [`SignInService::options`] is called.
+    pub label: String,
+}
+
 /// What the app renders for one sign-in option, resolved in the core's current
 /// language when [`SignInSession::form`] is called.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -253,6 +263,10 @@ impl RunGate {
 }
 
 enum Command {
+    Options {
+        provider: String,
+        reply: mpsc::Sender<Vec<SignInChoice>>,
+    },
     Check {
         provider: String,
         option: String,
@@ -361,6 +375,18 @@ fn bridge_gone() -> ParlaError {
 
 #[uniffi::export]
 impl SignInService {
+    /// The sign-in options of `provider_id`, in the provider's order (the first
+    /// is the default), labelled in the core's current language. Call again
+    /// after `set_locale`. Empty for an unknown provider or a bridge that is
+    /// not running.
+    pub fn options(&self, provider_id: String) -> Vec<SignInChoice> {
+        self.ask(|reply| Command::Options {
+            provider: provider_id,
+            reply,
+        })
+        .unwrap_or_default()
+    }
+
     /// Starts a session for `option_id` of `provider_id`. An unknown id is
     /// `ParlaError::InvalidInput`; a bridge that is not running is `Io`.
     pub fn start(
@@ -562,6 +588,21 @@ impl Bridge {
         self.providers.iter().find(|(p, _)| p == id).map(|(_, s)| s)
     }
 
+    fn options(&self, provider: &str) -> Vec<SignInChoice> {
+        let Some(sign_in) = self.provider(provider) else {
+            return Vec::new();
+        };
+        let l = self.locale.current();
+        sign_in
+            .options()
+            .into_iter()
+            .map(|o| SignInChoice {
+                id: o.id,
+                label: o.label.resolve(&l),
+            })
+            .collect()
+    }
+
     fn form(&self, provider: &str, option: &str) -> Option<SignInForm> {
         let sign_in = self.provider(provider)?;
         let l = self.locale.current();
@@ -598,6 +639,9 @@ impl Bridge {
 
     fn handle(self: &Rc<Self>, cmd: Command) {
         match cmd {
+            Command::Options { provider, reply } => {
+                let _ = reply.send(self.options(&provider));
+            }
             Command::Check {
                 provider,
                 option,
