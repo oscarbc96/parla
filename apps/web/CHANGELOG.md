@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.0.16](https://github.com/oscarbc96/parla/compare/web-v0.0.15...web-v0.0.16) (2026-12-14)
+
+
+### Features
+
+* **web:** send /me as a me-message where the service has them ([#635](https://github.com/oscarbc96/parla/issues/635)) ([e379bb1](https://github.com/oscarbc96/parla/commit/e379bb14d462c49b3771c2e3364768b963de169e))
+* **web:** show conversations starred in Slack, kept in sync live ([#649](https://github.com/oscarbc96/parla/issues/649)) ([2ec8e7e](https://github.com/oscarbc96/parla/commit/2ec8e7e54a384fe7ef8ab9912f0aba8ab7c6b5be))
+* **web:** show status emoji next to names in the sidebar, People and @ suggestions ([#617](https://github.com/oscarbc96/parla/issues/617)) ([33147fc](https://github.com/oscarbc96/parla/commit/33147fc4bc2cb9b6f9387ee232f25fcee822533b))
+* **web:** stop installs and updates when the signed plugin index has expired ([#643](https://github.com/oscarbc96/parla/issues/643)) ([6c4b6e9](https://github.com/oscarbc96/parla/commit/6c4b6e93ddcd54855c2ac8a8861366b16fe2146e))
+
 ## [0.0.15](https://github.com/oscarbc96/parla/compare/web-v0.0.14...web-v0.0.15) (2026-12-14)
 
 
