@@ -2347,7 +2347,7 @@ impl ChatProvider for FakeProvider {
             else {
                 for u in users {
                     r.failed
-                        .push((u, ProviderError::NotAllowed("huddle_not_found".into())));
+                        .push((u, ProviderError::NotAllowed("call_not_found".into())));
                 }
                 return r;
             };
@@ -2360,7 +2360,11 @@ impl ChatProvider for FakeProvider {
                 }
             }
             let mut all = l.invited.to_vec();
-            all.extend(r.added.iter().filter(|u| !all.contains(u)).cloned());
+            for u in &r.added {
+                if !all.contains(u) {
+                    all.push(u.clone());
+                }
+            }
             l.invited = all.into();
             r
         })

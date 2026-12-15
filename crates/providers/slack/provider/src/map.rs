@@ -728,7 +728,7 @@ pub fn map_events_as(e: SlackEvent, me: Option<&str>) -> Vec<ProviderEvent> {
                 file_id,
             )))]
         }
-        SlackEvent::Huddle { event, .. } => crate::huddles::map_huddle(event, me),
+        SlackEvent::Huddle { event, .. } => crate::huddles::map_huddle(*event, me),
         SlackEvent::EmojiChanged => vec![ProviderEvent::CustomEmojiChanged],
         SlackEvent::UserGroupUpserted { id, .. } if id.is_empty() => Vec::new(),
         SlackEvent::UserGroupUpserted { id, deleted: true, .. } => {

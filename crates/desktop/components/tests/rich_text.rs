@@ -1017,8 +1017,8 @@ fn header_shows_the_live_call_pill_and_join_live_call(cx: &mut TestAppContext) {
             is_dm: false,
             webinar: None,
             thread: None,
-        invited: Vec::new().into(),
-        declined: Vec::new().into(),
+            invited: Vec::new().into(),
+            declined: Vec::new().into(),
         },
     );
     let actions = components::HeaderActions {
