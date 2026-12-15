@@ -298,7 +298,7 @@ pub struct WorkspaceSession {
     lean_again: bool,
     pub(crate) content: Arc<dyn ContentParser>,
     /// Turns composed text into the provider's markup before it is sent.
-    encoder: Arc<dyn domain::ContentEncoder>,
+    pub(crate) encoder: Arc<dyn domain::ContentEncoder>,
     /// Emoji used in this workspace, newest first (mirrors the store).
     recent_emoji: Vec<EmojiRef>,
     /// Queries the user opened a hit with, newest first (mirrors the store;
