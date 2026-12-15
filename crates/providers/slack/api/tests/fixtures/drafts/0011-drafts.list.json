@@ -1,0 +1,185 @@
+{
+  "method": "POST",
+  "request": {
+    "body": {
+      "form": [
+        [
+          "token",
+          "REDACTED"
+        ],
+        [
+          "is_active",
+          "true"
+        ],
+        [
+          "limit",
+          "25"
+        ],
+        [
+          "_x_reason",
+          "client-v2-boot-team"
+        ],
+        [
+          "_x_mode",
+          "online"
+        ],
+        [
+          "_x_app_name",
+          "client"
+        ],
+        [
+          "_x_sonic",
+          "true"
+        ]
+      ]
+    },
+    "headers": [],
+    "query": [
+      [
+        "_x_id",
+        "0b67f3f1-1797302971.796"
+      ],
+      [
+        "_x_gantry",
+        "true"
+      ],
+      [
+        "_x_desktop_ia",
+        "4"
+      ],
+      [
+        "_x_ia_version",
+        "ia4"
+      ],
+      [
+        "_x_csid",
+        "IoD4jva2mMA"
+      ],
+      [
+        "slack_route",
+        "T0000001"
+      ],
+      [
+        "_x_version_ts",
+        "1797298660"
+      ],
+      [
+        "_x_foreground",
+        "true"
+      ],
+      [
+        "_x_fg_v2",
+        "true"
+      ],
+      [
+        "_x_fg_src",
+        "focus_event"
+      ],
+      [
+        "_x_fg_chk",
+        "001101000"
+      ],
+      [
+        "_x_frontend_build_type",
+        "next-8e48c84f87f5"
+      ],
+      [
+        "fp",
+        "7a"
+      ],
+      [
+        "_x_num_retries",
+        "0"
+      ]
+    ]
+  },
+  "response": {
+    "body": {
+      "json": {
+        "drafts": [
+          {
+            "blocks": [
+              {
+                "block_id": "laCYz",
+                "elements": [
+                  {
+                    "elements": [
+                      {
+                        "text": "lorem ipsum dolor",
+                        "type": "text"
+                      }
+                    ],
+                    "type": "rich_text_section"
+                  }
+                ],
+                "type": "rich_text"
+              }
+            ],
+            "client_msg_id": "71f1fc78-fd5c-4cee-8009-e19981f5e510",
+            "date_created": 1797302950,
+            "date_scheduled": 0,
+            "destinations": [
+              {
+                "broadcast": false,
+                "channel_id": "C0000002",
+                "thread_ts": "1797175347.642239"
+              }
+            ],
+            "file_ids": [],
+            "id": "Dr0000005",
+            "is_deleted": false,
+            "is_from_composer": false,
+            "is_sent": false,
+            "last_updated_client": "Chrome",
+            "last_updated_ts": "1797302950.943459",
+            "team_id": "T0000001",
+            "user_id": "U0000001"
+          },
+          {
+            "blocks": [
+              {
+                "block_id": "d4Vu/",
+                "elements": [
+                  {
+                    "elements": [
+                      {
+                        "text": "lorem ipsum",
+                        "type": "text"
+                      }
+                    ],
+                    "type": "rich_text_section"
+                  }
+                ],
+                "type": "rich_text"
+              }
+            ],
+            "client_msg_id": "16f093df-1739-4744-abde-68f5ca3f24b5",
+            "date_created": 1797302950,
+            "date_scheduled": 0,
+            "destinations": [
+              {
+                "channel_id": "C0000002"
+              }
+            ],
+            "file_ids": [],
+            "id": "Dr0000004",
+            "is_deleted": false,
+            "is_from_composer": false,
+            "is_sent": false,
+            "last_updated_client": "Chrome",
+            "last_updated_ts": "1797302950.259316",
+            "team_id": "T0000001",
+            "user_id": "U0000001"
+          }
+        ],
+        "files": [],
+        "has_more": false,
+        "ok": true
+      }
+    },
+    "headers": [],
+    "mime": "application/json; charset=utf-8",
+    "status": 200
+  },
+  "url": "https://workspace.slack.com/api/drafts.list?_x_id=0b67f3f1-1797302971.796&_x_gantry=true&_x_desktop_ia=4&_x_ia_version=ia4&_x_csid=IoD4jva2mMA&slack_route=T0000001&_x_version_ts=1797298660&_x_foreground=true&_x_fg_v2=true&_x_fg_src=focus_event&_x_fg_chk=001101000&_x_frontend_build_type=next-8e48c84f87f5&fp=7a&_x_num_retries=0"
+}

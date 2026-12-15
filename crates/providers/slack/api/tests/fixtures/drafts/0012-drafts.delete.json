@@ -1,0 +1,111 @@
+{
+  "method": "POST",
+  "request": {
+    "body": {
+      "form": [
+        [
+          "token",
+          "REDACTED"
+        ],
+        [
+          "client_last_updated_ts",
+          "1797302940758"
+        ],
+        [
+          "draft_id",
+          "Dr0000005"
+        ],
+        [
+          "skip_file_deletion",
+          "false"
+        ],
+        [
+          "_x_reason",
+          "DeleteDraftModal"
+        ],
+        [
+          "_x_mode",
+          "online"
+        ],
+        [
+          "_x_app_name",
+          "client"
+        ],
+        [
+          "_x_sonic",
+          "true"
+        ]
+      ]
+    },
+    "headers": [],
+    "query": [
+      [
+        "_x_id",
+        "0b67f3f1-1797303035.504"
+      ],
+      [
+        "_x_gantry",
+        "true"
+      ],
+      [
+        "_x_desktop_ia",
+        "4"
+      ],
+      [
+        "_x_ia_version",
+        "ia4"
+      ],
+      [
+        "_x_csid",
+        "IoD4jva2mMA"
+      ],
+      [
+        "slack_route",
+        "T0000001"
+      ],
+      [
+        "_x_version_ts",
+        "1797298660"
+      ],
+      [
+        "_x_foreground",
+        "true"
+      ],
+      [
+        "_x_fg_v2",
+        "true"
+      ],
+      [
+        "_x_fg_src",
+        "focus_event"
+      ],
+      [
+        "_x_fg_chk",
+        "001100000"
+      ],
+      [
+        "_x_frontend_build_type",
+        "next-8e48c84f87f5"
+      ],
+      [
+        "fp",
+        "7a"
+      ],
+      [
+        "_x_num_retries",
+        "0"
+      ]
+    ]
+  },
+  "response": {
+    "body": {
+      "json": {
+        "ok": true
+      }
+    },
+    "headers": [],
+    "mime": "application/json; charset=utf-8",
+    "status": 200
+  },
+  "url": "https://workspace.slack.com/api/drafts.delete?_x_id=0b67f3f1-1797303035.504&_x_gantry=true&_x_desktop_ia=4&_x_ia_version=ia4&_x_csid=IoD4jva2mMA&slack_route=T0000001&_x_version_ts=1797298660&_x_foreground=true&_x_fg_v2=true&_x_fg_src=focus_event&_x_fg_chk=001100000&_x_frontend_build_type=next-8e48c84f87f5&fp=7a&_x_num_retries=0"
+}

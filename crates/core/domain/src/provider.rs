@@ -599,6 +599,21 @@ pub trait ChatProvider: Send + Sync + 'static {
     fn sidebar_sections(&self) -> BoxFuture<'_, Result<Vec<crate::RemoteSection>, ProviderError>> {
         unsupported()
     }
+    /// The drafts the user has on the provider (`Capabilities::drafts_sync`).
+    fn drafts(&self) -> BoxFuture<'_, Result<Vec<crate::RemoteDraft>, ProviderError>> {
+        unsupported()
+    }
+    /// Stores the draft for `key` on the provider, `text` in the form
+    /// `send_message` takes; `None` deletes it. `edited` is the Unix seconds
+    /// of the local edit.
+    fn put_draft(
+        &self,
+        _key: &crate::DraftKey,
+        _text: Option<&str>,
+        _edited: i64,
+    ) -> BoxFuture<'_, Result<(), ProviderError>> {
+        unsupported()
+    }
     /// Creates a section above the custom section `before` (last for `None`);
     /// answers its id.
     fn create_section(

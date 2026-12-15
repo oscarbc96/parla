@@ -396,3 +396,21 @@ fn ids_next_to_underscores_are_redacted() {
         assert_eq!(check_text(kept, &rules), vec![], "{kept}");
     }
 }
+
+#[test]
+fn draft_ids_are_redacted_and_keep_their_prefix() {
+    let rules = Rules::default();
+    let raw = r#"{"id":"Dr0ABC12DEF3","draft_id":"Dr0ABC12DEF3"}"#;
+    let leaks = check_text(raw, &rules);
+    assert!(
+        leaks.iter().any(|l| l.kind == LeakKind::RealId),
+        "{leaks:?}"
+    );
+    let mut r = redactor();
+    let out = r.redact_str(raw);
+    assert_eq!(out, r#"{"id":"Dr0000001","draft_id":"Dr0000001"}"#);
+    assert_eq!(check_text(&out, &rules), vec![], "{out}");
+    assert_eq!(r.redact_str(&out), out, "idempotent");
+    // A DM channel ID keeps its own counter.
+    assert_eq!(r.redact_str("D024BE7LH"), "D0000001");
+}

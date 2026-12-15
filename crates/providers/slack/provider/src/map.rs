@@ -692,6 +692,11 @@ pub fn map_events_as(e: SlackEvent, me: Option<&str>) -> Vec<ProviderEvent> {
         | SlackEvent::SectionDeleted { .. }
         | SlackEvent::SectionChannelsAdded { .. }
         | SlackEvent::SectionChannelsRemoved { .. } => vec![],
+        // Draft frames need the id map the provider holds: the pump maps them
+        // (`Shared::draft_event`).
+        SlackEvent::DraftUpserted { .. }
+        | SlackEvent::DraftDeleted { .. }
+        | SlackEvent::DraftSent { .. } => vec![],
         SlackEvent::ThreadInboxChanged => vec![ProviderEvent::ThreadInboxChanged],
         SlackEvent::ThreadState(t) => vec![
             ProviderEvent::ThreadMentionCounts(thread_mentions_by(&t)),

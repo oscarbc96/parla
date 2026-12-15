@@ -54,7 +54,11 @@ impl IdMap {
         if let Some(found) = self.ids.get(real) {
             return found.clone();
         }
-        let prefix = real.chars().next().unwrap_or('X').to_string();
+        // The type letter plus any lower-case letters after it (`Dr` for a draft), so
+        // the synthetic ID keeps the kind and its own counter.
+        let mut chars = real.chars();
+        let mut prefix = chars.next().unwrap_or('X').to_string();
+        prefix.extend(chars.take_while(char::is_ascii_lowercase));
         let counter = self.counters.entry(prefix.clone()).or_insert(0);
         *counter += 1;
         let synthetic = format!("{prefix}{:07}", *counter);

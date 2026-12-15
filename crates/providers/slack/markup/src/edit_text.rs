@@ -14,8 +14,23 @@ pub fn edit_text(blocks: Option<&RawValue>) -> Option<String> {
     if !raw.contains("\"underline\"") {
         return None;
     }
-    let parsed = crate::parse_blocks(blocks?);
-    let mut out = String::with_capacity(raw.len() / 4);
+    let (out, underlined) = render(blocks?)?;
+    (underlined && !out.trim().is_empty()).then_some(out)
+}
+
+/// The wire markup (mrkdwn plus the underline marker) a draft's `blocks`
+/// stand for, underline or not; the inverse of [`crate::outgoing`] for the
+/// blocks it builds. `None` when a part cannot be written back faithfully or
+/// the result is blank.
+pub fn blocks_to_wire(blocks: &RawValue) -> Option<String> {
+    let (out, _) = render(blocks)?;
+    (!out.trim().is_empty()).then_some(out)
+}
+
+/// The blocks as wire markup, and whether any text in it is underlined.
+fn render(blocks: &RawValue) -> Option<(String, bool)> {
+    let parsed = crate::parse_blocks(blocks);
+    let mut out = String::with_capacity(blocks.get().len() / 4);
     let mut underlined = false;
     for (n, b) in parsed.iter().enumerate() {
         if n > 0 {
@@ -23,7 +38,7 @@ pub fn edit_text(blocks: Option<&RawValue>) -> Option<String> {
         }
         write_block(b, &mut out, &mut underlined)?;
     }
-    (underlined && !out.trim().is_empty()).then_some(out)
+    Some((out, underlined))
 }
 
 fn escape_into(out: &mut String, s: &str) {

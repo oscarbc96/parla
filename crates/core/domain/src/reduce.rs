@@ -1899,6 +1899,6 @@ fn provider(state: &mut WorkspaceState, e: ProviderEvent, fx: &mut Vec<Effect>) 
             }
         }
         // Sections are the host's own settings, not workspace state.
-        ProviderEvent::SectionChanged(_) => {}
+        ProviderEvent::SectionChanged(_) | ProviderEvent::DraftChanged { .. } => {}
     }
 }

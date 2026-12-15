@@ -1529,3 +1529,318 @@ mod editor {
         editor.exit();
     }
 }
+
+// Drafts follow the user across devices with a provider that keeps them.
+mod sync {
+    use super::*;
+    use domain::test_support::{Call, Op};
+    use domain::{ProviderError, ProviderEvent, RemoteDraft};
+
+    fn syncing() -> Arc<FakeProvider> {
+        let p = Arc::new(FakeProvider::new("w1", uid("u1")).with_capabilities(
+            domain::Capabilities {
+                threads: true,
+                drafts_sync: true,
+                ..Default::default()
+            },
+        ));
+        p.add_conversation(conv("C1", "general"));
+        p.add_conversation(conv("C2", "random"));
+        p.add_member(member("u1", "Me"));
+        p.add_messages(&cid("C2"), vec![msg("C2", "1.000000", "root")]);
+        p
+    }
+
+    fn remote(k: DraftKey, text: &str, updated: i64) -> RemoteDraft {
+        RemoteDraft {
+            key: k,
+            text: Arc::from(text),
+            updated,
+        }
+    }
+
+    fn connect(p: &FakeProvider, cx: &mut VisualTestContext) {
+        p.push_event(ProviderEvent::Connected { reconnect: false });
+        cx.run_until_parked();
+    }
+
+    fn puts(p: &FakeProvider) -> Vec<(DraftKey, Option<String>)> {
+        p.calls()
+            .into_iter()
+            .filter_map(|c| match c {
+                Call::PutDraft { key, text, .. } => Some((key, text)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn draft(
+        session: &Entity<parla::session::WorkspaceSession>,
+        cx: &mut VisualTestContext,
+        k: &DraftKey,
+    ) -> Option<String> {
+        session.read_with(cx, |s, _| s.draft(k).map(|d| d.text.to_string()))
+    }
+
+    async fn stored(store: &MemoryStore, k: DraftKey) -> Option<String> {
+        store
+            .drafts(&ws())
+            .await
+            .unwrap()
+            .into_iter()
+            .find(|(key, _, _)| *key == k)
+            .map(|(_, b, _)| b.text.to_string())
+    }
+
+    async fn seeded(items: &[(DraftKey, &str, i64)]) -> Arc<MemoryStore> {
+        let store = Arc::new(MemoryStore::default());
+        for (k, t, at) in items {
+            store
+                .draft_put(&ws(), k.clone(), Some(ComposedText::plain(t)), *at)
+                .await
+                .unwrap();
+        }
+        store
+    }
+
+    #[gpui::test]
+    async fn connect_merges_remote_drafts(cx: &mut TestAppContext) {
+        let _dir = init(cx);
+        let p = syncing();
+        p.set_remote_drafts(vec![
+            remote(key("C1", None), "new remote", 500),
+            remote(key("C2", None), "old remote", 50),
+            remote(key("C2", Some("1.000000")), "thread remote", 10),
+        ]);
+        let store = seeded(&[
+            (key("C2", None), "local wins", 100),
+            (key("C1", None), "older local", 100),
+        ])
+        .await;
+        let (view, cx) = start_with(cx, store.clone(), p.clone()).await;
+        connect(&p, cx);
+        let session = session_of(&view, cx).await;
+        assert_eq!(
+            draft(&session, cx, &key("C1", None)).as_deref(),
+            Some("new remote")
+        );
+        assert_eq!(
+            draft(&session, cx, &key("C2", None)).as_deref(),
+            Some("local wins")
+        );
+        assert_eq!(
+            draft(&session, cx, &key("C2", Some("1.000000"))).as_deref(),
+            Some("thread remote")
+        );
+        assert_eq!(
+            stored(&store, key("C1", None)).await.as_deref(),
+            Some("new remote")
+        );
+        // Applying remote drafts never pushes them back.
+        assert!(puts(&p).is_empty());
+    }
+
+    #[gpui::test]
+    async fn a_local_only_draft_is_kept(cx: &mut TestAppContext) {
+        let _dir = init(cx);
+        let p = syncing();
+        let store = seeded(&[(key("C1", None), "only here", 100)]).await;
+        let (view, cx) = start_with(cx, store, p.clone()).await;
+        connect(&p, cx);
+        let session = session_of(&view, cx).await;
+        assert_eq!(
+            draft(&session, cx, &key("C1", None)).as_deref(),
+            Some("only here")
+        );
+    }
+
+    #[gpui::test]
+    async fn a_deleted_draft_is_not_brought_back_by_the_merge(cx: &mut TestAppContext) {
+        let _dir = init(cx);
+        let p = syncing();
+        p.set_remote_drafts(vec![remote(key("C1", None), "remote", 500)]);
+        let (view, cx) = start_with(cx, Arc::new(MemoryStore::default()), p.clone()).await;
+        let session = session_of(&view, cx).await;
+        session.update(cx, |s, cx| {
+            s.set_draft(key("C1", None), ComposedText::plain(""), cx)
+        });
+        cx.run_until_parked();
+        connect(&p, cx);
+        assert_eq!(draft(&session, cx, &key("C1", None)), None);
+    }
+
+    #[gpui::test]
+    async fn saving_and_clearing_a_draft_pushes_it(cx: &mut TestAppContext) {
+        let _dir = init(cx);
+        let p = syncing();
+        let (view, cx) = start_with(cx, Arc::new(MemoryStore::default()), p.clone()).await;
+        let session = session_of(&view, cx).await;
+        session.update(cx, |s, cx| {
+            s.set_draft(key("C1", None), ComposedText::plain("hi"), cx)
+        });
+        cx.run_until_parked();
+        // The same body again is not a change.
+        session.update(cx, |s, cx| {
+            s.set_draft(key("C1", None), ComposedText::plain("hi"), cx)
+        });
+        cx.run_until_parked();
+        session.update(cx, |s, cx| {
+            s.set_draft(key("C1", None), ComposedText::plain(" "), cx)
+        });
+        cx.run_until_parked();
+        assert_eq!(
+            puts(&p),
+            vec![
+                (key("C1", None), Some("hi".to_string())),
+                (key("C1", None), None)
+            ]
+        );
+    }
+
+    #[gpui::test]
+    async fn sending_from_the_composer_deletes_the_remote_draft(cx: &mut TestAppContext) {
+        let _dir = init(cx);
+        let p = syncing();
+        let (view, cx) = start_with(cx, Arc::new(MemoryStore::default()), p.clone()).await;
+        let session = session_of(&view, cx).await;
+        session.update(cx, |s, cx| {
+            s.set_draft(key("C2", Some("1.000000")), ComposedText::plain("r"), cx);
+            s.set_draft(key("C1", None), ComposedText::plain("m"), cx);
+        });
+        cx.run_until_parked();
+        session.update(cx, |s, cx| {
+            s.send(cid("C1"), "m".into(), cx);
+            s.reply(
+                domain::MessageId {
+                    conversation: cid("C2"),
+                    ts: ts("1.000000"),
+                },
+                "r".into(),
+                false,
+                cx,
+            );
+        });
+        cx.run_until_parked();
+        let all = puts(&p);
+        assert!(all.contains(&(key("C1", None), None)), "{all:?}");
+        assert!(
+            all.contains(&(key("C2", Some("1.000000")), None)),
+            "{all:?}"
+        );
+    }
+
+    #[gpui::test]
+    async fn a_failed_push_is_retried_at_the_next_connect(cx: &mut TestAppContext) {
+        let _dir = init(cx);
+        let p = syncing();
+        let (view, cx) = start_with(cx, Arc::new(MemoryStore::default()), p.clone()).await;
+        let session = session_of(&view, cx).await;
+        p.fail_next(Op::PutDraft, ProviderError::Network("offline".into()));
+        session.update(cx, |s, cx| {
+            s.set_draft(key("C1", None), ComposedText::plain("hi"), cx)
+        });
+        cx.run_until_parked();
+        assert!(puts(&p).is_empty());
+        connect(&p, cx);
+        assert_eq!(puts(&p), vec![(key("C1", None), Some("hi".to_string()))]);
+        // Delivered: the next connect sends nothing.
+        connect(&p, cx);
+        assert_eq!(puts(&p).len(), 1);
+    }
+
+    #[gpui::test]
+    async fn events_update_and_delete_drafts(cx: &mut TestAppContext) {
+        let _dir = init(cx);
+        let p = syncing();
+        let store = seeded(&[(key("C2", None), "mine", 100)]).await;
+        let (view, cx) = start_with(cx, store.clone(), p.clone()).await;
+        let session = session_of(&view, cx).await;
+        let event = |k: DraftKey, t: Option<&str>, updated: i64, cx: &mut VisualTestContext| {
+            p.push_event(ProviderEvent::DraftChanged {
+                key: k,
+                text: t.map(Arc::from),
+                updated,
+            });
+            cx.run_until_parked();
+        };
+        // New draft, and a newer edit of an existing one.
+        event(key("C1", None), Some("from phone"), 300, cx);
+        event(key("C2", None), Some("edited there"), 400, cx);
+        assert_eq!(
+            draft(&session, cx, &key("C1", None)).as_deref(),
+            Some("from phone")
+        );
+        assert_eq!(
+            draft(&session, cx, &key("C2", None)).as_deref(),
+            Some("edited there")
+        );
+        assert_eq!(
+            stored(&store, key("C2", None)).await.as_deref(),
+            Some("edited there")
+        );
+        // An older edit loses.
+        event(key("C2", None), Some("stale"), 200, cx);
+        assert_eq!(
+            draft(&session, cx, &key("C2", None)).as_deref(),
+            Some("edited there")
+        );
+        // A delete at or after the local edit removes it; an older one does not.
+        event(key("C1", None), None, 100, cx);
+        assert!(draft(&session, cx, &key("C1", None)).is_some());
+        event(key("C1", None), None, 900, cx);
+        assert_eq!(draft(&session, cx, &key("C1", None)), None);
+        assert_eq!(stored(&store, key("C1", None)).await, None);
+        // Nothing an event brought is pushed back.
+        assert!(puts(&p).is_empty());
+    }
+
+    #[gpui::test]
+    async fn an_event_updates_an_untouched_open_composer_only(cx: &mut TestAppContext) {
+        let _dir = init(cx);
+        let p = syncing();
+        let store = seeded(&[(key("C1", None), "base", 100)]).await;
+        let (view, cx) = start_with(cx, store, p.clone()).await;
+        let session = session_of(&view, cx).await;
+        session.update(cx, |s, cx| s.open(cid("C1"), cx));
+        cx.run_until_parked();
+        let composer = view.read_with(cx, |v, _| v.composer().unwrap().clone());
+        assert_eq!(
+            composer.read_with(cx, |c, cx| c.text(cx).to_string()),
+            "base"
+        );
+        p.push_event(ProviderEvent::DraftChanged {
+            key: key("C1", None),
+            text: Some(Arc::from("v2")),
+            updated: 200,
+        });
+        cx.run_until_parked();
+        assert_eq!(composer.read_with(cx, |c, cx| c.text(cx).to_string()), "v2");
+        // Typed since: the composer wins over the next event.
+        composer.update(cx, |c, cx| c.set_text("typing".into(), cx));
+        p.push_event(ProviderEvent::DraftChanged {
+            key: key("C1", None),
+            text: Some(Arc::from("v3")),
+            updated: 300,
+        });
+        cx.run_until_parked();
+        assert_eq!(
+            composer.read_with(cx, |c, cx| c.text(cx).to_string()),
+            "typing"
+        );
+    }
+
+    #[gpui::test]
+    async fn without_the_capability_nothing_is_called(cx: &mut TestAppContext) {
+        let _dir = init(cx);
+        let p = provider();
+        let (view, cx) = start_with(cx, Arc::new(MemoryStore::default()), p.clone()).await;
+        let session = session_of(&view, cx).await;
+        p.push_event(ProviderEvent::Connected { reconnect: false });
+        session.update(cx, |s, cx| {
+            s.set_draft(key("C1", None), ComposedText::plain("hi"), cx)
+        });
+        cx.run_until_parked();
+        assert!(puts(&p).is_empty());
+        assert!(!p.calls().iter().any(|c| matches!(c, Call::PutDraft { .. })));
+    }
+}

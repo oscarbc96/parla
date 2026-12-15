@@ -20,7 +20,7 @@ use serde_json::value::RawValue;
 pub use attachments::parse_attachments;
 pub use blocks::parse_blocks;
 pub use calls::huddle_card;
-pub use edit_text::edit_text;
+pub use edit_text::{blocks_to_wire, edit_text};
 pub use emoji::{emoji_ref, reaction_ref, slack_emoji_name};
 pub use encode::SlackEncoder;
 pub use message::parse_message;

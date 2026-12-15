@@ -6,6 +6,7 @@
 i18n::namespace!("slack");
 
 mod channel_admin;
+mod drafts;
 mod ext;
 mod factory;
 mod files;

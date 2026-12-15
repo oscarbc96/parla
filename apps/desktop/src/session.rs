@@ -82,6 +82,9 @@ pub enum SessionEvent {
     },
     /// A draft was deleted from the Drafts view: a composer showing it empties.
     DraftDeleted(DraftKey),
+    /// The provider changed a draft (another device): composers showing it
+    /// and still holding `baseline` take `text`.
+    DraftChanged(LateDraft),
     /// An external editor that outlived its composer exited: composers showing
     /// the draft take its text (`WorkspaceSession::claim_late_draft`).
     LateEditorDraft(LateDraft),
@@ -317,6 +320,10 @@ pub struct WorkspaceSession {
     /// Drafts deleted this session: a store load that answers later must not
     /// bring them back.
     pub(crate) drafts_deleted: HashSet<DraftKey>,
+    /// Drafts whose last change did not reach the provider (a failed push):
+    /// sent again at the next connect. Memory only, at most as many as the
+    /// session ever drafted or deleted, and capped (`drafts_sync`).
+    pub(crate) drafts_unpushed: HashSet<DraftKey>,
     /// Drafts whose late editor result a shown composer took the decision of
     /// (set while the event is handled, cleared right after).
     late_claimed: HashSet<DraftKey>,
@@ -678,6 +685,7 @@ impl WorkspaceSession {
             collapsed_touched: HashSet::new(),
             last_open: None,
             drafts_deleted: HashSet::new(),
+            drafts_unpushed: HashSet::new(),
             late_claimed: HashSet::new(),
             late_at_quit: HashMap::new(),
             parked: HashMap::new(),
@@ -1591,6 +1599,7 @@ impl WorkspaceSession {
         if changed {
             self.sidebar_cache.borrow_mut().rows = None;
             cx.notify();
+            self.push_draft(&key, body.as_ref(), edited, cx);
         }
         let (done, rx) = futures::channel::oneshot::channel();
         self.queue_write(
@@ -2618,6 +2627,13 @@ impl WorkspaceSession {
     }
 
     pub fn send(&mut self, c: ConversationId, text: String, cx: &mut Context<Self>) {
+        self.sent_clears_draft(
+            DraftKey {
+                conversation: c.clone(),
+                thread: None,
+            },
+            cx,
+        );
         let (now, now_ms) = now_pair(cx);
         let input = Input::Send {
             conversation: c,
@@ -2773,6 +2789,13 @@ impl WorkspaceSession {
         broadcast: bool,
         cx: &mut Context<Self>,
     ) {
+        self.sent_clears_draft(
+            DraftKey {
+                conversation: root.conversation.clone(),
+                thread: Some(root.ts.clone()),
+            },
+            cx,
+        );
         let (now, now_ms) = now_pair(cx);
         let input = Input::Reply {
             root,
@@ -2963,6 +2986,10 @@ impl WorkspaceSession {
             Input::Provider(ProviderEvent::Connected { reconnect }) => {
                 crate::log::info(&format!("realtime connected (reconnect: {reconnect})"));
                 self.sync_sections(cx);
+                self.sync_drafts(cx);
+            }
+            Input::Provider(ProviderEvent::DraftChanged { key, text, updated }) => {
+                self.apply_remote_draft(key, text.as_deref(), *updated, cx);
             }
             Input::Provider(ProviderEvent::SectionChanged(change)) => {
                 self.apply_remote_section_change(change, cx);

@@ -153,6 +153,8 @@ pub enum Op {
     Scheduled,
     DeleteScheduled,
     Reminders,
+    Drafts,
+    PutDraft,
     AddReminder,
     SnoozeReminder,
     RemindMessage,
@@ -214,6 +216,12 @@ pub enum Op {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Call {
     ReconnectNow,
+    /// `ChatProvider::put_draft`.
+    PutDraft {
+        key: crate::DraftKey,
+        text: Option<String>,
+        edited: i64,
+    },
     /// `ChatProvider::typing`.
     Typing {
         conversation: ConversationId,
@@ -483,6 +491,8 @@ type SurfaceFactory = Arc<dyn Fn() -> Result<CallSurface, ProviderError> + Send 
 
 #[derive(Default)]
 struct Inner {
+    /// The provider's drafts (`drafts`).
+    remote_drafts: Vec<crate::RemoteDraft>,
     /// The user's own sections (`sidebar_sections`), in order.
     sections: Vec<crate::RemoteSection>,
     /// How many section calls were attempted, with or without the capability.
@@ -781,6 +791,11 @@ impl FakeProvider {
     /// Script the provider's starred set (what `starred_conversations` answers).
     pub fn set_starred(&self, starred: Vec<ConversationId>) {
         self.lock().starred = starred;
+    }
+
+    /// Script the provider's drafts (what `drafts` answers).
+    pub fn set_remote_drafts(&self, drafts: Vec<crate::RemoteDraft>) {
+        self.lock().remote_drafts = drafts;
     }
 
     /// Script the provider's own sections (what `sidebar_sections` answers).
@@ -2086,6 +2101,24 @@ impl ChatProvider for FakeProvider {
     fn starred_conversations(&self) -> BoxFuture<'_, Result<Vec<ConversationId>, ProviderError>> {
         self.m3(self.caps.conversation_stars, Op::Starred, |g| {
             g.starred.clone()
+        })
+    }
+
+    fn drafts(&self) -> BoxFuture<'_, Result<Vec<crate::RemoteDraft>, ProviderError>> {
+        self.m3(self.caps.drafts_sync, Op::Drafts, |g| {
+            g.remote_drafts.clone()
+        })
+    }
+
+    fn put_draft(
+        &self,
+        key: &crate::DraftKey,
+        text: Option<&str>,
+        edited: i64,
+    ) -> BoxFuture<'_, Result<(), ProviderError>> {
+        let (key, text) = (key.clone(), text.map(str::to_string));
+        self.m3(self.caps.drafts_sync, Op::PutDraft, move |g| {
+            g.calls.push(Call::PutDraft { key, text, edited });
         })
     }
 
