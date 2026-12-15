@@ -4,6 +4,7 @@
 //! its own `[[test]]` entry in Cargo.toml).
 
 mod activity;
+mod call_attendee;
 mod call_gestures;
 mod call_surface;
 mod catalog;

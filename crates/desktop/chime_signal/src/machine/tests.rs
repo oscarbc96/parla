@@ -506,49 +506,164 @@ fn suback_without_an_sdp_answer_fails() {
     assert!(failed(&r.frame(40, suback(None))));
 }
 
+fn stream_info(
+    stream: u32,
+    attendee: Option<&str>,
+    external: Option<&str>,
+    muted: Option<bool>,
+    dropped: Option<bool>,
+) -> SdkAudioStreamIdInfo {
+    SdkAudioStreamIdInfo {
+        audio_stream_id: Some(stream),
+        attendee_id: attendee.map(Into::into),
+        muted,
+        external_user_id: external.map(Into::into),
+        dropped,
+    }
+}
+
+fn stream_frame(streams: Vec<SdkAudioStreamIdInfo>) -> Vec<u8> {
+    let mut f = frame(Type::AudioStreamIdInfo);
+    f.audio_stream_id_info = Some(SdkAudioStreamIdInfoFrame { streams });
+    encode(&f)
+}
+
+fn person(stream: u32, attendee: &str, external: &str, muted: bool) -> Participant {
+    Participant {
+        attendee_id: attendee.into(),
+        external_user_id: external.into(),
+        muted,
+        dropped: false,
+        stream_id: stream,
+    }
+}
+
 #[test]
 fn audio_stream_id_info_reports_participants() {
     let mut r = Rig::new();
     r.join();
-    let mut f = frame(Type::AudioStreamIdInfo);
-    f.audio_stream_id_info = Some(SdkAudioStreamIdInfoFrame {
-        streams: vec![
-            SdkAudioStreamIdInfo {
-                audio_stream_id: Some(7),
-                attendee_id: Some("att-1".into()),
-                muted: Some(true),
-                external_user_id: Some("ext-1".into()),
-                dropped: None,
-            },
-            SdkAudioStreamIdInfo {
-                audio_stream_id: Some(8),
-                attendee_id: Some("att-2".into()),
-                muted: Some(false),
-                external_user_id: None,
-                dropped: Some(true),
-            },
-        ],
-    });
-    let out = r.frame(100, encode(&f));
+    let out = r.frame(
+        100,
+        stream_frame(vec![
+            stream_info(7, Some("att-1"), Some("ext-1"), Some(true), None),
+            stream_info(8, Some("att-2"), None, Some(false), Some(true)),
+        ]),
+    );
+    // The dropped stream was never present, so it is not listed.
     assert_eq!(
         events(&out),
-        vec![&Event::Participants(vec![
-            Participant {
-                attendee_id: "att-1".into(),
-                external_user_id: "ext-1".into(),
-                muted: true,
-                dropped: false,
-                stream_id: 7,
-            },
-            Participant {
-                attendee_id: "att-2".into(),
-                external_user_id: String::new(),
-                muted: false,
-                dropped: true,
-                stream_id: 8,
-            },
-        ])]
+        vec![&Event::Participants(vec![person(
+            7, "att-1", "ext-1", true
+        )])]
     );
+}
+
+#[test]
+fn mute_only_delta_keeps_attendee_and_external_id() {
+    let mut r = Rig::new();
+    r.join();
+    r.frame(
+        100,
+        stream_frame(vec![stream_info(
+            7,
+            Some("att-1"),
+            Some("ext-1"),
+            Some(false),
+            None,
+        )]),
+    );
+    let out = r.frame(
+        110,
+        stream_frame(vec![stream_info(7, None, None, Some(true), None)]),
+    );
+    assert_eq!(
+        events(&out),
+        vec![&Event::Participants(vec![person(
+            7, "att-1", "ext-1", true
+        )])]
+    );
+}
+
+#[test]
+fn dropped_stream_is_removed() {
+    let mut r = Rig::new();
+    r.join();
+    r.frame(
+        100,
+        stream_frame(vec![
+            stream_info(7, Some("att-1"), Some("ext-1"), None, None),
+            stream_info(8, Some("att-2"), Some("ext-2"), None, None),
+        ]),
+    );
+    let out = r.frame(
+        110,
+        stream_frame(vec![stream_info(7, None, None, None, Some(true))]),
+    );
+    assert_eq!(
+        events(&out),
+        vec![&Event::Participants(vec![person(
+            8, "att-2", "ext-2", false
+        )])]
+    );
+}
+
+#[test]
+fn nameless_new_stream_is_not_listed() {
+    let mut r = Rig::new();
+    r.join();
+    let out = r.frame(
+        100,
+        stream_frame(vec![stream_info(7, None, None, Some(true), None)]),
+    );
+    assert!(events(&out).is_empty());
+}
+
+#[test]
+fn same_attendee_on_a_new_stream_replaces_the_old_one() {
+    let mut r = Rig::new();
+    r.join();
+    r.frame(
+        100,
+        stream_frame(vec![stream_info(
+            7,
+            Some("att-1"),
+            Some("ext-1"),
+            None,
+            None,
+        )]),
+    );
+    let out = r.frame(
+        110,
+        stream_frame(vec![stream_info(
+            9,
+            Some("att-1"),
+            Some("ext-1"),
+            None,
+            None,
+        )]),
+    );
+    assert_eq!(
+        events(&out),
+        vec![&Event::Participants(vec![person(
+            9, "att-1", "ext-1", false
+        )])]
+    );
+}
+
+#[test]
+fn unchanged_roster_sends_no_event() {
+    let mut r = Rig::new();
+    r.join();
+    let f = stream_frame(vec![stream_info(
+        7,
+        Some("att-1"),
+        Some("ext-1"),
+        Some(true),
+        None,
+    )]);
+    r.frame(100, f.clone());
+    let out = r.frame(110, f);
+    assert!(events(&out).is_empty());
 }
 
 #[test]

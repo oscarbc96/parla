@@ -182,6 +182,10 @@ pub enum Event {
         /// The tracks the server mapped in the ack.
         tracks: Vec<Track>,
     },
+    /// The attendees present now, in stream id order, with no dropped entry.
+    /// The wire frames are deltas (a later entry for a stream may carry only
+    /// `muted`); the machine merges them and sends the list only when it
+    /// changed.
     Participants(Vec<Participant>),
     Index {
         num_participants: u32,
@@ -257,6 +261,9 @@ pub struct Machine {
     levels: std::collections::BTreeMap<u32, Level>,
     /// Streams speaking as last reported.
     speaking: Vec<u32>,
+    /// The attendees present, per audio stream id, merged from the audio
+    /// stream id deltas; bounded by [`MAX_TRACKED_STREAMS`].
+    roster: std::collections::BTreeMap<u32, Participant>,
 }
 
 /// One stream's level state.
@@ -299,6 +306,7 @@ impl Machine {
             stale_subacks: 0,
             levels: std::collections::BTreeMap::new(),
             speaking: Vec::new(),
+            roster: std::collections::BTreeMap::new(),
         }
     }
 
@@ -540,21 +548,62 @@ impl Machine {
                     .audio_stream_id_info
                     .map(|i| i.streams)
                     .unwrap_or_default();
-                let people = streams
-                    .into_iter()
-                    .map(|s| Participant {
-                        attendee_id: s.attendee_id.unwrap_or_default(),
-                        external_user_id: s.external_user_id.unwrap_or_default(),
-                        muted: s.muted.unwrap_or(false),
-                        dropped: s.dropped.unwrap_or(false),
-                        stream_id: s.audio_stream_id.unwrap_or(0),
-                    })
-                    .collect::<Vec<_>>();
-                // A dropped stream stops speaking and is forgotten.
-                for p in people.iter().filter(|p| p.dropped) {
-                    self.levels.remove(&p.stream_id);
+                let mut changed = false;
+                for st in streams {
+                    let stream = st.audio_stream_id.unwrap_or(0);
+                    // A dropped stream stops speaking and is forgotten.
+                    if st.dropped.unwrap_or(false) {
+                        self.levels.remove(&stream);
+                        changed |= self.roster.remove(&stream).is_some();
+                        continue;
+                    }
+                    let attendee = st.attendee_id.filter(|a| !a.is_empty());
+                    let external = st.external_user_id.filter(|e| !e.is_empty());
+                    if let Some(p) = self.roster.get_mut(&stream) {
+                        if let Some(m) = st.muted
+                            && p.muted != m
+                        {
+                            p.muted = m;
+                            changed = true;
+                        }
+                        if let Some(a) = attendee
+                            && p.attendee_id != a
+                        {
+                            p.attendee_id = a;
+                            changed = true;
+                        }
+                        if let Some(e) = external
+                            && p.external_user_id != e
+                        {
+                            p.external_user_id = e;
+                            changed = true;
+                        }
+                        continue;
+                    }
+                    // A new stream without an attendee is not a person yet.
+                    let Some(attendee) = attendee else { continue };
+                    if self.roster.len() >= MAX_TRACKED_STREAMS {
+                        continue;
+                    }
+                    // The same attendee on a new stream is a rejoin.
+                    self.roster.retain(|_, p| p.attendee_id != attendee);
+                    self.roster.insert(
+                        stream,
+                        Participant {
+                            attendee_id: attendee,
+                            external_user_id: external.unwrap_or_default(),
+                            muted: st.muted.unwrap_or(false),
+                            dropped: false,
+                            stream_id: stream,
+                        },
+                    );
+                    changed = true;
                 }
-                out.push(Output::Event(Event::Participants(people)));
+                if changed {
+                    out.push(Output::Event(Event::Participants(
+                        self.roster.values().cloned().collect(),
+                    )));
+                }
                 self.update_speaking(now, out);
             }
             Type::AudioMetadata if self.state == State::Joined => {

@@ -723,6 +723,13 @@ pub trait ChatProvider: Send + Sync + 'static {
     fn live_call_url(&self, _c: &ConversationId) -> Option<String> {
         None
     }
+    /// The workspace user a live call's attendee stands for, from the
+    /// external user id the call service reports for it. The default takes
+    /// the id as the user id; a provider whose call ids are composite
+    /// overrides it.
+    fn call_attendee_user(&self, external_user_id: &str) -> Option<crate::ids::UserId> {
+        (!external_user_id.is_empty()).then(|| crate::ids::UserId(external_user_id.into()))
+    }
     /// A URL that hands the conversation to the provider's own app.
     fn app_url(&self, _c: &ConversationId) -> Option<String> {
         None

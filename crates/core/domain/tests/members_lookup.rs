@@ -248,3 +248,28 @@ fn members_of_open_groups_are_looked_up_like_authors() {
     );
     assert_eq!(loads(&fx), vec![vec![uid("p1"), uid("p2")]]);
 }
+
+#[test]
+fn look_up_members_asks_only_for_unknown_ids() {
+    let mut s = state(true);
+    let fx = reduce(
+        &mut s,
+        Input::LookUpMembers(vec![uid("u2"), uid("known"), uid("u2"), uid("u3")]),
+    );
+    assert_eq!(loads(&fx), vec![vec![uid("u2"), uid("u3")]]);
+    // In flight: not asked again.
+    let fx = reduce(&mut s, Input::LookUpMembers(vec![uid("u2")]));
+    assert!(loads(&fx).is_empty());
+}
+
+#[test]
+fn look_up_members_skips_failed_ids_and_needs_the_capability() {
+    let mut s = state(true);
+    reduce(&mut s, Input::LookUpMembers(vec![uid("u2")]));
+    answer(&mut s, &["u2"], &[]);
+    let fx = reduce(&mut s, Input::LookUpMembers(vec![uid("u2")]));
+    assert!(loads(&fx).is_empty());
+    let mut s = state(false);
+    let fx = reduce(&mut s, Input::LookUpMembers(vec![uid("u9")]));
+    assert!(loads(&fx).is_empty());
+}

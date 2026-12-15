@@ -445,6 +445,9 @@ struct Native {
     rejoin_from: Option<std::time::SystemTime>,
     /// The meeting of the first join: a rejoin must land in the same one.
     meeting_id: Option<Arc<str>>,
+    /// This join's own attendee id (a rejoin gets a new one); empty before
+    /// the join answered. Its screen share is this id plus `#content`.
+    own_attendee: String,
     /// The attendees present (not dropped), as the call lists them.
     people: Vec<Participant>,
     /// Attendee ids speaking now.
@@ -727,6 +730,58 @@ fn call_member<'a, V>(
             let id = UserId(part.into());
             members.get(&id).map(|v| (id, v))
         })
+}
+
+/// Ends the attendee id of a screen share (the sharer's id plus this).
+const CONTENT_SUFFIX: &str = "#content";
+
+/// The workspace member a call attendee stands for: the provider's own
+/// mapping of its external user id first, then [`call_member`].
+fn attendee_member<'a, V>(
+    provider: &dyn ChatProvider,
+    members: &'a std::collections::HashMap<UserId, V>,
+    external: &str,
+) -> Option<(UserId, &'a V)> {
+    if let Some(u) = provider.call_attendee_user(external)
+        && let Some(v) = members.get(&u)
+    {
+        return Some((u, v));
+    }
+    call_member(members, external)
+}
+
+/// The user an attendee stands for, known as a member or not.
+fn attendee_user<V>(
+    provider: &dyn ChatProvider,
+    members: &std::collections::HashMap<UserId, V>,
+    external: &str,
+) -> Option<UserId> {
+    provider
+        .call_attendee_user(external)
+        .or_else(|| call_member(members, external).map(|(id, _)| id))
+}
+
+/// Whether the attendee is this user: this join's own attendee (or its
+/// screen share), or another device of this user.
+fn attendee_is_me<V>(
+    n: &Native,
+    members: Option<&std::collections::HashMap<UserId, V>>,
+    me: Option<&UserId>,
+    attendee: &str,
+    external: &str,
+) -> bool {
+    let own = n.own_attendee.as_str();
+    if !own.is_empty() && (attendee == own || attendee.strip_suffix(CONTENT_SUFFIX) == Some(own)) {
+        return true;
+    }
+    let Some(me) = me else {
+        return false;
+    };
+    let who = match members {
+        Some(m) => attendee_user(n.provider.as_ref(), m, external),
+        None => n.provider.call_attendee_user(external),
+    };
+    who.as_ref() == Some(me)
 }
 
 impl CallManager {
@@ -1124,6 +1179,7 @@ impl CallManager {
             rejoin: None,
             rejoin_from: None,
             meeting_id: None,
+            own_attendee: String::new(),
             people: Vec::new(),
             speaking: Vec::new(),
             gestures: false,
@@ -1204,6 +1260,7 @@ impl CallManager {
         let devices = self.native.as_ref()?.devices.clone();
         let (video_cap, content_cap) = (join.video, join.content);
         let gestures = join.gestures.is_some();
+        let own_attendee = join.attendee_id.to_string();
         let (handle, events) = engine.join(join, &devices);
         let watch = if rejoin {
             None
@@ -1211,6 +1268,7 @@ impl CallManager {
             self.watch_devices(id, engine.as_ref(), cx)
         };
         let n = self.native.as_mut()?;
+        n.own_attendee = own_attendee;
         // Mute may have been toggled while connecting; that choice stands.
         // A rejoin starts muted (`begin_rejoin` set it, and no click can
         // change it before this engine exists): the engine reads the flag
@@ -1384,6 +1442,7 @@ impl CallManager {
         };
         let ws = n.key.workspace.clone();
         let refocus = matches!(e, CallEvent::Speaking(_) | CallEvent::Participants(_));
+        let looks_up = matches!(e, CallEvent::Participants(_));
         match e {
             CallEvent::Connecting => {}
             CallEvent::Live => {
@@ -1558,16 +1617,61 @@ impl CallManager {
             CallEvent::Left => self.drop_native(cx),
         }
         if refocus {
-            self.refocus(cx);
+            self.refocus();
+        }
+        if looks_up {
+            self.look_up_attendees(cx);
         }
         self.sync_region(cx);
         cx.notify();
     }
 
+    /// Asks the workspace for the attendees it does not know as members, so
+    /// their names show once the answer arrives (the directory may hold only
+    /// part of the workspace). The domain bounds and dedupes the request.
+    fn look_up_attendees(&self, cx: &mut Context<Self>) {
+        let Some(n) = self.native.as_ref() else {
+            return;
+        };
+        let Some(session) = cx
+            .try_global::<Notifications>()
+            .and_then(|h| h.session(&n.key.workspace))
+        else {
+            return;
+        };
+        let state = session.read(cx).state();
+        let me = state.self_user.as_ref();
+        let mut ids: Vec<UserId> = Vec::new();
+        for p in &n.people {
+            if attendee_is_me(
+                n,
+                Some(&state.members),
+                me,
+                &p.attendee_id,
+                &p.external_user_id,
+            ) {
+                continue;
+            }
+            if let Some(u) = n.provider.call_attendee_user(&p.external_user_id)
+                && !state.members.contains_key(&u)
+                && !ids.contains(&u)
+            {
+                ids.push(u);
+            }
+        }
+        if ids.is_empty() {
+            return;
+        }
+        // Deferred: the session may be updating right now.
+        cx.defer(move |cx| {
+            session.update(cx, |s, cx| s.apply(domain::Input::LookUpMembers(ids), cx));
+        });
+    }
+
     /// Moves the speaker view's focus after the roster or the speakers
     /// changed.
-    fn refocus(&mut self, cx: &App) {
-        let own = self.own_attendee(cx);
+    fn refocus(&mut self) {
+        let own = self.own_attendee();
         let Some(n) = self.native.as_mut() else {
             return;
         };
@@ -1580,21 +1684,12 @@ impl CallManager {
         n.focus = next_focus(n.focus.as_deref(), &n.speaking, &others);
     }
 
-    /// This user's attendee id in the call, when the roster lists them.
-    fn own_attendee(&self, cx: &App) -> Option<String> {
-        let n = self.native.as_ref()?;
-        let session = cx
-            .try_global::<Notifications>()
-            .and_then(|h| h.session(&n.key.workspace))?;
-        let state = session.read(cx).state();
-        let me = state.self_user.as_ref()?;
-        n.people
-            .iter()
-            .find(|p| {
-                let who = call_member(&state.members, &p.external_user_id).map(|(id, _)| id);
-                *me.0 == *p.external_user_id || who.as_ref() == Some(me)
-            })
-            .map(|p| p.attendee_id.clone())
+    /// This user's attendee id in the call, once the join answered.
+    fn own_attendee(&self) -> Option<String> {
+        self.native
+            .as_ref()
+            .map(|n| n.own_attendee.clone())
+            .filter(|a| !a.is_empty())
     }
 
     /// Native could not join before media: take the next rung, once.
@@ -1898,14 +1993,19 @@ impl CallManager {
         n.people
             .iter()
             .filter(|p| {
-                let who = state
-                    .and_then(|s| call_member(&s.members, &p.external_user_id))
-                    .map(|(id, _)| id);
-                me.is_none_or(|me| *me.0 != *p.external_user_id && who.as_ref() != Some(me))
+                !attendee_is_me(
+                    n,
+                    state.map(|s| &s.members),
+                    me,
+                    &p.attendee_id,
+                    &p.external_user_id,
+                )
             })
             .map(|p| {
                 let name = state
-                    .and_then(|s| call_member(&s.members, &p.external_user_id))
+                    .and_then(|s| {
+                        attendee_member(n.provider.as_ref(), &s.members, &p.external_user_id)
+                    })
                     .and_then(|(_, m)| components::sidebar::best_name(m))
                     .map(|n| n.to_string())
                     .unwrap_or_else(someone);
@@ -2780,7 +2880,7 @@ impl CallManager {
         let l = i18n::gpui::localizer(cx);
         let member = |user: &str| {
             state
-                .and_then(|s| call_member(&s.members, user))
+                .and_then(|s| attendee_member(n.provider.as_ref(), &s.members, user))
                 .map(|(_, m)| m)
         };
         let name = |user: &str| {
@@ -2820,11 +2920,14 @@ impl CallManager {
             avatar: None,
             face_name: None,
         };
-        let is_me = |external: &str| {
-            let who = state
-                .and_then(|s| call_member(&s.members, external))
-                .map(|(id, _)| id);
-            me.is_some_and(|me| *me.0 == *external || who.as_ref() == Some(me))
+        let is_me = |p: &Participant| {
+            attendee_is_me(
+                n,
+                state.map(|s| &s.members),
+                me,
+                &p.attendee_id,
+                &p.external_user_id,
+            )
         };
         let camera_stream = |attendee: &str| {
             n.streams
@@ -2832,7 +2935,7 @@ impl CallManager {
                 .find(|s| s.key.kind == VideoKind::Camera && s.key.user == attendee)
         };
         let mut cameras: Vec<VideoTileModel> = Vec::new();
-        for p in n.people.iter().filter(|p| !is_me(&p.external_user_id)) {
+        for p in n.people.iter().filter(|p| !is_me(p)) {
             let speaking = n.speaking.contains(&p.attendee_id);
             cameras.push(match camera_stream(&p.attendee_id) {
                 Some(stream) => VideoTileModel {
@@ -2865,12 +2968,7 @@ impl CallManager {
         );
         // The self view rings when this user speaks: attendee ids are what
         // the call reports, user ids are what the workspace knows.
-        let own_attendee = me.and_then(|me| {
-            n.people
-                .iter()
-                .find(|p| p.external_user_id == *me.0)
-                .map(|p| p.attendee_id.clone())
-        });
+        let own_attendee = Some(n.own_attendee.clone()).filter(|a| !a.is_empty());
         cameras.push(VideoTileModel {
             id: OWN_TILE.into(),
             name: t!(l, "call-video-you").into_owned().into(),
@@ -2921,16 +3019,7 @@ impl CallManager {
         let Some(n) = self.native.as_ref().filter(|n| n.gestures) else {
             return out;
         };
-        let own_attendee = cx
-            .try_global::<Notifications>()
-            .and_then(|h| h.session(&n.key.workspace))
-            .and_then(|s| {
-                let me = s.read(cx).state().self_user.clone()?;
-                n.people
-                    .iter()
-                    .find(|p| p.external_user_id == *me.0)
-                    .map(|p| p.attendee_id.clone())
-            });
+        let own_attendee = Some(n.own_attendee.clone()).filter(|a| !a.is_empty());
         let tile_of = |attendee: &str| -> Option<SharedString> {
             // An empty attendee is this person's own reaction (sent here).
             if attendee.is_empty() || own_attendee.as_deref() == Some(attendee) {

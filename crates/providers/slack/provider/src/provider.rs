@@ -1339,6 +1339,16 @@ mod call_title_tests {
     }
 }
 
+/// The user id inside a call attendee's external user id: the id itself, or
+/// the part of three ids joined by `-` (the first starts with `T`) that is a
+/// user id (`U` or `W` then letters and digits).
+pub fn user_in_call_external_id(external: &str) -> Option<&str> {
+    let is_user = |p: &str| {
+        p.len() > 1 && p.starts_with(['U', 'W']) && p.bytes().all(|b| b.is_ascii_alphanumeric())
+    };
+    external.split('-').find(|p| is_user(p))
+}
+
 impl ChatProvider for SlackProvider {
     fn workspace(&self) -> &WorkspaceKey {
         &self.ws
@@ -2886,6 +2896,10 @@ impl ChatProvider for SlackProvider {
 
     fn live_call_url(&self, c: &ConversationId) -> Option<String> {
         slack_auth::webview::huddle_url(&self.ws.id.0, &c.0).map(String::from)
+    }
+
+    fn call_attendee_user(&self, external_user_id: &str) -> Option<UserId> {
+        user_in_call_external_id(external_user_id).map(|u| UserId(u.into()))
     }
 
     fn app_url(&self, c: &ConversationId) -> Option<String> {
