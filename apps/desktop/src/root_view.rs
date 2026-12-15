@@ -5437,8 +5437,7 @@ impl RootView {
             .is_some_and(|conv| !components::header::has_tabs(conv));
         if no_tabs {
             // Only Messages and Files exist here (a canvas needs the tab row).
-            let (label, tab) = if self.conversation_tab() != components::ConversationTab::Messages
-            {
+            let (label, tab) = if self.conversation_tab() != components::ConversationTab::Messages {
                 (
                     i18n::gpui::localizer(cx)
                         .format("components", "header-tab-messages", None)

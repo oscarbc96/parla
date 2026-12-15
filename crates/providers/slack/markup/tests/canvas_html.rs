@@ -268,7 +268,10 @@ fn pathological_inputs_are_linear() {
     fast("ampersands", "&".repeat(mib));
     fast("raw text tags", "<script>x</script>".repeat(mib / 18 + 1));
     fast("unclosed raw text tags", "<style>".repeat(mib / 7 + 1));
-    fast("adjacent same-style text", "<span>a</span>".repeat(mib / 14 + 1));
+    fast(
+        "adjacent same-style text",
+        "<span>a</span>".repeat(mib / 14 + 1),
+    );
     fast("line breaks", "<br>".repeat(mib / 4 + 1));
     fast("entities", "&amp;".repeat(mib / 5 + 1));
 }

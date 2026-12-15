@@ -117,10 +117,7 @@ async fn a_canvas_without_the_capability_asks_nothing_and_has_no_tab(cx: &mut Te
     assert!(vcx.debug_bounds("header-tab-canvas").is_none());
 }
 
-async fn open_canvas_tab(
-    view: &Entity<RootView>,
-    vcx: &mut VisualTestContext,
-) {
+async fn open_canvas_tab(view: &Entity<RootView>, vcx: &mut VisualTestContext) {
     let tab = vcx.debug_bounds("header-tab-canvas").expect("canvas tab");
     vcx.simulate_click(tab.center(), gpui::Modifiers::none());
     redraw(vcx);
@@ -159,7 +156,9 @@ async fn an_answer_that_lands_after_a_channel_switch_gives_the_new_channel_no_ca
     });
     redraw(vcx);
     // The answer for C1 arrives only now.
-    view.update(vcx, |v, cx| v.set_canvas(cid("C1"), Some(FileId("F9".into())), cx));
+    view.update(vcx, |v, cx| {
+        v.set_canvas(cid("C1"), Some(FileId("F9".into())), cx)
+    });
     redraw(vcx);
     assert!(vcx.debug_bounds("header-tab-canvas").is_none());
     assert!(view.read_with(vcx, |v, _| v.canvas_view().is_none()));
@@ -250,7 +249,10 @@ async fn the_canvas_card_is_a_tab_stop_that_enter_opens(cx: &mut TestAppContext)
     m.files = Arc::from([canvas_file()]);
     p.add_message(m);
     let (_, _, vcx) = app(cx, p);
-    assert!(vcx.debug_bounds("file-card-F9").is_some(), "the card is drawn");
+    assert!(
+        vcx.debug_bounds("file-card-F9").is_some(),
+        "the card is drawn"
+    );
     assert!(
         vcx.update(|_, cx| parla::canvas_viewer::open_window(cx))
             .is_none()

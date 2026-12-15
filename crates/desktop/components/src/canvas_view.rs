@@ -159,7 +159,12 @@ impl<S: CanvasSource> CanvasView<S> {
         cx.notify();
     }
 
-    fn answered(&mut self, generation: u64, r: Result<Canvas, CanvasError>, cx: &mut Context<Self>) {
+    fn answered(
+        &mut self,
+        generation: u64,
+        r: Result<Canvas, CanvasError>,
+        cx: &mut Context<Self>,
+    ) {
         if generation != self.generation {
             return;
         }
