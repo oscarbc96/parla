@@ -2017,7 +2017,9 @@ mod date_menu {
     #[gpui::test]
     fn the_menu_flips_above_the_pill_when_there_is_no_room_below(cx: &mut TestAppContext) {
         let (_s, _v, vcx) = dated(cx);
-        vcx.simulate_resize(gpui::size(px(800.0), px(360.0)));
+        // The list sits at the bottom: the pill ends up low, with room for the
+        // menu above it but not below.
+        vcx.simulate_resize(gpui::size(px(800.0), px(600.0)));
         vcx.run_until_parked();
         click(vcx, "timeline-day-divider-pill-0");
         let pill = vcx.debug_bounds("timeline-day-divider-pill-0").unwrap();
@@ -2026,6 +2028,7 @@ mod date_menu {
             menu.bottom() <= pill.top() || menu.top() >= pill.bottom(),
             "the menu {menu:?} covers its pill {pill:?}"
         );
+        assert!(menu.bottom() <= pill.top(), "the menu {menu:?} is above {pill:?}");
     }
 
     #[gpui::test]
