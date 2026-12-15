@@ -14,7 +14,9 @@ use domain::{
     NativeCallJoin, Page, ProviderError, ProviderEvent, Reminder, ReminderId, RemoteUrl,
     ScheduleId, ScheduledMessage, SecretText, SurfaceCookie, Upload, UserId,
 };
-use domain::{ConversationPrefs, DndStatus, PresenceSetting, Profile, Status};
+use domain::{
+    ConversationPrefs, DndStatus, ListDoc, MAX_LIST_ROWS, PresenceSetting, Profile, Status,
+};
 use futures::StreamExt;
 use futures::future::BoxFuture;
 use futures::stream::BoxStream;
@@ -2370,6 +2372,20 @@ impl ChatProvider for SlackProvider {
         })
     }
 
+    /// A list is a file: its schema and views come from `files.info`, its rows from
+    /// `lists.records.list`.
+    fn list(&self, file: &FileId) -> BoxFuture<'_, Result<ListDoc, ProviderError>> {
+        let file = file.clone();
+        Box::pin(async move {
+            let (info, (records, truncated)) = futures::try_join!(
+                self.sh.client.list_info(&file.0),
+                self.sh.client.list_records(&file.0, MAX_LIST_ROWS),
+            )
+            .or_fail(&self.sh)?;
+            Ok(crate::lists::map_list(&file, &info, &records, truncated))
+        })
+    }
+
     fn user_group_members(&self, id: &str) -> BoxFuture<'_, Result<Vec<UserId>, ProviderError>> {
         let id = id.to_string();
         Box::pin(async move {
@@ -2795,7 +2811,7 @@ impl ChatProvider for SlackProvider {
             slack_auth::webview::huddle_url(&self.ws.id.0, &c.0)
                 .ok_or_else(|| ProviderError::Other("malformed conversation id".into()))?;
             let j = self.sh.client.rooms_join(&c.0).await.or_fail(&self.sh)?;
-            Ok(native_join(j))
+            Ok(native_join(j, &self.sh.self_user))
         })
     }
 
@@ -2810,7 +2826,7 @@ impl ChatProvider for SlackProvider {
             slack_auth::webview::huddle_url(&self.ws.id.0, &c.0)
                 .ok_or_else(|| ProviderError::Other("malformed conversation id".into()))?;
             let j = self.sh.client.rooms_start(&c.0).await.or_fail(&self.sh)?;
-            Ok(native_join(j))
+            Ok(native_join(j, &self.sh.self_user))
         })
     }
 
@@ -2894,7 +2910,14 @@ fn event_stream(rx: broadcast::Receiver<ProviderEvent>) -> BoxStream<'static, Pr
 }
 
 /// The neutral native join from a `rooms.join` answer (join or start).
-fn native_join(j: slack_api::RoomsJoin) -> NativeCallJoin {
+fn native_join(j: slack_api::RoomsJoin, me: &str) -> NativeCallJoin {
+    let gestures = j.room_id.as_deref().map(|room| {
+        Arc::new(crate::call_gestures::SlackGestureCodec::new(
+            room,
+            me,
+            &j.attendee_id,
+        )) as Arc<dyn domain::CallGestureCodec>
+    });
     NativeCallJoin {
         meeting_id: Arc::from(j.meeting_id),
         attendee_id: Arc::from(j.attendee_id),
@@ -2905,6 +2928,7 @@ fn native_join(j: slack_api::RoomsJoin) -> NativeCallJoin {
         video: media_capability(j.video),
         content: media_capability(j.content),
         turn_control_url: j.turn_control_url.map(Arc::from),
+        gestures,
     }
 }
 

@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.0.22](https://github.com/oscarbc96/parla/compare/web-v0.0.21...web-v0.0.22) (2026-12-15)
+
+
+### Features
+
+* **timeline:** collapse or expand a conversation's previews with /collapse and /expand ([#671](https://github.com/oscarbc96/parla/issues/671)) ([acc0892](https://github.com/oscarbc96/parla/commit/acc0892aff406a98effd0064ae587897ef4f6a8c))
+* **web:** open canvases read-only in a Canvas tab and viewer ([#690](https://github.com/oscarbc96/parla/issues/690)) ([808a201](https://github.com/oscarbc96/parla/commit/808a20127b555341f6b539d4e96e79d7c4d0d1ee))
+
 ## [0.0.21](https://github.com/oscarbc96/parla/compare/web-v0.0.20...web-v0.0.21) (2026-12-15)
 
 

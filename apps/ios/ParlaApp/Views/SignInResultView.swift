@@ -30,7 +30,7 @@ struct SignInResultView: View {
             .padding(.top, ParlaTokens.space6)
         }
         .parlaNoTopScrollEdge()
-        .navigationTitle(strings("mobile-signin-result-title"))
+        .navigationTitle(strings("mobile-signin-done"))
         .navigationBarTitleDisplayMode(.large)
         .background(ParlaTokens.bgApp.ignoresSafeArea())
     }

@@ -60,7 +60,46 @@ pub struct NativeCallJoin {
     pub content: MediaCapability,
     /// Absent when the provider does not give a TURN control endpoint.
     pub turn_control_url: Option<Arc<str>>,
+    /// How this attendee's hand and reactions travel over the signalling
+    /// connection; `None` when the provider has no such gestures (or this
+    /// join never sends them, like a screen share's).
+    pub gestures: Option<Arc<dyn CallGestureCodec>>,
 }
+
+/// A gesture in a call: a raised hand or an emoji reaction.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CallGesture {
+    /// The sender raised (`true`) or lowered their hand.
+    Hand(bool),
+    /// An emoji reaction, as the shortcode message reactions use.
+    Reaction(String),
+    /// The sender joined (or asks) and wants the others' current hand state:
+    /// answer with the own `Hand`.
+    StateWanted,
+}
+
+/// One data message on the call's signalling connection.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CallData {
+    pub topic: String,
+    pub data: Vec<u8>,
+}
+
+/// Maps gestures to and from a provider's data messages. Neutral: a provider
+/// supplies the wire shapes, built with its room and user ids.
+pub trait CallGestureCodec: Send + Sync + std::fmt::Debug {
+    /// What to send once joined, announcing this attendee with their hand down.
+    fn hello(&self) -> Vec<CallData>;
+    /// The messages that carry `gesture` (empty when it has no wire form).
+    fn encode(&self, gesture: &CallGesture) -> Vec<CallData>;
+    /// The gesture a message carries; `None` for anything else, including
+    /// malformed data. Never panics.
+    fn decode(&self, topic: &str, data: &[u8]) -> Option<CallGesture>;
+}
+
+/// The reactions a person can send in a call, as emoji shortcodes, in the
+/// order a picker shows them (the same set as a webinar's).
+pub const CALL_REACTIONS: [&str; 6] = ["clap", "heart", "joy", "tada", "+1", "open_mouth"];
 
 /// How a client reaches a call's media relay.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

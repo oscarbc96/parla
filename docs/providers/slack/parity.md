@@ -202,7 +202,7 @@ means `crates/core/domain/src`. Tickets live in the owner's local tracker
 | Invite someone into a huddle | missing: the invite endpoint is not captured | `web-client/huddles.md` | PAR-091 |
 | Ring a DM peer, decline a ring | partial: incoming rings work; outgoing ring not documented; `huddles.decline` is guessed | `web-client/huddles.md` | PAR-091 |
 | Knock to join | missing (`knocks` field seen in `huddles/list`) | `web-client/huddles.md` | |
-| Raise hand, reactions in a call | missing for Slack (built for the native provider only) | `domain/provider.rs` | PAR-092 |
+| Raise hand, reactions in a call | supported in the native huddle client: Chime data messages (`provider/call_gestures.rs`, `web-client/huddles.md`) | `provider/call_gestures.rs` | PAR-092 |
 | Captions, recording, AI notes | won't do for now: no documented endpoint, paid-plan features | | |
 | Third-party call cards | supported (card with a join link; field names unverified) | `markup/calls.rs` | |
 
@@ -217,14 +217,14 @@ means `crates/core/domain/src`. Tickets live in the owner's local tracker
 
 | Feature | Status | Where | Ticket |
 | --- | --- | --- | --- |
-| View a list | missing: the `lists` capability is set but unused; `lists.open`, `lists.records.list` captured in PR 611 (`lists.md`) | `provider/provider.rs` | PAR-088 |
+| View a list | supported: `files.info` (schema, views) and `lists.records.list` (paged, at most 5000 rows) read into a read-only table; columns follow the all-items view; channel, vote, attachment, message and canvas cells are not shown (`lists.md`) | `provider/lists.rs`, `provider/provider.rs`, `api/lists.rs` | PAR-088 |
 | Edit list records | missing | | PAR-088 |
 
 ## Workflows and apps
 
 | Feature | Status | Where | Ticket |
 | --- | --- | --- | --- |
-| Built-in slash commands | partial: `/remind`, `/dnd`, `/status`, `/away`, `/active`, `/invite`, `/topic`, `/leave`, `/mute`, `/msg`, `/me`, `/shrug`, `/gif`; `/collapse` and `/expand` pending (PAR-106); others say "not supported" with a link to Slack | `domain/slash.rs`, `components/slash_menu.rs` | PAR-080 |
+| Built-in slash commands | partial: `/remind`, `/dnd`, `/status`, `/away`, `/active`, `/invite`, `/topic`, `/leave`, `/mute`, `/msg`, `/me`, `/shrug`, `/gif`, `/collapse`, `/expand` (both Parla-local: a per-conversation preview switch, nothing sent to Slack); others say "not supported" with a link to Slack | `domain/slash.rs`, `components/slash_menu.rs` | PAR-080 |
 | App slash commands | missing: no command list or run call | `components/slash_menu.rs` | PAR-104 |
 | Interactive Block Kit (buttons, selects, modals) | missing: controls render disabled; no `block_actions`, `views.open`/`views.submit` | `markup/blocks.rs` | PAR-082 |
 | Message and global shortcuts | missing | | PAR-082 |

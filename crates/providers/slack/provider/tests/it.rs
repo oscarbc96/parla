@@ -3,6 +3,7 @@
 //! here as `mod <name>;` or its tests do not run (the exception: a file with
 //! its own `[[test]]` entry in Cargo.toml).
 
+mod call_gestures;
 mod call_surface;
 mod catalog;
 mod channel_admin;
@@ -12,6 +13,7 @@ mod drafts;
 mod factory_m3;
 mod files;
 mod huddles;
+mod lists;
 mod members;
 mod native_call_join;
 mod notify_text;

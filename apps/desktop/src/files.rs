@@ -914,6 +914,10 @@ impl components::FilesSource for WorkspaceSession {
         components::TimelineSource::download(self, file, cx);
     }
 
+    fn open_list(&mut self, file: &FileRef, cx: &mut App) {
+        components::TimelineSource::open_list(self, file, cx);
+    }
+
     fn open_canvas(&mut self, file: &FileRef, cx: &mut App) {
         components::TimelineSource::open_canvas(self, file, cx);
     }

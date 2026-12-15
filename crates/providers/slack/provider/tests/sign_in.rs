@@ -184,7 +184,12 @@ fn notice_and_options() {
     assert!(ids.contains(&"paste".to_string()));
     let paste = s.options().into_iter().find(|o| o.id == "paste").unwrap();
     assert_eq!(paste.fields.len(), 2);
-    assert!(paste.fields.iter().all(|f| f.secret));
+    assert!(
+        paste
+            .fields
+            .iter()
+            .all(|f| f.kind == sign_in::SignInFieldKind::Secret)
+    );
     assert_eq!(
         paste.copy.as_deref(),
         Some(slack_auth::MANUAL_CONSOLE_SNIPPET)

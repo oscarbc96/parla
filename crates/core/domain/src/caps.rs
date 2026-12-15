@@ -31,6 +31,7 @@ pub struct Capabilities {
     /// Canvas documents can be read (`ChatProvider::canvas` and
     /// `ChatProvider::conversation_canvas`).
     pub canvases: bool,
+    /// Lists can be read (`ChatProvider::list`).
     pub lists: bool,
     pub workflows: bool,
     pub user_groups: bool,

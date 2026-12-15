@@ -36,10 +36,45 @@ All calls are form POSTs with `token`, the web client's tail `_x_reason`,
   (number), `updated_timestamp` (string), `position` (string), `is_subscribed`
   (bool), `view_positions` (object, view id to position string, only views
   that show the row), `fields[]`.
-- `records[].fields[]`: `column_id`, `key`, `value` (null here), plus one typed
-  payload, optional: `text` (string), `rich_text` (rich text blocks, `type`
-  `rich_text`), `checkbox` (bool).
+- `records[].fields[]`: `column_id`, `key` (the column key), `value` (null in
+  every capture), plus one typed payload (see the table below). A cell that is
+  empty is omitted: the row has no `fields[]` entry for that column (`checkbox`
+  is always present once set, including `false`).
 - `response_metadata.next_cursor`: string, empty on the last page.
+
+Typed payload per column `type` (captured on a test list with one column of
+each type, fixtures `0009-files.info.json`, `0010-lists.records.list.json`;
+the list was created through `lists.create` and filled with
+`lists.records.create`, so the schema options are the ones that API accepts):
+
+| Column `type` | Schema `options` | `fields[]` payload |
+|---|---|---|
+| `text` | none (primary column: `is_primary_column`) | `text` (string) and `rich_text` (array of `{type: "rich_text", block_id, elements: [{type: "rich_text_section", elements: [{type: "text", text}]}]}`) |
+| `user` | `{notify_users: bool}` | `user`: `[user id]` |
+| `date` | none | `date`: `["YYYY-MM-DD"]`, plus `timestamp: [number]` (epoch seconds) |
+| `select` single | `{choices: [{value, label, color}], format: "single_select"}` | `select`: `[option value]` (one) |
+| `select` multi | `{choices: [...], format: "multi_select"}` | `select`: `[option value, ...]` |
+| `number` | `{format: "number"}` | `number`: `[n]` (JSON number, decimals kept) |
+| `checkbox` | none | `checkbox`: bool |
+| `link` | none | `link`: `[{originalUrl, displayAsUrl (bool), attachment ({})}]` (camelCase keys) |
+| `email` | none | `email`: `[string]` |
+| `phone` | none | `phone`: `[string]` |
+| `rating` | `{emoji: "star", max: 5}` | `rating`: `[n]` |
+| `channel` | none | `channel`: `[channel id]` |
+| `created_time` | none | `timestamp`: `[epoch seconds]` (always set) |
+| `last_edited_time` | none | `timestamp`: `[epoch seconds]` (always set) |
+| `created_by` | none | `user`: `[user id]` (always set) |
+| `vote`, `attachment`, `message`, `canvas` | none | accepted by `lists.create`; no values captured (empty cells), payload keys not observed |
+
+Colors seen on select choices: `red`, `green`, `blue`, `yellow`.
+`lists.create` rejected `timestamp`, `duration`, `updated_by` and
+`time_tracking` as column types (`invalid_arguments`, "must be a valid enum
+value"). `lists.records.create` takes `list_id` and `initial_fields[]`, each
+`{column_id, <payload key>: value}` with the same payload keys as above (text
+goes as `rich_text`, not `text`); the typed public method
+`slackLists.items.create` answers `not_allowed_token_type` for a web-client
+token. Note: the redactor rewrites phone values and select labels, and a
+`date` field's `timestamp` may show `-1` in the fixture.
 
 ### files.info for a list
 
@@ -48,8 +83,12 @@ Common file fields (see [files](files.md)) plus `last_editor`,
 `list_metadata`:
 
 - `schema[]` and `subtask_schema[]`: `id`, `key`, `name`, `is_primary_column`,
-  `type` (seen: `text`, `todo_assignee`, `todo_completed`, `todo_due_date`),
-  optional `options` (`default_value`, `format`, `show_member_name`).
+  `type` (seen: `text`, `todo_assignee`, `todo_completed`, `todo_due_date`,
+  `user`, `date`, `select`, `number`, `checkbox`, `link`, `email`, `phone`,
+  `rating`, `channel`, `created_time`, `last_edited_time`, `created_by`,
+  `vote`, `attachment`, `message`, `canvas`), optional `options`
+  (`default_value`, `format`, `show_member_name`, and the per-type shapes in
+  the table under lists.records.list).
 - `views[]`: `id`, `name`, `type` (seen: `table`, `record`), `position`,
   `created_by`, `date_created`, `is_all_items_view`, `is_locked`,
   `stick_column_left`, optional `default_view_key`, `show_completed_items`,

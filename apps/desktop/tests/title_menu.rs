@@ -117,6 +117,7 @@ async fn a_channel_menu_has_its_actions_and_leave_with_admin(cx: &mut TestAppCon
             "View channel details",
             "Star channel",
             "Copy link",
+            "Collapse previews",
             "Open in new window",
             "Leave channel"
         ]
@@ -142,7 +143,12 @@ async fn a_direct_message_menu_is_the_subset(cx: &mut TestAppContext) {
     let (view, cx) = start(cx, true, "D1").await;
     assert_eq!(
         open_menu(&view, cx),
-        ["View profile", "Copy link", "Open in new window"]
+        [
+            "View profile",
+            "Copy link",
+            "Collapse previews",
+            "Open in new window"
+        ]
     );
     assert!(cx.debug_bounds("notify-levels").is_none());
     assert!(cx.debug_bounds("notify-mute").is_some(), "mute");
@@ -154,7 +160,12 @@ async fn a_group_menu_has_details_instead_of_a_profile(cx: &mut TestAppContext) 
     let (view, cx) = start(cx, true, "G1").await;
     assert_eq!(
         open_menu(&view, cx),
-        ["View details", "Copy link", "Open in new window"]
+        [
+            "View details",
+            "Copy link",
+            "Collapse previews",
+            "Open in new window"
+        ]
     );
     assert!(cx.debug_bounds("notify-mute").is_some(), "mute");
 }
@@ -255,4 +266,26 @@ async fn the_keyboard_moves_and_closes(cx: &mut TestAppContext) {
         view.read_with(cx, |v, _| v.notify_menu().is_none()),
         "ran and closed"
     );
+}
+
+/// The entry flips the conversation's flag, kept by Parla only, and reads
+/// "Expand previews" while it is collapsed.
+#[gpui::test]
+async fn the_previews_entry_collapses_and_expands(cx: &mut TestAppContext) {
+    let _dir = init(cx);
+    let (view, cx) = start(cx, false, "C1").await;
+    let s = session(&view, cx);
+    assert!(!s.read_with(cx, |s, _| s.previews_collapsed(&cid("C1"))));
+
+    open_menu(&view, cx);
+    let sel = entry(&view, cx, "Collapse previews");
+    click(cx, sel);
+    assert!(s.read_with(cx, |s, _| s.previews_collapsed(&cid("C1"))));
+    let labels = open_menu(&view, cx);
+    assert!(labels.contains(&"Expand previews".to_string()));
+    assert!(!labels.contains(&"Collapse previews".to_string()));
+
+    let sel = entry(&view, cx, "Expand previews");
+    click(cx, sel);
+    assert!(!s.read_with(cx, |s, _| s.previews_collapsed(&cid("C1"))));
 }

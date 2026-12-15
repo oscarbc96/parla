@@ -61,6 +61,7 @@ fn join_with(content: MediaCapability) -> NativeCallJoin {
         turn_control_url: Some(Arc::from("https://turn.example.test/v2/turn_sessions")),
         video: MediaCapability::SendReceive,
         content,
+        gestures: None,
     }
 }
 
@@ -100,4 +101,31 @@ fn start_logs_a_start_not_a_join_and_needs_the_capability() {
     let j = block_on(f.native_call_start(&cid("c1"))).unwrap();
     assert_eq!(j.meeting_id.as_ref(), "meeting-c1");
     assert_eq!(f.calls(), vec![Call::NativeCallStart(cid("c1"))]);
+}
+
+#[test]
+fn the_fake_join_carries_a_gesture_codec_that_roundtrips() {
+    use domain::test_support::FakeGestureCodec;
+    use domain::{CallGesture, CallGestureCodec};
+    let c = FakeGestureCodec;
+    for g in [
+        CallGesture::Hand(true),
+        CallGesture::Hand(false),
+        CallGesture::Reaction("heart".into()),
+        CallGesture::StateWanted,
+    ] {
+        let sent = c.encode(&g);
+        assert_eq!(sent.len(), 1);
+        assert_eq!(c.decode(&sent[0].topic, &sent[0].data), Some(g));
+    }
+    assert_eq!(c.decode("other", b"hand:up"), None);
+    assert_eq!(c.decode("gesture", &[0xff, 0xfe]), None);
+}
+
+#[test]
+fn the_reaction_set_is_the_six_webinar_shortcodes() {
+    assert_eq!(
+        domain::CALL_REACTIONS,
+        ["clap", "heart", "joy", "tada", "+1", "open_mouth"]
+    );
 }

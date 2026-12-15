@@ -29,6 +29,7 @@ switcher-file-video = Vídeo
 switcher-file-audio = Audio
 switcher-file-pdf = PDF
 switcher-file-snippet = Fragmento
+switcher-file-list = Lista
 switcher-file-canvas = Canvas
 switcher-file-other = Archivo
 

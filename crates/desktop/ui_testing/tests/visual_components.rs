@@ -522,6 +522,7 @@ plain_tests!(
     timeline_date_menu,
     timeline_markup,
     timeline_bot_alert,
+    timeline_previews_collapsed,
     shared_channel,
     timeline_system_line,
     timeline_states,
@@ -701,6 +702,14 @@ fn call_window_screen() {
 #[test]
 fn call_window_live_call() {
     run("call_window_live_call", || StageOptions {
+        call_window: true,
+        ..Default::default()
+    });
+}
+
+#[test]
+fn call_window_gestures() {
+    run("call_window_gestures", || StageOptions {
         call_window: true,
         ..Default::default()
     });
@@ -3828,6 +3837,24 @@ fn settings_general_links_unavailable() {
 fn settings_general_en_xa() {
     for v in Variant::defaults() {
         settings_general_capture(&v, "settings_general_en_xa", true);
+    }
+}
+
+/// A List file in its viewer window, at `LAYOUT_WINDOW_WIDTH` by `LAYOUT_WINDOW_HEIGHT`.
+#[test]
+fn list_view() {
+    for v in Variant::defaults() {
+        let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
+        let s = scenario::by_name("list_view").unwrap();
+        let w = h.open_sized(
+            themes::metrics::LAYOUT_WINDOW_WIDTH.into(),
+            themes::metrics::LAYOUT_WINDOW_HEIGHT.into(),
+            move |window, app| {
+                app.new(|cx| stage::Stage::new(&s, StageOptions::default(), window, cx))
+            },
+        );
+        let img = h.capture(w.into()).unwrap();
+        assert_matches(SUITE, "list_view", &v, &img, Tolerance::default());
     }
 }
 

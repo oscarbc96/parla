@@ -724,6 +724,7 @@ impl Workspaces {
             // never carry over to another one.
             crate::media_viewer::close_for(&prev, cx);
             crate::code_viewer::close_for(&prev, cx);
+            crate::list_viewer::close_for(&prev, cx);
             crate::canvas_viewer::close_for(&prev, cx);
         }
         self.refresh_timer(key, cx);
@@ -763,6 +764,7 @@ impl Workspaces {
             // The viewer shows another workspace's files: it never carries over.
             crate::media_viewer::close(cx);
             crate::code_viewer::close(cx);
+            crate::list_viewer::close(cx);
             crate::canvas_viewer::close(cx);
             self.install_media(key, false, cx);
             self.activate_media(key, cx);

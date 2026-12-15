@@ -910,7 +910,7 @@ fn error_text_follows_the_locale_and_works_with_a_dead_bridge() {
     )
     .unwrap();
     // The bridge thread is dead after the panic; the text still resolves.
-    assert!(svc.start("fake".into(), "only".into()).is_err());
+    assert!(svc.clone().start("fake".into(), "only".into()).is_err());
     assert_eq!(
         svc.error_text(ParlaError::Io { detail: "x".into() }),
         "El inicio de sesión se ha interrumpido."

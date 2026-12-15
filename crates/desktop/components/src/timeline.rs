@@ -207,6 +207,11 @@ pub trait TimelineSource {
     /// [`Self::plugin_actions`]) on `m`.
     fn run_plugin_action(&mut self, _m: &Message, _ix: usize, _cx: &mut App) {}
     fn window(&self, c: &ConversationId) -> Option<&MessageWindow>;
+    /// The user collapsed the previews of `c` (kept by Parla only): images show
+    /// as click-to-show cards and link previews wait behind "Show previews".
+    fn previews_collapsed(&self, _c: &ConversationId, _cx: &App) -> bool {
+        false
+    }
     /// The thread under `root` is open in a panel: its summary pill shows the
     /// open state and the root row reads as selected.
     fn thread_open(&self, _root: &MessageId) -> bool {
@@ -336,6 +341,11 @@ pub trait TimelineSource {
             let file = item.file.clone();
             self.download(&file, cx);
         }
+    }
+    /// Opens list file `file` in the read-only list viewer. A source without
+    /// one downloads the file instead.
+    fn open_list(&mut self, file: &domain::FileRef, cx: &mut App) {
+        self.download(file, cx);
     }
     /// Opens canvas file `file` in the read-only canvas viewer. A source
     /// without one downloads the file instead.
@@ -658,6 +668,12 @@ pub struct Timeline<S: TimelineSource + 'static> {
     picker_target: Option<MessageId>,
     inline_images: InlineImages,
     revealed: HashSet<FileId>,
+    /// The open conversation's previews are collapsed (copied from the source
+    /// when it notifies, so a frame reads no map).
+    collapsed: bool,
+    /// Messages whose previews the user showed while the conversation is
+    /// collapsed; dropped when the flag flips or the conversation changes.
+    previews_revealed: HashSet<MessageId>,
     /// Snippet cards shown in full (the rest show their first lines). One id per snippet the
     /// user expanded in this view; ids are short and the set is dropped with the view.
     snippets_expanded: HashSet<FileId>,
@@ -774,8 +790,10 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         clock: Clock,
         cx: &mut Context<Self>,
     ) -> Self {
+        let collapsed = session.read(cx).previews_collapsed(&conversation, cx);
         cx.observe(&session, |this, _, cx| {
             let passes = this.sync_passes;
+            this.sync_collapsed(cx);
             this.sync(cx);
             this.arm_status_wake(cx);
             this.apply_jump(cx);
@@ -889,6 +907,8 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             inline_images: crate::live_settings::display(cx)
                 .map_or(InlineImages::OnClick, |d| d.inline_images),
             revealed: HashSet::new(),
+            collapsed,
+            previews_revealed: HashSet::new(),
             snippets_expanded: HashSet::new(),
             videos_inline: HashSet::new(),
             snippet_cards: HashMap::new(),
@@ -1584,10 +1604,21 @@ impl<S: TimelineSource + 'static> Timeline<S> {
     }
 
     fn file_click(&mut self, f: FileRef, msg: MessageId, cx: &mut Context<Self>) {
+        if self.collapsed
+            && clip::is_clip(&f)
+            && !self.revealed.contains(&f.id)
+            && !self.clips.contains_key(&f.id)
+        {
+            // A collapsed clip is a click-to-show card first.
+            self.revealed.insert(f.id.clone());
+            self.remeasure_all();
+            cx.notify();
+            return;
+        }
         if clip::is_clip(&f) {
             return self.clip_click(f, msg, cx);
         }
-        if self.inline_images == InlineImages::OnClick
+        if self.effective_inline() == InlineImages::OnClick
             && f.kind == domain::FileKind::Image
             && !f.tombstone
             && !self.revealed.contains(&f.id)
@@ -1598,6 +1629,8 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             cx.notify();
         } else if let Some(g) = self.gallery(&f, &msg, cx) {
             self.session.update(cx, |s, cx| s.open_media(g, cx));
+        } else if f.kind == domain::FileKind::List && !f.tombstone {
+            self.session.update(cx, |s, cx| s.open_list(&f, cx));
         } else if f.kind == domain::FileKind::Canvas && !f.tombstone {
             self.session.update(cx, |s, cx| s.open_canvas(&f, cx));
         } else if crate::code_viewer::is_code(&f) {
@@ -1793,6 +1826,40 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         self.remeasured_rows.get()
     }
 
+    /// Copies the source's collapsed flag; a flip drops the reveals made under
+    /// the old one and lays the rows out again.
+    fn sync_collapsed(&mut self, cx: &mut Context<Self>) {
+        let now = self
+            .session
+            .read(cx)
+            .previews_collapsed(&self.conversation, cx);
+        if now == self.collapsed {
+            return;
+        }
+        self.collapsed = now;
+        self.previews_revealed.clear();
+        if now {
+            self.revealed.clear();
+        }
+        self.remeasure_all();
+        cx.notify();
+    }
+
+    /// How images preview now: a collapsed conversation always asks for a click.
+    fn effective_inline(&self) -> InlineImages {
+        if self.collapsed {
+            InlineImages::OnClick
+        } else {
+            self.inline_images
+        }
+    }
+
+    /// Whether the conversation's previews are collapsed.
+    #[doc(hidden)]
+    pub fn previews_collapsed(&self) -> bool {
+        self.collapsed
+    }
+
     /// Marks every row for a new measure (a height may have changed).
     fn remeasure_all(&self) {
         self.remeasured_rows
@@ -1832,6 +1899,11 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             return;
         }
         self.conversation = c;
+        self.previews_revealed.clear();
+        self.collapsed = self
+            .session
+            .read(cx)
+            .previews_collapsed(&self.conversation, cx);
         self.selected = None;
         self.drop_pending_delete(cx);
         self.requested_older = None;
@@ -3205,11 +3277,31 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 t!(l, "timeline-jump-date").into_owned().into(),
             );
         }
+        // In a collapsed conversation a message's previews wait behind "Show
+        // previews" until the user shows them. `plugin_previews` says whether
+        // the row has plugin cards to hide; the provider's cards are counted
+        // below, once its text is parsed.
+        let (hide_previews, plugin_previews) = if self.collapsed {
+            let session = self.src(cx);
+            match session
+                .window(&self.conversation)
+                .and_then(|w| w.messages().get(ix))
+                .filter(|m| !self.previews_revealed.contains(&m.id))
+            {
+                Some(m) => (true, !session.link_previews(m, cx).is_empty()),
+                None => (false, false),
+            }
+        } else {
+            (false, false)
+        };
         // Built first: drawing a plugin's tree needs the app, which the
         // message borrowed below keeps for the rest of the row.
-        let (link_previews, replaced_cards) = self
-            .render_link_previews(ix, &theme, &l, window, cx)
-            .unzip();
+        let (link_previews, replaced_cards) = if hide_previews {
+            (None, None)
+        } else {
+            self.render_link_previews(ix, &theme, &l, window, cx)
+                .unzip()
+        };
         let replaced_cards = replaced_cards.unwrap_or_default();
         let session_entity = self.session.clone();
         // The hover bar and the actions menu need `cx` mutably, so they are
@@ -3345,6 +3437,9 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         rcx.suffix = edited_mark.as_deref();
         rcx.code = Some(&code);
         rcx.replaced_cards = &replaced_cards;
+        rcx.hide_cards = hide_previews;
+        let offer_previews =
+            hide_previews && (plugin_previews || crate::rich_text::has_previews(&rich));
         // Emoji and images are leaves that ignore the text colour; their own
         // opacity dims them like main's group opacity, and nothing overlaps.
         let dimmed_image = |src: &ImageRef, alt: &str| media::image_hook_dimmed(src, alt, strength);
@@ -3604,10 +3699,20 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                     Some(s) => files::Card::Snippet(s),
                     None => files::card_with(
                         f,
-                        self.inline_images,
+                        self.effective_inline(),
                         self.revealed.contains(&f.id),
                         false,
                     ),
+                };
+                // A clip in a collapsed conversation waits for a click first.
+                let c = if self.collapsed
+                    && matches!(c, files::Card::Clip { .. })
+                    && !self.revealed.contains(&f.id)
+                    && !self.clips.contains_key(&f.id)
+                {
+                    files::collapsed_clip(f)
+                } else {
+                    c
                 };
                 let card_id = ("file-card", rcx.id.wrapping_mul(64).wrapping_add(fi));
                 if let files::Card::Snippet(s) = &c {
@@ -3735,9 +3840,10 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 if c != files::Card::Tombstone {
                     let sel = f.id.0.clone();
                     card = card.debug_selector(move || format!("file-card-{sel}"));
-                    if let files::Card::Canvas { name } = &c {
-                        // A canvas card opens the viewer: a tab stop that
-                        // Enter and Space activate, named for a screen reader.
+                    if let files::Card::List { name } | files::Card::Canvas { name } = &c {
+                        // A list or canvas card opens its viewer: a tab stop
+                        // that Enter and Space activate, named for a screen
+                        // reader.
                         card = card
                             .tab_stop(true)
                             .focusable()
@@ -3764,6 +3870,30 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             el = el.child(cards);
         }
         el = el.children(link_previews);
+        if offer_previews {
+            let target = id_for_pills.clone();
+            let row = div()
+                .id(("timeline-show-previews", ix))
+                .debug_selector(|| "timeline-show-previews".into())
+                .role(gpui::Role::Button)
+                .aria_label(t!(l, "timeline-show-previews").into_owned())
+                .pl(crate::message_row::body_indent())
+                .pr(themes::metrics::SPACE_7)
+                .pb(themes::metrics::SPACE_2)
+                .text_size(themes::metrics::FONT_SIZE_XS)
+                .text_color(colors.text_muted)
+                .cursor_pointer()
+                .hover(|h| h.text_color(colors.text_accent))
+                .tab_stop(true)
+                .focusable()
+                .focus_visible(crate::controls::focus_style(colors))
+                .child(t!(l, "timeline-show-previews").into_owned());
+            el = el.child(crate::controls::on_activate(row, cx, move |this, _, cx| {
+                this.previews_revealed.insert(target.clone());
+                this.remeasure_all();
+                cx.notify();
+            }));
+        }
         if self.remind_menu.as_ref() == Some(&id_for_pills) {
             // "Remind me about this": the presets, each a tab stop.
             let mut strip = div()

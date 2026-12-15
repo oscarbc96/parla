@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.0.23](https://github.com/oscarbc96/parla/compare/android-v0.0.22...android-v0.0.23) (2026-12-15)
+
+
+### Features
+
+* **android:** share sign-in field kinds, error text and button labels with the desktop ([#680](https://github.com/oscarbc96/parla/issues/680)) ([d44dc46](https://github.com/oscarbc96/parla/commit/d44dc461129b3c0f26d17f53e0ae5e01e7a3dca1))
+
+## [0.0.22](https://github.com/oscarbc96/parla/compare/android-v0.0.21...android-v0.0.22) (2026-12-15)
+
+
+### Features
+
+* **android:** collapse or expand a conversation's previews with /collapse and /expand ([#671](https://github.com/oscarbc96/parla/issues/671)) ([1ab6243](https://github.com/oscarbc96/parla/commit/1ab624373a26606b3765e3242414dc8ffd8374a5))
+
 ## [0.0.21](https://github.com/oscarbc96/parla/compare/android-v0.0.20...android-v0.0.21) (2026-12-15)
 
 

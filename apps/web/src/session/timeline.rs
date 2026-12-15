@@ -6,6 +6,9 @@ impl TimelineSource for WebSession {
     fn window(&self, c: &ConversationId) -> Option<&MessageWindow> {
         self.state.windows.get(c)
     }
+    fn previews_collapsed(&self, c: &ConversationId, _cx: &App) -> bool {
+        self.state.previews_collapsed.contains(c)
+    }
     fn member(&self, u: &UserId) -> Option<&Member> {
         self.state.members.get(u)
     }
