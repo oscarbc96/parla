@@ -273,6 +273,9 @@ async fn a_reopen_in_flight_when_the_lock_lands_ends_closed(cx: &mut TestAppCont
         s.set_lean(false, cx);
         s.set_lean(true, cx);
     });
+    // The store is still closed until the reopen lands: wait for it to land,
+    // then for the close that follows it.
+    settle_until(cx, |cx| !s2.read_with(cx, |s, _| s.store_busy()));
     wait_store_closed(cx, &e, "w2");
     assert!(s2.read_with(cx, |s, _| s.is_lean()), "the lock wins");
     // A late reopen would land after the close: it must not.
