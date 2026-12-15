@@ -522,11 +522,17 @@ impl MediaViewer {
         cx.stop_propagation();
     }
 
+    /// The header's time of the current file (a test hook).
+    pub fn shown_time(&self, cx: &App) -> Option<String> {
+        let l = i18n::gpui::localizer(cx);
+        self.gallery.current().map(|it| self.when(it, &l, cx))
+    }
+
     /// "Today 10:44", "Yesterday 10:44", else the date and time.
     fn when(&self, it: &ViewerItem, l: &i18n::Localizer, cx: &App) -> String {
         use components::timeline_dividers::local_day;
         let (clock, tz) = (self.gallery.clock, &self.gallery.tz);
-        let ts = &it.message.ts;
+        let ts = &it.shown_ts();
         let time = components::message_row::format_time(ts, clock, tz, l);
         let day = components::message_row::secs(ts).and_then(|s| local_day(s, tz));
         let today = local_day(components::now_secs(cx), tz);
@@ -857,13 +863,16 @@ impl Render for MediaViewer {
             &this,
             |v, _, cx| v.open_external(cx),
         ))
-        .child(text_button(
-            "media-viewer-open-in-channel",
-            IconName::External,
-            t!(l, "media-viewer-open-in-channel").into_owned(),
-            true,
-            |v, cx| v.open_in_channel(cx),
-        ))
+        // A file listed without a message (the Files page) has nowhere to jump to.
+        .children(item.as_ref().is_some_and(ViewerItem::has_message).then(|| {
+            text_button(
+                "media-viewer-open-in-channel",
+                IconName::External,
+                t!(l, "media-viewer-open-in-channel").into_owned(),
+                true,
+                |v, cx| v.open_in_channel(cx),
+            )
+        }))
         .child(action(
             "media-viewer-close",
             IconName::X,

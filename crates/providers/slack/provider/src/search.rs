@@ -263,16 +263,6 @@ const ALL_TYPES: [&str; 13] = [
 /// The `search.modules.files` query of a Files page request (see
 /// docs/providers/slack/web-client/search.md "Files page").
 fn files_query(q: &FileListQuery) -> String {
-    const OTHER: [&str; 8] = [
-        "documents",
-        "spreadsheets",
-        "presentations",
-        "canvases",
-        "lists",
-        "zips",
-        "emails",
-        "gdocs",
-    ];
     let types: &[&str] = match q.kind {
         None => &ALL_TYPES,
         Some(FileKind::Image) => &["images"],
@@ -280,7 +270,9 @@ fn files_query(q: &FileListQuery) -> String {
         Some(FileKind::Audio) => &["audio"],
         Some(FileKind::Pdf) => &["pdfs"],
         Some(FileKind::Snippet) => &["snippets"],
-        Some(FileKind::Other) => &OTHER,
+        // Every type: the server groups code files under `snippets` and the
+        // groups overlap, so `do_list_files` keeps only what maps to Other.
+        Some(FileKind::Other) => &ALL_TYPES,
     };
     let mut out = types
         .iter()

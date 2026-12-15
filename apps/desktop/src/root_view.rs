@@ -7954,6 +7954,7 @@ fn open_profile_picture(
             ts: domain::MessageTs(std::sync::Arc::from("")),
         },
         sender: name,
+        created: None,
     };
     open_file_in_viewer(
         session,

@@ -244,7 +244,7 @@ impl WebClient {
                 query,
                 cursor,
                 count,
-                &[("sort", "timestamp"), ("sort_dir", "desc")],
+                &[],
             )
             .await?;
         Ok(r.into_results())

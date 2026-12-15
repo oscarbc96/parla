@@ -1533,36 +1533,13 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
         let l = i18n::gpui::localizer(cx);
         let current = sort_label(self.sort, &l);
         let aria = t!(l, "search-sort-label", sort = current.as_str()).into_owned();
-        let hover = colors.element_hover;
-        let trigger = div()
-            .id("search-sort")
-            .debug_selector(|| "search-sort".into())
-            .role(gpui::Role::Button)
-            .aria_label(aria)
-            .flex()
-            .items_center()
-            .gap(SPACE_3)
-            .h(m::LAYOUT_FILTER_BUTTON)
-            .px(SPACE_5)
-            .rounded(RADIUS_MD)
-            .border_1()
-            .border_color(if self.sort_open {
-                colors.border_focused
-            } else {
-                colors.border_strong
-            })
-            .bg(colors.surface_background)
-            .text_color(colors.text_muted)
-            .text_size(FONT_SIZE_SM)
-            .font_weight(FONT_WEIGHT_MEDIUM)
-            .cursor_pointer()
-            .hover(move |d| d.bg(hover))
-            .child(current)
-            .child(
-                Icon::new(IconName::ChevDown)
-                    .size(m::ICON_SIZE_SM)
-                    .color(colors.text_muted),
-            );
+        let trigger = crate::settings_controls::filter_trigger(
+            "search-sort",
+            current,
+            aria,
+            self.sort_open,
+            &colors,
+        );
         let trigger =
             crate::controls::on_activate(trigger, cx, |this, _, cx| this.toggle_sort_menu(cx));
         let options = self.sort_open.then(|| {

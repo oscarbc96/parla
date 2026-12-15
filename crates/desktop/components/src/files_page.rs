@@ -18,12 +18,11 @@ use gpui::{
 };
 use themes::ActiveTheme;
 use themes::metrics::{
-    FONT_SIZE_LG, FONT_SIZE_SM, FONT_WEIGHT_MEDIUM, FONT_WEIGHT_SEMIBOLD, ICON_SIZE_SM,
-    LAYOUT_FILTER_BUTTON, LAYOUT_HEADER, RADIUS_MD, SPACE_3, SPACE_4, SPACE_5, SPACE_6,
+    FONT_SIZE_LG, FONT_WEIGHT_SEMIBOLD, LAYOUT_FILTER_BUTTON, LAYOUT_HEADER, SPACE_4, SPACE_6,
 };
 
 use crate::files_tab::{FilesScope, FilesSource, FilesTab};
-use crate::icon::{Icon, IconName};
+use crate::icon::IconName;
 use crate::text_input::{TextInput, TextInputEvent};
 
 /// Key context of the view.
@@ -369,56 +368,15 @@ impl<S: FilesSource> FilesPage<S> {
         cx.notify();
     }
 
-    fn trigger(
-        &self,
-        id: &'static str,
-        text: SharedString,
-        aria: SharedString,
-        open: bool,
-        cx: &Context<Self>,
-    ) -> gpui::Stateful<gpui::Div> {
-        let colors = *cx.theme().colors();
-        let hover = colors.element_hover;
-        div()
-            .id(id)
-            .debug_selector(move || id.to_string())
-            .role(gpui::Role::Button)
-            .aria_label(aria)
-            .flex()
-            .items_center()
-            .gap(SPACE_3)
-            .h(LAYOUT_FILTER_BUTTON)
-            .px(SPACE_5)
-            .rounded(RADIUS_MD)
-            .border_1()
-            .border_color(if open {
-                colors.border_focused
-            } else {
-                colors.border_strong
-            })
-            .bg(colors.surface_background)
-            .text_color(colors.text_muted)
-            .text_size(FONT_SIZE_SM)
-            .font_weight(FONT_WEIGHT_MEDIUM)
-            .cursor_pointer()
-            .hover(move |d| d.bg(hover))
-            .child(text)
-            .child(
-                Icon::new(IconName::ChevDown)
-                    .size(ICON_SIZE_SM)
-                    .color(colors.text_muted),
-            )
-    }
-
     fn type_menu(&self, window: &mut Window, cx: &mut Context<Self>) -> gpui::Div {
         let colors = *cx.theme().colors();
         let trigger = crate::controls::on_activate(
-            self.trigger(
+            crate::settings_controls::filter_trigger(
                 "files-filter-type",
                 self.texts.type_button.clone(),
                 self.texts.type_aria.clone(),
                 self.type_open,
-                cx,
+                &colors,
             ),
             cx,
             |this, _, cx| this.toggle_type_menu(cx),
@@ -454,12 +412,12 @@ impl<S: FilesSource> FilesPage<S> {
     fn person_menu(&self, window: &mut Window, cx: &mut Context<Self>) -> gpui::Div {
         let colors = *cx.theme().colors();
         let trigger = crate::controls::on_activate(
-            self.trigger(
+            crate::settings_controls::filter_trigger(
                 "files-filter-person",
                 self.texts.person_button.clone(),
                 self.texts.person_aria.clone(),
                 self.person_open,
-                cx,
+                &colors,
             ),
             cx,
             |this, window, cx| this.toggle_person_menu(window, cx),
@@ -500,6 +458,12 @@ impl<S: FilesSource> FilesPage<S> {
                     on,
                     &colors,
                 );
+                // While typing, the first match is what Enter picks: mark it.
+                let el = if typed && n == 0 && !on {
+                    el.bg(colors.element_hover)
+                } else {
+                    el
+                };
                 rows.push(crate::controls::on_activate(el, cx, move |this, _, cx| {
                     this.pick_person_row(n, cx)
                 }));

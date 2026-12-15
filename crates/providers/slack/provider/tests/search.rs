@@ -277,8 +277,6 @@ async fn files_page_queries_per_kind_and_creator() {
     let all = "type:images type:videos type:audio type:pdfs type:snippets type:documents \
                type:spreadsheets type:presentations type:canvases type:lists type:zips \
                type:emails type:gdocs";
-    let other = "type:documents type:spreadsheets type:presentations type:canvases type:lists \
-                 type:zips type:emails type:gdocs";
     let cases: Vec<(domain::FileListQuery, String)> = vec![
         (list_query(None, None), all.into()),
         (
@@ -301,9 +299,11 @@ async fn files_page_queries_per_kind_and_creator() {
             list_query(Some(domain::FileKind::Snippet), None),
             "type:snippets".into(),
         ),
+        // Code files are grouped under snippets, so Other asks for everything
+        // and filters the answer.
         (
             list_query(Some(domain::FileKind::Other), None),
-            other.into(),
+            all.into(),
         ),
         (
             list_query(Some(domain::FileKind::Image), Some("U01")),
@@ -372,4 +372,16 @@ async fn files_page_maps_flat_items_and_drops_other_kinds_keeping_next() {
         .await
         .unwrap();
     assert_eq!(all.items.len(), 2);
+
+    // Other keeps only hits that map to Other (a PNG and a PDF are dropped).
+    let other = p
+        .list_files(
+            &list_query(Some(domain::FileKind::Other), None),
+            Some(Arc::from("2")),
+            50,
+        )
+        .await
+        .unwrap();
+    assert!(other.items.is_empty());
+    assert_eq!(other.next.as_deref(), Some("2"));
 }

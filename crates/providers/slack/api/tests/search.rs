@@ -215,11 +215,11 @@ async fn files_page_params_match_capture_and_flat_items_parse() {
 }
 
 #[tokio::test]
-async fn file_search_sends_newest_first_and_still_reads_wrapped_items() {
+async fn file_search_sends_no_sort_and_still_reads_wrapped_items() {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
         .and(path("/api/search.modules.files"))
-        .and(|r: &Request| has(r, "sort", "timestamp") && has(r, "sort_dir", "desc"))
+        .and(|r: &Request| lacks(r, "sort") && lacks(r, "sort_dir"))
         .respond_with(json(fixture("files.json")))
         .expect(1)
         .mount(&server)

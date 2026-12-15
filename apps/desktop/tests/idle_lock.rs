@@ -513,6 +513,7 @@ async fn the_lock_closes_the_code_viewer(cx: &mut TestAppContext) {
             file,
             message: domain::test_support::msg("C1", "1000.000001", "").id,
             sender: "Bob".into(),
+            created: None,
         };
         let g = components::media_viewer::Gallery::new(vec![item], 0);
         parla::code_viewer::open(g, Rc::new(NoHost), cx);

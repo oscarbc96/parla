@@ -131,3 +131,6 @@ files-person-search = Cerca persones
 files-person-search-label = Cerca persones per filtrar-hi els fitxers
 files-workspace-empty-title = Cap fitxer coincideix
 files-workspace-empty-hint = Prova un altre tipus o una altra persona.
+files-workspace-none-title = Encara no hi ha fitxers
+files-workspace-none-hint = Els fitxers compartits en aquest espai de treball apareixen aquí.
+files-load-older = Cerca més enrere

@@ -131,3 +131,6 @@ files-person-search = Buscar personas
 files-person-search-label = Buscar personas por las que filtrar los archivos
 files-workspace-empty-title = Ningún archivo coincide
 files-workspace-empty-hint = Prueba con otro tipo u otra persona.
+files-workspace-none-title = Aún no hay archivos
+files-workspace-none-hint = Los archivos compartidos en este espacio de trabajo aparecen aquí.
+files-load-older = Buscar más atrás

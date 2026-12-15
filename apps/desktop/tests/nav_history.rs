@@ -143,6 +143,7 @@ fn viewer_file(id: &str) -> Gallery {
             file,
             message: mid("C1", "1.000000"),
             sender: "Ana".into(),
+            created: None,
         }],
         0,
     )

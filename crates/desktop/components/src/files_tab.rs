@@ -33,6 +33,10 @@ pub const FILES_PAGE: usize = 50;
 /// Most files the tab holds; past it no further page is asked for.
 pub const FILES_LOADED_MAX: usize = 500;
 
+/// Consecutive empty pages (every file deleted or filtered out) looked past on
+/// their own before the list stops and offers "Look further back".
+const EMPTY_PAGES_MAX: usize = 5;
+
 /// Rows from the end of the list at which the next page is asked for.
 const PREFETCH_ROWS: usize = 8;
 
@@ -153,6 +157,7 @@ pub fn open_for(
                 .unwrap_or_else(|| domain::MessageTs(Arc::from(""))),
         },
         sender: sender(h),
+        created: h.created,
     };
     if f.kind == FileKind::List {
         return Some(FileOpen::List(f.clone()));
@@ -207,6 +212,8 @@ pub struct FilesTab<S: FilesSource> {
     /// The last next page failed: nothing more is asked for until the user
     /// picks Retry at the end of the list (or the tab reloads).
     more_failed: bool,
+    /// Empty pages in a row looked past on their own (see [`EMPTY_PAGES_MAX`]).
+    empty_run: usize,
     /// Each row's line under the name (size, sharer, date), built once when
     /// its page arrives, parallel to `hits`.
     metas: Vec<SharedString>,
@@ -234,6 +241,7 @@ impl<S: FilesSource> FilesTab<S> {
             load: FilesLoad::Loading,
             loading_more: false,
             more_failed: false,
+            empty_run: 0,
             metas: Vec::new(),
             generation: 0,
             cursor: 0,
@@ -260,7 +268,14 @@ impl<S: FilesSource> FilesTab<S> {
         self.metas.clear();
         self.next = None;
         self.cursor = 0;
+        // The new list starts at its top.
+        self.scroll = UniformListScrollHandle::new();
         self.reload(cx);
+    }
+
+    /// The first row in view (a test hook).
+    pub fn scroll_top_index(&self) -> usize {
+        self.scroll.logical_scroll_top_index()
     }
 
     pub fn load(&self) -> FilesLoad {
@@ -294,6 +309,7 @@ impl<S: FilesSource> FilesTab<S> {
         self.load = FilesLoad::Loading;
         self.loading_more = false;
         self.more_failed = false;
+        self.empty_run = 0;
         self.request(None, cx);
         cx.notify();
     }
@@ -315,6 +331,14 @@ impl<S: FilesSource> FilesTab<S> {
         cx.notify();
     }
 
+    /// The user asked to look further back after empty pages stopped the
+    /// automatic advance.
+    pub fn look_further_back(&mut self, cx: &mut Context<Self>) {
+        self.empty_run = 0;
+        self.load_more(cx);
+        cx.notify();
+    }
+
     /// The user asked again for the next page after it failed.
     pub fn retry_more(&mut self, cx: &mut Context<Self>) {
         self.more_failed = false;
@@ -327,6 +351,26 @@ impl<S: FilesSource> FilesTab<S> {
         let n = self.row_count();
         self.scroll
             .scroll_to_item(n.saturating_sub(1), gpui::ScrollStrategy::Bottom);
+    }
+
+    /// The empty state's title and hint: the conversation's, the workspace's
+    /// own (no filter set: nothing shared yet), or the filter's (a test hook).
+    pub fn empty_copy(&self, cx: &App) -> (String, String) {
+        let l = i18n::gpui::localizer(cx);
+        match &self.scope {
+            FilesScope::Conversation(_) => (
+                t!(l, "files-empty-title").into_owned(),
+                t!(l, "files-empty-hint").into_owned(),
+            ),
+            FilesScope::Workspace(q) if *q == FileListQuery::default() => (
+                t!(l, "files-workspace-none-title").into_owned(),
+                t!(l, "files-workspace-none-hint").into_owned(),
+            ),
+            FilesScope::Workspace(_) => (
+                t!(l, "files-workspace-empty-title").into_owned(),
+                t!(l, "files-workspace-empty-hint").into_owned(),
+            ),
+        }
     }
 
     /// What the row after the files shows, if anything.
@@ -359,13 +403,11 @@ impl<S: FilesSource> FilesTab<S> {
             });
         });
         let scope = self.scope.clone();
-        let limit = if more {
-            FILES_PAGE.min(FILES_LOADED_MAX.saturating_sub(self.hits.len()))
-        } else {
-            FILES_PAGE
-        };
+        // Always a whole page: the provider's cursor is a page number, so a
+        // smaller limit would shift the next offset (the list takes only what
+        // fits under the cap).
         self.session
-            .update(cx, |s, cx| s.load_files(scope, cursor, limit, done, cx));
+            .update(cx, |s, cx| s.load_files(scope, cursor, FILES_PAGE, done, cx));
     }
 
     fn answered(
@@ -406,8 +448,14 @@ impl<S: FilesSource> FilesTab<S> {
             }
         }
         self.build_metas(cx);
-        if self.load == FilesLoad::Ready && self.hits.is_empty() && self.has_more() {
-            // A page of deleted files only: look further back.
+        if self.load == FilesLoad::Ready
+            && self.hits.is_empty()
+            && self.has_more()
+            && self.empty_run < EMPTY_PAGES_MAX
+        {
+            // A page of deleted files only: look further back, a few pages at
+            // most, then wait for the user.
+            self.empty_run += 1;
             self.load_more(cx);
         }
         cx.notify();
@@ -776,7 +824,6 @@ impl<S: FilesSource> Render for FilesTab<S> {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
         let colors = *theme.colors();
-        let workspace = matches!(self.scope, FilesScope::Workspace(_));
         let root = div()
             .id("files-tab")
             .debug_selector(|| "files-tab".into())
@@ -800,37 +847,48 @@ impl<S: FilesSource> Render for FilesTab<S> {
                 cx,
                 |this: &mut Self, _, cx| this.reload(cx),
             )),
-            FilesLoad::Ready if self.hits.is_empty() => root.child(
+            FilesLoad::Ready if self.hits.is_empty() && self.loading_more => root.child(
                 div()
-                    .debug_selector(|| "files-empty".into())
                     .flex()
-                    .flex_col()
                     .flex_1()
                     .items_center()
                     .justify_center()
-                    .gap(SPACE_2)
-                    .child(
-                        Icon::new(IconName::Layers)
-                            .size(ICON_SIZE_LG)
-                            .color(colors.text_muted),
-                    )
-                    .child(
-                        crate::controls::empty_state(
-                            if workspace {
-                                t!(cx, "files-workspace-empty-title").into_owned()
-                            } else {
-                                t!(cx, "files-empty-title").into_owned()
-                            },
-                            if workspace {
-                                t!(cx, "files-workspace-empty-hint").into_owned()
-                            } else {
-                                t!(cx, "files-empty-hint").into_owned()
-                            },
-                            &colors,
-                        )
-                        .py_0(),
-                    ),
+                    .child(self.render_footer(Footer::Loading, &colors, cx)),
             ),
+            FilesLoad::Ready if self.hits.is_empty() => {
+                let (title, hint) = self.empty_copy(cx);
+                let older = self.has_more().then(|| {
+                    crate::controls::on_activate(
+                        crate::controls::compact(crate::controls::button(
+                            "files-look-back",
+                            t!(cx, "files-load-older").into_owned(),
+                            crate::controls::ButtonKind::Secondary,
+                            true,
+                            &colors,
+                        ))
+                        .debug_selector(|| "files-look-back".into()),
+                        cx,
+                        |this: &mut Self, _, cx| this.look_further_back(cx),
+                    )
+                });
+                root.child(
+                    div()
+                        .debug_selector(|| "files-empty".into())
+                        .flex()
+                        .flex_col()
+                        .flex_1()
+                        .items_center()
+                        .justify_center()
+                        .gap(SPACE_2)
+                        .child(
+                            Icon::new(IconName::Layers)
+                                .size(ICON_SIZE_LG)
+                                .color(colors.text_muted),
+                        )
+                        .child(crate::controls::empty_state(title, hint, &colors).py_0())
+                        .children(older),
+                )
+            }
             FilesLoad::Ready => root.child(
                 div()
                     .id("files-list")

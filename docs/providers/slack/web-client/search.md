@@ -58,9 +58,11 @@ until someone captures it with the `web-client-recon` skill and the fixtures are
   another kind (a page can come back short or empty; the page's next number
   is kept so paging goes on). Kinds map to operators: all types (none), Image
   `type:images`, Video `type:videos`, Audio `type:audio`, Pdf `type:pdfs`,
-  Snippet `type:snippets`, Other the eight others (documents, spreadsheets,
-  presentations, canvases, lists, zips, emails, gdocs). Message `search_files`
-  now also sends `sort=timestamp`, `sort_dir=desc`.
+  Snippet `type:snippets`, Other all 13 types with only the hits that map to
+  Other kept (the server files code under `snippets` and the groups overlap,
+  so asking for the eight non-snippet groups would lose code files; a page can
+  come back short). Only `list_files` sends `sort`; message `search_files`
+  sends none.
 - People and channels responses: `items: [<user>]` / `items: [<conversation>]`,
   one page, no cursor.
 - Query text: free text with `"` balanced (an unpaired last quote is dropped) and every word containing `:` quoted so it cannot act as an operator,

@@ -251,3 +251,51 @@ fn no_matching_files_shows_the_empty_state(cx: &mut TestAppContext) {
     let (_src, _page, _ev, vcx) = setup(cx, 0, Vec::new());
     assert!(vcx.debug_bounds("files-empty").is_some());
 }
+
+#[gpui::test]
+fn the_empty_text_names_the_filter_only_when_one_is_set(cx: &mut TestAppContext) {
+    let (_src, page, _ev, vcx) = setup(cx, 0, Vec::new());
+    let tab = page.read_with(vcx, |p, _| p.tab().clone());
+    let title = |vcx: &mut VisualTestContext| tab.read_with(vcx, |t, cx| t.empty_copy(cx).0);
+    assert_eq!(title(vcx), "No files yet");
+    page.update(vcx, |p, cx| p.set_kind(Some(FileKind::Image), cx));
+    draw(vcx);
+    assert_eq!(title(vcx), "No files match");
+}
+
+#[gpui::test]
+fn the_page_keeps_the_keyboard_after_a_pick(cx: &mut TestAppContext) {
+    let (_src, page, events, vcx) = setup(cx, 0, vec![hit("F1")]);
+    click(vcx, "files-filter-type");
+    vcx.simulate_keystrokes("down down enter");
+    draw(vcx);
+    assert_eq!(
+        page.read_with(vcx, |p, _| p.query().kind),
+        Some(FileKind::Image)
+    );
+    assert!(!page.read_with(vcx, |p, _| p.type_menu_open()));
+    // The focus is back on the button, so Escape still reaches the page.
+    vcx.simulate_keystrokes("escape");
+    draw(vcx);
+    assert_eq!(*events.borrow(), [FilesPageEvent::Close]);
+}
+
+#[gpui::test]
+fn the_person_menu_marks_the_first_match(cx: &mut TestAppContext) {
+    // The first match is what Enter picks; Enter in the field applies it.
+    let (src, page, _ev, vcx) = setup(cx, 0, vec![hit("F1")]);
+    click(vcx, "files-filter-person");
+    let input = page.read_with(vcx, |p, _| p.person_input().clone());
+    input.update(vcx, |i, cx| i.set_text("jon", cx));
+    draw(vcx);
+    assert!(vcx.debug_bounds("files-person-0").is_some());
+    vcx.simulate_keystrokes("enter");
+    draw(vcx);
+    assert_eq!(
+        scopes(&src, vcx).last(),
+        Some(&FilesScope::Workspace(FileListQuery {
+            kind: None,
+            author: Some(uid("u4")),
+        }))
+    );
+}

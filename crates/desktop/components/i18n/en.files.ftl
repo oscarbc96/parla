@@ -131,3 +131,6 @@ files-person-search = Search people
 files-person-search-label = Search people to filter files by
 files-workspace-empty-title = No files match
 files-workspace-empty-hint = Try another type or person.
+files-workspace-none-title = No files yet
+files-workspace-none-hint = Files shared in this workspace show up here.
+files-load-older = Look further back

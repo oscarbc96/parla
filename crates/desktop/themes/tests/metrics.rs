@@ -194,6 +194,7 @@ fn layout_matches_tokens() {
             ("avatar-thread", LAYOUT_AVATAR_THREAD),
             ("search-field", LAYOUT_SEARCH_FIELD),
             ("filter-button", LAYOUT_FILTER_BUTTON),
+            ("filter-button-max", LAYOUT_FILTER_BUTTON_MAX),
             ("group-header", LAYOUT_GROUP_HEADER),
             ("selection-ring", LAYOUT_SELECTION_RING),
             ("timeline-min", LAYOUT_TIMELINE_MIN),

@@ -1073,6 +1073,54 @@ enum RowTone {
     Normal,
 }
 
+/// A quick-link row of the sidebar (People, Files): its icon and label, a tab
+/// stop with the focus ring; the caller wires the activation.
+#[allow(clippy::too_many_arguments)]
+fn quick_link(
+    id: &'static str,
+    icon: crate::icon::IconName,
+    label: String,
+    selected: bool,
+    row_h: gpui::Pixels,
+    outlined: bool,
+    tokens: &themes::ParlaTokens,
+    colors: &themes::ThemeColors,
+) -> gpui::Stateful<gpui::Div> {
+    div()
+        .id(id)
+        .debug_selector(|| id.to_string())
+        .w_full()
+        .flex_none()
+        .h(row_h)
+        .px(themes::metrics::SPACE_4)
+        .cursor_pointer()
+        .tab_stop(true)
+        .focusable()
+        .rounded(themes::metrics::RADIUS_SM)
+        .focus_visible(crate::controls::focus_style(colors))
+        .child(
+            quick_link_tone(
+                div()
+                    .size_full()
+                    .px(themes::metrics::SPACE_5)
+                    .flex()
+                    .items_center()
+                    .gap(themes::metrics::SPACE_4)
+                    .rounded(themes::metrics::RADIUS_SM)
+                    .text_size(themes::metrics::FONT_SIZE_MD),
+                selected,
+                outlined,
+                tokens,
+            )
+            .child(
+                crate::icon::Icon::new(icon)
+                    .size(themes::metrics::ICON_SIZE_MD)
+                    .color(tokens.sidebar_muted),
+            )
+            .child(label),
+        )
+}
+
 /// The look of a quick-link row's inner box: a selected one (its view is
 /// open) matches a selected conversation row, else it hovers.
 fn quick_link_tone(
@@ -2828,88 +2876,35 @@ impl<S: SidebarSource + 'static> Render for Sidebar<S> {
                     this.session.update(cx, |s, cx| s.open_drafts(cx));
                 }))
         });
-        // "People" with its icon, a tab stop that Enter and Space open.
+        // "People" and "Files" with their icons, tab stops that Enter and Space open.
         let people = self.people.then(|| {
             crate::controls::on_activate(
-                div()
-                    .id("sidebar-people")
-                    .debug_selector(|| "sidebar-people".to_string())
-                    .w_full()
-                    .flex_none()
-                    .h(row_h)
-                    .px(themes::metrics::SPACE_4)
-                    .cursor_pointer()
-                    .tab_stop(true)
-                    .focusable()
-                    .rounded(themes::metrics::RADIUS_SM)
-                    .focus_visible(crate::controls::focus_style(&colors))
-                    .child(
-                        div()
-                            .size_full()
-                            .px(themes::metrics::SPACE_5)
-                            .flex()
-                            .items_center()
-                            .gap(themes::metrics::SPACE_4)
-                            .rounded(themes::metrics::RADIUS_SM)
-                            .text_size(themes::metrics::FONT_SIZE_MD)
-                            .map(|d| {
-                                quick_link_tone(
-                                    d,
-                                    open_view == Some(SidebarView::People),
-                                    outlined,
-                                    &tokens,
-                                )
-                            })
-                            .child(
-                                crate::icon::Icon::new(crate::icon::IconName::Users)
-                                    .size(themes::metrics::ICON_SIZE_MD)
-                                    .color(tokens.sidebar_muted),
-                            )
-                            .child(t!(cx, "sidebar-people").into_owned()),
-                    ),
+                quick_link(
+                    "sidebar-people",
+                    crate::icon::IconName::Users,
+                    t!(cx, "sidebar-people").into_owned(),
+                    open_view == Some(SidebarView::People),
+                    row_h,
+                    outlined,
+                    &tokens,
+                    &colors,
+                ),
                 cx,
                 |this, _, cx| this.session.update(cx, |s, cx| s.open_people(cx)),
             )
         });
-        // "Files" with its icon, a tab stop that Enter and Space open.
         let files = self.files.then(|| {
             crate::controls::on_activate(
-                div()
-                    .id("sidebar-files")
-                    .debug_selector(|| "sidebar-files".to_string())
-                    .w_full()
-                    .flex_none()
-                    .h(row_h)
-                    .px(themes::metrics::SPACE_4)
-                    .cursor_pointer()
-                    .tab_stop(true)
-                    .focusable()
-                    .rounded(themes::metrics::RADIUS_SM)
-                    .focus_visible(crate::controls::focus_style(&colors))
-                    .child(
-                        div()
-                            .size_full()
-                            .px(themes::metrics::SPACE_5)
-                            .flex()
-                            .items_center()
-                            .gap(themes::metrics::SPACE_4)
-                            .rounded(themes::metrics::RADIUS_SM)
-                            .text_size(themes::metrics::FONT_SIZE_MD)
-                            .map(|d| {
-                                quick_link_tone(
-                                    d,
-                                    open_view == Some(SidebarView::Files),
-                                    outlined,
-                                    &tokens,
-                                )
-                            })
-                            .child(
-                                crate::icon::Icon::new(crate::icon::IconName::File)
-                                    .size(themes::metrics::ICON_SIZE_MD)
-                                    .color(tokens.sidebar_muted),
-                            )
-                            .child(t!(cx, "sidebar-files").into_owned()),
-                    ),
+                quick_link(
+                    "sidebar-files",
+                    crate::icon::IconName::File,
+                    t!(cx, "sidebar-files").into_owned(),
+                    open_view == Some(SidebarView::Files),
+                    row_h,
+                    outlined,
+                    &tokens,
+                    &colors,
+                ),
                 cx,
                 |this, _, cx| this.session.update(cx, |s, cx| s.open_files(cx)),
             )
