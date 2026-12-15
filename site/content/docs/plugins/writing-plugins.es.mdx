@@ -41,10 +41,12 @@ escritorio. Hoy la app llama a:
 - **`renderer`**: vistas previas de enlaces.
 - **`views`**: los paneles laterales del complemento.
 - **`media_provider`**: un proveedor de GIF en el selector.
+- **`slash_commands`**: los comandos `[[slash]]` del complemento, que se
+  ejecutan desde el compositor.
 
 Estos están declarados en los archivos WIT y en el manifiesto, pero **todavía no
 están conectados**; la app nunca los llama, así que un complemento que solo
-implemente uno de ellos no hace nada: `commands`, `slash_commands`,
+implemente uno de ellos no hace nada: `commands`,
 `event_hooks`, `notification_filter`, `mcp_tools`, `deactivation`, `migration`,
 `settings_listener` y el tipo `expand` de `composer_transforms`.
 
@@ -120,11 +122,12 @@ desde Parla.
   `web` (más abajo), `windows`, `panel`, `notifications`, `clipboard_write` y `exec`.
 - **`[limits]`**: `memory_mb`, de 1 a 64 (16 por defecto).
 - **Contribuciones que se ejecutan hoy**: `[[message_actions]]`,
-  `[[composer_transforms]]` con `kind = "check"`, `[[renderers]]` (patrones de
+  `[[composer_transforms]]` con `kind = "check"`, `[[slash]]` (comandos del
+  compositor), `[[renderers]]` (patrones de
   enlaces que el complemento previsualiza), `[[media_providers]]` (un proveedor
   de GIF), `[[panels]]` y `[[settings]]` (las claves de la tarjeta del
   complemento; un ajuste `secret` va al llavero).
-- **Aceptadas pero todavía no conectadas**: `[[commands]]`, `[[slash]]`,
+- **Aceptadas pero todavía no conectadas**: `[[commands]]`,
   `[hooks]` y `[[mcp_tools]]`. El manifiesto también acepta `[themes]`,
   `[[icon_packs]]` y `[dev]` (solo se lee para un complemento cargado desde una
   carpeta en modo de desarrollo); esta página no los documenta.
@@ -147,6 +150,35 @@ interfaces WASI permitidas.
   **Complementos** en el menú de un mensaje con el nombre del complemento. El
   texto y los enlaces del mensaje solo llegan al complemento con
   `workspace_read = ["messages:read"]`.
+- **Comandos con barra.** Cada entrada `[[slash]]` añade un comando al menú `/`
+  del compositor, después de los comandos integrados de Parla, con el nombre del
+  complemento como etiqueta. Si los nombres coinciden, ganan primero los
+  comandos integrados de Parla, luego los comandos propios del espacio de
+  trabajo y después los de complementos; entre complementos gana el primero por
+  id. Al escribir `/nombre args` en la primera línea del compositor y pulsar
+  Intro, se ejecuta en local; nunca se envía al proveedor. `args` es el resto de
+  esa primera línea (como máximo 4 KB). El texto debajo de esa primera línea es
+  el borrador que el complemento ve mediante la interfaz `composer`: `draft()`,
+  `replace-draft(text)` e `insert(text)` (en el cursor si está en ese texto, y si
+  no al final), cada uno de 40 KB como máximo. Estas llamadas solo funcionan
+  mientras se ejecuta un comando con barra; en otro caso devuelven
+  `unsupported`. La llamada tiene 10 s y cuenta como acción del usuario, así que
+  `ui.copy` y `ui.open-url` están permitidos. El comando responde con un
+  `slash-result`:
+  - `none`: no ocurre nada más.
+  - `replace-draft(text)`: el compositor pasa a contener ese texto.
+  - `ephemeral(view-tree)`: una nota sobre el compositor que solo ve el usuario,
+    con el nombre del complemento como etiqueta y un botón para descartarla.
+    Desaparece al descartarla, al cambiar de conversación o cuando el
+    complemento la cierra, y el complemento puede actualizarla con `ui.update` o
+    `ui.patch` con el id de vista que recibió.
+  - `open(view-id)`: el complemento abrió su propio panel.
+
+  Tras una ejecución correcta, el compositor conserva el borrador resultante
+  (vacío si el complemento no dejó ninguno). Si el comando falla, el texto se
+  queda y una línea bajo el compositor indica qué complemento falló y por qué.
+  Solo se ejecuta un comando a la vez.
+
 - **Páginas web.** Un complemento que quiere mostrar una página web, como una
   pizarra, lista los servidores que puede abrir en
   `web = ["excalidraw.com", "*.example.org"]`. Las entradas son nombres de

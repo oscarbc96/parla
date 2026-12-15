@@ -15,5 +15,6 @@ mod lifecycle;
 mod manifest;
 mod media;
 mod package;
+mod slash;
 mod views;
 mod web;

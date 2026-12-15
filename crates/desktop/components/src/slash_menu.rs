@@ -161,7 +161,8 @@ pub fn available(caps: &Capabilities, name: &str) -> bool {
         .any(|(n, on)| n.eq_ignore_ascii_case(name) && on(caps))
 }
 
-/// Whether `name` is a command Parla itself knows (built-in, `/gif`).
+/// Whether `name` is a command of Parla or the provider (any case), `/gif`
+/// included, whatever the provider supports: those win over a plugin's.
 pub fn is_builtin(name: &str) -> bool {
     name.eq_ignore_ascii_case(GIF) || COMMANDS.iter().any(|(b, _)| name.eq_ignore_ascii_case(b))
 }
@@ -173,6 +174,17 @@ pub fn app_usage(c: &domain::AppCommand) -> String {
     } else {
         format!("/{} {}", c.name, c.usage)
     }
+}
+
+/// The plugin command named `name` (any case), unless a built-in has the name.
+pub fn plugin_command(name: &str, cx: &App) -> Option<PluginSlash> {
+    if is_builtin(name) {
+        return None;
+    }
+    let PluginSlashCommands(list) = cx.try_global::<PluginSlashCommands>()?;
+    list.iter()
+        .find(|c| c.name.eq_ignore_ascii_case(name))
+        .cloned()
 }
 
 /// The commands offered for the typed `prefix` (the name so far, without the slash).
@@ -210,16 +222,18 @@ pub fn entries_with(
             });
         }
     }
-    // Then the plugins' commands; one named like a built-in is left out.
+    // Then the plugins' commands; one named like a built-in or an app
+    // command is left out (those run instead).
     if let Some(PluginSlashCommands(list)) = cx.try_global::<PluginSlashCommands>() {
-        let builtin = is_builtin;
+        let app_named = |n: &str| app.iter().any(|a| a.name.eq_ignore_ascii_case(n));
         out.extend(
             list.iter()
                 .filter(|c| {
                     c.name
                         .get(..p.len())
                         .is_some_and(|head| head.eq_ignore_ascii_case(&p))
-                        && !builtin(&c.name)
+                        && !is_builtin(&c.name)
+                        && !app_named(&c.name)
                 })
                 .map(|c| SlashEntry {
                     name: c.name.clone(),

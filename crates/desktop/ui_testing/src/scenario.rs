@@ -75,6 +75,9 @@ pub struct Draft {
     pub plugin_slash: Vec<components::slash_menu::PluginSlash>,
     /// Slash commands apps of the workspace answer (the menu lists them).
     pub app_commands: Vec<domain::AppCommand>,
+    /// A plugin slash command left this note above the composer: the plugin
+    /// name and its tree.
+    pub plugin_note: Option<(String, Arc<ViewTree>)>,
     /// The draft is out in this editor (pinned as `$VISUAL`; it never
     /// runs): the "Editing in" banner shows over a read-only composer.
     pub external_editor: Option<&'static str>,
@@ -4308,6 +4311,26 @@ fn composer_slash_app() -> Scenario {
     )
 }
 
+/// A plugin slash command ran: its note above the composer, labelled with
+/// the plugin name, with a line of text and a button.
+fn composer_plugin_slash_note() -> Scenario {
+    let mut t = TreeBuilder::new(ViewNodeKind::Column);
+    t.add(0, vtext("Release notes drafted from 6 merged PRs."));
+    t.id(
+        0,
+        "insert",
+        vbutton("Insert in the message", ButtonLook::Default),
+    );
+    composer(
+        "composer_plugin_slash_note",
+        Some(Draft {
+            text: "Release notes for this week".into(),
+            plugin_note: Some(("notes".into(), t.arc())),
+            ..Default::default()
+        }),
+    )
+}
+
 /// An app's private reply in the open conversation: the "Only visible to
 /// you" label under its text.
 fn message_ephemeral_reply() -> Scenario {
@@ -7108,6 +7131,7 @@ pub fn all() -> Vec<Scenario> {
         composer_custom_emoji(),
         composer_live_formatting(),
         composer_presend_check(),
+        composer_plugin_slash_note(),
         composer_open_in_editor(),
         composer_send_later("composer_send_later_menu", SendLaterStage::Menu, true),
         composer_send_later(

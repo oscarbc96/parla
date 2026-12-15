@@ -24,6 +24,7 @@ pub mod message_actions;
 pub mod package;
 pub mod registry;
 pub mod renderer;
+pub mod slash;
 pub mod view;
 pub mod views;
 

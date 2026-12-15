@@ -647,6 +647,8 @@ impl WorkspaceSession {
         let mut state = WorkspaceState::new(provider.workspace().clone(), window);
         // A changed `performance.message_window` applies to the next load and
         // trim; no timer, only the settings store's reload notification.
+        // The `/` menu lists the plugins' commands once their packages are read.
+        crate::plugins::slash::sync_after_load(cx);
         cx.observe_global::<SettingsStore>(|s, cx| {
             s.state.window_capacity = message_window(&s.state.workspace, cx);
         })
@@ -5342,6 +5344,71 @@ impl ComposerSource for WorkspaceSession {
                 })
                 .collect()
         }))
+    }
+
+    fn run_plugin_slash(
+        &mut self,
+        run: components::plugin_slash::PluginSlashRun,
+        cx: &mut App,
+    ) -> Option<gpui::Task<Result<components::plugin_slash::PluginSlashDone, String>>> {
+        use client_plugin_host::slash::{ComposerDraft, SlashOutcome};
+        let manager = cx.try_global::<crate::plugins::PluginManager>()?.clone();
+        let plugins = self.settings(cx).plugins.clone();
+        let cmd = manager
+            .slash_commands(&plugins)
+            .into_iter()
+            .find(|c| c.command.eq_ignore_ascii_case(&run.command))?;
+        let handle = crate::runtime::handle(cx)?;
+        let view = crate::plugins::ui::next_view_id(&cmd.plugin);
+        let links = crate::plugins::ui::OpenUrlHosts::of_plugin(&cmd.plugin, cx).gate();
+        let context = client_plugin_host::view::InvokeContext {
+            workspace: None,
+            conversation: Some(run.conversation.0.to_string()),
+            thread: run.thread.as_ref().map(|t| t.0.to_string()),
+            message: None,
+        };
+        let draft = ComposerDraft {
+            text: run.draft,
+            cursor: run.cursor,
+        };
+        let args = run.args;
+        let note_view = view.clone();
+        Some(cx.spawn(async move |_| {
+            let out = crate::plugins::manager::on_runtime(Some(handle), async move {
+                manager
+                    .run_slash(
+                        &plugins,
+                        &cmd.plugin,
+                        &cmd.command,
+                        view,
+                        &args,
+                        context,
+                        draft,
+                    )
+                    .await
+            })
+            .await
+            .map_err(|_| "the plugin runtime stopped".to_owned())??;
+            let (outcome, draft) = out;
+            let note = match outcome {
+                SlashOutcome::Ephemeral(tree) => Some(components::plugin_slash::PluginNote {
+                    view: note_view,
+                    tree: Arc::new(tree),
+                    links,
+                }),
+                SlashOutcome::None | SlashOutcome::ReplaceDraft(_) | SlashOutcome::Open(_) => None,
+            };
+            Ok(components::plugin_slash::PluginSlashDone { draft, note })
+        }))
+    }
+
+    fn plugin_note_event(
+        &mut self,
+        view: &client_plugin_view::ViewId,
+        event: client_plugin_view::ViewEvent,
+        cx: &mut App,
+    ) {
+        self.plugin_view_event(view, event, cx);
     }
 
     fn typed(&mut self, c: ConversationId, thread: Option<domain::MessageTs>, cx: &mut App) {

@@ -437,6 +437,15 @@ thread, a notice says so and your text stays. An app's private reply shows in
 the conversation with "Only visible to you"; it is not saved, so it is gone
 after you reopen the conversation, and it never counts as unread or sends a
 notification. Commands that open a form or dialog are not supported yet.
+Commands from plugins appear in the same menu after Parla's own, labelled with
+the plugin's name. Press Enter on `/name args` and the plugin runs it on your
+device; nothing is sent to the service. The plugin may change the text below
+the first line, show a note above the composer that only you see (close it with
+its dismiss button, or it goes away when you switch conversation), or open its
+own panel. If it fails, your text stays and a line under the composer says which
+plugin failed and why.
+When an app command and a plugin's share a name, the app's runs and the
+plugin's is not listed.
 
 ## Reactions and threads
 

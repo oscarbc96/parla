@@ -117,6 +117,8 @@ pub struct PluginState {
     /// The views whose progress step is set (`ui.progress`); the host clears
     /// each when the guest call that set it returns.
     progress: std::collections::BTreeSet<String>,
+    /// The composer draft of the slash command in progress, if any.
+    composer: Option<crate::slash::ComposerDraft>,
 }
 
 impl PluginState {
@@ -153,7 +155,22 @@ impl PluginState {
             windows: Vec::new(),
             web_views: std::collections::BTreeSet::new(),
             progress: std::collections::BTreeSet::new(),
+            composer: None,
         }
+    }
+
+    /// Sets (or clears) the composer draft the `composer` host calls use.
+    pub(crate) fn set_composer(&mut self, draft: Option<crate::slash::ComposerDraft>) {
+        self.composer = draft;
+    }
+
+    /// Takes the composer draft out, leaving none.
+    pub(crate) fn take_composer(&mut self) -> Option<crate::slash::ComposerDraft> {
+        self.composer.take()
+    }
+
+    pub(crate) fn composer_mut(&mut self) -> Option<&mut crate::slash::ComposerDraft> {
+        self.composer.as_mut()
     }
 
     pub fn limiter(&self) -> &MemoryLimiter {

@@ -486,6 +486,16 @@ muestra en la conversación con "Solo visible para ti"; no se guarda, así que
 desaparece al volver a abrir la conversación, y nunca cuenta como no leída ni
 envía una notificación. Los comandos que abren un formulario o un diálogo aún
 no son compatibles.
+Los comandos de los complementos aparecen en el mismo menú después de los de
+Parla, con el nombre del complemento como etiqueta. Pulsa Intro sobre
+`/nombre args` y el complemento lo ejecuta en tu dispositivo; no se envía nada
+al servicio. El complemento puede cambiar el texto bajo la primera línea,
+mostrar una nota sobre el compositor que solo ves tú (ciérrala con su botón de
+descartar, o desaparece al cambiar de conversación) o abrir su propio panel. Si
+falla, tu texto se queda y una línea bajo el compositor indica qué complemento
+falló y por qué.
+Si un comando de una aplicación y uno de un complemento tienen el mismo nombre,
+se ejecuta el de la aplicación y el del complemento no aparece en la lista.
 
 ## Reacciones e hilos
 

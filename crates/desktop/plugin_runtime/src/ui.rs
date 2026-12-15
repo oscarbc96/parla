@@ -13,6 +13,7 @@ use client_plugin_host::manifest::Manifest;
 use client_plugin_view::{NodeKind, ViewId, ViewTree};
 use components::plugin_panel::{PluginPanel, PluginPanelEvent};
 use components::plugin_web::WebBody;
+use components::plugin_slash::{NoteOp, PluginNotes};
 use futures::StreamExt as _;
 use futures::channel::{mpsc, oneshot};
 use futures::future::BoxFuture;
@@ -595,6 +596,8 @@ impl PluginUi {
         for view in &views {
             self.close(view, cx);
         }
+        // Slash notes above composers go too; their count is not added.
+        PluginNotes::close_plugin(plugin, cx);
         views.len()
     }
 }
@@ -919,12 +922,21 @@ fn apply(plugin: &str, request: UiRequest, cx: &mut App) -> Result<UiReply, ApiE
             Ok(UiReply::View(view))
         }
         UiRequest::Update { view, tree } => {
+            // A slash command's note lives in the composer, not in a panel.
+            if PluginNotes::has(&view, cx) {
+                PluginNotes::apply(&view, NoteOp::Replace(tree), cx);
+                return Ok(UiReply::Done);
+            }
             handle
                 .0
                 .update(cx, |ui, cx| ui.update_tree(&view, tree, cx));
             Ok(UiReply::Done)
         }
         UiRequest::Patch { view, node, tree } => {
+            if PluginNotes::has(&view, cx) {
+                PluginNotes::apply(&view, NoteOp::Patch { node, tree }, cx);
+                return Ok(UiReply::Done);
+            }
             handle
                 .0
                 .update(cx, |ui, cx| ui.patch_tree(&view, &node, tree, cx));
@@ -939,6 +951,9 @@ fn apply(plugin: &str, request: UiRequest, cx: &mut App) -> Result<UiReply, ApiE
             Ok(UiReply::Done)
         }
         UiRequest::Close { view } => {
+            if PluginNotes::apply(&view, NoteOp::Close, cx) {
+                return Ok(UiReply::Done);
+            }
             handle.0.update(cx, |ui, cx| ui.close(&view, cx));
             Ok(UiReply::Done)
         }
@@ -996,6 +1011,57 @@ mod tests {
                 cx,
             );
             assert!(matches!(answer, Err(ApiError::Unsupported)), "{answer:?}");
+        });
+    }
+
+    /// `ui.update`, `ui.patch` and `ui.close` on a slash note's view id go to
+    /// the note's composer, not to a panel; any other view is untouched.
+    #[gpui::test]
+    fn ui_calls_on_a_slash_notes_view_reach_its_composer(cx: &mut gpui::TestAppContext) {
+        use std::cell::RefCell;
+        use std::rc::Rc;
+        cx.update(|cx| {
+            install(cx);
+            let seen: Rc<RefCell<Vec<&'static str>>> = Rc::default();
+            let log = seen.clone();
+            let view: ViewId = "standup-notes:99".into();
+            PluginNotes::register(
+                view.clone(),
+                Rc::new(move |op, _| {
+                    log.borrow_mut().push(match op {
+                        NoteOp::Replace(_) => "replace",
+                        NoteOp::Patch { .. } => "patch",
+                        NoteOp::Close => "close",
+                    })
+                }),
+                cx,
+            );
+            let tree = || ViewTree::default();
+            apply(
+                "standup-notes",
+                UiRequest::Update {
+                    view: view.clone(),
+                    tree: tree(),
+                },
+                cx,
+            )
+            .unwrap();
+            apply(
+                "standup-notes",
+                UiRequest::Patch {
+                    view: view.clone(),
+                    node: "n".into(),
+                    tree: tree(),
+                },
+                cx,
+            )
+            .unwrap();
+            apply("standup-notes", UiRequest::Close { view: view.clone() }, cx).unwrap();
+            assert_eq!(seen.borrow().as_slice(), ["replace", "patch", "close"]);
+            PluginNotes::unregister(&view, cx);
+            // Not a note any more: handled as a panel call (nothing to do).
+            apply("standup-notes", UiRequest::Close { view }, cx).unwrap();
+            assert_eq!(seen.borrow().len(), 3);
         });
     }
 }

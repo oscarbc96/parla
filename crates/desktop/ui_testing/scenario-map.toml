@@ -23,6 +23,10 @@ glob = "crates/desktop/components/src/{clip_recorder,composer/recorder}.rs"
 scenarios = ["composer_record_button", "composer_clip_*"]
 
 [[map]]
+glob = "crates/desktop/components/src/plugin_slash.rs"
+scenarios = ["composer_plugin_slash_note"]
+
+[[map]]
 glob = "crates/desktop/components/src/presend.rs"
 scenarios = ["composer_presend_check"]
 

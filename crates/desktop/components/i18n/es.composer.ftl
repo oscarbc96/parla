@@ -154,3 +154,7 @@ slash-app-failed = /{ $name } ha fallado: { $error }
 slash-remind-repeat-unsupported = Este proveedor no puede guardar recordatorios que se repiten
 slash-remind-others-unsupported = Este proveedor no puede recordar a otras personas ni conversaciones
 composer-send-later-files = Enviar más tarde no está disponible con archivos adjuntos
+slash-plugin-failed = { $plugin } no pudo ejecutar /{ $name }: { $error }
+slash-plugin-args-too-long = /{ $name } admite como máximo { $max } bytes de argumentos
+slash-note-label = { $plugin }, solo tú ves esto
+slash-note-dismiss = Descartar

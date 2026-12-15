@@ -780,6 +780,14 @@ impl Stage {
                 stage_external_editor(editor, cx);
                 composer.update(cx, |c, cx| c.open_in_editor(cx));
             }
+            if let Some((plugin, tree)) = d.plugin_note.clone() {
+                let note = components::plugin_slash::PluginNote {
+                    view: format!("{plugin}:1"),
+                    tree,
+                    links: components::plugin_view::LinkGate::default(),
+                };
+                composer.update(cx, |c, cx| c.show_plugin_note(plugin.into(), note, cx));
+            }
             if !d.presend.is_empty() {
                 let findings = d.presend.clone();
                 composer.update(cx, |c, cx| c.show_presend(findings, cx));
