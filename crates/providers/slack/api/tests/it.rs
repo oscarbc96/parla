@@ -7,6 +7,7 @@ mod boot;
 mod channel_admin;
 mod client;
 mod collections;
+mod drafts;
 mod files;
 mod files_delete;
 mod huddles;

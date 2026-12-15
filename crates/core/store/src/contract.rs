@@ -53,6 +53,7 @@ macro_rules! contract_cases {
         drafts_treat_equal_thread_timestamps_as_one,
         sidebar_collapsed_round_trip_and_expand_deletes,
         last_open_round_trip_replace_and_clear,
+        drafts_synced_at_round_trip_and_wipe,
         wipe_removes_one_workspace_only,
         local_schedules_round_trip_ordered,
         local_schedule_refuses_an_upload_held_in_memory,
@@ -757,6 +758,19 @@ pub async fn last_open_round_trip_replace_and_clear(s: &dyn Store) {
     assert_eq!(s.last_open(&b).await.unwrap(), Some(cid("c9")));
     s.wipe(&b).await.unwrap();
     assert_eq!(s.last_open(&b).await.unwrap(), None);
+}
+
+pub async fn drafts_synced_at_round_trip_and_wipe(s: &dyn Store) {
+    let (a, b) = (ws("a"), ws("b"));
+    assert_eq!(s.drafts_synced_at(&a).await.unwrap(), None);
+    s.drafts_synced_at_put(&a, 100).await.unwrap();
+    s.drafts_synced_at_put(&a, 250).await.unwrap();
+    s.drafts_synced_at_put(&b, 7).await.unwrap();
+    assert_eq!(s.drafts_synced_at(&a).await.unwrap(), Some(250));
+    assert_eq!(s.drafts_synced_at(&b).await.unwrap(), Some(7));
+    s.wipe(&b).await.unwrap();
+    assert_eq!(s.drafts_synced_at(&b).await.unwrap(), None);
+    assert_eq!(s.drafts_synced_at(&a).await.unwrap(), Some(250));
 }
 
 pub async fn wipe_removes_one_workspace_only(s: &dyn Store) {

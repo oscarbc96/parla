@@ -2296,6 +2296,7 @@ impl RootView {
                 SessionEvent::ShowPeople => this.open_people(window, cx),
                 SessionEvent::DraftDeleted(key) => this.clear_deleted_draft(key, cx),
                 SessionEvent::LateEditorDraft(late) => this.apply_late_editor_draft(late, cx),
+                SessionEvent::DraftChanged(late) => this.apply_remote_draft_change(late, cx),
                 SessionEvent::DirectOpened(u) => this.direct_opened(u, window, cx),
                 SessionEvent::DirectFailed(u, why) => this.direct_failed(u, why, cx),
                 SessionEvent::ShowProfile => this.open_profile_panel(window, cx),
@@ -3373,6 +3374,39 @@ impl RootView {
         for c in composers {
             c.update(cx, |c, cx| {
                 c.take_late_edit(&late.baseline, &late.text, cx);
+            });
+        }
+    }
+
+    /// Another device changed a draft: the composer on screen for it (the
+    /// conversation's, the open thread's) takes the new text only while it
+    /// still holds the old draft; one typed in since wins and is saved when
+    /// left. Pop-outs subscribe to the session themselves.
+    fn apply_remote_draft_change(
+        &mut self,
+        late: &crate::session::LateDraft,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(ready) = self.ready.as_ref() else {
+            return;
+        };
+        let key = &late.key;
+        let mut composers: Vec<_> = ready
+            .chat
+            .as_ref()
+            .filter(|c| key.thread.is_none() && c.conversation == key.conversation)
+            .map(|c| c.composer.clone())
+            .into_iter()
+            .collect();
+        if let Some(RightPanel::Thread(t)) = &ready.right {
+            let panel = t.panel.read(cx);
+            if thread_key(panel.root()) == *key {
+                composers.push(panel.composer().clone());
+            }
+        }
+        for c in composers {
+            c.update(cx, |c, cx| {
+                c.take_remote_edit(&late.baseline, &late.text, cx);
             });
         }
     }

@@ -24,6 +24,7 @@ struct Workspace {
     drafts: HashMap<DraftKey, (ComposedText, i64)>,
     collapsed: std::collections::BTreeSet<String>,
     last_open: Option<ConversationId>,
+    drafts_synced_at: Option<i64>,
     schedules: BTreeMap<ScheduleId, LocalSchedule>,
     notify_prefs: HashMap<ConversationId, ConversationPrefs>,
     notify_extras: HashMap<ConversationId, domain::NotifyExtras>,
@@ -587,6 +588,23 @@ impl Store for MemoryStore {
         ws: &WorkspaceKey,
     ) -> BoxFuture<'_, Result<HashMap<ConversationId, ConversationPrefs>, StoreError>> {
         let r = self.peek(ws, |w| w.notify_prefs.clone());
+        async move { r }.boxed()
+    }
+
+    fn drafts_synced_at(
+        &self,
+        ws: &WorkspaceKey,
+    ) -> BoxFuture<'_, Result<Option<i64>, StoreError>> {
+        let r = self.peek(ws, |w| w.drafts_synced_at);
+        async move { r }.boxed()
+    }
+
+    fn drafts_synced_at_put(
+        &self,
+        ws: &WorkspaceKey,
+        secs: i64,
+    ) -> BoxFuture<'_, Result<(), StoreError>> {
+        let r = self.with(ws, |w| w.drafts_synced_at = Some(secs));
         async move { r }.boxed()
     }
 

@@ -28,7 +28,7 @@ means `crates/core/domain/src`. Tickets live in the owner's local tracker
 | Edit own message | supported | `api/writes.rs` (`chat.update`), `components/timeline.rs` (inline editor) | |
 | Edit last message with Up | supported | `components/composer.rs`; works in the thread composer too | |
 | Delete own message | supported | `api/writes.rs` (`chat.delete`), `desktop/delete_confirm.rs` | |
-| Drafts | partial: local per conversation and thread, with a Drafts view; Slack's server drafts (`drafts.*`, `draft_create`/`draft_update` events) are not synced | `desktop/drafts.rs` | PAR-084 |
+| Drafts | synced: local per conversation and thread, with a Drafts view, and kept on Slack's server drafts (`drafts.*`, `draft_*` events) | `slack/provider/src/drafts.rs`, `desktop/drafts.rs` | PAR-084 |
 | Mentions (`@user`, `@here`, `@channel`, `@everyone`) | supported: a typed name that is not picked from the list is sent as plain text | `markup/encode.rs` | |
 | User group mentions | supported | `provider/provider.rs` (`usergroups.list`), `markup/encode.rs` | |
 | Large-channel `@channel` warning | missing | | |

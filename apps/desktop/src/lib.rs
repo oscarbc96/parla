@@ -26,6 +26,7 @@ pub use app_core::dev_credentials;
 pub use settings_window::device_check;
 pub mod diagnostics;
 pub mod drafts;
+mod drafts_sync;
 pub mod error_text;
 pub mod expiring_banner;
 pub mod expiry_banner;

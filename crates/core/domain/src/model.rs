@@ -391,6 +391,14 @@ pub enum ProviderEvent {
     /// (`Capabilities::sidebar_sections`). The reducer ignores it; the host
     /// applies it to its custom sections.
     SectionChanged(crate::SectionChange),
+    /// A draft changed on the provider (`Capabilities::drafts_sync`): `text`
+    /// is its wire text, `None` when it was deleted or sent elsewhere;
+    /// `updated` is Unix seconds. The reducer ignores it; the host applies it.
+    DraftChanged {
+        key: crate::DraftKey,
+        text: Option<Arc<str>>,
+        updated: i64,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, thiserror::Error)]

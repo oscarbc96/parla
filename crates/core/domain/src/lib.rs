@@ -104,7 +104,7 @@ pub use model::{
     DIRECT_MESSAGES_SHOWN, DeliveryState, HistoryPage, Member, Message, PersistOp, ProviderError,
     ProviderEvent,
 };
-pub use outbox::{DraftKey, OutboxItem, OutboxState};
+pub use outbox::{DraftKey, OutboxItem, OutboxState, RemoteDraft};
 pub use outbox_logic::{MAX_IN_FLIGHT, OutboxOp, RESTART_REASON};
 pub use people::{
     ConversationPrefs, DndStatus, MAX_PROFILE_FIELD_DEFS, NotifyExtras, NotifyLevel,

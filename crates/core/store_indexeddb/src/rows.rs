@@ -473,6 +473,7 @@ pub const LOCAL_EXTRAS: &str = "extras";
 pub const LOCAL_STARRED: &str = "starred";
 pub const LOCAL_COLLAPSED: &str = "collapsed";
 pub const LOCAL_LAST_OPEN: &str = "last_open";
+pub const LOCAL_DRAFTS_SYNCED: &str = "drafts_synced";
 
 pub fn local_key(ws: &WorkspaceKey, kind: &str, name: &str) -> Array {
     js::key(ws, [js::s(kind), js::s(name)])

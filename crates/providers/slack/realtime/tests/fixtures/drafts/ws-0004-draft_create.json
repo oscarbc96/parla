@@ -1,0 +1,50 @@
+{
+  "data": {
+    "json": {
+      "draft": {
+        "blocks": [
+          {
+            "block_id": "Q7pbg",
+            "elements": [
+              {
+                "elements": [
+                  {
+                    "text": "lorem ipsum",
+                    "type": "text"
+                  }
+                ],
+                "type": "rich_text_section"
+              }
+            ],
+            "type": "rich_text"
+          }
+        ],
+        "client_msg_id": "583de000-5885-4fd6-a415-7a223d51b1b2",
+        "date_created": 1797302733,
+        "date_scheduled": 0,
+        "destinations": [
+          {
+            "broadcast": false,
+            "channel_id": "C0000002",
+            "thread_ts": "1797175347.642239"
+          }
+        ],
+        "file_ids": [],
+        "id": "Dr0000002",
+        "is_deleted": false,
+        "is_from_composer": false,
+        "is_sent": false,
+        "last_updated_client": "Chrome",
+        "last_updated_ts": "1797302733.941195",
+        "team_id": "T0000001",
+        "user_id": "U0000001"
+      },
+      "draft_id": "Dr0000002",
+      "event_ts": "1797302733.013600",
+      "type": "draft_create"
+    }
+  },
+  "direction": "receive",
+  "opcode": 1,
+  "url": "wss://wss-primary.slack.com/?token=REDACTED&sync_desync=1&slack_client=desktop&start_args=%3Fagent%3Dclient%26org_wide_aware%3Dtrue%26agent_version%3D1797298660%26eac_cache_ts%3Dtrue%26cache_ts%3D0%26name_tagging%3Dtrue%26only_self_subteams%3Dtrue%26connect_only%3Dtrue%26ms_latest%3Dtrue&no_query_on_subscribe=1&flannel=3&lazy_channels=1&gateway_server=T0000001-4&batch_presence_aware=1"
+}
