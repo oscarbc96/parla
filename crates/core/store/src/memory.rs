@@ -24,6 +24,7 @@ struct Workspace {
     drafts: HashMap<DraftKey, (ComposedText, i64)>,
     collapsed: std::collections::BTreeSet<String>,
     last_open: Option<ConversationId>,
+    drafts_synced_at: Option<i64>,
     schedules: BTreeMap<ScheduleId, LocalSchedule>,
     notify_prefs: HashMap<ConversationId, ConversationPrefs>,
     notify_extras: HashMap<ConversationId, domain::NotifyExtras>,
@@ -31,6 +32,8 @@ struct Workspace {
     reminders: BTreeMap<domain::ReminderId, domain::Reminder>,
     /// `(emoji, used_ms)`, unordered.
     emoji: HashMap<Arc<str>, (EmojiRef, i64)>,
+    /// `(query, used_ms)`, unordered.
+    searches: HashMap<Arc<str>, i64>,
     user_groups: Vec<domain::UserGroup>,
     vectors: Option<MemVectors>,
 }
@@ -588,6 +591,23 @@ impl Store for MemoryStore {
         async move { r }.boxed()
     }
 
+    fn drafts_synced_at(
+        &self,
+        ws: &WorkspaceKey,
+    ) -> BoxFuture<'_, Result<Option<i64>, StoreError>> {
+        let r = self.peek(ws, |w| w.drafts_synced_at);
+        async move { r }.boxed()
+    }
+
+    fn drafts_synced_at_put(
+        &self,
+        ws: &WorkspaceKey,
+        secs: i64,
+    ) -> BoxFuture<'_, Result<(), StoreError>> {
+        let r = self.with(ws, |w| w.drafts_synced_at = Some(secs));
+        async move { r }.boxed()
+    }
+
     fn last_open(
         &self,
         ws: &WorkspaceKey,
@@ -734,18 +754,57 @@ impl Store for MemoryStore {
         async move { r }.boxed()
     }
 
+    fn recent_searches(
+        &self,
+        ws: &WorkspaceKey,
+        limit: usize,
+    ) -> BoxFuture<'_, Result<Vec<Arc<str>>, StoreError>> {
+        let r = self.peek(ws, |w| {
+            let mut v: Vec<_> = w.searches.iter().map(|(q, t)| (q.clone(), *t)).collect();
+            v.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+            v.into_iter().take(limit).map(|(q, _)| q).collect()
+        });
+        async move { r }.boxed()
+    }
+
+    fn search_used(
+        &self,
+        ws: &WorkspaceKey,
+        query: Arc<str>,
+        at_ms: i64,
+    ) -> BoxFuture<'_, Result<(), StoreError>> {
+        let r = self.with(ws, |w| {
+            let q: Arc<str> = Arc::from(query.trim());
+            if q.is_empty() {
+                return;
+            }
+            w.searches.insert(q, at_ms);
+            if w.searches.len() > crate::RECENT_SEARCH_CAP {
+                let oldest = w
+                    .searches
+                    .iter()
+                    .min_by(|a, b| a.1.cmp(b.1).then_with(|| b.0.cmp(a.0)))
+                    .map(|(k, _)| k.clone());
+                if let Some(k) = oldest {
+                    w.searches.remove(&k);
+                }
+            }
+        });
+        async move { r }.boxed()
+    }
+
+    fn clear_recent_searches(&self, ws: &WorkspaceKey) -> BoxFuture<'_, Result<(), StoreError>> {
+        let r = self.with(ws, |w| w.searches.clear());
+        async move { r }.boxed()
+    }
+
     fn search_filtered(
         &self,
         ws: &WorkspaceKey,
         q: &SearchQuery,
         limit: usize,
     ) -> BoxFuture<'_, Result<Vec<domain::MessageHit>, StoreError>> {
-        let terms: Vec<String> = q
-            .text
-            .split_whitespace()
-            .map(|t| t.trim_matches(|c| c == '"' || c == '*').to_lowercase())
-            .filter(|t| !t.is_empty())
-            .collect();
+        let (terms, negated) = split_terms(&q.text);
         let before = q.before.map(crate::day_start_secs);
         let after = q
             .after
@@ -759,6 +818,12 @@ impl Store for MemoryStore {
                 .filter(|m| {
                     q.authors.is_empty() || m.author.as_ref().is_some_and(|a| q.authors.contains(a))
                 })
+                .filter(|m| {
+                    m.author
+                        .as_ref()
+                        .is_none_or(|a| !q.exclude_authors.contains(a))
+                })
+                .filter(|m| !q.is_thread || m.thread_root.is_some() || m.reply_count > 0)
                 .filter(|m| {
                     let secs =
                         m.id.ts
@@ -779,6 +844,7 @@ impl Store for MemoryStore {
                 .filter(|m| {
                     let plain = m.plain.to_lowercase();
                     terms.iter().all(|t| plain.contains(t.as_str()))
+                        && !negated.iter().any(|t| plain.contains(t.as_str()))
                 })
                 .collect();
             hits.sort_by(|a, b| b.id.ts.cmp(&a.id.ts));
@@ -998,4 +1064,57 @@ fn upsert(map: &mut BTreeMap<MessageTs, Message>, mut m: Message) {
         m.client_msg_id = map.get(&m.id.ts).and_then(|o| o.client_msg_id.clone());
     }
     map.insert(m.id.ts.clone(), m);
+}
+
+/// The lowercased positive and negated terms of a search text. A term is a
+/// whitespace-separated word or a quoted phrase; `-` before an alphanumeric
+/// or a quote negates it, a lone `-` is plain text.
+fn split_terms(text: &str) -> (Vec<String>, Vec<String>) {
+    let (mut pos, mut neg) = (Vec::new(), Vec::new());
+    let mut chars = text.chars().peekable();
+    while let Some(&c) = chars.peek() {
+        if c.is_whitespace() {
+            chars.next();
+            continue;
+        }
+        let mut negated = false;
+        if c == '-' {
+            let mut ahead = chars.clone();
+            ahead.next();
+            if ahead
+                .peek()
+                .is_some_and(|n| n.is_alphanumeric() || *n == '"')
+            {
+                chars.next();
+                negated = true;
+            }
+        }
+        let mut term = String::new();
+        if chars.peek() == Some(&'"') {
+            chars.next();
+            for c in chars.by_ref() {
+                if c == '"' {
+                    break;
+                }
+                term.push(c);
+            }
+        } else {
+            while let Some(&c) = chars.peek() {
+                if c.is_whitespace() {
+                    break;
+                }
+                term.push(c);
+                chars.next();
+            }
+        }
+        let term = term.trim_matches(|c| c == '"' || c == '*').to_lowercase();
+        if !term.is_empty() {
+            if negated {
+                neg.push(term)
+            } else {
+                pos.push(term)
+            }
+        }
+    }
+    (pos, neg)
 }

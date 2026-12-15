@@ -22,6 +22,8 @@ signin-capability-calls = Trucades
 signin-capability-files = Fitxers
 signin-error-interrupted = L'inici de sessió s'ha interromput.
 signin-error-expired = La sessió ha caducat.
+signin-error-unavailable = Aquesta manera d'iniciar la sessió no està disponible.
+signin-error-no-workspace = No s'ha pogut verificar cap espai de treball.
 signin-planned-teams-description = Xats i canals del teu compte de feina o d'estudis.
 signin-planned-google-chat-description = Espais i missatges directes del teu compte de Google.
 signin-planned-mattermost-description = Xat d'equip autoallotjat al teu propi servidor.
@@ -39,3 +41,11 @@ onboarding-provider-later = Pots afegir més comptes de qualsevol proveïdor mé
 onboarding-continue = Continua amb { $provider }
 onboarding-provider-footer = Parla no està afiliat a aquests serveis. Els noms són marques dels seus propietaris.
 onboarding-back = Enrere
+
+# Sign-in screens, shared by the desktop and the phone apps.
+sign-in-title = Inicia la sessió a { $provider }
+sign-in-waiting = Esperant l'inici de sessió...
+sign-in-cancel = Cancel·la
+sign-in-copy = Copia
+sign-in-submit = Inicia la sessió
+sign-in-guide = Guia pas a pas

@@ -28,6 +28,8 @@ pub struct Capabilities {
     /// Guest links can be made for a call (`ChatProvider::call_guest_link`).
     pub call_guests: bool,
     pub custom_emoji: bool,
+    /// Canvas documents can be read (`ChatProvider::canvas` and
+    /// `ChatProvider::conversation_canvas`).
     pub canvases: bool,
     pub lists: bool,
     pub workflows: bool,
@@ -48,6 +50,12 @@ pub struct Capabilities {
     pub reminder_for_others: bool,
     pub dnd: bool,
     pub status: bool,
+    /// The own profile (names, title, pronouns, custom fields) can be edited
+    /// (`ChatProvider::set_profile`, `profile_fields`).
+    pub profile_edit: bool,
+    /// The own photo can be set and removed (`ChatProvider::set_photo`,
+    /// `remove_photo`).
+    pub profile_photo: bool,
     pub pins: bool,
     pub bookmarks: bool,
     pub saved: bool,
@@ -69,9 +77,14 @@ pub struct Capabilities {
     /// given a topic and a description, and people invited to them
     /// (`ChatProvider::create_channel` and the methods after it).
     pub channel_admin: bool,
+    /// A member can be removed from a channel (`ChatProvider::remove_member`).
+    pub remove_member: bool,
     /// A me-message ("/me waves", shown as an action line) can be sent
     /// (`ChatProvider::send_me`).
     pub me_messages: bool,
+    /// A file the user uploaded can be deleted (`ChatProvider::delete_file`);
+    /// the message actions offer "Delete file" on their own messages.
+    pub delete_files: bool,
     /// A conversation can be fetched by id (`ChatProvider::conversation`), for
     /// a live change to one the app does not hold yet.
     pub conversation_lookup: bool,
@@ -83,6 +96,10 @@ pub struct Capabilities {
     /// (`ChatProvider::sidebar_sections` and the methods after it); Parla's
     /// custom sections sync with them both ways.
     pub sidebar_sections: bool,
+    /// The provider keeps the user's drafts (`ChatProvider::drafts` and
+    /// `put_draft`, `ProviderEvent::DraftChanged`): a draft follows the user
+    /// to their other devices.
+    pub drafts_sync: bool,
     /// Files can be uploaded and their metadata and bytes read
     /// (`ChatProvider::upload`, file downloads).
     pub files: bool,

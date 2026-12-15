@@ -1,5 +1,6 @@
 # Catàleg de components (català).
 # unused-ok: action-sidebar-select-next action-sidebar-select-prev action-sidebar-open action-sidebar-next-unread
+# unused-ok: action-sidebar-prev-unread action-sidebar-next-conversation action-sidebar-prev-conversation action-workspace-mark-conversation-read action-workspace-mark-all-read
 # unused-ok: action-timeline-jump-to-latest action-timeline-toggle-pin action-timeline-toggle-saved action-timeline-copy-link
 # unused-ok: action-timeline-edit-message action-timeline-open-actions action-timeline-delete-message action-timeline-add-reaction action-timeline-open-thread action-timeline-mark-unread
 # unused-ok: action-composer-send action-composer-newline action-composer-plain-enter action-composer-plain-enter-mac action-composer-edit-last action-composer-cancel action-composer-toggle-broadcast action-composer-paste action-composer-accept-completion action-composer-focus-previous action-composer-bold action-composer-italic action-composer-underline action-composer-strike action-composer-code action-composer-code-block action-composer-quote action-composer-bullet-list action-composer-numbered-list action-composer-link action-composer-send-later action-composer-open-in-editor
@@ -27,6 +28,9 @@ action-sidebar-select-next = Selecciona la conversa següent
 action-sidebar-select-prev = Selecciona la conversa anterior
 action-sidebar-open = Obre la conversa
 action-sidebar-next-unread = Ves a la conversa següent sense llegir
+action-sidebar-prev-unread = Ves a la conversa anterior sense llegir
+action-sidebar-next-conversation = Ves a la conversa següent
+action-sidebar-prev-conversation = Ves a la conversa anterior
 action-timeline-edit-message = Edita el missatge
 action-timeline-open-actions = Obre les accions del missatge
 action-timeline-delete-message = Elimina el missatge
@@ -113,6 +117,8 @@ action-workspace-activate-workspace9 = Canvia a l'espai de treball 9
 action-workspace-quick-switch = Obre el selector ràpid
 action-workspace-go-back = Vés enrere
 action-workspace-all-unreads = Mostra tots els no llegits
+action-workspace-mark-conversation-read = Marca aquesta conversa com a llegida
+action-workspace-mark-all-read = Marca totes les converses com a llegides
 action-workspace-all-mentions = Mostra totes les mencions
 action-workspace-all-scheduled = Mostra tots els missatges programats
 action-workspace-catch-up = Posa't al dia en aquest espai de treball

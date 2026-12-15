@@ -3054,6 +3054,29 @@ impl<S: ComposerSource + 'static> Composer<S> {
         true
     }
 
+    /// Another device changed the draft: the composer takes `new` while it
+    /// still shows `baseline` (blank equals blank). Unlike
+    /// [`Self::take_late_edit`] it leaves a pending late editor result alone
+    /// and takes nothing while that result, an editor or the pre-send strip
+    /// is in the way. `true` when taken.
+    pub fn take_remote_edit(
+        &mut self,
+        baseline: &ComposedText,
+        new: &ComposedText,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.late.is_some() || self.external.is_some() || self.presend.is_some() {
+            return false;
+        }
+        let held = self.composed(cx);
+        let blank = |t: &ComposedText| t.text.trim().is_empty();
+        if self.editing.is_some() || !(held == *baseline || (blank(&held) && blank(baseline))) {
+            return false;
+        }
+        self.set_composed(new, cx);
+        true
+    }
+
     /// An editor or pre-send strip ended: a pending late result is taken when
     /// the draft still holds its baseline, otherwise it is dropped.
     fn settle_late(&mut self, cx: &mut Context<Self>) {
@@ -3644,6 +3667,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                 self.begin_edit(id.clone(), text.clone(), cx);
             }
             TimelineEvent::DeleteRequested { .. }
+            | TimelineEvent::DeleteFileRequested { .. }
             | TimelineEvent::DeleteCancelled
             | TimelineEvent::OpenThread(_)
             | TimelineEvent::OpenInNewWindow(_) => {}
@@ -4847,6 +4871,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                             (vy, vm),
                             selected,
                             today,
+                            None,
                             colors,
                             &tokens,
                             cx,

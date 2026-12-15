@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use domain::{ChatProvider, Effect, Input, ProviderError};
+use domain::{ChatProvider, Effect, Input, ProviderError, ProviderEvent};
 use futures::future::{BoxFuture, FutureExt};
 use settings::WorkspaceKey;
 use store::Store;
@@ -177,6 +177,14 @@ impl Runner {
                 match messages::delete(&*p, &id).await {
                     Ok(()) => Settled::Done,
                     Err(e) => failed(Effect::CallDelete { id }, e),
+                }
+            }
+            .boxed(),
+            Effect::CallDeleteFile { file } => async move {
+                match messages::delete_file(&*p, &file).await {
+                    // The file shows as deleted as for a live deletion.
+                    Ok(()) => Settled::Input(Input::Provider(ProviderEvent::FileDeleted(file))),
+                    Err(e) => failed(Effect::CallDeleteFile { file }, e),
                 }
             }
             .boxed(),

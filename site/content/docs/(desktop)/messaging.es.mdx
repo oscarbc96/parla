@@ -90,6 +90,11 @@ ordena las páginas cargadas hasta ahora; mientras haya más páginas, el
 explorador lo indica. **Mostrar más** carga
 la página siguiente con el mismo filtro y orden.
 
+La etiqueta **Archivados** es distinta: pide al servicio los canales archivados,
+que las demás etiquetas no incluyen, y cada uno lleva la marca **Archivado**.
+Elige **Desarchivar** en uno para recuperarlo; Parla lo abre después. El
+servicio rechaza a quien no tiene permiso, y el explorador lo indica.
+
 **Crear canal** tiene dos pasos. Primero da al canal un nombre, una descripción
 opcional y su visibilidad, y elige **Siguiente**. Si el nombre incumple las reglas
 del servicio, el diálogo dice por qué y ofrece un nombre que puedes usar. Cuando
@@ -104,6 +109,8 @@ el botón **Opciones del miembro** de cada persona abre un menú con **Mensaje**
 que abre tu mensaje directo con ella, y **Ver perfil**. Cuando Parla solo tiene
 a las personas que han escrito hace poco en el canal, **Mostrar todos los
 miembros** pide al servicio la lista completa de miembros.
+Cuando el servicio lo permite, el menú también tiene **Quitar del canal**, que pide
+confirmación y luego quita a esa persona (no a ti) del canal.
 
 Para mover conversaciones a tus propias secciones, elige **Organizar la barra
 lateral** en el menú del espacio de trabajo. Arrastra conversaciones a una
@@ -189,6 +196,12 @@ en la conversación y Abrir en una ventana nueva, y en tus propios mensajes Edit
 mensaje y Eliminar mensaje. Cada entrada muestra la tecla que la ejecuta cuando
 hay una asignada. Parla pregunta antes de eliminar.
 
+Cuando el servicio permite eliminar archivos, tus mensajes con archivos también
+incluyen **Eliminar archivo** (o **Eliminar** y el nombre del archivo si hay
+varios). Parla pregunta antes. Al confirmar, la tarjeta del archivo muestra
+"Archivo eliminado". Si el servicio lo rechaza, un aviso dice que el archivo
+sigue ahí y no cambia nada.
+
 Una respuesta de hilo enviada con la opción **Enviar también a** aparece además en
 la conversación. Una línea tenue sobre ella, "Respondió en un hilo" con el inicio
 del primer mensaje, abre el hilo (haz clic, o ve con Tab y pulsa Intro). En el
@@ -232,7 +245,9 @@ fija una fecha de vencimiento en la vista **Más tarde** del propio espacio.
 Los mensajes de aplicaciones y bots llevan una etiqueta **APP** después del
 nombre del autor.
 
-Un canal tiene pestañas Mensajes y Archivos bajo la cabecera. Un mensaje directo
+Un canal tiene pestañas Mensajes y Archivos bajo la cabecera, y una pestaña
+Canvas cuando el servicio le da un canvas (la pestaña lo muestra de solo
+lectura, con **Abrir en el navegador** para editarlo allí). Un mensaje directo
 no tiene fila de pestañas: abre su vista de Archivos, y vuelve a Mensajes, desde
 el menú Más de su cabecera.
 
@@ -243,6 +258,17 @@ formulario: un título y un enlace http, https o mailto, que se guarda con el
 botón o con Intro y se cancela con Escape. Los cambios de otras personas
 aparecen al instante. No se muestran las carpetas ni los marcadores de archivo
 o canvas; los enlaces dentro de una carpeta sí aparecen en la barra.
+
+## Ir a una fecha
+
+Haz clic en un separador de día (la píldora con «Hoy», «Ayer» o la fecha) para
+abrir debajo el menú de salto. **Ayer**, **La semana pasada** y **El mes
+pasado** saltan al principio de ese día; debajo hay un calendario que empieza en
+el mes del separador, con flechas para el mes anterior y el siguiente. Haz clic
+en un día para abrir la conversación en su primer mensaje, cargando historial
+más antiguo si aún no está en pantalla. Los días posteriores a hoy no se pueden
+elegir. El menú se cierra al elegir, al pulsar `escape` o al hacer clic fuera.
+Con el teclado, ve con Tab al separador y pulsa Intro o Espacio.
 
 ## Escribir y enviar
 
@@ -280,7 +306,8 @@ cambiar.
 
 Parla guarda el texto del compositor como borrador de cada conversación e hilo.
 El borrador se guarda al cambiar de conversación, cerrar un hilo o salir, no con
-un temporizador. Vaciar el compositor borra el borrador. **Borradores** en la
+un temporizador. Vaciar el compositor borra el borrador. Con un servicio que
+guarda borradores, estos te siguen a tus otros dispositivos. **Borradores** en la
 barra lateral enumera todos los borradores, del más reciente al más antiguo.
 Pulsa `escape` o abre una conversación para salir de la lista.
 
@@ -479,11 +506,19 @@ vuelve al campo de búsqueda.
 Los filtros funcionan como palabras en el campo:
 
 - `in:#canal` y `from:@nombre`.
-- `before:` y `after:` con una fecha como `2026-11-01`.
+- `to:@nombre` encuentra los mensajes enviados a esa persona en una conversación
+  directa (no los que escribió ella); `with:@nombre` encuentra todos los
+  mensajes de tu conversación directa con ella. Usa `me` para ti.
+- `before:` y `after:` con una fecha como `2026-11-01`, `on:` para un día
+  (`on:2026-11-01`) y `during:` para un mes (`during:2026-11`).
 - `has:file`, `has:link`, `has:reaction` o `has:pin`.
+- `is:thread` encuentra los mensajes que inician un hilo con respuestas y las
+  respuestas.
+- Una palabra que empieza por `-` deja fuera los mensajes que la contienen:
+  `-staging`, o `-"rolled back"` para una frase.
 
-Los botones bajo el campo añaden `in:`, `from:`, `before:` o `has:` para que lo
-completes. Un filtro que el campo ya tiene muestra su valor en su botón; haz clic
+Los botones bajo el campo añaden `in:`, `from:`, `before:` (fecha de fin),
+`after:` (fecha de inicio) o `has:` para que lo completes. Un filtro que el campo ya tiene muestra su valor en su botón; haz clic
 en él para quitarlo. La **x** del campo lo vacía. El recuento sobre los
 resultados indica cuántos vienen del servidor y cuántos de este dispositivo.
 
@@ -494,6 +529,12 @@ del dispositivo y los del servidor. El servidor devuelve sus resultados de más
 reciente a más antiguo; cuando tiene más que dar y no puede aplicar el orden
 elegido, el panel indica **Ordenado dentro de los resultados cargados**: solo lo
 que se ha cargado hasta ahora sigue ese orden.
+
+Mientras el campo está vacío, el panel lista tus búsquedas recientes (las diez
+últimas con las que abriste un resultado, la más reciente primero) en lugar de
+la pista. Haz clic en una, o selecciónala con las flechas y pulsa Intro, para
+repetirla. **Borrar**, al final del encabezado, las olvida. Se guardan en este
+dispositivo, por espacio de trabajo.
 
 Usa las flechas para moverte por los resultados e Intro para abrir uno. Un
 mensaje abre su conversación desplazada hasta él. Una persona abre su perfil.
@@ -611,6 +652,22 @@ El emoji de estado de los demás aparece justo después de su nombre en los mens
 directos de la barra lateral, en las tarjetas del directorio de personas y en las
 sugerencias de `@`. Apunta con el puntero para leer el texto del estado. Un estado
 que ya terminó no se muestra.
+
+### Edita tu perfil y tu foto
+
+Si el servicio lo permite, **Editar perfil** aparece en tu propio perfil, junto a
+**Editar estado**. Abre un diálogo con tu nombre completo, tu nombre visible, tu
+cargo y tus pronombres, y un campo por cada campo personalizado del espacio de
+trabajo (aparecen un instante después de abrir el diálogo). Guardar envía solo
+lo que has cambiado; vaciar un campo lo borra. Escape o **Cancelar** cierra el
+diálogo sin guardar. Si el servicio rechaza el cambio, tu perfil muestra "No se
+pudo guardar tu perfil" y puedes intentarlo de nuevo.
+
+Si el servicio te deja cambiar la foto, el menú **Vista de la imagen** de tu
+propio perfil también tiene **Subir foto** y, cuando tienes foto, **Quitar
+foto**. Sin foto, **Subir foto** está en la propia portada. Elige un archivo PNG,
+JPEG o GIF. El perfil dice "Subiendo foto..." hasta que el servicio responde.
+**Quitar foto** pide confirmación antes; en su lugar se muestran tus iniciales.
 
 ### Canales compartidos y personas de otras organizaciones
 

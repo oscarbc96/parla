@@ -19,10 +19,54 @@ pub enum PresenceSetting {
     Away,
 }
 
+/// One custom profile field with a value.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProfileField {
+    /// The provider's id for the field (what an edit addresses).
+    pub id: Arc<str>,
+    pub label: Arc<str>,
+    pub value: Arc<str>,
+}
+
+/// An editable text field the workspace defines for profiles.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProfileFieldDef {
+    pub id: Arc<str>,
+    pub label: Arc<str>,
+    pub hint: Arc<str>,
+}
+
+/// The most field definitions held.
+pub const MAX_PROFILE_FIELD_DEFS: usize = 50;
+
+/// A change of the own profile: only what changed is `Some`; `Some("")`
+/// clears the value.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ProfileEdit {
+    pub display_name: Option<Arc<str>>,
+    pub real_name: Option<Arc<str>>,
+    pub title: Option<Arc<str>>,
+    pub pronouns: Option<Arc<str>>,
+    /// Custom fields changed, as (field id, new value).
+    pub fields: Vec<(Arc<str>, Arc<str>)>,
+}
+
+/// Which own-profile write failed last.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProfileWriteKind {
+    Save,
+    Photo,
+    RemovePhoto,
+}
+
 #[derive(Clone, Debug)]
 pub struct Profile {
     pub user: UserId,
+    /// The name shown: the user's own display name, else the real name.
     pub display_name: Arc<str>,
+    /// The display name the user set themselves (empty when none): what the
+    /// profile editor prefills.
+    pub own_display_name: Arc<str>,
     pub real_name: Arc<str>,
     pub title: Option<Arc<str>>,
     pub pronouns: Option<Arc<str>>,
@@ -31,7 +75,7 @@ pub struct Profile {
     pub status: Option<Status>,
     pub email: Option<Arc<str>>,
     pub phone: Option<Arc<str>>,
-    pub fields: Vec<(Arc<str>, Arc<str>)>,
+    pub fields: Vec<ProfileField>,
     pub image: Option<ImageRef>,
     pub is_bot: bool,
     pub deleted: bool,

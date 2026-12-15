@@ -27,6 +27,14 @@ impl WebSession {
         }
     }
 
+    /// Asks the reducer to delete the uploaded file `file` (the confirmation
+    /// is the window's).
+    pub(super) fn delete_file(&mut self, file: domain::FileId, cx: &mut Context<Self>) {
+        if self.caps.delete_files {
+            self.apply(Input::DeleteFile(file), cx);
+        }
+    }
+
     /// Adds or removes the user's reaction (optimistic).
     pub(super) fn react_message(
         &mut self,
@@ -67,6 +75,24 @@ impl WebSession {
                         })
                         .ok();
                     }
+                })
+                .detach();
+            }
+            Effect::CallDeleteFile { file } => {
+                cx.spawn(async move |this, cx| {
+                    let r = p.delete_file(&file).await;
+                    this.update(cx, |s, cx| match r {
+                        // The file shows as deleted the way a live deletion does.
+                        Ok(()) => s.apply(
+                            Input::Provider(domain::ProviderEvent::FileDeleted(file)),
+                            cx,
+                        ),
+                        Err(e) => {
+                            log::warn!("file delete failed: {e}");
+                            s.notice(i18n::LocalizedText::new("web", "file-delete-failed"), cx)
+                        }
+                    })
+                    .ok();
                 })
                 .detach();
             }

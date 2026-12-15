@@ -170,6 +170,9 @@ pub struct WebSession {
     notify: notify::NotifyState,
     /// Emoji used in this session, newest first (bounded, see `emoji.rs`).
     recent_emoji: Vec<EmojiRef>,
+    /// Queries the user opened a hit with, newest first (mirrors the store,
+    /// at most `::store::RECENT_SEARCH_CAP`).
+    recent_searches: Vec<Arc<str>>,
     /// The custom emoji load: how many were asked for, and the one in flight.
     emoji_wanted: u64,
     emoji_inflight: Option<u64>,
@@ -185,6 +188,7 @@ fn offered(p: &Capabilities, port: bool) -> Capabilities {
     Capabilities {
         edit: p.edit,
         delete: p.delete,
+        delete_files: p.delete_files,
         open_direct: p.open_direct,
         presence: p.presence,
         presence_watch: p.presence_watch,
@@ -333,6 +337,7 @@ impl WebSession {
             files: files::Files::new(),
             notify: notify::NotifyState::new(cx),
             recent_emoji: Vec::new(),
+            recent_searches: Vec::new(),
             emoji_wanted: 0,
             emoji_inflight: None,
             search: search::Search::default(),
@@ -507,6 +512,19 @@ impl WebSession {
     /// Leaves a detached window for the newest messages.
     pub fn jump_to_latest(&mut self, c: ConversationId, cx: &mut Context<Self>) {
         self.apply(Input::JumpToLatest(c), cx);
+        cx.notify();
+    }
+
+    /// Opens the first message at or after `at` (the start of a local day),
+    /// fetching around it when the window does not hold it.
+    pub fn jump_to_date(&mut self, c: ConversationId, at: MessageTs, cx: &mut Context<Self>) {
+        self.apply(
+            Input::JumpToDate {
+                conversation: c,
+                at,
+            },
+            cx,
+        );
         cx.notify();
     }
 

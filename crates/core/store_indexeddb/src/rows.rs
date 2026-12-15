@@ -419,6 +419,26 @@ pub fn decode_emoji(v: &JsValue) -> Result<EmojiRef, StoreError> {
     })
 }
 
+// ----------------------------------------------------------------- searches
+
+pub fn search_key(ws: &WorkspaceKey, query: &str) -> Array {
+    js::key(ws, [js::s(query)])
+}
+
+pub fn encode_search(ws: &WorkspaceKey, query: &str, at_ms: i64) -> JsValue {
+    Row::new()
+        .set(js::F_KEY, &search_key(ws, query))
+        // Most recent first, then by text.
+        .set(js::F_ORDER, &js::key(ws, [js::i(-at_ms), js::s(query)]))
+        .str("q", query)
+        .int("ms", at_ms)
+        .value()
+}
+
+pub fn decode_search(v: &JsValue) -> Result<Arc<str>, StoreError> {
+    Ok(Arc::from(Read(v).str("q")?))
+}
+
 // ------------------------------------------------------------- user groups
 
 pub fn encode_user_group(ws: &WorkspaceKey, g: &UserGroup) -> JsValue {
@@ -453,6 +473,7 @@ pub const LOCAL_EXTRAS: &str = "extras";
 pub const LOCAL_STARRED: &str = "starred";
 pub const LOCAL_COLLAPSED: &str = "collapsed";
 pub const LOCAL_LAST_OPEN: &str = "last_open";
+pub const LOCAL_DRAFTS_SYNCED: &str = "drafts_synced";
 
 pub fn local_key(ws: &WorkspaceKey, kind: &str, name: &str) -> Array {
     js::key(ws, [js::s(kind), js::s(name)])

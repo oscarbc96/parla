@@ -31,6 +31,10 @@ channel-browse-open = Obre
 channel-browse-join-label = Uneix-te a #{ $name }
 channel-browse-open-label = Obre #{ $name }
 channel-browse-joined = Ja hi ets
+channel-browse-archived = Arxivat
+channel-browse-unarchive = Desarxiva
+channel-browse-unarchiving = S'està desarxivant…
+channel-browse-unarchive-label = Desarxiva #{ $name }
 channel-browse-members = { $count ->
     [one] 1 membre
    *[other] { $count } membres
@@ -45,6 +49,7 @@ channel-browse-more = Mostra'n més
 channel-browse-filter-all = Tots els canals
 channel-browse-filter-joined = Hi ets
 channel-browse-filter-not-joined = No hi ets
+channel-browse-filter-archived = Arxivats
 channel-browse-sort = Ordena
 channel-browse-sort-label = Ordena: { $sort }
 channel-browse-sort-recommended = Recomanats

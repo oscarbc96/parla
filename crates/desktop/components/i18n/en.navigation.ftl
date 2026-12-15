@@ -29,6 +29,7 @@ switcher-file-video = Video
 switcher-file-audio = Audio
 switcher-file-pdf = PDF
 switcher-file-snippet = Snippet
+switcher-file-canvas = Canvas
 switcher-file-other = File
 
 ## Command palette
@@ -106,6 +107,10 @@ scheduled-edit-hint = Scheduled on the server · edits sync
 sidebar-scheduled = Scheduled
 
 timeline-jump-to-latest = Viewing older messages. Jump to latest
+timeline-jump-date = Jump to a date
+timeline-jump-yesterday = Yesterday
+timeline-jump-last-week = Last week
+timeline-jump-last-month = Last month
 
 search-scope-messages = Messages
 search-scope-files = Files
@@ -127,10 +132,14 @@ search-more-error = Couldn't load more results. Showing the ones already loaded;
 search-more = Show more results
 search-more-loading = Loading more results…
 search-clear = Clear search
+search-recent = Recent searches
+search-recent-clear = Clear
+search-recent-row = Search again: { $query }
 search-copy-link = Copy link
 search-filter-in = Filter by conversation
 search-filter-from = Filter by author
-search-filter-before = Filter by date
+search-filter-before = Filter by end date
+search-filter-after = Filter by start date
 search-filter-has = Filter by content
 search-filter-remove = Remove filter: { $filter }
 search-results-sources =

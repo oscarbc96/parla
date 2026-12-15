@@ -28,11 +28,85 @@ use crate::{
     ProviderEvent, ProviderFactory, RemoteUrl, Upload, UserId,
 };
 use crate::{
-    ConversationPrefs, DndStatus, FileHit, MessageHit, Page, PresenceSetting, Profile, Reminder,
-    ReminderId, ScheduleId, ScheduledMessage, SearchQuery, Status,
+    ConversationPrefs, DndStatus, FileHit, FileId, MessageHit, Page, PresenceSetting, Profile,
+    Reminder, ReminderId, ScheduleId, ScheduledMessage, SearchQuery, Status,
 };
 
 // ---- builders ----------------------------------------------------------
+
+/// A canvas with every block the reader shows: heading, a paragraph with
+/// bold, link and mention, bullet and ordered lists, two checklist items
+/// (the second checked), a quote, code and a divider.
+pub fn sample_canvas(id: &str) -> crate::Canvas {
+    use crate::{Block, Inline, ListStyle, RichText, Style};
+    let t = |s: &str| Inline::Text {
+        text: s.into(),
+        style: Style::default(),
+    };
+    let bold = |s: &str| Inline::Text {
+        text: s.into(),
+        style: Style {
+            bold: true,
+            ..Style::default()
+        },
+    };
+    let check = |label: &str, checked: bool| Block::List {
+        style: ListStyle::Check { checked },
+        indent: 0,
+        items: vec![vec![t(label)]],
+    };
+    let blocks = vec![
+        Block::Heading(vec![t("Getting started")]),
+        Block::Paragraph(vec![
+            t("Read the "),
+            bold("rules"),
+            t(" at "),
+            Inline::Link {
+                url: "https://example.test/rules".into(),
+                label: Some("the wiki".into()),
+                style: Style::default(),
+            },
+            t(", ask "),
+            Inline::User {
+                id: UserId("U1".into()),
+                label: Some("ana".into()),
+            },
+            t(" in "),
+            Inline::Conversation {
+                id: ConversationId("C1".into()),
+                label: Some("general".into()),
+            },
+            t("."),
+        ]),
+        Block::List {
+            style: ListStyle::Bullet,
+            indent: 0,
+            items: vec![vec![t("First point")], vec![t("Second point")]],
+        },
+        Block::List {
+            style: ListStyle::Ordered { start: 1 },
+            indent: 0,
+            items: vec![vec![t("Step one")], vec![t("Step two")]],
+        },
+        check("Write the draft", false),
+        check("Review the draft", true),
+        Block::Quote(vec![Block::Paragraph(vec![t("Ship small, ship often.")])]),
+        Block::Code {
+            lang: None,
+            text: "cargo build".into(),
+        },
+        Block::Divider,
+        Block::Paragraph(vec![t("The end.")]),
+    ];
+    crate::Canvas {
+        id: crate::FileId(id.into()),
+        title: "Team handbook".into(),
+        body: RichText {
+            blocks: blocks.into(),
+        },
+        web_url: Some(format!("https://example.test/docs/{id}").into()),
+    }
+}
 
 pub fn cid(s: &str) -> ConversationId {
     ConversationId(Arc::from(s))
@@ -153,6 +227,8 @@ pub enum Op {
     Scheduled,
     DeleteScheduled,
     Reminders,
+    Drafts,
+    PutDraft,
     AddReminder,
     SnoozeReminder,
     RemindMessage,
@@ -160,10 +236,15 @@ pub enum Op {
     DeleteReminder,
     Profile,
     SetStatus,
+    ProfileFields,
+    SetProfile,
+    SetPhoto,
+    RemovePhoto,
     SetPresence,
     WatchPresence,
     OpenDirect,
     SendMe,
+    DeleteFile,
     Dnd,
     DndUsers,
     Snooze,
@@ -209,6 +290,14 @@ pub enum Op {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Call {
     ReconnectNow,
+    /// `ChatProvider::drafts` (the provider's drafts were listed).
+    ListDrafts,
+    /// `ChatProvider::put_draft`.
+    PutDraft {
+        key: crate::DraftKey,
+        text: Option<String>,
+        edited: i64,
+    },
     /// `ChatProvider::typing`.
     Typing {
         conversation: ConversationId,
@@ -287,6 +376,9 @@ pub enum Call {
     CompleteReminder(ReminderId),
     DeleteReminder(ReminderId),
     SetStatus(Option<Status>),
+    SetProfile(crate::ProfileEdit),
+    SetPhoto(std::path::PathBuf),
+    RemovePhoto,
     SetPresence(PresenceSetting),
     WatchPresence(Vec<UserId>),
     OpenDirect(UserId),
@@ -295,6 +387,8 @@ pub enum Call {
         conversation: ConversationId,
         text: Arc<str>,
     },
+    /// A file deletion (`delete_file`).
+    DeleteFile(FileId),
     /// A channel admin write (`create_channel` ... `invite`).
     Admin(crate::AdminCall),
     /// A channel browser page for this query.
@@ -473,6 +567,8 @@ type SurfaceFactory = Arc<dyn Fn() -> Result<CallSurface, ProviderError> + Send 
 
 #[derive(Default)]
 struct Inner {
+    /// The provider's drafts (`drafts`).
+    remote_drafts: Vec<crate::RemoteDraft>,
     /// The user's own sections (`sidebar_sections`), in order.
     sections: Vec<crate::RemoteSection>,
     /// How many section calls were attempted, with or without the capability.
@@ -521,6 +617,9 @@ struct Inner {
     emoji: Vec<CustomEmoji>,
     user_groups: Vec<crate::UserGroup>,
     user_group_members: HashMap<String, Vec<UserId>>,
+    canvases: HashMap<crate::FileId, crate::Canvas>,
+    canvas_too_large: bool,
+    conversation_canvases: HashMap<ConversationId, crate::FileId>,
     files: HashMap<RemoteUrl, Vec<u8>>,
     message_hits: Vec<MessageHit>,
     file_hits: Vec<FileHit>,
@@ -773,6 +872,11 @@ impl FakeProvider {
         self.lock().starred = starred;
     }
 
+    /// Script the provider's drafts (what `drafts` answers).
+    pub fn set_remote_drafts(&self, drafts: Vec<crate::RemoteDraft>) {
+        self.lock().remote_drafts = drafts;
+    }
+
     /// Script the provider's own sections (what `sidebar_sections` answers).
     pub fn set_sections(&self, sections: Vec<crate::RemoteSection>) {
         self.lock().sections = sections;
@@ -828,6 +932,28 @@ impl FakeProvider {
 
     pub fn add_custom_emoji(&self, e: CustomEmoji) {
         self.lock().emoji.push(e);
+    }
+
+    /// Seeds `canvas` and pins it to `conversation` (`conversation_canvas`
+    /// answers its id, `canvas` its body).
+    pub fn with_canvas(self, conversation: &ConversationId, canvas: crate::Canvas) -> Self {
+        self.add_canvas(Some(conversation), canvas);
+        self
+    }
+
+    /// Makes every `canvas` read answer `ProviderError::TooLarge`.
+    pub fn with_canvas_too_large(self) -> Self {
+        self.lock().canvas_too_large = true;
+        self
+    }
+
+    /// Seeds `canvas`, pinned to `conversation` when given.
+    pub fn add_canvas(&self, conversation: Option<&ConversationId>, canvas: crate::Canvas) {
+        let mut g = self.lock();
+        if let Some(c) = conversation {
+            g.conversation_canvases.insert(c.clone(), canvas.id.clone());
+        }
+        g.canvases.insert(canvas.id.clone(), canvas);
     }
 
     /// Adds a user group to `user_groups()`'s answer.
@@ -1433,6 +1559,27 @@ impl ChatProvider for FakeProvider {
         Self::answer(&mut g, Op::CustomEmoji, r)
     }
 
+    fn canvas(&self, file: &crate::FileId) -> BoxFuture<'_, Result<crate::Canvas, ProviderError>> {
+        let g = self.lock();
+        let r = if g.canvas_too_large {
+            Err(ProviderError::TooLarge)
+        } else {
+            g.canvases
+                .get(file)
+                .cloned()
+                .ok_or_else(|| ProviderError::Other("canvas not found".into()))
+        };
+        drop(g);
+        Box::pin(ready(r))
+    }
+
+    fn conversation_canvas(
+        &self,
+        c: &ConversationId,
+    ) -> BoxFuture<'_, Result<Option<crate::FileId>, ProviderError>> {
+        Box::pin(ready(Ok(self.lock().conversation_canvases.get(c).cloned())))
+    }
+
     fn user_groups(&self) -> BoxFuture<'_, Result<Vec<crate::UserGroup>, ProviderError>> {
         Box::pin(ready(Ok(self.lock().user_groups.clone())))
     }
@@ -1761,6 +1908,41 @@ impl ChatProvider for FakeProvider {
         })
     }
 
+    fn profile_fields(&self) -> BoxFuture<'_, Result<Vec<crate::ProfileFieldDef>, ProviderError>> {
+        self.m3(self.caps.profile_edit, Op::ProfileFields, |_| {
+            ["Team", "Office"]
+                .into_iter()
+                .map(|l| crate::ProfileFieldDef {
+                    id: Arc::from(format!("Xf_{}", l.to_lowercase())),
+                    label: Arc::from(l),
+                    hint: Arc::from(if l == "Office" {
+                        "Where you work from"
+                    } else {
+                        ""
+                    }),
+                })
+                .collect()
+        })
+    }
+
+    fn set_profile(&self, e: crate::ProfileEdit) -> BoxFuture<'_, Result<(), ProviderError>> {
+        self.m3(self.caps.profile_edit, Op::SetProfile, move |g| {
+            g.calls.push(Call::SetProfile(e));
+        })
+    }
+
+    fn set_photo(&self, path: std::path::PathBuf) -> BoxFuture<'_, Result<(), ProviderError>> {
+        self.m3(self.caps.profile_photo, Op::SetPhoto, move |g| {
+            g.calls.push(Call::SetPhoto(path));
+        })
+    }
+
+    fn remove_photo(&self) -> BoxFuture<'_, Result<(), ProviderError>> {
+        self.m3(self.caps.profile_photo, Op::RemovePhoto, |g| {
+            g.calls.push(Call::RemovePhoto);
+        })
+    }
+
     fn set_presence(&self, p: PresenceSetting) -> BoxFuture<'_, Result<(), ProviderError>> {
         self.m3(self.caps.presence, Op::SetPresence, move |g| {
             g.calls.push(Call::SetPresence(p));
@@ -1825,6 +2007,7 @@ impl ChatProvider for FakeProvider {
         query: &str,
         _cursor: Option<Arc<str>>,
         limit: u32,
+        archived: bool,
     ) -> BoxFuture<'_, Result<crate::search::Page<Conversation>, ProviderError>> {
         let needle = query.trim().to_lowercase();
         let typed = query.to_string();
@@ -1838,7 +2021,7 @@ impl ChatProvider for FakeProvider {
                         matches!(
                             c.kind,
                             ConversationKind::Channel | ConversationKind::PrivateChannel
-                        ) && !c.is_archived
+                        ) && c.is_archived == archived
                             && (c.kind == ConversationKind::Channel || c.is_member)
                             && c.name.to_lowercase().contains(&needle)
                     })
@@ -1880,6 +2063,13 @@ impl ChatProvider for FakeProvider {
         })
     }
 
+    fn delete_file(&self, file: &FileId) -> BoxFuture<'_, Result<(), ProviderError>> {
+        let file = file.clone();
+        self.m3(self.caps.delete_files, Op::DeleteFile, move |g| {
+            g.calls.push(Call::DeleteFile(file));
+        })
+    }
+
     fn leave_conversation(&self, c: &ConversationId) -> BoxFuture<'_, Result<(), ProviderError>> {
         let id = c.clone();
         self.m3(self.caps.channel_admin, Op::Admin, move |g| {
@@ -1898,6 +2088,20 @@ impl ChatProvider for FakeProvider {
                 .push(Call::Admin(crate::AdminCall::Archive(id.clone())));
             if let Some(c) = g.conversations.iter_mut().find(|c| c.id == id) {
                 c.is_archived = true;
+            }
+        })
+    }
+
+    fn unarchive_conversation(
+        &self,
+        c: &ConversationId,
+    ) -> BoxFuture<'_, Result<(), ProviderError>> {
+        let id = c.clone();
+        self.m3(self.caps.channel_admin, Op::Admin, move |g| {
+            g.calls
+                .push(Call::Admin(crate::AdminCall::Unarchive(id.clone())));
+            if let Some(c) = g.conversations.iter_mut().find(|c| c.id == id) {
+                c.is_archived = false;
             }
         })
     }
@@ -1983,6 +2187,26 @@ impl ChatProvider for FakeProvider {
         })
     }
 
+    fn remove_member(
+        &self,
+        c: &ConversationId,
+        user: &UserId,
+    ) -> BoxFuture<'_, Result<(), ProviderError>> {
+        let (id, user) = (c.clone(), user.clone());
+        self.m3(self.caps.remove_member, Op::Admin, move |g| {
+            g.calls.push(Call::Admin(crate::AdminCall::Remove {
+                conversation: id.clone(),
+                user: user.clone(),
+            }));
+            if let Some(m) = g.channel_members.get_mut(&id) {
+                m.retain(|u| *u != user);
+            }
+            if let Some(c) = g.conversations.iter_mut().find(|c| c.id == id) {
+                c.member_count = c.member_count.map(|n| n.saturating_sub(1));
+            }
+        })
+    }
+
     fn conversation_members(
         &self,
         c: &ConversationId,
@@ -2019,6 +2243,34 @@ impl ChatProvider for FakeProvider {
     fn starred_conversations(&self) -> BoxFuture<'_, Result<Vec<ConversationId>, ProviderError>> {
         self.m3(self.caps.conversation_stars, Op::Starred, |g| {
             g.starred.clone()
+        })
+    }
+
+    fn drafts(&self) -> BoxFuture<'_, Result<Vec<crate::RemoteDraft>, ProviderError>> {
+        self.m3(self.caps.drafts_sync, Op::Drafts, |g| {
+            g.calls.push(Call::ListDrafts);
+            g.remote_drafts.clone()
+        })
+    }
+
+    fn put_draft(
+        &self,
+        key: &crate::DraftKey,
+        text: Option<&str>,
+        edited: i64,
+    ) -> BoxFuture<'_, Result<(), ProviderError>> {
+        let (key, text) = (key.clone(), text.map(str::to_string));
+        self.m3(self.caps.drafts_sync, Op::PutDraft, move |g| {
+            // The provider keeps what it was sent, as a real one does.
+            g.remote_drafts.retain(|d| d.key != key);
+            if let Some(t) = &text {
+                g.remote_drafts.push(crate::RemoteDraft {
+                    key: key.clone(),
+                    text: Arc::from(t.as_str()),
+                    updated: edited,
+                });
+            }
+            g.calls.push(Call::PutDraft { key, text, edited });
         })
     }
 

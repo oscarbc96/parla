@@ -31,6 +31,10 @@ channel-browse-open = Abrir
 channel-browse-join-label = Unirse a #{ $name }
 channel-browse-open-label = Abrir #{ $name }
 channel-browse-joined = Te has unido
+channel-browse-archived = Archivado
+channel-browse-unarchive = Desarchivar
+channel-browse-unarchiving = Desarchivando…
+channel-browse-unarchive-label = Desarchivar #{ $name }
 channel-browse-members = { $count ->
     [one] 1 miembro
    *[other] { $count } miembros
@@ -45,6 +49,7 @@ channel-browse-more = Mostrar más
 channel-browse-filter-all = Todos los canales
 channel-browse-filter-joined = Te has unido
 channel-browse-filter-not-joined = No te has unido
+channel-browse-filter-archived = Archivados
 channel-browse-sort = Ordenar
 channel-browse-sort-label = Ordenar: { $sort }
 channel-browse-sort-recommended = Recomendados

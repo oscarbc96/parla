@@ -1,5 +1,37 @@
 # Changelog
 
+## [0.0.21](https://github.com/oscarbc96/parla/compare/web-v0.0.20...web-v0.0.21) (2026-12-15)
+
+
+### Features
+
+* **timeline:** jump to a date from a day divider ([#660](https://github.com/oscarbc96/parla/issues/660)) ([44d596b](https://github.com/oscarbc96/parla/commit/44d596bf56312e737981644512fbbd4d348c1396))
+
+## [0.0.20](https://github.com/oscarbc96/parla/compare/web-v0.0.19...web-v0.0.20) (2026-12-15)
+
+
+### Features
+
+* **slack:** sync drafts with Slack across devices ([#688](https://github.com/oscarbc96/parla/issues/688)) ([76bb389](https://github.com/oscarbc96/parla/commit/76bb389536738da656c52ec8c372b5610fa888c6))
+* **web:** remove a member from a channel ([#662](https://github.com/oscarbc96/parla/issues/662)) ([05f59ab](https://github.com/oscarbc96/parla/commit/05f59ab1cdf60315e96c20bdf1a4d937f4b3c97f))
+
+## [0.0.19](https://github.com/oscarbc96/parla/compare/web-v0.0.18...web-v0.0.19) (2026-12-15)
+
+
+### Features
+
+* **components:** delete a file you uploaded from its message's menu ([#673](https://github.com/oscarbc96/parla/issues/673)) ([a5153e0](https://github.com/oscarbc96/parla/commit/a5153e0425747899add2ad692f8ef3b1b6a4f761))
+* **search:** find by to:, with:, is:thread and -word, filter by start date and see recent searches ([#648](https://github.com/oscarbc96/parla/issues/648)) ([f0ed866](https://github.com/oscarbc96/parla/commit/f0ed866fb0fa34379554065ee82e09bfe56d0938))
+* **web:** add a Reduce motion switch that works on macOS, Windows and Linux ([#661](https://github.com/oscarbc96/parla/issues/661)) ([3b1a9ea](https://github.com/oscarbc96/parla/commit/3b1a9ea6d5ce1b10b0b07effd71a2dcc0003f53a))
+* **web:** edit your own profile and photo ([#681](https://github.com/oscarbc96/parla/issues/681)) ([81e01bd](https://github.com/oscarbc96/parla/commit/81e01bda4e98fe58b53569dd79f0a53e8c482edd))
+* **web:** find archived channels in the browser and unarchive them ([#670](https://github.com/oscarbc96/parla/issues/670)) ([6c6cf26](https://github.com/oscarbc96/parla/commit/6c6cf26dd22168c7c1f186b72fc450bac3276826))
+* **web:** shortcuts for previous unread, previous and next conversation, mark read and search in conversation ([#622](https://github.com/oscarbc96/parla/issues/622)) ([9e6c087](https://github.com/oscarbc96/parla/commit/9e6c087ce039f9a65d1bc7138d3f58dc54860a10))
+
+
+### Fixes
+
+* **web:** never show a mobile sign-in as done when no workspace was verified ([#677](https://github.com/oscarbc96/parla/issues/677)) ([16fb839](https://github.com/oscarbc96/parla/commit/16fb839cbf45e00128feba88b78408bec1a3310d))
+
 ## [0.0.18](https://github.com/oscarbc96/parla/compare/web-v0.0.17...web-v0.0.18) (2026-12-14)
 
 

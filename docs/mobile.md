@@ -104,12 +104,17 @@ render and forward input: no URL building, token parsing, validation or retry.
   hands it to the shared `slack_auth::KeychainStore` and `native::KeychainSecrets`,
   so entries and errors match the desktop's. The generic fallback texts
   ("Sign-in was interrupted.", "The session has expired.") are core `i18n`
-  ids (`signin-error-interrupted`, `signin-error-expired`).
+  ids (`signin-error-interrupted`, `signin-error-expired`,
+  `signin-error-no-workspace`, `signin-error-unavailable`).
 - `ParlaCore::sign_in` returns a `Result` (Kotlin: throws `ParlaException.Io`
   when the bridge thread cannot be spawned). `SignInService.start(provider_id,
   option_id)` gives a `SignInSession`; an unknown id is
   `ParlaError.InvalidInput` and a dead bridge (a panic outside a run) is
-  `ParlaError.Io`.
+  `ParlaError.Io`. `SignInService.error_text(error)` turns any `ParlaError` the
+  sign-in calls throw into a line in the core's current language: `InvalidInput`
+  is "This way of signing in is not available." (`signin-error-unavailable`),
+  every other error is "Sign-in was interrupted." It reads the shared locale
+  directly, so it works even when the bridge is dead.
 - `PlatformKeychain` contract: `write` is an upsert (a second write for the same
   url replaces the entry, never duplicates it); `delete` of a missing entry is
   `Ok`; `read` of a missing entry is `None`. Secrets cross the boundary as
@@ -120,9 +125,14 @@ render and forward input: no URL building, token parsing, validation or retry.
   labelled in the core's current language (call it again after `set_locale`).
   Pass an `id` to `start`. An unknown provider or a dead bridge gives an empty
   list.
-- `SignInSession.form()` returns the option's fields, help, steps, warning,
+- `SignInSession.form()` returns the option's fields (each `SignInFormField(id,
+  label, kind)`; `kind` is `Text`, `Url`, `Email` or `Secret` and picks the
+  keyboard, only `Secret` is masked), help, steps, warning,
   guide url and copy text in the core's current language; call it again after
-  `set_locale`. `field_status(field_id, value)` gives a "looks right" line or
+  `set_locale`. The button and screen labels the desktop shares (`sign-in-title`,
+  `sign-in-waiting`, `sign-in-cancel`, `sign-in-copy`, `sign-in-submit`,
+  `sign-in-guide`) are core `i18n` ids, read with `localize(id, args)`.
+  `field_status(field_id, value)` gives a "looks right" line or
   nothing (both are empty if the bridge is dead).
 - `SignInSession.run(values, listener)` returns at once. The `SignInListener`
   gets `on_progress` lines, then exactly one of `on_done(candidates)`,
@@ -145,8 +155,10 @@ render and forward input: no URL building, token parsing, validation or retry.
   `LocalSet`, because the sign-ins are `!Send`) and a small multi-thread runtime
   for network work. Dropping the service ends them and any run still live ends
   with no callback.
-- `Restart(candidates)` ends the run as `on_done(candidates)` (the saved
-  workspaces). A `Pick` result (the workspace picker, S3) ends the run as
+- `on_done(candidates)` carries only verified (`ready`) candidates; a run that
+  verified none (made-up pasted values) ends in `on_failed("No workspace could
+  be verified.")`, never in `on_done`. `Restart(candidates)` ends the run the
+  same way (the saved workspaces). A `Pick` result (the workspace picker, S3) ends the run as
   `on_failed` with the generic "Sign-in was interrupted." text until S3 lands.
   `RefreshOutcome::Updated` progress is not reported yet (S3).
 

@@ -6,7 +6,7 @@ use std::sync::Arc;
 use components::{ClosePanel, SidebarSource as _};
 use domain::test_support::{Call, FakeFactory, FakeProvider, cid, conv, member, msg, ts, uid};
 use domain::{DraftKey, MessageId};
-use gpui::{AppContext as _, TestAppContext};
+use gpui::{AppContext as _, Focusable as _, TestAppContext};
 use parla::actions::RebuildCache;
 use parla::providers::ProviderRegistry;
 use parla::root_view::RootView;
@@ -403,4 +403,213 @@ async fn a_mark_read_on_its_way_outlives_an_older_snapshot(cx: &mut TestAppConte
     assert_eq!(c1_unread(&s, cx), (false, "2.000000".into()));
     p.release();
     cx.run_until_parked();
+}
+
+async fn two_unread_view(
+    cx: &mut TestAppContext,
+) -> (
+    gpui::Entity<RootView>,
+    gpui::Entity<WorkspaceSession>,
+    Arc<FakeProvider>,
+    &mut gpui::VisualTestContext,
+) {
+    let p = provider();
+    let (view, cx) = ready_view(cx, p.clone(), store()).await;
+    let session = view.read_with(cx, |v, _| v.session().unwrap().clone());
+    session.update(cx, |s, cx| s.open(cid("C1"), cx));
+    cx.run_until_parked();
+    (view, session, p, cx)
+}
+
+fn mark_unread(
+    session: &gpui::Entity<WorkspaceSession>,
+    cx: &mut gpui::VisualTestContext,
+    c: &str,
+) {
+    session.update(cx, |s, cx| {
+        s.mark_unread(
+            MessageId {
+                conversation: cid(c),
+                ts: ts("2.000000"),
+            },
+            cx,
+        )
+    });
+    cx.run_until_parked();
+}
+
+fn mark_reads(p: &FakeProvider, c: &str) -> usize {
+    p.calls()
+        .into_iter()
+        .filter(|k| matches!(k, Call::MarkRead { conversation, .. } if *conversation == cid(c)))
+        .count()
+}
+
+fn focus_composer(view: &gpui::Entity<RootView>, cx: &mut gpui::VisualTestContext) {
+    let composer = view.read_with(cx, |v, _| v.composer().unwrap().clone());
+    cx.update(|w, cx| w.focus(&composer.read(cx).focus_handle(cx), cx));
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+async fn prev_unread_and_conversation_steps_work_from_anywhere(cx: &mut TestAppContext) {
+    let _dir = init(cx);
+    let (view, session, _p, cx) = two_unread_view(cx).await;
+    mark_unread(&session, cx, "C2");
+    let shown = |cx: &mut gpui::VisualTestContext| {
+        view.read_with(cx, |v, _| v.shown_conversation().cloned())
+    };
+    assert_eq!(shown(cx), Some(cid("C1")));
+    cx.dispatch_action(components::PrevUnread);
+    cx.run_until_parked();
+    assert_eq!(shown(cx), Some(cid("C2")));
+    cx.dispatch_action(components::NextConversation);
+    cx.run_until_parked();
+    assert_eq!(shown(cx), Some(cid("C1")));
+    cx.dispatch_action(components::PrevConversation);
+    cx.run_until_parked();
+    assert_eq!(shown(cx), Some(cid("C2")));
+}
+
+#[gpui::test]
+async fn escape_in_the_composer_marks_an_unread_conversation_read(cx: &mut TestAppContext) {
+    let _dir = init(cx);
+    let (view, session, p, cx) = two_unread_view(cx).await;
+    mark_unread(&session, cx, "C1");
+    assert!(session.read_with(cx, |s, _| s.state().conversations[&cid("C1")].unread));
+    focus_composer(&view, cx);
+    let before = mark_reads(&p, "C1");
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert!(!session.read_with(cx, |s, _| s.state().conversations[&cid("C1")].unread));
+    assert!(mark_reads(&p, "C1") > before);
+}
+
+#[gpui::test]
+async fn escape_on_a_read_conversation_marks_nothing(cx: &mut TestAppContext) {
+    let _dir = init(cx);
+    let (view, _session, p, cx) = two_unread_view(cx).await;
+    focus_composer(&view, cx);
+    let before = mark_reads(&p, "C1");
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert_eq!(mark_reads(&p, "C1"), before);
+}
+
+#[gpui::test]
+async fn escape_with_the_thread_panel_open_closes_it_and_marks_nothing(cx: &mut TestAppContext) {
+    let _dir = init(cx);
+    let (view, session, p, cx) = two_unread_view(cx).await;
+    mark_unread(&session, cx, "C1");
+    let root = MessageId {
+        conversation: cid("C1"),
+        ts: ts("1.000000"),
+    };
+    view.update_in(cx, |v, window, cx| v.open_thread_panel(root, window, cx));
+    cx.run_until_parked();
+    let panel = view.read_with(cx, |v, _| v.thread_panel().unwrap().clone());
+    cx.update(|w, cx| w.focus(&panel.read(cx).composer().read(cx).focus_handle(cx), cx));
+    let before = mark_reads(&p, "C1");
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert!(view.read_with(cx, |v, _| v.thread_panel().is_none()));
+    assert_eq!(mark_reads(&p, "C1"), before);
+    assert!(session.read_with(cx, |s, _| s.state().conversations[&cid("C1")].unread));
+}
+
+#[gpui::test]
+async fn shift_escape_asks_before_marking_everything_read(cx: &mut TestAppContext) {
+    let _dir = init(cx);
+    let (view, session, p, cx) = two_unread_view(cx).await;
+    mark_unread(&session, cx, "C2");
+    focus_composer(&view, cx);
+    let before = mark_reads(&p, "C2");
+    cx.simulate_keystrokes("shift-escape");
+    cx.run_until_parked();
+    assert_eq!(
+        view.read_with(cx, |v, _| v.aggregate_kind()),
+        Some(components::AggregateKind::Unreads)
+    );
+    let agg = view.read_with(cx, |v, _| v.aggregate_view().unwrap().clone());
+    assert!(agg.read_with(cx, |a, _| a.confirming()));
+    assert_eq!(mark_reads(&p, "C2"), before);
+    // Again with the view open: it stays open, still asking.
+    cx.simulate_keystrokes("shift-escape");
+    cx.run_until_parked();
+    assert_eq!(
+        view.read_with(cx, |v, _| v.aggregate_kind()),
+        Some(components::AggregateKind::Unreads)
+    );
+}
+
+#[gpui::test]
+async fn the_navigation_keys_move_between_conversations_and_unreads(cx: &mut TestAppContext) {
+    let _dir = init(cx);
+    let (view, session, _p, cx) = two_unread_view(cx).await;
+    mark_unread(&session, cx, "C2");
+    focus_composer(&view, cx);
+    let shown = |cx: &mut gpui::VisualTestContext| {
+        view.read_with(cx, |v, _| v.shown_conversation().cloned())
+    };
+    assert_eq!(shown(cx), Some(cid("C1")));
+    cx.simulate_keystrokes("alt-shift-up");
+    cx.run_until_parked();
+    assert_eq!(shown(cx), Some(cid("C2")));
+    cx.simulate_keystrokes("alt-down");
+    cx.run_until_parked();
+    assert_eq!(shown(cx), Some(cid("C1")));
+    cx.simulate_keystrokes("alt-up");
+    cx.run_until_parked();
+    assert_eq!(shown(cx), Some(cid("C2")));
+}
+
+#[gpui::test]
+async fn escape_closes_the_message_menu_and_leaves_the_conversation_unread(
+    cx: &mut TestAppContext,
+) {
+    let _dir = init(cx);
+    let (view, session, p, cx) = two_unread_view(cx).await;
+    mark_unread(&session, cx, "C1");
+    let timeline = view.read_with(cx, |v, _| v.timeline().unwrap().clone());
+    let id = MessageId {
+        conversation: cid("C1"),
+        ts: ts("1.000000"),
+    };
+    cx.update(|w, cx| w.focus(&timeline.read(cx).focus_handle(cx), cx));
+    timeline.update(cx, |t, cx| t.open_menu(id, cx));
+    cx.run_until_parked();
+    assert!(timeline.read_with(cx, |t, _| t.menu_open_for().is_some()));
+    let before = mark_reads(&p, "C1");
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert!(timeline.read_with(cx, |t, _| t.menu_open_for().is_none()));
+    assert_eq!(mark_reads(&p, "C1"), before);
+    assert!(session.read_with(cx, |s, _| s.state().conversations[&cid("C1")].unread));
+}
+
+#[gpui::test]
+async fn shift_escape_with_an_overlay_open_does_not_open_unreads(cx: &mut TestAppContext) {
+    let _dir = init(cx);
+    let (view, _session, _p, cx) = two_unread_view(cx).await;
+    focus_composer(&view, cx);
+    view.update_in(cx, |v, window, cx| v.open_command_palette(window, cx));
+    cx.run_until_parked();
+    assert!(view.read_with(cx, |v, _| v.command_palette().is_some()));
+    cx.simulate_keystrokes("shift-escape");
+    cx.run_until_parked();
+    assert_eq!(view.read_with(cx, |v, _| v.aggregate_kind()), None);
+}
+
+#[gpui::test]
+async fn the_find_key_opens_search_in_the_conversation(cx: &mut TestAppContext) {
+    let _dir = init(cx);
+    let (view, _session, _p, cx) = two_unread_view(cx).await;
+    focus_composer(&view, cx);
+    cx.simulate_keystrokes(if cfg!(target_os = "macos") {
+        "cmd-f"
+    } else {
+        "ctrl-f"
+    });
+    cx.run_until_parked();
+    assert!(view.read_with(cx, |v, _| v.search_panel().is_some()));
 }

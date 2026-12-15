@@ -464,11 +464,37 @@ fn check_box_sized(
     colors: &ThemeColors,
     border: Colour,
 ) -> Div {
-    let mark = if ticked {
-        colors.element_background
-    } else {
-        colors.surface_background
-    };
+    check_box_parts(
+        ticked,
+        size,
+        radius,
+        BoxColors {
+            fill: colors.element_background,
+            ground: colors.surface_background,
+            mark: colors.text_on_accent,
+            border,
+        },
+    )
+}
+
+/// The colours of a check box, for callers that hold them apart from a theme
+/// (the rich-text renderer): the ticked fill, the unticked ground, the check
+/// mark and the unticked border.
+#[derive(Clone, Copy)]
+pub(crate) struct BoxColors {
+    pub fill: Colour,
+    pub ground: Colour,
+    pub mark: Colour,
+    pub border: Colour,
+}
+
+/// A check box of `size` and `radius` in `c`.
+pub(crate) fn check_box_parts(
+    ticked: bool,
+    size: gpui::Pixels,
+    radius: gpui::Pixels,
+    c: BoxColors,
+) -> Div {
     div()
         .flex()
         .flex_none()
@@ -477,20 +503,21 @@ fn check_box_sized(
         .size(size)
         .rounded(radius)
         .border_1()
-        .border_color(if ticked {
-            colors.element_background
-        } else {
-            border
-        })
-        .bg(mark)
-        .text_color(colors.text_on_accent)
+        .border_color(if ticked { c.fill } else { c.border })
+        .bg(if ticked { c.fill } else { c.ground })
+        .text_color(c.mark)
         .text_size(metrics::FONT_SIZE_XS)
         .font_weight(metrics::FONT_WEIGHT_MEDIUM)
         .children(ticked.then(|| {
             crate::icon::Icon::new(crate::icon::IconName::Check)
                 .size(metrics::ICON_SIZE_SM)
-                .color(colors.text_on_accent)
+                .color(c.mark)
         }))
+}
+
+/// The 16 px check box (see [`check_box_small`]) in explicit colours.
+pub(crate) fn check_box_small_parts(ticked: bool, c: BoxColors) -> Div {
+    check_box_parts(ticked, metrics::SPACE_6, metrics::RADIUS_XS, c)
 }
 
 /// The frame around a text field; `focused` draws the focus ring. `border` is

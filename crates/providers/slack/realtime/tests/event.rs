@@ -30,8 +30,6 @@ fn parses_every_fixture() {
     let ignorable = [
         "activity",
         "badge_counts_updated",
-        "draft_create",
-        "draft_update",
         "pref_change",
         "subscription_update",
         "thread_subscribed",

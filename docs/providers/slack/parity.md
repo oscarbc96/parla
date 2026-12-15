@@ -28,7 +28,7 @@ means `crates/core/domain/src`. Tickets live in the owner's local tracker
 | Edit own message | supported | `api/writes.rs` (`chat.update`), `components/timeline.rs` (inline editor) | |
 | Edit last message with Up | supported | `components/composer.rs`; works in the thread composer too | |
 | Delete own message | supported | `api/writes.rs` (`chat.delete`), `desktop/delete_confirm.rs` | |
-| Drafts | partial: local per conversation and thread, with a Drafts view; Slack's server drafts (`drafts.*`, `draft_create`/`draft_update` events) are not synced | `desktop/drafts.rs` | PAR-084 |
+| Drafts | synced: local per conversation and thread, with a Drafts view, and kept on Slack's server drafts (`drafts.*`, `draft_*` events) | `slack/provider/src/drafts.rs`, `desktop/drafts.rs` | PAR-084 |
 | Mentions (`@user`, `@here`, `@channel`, `@everyone`) | supported: a typed name that is not picked from the list is sent as plain text | `markup/encode.rs` | |
 | User group mentions | supported | `provider/provider.rs` (`usergroups.list`), `markup/encode.rs` | |
 | Large-channel `@channel` warning | missing | | |
@@ -44,7 +44,7 @@ means `crates/core/domain/src`. Tickets live in the owner's local tracker
 | Legacy attachments | supported | `markup/attachments.rs` | |
 | Bot and app messages | supported (APP tag, `bot_profile`, `bots.info`) | `web-client/messages.md` | |
 | History paging and gap fill | supported (`conversations.history` cursors) | `desktop/session.rs`, `provider/provider.rs` | |
-| Jump to a date | missing: jumping to a message (search, links) works, a date picker does not exist | `domain/jump.rs` | PAR-103 |
+| Jump to a date | supported: click a day divider for Yesterday, Last week, Last month or a day on a calendar; `conversations.history` with `oldest`/`latest` around the day's start | `domain/jump.rs`, `components/timeline.rs` | |
 | Day dividers and the **New** divider | supported | `components/timeline_dividers.rs` | |
 | Typing indicator | supported: sending `user_typing` works; the received shape and thread typing are unverified | `domain/typing.rs` | |
 | Ephemeral messages | missing: no special rendering of messages only you can see | `realtime/event.rs` | |
@@ -106,7 +106,7 @@ means `crates/core/domain/src`. Tickets live in the owner's local tracker
 | Clip playback, captions, transcript | supported | `components/vtt.rs` | |
 | Download | supported (allowed hosts, quarantine mark) | `desktop/files.rs` | |
 | Files browser | partial: a per-conversation Files tab from stored messages; no workspace-wide Files page (`files.list`) | `components/files_tab.rs` | PAR-099 |
-| Delete own file | missing: only the incoming `file_deleted` event is handled | `api/method.rs` | PAR-100 |
+| Delete own file | supported (`files.delete`, captured 2026-12-14): "Delete file" in the message's actions menu, after a confirmation; the card shows the deleted tombstone | `api/files.rs`, `provider/provider.rs` | PAR-100 |
 | Share a file to another conversation | missing | | PAR-086 |
 | GIF picker | supported through a GIF plugin (`/gif`, Cmd+Shift+G), not Slack's `/giphy` | `components/gif_picker/` | |
 | File comments | won't do: Slack replaced them with threads | | |
@@ -130,10 +130,10 @@ means `crates/core/domain/src`. Tickets live in the owner's local tracker
 | Join and leave | supported (`conversations.join`/`leave`) | `components/channel_details.rs` | |
 | Create a public or private channel | supported | `components/channel_admin.rs` | |
 | Rename, edit topic and purpose | supported | `components/channel_admin.rs` | |
-| Archive | partial: archive works; no unarchive and no archived-channel browsing | `components/channel_details.rs` | PAR-096 |
+| Archive | supported: archive, unarchive, and an Archived filter in the channel browser | `components/channel_details.rs` | PAR-096 |
 | Channel details and members | supported (`conversations.members`, live member events) | `components/channel_details.rs` | |
 | Invite members | supported (`conversations.invite`, not captured) | `components/channel_details.rs` | |
-| Remove a member | missing: `conversations.kick` captured in PR 611 | `components/channel_details.rs` | PAR-097 |
+| Remove a member | supported (`conversations.kick`) | `components/channel_details.rs` | |
 | Start a group DM, add people to a DM | missing: New message opens 1:1 DMs only; group DM add captured in PR 611 | `domain/provider.rs` | PAR-077 |
 | Leave or close a DM or group DM | missing | | PAR-077 |
 | Convert a group DM to a channel | missing | | |
@@ -186,8 +186,8 @@ means `crates/core/domain/src`. Tickets live in the owner's local tracker
 | Feature | Status | Where | Ticket |
 | --- | --- | --- | --- |
 | View a profile (local time, pronouns, custom fields) | supported, read-only | `components/profile_panel.rs` | PAR-024, PAR-049 |
-| Edit own profile fields | missing (`users.profile.set` used for status only) | | PAR-094 |
-| Upload a profile photo | missing | | PAR-094 |
+| Edit own profile fields | supported: names, title, pronouns and the workspace's editable text fields (`users.profile.set`, `team.profile.get`) | `components/profile_panel.rs` | PAR-094 |
+| Upload a profile photo | supported: set (centre square crop) and remove (`users.preparePhoto`, `users.setPhoto`, `users.deletePhoto`) | `components/profile_panel.rs` | PAR-094 |
 | User groups | supported: browse via the group panel and People search, live updates; management stays in Slack | `domain/user_groups.rs`, `provider/provider.rs` (`usergroups.users.list`) | |
 
 ## Calls and huddles
@@ -302,10 +302,10 @@ means `crates/core/domain/src`. Tickets live in the owner's local tracker
 | --- | --- | --- | --- |
 | Quick switcher (Cmd+K), shortcuts list (Cmd+/) | supported | `components/shortcuts_sheet.rs` | |
 | Next unread conversation (Alt+Shift+Down) | supported | `desktop/root_view.rs` | |
-| Previous unread conversation (Alt+Shift+Up) | missing | `assets/keymaps/default-macos.json` | PAR-075 |
-| Previous and next conversation (Alt+Up/Down) | missing | | PAR-075 |
+| Previous unread conversation (Alt+Shift+Up) | supported | `desktop/root_view.rs` | PAR-075 |
+| Previous and next conversation (Alt+Up/Down) | supported | `desktop/root_view.rs` | PAR-075 |
 | Back and forward (Cmd+[ and Cmd+]) | supported | `desktop/nav_history.rs` | |
-| Mark conversation read (Esc), mark all read (Shift+Esc) | missing: Esc closes a panel; mark all read is a button | `desktop/root_view.rs` | PAR-075 |
+| Mark conversation read (Esc), mark all read (Shift+Esc) | supported: Esc marks read only when nothing else uses it (a panel, menu or edit closes first); Shift+Esc opens All unreads and asks first | `desktop/root_view.rs` | PAR-075 |
 | All unreads (Cmd+Shift+A), edit last (Up), react (Cmd+Shift+\\) | supported | `site/content/docs` keymap | |
 | Threads view (Cmd+Shift+T) | partial: Cmd+Shift+T opens the selected message's thread; the Threads view opens from the sidebar and Activity | | |
-| Search in the conversation (Cmd+F) | missing | | PAR-075 |
+| Search in the conversation (Cmd+F) | supported: opens search limited to the conversation | `desktop/root_view.rs` | PAR-075 |

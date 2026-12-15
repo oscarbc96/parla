@@ -5,7 +5,7 @@ use web_time::Instant;
 
 use domain::{
     AroundPage, Bootstrap, Capabilities, ChatProvider, ClientMsgId, Conversation,
-    ConversationCounts, ConversationId, EmojiRef, FileHit, HistoryPage, Member, Message,
+    ConversationCounts, ConversationId, EmojiRef, FileHit, FileId, HistoryPage, Member, Message,
     MessageHit, MessageId, MessageTs, Page, Pin, ProviderError, ProviderEvent, RemoteUrl, Upload,
     UserId,
 };
@@ -580,10 +580,30 @@ impl ChatProvider for NativeProvider {
         }))
     }
 
+    fn remove_member(
+        &self,
+        c: &ConversationId,
+        user: &UserId,
+    ) -> BoxFuture<'_, Result<(), ProviderError>> {
+        let (c, user) = (c.clone(), user.clone());
+        Box::pin(crate::send::sendable(async move {
+            let path = p::paths::conversation_member(self.w(), &c.0, &user.0);
+            self.api.delete(&path).await
+        }))
+    }
+
     fn delete(&self, id: &MessageId) -> BoxFuture<'_, Result<(), ProviderError>> {
         let id = id.clone();
         Box::pin(crate::send::sendable(async move {
             let path = p::paths::message(self.w(), &id.conversation.0, micros(&id.ts)?);
+            self.api.delete(&path).await
+        }))
+    }
+
+    fn delete_file(&self, file: &FileId) -> BoxFuture<'_, Result<(), ProviderError>> {
+        let file = file.clone();
+        Box::pin(crate::send::sendable(async move {
+            let path = p::paths::file(self.w(), &file.0);
             self.api.delete(&path).await
         }))
     }
@@ -1656,6 +1676,13 @@ fn search_query(q: &domain::SearchQuery, cursor: Option<String>, limit: u32) -> 
         q: (!q.text.is_empty()).then(|| q.text.to_string()),
         in_: q.conversations.iter().map(|c| c.0.to_string()).collect(),
         from: q.authors.iter().map(|u| u.0.to_string()).collect(),
+        with: q.with.iter().map(|u| u.0.to_string()).collect(),
+        to: q.to.iter().map(|u| u.0.to_string()).collect(),
+        is: if q.is_thread {
+            vec!["thread".to_owned()]
+        } else {
+            Vec::new()
+        },
         before: q
             .before
             .map(|d| map::day_micros(d.year().into(), d.month().into(), d.day().into())),
@@ -1721,4 +1748,27 @@ async fn read_limited(mut resp: crate::http::Response, max: u64) -> Result<Vec<u
         }
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod search_query_tests {
+    use super::search_query;
+
+    #[test]
+    fn maps_with_to_and_thread() {
+        let u = |s: &str| domain::UserId(std::sync::Arc::from(s));
+        let q = domain::SearchQuery {
+            with: vec![u("U1")],
+            to: vec![u("U2")],
+            is_thread: true,
+            exclude_authors: vec![u("U3")],
+            ..Default::default()
+        };
+        let w = search_query(&q, None, 20);
+        assert_eq!(w.with, ["U1"]);
+        assert_eq!(w.to, ["U2"]);
+        assert_eq!(w.is, ["thread"]);
+        let w = search_query(&domain::SearchQuery::default(), None, 20);
+        assert!(w.with.is_empty() && w.to.is_empty() && w.is.is_empty());
+    }
 }

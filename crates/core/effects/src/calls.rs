@@ -38,6 +38,9 @@ pub async fn call(p: &dyn ChatProvider, c: ProviderCall) -> Result<CallOutput, P
         }
         ProviderCall::DeleteReminder(id) => p.delete_reminder(&id).await.map(|()| CallOutput::None),
         ProviderCall::SetStatus(s) => p.set_status(s).await.map(|()| CallOutput::None),
+        ProviderCall::SetProfile(e) => p.set_profile(e).await.map(|()| CallOutput::None),
+        ProviderCall::SetPhoto(path) => p.set_photo(path).await.map(|()| CallOutput::None),
+        ProviderCall::RemovePhoto => p.remove_photo().await.map(|()| CallOutput::None),
         ProviderCall::SetPresence(s) => p.set_presence(s).await.map(|()| CallOutput::None),
         ProviderCall::WatchPresence(users) => {
             p.watch_presence(&users).await.map(|()| CallOutput::None)
@@ -119,6 +122,7 @@ pub async fn load(p: &dyn ChatProvider, l: Load) -> Result<Loaded, ProviderError
         Load::NotifyPrefs => p.notify_prefs().await.map(Loaded::NotifyPrefs),
         Load::Starred => p.starred_conversations().await.map(Loaded::Starred),
         Load::Profile(u) => p.profile(&u).await.map(Loaded::Profile),
+        Load::ProfileFields => p.profile_fields().await.map(Loaded::ProfileFields),
         Load::LiveCalls => p.live_calls().await.map(Loaded::LiveCalls),
         Load::Pins(c) => p.pins(&c).await.map(|v| Loaded::Pins(c, v)),
         Load::Bookmarks(c) => p.bookmarks(&c).await.map(|v| Loaded::Bookmarks(c, v)),
@@ -155,6 +159,7 @@ async fn admin(p: &dyn ChatProvider, a: AdminCall) -> Result<CallOutput, Provide
         AdminCall::Join(c) => p.join_conversation(&c).await.map(CallOutput::Conversation),
         AdminCall::Leave(c) => none(p.leave_conversation(&c).await),
         AdminCall::Archive(c) => none(p.archive_conversation(&c).await),
+        AdminCall::Unarchive(c) => none(p.unarchive_conversation(&c).await),
         AdminCall::Rename { conversation, name } => {
             none(p.rename_conversation(&conversation, &name).await)
         }
@@ -173,5 +178,8 @@ async fn admin(p: &dyn ChatProvider, a: AdminCall) -> Result<CallOutput, Provide
             .invite(&conversation, &users)
             .await
             .map(CallOutput::Invite),
+        AdminCall::Remove { conversation, user } => {
+            none(p.remove_member(&conversation, &user).await)
+        }
     }
 }

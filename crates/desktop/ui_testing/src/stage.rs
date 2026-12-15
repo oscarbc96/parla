@@ -178,7 +178,7 @@ impl SignIn for ExampleSignIn {
                         "Session token"
                     }
                     .into(),
-                    secret: true,
+                    kind: components::sign_in::SignInFieldKind::Secret,
                 }],
                 help: Some(
                     if self.long {
@@ -328,6 +328,8 @@ enum Body {
         people: Option<Entity<components::PeopleDirectory<ScenarioSession>>>,
         /// The open conversation's Files tab, shown instead of the messages.
         files: Option<Entity<components::FilesTab<ScenarioSession>>>,
+        /// The open conversation's canvas, shown instead of the messages.
+        canvas: Option<Entity<components::CanvasView<ScenarioSession>>>,
         /// Later or Threads in place of the conversation.
         collection: Option<StageCollection>,
         /// The pins popover under the header.
@@ -348,7 +350,7 @@ enum Body {
         /// A plugin view beside the timeline.
         plugin_panel: Option<Entity<PluginPanel>>,
         /// The status dialog over the window.
-        dialog: Option<Entity<components::StatusDialog>>,
+        dialog: Option<gpui::AnyView>,
         /// A channel admin dialog over the window, and its width.
         admin: Option<(gpui::AnyView, gpui::Pixels)>,
         search: Option<Entity<SearchPanel<ScenarioSession>>>,
@@ -646,6 +648,11 @@ impl Stage {
                 cx,
             );
         });
+        if let Some(at) = &s.date_menu {
+            timeline.update(cx, |t, cx| {
+                t.open_date_menu(at.clone(), cx);
+            });
+        }
         let composer = {
             let (ss, o) = (session.clone(), open.clone());
             cx.new(|cx| Composer::new(ss, o, cx))
@@ -854,6 +861,12 @@ impl Stage {
             let (ss, c) = (session.clone(), open.clone());
             cx.new(|cx| components::FilesTab::new(ss, c, cx))
         });
+        let canvas = s
+            .canvas
+            .as_ref()
+            .filter(|_| s.canvas_tab)
+            .map(|c| (session.clone(), c.id.clone()))
+            .map(|(ss, id)| cx.new(|cx| components::CanvasView::new(ss, id, None, cx)));
         let (collection, pins, bookmarks) = match &s.collections {
             Some(c) => {
                 if let Some(ts) = &c.menu {
@@ -998,6 +1011,10 @@ impl Stage {
             });
             panel
         });
+        let editor: Option<gpui::AnyView> = s.profile.as_ref().filter(|p| p.editor).map(|_| {
+            let ss = session.clone();
+            cx.new(|cx| components::ProfileEditor::new(ss, cx)).into()
+        });
         let dialog = s.profile.as_ref().filter(|p| p.dialog).map(|p| {
             let custom = p.dialog_custom;
             let preset = p.dialog_preset;
@@ -1014,7 +1031,9 @@ impl Stage {
                 }
                 d
             })
+            .into()
         });
+        let dialog = dialog.or(editor);
         let admin = s.admin.clone().map(|a| admin_dialog(a, cx));
         let aggregate = s.aggregate.as_ref().map(|a| {
             let src = cx.new(|_| crate::source::AggregateFixture { data: a.clone() });
@@ -1236,6 +1255,7 @@ impl Stage {
                 drafts,
                 people,
                 files,
+                canvas,
                 collection,
                 pins,
                 bookmarks,
@@ -1290,6 +1310,7 @@ impl Render for Stage {
                 drafts,
                 people,
                 files,
+                canvas,
                 collection,
                 pins,
                 bookmarks,
@@ -1575,13 +1596,15 @@ impl Render for Stage {
                                 },
                             ),
                             title_menu_open: self.title_menu && self.menu.is_some(),
+                            canvas: canvas.is_some(),
                             tab: if files.is_some() {
                                 components::ConversationTab::Files
+                            } else if canvas.is_some() {
+                                components::ConversationTab::Canvas
                             } else {
                                 components::ConversationTab::Messages
                             },
-                            switch_tab: files
-                                .is_some()
+                            switch_tab: (files.is_some() || canvas.is_some())
                                 .then(|| -> components::TabFn { std::rc::Rc::new(|_, _, _| {}) }),
                             // The app draws the bookmarks in the header's tab
                             // row; the stage keeps the same composition.
@@ -1672,25 +1695,29 @@ impl Render for Stage {
                                 (None, None, None) => header
                                     .into_iter()
                                     .chain(live_call.clone().map(|b| b.into_any_element()))
-                                    .chain(match files {
-                                        Some(f) => vec![
-                                            div()
-                                                .flex_1()
-                                                .min_h_0()
-                                                .child(f.clone())
-                                                .into_any_element(),
-                                        ],
-                                        None => vec![
-                                            div()
-                                                .flex_1()
-                                                .child(timeline.clone())
-                                                .into_any_element(),
-                                        ]
-                                        .into_iter()
-                                        .chain(above_composer)
-                                        .chain([composer.clone().into_any_element()])
-                                        .collect::<Vec<_>>(),
-                                    })
+                                    .chain(
+                                        match files.clone().map(|f| f.into_any_element()).or_else(
+                                            || canvas.clone().map(|c| c.into_any_element()),
+                                        ) {
+                                            Some(f) => vec![
+                                                div()
+                                                    .flex_1()
+                                                    .min_h_0()
+                                                    .child(f)
+                                                    .into_any_element(),
+                                            ],
+                                            None => vec![
+                                                div()
+                                                    .flex_1()
+                                                    .child(timeline.clone())
+                                                    .into_any_element(),
+                                            ]
+                                            .into_iter()
+                                            .chain(above_composer)
+                                            .chain([composer.clone().into_any_element()])
+                                            .collect::<Vec<_>>(),
+                                        },
+                                    )
                                     .chain(pins.clone().map(|p| {
                                         div()
                                             .absolute()
@@ -2080,6 +2107,11 @@ fn admin_dialog(a: crate::scenario::AdminStage, cx: &mut App) -> (gpui::AnyView,
             d.set_page(rows.clone(), true, true, cx);
             d.set_filter(filter, cx);
             d.set_sort(sort, cx);
+        }),
+        AdminStage::BrowseArchived(rows) => browser(cx, &move |d, cx| {
+            // The chip first: it drops the rows, then the page of archived ones.
+            d.set_filter(components::BrowseFilter::Archived, cx);
+            d.set_page(rows.clone(), true, false, cx);
         }),
         AdminStage::BrowseLoading => browser(cx, &|_, _| {}),
         AdminStage::BrowseEmpty => browser(cx, &|d, cx| d.set_page(Vec::new(), true, false, cx)),

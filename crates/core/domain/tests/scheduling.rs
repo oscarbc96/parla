@@ -741,6 +741,7 @@ fn state_with_profile_tz(tz: Option<&str>) -> WorkspaceState {
         domain::Profile {
             user: me,
             display_name: "me".into(),
+            own_display_name: Default::default(),
             real_name: "Me".into(),
             title: None,
             pronouns: None,

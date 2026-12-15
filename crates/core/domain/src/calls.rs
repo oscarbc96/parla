@@ -51,6 +51,11 @@ pub enum ProviderCall {
     CompleteReminder(ReminderId),
     DeleteReminder(ReminderId),
     SetStatus(Option<Status>),
+    /// Save changes to the own profile (`Capabilities::profile_edit`).
+    SetProfile(crate::people::ProfileEdit),
+    /// Set the own photo from a local image file (`Capabilities::profile_photo`).
+    SetPhoto(std::path::PathBuf),
+    RemovePhoto,
     SetPresence(PresenceSetting),
     /// Watch these people's presence (replaces the previous set).
     WatchPresence(Vec<UserId>),
@@ -137,6 +142,8 @@ pub enum Load {
     /// The conversations the provider has starred (`Capabilities::conversation_stars`).
     Starred,
     Profile(UserId),
+    /// The editable custom profile fields of the workspace.
+    ProfileFields,
     LiveCalls,
     Pins(ConversationId),
     Bookmarks(ConversationId),
@@ -167,6 +174,7 @@ pub enum Loaded {
     /// The provider's whole starred set.
     Starred(Vec<ConversationId>),
     Profile(Profile),
+    ProfileFields(Vec<crate::people::ProfileFieldDef>),
     LiveCalls(Vec<LiveCall>),
     Pins(ConversationId, Vec<Pin>),
     Bookmarks(ConversationId, Vec<Bookmark>),

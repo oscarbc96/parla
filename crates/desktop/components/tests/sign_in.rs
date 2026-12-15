@@ -4,8 +4,8 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use components::sign_in::{
-    Candidate, SignIn, SignInError, SignInEvent, SignInField, SignInOption, SignInResult,
-    SignInScreen, SignInText, Step, WorkspacePickerSession,
+    Candidate, SignIn, SignInError, SignInEvent, SignInField, SignInFieldKind, SignInOption,
+    SignInResult, SignInScreen, SignInText, Step, WorkspacePickerSession,
 };
 use components::workspace_picker::{
     AddStep, RefreshOutcome, RefreshStep, WorkspaceAdder, WorkspaceChoice,
@@ -62,12 +62,12 @@ impl SignIn for Fake {
                     SignInField {
                         id: "cookie".into(),
                         label: "Cookie".into(),
-                        secret: true,
+                        kind: SignInFieldKind::Secret,
                     },
                     SignInField {
                         id: "tokens".into(),
                         label: "Tokens".into(),
-                        secret: true,
+                        kind: SignInFieldKind::Secret,
                     },
                 ],
                 help: Some("Run this in the console".into()),
@@ -447,22 +447,21 @@ async fn sign_in_in_catalan(cx: &mut TestAppContext) {
     // Repaints every step in Catalan without a missing message.
     view.update(cx, |_, cx| cx.notify());
     cx.run_until_parked();
-    let mut text = |id: &str| {
-        cx.update(|_, cx| {
-            i18n::gpui::localizer(cx)
-                .format("components", id, None)
-                .into_owned()
-        })
+    let mut text = |ns: &str, id: &str| {
+        cx.update(|_, cx| i18n::gpui::localizer(cx).format(ns, id, None).into_owned())
     };
-    assert_eq!(text("sign-in-submit"), "Inicia la sessió");
-    assert_eq!(text("sign-in-back"), "Enrere");
-    assert_eq!(text("sign-in-waiting"), "Esperant l'inici de sessió...");
+    assert_eq!(text("i18n", "sign-in-submit"), "Inicia la sessió");
+    assert_eq!(text("components", "sign-in-back"), "Enrere");
+    assert_eq!(
+        text("i18n", "sign-in-waiting"),
+        "Esperant l'inici de sessió..."
+    );
 }
 
 #[gpui::test]
 async fn localized_error_follows_the_language(cx: &mut TestAppContext) {
     let (fake, _) = Fake::new(Err(SignInError::Failed(
-        i18n::LocalizedText::new("components", "sign-in-no-workspace").into(),
+        sign_in_api::SignInText::no_workspace(),
     )));
     let (view, _, cx) = setup(cx, fake);
     view.update_in(cx, |v, window, cx| {

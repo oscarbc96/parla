@@ -97,7 +97,7 @@ fn rich_text(blocks: &[Block]) -> Option<String> {
                 let mut list = Map::new();
                 list.insert("type".into(), "rich_text_list".into());
                 let (name, offset) = match style {
-                    ListStyle::Bullet => ("bullet", 0),
+                    ListStyle::Bullet | ListStyle::Check { .. } => ("bullet", 0),
                     ListStyle::Ordered { start } => ("ordered", start.saturating_sub(1)),
                 };
                 list.insert("style".into(), name.into());

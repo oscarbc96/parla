@@ -469,6 +469,7 @@ fn register_actions(cx: &mut App) {
     });
     cx.on_action(|_: &ToggleMode, cx| toggle_mode(cx));
     crate::menus::register_actions(cx);
+    crate::root_view::register_actions(cx);
     cx.on_action(|_: &crate::actions::ToggleMute, cx| {
         crate::call_manager::CallManager::toggle_mute(cx)
     });

@@ -13,7 +13,7 @@ use std::sync::Arc;
 use futures::channel::mpsc::UnboundedSender;
 use settings::WorkspaceKey;
 use sign_in::RefreshStep;
-use sign_in::{Capability, SignInError, SignInField, SignInOption, SignInText};
+use sign_in::{Capability, SignInError, SignInField, SignInFieldKind, SignInOption, SignInText};
 use sign_in::{HostTask, HostWindow, SignIn, SignInHost, SignInResult};
 use slack_auth::webview::CaptureFailure;
 
@@ -163,12 +163,12 @@ impl SignIn for SlackSignIn {
                 SignInField {
                     id: "cookie".to_string(),
                     label: text("signin-field-cookie"),
-                    secret: true,
+                    kind: SignInFieldKind::Secret,
                 },
                 SignInField {
                     id: "config".to_string(),
                     label: text("signin-field-console"),
-                    secret: true,
+                    kind: SignInFieldKind::Secret,
                 },
             ],
             help: Some(text("signin-help-paste")),

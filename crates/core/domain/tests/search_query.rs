@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use domain::test_support::{cid, conv, member, msg, uid};
 use domain::{
-    ConversationKind, Has, HitSource, MessageHit, WorkspaceState, local_supported, merge_hits,
+    ConversationKind, Has, HitSource, MessageHit, WorkspaceState, local_query, merge_hits,
     parse_query, resolve_query,
 };
 use jiff::civil::date;
@@ -150,16 +150,109 @@ fn merge_dedupes_by_id() {
     assert_eq!(m[2].source, HitSource::Remote);
 }
 
+fn dm_state() -> WorkspaceState {
+    let mut st = WorkspaceState::new(WorkspaceKey::new("fake", "w"), 100);
+    st.self_user = Some(uid("me"));
+    for (id, name) in [("ana", "Ana"), ("bob", "Bob")] {
+        st.members.insert(uid(id), member(id, name));
+    }
+    let mut dm_ana = conv("d1", "ana");
+    dm_ana.kind = ConversationKind::Direct;
+    dm_ana.peer = Some(uid("ana"));
+    let mut dm_bob = conv("d2", "bob");
+    dm_bob.kind = ConversationKind::Direct;
+    dm_bob.peer = Some(uid("bob"));
+    for c in [dm_ana, dm_bob, conv("c1", "ops")] {
+        st.conversations.insert(c.id.clone(), c);
+    }
+    st
+}
+
+#[test]
+fn parses_is_to_with_and_negation() {
+    let p = parse_query("deploy is:thread to:@ana with:me -staging -\"rolled back\"");
+    assert!(p.is_thread);
+    assert_eq!(p.to_names, ["ana"]);
+    assert_eq!(p.with_names, ["me"]);
+    assert_eq!(p.text, "deploy -staging -\"rolled back\"");
+    assert!(p.warnings.is_empty());
+    let p = parse_query("is:unread to:@ with:");
+    assert!(!p.is_thread);
+    assert_eq!(p.warnings, ["is:unread", "to:@", "with:"]);
+}
+
+#[test]
+fn resolves_to_with_and_warns() {
+    let st = dm_state();
+    let (q, w) = resolve_query(
+        &parse_query("is:thread to:@ana with:me with:@ghost to:@ghost"),
+        &st,
+    );
+    assert!(q.is_thread);
+    assert_eq!(q.to, [uid("ana")]);
+    assert_eq!(q.with, [uid("me")]);
+    assert!(q.exclude_authors.is_empty());
+    assert_eq!(w, ["to:@ghost", "with:@ghost"]);
+}
+
+#[test]
+fn local_query_lowers_with_and_to() {
+    let st = dm_state();
+    let q = domain::SearchQuery {
+        with: vec![uid("ana")],
+        ..Default::default()
+    };
+    let l = local_query(&q, &st).unwrap();
+    assert_eq!(l.conversations, [cid("d1")]);
+    assert!(l.with.is_empty() && l.exclude_authors.is_empty());
+    let q = domain::SearchQuery {
+        to: vec![uid("bob")],
+        ..Default::default()
+    };
+    let l = local_query(&q, &st).unwrap();
+    assert_eq!(l.conversations, [cid("d2")]);
+    assert_eq!(l.exclude_authors, [uid("bob")]);
+    assert!(l.to.is_empty());
+    // self in with: every direct conversation
+    let q = domain::SearchQuery {
+        with: vec![uid("me")],
+        ..Default::default()
+    };
+    let mut got = local_query(&q, &st).unwrap().conversations;
+    got.sort();
+    assert_eq!(got, [cid("d1"), cid("d2")]);
+    // intersection with in:
+    let q = domain::SearchQuery {
+        with: vec![uid("ana")],
+        conversations: vec![cid("d1"), cid("c1")],
+        ..Default::default()
+    };
+    assert_eq!(local_query(&q, &st).unwrap().conversations, [cid("d1")]);
+    let q = domain::SearchQuery {
+        with: vec![uid("ana")],
+        conversations: vec![cid("c1")],
+        ..Default::default()
+    };
+    assert!(local_query(&q, &st).is_none());
+    // no loaded direct conversation
+    let q = domain::SearchQuery {
+        with: vec![uid("zed")],
+        ..Default::default()
+    };
+    assert!(local_query(&q, &st).is_none());
+}
+
 #[test]
 fn link_and_pin_are_remote_only() {
+    let st = dm_state();
     let mut q = domain::SearchQuery::default();
-    assert!(local_supported(&q));
+    assert!(local_query(&q, &st).is_some());
     q.has = vec![Has::File, Has::Reaction];
-    assert!(local_supported(&q));
+    assert!(local_query(&q, &st).is_some());
     q.has.push(Has::Link);
-    assert!(!local_supported(&q));
+    assert!(local_query(&q, &st).is_none());
     q.has = vec![Has::Pin];
-    assert!(!local_supported(&q));
+    assert!(local_query(&q, &st).is_none());
 }
 
 #[test]

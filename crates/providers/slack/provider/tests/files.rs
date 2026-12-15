@@ -328,3 +328,128 @@ async fn upload_shares_files_and_returns_the_message() {
     assert_eq!(&*m.text, "look");
     assert_eq!(m.client_msg_id.as_ref().unwrap().0.as_ref(), "cm1");
 }
+
+fn canvas_info(download: &str) -> String {
+    serde_json::json!({
+        "ok": true,
+        "file": {
+            "id": "F0000001",
+            "name": "Name 5",
+            "title": "Lorem canvas",
+            "filetype": "quip",
+            "mimetype": "application/vnd.slack-docs",
+            "mode": "quip",
+            "url_private_download": download,
+            "permalink": "https://files.example.test/file/1"
+        }
+    })
+    .to_string()
+}
+
+#[test]
+fn quip_and_canvas_files_are_canvases() {
+    let mut f: slack_api::File = serde_json::from_value(serde_json::json!({
+        "id": "F1", "filetype": "quip", "mimetype": "application/vnd.slack-docs"
+    }))
+    .unwrap();
+    assert_eq!(map_file(&f).kind, FileKind::Canvas);
+    f.filetype = Some("canvas".into());
+    f.mimetype = None;
+    assert_eq!(map_file(&f).kind, FileKind::Canvas);
+}
+
+#[tokio::test]
+async fn canvas_reads_the_html_download() {
+    let server = MockServer::start().await;
+    base_mocks(&server).await;
+    let files = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/files.info"))
+        .respond_with(json(&canvas_info(&format!("{}/dl/canvas", files.uri()))))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/dl/canvas"))
+        .and(header_exists("cookie"))
+        .respond_with(ResponseTemplate::new(200).set_body_raw(
+            "<div class=\"quip-canvas-content\"><h1>Hi</h1><p class=\"line\">there</p></div>",
+            "text/html; charset=utf-8",
+        ))
+        .expect(1)
+        .mount(&files)
+        .await;
+    let ws_server = FakeServer::start(vec![]).await;
+    let p = SlackProvider::start_with(
+        creds(&server),
+        cfg(&server, &[&files]),
+        ws(Some(&ws_server)),
+        &tokio::runtime::Handle::current(),
+    );
+    let c = p.canvas(&domain::FileId("F0000001".into())).await.unwrap();
+    assert_eq!(&*c.id.0, "F0000001");
+    assert_eq!(&*c.title, "Lorem canvas");
+    assert_eq!(
+        c.web_url.as_deref(),
+        Some("https://files.example.test/file/1")
+    );
+    assert_eq!(c.body.plain_text(), "Hi\nthere");
+    assert!(matches!(c.body.blocks[0], domain::Block::Heading(_)));
+}
+
+#[tokio::test]
+async fn conversation_canvas_reads_channel_properties() {
+    let server = MockServer::start().await;
+    base_mocks(&server).await;
+    let capture: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(format!(
+            "{}/../api/tests/fixtures/canvas/conversations.info.json",
+            env!("CARGO_MANIFEST_DIR")
+        ))
+        .unwrap(),
+    )
+    .unwrap();
+    Mock::given(method("POST"))
+        .and(path("/api/conversations.info"))
+        .respond_with(json(&capture["response"]["body"]["json"].to_string()))
+        .mount(&server)
+        .await;
+    let ws_server = FakeServer::start(vec![]).await;
+    let p = SlackProvider::start_with(
+        creds(&server),
+        cfg(&server, &[]),
+        ws(Some(&ws_server)),
+        &tokio::runtime::Handle::current(),
+    );
+    let id = p
+        .conversation_canvas(&ConversationId("C0000001".into()))
+        .await
+        .unwrap();
+    assert_eq!(id, Some(domain::FileId("F0000001".into())));
+}
+
+#[tokio::test]
+async fn delete_file_calls_files_delete_and_is_a_capability() {
+    let server = MockServer::start().await;
+    base_mocks(&server).await;
+    Mock::given(method("POST"))
+        .and(path("/api/files.delete"))
+        .and(|r: &Request| {
+            String::from_utf8_lossy(&r.body).contains("name=\"file\"\r\n\r\nF0000004")
+        })
+        .respond_with(json(r#"{"ok":true}"#))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let ws_server = FakeServer::start(vec![]).await;
+    let p = SlackProvider::start_with(
+        creds(&server),
+        cfg(&server, &[]),
+        ws(Some(&ws_server)),
+        &tokio::runtime::Handle::current(),
+    );
+    assert!(p.capabilities().delete_files);
+    p.delete_file(&domain::FileId("F0000004".into()))
+        .await
+        .unwrap();
+}

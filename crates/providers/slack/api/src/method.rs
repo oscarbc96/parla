@@ -84,10 +84,12 @@ method!(CONVERSATIONS_CREATE, "conversations.create", T2);
 method!(CONVERSATIONS_JOIN, "conversations.join", T3);
 method!(CONVERSATIONS_LEAVE, "conversations.leave", T3);
 method!(CONVERSATIONS_ARCHIVE, "conversations.archive", T2);
+method!(CONVERSATIONS_UNARCHIVE, "conversations.unarchive", T2);
 method!(CONVERSATIONS_RENAME, "conversations.rename", T2);
 method!(CONVERSATIONS_SET_TOPIC, "conversations.setTopic", T3);
 method!(CONVERSATIONS_SET_PURPOSE, "conversations.setPurpose", T3);
 method!(CONVERSATIONS_INVITE, "conversations.invite", T3);
+method!(CONVERSATIONS_KICK, "conversations.kick", T3);
 method!(CONVERSATIONS_MEMBERS, "conversations.members", T4);
 method!(STARS_ADD, "stars.add", T2);
 method!(STARS_REMOVE, "stars.remove", T2);
@@ -103,6 +105,12 @@ method!(
     "users.channelSections.channels.bulkUpdate",
     T2
 );
+
+// Drafts, recorded live on 2026-12-15 (drafts.md). Tiers are assumed.
+method!(DRAFTS_LIST, "drafts.list", T2);
+method!(DRAFTS_CREATE, "drafts.create", T2);
+method!(DRAFTS_UPDATE, "drafts.update", T2);
+method!(DRAFTS_DELETE, "drafts.delete", T2);
 
 method!(CONVERSATIONS_REPLIES, "conversations.replies", T3);
 method!(REACTIONS_ADD, "reactions.add", T3);
@@ -127,6 +135,7 @@ method!(
 );
 
 method!(FILES_INFO, "files.info", T4);
+method!(FILES_DELETE, "files.delete", T3);
 method!(
     FILES_GET_UPLOAD_URL_EXTERNAL,
     "files.getUploadURLExternal",
@@ -162,6 +171,30 @@ method!(
 method!(USERS_PROFILE_GET, "users.profile.get", T4);
 method!(USERS_PROFILE_SET, "users.profile.set", T3);
 method!(USERS_SET_PRESENCE, "users.setPresence", T2);
+method!(
+    /// Captured from the web client (2026-12-14 edit-profile capture); the tier is assumed.
+    TEAM_PROFILE_GET,
+    "team.profile.get",
+    T3
+);
+method!(
+    /// Captured 2026-12-14; the tier is assumed.
+    USERS_PREPARE_PHOTO,
+    "users.preparePhoto",
+    T2
+);
+method!(
+    /// Captured 2026-12-14; the tier is assumed.
+    USERS_SET_PHOTO,
+    "users.setPhoto",
+    T2
+);
+method!(
+    /// Captured 2026-12-14; the tier is assumed.
+    USERS_DELETE_PHOTO,
+    "users.deletePhoto",
+    T2
+);
 method!(USERS_PREFS_GET, "users.prefs.get", T3);
 method!(
     /// Captured from the web client (2026-12 notify-web capture); the tier is assumed.

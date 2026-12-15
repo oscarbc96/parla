@@ -14,11 +14,22 @@ impl WorkspaceSession {
     pub(crate) fn load_drafts(&self, cx: &mut Context<Self>) {
         let (st, ws) = (self.store_handle(), self.state.workspace.clone());
         self.run(cx, async move { st.drafts(&ws).await }, |s, r, cx| {
-            let Ok(all) = r else { return };
-            if s.merge_loaded_drafts(all) {
+            if let Ok(all) = r
+                && s.merge_loaded_drafts(all)
+            {
                 cx.notify();
             }
+            s.drafts_are_loaded(cx);
         });
+    }
+
+    /// The stored drafts are in memory (or cannot be read): a connect that
+    /// came earlier syncs the provider's drafts now.
+    pub(crate) fn drafts_are_loaded(&mut self, cx: &mut Context<Self>) {
+        self.drafts_loaded = true;
+        if std::mem::take(&mut self.drafts_sync_wanted) {
+            self.sync_drafts(cx);
+        }
     }
 
     /// Reads the collapsed sidebar sections from the store (once per open).

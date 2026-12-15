@@ -139,6 +139,8 @@ pub fn implemented(c: Capabilities) -> Capabilities {
         search: c.search,
         // Upload, fetch and download are driven (`upload_bytes`, `server_e2e`).
         files: c.files,
+        // The server deletes a file through `DELETE /files/{id}`.
+        delete_files: c.files,
         presence_watch: c.presence_watch,
         pins: c.pins,
         status: c.status,
@@ -167,6 +169,9 @@ pub fn implemented(c: Capabilities) -> Capabilities {
         // The read marker route (`POST .../read`) is part of the base
         // protocol, not a negotiated capability.
         read_state: true,
+        // Removing a member (`DELETE .../members/{u}`) is a base protocol
+        // route too; the server refuses it for someone who may not.
+        remove_member: true,
         // Canvases, lists, workflows and user groups have no `ChatProvider`
         // methods, so they stay off.
         ..Capabilities::default()
@@ -184,6 +189,7 @@ pub fn narrow(mut c: Capabilities, policies: &p::Policies) -> Capabilities {
     }
     if policies.delete_own == Some(false) {
         c.delete = false;
+        c.delete_files = false;
     }
     if policies.can.get("pin") == Some(&false) {
         c.pins = false;
@@ -609,6 +615,7 @@ pub fn profile(m: p::MemberProfile) -> domain::Profile {
             .real_name
             .as_deref()
             .map_or_else(|| display.clone(), Into::into),
+        own_display_name: member.display_name.as_str().into(),
         display_name: display,
         title: m.title.as_deref().map(Into::into),
         pronouns: m.pronouns.as_deref().map(Into::into),
@@ -625,7 +632,11 @@ pub fn profile(m: p::MemberProfile) -> domain::Profile {
             .iter()
             .map(|(k, v)| {
                 let text = v.as_str().map_or_else(|| v.to_string(), str::to_owned);
-                (Arc::from(k.as_str()), Arc::from(text.as_str()))
+                domain::ProfileField {
+                    id: Arc::from(k.as_str()),
+                    label: Arc::from(k.as_str()),
+                    value: Arc::from(text.as_str()),
+                }
             })
             .collect(),
         image: member
@@ -1256,6 +1267,7 @@ mod tests {
     fn read_state_is_always_driven() {
         // The read marker is a baseline route, not a negotiated capability.
         assert!(implemented(capabilities(&[])).read_state);
+        assert!(implemented(capabilities(&[])).remove_member);
     }
 
     #[test]
@@ -1278,6 +1290,8 @@ mod tests {
         );
         assert!(i.live_calls && i.call_surface, "calls are driven now");
         assert!(i.files, "upload and fetch are driven");
+        assert!(i.delete_files, "an uploaded file can be deleted");
+        assert!(!implemented(capabilities(&["threads".to_owned()])).delete_files);
         // Without the capability there are no files.
         assert!(!implemented(capabilities(&["threads".to_owned()])).files);
         // No trait methods for these, so they stay off.

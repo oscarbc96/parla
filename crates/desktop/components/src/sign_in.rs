@@ -10,6 +10,7 @@ use gpui::{
     App, ClipboardItem, Context, Entity, EventEmitter, FocusHandle, Focusable, IntoElement,
     KeyDownEvent, Render, Subscription, Task, Window, div, prelude::*, relative,
 };
+use i18n::Translate as _;
 use settings::WorkspaceKey;
 use themes::ActiveTheme;
 
@@ -23,8 +24,9 @@ use crate::workspace_picker::{WorkspacePicker, WorkspacePickerEvent, WorkspacePi
 pub use sign_in_api::host_ready;
 pub use sign_in_api::{
     Candidate, Capability, GpuiHost, GpuiWindow, HostTask, HostWindow, OVERLAY_TOP, RefreshOutcome,
-    RefreshStep, SignIn, SignInError, SignInField, SignInHost, SignInInsets, SignInOption,
-    SignInResult, SignInText, WorkspaceAdder, WorkspaceChoice, WorkspacePickerSession, overlay_top,
+    RefreshStep, SignIn, SignInError, SignInField, SignInFieldKind, SignInHost, SignInInsets,
+    SignInOption, SignInResult, SignInText, WorkspaceAdder, WorkspaceChoice,
+    WorkspacePickerSession, overlay_top,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -291,7 +293,11 @@ impl SignInScreen {
                     .text_size(themes::metrics::FONT_SIZE_SM)
                     .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
                     .text_color(colors.text_accent)
-                    .child(t!(cx, "sign-in-guide").into_owned())
+                    .child(
+                        cx.localizer()
+                            .format("i18n", "sign-in-guide", None)
+                            .into_owned(),
+                    )
                     .child(
                         Icon::new(IconName::External)
                             .size(themes::metrics::ICON_SIZE_SM)
@@ -344,7 +350,7 @@ impl SignInScreen {
         self.field_actions.clear();
         self.revealed.clear();
         for f in fields.unwrap_or_default() {
-            let secret = f.secret;
+            let secret = f.kind == SignInFieldKind::Secret;
             let input = cx.new(|cx| {
                 let mut i = TextInput::new(cx);
                 i.set_single_line(true);
@@ -458,25 +464,21 @@ impl SignInScreen {
             self.inputs.clear();
         }
         match result {
-            Ok(SignInResult::Workspaces(found)) => {
-                let ready: Vec<Candidate> = found.into_iter().filter(|c| c.ready).collect();
-                match ready.len() {
-                    0 => {
-                        let msg = t!(cx, "sign-in-no-workspace").into_owned();
-                        self.fail(msg.into())
-                    }
+            Ok(SignInResult::Workspaces(found)) => match sign_in_api::ready_candidates(found) {
+                Err(text) => self.fail(text),
+                Ok(ready) => match ready.len() {
                     1 => {
                         let key = ready[0].key.clone();
                         self.step = Step::Options;
                         cx.emit(SignInEvent::SignedIn(key));
                     }
                     _ => self.step = Step::Pick(ready),
-                }
-            }
+                },
+            },
             Ok(SignInResult::Restart(found)) => {
-                let mut keys: Vec<WorkspaceKey> = found
+                let mut keys: Vec<WorkspaceKey> = sign_in_api::ready_candidates(found)
+                    .unwrap_or_default()
                     .into_iter()
-                    .filter(|c| c.ready)
                     .map(|c| c.key)
                     .collect();
                 let reported = std::mem::take(&mut self.reported_refresh);
@@ -486,8 +488,7 @@ impl SignInScreen {
                     }
                 }
                 if keys.is_empty() {
-                    let msg = t!(cx, "sign-in-no-workspace").into_owned();
-                    self.fail(msg.into());
+                    self.fail(sign_in_api::SignInText::no_workspace());
                 } else {
                     self.step = Step::Options;
                     cx.emit(SignInEvent::Added(keys));
@@ -684,7 +685,9 @@ impl Render for SignInScreen {
             let cancel = on_activate(
                 button(
                     "cancel",
-                    t!(cx, "sign-in-cancel").into_owned(),
+                    cx.localizer()
+                        .format("i18n", "sign-in-cancel", None)
+                        .into_owned(),
                     secondary,
                     true,
                     &colors,
@@ -734,7 +737,11 @@ impl Render for SignInScreen {
                                         .min_w_0()
                                         .truncate()
                                         .text_color(colors.text_muted)
-                                        .child(t!(cx, "sign-in-waiting").into_owned()),
+                                        .child(
+                                            cx.localizer()
+                                                .format("i18n", "sign-in-waiting", None)
+                                                .into_owned(),
+                                        ),
                                 ),
                         )
                         .child(
@@ -831,7 +838,13 @@ impl Render for SignInScreen {
                 t!(cx, "sign-in-manual-title").into_owned()
             }
             Some(o) => o.label.resolve(&loc),
-            None => t!(cx, "sign-in-title", provider = self.signin.provider_name()).into_owned(),
+            None => {
+                let mut args = i18n::FluentArgs::new();
+                args.set("provider", self.signin.provider_name());
+                cx.localizer()
+                    .format("i18n", "sign-in-title", Some(&args))
+                    .into_owned()
+            }
         };
         col = col.child(
             div()
@@ -911,7 +924,9 @@ impl Render for SignInScreen {
                                 "copy",
                                 crate::copy_feedback::label(
                                     "sign-in-copy",
-                                    t!(cx, "sign-in-copy").into_owned(),
+                                    cx.localizer()
+                                        .format("i18n", "sign-in-copy", None)
+                                        .into_owned(),
                                     cx,
                                 ),
                                 secondary,
@@ -943,7 +958,7 @@ impl Render for SignInScreen {
                                 .min_w_0()
                                 .children(self.inputs.get(&f.id).cloned()),
                         );
-                        if f.secret
+                        if f.kind == SignInFieldKind::Secret
                             && let Some((reveal, paste_handle)) = self.field_actions.get(&f.id)
                         {
                             let shown = self.revealed.contains(&f.id);
@@ -1056,7 +1071,9 @@ impl Render for SignInScreen {
                     let submit = on_activate(
                         button(
                             "submit",
-                            t!(cx, "sign-in-submit").into_owned(),
+                            cx.localizer()
+                                .format("i18n", "sign-in-submit", None)
+                                .into_owned(),
                             primary,
                             true,
                             &colors,

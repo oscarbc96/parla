@@ -58,14 +58,8 @@ rich-image = [image]
 rich-image-alt = [image: { $alt }]
 
 ## Sign-in
-sign-in-title = Sign in to { $provider }
-sign-in-waiting = Waiting for sign-in...
-sign-in-cancel = Cancel
 sign-in-back = Back
-sign-in-copy = Copy
-sign-in-submit = Sign in
 sign-in-pick = Pick a workspace
-sign-in-no-workspace = No workspace could be verified.
 sign-in-wordmark = Parla
 sign-in-independent = Parla is independent and not affiliated with any chat service.
 sign-in-consent = I understand and accept
@@ -77,7 +71,6 @@ sign-in-show-secret = Show
 sign-in-hide-secret = Hide
 sign-in-paste-secret = Paste
 sign-in-where = Where to find them
-sign-in-guide = Step-by-step guide
 sign-in-aside-title = Sign in as you normally do
 sign-in-aside-body = Use the page on the right exactly like your browser. When you land in your workspace, Parla picks up the session and closes this window.
 sign-in-aside-step-address = Workspace address
@@ -90,3 +83,4 @@ sign-in-aside-keeps-list = Your workspace list
 sign-in-aside-keeps-password = Your password, ever
 sign-in-aside-info = The password stays inside this page. Credentials go straight to your system keychain, never to a server of ours.
 sign-in-aside-manual = Enter manually instead
+file-canvas = Canvas

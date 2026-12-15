@@ -34,6 +34,8 @@ pub(super) struct AdminPane {
     session: Entity<WorkspaceSession>,
     /// The browser's text and where its next page starts.
     query: String,
+    /// The Archived chip is on: the browser lists only archived channels.
+    archived: bool,
     next: Option<Arc<str>>,
     /// Bumped by each new search, so a late page of an old one is dropped.
     generation: u64,
@@ -50,6 +52,7 @@ fn browse_row(c: &Conversation) -> BrowseRow {
         purpose: c.purpose.to_string().into(),
         members: c.member_count,
         is_member: c.is_member,
+        archived: c.is_archived,
     }
 }
 
@@ -87,6 +90,7 @@ impl RootView {
             dialog,
             session,
             query: String::new(),
+            archived: false,
             next: None,
             generation: 0,
             loading: None,
@@ -159,6 +163,16 @@ impl RootView {
                     let call = AdminCall::Join(c.clone());
                     target.update(cx, |s, cx| s.admin(call, cx));
                 }
+                ChannelBrowserEvent::Unarchive(c) => {
+                    let call = AdminCall::Unarchive(c.clone());
+                    target.update(cx, |s, cx| s.admin(call, cx));
+                }
+                ChannelBrowserEvent::Archived(on) => {
+                    if let Some(p) = this.admin.as_mut() {
+                        p.archived = *on;
+                    }
+                    this.load_browse(true, cx);
+                }
                 ChannelBrowserEvent::Open(c) => {
                     let c = c.clone();
                     target.update(cx, |s, cx| s.open(c, cx));
@@ -190,10 +204,11 @@ impl RootView {
         } else if p.next.is_none() {
             return;
         }
-        let (generation, query, cursor) = (p.generation, p.query.clone(), p.next.clone());
+        let (generation, query, cursor, archived) =
+            (p.generation, p.query.clone(), p.next.clone(), p.archived);
         let root = cx.entity().downgrade();
         let abort = p.session.update(cx, |s, cx| {
-            s.browse_channels(query, cursor, cx, move |_, r, cx| {
+            s.browse_channels(query, cursor, archived, cx, move |_, r, cx| {
                 root.update(cx, |this, cx| this.browse_loaded(generation, first, r, cx))
                     .ok();
             })
@@ -216,6 +231,7 @@ impl RootView {
             return;
         }
         let b = b.clone();
+        let archived = p.archived;
         p.loading = None;
         match r {
             Ok(page) => {
@@ -223,7 +239,7 @@ impl RootView {
                 let rows = page
                     .items
                     .iter()
-                    .filter(|c| is_channel(c) && !c.is_archived)
+                    .filter(|c| is_channel(c) && c.is_archived == archived)
                     .map(browse_row)
                     .collect();
                 let more = page.next.is_some();
@@ -430,8 +446,77 @@ impl RootView {
                 AdminCall::Leave(c),
             )
         };
-        // Leaving and archiving cannot be undone from here: the confirm button
-        // is the danger one (the ErrorStates board's `btn-danger`).
+        self.show_confirm(session, title, body, ok, call, window, cx);
+    }
+
+    /// Asks before removing `user` from channel `c`. The row shows on
+    /// `remove_member` alone, so this does not need `channel_admin`.
+    pub fn confirm_remove(
+        &mut self,
+        c: ConversationId,
+        user: domain::UserId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(session) = self.ready.as_ref().map(|r| r.session.clone()) else {
+            return;
+        };
+        if !session.read(cx).can_remove_members() {
+            return;
+        }
+        let st = session.read(cx).state();
+        let Some(conv) = st.conversations.get(&c) else {
+            return;
+        };
+        let l = i18n::gpui::localizer(cx);
+        let person = st
+            .members
+            .get(&user)
+            .map(|m| {
+                if m.display_name.is_empty() {
+                    m.real_name.to_string()
+                } else {
+                    m.display_name.to_string()
+                }
+            })
+            .filter(|n| !n.is_empty())
+            .unwrap_or_else(|| user.0.to_string());
+        let channel = conv.name.to_string();
+        let private = conv.kind == ConversationKind::PrivateChannel;
+        let title = t!(
+            l,
+            "shell-remove-member-title",
+            person = person.clone(),
+            channel = channel
+        )
+        .into_owned();
+        let body = if private {
+            t!(l, "shell-remove-member-body-private")
+        } else {
+            t!(l, "shell-remove-member-body", person = person)
+        }
+        .into_owned();
+        let ok = t!(l, "shell-remove-member-ok").into_owned();
+        let call = AdminCall::Remove {
+            conversation: c,
+            user,
+        };
+        self.show_confirm(session, title, body, ok, call, window, cx);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn show_confirm(
+        &mut self,
+        session: Entity<WorkspaceSession>,
+        title: String,
+        body: String,
+        ok: String,
+        call: AdminCall,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        // Leaving, archiving and removing cannot be undone from here: the
+        // confirm button is the danger one (the ErrorStates board's `btn-danger`).
         let danger = true;
         let dialog = cx.new(|cx| ConfirmDialog::new(title, body, ok, cx).danger(danger));
         let target = session.clone();
@@ -487,11 +572,23 @@ impl RootView {
             (Some(AdminDialog::Browse(_)), AdminCall::Join(_), Ok(())) => {
                 self.close_admin(window, cx);
             }
+            // The channel is back: the person goes to it.
+            (Some(AdminDialog::Browse(_)), AdminCall::Unarchive(c), Ok(())) => {
+                let c = c.clone();
+                if let Some(session) = self.admin_session(cx) {
+                    session.update(cx, |s, cx| s.open(c, cx));
+                }
+                self.close_admin(window, cx);
+            }
             (Some(AdminDialog::Create(d)), AdminCall::Create { .. }, Err(why)) => {
                 let (d, why) = (d.clone(), why.clone());
                 d.update(cx, |d, cx| d.set_error(Some(why), cx));
             }
-            (Some(AdminDialog::Browse(b)), AdminCall::Join(_), Err(why)) => {
+            (
+                Some(AdminDialog::Browse(b)),
+                AdminCall::Join(_) | AdminCall::Unarchive(_),
+                Err(why),
+            ) => {
                 let (b, why) = (b.clone(), why.clone());
                 b.update(cx, |b, cx| b.set_error(Some(why), cx));
             }

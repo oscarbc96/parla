@@ -53,6 +53,7 @@ macro_rules! contract_cases {
         drafts_treat_equal_thread_timestamps_as_one,
         sidebar_collapsed_round_trip_and_expand_deletes,
         last_open_round_trip_replace_and_clear,
+        drafts_synced_at_round_trip_and_wipe,
         wipe_removes_one_workspace_only,
         local_schedules_round_trip_ordered,
         local_schedule_refuses_an_upload_held_in_memory,
@@ -61,11 +62,17 @@ macro_rules! contract_cases {
         local_starred_round_trip_and_unstar_deletes,
         messages_after_ascending_excludes_replies,
         recent_emoji_most_recent_first_capped,
+        recent_searches_order_dedup_cap_clear,
         search_filtered_by_author_conversation_and_dates,
         search_filtered_empty_text_lists_newest,
         search_filtered_sorts_by_time,
         search_filtered_has_file,
+        search_filtered_is_thread,
+        search_filtered_exclude_authors,
+        search_filtered_negative_word,
+        search_filtered_negative_only_with_filter,
         wipe_clears_local_schedules_and_recent_emoji,
+        wipe_clears_recent_searches,
         local_reminders_round_trip_and_wipe,
         user_groups_replace_whole_set_per_workspace_and_wipe,
         user_group_upsert_and_remove_change_one_group,
@@ -753,6 +760,19 @@ pub async fn last_open_round_trip_replace_and_clear(s: &dyn Store) {
     assert_eq!(s.last_open(&b).await.unwrap(), None);
 }
 
+pub async fn drafts_synced_at_round_trip_and_wipe(s: &dyn Store) {
+    let (a, b) = (ws("a"), ws("b"));
+    assert_eq!(s.drafts_synced_at(&a).await.unwrap(), None);
+    s.drafts_synced_at_put(&a, 100).await.unwrap();
+    s.drafts_synced_at_put(&a, 250).await.unwrap();
+    s.drafts_synced_at_put(&b, 7).await.unwrap();
+    assert_eq!(s.drafts_synced_at(&a).await.unwrap(), Some(250));
+    assert_eq!(s.drafts_synced_at(&b).await.unwrap(), Some(7));
+    s.wipe(&b).await.unwrap();
+    assert_eq!(s.drafts_synced_at(&b).await.unwrap(), None);
+    assert_eq!(s.drafts_synced_at(&a).await.unwrap(), Some(250));
+}
+
 pub async fn wipe_removes_one_workspace_only(s: &dyn Store) {
     let a = ws("a");
     let b = ws("b");
@@ -1089,6 +1109,42 @@ pub async fn recent_emoji_most_recent_first_capped(s: &dyn Store) {
     assert!(s.recent_emoji(&ws("b"), 10).await.unwrap().is_empty());
 }
 
+pub async fn recent_searches_order_dedup_cap_clear(s: &dyn Store) {
+    let w = ws("a");
+    assert!(s.recent_searches(&w, 10).await.unwrap().is_empty());
+    for i in 0..12 {
+        s.search_used(&w, Arc::from(format!("q{i}")), 1000 + i)
+            .await
+            .unwrap();
+    }
+    let got = s.recent_searches(&w, 100).await.unwrap();
+    assert_eq!(got.len(), 10);
+    assert_eq!(&*got[0], "q11");
+    assert_eq!(&*got[9], "q2");
+    // Reusing one (even with stray spaces) moves it to the top, no duplicate.
+    s.search_used(&w, Arc::from("  q5 "), 5000).await.unwrap();
+    s.search_used(&w, Arc::from("   "), 6000).await.unwrap();
+    let got = s.recent_searches(&w, 3).await.unwrap();
+    assert_eq!(
+        got.iter().map(|q| &**q).collect::<Vec<_>>(),
+        ["q5", "q11", "q10"]
+    );
+    assert_eq!(s.recent_searches(&w, 100).await.unwrap().len(), 10);
+    assert!(s.recent_searches(&ws("b"), 10).await.unwrap().is_empty());
+    s.clear_recent_searches(&w).await.unwrap();
+    assert!(s.recent_searches(&w, 10).await.unwrap().is_empty());
+}
+
+pub async fn wipe_clears_recent_searches(s: &dyn Store) {
+    let (a, b) = (ws("a"), ws("b"));
+    for w in [&a, &b] {
+        s.search_used(w, Arc::from("deploy"), 1).await.unwrap();
+    }
+    s.wipe(&a).await.unwrap();
+    assert!(s.recent_searches(&a, 10).await.unwrap().is_empty());
+    assert_eq!(s.recent_searches(&b, 10).await.unwrap().len(), 1);
+}
+
 fn by(author: &str, mut m: Message) -> Message {
     m.author = Some(uid(author));
     m
@@ -1288,6 +1344,129 @@ pub async fn search_filtered_has_file(s: &dyn Store) {
     assert_eq!(got[0].message.reactions.len(), 1);
     f.has = vec![Has::File, Has::Reaction];
     assert!(s.search_filtered(&w, &f, 10).await.unwrap().is_empty());
+}
+
+fn day_of(h: &domain::MessageHit) -> String {
+    h.message.id.ts.0[..10].to_string()
+}
+
+pub async fn search_filtered_is_thread(s: &dyn Store) {
+    let w = ws("a");
+    let mut root = by("u1", msg("C1", D1, "plan root"));
+    root.reply_count = 2;
+    let mut reply = by("u1", msg("C1", D2, "plan reply"));
+    reply.thread_root = Some(ts(D1));
+    put(
+        s,
+        &w,
+        "C1",
+        vec![root, reply, by("u1", msg("C1", D3, "plan alone"))],
+    )
+    .await;
+    let mut f = q();
+    f.text = Arc::from("plan");
+    f.is_thread = true;
+    let mut got: Vec<String> = s
+        .search_filtered(&w, &f, 10)
+        .await
+        .unwrap()
+        .iter()
+        .map(day_of)
+        .collect();
+    got.sort();
+    assert_eq!(got, ["1704100000", "1704200000"]);
+    f.text = Arc::from("");
+    assert_eq!(s.search_filtered(&w, &f, 10).await.unwrap().len(), 2);
+    f.is_thread = false;
+    assert_eq!(s.search_filtered(&w, &f, 10).await.unwrap().len(), 3);
+}
+
+pub async fn search_filtered_exclude_authors(s: &dyn Store) {
+    let w = ws("a");
+    let mut anon = msg("C1", D3, "ship anon");
+    anon.author = None;
+    put(
+        s,
+        &w,
+        "C1",
+        vec![
+            by("u1", msg("C1", D1, "ship one")),
+            by("u2", msg("C1", D2, "ship two")),
+            anon,
+        ],
+    )
+    .await;
+    let mut f = q();
+    f.text = Arc::from("ship");
+    f.exclude_authors = vec![uid("u1")];
+    let mut got: Vec<String> = s
+        .search_filtered(&w, &f, 10)
+        .await
+        .unwrap()
+        .iter()
+        .map(day_of)
+        .collect();
+    got.sort();
+    assert_eq!(got, ["1704200000", "1704300000"]);
+    f.text = Arc::from("");
+    f.exclude_authors = vec![uid("u1"), uid("u2")];
+    let got = s.search_filtered(&w, &f, 10).await.unwrap();
+    assert_eq!(got.len(), 1);
+    assert_eq!(day_of(&got[0]), "1704300000");
+}
+
+pub async fn search_filtered_negative_word(s: &dyn Store) {
+    let w = ws("a");
+    put(
+        s,
+        &w,
+        "C1",
+        vec![
+            by("u1", msg("C1", D1, "deploy to staging")),
+            by("u1", msg("C1", D2, "deploy to prod")),
+            by("u1", msg("C1", D3, "deploy rolled back")),
+        ],
+    )
+    .await;
+    let days = |hits: Vec<domain::MessageHit>| {
+        let mut v: Vec<String> = hits.iter().map(day_of).collect();
+        v.sort();
+        v
+    };
+    let mut f = q();
+    f.text = Arc::from("deploy -staging");
+    assert_eq!(
+        days(s.search_filtered(&w, &f, 10).await.unwrap()),
+        ["1704200000", "1704300000"]
+    );
+    f.text = Arc::from("deploy -\"rolled back\" -staging");
+    assert_eq!(
+        days(s.search_filtered(&w, &f, 10).await.unwrap()),
+        ["1704200000"]
+    );
+}
+
+pub async fn search_filtered_negative_only_with_filter(s: &dyn Store) {
+    let w = ws("a");
+    put(
+        s,
+        &w,
+        "C1",
+        vec![
+            by("u1", msg("C1", D1, "deploy one")),
+            by("u1", msg("C1", D2, "lunch")),
+            by("u2", msg("C1", D3, "coffee")),
+        ],
+    )
+    .await;
+    let mut f = q();
+    f.text = Arc::from("-deploy");
+    f.authors = vec![uid("u1")];
+    let got = s.search_filtered(&w, &f, 10).await.unwrap();
+    assert_eq!(got.len(), 1);
+    assert_eq!(day_of(&got[0]), "1704200000");
+    f.authors = vec![];
+    assert_eq!(s.search_filtered(&w, &f, 10).await.unwrap().len(), 2);
 }
 
 pub async fn wipe_clears_local_schedules_and_recent_emoji(s: &dyn Store) {

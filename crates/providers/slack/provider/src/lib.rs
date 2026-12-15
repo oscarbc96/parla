@@ -6,6 +6,7 @@
 i18n::namespace!("slack");
 
 mod channel_admin;
+mod drafts;
 mod ext;
 mod factory;
 mod files;
@@ -13,6 +14,7 @@ mod huddles;
 mod map;
 mod orgs;
 mod permalink;
+mod photo;
 mod provider;
 mod reminders;
 mod search;

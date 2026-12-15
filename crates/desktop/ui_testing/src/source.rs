@@ -133,17 +133,24 @@ pub struct ScenarioSession {
     search: components::SearchResults,
     remote_search: bool,
     server_sorts: bool,
+    recent_searches: Vec<Arc<str>>,
     own_presence: Option<domain::PresenceSetting>,
     can_start_live_call: bool,
     in_call: bool,
     history_failed: bool,
     replies_failed: bool,
     profile_failed: bool,
+    /// The own profile and photo can be edited (the scenario's caps).
+    can_edit: bool,
+    /// The workspace's custom profile fields, once loaded.
+    field_defs: Option<Vec<domain::ProfileFieldDef>>,
     followed: Option<bool>,
     /// The sidebar offers "People" (the directory scenarios).
     people: bool,
     /// Link preview cards, with the timestamp of the message they hang under.
     previews: Vec<(domain::MessageTs, LinkPreview)>,
+    /// The open conversation's canvas, when the scenario has one.
+    canvas: Option<(ConversationId, domain::Canvas)>,
     /// Preview card events the source has seen (used by end-to-end scripts).
     preview_events: Vec<(client_plugin_view::ViewId, client_plugin_view::ViewEvent)>,
 }
@@ -166,6 +173,7 @@ impl ScenarioSession {
         state.caps.member_lookup = p.capabilities().member_lookup;
         state.caps.channel_admin = p.capabilities().channel_admin;
         state.caps.open_direct = p.capabilities().open_direct;
+        state.caps.remove_member = p.capabilities().remove_member;
         state.caps.custom_emoji = s.custom_emoji_capability;
         let boot = block_on(p.bootstrap()).expect("fake bootstrap");
         let fx = reduce(&mut state, Input::Bootstrapped(boot));
@@ -351,6 +359,7 @@ impl ScenarioSession {
                 thread_follow: s.followed.is_some(),
                 // Clip scenarios: the record button needs file uploads.
                 files: s.draft.as_ref().is_some_and(|d| d.clip.is_some()),
+                canvases: s.canvas.is_some(),
                 ..Capabilities::default()
             },
             drafts,
@@ -378,15 +387,36 @@ impl ScenarioSession {
                 .unwrap_or_default(),
             remote_search: s.search.as_ref().is_some_and(|x| x.remote),
             server_sorts: s.search.as_ref().is_some_and(|x| x.server_sorts),
+            recent_searches: s
+                .search
+                .as_ref()
+                .map(|x| x.recent.iter().map(|q| Arc::from(q.as_str())).collect())
+                .unwrap_or_default(),
             own_presence,
             can_start_live_call: s.start_live_call,
             in_call: s.call.is_some(),
             history_failed: s.history == LoadStage::Failed,
             replies_failed: s.replies == LoadStage::Failed,
             profile_failed: s.profile.as_ref().is_some_and(|p| p.failed),
+            can_edit: s.profile.as_ref().is_some_and(|p| p.edit),
+            field_defs: s.profile.as_ref().filter(|p| p.edit).map(|_| {
+                ["Team", "Office"]
+                    .map(|l| domain::ProfileFieldDef {
+                        id: Arc::from(format!("Xf_{}", l.to_lowercase())),
+                        label: Arc::from(l),
+                        // One definition carries a hint, so its helper line renders.
+                        hint: Arc::from(if l == "Office" {
+                            "Where you work from"
+                        } else {
+                            ""
+                        }),
+                    })
+                    .to_vec()
+            }),
             followed: s.followed,
             people: s.people.is_some(),
             previews,
+            canvas: s.open.clone().zip(s.canvas.clone()),
             preview_events: Vec::new(),
         }
     }
@@ -433,6 +463,24 @@ impl components::ChannelDetailsSource for ScenarioSession {
     /// has channel admin.
     fn details_can_list_members(&self) -> bool {
         self.details_can_admin()
+    }
+    /// As the app does: the provider can remove members, in a channel the
+    /// user is in, for someone else.
+    fn details_can_remove(&self, user: &UserId) -> bool {
+        self.state.caps.remove_member
+            && self.state.self_user.as_ref() != Some(user)
+            && self
+                .selected
+                .as_ref()
+                .and_then(|c| self.state.conversations.get(c))
+                .is_some_and(|c| {
+                    matches!(
+                        c.kind,
+                        domain::ConversationKind::Channel
+                            | domain::ConversationKind::PrivateChannel
+                    ) && c.is_member
+                        && !c.is_archived
+                })
     }
     /// As the app does: channel admin on a channel the user is in.
     fn details_can_admin(&self) -> bool {
@@ -493,6 +541,18 @@ impl components::ProfileSource for ScenarioSession {
     }
     fn can_set_presence(&self) -> bool {
         self.caps.presence
+    }
+    fn own_profile(&self) -> Option<&domain::Profile> {
+        self.state.profiles.get(self.state.self_user.as_ref()?)
+    }
+    fn can_edit_profile(&self) -> bool {
+        self.can_edit
+    }
+    fn can_set_photo(&self) -> bool {
+        self.can_edit
+    }
+    fn profile_field_defs(&self) -> Option<&[domain::ProfileFieldDef]> {
+        self.field_defs.as_deref()
     }
 }
 
@@ -930,6 +990,9 @@ impl components::SearchSource for ScenarioSession {
     fn provider_name(&self) -> &str {
         "Example"
     }
+    fn recent_searches(&self) -> &[Arc<str>] {
+        &self.recent_searches
+    }
     fn context(&self, id: &MessageId, cx: &App) -> Vec<components::PreviewLine> {
         let Some(msgs) = self
             .state
@@ -1100,4 +1163,29 @@ impl components::FilesSource for ScenarioSession {
     }
     fn view_file(&mut self, _gallery: components::media_viewer::Gallery, _cx: &mut App) {}
     fn download_file(&mut self, _file: &domain::FileRef, _cx: &mut App) {}
+}
+
+impl components::CanvasSource for ScenarioSession {
+    fn load_canvas(&mut self, id: domain::FileId, done: components::CanvasDone, cx: &mut App) {
+        let found = self
+            .canvas
+            .as_ref()
+            .map(|(_, c)| c)
+            .filter(|c| c.id == id)
+            .cloned();
+        cx.defer(move |cx| done(found.ok_or(components::CanvasError::Failed), cx));
+    }
+    fn load_conversation_canvas(
+        &mut self,
+        c: ConversationId,
+        done: components::CanvasIdDone,
+        cx: &mut App,
+    ) {
+        let id = self
+            .canvas
+            .as_ref()
+            .filter(|(conv, _)| *conv == c)
+            .map(|(_, canvas)| canvas.id.clone());
+        cx.defer(move |cx| done(id, cx));
+    }
 }

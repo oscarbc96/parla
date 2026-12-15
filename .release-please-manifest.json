@@ -1,10 +1,10 @@
 {
-  ".": "0.0.11",
+  ".": "0.0.13",
   "plugins/client/giphy": "0.0.9",
   "plugins/client/klipy": "0.1.2",
   "plugins/client/github": "0.0.9",
-  "apps/web": "0.0.18",
+  "apps/web": "0.0.21",
   "apps/server": "0.0.10",
-  "apps/ios": "0.0.16",
-  "apps/android": "0.0.17"
+  "apps/ios": "0.0.22",
+  "apps/android": "0.0.21"
 }

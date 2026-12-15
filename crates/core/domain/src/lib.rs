@@ -7,6 +7,7 @@ mod aggregate;
 mod call_keys;
 mod call_surface;
 mod calls;
+mod canvas;
 mod caps;
 mod channel_admin;
 pub mod clock;
@@ -77,6 +78,7 @@ pub use call_surface::{
     RelayTransport, RelayTransportKind, SurfaceCookie,
 };
 pub use calls::{CallOutput, Load, Loaded, ProviderCall};
+pub use canvas::Canvas;
 pub use caps::Capabilities;
 pub use channel_admin::{AdminCall, ChannelName, InviteReport, NameProblem};
 #[cfg(feature = "test-support")]
@@ -104,10 +106,11 @@ pub use model::{
     DIRECT_MESSAGES_SHOWN, DeliveryState, HistoryPage, Member, Message, PersistOp, ProviderError,
     ProviderEvent,
 };
-pub use outbox::{DraftKey, OutboxItem, OutboxState};
+pub use outbox::{DraftKey, OutboxItem, OutboxState, RemoteDraft};
 pub use outbox_logic::{MAX_IN_FLIGHT, OutboxOp, RESTART_REASON};
 pub use people::{
-    ConversationPrefs, DndStatus, NotifyExtras, NotifyLevel, PresenceSetting, Profile, Status,
+    ConversationPrefs, DndStatus, MAX_PROFILE_FIELD_DEFS, NotifyExtras, NotifyLevel,
+    PresenceSetting, Profile, ProfileEdit, ProfileField, ProfileFieldDef, ProfileWriteKind, Status,
 };
 #[cfg(feature = "test-support")]
 pub use profiles::PROFILE_CACHE;
@@ -133,7 +136,7 @@ pub use scheduling::{
 };
 pub use search::{AroundPage, FileHit, Has, HitSource, MessageHit, Page, SearchQuery, SearchSort};
 pub use search_query::{
-    ParsedQuery, fold_diacritics, local_supported, merge_hits, parse_query, resolve_query,
+    ParsedQuery, fold_diacritics, local_query, merge_hits, parse_query, resolve_query,
 };
 pub use secret::SecretText;
 pub use sections::{RemoteSection, RemoteSectionId, SectionChange};

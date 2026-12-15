@@ -1,5 +1,5 @@
-//! Channel admin: create, join, leave, archive, rename, topic, description and
-//! invite. Each is one provider call (`ProviderCall::Admin`); a success updates
+//! Channel admin: create, join, leave, archive, rename, topic, description,
+//! invite and remove a member. Each is one provider call (`ProviderCall::Admin`); a success updates
 //! the conversation list, a failure leaves it as it was (the host shows why).
 
 use std::sync::Arc;
@@ -25,6 +25,8 @@ pub enum AdminCall {
     Join(ConversationId),
     Leave(ConversationId),
     Archive(ConversationId),
+    /// Brings an archived channel back.
+    Unarchive(ConversationId),
     Rename {
         conversation: ConversationId,
         name: Arc<str>,
@@ -42,6 +44,11 @@ pub enum AdminCall {
         conversation: ConversationId,
         users: Vec<UserId>,
     },
+    /// Removes one person from a channel (needs `Capabilities::remove_member`).
+    Remove {
+        conversation: ConversationId,
+        user: UserId,
+    },
 }
 
 impl AdminCall {
@@ -49,11 +56,12 @@ impl AdminCall {
     pub fn conversation(&self) -> Option<&ConversationId> {
         match self {
             Self::Create { .. } => None,
-            Self::Join(c) | Self::Leave(c) | Self::Archive(c) => Some(c),
+            Self::Join(c) | Self::Leave(c) | Self::Archive(c) | Self::Unarchive(c) => Some(c),
             Self::Rename { conversation, .. }
             | Self::SetTopic { conversation, .. }
             | Self::SetPurpose { conversation, .. }
-            | Self::Invite { conversation, .. } => Some(conversation),
+            | Self::Invite { conversation, .. }
+            | Self::Remove { conversation, .. } => Some(conversation),
         }
     }
 }
@@ -88,7 +96,11 @@ pub struct InviteReport {
 
 /// `Input::Admin`: one provider call, when the provider has channel admin.
 pub(crate) fn request(state: &WorkspaceState, call: AdminCall, fx: &mut Vec<Effect>) {
-    if state.caps.channel_admin {
+    let allowed = match call {
+        AdminCall::Remove { .. } => state.caps.remove_member,
+        _ => state.caps.channel_admin,
+    };
+    if allowed {
         fx.push(Effect::Call(ProviderCall::Admin(call)));
     }
 }
@@ -159,6 +171,14 @@ pub(crate) fn call_finished(
             },
             fx,
         ),
+        (AdminCall::Unarchive(c), _) => apply_meta(
+            state,
+            ConversationMeta {
+                is_archived: Some(false),
+                ..ConversationMeta::new(c.clone())
+            },
+            fx,
+        ),
         (AdminCall::Rename { conversation, name }, _) => apply_meta(
             state,
             ConversationMeta {
@@ -212,6 +232,18 @@ pub(crate) fn call_finished(
                     },
                     fx,
                 );
+            }
+        }
+        // The list (when held) and the count follow the removal; without a
+        // held list the provider's own membership or count change updates
+        // it, so nothing is counted twice.
+        (AdminCall::Remove { conversation, user }, _) => {
+            let held = state
+                .conversations
+                .get(conversation)
+                .is_some_and(|c| c.member_ids.contains(user));
+            if held {
+                member_changed(state, conversation.clone(), user.clone(), false, fx);
             }
         }
         (AdminCall::Create { .. } | AdminCall::Invite { .. }, _) => {}

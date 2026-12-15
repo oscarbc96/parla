@@ -18,7 +18,18 @@ use settings::{SettingsStore, SidebarSettings, SidebarSort};
 use themes::ActiveTheme;
 use themes::parla_tokens;
 
-actions!(sidebar, [SelectNext, SelectPrev, Open, NextUnread]);
+actions!(
+    sidebar,
+    [
+        SelectNext,
+        SelectPrev,
+        Open,
+        NextUnread,
+        PrevUnread,
+        NextConversation,
+        PrevConversation
+    ]
+);
 
 /// Key context of the sidebar view.
 pub const KEY_CONTEXT: &str = "Sidebar";
@@ -875,6 +886,72 @@ pub fn next_unread(
         }
     };
     next.filter(|id| Some(*id) != selected).cloned()
+}
+
+/// The unread, non-muted conversation to open before `selected` (in row
+/// order, wrapping). `None` when nothing is unread or only `selected` is.
+pub fn prev_unread(
+    rows: &[SidebarRow],
+    selected: Option<&ConversationId>,
+) -> Option<ConversationId> {
+    let mut order: Vec<&ConversationId> = Vec::new();
+    for r in rows {
+        if let SidebarRow::Conversation {
+            id, unread, muted, ..
+        } = r
+            && *unread
+            && !*muted
+            && !order.contains(&id)
+        {
+            order.push(id);
+        }
+    }
+    let prev = match selected.and_then(|s| order.iter().position(|id| *id == s)) {
+        Some(i) => order.get((i + order.len() - 1) % order.len()).copied(),
+        None => {
+            // Not itself unread: the last unread row above it, else the last.
+            let at = selected.and_then(|s| {
+                rows.iter()
+                    .position(|r| matches!(r, SidebarRow::Conversation { id, .. } if id == s))
+            });
+            let before = at.and_then(|a| {
+                rows[..a].iter().rev().find_map(|r| match r {
+                    SidebarRow::Conversation {
+                        id, unread, muted, ..
+                    } if *unread && !*muted => Some(id),
+                    _ => None,
+                })
+            });
+            before.or_else(|| order.last().copied())
+        }
+    };
+    prev.filter(|id| Some(*id) != selected).cloned()
+}
+
+/// The conversation after (`forward`) or before `selected` in sidebar order,
+/// wrapping; muted ones count. Nothing selected: the first (or the last).
+/// `None` when there is no other conversation.
+pub fn adjacent_conversation(
+    rows: &[SidebarRow],
+    selected: Option<&ConversationId>,
+    forward: bool,
+) -> Option<ConversationId> {
+    let mut order: Vec<&ConversationId> = Vec::new();
+    for r in rows {
+        if let SidebarRow::Conversation { id, .. } = r
+            && !order.contains(&id)
+        {
+            order.push(id);
+        }
+    }
+    let n = order.len();
+    let next = match selected.and_then(|s| order.iter().position(|id| *id == s)) {
+        Some(i) if forward => order[(i + 1) % n],
+        Some(i) => order[(i + n - 1) % n],
+        None if forward => *order.first()?,
+        None => *order.last()?,
+    };
+    Some(next).filter(|id| Some(*id) != selected).cloned()
 }
 
 pub struct Sidebar<S: SidebarSource + 'static> {

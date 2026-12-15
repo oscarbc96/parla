@@ -4,10 +4,13 @@
 //! its own `[[test]]` entry in Cargo.toml).
 
 mod boot;
+mod canvas;
 mod channel_admin;
 mod client;
 mod collections;
+mod drafts;
 mod files;
+mod files_delete;
 mod huddles;
 mod later;
 mod limit;

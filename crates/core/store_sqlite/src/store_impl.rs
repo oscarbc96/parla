@@ -1131,6 +1131,38 @@ impl Store for SqliteStore {
         self.read(ws, |c, _| crate::notify_prefs::load_notify_prefs(c))
     }
 
+    fn drafts_synced_at(
+        &self,
+        ws: &WorkspaceKey,
+    ) -> BoxFuture<'_, Result<Option<i64>, StoreError>> {
+        self.read(ws, |c, _| {
+            use rusqlite::OptionalExtension;
+            c.query_row(
+                "SELECT synced_at FROM local_drafts_synced WHERE id = 0",
+                [],
+                |r| r.get::<_, i64>(0),
+            )
+            .optional()
+            .map_err(db)
+        })
+    }
+
+    fn drafts_synced_at_put(
+        &self,
+        ws: &WorkspaceKey,
+        secs: i64,
+    ) -> BoxFuture<'_, Result<(), StoreError>> {
+        self.write(ws, move |c, _| {
+            c.execute(
+                "INSERT INTO local_drafts_synced (id, synced_at) VALUES (0, ?1) \
+                 ON CONFLICT (id) DO UPDATE SET synced_at = excluded.synced_at",
+                [secs],
+            )
+            .map(|_| ())
+            .map_err(db)
+        })
+    }
+
     fn last_open(
         &self,
         ws: &WorkspaceKey,
@@ -1207,6 +1239,27 @@ impl Store for SqliteStore {
         self.write(ws, move |c, _| crate::emoji::emoji_used(c, &e, at_ms))
     }
 
+    fn recent_searches(
+        &self,
+        ws: &WorkspaceKey,
+        limit: usize,
+    ) -> BoxFuture<'_, Result<Vec<Arc<str>>, StoreError>> {
+        self.read(ws, move |c, _| crate::emoji::recent_searches(c, limit))
+    }
+
+    fn search_used(
+        &self,
+        ws: &WorkspaceKey,
+        query: Arc<str>,
+        at_ms: i64,
+    ) -> BoxFuture<'_, Result<(), StoreError>> {
+        self.write(ws, move |c, _| crate::emoji::search_used(c, &query, at_ms))
+    }
+
+    fn clear_recent_searches(&self, ws: &WorkspaceKey) -> BoxFuture<'_, Result<(), StoreError>> {
+        self.write(ws, |c, _| crate::emoji::clear_recent_searches(c))
+    }
+
     fn search_filtered(
         &self,
         ws: &WorkspaceKey,
@@ -1275,9 +1328,9 @@ impl Store for SqliteStore {
             c.execute_batch(
                 "DELETE FROM messages; DELETE FROM conversations; DELETE FROM members; \
                  DELETE FROM gaps; DELETE FROM outbox; DELETE FROM drafts; \
-                 DELETE FROM opened; DELETE FROM local_schedules; DELETE FROM recent_emoji; \
+                 DELETE FROM opened; DELETE FROM local_schedules; DELETE FROM recent_emoji; DELETE FROM recent_searches; \
                  DELETE FROM local_notify_prefs; DELETE FROM local_notify_extras; DELETE FROM local_starred; \
-                 DELETE FROM local_sidebar_collapsed; DELETE FROM local_last_open; \
+                 DELETE FROM local_sidebar_collapsed; DELETE FROM local_last_open; DELETE FROM local_drafts_synced; \
                  DELETE FROM local_reminders; \
                  DELETE FROM user_groups;",
             )

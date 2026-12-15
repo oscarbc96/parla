@@ -92,6 +92,46 @@ pub trait ProfileSource {
     fn clock(&self, _cx: &App) -> Clock {
         Clock::H24
     }
+    /// The signed-in user's own profile, once loaded.
+    fn own_profile(&self) -> Option<&Profile> {
+        None
+    }
+    /// The own profile (names, title, pronouns, custom fields) can be edited.
+    fn can_edit_profile(&self) -> bool {
+        false
+    }
+    /// The own photo can be set and removed.
+    fn can_set_photo(&self) -> bool {
+        false
+    }
+    /// A profile save is in flight.
+    fn profile_saving(&self) -> bool {
+        false
+    }
+    /// A photo write (set or remove) is in flight.
+    fn photo_busy(&self) -> bool {
+        false
+    }
+    /// The own-profile write that failed last.
+    fn profile_write_failed(&self) -> Option<domain::ProfileWriteKind> {
+        None
+    }
+    /// The workspace's editable custom fields; `None` until loaded.
+    fn profile_field_defs(&self) -> Option<&[domain::ProfileFieldDef]> {
+        None
+    }
+    /// Loading the custom field definitions failed (until asked again).
+    fn profile_field_defs_failed(&self) -> bool {
+        false
+    }
+    /// The editor opened: asks for the custom field definitions.
+    fn edit_profile(&mut self, _cx: &mut App) {}
+    /// Saves the changed parts of the own profile.
+    fn save_profile(&mut self, _e: domain::ProfileEdit, _cx: &mut App) {}
+    /// Sets the own photo from a local image file.
+    fn set_photo(&mut self, _path: std::path::PathBuf, _cx: &mut App) {}
+    /// Removes the own photo.
+    fn remove_photo(&mut self, _cx: &mut App) {}
 }
 
 /// The flipped setting: away becomes auto, anything else becomes away.
@@ -100,6 +140,16 @@ pub fn next_presence(current: Option<PresenceSetting>) -> PresenceSetting {
         Some(PresenceSetting::Away) => PresenceSetting::Auto,
         _ => PresenceSetting::Away,
     }
+}
+
+/// Whether `path` names an image the picker accepts for a photo.
+pub fn is_photo_file(path: &std::path::Path) -> bool {
+    path.extension().and_then(|e| e.to_str()).is_some_and(|e| {
+        matches!(
+            e.to_ascii_lowercase().as_str(),
+            "png" | "jpg" | "jpeg" | "gif"
+        )
+    })
 }
 
 /// Everything the panel shows, as text.
@@ -257,8 +307,8 @@ pub fn profile_model<S: ProfileSource + ?Sized>(
         fields: p
             .fields
             .iter()
-            .filter(|(_, v)| !v.is_empty())
-            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .filter(|f| !f.value.is_empty())
+            .map(|f| (f.label.to_string(), f.value.to_string()))
             .collect(),
         bot: p.is_bot,
         deleted: p.deleted,
@@ -274,6 +324,11 @@ pub enum ProfilePanelEvent {
     Close,
     /// The own status should be edited (the host opens the dialog).
     EditStatus,
+    /// The own profile should be edited (the host opens the editor).
+    EditProfile,
+    /// The own photo should be removed: the host asks first, then calls
+    /// `ProfileSource::remove_photo`.
+    ConfirmRemovePhoto,
     /// The picture should open in the media viewer window, at its full
     /// source size. The cover's view mode is unchanged.
     OpenPicture(domain::ImageRef),
@@ -359,15 +414,37 @@ impl PictureView {
     }
 }
 
+/// What a row of the picture menu does.
+#[derive(Clone, Copy)]
+enum MenuAction {
+    View(PictureView),
+    Open,
+    Upload,
+    Remove,
+}
+
+/// A picture menu row: id, icon, label, radio state, action.
+type MenuRow = (
+    &'static str,
+    Option<crate::icon::IconName>,
+    SharedString,
+    Option<bool>,
+    MenuAction,
+);
+
 pub struct ProfilePanel<S: ProfileSource + 'static> {
     session: Entity<S>,
     focus: FocusHandle,
     /// The picture view menu is open.
     picture_menu: bool,
-    /// One handle per menu row (the three views, then Open in a window); the
-    /// first takes the focus when the menu opens.
-    menu_focus: [FocusHandle; 4],
+    /// One handle per menu row (the three views, then Open in a window, Upload
+    /// photo and Remove photo); the first takes the focus when the menu opens.
+    menu_focus: [FocusHandle; 6],
     picture_menu_closed: crate::menu_toggle::JustClosed,
+    /// The photo write in flight is a removal (else an upload).
+    photo_removing: bool,
+    /// The last picked file was not a supported image (until the next pick).
+    photo_rejected: bool,
     _sub: Subscription,
     _view_sub: Subscription,
 }
@@ -390,6 +467,8 @@ impl<S: ProfileSource + 'static> ProfilePanel<S> {
             picture_menu: false,
             menu_focus: std::array::from_fn(|_| cx.focus_handle()),
             picture_menu_closed: Default::default(),
+            photo_removing: false,
+            photo_rejected: false,
             _sub: sub,
             _view_sub: view_sub,
         }
@@ -454,6 +533,78 @@ impl<S: ProfileSource + 'static> ProfilePanel<S> {
         let s = self.session.read(cx);
         if s.can_set_status() && s.shown_profile().is_some_and(|u| s.is_own(u)) {
             cx.emit(ProfilePanelEvent::EditStatus);
+        }
+    }
+
+    /// Asks the host to open the profile editor (own profile only).
+    pub fn edit_profile(&mut self, cx: &mut Context<Self>) {
+        let s = self.session.read(cx);
+        if s.can_edit_profile() && s.shown_profile().is_some_and(|u| s.is_own(u)) {
+            cx.emit(ProfilePanelEvent::EditProfile);
+        }
+    }
+
+    /// Whether the own photo can be changed from this panel now.
+    fn photo_enabled(&self, cx: &App) -> bool {
+        let s = self.session.read(cx);
+        s.can_set_photo() && s.shown_profile().is_some_and(|u| s.is_own(u)) && !s.photo_busy()
+    }
+
+    /// Opens the native file chooser (one image) and sets the photo from it.
+    pub fn upload_photo(&mut self, cx: &mut Context<Self>) {
+        if !self.photo_enabled(cx) {
+            return;
+        }
+        self.photo_rejected = false;
+        let rx = cx.prompt_for_paths(gpui::PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: None,
+        });
+        cx.spawn(async move |this, cx| {
+            if let Ok(Ok(Some(paths))) = rx.await
+                && let Some(path) = paths.into_iter().next()
+            {
+                this.update(cx, |p, cx| p.photo_picked(path, cx)).ok();
+            }
+        })
+        .detach();
+    }
+
+    /// Sends the chosen image file as the own photo (png, jpeg or gif only).
+    pub fn photo_picked(&mut self, path: std::path::PathBuf, cx: &mut Context<Self>) {
+        if !self.photo_enabled(cx) {
+            return;
+        }
+        if !is_photo_file(&path) {
+            self.photo_rejected = true;
+            cx.notify();
+            return;
+        }
+        self.photo_rejected = false;
+        self.photo_removing = false;
+        self.session.update(cx, |s, cx| s.set_photo(path, cx));
+        cx.notify();
+    }
+
+    /// The host's confirmation was answered yes: removes the own photo.
+    pub fn remove_photo_confirmed(&mut self, cx: &mut Context<Self>) {
+        if self.photo_enabled(cx) {
+            self.photo_removing = true;
+            self.session.update(cx, |s, cx| s.remove_photo(cx));
+        }
+    }
+
+    /// Asks the host to confirm, then remove, the own photo.
+    pub fn remove_photo(&mut self, cx: &mut Context<Self>) {
+        let s = self.session.read(cx);
+        let has_picture = s
+            .shown_profile()
+            .and_then(|u| s.profile(u))
+            .is_some_and(|p| p.image.is_some());
+        if self.photo_enabled(cx) && has_picture {
+            cx.emit(ProfilePanelEvent::ConfirmRemovePhoto);
         }
     }
 
@@ -589,27 +740,52 @@ impl<S: ProfileSource + 'static> ProfilePanel<S> {
                 Some(domain::ImageRef::Provider(_))
             )
         };
-        // (id, icon, label, checked state for a radio row)
-        let mut rows: Vec<(&'static str, Option<IconName>, SharedString, Option<bool>)> =
-            PictureView::ALL
-                .iter()
-                .map(|&m| {
-                    (
-                        m.id(),
-                        None,
-                        SharedString::from(m.label(l)),
-                        Some(m == mode),
-                    )
-                })
-                .collect();
+        // (id, icon, label, checked state for a radio row, what it does)
+        let mut rows: Vec<MenuRow> = PictureView::ALL
+            .iter()
+            .map(|&m| {
+                (
+                    m.id(),
+                    None,
+                    SharedString::from(m.label(l)),
+                    Some(m == mode),
+                    MenuAction::View(m),
+                )
+            })
+            .collect();
         if openable {
             rows.push((
                 "profile-picture-open",
                 Some(IconName::External),
                 SharedString::from(t!(l, "profile-picture-open").into_owned()),
                 None,
+                MenuAction::Open,
             ));
         }
+        let (own_photo, busy) = {
+            let s = self.session.read(cx);
+            (
+                s.can_set_photo() && s.shown_profile().is_some_and(|u| s.is_own(u)),
+                s.photo_busy(),
+            )
+        };
+        if own_photo {
+            rows.push((
+                "profile-photo-upload",
+                Some(IconName::Image),
+                SharedString::from(t!(l, "profile-photo-upload").into_owned()),
+                None,
+                MenuAction::Upload,
+            ));
+            rows.push((
+                "profile-photo-remove",
+                Some(IconName::Trash),
+                SharedString::from(t!(l, "profile-photo-remove").into_owned()),
+                None,
+                MenuAction::Remove,
+            ));
+        }
+        let danger = themes::parla_tokens(&cx.theme().clone()).danger_text;
         let handles: Vec<FocusHandle> = self.menu_focus[..rows.len()].to_vec();
         let mut list = div()
             .id("profile-picture-menu")
@@ -661,12 +837,19 @@ impl<S: ProfileSource + 'static> ProfilePanel<S> {
                     cx.stop_propagation();
                 }
             }));
-        for (i, (id, icon, label, checked)) in rows.into_iter().enumerate() {
+        for (i, (id, icon, label, checked, action)) in rows.into_iter().enumerate() {
+            let blocked = busy && matches!(action, MenuAction::Upload | MenuAction::Remove);
+            let remove = matches!(action, MenuAction::Remove);
+            let label = if blocked {
+                crate::a11y::disabled_label(label, true, l)
+            } else {
+                label
+            };
             let el = div()
                 .id(id)
                 .debug_selector(move || id.to_string())
                 .track_focus(&handles[i])
-                .tab_stop(true)
+                .tab_stop(!blocked)
                 .focus_visible(crate::controls::focus_style(&colors))
                 .flex()
                 .items_center()
@@ -675,9 +858,10 @@ impl<S: ProfileSource + 'static> ProfilePanel<S> {
                 .px(themes::metrics::SPACE_4)
                 .rounded(themes::metrics::RADIUS_SM)
                 .text_size(themes::metrics::FONT_SIZE_SM)
-                .text_color(colors.text)
+                .text_color(if remove { danger } else { colors.text })
                 .cursor_pointer()
                 .hover(|h| h.bg(colors.element_hover))
+                .when(blocked, |d| d.opacity(0.5).cursor_default())
                 .role(if checked.is_some() {
                     gpui::Role::MenuItemRadio
                 } else {
@@ -708,16 +892,24 @@ impl<S: ProfileSource + 'static> ProfilePanel<S> {
                         .children(icon.map(|i| {
                             Icon::new(i)
                                 .size(themes::metrics::ICON_SIZE_MD)
-                                .color(colors.text)
+                                .color(if remove { danger } else { colors.text })
                         })),
                 )
                 .child(div().min_w_0().truncate().child(label));
             list = list.child(crate::controls::on_activate(
                 el,
                 cx,
-                move |this, window, cx| match PictureView::ALL.get(i) {
-                    Some(&m) => this.pick_picture_view(m, window, cx),
-                    None => this.open_picture(window, cx),
+                move |this, window, cx| match action {
+                    MenuAction::View(m) => this.pick_picture_view(m, window, cx),
+                    MenuAction::Open => this.open_picture(window, cx),
+                    MenuAction::Upload => {
+                        this.close_picture_menu(window, cx);
+                        this.upload_photo(cx);
+                    }
+                    MenuAction::Remove => {
+                        this.close_picture_menu(window, cx);
+                        this.remove_photo(cx);
+                    }
                 },
             ));
         }
@@ -822,6 +1014,7 @@ fn cover(
     image: Option<&domain::ImageRef>,
     fit: PictureView,
     controls: Option<gpui::AnyElement>,
+    upload: Option<gpui::AnyElement>,
     theme: &themes::Theme,
 ) -> gpui::Stateful<gpui::Div> {
     div()
@@ -844,6 +1037,17 @@ fn cover(
             fit,
             controls,
         })
+        // "Upload photo" over the initials of an own cover without a picture.
+        .children(upload.map(|u| {
+            div()
+                .absolute()
+                .left_0()
+                .right_0()
+                .bottom(themes::metrics::SPACE_6)
+                .flex()
+                .justify_center()
+                .child(u)
+        }))
         .child(signature(theme).absolute().left_0().right_0().bottom_0())
 }
 
@@ -973,6 +1177,15 @@ impl<S: ProfileSource + 'static> Render for ProfilePanel<S> {
         let fit = PictureView::current(cx);
         let can_status = self.session.read(cx).can_set_status();
         let can_presence = self.session.read(cx).can_set_presence();
+        let (can_edit, can_photo, photo_busy, failed) = {
+            let s = self.session.read(cx);
+            (
+                s.can_edit_profile(),
+                s.can_set_photo(),
+                s.photo_busy(),
+                s.profile_write_failed(),
+            )
+        };
         let mut body = div()
             .id("profile-body")
             .flex()
@@ -1114,6 +1327,21 @@ impl<S: ProfileSource + 'static> Render for ProfilePanel<S> {
                             .child(t!(l, "profile-deactivated").into_owned()),
                     );
                 }
+                let upload = (m.own && image.is_none() && can_photo).then(|| {
+                    crate::controls::on_activate(
+                        crate::controls::button(
+                            "profile-photo-upload",
+                            t!(l, "profile-photo-upload").into_owned(),
+                            ButtonKind::Secondary,
+                            !photo_busy,
+                            &colors,
+                        )
+                        .debug_selector(|| "profile-photo-upload".to_string()),
+                        cx,
+                        |this, _, cx| this.upload_photo(cx),
+                    )
+                    .into_any_element()
+                });
                 let head = div()
                     .flex()
                     .flex_col()
@@ -1127,6 +1355,7 @@ impl<S: ProfileSource + 'static> Render for ProfilePanel<S> {
                         image
                             .is_some()
                             .then(|| self.picture_controls(fit, &theme, &l, cx)),
+                        upload,
                         &theme,
                     ))
                     .child(names);
@@ -1270,6 +1499,17 @@ impl<S: ProfileSource + 'static> Render for ProfilePanel<S> {
                         |this, _, cx| this.edit_status(cx),
                     ));
                 }
+                if m.own && can_edit {
+                    actions = actions.child(crate::controls::on_activate(
+                        button(
+                            "profile-edit-profile",
+                            t!(l, "profile-edit-profile").into_owned(),
+                            ButtonKind::Secondary,
+                        ),
+                        cx,
+                        |this, _, cx| this.edit_profile(cx),
+                    ));
+                }
                 if m.own && can_presence {
                     let away = self.session.read(cx).own_presence() == Some(PresenceSetting::Away);
                     let label = if away {
@@ -1284,7 +1524,59 @@ impl<S: ProfileSource + 'static> Render for ProfilePanel<S> {
                         |this, _, cx| this.toggle_presence(cx),
                     ));
                 }
-                body = body.child(actions);
+                body = body.child(actions.flex_wrap());
+                // Why a write is pending or failed; text only, no timers.
+                let note = if !m.own {
+                    None
+                } else if photo_busy {
+                    Some(if self.photo_removing {
+                        (
+                            "profile-photo-removing",
+                            t!(l, "profile-photo-removing").into_owned(),
+                            colors.text_muted,
+                        )
+                    } else {
+                        (
+                            "profile-photo-uploading",
+                            t!(l, "profile-photo-uploading").into_owned(),
+                            colors.text_muted,
+                        )
+                    })
+                } else if self.photo_rejected {
+                    Some((
+                        "profile-photo-unsupported",
+                        t!(l, "profile-photo-unsupported").into_owned(),
+                        tokens.danger_text,
+                    ))
+                } else {
+                    use domain::ProfileWriteKind as K;
+                    match failed {
+                        Some(K::Photo | K::RemovePhoto) => Some((
+                            "profile-photo-failed",
+                            t!(l, "profile-photo-failed").into_owned(),
+                            tokens.danger_text,
+                        )),
+                        Some(K::Save) => Some((
+                            "profile-save-failed",
+                            t!(l, "profile-save-failed").into_owned(),
+                            tokens.danger_text,
+                        )),
+                        None => None,
+                    }
+                };
+                if let Some((id, text, color)) = note {
+                    body = body.child(
+                        div()
+                            .id(id)
+                            .debug_selector(move || id.to_string())
+                            .role(gpui::Role::Status)
+                            .px(themes::metrics::SPACE_8)
+                            .pb(themes::metrics::SPACE_4)
+                            .text_size(themes::metrics::FONT_SIZE_SM)
+                            .text_color(color)
+                            .child(text),
+                    );
+                }
                 let border = tokens.border_subtle;
                 let n = rows.len();
                 for (ix, r) in rows.into_iter().enumerate() {

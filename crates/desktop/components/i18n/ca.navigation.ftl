@@ -29,6 +29,7 @@ switcher-file-video = Vídeo
 switcher-file-audio = Àudio
 switcher-file-pdf = PDF
 switcher-file-snippet = Fragment
+switcher-file-canvas = Canvas
 switcher-file-other = Fitxer
 
 ## Command palette
@@ -106,6 +107,10 @@ scheduled-edit-hint = Programat al servidor · els canvis se sincronitzen
 sidebar-scheduled = Programats
 
 timeline-jump-to-latest = Veient missatges antics. Vés a l'últim
+timeline-jump-date = Vés a una data
+timeline-jump-yesterday = Ahir
+timeline-jump-last-week = La setmana passada
+timeline-jump-last-month = El mes passat
 
 search-scope-messages = Missatges
 search-scope-files = Fitxers
@@ -127,10 +132,14 @@ search-more-error = No s'han pogut carregar més resultats. Es mostren els ja ca
 search-more = Mostra més resultats
 search-more-loading = Carregant més resultats…
 search-clear = Esborra la cerca
+search-recent = Cerques recents
+search-recent-clear = Esborra
+search-recent-row = Torna a cercar: { $query }
 search-copy-link = Copia l'enllaç
 search-filter-in = Filtra per conversa
 search-filter-from = Filtra per autor
-search-filter-before = Filtra per data
+search-filter-before = Filtra per data de fi
+search-filter-after = Filtra per data d'inici
 search-filter-has = Filtra per contingut
 search-filter-remove = Treu el filtre: { $filter }
 search-results-sources =

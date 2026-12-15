@@ -81,8 +81,16 @@ async fn profile_maps_fields_and_tz() {
     assert_eq!(
         p.fields,
         vec![
-            ("Location".to_string(), "Remote".to_string()),
-            ("Team".to_string(), "Zed".to_string())
+            (
+                "Xf0000001".to_string(),
+                "Location".to_string(),
+                "Remote".to_string()
+            ),
+            (
+                "Xf0000003".to_string(),
+                "Team".to_string(),
+                "Zed".to_string()
+            )
         ]
     );
 }
@@ -593,4 +601,185 @@ async fn pref_change_value_parses_like_the_response() {
         .await
         .unwrap();
     assert_eq!(p.channels[0].desktop.as_deref(), Some("everything"));
+}
+
+// Edit own profile and photo: fixtures `profile/0003`, `0007`..`0010` (captured 2026-12-14).
+
+fn profile_fixture(name: &str) -> serde_json::Value {
+    serde_json::from_str(&fixture(&format!("profile/{name}"))).unwrap()
+}
+
+fn response_of(name: &str) -> String {
+    profile_fixture(name)["response"]["body"]["json"].to_string()
+}
+
+fn req_of(server_requests: Vec<Request>, m: &str) -> Request {
+    server_requests
+        .into_iter()
+        .find(|r| r.url.path() == format!("/api/{m}"))
+        .unwrap()
+}
+
+#[tokio::test]
+async fn profile_set_sends_only_the_present_keys() {
+    let server = MockServer::start().await;
+    mount(
+        &server,
+        "users.profile.set",
+        response_of("0007-users.profile.set.json"),
+    )
+    .await;
+    let edit = slack_api::ProfileEditRaw {
+        display_name: Some("Name 6".into()),
+        title: Some("lorem ipsum".into()),
+        fields: vec![("Xf0CJX2MS9SQ".into(), "Recon tester".into())],
+        ..Default::default()
+    };
+    client(&server).profile_set(&edit).await.unwrap();
+    let req = req_of(
+        server.received_requests().await.unwrap(),
+        "users.profile.set",
+    );
+    let sent: serde_json::Value = serde_json::from_str(&field(&req, "profile").unwrap()).unwrap();
+    assert_eq!(
+        sent,
+        serde_json::json!({
+            "display_name": "Name 6",
+            "title": "lorem ipsum",
+            "fields": {"Xf0CJX2MS9SQ": {"value": "Recon tester", "alt": ""}}
+        })
+    );
+}
+
+#[tokio::test]
+async fn profile_set_leaves_out_empty_fields_and_unset_keys() {
+    let server = MockServer::start().await;
+    mount(
+        &server,
+        "users.profile.set",
+        response_of("0007-users.profile.set.json"),
+    )
+    .await;
+    let edit = slack_api::ProfileEditRaw {
+        pronouns: Some(String::new()),
+        ..Default::default()
+    };
+    client(&server).profile_set(&edit).await.unwrap();
+    let req = req_of(
+        server.received_requests().await.unwrap(),
+        "users.profile.set",
+    );
+    let sent: serde_json::Value = serde_json::from_str(&field(&req, "profile").unwrap()).unwrap();
+    assert_eq!(sent, serde_json::json!({"pronouns": ""}));
+}
+
+#[tokio::test]
+async fn team_profile_fields_keeps_editable_text_fields_in_order() {
+    let server = MockServer::start().await;
+    mount(
+        &server,
+        "team.profile.get",
+        response_of("0003-team.profile.get.json"),
+    )
+    .await;
+    let defs = client(&server).team_profile_fields().await.unwrap();
+    // date, hidden, protected, scim-managed and file fields are dropped.
+    let ids: Vec<_> = defs.iter().map(|d| d.id.as_str()).collect();
+    assert_eq!(ids, ["Xf0CJRMDKADC"]);
+}
+
+#[tokio::test]
+async fn team_profile_fields_sorts_by_ordering_and_caps() {
+    let server = MockServer::start().await;
+    let mut fields = vec![];
+    for i in (0..70).rev() {
+        fields.push(serde_json::json!({
+            "id": format!("X{i}"), "label": format!("L{i}"), "hint": "h", "type": "text",
+            "is_hidden": false, "ordering": i,
+            "options": {"is_protected": false, "is_scim": false},
+            "permissions": {"ui": true}
+        }));
+    }
+    mount(
+        &server,
+        "team.profile.get",
+        serde_json::json!({"ok": true, "profile": {"fields": fields}}).to_string(),
+    )
+    .await;
+    let defs = client(&server).team_profile_fields().await.unwrap();
+    assert_eq!(defs.len(), 50);
+    assert_eq!(defs[0].id, "X0");
+    assert_eq!(defs[49].id, "X49");
+    assert_eq!(defs[0].hint, "h");
+}
+
+#[tokio::test]
+async fn prepare_photo_uploads_the_image_part() {
+    let server = MockServer::start().await;
+    mount(
+        &server,
+        "users.preparePhoto",
+        response_of("0008-users.preparePhoto.json"),
+    )
+    .await;
+    let id = client(&server)
+        .prepare_photo(b"\x89PNGdata".to_vec(), "me.png", "image/png")
+        .await
+        .unwrap();
+    assert_eq!(id, "12886945389943");
+    let req = req_of(
+        server.received_requests().await.unwrap(),
+        "users.preparePhoto",
+    );
+    let body = String::from_utf8_lossy(&req.body).to_string();
+    assert!(
+        body.contains("name=\"image\"; filename=\"me.png\""),
+        "{body}"
+    );
+    assert!(body.contains("content-type: image/png") || body.contains("Content-Type: image/png"));
+    assert!(has(&req, "token", "xoxc-1-2-3-abcdef"));
+}
+
+#[tokio::test]
+async fn set_photo_sends_the_id_and_square_crop() {
+    let server = MockServer::start().await;
+    mount(
+        &server,
+        "users.setPhoto",
+        response_of("0009-users.setPhoto.json"),
+    )
+    .await;
+    client(&server)
+        .set_photo("12886945389943", 0, 0, 512)
+        .await
+        .unwrap();
+    let req = req_of(server.received_requests().await.unwrap(), "users.setPhoto");
+    assert!(has(&req, "id", "12886945389943"));
+    assert!(has(&req, "crop_x", "0"));
+    assert!(has(&req, "crop_y", "0"));
+    assert!(has(&req, "crop_w", "512"));
+}
+
+#[tokio::test]
+async fn delete_photo_sends_no_params_and_maps_errors() {
+    let server = MockServer::start().await;
+    mount(
+        &server,
+        "users.deletePhoto",
+        response_of("0010-users.deletePhoto.json"),
+    )
+    .await;
+    client(&server).delete_photo().await.unwrap();
+    let server = MockServer::start().await;
+    mount(
+        &server,
+        "users.deletePhoto",
+        r#"{"ok":false,"error":"not_allowed"}"#.to_string(),
+    )
+    .await;
+    let e = client(&server).delete_photo().await.unwrap_err();
+    assert!(
+        matches!(e, ApiError::Slack { ref error, .. } if error == "not_allowed"),
+        "{e:?}"
+    );
 }

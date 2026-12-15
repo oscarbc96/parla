@@ -8,6 +8,7 @@ mod catalog;
 mod channel_admin;
 mod codec;
 mod collections;
+mod drafts;
 mod factory_m3;
 mod files;
 mod huddles;

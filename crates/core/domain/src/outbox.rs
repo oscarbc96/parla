@@ -26,3 +26,13 @@ pub struct DraftKey {
     pub conversation: ConversationId,
     pub thread: Option<MessageTs>,
 }
+
+/// A draft the provider holds for the user (`ChatProvider::drafts`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RemoteDraft {
+    pub key: DraftKey,
+    /// The provider's wire text: the form `ChatProvider::send_message` takes.
+    pub text: Arc<str>,
+    /// Unix seconds of the server's last edit.
+    pub updated: i64,
+}

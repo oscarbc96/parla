@@ -10,7 +10,7 @@ pub mod user;
 
 pub use auth::AuthTest;
 pub use boot::{Boot, BootSelf, BootTeam, ChannelCount, Counts, ThreadCounts};
-pub use conversation::Conversation;
+pub use conversation::{Conversation, Properties, Tab, TabData};
 pub use file::{File, Thumb};
 pub use message::{BotProfile, Edited, HistoryPage, Message};
 pub use reaction::ReactionRaw;

@@ -457,6 +457,7 @@ pub(crate) fn map_profile(p: ProfileRaw) -> domain::Profile {
     domain::Profile {
         user: user_id(&p.id),
         display_name: Arc::from(display),
+        own_display_name: Arc::from(p.display_name.as_str()),
         real_name: Arc::from(p.real_name.as_str()),
         title: opt(&p.title),
         pronouns: opt(&p.pronouns),
@@ -467,7 +468,11 @@ pub(crate) fn map_profile(p: ProfileRaw) -> domain::Profile {
         fields: p
             .fields
             .iter()
-            .map(|(l, v)| (Arc::from(l.as_str()), Arc::from(v.as_str())))
+            .map(|(id, l, v)| domain::ProfileField {
+                id: Arc::from(id.as_str()),
+                label: Arc::from(l.as_str()),
+                value: Arc::from(v.as_str()),
+            })
             .collect(),
         image: avatar_ref([p.image.as_deref()]),
         is_bot: p.is_bot,
@@ -687,6 +692,11 @@ pub fn map_events_as(e: SlackEvent, me: Option<&str>) -> Vec<ProviderEvent> {
         | SlackEvent::SectionDeleted { .. }
         | SlackEvent::SectionChannelsAdded { .. }
         | SlackEvent::SectionChannelsRemoved { .. } => vec![],
+        // Draft frames need the id map the provider holds: the pump maps them
+        // (`Shared::draft_event`).
+        SlackEvent::DraftUpserted { .. }
+        | SlackEvent::DraftDeleted { .. }
+        | SlackEvent::DraftSent { .. } => vec![],
         SlackEvent::ThreadInboxChanged => vec![ProviderEvent::ThreadInboxChanged],
         SlackEvent::ThreadState(t) => vec![
             ProviderEvent::ThreadMentionCounts(thread_mentions_by(&t)),

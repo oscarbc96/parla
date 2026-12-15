@@ -32,6 +32,14 @@ pub enum Write {
         body: Option<ComposedText>,
         edited: i64,
     },
+    /// A search the user opened a hit with, at Unix milliseconds.
+    SearchUsed {
+        ws: WorkspaceKey,
+        query: Arc<str>,
+        at_ms: i64,
+    },
+    /// Forgets the recent searches of the workspace.
+    ClearSearches(WorkspaceKey),
     /// Removes everything the store holds for the workspace (sign-out).
     Wipe(WorkspaceKey),
     /// Answers once every write before it has settled.
@@ -163,6 +171,24 @@ fn start(st: &dyn Store, w: Write) -> BoxFuture<'_, ()> {
             async move {
                 if r.await.is_err() {
                     log::warn!("draft save failed");
+                }
+            }
+            .boxed()
+        }
+        Write::SearchUsed { ws, query, at_ms } => {
+            let r = st.search_used(&ws, query, at_ms);
+            async move {
+                if r.await.is_err() {
+                    log::warn!("recent search save failed");
+                }
+            }
+            .boxed()
+        }
+        Write::ClearSearches(ws) => {
+            let r = st.clear_recent_searches(&ws);
+            async move {
+                if r.await.is_err() {
+                    log::warn!("recent searches clear failed");
                 }
             }
             .boxed()
