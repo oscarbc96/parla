@@ -961,6 +961,7 @@ impl CallBar {
             .role(gpui::Role::Group)
             .aria_label(t!(l, "call-bar-react").into_owned())
             .flex()
+            .flex_none()
             .flex_row()
             .gap(metrics::SPACE_2)
             .mb(metrics::SPACE_2)
@@ -1007,17 +1008,10 @@ impl CallBar {
             }));
         }
         // Above the React button (the call window's row sits at the window's
-        // foot), centred on it, painted above the views around the bar.
-        gpui::deferred(
-            div()
-                .absolute()
-                .bottom_full()
-                .left_0()
-                .right_0()
-                .flex()
-                .justify_center()
-                .child(list),
-        )
+        // foot), right-aligned with it, painted above the views around the
+        // bar. The anchor sizes to the row: a narrower one would shrink it
+        // and leave the reactions outside its press-outside bounds.
+        gpui::deferred(div().absolute().bottom_full().right_0().child(list))
     }
 }
 
@@ -1482,8 +1476,9 @@ impl Render for CallBar {
                     Some(self.react_open),
                     Look::Neutral,
                 )
-                .on_mouse_down(
-                    gpui::MouseButton::Left,
+                // Capture phase: the popover's press-outside close also runs
+                // in capture, after this one (the popover paints later).
+                .capture_any_mouse_down(
                     cx.listener(|this, _, _, _| this.react_open_at_down = this.react_open),
                 )
                 .on_click(cx.listener(|this, _, _, cx| {

@@ -1188,6 +1188,10 @@ fn react_opens_a_popover_of_six_and_a_pick_sends_and_closes(cx: &mut TestAppCont
         assert!(vcx.debug_bounds(id).is_some(), "{id}");
     }
     assert!(vcx.debug_bounds("call-bar-reaction-6").is_none());
+    // The row keeps its width: every reaction is inside the popover.
+    let last = vcx.debug_bounds("call-bar-reaction-5").unwrap();
+    let first = vcx.debug_bounds("call-bar-reaction-0").unwrap();
+    assert!(menu.left() <= first.left() && last.right() <= menu.right());
 
     click_on(vcx, "call-bar-reaction-4");
     vcx.run_until_parked();

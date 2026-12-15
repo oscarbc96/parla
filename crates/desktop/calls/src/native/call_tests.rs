@@ -2308,8 +2308,12 @@ async fn the_hand_and_reactions_are_sent_as_data_messages() {
     wait_for(|| sent_gestures(&live.server) == ["hello", "hand:up"]).await;
     live.call.send_reaction("heart");
     live.call.set_hand(false);
-    wait_for(|| sent_gestures(&live.server) == ["hello", "hand:up", "react:heart", "hand:down"])
-        .await;
+    // One engine pass sends the hand before the queued reactions, so the
+    // last two may come in either order.
+    wait_for(|| sent_gestures(&live.server).len() == 4).await;
+    let mut sent = sent_gestures(&live.server);
+    sent[2..].sort();
+    assert_eq!(sent, ["hello", "hand:up", "hand:down", "react:heart"]);
     live.call.leave();
 }
 
