@@ -205,6 +205,16 @@ pub fn pending_people(
     ringing.chain(declined).collect()
 }
 
+/// The room the call window's pending row takes above the controls: the
+/// video stage shrinks by it so no tile hides behind the row.
+pub fn call_pending_room(has_pending: bool) -> gpui::Pixels {
+    if has_pending {
+        metrics::LAYOUT_CALL_PENDING_HEIGHT
+    } else {
+        gpui::px(0.0)
+    }
+}
+
 /// "Ringing" or "Declined": the word that says where a pending person stands.
 fn pending_status(p: &CallPending, cx: &App) -> String {
     let l = i18n::Translate::localizer(cx);
@@ -1546,21 +1556,20 @@ impl Render for CallBar {
                     }))
             });
             // Who the call rang and has not answered: one row over the controls,
-            // each with its word. Capped, it scrolls; a long name truncates.
+            // each with its word. One fixed line (the stage reserves it with
+            // `call_pending_room`); more people scroll sideways.
             let pending = (!self.pending.is_empty()).then(|| {
                 div()
                     .id("call-bar-pending")
                     .debug_selector(|| "call-bar-pending".to_string())
                     .role(gpui::Role::List)
                     .flex()
-                    .flex_wrap()
+                    .flex_none()
                     .items_center()
-                    .gap_x(metrics::SPACE_5)
-                    .gap_y(metrics::SPACE_2)
+                    .gap(metrics::SPACE_5)
                     .px(metrics::SPACE_5)
-                    .py(metrics::SPACE_3)
-                    .max_h(metrics::LAYOUT_CALL_BAR_HEIGHT)
-                    .overflow_y_scroll()
+                    .h(metrics::LAYOUT_CALL_PENDING_HEIGHT)
+                    .overflow_x_scroll()
                     .text_size(metrics::FONT_SIZE_XS)
                     .text_color(tokens.sidebar_muted)
                     .bg(tokens.sidebar_background)
@@ -1570,13 +1579,12 @@ impl Render for CallBar {
                             .role(gpui::Role::ListItem)
                             .aria_label(p.label.clone())
                             .flex()
-                            .min_w_0()
+                            .flex_none()
                             .items_center()
                             .gap(metrics::SPACE_2)
                             .child(
                                 div()
-                                    .min_w_0()
-                                    .truncate()
+                                    .flex_none()
                                     .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
                                     .text_color(tokens.sidebar_text_strong)
                                     .child(p.name.clone()),

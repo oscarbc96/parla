@@ -278,6 +278,7 @@ fn layout_matches_tokens() {
             ("call-window-min-width", LAYOUT_CALL_WINDOW_MIN_WIDTH),
             ("call-window-min-height", LAYOUT_CALL_WINDOW_MIN_HEIGHT),
             ("call-bar-height", LAYOUT_CALL_BAR_HEIGHT),
+            ("call-pending-height", LAYOUT_CALL_PENDING_HEIGHT),
             ("call-button", LAYOUT_CALL_BUTTON),
             ("call-tile", LAYOUT_CALL_TILE),
             ("call-control", LAYOUT_CALL_CONTROL),

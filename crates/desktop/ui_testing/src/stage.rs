@@ -933,7 +933,11 @@ impl Stage {
         let call_title = s.call.as_ref().map(|m| m.title.clone());
         let video = s.video.clone().map(|mut m| {
             m.fill = call_window;
-            StageVideo::new(m, cx)
+            StageVideo::new(
+                m,
+                components::call_pending_room(!s.call_pending.is_empty()),
+                cx,
+            )
         });
         let live_call = (!s.live_calls.is_empty() || s.start_live_call).then(|| {
             let ss = session.clone();
@@ -2174,10 +2178,12 @@ fn admin_dialog(a: crate::scenario::AdminStage, cx: &mut App) -> (gpui::AnyView,
 pub(crate) struct StageVideo {
     content: components::VideoStageContent,
     images: std::collections::HashMap<gpui::SharedString, std::sync::Arc<gpui::RenderImage>>,
+    /// Room under the stage besides the call bar (the pending row).
+    bottom_room: gpui::Pixels,
 }
 
 impl StageVideo {
-    fn new(model: components::VideoStageModel, cx: &App) -> Self {
+    fn new(model: components::VideoStageModel, bottom_room: gpui::Pixels, cx: &App) -> Self {
         let mut images = std::collections::HashMap::new();
         let tiles = model.cameras.iter().chain(model.screen.iter());
         for (i, t) in tiles.enumerate() {
@@ -2201,6 +2207,7 @@ impl StageVideo {
         Self {
             content: model.content(cx),
             images,
+            bottom_room,
         }
     }
 
@@ -2220,7 +2227,8 @@ impl StageVideo {
                 viewport.width,
                 viewport.height
                     - themes::metrics::LAYOUT_MAC_TOP_INSET
-                    - themes::metrics::LAYOUT_CALL_BAR_HEIGHT,
+                    - themes::metrics::LAYOUT_CALL_BAR_HEIGHT
+                    - self.bottom_room,
             )
         } else {
             window.viewport_size()

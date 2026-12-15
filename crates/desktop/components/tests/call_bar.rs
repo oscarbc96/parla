@@ -1187,6 +1187,38 @@ fn the_window_row_says_who_is_ringing_and_who_declined(cx: &mut TestAppContext) 
 }
 
 #[gpui::test]
+fn the_pending_row_takes_its_own_fixed_height_above_the_controls(cx: &mut TestAppContext) {
+    use components::CallPending;
+    let token = themes::metrics::LAYOUT_CALL_PENDING_HEIGHT;
+    assert_eq!(components::call_pending_room(false), gpui::px(0.0));
+    assert_eq!(components::call_pending_room(true), token);
+    let mut m = model();
+    m.in_window = true;
+    let (b, vcx) = bar(cx, m);
+    // Many people: the row stays one line, the stage never has to guess.
+    let pending: Vec<CallPending> = (0..12)
+        .map(|i| CallPending {
+            name: format!("Person Number {i}").into(),
+            declined: i % 2 == 0,
+        })
+        .collect();
+    b.update(vcx, |b, cx| b.set_pending(pending, cx));
+    vcx.run_until_parked();
+    let row = vcx.debug_bounds("call-bar-pending").expect("the row");
+    assert_eq!(row.size.height, token);
+    let controls = vcx.debug_bounds("call-bar").expect("the controls");
+    assert_eq!(
+        controls.size.height,
+        themes::metrics::LAYOUT_CALL_BAR_HEIGHT
+    );
+    assert_eq!(
+        row.bottom(),
+        controls.top(),
+        "the row sits over the controls"
+    );
+}
+
+#[gpui::test]
 fn pending_people_lists_ringing_then_declined_and_skips_who_joined(cx: &mut TestAppContext) {
     let _ = cx;
     let call = LiveCall {

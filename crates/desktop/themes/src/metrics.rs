@@ -460,6 +460,9 @@ pub const LAYOUT_CALL_WINDOW_MIN_HEIGHT: Pixels = px(320.0);
 /// Token `layout.call-bar-height`.
 pub const LAYOUT_CALL_BAR_HEIGHT: Pixels = px(68.0);
 
+/// Token `layout.call-pending-height`.
+pub const LAYOUT_CALL_PENDING_HEIGHT: Pixels = px(32.0);
+
 /// Token `layout.call-button`.
 pub const LAYOUT_CALL_BUTTON: Pixels = px(34.0);
 

@@ -428,10 +428,12 @@ impl CallWindow {
         // Add people and who is ringing or declined. A picker open for a call
         // that can no longer ring, is gone or is another call closes.
         let (can_invite, pending) = invites.unwrap_or_default();
+        let room = components::call_pending_room(!pending.is_empty());
         self.bar.update(cx, |b, cx| {
             b.set_invite(can_invite, cx);
             b.set_pending(pending, cx);
         });
+        self.video.update(cx, |v, cx| v.set_bottom_room(room, cx));
         if (!can_invite || picker_stale) && self.invite.is_some() {
             self.invite = None;
             changed = true;
