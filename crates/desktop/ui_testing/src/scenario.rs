@@ -225,6 +225,9 @@ pub struct Aggregate {
     pub previews: Vec<(domain::ConversationId, Vec<components::PreviewLine>)>,
     /// Saved items of every workspace, for the Later aside (wide stage).
     pub later: Vec<components::LaterItem>,
+    /// Activity feed items of every workspace (the All tab is shown when
+    /// there are any).
+    pub activity: Vec<components::ActivityRow>,
 }
 
 /// State of an upload chip.
@@ -6272,7 +6275,90 @@ fn aggregate(name: &'static str, kind: components::AggregateKind) -> Scenario {
         confirm: false,
         previews: Vec::new(),
         later: Vec::new(),
+        activity: Vec::new(),
     });
+    s
+}
+
+/// The Activity view's All tab: a reaction, a mention with its text, an
+/// invitation, a thread, a direct message and an app item, read and unread,
+/// from two workspaces.
+fn all_activity() -> Scenario {
+    use domain::ActivityKind as K;
+    let mut s = aggregate("all_activity", components::AggregateKind::Activity);
+    let (a, b) = (
+        tag("w1", "Example Workspace", Some("#3b82f6")),
+        tag("w2", "Globex Labs", None),
+    );
+    let row = |ws: &components::WorkspaceTag,
+               key: &str,
+               kind: K,
+               ago: u64,
+               unread: bool,
+               conversation: &str,
+               actor: Option<&str>| components::ActivityRow {
+        workspace: ws.clone(),
+        key: Arc::from(key),
+        kind,
+        unread,
+        at: (NOW_SECS - ago) as i64,
+        conversation: conversation.to_string().into(),
+        actor: actor.map(|n| n.to_string().into()),
+        reaction: None,
+        text: None,
+        count: 0,
+        target: components::AggregateTarget::Message(mid(
+            "C9",
+            &format!("{}.000001", NOW_SECS - ago),
+        )),
+    };
+    let mut reaction = row(
+        &a,
+        "r1",
+        K::Reaction,
+        300,
+        true,
+        "#general",
+        Some("Ana Reyes"),
+    );
+    reaction.reaction = Some("tada".into());
+    let mut mention = row(
+        &a,
+        "m1",
+        K::Mention,
+        900,
+        true,
+        "#launch",
+        Some("Ben Okafor"),
+    );
+    mention.text = Some("@Me can you review the release notes before noon?".into());
+    let mut invite = row(
+        &b,
+        "i1",
+        K::Invite,
+        3_600,
+        false,
+        "#field-notes",
+        Some("Dana Kim"),
+    );
+    invite.target =
+        components::AggregateTarget::Conversation(domain::ConversationId(Arc::from("C9")));
+    let mut thread = row(&b, "t1", K::Thread, 5_400, true, "#support", None);
+    thread.count = 3;
+    let mut dm = row(
+        &a,
+        "d1",
+        K::DirectMessage,
+        7_200,
+        false,
+        "Ana Reyes",
+        Some("Ana Reyes"),
+    );
+    dm.count = 2;
+    let app = row(&b, "p1", K::App, DAY / 2, false, "#alerts", None);
+    if let Some(agg) = s.aggregate.as_mut() {
+        agg.activity = vec![reaction, mention, invite, thread, dm, app];
+    }
     s
 }
 
@@ -6817,6 +6903,7 @@ pub fn all() -> Vec<Scenario> {
         aggregate("all_scheduled", components::AggregateKind::Scheduled),
         all_unreads_previews(),
         all_unreads_later(),
+        all_activity(),
         {
             let mut s = aggregate("all_unreads_confirm", components::AggregateKind::Unreads);
             if let Some(a) = s.aggregate.as_mut() {

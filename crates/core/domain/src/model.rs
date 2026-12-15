@@ -375,6 +375,8 @@ pub enum ProviderEvent {
     },
     BookmarksChanged(ConversationId),
     SavedChanged,
+    /// One activity feed item appeared or changed (new, or read elsewhere).
+    ActivityChanged(crate::activity::ActivityItem),
     ThreadInboxChanged,
     /// Unread thread mentions per conversation, the provider's whole current
     /// state: a conversation missing from the map has none.

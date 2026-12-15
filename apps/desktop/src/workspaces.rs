@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use components::{
-    AggregateSource, LaterItem, MentionItem, MentionLine, PreviewCache, ScheduledItem,
+    ActivityRow, AggregateSource, LaterItem, MentionItem, MentionLine, PreviewCache, ScheduledItem,
     SendLaterConfig, UnreadItem, WorkspaceTag,
 };
 use domain::{
@@ -525,9 +525,12 @@ impl Workspaces {
                 use crate::session::SessionEvent as E;
                 match ev {
                     E::LatePrompt => cx.emit(WorkspacesEvent::LatePrompt(late_key.clone())),
-                    E::Conversations | E::Scheduled | E::Members | E::Lean | E::Saved => {
-                        cx.notify()
-                    }
+                    E::Conversations
+                    | E::Scheduled
+                    | E::Members
+                    | E::Lean
+                    | E::Saved
+                    | E::Activity => cx.notify(),
                     _ => {}
                 }
             },
@@ -1559,6 +1562,88 @@ impl AggregateSource for Workspaces {
             if e.session.read(cx).state().caps.saved {
                 e.session.update(cx, |s, cx| s.apply(Input::OpenSaved, cx));
             }
+        }
+    }
+
+    fn has_activity(&self, cx: &App) -> bool {
+        self.entries
+            .iter()
+            .any(|e| e.session.read(cx).state().caps.activity)
+    }
+
+    fn activity(&self, cx: &App) -> Vec<ActivityRow> {
+        let tags = self.tags(cx);
+        let mut out = Vec::new();
+        for e in &self.entries {
+            let state = e.session.read(cx).state();
+            let Some(items) = state.activity.as_ref().filter(|_| state.caps.activity) else {
+                continue;
+            };
+            let tag = tags
+                .get(&e.key)
+                .cloned()
+                .unwrap_or_else(|| self.tag(&e.key, cx));
+            for it in items {
+                let actor = it
+                    .actor
+                    .as_ref()
+                    .and_then(|u| state.members.get(u))
+                    .and_then(components::sidebar::best_name)
+                    .map(|n| SharedString::from(n.to_string()));
+                // The text of the message, when it is held.
+                let text = it.message.as_ref().and_then(|id| {
+                    let m = state
+                        .windows
+                        .get(&id.conversation)?
+                        .messages()
+                        .iter()
+                        .find(|m| m.id == *id)?;
+                    let text = if m.plain.is_empty() {
+                        &m.text
+                    } else {
+                        &m.plain
+                    };
+                    let text = domain::resolve_group_text(text, &m.mentions, &state.user_groups);
+                    let text: String = text.chars().take(MENTION_CHARS).collect();
+                    (!text.is_empty()).then(|| SharedString::from(text))
+                });
+                out.push(ActivityRow {
+                    workspace: tag.clone(),
+                    key: it.key.clone(),
+                    kind: it.kind,
+                    unread: it.unread,
+                    at: components::message_row::secs(&it.at).unwrap_or(0),
+                    conversation: self.label(&e.key, &it.conversation, cx),
+                    actor,
+                    reaction: it
+                        .reaction
+                        .as_ref()
+                        .map(|r| SharedString::from(r.to_string())),
+                    text,
+                    count: it.count,
+                    target: match &it.message {
+                        Some(id) => components::AggregateTarget::Message(id.clone()),
+                        None => components::AggregateTarget::Conversation(it.conversation.clone()),
+                    },
+                });
+            }
+        }
+        out
+    }
+
+    fn load_activity(&mut self, cx: &mut App) {
+        for e in &self.entries {
+            if e.session.read(cx).state().caps.activity {
+                e.session
+                    .update(cx, |s, cx| s.apply(Input::OpenActivity, cx));
+            }
+        }
+    }
+
+    fn mark_activity_read(&mut self, workspace: &WorkspaceKey, key: &Arc<str>, cx: &mut App) {
+        if let Some(session) = self.session(workspace) {
+            let key = key.clone();
+            session.update(cx, |s, cx| s.apply(Input::MarkActivityRead { key }, cx));
         }
     }
 

@@ -11,7 +11,9 @@
 //! are in flight is dropped and re-read once they settle.
 
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::sync::Arc;
 
+use crate::activity::{ACTIVITY_KEEP, ActivityItem};
 use crate::calls::{CallOutput, Load, Loaded, ProviderCall};
 use crate::flight::{Flight, settle};
 use crate::ids::{ConversationId, MessageId};
@@ -78,6 +80,11 @@ pub(crate) struct CollectionsBook {
     /// The epoch of the saved read in flight.
     saved_load_epoch: u64,
     inbox: ListSync,
+    /// The activity feed read.
+    activity: ListSync,
+    /// Feed items whose mark-read write is in flight, so a page read meanwhile
+    /// keeps them read (at most `ACTIVITY_KEEP`: only held items are marked).
+    activity_marking: HashSet<Arc<str>>,
     /// Messages asked for and not yet answered.
     fetching: HashSet<MessageId>,
     /// Messages whose fetch failed, not asked for again until a reconnect
@@ -658,6 +665,7 @@ pub(crate) fn call_finished(
             }
             pump_saved(state, fx);
         }
+        ProviderCall::MarkActivityRead(item) => activity_mark_finished(state, item, err, fx),
         ProviderCall::AddBookmark { conversation, .. } => match result {
             Ok(CallOutput::Bookmark(b)) => insert_bookmark(state, b.clone(), fx),
             Ok(_) => {
@@ -749,6 +757,7 @@ pub(crate) fn handle_loaded(
         Ok(Loaded::Bookmarks(c, list)) => bookmarks_loaded(state, c, list, fx),
         Ok(Loaded::Saved(f, page)) => saved_loaded(state, *f, page.clone(), fx),
         Ok(Loaded::ThreadInbox(page)) => inbox_loaded(state, page.clone(), fx),
+        Ok(Loaded::Activity(page)) => activity_loaded(state, page.clone(), fx),
         Ok(Loaded::Message(m)) => message_loaded(state, m, fx),
         Err((Load::Message(id), e)) => {
             // Only a refusal is remembered: a network error or rate limit is
@@ -782,6 +791,10 @@ pub(crate) fn handle_loaded(
                 state.collections.saved.stale = false;
             }
             pump_saved(state, fx);
+        }
+        Err((Load::Activity { .. }, _)) => {
+            state.collections.activity.inflight = None;
+            state.collections.activity.stale = false;
         }
         Err((Load::ThreadInbox { .. }, _)) => {
             state.collections.inbox.inflight = None;
@@ -1050,4 +1063,96 @@ pub(crate) fn inbox_event(state: &mut WorkspaceState, fx: &mut Vec<Effect>) {
     if state.thread_inbox.is_some() {
         request_inbox(state, fx);
     }
+}
+
+// ---- activity feed ------------------------------------------------------
+
+fn pump_activity(state: &mut WorkspaceState, fx: &mut Vec<Effect>) {
+    if state.collections.activity.pump(false) {
+        fx.push(Effect::Load(Load::Activity { cursor: None }));
+    }
+}
+
+/// Show the activity feed: read the first page, again when already held.
+pub(crate) fn open_activity(state: &mut WorkspaceState, fx: &mut Vec<Effect>) {
+    if !state.caps.activity {
+        return;
+    }
+    state.collections.activity.stale = true;
+    pump_activity(state, fx);
+}
+
+/// Keep the newest `ACTIVITY_KEEP`, newest first.
+fn sort_activity(list: &mut Vec<ActivityItem>) {
+    list.sort_by(|a, b| b.at.cmp(&a.at));
+    list.truncate(ACTIVITY_KEEP);
+}
+
+fn activity_loaded(state: &mut WorkspaceState, page: Page<ActivityItem>, fx: &mut Vec<Effect>) {
+    state.collections.activity.inflight = None;
+    // Only the first page is read; `page.next` is not followed yet.
+    let mut items = page.items;
+    // A page read while a mark is out may predate it: keep those read.
+    for i in items.iter_mut() {
+        if state.collections.activity_marking.contains(&i.key) {
+            i.unread = false;
+        }
+    }
+    sort_activity(&mut items);
+    state.activity = Some(items);
+    fx.push(Effect::Changed(Changed::Activity));
+    pump_activity(state, fx);
+}
+
+/// Mark one held, unread item read now and in the provider.
+pub(crate) fn mark_activity_read(state: &mut WorkspaceState, key: &Arc<str>, fx: &mut Vec<Effect>) {
+    let Some(item) = state
+        .activity
+        .as_mut()
+        .and_then(|l| l.iter_mut().find(|i| i.key == *key))
+    else {
+        return;
+    };
+    if !item.unread {
+        return;
+    }
+    item.unread = false;
+    let sent = item.clone();
+    state.collections.activity_marking.insert(key.clone());
+    fx.push(Effect::Changed(Changed::Activity));
+    fx.push(Effect::Call(ProviderCall::MarkActivityRead(sent)));
+}
+
+fn activity_mark_finished(
+    state: &mut WorkspaceState,
+    item: &ActivityItem,
+    err: bool,
+    fx: &mut Vec<Effect>,
+) {
+    state.collections.activity_marking.remove(&item.key);
+    if !err {
+        return;
+    }
+    if let Some(i) = state
+        .activity
+        .as_mut()
+        .and_then(|l| l.iter_mut().find(|i| i.key == item.key))
+        && !i.unread
+    {
+        i.unread = true;
+        fx.push(Effect::Changed(Changed::Activity));
+    }
+}
+
+/// `ActivityChanged`: replace or insert one item of a feed already held.
+pub(crate) fn activity_event(state: &mut WorkspaceState, item: ActivityItem, fx: &mut Vec<Effect>) {
+    let Some(list) = state.activity.as_mut() else {
+        return;
+    };
+    match list.iter().position(|i| i.key == item.key) {
+        Some(p) => list[p] = item,
+        None => list.push(item),
+    }
+    sort_activity(list);
+    fx.push(Effect::Changed(Changed::Activity));
 }

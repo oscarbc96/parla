@@ -119,6 +119,11 @@ pub enum SlackEvent {
         id: String,
         joined: bool,
     },
+    /// `activity` with subtype `activity_updated` (captured 2026-12-15): one activity feed
+    /// item, new or changed. Other subtypes stay `Unknown`.
+    ActivityUpdated {
+        entry: Box<slack_api::ActivityRaw>,
+    },
     /// A message was pinned (`pin_added`).
     PinAdded {
         channel: String,
@@ -510,6 +515,18 @@ pub fn parse_frame(text: &str) -> Result<SlackEvent, FrameError> {
                 .unwrap_or_default()
                 .to_string(),
             joined: kind == "subteam_self_added",
+        },
+        "activity" => match v
+            .get("subtype")
+            .and_then(Value::as_str)
+            .filter(|s| *s == "activity_updated")
+            .and_then(|_| v.get("entry"))
+            .and_then(slack_api::ActivityRaw::from_json)
+        {
+            Some(entry) => SlackEvent::ActivityUpdated {
+                entry: Box::new(entry),
+            },
+            None => unknown()?,
         },
         "pin_added" | "pin_removed" => match item_message(&v) {
             Some((channel, ts)) => {

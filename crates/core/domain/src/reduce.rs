@@ -413,6 +413,12 @@ pub enum Input {
     OpenBookmarks(ConversationId),
     /// Show Saved for later, loading it once.
     OpenSaved,
+    /// Show the activity feed, reading it again when already loaded.
+    OpenActivity,
+    /// Mark the feed item with this key read (here at once, then in the provider).
+    MarkActivityRead {
+        key: Arc<str>,
+    },
     /// Show the Threads inbox, loading it once.
     OpenThreadInbox,
     /// The next page of Saved for later.
@@ -517,6 +523,8 @@ pub enum Changed {
     Saved,
     /// A conversation's collapsed-previews flag changed: its timeline draws again.
     PreviewsCollapsed(ConversationId),
+    /// The activity feed changed.
+    Activity,
     /// The Threads inbox changed.
     ThreadInbox,
     /// A profile, or the self presence setting, changed.
@@ -1220,6 +1228,8 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
         Input::OpenPins(c) => collections::open_pins(state, c, &mut fx),
         Input::OpenBookmarks(c) => collections::open_bookmarks(state, c, &mut fx),
         Input::OpenSaved => collections::open_saved(state, &mut fx),
+        Input::OpenActivity => collections::open_activity(state, &mut fx),
+        Input::MarkActivityRead { key } => collections::mark_activity_read(state, &key, &mut fx),
         Input::OpenThreadInbox => collections::open_inbox(state, &mut fx),
         Input::MoreSaved => collections::more_saved(state, &mut fx),
         Input::MoreThreadInbox => collections::more_inbox(state, &mut fx),
@@ -1955,6 +1965,7 @@ fn provider(state: &mut WorkspaceState, e: ProviderEvent, fx: &mut Vec<Effect>) 
         ProviderEvent::PinChanged { id, pinned } => collections::pin_event(state, id, pinned, fx),
         ProviderEvent::BookmarksChanged(c) => collections::bookmarks_event(state, c, fx),
         ProviderEvent::SavedChanged => collections::saved_event(state, fx),
+        ProviderEvent::ActivityChanged(item) => collections::activity_event(state, item, fx),
         ProviderEvent::WorkspaceRenamed { name } => {
             if state.name != name {
                 state.name = name;

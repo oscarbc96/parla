@@ -17,9 +17,9 @@ use futures::stream::BoxStream;
 use settings::{ProviderId, WorkspaceKey};
 
 use crate::{
-    AccountInfo, Bookmark, BookmarkId, CallSurface, ContentEncoder, InboxThread, LiveCall,
-    LiveCallId, MediaCapability, NativeCallJoin, Pin, PlainEncoder, RelayCallJoin, RelayTransport,
-    RelayTransportKind, SavedChange, SavedFilter, SavedItem, SecretText,
+    AccountInfo, ActivityItem, Bookmark, BookmarkId, CallSurface, ContentEncoder, InboxThread,
+    LiveCall, LiveCallId, MediaCapability, NativeCallJoin, Pin, PlainEncoder, RelayCallJoin,
+    RelayTransport, RelayTransportKind, SavedChange, SavedFilter, SavedItem, SecretText,
 };
 use crate::{
     Bootstrap, Capabilities, ChatProvider, ClientMsgId, ContentParser, Conversation,
@@ -372,6 +372,8 @@ pub enum Op {
     Saved,
     SetSaved,
     UpdateSaved,
+    Activity,
+    MarkActivityRead,
     ThreadInbox,
     SetThreadFollowed,
     /// Every channel admin write (`create_channel` ... `invite`).
@@ -607,6 +609,10 @@ pub enum Call {
         id: MessageId,
         saved: bool,
     },
+    /// `ChatProvider::mark_activity_read`: the feed item's key.
+    MarkActivityRead {
+        key: Arc<str>,
+    },
     SetThreadFollowed {
         root: MessageId,
         follow: bool,
@@ -747,6 +753,7 @@ struct Inner {
     pins: HashMap<ConversationId, Vec<Pin>>,
     bookmarks: HashMap<ConversationId, Vec<Bookmark>>,
     saved: Vec<SavedItem>,
+    activity: Vec<ActivityItem>,
     inbox: Vec<InboxThread>,
     next_id: u64,
     web_origin: Option<String>,
@@ -1141,6 +1148,10 @@ impl FakeProvider {
 
     pub fn set_saved_items(&self, all: Vec<SavedItem>) {
         self.lock().saved = all;
+    }
+
+    pub fn set_activity(&self, all: Vec<ActivityItem>) {
+        self.lock().activity = all;
     }
 
     pub fn set_thread_inbox(&self, all: Vec<InboxThread>) {
@@ -3154,6 +3165,27 @@ impl ChatProvider for FakeProvider {
                 .cloned()
                 .collect(),
             next: None,
+        })
+    }
+
+    fn activity(
+        &self,
+        _cursor: Option<Arc<str>>,
+    ) -> BoxFuture<'_, Result<Page<ActivityItem>, ProviderError>> {
+        self.m3(self.caps.activity, Op::Activity, |g| {
+            let mut items = g.activity.clone();
+            items.sort_by(|a, b| b.at.cmp(&a.at));
+            Page { items, next: None }
+        })
+    }
+
+    fn mark_activity_read(&self, item: &ActivityItem) -> BoxFuture<'_, Result<(), ProviderError>> {
+        let key = item.key.clone();
+        self.m3(self.caps.activity, Op::MarkActivityRead, move |g| {
+            if let Some(i) = g.activity.iter_mut().find(|i| i.key == key) {
+                i.unread = false;
+            }
+            g.calls.push(Call::MarkActivityRead { key });
         })
     }
 

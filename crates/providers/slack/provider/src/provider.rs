@@ -6,7 +6,9 @@ use std::sync::{Arc, Mutex};
 /// leaves nothing.
 const SAVED_READS: usize = 5;
 
-use domain::{Bookmark, BookmarkId, InboxThread, Pin, SavedChange, SavedFilter, SavedItem};
+use domain::{
+    ActivityItem, Bookmark, BookmarkId, InboxThread, Pin, SavedChange, SavedFilter, SavedItem,
+};
 use domain::{
     Bootstrap, CallSurface, Capabilities, ChatProvider, ClientMsgId, ContentParser,
     ConversationCounts, ConversationId, ConversationKind, CustomEmoji, EmojiRef, ExtCodec, FileId,
@@ -37,9 +39,9 @@ use crate::ext;
 use crate::files::map_file;
 use crate::huddles::map_room;
 use crate::map::{
-    group_dm_fallback_open, level_value, map_bookmark, map_conversation, map_counts, map_dnd,
-    map_error, map_events_as, map_inbox, map_keywords, map_message_as, map_notify_prefs, map_pin,
-    map_profile, map_saved, thread_mentions_of, ts_opt, user_id,
+    group_dm_fallback_open, level_value, map_activity, map_bookmark, map_conversation, map_counts,
+    map_dnd, map_error, map_events_as, map_inbox, map_keywords, map_message_as, map_notify_prefs,
+    map_pin, map_profile, map_saved, thread_mentions_of, ts_opt, user_id,
 };
 use crate::reminders;
 
@@ -568,6 +570,9 @@ impl SlackProvider {
             saved_manage: true,
             // The archive call is not captured yet (PAR-076, saved.md).
             saved_archive: false,
+            // `activity.feed` and `activity.markRead` were captured on 2026-12-15
+            // (docs/providers/slack/web-client/activity.md).
+            activity: true,
             // Recorded live on 2026-12-13 (threads.md).
             thread_inbox: true,
             // Recorded live on 2026-12-13 (pins.md).
@@ -1834,6 +1839,35 @@ impl ChatProvider for SlackProvider {
                 items,
                 next: cursor.map(|c| Arc::from(c.as_str())),
             })
+        })
+    }
+
+    fn activity(
+        &self,
+        _cursor: Option<Arc<str>>,
+    ) -> BoxFuture<'_, Result<Page<ActivityItem>, ProviderError>> {
+        // One page: the web client asks for 20 items and was not seen to ask for more, so the
+        // cursor is ignored and there is never a next page.
+        Box::pin(async move {
+            let raw = self.sh.client.activity_feed().await.or_fail(&self.sh)?;
+            Ok(Page {
+                items: raw.into_iter().filter_map(map_activity).collect(),
+                next: None,
+            })
+        })
+    }
+
+    fn mark_activity_read(&self, item: &ActivityItem) -> BoxFuture<'_, Result<(), ProviderError>> {
+        // Keys are `<type>-<channel>-<ts>`; Slack's types use `_`, never `-`.
+        let key = item.key.to_string();
+        let kind = key.split('-').next().unwrap_or_default().to_string();
+        let feed_ts = item.at.0.to_string();
+        Box::pin(async move {
+            self.sh
+                .client
+                .activity_mark_read(&key, &kind, &feed_ts)
+                .await
+                .or_fail(&self.sh)
         })
     }
 

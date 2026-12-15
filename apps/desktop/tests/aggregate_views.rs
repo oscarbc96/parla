@@ -507,3 +507,104 @@ async fn later_aside_merges_workspaces_and_opens_the_message_in_its_own(cx: &mut
         Some(cid("D1"))
     );
 }
+
+/// Three accounts as [`env`], where w1's provider has an activity feed with
+/// an unread reaction to D1's message and a read mention.
+fn activity_env(cx: &mut TestAppContext) -> Env {
+    use domain::test_support::{FakeProvider, member, msg, uid};
+    let providers = ["w1", "w2", "w3"]
+        .iter()
+        .map(|id| {
+            let p = Arc::new(FakeProvider::new(id, uid("u1")).with_capabilities(
+                domain::Capabilities {
+                    activity: *id == "w1",
+                    ..Default::default()
+                },
+            ));
+            let mut dm = conv("D1", "dm");
+            dm.kind = domain::ConversationKind::Direct;
+            p.add_conversation(dm);
+            p.add_member(member("u1", "Me"));
+            p.add_member(member("u2", "Other"));
+            let mut m = msg("D1", "1.000000", "nice work");
+            m.author = Some(uid("u1"));
+            let item = |key: &str, kind: domain::ActivityKind, at: &str, unread: bool| {
+                domain::ActivityItem {
+                    key: Arc::from(key),
+                    kind,
+                    at: ts(at),
+                    unread,
+                    conversation: cid("D1"),
+                    message: Some(m.id.clone()),
+                    thread: None,
+                    actor: Some(uid("u2")),
+                    reaction: (kind == domain::ActivityKind::Reaction).then(|| Arc::from("tada")),
+                    count: 0,
+                }
+            };
+            if *id == "w1" {
+                p.set_activity(vec![
+                    item("a1", domain::ActivityKind::Reaction, "9.000000", true),
+                    item("a2", domain::ActivityKind::Mention, "8.000000", false),
+                ]);
+            }
+            p.add_message(m);
+            p
+        })
+        .collect();
+    env_with(cx, "{}", providers)
+}
+
+#[gpui::test]
+async fn activity_view_loads_the_feed_and_opening_an_unread_row_marks_it_read(
+    cx: &mut TestAppContext,
+) {
+    let e = activity_env(cx);
+    pin_english(cx);
+    let (view, cx) = view(cx, &e);
+    view.update_in(cx, |v, window, cx| {
+        v.open_aggregate(AggregateKind::Activity, window, cx)
+    });
+    let v = view.clone();
+    settle_visual_until(cx, move |cx| {
+        v.read_with(cx, |v, cx| {
+            v.aggregate_view()
+                .is_some_and(|a| a.read(cx).rows().len() == 2)
+        })
+    });
+    let agg = view
+        .read_with(cx, |v, _| v.aggregate_view().cloned())
+        .unwrap();
+    let keys: Vec<String> = agg.read_with(cx, |a, _| {
+        a.rows()
+            .iter()
+            .map(|r| r.activity.as_ref().unwrap().key.to_string())
+            .collect()
+    });
+    assert_eq!(keys, ["a1", "a2"], "newest first");
+    // The read row marks nothing.
+    agg.update(cx, |a, cx| a.open(1, cx));
+    settle_visual(cx);
+    assert!(
+        !e.providers[0]
+            .calls()
+            .iter()
+            .any(|c| matches!(c, Call::MarkActivityRead { .. })),
+        "a read row is not marked"
+    );
+    // Reopen the view and open the unread row.
+    view.update_in(cx, |v, window, cx| {
+        v.open_aggregate(AggregateKind::Activity, window, cx)
+    });
+    settle_visual(cx);
+    let agg = view
+        .read_with(cx, |v, _| v.aggregate_view().cloned())
+        .expect("the view is open again");
+    agg.update(cx, |a, cx| a.open(0, cx));
+    settle_visual_until(cx, |_| {
+        e.providers[0]
+            .calls()
+            .iter()
+            .any(|c| matches!(c, Call::MarkActivityRead { key } if &**key == "a1"))
+    });
+}

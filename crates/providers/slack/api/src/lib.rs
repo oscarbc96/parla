@@ -1,6 +1,7 @@
 //! Typed client for the Slack web-client API. Provider crate of the
 //! Slack provider.
 
+mod activity;
 mod bookmarks;
 mod boot;
 mod channel_admin;
@@ -37,6 +38,9 @@ mod usergroups;
 pub mod validate;
 mod writes;
 
+pub use activity::{
+    ActivityLatest, ActivityMessage, ActivityRaw, ActivityReaction, ActivityThread,
+};
 pub use bookmarks::BookmarkRaw;
 pub use client::{ClientConfig, DEFAULT_USER_AGENT, WebClient};
 pub use dnd::DndRaw;

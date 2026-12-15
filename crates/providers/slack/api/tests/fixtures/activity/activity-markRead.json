@@ -1,0 +1,54 @@
+{
+  "method": "POST",
+  "request": {
+    "body": {
+      "form": [
+        [
+          "token",
+          "REDACTED"
+        ],
+        [
+          "feed_ts",
+          "1797339870.191349"
+        ],
+        [
+          "key",
+          "thread_v2-C0000001-1795874867.218769"
+        ],
+        [
+          "type",
+          "thread_v2"
+        ],
+        [
+          "_x_reason",
+          "mark-as-read-v2"
+        ],
+        [
+          "_x_mode",
+          "online"
+        ],
+        [
+          "_x_app_name",
+          "client"
+        ],
+        [
+          "_x_sonic",
+          "true"
+        ]
+      ]
+    },
+    "headers": [],
+    "query": []
+  },
+  "response": {
+    "body": {
+      "json": {
+        "ok": true
+      }
+    },
+    "headers": [],
+    "mime": "application/json",
+    "status": 200
+  },
+  "url": "https://workspace.slack.com/api/activity.markRead"
+}

@@ -177,6 +177,36 @@ aggregate-show-more-messages =
 aggregate-scheduled-title = Todos los programados
 aggregate-unreads-empty = No hay nada sin leer en ningún espacio de trabajo.
 aggregate-mentions-empty = No hay menciones en ningún espacio de trabajo.
+aggregate-tab-all = Todo
+aggregate-activity-empty = Nada nuevo. Aquí aparecen las reacciones, menciones e invitaciones.
+aggregate-activity-reaction = Reaccionó { $emoji } a tu mensaje
+aggregate-activity-reaction-plain = Reaccionó a tu mensaje
+aggregate-activity-mention = Te mencionó
+aggregate-activity-invite = Te añadió a { $conversation }
+aggregate-activity-thread =
+    { $count ->
+        [0] Respuestas nuevas
+        [one] 1 respuesta nueva
+       *[other] { $count } respuestas nuevas
+    }
+aggregate-activity-direct =
+    { $count ->
+        [0] Mensaje nuevo
+        [one] 1 mensaje nuevo
+       *[other] { $count } mensajes nuevos
+    }
+aggregate-activity-channel =
+    { $count ->
+        [0] Mensajes nuevos
+        [one] 1 mensaje nuevo
+       *[other] { $count } mensajes nuevos
+    }
+aggregate-activity-app = Notificación de una aplicación
+aggregate-activity-reminder = Recordatorio
+aggregate-activity-other = Actividad
+aggregate-activity-place = { $conversation } · { $when }
+aggregate-activity-label = { $heading }. { $summary }. { $place }
+aggregate-activity-label-unread = No leído. { $heading }. { $summary }. { $place }
 aggregate-open-to-load = abre para cargar
 aggregate-mark-all-read = Marcar todo como leído
 aggregate-mark-read = Marcar como leído

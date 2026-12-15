@@ -60,6 +60,9 @@ pub struct Capabilities {
     pub pins: bool,
     pub bookmarks: bool,
     pub saved: bool,
+    /// The provider has an activity feed (`ChatProvider::activity`,
+    /// `mark_activity_read`).
+    pub activity: bool,
     /// Saved items can be marked done, archived and given a due date
     /// (`ChatProvider::update_saved`).
     pub saved_manage: bool,

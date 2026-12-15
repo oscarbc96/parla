@@ -145,9 +145,10 @@ the whole message, so reactions and replies that arrived later are kept.
 
 `channel_marked`, `thread_marked`, `thread_subscribed`,
 `update_global_thread_state`, `user_change`, `user_invalidated`,
-`visits_changed`, `activity`, `badge_counts_updated`, `pref_change`,
+`visits_changed`, `badge_counts_updated`, `pref_change`,
 `user_interaction_changed`, `draft_create`, `draft_update`. One fixture each,
-`ws-<type>.json`.
+`ws-<type>.json`. `activity` with subtype `activity_updated` is mapped (an `ActivityChanged`
+event, see [activity](activity.md)); its other subtypes are ignored.
 
 ### Pins, bookmarks, saved and Threads events (ws)
 

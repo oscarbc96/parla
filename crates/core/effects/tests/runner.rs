@@ -899,3 +899,45 @@ fn every_load_asks_the_provider_once_and_answers_as_that_load() {
         assert!(r.fake.request_count() > before, "{label}");
     }
 }
+
+#[test]
+fn activity_load_and_mark_read_reach_the_provider() {
+    let r = rig_with(
+        50,
+        domain::Capabilities {
+            activity: true,
+            ..Default::default()
+        },
+    );
+    let item = domain::ActivityItem {
+        key: Arc::from("a"),
+        kind: domain::ActivityKind::Mention,
+        at: ts("1.1"),
+        unread: true,
+        conversation: cid("c1"),
+        message: None,
+        thread: None,
+        actor: None,
+        reaction: None,
+        count: 0,
+    };
+    r.fake.set_activity(vec![item.clone()]);
+    let Settled::Input(Input::Loaded(Ok(Loaded::Activity(page)))) =
+        r.run(Effect::Load(Load::Activity { cursor: None }))
+    else {
+        panic!("not a loaded feed");
+    };
+    assert_eq!(page.items, vec![item.clone()]);
+    let Settled::Input(Input::CallFinished { result, .. }) =
+        r.run(Effect::Call(ProviderCall::MarkActivityRead(item)))
+    else {
+        panic!("not a finished call");
+    };
+    assert!(result.is_ok());
+    assert_eq!(
+        r.fake.calls(),
+        vec![Call::MarkActivityRead {
+            key: Arc::from("a")
+        }]
+    );
+}

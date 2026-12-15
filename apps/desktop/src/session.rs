@@ -115,6 +115,8 @@ pub enum SessionEvent {
     Saved,
     /// The Threads inbox changed.
     ThreadInbox,
+    /// The activity feed changed.
+    Activity,
     /// The store's health changed (unreadable, rebuilt).
     Store,
     /// A viewer showed a file (for the quick switcher's Recent group).
@@ -210,6 +212,7 @@ impl From<Changed> for SessionEvent {
             Changed::Saved => SessionEvent::Saved,
             Changed::PreviewsCollapsed(id) => SessionEvent::Timeline(id),
             Changed::ThreadInbox => SessionEvent::ThreadInbox,
+            Changed::Activity => SessionEvent::Activity,
         }
     }
 }
