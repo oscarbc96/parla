@@ -584,7 +584,8 @@ fn reduce_motion_parses_and_resolves() {
         assert!(ReduceMotion::On.resolve(os));
         assert!(!ReduceMotion::Off.resolve(os));
     }
-}  #[test]
+}
+#[test]
 fn mention_sound_defaults_for_old_files_and_loads_when_set() {
     let old = parse_layers(&[
         default_layer(),
