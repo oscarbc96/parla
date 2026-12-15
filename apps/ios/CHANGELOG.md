@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.0.19](https://github.com/oscarbc96/parla/compare/ios-v0.0.18...ios-v0.0.19) (2026-12-15)
+
+
+### Features
+
+* **ios:** find archived channels in the browser and unarchive them ([#670](https://github.com/oscarbc96/parla/issues/670)) ([a86fc93](https://github.com/oscarbc96/parla/commit/a86fc93c24a89ba98c2b76db6316bc5bda1521d1))
+
 ## [0.0.18](https://github.com/oscarbc96/parla/compare/ios-v0.0.17...ios-v0.0.18) (2026-12-15)
 
 
