@@ -6,6 +6,7 @@
 mod aggregate;
 mod boundaries;
 mod call_surface;
+mod canvas;
 mod caps;
 mod channel_admin;
 mod collections;

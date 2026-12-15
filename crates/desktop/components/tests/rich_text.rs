@@ -1765,3 +1765,36 @@ fn a_header_without_a_webinar_action_draws_none(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("header-live-call").is_some());
     assert!(cx.debug_bounds("header-webinar").is_none());
 }
+
+#[test]
+fn a_check_item_keeps_its_state_as_a_check_node() {
+    let item = |label: &str, checked: bool| Block::List {
+        style: domain::ListStyle::Check { checked },
+        indent: 1,
+        items: vec![vec![text(label)]],
+    };
+    let rt = RichText {
+        blocks: Arc::from(vec![item("Ship it", false), item("Write it", true)]),
+    };
+    let s = src();
+    let nodes = build_nodes(&rt, &rcx(&s));
+    assert_eq!(nodes.len(), 2);
+    match (&nodes[0], &nodes[1]) {
+        (
+            Node::Check {
+                indent: 1,
+                checked: false,
+                items: a,
+            },
+            Node::Check {
+                indent: 1,
+                checked: true,
+                items: b,
+            },
+        ) => {
+            assert_eq!(a[0].text, "Ship it");
+            assert_eq!(b[0].text, "Write it");
+        }
+        n => panic!("not check nodes: {n:?}"),
+    }
+}

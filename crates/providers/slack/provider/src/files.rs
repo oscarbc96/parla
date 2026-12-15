@@ -27,7 +27,9 @@ fn kind_of(f: &File) -> FileKind {
     }
     let mime = f.mimetype.as_deref().unwrap_or("");
     let ft = f.filetype.as_deref().unwrap_or("");
-    if f.mode.as_deref() == Some("snippet") || ft == "text" || ft == "snippet" {
+    if matches!(ft, "quip" | "canvas") || mime == "application/vnd.slack-docs" {
+        FileKind::Canvas
+    } else if f.mode.as_deref() == Some("snippet") || ft == "text" || ft == "snippet" {
         FileKind::Snippet
     } else if mime.starts_with("image/") {
         FileKind::Image

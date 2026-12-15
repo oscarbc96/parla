@@ -14,6 +14,7 @@ mod broadcast_context;
 pub mod call_bar;
 pub mod call_card;
 pub mod call_mini;
+pub mod canvas_view;
 pub mod caret;
 pub mod catch_up;
 pub mod catch_up_all;
@@ -139,6 +140,9 @@ pub use call_card::{CallAction, CallNode};
 pub use call_mini::{
     CallMini, CallMiniLayout, MiniFace, call_window_people, call_window_people_label,
     call_window_tools, call_window_wide,
+};
+pub use canvas_view::{
+    CanvasDone, CanvasError, CanvasIdDone, CanvasLoad, CanvasSource, CanvasView,
 };
 pub use channel_admin::{
     BROWSE_DEBOUNCE, BrowseFilter, BrowseRow, BrowseRowText, BrowseSort, ChannelBrowser,

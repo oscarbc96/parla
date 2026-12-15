@@ -89,3 +89,4 @@ sign-in-aside-keeps-list = Your workspace list
 sign-in-aside-keeps-password = Your password, ever
 sign-in-aside-info = The password stays inside this page. Credentials go straight to your system keychain, never to a server of ours.
 sign-in-aside-manual = Enter manually instead
+file-canvas = Canvas

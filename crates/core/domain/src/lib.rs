@@ -7,6 +7,7 @@ mod aggregate;
 mod call_keys;
 mod call_surface;
 mod calls;
+mod canvas;
 mod caps;
 mod channel_admin;
 pub mod clock;
@@ -77,6 +78,7 @@ pub use call_surface::{
     RelayTransport, RelayTransportKind, SurfaceCookie,
 };
 pub use calls::{CallOutput, Load, Loaded, ProviderCall};
+pub use canvas::Canvas;
 pub use caps::Capabilities;
 pub use channel_admin::{AdminCall, ChannelName, InviteReport, NameProblem};
 #[cfg(feature = "test-support")]

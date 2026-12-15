@@ -678,6 +678,7 @@ plain_tests!(
     files,
     files_tab,
     files_tab_empty,
+    canvas_tab,
     files_upload_progress,
     files_upload_failed,
     search_results,

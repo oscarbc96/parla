@@ -149,6 +149,8 @@ pub struct ScenarioSession {
     people: bool,
     /// Link preview cards, with the timestamp of the message they hang under.
     previews: Vec<(domain::MessageTs, LinkPreview)>,
+    /// The open conversation's canvas, when the scenario has one.
+    canvas: Option<(ConversationId, domain::Canvas)>,
     /// Preview card events the source has seen (used by end-to-end scripts).
     preview_events: Vec<(client_plugin_view::ViewId, client_plugin_view::ViewEvent)>,
 }
@@ -357,6 +359,7 @@ impl ScenarioSession {
                 thread_follow: s.followed.is_some(),
                 // Clip scenarios: the record button needs file uploads.
                 files: s.draft.as_ref().is_some_and(|d| d.clip.is_some()),
+                canvases: s.canvas.is_some(),
                 ..Capabilities::default()
             },
             drafts,
@@ -413,6 +416,7 @@ impl ScenarioSession {
             followed: s.followed,
             people: s.people.is_some(),
             previews,
+            canvas: s.open.clone().zip(s.canvas.clone()),
             preview_events: Vec::new(),
         }
     }
@@ -1159,4 +1163,29 @@ impl components::FilesSource for ScenarioSession {
     }
     fn view_file(&mut self, _gallery: components::media_viewer::Gallery, _cx: &mut App) {}
     fn download_file(&mut self, _file: &domain::FileRef, _cx: &mut App) {}
+}
+
+impl components::CanvasSource for ScenarioSession {
+    fn load_canvas(&mut self, id: domain::FileId, done: components::CanvasDone, cx: &mut App) {
+        let found = self
+            .canvas
+            .as_ref()
+            .map(|(_, c)| c)
+            .filter(|c| c.id == id)
+            .cloned();
+        cx.defer(move |cx| done(found.ok_or(components::CanvasError::Failed), cx));
+    }
+    fn load_conversation_canvas(
+        &mut self,
+        c: ConversationId,
+        done: components::CanvasIdDone,
+        cx: &mut App,
+    ) {
+        let id = self
+            .canvas
+            .as_ref()
+            .filter(|(conv, _)| *conv == c)
+            .map(|(_, canvas)| canvas.id.clone());
+        cx.defer(move |cx| done(id, cx));
+    }
 }

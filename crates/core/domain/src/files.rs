@@ -11,6 +11,8 @@ pub enum FileKind {
     Audio,
     Pdf,
     Snippet,
+    /// A canvas document (`ChatProvider::canvas` reads its body).
+    Canvas,
     Other,
 }
 

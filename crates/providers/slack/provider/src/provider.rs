@@ -2383,6 +2383,59 @@ impl ChatProvider for SlackProvider {
         })
     }
 
+    fn canvas(
+        &self,
+        file: &domain::FileId,
+    ) -> BoxFuture<'_, Result<domain::Canvas, ProviderError>> {
+        let id = file.clone();
+        Box::pin(async move {
+            // The canvas body is the HTML download, which a rich canvas can
+            // make large: capped at 4 MiB.
+            const MAX_CANVAS_BYTES: u64 = 4 * 1024 * 1024;
+            let info = self.sh.client.files_info(&id.0).await.or_fail(&self.sh)?;
+            let url = info
+                .url_private_download
+                .as_deref()
+                .or(info.url_private.as_deref())
+                .ok_or_else(|| ProviderError::Other("canvas has no download".into()))?;
+            let bytes = self
+                .sh
+                .client
+                .fetch_private(url, MAX_CANVAS_BYTES)
+                .await
+                .or_fail(&self.sh)?;
+            let body = slack_markup::canvas_to_rich(&String::from_utf8_lossy(&bytes));
+            let title = info
+                .title
+                .as_deref()
+                .filter(|t| !t.is_empty())
+                .or(info.name.as_deref())
+                .unwrap_or("");
+            Ok(domain::Canvas {
+                id,
+                title: title.into(),
+                body,
+                web_url: info.permalink.as_deref().map(Into::into),
+            })
+        })
+    }
+
+    fn conversation_canvas(
+        &self,
+        c: &ConversationId,
+    ) -> BoxFuture<'_, Result<Option<domain::FileId>, ProviderError>> {
+        let id = c.0.to_string();
+        Box::pin(async move {
+            let file = self
+                .sh
+                .client
+                .conversation_canvas_file(&id)
+                .await
+                .or_fail(&self.sh)?;
+            Ok(file.map(|f| domain::FileId(f.into())))
+        })
+    }
+
     fn fetch(&self, url: &RemoteUrl, max: u64) -> BoxFuture<'_, Result<Vec<u8>, ProviderError>> {
         let url = url.clone();
         Box::pin(async move {

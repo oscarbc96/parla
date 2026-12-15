@@ -85,7 +85,7 @@ fn write_block(b: &Block, out: &mut String, ul: &mut bool) -> Option<()> {
                 }
                 out.push_str(&"    ".repeat(usize::from(*indent)));
                 match style {
-                    ListStyle::Bullet => out.push_str("- "),
+                    ListStyle::Bullet | ListStyle::Check { .. } => out.push_str("- "),
                     ListStyle::Ordered { start } => {
                         out.push_str(
                             &start
