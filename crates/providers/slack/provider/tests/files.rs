@@ -315,6 +315,7 @@ async fn upload_shares_files_and_returns_the_message() {
                 mime: "image/png".into(),
                 size: 5,
                 filetype: None,
+                clip: None,
             }],
             Some("look"),
             ClientMsgId("cm1".into()),
@@ -327,6 +328,83 @@ async fn upload_shares_files_and_returns_the_message() {
     assert_eq!(m.files[0].kind, FileKind::Image);
     assert_eq!(&*m.text, "look");
     assert_eq!(m.client_msg_id.as_ref().unwrap().0.as_ref(), "cm1");
+}
+
+#[tokio::test]
+async fn clip_upload_uses_the_clip_flow_and_takes_the_ts_from_the_share() {
+    let server = MockServer::start().await;
+    base_mocks(&server).await;
+    let files = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/files.getUploadURL"))
+        .and(|r: &Request| String::from_utf8_lossy(&r.body).contains("slack_audio"))
+        .respond_with(json(
+            &r#"{"ok":true,"file":"F0000001","upload_url":"UPLOAD"}"#
+                .replace("UPLOAD", &format!("{}/u", files.uri())),
+        ))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/u"))
+        .respond_with(ResponseTemplate::new(200).set_body_string("OK - 3"))
+        .mount(&files)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api/files.completeUpload"))
+        .respond_with(json(
+            r#"{"ok":true,"files":[{"id":"F0000001","title":"clip.m4a"}]}"#,
+        ))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api/files.share"))
+        .and(|r: &Request| {
+            let b = String::from_utf8_lossy(&r.body);
+            b.contains("C1") && b.contains("cm1") && b.contains("rich_text")
+        })
+        .respond_with(json(r#"{"ok":true,"file_msg_ts":"1794500999.000100"}"#))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api/files.info"))
+        .respond_with(json(&fixture("info_image.json")))
+        .mount(&server)
+        .await;
+    let ws_server = FakeServer::start(vec![]).await;
+    let p = SlackProvider::start_with(
+        creds(&server),
+        cfg(&server, &[&files]),
+        ws(Some(&ws_server)),
+        &tokio::runtime::Handle::current(),
+    );
+    let m = p
+        .upload(
+            &ConversationId("C1".into()),
+            None,
+            vec![
+                Upload::from_bytes(&b"m4a"[..], "clip.m4a", "audio/mp4")
+                    .with_clip(domain::ClipKind::Audio),
+            ],
+            Some("notes"),
+            ClientMsgId("cm1".into()),
+        )
+        .await
+        .unwrap();
+    assert_eq!(&*m.id.ts.0, "1794500999.000100");
+    assert_eq!(&*m.text, "notes");
+    assert_eq!(m.files.len(), 1);
+    assert_eq!(m.client_msg_id.as_ref().unwrap().0.as_ref(), "cm1");
+    // The External flow is not touched for a clip.
+    let hit_external = server
+        .received_requests()
+        .await
+        .unwrap()
+        .iter()
+        .any(|r| r.url.path().contains("External"));
+    assert!(!hit_external);
 }
 
 fn canvas_info(download: &str) -> String {

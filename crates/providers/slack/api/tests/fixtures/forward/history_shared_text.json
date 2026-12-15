@@ -1,0 +1,105 @@
+{
+  "method": "POST",
+  "request": {
+    "body": {
+      "form": [
+        [
+          "token",
+          "REDACTED"
+        ],
+        [
+          "channel",
+          "C0000003"
+        ],
+        [
+          "latest",
+          "1797323463.524229"
+        ],
+        [
+          "inclusive",
+          "true"
+        ],
+        [
+          "limit",
+          "1"
+        ]
+      ]
+    },
+    "headers": [],
+    "query": []
+  },
+  "response": {
+    "body": {
+      "json": {
+        "channel_actions_count": 0,
+        "channel_actions_ts": null,
+        "has_more": true,
+        "latest": "1797323463.524229",
+        "messages": [
+          {
+            "attachments": [
+              {
+                "author_icon": "https://files.example.test/file/28",
+                "author_id": "U0000001",
+                "author_link": "https://workspace.slack.com/team/U0000001",
+                "author_name": "lorem ipsum",
+                "author_subname": "lorem ipsum",
+                "blocks": [
+                  {
+                    "block_id": "skJoX",
+                    "elements": [
+                      {
+                        "elements": [
+                          {
+                            "text": "lorem ipsum",
+                            "type": "text"
+                          }
+                        ],
+                        "type": "rich_text_section"
+                      }
+                    ],
+                    "type": "rich_text"
+                  }
+                ],
+                "channel_id": "C0000002",
+                "channel_team": "T0000001",
+                "color": "D0D0D0",
+                "fallback": "lorem ipsum dolor sit amet consectetur elit sed",
+                "footer": "lorem ipsum dolor",
+                "from_url": "https://workspace.slack.com/archives/C0000002/p1797302815306319",
+                "id": 1,
+                "is_msg_unfurl": true,
+                "is_share": true,
+                "mrkdwn_in": [
+                  "text"
+                ],
+                "text": "lorem ipsum",
+                "ts": "1797302815.306319"
+              }
+            ],
+            "client_msg_id": "e38bdeb7-9cc4-460d-9d03-004a64f83d7c",
+            "team": "T0000001",
+            "text": "",
+            "ts": "1797323463.524229",
+            "type": "message",
+            "user": "U0000001"
+          }
+        ],
+        "ok": true,
+        "pin_count": 0,
+        "response_metadata": {
+          "next_cursor": "bmV4dF90czoxNzk3MzE0MzA0ODc0Mjc5"
+        }
+      }
+    },
+    "headers": [
+      [
+        "content-type",
+        "application/json"
+      ]
+    ],
+    "mime": "application/json",
+    "status": 200
+  },
+  "url": "https://workspace.slack.com/api/conversations.history"
+}

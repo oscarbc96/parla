@@ -33,6 +33,7 @@ struct Src {
     viewed: Vec<(Vec<String>, String)>,
     downloaded: Vec<String>,
     inline: InlineImages,
+    forward: bool,
 }
 
 impl FilesSource for Src {
@@ -63,6 +64,9 @@ impl FilesSource for Src {
     }
     fn files_inline_images(&self, _cx: &App) -> InlineImages {
         self.inline
+    }
+    fn files_can_forward(&self) -> bool {
+        self.forward
     }
 }
 
@@ -169,6 +173,7 @@ fn setup(
         viewed: Vec::new(),
         downloaded: Vec::new(),
         inline: InlineImages::OnClick,
+        forward: false,
     });
     let s = src.clone();
     let (view, vcx) = cx.add_window_view(move |_w, cx| FilesTab::new(s, cid("C1"), cx));
@@ -440,4 +445,40 @@ fn a_deleted_file_row_does_nothing(cx: &mut TestAppContext) {
         assert!(s.viewed.is_empty());
         assert!(s.downloaded.is_empty());
     });
+}
+
+#[gpui::test]
+fn a_forward_button_asks_the_host_for_the_files_message(cx: &mut TestAppContext) {
+    let (src, view, vcx) = setup(cx, vec![page(sample(), None)]);
+    // No capability, no button.
+    assert!(vcx.debug_bounds("files-forward-0").is_none());
+    src.update(vcx, |s, _| {
+        s.forward = true;
+        s.pages.push_back(page(sample(), None));
+    });
+    view.update(vcx, |v, cx| v.reload(cx));
+    draw(vcx);
+    let log = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let l = log.clone();
+    vcx.update(|_, cx| {
+        cx.subscribe(&view, move |_, e: &components::FilesTabEvent, _| {
+            l.borrow_mut().push(e.clone())
+        })
+        .detach()
+    });
+    let b = vcx.debug_bounds("files-forward-0").expect("forward button");
+    vcx.simulate_click(b.center(), gpui::Modifiers::none());
+    draw(vcx);
+    assert_eq!(
+        *log.borrow(),
+        [components::FilesTabEvent::ForwardRequested {
+            id: domain::MessageId {
+                conversation: cid("C1"),
+                ts: ts("1794650400.000100"),
+            },
+            file: "mockup.png".into(),
+        }]
+    );
+    // The click did not also open the viewer.
+    assert!(src.read_with(vcx, |s, _| s.viewed.is_empty()));
 }

@@ -206,3 +206,34 @@ the message arrives on the socket, a `message` frame with `subtype=me_message`, 
 UNVERIFIED: the history served in the same capture came from the client cache, so no
 `conversations.history` response holds the message. That history also returns
 `subtype=me_message` is expected, not seen.
+
+## Forward (`chat.shareMessage`)
+
+Captured and verified 2026-12-15 in the test workspace: forwarding a text message and a message
+with files, with and without a note. Fixtures in
+`crates/providers/slack/api/tests/fixtures/forward/`: `share_with_note.json`,
+`share_no_note.json` (the calls) and `history_shared_text.json`, `history_shared_files.json`
+(`conversations.history` of the destination, one message each).
+
+`chat.shareMessage` (form POST, `_x_reason=sendShareMessage`) params:
+
+- `channel` (required): the SOURCE conversation.
+- `timestamp` (required): `ts` of the source message.
+- `share_channel` (required): the DESTINATION conversation.
+- `client_msg_id`: a fresh uuid per call.
+- `text`: always sent, empty.
+- `blocks`: the note as a `rich_text` block array. Not sent at all when there is no note.
+- `pending_slug_urls=[]`, `skip_dlp_user_warning=false`, plus the `_x_*` client tags (ignored).
+
+Response `{ok, channel, ts}`: `channel` is the destination, `ts` the new message. Parla encodes the
+note with the same outgoing rich-text encoder as sends and `/me`, so mentions and links stay
+rich. A forward is never retried blindly (a repeat would post twice).
+
+How it arrives: a normal message in the destination with `text` = the note (empty with no note),
+and one attachment with `is_share: true`, `is_msg_unfurl: true`, `author_name`, `author_subname`,
+`author_icon`, `author_link`, `from_url` (permalink of the original), `channel_id`, `ts` (of the
+original), `footer`, `color`, `fallback`, `text` (mrkdwn) and `blocks` (the original's rich text).
+When the original had files the attachment also carries their full file objects in `files`
+(the forward message has no top-level `files`). Parla shows the card body from the attachment's
+`blocks` when present (else `text`), and maps the attachment's `files` like top-level message
+files so a forwarded file is visible.

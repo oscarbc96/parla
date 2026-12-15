@@ -69,6 +69,12 @@ method!(
     "chat.command",
     PostMessage
 );
+method!(
+    /// Forward a message to another conversation (2026-12-15 capture).
+    CHAT_SHARE_MESSAGE,
+    "chat.shareMessage",
+    PostMessage
+);
 method!(CHAT_UPDATE, "chat.update", T3);
 method!(CHAT_DELETE, "chat.delete", T3);
 method!(CONVERSATIONS_MARK, "conversations.mark", T2);
@@ -135,7 +141,13 @@ method!(
 );
 
 method!(FILES_INFO, "files.info", T4);
+// Lists, recorded live on 2026-12-13 (lists.md); a list is a file, its schema comes from `files.info`.
+method!(LISTS_RECORDS_LIST, "lists.records.list", T3);
 method!(FILES_DELETE, "files.delete", T3);
+// The web client's clip upload, captured 2026-12-15 (web-client/files.md, "Clips").
+method!(FILES_GET_UPLOAD_URL, "files.getUploadURL", T4);
+method!(FILES_COMPLETE_UPLOAD, "files.completeUpload", T4);
+method!(FILES_SHARE, "files.share", T3);
 method!(
     FILES_GET_UPLOAD_URL_EXTERNAL,
     "files.getUploadURLExternal",

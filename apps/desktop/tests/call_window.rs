@@ -41,6 +41,9 @@ struct EngineState {
     video_asks: Mutex<Vec<(VideoKind, bool)>>,
     /// Each share started from the picker, with what was chosen.
     shares: Mutex<Vec<components::ShareChoice>>,
+    /// Each hand request and reaction asked of the engine.
+    hands: Mutex<Vec<bool>>,
+    reactions: Mutex<Vec<String>>,
 }
 
 #[derive(Clone, Default)]
@@ -60,6 +63,12 @@ impl NativeHandle for FakeHandle {
     }
     fn set_video(&self, kind: VideoKind, on: bool, _: &CallDevices) {
         self.0.video_asks.lock().unwrap().push((kind, on));
+    }
+    fn set_hand(&self, up: bool) {
+        self.0.hands.lock().unwrap().push(up);
+    }
+    fn send_reaction(&self, shortcode: &str) {
+        self.0.reactions.lock().unwrap().push(shortcode.into());
     }
     fn share_screen(&self, choice: components::ShareChoice) {
         self.0.shares.lock().unwrap().push(choice);
@@ -1092,4 +1101,88 @@ async fn the_speaker_view_asks_for_frames_of_the_tiles_it_shows(cx: &mut TestApp
         shown.len() <= components::MAX_STRIP_TILES,
         "only the focus and the strip ask for frames, not the grid: {shown:?}"
     );
+}
+
+fn any_tile_marked(vcx: &mut gpui::VisualTestContext, what: &str) -> bool {
+    (0..5).any(|i| {
+        vcx.debug_bounds(Box::leak(format!("video-tile-{i}-{what}").into_boxed_str()))
+            .is_some()
+    })
+}
+
+#[gpui::test]
+async fn the_call_windows_hand_and_react_controls_reach_the_engine(cx: &mut TestAppContext) {
+    let r = setup(cx);
+    join(&r, cx);
+    cx.update(CallManager::show_window);
+    cx.run_until_parked();
+    let vcx = window_context(cx);
+    click(vcx, "call-bar-hand");
+    assert_eq!(*r.engine.0.hands.lock().unwrap(), vec![true]);
+    assert!(cx.update(|cx| manager(cx).hand_up()));
+    let vcx = window_context(cx);
+    click(vcx, "call-bar-hand");
+    assert_eq!(*r.engine.0.hands.lock().unwrap(), vec![true, false]);
+
+    let vcx = window_context(cx);
+    click(vcx, "call-bar-react");
+    assert!(vcx.debug_bounds("call-bar-reaction-menu").is_some());
+    click(vcx, "call-bar-reaction-3");
+    assert_eq!(*r.engine.0.reactions.lock().unwrap(), vec!["tada"]);
+    assert!(vcx.debug_bounds("call-bar-reaction-menu").is_none());
+}
+
+#[gpui::test]
+async fn a_call_without_gestures_has_no_hand_or_react_controls(cx: &mut TestAppContext) {
+    let r = setup(cx);
+    r.provider.set_native_call_gestures(false);
+    join(&r, cx);
+    cx.update(CallManager::show_window);
+    cx.run_until_parked();
+    let vcx = window_context(cx);
+    assert!(
+        vcx.debug_bounds("call-bar-mute").is_some() || vcx.debug_bounds("call-bar-leave").is_some()
+    );
+    assert!(vcx.debug_bounds("call-bar-hand").is_none());
+    assert!(vcx.debug_bounds("call-bar-react").is_none());
+}
+
+#[gpui::test]
+async fn a_raised_hand_and_a_reaction_show_on_the_tiles(cx: &mut TestAppContext) {
+    let r = setup(cx);
+    join(&r, cx);
+    r.engine.say(CallEvent::Participants(vec![
+        attendee("a-me", "u1", false),
+        attendee("a-ada", "u2", false),
+    ]));
+    r.engine.say(CallEvent::VideoStreams(streams(&["a-ada"])));
+    cx.update(CallManager::show_window);
+    cx.run_until_parked();
+    let vcx = window_context(cx);
+    assert!(!any_tile_marked(vcx, "hand") && !any_tile_marked(vcx, "reaction"));
+
+    r.engine.say(CallEvent::Hand {
+        attendee_id: "a-ada".into(),
+        external_user_id: "u2".into(),
+        up: true,
+    });
+    r.engine.say(CallEvent::Reaction {
+        attendee_id: "a-ada".into(),
+        external_user_id: "u2".into(),
+        emoji: "heart".into(),
+    });
+    cx.run_until_parked();
+    let vcx = window_context(cx);
+    assert!(any_tile_marked(vcx, "hand"), "Ada's hand");
+    assert!(any_tile_marked(vcx, "reaction"), "Ada's reaction");
+
+    // Lowering the hand clears its badge at once.
+    r.engine.say(CallEvent::Hand {
+        attendee_id: "a-ada".into(),
+        external_user_id: "u2".into(),
+        up: false,
+    });
+    cx.run_until_parked();
+    let vcx = window_context(cx);
+    assert!(!any_tile_marked(vcx, "hand"));
 }

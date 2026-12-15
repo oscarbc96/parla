@@ -342,6 +342,11 @@ pub trait TimelineSource {
             self.download(&file, cx);
         }
     }
+    /// Opens list file `file` in the read-only list viewer. A source without
+    /// one downloads the file instead.
+    fn open_list(&mut self, file: &domain::FileRef, cx: &mut App) {
+        self.download(file, cx);
+    }
     /// Opens canvas file `file` in the read-only canvas viewer. A source
     /// without one downloads the file instead.
     fn open_canvas(&mut self, file: &domain::FileRef, cx: &mut App) {
@@ -443,6 +448,8 @@ pub enum TimelineEvent {
         file: domain::FileId,
         name: String,
     },
+    /// The menu's Forward: the host opens the forward dialog for the message.
+    ForwardRequested { id: MessageId },
     /// The pending delete went away without an answer (the conversation or
     /// the selection changed); the host closes its confirmation dialog.
     DeleteCancelled,
@@ -1624,6 +1631,8 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             cx.notify();
         } else if let Some(g) = self.gallery(&f, &msg, cx) {
             self.session.update(cx, |s, cx| s.open_media(g, cx));
+        } else if f.kind == domain::FileKind::List && !f.tombstone {
+            self.session.update(cx, |s, cx| s.open_list(&f, cx));
         } else if f.kind == domain::FileKind::Canvas && !f.tombstone {
             self.session.update(cx, |s, cx| s.open_canvas(&f, cx));
         } else if crate::code_viewer::is_code(&f) {
@@ -2493,6 +2502,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 self.remeasure_all();
                 window.focus(&self.remind_first, cx);
             }
+            MessageAction::Forward => cx.emit(TimelineEvent::ForwardRequested { id }),
             MessageAction::MarkUnread => self.mark_unread(id, cx),
             MessageAction::OpenInNewWindow => cx.emit(TimelineEvent::OpenInNewWindow(id)),
             MessageAction::PreviewLinks => {
@@ -3833,9 +3843,10 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 if c != files::Card::Tombstone {
                     let sel = f.id.0.clone();
                     card = card.debug_selector(move || format!("file-card-{sel}"));
-                    if let files::Card::Canvas { name } = &c {
-                        // A canvas card opens the viewer: a tab stop that
-                        // Enter and Space activate, named for a screen reader.
+                    if let files::Card::List { name } | files::Card::Canvas { name } = &c {
+                        // A list or canvas card opens its viewer: a tab stop
+                        // that Enter and Space activate, named for a screen
+                        // reader.
                         card = card
                             .tab_stop(true)
                             .focusable()
@@ -4208,6 +4219,7 @@ fn action_shortcut(
         MessageAction::Edit => window.bindings_for_action_in(&EditMessage, focus),
         MessageAction::Delete => window.bindings_for_action_in(&DeleteMessage, focus),
         MessageAction::RemindMe
+        | MessageAction::Forward
         | MessageAction::OpenInNewWindow
         | MessageAction::PreviewLinks
         | MessageAction::CreateIssue

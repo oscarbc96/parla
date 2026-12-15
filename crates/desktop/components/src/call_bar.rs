@@ -252,6 +252,27 @@ pub enum CallBarEvent {
     /// Opens the live call's conversation in the main window (the call
     /// window's Chat: calls have no chat of their own).
     OpenChat,
+    /// Raises or lowers this person's hand (only offered when the call
+    /// supports it).
+    ToggleHand,
+    /// Sends an emoji reaction, by shortcode (one of
+    /// [`domain::CALL_REACTIONS`]).
+    React(SharedString),
+}
+
+/// The glyph a call reaction shortcode shows: the six the bar offers from a
+/// fixed table, anything else another client sends from the emoji set.
+/// `None` for a shortcode neither knows.
+pub fn call_reaction_glyph(shortcode: &str) -> Option<&'static str> {
+    match shortcode {
+        "clap" => Some("\u{1f44f}"),
+        "heart" => Some("\u{2764}\u{fe0f}"),
+        "joy" => Some("\u{1f602}"),
+        "tada" => Some("\u{1f389}"),
+        "+1" => Some("\u{1f44d}"),
+        "open_mouth" => Some("\u{1f62e}"),
+        other => emojis::get_by_shortcode(other).map(|e| e.as_str()),
+    }
 }
 
 /// A call action the call window's row names a shortcut for.
@@ -348,6 +369,18 @@ pub struct CallBar {
     /// (Chat opens the conversation in the main window), else whether the
     /// panel is open.
     chat: Option<bool>,
+    /// Raise hand and React: `None` when the call has no gestures (neither
+    /// button), else whether this person's hand is up.
+    gestures: Option<bool>,
+    /// The reaction popover is open.
+    react_open: bool,
+    /// The popover was open when the mouse went down on React: that press
+    /// already closed it, so its click must not reopen it.
+    react_open_at_down: bool,
+    /// The popover's first reaction, focused when it opens.
+    first_reaction: FocusHandle,
+    /// Move the focus into the popover on the next paint.
+    focus_reaction: bool,
 }
 
 /// The time since a call started as the bar shows it: "06:12" under an hour,
@@ -589,6 +622,11 @@ impl CallBar {
             shortcuts: Vec::new(),
             guest_link: None,
             chat: None,
+            gestures: None,
+            react_open: false,
+            react_open_at_down: false,
+            first_reaction: cx.focus_handle().tab_stop(true),
+            focus_reaction: false,
         }
     }
 
@@ -722,6 +760,65 @@ impl CallBar {
         cx.emit(CallBarEvent::OpenChat);
     }
 
+    /// The call's gestures (`None`: the call has none, no Raise hand and no
+    /// React; `Some(up)`: this person's hand is up); repaints only when it
+    /// changes. Losing them closes the reaction popover.
+    pub fn set_gestures(&mut self, gestures: Option<bool>, cx: &mut Context<Self>) {
+        if gestures != self.gestures {
+            self.gestures = gestures;
+            if gestures.is_none() {
+                self.react_open = false;
+            }
+            cx.notify();
+        }
+    }
+
+    /// The gesture state the bar shows (tests).
+    pub fn gestures(&self) -> Option<bool> {
+        self.gestures
+    }
+
+    /// The reaction popover is open (tests).
+    pub fn reactions_open(&self) -> bool {
+        self.react_open
+    }
+
+    /// Opens or closes the reaction popover without moving the focus (the
+    /// visual scenarios draw it open).
+    pub fn set_reactions_open(&mut self, open: bool, cx: &mut Context<Self>) {
+        if open != self.react_open && (!open || self.gestures.is_some()) {
+            self.react_open = open;
+            cx.notify();
+        }
+    }
+
+    pub fn toggle_hand(&mut self, cx: &mut Context<Self>) {
+        cx.emit(CallBarEvent::ToggleHand);
+    }
+
+    /// Opens or closes the reaction popover.
+    pub fn toggle_reactions(&mut self, cx: &mut Context<Self>) {
+        if self.gestures.is_none() {
+            return;
+        }
+        self.react_open = !self.react_open;
+        self.focus_reaction = self.react_open;
+        cx.notify();
+    }
+
+    pub fn close_reactions(&mut self, cx: &mut Context<Self>) {
+        if std::mem::take(&mut self.react_open) {
+            cx.notify();
+        }
+    }
+
+    /// Sends a reaction and closes the popover.
+    pub fn react(&mut self, shortcode: SharedString, cx: &mut Context<Self>) {
+        self.react_open = false;
+        cx.emit(CallBarEvent::React(shortcode));
+        cx.notify();
+    }
+
     pub fn leave(&mut self, cx: &mut Context<Self>) {
         cx.emit(CallBarEvent::Leave);
     }
@@ -843,6 +940,83 @@ impl CallBar {
     }
 }
 
+impl CallBar {
+    /// The reaction popover, above its button: the six reactions in a row.
+    /// Each is a tab stop with the focus ring and sends on click, Enter or
+    /// Space; Escape or a press outside closes it.
+    fn reaction_menu(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let colors = *cx.theme().colors();
+        let l = i18n::Translate::localizer(&**cx);
+        let label = |code: &str| match code {
+            "clap" => t!(l, "call-reaction-clap").into_owned(),
+            "heart" => t!(l, "call-reaction-heart").into_owned(),
+            "joy" => t!(l, "call-reaction-joy").into_owned(),
+            "tada" => t!(l, "call-reaction-tada").into_owned(),
+            "+1" => t!(l, "call-reaction-plus-one").into_owned(),
+            _ => t!(l, "call-reaction-open-mouth").into_owned(),
+        };
+        let mut list = div()
+            .id("call-bar-reaction-menu")
+            .debug_selector(|| "call-bar-reaction-menu".to_string())
+            .role(gpui::Role::Group)
+            .aria_label(t!(l, "call-bar-react").into_owned())
+            .flex()
+            .flex_none()
+            .flex_row()
+            .gap(metrics::SPACE_2)
+            .mb(metrics::SPACE_2)
+            .p(metrics::SPACE_2)
+            .rounded(metrics::RADIUS_MD)
+            .border_1()
+            .border_color(colors.border)
+            .bg(colors.elevated_surface_background)
+            // Its own text colour: the bar's is for its dark ground.
+            .text_color(colors.text)
+            .on_mouse_down_out(cx.listener(|this, _, _, cx| this.close_reactions(cx)))
+            .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
+                if e.keystroke.key == "escape" {
+                    this.close_reactions(cx);
+                    cx.stop_propagation();
+                }
+            }));
+        for (i, code) in domain::CALL_REACTIONS.iter().enumerate() {
+            let name = label(code);
+            let glyph = call_reaction_glyph(code).unwrap_or_default();
+            let el = div()
+                .id(("call-bar-reaction", i))
+                .debug_selector(move || format!("call-bar-reaction-{i}"))
+                .flex()
+                .flex_none()
+                .items_center()
+                .justify_center()
+                .size(metrics::LAYOUT_CALL_BUTTON)
+                .rounded(metrics::RADIUS_MD)
+                .text_size(metrics::FONT_SIZE_2XL)
+                .cursor_pointer()
+                .hover(|h| h.bg(colors.element_hover))
+                .focus_visible(focus_style(&colors))
+                .tooltip(tooltip_shared(name.clone().into()))
+                .role(gpui::Role::Button)
+                .aria_label(name)
+                .child(glyph);
+            let el = if i == 0 {
+                el.track_focus(&self.first_reaction)
+            } else {
+                el.tab_stop(true).focusable()
+            };
+            let code: SharedString = (*code).into();
+            list = list.child(on_activate(el, cx, move |this, _, cx| {
+                this.react(code.clone(), cx)
+            }));
+        }
+        // Above the React button (the call window's row sits at the window's
+        // foot), right-aligned with it, painted above the views around the
+        // bar. The anchor sizes to the row: a narrower one would shrink it
+        // and leave the reactions outside its press-outside bounds.
+        gpui::deferred(div().absolute().bottom_full().right_0().child(list))
+    }
+}
+
 /// How a call bar button is filled.
 #[derive(Clone, Copy)]
 enum Look {
@@ -860,11 +1034,18 @@ impl Render for CallBar {
         if std::mem::take(&mut self.focus_picker) && self.picker_open() {
             window.focus(&self.first_row, cx);
         }
+        if std::mem::take(&mut self.focus_reaction) && self.react_open {
+            window.focus(&self.first_reaction, cx);
+        }
         let mut device_menu = v
             .devices
             .as_ref()
             .filter(|m| m.open)
             .map(|m| self.device_menu(m, cx).into_any_element());
+        // Built before the localizer borrows `cx`.
+        let reaction_menu = self
+            .react_open
+            .then(|| self.reaction_menu(cx).into_any_element());
         let in_window = self.model.in_window;
         let tabular = self.tabular.clone();
         let theme = cx.theme().clone();
@@ -1269,6 +1450,66 @@ impl Render for CallBar {
                     )
                     .pipe_activate(cx, |this, _, cx| this.open_in_browser(cx)),
                 );
+            }
+            // Raise hand and React, when the call has gestures: the hand is a
+            // toggle (pressed while up), React opens the popover of reactions.
+            if let (true, Some(up)) = (in_window, self.gestures) {
+                let hand_label = if up {
+                    t!(l, "call-bar-hand-lower").into_owned()
+                } else {
+                    t!(l, "call-bar-hand-raise").into_owned()
+                };
+                controls = controls.child(
+                    icon_control(
+                        "call-bar-hand",
+                        IconName::Hand,
+                        hand_label,
+                        Some(up),
+                        Look::Neutral,
+                    )
+                    .pipe_activate(cx, |this, _, cx| this.toggle_hand(cx)),
+                );
+                // A press while the popover is open already closed it (a press
+                // outside): its click must not open it again.
+                let react = icon_control(
+                    "call-bar-react",
+                    IconName::Smile,
+                    t!(l, "call-bar-react").into_owned(),
+                    Some(self.react_open),
+                    Look::Neutral,
+                )
+                // Capture phase: the popover's press-outside close also runs
+                // in capture, after this one (the popover paints later).
+                .capture_any_mouse_down(
+                    cx.listener(|this, _, _, _| this.react_open_at_down = this.react_open),
+                )
+                .on_click(cx.listener(|this, _, _, cx| {
+                    if !std::mem::take(&mut this.react_open_at_down) {
+                        this.toggle_reactions(cx);
+                    }
+                }))
+                .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
+                    let k = &e.keystroke;
+                    if k.modifiers.platform || k.modifiers.control || k.modifiers.alt {
+                        return;
+                    }
+                    match k.key.as_str() {
+                        "enter" | "space" => {
+                            this.toggle_reactions(cx);
+                            cx.stop_propagation();
+                        }
+                        "escape" if this.react_open => {
+                            this.close_reactions(cx);
+                            cx.stop_propagation();
+                        }
+                        _ => {}
+                    }
+                }));
+                let mut wrap = div().relative().flex_none().child(react);
+                if let Some(menu) = reaction_menu {
+                    wrap = wrap.child(menu);
+                }
+                controls = controls.child(wrap);
             }
             // The call window's Chat (board LiveCall footer): with a known
             // thread it shows or hides the window's chat panel (pressed while

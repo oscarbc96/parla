@@ -372,6 +372,19 @@ pub struct ShareStage {
     pub region: bool,
 }
 
+/// Raised hands and reactions in the call window (PAR-092).
+#[derive(Clone, Default)]
+pub struct GestureStage {
+    /// This person's hand is up (the Raise hand control shows pressed).
+    pub hand_up: bool,
+    /// Tile ids with a hand up.
+    pub hands: Vec<&'static str>,
+    /// Tile id and reaction shortcode.
+    pub reactions: Vec<(&'static str, &'static str)>,
+    /// The React popover is open.
+    pub react_open: bool,
+}
+
 pub struct Scenario {
     pub name: &'static str,
     pub provider: Arc<FakeProvider>,
@@ -468,6 +481,9 @@ pub struct Scenario {
     pub video: Option<components::VideoStageModel>,
     /// Screen sharing over the call window (with `call_window`).
     pub share: Option<ShareStage>,
+    /// Raised hands and reactions in the call window (the call has gestures:
+    /// Raise hand and React are in the control row).
+    pub gestures: Option<GestureStage>,
     /// The region selection overlay with this rect selected, or none yet
     /// (with `StageOptions::region_overlay`; the stage is `REGION_STAGE`
     /// points).
@@ -484,6 +500,8 @@ pub struct Scenario {
     pub group: Option<GroupStage>,
     /// The open conversation shows its Files tab instead of the messages.
     pub files_tab: bool,
+    /// Show this list as the list viewer window does: the table alone.
+    pub list: Option<domain::ListDoc>,
     /// The open conversation has this canvas and shows its Canvas tab instead
     /// of the messages (`canvas_tab`), or only offers the tab (`canvas`).
     pub canvas: Option<domain::Canvas>,
@@ -670,6 +688,7 @@ fn scenario(name: &'static str, provider: FakeProvider) -> Scenario {
         call: None,
         video: None,
         share: None,
+        gestures: None,
         region: None,
         start_live_call: false,
         offline: false,
@@ -677,6 +696,7 @@ fn scenario(name: &'static str, provider: FakeProvider) -> Scenario {
         people: None,
         group: None,
         files_tab: false,
+        list: None,
         canvas: None,
         canvas_tab: false,
         plugin_previews: Vec::new(),
@@ -1412,6 +1432,21 @@ fn call_window_live_call() -> Scenario {
         me: false,
         icon: None,
         rail: None,
+    });
+    s
+}
+
+/// The call window of a call with raised hands and reactions (PAR-092): Cleo
+/// and this user have a hand up, Bob's tada is on his tile and the React
+/// popover is open over the control row.
+fn call_window_gestures() -> Scenario {
+    let mut s = call_window_live_call();
+    s.name = "call_window_gestures";
+    s.gestures = Some(GestureStage {
+        hand_up: true,
+        hands: vec!["pending:u3", "own"],
+        reactions: vec![("pending:u2", "tada")],
+        react_open: true,
     });
     s
 }
@@ -5829,6 +5864,19 @@ fn files(name: &'static str, uploads: Vec<(String, UploadState)>) -> Scenario {
     s
 }
 
+/// A List file in its viewer window: the sample list (text, people, dates,
+/// choices, a check box, numbers and links) as a table.
+fn list_view() -> Scenario {
+    let mut s = general(
+        "list_view",
+        vec![from("C1", &at(T0, 1), "u2", "The tracker is up to date.")],
+    );
+    s.provider.add_member(member("U1", "Ana Reyes"));
+    s.provider.add_member(member("U2", "Ben Okafor"));
+    s.list = Some(domain::test_support::sample_list("L1"));
+    s
+}
+
 /// `#general`'s Files tab: the files of its messages, newest first (an
 /// image, a PDF, a binary export, a snippet in a thread and a clip), or its
 /// empty state when no message has a file.
@@ -6959,6 +7007,7 @@ pub fn all() -> Vec<Scenario> {
         call_video_live(),
         call_window_screen(),
         call_window_live_call(),
+        call_window_gestures(),
         call_window_avatars(),
         call_window_speaker(),
         call_window_on_top(),
@@ -7130,6 +7179,7 @@ pub fn all() -> Vec<Scenario> {
         composer_snippet_languages(),
         files("files", Vec::new()),
         files_tab("files_tab", true),
+        list_view(),
         files_tab("files_tab_empty", false),
         canvas_tab("canvas_tab"),
         files(

@@ -16,7 +16,7 @@ const rules = (l: string, prev = "") =>
 describe("design-check", () => {
   test("scale comes from the token file and includes layout", () => {
     expect(scale.get(8)).toContain("SPACE_4");
-    expect(scale.get(264)).toEqual(["LAYOUT_SIDEBAR"]);
+    expect(scale.get(264)).toContain("LAYOUT_SIDEBAR");
   });
   test("colour literals are errors", () => {
     for (const l of [

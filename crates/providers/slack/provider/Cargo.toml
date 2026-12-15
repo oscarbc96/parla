@@ -26,6 +26,7 @@ slack_realtime = { path = "../realtime" }
 redact = { path = "../../../core/redact" }
 futures.workspace = true
 log.workspace = true
+prost.workspace = true
 serde.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
 tokio = { workspace = true, features = ["rt", "sync", "time", "macros", "fs"] }

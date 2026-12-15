@@ -283,3 +283,62 @@ fn a_dropped_connection_is_never_coalesced_away() {
         })
     );
 }
+
+fn hand(id: &str, up: bool) -> CallEvent {
+    CallEvent::Hand {
+        attendee_id: id.into(),
+        external_user_id: format!("ext-{id}"),
+        up,
+    }
+}
+
+fn reaction(id: &str, emoji: &str) -> CallEvent {
+    CallEvent::Reaction {
+        attendee_id: id.into(),
+        external_user_id: format!("ext-{id}"),
+        emoji: emoji.into(),
+    }
+}
+
+#[test]
+fn a_hand_replaces_the_queued_hand_of_the_same_attendee_in_place() {
+    let (tx, rx) = channel();
+    tx.send(hand("a", true));
+    tx.send(hand("b", true));
+    tx.send(hand("a", false));
+    drop(tx);
+    let got: Vec<CallEvent> = block_on(rx.collect());
+    assert_eq!(got, vec![hand("a", false), hand("b", true)]);
+}
+
+#[test]
+fn reactions_are_never_coalesced_but_only_the_newest_are_kept() {
+    let (tx, rx) = channel();
+    tx.send(reaction("a", "heart"));
+    tx.send(reaction("a", "heart"));
+    for i in 0..100 {
+        tx.send(reaction("b", &format!("e{i}")));
+    }
+    tx.send(CallEvent::Left);
+    drop(tx);
+    let got: Vec<CallEvent> = block_on(rx.collect());
+    let reactions: Vec<&CallEvent> = got
+        .iter()
+        .filter(|e| matches!(e, CallEvent::Reaction { .. }))
+        .collect();
+    assert_eq!(reactions.len(), super::events::MAX_QUEUED_REACTIONS);
+    assert_eq!(reactions.last(), Some(&&reaction("b", "e99")));
+    assert_eq!(got.last(), Some(&CallEvent::Left));
+}
+
+#[test]
+fn hands_of_many_attendees_stay_bounded() {
+    let (tx, rx) = channel();
+    for i in 0..1000 {
+        tx.send(hand(&format!("p{i}"), true));
+    }
+    drop(tx);
+    let got: Vec<CallEvent> = block_on(rx.collect());
+    assert_eq!(got.len(), super::events::MAX_QUEUED_HANDS);
+    assert_eq!(got.last(), Some(&hand("p999", true)));
+}
