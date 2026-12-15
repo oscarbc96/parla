@@ -1,0 +1,25 @@
+id = "linear"
+name = "Linear"
+version = "0.0.1"
+api = "0.2"
+description = "Previews linear.app issue, project and cycle links over the Linear API, with your own API key."
+license = "Apache-2.0 OR MIT"
+authors = ["Parla contributors"]
+repository = "https://github.com/oscarbc96/parla"
+categories = ["renderers"]
+activation = ["render:linear"]
+
+[capabilities]
+# The GraphQL API (api.linear.app) and the links themselves (linear.app).
+network = ["api.linear.app", "linear.app"]
+panel = true
+
+[[renderers]]
+id = "linear"
+patterns = [
+  "linear.app/*/issue/*",
+  "linear.app/*/issue/*/*",
+  "linear.app/*/project/*",
+  "linear.app/*/project/*/*",
+  "linear.app/*/team/*/cycle/*",
+]

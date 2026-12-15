@@ -1,0 +1,39 @@
+# Textos del plugin de Linear, de su tarjeta de ajustes y del explorador de
+# plugins. El paquete del plugin los lleva; el cliente solo resuelve claves de
+# este catálogo, nunca del suyo.
+about = Muestra vistas previas de los enlaces de Linear con la API de Linear.
+cannot-preview = No se puede previsualizar este enlace
+retry = Reintentar
+open-in-browser = Abrir en Linear
+not-signed-in-title = Linear necesita una clave de API
+not-signed-in-text = Añade una clave de API personal para previsualizar enlaces de Linear. Parla la guarda en el llavero del sistema.
+sign-in = Añadir clave de API
+offline = No se pudo conectar con Linear. Revisa tu conexión e inténtalo de nuevo.
+too-many = Demasiadas peticiones, vuelve a intentarlo en un minuto
+too-large = Esta respuesta es demasiado grande para previsualizarla
+not-found = Linear no tiene nada en este enlace, o tu clave no puede verlo.
+failed = No se pudo cargar esta vista previa
+no-title = Sin título
+issue-line = { $team } · { $identifier }
+project-line = { $teams } · proyecto
+cycle-line = { $team } · ciclo { $number }
+cycle-title = Ciclo { $number }
+unassigned = Sin asignar
+assigned-to = Asignada a { $name }
+priority-0 = Sin prioridad
+priority-1 = Urgente
+priority-2 = Alta
+priority-3 = Media
+priority-4 = Baja
+priority-line = Prioridad: { $priority }
+project-lead = Responsable: { $name }
+project-no-lead = Sin responsable
+target-date = Objetivo { $date }
+cycle-dates = { $start } a { $end }
+progress-label = { $percent }% completado
+status-backlog = Pendiente
+status-planned = Planificado
+status-started = En curso
+status-paused = En pausa
+status-completed = Completado
+status-canceled = Cancelado

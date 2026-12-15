@@ -1,0 +1,39 @@
+# Textos del plugin de Linear, de la seva targeta d'ajustos i de l'explorador
+# de plugins. El paquet del plugin els porta; el client només resol claus
+# d'aquest catàleg, mai del seu.
+about = Mostra previsualitzacions dels enllaços de Linear amb l'API de Linear.
+cannot-preview = No es pot previsualitzar aquest enllaç
+retry = Reintenta
+open-in-browser = Obre a Linear
+not-signed-in-title = Linear necessita una clau d'API
+not-signed-in-text = Afegeix una clau d'API personal per previsualitzar enllaços de Linear. Parla la guarda al clauer del sistema.
+sign-in = Afegeix la clau d'API
+offline = No s'ha pogut connectar amb Linear. Revisa la connexió i torna-ho a provar.
+too-many = Massa peticions, torna-ho a provar d'aquí a un minut
+too-large = Aquesta resposta és massa gran per previsualitzar-la
+not-found = Linear no té res en aquest enllaç, o la teva clau no el pot veure.
+failed = No s'ha pogut carregar aquesta previsualització
+no-title = Sense títol
+issue-line = { $team } · { $identifier }
+project-line = { $teams } · projecte
+cycle-line = { $team } · cicle { $number }
+cycle-title = Cicle { $number }
+unassigned = Sense assignar
+assigned-to = Assignada a { $name }
+priority-0 = Sense prioritat
+priority-1 = Urgent
+priority-2 = Alta
+priority-3 = Mitjana
+priority-4 = Baixa
+priority-line = Prioritat: { $priority }
+project-lead = Responsable: { $name }
+project-no-lead = Sense responsable
+target-date = Objectiu { $date }
+cycle-dates = { $start } a { $end }
+progress-label = { $percent }% completat
+status-backlog = Pendent
+status-planned = Planificat
+status-started = En curs
+status-paused = En pausa
+status-completed = Completat
+status-canceled = Cancel·lat
