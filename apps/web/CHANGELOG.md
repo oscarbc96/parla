@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.0.21](https://github.com/oscarbc96/parla/compare/web-v0.0.20...web-v0.0.21) (2026-12-15)
+
+
+### Features
+
+* **timeline:** jump to a date from a day divider ([#660](https://github.com/oscarbc96/parla/issues/660)) ([44d596b](https://github.com/oscarbc96/parla/commit/44d596bf56312e737981644512fbbd4d348c1396))
+
 ## [0.0.20](https://github.com/oscarbc96/parla/compare/web-v0.0.19...web-v0.0.20) (2026-12-15)
 
 
