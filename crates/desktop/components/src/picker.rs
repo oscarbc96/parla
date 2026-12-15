@@ -138,6 +138,12 @@ impl<D: PickerDelegate> Picker<D> {
         self.selected
     }
 
+    /// Highlights match `i` (clamped to the matches).
+    pub fn select(&mut self, i: usize, cx: &mut Context<Self>) {
+        self.selected = i.min(self.delegate.matches().len().saturating_sub(1));
+        cx.notify();
+    }
+
     /// Replaces the query and recomputes the matches.
     pub fn set_query(&mut self, q: impl Into<String>, cx: &mut Context<Self>) {
         self.query = q.into();

@@ -143,7 +143,11 @@ async fn picking_two_people_opens_a_group_with_the_composer_focused(cx: &mut Tes
     let (view, cx) = start(cx, p.clone()).await;
     new_message(&view, cx);
     let picker = view.read_with(cx, |v, _| v.quick_switcher().cloned().unwrap());
-    picker.update(cx, |p, cx| p.confirm(cx));
+    // The first person is highlighted; the action row sits above it.
+    picker.update(cx, |p, cx| {
+        p.select(0, cx);
+        p.confirm(cx)
+    });
     cx.run_until_parked();
     let d = view
         .read_with(cx, |v, _| v.invite_dialog().cloned())
@@ -189,7 +193,11 @@ async fn one_picked_person_is_the_direct_message(cx: &mut TestAppContext) {
     let (view, cx) = start(cx, p.clone()).await;
     new_message(&view, cx);
     let picker = view.read_with(cx, |v, _| v.quick_switcher().cloned().unwrap());
-    picker.update(cx, |p, cx| p.confirm(cx));
+    // The first person is highlighted; the action row sits above it.
+    picker.update(cx, |p, cx| {
+        p.select(0, cx);
+        p.confirm(cx)
+    });
     cx.run_until_parked();
     let d = view
         .read_with(cx, |v, _| v.invite_dialog().cloned())

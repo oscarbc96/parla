@@ -576,8 +576,7 @@ fn the_new_group_action_leads(cx: &mut TestAppContext) {
         person("w1", "u2", "Ada"),
         components::quick_switcher::new_group_item(ws("w1"), "Message several people…".into()),
     ];
-    let (picker, cx) =
-        cx.add_window_view(|_, cx| QuickSwitcher::new(SwitchDelegate::new(items, vec![]), cx));
+    let (picker, cx, _) = setup_with(items, vec![], cx);
     cx.update(|_, cx| {
         let d = picker.read(cx).delegate();
         assert_eq!(d.matches()[0].target, SwitchTarget::NewGroup);
@@ -592,8 +591,7 @@ fn an_empty_query_selects_the_first_row_after_the_new_group_action(cx: &mut Test
         person("w1", "u2", "Ada"),
         components::quick_switcher::new_group_item(ws("w1"), "Message several people…".into()),
     ];
-    let (picker, cx) =
-        cx.add_window_view(|_, cx| QuickSwitcher::new(SwitchDelegate::new(items, vec![]), cx));
+    let (picker, cx, _) = setup_with(items, vec![], cx);
     cx.update(|_, cx| {
         let p = picker.read(cx);
         assert_eq!(p.delegate().matches()[0].target, SwitchTarget::NewGroup);
