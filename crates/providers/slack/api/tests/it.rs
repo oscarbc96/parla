@@ -12,6 +12,7 @@ mod files_delete;
 mod huddles;
 mod later;
 mod limit;
+mod lists;
 mod me_command;
 mod megaphone;
 mod no_resend;

@@ -334,6 +334,11 @@ pub trait TimelineSource {
             self.download(&file, cx);
         }
     }
+    /// Opens list file `file` in the read-only list viewer. A source without
+    /// one downloads the file instead.
+    fn open_list(&mut self, file: &domain::FileRef, cx: &mut App) {
+        self.download(file, cx);
+    }
     /// Opens the media viewer on the clip of `gallery`, playing on from
     /// `clip` (Open in viewer on a video clip), full screen when asked, then
     /// calls `done` with whether the viewer opened (`Err` gives the clip
@@ -1567,6 +1572,8 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             cx.notify();
         } else if let Some(g) = self.gallery(&f, &msg, cx) {
             self.session.update(cx, |s, cx| s.open_media(g, cx));
+        } else if f.kind == domain::FileKind::List && !f.tombstone {
+            self.session.update(cx, |s, cx| s.open_list(&f, cx));
         } else if crate::code_viewer::is_code(&f) {
             self.open_code(f, msg, cx);
         } else if !f.tombstone {
@@ -3584,6 +3591,25 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 if c != files::Card::Tombstone {
                     let sel = f.id.0.clone();
                     card = card.debug_selector(move || format!("file-card-{sel}"));
+                    if let files::Card::List { name } = &c {
+                        // A list card opens the viewer: a tab stop that Enter
+                        // and Space activate, named for a screen reader.
+                        card = card
+                            .tab_stop(true)
+                            .focusable()
+                            .focus_visible(crate::controls::focus_style(colors))
+                            .role(gpui::Role::Button)
+                            .aria_label(SharedString::from(name.to_string()))
+                            // Enter is the timeline's "message actions" key;
+                            // the card takes it first.
+                            .on_action({
+                                let (kf, km) = (file.clone(), msg_id.clone());
+                                cx.listener(move |this, _: &OpenActions, _, cx| {
+                                    this.file_click(kf.clone(), km.clone(), cx);
+                                    cx.stop_propagation();
+                                })
+                            });
+                    }
                     card = card.on_click(cx.listener(move |this, _, _, cx| {
                         this.file_click(file.clone(), msg_id.clone(), cx)
                     }));

@@ -317,6 +317,8 @@ enum Body {
     WorkspacePicker(Entity<WorkspacePicker>),
     /// The pop-out thread window: the host's header over the panel.
     Popout(Entity<ThreadPanel<ScenarioSession>>),
+    /// The list viewer window: the table alone.
+    List(Entity<components::ListView<ScenarioSession>>),
     Workspace {
         sidebar: Entity<Sidebar<ScenarioSession>>,
         timeline: Entity<Timeline<ScenarioSession>>,
@@ -1062,6 +1064,30 @@ impl Stage {
                 title_menu: false,
             };
         }
+        if s.list.is_some() {
+            let ss = session.clone();
+            let panel = cx.new(|cx| {
+                components::ListView::new(ss, domain::FileId(Arc::from("L1")), None, cx)
+            });
+            return Self {
+                rail_scroll: Default::default(),
+                body: Body::List(panel),
+                call_window,
+                keep_on_top,
+                call_chat,
+                share: None,
+                call_mini: None,
+                region: None,
+                sidebar: Default::default(),
+                banner: opts.banner,
+                banner_above_composer: opts.banner_above_composer,
+                popout_conversation: false,
+                switcher: None,
+                command_palette: None,
+                menu: None,
+                title_menu: false,
+            };
+        }
         let search = s.search.as_ref().map(|st| {
             let ss = session.clone();
             let panel = cx.new(|cx| SearchPanel::new(ss, cx));
@@ -1280,6 +1306,7 @@ impl Render for Stage {
         match &self.body {
             Body::SignIn(screen) => root.child(div().size_full().child(screen.clone())),
             Body::WorkspacePicker(picker) => root.child(div().size_full().child(picker.clone())),
+            Body::List(view) => root.child(div().size_full().child(view.clone())),
             Body::Popout(panel) => {
                 let header = self.banner.as_ref().map(|b| b(window, cx));
                 root.flex_col()

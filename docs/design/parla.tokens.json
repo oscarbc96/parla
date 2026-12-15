@@ -200,6 +200,7 @@
     "code-max-w": { "$value": "760px", "$description": "Maximum width of a code block in the timeline." },
     "code-gutter": { "$value": "40px", "$description": "Width of the line-number gutter of a code block." },
     "code-fade": { "$value": "56px", "$description": "Height of the fade above the Expand row of a collapsed code block." },
+    "list-column-w": { "$value": "176px", "$description": "Width of one column of a list table; wider tables scroll sideways." },
     "paste-preview-h": { "$value": "128px", "$description": "Maximum height of the preview in the long-paste snippet offer." },
     "header-total": { "$value": "94px", "$description": "Channel header strip plus its tab row (header 56px + tab-height 38px); anchors under the header start here." },
     "details-tab-height": { "$value": "40px", "$description": "Height of the tabs of the channel details panel." },

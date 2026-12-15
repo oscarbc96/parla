@@ -14,7 +14,9 @@ use domain::{
     NativeCallJoin, Page, ProviderError, ProviderEvent, Reminder, ReminderId, RemoteUrl,
     ScheduleId, ScheduledMessage, SecretText, SurfaceCookie, Upload, UserId,
 };
-use domain::{ConversationPrefs, DndStatus, PresenceSetting, Profile, Status};
+use domain::{
+    ConversationPrefs, DndStatus, ListDoc, MAX_LIST_ROWS, PresenceSetting, Profile, Status,
+};
 use futures::StreamExt;
 use futures::future::BoxFuture;
 use futures::stream::BoxStream;
@@ -2354,6 +2356,20 @@ impl ChatProvider for SlackProvider {
                     description: g.description.into(),
                 })
                 .collect())
+        })
+    }
+
+    /// A list is a file: its schema and views come from `files.info`, its rows from
+    /// `lists.records.list`.
+    fn list(&self, file: &FileId) -> BoxFuture<'_, Result<ListDoc, ProviderError>> {
+        let file = file.clone();
+        Box::pin(async move {
+            let (info, (records, truncated)) = futures::try_join!(
+                self.sh.client.list_info(&file.0),
+                self.sh.client.list_records(&file.0, MAX_LIST_ROWS),
+            )
+            .or_fail(&self.sh)?;
+            Ok(crate::lists::map_list(&file, &info, &records, truncated))
         })
     }
 

@@ -126,6 +126,7 @@ pub struct ScenarioSession {
     uploads: Vec<(u64, SharedString, UploadState)>,
     scheduled: Option<crate::scenario::Scheduled>,
     reminders: Option<crate::scenario::Reminders>,
+    list: Option<domain::ListDoc>,
     saved_drafts: Option<crate::scenario::Drafts>,
     collapsed: std::collections::BTreeSet<components::SidebarSection>,
     sidebar_settings: SidebarSettings,
@@ -369,6 +370,7 @@ impl ScenarioSession {
                 .collect(),
             scheduled: s.scheduled.clone(),
             reminders: s.reminders.clone(),
+            list: s.list.clone(),
             saved_drafts: s.saved_drafts.clone(),
             collapsed: s.collapsed.iter().copied().collect(),
             sidebar_settings: SidebarSettings {
@@ -1099,6 +1101,14 @@ fn staged_size(name: &str) -> u64 {
         Some("json") => 8_192,
         Some("png") => 48_000,
         _ => 12_345,
+    }
+}
+
+/// A list file reads the scenario's list, answering on the next effect cycle.
+impl components::ListSource for ScenarioSession {
+    fn load_list(&mut self, _id: domain::FileId, done: components::ListDone, cx: &mut App) {
+        let r = self.list.clone().ok_or(components::ListError::Failed);
+        cx.defer(move |cx| done(r, cx));
     }
 }
 

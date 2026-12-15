@@ -914,6 +914,10 @@ impl components::FilesSource for WorkspaceSession {
         components::TimelineSource::download(self, file, cx);
     }
 
+    fn open_list(&mut self, file: &FileRef, cx: &mut App) {
+        components::TimelineSource::open_list(self, file, cx);
+    }
+
     fn files_inline_images(&self, cx: &App) -> settings::InlineImages {
         self.settings(cx).messages.inline_images
     }

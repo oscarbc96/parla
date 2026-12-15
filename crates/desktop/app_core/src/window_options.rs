@@ -108,6 +108,11 @@ pub fn code_viewer(bounds: Bounds<Pixels>) -> WindowOptions {
     )
 }
 
+/// The list viewer: the code viewer's window.
+pub fn list_viewer(bounds: Bounds<Pixels>) -> WindowOptions {
+    code_viewer(bounds)
+}
+
 /// The agent audit log window.
 pub fn audit_log(bounds: Bounds<Pixels>) -> WindowOptions {
     base(

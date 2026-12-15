@@ -38,6 +38,7 @@ mod join_from_search;
 mod link_handler;
 mod link_preview_urls;
 mod links;
+mod list_viewer;
 mod local_schedules;
 mod log;
 mod login_item;

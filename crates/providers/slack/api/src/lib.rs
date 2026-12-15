@@ -13,6 +13,7 @@ mod huddles;
 mod inbox;
 mod later;
 mod limit;
+mod lists;
 mod megaphone;
 pub mod method;
 mod page;
@@ -44,6 +45,10 @@ pub use huddles::{Capability, HISTORY_LIMIT, Huddles, Room, RoomsJoin};
 pub use inbox::{InboxPage, InboxRaw};
 pub use later::{LaterItem, LaterPage, LaterTarget};
 pub use limit::RateLimits;
+pub use lists::{
+    ListChoice, ListColumnDef, ListColumnOptions, ListField, ListInfo, ListLink, ListRecord,
+    ListView, ListViewColumn,
+};
 pub use megaphone::SessionWarning;
 pub use method::{Method, Priority, Tier};
 pub use page::{Paged, ResponseMetadata};

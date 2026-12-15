@@ -50,6 +50,7 @@ pub mod inline_editor;
 pub mod keycap;
 pub(crate) mod keys;
 pub mod links;
+pub mod list_view;
 pub mod live_call_bar;
 pub mod live_format;
 pub mod live_settings;
@@ -173,6 +174,7 @@ pub use emoji_picker::{
 };
 pub use files::{FileNotice, StagedFile, StagedSnippet, StagedState};
 pub use files_tab::{FileOpen, FilesDone, FilesLoad, FilesSource, FilesTab};
+pub use list_view::{ListDone, ListError, ListLoad, ListSource, ListView};
 pub use group_panel::{
     GroupBody, GroupMemberRow, GroupModel, GroupPanel, GroupPanelEvent, GroupSource, group_model,
 };

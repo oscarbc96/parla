@@ -128,6 +128,8 @@ method!(
 );
 
 method!(FILES_INFO, "files.info", T4);
+// Lists, recorded live on 2026-12-13 (lists.md); a list is a file, its schema comes from `files.info`.
+method!(LISTS_RECORDS_LIST, "lists.records.list", T3);
 method!(FILES_DELETE, "files.delete", T3);
 method!(
     FILES_GET_UPLOAD_URL_EXTERNAL,

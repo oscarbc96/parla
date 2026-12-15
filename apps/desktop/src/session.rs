@@ -5026,6 +5026,15 @@ impl TimelineSource for WorkspaceSession {
         });
     }
 
+    fn open_list(&mut self, file: &domain::FileRef, cx: &mut App) {
+        // Without list support the file downloads, as any other.
+        if !TimelineSource::capabilities(self).lists {
+            return TimelineSource::download(self, file, cx);
+        }
+        let (this, id) = (self.this.clone(), file.id.clone());
+        cx.defer(move |cx| crate::list_viewer::open(this, id, cx));
+    }
+
     fn open_code(&mut self, gallery: components::media_viewer::Gallery, cx: &mut App) {
         self.file_opened(&gallery, true, cx);
         let host: std::rc::Rc<dyn crate::code_viewer::CodeHost> =

@@ -89,3 +89,30 @@ sign-in-aside-keeps-list = La teva llista d'espais de treball
 sign-in-aside-keeps-password = La teva contrasenya, mai
 sign-in-aside-info = La contrasenya es queda dins d'aquesta pàgina. Les credencials van directament al clauer del sistema, mai a un servidor nostre.
 sign-in-aside-manual = Entra manualment
+file-list = Llista
+list-loading = Carregant la llista
+list-load-error-title = No s'ha pogut carregar la llista
+list-load-error-hint = Comprova la connexió i torna-ho a provar.
+list-untitled = Llista sense títol
+list-open-browser = Obre al navegador
+list-viewer-title = Llista
+list-too-large-title = Aquesta llista és massa gran per mostrar-la aquí
+list-too-large-hint = Obre-la al navegador.
+list-filter-placeholder = Filtra les files
+list-rows =
+    { $count ->
+        [one] 1 fila
+       *[other] { $count } files
+    }
+list-rows-filtered = { $shown } de { $total }
+list-truncated = Només es mostren les primeres { $count } files
+list-no-match-title = Cap fila coincideix
+list-no-match-hint = Prova amb un altre filtre.
+list-no-rows-title = Aquesta llista no té files
+list-sort-none = sense ordenar
+list-sort-asc = ordre ascendent
+list-sort-desc = ordre descendent
+list-column-label = { $column }, { $state }
+list-check-on = Marcat
+list-check-off = Sense marcar
+list-link-open = Obre { $url }

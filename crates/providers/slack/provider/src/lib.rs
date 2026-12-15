@@ -10,6 +10,7 @@ mod ext;
 mod factory;
 mod files;
 mod huddles;
+mod lists;
 mod map;
 mod orgs;
 mod permalink;
