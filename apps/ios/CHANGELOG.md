@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.0.18](https://github.com/oscarbc96/parla/compare/ios-v0.0.17...ios-v0.0.18) (2026-12-15)
+
+
+### Features
+
+* **ios:** edit your own profile and photo ([#681](https://github.com/oscarbc96/parla/issues/681)) ([d6d287f](https://github.com/oscarbc96/parla/commit/d6d287f742f2788287291a2b922f0d19e1ef71e6))
+
 ## [0.0.17](https://github.com/oscarbc96/parla/compare/ios-v0.0.16...ios-v0.0.17) (2026-12-15)
 
 
