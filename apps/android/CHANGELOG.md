@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.0.25](https://github.com/oscarbc96/parla/compare/android-v0.0.24...android-v0.0.25) (2026-12-15)
+
+
+### Features
+
+* **android:** forward a message or file to another conversation ([#695](https://github.com/oscarbc96/parla/issues/695)) ([d832921](https://github.com/oscarbc96/parla/commit/d8329218e6d3b377c5fc0cf638aacab43eba2c36))
+
 ## [0.0.24](https://github.com/oscarbc96/parla/compare/android-v0.0.23...android-v0.0.24) (2026-12-15)
 
 
