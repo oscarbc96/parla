@@ -263,6 +263,7 @@ impl AppFormDialog {
 }
 
 /// A field's border: the control border, or the error colour.
+// design: allow a return type, not a colour literal; both colours come from the theme
 fn field_border(error: bool, theme: &themes::Theme, tokens: &themes::ParlaTokens) -> gpui::Hsla {
     if error {
         theme.status().error
