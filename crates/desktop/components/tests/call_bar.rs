@@ -1201,7 +1201,8 @@ fn pending_people_lists_ringing_then_declined_and_skips_who_joined(cx: &mut Test
         invited: vec![uid("u2"), uid("u3"), uid("u4")].into(),
         declined: vec![uid("u3")].into(),
     };
-    let got = components::pending_people(&call, |u| format!("name-{}", u.0));
+    let rung = [uid("u2"), uid("u3"), uid("u4")];
+    let got = components::pending_people(&call, &rung, |u| format!("name-{}", u.0));
     let got: Vec<(String, bool)> = got
         .into_iter()
         .map(|p| (p.name.to_string(), p.declined))
@@ -1214,4 +1215,31 @@ fn pending_people_lists_ringing_then_declined_and_skips_who_joined(cx: &mut Test
             ("name-u3".to_string(), true)
         ]
     );
+}
+
+#[gpui::test]
+fn pending_people_lists_only_who_this_client_rang(cx: &mut TestAppContext) {
+    let _ = cx;
+    let call = LiveCall {
+        id: LiveCallId(Arc::from("H1")),
+        conversation: cid("C1"),
+        participants: vec![uid("u1")].into(),
+        started: 0,
+        created_by: None,
+        is_dm: false,
+        webinar: None,
+        thread: None,
+        invited: vec![uid("u2"), uid("u3")].into(),
+        declined: vec![uid("u4")].into(),
+    };
+    let names = |rung: &[domain::UserId]| -> Vec<String> {
+        components::pending_people(&call, rung, |u| u.0.to_string())
+            .into_iter()
+            .map(|p| p.name.to_string())
+            .collect()
+    };
+    // u3 and u4 were rung by someone else: neither is listed.
+    assert_eq!(names(&[uid("u2")]), ["u2"]);
+    assert!(names(&[]).is_empty());
+    assert_eq!(names(&[uid("u4")]), ["u4"]);
 }

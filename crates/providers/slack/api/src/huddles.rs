@@ -340,8 +340,8 @@ impl WebClient {
         RoomsJoin::parse(&r)
     }
 
-    /// `rooms.notifyMember`: rings one user into the huddle of a channel (verified live
-    /// 2026-12-16). A write that notifies someone: only a 429 is retried.
+    /// `rooms.notifyMember`: rings one user into the huddle of a channel (observed live in
+    /// the web client on 2026-12-15, no committed fixture). A write that notifies someone: only a 429 is retried.
     pub async fn rooms_notify_member(&self, channel: &str, user: &str) -> Result<(), ApiError> {
         self.call_ok(
             method::ROOMS_NOTIFY_MEMBER,

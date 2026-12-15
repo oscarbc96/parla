@@ -588,6 +588,10 @@ pub struct CallManager {
     /// The call whose declines the caller was last told about, and who had
     /// declined then (one call at a time: bounded).
     declines_told: Option<(CallKey, Vec<UserId>)>,
+    /// The people this client rang into the running call, from the invite reports
+    /// (one call at a time: bounded). Only they are listed as pending and only their
+    /// declines are announced.
+    rung: Option<(CallKey, Vec<UserId>)>,
 }
 
 /// One counter per region window kind (overlay, border), bumped whenever
@@ -735,6 +739,7 @@ impl CallManager {
                     .try_global::<SettingsStore>()
                     .is_none_or(|s| s.current().calls.openh264),
                 declines_told: None,
+                rung: None,
             }
         });
         cx.set_global(CallManagerHandle(mgr.clone()));
@@ -1625,9 +1630,21 @@ impl CallManager {
         });
     }
 
+    /// An invite report: `added` were rung into the call `key` from this client.
+    pub fn note_rung(&mut self, key: CallKey, added: &[UserId], cx: &mut Context<Self>) {
+        crate::call_invite::note_rung(&mut self.rung, &key, added);
+        cx.notify();
+    }
+
+    /// Who this client rang into the call `key`.
+    pub fn rung_for(&self, key: &CallKey) -> &[UserId] {
+        crate::call_invite::rung_for(&self.rung, key)
+    }
+
     /// Tells the caller, once each, who declined the running call's ring since
     /// the last update ("Bob declined the call"). Derived from the call's
-    /// `declined` list as the provider reports it: no timer, no polling.
+    /// `declined` list as the provider reports it: no timer, no polling. Only the
+    /// people this client rang count: someone else's invite is not this caller's news.
     fn tell_declines(&mut self, ws: &WorkspaceKey, state: &WorkspaceState, cx: &mut Context<Self>) {
         let Some(key) = self.call_key(cx).filter(|k| k.workspace == *ws) else {
             return;
@@ -1635,7 +1652,11 @@ impl CallManager {
         let Some(call) = state.live_calls.get(&key.conversation) else {
             return;
         };
-        let fresh = crate::call_invite::new_declines(&mut self.declines_told, &key, &call.declined);
+        let mine = crate::call_invite::declines_of_rung(
+            &call.declined,
+            crate::call_invite::rung_for(&self.rung, &key),
+        );
+        let fresh = crate::call_invite::new_declines(&mut self.declines_told, &key, &mine);
         let l = i18n::gpui::localizer(cx);
         for u in fresh {
             let name = components::user_name(state.members.get(&u), &l);

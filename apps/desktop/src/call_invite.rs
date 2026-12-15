@@ -73,3 +73,40 @@ pub fn new_declines<K: PartialEq + Clone>(
         }
     }
 }
+
+/// Records who this client rang into the call `key` (the invite report's `added`). The record
+/// is for one call: another call replaces it, so it never grows past one call's invitees.
+pub fn note_rung<K: PartialEq + Clone>(
+    rung: &mut Option<(K, Vec<UserId>)>,
+    key: &K,
+    added: &[UserId],
+) {
+    match rung {
+        Some((k, who)) if k == key => {
+            for u in added {
+                if !who.contains(u) {
+                    who.push(u.clone());
+                }
+            }
+        }
+        _ => *rung = Some((key.clone(), added.to_vec())),
+    }
+}
+
+/// Who this client rang into the call `key`; empty for any other call.
+pub fn rung_for<'a, K: PartialEq>(rung: &'a Option<(K, Vec<UserId>)>, key: &K) -> &'a [UserId] {
+    match rung {
+        Some((k, who)) if k == key => who,
+        _ => &[],
+    }
+}
+
+/// The decliners among `declined` that `rung` names: a decline of someone another
+/// participant rang is not news to this caller.
+pub fn declines_of_rung(declined: &[UserId], rung: &[UserId]) -> Vec<UserId> {
+    declined
+        .iter()
+        .filter(|u| rung.contains(u))
+        .cloned()
+        .collect()
+}

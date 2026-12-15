@@ -1191,12 +1191,24 @@ async fn add_people_rings_the_people_picked_and_nobody_in_the_call_is_offered(
     assert_eq!(rang, [(LiveCallId(Arc::from("H-C1")), vec![uid("u3")])]);
 }
 
+/// This client rang `users` into the running call (what a successful invite reports).
+fn note_rung(users: &[&str], cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        let m = cx.global::<CallManagerHandle>().0.clone();
+        let key = m.read(cx).call_key(cx).expect("a running call");
+        let users: Vec<_> = users.iter().map(|u| uid(u)).collect();
+        m.update(cx, |m, cx| m.note_rung(key, &users, cx));
+    });
+    cx.run_until_parked();
+}
+
 #[gpui::test]
 async fn the_window_says_ringing_and_declined_and_a_decline_is_told_once(cx: &mut TestAppContext) {
     let r = setup_with(cx, ringing_caps());
     join(&r, cx);
     cx.update(CallManager::show_window);
     cx.run_until_parked();
+    note_rung(&["u3"], cx);
     {
         let vcx = window_context(cx);
         assert!(vcx.debug_bounds("call-bar-pending").is_none());
@@ -1213,4 +1225,39 @@ async fn the_window_says_ringing_and_declined_and_a_decline_is_told_once(cx: &mu
     // The same list again tells nothing new.
     rung(&r, &["u3"], &["u3"], cx);
     assert_eq!(toast_titles(cx), ["Cleo declined the call"]);
+}
+
+#[gpui::test]
+async fn people_someone_else_rang_are_not_listed_and_their_declines_are_not_told(
+    cx: &mut TestAppContext,
+) {
+    let r = setup_with(cx, ringing_caps());
+    join(&r, cx);
+    cx.update(CallManager::show_window);
+    cx.run_until_parked();
+    // Cleo was rung from another client, not from this one.
+    rung(&r, &["u3"], &[], cx);
+    {
+        let vcx = window_context(cx);
+        assert!(vcx.debug_bounds("call-bar-pending").is_none());
+    }
+    rung(&r, &["u3"], &["u3"], cx);
+    assert!(toast_titles(cx).is_empty(), "{:?}", toast_titles(cx));
+}
+
+#[gpui::test]
+async fn an_invite_the_provider_refuses_shows_who_and_why_in_a_toast(cx: &mut TestAppContext) {
+    let r = setup_with(cx, ringing_caps());
+    join(&r, cx);
+    // Ada is already in the call: the fake refuses her, as a provider refuses a person.
+    r.session.update(cx, |s, cx| {
+        s.invite_to_live_call(cid("C1"), vec![uid("u2")], cx)
+    });
+    cx.run_until_parked();
+    let titles = toast_titles(cx);
+    assert_eq!(titles.len(), 1, "{titles:?}");
+    assert!(
+        titles[0].starts_with("That did not work: Ada: not allowed: "),
+        "{titles:?}"
+    );
 }

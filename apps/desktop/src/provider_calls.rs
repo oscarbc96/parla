@@ -4,6 +4,7 @@
 use domain::{AdminCall, CallOutput, Input, Load, Loaded, ProviderCall, ProviderError};
 use gpui::Context;
 
+use crate::call_manager::CallManagerHandle;
 use crate::session::WorkspaceSession;
 
 impl WorkspaceSession {
@@ -93,10 +94,21 @@ impl WorkspaceSession {
         // People the live call could not ring: say who and why. A failed call
         // as a whole says why too.
         if let Input::CallFinished {
-            call: ProviderCall::InviteToLiveCall { .. },
+            call: ProviderCall::InviteToLiveCall { conversation, .. },
             result,
         } = &input
         {
+            // Who this client rang: only they are listed as pending and only their
+            // declines are announced.
+            if let Ok(CallOutput::Invite(r)) = result
+                && let Some(m) = cx.try_global::<CallManagerHandle>().map(|h| h.0.clone())
+            {
+                let key = calls::CallKey {
+                    workspace: self.provider.workspace().clone(),
+                    conversation: conversation.clone(),
+                };
+                m.update(cx, |m, cx| m.note_rung(key, &r.added, cx));
+            }
             let why = match result {
                 Ok(CallOutput::Invite(r)) if !r.failed.is_empty() => {
                     Some(self.invite_failures(r, cx))

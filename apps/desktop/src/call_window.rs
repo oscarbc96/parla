@@ -86,6 +86,10 @@ struct InvitePicker {
     dialog: Entity<InviteDialog>,
     session: Entity<WorkspaceSession>,
     conversation: ConversationId,
+    /// The workspace of the call the picker was opened for: a different call closes it.
+    workspace: WorkspaceKey,
+    /// Tracks the overlay: focus that leaves it (Tab past the last control) is pulled back.
+    trap: FocusHandle,
     /// Move the focus into the picker on the next paint.
     focus: bool,
     _sub: Subscription,
@@ -102,8 +106,13 @@ fn call_invites(key: &CallKey, cx: &App) -> Option<(bool, Vec<components::CallPe
     let st = session.state();
     let call = st.live_calls.get(&key.conversation)?;
     let l = i18n::gpui::localizer(cx);
-    let pending =
-        components::pending_people(call, |u| components::user_name(st.members.get(u), &l));
+    let rung = cx
+        .try_global::<CallManagerHandle>()
+        .map(|h| h.0.read(cx).rung_for(key).to_vec())
+        .unwrap_or_default();
+    let pending = components::pending_people(call, &rung, |u| {
+        components::user_name(st.members.get(u), &l)
+    });
     Some((
         crate::call_invite::can_invite(st, &key.conversation),
         pending,
@@ -137,6 +146,8 @@ pub struct CallWindow {
     chat: Option<ChatPanel>,
     /// The Add people picker, while it is open.
     invite: Option<InvitePicker>,
+    /// The picker closed: give the focus back to the Add people button on the next paint.
+    restore_focus: bool,
     /// How many times the window has rendered (a test hook: a frame or a
     /// speaking update repaints the stage or the bar, not this shell).
     renders: usize,
@@ -186,6 +197,7 @@ impl CallWindow {
                 thread: None,
                 chat: None,
                 invite: None,
+                restore_focus: false,
                 renders: 0,
                 _bar: bar_sub,
                 _manager: manager,
@@ -258,14 +270,18 @@ impl CallWindow {
             dialog,
             session,
             conversation: key.conversation,
+            workspace: key.workspace,
+            trap: cx.focus_handle(),
             focus: true,
             _sub: sub,
         });
         cx.notify();
     }
 
+    /// The person closed the picker: the focus returns to Add people.
     fn close_invite(&mut self, cx: &mut Context<Self>) {
         if self.invite.take().is_some() {
+            self.restore_focus = true;
             cx.notify();
         }
     }
@@ -365,6 +381,11 @@ impl CallWindow {
         let m = handle.read(cx);
         let key = m.call_key(cx);
         let invites = key.as_ref().and_then(|k| call_invites(k, cx));
+        // A picker belongs to the call it was opened for (workspace and conversation).
+        let picker_stale = self.invite.as_ref().is_some_and(|i| {
+            key.as_ref()
+                .is_none_or(|k| k.conversation != i.conversation || k.workspace != i.workspace)
+        });
         let thread = key.and_then(|k| call_thread(&k, cx));
         let empty = m.video_stage_empty();
         let mut changed = empty != self.empty || m.keep_on_top() != self.keep_on_top;
@@ -405,13 +426,13 @@ impl CallWindow {
             });
         }
         // Add people and who is ringing or declined. A picker open for a call
-        // that can no longer ring (or is gone) closes.
+        // that can no longer ring, is gone or is another call closes.
         let (can_invite, pending) = invites.unwrap_or_default();
         self.bar.update(cx, |b, cx| {
             b.set_invite(can_invite, cx);
             b.set_pending(pending, cx);
         });
-        if !can_invite && self.invite.is_some() {
+        if (!can_invite || picker_stale) && self.invite.is_some() {
             self.invite = None;
             changed = true;
         }
@@ -585,24 +606,38 @@ impl Render for CallWindow {
                 cx,
             )
         });
+        if std::mem::take(&mut self.restore_focus) && self.invite.is_none() {
+            let add_people = self.bar.read(cx).add_people_focus().clone();
+            window.focus(&add_people, cx);
+        }
         let invite = self.invite.as_mut().map(|i| {
-            if std::mem::take(&mut i.focus) {
-                let focus = i.dialog.read(cx).focus_handle(cx);
+            // Modal: the focus starts in the search field and never rests behind the
+            // overlay (Tab past the last control comes back to it).
+            let focus = i.dialog.read(cx).focus_handle(cx);
+            if std::mem::take(&mut i.focus) || !i.trap.contains_focused(window, cx) {
                 window.focus(&focus, cx);
             }
             div()
                 .id("call-window-invite")
                 .debug_selector(|| "call-window-invite".to_string())
+                .track_focus(&i.trap)
                 .absolute()
                 .inset_0()
                 .flex()
                 .justify_center()
                 .items_start()
-                .px(metrics::SPACE_6)
-                .pt(metrics::LAYOUT_DIALOG_TOP)
-                .pb(metrics::SPACE_6)
+                // Tight at the top: the smallest call window still shows the whole
+                // dialog (its list scrolls, its buttons stay).
+                .p(metrics::SPACE_6)
                 .bg(themes::parla_tokens(cx.theme()).bg_overlay)
                 .occlude()
+                .on_key_down(cx.listener(|this, ev: &gpui::KeyDownEvent, _, cx| {
+                    // Escape closes the picker wherever the focus is inside the overlay.
+                    if ev.keystroke.key == "escape" {
+                        this.close_invite(cx);
+                        cx.stop_propagation();
+                    }
+                }))
                 .child(
                     div()
                         .w_full()

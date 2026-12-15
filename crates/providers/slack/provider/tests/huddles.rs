@@ -251,6 +251,45 @@ async fn invite_stops_on_a_call_level_error() {
     assert!(e.is_err(), "the second person is not tried: {e:?}");
 }
 
+#[tokio::test]
+async fn a_call_error_after_someone_was_rung_reports_the_rest_as_failed() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/rooms.notifyMember"))
+        .and(Field("user_id", "U0000002"))
+        .respond_with(json(r#"{"ok":true}"#.into()))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api/rooms.notifyMember"))
+        .and(Field("user_id", "U0000003"))
+        .respond_with(json(r#"{"ok":false,"error":"huddle_not_found"}"#.into()))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api/rooms.notifyMember"))
+        .and(Field("user_id", "U0000004"))
+        .respond_with(json(r#"{"ok":true}"#.into()))
+        .expect(0)
+        .mount(&server)
+        .await;
+    let (p, _ws) = provider(&server).await;
+    let r = p
+        .invite_to_live_call(
+            &ConversationId(Arc::from("C0000005")),
+            &LiveCallId(Arc::from("R0000014")),
+            &[uid("U0000002"), uid("U0000003"), uid("U0000004")],
+        )
+        .await
+        .unwrap();
+    assert_eq!(r.added, [uid("U0000002")]);
+    let failed: Vec<_> = r.failed.iter().map(|(u, _)| u.clone()).collect();
+    assert_eq!(failed, [uid("U0000003"), uid("U0000004")]);
+    assert_eq!(r.failed[0].1, r.failed[1].1);
+}
+
 /// The edge list of a ringing DM huddle, with the invite status of the one invitee swapped.
 async fn ringing_call(status: &str) -> domain::LiveCall {
     let server = MockServer::start().await;
@@ -397,8 +436,43 @@ fn user_huddle_changed_only_updates_presence() {
     }
 }
 
+/// A later invite to a running huddle arrives as an update that lists the user as pending.
 #[test]
-fn updates_and_leaves_never_ring() {
+fn an_update_that_newly_lists_self_as_pending_rings() {
+    let text = std::fs::read_to_string(format!(
+        "{}/../realtime/tests/fixtures/huddles/room_join_ring.json",
+        env!("CARGO_MANIFEST_DIR")
+    ))
+    .unwrap();
+    let mut v: serde_json::Value = serde_json::from_str(&text).unwrap();
+    v["type"] = "sh_room_update".into();
+    v.as_object_mut().unwrap().remove("user");
+    let update = || parse_frame(&v.to_string()).unwrap();
+    let ev = map_events_as(update(), Some("U0000001"));
+    match ev.as_slice() {
+        [
+            ProviderEvent::LiveCallUpdated(_),
+            ProviderEvent::LiveCallRing {
+                live_call, from, ..
+            },
+        ] => {
+            assert_eq!(&*live_call.0, "R0000020");
+            assert_eq!(&*from.0, "U0000002");
+        }
+        other => panic!("{other:?}"),
+    }
+    for me in [Some("U0000009"), None] {
+        let ev = map_events_as(update(), me);
+        assert!(
+            ev.iter()
+                .all(|e| !matches!(e, ProviderEvent::LiveCallRing { .. })),
+            "{me:?}"
+        );
+    }
+}
+
+#[test]
+fn ended_updates_and_leaves_never_ring() {
     for name in ["room_update_final.json", "room_leave.json"] {
         let evs = map_events_as(frame(name), Some("U0000001"));
         assert!(

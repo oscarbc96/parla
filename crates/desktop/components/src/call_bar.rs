@@ -176,14 +176,16 @@ pub struct CallPending {
     pub declined: bool,
 }
 
-/// The people the call rang who are not in it: those still ringing, then those
-/// who declined. `name` turns a user into the text to show. Anyone who joined
-/// is no longer pending, and a declined person is listed once.
+/// The people this client rang into the call who are not in it: those still ringing,
+/// then those who declined. `rung` is who this client rang (someone else's invite is
+/// not listed). `name` turns a user into the text to show. Anyone who joined is no
+/// longer pending, and a declined person is listed once.
 pub fn pending_people(
     call: &domain::LiveCall,
+    rung: &[domain::UserId],
     name: impl Fn(&domain::UserId) -> String,
 ) -> Vec<CallPending> {
-    let out = |u: &domain::UserId| !call.participants.contains(u);
+    let out = |u: &domain::UserId| !call.participants.contains(u) && rung.contains(u);
     let ringing = call
         .invited
         .iter()
@@ -203,21 +205,35 @@ pub fn pending_people(
     ringing.chain(declined).collect()
 }
 
-/// "Bob Reyes: Ringing", the text and accessible name of a pending person.
-pub fn pending_label(p: &CallPending, cx: &App) -> String {
+/// "Ringing" or "Declined": the word that says where a pending person stands.
+fn pending_status(p: &CallPending, cx: &App) -> String {
     let l = i18n::Translate::localizer(cx);
-    let status = if p.declined {
+    if p.declined {
         t!(l, "call-bar-declined").into_owned()
     } else {
         t!(l, "call-bar-ringing").into_owned()
-    };
+    }
+}
+
+/// "Bob Reyes: Ringing", the text and accessible name of a pending person.
+pub fn pending_label(p: &CallPending, cx: &App) -> String {
+    let l = i18n::Translate::localizer(cx);
     t!(
         l,
         "call-bar-pending",
         name = p.name.to_string(),
-        status = status
+        status = pending_status(p, cx)
     )
     .into_owned()
+}
+
+/// A pending person's row as painted: the strings are built once in `set_pending`, not
+/// on every render.
+#[derive(Clone, Debug)]
+struct PendingRow {
+    name: SharedString,
+    status: SharedString,
+    label: SharedString,
 }
 
 /// The device picker's state: the connected devices (listed when it opens)
@@ -405,8 +421,12 @@ pub struct CallBar {
     chat: Option<bool>,
     /// Add people is offered (the provider can ring people into a live call).
     invite: bool,
+    /// The Add people button's focus: the window gives it back when its picker closes.
+    add_people_focus: FocusHandle,
     /// People rung into the call who are not in it, for the window's row.
     pending: Vec<CallPending>,
+    /// `pending` as painted (built when it changes, in the language of that moment).
+    pending_rows: Vec<PendingRow>,
 }
 
 /// The time since a call started as the bar shows it: "06:12" under an hour,
@@ -649,7 +669,9 @@ impl CallBar {
             guest_link: None,
             chat: None,
             invite: false,
+            add_people_focus: cx.focus_handle().tab_stop(true),
             pending: Vec::new(),
+            pending_rows: Vec::new(),
         }
     }
 
@@ -661,6 +683,11 @@ impl CallBar {
         }
     }
 
+    /// The Add people button's focus handle.
+    pub fn add_people_focus(&self) -> &FocusHandle {
+        &self.add_people_focus
+    }
+
     /// Add people is offered (tests).
     pub fn invite(&self) -> bool {
         self.invite
@@ -670,6 +697,14 @@ impl CallBar {
     /// repaints only on a change.
     pub fn set_pending(&mut self, pending: Vec<CallPending>, cx: &mut Context<Self>) {
         if pending != self.pending {
+            self.pending_rows = pending
+                .iter()
+                .map(|p| PendingRow {
+                    name: p.name.clone(),
+                    status: pending_status(p, cx).into(),
+                    label: pending_label(p, cx).into(),
+                })
+                .collect();
             self.pending = pending;
             cx.notify();
         }
@@ -1362,10 +1397,8 @@ impl Render for CallBar {
                     .pipe_activate(cx, |this, _, cx| this.open_in_browser(cx)),
                 );
             }
-            // The call window's Chat (board LiveCall footer): with a known
-            // thread it shows or hides the window's chat panel (pressed while
-            // open); otherwise it opens the live call's conversation in the
-            // main window.
+            // Add people, in the call window only and when the provider can ring
+            // people into a live call.
             if in_window && self.invite {
                 controls = controls.child(
                     icon_control(
@@ -1375,9 +1408,14 @@ impl Render for CallBar {
                         None,
                         Look::Neutral,
                     )
+                    .track_focus(&self.add_people_focus)
                     .pipe_activate(cx, |this, _, cx| this.add_people(cx)),
                 );
             }
+            // The call window's Chat (board LiveCall footer): with a known
+            // thread it shows or hides the window's chat panel (pressed while
+            // open); otherwise it opens the live call's conversation in the
+            // main window.
             if in_window {
                 let chat_label = match self.chat {
                     None => t!(l, "call-bar-chat").into_owned(),
@@ -1507,10 +1545,8 @@ impl Render for CallBar {
                             .child(s.kind.label(cx))
                     }))
             });
-            // The call window's control row: the status at the left, the
-            // controls centred, the same space at the right.
             // Who the call rang and has not answered: one row over the controls,
-            // each with its word.
+            // each with its word. Capped, it scrolls; a long name truncates.
             let pending = (!self.pending.is_empty()).then(|| {
                 div()
                     .id("call-bar-pending")
@@ -1523,33 +1559,33 @@ impl Render for CallBar {
                     .gap_y(metrics::SPACE_2)
                     .px(metrics::SPACE_5)
                     .py(metrics::SPACE_3)
+                    .max_h(metrics::LAYOUT_CALL_BAR_HEIGHT)
+                    .overflow_y_scroll()
                     .text_size(metrics::FONT_SIZE_XS)
                     .text_color(tokens.sidebar_muted)
                     .bg(tokens.sidebar_background)
-                    .children(self.pending.iter().enumerate().map(|(i, p)| {
-                        let label = pending_label(p, cx);
-                        let status = if p.declined {
-                            t!(l, "call-bar-declined").into_owned()
-                        } else {
-                            t!(l, "call-bar-ringing").into_owned()
-                        };
+                    .children(self.pending_rows.iter().enumerate().map(|(i, p)| {
                         div()
                             .id(("call-bar-pending-person", i))
                             .role(gpui::Role::ListItem)
-                            .aria_label(label)
+                            .aria_label(p.label.clone())
                             .flex()
-                            .flex_none()
+                            .min_w_0()
                             .items_center()
                             .gap(metrics::SPACE_2)
                             .child(
                                 div()
+                                    .min_w_0()
+                                    .truncate()
                                     .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
                                     .text_color(tokens.sidebar_text_strong)
                                     .child(p.name.clone()),
                             )
-                            .child(status)
+                            .child(div().flex_none().child(p.status.clone()))
                     }))
             });
+            // The call window's control row: the status at the left, the
+            // controls centred, the same space at the right.
             let bar = bar
                 .flex_none()
                 .w_full()

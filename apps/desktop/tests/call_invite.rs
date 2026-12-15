@@ -2,7 +2,9 @@
 
 use domain::test_support::{cid, member, uid};
 use domain::{LiveCall, LiveCallId, WorkspaceState};
-use parla::call_invite::{call_invite_rows, can_invite, new_declines};
+use parla::call_invite::{
+    call_invite_rows, can_invite, declines_of_rung, new_declines, note_rung, rung_for,
+};
 use settings::WorkspaceKey;
 use std::sync::Arc;
 
@@ -82,4 +84,23 @@ fn only_new_declines_are_told_and_the_first_sight_is_not_news() {
     assert_eq!(new_declines(&mut seen, &1, &[b.clone(), c.clone()]), [c]);
     // Another call starts over.
     assert!(new_declines(&mut seen, &2, &[b]).is_empty());
+}
+
+#[test]
+fn only_people_this_client_rang_count_for_declines_and_the_row() {
+    let mut rung: Option<(&str, Vec<domain::UserId>)> = None;
+    assert!(rung_for(&rung, &"C1").is_empty());
+    note_rung(&mut rung, &"C1", &[uid("a")]);
+    note_rung(&mut rung, &"C1", &[uid("a"), uid("b")]);
+    assert_eq!(rung_for(&rung, &"C1"), [uid("a"), uid("b")]);
+    assert!(rung_for(&rung, &"C2").is_empty(), "another call: nobody");
+    // A decline of someone another participant rang is not this caller's news.
+    assert_eq!(
+        declines_of_rung(&[uid("a"), uid("c")], rung_for(&rung, &"C1")),
+        [uid("a")]
+    );
+    // Another call replaces the record: one call at a time.
+    note_rung(&mut rung, &"C2", &[uid("c")]);
+    assert!(rung_for(&rung, &"C1").is_empty());
+    assert_eq!(rung_for(&rung, &"C2"), [uid("c")]);
 }

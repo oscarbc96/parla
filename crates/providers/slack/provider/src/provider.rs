@@ -537,7 +537,7 @@ impl SlackProvider {
             scheduled_send: true,
             // Confirmed by the huddle captures (docs/providers/slack/web-client/huddles.md).
             live_calls: true,
-            // `rooms.notifyMember`, verified live 2026-12-16.
+            // `rooms.notifyMember`, observed live in the web client 2026-12-15 (no fixture).
             live_call_invite: true,
             call_surface: true,
             native_calls: true,

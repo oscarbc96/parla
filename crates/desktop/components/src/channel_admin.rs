@@ -2440,6 +2440,7 @@ impl Render for InviteDialog {
             .role(gpui::Role::List)
             .flex()
             .flex_col()
+            .min_h_0()
             .max_h(metrics::LAYOUT_POPOVER_MAX_HEIGHT)
             .overflow_y_scroll();
         for (ix, &i) in self.shown.iter().enumerate() {
@@ -2495,6 +2496,8 @@ impl Render for InviteDialog {
         }
         let n = self.picked.len();
         frame("invite-dialog", self.title.clone(), &colors)
+            // In a short parent the list scrolls and the buttons stay.
+            .min_h_0()
             .debug_selector(|| "invite-dialog".into())
             .on_key_down(cx.listener(|this, ev: &KeyDownEvent, _, cx| {
                 let k = &ev.keystroke;

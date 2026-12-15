@@ -212,7 +212,8 @@ method!(
 );
 // `rooms.join` was seen in the 2026-11-13 capture and re-checked 2026-11-21.
 method!(ROOMS_JOIN, "rooms.join", T3);
-// Rings one user into a huddle: verified live 2026-12-16 (docs/providers/slack/web-client/huddles.md).
+// Rings one user into a huddle: observed live in the web client 2026-12-15, no committed fixture
+// (docs/providers/slack/web-client/huddles.md).
 method!(ROOMS_NOTIFY_MEMBER, "rooms.notifyMember", T3);
 // Answers a ring (accept, decline, joining_soon): from the web client's code, not verified live.
 method!(ROOMS_INVITE_RESPONSE, "rooms.inviteResponse", T3);

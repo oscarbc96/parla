@@ -232,7 +232,7 @@ state live. `huddles.get` takes `huddle_id` (seen).
   `max_potential_participants`, `invite_failed`. Parla sends `decline` from
   `WebClient::rooms_invite_response` (`decline_live_call`). It is a write: only a 429 is
   retried. It replaces the guessed `huddles.decline`, which is gone.
-- **Invite (`rooms.notifyMember`, verified live 2026-12-16):** rings one user into a huddle,
+- **Invite (`rooms.notifyMember`, observed live in the web client on 2026-12-15; no committed fixture):** rings one user into a huddle,
   one call per person. Params: `token`, `channel_id`, `user_id`, `_x_reason=huddle-notify-member`,
   `_x_mode=online`, `_x_app_name=client`, `_x_sonic=true`. Response `{"ok":true}`. Errors in the
   client code: `invalid_user`, `channel_not_found`, `invalid_channel_id`, `permission_denied`,
@@ -251,14 +251,18 @@ state live. `huddles.get` takes `huddle_id` (seen).
   (Parla's native start already uses `rooms.join`), so the caller sends nothing more.
 - **Leave:** `rooms.leave` exists (`channel_id`, `call_id`, `attendee_id`, `reason`). Not
   implemented in Parla.
-- **Ring:** derived, not a frame (the DM join with a pending invitee is seen in the 2026-11-18 capture). A `sh_room_join` whose `pending_invitees`
-  (object keys, or a list) contains the signed-in user rings that user. No dedicated ring
+- **Ring:** derived, not a frame (the DM join with a pending invitee is seen in the 2026-11-18 capture). A `sh_room_join` or `sh_room_update` whose `pending_invitees`
+  (object keys, or a list) contains the signed-in user, and not among the decliners, rings that
+  user (the update case covers an invite to a running huddle; it is not captured, the
+  `sh_room_update` after an invite is). The caller is `created_by`, else the joining user (a join).
+  The mapper is stateless, so an update that repeats the pending state rings again; `domain`
+  drops it (one ring at a time, none for a dismissed call). No dedicated ring
   event is known. `huddle_invite_cancel` (seen) stops the ring; the callee-answered-elsewhere
   and unanswered cases are not captured. The 45 s ring timeout is a fallback value.
 - **Tolerance:** every room field may be missing or `null`; rooms and frames without an id are
   dropped (frames stay `Unknown`).
-- **Ring rules (Parla side):** rings only start from a `sh_room_join`, never from an update or
-  a leave, and only while the huddle capability is on. A huddle the user declined or that
+- **Ring rules (Parla side):** rings only start from a `sh_room_join` or a `sh_room_update`
+  that lists the user as pending, never from a leave, and only while the huddle capability is on. A huddle the user declined or that
   timed out does not ring again. `user_huddle_changed` (`huddle_state`, seen) is advisory: it
   only updates the displayed in-huddle flag and never starts, ends or rings a huddle.
 
