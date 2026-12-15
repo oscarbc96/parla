@@ -126,9 +126,10 @@ impl TimelineSource for Src {
     fn open_media(&mut self, _: components::media_viewer::Gallery, _: &mut App) {
         self.counts.media.set(self.counts.media.get() + 1);
     }
-    fn download_clip(&mut self, _: RemoteUrl, _: PathBuf, done: ClipDone, cx: &mut App) {
+    fn download_clip(&mut self, _: RemoteUrl, _: PathBuf, _: ClipDone, _: &mut App) {
+        // The real download answers later; calling `done` here would update
+        // the timeline while it is still being updated.
         self.counts.clips.set(self.counts.clips.get() + 1);
-        done(Err("no".into()), cx);
     }
 }
 
