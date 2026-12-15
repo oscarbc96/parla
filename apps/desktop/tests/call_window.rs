@@ -119,6 +119,10 @@ struct Rig {
 }
 
 fn setup(cx: &mut TestAppContext) -> Rig {
+    setup_with(cx, native_caps())
+}
+
+fn setup_with(cx: &mut TestAppContext, caps: Capabilities) -> Rig {
     let dir = tempfile::tempdir().unwrap();
     let paths = ConfigPaths::at(dir.path());
     std::fs::write(
@@ -137,10 +141,11 @@ fn setup(cx: &mut TestAppContext) -> Rig {
         CallManager::install(Box::new(fake), cx)
             .update(cx, |m, _| m.set_native_engine(Some(Arc::new(e))));
     });
-    let provider = Arc::new(FakeProvider::new("w1", uid("u1")).with_capabilities(native_caps()));
+    let provider = Arc::new(FakeProvider::new("w1", uid("u1")).with_capabilities(caps));
     provider.add_conversation(conv("C1", "general"));
     provider.add_member(member("u1", "Me"));
     provider.add_member(member("u2", "Ada"));
+    provider.add_member(member("u3", "Cleo"));
     let p: Arc<dyn ChatProvider> = provider.clone();
     let st: Arc<dyn Store> = Arc::new(MemoryStore::default());
     let session = cx.new(|cx| WorkspaceSession::new(p, st, cx));
@@ -1094,4 +1099,118 @@ async fn the_speaker_view_asks_for_frames_of_the_tiles_it_shows(cx: &mut TestApp
         shown.len() <= components::MAX_STRIP_TILES,
         "only the focus and the strip ask for frames, not the grid: {shown:?}"
     );
+}
+
+fn ringing_caps() -> Capabilities {
+    Capabilities {
+        live_call_invite: true,
+        ..native_caps()
+    }
+}
+
+/// Reports the call as it stands with these people rung and declined.
+fn rung(r: &Rig, invited: &[&str], declined: &[&str], cx: &mut TestAppContext) {
+    r.provider
+        .push(domain::ProviderEvent::LiveCallUpdated(LiveCall {
+            id: LiveCallId(Arc::from("H-C1")),
+            conversation: cid("C1"),
+            participants: vec![uid("u2")].into(),
+            started: 0,
+            created_by: Some(uid("u2")),
+            is_dm: false,
+            webinar: None,
+            thread: None,
+            invited: invited.iter().map(|u| uid(u)).collect(),
+            declined: declined.iter().map(|u| uid(u)).collect(),
+        }));
+    cx.run_until_parked();
+}
+
+fn toast_titles(cx: &mut TestAppContext) -> Vec<String> {
+    cx.update(|cx| {
+        components::Toasts::target(cx)
+            .map(|t| {
+                t.read(cx)
+                    .visible()
+                    .iter()
+                    .map(|s| s.title.to_string())
+                    .collect()
+            })
+            .unwrap_or_default()
+    })
+}
+
+fn invite_dialog(cx: &mut TestAppContext) -> Option<Entity<components::InviteDialog>> {
+    cx.update(|cx| {
+        let h = cx.global::<CallManagerHandle>().0.read(cx).video_window()?;
+        h.update(cx, |w, _, _| w.invite_dialog()).ok().flatten()
+    })
+}
+
+#[gpui::test]
+async fn add_people_is_offered_only_where_the_provider_can_ring(cx: &mut TestAppContext) {
+    let r = setup(cx);
+    join(&r, cx);
+    cx.update(CallManager::show_window);
+    cx.run_until_parked();
+    let vcx = window_context(cx);
+    assert!(vcx.debug_bounds("call-bar-add-people").is_none());
+}
+
+#[gpui::test]
+async fn add_people_rings_the_people_picked_and_nobody_in_the_call_is_offered(
+    cx: &mut TestAppContext,
+) {
+    let r = setup_with(cx, ringing_caps());
+    join(&r, cx);
+    cx.update(CallManager::show_window);
+    cx.run_until_parked();
+    let vcx = window_context(cx);
+    click(vcx, "call-bar-add-people");
+    let dialog = invite_dialog(vcx.cx).expect("the picker opens");
+    let offered: Vec<_> =
+        dialog.read_with(vcx, |d, _| d.shown().iter().map(|r| r.id.clone()).collect());
+    // Ada is in the call and the user is the caller: only Cleo is offered.
+    assert_eq!(offered, [uid("u3")]);
+
+    dialog.update(vcx, |d, cx| {
+        d.toggle(&uid("u3"), cx);
+        d.submit(cx);
+    });
+    vcx.run_until_parked();
+    assert!(invite_dialog(vcx.cx).is_none(), "the picker closes");
+    let rang: Vec<_> = r
+        .provider
+        .calls()
+        .into_iter()
+        .filter_map(|c| match c {
+            domain::test_support::Call::InviteToLiveCall { users, id, .. } => Some((id, users)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(rang, [(LiveCallId(Arc::from("H-C1")), vec![uid("u3")])]);
+}
+
+#[gpui::test]
+async fn the_window_says_ringing_and_declined_and_a_decline_is_told_once(cx: &mut TestAppContext) {
+    let r = setup_with(cx, ringing_caps());
+    join(&r, cx);
+    cx.update(CallManager::show_window);
+    cx.run_until_parked();
+    {
+        let vcx = window_context(cx);
+        assert!(vcx.debug_bounds("call-bar-pending").is_none());
+    }
+    rung(&r, &["u3"], &[], cx);
+    assert!(toast_titles(cx).is_empty(), "ringing is not news");
+    {
+        let vcx = window_context(cx);
+        assert!(vcx.debug_bounds("call-bar-pending").is_some());
+    }
+
+    rung(&r, &["u3"], &["u3"], cx);
+    assert_eq!(toast_titles(cx), ["Cleo declined the call"]);
+    // The same list again tells nothing new.
+    rung(&r, &["u3"], &["u3"], cx);
+    assert_eq!(toast_titles(cx), ["Cleo declined the call"]);
 }

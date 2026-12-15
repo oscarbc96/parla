@@ -13,6 +13,7 @@ mod app_icon;
 mod ask;
 mod ask_semantic;
 mod bundle;
+mod call_invite;
 mod call_manager;
 mod call_window;
 mod calls_exec;

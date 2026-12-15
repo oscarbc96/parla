@@ -13,6 +13,7 @@ pub mod ask;
 pub mod call_manager;
 pub mod call_mini_window;
 pub mod call_video;
+pub mod call_invite;
 pub mod call_window;
 pub mod catch_up;
 pub mod catch_up_all;

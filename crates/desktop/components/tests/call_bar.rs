@@ -951,6 +951,8 @@ fn header(cx: &mut TestAppContext, live: bool, in_call: bool) -> Entity<Src> {
                 is_dm: false,
                 webinar: None,
                 thread: None,
+                invited: Vec::new().into(),
+                declined: Vec::new().into(),
             },
         );
     }
@@ -1118,4 +1120,98 @@ fn a_disabled_guest_link_button_does_not_click(cx: &mut TestAppContext) {
     let btn = vcx.debug_bounds("call-bar-guest-link").expect("the button");
     vcx.simulate_click(btn.center(), gpui::Modifiers::none());
     assert!(seen.lock().unwrap().is_empty());
+}
+
+#[gpui::test]
+fn add_people_is_offered_only_when_the_host_says_so(cx: &mut TestAppContext) {
+    let mut m = model();
+    m.in_window = true;
+    m.show_window = false;
+    let (b, vcx) = bar(cx, m);
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("call-bar-add-people").is_none(),
+        "the provider cannot ring: no control"
+    );
+
+    b.update(vcx, |b, cx| b.set_invite(true, cx));
+    vcx.run_until_parked();
+    assert!(b.read_with(vcx, |b, _| b.invite()));
+    let seen = recorder(&b, vcx);
+    click_on(vcx, "call-bar-add-people");
+    assert_eq!(*seen.lock().unwrap(), [CallBarEvent::AddPeople]);
+
+    // The same state again does not repaint the bar.
+    let before = b.read_with(vcx, |b, _| b.renders());
+    b.update(vcx, |b, cx| b.set_invite(true, cx));
+    vcx.run_until_parked();
+    assert_eq!(b.read_with(vcx, |b, _| b.renders()), before);
+
+    b.update(vcx, |b, cx| b.set_invite(false, cx));
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("call-bar-add-people").is_none());
+}
+
+#[gpui::test]
+fn the_window_row_says_who_is_ringing_and_who_declined(cx: &mut TestAppContext) {
+    use components::CallPending;
+    let mut m = model();
+    m.in_window = true;
+    let (b, vcx) = bar(cx, m);
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("call-bar-pending").is_none(),
+        "nobody rung"
+    );
+
+    let pending = vec![
+        CallPending {
+            name: "Bob Reyes".into(),
+            declined: false,
+        },
+        CallPending {
+            name: "Cleo Diaz".into(),
+            declined: true,
+        },
+    ];
+    b.update(vcx, |b, cx| b.set_pending(pending.clone(), cx));
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("call-bar-pending").is_some());
+    let labels: Vec<String> = vcx.update(|_, cx| {
+        pending
+            .iter()
+            .map(|p| components::pending_label(p, cx))
+            .collect()
+    });
+    assert_eq!(labels, ["Bob Reyes: Ringing", "Cleo Diaz: Declined"]);
+}
+
+#[gpui::test]
+fn pending_people_lists_ringing_then_declined_and_skips_who_joined(cx: &mut TestAppContext) {
+    let _ = cx;
+    let call = LiveCall {
+        id: LiveCallId(Arc::from("H1")),
+        conversation: cid("C1"),
+        participants: vec![uid("u1"), uid("u4")].into(),
+        started: 0,
+        created_by: None,
+        is_dm: false,
+        webinar: None,
+        thread: None,
+        invited: vec![uid("u2"), uid("u3"), uid("u4")].into(),
+        declined: vec![uid("u3")].into(),
+    };
+    let got = components::pending_people(&call, |u| format!("name-{}", u.0));
+    let got: Vec<(String, bool)> = got
+        .into_iter()
+        .map(|p| (p.name.to_string(), p.declined))
+        .collect();
+    // u4 joined: not pending. u3 declined: listed once, as declined.
+    assert_eq!(
+        got,
+        [
+            ("name-u2".to_string(), false),
+            ("name-u3".to_string(), true)
+        ]
+    );
 }

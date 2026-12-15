@@ -31,6 +31,26 @@ impl WorkspaceSession {
         );
     }
 
+    /// "Bob: not allowed; Cleo: ..." for the people an invite could not add.
+    fn invite_failures(&self, r: &domain::InviteReport, cx: &Context<Self>) -> String {
+        let l = i18n::gpui::localizer(cx);
+        r.failed
+            .iter()
+            .map(|(u, e)| {
+                let who = components::user_name(self.state.members.get(u), &l);
+                let why = l.text(&crate::error_text::provider_error(e));
+                t!(
+                    l,
+                    "shell-invite-person-failed",
+                    person = who,
+                    reason = why.into_owned()
+                )
+                .into_owned()
+            })
+            .collect::<Vec<_>>()
+            .join("; ")
+    }
+
     fn feed_back(&mut self, input: Input, cx: &mut Context<Self>) {
         #[cfg(feature = "fixture")]
         {
@@ -70,6 +90,35 @@ impl WorkspaceSession {
                 ),
             );
         }
+        // People the live call could not ring: say who and why. A failed call
+        // as a whole says why too.
+        if let Input::CallFinished {
+            call: ProviderCall::InviteToLiveCall { .. },
+            result,
+        } = &input
+        {
+            let why = match result {
+                Ok(CallOutput::Invite(r)) if !r.failed.is_empty() => {
+                    Some(self.invite_failures(r, cx))
+                }
+                Ok(_) => None,
+                Err(e) => Some(
+                    i18n::gpui::localizer(cx)
+                        .text(&crate::error_text::provider_error(e))
+                        .into_owned(),
+                ),
+            };
+            if let Some(why) = why {
+                let l = i18n::gpui::localizer(cx);
+                components::Toasts::push(
+                    cx,
+                    components::Toast::new(
+                        components::ToastKind::Error,
+                        t!(l, "shell-admin-failed", reason = why).into_owned(),
+                    ),
+                );
+            }
+        }
         let admin = match &input {
             Input::CallFinished {
                 call: ProviderCall::Admin(a),
@@ -80,23 +129,7 @@ impl WorkspaceSession {
                     Ok(CallOutput::Conversation(c)) => Ok(Some(c.id.clone())),
                     // Some people could not be added: say who and why.
                     Ok(CallOutput::Invite(r)) if !r.failed.is_empty() => {
-                        let l = i18n::gpui::localizer(cx);
-                        Err(r
-                            .failed
-                            .iter()
-                            .map(|(u, e)| {
-                                let who = components::user_name(self.state.members.get(u), &l);
-                                let why = l.text(&crate::error_text::provider_error(e));
-                                t!(
-                                    l,
-                                    "shell-invite-person-failed",
-                                    person = who,
-                                    reason = why.into_owned()
-                                )
-                                .into_owned()
-                            })
-                            .collect::<Vec<_>>()
-                            .join("; "))
+                        Err(self.invite_failures(r, cx))
                     }
                     Ok(_) => Ok(None),
                     Err(e) => Err(i18n::gpui::localizer(cx)

@@ -168,6 +168,58 @@ pub struct CallPerson {
     pub muted: bool,
 }
 
+/// Someone rung into the call who is not in it: still ringing, or declined.
+/// The words ("Ringing", "Declined") say which; colour never does alone.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CallPending {
+    pub name: SharedString,
+    pub declined: bool,
+}
+
+/// The people the call rang who are not in it: those still ringing, then those
+/// who declined. `name` turns a user into the text to show. Anyone who joined
+/// is no longer pending, and a declined person is listed once.
+pub fn pending_people(
+    call: &domain::LiveCall,
+    name: impl Fn(&domain::UserId) -> String,
+) -> Vec<CallPending> {
+    let out = |u: &domain::UserId| !call.participants.contains(u);
+    let ringing = call
+        .invited
+        .iter()
+        .filter(|u| out(u) && !call.declined.contains(u))
+        .map(|u| CallPending {
+            name: name(u).into(),
+            declined: false,
+        });
+    let declined = call
+        .declined
+        .iter()
+        .filter(|u| out(u))
+        .map(|u| CallPending {
+            name: name(u).into(),
+            declined: true,
+        });
+    ringing.chain(declined).collect()
+}
+
+/// "Bob Reyes: Ringing", the text and accessible name of a pending person.
+pub fn pending_label(p: &CallPending, cx: &App) -> String {
+    let l = i18n::Translate::localizer(cx);
+    let status = if p.declined {
+        t!(l, "call-bar-declined").into_owned()
+    } else {
+        t!(l, "call-bar-ringing").into_owned()
+    };
+    t!(
+        l,
+        "call-bar-pending",
+        name = p.name.to_string(),
+        status = status
+    )
+    .into_owned()
+}
+
 /// The device picker's state: the connected devices (listed when it opens)
 /// and the choices; `None` is the system default.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -252,6 +304,9 @@ pub enum CallBarEvent {
     /// Opens the live call's conversation in the main window (the call
     /// window's Chat: calls have no chat of their own).
     OpenChat,
+    /// Opens the people picker to ring more people into the call (the call
+    /// window's Add people, offered only where the provider can ring).
+    AddPeople,
 }
 
 /// A call action the call window's row names a shortcut for.
@@ -348,6 +403,10 @@ pub struct CallBar {
     /// (Chat opens the conversation in the main window), else whether the
     /// panel is open.
     chat: Option<bool>,
+    /// Add people is offered (the provider can ring people into a live call).
+    invite: bool,
+    /// People rung into the call who are not in it, for the window's row.
+    pending: Vec<CallPending>,
 }
 
 /// The time since a call started as the bar shows it: "06:12" under an hour,
@@ -589,7 +648,40 @@ impl CallBar {
             shortcuts: Vec::new(),
             guest_link: None,
             chat: None,
+            invite: false,
+            pending: Vec::new(),
         }
+    }
+
+    /// Whether the call window offers Add people; repaints only on a change.
+    pub fn set_invite(&mut self, invite: bool, cx: &mut Context<Self>) {
+        if invite != self.invite {
+            self.invite = invite;
+            cx.notify();
+        }
+    }
+
+    /// Add people is offered (tests).
+    pub fn invite(&self) -> bool {
+        self.invite
+    }
+
+    /// The people rung into the call and not in it (ringing, then declined);
+    /// repaints only on a change.
+    pub fn set_pending(&mut self, pending: Vec<CallPending>, cx: &mut Context<Self>) {
+        if pending != self.pending {
+            self.pending = pending;
+            cx.notify();
+        }
+    }
+
+    /// The pending people shown (tests).
+    pub fn pending(&self) -> &[CallPending] {
+        &self.pending
+    }
+
+    pub fn add_people(&mut self, cx: &mut Context<Self>) {
+        cx.emit(CallBarEvent::AddPeople);
     }
 
     /// The guest link action the bar shows (`None`: none); repaints only
@@ -1274,6 +1366,18 @@ impl Render for CallBar {
             // thread it shows or hides the window's chat panel (pressed while
             // open); otherwise it opens the live call's conversation in the
             // main window.
+            if in_window && self.invite {
+                controls = controls.child(
+                    icon_control(
+                        "call-bar-add-people",
+                        IconName::Users,
+                        t!(l, "call-bar-add-people").into_owned(),
+                        None,
+                        Look::Neutral,
+                    )
+                    .pipe_activate(cx, |this, _, cx| this.add_people(cx)),
+                );
+            }
             if in_window {
                 let chat_label = match self.chat {
                     None => t!(l, "call-bar-chat").into_owned(),
@@ -1405,7 +1509,48 @@ impl Render for CallBar {
             });
             // The call window's control row: the status at the left, the
             // controls centred, the same space at the right.
-            return bar
+            // Who the call rang and has not answered: one row over the controls,
+            // each with its word.
+            let pending = (!self.pending.is_empty()).then(|| {
+                div()
+                    .id("call-bar-pending")
+                    .debug_selector(|| "call-bar-pending".to_string())
+                    .role(gpui::Role::List)
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_x(metrics::SPACE_5)
+                    .gap_y(metrics::SPACE_2)
+                    .px(metrics::SPACE_5)
+                    .py(metrics::SPACE_3)
+                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_color(tokens.sidebar_muted)
+                    .bg(tokens.sidebar_background)
+                    .children(self.pending.iter().enumerate().map(|(i, p)| {
+                        let label = pending_label(p, cx);
+                        let status = if p.declined {
+                            t!(l, "call-bar-declined").into_owned()
+                        } else {
+                            t!(l, "call-bar-ringing").into_owned()
+                        };
+                        div()
+                            .id(("call-bar-pending-person", i))
+                            .role(gpui::Role::ListItem)
+                            .aria_label(label)
+                            .flex()
+                            .flex_none()
+                            .items_center()
+                            .gap(metrics::SPACE_2)
+                            .child(
+                                div()
+                                    .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                                    .text_color(tokens.sidebar_text_strong)
+                                    .child(p.name.clone()),
+                            )
+                            .child(status)
+                    }))
+            });
+            let bar = bar
                 .flex_none()
                 .w_full()
                 .h(metrics::LAYOUT_CALL_BAR_HEIGHT)
@@ -1432,7 +1577,14 @@ impl Render for CallBar {
                         .min_w_0()
                         .justify_end()
                         .children(shortcuts),
-                )
+                );
+            return div()
+                .flex()
+                .flex_none()
+                .flex_col()
+                .w_full()
+                .children(pending)
+                .child(bar)
                 .into_any_element();
         }
         let bar = bar

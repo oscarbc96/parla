@@ -8,7 +8,7 @@ use std::sync::Arc;
 use components::{
     BrowseRow, ChannelBrowser, ChannelBrowserEvent, ConfirmDialog, ConfirmEvent,
     CreateChannelDialog, CreateChannelEvent, EditChannelDialog, EditChannelEvent, InviteDialog,
-    InviteEvent, InviteRow,
+    InviteEvent,
 };
 use domain::{AdminCall, Conversation, ConversationId, ConversationKind};
 use gpui::{
@@ -360,33 +360,7 @@ impl RootView {
             };
             let (mut inside, _) = components::channel_details::conversation_people(st, conv);
             inside.extend(members);
-            let mut people: Vec<InviteRow> = st
-                .members
-                .values()
-                .filter(|m| {
-                    !m.deleted
-                        && !m.is_bot
-                        && Some(&m.id) != st.self_user.as_ref()
-                        && !inside.contains(&m.id)
-                })
-                .map(|m| {
-                    let name = [&m.display_name, &m.real_name, &m.handle]
-                        .into_iter()
-                        .find(|n| !n.is_empty())
-                        .map_or_else(String::new, |n| n.to_string());
-                    let detail = if m.handle.is_empty() || *m.handle == *name {
-                        String::new()
-                    } else {
-                        format!("@{}", m.handle)
-                    };
-                    InviteRow {
-                        id: m.id.clone(),
-                        name: name.into(),
-                        detail: detail.into(),
-                    }
-                })
-                .collect();
-            people.sort_by_key(|a| a.name.to_lowercase());
+            let people = crate::call_invite::invite_rows(st, |u| inside.contains(u));
             let title = t!(l, "shell-invite-title", channel = conv.name.to_string()).into_owned();
             (title, people)
         };

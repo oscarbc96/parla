@@ -459,6 +459,11 @@ pub struct Scenario {
     pub live_calls: Vec<domain::LiveCall>,
     /// The call bar for the running call (the open conversation's live_call).
     pub call: Option<components::CallBarModel>,
+    /// The call window offers Add people (with `call`).
+    pub call_invite: bool,
+    /// People the call rang who are not in it (ringing, declined), in the
+    /// call window's row (with `call`).
+    pub call_pending: Vec<components::CallPending>,
     /// The call's video stage under the bar (tiles get a test pattern).
     pub video: Option<components::VideoStageModel>,
     /// Screen sharing over the call window (with `call_window`).
@@ -656,6 +661,8 @@ fn scenario(name: &'static str, provider: FakeProvider) -> Scenario {
         typing: Vec::new(),
         live_calls: Vec::new(),
         call: None,
+        call_invite: false,
+        call_pending: Vec::new(),
         video: None,
         share: None,
         region: None,
@@ -692,6 +699,8 @@ fn live_call(c: &str, who: &[&str], mins: u64) -> domain::LiveCall {
         is_dm: false,
         webinar: None,
         thread: None,
+        invited: Vec::new().into(),
+        declined: Vec::new().into(),
     }
 }
 
@@ -1329,11 +1338,41 @@ fn call_window_screen() -> Scenario {
 /// four cameras (no frames yet), Cleo and this user muted (the badges), the
 /// people count in the header, Chat in the controls and the mute shortcut.
 fn call_window_live_call() -> Scenario {
+    call_window_live_call_named("call_window_live_call")
+}
+
+/// The call window as `call_window_live_call`, after this user added people:
+/// Add people in the controls, Eve still ringing and Fay declined, each with
+/// the word in the row over the controls.
+fn call_window_ringing() -> Scenario {
+    let mut s = call_window_live_call_named("call_window_ringing");
+    for (id, n) in [("u5", "Eve Park"), ("u6", "Fay Lin")] {
+        s.provider.add_member(member(id, n));
+    }
+    s.call_invite = true;
+    s.call_pending = vec![
+        components::CallPending {
+            name: "Eve Park".into(),
+            declined: false,
+        },
+        components::CallPending {
+            name: "Fay Lin".into(),
+            declined: true,
+        },
+    ];
+    for c in &mut s.live_calls {
+        c.invited = vec![uid("u5"), uid("u6")].into();
+        c.declined = vec![uid("u6")].into();
+    }
+    s
+}
+
+fn call_window_live_call_named(name: &'static str) -> Scenario {
     use components::{
         CallBarModel, CallBarPhase, CallPerson, MediaState, VideoControl, VideoControls,
         VideoStageModel, VideoTileModel,
     };
-    let mut s = general("call_window_live_call", Vec::new());
+    let mut s = general(name, Vec::new());
     for (id, n) in [
         ("u2", "Bob Reyes"),
         ("u3", "Cleo Diaz"),
@@ -6497,6 +6536,7 @@ pub fn all() -> Vec<Scenario> {
         call_video_live(),
         call_window_screen(),
         call_window_live_call(),
+        call_window_ringing(),
         call_window_avatars(),
         call_window_speaker(),
         call_window_on_top(),

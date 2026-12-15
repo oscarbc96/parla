@@ -325,6 +325,37 @@ pub(crate) fn start(state: &mut WorkspaceState, c: ConversationId, fx: &mut Vec<
     }
 }
 
+/// Rings `users` into the running live call of `c`. Nobody is rung twice, and
+/// nothing goes out where the provider cannot ring or no call runs.
+pub(crate) fn invite(
+    state: &mut WorkspaceState,
+    c: ConversationId,
+    users: Vec<UserId>,
+    fx: &mut Vec<Effect>,
+) {
+    let Some(call) = state
+        .live_calls
+        .get(&c)
+        .filter(|_| state.caps.live_call_invite)
+    else {
+        return;
+    };
+    let mut seen = Vec::new();
+    for u in users {
+        if !seen.contains(&u) {
+            seen.push(u);
+        }
+    }
+    if seen.is_empty() {
+        return;
+    }
+    fx.push(Effect::Call(ProviderCall::InviteToLiveCall {
+        conversation: c,
+        id: call.id.clone(),
+        users: seen,
+    }));
+}
+
 /// Run after every input: a DND that starts ends a ring.
 pub(crate) fn dnd_check(state: &mut WorkspaceState, fx: &mut Vec<Effect>) {
     if state.ring.is_none() {

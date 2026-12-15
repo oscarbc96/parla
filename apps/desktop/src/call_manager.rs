@@ -585,6 +585,9 @@ pub struct CallManager {
     _settings: Option<Subscription>,
     /// `calls.openh264` as last seen: a change fetches or removes the codec.
     openh264: bool,
+    /// The call whose declines the caller was last told about, and who had
+    /// declined then (one call at a time: bounded).
+    declines_told: Option<(CallKey, Vec<UserId>)>,
 }
 
 /// One counter per region window kind (overlay, border), bumped whenever
@@ -731,6 +734,7 @@ impl CallManager {
                 openh264: cx
                     .try_global::<SettingsStore>()
                     .is_none_or(|s| s.current().calls.openh264),
+                declines_told: None,
             }
         });
         cx.set_global(CallManagerHandle(mgr.clone()));
@@ -1621,6 +1625,30 @@ impl CallManager {
         });
     }
 
+    /// Tells the caller, once each, who declined the running call's ring since
+    /// the last update ("Bob declined the call"). Derived from the call's
+    /// `declined` list as the provider reports it: no timer, no polling.
+    fn tell_declines(&mut self, ws: &WorkspaceKey, state: &WorkspaceState, cx: &mut Context<Self>) {
+        let Some(key) = self.call_key(cx).filter(|k| k.workspace == *ws) else {
+            return;
+        };
+        let Some(call) = state.live_calls.get(&key.conversation) else {
+            return;
+        };
+        let fresh = crate::call_invite::new_declines(&mut self.declines_told, &key, &call.declined);
+        let l = i18n::gpui::localizer(cx);
+        for u in fresh {
+            let name = components::user_name(state.members.get(&u), &l);
+            components::Toasts::push(
+                cx,
+                components::Toast::new(
+                    components::ToastKind::Info,
+                    t!(l, "call-declined-toast", name = name).into_owned(),
+                ),
+            );
+        }
+    }
+
     /// The workspace's live_calls changed: a call whose live_call ended, or that this
     /// user left from another device, closes its window.
     pub fn live_calls_changed(
@@ -1629,6 +1657,7 @@ impl CallManager {
         state: &WorkspaceState,
         cx: &mut Context<Self>,
     ) {
+        self.tell_declines(ws, state, cx);
         if let Some(n) = self.native.as_mut()
             && n.key.workspace == *ws
         {
@@ -3163,6 +3192,8 @@ impl CallManager {
             E::ToggleCamera => Self::toggle_camera(cx),
             E::ToggleScreen => Self::toggle_screen(cx),
             E::OpenChat => Self::open_chat(cx),
+            // The call window's own Add people: its picker lives there.
+            E::AddPeople => {}
             // Only the browser app offers a guest link.
             E::GuestLink => {}
         }

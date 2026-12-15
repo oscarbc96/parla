@@ -920,6 +920,8 @@ impl Stage {
                         }],
                         cx,
                     );
+                    bar.set_invite(s.call_invite, cx);
+                    bar.set_pending(s.call_pending.clone(), cx);
                     // The chat panel is open: Chat shows pressed.
                     if call_chat {
                         bar.set_chat(Some(true), cx);
