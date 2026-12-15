@@ -10,7 +10,10 @@ const WAIT: Duration = Duration::from_secs(10);
 
 // ---------------------------------------------------------------- fakes
 
-/// Pushes 20 ms of tone into the ring every 20 ms until dropped.
+/// Pushes tone into the ring in 20 ms frames until dropped, as many as the
+/// wall clock owes: a loaded machine delays the thread but it catches up, as
+/// a hardware microphone would, so the audio never drifts behind the video's
+/// capture timestamps (which are wall clock too).
 struct Tone {
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
@@ -33,8 +36,13 @@ fn tone() -> OpenSource {
             let pcm: Vec<f32> = (0..FRAME_SAMPLES)
                 .map(|i| ((i as f32) * 0.05).sin() * 0.5)
                 .collect();
+            let start = std::time::Instant::now();
+            let mut pushed = 0u32;
             while !flag.load(Ordering::Relaxed) {
-                feed.push(&pcm);
+                while start.elapsed() >= Duration::from_millis(20) * pushed {
+                    feed.push(&pcm);
+                    pushed += 1;
+                }
                 std::thread::sleep(Duration::from_millis(20));
             }
         });
