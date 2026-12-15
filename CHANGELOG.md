@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.0.13](https://github.com/oscarbc96/parla/compare/desktop-v0.0.12...desktop-v0.0.13) (2026-12-15)
+
+
+### Features
+
+* **channels:** find archived channels in the browser and unarchive them ([#670](https://github.com/oscarbc96/parla/issues/670)) ([beddbc1](https://github.com/oscarbc96/parla/commit/beddbc1c9ffd6064a242ee88d24a34a1d91583b4))
+* **channels:** remove a member from a channel ([#662](https://github.com/oscarbc96/parla/issues/662)) ([1954f41](https://github.com/oscarbc96/parla/commit/1954f4113074e8b30f8bd9e4e35a0e1eaf82fd30))
+* **components:** delete a file you uploaded from its message's menu ([#673](https://github.com/oscarbc96/parla/issues/673)) ([a5153e0](https://github.com/oscarbc96/parla/commit/a5153e0425747899add2ad692f8ef3b1b6a4f761))
+* **profile:** edit your own profile and photo ([#681](https://github.com/oscarbc96/parla/issues/681)) ([0c2c330](https://github.com/oscarbc96/parla/commit/0c2c330f5841125d88ab75fd176cabeb2dc9080d))
+* **slack:** sync drafts with Slack across devices ([#688](https://github.com/oscarbc96/parla/issues/688)) ([76bb389](https://github.com/oscarbc96/parla/commit/76bb389536738da656c52ec8c372b5610fa888c6))
+
+
+### Fixes
+
+* **sign-in:** never show a mobile sign-in as done when no workspace was verified ([#677](https://github.com/oscarbc96/parla/issues/677)) ([511e8bd](https://github.com/oscarbc96/parla/commit/511e8bdc43323cadbe4734a040f3aef6b062dc8c))
+
 ## [0.0.12](https://github.com/oscarbc96/parla/compare/desktop-v0.0.11...desktop-v0.0.12) (2026-12-14)
 
 
