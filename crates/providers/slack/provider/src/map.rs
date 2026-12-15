@@ -308,10 +308,9 @@ pub(crate) fn map_activity(r: slack_api::ActivityRaw) -> Option<domain::Activity
         )
     } else if let Some(m) = &r.message {
         (m.channel.as_str(), m.ts.as_str(), m.thread_ts.as_deref(), 0)
-    } else if let Some(l) = r.dm.as_ref().or(r.channel.as_ref()) {
-        (l.channel.as_str(), l.ts.as_str(), None, l.unread)
     } else {
-        return None;
+        let l = r.dm.as_ref().or(r.channel.as_ref())?;
+        (l.channel.as_str(), l.ts.as_str(), None, l.unread)
     };
     if channel.is_empty() {
         return None;
