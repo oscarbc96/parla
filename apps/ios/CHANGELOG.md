@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.0.21](https://github.com/oscarbc96/parla/compare/ios-v0.0.20...ios-v0.0.21) (2026-12-15)
+
+
+### Features
+
+* **ios:** sync drafts with Slack across devices ([#688](https://github.com/oscarbc96/parla/issues/688)) ([f4c88e4](https://github.com/oscarbc96/parla/commit/f4c88e4f4b0d2103a8a35d24ce6cb8a39efbb767))
+
 ## [0.0.20](https://github.com/oscarbc96/parla/compare/ios-v0.0.19...ios-v0.0.20) (2026-12-15)
 
 
