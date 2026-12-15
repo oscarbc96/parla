@@ -1214,3 +1214,111 @@ fn a_leave_during_a_pending_resubscribe_still_ends_in_left() {
     );
     assert_eq!(r.m.state(), State::Left);
 }
+
+fn data_frame(payloads: Vec<SdkDataMessagePayload>) -> Vec<u8> {
+    let mut f = frame(Type::DataMessage);
+    f.data_message = Some(SdkDataMessageFrame { messages: payloads });
+    encode(&f)
+}
+
+fn payload(topic: &str, data: &[u8]) -> SdkDataMessagePayload {
+    SdkDataMessagePayload {
+        topic: Some(topic.into()),
+        data: Some(data.to_vec()),
+        sender_attendee_id: Some("att-other".into()),
+        sender_external_user_id: Some("ext-other".into()),
+        ..Default::default()
+    }
+}
+
+#[test]
+fn send_data_while_joined_sends_a_data_message_frame_with_topic_and_data_only() {
+    let mut r = Rig::new();
+    r.join();
+    let out = r.feed(
+        100,
+        Input::SendData {
+            topic: "t".into(),
+            data: vec![1, 2, 3],
+        },
+    );
+    let sent: Vec<&Vec<u8>> = out
+        .iter()
+        .filter_map(|o| match o {
+            Output::Send(b) => Some(b),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(sent.len(), 1);
+    let f = decode(sent[0]).unwrap();
+    assert_eq!(f.r#type, Type::DataMessage as i32);
+    let msgs = f.data_message.unwrap().messages;
+    assert_eq!(msgs.len(), 1);
+    assert_eq!(msgs[0].topic.as_deref(), Some("t"));
+    assert_eq!(msgs[0].data.as_deref(), Some(&[1u8, 2, 3][..]));
+    assert_eq!(msgs[0].lifetime_ms, None);
+}
+
+#[test]
+fn send_data_before_joined_or_oversized_is_ignored() {
+    let mut r = Rig::new();
+    let out = r.feed(
+        0,
+        Input::SendData {
+            topic: "t".into(),
+            data: vec![1],
+        },
+    );
+    assert!(out.is_empty());
+    r.join();
+    let out = r.feed(
+        100,
+        Input::SendData {
+            topic: "t".into(),
+            data: vec![0; MAX_DATA_LEN + 1],
+        },
+    );
+    assert!(out.is_empty());
+}
+
+#[test]
+fn incoming_data_messages_become_data_events() {
+    let mut r = Rig::new();
+    r.join();
+    let out = r.frame(100, data_frame(vec![payload("topic-a", &[9, 8])]));
+    assert_eq!(
+        events(&out),
+        vec![&Event::Data(DataMessage {
+            topic: "topic-a".into(),
+            data: vec![9, 8],
+            sender_attendee_id: "att-other".into(),
+            sender_external_user_id: "ext-other".into(),
+        })]
+    );
+}
+
+#[test]
+fn data_messages_are_capped_in_size_and_count_per_frame() {
+    let mut r = Rig::new();
+    r.join();
+    let mut ps = vec![payload("big", &vec![0; MAX_DATA_LEN + 1])];
+    for _ in 0..(MAX_DATA_PER_FRAME + 5) {
+        ps.push(payload("ok", &[1]));
+    }
+    let out = r.frame(100, data_frame(ps));
+    let evs = events(&out);
+    assert_eq!(evs.len(), MAX_DATA_PER_FRAME);
+    assert!(
+        evs.iter()
+            .all(|e| matches!(e, Event::Data(d) if d.topic == "ok"))
+    );
+}
+
+#[test]
+fn data_messages_before_joined_are_not_reported() {
+    let mut r = Rig::new();
+    r.feed(0, Input::Opened);
+    r.frame(10, joinack());
+    let out = r.frame(20, data_frame(vec![payload("t", &[1])]));
+    assert!(events(&out).is_empty());
+}

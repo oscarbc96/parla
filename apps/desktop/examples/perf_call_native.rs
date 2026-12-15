@@ -170,6 +170,7 @@ fn load_join(team: &str, channel: &str) -> Result<NativeCallJoin, String> {
         video: MediaCapability::SendReceive,
         content: MediaCapability::SendReceive,
         turn_control_url: j.turn_control_url.map(Arc::from),
+        gestures: None,
     })
 }
 

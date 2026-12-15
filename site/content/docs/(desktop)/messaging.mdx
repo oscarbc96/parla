@@ -411,6 +411,11 @@ Type `/` at the start of an empty composer to list commands. Parla supports
 - `/me <text>` sends an action line, like "/me waves", when the service
   supports it. It works in a conversation, not in a thread's reply box, where
   the composer says so. The message appears when the service delivers it.
+- `/collapse` hides the previews of the open conversation (images, clips,
+  link cards) behind a click; `/expand` shows them again. The choice is per
+  conversation, stays on this device and is not sent to the service. Each
+  preview then opens with a click or a "Show previews" row under the message.
+  The conversation's title menu offers the same.
 
 `/invite`, `/topic` and `/leave` work only in a channel; in a direct message the
 composer says so. If a command fails, a notice says why. A command Parla cannot run shows "/name is not supported in Parla"
@@ -441,6 +446,17 @@ and the composer starts with “Reply…”. When the first message is not from
 today, its time includes the day. **Open in new window** moves the thread to
 its own window, whose header shows the same names, a button back to the main
 window, the notification bell and a menu to close the thread.
+
+## Forward a message
+
+Choose **Forward** in a message's menu (hover it and open **More**, or
+right-click it) to send a copy to another conversation. The entry shows only
+when the service can forward and the message is sent. A dialog quotes the
+message (its author and the start of its text, or the file name for a file),
+searches channels and people the way the quick switcher does, and takes an
+optional note. **Forward** stays off until you pick a conversation. Press Enter
+in the note to send, or Escape to close. The **Files** tab has the same
+**Forward** button on each file. If the service refuses, a toast says so.
 
 ## Search
 

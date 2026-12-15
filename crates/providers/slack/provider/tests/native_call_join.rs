@@ -282,3 +282,19 @@ async fn start_sends_the_web_client_start_params() {
         assert!(body.contains(&part), "missing param {k}");
     }
 }
+
+#[tokio::test]
+async fn the_join_carries_a_gesture_codec_built_with_the_room_and_user() {
+    let server = MockServer::start().await;
+    let p = provider(&server).await;
+    mount_join(&server, fixture()).await;
+    let j = p.native_call_join(&chan()).await.unwrap();
+    let codec = j.gestures.expect("a codec");
+    // The raised hand names the room (huddle id) and the signed-in user.
+    let sent = codec.encode(&domain::CallGesture::Hand(true));
+    let text = String::from_utf8_lossy(&sent[0].data).to_string();
+    assert!(
+        text.contains("R0000040") && text.contains("U0000001"),
+        "{text}"
+    );
+}

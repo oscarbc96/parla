@@ -60,6 +60,7 @@ macro_rules! contract_cases {
         local_notify_prefs_round_trip_and_default_deletes,
         local_notify_extras_round_trip_and_default_deletes,
         local_starred_round_trip_and_unstar_deletes,
+        local_previews_collapsed_round_trip_and_expand_deletes,
         messages_after_ascending_excludes_replies,
         recent_emoji_most_recent_first_capped,
         recent_searches_order_dedup_cap_clear,
@@ -835,6 +836,7 @@ fn local_schedule(id: &str, post_at: i64, thread: Option<&str>) -> LocalSchedule
             mime: Arc::from("text/plain"),
             size: 3,
             filetype: None,
+            clip: None,
         }],
         post_at,
         created_ms: 7,
@@ -1006,6 +1008,46 @@ pub async fn local_notify_extras_round_trip_and_default_deletes(s: &dyn Store) {
     assert!(s.local_notify_extras(&ws("b")).await.unwrap().is_empty());
     s.wipe(&w).await.unwrap();
     assert!(s.local_notify_extras(&w).await.unwrap().is_empty());
+}
+
+pub async fn local_previews_collapsed_round_trip_and_expand_deletes(s: &dyn Store) {
+    let w = ws("a");
+    for (c, collapsed) in [("c1", true), ("c2", true), ("c1", true)] {
+        s.apply(
+            &w,
+            PersistOp::LocalPreviewsCollapsedPut {
+                conversation: cid(c),
+                collapsed,
+            },
+        )
+        .await
+        .unwrap();
+    }
+    let got = s.local_previews_collapsed(&w).await.unwrap();
+    assert_eq!(got.len(), 2);
+    assert!(got.contains(&cid("c1")) && got.contains(&cid("c2")));
+    s.apply(
+        &w,
+        PersistOp::LocalPreviewsCollapsedPut {
+            conversation: cid("c1"),
+            collapsed: false,
+        },
+    )
+    .await
+    .unwrap();
+    let got = s.local_previews_collapsed(&w).await.unwrap();
+    assert_eq!(got.len(), 1);
+    assert!(got.contains(&cid("c2")));
+    // Another workspace has its own flags.
+    assert!(
+        s.local_previews_collapsed(&ws("b"))
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    // A wipe clears them.
+    s.wipe(&w).await.unwrap();
+    assert!(s.local_previews_collapsed(&w).await.unwrap().is_empty());
 }
 
 pub async fn local_starred_round_trip_and_unstar_deletes(s: &dyn Store) {

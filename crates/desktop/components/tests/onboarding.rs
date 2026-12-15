@@ -112,7 +112,7 @@ impl SignIn for WaitingManual {
                 fields: vec![components::sign_in::SignInField {
                     id: "token".into(),
                     label: "Token".into(),
-                    secret: true,
+                    kind: components::sign_in::SignInFieldKind::Secret,
                 }],
                 help: None,
                 copy: None,

@@ -899,6 +899,84 @@ async fn slash_me_sends_the_composer_text_as_a_me_message(cx: &mut TestAppContex
 }
 
 #[gpui::test]
+async fn forward_encodes_the_note_with_the_provider_encoder(cx: &mut TestAppContext) {
+    let _dir = init_app(cx);
+    let f = setup_with(
+        cx,
+        domain::Capabilities {
+            forward: true,
+            ..Default::default()
+        },
+    );
+    f.provider
+        .push_event(ProviderEvent::Connected { reconnect: false });
+    cx.run_until_parked();
+    f.session.update(cx, |s, cx| {
+        s.set_encoder(Arc::new(Bracket));
+        s.forward(mid("C1", "1.000000"), cid("C2"), " <!channel> ".into(), cx)
+    });
+    cx.run_until_parked();
+    assert!(
+        f.provider
+            .calls()
+            .contains(&domain::test_support::Call::Forward {
+                message: mid("C1", "1.000000"),
+                to: cid("C2"),
+                note: "[<!channel>]".into(),
+            })
+    );
+}
+
+#[gpui::test]
+async fn forward_calls_the_provider_with_the_trimmed_note(cx: &mut TestAppContext) {
+    let _dir = init_app(cx);
+    let f = setup_with(
+        cx,
+        domain::Capabilities {
+            forward: true,
+            ..Default::default()
+        },
+    );
+    f.provider
+        .push_event(ProviderEvent::Connected { reconnect: false });
+    cx.run_until_parked();
+    f.session.update(cx, |s, cx| {
+        assert!(s.can_forward());
+        s.forward(mid("C1", "1.000000"), cid("C2"), "  look  ".into(), cx)
+    });
+    cx.run_until_parked();
+    assert!(
+        f.provider
+            .calls()
+            .contains(&domain::test_support::Call::Forward {
+                message: mid("C1", "1.000000"),
+                to: cid("C2"),
+                note: "look".into(),
+            })
+    );
+}
+
+#[gpui::test]
+async fn forward_without_the_capability_calls_nothing(cx: &mut TestAppContext) {
+    let _dir = init_app(cx);
+    let f = setup_with(cx, domain::Capabilities::default());
+    f.provider
+        .push_event(ProviderEvent::Connected { reconnect: false });
+    cx.run_until_parked();
+    f.session.update(cx, |s, cx| {
+        assert!(!s.can_forward());
+        s.forward(mid("C1", "1.000000"), cid("C2"), "look".into(), cx)
+    });
+    cx.run_until_parked();
+    assert!(
+        f.provider
+            .calls()
+            .iter()
+            .all(|c| !matches!(c, domain::test_support::Call::Forward { .. }))
+    );
+}
+
+#[gpui::test]
 async fn slash_msg_to_someone_without_a_dm_opens_it_then_sends(cx: &mut TestAppContext) {
     let _dir = init_app(cx);
     let f = setup_with(cx, slash_caps());

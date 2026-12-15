@@ -375,6 +375,13 @@ pub enum Input {
     },
     /// Parla's own stars, read from the store once per session.
     StarredLoaded(std::collections::HashSet<ConversationId>),
+    /// Collapse or expand the previews of a conversation: Parla only, persisted.
+    SetPreviewsCollapsed {
+        conversation: ConversationId,
+        collapsed: bool,
+    },
+    /// The conversations with collapsed previews, read from the store once per session.
+    PreviewsCollapsedLoaded(std::collections::HashSet<ConversationId>),
     /// Set or clear self status; optimistic, a failure refetches.
     SetStatus(Option<Status>),
     /// The profile editor opened: load the workspace's custom fields once.
@@ -399,6 +406,13 @@ pub enum Input {
     SendMe {
         conversation: ConversationId,
         text: Arc<str>,
+    },
+    /// Forward a message to a conversation (maybe the same one) with an
+    /// optional note, when the provider has `Capabilities::forward`.
+    Forward {
+        message: MessageId,
+        to: ConversationId,
+        note: Arc<str>,
     },
     /// Show a conversation's pins, loading them once.
     OpenPins(ConversationId),
@@ -508,6 +522,8 @@ pub enum Changed {
     Bookmarks(ConversationId),
     /// Saved for later changed.
     Saved,
+    /// A conversation's collapsed-previews flag changed: its timeline draws again.
+    PreviewsCollapsed(ConversationId),
     /// The Threads inbox changed.
     ThreadInbox,
     /// A profile, or the self presence setting, changed.
@@ -794,6 +810,49 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
             }
         }
         Input::StarredLoaded(all) => crate::stars_logic::stored_loaded(state, all, &mut fx),
+        Input::SetPreviewsCollapsed {
+            conversation,
+            collapsed,
+        } => {
+            // A first write for an id is stored even when it changes nothing
+            // in memory: the stored set may not have loaded yet.
+            let first = state
+                .previews_collapsed_touched
+                .insert(conversation.clone());
+            let changed = if collapsed {
+                state.previews_collapsed.insert(conversation.clone())
+            } else {
+                state.previews_collapsed.remove(&conversation)
+            };
+            if changed {
+                fx.push(Effect::Changed(Changed::PreviewsCollapsed(
+                    conversation.clone(),
+                )));
+            }
+            if changed || first {
+                fx.push(Effect::Persist(
+                    crate::PersistOp::LocalPreviewsCollapsedPut {
+                        conversation,
+                        collapsed,
+                    },
+                ));
+            }
+        }
+        Input::PreviewsCollapsedLoaded(mut all) => {
+            for c in &state.previews_collapsed_touched {
+                if state.previews_collapsed.contains(c) {
+                    all.insert(c.clone());
+                } else {
+                    all.remove(c);
+                }
+            }
+            if state.previews_collapsed != all {
+                for c in state.previews_collapsed.symmetric_difference(&all) {
+                    fx.push(Effect::Changed(Changed::PreviewsCollapsed(c.clone())));
+                }
+                state.previews_collapsed = all;
+            }
+        }
         Input::LocalNotifyPrefsLoaded(mut all) => {
             all.extend(state.local_notify_prefs.clone());
             if state.local_notify_prefs != all {
@@ -1203,6 +1262,12 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
                 fx.push(Effect::Call(ProviderCall::SendMe { conversation, text }));
             }
         }
+        Input::Forward { message, to, note } => {
+            if state.caps.forward {
+                let note = Arc::from(note.trim());
+                fx.push(Effect::Call(ProviderCall::Forward { message, to, note }));
+            }
+        }
         Input::OpenProfile(u) => profiles::open(state, u, &mut fx),
         Input::CloseProfile => state.open_profile = None,
         Input::Edit { id, text } => fx.push(Effect::CallEdit { id, text }),
@@ -1388,6 +1453,8 @@ fn conversations_gone(state: &mut WorkspaceState, ids: Vec<ConversationId>, fx: 
         state.local_notify_prefs.remove(&id);
         state.local_notify_extras.remove(&id);
         state.starred.remove(&id);
+        state.previews_collapsed.remove(&id);
+        state.previews_collapsed_touched.remove(&id);
         state.pins.remove(&id);
         state.bookmarks.remove(&id);
         state.live_calls.remove(&id);

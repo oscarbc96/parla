@@ -524,3 +524,60 @@ fn the_own_tiles_initials_come_from_the_real_name_not_you(cx: &mut TestAppContex
     let c = content(plain, cx);
     assert_eq!(c.tiles[1].initials.as_ref(), "YO", "none: the name");
 }
+
+#[gpui::test]
+fn a_raised_hand_and_a_reaction_show_on_their_tile_and_in_its_label(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+    });
+    let model = VideoStageModel {
+        cameras: vec![tile("a", false), tile("b", false)],
+        screen: None,
+        fill: true,
+        focus: None,
+        mode: StageLayout::Grid,
+    };
+    let mut content = cx.update(|cx| model.content(cx));
+    cx.update(|cx| {
+        content.set_gestures(
+            |id| id == "b",
+            |id| (id == "b").then(|| SharedString::from("clap")),
+            cx,
+        )
+    });
+    assert!(!content.tiles[0].hand && content.tiles[0].reaction.is_none());
+    assert!(content.tiles[1].hand);
+    assert_eq!(content.tiles[1].reaction.as_deref(), Some("\u{1f44f}"));
+    assert_eq!(
+        content.tiles[1].label.as_ref(),
+        "Person b, hand raised, reacted \u{1f44f}"
+    );
+    assert_eq!(content.tiles[0].label.as_ref(), "Person a", "no change");
+
+    struct Painted(components::VideoStageContent);
+    impl Render for Painted {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            video_stage(
+                self.0.clone(),
+                |_| None,
+                gpui::size(gpui::px(600.0), gpui::px(500.0)),
+                cx,
+            )
+        }
+    }
+    let (_v, vcx) = cx.add_window_view(move |_, _| Painted(content));
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("video-tile-1-hand").is_some());
+    assert!(vcx.debug_bounds("video-tile-1-reaction").is_some());
+    assert!(vcx.debug_bounds("video-tile-0-hand").is_none());
+    assert!(vcx.debug_bounds("video-tile-0-reaction").is_none());
+    let tile = vcx.debug_bounds("video-tile-1").unwrap();
+    let hand = vcx.debug_bounds("video-tile-1-hand").unwrap();
+    let reaction = vcx.debug_bounds("video-tile-1-reaction").unwrap();
+    assert!(hand.left() < tile.left() + tile.size.width / 2.0, "left");
+    assert!(
+        reaction.left() > tile.left() + tile.size.width / 2.0,
+        "right"
+    );
+}

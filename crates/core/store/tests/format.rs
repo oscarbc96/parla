@@ -254,6 +254,7 @@ fn file_kinds_are_pinned() {
         (FileKind::Audio, "Audio"),
         (FileKind::Pdf, "Pdf"),
         (FileKind::Snippet, "Snippet"),
+        (FileKind::List, "List"),
         (FileKind::Other, "Other"),
     ] {
         let one = [bare_file(kind)];

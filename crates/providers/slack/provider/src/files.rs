@@ -27,7 +27,9 @@ fn kind_of(f: &File) -> FileKind {
     }
     let mime = f.mimetype.as_deref().unwrap_or("");
     let ft = f.filetype.as_deref().unwrap_or("");
-    if matches!(ft, "quip" | "canvas") || mime == "application/vnd.slack-docs" {
+    if f.mode.as_deref() == Some("list") || ft == "list" || mime == "application/vnd.slack-list" {
+        FileKind::List
+    } else if matches!(ft, "quip" | "canvas") || mime == "application/vnd.slack-docs" {
         FileKind::Canvas
     } else if f.mode.as_deref() == Some("snippet") || ft == "text" || ft == "snippet" {
         FileKind::Snippet

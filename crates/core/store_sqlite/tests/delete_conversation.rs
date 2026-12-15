@@ -9,7 +9,7 @@ use settings::WorkspaceKey;
 use store::Store;
 use store_sqlite::{MemoryKeySource, SqliteConfig, SqliteStore};
 
-const TABLES: [&str; 12] = [
+const TABLES: [&str; 13] = [
     "conversations",
     "messages",
     "messages_fts_map",
@@ -19,6 +19,7 @@ const TABLES: [&str; 12] = [
     "local_notify_prefs",
     "local_notify_extras",
     "local_starred",
+    "local_previews_collapsed",
     "opened",
     "outbox",
     "local_schedules",
@@ -94,6 +95,7 @@ async fn delete_conversation_clears_its_rows_everywhere() {
                 "INSERT INTO local_notify_prefs VALUES (?1,1,0)",
                 "INSERT INTO local_notify_extras VALUES (?1,1,0,NULL)",
                 "INSERT INTO local_starred VALUES (?1)",
+                "INSERT INTO local_previews_collapsed VALUES (?1)",
                 "INSERT INTO embeddings VALUES (?1,'1.000000',1,'m',1,x'00000000')",
                 "INSERT INTO outbox (id, conversation_id, text, created_ms) VALUES (?1,?1,'t',1)",
                 "INSERT INTO local_schedules (id, conversation_id, text, post_at, created_ms) \

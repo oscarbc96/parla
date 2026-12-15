@@ -165,6 +165,7 @@ header-members =
 author-unknown = Desconegut
 message-edited = (editat)
 message-editing = Editant
+timeline-show-previews = Mostra les previsualitzacions
 timeline-enter-actions = Prem Retorn per veure les accions
 inline-edit-save = Desa
 message-app-tag = APP

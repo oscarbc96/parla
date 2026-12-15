@@ -49,6 +49,14 @@ pub struct StageOptions {
     pub toasts: Option<ToastsFn>,
     /// Open the quick switcher over the window with these items, typed with the query.
     pub switcher: Option<(Vec<components::SwitchItem>, String)>,
+    /// Open the Forward dialog over the window: the conversations, the quoted
+    /// message, the typed search and the index of the chosen conversation.
+    pub forward: Option<(
+        Vec<components::SwitchItem>,
+        components::ForwardQuote,
+        String,
+        Option<usize>,
+    )>,
     /// Open the command palette over the window with these actions, typed with the query.
     pub command_palette: Option<(Vec<components::CommandItem>, String)>,
     /// Open a notification menu at a point (logical pixels from the top left).
@@ -178,7 +186,7 @@ impl SignIn for ExampleSignIn {
                         "Session token"
                     }
                     .into(),
-                    secret: true,
+                    kind: components::sign_in::SignInFieldKind::Secret,
                 }],
                 help: Some(
                     if self.long {
@@ -317,6 +325,8 @@ enum Body {
     WorkspacePicker(Entity<WorkspacePicker>),
     /// The pop-out thread window: the host's header over the panel.
     Popout(Entity<ThreadPanel<ScenarioSession>>),
+    /// The list viewer window: the table alone.
+    List(Entity<components::ListView<ScenarioSession>>),
     Workspace {
         sidebar: Entity<Sidebar<ScenarioSession>>,
         timeline: Entity<Timeline<ScenarioSession>>,
@@ -503,6 +513,7 @@ pub struct Stage {
     /// The conversation pop-out's composition ([`StageOptions::popout_conversation`]).
     popout_conversation: bool,
     switcher: Option<Entity<components::QuickSwitcher>>,
+    forward: Option<Entity<components::ForwardDialog>>,
     command_palette: Option<Entity<components::CommandPalette>>,
     menu: Option<StageMenu>,
     /// `menu` is the header's title menu.
@@ -573,6 +584,7 @@ impl Stage {
                 banner_above_composer: false,
                 popout_conversation: false,
                 switcher: None,
+                forward: None,
                 command_palette: None,
                 menu: None,
                 title_menu: false,
@@ -608,6 +620,7 @@ impl Stage {
                 banner_above_composer: false,
                 popout_conversation: false,
                 switcher: None,
+                forward: None,
                 command_palette: None,
                 menu: None,
                 title_menu: false,
@@ -937,6 +950,10 @@ impl Stage {
                     if call_chat {
                         bar.set_chat(Some(true), cx);
                     }
+                    if let Some(g) = &s.gestures {
+                        bar.set_gestures(Some(g.hand_up), cx);
+                        bar.set_reactions_open(g.react_open, cx);
+                    }
                 }
                 bar
             })
@@ -944,7 +961,7 @@ impl Stage {
         let call_title = s.call.as_ref().map(|m| m.title.clone());
         let video = s.video.clone().map(|mut m| {
             m.fill = call_window;
-            StageVideo::new(m, cx)
+            StageVideo::new(m, s.gestures.as_ref(), cx)
         });
         let live_call = (!s.live_calls.is_empty() || s.start_live_call).then(|| {
             let ss = session.clone();
@@ -1070,6 +1087,30 @@ impl Stage {
                 banner_above_composer: opts.banner_above_composer,
                 popout_conversation: false,
                 switcher: None,
+                forward: None,
+                command_palette: None,
+                menu: None,
+                title_menu: false,
+            };
+        }
+        if s.list.is_some() {
+            let ss = session.clone();
+            let panel = cx
+                .new(|cx| components::ListView::new(ss, domain::FileId(Arc::from("L1")), None, cx));
+            return Self {
+                rail_scroll: Default::default(),
+                body: Body::List(panel),
+                call_window,
+                keep_on_top,
+                call_chat,
+                share: None,
+                call_mini: None,
+                region: None,
+                sidebar: Default::default(),
+                banner: opts.banner,
+                banner_above_composer: opts.banner_above_composer,
+                popout_conversation: false,
+                switcher: None,
                 command_palette: None,
                 menu: None,
                 title_menu: false,
@@ -1123,6 +1164,16 @@ impl Stage {
                 );
                 p.set_query(query, cx);
                 p
+            })
+        });
+        let forward = opts.forward.map(|(items, quote, query, chosen)| {
+            cx.new(|cx| {
+                let mut d = components::ForwardDialog::new(items, Some(quote), cx);
+                d.set_query(&query, cx);
+                if let Some(ix) = chosen {
+                    d.choose(ix, cx);
+                }
+                d
             })
         });
         let command_palette = opts.command_palette.map(|(items, query)| {
@@ -1242,6 +1293,7 @@ impl Stage {
                 opts.sidebar_collapsed,
             ),
             switcher,
+            forward,
             command_palette,
             menu,
             title_menu: opts.title_menu,
@@ -1294,6 +1346,7 @@ impl Render for Stage {
         match &self.body {
             Body::SignIn(screen) => root.child(div().size_full().child(screen.clone())),
             Body::WorkspacePicker(picker) => root.child(div().size_full().child(picker.clone())),
+            Body::List(view) => root.child(div().size_full().child(view.clone())),
             Body::Popout(panel) => {
                 let header = self.banner.as_ref().map(|b| b(window, cx));
                 root.flex_col()
@@ -1876,6 +1929,25 @@ impl Render for Stage {
                             ),
                     );
                 }
+                if let Some(p) = &self.forward {
+                    root = root.relative().child(
+                        div()
+                            .absolute()
+                            .inset_0()
+                            .flex()
+                            .justify_center()
+                            .items_start()
+                            .px(themes::metrics::SPACE_6)
+                            .pt(themes::metrics::LAYOUT_DIALOG_TOP)
+                            .bg(themes::parla_tokens(cx.theme()).bg_overlay)
+                            .child(
+                                div()
+                                    .w_full()
+                                    .max_w(themes::metrics::LAYOUT_DIALOG_MD)
+                                    .child(p.clone()),
+                            ),
+                    );
+                }
                 if let Some(p) = &self.command_palette {
                     root = root.relative().child(
                         div()
@@ -2196,7 +2268,11 @@ pub(crate) struct StageVideo {
 }
 
 impl StageVideo {
-    fn new(model: components::VideoStageModel, cx: &App) -> Self {
+    fn new(
+        model: components::VideoStageModel,
+        gestures: Option<&crate::scenario::GestureStage>,
+        cx: &App,
+    ) -> Self {
         let mut images = std::collections::HashMap::new();
         let tiles = model.cameras.iter().chain(model.screen.iter());
         for (i, t) in tiles.enumerate() {
@@ -2217,10 +2293,20 @@ impl StageVideo {
                 images.insert(t.id.clone(), img);
             }
         }
-        Self {
-            content: model.content(cx),
-            images,
+        let mut content = model.content(cx);
+        if let Some(g) = gestures {
+            content.set_gestures(
+                |id| g.hands.contains(&id),
+                |id| {
+                    g.reactions
+                        .iter()
+                        .find(|(t, _)| *t == id)
+                        .map(|(_, c)| gpui::SharedString::from(*c))
+                },
+                cx,
+            );
         }
+        Self { content, images }
     }
 
     fn render(&self, window: &Window, cx: &App) -> gpui::AnyElement {

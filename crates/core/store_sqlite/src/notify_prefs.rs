@@ -121,6 +121,27 @@ pub(crate) fn put_starred(
     Ok(())
 }
 
+/// Collapses (`true`) or expands (`false`) a conversation's previews.
+pub(crate) fn put_previews_collapsed(
+    c: &Connection,
+    conversation: &ConversationId,
+    collapsed: bool,
+) -> Result<(), StoreError> {
+    if collapsed {
+        c.execute(
+            "INSERT OR IGNORE INTO local_previews_collapsed (conversation_id) VALUES (?1)",
+            [&*conversation.0],
+        )
+    } else {
+        c.execute(
+            "DELETE FROM local_previews_collapsed WHERE conversation_id = ?1",
+            [&*conversation.0],
+        )
+    }
+    .map_err(db)?;
+    Ok(())
+}
+
 /// Collapses (`true`) or expands (`false`) a sidebar section.
 pub(crate) fn put_collapsed(
     c: &Connection,
@@ -189,6 +210,22 @@ pub(crate) fn load_starred(
 ) -> Result<std::collections::HashSet<ConversationId>, StoreError> {
     let mut st = c
         .prepare_cached("SELECT conversation_id FROM local_starred")
+        .map_err(db)?;
+    let mut rows = st.query([]).map_err(db)?;
+    let mut out = std::collections::HashSet::new();
+    while let Some(r) = rows.next().map_err(db)? {
+        out.insert(ConversationId(Arc::from(
+            r.get::<_, String>(0).map_err(db)?,
+        )));
+    }
+    Ok(out)
+}
+
+pub(crate) fn load_previews_collapsed(
+    c: &Connection,
+) -> Result<std::collections::HashSet<ConversationId>, StoreError> {
+    let mut st = c
+        .prepare_cached("SELECT conversation_id FROM local_previews_collapsed")
         .map_err(db)?;
     let mut rows = st.query([]).map_err(db)?;
     let mut out = std::collections::HashSet::new();

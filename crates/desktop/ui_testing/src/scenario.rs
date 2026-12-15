@@ -372,6 +372,19 @@ pub struct ShareStage {
     pub region: bool,
 }
 
+/// Raised hands and reactions in the call window (PAR-092).
+#[derive(Clone, Default)]
+pub struct GestureStage {
+    /// This person's hand is up (the Raise hand control shows pressed).
+    pub hand_up: bool,
+    /// Tile ids with a hand up.
+    pub hands: Vec<&'static str>,
+    /// Tile id and reaction shortcode.
+    pub reactions: Vec<(&'static str, &'static str)>,
+    /// The React popover is open.
+    pub react_open: bool,
+}
+
 pub struct Scenario {
     pub name: &'static str,
     pub provider: Arc<FakeProvider>,
@@ -444,6 +457,8 @@ pub struct Scenario {
     pub notify: Option<NotifyStage>,
     /// Conversations the user starred (Parla's own list).
     pub starred: Vec<ConversationId>,
+    /// Conversations whose previews are collapsed (Parla's own list).
+    pub previews_collapsed: Vec<ConversationId>,
     /// The profile panel is open in the right column.
     pub profile: Option<ProfileStage>,
     /// Profiles the store already holds (no panel open).
@@ -466,6 +481,9 @@ pub struct Scenario {
     pub video: Option<components::VideoStageModel>,
     /// Screen sharing over the call window (with `call_window`).
     pub share: Option<ShareStage>,
+    /// Raised hands and reactions in the call window (the call has gestures:
+    /// Raise hand and React are in the control row).
+    pub gestures: Option<GestureStage>,
     /// The region selection overlay with this rect selected, or none yet
     /// (with `StageOptions::region_overlay`; the stage is `REGION_STAGE`
     /// points).
@@ -482,6 +500,8 @@ pub struct Scenario {
     pub group: Option<GroupStage>,
     /// The open conversation shows its Files tab instead of the messages.
     pub files_tab: bool,
+    /// Show this list as the list viewer window does: the table alone.
+    pub list: Option<domain::ListDoc>,
     /// The open conversation has this canvas and shows its Canvas tab instead
     /// of the messages (`canvas_tab`), or only offers the tab (`canvas`).
     pub canvas: Option<domain::Canvas>,
@@ -656,6 +676,7 @@ fn scenario(name: &'static str, provider: FakeProvider) -> Scenario {
         aggregate: None,
         notify: None,
         starred: Vec::new(),
+        previews_collapsed: Vec::new(),
         profile: None,
         profiles: Vec::new(),
         details: None,
@@ -667,6 +688,7 @@ fn scenario(name: &'static str, provider: FakeProvider) -> Scenario {
         call: None,
         video: None,
         share: None,
+        gestures: None,
         region: None,
         start_live_call: false,
         offline: false,
@@ -674,6 +696,7 @@ fn scenario(name: &'static str, provider: FakeProvider) -> Scenario {
         people: None,
         group: None,
         files_tab: false,
+        list: None,
         canvas: None,
         canvas_tab: false,
         plugin_previews: Vec::new(),
@@ -1409,6 +1432,21 @@ fn call_window_live_call() -> Scenario {
         me: false,
         icon: None,
         rail: None,
+    });
+    s
+}
+
+/// The call window of a call with raised hands and reactions (PAR-092): Cleo
+/// and this user have a hand up, Bob's tada is on his tile and the React
+/// popover is open over the control row.
+fn call_window_gestures() -> Scenario {
+    let mut s = call_window_live_call();
+    s.name = "call_window_gestures";
+    s.gestures = Some(GestureStage {
+        hand_up: true,
+        hands: vec!["pending:u3", "own"],
+        reactions: vec![("pending:u2", "tada")],
+        react_open: true,
     });
     s
 }
@@ -3425,6 +3463,45 @@ fn timeline_bot_alert() -> Scenario {
     let mut bot = member("u5", "Alert Bot");
     bot.is_bot = true;
     s.provider.add_member(bot);
+    s
+}
+
+/// A conversation with collapsed previews: an image file as a click-to-show
+/// card, and a bot alert whose card waits behind "Show previews".
+fn timeline_previews_collapsed() -> Scenario {
+    let t = |s: &str| text(s, false, false, false);
+    let card = domain::Card {
+        color: Some(0xa30200),
+        author: None,
+        title: Some(text("High error rate on checkout", true, false, false)),
+        body: vec![Block::Paragraph(vec![t(
+            "Error rate is 7.2% over the last 5 minutes.",
+        )])],
+        fields: Vec::new(),
+        image: None,
+        thumb: None,
+        footer: None,
+    };
+    let mut alert = from("C1", &at(T0 + 60, 1), "u5", "High error rate on checkout");
+    alert.ext = ProviderExt::new(RichExt(RichText {
+        blocks: Arc::from(vec![
+            Block::Paragraph(vec![t("Alert firing for checkout")]),
+            Block::Card(card),
+        ]),
+    }));
+    let mut image = from("C1", &at(T0, 1), "u2", "Screenshot attached.");
+    image.files = Arc::from([file(
+        "F1",
+        "screenshot.png",
+        "image/png",
+        48_000,
+        FileKind::Image,
+    )]);
+    let mut s = general("timeline_previews_collapsed", vec![image, alert]);
+    let mut bot = member("u5", "Alert Bot");
+    bot.is_bot = true;
+    s.provider.add_member(bot);
+    s.previews_collapsed = vec![cid("C1")];
     s
 }
 
@@ -5454,6 +5531,19 @@ fn files(name: &'static str, uploads: Vec<(String, UploadState)>) -> Scenario {
     s
 }
 
+/// A List file in its viewer window: the sample list (text, people, dates,
+/// choices, a check box, numbers and links) as a table.
+fn list_view() -> Scenario {
+    let mut s = general(
+        "list_view",
+        vec![from("C1", &at(T0, 1), "u2", "The tracker is up to date.")],
+    );
+    s.provider.add_member(member("U1", "Ana Reyes"));
+    s.provider.add_member(member("U2", "Ben Okafor"));
+    s.list = Some(domain::test_support::sample_list("L1"));
+    s
+}
+
 /// `#general`'s Files tab: the files of its messages, newest first (an
 /// image, a PDF, a binary export, a snippet in a thread and a clip), or its
 /// empty state when no message has a file.
@@ -6386,6 +6476,7 @@ pub fn all() -> Vec<Scenario> {
         timeline_date_menu(),
         timeline_markup(),
         timeline_bot_alert(),
+        timeline_previews_collapsed(),
         shared_channel(),
         timeline_system_line(),
         timeline_states(),
@@ -6580,6 +6671,7 @@ pub fn all() -> Vec<Scenario> {
         call_video_live(),
         call_window_screen(),
         call_window_live_call(),
+        call_window_gestures(),
         call_window_avatars(),
         call_window_speaker(),
         call_window_on_top(),
@@ -6751,6 +6843,7 @@ pub fn all() -> Vec<Scenario> {
         composer_snippet_languages(),
         files("files", Vec::new()),
         files_tab("files_tab", true),
+        list_view(),
         files_tab("files_tab_empty", false),
         canvas_tab("canvas_tab"),
         files(

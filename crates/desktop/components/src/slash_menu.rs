@@ -76,7 +76,7 @@ impl SlashEntry {
 /// Every built-in command with the capability that enables it.
 type Enabled = fn(&Capabilities) -> bool;
 
-const COMMANDS: [(&str, Enabled); 12] = [
+const COMMANDS: [(&str, Enabled); 14] = [
     ("remind", |c| c.reminders),
     ("dnd", |c| c.dnd),
     ("status", |c| c.status),
@@ -91,6 +91,9 @@ const COMMANDS: [(&str, Enabled); 12] = [
     ("mute", |_| true),
     ("msg", |_| true),
     ("me", |c| c.me_messages),
+    // Parla keeps the flag itself, per conversation: no capability.
+    ("collapse", |_| true),
+    ("expand", |_| true),
     // Appends a shrug to the message; Parla does it, so no capability.
     (SHRUG, |_| true),
 ];
@@ -219,6 +222,8 @@ pub fn description(l: &Localizer, name: &str) -> String {
         "mute" => t!(l, "slash-desc-mute"),
         "msg" => t!(l, "slash-desc-msg"),
         "me" => t!(l, "slash-desc-me"),
+        "collapse" => t!(l, "slash-desc-collapse"),
+        "expand" => t!(l, "slash-desc-expand"),
         "shrug" => t!(l, "slash-desc-shrug"),
         "gif" => t!(l, "slash-desc-gif"),
         _ => return String::new(),
@@ -240,6 +245,8 @@ pub fn usage(l: &Localizer, name: &str) -> String {
         "mute" => t!(l, "slash-usage-mute"),
         "msg" => t!(l, "slash-usage-msg"),
         "me" => t!(l, "slash-usage-me"),
+        "collapse" => t!(l, "slash-usage-collapse"),
+        "expand" => t!(l, "slash-usage-expand"),
         "shrug" => t!(l, "slash-usage-shrug"),
         "gif" => t!(l, "slash-usage-gif"),
         other => return format!("/{other}"),

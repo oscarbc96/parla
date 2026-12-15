@@ -246,6 +246,11 @@ pub trait Store: Send + Sync + 'static {
         &self,
         ws: &WorkspaceKey,
     ) -> BoxFuture<'_, Result<std::collections::HashSet<ConversationId>, StoreError>>;
+    /// The conversations whose previews the user collapsed.
+    fn local_previews_collapsed(
+        &self,
+        ws: &WorkspaceKey,
+    ) -> BoxFuture<'_, Result<std::collections::HashSet<ConversationId>, StoreError>>;
     /// The sidebar sections the user collapsed (section names, kept by Parla).
     fn sidebar_collapsed(
         &self,
