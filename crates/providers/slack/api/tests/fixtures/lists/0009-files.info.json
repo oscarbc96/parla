@@ -1,0 +1,596 @@
+{
+  "method": "POST",
+  "request": {
+    "body": {
+      "form": [
+        [
+          "token",
+          "REDACTED"
+        ],
+        [
+          "file",
+          "F0000005"
+        ],
+        [
+          "page",
+          "1"
+        ],
+        [
+          "count",
+          "500"
+        ],
+        [
+          "truncate",
+          "true"
+        ],
+        [
+          "_x_reason",
+          "get-list-records"
+        ],
+        [
+          "_x_mode",
+          "online"
+        ],
+        [
+          "_x_app_name",
+          "client"
+        ],
+        [
+          "_x_sonic",
+          "true"
+        ]
+      ]
+    },
+    "headers": [],
+    "query": [
+      [
+        "slack_route",
+        "T0000001"
+      ],
+      [
+        "fp",
+        "66"
+      ]
+    ]
+  },
+  "response": {
+    "body": {
+      "json": {
+        "comments": [],
+        "file": {
+          "access": "owner",
+          "channels": [],
+          "comments_count": 0,
+          "created": 1797302625,
+          "display_as_bot": false,
+          "dm_mpdm_users_with_file_access": [
+            {
+              "access": "write",
+              "user_id": "U0000001"
+            }
+          ],
+          "edit_timestamp": 1797302658,
+          "editable": true,
+          "editors": [
+            "U0000001"
+          ],
+          "external_type": "",
+          "favorites": [],
+          "file_access": "visible",
+          "filetype": "list",
+          "groups": [],
+          "has_more_shares": false,
+          "has_rich_preview": false,
+          "id": "F0000005",
+          "ims": [],
+          "is_ai_suggested": false,
+          "is_external": false,
+          "is_modified_by_ai": false,
+          "is_public": false,
+          "is_restricted_sharing_enabled": false,
+          "is_starred": false,
+          "last_editor": "U0000001",
+          "last_read": 1797302625224,
+          "list_csv_download_url": "https://files.example.test/file/22",
+          "list_limits": {
+            "archived_row_count": 0,
+            "column_count": 19,
+            "column_count_limit": 50,
+            "max_attachments_per_cell": 10,
+            "over_column_maximum": false,
+            "over_row_maximum": false,
+            "over_view_maximum": false,
+            "row_count": 3,
+            "row_count_limit": 5000,
+            "view_count": 2,
+            "view_count_limit": 200
+          },
+          "list_metadata": {
+            "creation_source": {
+              "type": "blank"
+            },
+            "default_view": "",
+            "description": "",
+            "description_blocks": [],
+            "icon": "",
+            "integrations": [],
+            "is_trial": false,
+            "schema": [
+              {
+                "id": "Col0CSEV5AH5H",
+                "is_primary_column": true,
+                "key": "name",
+                "name": "Name 58",
+                "type": "text"
+              },
+              {
+                "id": "Col0CS5QGBX1D",
+                "is_primary_column": false,
+                "key": "who",
+                "name": "Name 59",
+                "options": {
+                  "notify_users": false
+                },
+                "type": "user"
+              },
+              {
+                "id": "Col0CSQSXAA4U",
+                "is_primary_column": false,
+                "key": "due",
+                "name": "Name 60",
+                "type": "date"
+              },
+              {
+                "id": "Col0CSP3139ND",
+                "is_primary_column": false,
+                "key": "status",
+                "name": "Name 61",
+                "options": {
+                  "choices": [
+                    {
+                      "color": "red",
+                      "label": "lorem",
+                      "value": "todo"
+                    },
+                    {
+                      "color": "green",
+                      "label": "lorem",
+                      "value": "done"
+                    }
+                  ],
+                  "format": "single_select"
+                },
+                "type": "select"
+              },
+              {
+                "id": "Col0CSM0ZRPEW",
+                "is_primary_column": false,
+                "key": "tags",
+                "name": "Name 62",
+                "options": {
+                  "choices": [
+                    {
+                      "color": "blue",
+                      "label": "lorem",
+                      "value": "a"
+                    },
+                    {
+                      "color": "yellow",
+                      "label": "lorem",
+                      "value": "b"
+                    }
+                  ],
+                  "format": "multi_select"
+                },
+                "type": "select"
+              },
+              {
+                "id": "Col0CSK7CB1CN",
+                "is_primary_column": false,
+                "key": "num",
+                "name": "Name 63",
+                "options": {
+                  "format": "number"
+                },
+                "type": "number"
+              },
+              {
+                "id": "Col0CSFT2PE93",
+                "is_primary_column": false,
+                "key": "chk",
+                "name": "Name 64",
+                "type": "checkbox"
+              },
+              {
+                "id": "Col0CTFHAMYM6",
+                "is_primary_column": false,
+                "key": "url",
+                "name": "Name 65",
+                "type": "link"
+              },
+              {
+                "id": "Col0CSEV5FA6P",
+                "is_primary_column": false,
+                "key": "mail",
+                "name": "Name 66",
+                "type": "email"
+              },
+              {
+                "id": "Col0CS5QGH1QX",
+                "is_primary_column": false,
+                "key": "tel",
+                "name": "Name 67",
+                "type": "phone"
+              },
+              {
+                "id": "Col0CSQSXF2HJ",
+                "is_primary_column": false,
+                "key": "rate",
+                "name": "Name 68",
+                "options": {
+                  "emoji": "star",
+                  "max": 5
+                },
+                "type": "rating"
+              },
+              {
+                "id": "Col0CSP317TNV",
+                "is_primary_column": false,
+                "key": "chan",
+                "name": "Name 69",
+                "type": "channel"
+              },
+              {
+                "id": "Col0CSM0ZUYN6",
+                "is_primary_column": false,
+                "key": "cdate",
+                "name": "Name 70",
+                "type": "created_time"
+              },
+              {
+                "id": "Col0CSK7CE8T0",
+                "is_primary_column": false,
+                "key": "edate",
+                "name": "Name 71",
+                "type": "last_edited_time"
+              },
+              {
+                "id": "Col0CSFT2R8N9",
+                "is_primary_column": false,
+                "key": "cby",
+                "name": "Name 72",
+                "type": "created_by"
+              },
+              {
+                "id": "Col0CTFHAQ2MN",
+                "is_primary_column": false,
+                "key": "vote",
+                "name": "Name 73",
+                "type": "vote"
+              },
+              {
+                "id": "Col0CSEV5HMA7",
+                "is_primary_column": false,
+                "key": "att",
+                "name": "Name 74",
+                "type": "attachment"
+              },
+              {
+                "id": "Col0CS5QGJV63",
+                "is_primary_column": false,
+                "key": "msg",
+                "name": "Name 75",
+                "type": "message"
+              },
+              {
+                "id": "Col0CSQSXH5U4",
+                "is_primary_column": false,
+                "key": "cv",
+                "name": "Name 76",
+                "type": "canvas"
+              }
+            ],
+            "subtask_schema": [
+              {
+                "id": "Col0CSEV5AH5H",
+                "is_primary_column": true,
+                "key": "name",
+                "name": "Name 58",
+                "type": "text"
+              }
+            ],
+            "views": [
+              {
+                "columns": [
+                  {
+                    "id": "Col0CSEV5AH5H",
+                    "key": "name",
+                    "position": "5000000000",
+                    "visible": true
+                  },
+                  {
+                    "id": "Col0CS5QGBX1D",
+                    "key": "who",
+                    "position": "5000000001",
+                    "visible": true
+                  },
+                  {
+                    "id": "Col0CSQSXAA4U",
+                    "key": "due",
+                    "position": "5000000002",
+                    "visible": true
+                  },
+                  {
+                    "id": "Col0CSP3139ND",
+                    "key": "status",
+                    "position": "5000000003",
+                    "visible": true
+                  },
+                  {
+                    "id": "Col0CSM0ZRPEW",
+                    "key": "tags",
+                    "position": "5000000004",
+                    "visible": true
+                  },
+                  {
+                    "id": "Col0CSK7CB1CN",
+                    "key": "num",
+                    "position": "5000000005",
+                    "visible": true
+                  },
+                  {
+                    "id": "Col0CSFT2PE93",
+                    "key": "chk",
+                    "position": "5000000006",
+                    "visible": true
+                  },
+                  {
+                    "id": "Col0CTFHAMYM6",
+                    "key": "url",
+                    "position": "5000000007",
+                    "visible": true
+                  },
+                  {
+                    "id": "Col0CSEV5FA6P",
+                    "key": "mail",
+                    "position": "5000000008",
+                    "visible": true
+                  },
+                  {
+                    "id": "Col0CS5QGH1QX",
+                    "key": "tel",
+                    "position": "5000000009",
+                    "visible": true
+                  },
+                  {
+                    "id": "Col0CSQSXF2HJ",
+                    "key": "rate",
+                    "position": "5000000010",
+                    "visible": true
+                  },
+                  {
+                    "id": "Col0CSP317TNV",
+                    "key": "chan",
+                    "position": "5000000011",
+                    "visible": true
+                  },
+                  {
+                    "id": "Col0CSM0ZUYN6",
+                    "key": "cdate",
+                    "position": "5000000012",
+                    "visible": true
+                  },
+                  {
+                    "id": "Col0CSK7CE8T0",
+                    "key": "edate",
+                    "position": "5000000013",
+                    "visible": true
+                  },
+                  {
+                    "id": "Col0CSFT2R8N9",
+                    "key": "cby",
+                    "position": "5000000014",
+                    "visible": true
+                  },
+                  {
+                    "id": "Col0CTFHAQ2MN",
+                    "key": "vote",
+                    "position": "5000000015",
+                    "visible": true
+                  },
+                  {
+                    "id": "Col0CSEV5HMA7",
+                    "key": "att",
+                    "position": "5000000016",
+                    "visible": true
+                  },
+                  {
+                    "id": "Col0CS5QGJV63",
+                    "key": "msg",
+                    "position": "5000000017",
+                    "visible": true
+                  },
+                  {
+                    "id": "Col0CSQSXH5U4",
+                    "key": "cv",
+                    "position": "5000000018",
+                    "visible": true
+                  }
+                ],
+                "created_by": "U0000001",
+                "date_created": 1797302625,
+                "id": "View0CSP319UGZ",
+                "is_locked": false,
+                "name": "Name 77",
+                "position": "1797302625",
+                "stick_column_left": false,
+                "type": "record"
+              },
+              {
+                "columns": [
+                  {
+                    "id": "Col0CSEV5AH5H",
+                    "key": "name",
+                    "position": "5000000000",
+                    "visible": true
+                  },
+                  {
+                    "id": "Col0CS5QGBX1D",
+                    "key": "who",
+                    "position": "5000000001",
+                    "visible": true
+                  },
+                  {
+                    "id": "Col0CSQSXAA4U",
+                    "key": "due",
+                    "position": "5000000002",
+                    "visible": true
+                  },
+                  {
+                    "id": "Col0CSP3139ND",
+                    "key": "status",
+                    "position": "5000000003",
+                    "visible": true
+                  },
+                  {
+                    "id": "Col0CSM0ZRPEW",
+                    "key": "tags",
+                    "position": "5000000004",
+                    "visible": true
+                  },
+                  {
+                    "id": "Col0CSK7CB1CN",
+                    "key": "num",
+                    "position": "5000000005",
+                    "visible": true
+                  },
+                  {
+                    "id": "Col0CSFT2PE93",
+                    "key": "chk",
+                    "position": "5000000006",
+                    "visible": true
+                  },
+                  {
+                    "id": "Col0CTFHAMYM6",
+                    "key": "url",
+                    "position": "5000000007",
+                    "visible": true
+                  },
+                  {
+                    "id": "Col0CSEV5FA6P",
+                    "key": "mail",
+                    "position": "5000000008",
+                    "visible": true
+                  },
+                  {
+                    "id": "Col0CS5QGH1QX",
+                    "key": "tel",
+                    "position": "5000000009",
+                    "visible": true
+                  },
+                  {
+                    "id": "Col0CSQSXF2HJ",
+                    "key": "rate",
+                    "position": "5000000010",
+                    "visible": true
+                  },
+                  {
+                    "id": "Col0CSP317TNV",
+                    "key": "chan",
+                    "position": "5000000011",
+                    "visible": true
+                  },
+                  {
+                    "id": "Col0CSM0ZUYN6",
+                    "key": "cdate",
+                    "position": "5000000012",
+                    "visible": true
+                  },
+                  {
+                    "id": "Col0CSK7CE8T0",
+                    "key": "edate",
+                    "position": "5000000013",
+                    "visible": true
+                  },
+                  {
+                    "id": "Col0CSFT2R8N9",
+                    "key": "cby",
+                    "position": "5000000014",
+                    "visible": true
+                  },
+                  {
+                    "id": "Col0CTFHAQ2MN",
+                    "key": "vote",
+                    "position": "5000000015",
+                    "visible": true
+                  },
+                  {
+                    "id": "Col0CSEV5HMA7",
+                    "key": "att",
+                    "position": "5000000016",
+                    "visible": true
+                  },
+                  {
+                    "id": "Col0CS5QGJV63",
+                    "key": "msg",
+                    "position": "5000000017",
+                    "visible": true
+                  },
+                  {
+                    "id": "Col0CSQSXH5U4",
+                    "key": "cv",
+                    "position": "5000000018",
+                    "visible": true
+                  }
+                ],
+                "created_by": "U0000001",
+                "date_created": 1797302626,
+                "default_view_key": "all_items",
+                "id": "View0CSM101ELA",
+                "is_all_items_view": true,
+                "is_locked": false,
+                "name": "Name 18",
+                "position": "1797302626",
+                "show_completed_items": true,
+                "stick_column_left": false,
+                "type": "table"
+              }
+            ]
+          },
+          "mimetype": "application/vnd.slack-list",
+          "mode": "list",
+          "name": "Name 21",
+          "org_or_workspace_access": "none",
+          "permalink": "https://files.example.test/file/11",
+          "permalink_public": "https://files.example.test/file/12",
+          "pretty_type": "Lista",
+          "private_channels_with_file_access_count": 0,
+          "public_url_shared": false,
+          "shares": {},
+          "show_badge": false,
+          "size": 0,
+          "teams_shared_with": [],
+          "timestamp": 1797302625,
+          "title": "lorem",
+          "updated": 1797302658,
+          "url_private": "https://files.example.test/file/13",
+          "url_private_download": "https://files.example.test/file/14",
+          "user": "U0000001",
+          "user_team": "T0000001",
+          "username": ""
+        },
+        "ok": true,
+        "paging": {
+          "count": 0,
+          "page": 1,
+          "pages": 0,
+          "total": 0
+        }
+      }
+    },
+    "headers": [],
+    "mime": "application/json",
+    "status": 200
+  },
+  "url": "https://app.slack.com/api/files.info?slack_route=T0000001&fp=66"
+}

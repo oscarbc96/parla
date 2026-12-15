@@ -51,6 +51,7 @@ mod group_mentions;
 mod group_panel;
 mod icon;
 mod keycap;
+mod list_view;
 mod live_calls_ui;
 mod logo;
 mod media_viewer;

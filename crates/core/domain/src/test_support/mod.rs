@@ -34,6 +34,104 @@ use crate::{
 
 // ---- builders ----------------------------------------------------------
 
+/// A sample list: Task, Owner, Due, Status, Done, Estimate and Link columns
+/// and six rows with varied values, some empty.
+pub fn sample_list(id: &str) -> crate::ListDoc {
+    use crate::{ColumnKind, ListCell, ListColumn, ListDoc, ListRow};
+    let col = |id: &str, name: &str, kind| ListColumn {
+        id: Arc::from(id),
+        name: Arc::from(name),
+        kind,
+    };
+    let t = |s: &str| ListCell::Text(Arc::from(s));
+    let d = |s: &str| ListCell::Date(Arc::from(s));
+    let c = |s: &[&str]| ListCell::Choices(s.iter().map(|x| Arc::from(*x)).collect());
+    let l = |s: &str| ListCell::Links(vec![Arc::from(s)]);
+    let p = |u: &[&str]| ListCell::People(u.iter().map(|x| uid(x)).collect());
+    let row = |i: u32, cells: Vec<ListCell>| ListRow {
+        id: Arc::from(format!("R{i}")),
+        cells,
+    };
+    ListDoc {
+        id: FileId(Arc::from(id)),
+        title: Arc::from("Launch tasks"),
+        columns: vec![
+            col("c1", "Task", ColumnKind::Text),
+            col("c2", "Owner", ColumnKind::People),
+            col("c3", "Due", ColumnKind::Date),
+            col("c4", "Status", ColumnKind::Choice),
+            col("c5", "Done", ColumnKind::Checkbox),
+            col("c6", "Estimate", ColumnKind::Number),
+            col("c7", "Link", ColumnKind::Link),
+        ],
+        rows: vec![
+            row(
+                1,
+                vec![
+                    t("Write docs"),
+                    p(&["U1"]),
+                    d("2026-03-04"),
+                    c(&["In progress"]),
+                    ListCell::Check(false),
+                    ListCell::Number(3.0),
+                    l("https://example.test/docs"),
+                ],
+            ),
+            row(
+                2,
+                vec![
+                    t("Ship beta"),
+                    p(&["U2"]),
+                    d("2026-02-01"),
+                    c(&["Done"]),
+                    ListCell::Check(true),
+                    ListCell::Number(12.5),
+                    ListCell::Empty,
+                ],
+            ),
+            row(
+                3,
+                vec![
+                    t("alpha review"),
+                    p(&["U1", "U2"]),
+                    ListCell::Empty,
+                    c(&["Blocked", "Urgent"]),
+                    ListCell::Check(false),
+                    ListCell::Number(8.0),
+                    l("https://example.test/review"),
+                ],
+            ),
+            row(
+                4,
+                vec![
+                    t("Fix login"),
+                    ListCell::Empty,
+                    d("2026-01-15"),
+                    ListCell::Empty,
+                    ListCell::Check(true),
+                    ListCell::Empty,
+                    ListCell::Empty,
+                ],
+            ),
+            row(5, vec![t("Plan retro"), p(&["U2"]), d("2026-04-10")]),
+            row(
+                6,
+                vec![
+                    ListCell::Empty,
+                    ListCell::Empty,
+                    ListCell::Empty,
+                    c(&["Done"]),
+                    ListCell::Check(false),
+                    ListCell::Number(1.0),
+                    ListCell::Empty,
+                ],
+            ),
+        ],
+        web_url: Some(Arc::from("https://example.test/lists/launch")),
+        truncated: false,
+    }
+}
+
 /// A canvas with every block the reader shows: heading, a paragraph with
 /// bold, link and mention, bullet and ordered lists, two checklist items
 /// (the second checked), a quote, code and a divider.
@@ -615,6 +713,8 @@ struct Inner {
     next_ts: u64,
     counts: Option<Vec<ConversationCounts>>,
     emoji: Vec<CustomEmoji>,
+    lists: HashMap<FileId, crate::ListDoc>,
+    list_too_large: bool,
     user_groups: Vec<crate::UserGroup>,
     user_group_members: HashMap<String, Vec<UserId>>,
     canvases: HashMap<crate::FileId, crate::Canvas>,
@@ -693,6 +793,22 @@ impl FakeProvider {
                 ..Default::default()
             }),
         }
+    }
+
+    /// Adds a list document the fake answers `list` with.
+    pub fn with_list(self, list: crate::ListDoc) -> Self {
+        self.add_list(list);
+        self
+    }
+
+    pub fn add_list(&self, list: crate::ListDoc) {
+        self.lock().lists.insert(list.id.clone(), list);
+    }
+
+    /// Makes `list` answer `ProviderError::TooLarge`.
+    pub fn with_list_too_large(self) -> Self {
+        self.lock().list_too_large = true;
+        self
     }
 
     pub fn with_capabilities(mut self, caps: Capabilities) -> Self {
@@ -1557,6 +1673,19 @@ impl ChatProvider for FakeProvider {
             None => Ok(g.emoji.clone()),
         };
         Self::answer(&mut g, Op::CustomEmoji, r)
+    }
+
+    fn list(&self, file: &FileId) -> BoxFuture<'_, Result<crate::ListDoc, ProviderError>> {
+        let g = self.lock();
+        let r = if g.list_too_large {
+            Err(ProviderError::TooLarge)
+        } else {
+            g.lists
+                .get(file)
+                .cloned()
+                .ok_or_else(|| ProviderError::Other("list not found".into()))
+        };
+        Box::pin(ready(r))
     }
 
     fn canvas(&self, file: &crate::FileId) -> BoxFuture<'_, Result<crate::Canvas, ProviderError>> {

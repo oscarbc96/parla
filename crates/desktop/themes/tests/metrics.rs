@@ -166,6 +166,8 @@ fn layout_matches_tokens() {
             ("canvas-max-w", LAYOUT_CANVAS_MAX_W),
             ("code-gutter", LAYOUT_CODE_GUTTER),
             ("code-fade", LAYOUT_CODE_FADE),
+            ("list-column-w", LAYOUT_LIST_COLUMN_W),
+            ("list-filter-w", LAYOUT_LIST_FILTER_W),
             ("paste-preview-h", LAYOUT_PASTE_PREVIEW_H),
             ("titlebar-button", LAYOUT_TITLEBAR_BUTTON),
             ("titlebar-search", LAYOUT_TITLEBAR_SEARCH),

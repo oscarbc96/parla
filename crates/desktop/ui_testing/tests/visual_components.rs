@@ -3832,6 +3832,24 @@ fn settings_general_en_xa() {
     }
 }
 
+/// A List file in its viewer window, at `LAYOUT_WINDOW_WIDTH` by `LAYOUT_WINDOW_HEIGHT`.
+#[test]
+fn list_view() {
+    for v in Variant::defaults() {
+        let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
+        let s = scenario::by_name("list_view").unwrap();
+        let w = h.open_sized(
+            themes::metrics::LAYOUT_WINDOW_WIDTH.into(),
+            themes::metrics::LAYOUT_WINDOW_HEIGHT.into(),
+            move |window, app| {
+                app.new(|cx| stage::Stage::new(&s, StageOptions::default(), window, cx))
+            },
+        );
+        let img = h.capture(w.into()).unwrap();
+        assert_matches(SUITE, "list_view", &v, &img, Tolerance::default());
+    }
+}
+
 /// The thread pop-out window at its own size: the window header over the
 /// thread panel, without the panel's own header.
 #[test]

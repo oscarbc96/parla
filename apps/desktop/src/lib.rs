@@ -38,6 +38,7 @@ pub mod instance;
 mod last_open;
 pub mod link_handler;
 pub mod links;
+pub mod list_viewer;
 pub mod live_calls;
 pub mod local_schedules;
 pub use app_core::log;

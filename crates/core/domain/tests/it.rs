@@ -14,6 +14,7 @@ mod draft_spans;
 mod fake_provider;
 mod jump;
 mod lean;
+mod list_doc;
 mod live_calls;
 mod mark_read_queue;
 mod mcp_surface;

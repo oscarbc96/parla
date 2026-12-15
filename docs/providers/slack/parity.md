@@ -217,7 +217,7 @@ means `crates/core/domain/src`. Tickets live in the owner's local tracker
 
 | Feature | Status | Where | Ticket |
 | --- | --- | --- | --- |
-| View a list | missing: the `lists` capability is set but unused; `lists.open`, `lists.records.list` captured in PR 611 (`lists.md`) | `provider/provider.rs` | PAR-088 |
+| View a list | supported: `files.info` (schema, views) and `lists.records.list` (paged, at most 5000 rows) read into a read-only table; columns follow the all-items view; channel, vote, attachment, message and canvas cells are not shown (`lists.md`) | `provider/lists.rs`, `provider/provider.rs`, `api/lists.rs` | PAR-088 |
 | Edit list records | missing | | PAR-088 |
 
 ## Workflows and apps

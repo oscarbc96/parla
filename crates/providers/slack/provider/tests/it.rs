@@ -12,6 +12,7 @@ mod drafts;
 mod factory_m3;
 mod files;
 mod huddles;
+mod lists;
 mod members;
 mod native_call_join;
 mod notify_text;

@@ -51,6 +51,7 @@ pub mod inline_editor;
 pub mod keycap;
 pub(crate) mod keys;
 pub mod links;
+pub mod list_view;
 pub mod live_call_bar;
 pub mod live_format;
 pub mod live_settings;
@@ -186,6 +187,7 @@ pub use header::{
 };
 pub use icon::{Icon, IconName};
 pub use links::{LinkAction, open_link};
+pub use list_view::{ListDone, ListError, ListLoad, ListSource, ListView};
 pub use live_call_bar::{BarView, LiveCallAction, LiveCallBar, LiveCallSource, live_call_action};
 pub use message_actions::{MessageAction, actions_for};
 pub use message_row::{

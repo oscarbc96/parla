@@ -2054,6 +2054,7 @@ impl RootView {
     ) {
         crate::media_viewer::close(cx);
         crate::code_viewer::close(cx);
+        crate::list_viewer::close(cx);
         crate::canvas_viewer::close(cx);
         let name = {
             let w = self.workspaces.read(cx);
@@ -2219,6 +2220,7 @@ impl RootView {
         };
         crate::media_viewer::close(cx);
         crate::code_viewer::close(cx);
+        crate::list_viewer::close(cx);
         crate::canvas_viewer::close(cx);
         let task = signin.sign_out(&ws);
         cx.spawn_in(window, async move |this, cx| {

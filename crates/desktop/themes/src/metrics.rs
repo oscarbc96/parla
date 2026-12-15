@@ -1027,6 +1027,12 @@ pub const LAYOUT_SKELETON_IMAGE_HEIGHT: Pixels = px(90.0);
 /// Token `layout.code-fade`.
 pub const LAYOUT_CODE_FADE: Pixels = px(56.0);
 
+/// Token `layout.list-column-w`.
+pub const LAYOUT_LIST_COLUMN_W: Pixels = px(176.0);
+
+/// Token `layout.list-filter-w`.
+pub const LAYOUT_LIST_FILTER_W: Pixels = px(264.0);
+
 /// Token `layout.paste-preview-h`.
 pub const LAYOUT_PASTE_PREVIEW_H: Pixels = px(128.0);
 
