@@ -90,7 +90,7 @@ struct Definition {
     glyph: IconName,
 }
 
-const DEFS: [Definition; 3] = [
+const DEFS: [Definition; 4] = [
     Definition {
         id: "giphy",
         title: "GIPHY",
@@ -117,6 +117,15 @@ const DEFS: [Definition; 3] = [
         key_url: None,
         kind: OfficialKind::Renderer,
         glyph: IconName::Code,
+    },
+    Definition {
+        id: "linear",
+        title: "Linear",
+        description_key: "",
+        hosts: &["api.linear.app", "linear.app"],
+        key_url: None,
+        kind: OfficialKind::Renderer,
+        glyph: IconName::Link,
     },
 ];
 

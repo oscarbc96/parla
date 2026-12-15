@@ -1,0 +1,42 @@
+{
+  "data": {
+    "issue": {
+      "id": "iss-1",
+      "identifier": "ENG-123",
+      "title": "Sync stalls after the laptop wakes from sleep",
+      "url": "https://linear.app/northwind/issue/ENG-123/sync-stalls-after-the-laptop-wakes-from-sleep",
+      "description": "Sync does not resume after wake.\n\nSeen on two machines.",
+      "priority": 2,
+      "updatedAt": "2026-11-28T09:10:00.000Z",
+      "state": { "id": "st-prog", "name": "In Progress", "type": "started" },
+      "assignee": { "id": "u-1", "name": "Marta Vidal", "displayName": "mvidal" },
+      "labels": { "nodes": [{ "name": "bug" }, { "name": "sync" }] },
+      "project": { "name": "Offline mode" },
+      "cycle": { "number": 12, "name": "Cycle 12" },
+      "team": {
+        "id": "team-1",
+        "key": "ENG",
+        "name": "Engineering",
+        "states": {
+          "nodes": [
+            { "id": "st-todo", "name": "Todo", "type": "unstarted" },
+            { "id": "st-prog", "name": "In Progress", "type": "started" },
+            { "id": "st-done", "name": "Done", "type": "completed" }
+          ]
+        },
+        "members": {
+          "nodes": [
+            { "id": "u-1", "name": "Marta Vidal", "displayName": "mvidal" },
+            { "id": "u-2", "name": "Jonas Weber", "displayName": "jweber" }
+          ]
+        }
+      },
+      "comments": {
+        "nodes": [
+          { "body": "Reproduced on macOS 15.", "createdAt": "2026-11-27T10:00:00.000Z", "user": { "name": "Jonas Weber", "displayName": "jweber" } },
+          { "body": "Looking at the wake handler.", "createdAt": "2026-11-28T08:00:00.000Z", "user": { "name": "Marta Vidal", "displayName": "mvidal" } }
+        ]
+      }
+    }
+  }
+}

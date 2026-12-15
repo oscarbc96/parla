@@ -1,4 +1,4 @@
-//! Linear's GraphQL endpoint: one POST per preview. Linear answers GraphQL
+//! Linear's GraphQL endpoint: one POST per query or mutation. Linear answers GraphQL
 //! errors with HTTP 200 or 400 and an `errors` list, which is mapped to a
 //! [`Failure`] here.
 
@@ -23,9 +23,33 @@ pub const CYCLE: &str = "query($key: String!, $number: Float!) { \
     cycles(filter: {team: {key: {eq: $key}}, number: {eq: $number}}, first: 1) { \
     nodes { number name startsAt endsAt progress team { key name } } } }";
 
-/// Runs one query and gives back its `data`.
+/// The signed-in user: also how a key is checked before it is kept.
+pub const VIEWER: &str = "query { viewer { id name } }";
+/// One issue in full, for the panel. The comments are the first 20; the
+/// workflow states and the members are what the two selects offer.
+pub const ISSUE_FULL: &str = "query($identifier: String!) { issue(id: $identifier) { \
+    id identifier title url description priority updatedAt \
+    state { id name type } assignee { id name displayName } \
+    labels(first: 20) { nodes { name } } \
+    project { name } cycle { number name } \
+    team { id key name states(first: 50) { nodes { id name type } } \
+    members(first: 50) { nodes { id name displayName } } } \
+    comments(first: 20) { nodes { body createdAt user { name displayName } } } } }";
+pub const TEAMS: &str = "query { teams(first: 50) { nodes { id key name } } }";
+pub const COMMENT_CREATE: &str = "mutation($input: CommentCreateInput!) { \
+    commentCreate(input: $input) { success } }";
+pub const ISSUE_UPDATE: &str = "mutation($id: String!, $input: IssueUpdateInput!) { \
+    issueUpdate(id: $id, input: $input) { success } }";
+pub const ISSUE_CREATE: &str = "mutation($input: IssueCreateInput!) { \
+    issueCreate(input: $input) { success issue { identifier url } } }";
+
+/// Runs one query with the saved key and gives back its `data`.
 pub fn run(query: &str, variables: Value) -> Result<Value, Failure> {
-    let token = api::token()?;
+    run_with(&api::token()?, query, variables)
+}
+
+/// Runs one query with this key, which need not be saved yet.
+pub fn run_with(token: &str, query: &str, variables: Value) -> Result<Value, Failure> {
     let body = serde_json::to_vec(&json!({ "query": query, "variables": variables }))
         .map_err(|_| Failure::Status(0))?;
     let request = Request {
@@ -34,7 +58,7 @@ pub fn run(query: &str, variables: Value) -> Result<Value, Failure> {
         headers: vec![
             ("accept".into(), "application/json".into()),
             ("content-type".into(), "application/json".into()),
-            ("authorization".into(), api::auth_header(&token)),
+            ("authorization".into(), api::auth_header(token)),
         ],
         body: Some(body),
         timeout_ms: TIMEOUT_MS,

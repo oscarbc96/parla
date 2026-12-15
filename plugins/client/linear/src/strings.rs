@@ -90,3 +90,56 @@ pub fn project_status(state: &str) -> String {
         other => other.to_string(),
     }
 }
+
+/// "Signed in as Marta Vidal".
+pub fn signed_in_as(name: &str) -> String {
+    ta("login-signed-in-as", &[("name", name)])
+}
+
+pub fn team_line(name: &str) -> String {
+    ta("line-team", &[("name", name)])
+}
+
+pub fn project_name_line(name: &str) -> String {
+    ta("line-project", &[("name", name)])
+}
+
+pub fn cycle_name_line(name: &str) -> String {
+    ta("line-cycle", &[("name", name)])
+}
+
+/// "Marta Vidal · 2026-11-28".
+pub fn comment_by(name: &str, date: &str) -> String {
+    ta("comment-by", &[("name", name), ("date", date)])
+}
+
+pub fn confirm_comment(identifier: &str) -> String {
+    ta("confirm-comment", &[("identifier", identifier)])
+}
+
+pub fn confirm_state(identifier: &str, state: &str) -> String {
+    ta(
+        "confirm-state",
+        &[("identifier", identifier), ("state", state)],
+    )
+}
+
+/// An empty `name` asks to remove the assignee.
+pub fn confirm_assignee(identifier: &str, name: &str) -> String {
+    if name.is_empty() {
+        ta("confirm-unassign", &[("identifier", identifier)])
+    } else {
+        ta(
+            "confirm-assignee",
+            &[("identifier", identifier), ("name", name)],
+        )
+    }
+}
+
+pub fn confirm_new(team: &str) -> String {
+    ta("confirm-new", &[("team", team)])
+}
+
+pub fn created_text(identifier: &str) -> String {
+    ta("new-created-text", &[("identifier", identifier)])
+}

@@ -1,0 +1,106 @@
+---
+title: Vistas previas de Linear
+description: Previsualiza enlaces de issues, proyectos y ciclos de Linear, inicia sesión con una clave de API personal y comenta, cambia el estado o el responsable, o crea un issue desde un mensaje.
+---
+
+El complemento **Linear** convierte los enlaces de Linear de los mensajes en
+vistas previas. Es un complemento oficial, pero no viene incluido en Parla: la
+app solo lleva su entrada de catálogo. Habla con la API GraphQL de Linear por
+HTTPS con tu propia clave de API personal. Parla guarda la clave en el llavero
+del sistema y no ejecuta ningún programa local para ello.
+
+## Instalarlo
+
+Abre **Ajustes > Complementos**, busca **Linear** en la sección **Vistas previas
+de enlaces** y elige **Instalar**. Igual que con GIPHY, KLIPY y GitHub, Parla
+busca el complemento en el índice firmado de complementos, descarga su paquete
+del lanzamiento propio del complemento en GitHub, comprueba su suma de
+verificación SHA-256 y solo entonces lo instala. Una descarga que no coincide no
+instala nada.
+
+La tarjeta muestra el mismo bloque de permisos antes y después de instalar:
+
+- **Este complemento habla con Linear por ti**: `api.linear.app` y `linear.app`,
+  solo por HTTPS. No se puede llegar a nada más.
+- **Muestra vistas previas de**: enlaces de issues, proyectos y ciclos, un
+  patrón por línea.
+- **Abre un panel lateral**: para un issue, con el issue completo y sus
+  comentarios.
+
+## Iniciar sesión
+
+La primera vista previa, o el botón de inicio de sesión de su tarjeta, abre el
+panel de inicio de sesión. Linear necesita una clave de API personal:
+
+1. En Linear, abre **Settings > Account > Security & access** y crea una clave
+   de API personal.
+2. Pégala en el panel de inicio de sesión del complemento en Parla y confirma.
+
+La clave va al llavero del sistema (en una compilación de depuración, al archivo
+de credenciales de desarrollo), nunca a `settings.json`. **Cerrar sesión** la
+elimina. Una clave revocada o caducada devuelve la tarjeta de inicio de sesión.
+La clave solo puede hacer lo que puede hacer tu cuenta de Linear.
+
+## Enlaces que previsualiza
+
+- `linear.app/<espacio>/issue/<ID>`: identificador, título, estado, responsable,
+  prioridad y etiquetas.
+- `linear.app/<espacio>/project/<slug>`: el proyecto, con su estado, responsable,
+  fecha objetivo y progreso.
+- `linear.app/<espacio>/team/<KEY>/cycle/<n>`: el ciclo, con sus fechas y su
+  progreso.
+
+Cuando el complemento muestra una tarjeta para un enlace, la vista previa propia
+del espacio de trabajo se oculta, para que el mismo enlace no se previsualice
+dos veces. Mientras la tarjeta carga, o si falla, se mantiene la del espacio de
+trabajo. Si no has iniciado sesión, una tarjeta explica por qué y ofrece añadir
+tu clave. Un enlace sin forma reconocida muestra "Cannot preview this link" sin
+llamar a Linear.
+
+El complemento lee de Linear cuando se dibuja una vista previa o el panel. No
+hace sondeos: no se descarga nada mientras no haya ninguna tarjeta ni panel en
+pantalla.
+
+## El panel del issue
+
+Abrir un issue desde su tarjeta abre un panel lateral con el issue completo:
+título, descripción, estado, responsable, prioridad, etiquetas, proyecto y
+ciclo, y sus comentarios. **Actualizar** lo carga de nuevo. **Abrir en el
+navegador** abre el issue en linear.app. Los enlaces que abren los botones del
+complemento van solo a linear.app.
+
+Desactivar el complemento, desinstalarlo, cambiar a qué puede llegar o un fallo
+cierra sus paneles al instante.
+
+## Escrituras
+
+El complemento puede cambiar cosas en Linear como tú:
+
+- **Comentar** en un issue.
+- **Cambiar el estado** de un issue.
+- **Cambiar el responsable** de un issue.
+- **Crear un issue desde un mensaje**, desde el menú de acciones del mensaje
+  (**Más acciones** en la barra al pasar el ratón, o Intro en un mensaje
+  seleccionado), en su sección **Linear**. La entrada solo aparece mientras el
+  complemento está instalado y activado.
+
+Cada escritura dibuja antes un paso de confirmación que dice qué se enviará, con
+un botón para continuar y otro para volver. No se envía nada antes de que
+confirmes. Las escrituras nunca se ejecutan mientras se dibuja una vista previa,
+cuando una tarjeta se actualiza sola ni en segundo plano. Si Linear lo rechaza,
+el panel muestra el motivo y conserva tu texto.
+
+## Desinstalar
+
+Elige **Desinstalar** en el complemento en **Ajustes > Complementos**. Eso
+elimina sus archivos, sus ajustes y la concesión de permisos. La clave de API es
+aparte: **Cerrar sesión** en el panel del complemento la elimina del llavero.
+
+## Límites
+
+- Solo se previsualizan enlaces de issues, proyectos y ciclos.
+- Una clave ve lo que ve su cuenta de Linear; un enlace a algo que no puede ver
+  aparece como no encontrado.
+
+Consulta [Ajustes](/parla/es/docs/settings/) para ver todas las claves de
+complementos.

@@ -6,7 +6,9 @@ use parla_client_plugin_sdk::host::http::{Method, Request, Response};
 use parla_client_plugin_sdk::renderer::Rendered;
 use parla_client_plugin_sdk::testing::{FakeHost, Invocation, UiCall};
 use parla_client_plugin_sdk::types::Context;
-use parla_client_plugin_sdk::view::{self, Event, NodeKind, Tone, ViewTree};
+use parla_client_plugin_sdk::view::{
+    self, Event, FieldValue, NodeKind, SubmitEvent, Tone, ViewTree,
+};
 use serde_json::{Value, json};
 
 use super::*;
@@ -19,12 +21,19 @@ const ISSUE_NULL: &str = include_str!("../tests/fixtures/issue-null.json");
 const PROJECT: &str = include_str!("../tests/fixtures/project.json");
 const CYCLE: &str = include_str!("../tests/fixtures/cycle.json");
 const CYCLE_EMPTY: &str = include_str!("../tests/fixtures/cycle-empty.json");
+const ISSUE_FULL: &str = include_str!("../tests/fixtures/issue-full.json");
+const VIEWER: &str = include_str!("../tests/fixtures/viewer.json");
+const TEAMS: &str = include_str!("../tests/fixtures/teams.json");
+const COMMENT_CREATED: &str = include_str!("../tests/fixtures/comment-created.json");
+const ISSUE_UPDATED: &str = include_str!("../tests/fixtures/issue-updated.json");
+const ISSUE_CREATED: &str = include_str!("../tests/fixtures/issue-created.json");
 const ERROR: &str = include_str!("../tests/fixtures/error.json");
 const ERROR_AUTH: &str = include_str!("../tests/fixtures/error-auth.json");
 const ERROR_RATE: &str = include_str!("../tests/fixtures/error-ratelimit.json");
 
 const VIEW: &str = "link-1";
-const ISSUE_URL: &str = "https://linear.app/northwind/issue/ENG-123/sync-stalls-after-the-laptop-wakes";
+const ISSUE_URL: &str =
+    "https://linear.app/northwind/issue/ENG-123/sync-stalls-after-the-laptop-wakes";
 const PROJECT_URL: &str = "https://linear.app/northwind/project/offline-mode-3f9a1c2b7d4e/overview";
 const CYCLE_URL: &str = "https://linear.app/northwind/team/ENG/cycle/12";
 const KEY: &str = "lin_api_test_key";
@@ -51,7 +60,10 @@ fn host() -> FakeHost {
     fake
 }
 
-fn on_api(fake: &FakeHost, respond: impl Fn(&Request) -> Result<Response, Error> + 'static) -> Calls {
+fn on_api(
+    fake: &FakeHost,
+    respond: impl Fn(&Request) -> Result<Response, Error> + 'static,
+) -> Calls {
     let calls: Calls = Rc::default();
     let seen = calls.clone();
     fake.on_http(move |request| {
@@ -87,9 +99,10 @@ fn texts(tree: &ViewTree) -> Vec<String> {
     let mut out = Vec::new();
     for node in &tree.nodes {
         match &node.kind {
-            NodeKind::Heading(s) | NodeKind::Label(s) | NodeKind::Caption(s) | NodeKind::Chip(s) => {
-                out.push(s.clone())
-            }
+            NodeKind::Heading(s)
+            | NodeKind::Label(s)
+            | NodeKind::Caption(s)
+            | NodeKind::Chip(s) => out.push(s.clone()),
             NodeKind::Text(spans) => out.push(spans.iter().map(|s| s.text.as_str()).collect()),
             NodeKind::Badge(b) => out.push(b.text.clone()),
             NodeKind::Button(b) => out.push(b.label.clone()),
@@ -172,11 +185,23 @@ fn issue(ws: &str, id: &str) -> Option<Target> {
 #[test]
 fn parses_issue_links() {
     for (url, want) in [
-        ("https://linear.app/northwind/issue/ENG-123", issue("northwind", "ENG-123")),
+        (
+            "https://linear.app/northwind/issue/ENG-123",
+            issue("northwind", "ENG-123"),
+        ),
         (ISSUE_URL, issue("northwind", "ENG-123")),
-        ("https://linear.app/northwind/issue/eng-9/", issue("northwind", "ENG-9")),
-        ("http://linear.app/northwind/issue/ENG-5/x?foo=1#c", issue("northwind", "ENG-5")),
-        ("https://linear.app/northwind/issue/ENG-5?comment=abc", issue("northwind", "ENG-5")),
+        (
+            "https://linear.app/northwind/issue/eng-9/",
+            issue("northwind", "ENG-9"),
+        ),
+        (
+            "http://linear.app/northwind/issue/ENG-5/x?foo=1#c",
+            issue("northwind", "ENG-5"),
+        ),
+        (
+            "https://linear.app/northwind/issue/ENG-5?comment=abc",
+            issue("northwind", "ENG-5"),
+        ),
     ] {
         assert_eq!(target::parse(url), want, "{url}");
     }
@@ -239,7 +264,10 @@ fn rejects_junk() {
     ] {
         assert_eq!(target::parse(url), None, "{url}");
     }
-    let long = format!("https://linear.app/northwind/issue/ENG-1/{}", "a".repeat(3_000));
+    let long = format!(
+        "https://linear.app/northwind/issue/ENG-1/{}",
+        "a".repeat(3_000)
+    );
     assert_eq!(target::parse(&long), None);
 }
 
@@ -268,7 +296,11 @@ fn issue_request_has_the_query_variables_and_raw_key() {
 fn project_and_cycle_requests() {
     let fake = host();
     let calls = on_api(&fake, |request| {
-        if body_of(request)["query"].as_str().unwrap().contains("cycles(") {
+        if body_of(request)["query"]
+            .as_str()
+            .unwrap()
+            .contains("cycles(")
+        {
             reply(200, CYCLE)
         } else {
             reply(200, PROJECT)
@@ -279,7 +311,12 @@ fn project_and_cycle_requests() {
     let calls = calls.borrow();
     let project = body_of(&calls[0]);
     assert_eq!(project["variables"], json!({ "slugId": "3f9a1c2b7d4e" }));
-    assert!(project["query"].as_str().unwrap().contains("project(id: $slugId)"));
+    assert!(
+        project["query"]
+            .as_str()
+            .unwrap()
+            .contains("project(id: $slugId)")
+    );
     let cycle = body_of(&calls[1]);
     assert_eq!(cycle["variables"], json!({ "key": "ENG", "number": 12 }));
     assert!(cycle["query"].as_str().unwrap().contains("first: 1"));
@@ -306,7 +343,10 @@ fn issue_card() {
     assert_eq!(badges(tree), [("In Progress".to_string(), Tone::Info)]);
     assert_eq!(
         buttons(tree),
-        [(ids::open(ISSUE_URL_FULL), "Open in Linear".to_string())]
+        [
+            (ids::open(ISSUE_URL_FULL), "Open in Linear".to_string()),
+            (ids::panel(ISSUE_URL_FULL), "Open panel".to_string()),
+        ]
     );
     assert_eq!(rendered.cache_seconds, cards::CACHE_LIVE);
 }
@@ -529,4 +569,483 @@ fn open_button_opens_the_url_and_retry_reloads() {
             .iter()
             .any(|c| matches!(c, UiCall::Update { view, .. } if view == VIEW))
     );
+}
+
+// Panels and writes.
+
+/// Answers each request by what it asks; `mutation` is the reply to any
+/// mutation.
+fn on_linear(fake: &FakeHost, mutation: &'static str) -> Calls {
+    on_api(fake, move |request| {
+        let query = body_of(request)["query"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string();
+        let body = if query.starts_with("mutation") {
+            mutation
+        } else if query.contains("viewer {") {
+            VIEWER
+        } else if query.contains("teams(first") {
+            TEAMS
+        } else {
+            ISSUE_FULL
+        };
+        reply(200, body)
+    })
+}
+
+fn mutations(calls: &Calls) -> Vec<Value> {
+    calls
+        .borrow()
+        .iter()
+        .map(body_of)
+        .filter(|body| {
+            body["query"]
+                .as_str()
+                .is_some_and(|q| q.starts_with("mutation"))
+        })
+        .collect()
+}
+
+fn opened(fake: &FakeHost, panel: &str) -> (String, ViewTree) {
+    fake.ui_calls()
+        .into_iter()
+        .rev()
+        .find_map(|call| match call {
+            UiCall::OpenPanel {
+                panel: p,
+                view,
+                tree,
+            } if p == panel => Some((view, tree)),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("panel {panel} not opened"))
+}
+
+fn last_patch(fake: &FakeHost, node: &str) -> ViewTree {
+    fake.ui_calls()
+        .into_iter()
+        .rev()
+        .find_map(|call| match call {
+            UiCall::Patch { node: n, tree, .. } if n == node => Some(tree),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("no patch of {node}"))
+}
+
+fn patches(fake: &FakeHost) -> usize {
+    fake.ui_calls()
+        .iter()
+        .filter(|call| matches!(call, UiCall::Patch { .. }))
+        .count()
+}
+
+fn last_update(fake: &FakeHost) -> ViewTree {
+    fake.ui_calls()
+        .into_iter()
+        .rev()
+        .find_map(|call| match call {
+            UiCall::Update { tree, .. } => Some(tree),
+            _ => None,
+        })
+        .expect("an update")
+}
+
+fn field(tree: &ViewTree, id: &str) -> Option<String> {
+    tree.nodes.iter().find_map(|node| match &node.kind {
+        NodeKind::Input(i) | NodeKind::Textarea(i) if node.id.as_deref() == Some(id) => {
+            Some(i.value.clone())
+        }
+        _ => None,
+    })
+}
+
+fn press(view: &str, form: &str, mut values: Vec<(&str, FieldValue)>, button: &str) {
+    values.push((button, FieldValue::Toggle(true)));
+    LinearPreviewer::view_event(
+        view.into(),
+        Event::Submit(SubmitEvent {
+            form: form.into(),
+            values: values
+                .into_iter()
+                .map(|(k, v)| (k.to_string(), v))
+                .collect(),
+        }),
+    )
+    .unwrap();
+}
+
+fn text(value: &str) -> FieldValue {
+    FieldValue::Text(value.into())
+}
+
+fn choice(value: &str) -> FieldValue {
+    FieldValue::Choice(value.into())
+}
+
+fn click(view: &str, node: &str) {
+    LinearPreviewer::view_event(view.into(), Event::Click(node.into())).unwrap();
+}
+
+/// The issue panel, open with the issue loaded.
+fn issue_panel(fake: &FakeHost, mutation: &'static str) -> (String, Calls) {
+    fake.set_invocation(Invocation::UserAction);
+    let calls = on_linear(fake, mutation);
+    click(VIEW, &ids::panel(ISSUE_URL_FULL));
+    let (view, _) = opened(fake, "issue");
+    (view, calls)
+}
+
+#[test]
+fn manifest_has_the_panels_and_the_message_action() {
+    let manifest: toml::Table = MANIFEST.parse().unwrap();
+    let ids_of = |key: &str| -> Vec<String> {
+        manifest[key]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| t["id"].as_str().unwrap().to_string())
+            .collect()
+    };
+    assert_eq!(ids_of("panels"), ["login", "issue", "new-issue"]);
+    assert_eq!(ids_of("message_actions"), ["create-issue"]);
+    let activation: Vec<_> = manifest["activation"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|a| a.as_str())
+        .collect();
+    for wanted in [
+        "render:linear",
+        "panel:login",
+        "panel:issue",
+        "message_action:create-issue",
+    ] {
+        assert!(activation.contains(&wanted), "{wanted} missing");
+    }
+    let read = manifest["capabilities"]["workspace_read"]
+        .as_array()
+        .unwrap();
+    assert!(read.iter().any(|r| r.as_str() == Some("messages:read")));
+}
+
+#[test]
+fn sign_in_panel_validates_and_stores_the_key_and_sign_out_deletes_it() {
+    let fake = host_signed_out();
+    fake.set_invocation(Invocation::UserAction);
+    let calls = on_linear(&fake, COMMENT_CREATED);
+    click(VIEW, ids::SIGN_IN);
+    let (view, tree) = opened(&fake, "login");
+    assert!(field(&tree, ids::LOGIN_KEY).is_some());
+    // An empty key asks for one and sends nothing.
+    press(
+        &view,
+        ids::LOGIN_FORM,
+        vec![(ids::LOGIN_KEY, text("  "))],
+        ids::LOGIN_SAVE,
+    );
+    assert!(calls.borrow().is_empty());
+    assert_eq!(api::token(), Err(api::Failure::NotSignedIn));
+    press(
+        &view,
+        ids::LOGIN_FORM,
+        vec![(ids::LOGIN_KEY, text(KEY))],
+        ids::LOGIN_SAVE,
+    );
+    let sent = calls.borrow();
+    assert_eq!(sent.len(), 1);
+    assert!(
+        body_of(&sent[0])["query"]
+            .as_str()
+            .unwrap()
+            .contains("viewer")
+    );
+    assert_eq!(header(&sent[0], "authorization"), Some(KEY));
+    drop(sent);
+    assert_eq!(api::token(), Ok(KEY.to_string()));
+    let shown = last_update(&fake);
+    assert_text(&shown, &strings::signed_in_as("Marta Vidal"));
+    assert!(!texts(&shown).iter().any(|t| t.contains(KEY)));
+    click(&view, ids::LOGIN_SIGN_OUT);
+    assert_eq!(api::token(), Err(api::Failure::NotSignedIn));
+}
+
+#[test]
+fn a_rejected_key_is_not_stored() {
+    let fake = host_signed_out();
+    fake.set_invocation(Invocation::UserAction);
+    on_api(&fake, |_| reply(401, ERROR_AUTH));
+    click(VIEW, ids::SIGN_IN);
+    let (view, _) = opened(&fake, "login");
+    press(
+        &view,
+        ids::LOGIN_FORM,
+        vec![(ids::LOGIN_KEY, text(KEY))],
+        ids::LOGIN_SAVE,
+    );
+    assert_eq!(api::token(), Err(api::Failure::NotSignedIn));
+    assert_text(&last_update(&fake), &strings::t("login-rejected"));
+}
+
+#[test]
+fn issue_panel_shows_the_issue_and_its_comments() {
+    let fake = host();
+    let (_view, calls) = issue_panel(&fake, COMMENT_CREATED);
+    assert!(mutations(&calls).is_empty());
+    let tree = last_update(&fake);
+    view::validate(&tree).unwrap();
+    for wanted in [
+        "Sync stalls after the laptop wakes from sleep",
+        "Reproduced on macOS 15.",
+        "Looking at the wake handler.",
+    ] {
+        assert!(
+            texts(&tree).iter().any(|t| t.contains(wanted)),
+            "no `{wanted}` in {:#?}",
+            texts(&tree)
+        );
+    }
+    let labels: Vec<_> = buttons(&tree).into_iter().map(|(_, l)| l).collect();
+    assert!(labels.contains(&"Change status".to_string()), "{labels:?}");
+    assert!(labels.contains(&"Comment".to_string()), "{labels:?}");
+}
+
+#[test]
+fn comment_needs_a_second_press_and_keeps_text_on_keep_editing() {
+    let fake = host();
+    let (view, calls) = issue_panel(&fake, COMMENT_CREATED);
+    let form = ids::Write::Comment.form();
+    let ask = ids::Write::Comment.ask();
+    press(
+        &view,
+        &form,
+        vec![(ids::COMMENT_BODY, text("Fixed in 2.4"))],
+        &ask,
+    );
+    assert!(
+        mutations(&calls).is_empty(),
+        "the first press sends nothing"
+    );
+    let slot = last_patch(&fake, &ids::Write::Comment.slot());
+    let labels: Vec<_> = buttons(&slot).into_iter().map(|(_, l)| l).collect();
+    assert!(labels.contains(&"Post".to_string()), "{labels:?}");
+    assert!(labels.contains(&"Keep editing".to_string()), "{labels:?}");
+    // Keep editing goes back to the form with the text.
+    let confirm = ids::Write::Comment.confirm_form();
+    press(
+        &view,
+        &confirm,
+        vec![(ids::COMMENT_BODY, text("Fixed in 2.4"))],
+        &ids::Write::Comment.back(),
+    );
+    assert!(mutations(&calls).is_empty());
+    let slot = last_patch(&fake, &ids::Write::Comment.slot());
+    assert_eq!(
+        field(&slot, ids::COMMENT_BODY).as_deref(),
+        Some("Fixed in 2.4")
+    );
+    // Ask again, then confirm.
+    press(
+        &view,
+        &form,
+        vec![(ids::COMMENT_BODY, text("Fixed in 2.4"))],
+        &ask,
+    );
+    press(
+        &view,
+        &confirm,
+        vec![(ids::COMMENT_BODY, text("Fixed in 2.4"))],
+        &ids::Write::Comment.go(),
+    );
+    let sent = mutations(&calls);
+    assert_eq!(sent.len(), 1);
+    assert!(sent[0]["query"].as_str().unwrap().contains("commentCreate"));
+    assert_eq!(
+        sent[0]["variables"],
+        json!({ "input": { "issueId": "iss-1", "body": "Fixed in 2.4" } })
+    );
+    assert!(
+        fake.toasts()
+            .iter()
+            .any(|(t, _)| *t == strings::t("done-comment"))
+    );
+}
+
+#[test]
+fn an_empty_comment_asks_for_text_and_sends_nothing() {
+    let fake = host();
+    let (view, calls) = issue_panel(&fake, COMMENT_CREATED);
+    press(
+        &view,
+        &ids::Write::Comment.form(),
+        vec![(ids::COMMENT_BODY, text("   "))],
+        &ids::Write::Comment.ask(),
+    );
+    assert!(mutations(&calls).is_empty());
+    assert_text(
+        &last_patch(&fake, &ids::Write::Comment.slot()),
+        &strings::t("comment-first"),
+    );
+}
+
+#[test]
+fn a_refused_comment_shows_linears_message_and_keeps_the_input() {
+    let fake = host();
+    let (view, calls) = issue_panel(&fake, ERROR);
+    let confirm = ids::Write::Comment.confirm_form();
+    press(
+        &view,
+        &ids::Write::Comment.form(),
+        vec![(ids::COMMENT_BODY, text("Hello"))],
+        &ids::Write::Comment.ask(),
+    );
+    press(
+        &view,
+        &confirm,
+        vec![(ids::COMMENT_BODY, text("Hello"))],
+        &ids::Write::Comment.go(),
+    );
+    assert_eq!(mutations(&calls).len(), 1);
+    let slot = last_patch(&fake, &ids::Write::Comment.slot());
+    assert_text(&slot, "Argument Validation Error");
+    assert_eq!(field(&slot, ids::COMMENT_BODY).as_deref(), Some("Hello"));
+    assert!(
+        !fake
+            .toasts()
+            .iter()
+            .any(|(t, _)| *t == strings::t("done-comment"))
+    );
+}
+
+#[test]
+fn status_change_sends_the_state_id_only_after_the_second_press() {
+    let fake = host();
+    let (view, calls) = issue_panel(&fake, ISSUE_UPDATED);
+    let write = ids::Write::State;
+    let pick = vec![(ids::STATE_PICK, choice("st-done"))];
+    press(&view, &write.form(), pick.clone(), &write.ask());
+    assert!(mutations(&calls).is_empty());
+    press(&view, &write.confirm_form(), pick, &write.go());
+    let sent = mutations(&calls);
+    assert_eq!(sent.len(), 1);
+    assert!(sent[0]["query"].as_str().unwrap().contains("issueUpdate"));
+    assert_eq!(
+        sent[0]["variables"],
+        json!({ "id": "iss-1", "input": { "stateId": "st-done" } })
+    );
+    assert!(
+        fake.toasts()
+            .iter()
+            .any(|(t, _)| *t == strings::t("done-state"))
+    );
+}
+
+#[test]
+fn a_state_the_team_does_not_have_is_ignored() {
+    let fake = host();
+    let (view, calls) = issue_panel(&fake, ISSUE_UPDATED);
+    let write = ids::Write::State;
+    let before = patches(&fake);
+    press(
+        &view,
+        &write.form(),
+        vec![(ids::STATE_PICK, choice("st-other"))],
+        &write.ask(),
+    );
+    assert!(mutations(&calls).is_empty());
+    assert_eq!(patches(&fake), before);
+}
+
+#[test]
+fn assignee_change_and_unassign_send_the_user_id_or_null() {
+    let fake = host();
+    let (view, calls) = issue_panel(&fake, ISSUE_UPDATED);
+    let write = ids::Write::Assignee;
+    for (pick, expected) in [("u-2", json!("u-2")), (ids::UNASSIGNED, Value::Null)] {
+        let values = vec![(ids::ASSIGNEE_PICK, choice(pick))];
+        press(&view, &write.form(), values.clone(), &write.ask());
+        press(&view, &write.confirm_form(), values, &write.go());
+        let sent = mutations(&calls);
+        let last = sent.last().unwrap();
+        assert_eq!(
+            last["variables"],
+            json!({ "id": "iss-1", "input": { "assigneeId": expected } })
+        );
+    }
+    assert_eq!(mutations(&calls).len(), 2);
+}
+
+#[test]
+fn create_issue_from_a_message_prefills_and_creates_after_confirmation() {
+    let fake = host();
+    fake.set_invocation(Invocation::UserAction);
+    let calls = on_linear(&fake, ISSUE_CREATED);
+    let values = vec![
+        (ids::MESSAGE_ACTION_ID, text("create-issue")),
+        (
+            ids::MESSAGE_TEXT,
+            text("Login fails on Safari\nSteps: open the page"),
+        ),
+        (ids::MESSAGE_LINK, text("https://chat.example/m/1")),
+    ];
+    LinearPreviewer::view_event(
+        VIEW.into(),
+        Event::Submit(SubmitEvent {
+            form: ids::MESSAGE_ACTION_FORM.into(),
+            values: values
+                .into_iter()
+                .map(|(k, v)| (k.to_string(), v))
+                .collect(),
+        }),
+    )
+    .unwrap();
+    let (view, tree) = opened(&fake, "new-issue");
+    assert_eq!(
+        field(&tree, ids::NEW_TITLE).as_deref(),
+        Some("Login fails on Safari")
+    );
+    let description = field(&tree, ids::NEW_DESCRIPTION).unwrap();
+    assert!(description.contains("Steps: open the page"));
+    assert!(description.ends_with("https://chat.example/m/1"));
+    assert!(mutations(&calls).is_empty());
+    let write = ids::Write::NewIssue;
+    let fields = vec![
+        (ids::NEW_TEAM, choice("team-1")),
+        (ids::NEW_TITLE, text("Login fails on Safari")),
+        (ids::NEW_DESCRIPTION, text(&description)),
+    ];
+    press(&view, &write.form(), fields.clone(), &write.ask());
+    assert!(
+        mutations(&calls).is_empty(),
+        "the first press sends nothing"
+    );
+    press(&view, &write.confirm_form(), fields, &write.go());
+    let sent = mutations(&calls);
+    assert_eq!(sent.len(), 1);
+    assert!(sent[0]["query"].as_str().unwrap().contains("issueCreate"));
+    assert_eq!(
+        sent[0]["variables"],
+        json!({ "input": {
+            "teamId": "team-1",
+            "title": "Login fails on Safari",
+            "description": description,
+        } })
+    );
+    assert_text(&last_update(&fake), &strings::created_text("ENG-200"));
+}
+
+#[test]
+fn a_message_action_without_a_key_opens_the_sign_in_panel() {
+    let fake = host_signed_out();
+    fake.set_invocation(Invocation::UserAction);
+    on_api(&fake, |_| reply(401, ERROR_AUTH));
+    LinearPreviewer::view_event(
+        VIEW.into(),
+        Event::Submit(SubmitEvent {
+            form: ids::MESSAGE_ACTION_FORM.into(),
+            values: vec![(ids::MESSAGE_ACTION_ID.into(), text("create-issue"))],
+        }),
+    )
+    .unwrap();
+    opened(&fake, "login");
 }

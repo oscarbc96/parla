@@ -14,4 +14,18 @@ through the host's `secrets` API.
 - Cycles (`linear.app/<workspace>/team/ENG/cycle/12`): number, dates and
   progress.
 
-Reads only; the plugin never writes to Linear.
+## Panels and writes
+
+- **Sign-in** (the card's "Sign in" button): paste a personal API key from
+  linear.app/settings/account/security. The key is checked with Linear before
+  it is kept, and Sign out deletes it. It is never logged or shown again.
+- **Issue** (the issue card's "Open panel" button): the issue in full with its
+  latest comments, and Refresh, Open in browser, Comment, Change status and
+  Change assignee.
+- **Create Linear issue** (a message's menu): opens the new issue form with
+  the first line of the message as the title and the message plus its link as
+  the description. It needs the `messages:read` grant.
+
+Every write asks first: the first press shows a confirmation and sends
+nothing; only the second press ("Post", "Confirm", "Create now") reaches
+Linear. Keep editing goes back to the form with your text kept.

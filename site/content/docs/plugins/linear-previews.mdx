@@ -1,0 +1,98 @@
+---
+title: Linear previews
+description: Preview Linear issue, project and cycle links, sign in with a personal API key, and comment, change state or assignee, or file an issue from a message.
+---
+
+The **Linear** plugin turns Linear links in messages into previews. It is
+official, but it is not bundled with Parla: the app carries only its catalog
+entry. It talks to Linear's GraphQL API over HTTPS with your own personal API
+key. Parla keeps the key in your system keychain and never runs a local program
+for it.
+
+## Install it
+
+Open **Settings > Plugins**, find **Linear** in the **Link previews** section
+and choose **Install**. As with GIPHY, KLIPY and GitHub, Parla finds the plugin
+in the signed plugin index, downloads its package from the plugin's own GitHub
+release, verifies its SHA-256 checksum and only then installs it. A download
+that does not match installs nothing.
+
+The card shows the same permission block before and after installing:
+
+- **This plugin talks to Linear for you**: `api.linear.app` and `linear.app`,
+  over HTTPS only. Nothing else is reachable.
+- **Shows previews for**: issue, project and cycle links, one pattern per line.
+- **Opens a side panel**: for an issue, with the full issue and its comments.
+
+## Sign in
+
+The first preview, or the sign-in button on its card, opens the sign-in panel.
+Linear needs a personal API key:
+
+1. In Linear, open **Settings > Account > Security & access** and create a
+   personal API key.
+2. Paste it into the plugin's sign-in panel in Parla and confirm.
+
+The key goes to the system keychain (in a debug build, to the development
+credentials file), never to `settings.json`. **Sign out** removes it. A revoked
+or expired key brings the sign-in card back. The key can only do what your
+Linear account can do.
+
+## Links it previews
+
+- `linear.app/<workspace>/issue/<ID>`: identifier, title, state, assignee,
+  priority and labels.
+- `linear.app/<workspace>/project/<slug>`: the project, with its state, lead,
+  target date and progress.
+- `linear.app/<workspace>/team/<KEY>/cycle/<n>`: the cycle, with its dates and
+  progress.
+
+When the plugin shows a card for a link, the workspace's own preview of that
+link is hidden, so the same link is not previewed twice. While the card is
+loading, or if it fails, the workspace's preview stays. If you are signed out, a
+card explains why and offers to add your key. A link with no matching shape
+shows "Cannot preview this link" without calling Linear.
+
+The plugin reads from Linear whenever a preview or the panel is drawn. It does
+not poll: nothing is fetched while no card or panel is on screen.
+
+## The issue panel
+
+Opening an issue from its card opens a side panel with the full issue: title,
+description, state, assignee, priority, labels, project and cycle, and its
+comments. **Refresh** loads it again. **Open in browser** opens the issue on
+linear.app. Links opened by the plugin's buttons go only to linear.app.
+
+Turning the plugin off, uninstalling it, changing what it may reach or a crash
+closes its panels at once.
+
+## Writes
+
+The plugin can change things in Linear as you:
+
+- **Comment** on an issue.
+- **Change the state** of an issue.
+- **Change the assignee** of an issue.
+- **Create an issue from a message**, from the message's actions menu (**More
+  actions** on the hover bar, or Enter on a selected message), in its
+  **Linear** section. The entry is shown only while the plugin is installed and
+  on.
+
+Each write first draws a confirmation step that says what will be sent, with a
+button to continue and one to go back. Nothing is sent before you confirm.
+Writes never run while a preview is drawn, when a card refreshes itself or in
+the background. If Linear refuses, the panel shows why and keeps your text.
+
+## Uninstall
+
+Choose **Uninstall** on the plugin in **Settings > Plugins**. That removes its
+files, its settings and the permission grant. The API key is separate: **Sign
+out** in the plugin's panel removes it from the keychain.
+
+## Limits
+
+- Only issue, project and cycle links are previewed.
+- A key sees what its Linear account sees; a link to something it cannot see
+  shows as not found.
+
+See [Settings](/parla/docs/settings/) for every plugin key.

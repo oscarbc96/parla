@@ -34,11 +34,11 @@ impl Card {
 
 // JSON access. Linear's answers are read leniently: a missing field is empty.
 
-fn s<'a>(value: &'a Value, key: &str) -> &'a str {
+pub(crate) fn s<'a>(value: &'a Value, key: &str) -> &'a str {
     value.get(key).and_then(Value::as_str).unwrap_or_default()
 }
 
-fn n(value: &Value, key: &str) -> u64 {
+pub(crate) fn n(value: &Value, key: &str) -> u64 {
     value.get(key).and_then(Value::as_u64).unwrap_or(0)
 }
 
@@ -46,12 +46,16 @@ fn f(value: &Value, key: &str) -> f64 {
     value.get(key).and_then(Value::as_f64).unwrap_or(0.0)
 }
 
-fn or<'a>(text: &'a str, fallback: &'a str) -> &'a str {
-    if text.trim().is_empty() { fallback } else { text }
+pub(crate) fn or<'a>(text: &'a str, fallback: &'a str) -> &'a str {
+    if text.trim().is_empty() {
+        fallback
+    } else {
+        text
+    }
 }
 
 /// The `YYYY-MM-DD` start of an ISO timestamp.
-fn day(timestamp: &str) -> &str {
+pub(crate) fn day(timestamp: &str) -> &str {
     timestamp.get(..10).unwrap_or(timestamp)
 }
 
@@ -99,7 +103,7 @@ pub fn failure(failure: &Failure, retry: String) -> Card {
     Card::new(tree, CACHE_FAILURE)
 }
 
-fn state_tone(kind: &str) -> Tone {
+pub(crate) fn state_tone(kind: &str) -> Tone {
     match kind {
         "completed" => Tone::Success,
         "started" => Tone::Info,
@@ -145,7 +149,9 @@ pub fn issue(issue: &Value) -> Card {
     if !labels.is_empty() {
         tree = tree.child(row().children(labels.into_iter().map(chip)));
     }
-    let tree = tree.child(open_button(s(issue, "url")));
+    let url = s(issue, "url");
+    let tree =
+        tree.child(open_button(url).child(button(ids::panel(url), strings::t("open-panel"))));
     let cache = if settled(s(state, "type")) {
         CACHE_SETTLED
     } else {
