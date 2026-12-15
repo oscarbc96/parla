@@ -16,6 +16,7 @@ pub mod call_card;
 pub mod call_mini;
 pub mod canvas_view;
 pub mod caret;
+pub mod caret_bar;
 pub mod catch_up;
 pub mod catch_up_all;
 pub mod channel_admin;
