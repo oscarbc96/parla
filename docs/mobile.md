@@ -151,6 +151,16 @@ render and forward input: no URL building, token parsing, validation or retry.
   listener is not retried. The bridge thread survives both.
 - Callbacks arrive on a bridge thread, never the main thread, so the app hops
   to main.
+- Android glue (`apps/android/.../signin/`): `CustomTabHost` is the
+  `PlatformHost` (a Chrome Custom Tab, posted to main). `KeystoreKeychain` is
+  the `PlatformKeychain`: one AES-GCM sealed file per url (account plus secret)
+  in the app's private files, the key in the Android Keystore
+  (`parla_signin_v1`). `SignInController` keeps one session, hops callbacks to
+  main and maps them to `SignInState` (a failed `start` shows
+  `SignInService.error_text`); `SignInScreen` only renders it: the keyboard and
+  masking come from `SignInFormField.kind`, the steps are a static numbered list
+  and only the latest `on_progress` line is shown, and the title and button
+  labels are the core `sign-in-*` ids.
 - Each service owns one bridge thread (a current-thread runtime and a
   `LocalSet`, because the sign-ins are `!Send`) and a small multi-thread runtime
   for network work. Dropping the service ends them and any run still live ends

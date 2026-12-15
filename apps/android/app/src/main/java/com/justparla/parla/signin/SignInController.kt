@@ -1,0 +1,151 @@
+package com.justparla.parla.signin
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.justparla.parla.core.CandidateView
+import com.justparla.parla.core.SignInListener
+import com.justparla.parla.core.ParlaException
+import com.justparla.parla.core.SignInChoice
+import com.justparla.parla.core.SignInServiceInterface
+import com.justparla.parla.core.SignInSessionInterface
+import java.util.concurrent.Executor
+
+/** What the controller needs of the core's service; a seam so the JVM can fake it. */
+internal interface SignInPort {
+    fun options(providerId: String): List<SignInChoice>
+    fun start(providerId: String, optionId: String): SignInSessionInterface
+
+    /** The core's localized line for a failed call; never a raw error. */
+    fun errorText(error: Exception): String
+}
+
+internal class ServicePort(private val service: SignInServiceInterface) : SignInPort {
+    override fun options(providerId: String) = service.options(providerId)
+    override fun start(providerId: String, optionId: String): SignInSessionInterface =
+        service.start(providerId, optionId)
+
+    override fun errorText(error: Exception): String =
+        if (error is ParlaException) service.errorText(error) else service.errorText(ParlaException.Io(error.message.orEmpty()))
+}
+
+/**
+ * Holds one provider's sign-in session and forwards input to it. The flow
+ * (validation, URLs, tokens, retry) lives in the core; this maps the core's
+ * answers to [SignInState]. Bridge calls run on [background], results and
+ * listener callbacks are posted to the main thread with [post].
+ */
+internal class SignInController(
+    private val service: SignInPort,
+    private val providerId: String,
+    private val post: (Runnable) -> Unit,
+    private val background: Executor,
+) {
+    var state by mutableStateOf(SignInState())
+        private set
+
+    private var session: SignInSessionInterface? = null
+
+    /** Bumped by every run, cancel and new session; older callbacks are dropped. */
+    private var generation = 0
+
+    fun start() = open(state.selectedId, notice = null)
+
+    /** Another option of the same provider. */
+    fun select(optionId: String) {
+        if (state.loading || state.running || optionId == state.selectedId) return
+        open(optionId, notice = null)
+    }
+
+    fun edit(fieldId: String, value: String) {
+        if (state.loading || state.running) return
+        dispatch(SignInEvent.Edited(fieldId, value))
+        val current = session ?: return
+        background.execute {
+            val text = current.fieldStatus(fieldId, value)
+            post(Runnable { if (session === current) dispatch(SignInEvent.Status(fieldId, value, text)) })
+        }
+    }
+
+    /** The action button; also the retry after a failure. */
+    fun run() {
+        if (state.loading || state.running) return
+        val current = session
+        if (current == null) {
+            start()
+            return
+        }
+        val form = state.form ?: return
+        val values = HashMap<String, String>()
+        form.fields.forEach { values[it.id] = state.values[it.id].orEmpty() }
+        val mine = ++generation
+        dispatch(SignInEvent.RunStarted)
+        background.execute {
+            current.run(values, Listener(mine))
+        }
+    }
+
+    fun cancel() {
+        // Only a run can be cancelled; a load is dropped by a newer open or dispose.
+        if (!state.running) return
+        generation++
+        val current = session
+        dispatch(SignInEvent.Cancelled)
+        if (current != null) background.execute { current.cancel() }
+    }
+
+    /** The screen left: silence the run. */
+    fun dispose() {
+        generation++
+        val current = session
+        session = null
+        if (current != null) background.execute { current.cancel() }
+    }
+
+    private fun open(optionId: String?, notice: String?) {
+        val mine = ++generation
+        val previous = session
+        session = null
+        dispatch(SignInEvent.Loading)
+        background.execute {
+            previous?.cancel()
+            try {
+                val choices = service.options(providerId)
+                val id = choices.firstOrNull { it.id == optionId }?.id ?: choices.firstOrNull()?.id
+                if (id == null) {
+                    val text = service.errorText(ParlaException.InvalidInput(""))
+                    post(Runnable { if (mine == generation) dispatch(SignInEvent.LoadFailed(text)) })
+                    return@execute
+                }
+                val opened = service.start(providerId, id)
+                val form = opened.form()
+                post(Runnable {
+                    if (mine != generation) {
+                        // Superseded or disposed while it opened: do not leave it running.
+                        background.execute { opened.cancel() }
+                        return@Runnable
+                    }
+                    session = opened
+                    dispatch(SignInEvent.Loaded(choices, id, form, notice))
+                })
+            } catch (e: Exception) {
+                val text = service.errorText(e)
+                post(Runnable { if (mine == generation) dispatch(SignInEvent.LoadFailed(text)) })
+            }
+        }
+    }
+
+    private fun dispatch(event: SignInEvent) {
+        state = state.reduce(event)
+    }
+
+    /** One run's callbacks, on a bridge thread. */
+    private inner class Listener(private val mine: Int) : SignInListener {
+        private fun onMain(block: () -> Unit) = post(Runnable { if (mine == generation) block() })
+
+        override fun onProgress(text: String) = onMain { dispatch(SignInEvent.Progress(text)) }
+        override fun onDone(candidates: List<CandidateView>) = onMain { dispatch(SignInEvent.Done(candidates)) }
+        override fun onFailed(text: String) = onMain { dispatch(SignInEvent.Failed(text)) }
+        override fun onSwitch(optionId: String, reason: String) = onMain { open(optionId, reason) }
+    }
+}
