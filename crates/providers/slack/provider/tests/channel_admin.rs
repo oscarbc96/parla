@@ -639,3 +639,28 @@ async fn send_me_keeps_mentions_as_rich_text_elements() {
         .await
         .unwrap();
 }
+
+#[tokio::test]
+async fn removing_a_member_kicks_them_and_reads_failures() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/conversations.kick"))
+        .and(Field("channel", "C0000020"))
+        .and(Field("user", "U0000002"))
+        .respond_with(json(r#"{"ok":true,"errors":{}}"#.into()))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api/conversations.kick"))
+        .and(Field("user", "U0000003"))
+        .respond_with(json(r#"{"ok":false,"error":"restricted_action"}"#.into()))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let (p, _ws) = provider(&server).await;
+    assert!(p.capabilities().remove_member);
+    let c = cid("C0000020");
+    p.remove_member(&c, &uid("U0000002")).await.unwrap();
+    assert!(p.remove_member(&c, &uid("U0000003")).await.is_err());
+}

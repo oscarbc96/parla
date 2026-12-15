@@ -133,7 +133,7 @@ means `crates/core/domain/src`. Tickets live in the owner's local tracker
 | Archive | supported: archive, unarchive, and an Archived filter in the channel browser | `components/channel_details.rs` | PAR-096 |
 | Channel details and members | supported (`conversations.members`, live member events) | `components/channel_details.rs` | |
 | Invite members | supported (`conversations.invite`, not captured) | `components/channel_details.rs` | |
-| Remove a member | missing: `conversations.kick` captured in PR 611 | `components/channel_details.rs` | PAR-097 |
+| Remove a member | supported (`conversations.kick`) | `components/channel_details.rs` | |
 | Start a group DM, add people to a DM | missing: New message opens 1:1 DMs only; group DM add captured in PR 611 | `domain/provider.rs` | PAR-077 |
 | Leave or close a DM or group DM | missing | | PAR-077 |
 | Convert a group DM to a channel | missing | | |

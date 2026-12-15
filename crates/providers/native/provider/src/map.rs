@@ -169,6 +169,9 @@ pub fn implemented(c: Capabilities) -> Capabilities {
         // The read marker route (`POST .../read`) is part of the base
         // protocol, not a negotiated capability.
         read_state: true,
+        // Removing a member (`DELETE .../members/{u}`) is a base protocol
+        // route too; the server refuses it for someone who may not.
+        remove_member: true,
         // Canvases, lists, workflows and user groups have no `ChatProvider`
         // methods, so they stay off.
         ..Capabilities::default()
@@ -1264,6 +1267,7 @@ mod tests {
     fn read_state_is_always_driven() {
         // The read marker is a baseline route, not a negotiated capability.
         assert!(implemented(capabilities(&[])).read_state);
+        assert!(implemented(capabilities(&[])).remove_member);
     }
 
     #[test]

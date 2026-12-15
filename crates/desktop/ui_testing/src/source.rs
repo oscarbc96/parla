@@ -171,6 +171,7 @@ impl ScenarioSession {
         state.caps.member_lookup = p.capabilities().member_lookup;
         state.caps.channel_admin = p.capabilities().channel_admin;
         state.caps.open_direct = p.capabilities().open_direct;
+        state.caps.remove_member = p.capabilities().remove_member;
         state.caps.custom_emoji = s.custom_emoji_capability;
         let boot = block_on(p.bootstrap()).expect("fake bootstrap");
         let fx = reduce(&mut state, Input::Bootstrapped(boot));
@@ -458,6 +459,24 @@ impl components::ChannelDetailsSource for ScenarioSession {
     /// has channel admin.
     fn details_can_list_members(&self) -> bool {
         self.details_can_admin()
+    }
+    /// As the app does: the provider can remove members, in a channel the
+    /// user is in, for someone else.
+    fn details_can_remove(&self, user: &UserId) -> bool {
+        self.state.caps.remove_member
+            && self.state.self_user.as_ref() != Some(user)
+            && self
+                .selected
+                .as_ref()
+                .and_then(|c| self.state.conversations.get(c))
+                .is_some_and(|c| {
+                    matches!(
+                        c.kind,
+                        domain::ConversationKind::Channel
+                            | domain::ConversationKind::PrivateChannel
+                    ) && c.is_member
+                        && !c.is_archived
+                })
     }
     /// As the app does: channel admin on a channel the user is in.
     fn details_can_admin(&self) -> bool {

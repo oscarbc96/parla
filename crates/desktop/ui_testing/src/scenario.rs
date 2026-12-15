@@ -4444,6 +4444,23 @@ fn channel_details_member_menu() -> Scenario {
     s
 }
 
+/// The same menu where the provider can remove members: Remove from channel
+/// follows View profile, in the error colour.
+fn channel_details_member_menu_remove() -> Scenario {
+    let mut s = channel_details_caps(
+        "channel_details_member_menu_remove",
+        components::DetailsTab::Members,
+        false,
+        domain::Capabilities {
+            open_direct: true,
+            remove_member: true,
+            ..Default::default()
+        },
+    );
+    s.details_member_menu = Some(uid("u3"));
+    s
+}
+
 /// Members with profile pictures in the channel details list (presence dots
 /// on their corners) beside a message list with the same pictures. The test
 /// pictures have dark blue corners (`edge-*` in the stage's fetcher), so a
@@ -6626,6 +6643,7 @@ pub fn all() -> Vec<Scenario> {
             true,
         ),
         channel_details_member_menu(),
+        channel_details_member_menu_remove(),
         status_dialog("status_dialog", false),
         status_dialog("status_dialog_custom", true),
         profile_editor(),

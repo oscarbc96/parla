@@ -75,6 +75,8 @@ pub struct Capabilities {
     /// given a topic and a description, and people invited to them
     /// (`ChatProvider::create_channel` and the methods after it).
     pub channel_admin: bool,
+    /// A member can be removed from a channel (`ChatProvider::remove_member`).
+    pub remove_member: bool,
     /// A me-message ("/me waves", shown as an action line) can be sent
     /// (`ChatProvider::send_me`).
     pub me_messages: bool,

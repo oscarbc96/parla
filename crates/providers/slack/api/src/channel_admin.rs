@@ -128,6 +128,20 @@ impl WebClient {
         .await
     }
 
+    /// `conversations.kick`: removes one member, with the reason the web
+    /// client sends (captured 2026-12-13, conversations.md "Removing a member").
+    pub async fn kick_from_channel(&self, channel: &str, user: &str) -> Result<(), ApiError> {
+        self.channel_write(
+            method::CONVERSATIONS_KICK,
+            &[
+                ("channel", channel),
+                ("user", user),
+                ("_x_reason", "submitKickFromChannel"),
+            ],
+        )
+        .await
+    }
+
     /// `stars.add` / `stars.remove` for a whole channel; a star that is
     /// already there (or already gone) counts as done.
     pub async fn star_channel(&self, channel: &str, starred: bool) -> Result<(), ApiError> {

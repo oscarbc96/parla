@@ -178,5 +178,8 @@ async fn admin(p: &dyn ChatProvider, a: AdminCall) -> Result<CallOutput, Provide
             .invite(&conversation, &users)
             .await
             .map(CallOutput::Invite),
+        AdminCall::Remove { conversation, user } => {
+            none(p.remove_member(&conversation, &user).await)
+        }
     }
 }
