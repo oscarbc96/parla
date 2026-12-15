@@ -362,7 +362,8 @@ mod tests {
             vec!["not a url", "https://app.slack.com/signin"],
         );
         assert!(matches!(out, Err(SignInError::Failed(_))), "the run ended");
-        assert!(fake.loads.borrow().is_empty());
+        // Only the start page: nothing was loaded for the unparsable URL.
+        assert_eq!(*fake.loads.borrow(), ["https://app.slack.com/signin"]);
     }
 
     #[test]

@@ -4,7 +4,7 @@
 
 use std::any::Any;
 use std::rc::Rc;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use futures::StreamExt;
 use futures::channel::mpsc::{self, UnboundedReceiver, UnboundedSender};
@@ -16,7 +16,7 @@ use sign_in::{
 use slack_auth::AuthError;
 use slack_auth::webview::{
     AdderWebview, CHOOSER_HOOK_SCRIPT, MESSAGE_ORIGINS, NavEffects, NavPolicy, ROUTE_HOOK_SCRIPT,
-    RawCookie, WebviewDriver, decode_eval, web_user_agent,
+    RawCookie, SIGNIN, WebviewDriver, decode_eval, web_user_agent,
 };
 use url::Url;
 
@@ -34,6 +34,26 @@ struct SlackPolicy {
     nav: NavPolicy,
     urls: UnboundedSender<String>,
     opener: UrlOpener,
+    /// The handoff page the core itself loaded in the view. Android's `loadUrl`
+    /// does not come back through `should_load` while iOS's load does, so the
+    /// core never relies on the echo: this page is allowed (without a report)
+    /// whenever it comes back, and any other URL forgets it.
+    shown_handoff: Mutex<Option<Url>>,
+}
+
+impl SlackPolicy {
+    fn new(urls: UnboundedSender<String>, opener: UrlOpener) -> Self {
+        Self {
+            nav: NavPolicy::default(),
+            urls,
+            opener,
+            shown_handoff: Mutex::new(None),
+        }
+    }
+
+    fn shown(&self) -> std::sync::MutexGuard<'_, Option<Url>> {
+        self.shown_handoff.lock().unwrap_or_else(|p| p.into_inner())
+    }
 }
 
 impl NavEffects for SlackPolicy {
@@ -52,7 +72,17 @@ impl WebPolicy for SlackPolicy {
     }
 
     fn should_load(&self, url: &str) -> bool {
-        Url::parse(url).is_ok_and(|url| self.nav.should_load(&url, self))
+        let Ok(url) = Url::parse(url) else {
+            return false;
+        };
+        {
+            let mut shown = self.shown();
+            if shown.as_ref() == Some(&url) {
+                return true;
+            }
+            *shown = None;
+        }
+        self.nav.should_load(&url, self)
     }
 
     fn new_window(&self, url: &str) -> bool {
@@ -101,11 +131,7 @@ impl WebSignIn for SlackWeb {
     }
 
     fn policy(&self, urls: UnboundedSender<String>, opener: UrlOpener) -> Arc<dyn WebPolicy> {
-        Arc::new(SlackPolicy {
-            nav: NavPolicy::default(),
-            urls,
-            opener,
-        })
+        Arc::new(SlackPolicy::new(urls, opener))
     }
 
     fn run(
@@ -123,6 +149,9 @@ impl WebSignIn for SlackWeb {
             ))));
         };
         let (tx, forwarded) = mpsc::unbounded::<Url>();
+        // The desktop view starts on the sign-in page; the app's view is blank
+        // until the core loads it.
+        web.load(SIGNIN);
         let view = Rc::new(WebLoginWebview { web, policy });
         let task = self.sign_in.run_with_webview(view, forwarded, progress);
         Box::pin(forward_urls(task, urls, tx))
@@ -166,7 +195,7 @@ impl AdderWebview for WebLoginWebview {
     fn driver(&self) -> WebDriver<'_> {
         WebDriver {
             web: &*self.web,
-            nav: &self.policy.nav,
+            policy: &self.policy,
         }
     }
 
@@ -189,7 +218,7 @@ impl Drop for WebLoginWebview {
 
 struct WebDriver<'a> {
     web: &'a dyn WebHandle,
-    nav: &'a NavPolicy,
+    policy: &'a SlackPolicy,
 }
 
 impl WebviewDriver for WebDriver<'_> {
@@ -220,15 +249,20 @@ impl WebviewDriver for WebDriver<'_> {
     }
 
     fn chooser_workspaces(&self) -> Option<Vec<slack_api::SigninWorkspace>> {
-        self.nav.chooser_workspaces()
+        self.policy.nav.chooser_workspaces()
     }
 
     fn open_team(&self, team_id: &str) -> Result<bool, AuthError> {
-        self.nav.open_team(team_id, &|url| self.load(url))
+        self.policy.nav.open_team(team_id, &|url| self.load(url))
     }
 
     fn show_handoff_page(&self, url: &Url) -> Result<(), AuthError> {
-        self.nav.show_handoff_page(url, &|url| self.load(url))
+        if url.scheme() != "https" {
+            return Ok(());
+        }
+        // Remembered here, not in `NavPolicy`: see `SlackPolicy::shown_handoff`.
+        *self.policy.shown() = Some(url.clone());
+        self.load(url)
     }
 }
 
@@ -280,11 +314,10 @@ mod tests {
         let (tx, queued) = mpsc::unbounded();
         let opened = Arc::new(Mutex::new(Vec::new()));
         let sink = opened.clone();
-        let policy = Arc::new(SlackPolicy {
-            nav: NavPolicy::default(),
-            urls: tx,
-            opener: Arc::new(move |url: &str| sink.lock().unwrap().push(url.to_string())),
-        });
+        let policy = Arc::new(SlackPolicy::new(
+            tx,
+            Arc::new(move |url: &str| sink.lock().unwrap().push(url.to_string())),
+        ));
         Rig {
             policy,
             opened,
@@ -500,6 +533,91 @@ mod tests {
         assert_eq!(run(Ok(Some(Zeroizing::new("null".into())))).unwrap(), None);
         assert_eq!(run(Ok(None)).unwrap(), None);
         assert!(run(Err("gone".into())).is_err());
+    }
+
+    struct IdleHost(Arc<i18n::Localizer>);
+    struct NoWindow;
+    impl raw_window_handle::HasWindowHandle for NoWindow {
+        fn window_handle(
+            &self,
+        ) -> Result<raw_window_handle::WindowHandle<'_>, raw_window_handle::HandleError> {
+            Err(raw_window_handle::HandleError::NotSupported)
+        }
+    }
+    impl sign_in::HostWindow for NoWindow {
+        fn size(&self) -> (f32, f32) {
+            (0.0, 0.0)
+        }
+    }
+    impl sign_in::LocalizerSource for IdleHost {
+        fn localizer(&self) -> Arc<i18n::Localizer> {
+            self.0.clone()
+        }
+    }
+    impl SignInHost for IdleHost {
+        fn window(&self) -> &dyn sign_in::HostWindow {
+            &NoWindow
+        }
+        fn url_opener(&self) -> Rc<dyn Fn(&str)> {
+            Rc::new(|_| {})
+        }
+    }
+
+    #[test]
+    fn run_loads_the_sign_in_page_first() {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        let sign_in = Rc::new(SlackSignIn::new(
+            rt.handle().clone(),
+            std::path::PathBuf::from("accounts.json"),
+            Arc::new(slack_auth::MemoryStore::default()),
+        ));
+        let web = SlackWeb { sign_in };
+        let (urls_tx, urls) = mpsc::unbounded();
+        let (progress, _rx) = mpsc::unbounded();
+        let policy = web.policy(urls_tx, Arc::new(|_: &str| {}));
+        let handle = Rc::new(FakeWeb::default());
+        let localizer = Arc::new(
+            i18n::Localizer::new(vec!["en".parse().unwrap()], &[crate::catalog()]).unwrap(),
+        );
+        let task = web.run(
+            "window",
+            policy,
+            handle.clone(),
+            urls,
+            progress,
+            &IdleHost(localizer),
+        );
+        assert_eq!(*handle.loads.borrow(), [slack_auth::webview::SIGNIN]);
+        drop(task);
+    }
+
+    #[test]
+    fn a_handoff_page_the_app_never_echoes_does_not_swallow_a_later_handoff() {
+        let mut r = rig();
+        let view = view(&r);
+        let page = Url::parse("https://acme.slack.com/ssb/redirect").unwrap();
+        view.driver().show_handoff_page(&page).unwrap();
+        assert_eq!(r.web.loads.borrow()[0], page.as_str());
+        // Android: `loadUrl` does not come back through `should_load`. The next
+        // handoff reaches the capture instead of loading in the view.
+        assert!(!r.policy.should_load("https://other.slack.com/ssb/redirect"));
+        assert_eq!(queued(&mut r).len(), 1);
+        assert!(!r.policy.should_load("https://third.slack.com/ssb/redirect"));
+        assert_eq!(queued(&mut r).len(), 1);
+    }
+
+    #[test]
+    fn a_handoff_page_the_app_echoes_loads_again_without_a_report() {
+        let mut r = rig();
+        let view = view(&r);
+        let page = Url::parse("https://acme.slack.com/ssb/redirect").unwrap();
+        view.driver().show_handoff_page(&page).unwrap();
+        // iOS: the load comes back through the delegate, possibly more than once.
+        assert!(r.policy.should_load(page.as_str()));
+        assert!(r.policy.should_load(page.as_str()));
+        assert!(queued(&mut r).is_empty());
     }
 
     #[test]

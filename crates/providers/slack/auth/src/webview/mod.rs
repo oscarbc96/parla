@@ -24,8 +24,8 @@ pub use mac::LoginWebview;
 pub use persist::persist_verified;
 pub use policy::{
     CHOOSER_HOOK_SCRIPT, CHOOSER_PREFIX, ChooserList, Handoff, MESSAGE_ORIGINS, NavDecision,
-    NavEffects, NavPolicy, NewWindowAction, ROUTE_HOOK_SCRIPT, allow_navigation, chooser_list,
-    client_url, handoff, new_window_action, spa_route,
+    NavEffects, NavPolicy, NewWindowAction, ROUTE_HOOK_SCRIPT, SIGNIN, allow_navigation,
+    chooser_list, client_url, handoff, new_window_action, spa_route,
 };
 pub use sequence::{Start, TeamOutcome, TeamResult, capture_team, capture_teams};
 pub use ua::os_major;

@@ -554,6 +554,8 @@ impl SignInService {
 
     /// Starts a session for `option_id` of `provider_id`. An unknown id is
     /// `ParlaError::InvalidInput`; a bridge that is not running is `Io`.
+    ///
+    /// Blocks on round trips to the bridge thread: call it off the main thread.
     pub fn start(
         self: Arc<Self>,
         provider_id: String,
@@ -578,6 +580,8 @@ impl SignInService {
     /// `web`. Read `web_setup()` before building the view, forward its
     /// navigation events to the session, then call `run`. A non-web option, an
     /// unknown id or a core built without `web_view` is `InvalidInput`.
+    ///
+    /// Blocks on round trips to the bridge thread: call it off the main thread.
     pub fn start_web(
         self: Arc<Self>,
         provider_id: String,
@@ -724,14 +728,51 @@ impl SignInSession {
     pub fn run(&self, values: HashMap<String, String>, listener: Arc<dyn SignInListener>) {
         let id = self.service.next_run.fetch_add(1, Ordering::Relaxed);
         let gate = RunGate::new();
+        // A web session runs once (its URL queue is taken by the run): refuse a
+        // second run before stopping the first, which goes on untouched.
+        let web_urls = match &self.web {
+            None => None,
+            Some(web) => {
+                let urls = web
+                    .urls
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner())
+                    .take()
+                    .filter(|_| !web.shared.is_torn());
+                if urls.is_none() {
+                    let code = self
+                        .service
+                        .locale
+                        .lock()
+                        .unwrap_or_else(|p| p.into_inner())
+                        .clone();
+                    let text = SignInText::interrupted().resolve(&localizer_for(&code));
+                    gate.deliver(|| listener.on_failed(text));
+                    return;
+                }
+                urls
+            }
+        };
         let previous = self
             .current
             .lock()
             .unwrap_or_else(|p| p.into_inner())
             .replace((id, gate.clone()));
         self.stop(previous);
-        let cmd = match &self.web {
-            None => Some(Command::Run {
+        let cmd = match (&self.web, web_urls) {
+            (Some(web), Some(urls)) => Some(Command::RunWeb {
+                id,
+                provider: self.provider.clone(),
+                option: self.option.clone(),
+                listener: listener.clone(),
+                gate: gate.clone(),
+                web: WebRun {
+                    shared: web.shared.clone(),
+                    policy: web.policy.clone(),
+                    urls,
+                },
+            }),
+            _ => Some(Command::Run {
                 id,
                 provider: self.provider.clone(),
                 option: self.option.clone(),
@@ -739,24 +780,6 @@ impl SignInSession {
                 listener: listener.clone(),
                 gate: gate.clone(),
             }),
-            Some(web) => web
-                .urls
-                .lock()
-                .unwrap_or_else(|p| p.into_inner())
-                .take()
-                .filter(|_| !web.shared.is_torn())
-                .map(|urls| Command::RunWeb {
-                    id,
-                    provider: self.provider.clone(),
-                    option: self.option.clone(),
-                    listener: listener.clone(),
-                    gate: gate.clone(),
-                    web: WebRun {
-                        shared: web.shared.clone(),
-                        policy: web.policy.clone(),
-                        urls,
-                    },
-                }),
         };
         let sent = cmd.is_some_and(|cmd| self.service.dispatch(cmd));
         if !sent {
@@ -786,7 +809,9 @@ impl SignInSession {
     }
 
     /// Whether the view may load `url`. Synchronous and non-blocking; `false`
-    /// after the sign-in ended.
+    /// after the sign-in ended. Call it for main-frame navigations only: the app
+    /// allows subframe navigations (third-party iframes) itself, so they are
+    /// neither reported to the capture nor opened in the browser.
     pub fn should_load(&self, url: String) -> bool {
         self.live_web().is_some_and(|w| w.policy.should_load(&url))
     }

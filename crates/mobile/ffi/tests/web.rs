@@ -47,33 +47,43 @@ struct FakeView {
     done_calls: AtomicUsize,
     done_tx: Mutex<Sender<()>>,
     held_cookies: Mutex<Vec<Arc<CookiesResult>>>,
+    held_evals: Mutex<Vec<Arc<EvalResult>>>,
     cookies_asked: Mutex<Sender<()>>,
+    eval_asked: Mutex<Sender<()>>,
     loads: Mutex<Vec<String>>,
+    /// Runs inside `done`, to check re-entrancy.
+    on_done: Mutex<Option<Box<dyn Fn() + Send>>>,
 }
 
 struct ViewProbe {
     done: Receiver<()>,
     cookies_asked: Receiver<()>,
+    eval_asked: Receiver<()>,
 }
 
 impl FakeView {
     fn new(eval: Completion, cookies: Completion) -> (Arc<Self>, ViewProbe) {
         let (done_tx, done) = channel();
         let (asked_tx, cookies_asked) = channel();
+        let (eval_tx, eval_asked) = channel();
         let view = Arc::new(Self {
             eval,
             cookies,
             done_calls: AtomicUsize::new(0),
             done_tx: Mutex::new(done_tx),
             held_cookies: Mutex::new(Vec::new()),
+            held_evals: Mutex::new(Vec::new()),
             cookies_asked: Mutex::new(asked_tx),
+            eval_asked: Mutex::new(eval_tx),
             loads: Mutex::new(Vec::new()),
+            on_done: Mutex::new(None),
         });
         (
             view,
             ViewProbe {
                 done,
                 cookies_asked,
+                eval_asked,
             },
         )
     }
@@ -96,12 +106,13 @@ impl SignInWebView for FakeView {
         self.loads.lock().unwrap().push(url);
     }
     fn eval(&self, _script: String, done: Arc<EvalResult>) {
+        let _ = self.eval_asked.lock().unwrap().send(());
         match self.eval {
             Completion::Resolve => {
                 std::thread::spawn(move || done.resolve_json(Some("{\"n\":7}".into())));
             }
             Completion::Drop => drop(done),
-            Completion::Hold => std::mem::forget(done),
+            Completion::Hold => self.held_evals.lock().unwrap().push(done),
         }
     }
     fn cookies(&self, done: Arc<CookiesResult>) {
@@ -118,6 +129,10 @@ impl SignInWebView for FakeView {
     fn done(&self) {
         self.done_calls.fetch_add(1, Ordering::SeqCst);
         let _ = self.done_tx.lock().unwrap().send(());
+        let hook = self.on_done.lock().unwrap().take();
+        if let Some(hook) = hook {
+            hook();
+        }
     }
 }
 
@@ -312,10 +327,18 @@ impl PlatformHost for NoHost {
 }
 
 fn service(b: Behavior, web_view: bool) -> (Arc<SignInService>, Arc<PolicyLog>) {
+    service_in(b, web_view, Arc::new(Mutex::new("en".to_string())))
+}
+
+fn service_in(
+    b: Behavior,
+    web_view: bool,
+    locale: Arc<Mutex<String>>,
+) -> (Arc<SignInService>, Arc<PolicyLog>) {
     let log = Arc::new(PolicyLog::default());
     let shared_log = log.clone();
     let svc = SignInService::with_providers_web(
-        Arc::new(Mutex::new("en".to_string())),
+        locale,
         Arc::new(NoHost),
         Box::new(move |_rt| {
             let web = Rc::new(FakeWeb {
@@ -782,4 +805,157 @@ fn a_web_option_with_the_id_of_a_plain_option_of_the_provider_is_skipped() {
         Err(ParlaError::InvalidInput { .. })
     ));
     assert!(svc.start("dup".into(), "window".into()).is_ok());
+}
+
+// ---- review round: completions, re-entrancy, closed before run, second run ----
+
+fn recv_done(probe: &ViewProbe) {
+    probe
+        .done
+        .recv_timeout(Duration::from_secs(5))
+        .expect("done");
+}
+
+fn cookie_names(event: Event) -> String {
+    match event {
+        Event::Done(c) => c[0].name.clone(),
+        other => panic!("unexpected {other:?}"),
+    }
+}
+
+#[test]
+fn an_eval_completion_resolved_twice_or_resolved_then_failed_keeps_the_first() {
+    for second_fails in [false, true] {
+        let (session, view, probe, _log) =
+            start(Behavior::Complete, Completion::Hold, Completion::Resolve);
+        let (l, rx) = listener();
+        session.run(HashMap::new(), l);
+        assert!(session.should_load(PAGE.into()));
+        probe
+            .eval_asked
+            .recv_timeout(Duration::from_secs(5))
+            .expect("eval asked");
+        let held: Vec<_> = view.held_evals.lock().unwrap().drain(..).collect();
+        assert_eq!(held.len(), 1);
+        held[0].resolve_json(Some("{\"n\":1}".into()));
+        if second_fails {
+            held[0].fail("late".into());
+        } else {
+            held[0].resolve_json(Some("{\"n\":2}".into()));
+        }
+        assert_eq!(cookie_names(next(&rx)), "{\"n\":1}|d|0");
+    }
+}
+
+#[test]
+fn a_cookies_completion_resolved_twice_or_resolved_then_failed_keeps_the_first() {
+    for second_fails in [false, true] {
+        let (session, view, probe, _log) =
+            start(Behavior::Complete, Completion::Resolve, Completion::Hold);
+        let (l, rx) = listener();
+        session.run(HashMap::new(), l);
+        assert!(session.should_load(PAGE.into()));
+        probe
+            .cookies_asked
+            .recv_timeout(Duration::from_secs(5))
+            .expect("cookies asked");
+        let held: Vec<_> = view.held_cookies.lock().unwrap().drain(..).collect();
+        held[0].resolve(jar());
+        if second_fails {
+            held[0].fail("late".into());
+        } else {
+            held[0].resolve(Vec::new());
+        }
+        assert_eq!(cookie_names(next(&rx)), "{\"n\":7}|d|0");
+    }
+}
+
+/// Runs `f` on a thread and fails the test if it does not return (a deadlock).
+fn finishes(f: impl FnOnce() + Send + 'static) {
+    let (tx, rx) = channel();
+    std::thread::spawn(move || {
+        f();
+        let _ = tx.send(());
+    });
+    rx.recv_timeout(Duration::from_secs(5))
+        .expect("no deadlock");
+}
+
+#[test]
+fn done_that_cancels_or_closes_the_session_again_does_not_deadlock_and_runs_once() {
+    for close in [false, true] {
+        let (session, view, probe, _log) =
+            start(Behavior::Wait, Completion::Resolve, Completion::Resolve);
+        let again = session.clone();
+        *view.on_done.lock().unwrap() = Some(Box::new(move || {
+            if close {
+                again.web_closed();
+            } else {
+                again.cancel();
+            }
+        }));
+        let (l, rx) = listener();
+        session.run(HashMap::new(), l);
+        let s = session.clone();
+        finishes(move || s.cancel());
+        recv_done(&probe);
+        quiet(&probe.done);
+        assert_eq!(view.done_calls(), 1);
+        quiet(&rx);
+    }
+}
+
+#[test]
+fn done_that_drops_the_last_session_reference_does_not_deadlock_and_runs_once() {
+    let (session, view, probe, _log) =
+        start(Behavior::Complete, Completion::Resolve, Completion::Resolve);
+    let slot = Mutex::new(Some(session.clone()));
+    *view.on_done.lock().unwrap() = Some(Box::new(move || {
+        drop(slot.lock().unwrap().take());
+    }));
+    let (l, rx) = listener();
+    session.run(HashMap::new(), l);
+    assert!(session.should_load(PAGE.into()));
+    drop(session);
+    recv_done(&probe);
+    let _ = rx.recv_timeout(Duration::from_secs(1));
+    assert_eq!(view.done_calls(), 1);
+}
+
+#[test]
+fn web_closed_before_run_fails_the_run_with_the_closed_text_and_ends_the_view_once() {
+    let (session, view, probe, _log) =
+        start(Behavior::Wait, Completion::Resolve, Completion::Resolve);
+    session.web_closed();
+    let (l, rx) = listener();
+    session.run(HashMap::new(), l);
+    assert_eq!(next(&rx), Event::Failed("closed".into()));
+    recv_done(&probe);
+    quiet(&probe.done);
+    assert_eq!(view.done_calls(), 1);
+}
+
+#[test]
+fn a_second_run_is_refused_in_the_session_locale_and_the_first_run_goes_on() {
+    let locale = Arc::new(Mutex::new("es".to_string()));
+    let (svc, _log) = service_in(Behavior::Wait, true, locale);
+    let (view, probe) = FakeView::new(Completion::Resolve, Completion::Resolve);
+    let session = svc
+        .clone()
+        .start_web("fake".into(), "window".into(), view.clone())
+        .expect("web session");
+    let (first, first_rx) = listener();
+    session.run(HashMap::new(), first);
+    let (second, second_rx) = listener();
+    session.run(HashMap::new(), second);
+    let expected = svc.error_text(ParlaError::Io {
+        detail: String::new(),
+    });
+    assert_eq!(next(&second_rx), Event::Failed(expected));
+    quiet(&first_rx);
+    assert_eq!(view.done_calls(), 0);
+    assert!(session.should_load(PAGE.into()));
+    session.cancel();
+    recv_done(&probe);
+    assert_eq!(view.done_calls(), 1);
 }

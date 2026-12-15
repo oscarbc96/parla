@@ -199,6 +199,16 @@ Call order:
    `sign-in-waiting` line; the run ends as any other (`on_done`, `on_switch`,
    `on_failed`).
 
+`SignInService.start` and `start_web` block on round trips to the bridge
+thread: call them off the main thread.
+
+A web session runs once: a second `run` on it fails with `on_failed`
+("interrupted", in the core's language) and the first run goes on untouched.
+
+The generated `WebCookie` type (Kotlin `toString`, Swift `description`)
+includes the cookie value: the app must never log, print or interpolate a
+`WebCookie`.
+
 Threading: every app-to-core call (`should_load`, `new_window`, `page_loaded`,
 `script_message`, `web_closed`) may come on the main thread and never blocks;
 `should_load` answers from state the core already holds. The core calls
@@ -240,15 +250,17 @@ or `cancel()` to end it silently. After teardown `web_closed()` is a no-op.
 
 Navigation events:
 
-- `should_load(url)` is for navigations the page or the user starts: every
-  main-frame navigation, and subframe navigations where the platform reports
-  them (iOS: `decidePolicyFor` with `navigationAction.targetFrame` set, pass
-  each; Android: `shouldOverrideUrlLoading` reports the main frame only, so
-  subframes are not vetted). Load only when it returns true. A URL the core
-  asks the view to load itself (`SignInWebView.load`, and the URL of a
-  `new_window` that returned true) is already vetted: on Android `loadUrl`
-  bypasses `shouldOverrideUrlLoading`, so nothing is checked twice, and on iOS
-  such a load does reach the delegate and is simply allowed again.
+- `should_load(url)` is for main-frame navigations the page or the user starts
+  (iOS: `decidePolicyFor` with `navigationAction.targetFrame?.isMainFrame`
+  true; Android: `shouldOverrideUrlLoading` with `request.isForMainFrame`).
+  Load only when it returns true. Subframe navigations (third-party iframes)
+  are not passed to the core: the app allows them itself, so they are neither
+  reported to the capture (each report costs a cookie read) nor opened in the
+  browser after sign-in. A URL the core asks the view to load itself
+  (`SignInWebView.load`, and the URL of a `new_window` that returned true) is
+  already vetted: on Android `loadUrl` bypasses `shouldOverrideUrlLoading`, so
+  nothing is checked twice, and on iOS such a load does reach the delegate and
+  is simply allowed again. The core never depends on that echo.
 - `new_window(url)` returns a bool: true means "load this URL in the current
   view now" (the app calls its own load, as for any navigation; the view never
   opens a second window). Any other verdict (open in the browser, hand off,

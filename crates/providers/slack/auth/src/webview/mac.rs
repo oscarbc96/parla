@@ -11,11 +11,9 @@ use url::Url;
 use web_view::{Bounds, ChildWebView, PageLoad, open_external};
 
 use super::capture::{RawCookie, WebviewDriver, decode_eval};
-use super::policy::{NavEffects, NavPolicy};
+use super::policy::{NavEffects, NavPolicy, SIGNIN};
 use super::ua::{os_major, safari_user_agent};
 use crate::AuthError;
-
-const SIGNIN: &str = "https://app.slack.com/signin";
 
 /// The desktop's side effects of a navigation verdict: URLs go to the capture,
 /// other hosts open in the default browser.

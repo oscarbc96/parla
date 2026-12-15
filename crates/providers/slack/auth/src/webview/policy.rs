@@ -9,6 +9,9 @@ use url::Url;
 use super::capture::{UrlKind, classify_url};
 use crate::AuthError;
 
+/// The page a sign-in view starts on.
+pub const SIGNIN: &str = "https://app.slack.com/signin";
+
 /// Hooks SPA route changes in the login webview and posts `location.href` to the
 /// host. `gone` suppresses events from a page that is unloading, and `lastHref`
 /// dedupes so each route change is reported once.
