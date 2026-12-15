@@ -58,12 +58,7 @@ rich-image = [image]
 rich-image-alt = [image: { $alt }]
 
 ## Sign-in
-sign-in-title = Sign in to { $provider }
-sign-in-waiting = Waiting for sign-in...
-sign-in-cancel = Cancel
 sign-in-back = Back
-sign-in-copy = Copy
-sign-in-submit = Sign in
 sign-in-pick = Pick a workspace
 sign-in-wordmark = Parla
 sign-in-independent = Parla is independent and not affiliated with any chat service.
@@ -76,7 +71,6 @@ sign-in-show-secret = Show
 sign-in-hide-secret = Hide
 sign-in-paste-secret = Paste
 sign-in-where = Where to find them
-sign-in-guide = Step-by-step guide
 sign-in-aside-title = Sign in as you normally do
 sign-in-aside-body = Use the page on the right exactly like your browser. When you land in your workspace, Parla picks up the session and closes this window.
 sign-in-aside-step-address = Workspace address
