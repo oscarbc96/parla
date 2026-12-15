@@ -10,8 +10,9 @@ use std::sync::Arc;
 
 use domain::{ColumnKind, FileId, ListCell, ListDoc, MAX_LIST_ROWS, SortDir, UserId};
 use gpui::{
-    AnyElement, App, Context, Entity, FocusHandle, IntoElement, Pixels, Render, ScrollHandle,
-    SharedString, Subscription, UniformListScrollHandle, Window, div, prelude::*, uniform_list,
+    AnyElement, App, Context, Entity, FocusHandle, Focusable as _, IntoElement, Pixels, Render,
+    ScrollHandle, SharedString, Subscription, UniformListScrollHandle, Window, div, prelude::*,
+    uniform_list,
 };
 use themes::metrics::{
     FONT_SIZE_LG, FONT_SIZE_SM, FONT_SIZE_XS, FONT_WEIGHT_SEMIBOLD, ICON_SIZE_BASE, ICON_SIZE_SM,
@@ -485,6 +486,7 @@ impl<S: ListSource> ListView<S> {
                             };
                             frame.child(
                                 div()
+                                    .id(gpui::ElementId::named_usize("list-check", r * ncols + c))
                                     .debug_selector({
                                         let key = if *on {
                                             "list-check-on"
@@ -751,6 +753,7 @@ impl<S: ListSource> Render for ListView<S> {
                         .into_any_element()
                 } else {
                     let header = div()
+                        .id("list-header")
                         .role(gpui::Role::Row)
                         .flex()
                         .flex_none()
