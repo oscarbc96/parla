@@ -115,6 +115,10 @@ glob = "crates/desktop/components/src/aggregate_views/later.rs"
 scenarios = ["all_unreads*", "later_view"]
 
 [[map]]
+glob = "crates/desktop/components/src/list_view.rs"
+scenarios = ["list_view"]
+
+[[map]]
 glob = "crates/desktop/components/src/files_tab.rs"
 scenarios = ["files_tab*"]
 

@@ -33,11 +33,24 @@ emuladors `aarch64`, `armv7`, `x86_64` i `i686`.
 
 ## Iniciar sessió
 
-Encara no està disponible. Després de l'animació de presentació, l'app mostra
-una pantalla de benvinguda i una altra, "Tria on xateges", amb els serveis que
-admet Parla; els que encara no estan llestos apareixen atenuats. Continuar porta
-a una pantalla provisional: l'app encara no es pot connectar a un espai de
-treball.
+Després de l'animació de presentació, l'app mostra una pantalla de benvinguda i
+una altra, "Tria on xateges", amb els serveis que admet Parla; els que encara
+no estan llestos apareixen atenuats. Continuar obre la pantalla d'inici de
+sessió del servei triat.
+
+La pantalla mostra el formulari del propi servei: les maneres d'iniciar sessió
+com a opcions quan n'hi ha més d'una, els passos, un avís, un enllaç a una guia
+pas a pas i, quan cal un fragment de consola, un botó Copia. Iniciar sessió
+amb el navegador obre la pàgina del servei en una pestanya personalitzada de
+Chrome. Enganxar valors fa servir camps amb el teclat adequat a cadascun
+(els secrets s'emmascaren), amb una línia a sota de cadascun que indica quan
+sembla correcte. Mentre s'inicia la sessió, la pantalla mostra l'última línia de
+progrés i Cancel·la l'atura. Si el servei no pot iniciar
+sessió d'aquella manera, l'app et porta a la que funciona i diu per què; si
+falla, la pantalla mostra el motiu i ho tornes a provar amb el botó. Les
+credencials es xifren amb una clau guardada al Keystore d'Android i
+s'emmagatzemen als fitxers privats de l'app. Triar quins espais de treball
+afegir arriba després; de moment la pantalla llista els que ha trobat.
 
 ## Què funciona
 
@@ -53,13 +66,13 @@ treball.
 - La pantalla "Tria on xateges" llista els serveis: Slack i Parla Server estan
   disponibles, amb etiquetes del que fa cadascun, i els previstos (Microsoft
   Teams, Google Chat, Mattermost, Matrix, Discord) apareixen atenuats i no es
-  poden triar. Continuar amb el servei triat porta a una pantalla provisional
-  que diu que l'inici de sessió arribarà després; la fletxa de tornar retorna a
-  la benvinguda.
+  poden triar. Continuar amb el servei triat obre la
+  pantalla d'inici de sessió; la fletxa de tornar retorna a la pantalla
+  anterior.
 
 ## Límits
 
-- Sense inici de sessió, espais de treball, missatges, trucades ni notificacions.
+- Encara sense selector d'espais de treball, sense missatges, trucades ni notificacions.
 - Sense connectors; consulta [Connectors](/parla/ca/docs/plugins/) per a l'app
   d'escriptori.
 - Sense fitxa a Google Play. Un mantenidor pot pujar un paquet signat a una pista

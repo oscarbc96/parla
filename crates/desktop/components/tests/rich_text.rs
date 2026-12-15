@@ -1798,3 +1798,27 @@ fn a_check_item_keeps_its_state_as_a_check_node() {
         n => panic!("not check nodes: {n:?}"),
     }
 }
+
+#[test]
+fn hide_cards_drops_cards_and_images_but_keeps_text() {
+    let s = src();
+    let rt = RichText {
+        blocks: Arc::from(vec![
+            Block::Paragraph(vec![text("hi")]),
+            link_card(Some("https://example.com/a"), vec![]),
+            Block::Image {
+                source: domain::ImageRef::Web("https://example.com/i.png".into()),
+                alt: "pic".into(),
+                title: None,
+            },
+        ]),
+    };
+    assert!(components::rich_text::has_previews(&rt));
+    assert_eq!(build_nodes(&rt, &rcx(&s)).len(), 3);
+    let mut hidden = rcx(&s);
+    hidden.hide_cards = true;
+    assert_eq!(build_nodes(&rt, &hidden).len(), 1, "only the text stays");
+    assert!(!components::rich_text::has_previews(&para(vec![text(
+        "hi"
+    )])));
+}

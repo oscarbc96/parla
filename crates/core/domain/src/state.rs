@@ -134,6 +134,11 @@ pub struct WorkspaceState {
     /// start; a provider that keeps stars (`caps.conversation_stars`) is also
     /// written to and read back, and its set wins.
     pub starred: std::collections::HashSet<ConversationId>,
+    /// Conversations whose link previews and images the user collapsed (kept
+    /// by Parla only, persisted in the store).
+    pub previews_collapsed: std::collections::HashSet<ConversationId>,
+    /// Ids set this session: they win over the stored set when it loads later.
+    pub previews_collapsed_touched: std::collections::HashSet<ConversationId>,
     /// Ids the user starred or unstarred this session: they win over the
     /// stored set when it loads after them.
     pub starred_touched: std::collections::HashSet<ConversationId>,
@@ -148,6 +153,9 @@ pub struct WorkspaceState {
     pub saved: Option<Page<SavedItem>>,
     /// The Later tab shown; `saved` holds a page of this filter.
     pub saved_filter: crate::saved::SavedFilter,
+    /// The activity feed, newest first, at most `ACTIVITY_KEEP` items; `None`
+    /// until opened.
+    pub activity: Option<Vec<crate::activity::ActivityItem>>,
     /// The aggregate Threads view; `None` until loaded.
     pub thread_inbox: Option<Page<InboxThread>>,
     /// Messages fetched for those lists, at most `MAX_REFERENCED`, oldest
@@ -315,12 +323,15 @@ impl WorkspaceState {
             local_notify_prefs: HashMap::new(),
             local_notify_extras: HashMap::new(),
             starred: std::collections::HashSet::new(),
+            previews_collapsed: std::collections::HashSet::new(),
+            previews_collapsed_touched: std::collections::HashSet::new(),
             starred_touched: std::collections::HashSet::new(),
             starred_remote_loaded: false,
             pins: HashMap::new(),
             bookmarks: HashMap::new(),
             saved: None,
             saved_filter: crate::saved::SavedFilter::default(),
+            activity: None,
             thread_inbox: None,
             referenced: HashMap::new(),
             profiles: HashMap::new(),

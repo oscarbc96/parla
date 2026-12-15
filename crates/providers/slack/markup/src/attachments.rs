@@ -88,7 +88,15 @@ fn attachment(a: &Value, out: &mut Vec<Block>) {
     let author = s(a, "author_name").map(|n| vec![linked(n, s(a, "author_link"))]);
     let title = s(a, "title").map(|t| linked(t, s(a, "title_link")));
     let mut body = Vec::new();
-    if let Some(t) = s(a, "text") {
+    // A forwarded message carries the original's rich text in `blocks`; it
+    // shows in place of the flattened `text`.
+    let shared = a.get("is_share").and_then(Value::as_bool) == Some(true);
+    if shared && let Some(b) = a.get("blocks") {
+        body = crate::tidy::blocks(crate::blocks::blocks_from_value(b));
+    }
+    if body.is_empty()
+        && let Some(t) = s(a, "text")
+    {
         if in_md("text") {
             body = mrkdwn::parse(t).blocks.to_vec();
         } else {

@@ -24,6 +24,8 @@ const INVITE_USAGE: &str = "usage: /invite @person [@person ...] [#channel]";
 const TOPIC_USAGE: &str = "usage: /topic <text>";
 const LEAVE_USAGE: &str = "usage: /leave";
 const MUTE_USAGE: &str = "usage: /mute";
+const COLLAPSE_USAGE: &str = "usage: /collapse";
+const EXPAND_USAGE: &str = "usage: /expand";
 const ME_USAGE: &str = "usage: /me <text>";
 const MSG_USAGE: &str = "usage: /msg <@person|#channel> [text]";
 
@@ -100,6 +102,10 @@ pub enum SlashCommand {
     },
     /// A me-message in the open conversation.
     Me(String),
+    /// Collapse the previews of the open conversation.
+    Collapse,
+    /// Expand the previews of the open conversation.
+    Expand,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -147,6 +153,10 @@ pub fn parse_slash(input: &str) -> Option<Result<SlashCommand, SlashError>> {
         "msg" => parse_msg(args),
         "me" if !args.is_empty() => Ok(SlashCommand::Me(args.to_string())),
         "me" => Err(SlashError::Usage(ME_USAGE)),
+        "collapse" if args.is_empty() => Ok(SlashCommand::Collapse),
+        "collapse" => Err(SlashError::Usage(COLLAPSE_USAGE)),
+        "expand" if args.is_empty() => Ok(SlashCommand::Expand),
+        "expand" => Err(SlashError::Usage(EXPAND_USAGE)),
         "away" => Err(SlashError::Usage(AWAY_USAGE)),
         "active" => Err(SlashError::Usage(ACTIVE_USAGE)),
         _ => Err(SlashError::Unknown(command)),
@@ -218,6 +228,14 @@ pub fn slash_to_input(
         SlashCommand::Me(text) => SlashAction::Apply(Input::SendMe {
             conversation: here.clone(),
             text: Arc::from(text),
+        }),
+        SlashCommand::Collapse => SlashAction::Apply(Input::SetPreviewsCollapsed {
+            conversation: here.clone(),
+            collapsed: true,
+        }),
+        SlashCommand::Expand => SlashAction::Apply(Input::SetPreviewsCollapsed {
+            conversation: here.clone(),
+            collapsed: false,
         }),
         SlashCommand::Msg { to, text } => {
             let to = match to {
@@ -314,6 +332,8 @@ fn simple_input(
         | SlashCommand::Leave
         | SlashCommand::Mute
         | SlashCommand::Me(_)
+        | SlashCommand::Collapse
+        | SlashCommand::Expand
         | SlashCommand::Msg { .. } => return Err(SlashError::Unknown(String::new())),
     })
 }

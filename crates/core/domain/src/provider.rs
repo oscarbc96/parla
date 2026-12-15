@@ -8,6 +8,7 @@ use settings::{ProviderId, WorkspaceKey};
 use url::Url;
 
 use crate::accounts::AccountInfo;
+use crate::activity::ActivityItem;
 use crate::call_surface::{CallMedia, CallMediaAnswer, CallSurface, NativeCallJoin, RelayCallJoin};
 use crate::canvas::Canvas;
 use crate::caps::Capabilities;
@@ -462,6 +463,17 @@ pub trait ChatProvider: Send + Sync + 'static {
     fn set_saved(&self, _id: &MessageId, _saved: bool) -> BoxFuture<'_, Result<(), ProviderError>> {
         unsupported()
     }
+    /// The activity feed, newest first (`Capabilities::activity`).
+    fn activity(
+        &self,
+        _cursor: Option<Arc<str>>,
+    ) -> BoxFuture<'_, Result<Page<ActivityItem>, ProviderError>> {
+        unsupported()
+    }
+    /// Mark that one feed item read in the provider (`Capabilities::activity`).
+    fn mark_activity_read(&self, _item: &ActivityItem) -> BoxFuture<'_, Result<(), ProviderError>> {
+        unsupported()
+    }
     fn thread_inbox(
         &self,
         _cursor: Option<Arc<str>>,
@@ -491,6 +503,14 @@ pub trait ChatProvider: Send + Sync + 'static {
     ) -> BoxFuture<'_, Result<Vec<crate::user_groups::UserGroup>, ProviderError>> {
         unsupported()
     }
+    /// Reads the list document `file`: its columns and at most `MAX_LIST_ROWS` rows.
+    /// Needs `Capabilities::lists`.
+    fn list(
+        &self,
+        _file: &FileId,
+    ) -> BoxFuture<'_, Result<crate::list_doc::ListDoc, ProviderError>> {
+        unsupported()
+    }
     /// The members of user group `id` (`Capabilities::user_groups`).
     fn user_group_members(&self, _id: &str) -> BoxFuture<'_, Result<Vec<UserId>, ProviderError>> {
         unsupported()
@@ -508,6 +528,18 @@ pub trait ChatProvider: Send + Sync + 'static {
     /// answer is only success or failure: the host marks the file deleted
     /// itself (`Capabilities::delete_files`).
     fn delete_file(&self, _file: &FileId) -> BoxFuture<'_, Result<(), ProviderError>> {
+        unsupported()
+    }
+    /// Forwards message `m` to conversation `to` with an optional `note`
+    /// (already trimmed, maybe empty). `note` is wire markup, encoded by the
+    /// caller like the text of `send_me`. No row is answered: it arrives as a
+    /// live event (`Capabilities::forward`).
+    fn forward(
+        &self,
+        _m: &MessageId,
+        _to: &ConversationId,
+        _note: &str,
+    ) -> BoxFuture<'_, Result<(), ProviderError>> {
         unsupported()
     }
     // ---- Channel admin (`Capabilities::channel_admin`).

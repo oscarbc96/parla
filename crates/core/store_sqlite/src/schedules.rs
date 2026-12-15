@@ -119,6 +119,7 @@ pub(crate) fn load_schedules(c: &Connection) -> Result<Vec<LocalSchedule>, Store
                     mime: Arc::from(u.mime),
                     size: u.size,
                     filetype: u.filetype.map(Arc::from),
+                    clip: None,
                 })
                 .collect(),
             post_at: r.get(5).map_err(db)?,

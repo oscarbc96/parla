@@ -42,6 +42,7 @@ pub mod external_editor;
 pub mod files;
 pub mod files_tab;
 pub mod format_toolbar;
+pub mod forward_dialog;
 pub mod gif_picker;
 pub mod group_panel;
 pub mod header;
@@ -51,6 +52,7 @@ pub mod inline_editor;
 pub mod keycap;
 pub(crate) mod keys;
 pub mod links;
+pub mod list_view;
 pub mod live_call_bar;
 pub mod live_format;
 pub mod live_settings;
@@ -122,10 +124,10 @@ pub mod vtt;
 pub mod workspace_picker;
 
 pub use aggregate_views::{
-    ActivityTab, AggregateEntry, AggregateEvent, AggregateKind, AggregateSource, AggregateTarget,
-    AggregateView, AllMentions, AllScheduled, AllUnreads, LaterGroup, LaterItem, LaterRow,
-    MentionItem, MentionLine, PAGE, PREVIEW_FOLD, ScheduledItem, UnreadItem, WorkspaceTag,
-    later_aside_fits, later_groups, mention_spans,
+    ActivityCard, ActivityRow, ActivityTab, AggregateEntry, AggregateEvent, AggregateKind,
+    AggregateSource, AggregateTarget, AggregateView, AllMentions, AllScheduled, AllUnreads,
+    LaterGroup, LaterItem, LaterRow, MentionItem, MentionLine, PAGE, PREVIEW_FOLD, ScheduledItem,
+    UnreadItem, WorkspaceTag, activity_card, later_aside_fits, later_groups, mention_spans,
 };
 pub use audit_log::{AuditError, AuditLogView, AuditNames, ClearAuditLog};
 pub use badge::{workspace_badge, workspace_badge_sized};
@@ -134,7 +136,7 @@ pub use call_bar::{
     CallAvatar, CallBar, CallBarEvent, CallBarLayout, CallBarModel, CallBarPhase, CallPerson,
     CallShortcut, CallShortcutKind, DeviceMenu, DeviceMenuView, DeviceRow, GuestLinkControl,
     GuestLinkNote, MediaState, MuteControl, VideoButton, VideoButtons, VideoControl, VideoControls,
-    VideoSide, call_bar_layout, call_title, call_title_strip, elapsed_label,
+    VideoSide, call_bar_layout, call_reaction_glyph, call_title, call_title_strip, elapsed_label,
 };
 pub use call_card::{CallAction, CallNode};
 pub use call_mini::{
@@ -176,7 +178,10 @@ pub use emoji_picker::{
     PickerDismissed, PickerTab, SelectLeft, SelectRight, fuzzy_score,
 };
 pub use files::{FileNotice, StagedFile, StagedSnippet, StagedState};
-pub use files_tab::{FileOpen, FilesDone, FilesLoad, FilesSource, FilesTab};
+pub use files_tab::{FileOpen, FilesDone, FilesLoad, FilesSource, FilesTab, FilesTabEvent};
+pub use forward_dialog::{
+    FORWARD_ROWS_MAX, ForwardDialog, ForwardEvent, ForwardQuote, forward_quote,
+};
 pub use group_panel::{
     GroupBody, GroupMemberRow, GroupModel, GroupPanel, GroupPanelEvent, GroupSource, group_model,
 };
@@ -186,6 +191,7 @@ pub use header::{
 };
 pub use icon::{Icon, IconName};
 pub use links::{LinkAction, open_link};
+pub use list_view::{ListDone, ListError, ListLoad, ListSource, ListView};
 pub use live_call_bar::{BarView, LiveCallAction, LiveCallBar, LiveCallSource, live_call_action};
 pub use message_actions::{MessageAction, actions_for};
 pub use message_row::{

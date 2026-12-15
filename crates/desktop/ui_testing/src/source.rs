@@ -126,6 +126,7 @@ pub struct ScenarioSession {
     uploads: Vec<(u64, SharedString, UploadState)>,
     scheduled: Option<crate::scenario::Scheduled>,
     reminders: Option<crate::scenario::Reminders>,
+    list: Option<domain::ListDoc>,
     saved_drafts: Option<crate::scenario::Drafts>,
     collapsed: std::collections::BTreeSet<components::SidebarSection>,
     sidebar_settings: SidebarSettings,
@@ -326,6 +327,7 @@ impl ScenarioSession {
             .map(|h| (h.conversation.clone(), h.clone()))
             .collect();
         state.starred = s.starred.iter().cloned().collect();
+        state.previews_collapsed = s.previews_collapsed.iter().cloned().collect();
         if let Some(n) = &s.notify {
             state.local_notify_prefs = n.levels.iter().cloned().collect();
             state.local_notify_extras = n.extras.iter().cloned().collect();
@@ -373,6 +375,7 @@ impl ScenarioSession {
                 .collect(),
             scheduled: s.scheduled.clone(),
             reminders: s.reminders.clone(),
+            list: s.list.clone(),
             saved_drafts: s.saved_drafts.clone(),
             collapsed: s.collapsed.iter().copied().collect(),
             sidebar_settings: SidebarSettings {
@@ -781,6 +784,9 @@ impl TimelineSource for ScenarioSession {
     fn window(&self, c: &ConversationId) -> Option<&MessageWindow> {
         self.state.windows.get(c)
     }
+    fn previews_collapsed(&self, c: &ConversationId, _cx: &App) -> bool {
+        self.state.previews_collapsed.contains(c)
+    }
     fn thread_open(&self, root: &MessageId) -> bool {
         self.state.threads.contains_key(root)
     }
@@ -1047,6 +1053,12 @@ impl components::AggregateSource for AggregateFixture {
     fn later(&self, _: &App) -> Vec<components::LaterItem> {
         self.data.later.clone()
     }
+    fn has_activity(&self, _: &App) -> bool {
+        !self.data.activity.is_empty()
+    }
+    fn activity(&self, _: &App) -> Vec<components::ActivityRow> {
+        self.data.activity.clone()
+    }
     fn mark_all_read(&mut self, _: &mut App) {}
     fn mark_read(
         &mut self,
@@ -1122,6 +1134,14 @@ fn staged_size(name: &str) -> u64 {
         Some("json") => 8_192,
         Some("png") => 48_000,
         _ => 12_345,
+    }
+}
+
+/// A list file reads the scenario's list, answering on the next effect cycle.
+impl components::ListSource for ScenarioSession {
+    fn load_list(&mut self, _id: domain::FileId, done: components::ListDone, cx: &mut App) {
+        let r = self.list.clone().ok_or(components::ListError::Failed);
+        cx.defer(move |cx| done(r, cx));
     }
 }
 

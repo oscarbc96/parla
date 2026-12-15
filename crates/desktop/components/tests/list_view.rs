@@ -1,0 +1,225 @@
+//! The list view: it reads a list, shows its rows, sorts on a heading click
+//! (ascending, descending, none), filters on the text box, and says so when
+//! the list is too large or the read failed (Retry reads again).
+
+use std::cell::RefCell;
+use std::collections::VecDeque;
+use std::rc::Rc;
+
+use components::TimelineSource;
+use components::list_view::{ListDone, ListError, ListLoad, ListSource, ListView};
+use domain::test_support::{member, sample_list, uid};
+use domain::{
+    Capabilities, ConversationId, FileId, Member, MessageWindow, SortDir, UserId, WorkspaceState,
+};
+use gpui::{App, AppContext as _, Entity, Modifiers, TestAppContext, VisualTestContext};
+use settings::WorkspaceKey;
+
+struct Src {
+    state: WorkspaceState,
+    /// The answers to give, one per read; the last one repeats.
+    answers: VecDeque<Result<domain::ListDoc, ListError>>,
+    reads: Rc<RefCell<usize>>,
+}
+
+impl TimelineSource for Src {
+    fn window(&self, c: &ConversationId) -> Option<&MessageWindow> {
+        self.state.windows.get(c)
+    }
+    fn member(&self, u: &UserId) -> Option<&Member> {
+        self.state.members.get(u)
+    }
+    fn self_user(&self) -> Option<&UserId> {
+        self.state.self_user.as_ref()
+    }
+    fn capabilities(&self) -> &Capabilities {
+        static CAPS: std::sync::OnceLock<Capabilities> = std::sync::OnceLock::new();
+        CAPS.get_or_init(Capabilities::default)
+    }
+    fn load_older(&mut self, _: ConversationId, _: &mut App) {}
+    fn edit(&mut self, _: domain::MessageId, _: String, _: &mut App) {}
+    fn delete(&mut self, _: domain::MessageId, _: &mut App) {}
+    fn react(&mut self, _: domain::MessageId, _: domain::EmojiRef, _: bool, _: &mut App) {}
+    fn custom_emoji(&self) -> Vec<domain::CustomEmoji> {
+        Vec::new()
+    }
+}
+
+impl ListSource for Src {
+    fn load_list(&mut self, _: FileId, done: ListDone, cx: &mut App) {
+        *self.reads.borrow_mut() += 1;
+        let a = if self.answers.len() > 1 {
+            self.answers.pop_front().unwrap()
+        } else {
+            self.answers.front().cloned().unwrap()
+        };
+        done(a, cx);
+    }
+}
+
+fn open(
+    cx: &mut TestAppContext,
+    answers: Vec<Result<domain::ListDoc, ListError>>,
+) -> (
+    Entity<ListView<Src>>,
+    Rc<RefCell<usize>>,
+    &mut VisualTestContext,
+) {
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+    });
+    let mut state = WorkspaceState::new(WorkspaceKey::new("fake", "w1"), 1000);
+    state.members.insert(uid("U1"), member("U1", "Ann"));
+    state.members.insert(uid("U2"), member("U2", "Bob"));
+    let reads = Rc::new(RefCell::new(0));
+    let r = reads.clone();
+    let src = cx.new(move |_| Src {
+        state,
+        answers: answers.into(),
+        reads: r,
+    });
+    let (view, vcx) =
+        cx.add_window_view(move |_w, cx| ListView::new(src, FileId("F1".into()), None, cx));
+    redraw(vcx);
+    (view, reads, vcx)
+}
+
+fn redraw(vcx: &mut VisualTestContext) {
+    vcx.run_until_parked();
+    vcx.update(|w, _| w.refresh());
+    vcx.run_until_parked();
+}
+
+fn click(vcx: &mut VisualTestContext, selector: &'static str) {
+    let b = vcx
+        .debug_bounds(selector)
+        .unwrap_or_else(|| panic!("{selector} is drawn"));
+    vcx.simulate_click(b.center(), Modifiers::none());
+    redraw(vcx);
+}
+
+#[gpui::test]
+fn it_shows_the_rows_of_the_list(cx: &mut TestAppContext) {
+    let (view, _, vcx) = open(cx, vec![Ok(sample_list("F1"))]);
+    assert_eq!(view.read_with(vcx, |v, _| v.load()), ListLoad::Ready);
+    assert_eq!(
+        view.read_with(vcx, |v, _| v.shown_rows().to_vec()),
+        [0, 1, 2, 3, 4, 5]
+    );
+    assert!(vcx.debug_bounds("list-view").is_some());
+    assert!(vcx.debug_bounds("list-title").is_some());
+    assert!(vcx.debug_bounds("list-count").is_some());
+    assert!(vcx.debug_bounds("list-open-browser").is_some());
+    assert!(vcx.debug_bounds("list-col-0").is_some());
+    assert!(vcx.debug_bounds("list-check-on").is_some());
+    assert!(vcx.debug_bounds("list-check-off").is_some());
+    assert!(vcx.debug_bounds("list-truncated").is_none());
+    assert_eq!(
+        view.read_with(vcx, |v, _| v.title().map(|t| t.to_string())),
+        Some("Launch tasks".to_string())
+    );
+}
+
+#[gpui::test]
+fn a_heading_click_sorts_then_reverses_then_restores(cx: &mut TestAppContext) {
+    let (view, _, vcx) = open(cx, vec![Ok(sample_list("F1"))]);
+    click(vcx, "list-col-0");
+    assert_eq!(
+        view.read_with(vcx, |v, _| v.sort()),
+        Some((0, SortDir::Asc))
+    );
+    // Case-insensitive, the empty cell last.
+    assert_eq!(
+        view.read_with(vcx, |v, _| v.shown_rows().to_vec()),
+        [2, 3, 4, 1, 0, 5]
+    );
+    click(vcx, "list-col-0");
+    assert_eq!(
+        view.read_with(vcx, |v, _| v.sort()),
+        Some((0, SortDir::Desc))
+    );
+    assert_eq!(
+        view.read_with(vcx, |v, _| v.shown_rows().to_vec()),
+        [0, 1, 4, 3, 2, 5]
+    );
+    click(vcx, "list-col-0");
+    assert_eq!(view.read_with(vcx, |v, _| v.sort()), None);
+    assert_eq!(
+        view.read_with(vcx, |v, _| v.shown_rows().to_vec()),
+        [0, 1, 2, 3, 4, 5]
+    );
+}
+
+#[gpui::test]
+fn a_heading_takes_enter_from_the_keyboard(cx: &mut TestAppContext) {
+    let (view, _, vcx) = open(cx, vec![Ok(sample_list("F1"))]);
+    let b = vcx.debug_bounds("list-col-2").expect("heading");
+    // A click focuses the heading and sorts; Enter then reverses it.
+    vcx.simulate_click(b.center(), Modifiers::none());
+    redraw(vcx);
+    assert_eq!(
+        view.read_with(vcx, |v, _| v.sort()),
+        Some((2, SortDir::Asc))
+    );
+    vcx.simulate_keystrokes("enter");
+    redraw(vcx);
+    assert_eq!(
+        view.read_with(vcx, |v, _| v.sort()),
+        Some((2, SortDir::Desc))
+    );
+}
+
+#[gpui::test]
+fn typing_a_filter_narrows_the_rows(cx: &mut TestAppContext) {
+    let (view, _, vcx) = open(cx, vec![Ok(sample_list("F1"))]);
+    let input = view.read_with(vcx, |v, _| v.filter_input().clone());
+    input.update(vcx, |i, cx| i.set_text("alpha", cx));
+    redraw(vcx);
+    assert_eq!(view.read_with(vcx, |v, _| v.shown_rows().to_vec()), [2]);
+    // People match by their names.
+    input.update(vcx, |i, cx| i.set_text("bob", cx));
+    redraw(vcx);
+    assert_eq!(
+        view.read_with(vcx, |v, _| v.shown_rows().to_vec()),
+        [1, 2, 4]
+    );
+    input.update(vcx, |i, cx| i.set_text("zzz", cx));
+    redraw(vcx);
+    assert!(view.read_with(vcx, |v, _| v.shown_rows().is_empty()));
+    assert!(vcx.debug_bounds("list-no-match").is_some());
+    input.update(vcx, |i, cx| i.set_text("", cx));
+    redraw(vcx);
+    assert_eq!(view.read_with(vcx, |v, _| v.shown_rows().len()), 6);
+    assert!(vcx.debug_bounds("list-no-match").is_none());
+}
+
+#[gpui::test]
+fn a_truncated_list_says_so(cx: &mut TestAppContext) {
+    let mut l = sample_list("F1");
+    l.truncated = true;
+    let (_, _, vcx) = open(cx, vec![Ok(l)]);
+    assert!(vcx.debug_bounds("list-truncated").is_some());
+}
+
+#[gpui::test]
+fn a_too_large_list_says_so_and_offers_no_retry(cx: &mut TestAppContext) {
+    let (view, reads, vcx) = open(cx, vec![Err(ListError::TooLarge)]);
+    assert_eq!(view.read_with(vcx, |v, _| v.load()), ListLoad::TooLarge);
+    assert!(vcx.debug_bounds("list-too-large").is_some());
+    assert!(vcx.debug_bounds("list-error").is_none());
+    assert!(vcx.debug_bounds("list-retry").is_none());
+    assert_eq!(*reads.borrow(), 1);
+}
+
+#[gpui::test]
+fn retry_reads_the_list_again_after_a_failure(cx: &mut TestAppContext) {
+    let (view, reads, vcx) = open(cx, vec![Err(ListError::Failed), Ok(sample_list("F1"))]);
+    assert_eq!(view.read_with(vcx, |v, _| v.load()), ListLoad::Failed);
+    assert!(vcx.debug_bounds("list-error").is_some());
+    click(vcx, "list-retry");
+    assert_eq!(*reads.borrow(), 2);
+    assert_eq!(view.read_with(vcx, |v, _| v.load()), ListLoad::Ready);
+    assert!(vcx.debug_bounds("list-error").is_none());
+    assert_eq!(view.read_with(vcx, |v, _| v.shown_rows().len()), 6);
+}

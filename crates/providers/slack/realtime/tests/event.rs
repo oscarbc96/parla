@@ -28,7 +28,6 @@ fn parses_every_fixture() {
     assert!(names.len() > 20);
     // Explicitly ignorable in M1: they must land in Unknown, never panic or error.
     let ignorable = [
-        "activity",
         "badge_counts_updated",
         "pref_change",
         "subscription_update",
@@ -44,6 +43,44 @@ fn parses_every_fixture() {
         if let SlackEvent::Unknown { kind, .. } = &ev {
             assert!(ignorable.contains(&stem), "{n} fell into Unknown({kind})");
         }
+    }
+}
+
+#[test]
+fn activity_updated_carries_the_feed_item() {
+    match parse_frame(&frame("ws-activity.json")).unwrap() {
+        SlackEvent::ActivityUpdated { entry } => {
+            assert_eq!(entry.key, "channel-C0000001");
+            assert_eq!(entry.kind, "channel");
+            assert_eq!(entry.feed_ts, "1794525688.920499");
+            assert!(entry.unread);
+            let c = entry.channel.as_ref().unwrap();
+            assert_eq!((c.channel.as_str(), c.unread), ("C0000001", 1));
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn activity_deleted_carries_the_key() {
+    let f = r#"{"type":"activity","subtype":"activity_deleted","key":"k","entry":{"key":"k","feed_ts":"1.0"}}"#;
+    match parse_frame(f).unwrap() {
+        SlackEvent::ActivityDeleted { key } => assert_eq!(key, "k"),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn activity_deleted_without_a_key_and_other_subtypes_stay_unknown() {
+    for f in [
+        r#"{"type":"activity","subtype":"activity_deleted","entry":{"key":"k","feed_ts":"1.0"}}"#,
+        r#"{"type":"activity","subtype":"activity_deleted","key":""}"#,
+        r#"{"type":"activity","subtype":"activity_other","key":"k"}"#,
+    ] {
+        assert!(matches!(
+            parse_frame(f).unwrap(),
+            SlackEvent::Unknown { .. }
+        ));
     }
 }
 

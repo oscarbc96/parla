@@ -1,0 +1,403 @@
+{
+  "method": "POST",
+  "request": {
+    "body": {
+      "form": [
+        [
+          "token",
+          "REDACTED"
+        ],
+        [
+          "list_id",
+          "F0000005"
+        ],
+        [
+          "include_subtasks",
+          "true"
+        ],
+        [
+          "archived",
+          "false"
+        ],
+        [
+          "include_suggested",
+          "false"
+        ],
+        [
+          "exclude_deprecated_values",
+          "true"
+        ],
+        [
+          "include_is_subscribed",
+          "true"
+        ],
+        [
+          "_x_reason",
+          "get-list-records"
+        ],
+        [
+          "_x_mode",
+          "online"
+        ],
+        [
+          "_x_app_name",
+          "client"
+        ],
+        [
+          "_x_sonic",
+          "true"
+        ]
+      ]
+    },
+    "headers": [],
+    "query": [
+      [
+        "slack_route",
+        "T0000001"
+      ],
+      [
+        "fp",
+        "66"
+      ]
+    ]
+  },
+  "response": {
+    "body": {
+      "json": {
+        "limits": {
+          "archived_row_count": 0,
+          "column_count": 19,
+          "column_count_limit": 50,
+          "max_attachments_per_cell": 10,
+          "over_column_maximum": false,
+          "over_row_maximum": false,
+          "over_view_maximum": false,
+          "row_count": 3,
+          "row_count_limit": 5000,
+          "view_count": 2,
+          "view_count_limit": 200
+        },
+        "ok": true,
+        "records": [
+          {
+            "created_by": "U0000001",
+            "date_created": 1797302658,
+            "fields": [
+              {
+                "column_id": "Col0CSEV5AH5H",
+                "key": "name",
+                "rich_text": [
+                  {
+                    "block_id": "NxM2T",
+                    "elements": [
+                      {
+                        "elements": [
+                          {
+                            "text": "lorem ipsum",
+                            "type": "text"
+                          }
+                        ],
+                        "type": "rich_text_section"
+                      }
+                    ],
+                    "type": "rich_text"
+                  }
+                ],
+                "text": "lorem ipsum",
+                "value": null
+              },
+              {
+                "checkbox": false,
+                "column_id": "Col0CSFT2PE93",
+                "key": "chk",
+                "value": null
+              },
+              {
+                "column_id": "Col0CSK7CB1CN",
+                "key": "num",
+                "number": [
+                  7
+                ],
+                "value": null
+              },
+              {
+                "column_id": "Col0CSP3139ND",
+                "key": "status",
+                "select": [
+                  "done"
+                ],
+                "value": null
+              },
+              {
+                "column_id": "Col0CSQSXF2HJ",
+                "key": "rate",
+                "rating": [
+                  2
+                ],
+                "value": null
+              },
+              {
+                "column_id": "Col0CSM0ZUYN6",
+                "key": "cdate",
+                "timestamp": [
+                  1797302658
+                ],
+                "value": null
+              },
+              {
+                "column_id": "Col0CSK7CE8T0",
+                "key": "edate",
+                "timestamp": [
+                  1797302658
+                ],
+                "value": null
+              },
+              {
+                "column_id": "Col0CSFT2R8N9",
+                "key": "cby",
+                "user": [
+                  "U0000001"
+                ],
+                "value": null
+              }
+            ],
+            "id": "Rec0CSM132VPC",
+            "is_subscribed": false,
+            "list_id": "F0000005",
+            "position": "1797302658.78242",
+            "updated_by": "U0000001",
+            "updated_timestamp": "1797302658",
+            "view_positions": {
+              "View0CSM101ELA": "1797302658.78242"
+            }
+          },
+          {
+            "created_by": "U0000001",
+            "date_created": 1797302654,
+            "fields": [
+              {
+                "column_id": "Col0CS5QGBX1D",
+                "key": "who",
+                "user": [
+                  "U0000001"
+                ],
+                "value": null
+              },
+              {
+                "column_id": "Col0CS5QGH1QX",
+                "key": "tel",
+                "phone": [
+                  "Contact 1"
+                ],
+                "value": null
+              },
+              {
+                "column_id": "Col0CSEV5AH5H",
+                "key": "name",
+                "rich_text": [
+                  {
+                    "block_id": "8C+7T",
+                    "elements": [
+                      {
+                        "elements": [
+                          {
+                            "text": "lorem ipsum",
+                            "type": "text"
+                          }
+                        ],
+                        "type": "rich_text_section"
+                      }
+                    ],
+                    "type": "rich_text"
+                  }
+                ],
+                "text": "lorem ipsum",
+                "value": null
+              },
+              {
+                "column_id": "Col0CSEV5FA6P",
+                "email": [
+                  "a@example.com"
+                ],
+                "key": "mail",
+                "value": null
+              },
+              {
+                "checkbox": true,
+                "column_id": "Col0CSFT2PE93",
+                "key": "chk",
+                "value": null
+              },
+              {
+                "column_id": "Col0CSK7CB1CN",
+                "key": "num",
+                "number": [
+                  42.5
+                ],
+                "value": null
+              },
+              {
+                "column_id": "Col0CSM0ZRPEW",
+                "key": "tags",
+                "select": [
+                  "a",
+                  "b"
+                ],
+                "value": null
+              },
+              {
+                "column_id": "Col0CSP3139ND",
+                "key": "status",
+                "select": [
+                  "todo"
+                ],
+                "value": null
+              },
+              {
+                "channel": [
+                  "C0000001"
+                ],
+                "column_id": "Col0CSP317TNV",
+                "key": "chan",
+                "value": null
+              },
+              {
+                "column_id": "Col0CSQSXAA4U",
+                "date": [
+                  "2026-12-20"
+                ],
+                "key": "due",
+                "timestamp": [
+                  -1
+                ],
+                "value": null
+              },
+              {
+                "column_id": "Col0CSQSXF2HJ",
+                "key": "rate",
+                "rating": [
+                  4
+                ],
+                "value": null
+              },
+              {
+                "column_id": "Col0CTFHAMYM6",
+                "key": "url",
+                "link": [
+                  {
+                    "attachment": {},
+                    "displayAsUrl": false,
+                    "originalUrl": "https://example.com/a"
+                  }
+                ],
+                "value": null
+              },
+              {
+                "column_id": "Col0CSM0ZUYN6",
+                "key": "cdate",
+                "timestamp": [
+                  1797302654
+                ],
+                "value": null
+              },
+              {
+                "column_id": "Col0CSK7CE8T0",
+                "key": "edate",
+                "timestamp": [
+                  1797302654
+                ],
+                "value": null
+              },
+              {
+                "column_id": "Col0CSFT2R8N9",
+                "key": "cby",
+                "user": [
+                  "U0000001"
+                ],
+                "value": null
+              }
+            ],
+            "id": "Rec0CSFT5Q1M3",
+            "is_subscribed": false,
+            "list_id": "F0000005",
+            "position": "1797302654.24415",
+            "updated_by": "U0000001",
+            "updated_timestamp": "1797302654",
+            "view_positions": {
+              "View0CSM101ELA": "1797302654.24415"
+            }
+          },
+          {
+            "created_by": "U0000001",
+            "date_created": 1797302649,
+            "fields": [
+              {
+                "column_id": "Col0CSEV5AH5H",
+                "key": "name",
+                "rich_text": [
+                  {
+                    "block_id": "68Wih",
+                    "elements": [
+                      {
+                        "elements": [
+                          {
+                            "text": "lorem ipsum",
+                            "type": "text"
+                          }
+                        ],
+                        "type": "rich_text_section"
+                      }
+                    ],
+                    "type": "rich_text"
+                  }
+                ],
+                "text": "lorem ipsum",
+                "value": null
+              },
+              {
+                "column_id": "Col0CSM0ZUYN6",
+                "key": "cdate",
+                "timestamp": [
+                  1797302649
+                ],
+                "value": null
+              },
+              {
+                "column_id": "Col0CSK7CE8T0",
+                "key": "edate",
+                "timestamp": [
+                  1797302649
+                ],
+                "value": null
+              },
+              {
+                "column_id": "Col0CSFT2R8N9",
+                "key": "cby",
+                "user": [
+                  "U0000001"
+                ],
+                "value": null
+              }
+            ],
+            "id": "Rec0CTFHCR988",
+            "is_subscribed": false,
+            "list_id": "F0000005",
+            "position": "1797302649.64383",
+            "updated_by": "U0000001",
+            "updated_timestamp": "1797302649",
+            "view_positions": {
+              "View0CSM101ELA": "1797302649.64383"
+            }
+          }
+        ],
+        "response_metadata": {
+          "next_cursor": ""
+        }
+      }
+    },
+    "headers": [],
+    "mime": "application/json",
+    "status": 200
+  },
+  "url": "https://app.slack.com/api/lists.records.list?slack_route=T0000001&fp=66"
+}

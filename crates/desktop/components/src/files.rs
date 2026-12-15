@@ -47,6 +47,11 @@ pub enum Card {
         /// The provider supplies a caption file.
         captions: bool,
     },
+    /// A list: a table tile, its title and "List"; a click opens it
+    /// read-only (there is nothing to download).
+    List {
+        name: String,
+    },
     /// A canvas: a document tile, its title and "Canvas"; a click opens it
     /// read-only (there is nothing to download).
     Canvas {
@@ -57,6 +62,14 @@ pub enum Card {
         name: String,
         size: u64,
     },
+}
+
+/// The click-to-show card a collapsed conversation draws for a clip.
+pub fn collapsed_clip(f: &FileRef) -> Card {
+    Card::ImagePlaceholder {
+        name: display_name(f),
+        size: f.size,
+    }
 }
 
 fn display_name(f: &FileRef) -> String {
@@ -124,6 +137,7 @@ pub fn card_with(f: &FileRef, inline: InlineImages, revealed: bool, expanded: bo
             (Some(_), InlineImages::OnClick) => Card::ImagePlaceholder { name, size },
             _ => Card::Plain { name, size },
         },
+        FileKind::List => Card::List { name },
         FileKind::Canvas => Card::Canvas { name },
         FileKind::Pdf => Card::Pdf {
             thumb: thumb(),
@@ -527,51 +541,63 @@ pub fn render_card(
         Card::Clip { .. } => {
             crate::clip::render_clip(c, &crate::clip::ClipState::Poster, theme, l, id)
         }
-        Card::Canvas { name } => shell.child(
-            div()
-                .debug_selector(|| "file-canvas".into())
-                .flex()
-                .items_center()
-                .gap(themes::metrics::SPACE_5)
-                .w(themes::metrics::LAYOUT_MEDIA_WIDTH)
-                .child(
-                    div()
-                        .flex()
-                        .flex_none()
-                        .items_center()
-                        .justify_center()
-                        .w(themes::metrics::LAYOUT_MSG_AVATAR)
-                        .h(themes::metrics::SPACE_10)
-                        .rounded(themes::metrics::RADIUS_SM)
-                        .bg(tokens.signal_soft)
-                        .child(
-                            crate::icon::Icon::new(crate::icon::IconName::File)
-                                .size(themes::metrics::ICON_SIZE_MD)
-                                .color(tokens.signal_text),
-                        ),
+        Card::List { name } | Card::Canvas { name } => {
+            // A list and a canvas share the document card; only these differ.
+            let (doc_selector, doc_icon, doc_label) = if matches!(c, Card::List { .. }) {
+                ("file-list", crate::icon::IconName::Grid, t!(l, "file-list"))
+            } else {
+                (
+                    "file-canvas",
+                    crate::icon::IconName::File,
+                    t!(l, "file-canvas"),
                 )
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .flex_1()
-                        .min_w_0()
-                        .child(
-                            div()
-                                .truncate()
-                                .text_size(themes::metrics::FONT_SIZE_SM)
-                                .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
-                                .child(name.to_string()),
-                        )
-                        .child(
-                            div()
-                                .truncate()
-                                .text_size(themes::metrics::FONT_SIZE_XS)
-                                .text_color(tokens.text_subtle)
-                                .child(t!(l, "file-canvas").into_owned()),
-                        ),
-                ),
-        ),
+            };
+            shell.child(
+                div()
+                    .debug_selector(move || doc_selector.into())
+                    .flex()
+                    .items_center()
+                    .gap(themes::metrics::SPACE_5)
+                    .w(themes::metrics::LAYOUT_MEDIA_WIDTH)
+                    .child(
+                        div()
+                            .flex()
+                            .flex_none()
+                            .items_center()
+                            .justify_center()
+                            .w(themes::metrics::LAYOUT_MSG_AVATAR)
+                            .h(themes::metrics::SPACE_10)
+                            .rounded(themes::metrics::RADIUS_SM)
+                            .bg(tokens.signal_soft)
+                            .child(
+                                crate::icon::Icon::new(doc_icon)
+                                    .size(themes::metrics::ICON_SIZE_MD)
+                                    .color(tokens.signal_text),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .flex_1()
+                            .min_w_0()
+                            .child(
+                                div()
+                                    .truncate()
+                                    .text_size(themes::metrics::FONT_SIZE_SM)
+                                    .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                                    .child(name.to_string()),
+                            )
+                            .child(
+                                div()
+                                    .truncate()
+                                    .text_size(themes::metrics::FONT_SIZE_XS)
+                                    .text_color(tokens.text_subtle)
+                                    .child(doc_label.into_owned()),
+                            ),
+                    ),
+            )
+        }
         Card::Plain { name, size } => shell.child(download_row(name, *size)),
     }
 }

@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.0.14](https://github.com/oscarbc96/parla/compare/desktop-v0.0.13...desktop-v0.0.14) (2026-12-15)
+
+
+### Features
+
+* **canvases:** open canvases read-only in a Canvas tab and viewer ([#690](https://github.com/oscarbc96/parla/issues/690)) ([50fdc7f](https://github.com/oscarbc96/parla/commit/50fdc7fd8ccb2cfccfa065a65c8db290a8c85a7e))
+* **timeline:** jump to a date from a day divider ([#660](https://github.com/oscarbc96/parla/issues/660)) ([44d596b](https://github.com/oscarbc96/parla/commit/44d596bf56312e737981644512fbbd4d348c1396))
+
 ## [0.0.13](https://github.com/oscarbc96/parla/compare/desktop-v0.0.12...desktop-v0.0.13) (2026-12-15)
 
 

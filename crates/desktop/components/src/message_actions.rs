@@ -19,6 +19,8 @@ pub enum MessageAction {
     Pin,
     Unpin,
     CopyLink,
+    /// Send the message to another conversation.
+    Forward,
     MarkUnread,
     /// Open the conversation in a window of its own, at this message.
     OpenInNewWindow,
@@ -65,6 +67,7 @@ impl MessageAction {
             MessageAction::Pin => t!(l, "message-action-pin"),
             MessageAction::Unpin => t!(l, "message-action-unpin"),
             MessageAction::CopyLink => t!(l, "message-action-copy-link"),
+            MessageAction::Forward => t!(l, "message-action-forward"),
             MessageAction::MarkUnread => t!(l, "message-action-mark-unread"),
             MessageAction::OpenInNewWindow => t!(l, "message-action-open-window"),
             MessageAction::PreviewLinks => t!(l, "message-action-preview-links"),
@@ -88,6 +91,7 @@ impl MessageAction {
             MessageAction::RemindMe => IconName::Bell,
             MessageAction::Pin | MessageAction::Unpin => IconName::Pin,
             MessageAction::CopyLink => IconName::Link,
+            MessageAction::Forward => IconName::Forward,
             MessageAction::MarkUnread => IconName::Inbox,
             MessageAction::OpenInNewWindow => IconName::External,
             MessageAction::PreviewLinks => IconName::Eye,
@@ -109,6 +113,7 @@ impl MessageAction {
             | MessageAction::RemoveSaved
             | MessageAction::RemindMe => 0,
             MessageAction::CopyLink
+            | MessageAction::Forward
             | MessageAction::MarkUnread
             | MessageAction::Pin
             | MessageAction::Unpin
@@ -137,8 +142,9 @@ impl MessageAction {
             MessageAction::CreateIssue => 11,
             MessageAction::Edit => 12,
             MessageAction::Delete => 13,
-            MessageAction::Plugin(ix) => 14 + usize::from(ix),
-            MessageAction::DeleteFile(ix) => 14 + MAX_PLUGIN_ACTIONS + usize::from(ix),
+            MessageAction::Forward => 14,
+            MessageAction::Plugin(ix) => 15 + usize::from(ix),
+            MessageAction::DeleteFile(ix) => 15 + MAX_PLUGIN_ACTIONS + usize::from(ix),
         }
     }
 
@@ -186,6 +192,9 @@ pub fn actions_for(
     }
     if has_link {
         out.push(MessageAction::CopyLink);
+    }
+    if caps.forward {
+        out.push(MessageAction::Forward);
     }
     out.push(MessageAction::MarkUnread);
     if caps.pins {

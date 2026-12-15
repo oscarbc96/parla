@@ -29,6 +29,7 @@ switcher-file-video = Video
 switcher-file-audio = Audio
 switcher-file-pdf = PDF
 switcher-file-snippet = Snippet
+switcher-file-list = List
 switcher-file-canvas = Canvas
 switcher-file-other = File
 
@@ -176,6 +177,36 @@ aggregate-show-more-messages =
 aggregate-scheduled-title = All scheduled
 aggregate-unreads-empty = Nothing unread in any workspace.
 aggregate-mentions-empty = No mentions in any workspace.
+aggregate-tab-all = All
+aggregate-activity-empty = Nothing new. Reactions, mentions and invitations show up here.
+aggregate-activity-reaction = Reacted { $emoji } to your message
+aggregate-activity-reaction-plain = Reacted to your message
+aggregate-activity-mention = Mentioned you
+aggregate-activity-invite = Added you to { $conversation }
+aggregate-activity-thread =
+    { $count ->
+        [0] New replies
+        [one] 1 new reply
+       *[other] { $count } new replies
+    }
+aggregate-activity-direct =
+    { $count ->
+        [0] New message
+        [one] 1 new message
+       *[other] { $count } new messages
+    }
+aggregate-activity-channel =
+    { $count ->
+        [0] New messages
+        [one] 1 new message
+       *[other] { $count } new messages
+    }
+aggregate-activity-app = App notification
+aggregate-activity-reminder = Reminder
+aggregate-activity-other = Activity
+aggregate-activity-place = { $conversation } · { $date } { $time }
+aggregate-activity-label = { $heading }. { $summary }. { $place }. { $workspace }
+aggregate-activity-label-unread = Unread. { $heading }. { $summary }. { $place }. { $workspace }
 aggregate-open-to-load = open to load
 aggregate-mark-all-read = Mark all read
 aggregate-mark-read = Mark read

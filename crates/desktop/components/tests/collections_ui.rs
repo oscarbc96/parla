@@ -1303,3 +1303,81 @@ fn later_offers_more_under_an_empty_filtered_page(cx: &mut TestAppContext) {
     assert_last(&s, vcx, Input::MoreSaved);
     drop(v);
 }
+
+#[test]
+fn forward_is_offered_only_with_the_capability_and_for_delivered_messages() {
+    let theirs = m("1000.000001", "u2", "x");
+    let on = Capabilities {
+        forward: true,
+        ..Default::default()
+    };
+    assert!(actions_for(&theirs, &on, false, false).contains(&MessageAction::Forward));
+    assert!(
+        !actions_for(&theirs, &Capabilities::default(), false, true)
+            .contains(&MessageAction::Forward)
+    );
+    let mut sending = theirs.clone();
+    sending.state = DeliveryState::Pending;
+    assert!(actions_for(&sending, &on, false, true).is_empty());
+    let mut failed = theirs;
+    failed.state = DeliveryState::Failed("x".into());
+    assert!(actions_for(&failed, &on, false, true).is_empty());
+    // Group 1, with the link actions.
+    assert_eq!(MessageAction::Forward.group(), 1);
+}
+
+#[gpui::test]
+fn forward_action_asks_the_host_to_open_the_dialog(cx: &mut TestAppContext) {
+    let (_s, t, vcx) = timeline(
+        cx,
+        Capabilities {
+            forward: true,
+            ..Default::default()
+        },
+        None,
+        vec![m("1000.000001", "u2", "hello")],
+    );
+    let events = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let ev = events.clone();
+    vcx.update(|_, cx| {
+        cx.subscribe(&t, move |_, e: &components::TimelineEvent, _| {
+            ev.borrow_mut().push(e.clone())
+        })
+        .detach()
+    });
+    vcx.update(|w, cx| {
+        t.update(cx, |t, cx| {
+            t.run_action(MessageAction::Forward, mid("1000.000001"), w, cx)
+        })
+    });
+    assert_eq!(
+        events.borrow().clone(),
+        vec![components::TimelineEvent::ForwardRequested {
+            id: mid("1000.000001")
+        }]
+    );
+}
+
+#[gpui::test]
+fn forward_action_is_ignored_without_the_capability(cx: &mut TestAppContext) {
+    let (_s, t, vcx) = timeline(
+        cx,
+        Capabilities::default(),
+        None,
+        vec![m("1000.000001", "u2", "hello")],
+    );
+    let events = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let ev = events.clone();
+    vcx.update(|_, cx| {
+        cx.subscribe(&t, move |_, e: &components::TimelineEvent, _| {
+            ev.borrow_mut().push(e.clone())
+        })
+        .detach()
+    });
+    vcx.update(|w, cx| {
+        t.update(cx, |t, cx| {
+            t.run_action(MessageAction::Forward, mid("1000.000001"), w, cx)
+        })
+    });
+    assert!(events.borrow().is_empty());
+}

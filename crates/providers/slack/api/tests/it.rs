@@ -3,17 +3,21 @@
 //! here as `mod <name>;` or its tests do not run (the exception: a file with
 //! its own `[[test]]` entry in Cargo.toml).
 
+mod activity;
 mod boot;
 mod canvas;
 mod channel_admin;
 mod client;
+mod clips;
 mod collections;
 mod drafts;
 mod files;
 mod files_delete;
+mod forward;
 mod huddles;
 mod later;
 mod limit;
+mod lists;
 mod me_command;
 mod megaphone;
 mod no_resend;

@@ -68,6 +68,9 @@ pub async fn call(p: &dyn ChatProvider, c: ProviderCall) -> Result<CallOutput, P
         ProviderCall::SetSaved { id, saved } => {
             p.set_saved(&id, saved).await.map(|()| CallOutput::None)
         }
+        ProviderCall::MarkActivityRead(item) => {
+            p.mark_activity_read(&item).await.map(|()| CallOutput::None)
+        }
         ProviderCall::SetThreadFollowed {
             root,
             follow,
@@ -108,6 +111,10 @@ pub async fn call(p: &dyn ChatProvider, c: ProviderCall) -> Result<CallOutput, P
             .send_me(&conversation, &text)
             .await
             .map(|()| CallOutput::None),
+        ProviderCall::Forward { message, to, note } => p
+            .forward(&message, &to, &note)
+            .await
+            .map(|()| CallOutput::None),
         ProviderCall::Admin(a) => admin(p, a).await,
     }
 }
@@ -131,6 +138,7 @@ pub async fn load(p: &dyn ChatProvider, l: Load) -> Result<Loaded, ProviderError
             .await
             .map(|page| Loaded::Saved(filter, page)),
         Load::ThreadInbox { cursor } => p.thread_inbox(cursor).await.map(Loaded::ThreadInbox),
+        Load::Activity { cursor } => p.activity(cursor).await.map(Loaded::Activity),
         Load::Message(id) => p.message(&id).await.map(Loaded::Message),
         Load::Conversation(id) => p.conversation(&id).await.map(Loaded::Conversation),
         Load::Members(ids) => p

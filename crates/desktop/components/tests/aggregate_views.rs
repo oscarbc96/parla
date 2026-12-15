@@ -3,9 +3,9 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use components::{
-    AggregateEntry, AggregateEvent, AggregateKind, AggregateSource, AggregateTarget, AggregateView,
-    LaterItem, MentionItem, MentionLine, Preview, PreviewLine, ScheduledItem, SendLaterConfig,
-    UnreadItem, WorkspaceTag,
+    ActivityRow, AggregateEntry, AggregateEvent, AggregateKind, AggregateSource, AggregateTarget,
+    AggregateView, LaterItem, MentionItem, MentionLine, Preview, PreviewLine, ScheduledItem,
+    SendLaterConfig, UnreadItem, WorkspaceTag,
 };
 use domain::test_support::{cid, ts};
 use domain::{FixedNow, LocalScheduleState, MessageId, ScheduleId};
@@ -50,6 +50,10 @@ struct Src {
     preview_reads: std::cell::Cell<u32>,
     later: Vec<LaterItem>,
     later_loads: u32,
+    has_activity: bool,
+    activity: Vec<ActivityRow>,
+    activity_loads: u32,
+    activity_marked: Vec<(WorkspaceKey, Arc<str>)>,
 }
 
 impl AggregateSource for Src {
@@ -83,6 +87,18 @@ impl AggregateSource for Src {
     }
     fn load_later(&mut self, _: &mut App) {
         self.later_loads += 1;
+    }
+    fn has_activity(&self, _: &App) -> bool {
+        self.has_activity
+    }
+    fn activity(&self, _: &App) -> Vec<ActivityRow> {
+        self.activity.clone()
+    }
+    fn load_activity(&mut self, _: &mut App) {
+        self.activity_loads += 1;
+    }
+    fn mark_activity_read(&mut self, workspace: &WorkspaceKey, key: &Arc<str>, _: &mut App) {
+        self.activity_marked.push((workspace.clone(), key.clone()));
     }
     fn config(&self, _: &App) -> SendLaterConfig {
         SendLaterConfig {
@@ -910,4 +926,121 @@ fn clicking_the_workspace_chip_again_closes_its_menu(cx: &mut TestAppContext) {
     assert!(vcx.debug_bounds("aggregate-ws-menu").is_none(), "closed");
     click(vcx);
     assert!(vcx.debug_bounds("aggregate-ws-menu").is_some(), "reopens");
+}
+
+fn feed_row(ws: &str, key: &str, kind: domain::ActivityKind, at: i64, unread: bool) -> ActivityRow {
+    ActivityRow {
+        workspace: tag(ws, ws),
+        key: Arc::from(key),
+        kind,
+        unread,
+        at,
+        conversation: "#general".into(),
+        actor: Some("Lena".into()),
+        reaction: None,
+        text: None,
+        count: 0,
+        target: AggregateTarget::Message(MessageId {
+            conversation: cid("C1"),
+            ts: ts(&format!("{at}.000001")),
+        }),
+    }
+}
+
+fn feed_src() -> Src {
+    let mut reaction = feed_row("w1", "a", domain::ActivityKind::Reaction, NOW - 60, true);
+    reaction.reaction = Some("tada".into());
+    let mut thread = feed_row("w2", "b", domain::ActivityKind::Thread, NOW - 30, true);
+    thread.count = 3;
+    let mention = feed_row("w1", "c", domain::ActivityKind::Mention, NOW - 90, false);
+    Src {
+        has_activity: true,
+        activity: vec![reaction, thread, mention],
+        ..Default::default()
+    }
+}
+
+#[gpui::test]
+fn the_all_tab_needs_an_activity_feed(cx: &mut TestAppContext) {
+    let (_s, _v, _e, vcx) = setup(cx, AggregateKind::Unreads, Src::default());
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("aggregate-tab-4").is_none());
+    assert!(vcx.debug_bounds("aggregate-tab-0").is_some());
+}
+
+#[gpui::test]
+fn the_all_tab_comes_first_and_switches_to_activity(cx: &mut TestAppContext) {
+    let (_s, v, events, vcx) = setup(cx, AggregateKind::Unreads, feed_src());
+    vcx.run_until_parked();
+    let all = vcx.debug_bounds("aggregate-tab-4").expect("All tab");
+    let unreads = vcx.debug_bounds("aggregate-tab-0").expect("Unreads tab");
+    assert!(all.origin.x < unreads.origin.x, "All is the first tab");
+    vcx.simulate_click(all.center(), gpui::Modifiers::none());
+    assert_eq!(
+        *events.borrow(),
+        [AggregateEvent::Switch(AggregateKind::Activity)]
+    );
+    // The count is the unread rows (two of three).
+    assert_eq!(v.read_with(vcx, |v, _| v.activity_count()), Some(2));
+}
+
+#[gpui::test]
+fn the_activity_view_loads_the_feed_and_lists_newest_first(cx: &mut TestAppContext) {
+    let (s, v, _e, vcx) = setup(cx, AggregateKind::Activity, feed_src());
+    vcx.run_until_parked();
+    assert_eq!(s.read_with(vcx, |s, _| s.activity_loads), 1);
+    let rows = entries(&v, vcx);
+    let keys: Vec<&str> = rows
+        .iter()
+        .map(|e| &*e.activity.as_ref().expect("card").key)
+        .collect();
+    assert_eq!(keys, ["b", "a", "c"], "newest first across workspaces");
+    let summary = |i: usize| rows[i].activity.as_ref().unwrap().summary.to_string();
+    assert_eq!(summary(0), "3 new replies");
+    assert!(summary(1).starts_with("Reacted"), "{}", summary(1));
+    assert_eq!(summary(2), "Mentioned you");
+    assert!(vcx.debug_bounds("aggregate-row-0").is_some());
+    assert!(vcx.debug_bounds("aggregate-activity-dot-0").is_some());
+    assert!(
+        vcx.debug_bounds("aggregate-activity-dot-2").is_none(),
+        "read"
+    );
+}
+
+#[gpui::test]
+fn opening_an_unread_activity_row_marks_it_read_once(cx: &mut TestAppContext) {
+    let (s, v, events, vcx) = setup(cx, AggregateKind::Activity, feed_src());
+    vcx.run_until_parked();
+    v.update(vcx, |v, cx| v.open(1, cx));
+    assert_eq!(
+        s.read_with(vcx, |s, _| s.activity_marked.clone()),
+        [(WorkspaceKey::new("fake", "w1"), Arc::from("a"))]
+    );
+    assert!(matches!(
+        events.borrow().as_slice(),
+        [AggregateEvent::Open {
+            target: AggregateTarget::Message(_),
+            ..
+        }]
+    ));
+}
+
+#[gpui::test]
+fn opening_a_read_activity_row_does_not_mark(cx: &mut TestAppContext) {
+    let (s, v, events, vcx) = setup(cx, AggregateKind::Activity, feed_src());
+    vcx.run_until_parked();
+    v.update(vcx, |v, cx| v.open(2, cx));
+    assert!(s.read_with(vcx, |s, _| s.activity_marked.is_empty()));
+    assert_eq!(events.borrow().len(), 1);
+}
+
+#[gpui::test]
+fn the_activity_view_has_its_own_empty_text(cx: &mut TestAppContext) {
+    let src = Src {
+        has_activity: true,
+        ..Default::default()
+    };
+    let (_s, _v, _e, vcx) = setup(cx, AggregateKind::Activity, src);
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("aggregate-row-0").is_none());
 }

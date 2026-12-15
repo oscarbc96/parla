@@ -34,11 +34,25 @@ y emuladores `aarch64`, `armv7`, `x86_64` e `i686`.
 
 ## Iniciar sesión
 
-Todavía no está disponible. Tras la animación de presentación, la app muestra
-una pantalla de bienvenida y otra, "Elige dónde chateas", con los servicios que
-admite Parla; los que aún no están listos aparecen atenuados. Continuar lleva a
-una pantalla provisional: la app todavía no puede conectarse a un espacio de
-trabajo.
+Tras la animación de presentación, la app muestra una pantalla de bienvenida y
+otra, "Elige dónde chateas", con los servicios que admite Parla; los que aún no
+están listos aparecen atenuados. Continuar abre la pantalla de inicio de sesión
+del servicio elegido.
+
+La pantalla muestra el formulario del propio servicio: las formas de iniciar
+sesión como opciones cuando hay más de una, los pasos, un aviso, un enlace a una
+guía paso a paso y, cuando hace falta un fragmento de consola, un botón Copiar.
+Iniciar sesión con el navegador abre la página del servicio en una pestaña
+personalizada de Chrome. Pegar valores usa campos con el teclado adecuado a cada
+uno (los secretos se enmascaran), con una línea debajo de cada uno que indica
+cuándo parece correcto. Mientras se inicia sesión, la pantalla muestra la última
+línea de progreso y Cancelar lo detiene. Si el servicio
+no puede iniciar sesión de esa forma, la app te lleva a la que funciona y dice
+por qué; si falla, la pantalla muestra el motivo y vuelves a intentarlo con el
+botón. Las credenciales se cifran con una clave guardada en el Keystore de
+Android y se almacenan en los archivos privados de la app. Elegir qué espacios
+de trabajo añadir llega después; por ahora la pantalla lista los que ha
+encontrado.
 
 ## Qué funciona
 
@@ -54,13 +68,13 @@ trabajo.
 - La pantalla "Elige dónde chateas" lista los servicios: Slack y Parla Server
   están disponibles, con etiquetas de lo que hace cada uno, y los previstos
   (Microsoft Teams, Google Chat, Mattermost, Matrix, Discord) aparecen
-  atenuados y no se pueden elegir. Continuar con el servicio elegido lleva a
-  una pantalla provisional que dice que el inicio de sesión llegará después; la
-  flecha de volver regresa a la bienvenida.
+  atenuados y no se pueden elegir. Continuar con el servicio elegido abre
+  la pantalla de inicio de sesión; la flecha de volver regresa a la pantalla
+  anterior.
 
 ## Límites
 
-- Sin inicio de sesión, espacios de trabajo, mensajes, llamadas ni
+- Sin selector de espacios de trabajo todavía, sin mensajes, llamadas ni
   notificaciones.
 - Sin complementos; consulta [Complementos](/parla/es/docs/plugins/) para la app
   de escritorio.

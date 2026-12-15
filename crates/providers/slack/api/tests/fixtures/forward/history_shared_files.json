@@ -1,0 +1,288 @@
+{
+  "method": "POST",
+  "request": {
+    "body": {
+      "form": [
+        [
+          "token",
+          "REDACTED"
+        ],
+        [
+          "channel",
+          "C0000002"
+        ],
+        [
+          "latest",
+          "1797323396.801529"
+        ],
+        [
+          "inclusive",
+          "true"
+        ],
+        [
+          "limit",
+          "1"
+        ]
+      ]
+    },
+    "headers": [],
+    "query": []
+  },
+  "response": {
+    "body": {
+      "json": {
+        "channel_actions_count": 0,
+        "channel_actions_ts": null,
+        "has_more": true,
+        "latest": "1797323396.801529",
+        "messages": [
+          {
+            "attachments": [
+              {
+                "author_icon": "https://files.example.test/file/28",
+                "author_id": "U0000001",
+                "author_link": "https://workspace.slack.com/team/U0000001",
+                "author_name": "lorem ipsum",
+                "author_subname": "lorem ipsum",
+                "channel_id": "C0000003",
+                "channel_team": "T0000001",
+                "color": "D0D0D0",
+                "fallback": "lorem ipsum dolor sit amet consectetur elit sed lorem ipsum dolor",
+                "files": [
+                  {
+                    "comments_count": 0,
+                    "created": 1797314302,
+                    "display_as_bot": false,
+                    "edit_link": "https://workspace.slack.com/files/U0000001/F0000010/recon-note.txt/edit",
+                    "editable": true,
+                    "external_type": "",
+                    "file_access": "visible",
+                    "filetype": "text",
+                    "has_rich_preview": false,
+                    "id": "F0000010",
+                    "is_external": false,
+                    "is_modified_by_ai": false,
+                    "is_public": false,
+                    "is_starred": false,
+                    "lines": 1,
+                    "lines_more": 0,
+                    "mimetype": "text/plain",
+                    "mode": "snippet",
+                    "name": "Name 83",
+                    "permalink": "https://files.example.test/file/27",
+                    "permalink_public": "https://files.example.test/file/28",
+                    "pretty_type": "Texto simple",
+                    "preview": "lorem",
+                    "preview_highlight": "<div class=\"CodeMirror cm-s-default CodeMirrorServer\">\n<div class=\"CodeMirror-code\">\n<div><pre>hello</pre></div>\n</div>\n</div>\n",
+                    "preview_is_truncated": false,
+                    "public_url_shared": false,
+                    "size": 5,
+                    "skipped_shares": true,
+                    "timestamp": 1797314302,
+                    "title": "lorem",
+                    "url_private": "https://files.example.test/file/29",
+                    "url_private_download": "https://files.example.test/file/30",
+                    "user": "U0000001",
+                    "user_team": "T0000001",
+                    "username": ""
+                  },
+                  {
+                    "comments_count": 0,
+                    "created": 1797314302,
+                    "display_as_bot": false,
+                    "editable": false,
+                    "external_type": "",
+                    "file_access": "visible",
+                    "filetype": "pdf",
+                    "has_rich_preview": false,
+                    "id": "F0000011",
+                    "is_external": false,
+                    "is_modified_by_ai": false,
+                    "is_public": false,
+                    "is_starred": false,
+                    "media_display_type": "unknown",
+                    "mimetype": "application/pdf",
+                    "mode": "hosted",
+                    "name": "Name 84",
+                    "permalink": "https://files.example.test/file/31",
+                    "permalink_public": "https://files.example.test/file/32",
+                    "pretty_type": "PDF",
+                    "public_url_shared": false,
+                    "size": 192,
+                    "skipped_shares": true,
+                    "thumb_pdf": "https://files.example.test/image/69",
+                    "thumb_pdf_h": 153,
+                    "thumb_pdf_w": 153,
+                    "timestamp": 1797314302,
+                    "title": "lorem",
+                    "url_private": "https://files.example.test/file/33",
+                    "url_private_download": "https://files.example.test/file/34",
+                    "user": "U0000001",
+                    "user_team": "T0000001",
+                    "username": ""
+                  },
+                  {
+                    "comments_count": 0,
+                    "created": 1797314303,
+                    "display_as_bot": false,
+                    "editable": false,
+                    "external_type": "",
+                    "file_access": "visible",
+                    "filetype": "zip",
+                    "has_rich_preview": false,
+                    "id": "F0000012",
+                    "is_external": false,
+                    "is_modified_by_ai": false,
+                    "is_public": false,
+                    "is_starred": false,
+                    "media_display_type": "unknown",
+                    "mimetype": "application/zip",
+                    "mode": "hosted",
+                    "name": "Name 85",
+                    "permalink": "https://files.example.test/file/35",
+                    "permalink_public": "https://files.example.test/file/36",
+                    "pretty_type": "Zip",
+                    "public_url_shared": false,
+                    "size": 22,
+                    "skipped_shares": true,
+                    "timestamp": 1797314303,
+                    "title": "lorem",
+                    "url_private": "https://files.example.test/file/37",
+                    "url_private_download": "https://files.example.test/file/38",
+                    "user": "U0000001",
+                    "user_team": "T0000001",
+                    "username": ""
+                  },
+                  {
+                    "comments_count": 0,
+                    "created": 1797314303,
+                    "display_as_bot": false,
+                    "edit_link": "https://workspace.slack.com/files/U0000001/F0000013/recon-table.csv/edit",
+                    "editable": true,
+                    "external_type": "",
+                    "file_access": "visible",
+                    "filetype": "csv",
+                    "has_rich_preview": false,
+                    "id": "F0000013",
+                    "is_external": false,
+                    "is_modified_by_ai": false,
+                    "is_public": false,
+                    "is_starred": false,
+                    "lines": 3,
+                    "lines_more": 0,
+                    "mimetype": "text/csv",
+                    "mode": "snippet",
+                    "name": "Name 86",
+                    "permalink": "https://files.example.test/file/39",
+                    "permalink_public": "https://files.example.test/file/40",
+                    "pretty_type": "CSV",
+                    "preview": "lorem ipsum",
+                    "preview_highlight": "<div class=\"CodeMirror cm-s-default CodeMirrorServer cm-csv-tsv-wrapper\">\n<div class=\"CodeMirror-code\">\n<div class=\"cm-row cm-hide-line-num\"><div class=\"cm-col\">a</div><div class=\"cm-col\">b</div></div><div class=\"cm-row cm-hide-line-num\"><div class=\"cm-col cm-num\">1</div><div class=\"cm-col cm-num\">2</div></div></div>\n</div>\n",
+                    "preview_is_truncated": false,
+                    "public_url_shared": false,
+                    "size": 8,
+                    "skipped_shares": true,
+                    "timestamp": 1797314303,
+                    "title": "lorem",
+                    "url_private": "https://files.example.test/file/41",
+                    "url_private_download": "https://files.example.test/file/42",
+                    "user": "U0000001",
+                    "user_team": "T0000001",
+                    "username": ""
+                  },
+                  {
+                    "comments_count": 0,
+                    "created": 1797314303,
+                    "display_as_bot": false,
+                    "editable": false,
+                    "external_type": "",
+                    "file_access": "visible",
+                    "filetype": "png",
+                    "has_rich_preview": false,
+                    "id": "F0000014",
+                    "is_external": false,
+                    "is_modified_by_ai": false,
+                    "is_public": false,
+                    "is_starred": false,
+                    "media_display_type": "unknown",
+                    "mimetype": "image/png",
+                    "mode": "hosted",
+                    "name": "Name 87",
+                    "original_h": 1,
+                    "original_w": 1,
+                    "permalink": "https://files.example.test/file/43",
+                    "permalink_public": "https://files.example.test/file/44",
+                    "pretty_type": "PNG",
+                    "public_url_shared": false,
+                    "size": 70,
+                    "skipped_shares": true,
+                    "thumb_160": "https://files.example.test/image/70",
+                    "thumb_360": "https://files.example.test/image/71",
+                    "thumb_360_h": 1,
+                    "thumb_360_w": 1,
+                    "thumb_64": "https://files.example.test/image/72",
+                    "thumb_80": "https://files.example.test/image/73",
+                    "thumb_tiny": "https://files.example.test/image/74",
+                    "timestamp": 1797314303,
+                    "title": "lorem",
+                    "url_private": "https://files.example.test/file/45",
+                    "url_private_download": "https://files.example.test/file/46",
+                    "user": "U0000001",
+                    "user_team": "T0000001",
+                    "username": ""
+                  }
+                ],
+                "footer": "lorem ipsum dolor",
+                "from_url": "https://workspace.slack.com/archives/C0000003/p1797314304874279",
+                "id": 1,
+                "is_msg_unfurl": true,
+                "is_share": true,
+                "mrkdwn_in": [
+                  "text"
+                ],
+                "ts": "1797314304.874279"
+              }
+            ],
+            "blocks": [
+              {
+                "block_id": "8FGbY",
+                "elements": [
+                  {
+                    "elements": [
+                      {
+                        "text": "lorem ipsum dolor",
+                        "type": "text"
+                      }
+                    ],
+                    "type": "rich_text_section"
+                  }
+                ],
+                "type": "rich_text"
+              }
+            ],
+            "client_msg_id": "588aa4f8-d21d-431f-a793-4ce211b69444",
+            "team": "T0000001",
+            "text": "lorem ipsum dolor",
+            "ts": "1797323396.801529",
+            "type": "message",
+            "user": "U0000001"
+          }
+        ],
+        "ok": true,
+        "pin_count": 0,
+        "response_metadata": {
+          "next_cursor": "bmV4dF90czoxNzk3MzAyODE1MzA2MzE5"
+        }
+      }
+    },
+    "headers": [
+      [
+        "content-type",
+        "application/json"
+      ]
+    ],
+    "mime": "application/json",
+    "status": 200
+  },
+  "url": "https://workspace.slack.com/api/conversations.history"
+}

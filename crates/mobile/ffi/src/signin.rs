@@ -141,13 +141,34 @@ impl Keychain for KeychainAdapter {
 
 // ---------- records and the listener ----------
 
+/// What a sign-in field holds: it picks the keyboard and whether the field is
+/// masked (only `Secret` is). Mirrors `sign_in::SignInFieldKind`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum SignInFieldKind {
+    Text,
+    Url,
+    Email,
+    Secret,
+}
+
+impl From<sign_in::SignInFieldKind> for SignInFieldKind {
+    fn from(k: sign_in::SignInFieldKind) -> Self {
+        match k {
+            sign_in::SignInFieldKind::Text => Self::Text,
+            sign_in::SignInFieldKind::Url => Self::Url,
+            sign_in::SignInFieldKind::Email => Self::Email,
+            sign_in::SignInFieldKind::Secret => Self::Secret,
+        }
+    }
+}
+
 /// One input of a sign-in form, in the current language.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct SignInFormField {
     pub id: String,
     pub label: String,
-    /// Show masked.
-    pub secret: bool,
+    /// Picks the keyboard; `Secret` is shown masked.
+    pub kind: SignInFieldKind,
 }
 
 /// One entry of a provider's sign-in option list: the id to pass to
@@ -303,6 +324,9 @@ thread_local! {
 /// Owns the bridge thread; shared by every session it starts.
 #[derive(uniffi::Object)]
 pub struct SignInService {
+    /// The shared locale code, read directly by `error_text` so it works even
+    /// when the bridge thread is gone.
+    locale: Arc<Mutex<String>>,
     tx: UnboundedSender<Command>,
     thread: ThreadId,
     next_run: AtomicU64,
@@ -318,6 +342,7 @@ impl SignInService {
         factory: ProviderFactory,
     ) -> Result<Arc<Self>, ParlaError> {
         let (tx, rx) = unbounded_channel();
+        let shared_locale = locale.clone();
         let thread = std::thread::Builder::new()
             .name("parla-sign-in".into())
             .spawn(move || bridge_thread(rx, locale, host, factory))
@@ -325,6 +350,7 @@ impl SignInService {
                 detail: format!("the sign-in thread did not start: {e}"),
             })?;
         Ok(Arc::new(Self {
+            locale: shared_locale,
             tx,
             thread: thread.thread().id(),
             next_run: AtomicU64::new(1),
@@ -375,6 +401,24 @@ fn bridge_gone() -> ParlaError {
 
 #[uniffi::export]
 impl SignInService {
+    /// The line to show for a failed `start` or any other sign-in call, in the
+    /// core's current language: "This way of signing in is not available." for
+    /// `InvalidInput`, "Sign-in was interrupted." for every other error. Works
+    /// even when the bridge is not running.
+    pub fn error_text(&self, error: ParlaError) -> String {
+        let code = self
+            .locale
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .clone();
+        let l = localizer_for(&code);
+        let text = match error {
+            ParlaError::InvalidInput { .. } => SignInText::unavailable(),
+            _ => SignInText::interrupted(),
+        };
+        text.resolve(&l)
+    }
+
     /// The sign-in options of `provider_id`, in the provider's order (the first
     /// is the default), labelled in the core's current language. Call again
     /// after `set_locale`. Empty for an unknown provider or a bridge that is
@@ -616,7 +660,7 @@ impl Bridge {
                 .map(|f| SignInFormField {
                     id: f.id.clone(),
                     label: f.label.resolve(&l),
-                    secret: f.secret,
+                    kind: f.kind.into(),
                 })
                 .collect(),
             help: o.help.map(|h| h.resolve(&l)),

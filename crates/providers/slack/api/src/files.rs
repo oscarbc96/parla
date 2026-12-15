@@ -1,8 +1,9 @@
 //! File info, external upload and downloads that only talk to file hosts.
 //!
 //! The upload flow follows the public docs (`files.getUploadURLExternal`, POST the
-//! bytes, `files.completeUploadExternal`); the web client's own variant is not
-//! captured yet (see docs/providers/slack/web-client/files.md, UNVERIFIED).
+//! bytes, `files.completeUploadExternal`). Recorded clips use the web client's own
+//! flow (`files.getUploadURL`, multipart POST, `files.completeUpload`, `files.share`,
+//! captured 2026-12-15, see docs/providers/slack/web-client/files.md "Clips").
 
 use std::path::Path;
 use std::sync::Arc;
@@ -90,6 +91,35 @@ struct InfoResponse {
 struct UploadUrl {
     upload_url: String,
     file_id: String,
+}
+
+/// One file of [`WebClient::upload_clips`].
+#[derive(Clone, Copy, Debug)]
+pub struct ClipFile<'a> {
+    pub content: UploadContent<'a>,
+    pub name: &'a str,
+    pub mime: &'a str,
+    /// `slack_video` or `slack_audio` for a recorded clip, `None` for a plain file.
+    pub subtype: Option<&'a str>,
+}
+
+/// What [`WebClient::upload_clips`] shared: the message and the files in it.
+#[derive(Clone, Debug)]
+pub struct SharedClips {
+    /// The ts of the share message (`file_msg_ts`).
+    pub ts: String,
+    pub file_ids: Vec<String>,
+}
+
+#[derive(Deserialize)]
+struct ClipUploadUrl {
+    upload_url: String,
+    file: String,
+}
+
+#[derive(Deserialize)]
+struct FileShared {
+    file_msg_ts: String,
 }
 
 #[derive(Deserialize)]
@@ -309,5 +339,102 @@ impl WebClient {
             )
             .await?;
         Ok(done.files)
+    }
+
+    /// The web client's clip flow: per file `files.getUploadURL` (with `subtype` for a
+    /// clip), a multipart POST of the bytes (field `file`), then one `files.completeUpload`
+    /// for all and one `files.share` that posts them as a message. `blocks` is the caption
+    /// as `rich_text`. The reply carries the message ts, so no `files.info` poll is needed.
+    pub async fn upload_clips(
+        &self,
+        channel: &str,
+        thread_ts: Option<&str>,
+        files: &[ClipFile<'_>],
+        blocks: Option<&str>,
+        client_msg_id: &str,
+    ) -> Result<SharedClips, ApiError> {
+        let mut done = Vec::new();
+        for f in files {
+            let bytes = match f.content {
+                UploadContent::Path(path) => bytes::Bytes::from(
+                    tokio::fs::read(path)
+                        .await
+                        .map_err(|e| ApiError::Io(e.kind().to_string()))?,
+                ),
+                UploadContent::Bytes(b) => bytes::Bytes::from_owner(Arc::clone(b)),
+            };
+            let len = bytes.len().to_string();
+            let mut params = vec![("filename", f.name), ("length", len.as_str())];
+            if let Some(t) = f.subtype {
+                params.push(("subtype", t));
+            }
+            let u: ClipUploadUrl = self
+                .call(method::FILES_GET_UPLOAD_URL, &params, Priority::User)
+                .await?;
+            let target = Url::parse(&u.upload_url).map_err(|_| ApiError::ForeignHost)?;
+            if !self.cfg.file_hosts.allows(&target) {
+                return Err(ApiError::ForeignHost);
+            }
+            // The upload URL carries its own signature; no credentials are sent.
+            let part = reqwest::multipart::Part::stream_with_length(
+                reqwest::Body::from(bytes.clone()),
+                bytes.len() as u64,
+            )
+            .file_name(f.name.to_string())
+            .mime_str(f.mime)
+            .map_err(|_| ApiError::Config("bad mime".to_string()))?;
+            let resp = self
+                .http
+                .post(target)
+                .timeout(DOWNLOAD_TIMEOUT)
+                .header(USER_AGENT, &self.cfg.user_agent)
+                .multipart(reqwest::multipart::Form::new().part("file", part))
+                .send()
+                .await
+                .map_err(transport)?;
+            if !resp.status().is_success() {
+                return Err(ApiError::Http {
+                    status: resp.status().as_u16(),
+                });
+            }
+            let mut entry = serde_json::json!({ "id": u.file, "title": f.name });
+            if let Some(t) = f.subtype {
+                entry["subtype"] = t.into();
+            }
+            done.push(entry);
+        }
+        let file_ids: Vec<String> = done
+            .iter()
+            .filter_map(|e| e["id"].as_str().map(str::to_string))
+            .collect();
+        let files_json = serde_json::Value::Array(done).to_string();
+        let _: serde_json::Value = self
+            .call_write(
+                method::FILES_COMPLETE_UPLOAD,
+                &[("files", files_json.as_str())],
+                Priority::User,
+            )
+            .await?;
+        let joined = file_ids.join(",");
+        let mut params = vec![
+            ("files", joined.as_str()),
+            ("channel", channel),
+            ("broadcast", "false"),
+            ("client_msg_id", client_msg_id),
+            ("unfurl", "[]"),
+        ];
+        if let Some(t) = thread_ts {
+            params.push(("thread_ts", t));
+        }
+        if let Some(b) = blocks {
+            params.push(("blocks", b));
+        }
+        let shared: FileShared = self
+            .call_write(method::FILES_SHARE, &params, Priority::User)
+            .await?;
+        Ok(SharedClips {
+            ts: shared.file_msg_ts,
+            file_ids,
+        })
     }
 }

@@ -362,3 +362,20 @@ async fn get_reads_the_threads_root_from_the_room() {
     let zeros = serde_json::json!({"id":"R1","thread_root_ts":"0000000000.000000"});
     assert_eq!(slack_api::Room::parse(&zeros).unwrap().thread_root_ts, None);
 }
+
+#[tokio::test]
+async fn rooms_join_reads_the_room_id() {
+    let server = MockServer::start().await;
+    let body = std::fs::read_to_string(format!(
+        "{}/tests/fixtures/huddles/rooms-join-native.json",
+        env!("CARGO_MANIFEST_DIR")
+    ))
+    .unwrap();
+    Mock::given(method("POST"))
+        .and(path("/api/rooms.join"))
+        .respond_with(json(body))
+        .mount(&server)
+        .await;
+    let j = client(&server).rooms_join("C0000005").await.unwrap();
+    assert_eq!(j.room_id.as_deref(), Some("R0000040"));
+}
