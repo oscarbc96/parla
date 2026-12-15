@@ -5399,9 +5399,6 @@ fn files(name: &'static str, uploads: Vec<(String, UploadState)>) -> Scenario {
     s
 }
 
-/// `#general`'s Files tab: the files of its messages, newest first (an
-/// image, a PDF, a binary export, a snippet in a thread and a clip), or its
-/// empty state when no message has a file.
 /// A List file in its viewer window: the sample list (text, people, dates,
 /// choices, a check box, numbers and links) as a table.
 fn list_view() -> Scenario {
@@ -5409,10 +5406,15 @@ fn list_view() -> Scenario {
         "list_view",
         vec![from("C1", &at(T0, 1), "u2", "The tracker is up to date.")],
     );
+    s.provider.add_member(member("U1", "Ana Reyes"));
+    s.provider.add_member(member("U2", "Ben Okafor"));
     s.list = Some(domain::test_support::sample_list("L1"));
     s
 }
 
+/// `#general`'s Files tab: the files of its messages, newest first (an
+/// image, a PDF, a binary export, a snippet in a thread and a clip), or its
+/// empty state when no message has a file.
 fn files_tab(name: &'static str, with_files: bool) -> Scenario {
     let mut s = if with_files {
         let base = files(name, Vec::new());
