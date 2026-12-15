@@ -92,6 +92,20 @@ fn flatten_rich_text(blocks: &[Value]) -> String {
                         .or_else(|| o.get("url").and_then(Value::as_str));
                     out.push_str(t.unwrap_or_default());
                 }
+                Some(
+                    "rich_text_section"
+                    | "rich_text_list"
+                    | "rich_text_quote"
+                    | "rich_text_preformatted",
+                ) => {
+                    // Sections are joined with a newline; the cell shows one line.
+                    if !out.is_empty() && !out.ends_with('\n') {
+                        out.push('\n');
+                    }
+                    if let Some(e) = o.get("elements") {
+                        walk(e, out);
+                    }
+                }
                 _ => {
                     if let Some(e) = o.get("elements") {
                         walk(e, out);
@@ -130,7 +144,7 @@ fn joined(v: &[String]) -> ListCell {
 fn cell(def: &ListColumnDef, f: &ListField) -> ListCell {
     match def.kind.as_str() {
         "text" | "name" => text_of(f).map_or(ListCell::Empty, ListCell::Text),
-        "todo_completed" | "checkbox" => f.checkbox.map_or(ListCell::Empty, ListCell::Check),
+        "todo_completed" | "checkbox" => ListCell::Check(f.checkbox.unwrap_or(false)),
         "user" | "todo_assignee" | "created_by" | "last_edited_by" => {
             if f.user.is_empty() {
                 ListCell::Empty
@@ -189,7 +203,19 @@ fn cell(def: &ListColumnDef, f: &ListField) -> ListCell {
         }
         "email" => joined(&f.email),
         "phone" => joined(&f.phone),
+        // Channel columns (`channel`) stay `ColumnKind::Other` and show nothing
+        // (the field carries channel ids only; there is no neutral cell for a
+        // channel reference yet). Unknown types show their text, if any.
         _ => text_of(f).map_or(ListCell::Empty, ListCell::Text),
+    }
+}
+
+/// What a column shows when the record has no field for it: an unchecked box
+/// for checkbox columns (Slack omits the field), nothing otherwise.
+fn missing_cell(def: &ListColumnDef) -> ListCell {
+    match column_kind(&def.kind) {
+        ColumnKind::Checkbox => ListCell::Check(false),
+        _ => ListCell::Empty,
     }
 }
 
@@ -212,7 +238,7 @@ fn row(cols: &[&ListColumnDef], r: &ListRecord) -> ListRow {
             by_col
                 .get(d.id.as_str())
                 .or_else(|| by_key.get(d.key.as_str()))
-                .map_or(ListCell::Empty, |f| cell(d, f))
+                .map_or_else(|| missing_cell(d), |f| cell(d, f))
         })
         .collect();
     ListRow {
@@ -235,7 +261,7 @@ pub(crate) fn map_list(
             .title
             .as_deref()
             .filter(|t| !t.is_empty())
-            .map_or_else(|| id.0.clone(), Arc::from),
+            .map_or_else(|| Arc::from(""), Arc::from),
         columns: cols
             .iter()
             .map(|d| ListColumn {

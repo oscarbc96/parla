@@ -6,8 +6,8 @@ use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::rc::Rc;
 
-use components::list_view::{ListDone, ListError, ListLoad, ListSource, ListView};
 use components::TimelineSource;
+use components::list_view::{ListDone, ListError, ListLoad, ListSource, ListView};
 use domain::test_support::{member, sample_list, uid};
 use domain::{
     Capabilities, ConversationId, FileId, Member, MessageWindow, SortDir, UserId, WorkspaceState,
@@ -79,9 +79,8 @@ fn open(
         answers: answers.into(),
         reads: r,
     });
-    let (view, vcx) = cx.add_window_view(move |_w, cx| {
-        ListView::new(src, FileId("F1".into()), None, cx)
-    });
+    let (view, vcx) =
+        cx.add_window_view(move |_w, cx| ListView::new(src, FileId("F1".into()), None, cx));
     redraw(vcx);
     (view, reads, vcx)
 }
@@ -126,14 +125,20 @@ fn it_shows_the_rows_of_the_list(cx: &mut TestAppContext) {
 fn a_heading_click_sorts_then_reverses_then_restores(cx: &mut TestAppContext) {
     let (view, _, vcx) = open(cx, vec![Ok(sample_list("F1"))]);
     click(vcx, "list-col-0");
-    assert_eq!(view.read_with(vcx, |v, _| v.sort()), Some((0, SortDir::Asc)));
+    assert_eq!(
+        view.read_with(vcx, |v, _| v.sort()),
+        Some((0, SortDir::Asc))
+    );
     // Case-insensitive, the empty cell last.
     assert_eq!(
         view.read_with(vcx, |v, _| v.shown_rows().to_vec()),
         [2, 3, 4, 1, 0, 5]
     );
     click(vcx, "list-col-0");
-    assert_eq!(view.read_with(vcx, |v, _| v.sort()), Some((0, SortDir::Desc)));
+    assert_eq!(
+        view.read_with(vcx, |v, _| v.sort()),
+        Some((0, SortDir::Desc))
+    );
     assert_eq!(
         view.read_with(vcx, |v, _| v.shown_rows().to_vec()),
         [0, 1, 4, 3, 2, 5]
@@ -153,10 +158,16 @@ fn a_heading_takes_enter_from_the_keyboard(cx: &mut TestAppContext) {
     // A click focuses the heading and sorts; Enter then reverses it.
     vcx.simulate_click(b.center(), Modifiers::none());
     redraw(vcx);
-    assert_eq!(view.read_with(vcx, |v, _| v.sort()), Some((2, SortDir::Asc)));
+    assert_eq!(
+        view.read_with(vcx, |v, _| v.sort()),
+        Some((2, SortDir::Asc))
+    );
     vcx.simulate_keystrokes("enter");
     redraw(vcx);
-    assert_eq!(view.read_with(vcx, |v, _| v.sort()), Some((2, SortDir::Desc)));
+    assert_eq!(
+        view.read_with(vcx, |v, _| v.sort()),
+        Some((2, SortDir::Desc))
+    );
 }
 
 #[gpui::test]
@@ -169,7 +180,10 @@ fn typing_a_filter_narrows_the_rows(cx: &mut TestAppContext) {
     // People match by their names.
     input.update(vcx, |i, cx| i.set_text("bob", cx));
     redraw(vcx);
-    assert_eq!(view.read_with(vcx, |v, _| v.shown_rows().to_vec()), [1, 2, 4]);
+    assert_eq!(
+        view.read_with(vcx, |v, _| v.shown_rows().to_vec()),
+        [1, 2, 4]
+    );
     input.update(vcx, |i, cx| i.set_text("zzz", cx));
     redraw(vcx);
     assert!(view.read_with(vcx, |v, _| v.shown_rows().is_empty()));
@@ -200,10 +214,7 @@ fn a_too_large_list_says_so_and_offers_no_retry(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn retry_reads_the_list_again_after_a_failure(cx: &mut TestAppContext) {
-    let (view, reads, vcx) = open(
-        cx,
-        vec![Err(ListError::Failed), Ok(sample_list("F1"))],
-    );
+    let (view, reads, vcx) = open(cx, vec![Err(ListError::Failed), Ok(sample_list("F1"))]);
     assert_eq!(view.read_with(vcx, |v, _| v.load()), ListLoad::Failed);
     assert!(vcx.debug_bounds("list-error").is_some());
     click(vcx, "list-retry");

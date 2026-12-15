@@ -90,23 +90,26 @@ impl ListCell {
                 .map(|u| name(u).unwrap_or_else(|| u.0.clone()).to_string())
                 .collect::<Vec<_>>()
                 .join(", "),
-            ListCell::Choices(v) | ListCell::Links(v) => v
-                .iter()
-                .map(|s| s.as_ref())
-                .collect::<Vec<_>>()
-                .join(", "),
+            ListCell::Choices(v) | ListCell::Links(v) => {
+                v.iter().map(|s| s.as_ref()).collect::<Vec<_>>().join(", ")
+            }
         }
     }
+}
 
-    fn compare(&self, other: &ListCell, name: &dyn Fn(&UserId) -> Option<Arc<str>>) -> Ordering {
-        match (self, other) {
+/// A cell with its lowercase display text, computed once per sort.
+struct SortKey<'a> {
+    cell: &'a ListCell,
+    text: String,
+}
+
+impl SortKey<'_> {
+    fn compare(&self, other: &SortKey<'_>) -> Ordering {
+        match (self.cell, other.cell) {
             (ListCell::Number(a), ListCell::Number(b)) => a.total_cmp(b),
             (ListCell::Check(a), ListCell::Check(b)) => a.cmp(b),
             (ListCell::Date(a), ListCell::Date(b)) => a.cmp(b),
-            _ => self
-                .display(name)
-                .to_lowercase()
-                .cmp(&other.display(name).to_lowercase()),
+            _ => self.text.cmp(&other.text),
         }
     }
 }
@@ -135,19 +138,32 @@ impl ListDoc {
             && col < self.columns.len()
         {
             let empty = ListCell::Empty;
-            let cell = |i: usize| self.rows[i].cells.get(col).unwrap_or(&empty);
-            out.sort_by(|&a, &b| {
-                let (ca, cb) = (cell(a), cell(b));
-                match (matches!(ca, ListCell::Empty), matches!(cb, ListCell::Empty)) {
+            let mut keyed: Vec<(usize, SortKey<'_>)> = out
+                .iter()
+                .map(|&i| {
+                    let cell = self.rows[i].cells.get(col).unwrap_or(&empty);
+                    let text = match cell {
+                        ListCell::Empty => String::new(),
+                        c => c.display(name).to_lowercase(),
+                    };
+                    (i, SortKey { cell, text })
+                })
+                .collect();
+            keyed.sort_by(|(_, ka), (_, kb)| {
+                match (
+                    matches!(ka.cell, ListCell::Empty),
+                    matches!(kb.cell, ListCell::Empty),
+                ) {
                     (true, true) => Ordering::Equal,
                     (true, false) => Ordering::Greater,
                     (false, true) => Ordering::Less,
                     (false, false) => {
-                        let o = ca.compare(cb, name);
+                        let o = ka.compare(kb);
                         if dir == SortDir::Desc { o.reverse() } else { o }
                     }
                 }
             });
+            out = keyed.into_iter().map(|(i, _)| i).collect();
         }
         out
     }

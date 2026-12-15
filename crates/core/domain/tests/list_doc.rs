@@ -65,13 +65,23 @@ fn filter_number_date_choice_link_people_check() {
     assert_eq!(vis(&d, None, "block"), vec![3]);
     assert_eq!(vis(&d, None, "example.test"), vec![4]);
     assert_eq!(vis(&d, None, "lovelace"), vec![5]);
-    assert_eq!(vis(&d, None, "u9"), vec![5], "unknown person falls back to the id");
+    assert_eq!(
+        vis(&d, None, "u9"),
+        vec![5],
+        "unknown person falls back to the id"
+    );
     assert_eq!(vis(&d, None, "true"), Vec::<usize>::new());
 }
 
 #[test]
 fn empties_sort_last_both_ways() {
-    let d = doc(vec![ListCell::Empty, text("b"), text("A"), ListCell::Empty, text("c")]);
+    let d = doc(vec![
+        ListCell::Empty,
+        text("b"),
+        text("A"),
+        ListCell::Empty,
+        text("c"),
+    ]);
     assert_eq!(vis(&d, Some((0, SortDir::Asc)), ""), vec![2, 1, 4, 0, 3]);
     assert_eq!(vis(&d, Some((0, SortDir::Desc)), ""), vec![4, 1, 2, 0, 3]);
 }
@@ -92,7 +102,11 @@ fn ties_keep_provider_order_both_ways() {
 
 #[test]
 fn numbers_checks_and_dates_sort_by_value() {
-    let d = doc(vec![ListCell::Number(10.0), ListCell::Number(9.0), ListCell::Number(-1.0)]);
+    let d = doc(vec![
+        ListCell::Number(10.0),
+        ListCell::Number(9.0),
+        ListCell::Number(-1.0),
+    ]);
     assert_eq!(vis(&d, Some((0, SortDir::Asc)), ""), vec![2, 1, 0]);
     let d = doc(vec![ListCell::Check(true), ListCell::Check(false)]);
     assert_eq!(vis(&d, Some((0, SortDir::Asc)), ""), vec![1, 0]);

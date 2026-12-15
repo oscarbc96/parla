@@ -3828,7 +3828,7 @@ fn settings_general_en_xa() {
     }
 }
 
-/// A List file in its viewer window, at the code viewer's size.
+/// A List file in its viewer window, at `LAYOUT_WINDOW_WIDTH` by `LAYOUT_WINDOW_HEIGHT`.
 #[test]
 fn list_view() {
     for v in Variant::defaults() {

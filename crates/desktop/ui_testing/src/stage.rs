@@ -1066,9 +1066,8 @@ impl Stage {
         }
         if s.list.is_some() {
             let ss = session.clone();
-            let panel = cx.new(|cx| {
-                components::ListView::new(ss, domain::FileId(Arc::from("L1")), None, cx)
-            });
+            let panel = cx
+                .new(|cx| components::ListView::new(ss, domain::FileId(Arc::from("L1")), None, cx));
             return Self {
                 rail_scroll: Default::default(),
                 body: Body::List(panel),

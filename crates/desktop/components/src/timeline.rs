@@ -3593,7 +3593,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                     card = card.debug_selector(move || format!("file-card-{sel}"));
                     if let files::Card::List { name } = &c {
                         // A list card opens the viewer: a tab stop that Enter
-                        // and Space activate, named for a screen reader.
+                        // activates, named for a screen reader.
                         card = card
                             .tab_stop(true)
                             .focusable()

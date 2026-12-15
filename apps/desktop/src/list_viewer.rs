@@ -1,5 +1,6 @@
 //! The list viewer window: a list file from a message or the Files tab,
-//! read-only. One window at a time, reused for the next list. Esc closes it;
+//! read-only. One window at a time, replaced by the next list (the old one is
+//! closed, a new one opened). Esc closes it;
 //! switching workspace, signing out and the idle lock close it too. The list
 //! is read through the workspace that owns it and kept only while the window
 //! is open.
@@ -56,7 +57,8 @@ fn open_link(url: &str, cx: &mut App) {
             crate::link_handler::LinkHandlers::forward_unhandled(url, cx);
         }
         // A link to a message needs the main window; a list holds web links.
-        crate::links::ResolvedLink::Jump { .. } | crate::links::ResolvedLink::OpenThread { .. } => {}
+        crate::links::ResolvedLink::Jump { .. } | crate::links::ResolvedLink::OpenThread { .. } => {
+        }
     }
 }
 

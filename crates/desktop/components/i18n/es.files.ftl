@@ -97,7 +97,7 @@ list-untitled = Lista sin título
 list-open-browser = Abrir en el navegador
 list-viewer-title = Lista
 list-too-large-title = Esta lista es demasiado grande para mostrarla aquí
-list-too-large-hint = Ábrela en el navegador.
+list-too-large-hint = Usa la aplicación del propio servicio para verla.
 list-filter-placeholder = Filtrar filas
 list-rows =
     { $count ->

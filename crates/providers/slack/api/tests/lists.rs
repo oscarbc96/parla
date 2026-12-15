@@ -211,3 +211,17 @@ async fn records_exactly_at_the_cap_are_not_truncated() {
     assert!(!truncated);
     assert_eq!(records.len(), 6);
 }
+
+#[tokio::test]
+async fn hitting_the_page_cap_with_a_cursor_left_is_truncated() {
+    let server = MockServer::start().await;
+    // A cursor that never ends: only the page cap stops the reads.
+    Mock::given(method("POST"))
+        .and(path("/api/lists.records.list"))
+        .respond_with(json(page(1, 0, "again")))
+        .mount(&server)
+        .await;
+    let (records, truncated) = client(&server).list_records("F1", 5000).await.unwrap();
+    assert!(truncated);
+    assert_eq!(records.len(), 200);
+}

@@ -468,7 +468,10 @@ pub trait ChatProvider: Send + Sync + 'static {
     }
     /// Reads the list document `file`: its columns and at most `MAX_LIST_ROWS` rows.
     /// Needs `Capabilities::lists`.
-    fn list(&self, _file: &FileId) -> BoxFuture<'_, Result<crate::list_doc::ListDoc, ProviderError>> {
+    fn list(
+        &self,
+        _file: &FileId,
+    ) -> BoxFuture<'_, Result<crate::list_doc::ListDoc, ProviderError>> {
         unsupported()
     }
     /// The members of user group `id` (`Capabilities::user_groups`).

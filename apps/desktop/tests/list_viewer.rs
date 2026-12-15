@@ -91,7 +91,10 @@ async fn clicking_a_list_file_opens_the_viewer_with_the_list_title(cx: &mut Test
     let outer = cx.clone();
     let p = with_list_message(fake(true)).with_list(sample_list("F9"));
     let (_, _, vcx) = app(cx, p);
-    assert!(vcx.update(|_, cx| parla::list_viewer::open_window(cx)).is_none());
+    assert!(
+        vcx.update(|_, cx| parla::list_viewer::open_window(cx))
+            .is_none()
+    );
     let card = vcx.debug_bounds("file-card-F9").expect("the list card");
     vcx.simulate_click(card.center(), gpui::Modifiers::none());
     vcx.run_until_parked();
@@ -109,7 +112,10 @@ async fn clicking_a_list_file_opens_the_viewer_with_the_list_title(cx: &mut Test
     let viewer = VisualTestContext::from_window(w.into(), &outer).into_mut();
     viewer.simulate_keystrokes("escape");
     viewer.run_until_parked();
-    assert!(w.update(viewer, |_, _, _| ()).is_err(), "Esc closed the window");
+    assert!(
+        w.update(viewer, |_, _, _| ()).is_err(),
+        "Esc closed the window"
+    );
 }
 
 #[gpui::test]
@@ -121,9 +127,15 @@ async fn close_removes_the_viewer(cx: &mut TestAppContext) {
         components::TimelineSource::open_list(s, &list_file(), cx)
     });
     vcx.run_until_parked();
-    assert!(vcx.update(|_, cx| parla::list_viewer::open_window(cx)).is_some());
+    assert!(
+        vcx.update(|_, cx| parla::list_viewer::open_window(cx))
+            .is_some()
+    );
     vcx.update(|_, cx| parla::list_viewer::close(cx));
-    assert!(vcx.update(|_, cx| parla::list_viewer::open_window(cx)).is_none());
+    assert!(
+        vcx.update(|_, cx| parla::list_viewer::open_window(cx))
+            .is_none()
+    );
 }
 
 #[gpui::test]
@@ -134,5 +146,8 @@ async fn without_the_capability_a_list_file_opens_no_viewer(cx: &mut TestAppCont
         components::TimelineSource::open_list(s, &list_file(), cx)
     });
     vcx.run_until_parked();
-    assert!(vcx.update(|_, cx| parla::list_viewer::open_window(cx)).is_none());
+    assert!(
+        vcx.update(|_, cx| parla::list_viewer::open_window(cx))
+            .is_none()
+    );
 }

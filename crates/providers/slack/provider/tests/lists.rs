@@ -309,3 +309,43 @@ async fn more_than_the_cap_sets_truncated() {
     assert_eq!(doc.rows.len(), MAX_LIST_ROWS);
     assert!(doc.truncated);
 }
+
+#[tokio::test]
+async fn a_missing_checkbox_field_is_unchecked() {
+    let (info, mut records) = all_types();
+    let fields = records["records"][1]["fields"].as_array_mut().unwrap();
+    fields.retain(|f| f.get("checkbox").is_none());
+    let doc = read_list(info, records).await;
+    assert_eq!(
+        doc.rows[1].cells[col(&doc, "Name 64")],
+        ListCell::Check(false)
+    );
+    // Other kinds stay empty when the field is missing.
+    assert_eq!(
+        doc.rows[1].cells[col(&doc, "Name 63")],
+        ListCell::Number(42.5)
+    );
+}
+
+#[tokio::test]
+async fn rich_text_sections_are_joined_with_a_newline() {
+    let (info, mut records) = all_types();
+    for f in records["records"][0]["fields"].as_array_mut().unwrap() {
+        if f["key"] == "name" {
+            f.as_object_mut().unwrap().remove("text");
+            f["rich_text"] = json!([{"type": "rich_text", "elements": [
+                {"type": "rich_text_section", "elements": [{"type": "text", "text": "one"}]},
+                {"type": "rich_text_section", "elements": [{"type": "text", "text": "two"}]}]}]);
+        }
+    }
+    let doc = read_list(info, records).await;
+    assert_eq!(doc.rows[0].cells[0], ListCell::Text("one\ntwo".into()));
+}
+
+#[tokio::test]
+async fn a_list_without_a_title_has_an_empty_title() {
+    let (mut info, records) = all_types();
+    info["file"]["title"] = json!("");
+    let doc = read_list(info, records).await;
+    assert_eq!(&*doc.title, "");
+}

@@ -15,7 +15,8 @@ use gpui::{
 };
 use themes::metrics::{
     FONT_SIZE_LG, FONT_SIZE_SM, FONT_SIZE_XS, FONT_WEIGHT_SEMIBOLD, ICON_SIZE_BASE, ICON_SIZE_SM,
-    LAYOUT_LIST_COLUMN_W, RADIUS_FULL, SPACE_1, SPACE_2, SPACE_3, SPACE_4, SPACE_5, SPACE_6,
+    LAYOUT_LIST_COLUMN_W, LAYOUT_LIST_FILTER_W, RADIUS_FULL, SPACE_1, SPACE_2, SPACE_3, SPACE_4,
+    SPACE_5, SPACE_6,
 };
 use themes::{ActiveTheme, parla_tokens};
 
@@ -79,6 +80,15 @@ struct Labels {
     truncated: SharedString,
     check_on: SharedString,
     check_off: SharedString,
+    loading: String,
+    too_large_title: String,
+    too_large_hint: String,
+    error_title: String,
+    error_hint: String,
+    retry: String,
+    no_rows_title: String,
+    no_match_title: String,
+    no_match_hint: String,
     /// One per column: "Name, sorted ascending".
     columns: Vec<SharedString>,
 }
@@ -136,9 +146,11 @@ fn build_cells(
                     ListCell::Empty => Cell::Empty,
                     ListCell::Check(b) => Cell::Check(*b),
                     ListCell::Number(_) => Cell::Number(row.cells[c].display(name).into()),
-                    ListCell::Choices(v) => {
-                        Cell::Choices(v.iter().map(|s| SharedString::from(s.to_string())).collect())
-                    }
+                    ListCell::Choices(v) => Cell::Choices(
+                        v.iter()
+                            .map(|s| SharedString::from(s.to_string()))
+                            .collect(),
+                    ),
                     ListCell::Links(v) => Cell::Links(
                         v.iter()
                             .map(|u| LinkCell {
@@ -211,6 +223,7 @@ impl<S: ListSource> ListView<S> {
             _input_sub: input_sub,
             _locale_sub: locale_sub,
         };
+        this.relabel(cx);
         this.reload(cx);
         this
     }
@@ -317,8 +330,7 @@ impl<S: ListSource> ListView<S> {
             let name = member_name(s);
             self.shown = list.visible_rows(self.sort, &self.query, &name);
             if !self.shown.is_empty() {
-                self.scroll
-                    .scroll_to_item(0, gpui::ScrollStrategy::Top);
+                self.scroll.scroll_to_item(0, gpui::ScrollStrategy::Top);
             }
         }
         self.relabel(cx);
@@ -327,6 +339,16 @@ impl<S: ListSource> ListView<S> {
 
     /// Rebuilds the texts shown (on a new list, sort, filter or locale).
     fn relabel(&mut self, cx: &mut Context<Self>) {
+        let l = &mut self.labels;
+        l.loading = t!(cx, "list-loading").into_owned();
+        l.too_large_title = t!(cx, "list-too-large-title").into_owned();
+        l.too_large_hint = t!(cx, "list-too-large-hint").into_owned();
+        l.error_title = t!(cx, "list-load-error-title").into_owned();
+        l.error_hint = t!(cx, "list-load-error-hint").into_owned();
+        l.retry = t!(cx, "load-retry").into_owned();
+        l.no_rows_title = t!(cx, "list-no-rows-title").into_owned();
+        l.no_match_title = t!(cx, "list-no-match-title").into_owned();
+        l.no_match_hint = t!(cx, "list-no-match-hint").into_owned();
         let Some(list) = &self.list else {
             return;
         };
@@ -369,8 +391,13 @@ impl<S: ListSource> ListView<S> {
                 }
                 .into_owned();
                 SharedString::from(
-                    t!(cx, "list-column-label", column = n.to_string(), state = state)
-                        .into_owned(),
+                    t!(
+                        cx,
+                        "list-column-label",
+                        column = n.to_string(),
+                        state = state
+                    )
+                    .into_owned(),
                 )
             })
             .collect();
@@ -459,7 +486,11 @@ impl<S: ListSource> ListView<S> {
                             frame.child(
                                 div()
                                     .debug_selector({
-                                        let key = if *on { "list-check-on" } else { "list-check-off" };
+                                        let key = if *on {
+                                            "list-check-on"
+                                        } else {
+                                            "list-check-off"
+                                        };
                                         move || key.into()
                                     })
                                     .role(gpui::Role::Image)
@@ -489,7 +520,13 @@ impl<S: ListSource> ListView<S> {
                         Cell::Links(v) => frame.children(v.iter().enumerate().map(|(k, l)| {
                             let url = l.url.clone();
                             div()
-                                .id(("list-link", (r * ncols + c) * 4 + k.min(3)))
+                                .id(gpui::ElementId::NamedChild(
+                                    Arc::new(gpui::ElementId::named_usize(
+                                        "list-link",
+                                        r * ncols + c,
+                                    )),
+                                    SharedString::from(k.to_string()),
+                                ))
                                 .role(gpui::Role::Link)
                                 .aria_label(l.label.clone())
                                 .tab_stop(true)
@@ -611,22 +648,22 @@ impl<S: ListSource> Render for ListView<S> {
             (ListLoad::Loading, _) => root.child(crate::load_state::skeleton(
                 "list-loading",
                 3,
-                t!(cx, "list-loading").into_owned(),
+                self.labels.loading.clone(),
                 cx,
             )),
             (ListLoad::TooLarge, _) => root.child(notice(
                 "list-too-large",
-                t!(cx, "list-too-large-title").into_owned(),
-                t!(cx, "list-too-large-hint").into_owned(),
+                self.labels.too_large_title.clone(),
+                self.labels.too_large_hint.clone(),
                 cx,
             )),
             (ListLoad::Failed, _) | (ListLoad::Ready, None) => {
                 root.child(crate::load_state::load_error(
                     "list-error",
                     "list-retry",
-                    t!(cx, "list-load-error-title").into_owned(),
-                    t!(cx, "list-load-error-hint").into_owned(),
-                    t!(cx, "load-retry").into_owned(),
+                    self.labels.error_title.clone(),
+                    self.labels.error_hint.clone(),
+                    self.labels.retry.clone(),
                     cx,
                     |this: &mut Self, _, cx| this.reload(cx),
                 ))
@@ -683,7 +720,7 @@ impl<S: ListSource> Render for ListView<S> {
                             .id("list-filter")
                             .debug_selector(|| "list-filter".into())
                             .flex_none()
-                            .w(LAYOUT_LIST_COLUMN_W * 1.5)
+                            .w(LAYOUT_LIST_FILTER_W)
                             .gap(SPACE_4)
                             .child(
                                 Icon::new(IconName::Search)
@@ -697,14 +734,14 @@ impl<S: ListSource> Render for ListView<S> {
                     let (key, title, hint) = if list.rows.is_empty() {
                         (
                             "list-empty",
-                            t!(cx, "list-no-rows-title").into_owned(),
+                            self.labels.no_rows_title.clone(),
                             String::new(),
                         )
                     } else {
                         (
                             "list-no-match",
-                            t!(cx, "list-no-match-title").into_owned(),
-                            t!(cx, "list-no-match-hint").into_owned(),
+                            self.labels.no_match_title.clone(),
+                            self.labels.no_match_hint.clone(),
                         )
                     };
                     div()

@@ -222,7 +222,9 @@ impl WebClient {
     ) -> Result<(Vec<ListRecord>, bool), ApiError> {
         let mut out: Vec<ListRecord> = Vec::new();
         let mut cursor = String::new();
+        let mut more = false;
         for _ in 0..MAX_PAGES {
+            more = false;
             let mut params = vec![
                 ("list_id", list_id),
                 ("include_subtasks", "true"),
@@ -243,10 +245,14 @@ impl WebClient {
                 return Ok((out, true));
             }
             match page.response_metadata.next_cursor {
-                Some(c) if !c.is_empty() => cursor = c,
+                Some(c) if !c.is_empty() => {
+                    cursor = c;
+                    more = true;
+                }
                 _ => break,
             }
         }
-        Ok((out, false))
+        // The page cap ended the loop with a cursor left: more rows exist.
+        Ok((out, more))
     }
 }
