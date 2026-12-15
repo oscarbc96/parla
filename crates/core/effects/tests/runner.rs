@@ -555,6 +555,7 @@ fn open() -> Rig {
             open_direct: true,
             dnd: true,
             live_calls: true,
+            live_call_invite: true,
             pins: true,
             saved: true,
             saved_manage: true,
@@ -672,6 +673,18 @@ fn every_call_reaches_the_provider_as_that_call() {
             Call::DeclineLiveCall {
                 conversation: cid("c1"),
                 id: domain::LiveCallId("h1".into()),
+            },
+        ),
+        (
+            ProviderCall::InviteToLiveCall {
+                conversation: cid("c1"),
+                id: domain::LiveCallId("h1".into()),
+                users: vec![uid("u2")],
+            },
+            Call::InviteToLiveCall {
+                conversation: cid("c1"),
+                id: domain::LiveCallId("h1".into()),
+                users: vec![uid("u2")],
             },
         ),
         (

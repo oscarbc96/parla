@@ -359,6 +359,16 @@ pub trait ChatProvider: Send + Sync + 'static {
     ) -> BoxFuture<'_, Result<(), ProviderError>> {
         unsupported()
     }
+    /// Rings these people into the call (`Capabilities::live_call_invite`). One failed
+    /// person does not stop the rest: the report says who was rung and who not, and why.
+    fn invite_to_live_call(
+        &self,
+        _c: &ConversationId,
+        _id: &LiveCallId,
+        _users: &[UserId],
+    ) -> BoxFuture<'_, Result<crate::InviteReport, ProviderError>> {
+        unsupported()
+    }
     /// One message by id.
     fn message(&self, _id: &MessageId) -> BoxFuture<'_, Result<Message, ProviderError>> {
         unsupported()

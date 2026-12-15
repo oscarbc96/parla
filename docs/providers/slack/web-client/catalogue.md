@@ -35,7 +35,8 @@ against the maintainer's own web client. Page format: see [README](README.md).
 | Huddle info | huddles.get, huddles.history, screenhero.rooms.info | http | yes | `crates/providers/slack/api/tests/fixtures/spike/<method>.json` | 2026-11-13 | 2026-11-13 |
 | Huddle active | huddles/list, huddles/info (edge API) | http | yes | `crates/providers/slack/api/tests/fixtures/huddles-active/0205-post.json`, `0002-post.json` | 2026-11-18 | 2026-11-18 |
 | Huddle ended | ended_huddle_update (plus sh_room_* with has_ended) | ws | yes | `crates/providers/slack/realtime/tests/fixtures/huddles-live/ws-<n>-<type>.json` | 2026-11-18 | 2026-11-18 |
-| Huddle decline | huddles.decline | http | no | `crates/providers/slack/api/tests/fixtures/huddles/decline.json` (synthetic, guessed) | 2026-11-14 | not verified |
+| Huddle invite (ring) | rooms.notifyMember | http | no | none (`{"ok":true}`; params in huddles.md) | 2026-12-16 | 2026-12-16 |
+| Huddle ring answer (decline) | rooms.inviteResponse | http | no | none (from the web client's code; params in huddles.md) | 2026-12-16 | not verified |
 | Visits | visits.list, visits.record | http | visits.record no | `crates/providers/slack/api/tests/fixtures/spike/<method>.json` | 2026-11-13 | 2026-11-13 |
 | Misc | users.interactions.list, subscriptions.thread.get, subscriptions.thread.getTimestamps, messages.list | http | yes | `crates/providers/slack/api/tests/fixtures/spike/<method>.json` | 2026-11-13 | 2026-11-13 |
 | Prefs and profile | users.prefs.set, users.profile.set, drafts.create | http | no | `crates/providers/slack/api/tests/fixtures/spike/<method>.json` | 2026-11-13 | 2026-11-13 |

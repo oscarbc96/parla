@@ -215,6 +215,8 @@ pub fn live_call(c: &p::Call) -> domain::LiveCall {
         // (`webinar::live_call_webinar`).
         webinar: None,
         thread: c.message.map(ts_from_micros),
+        invited: Default::default(),
+        declined: Default::default(),
     }
 }
 

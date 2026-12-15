@@ -813,6 +813,8 @@ async fn sidebar_rows_are_cheap_to_redraw(cx: &mut TestAppContext) {
         is_dm: false,
         webinar: None,
         thread: None,
+        invited: Default::default(),
+        declined: Default::default(),
     }));
     cx.run_until_parked();
     cx.update(|_, cx| cx.refresh_windows());

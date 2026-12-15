@@ -224,9 +224,33 @@ is not.
 a DM. Parla never sweeps channels with `huddles/info`. After that, `sh_room_join`,
 `sh_room_update`, `sh_room_leave` and `ended_huddle_update` (an end) keep the
 state live. `huddles.get` takes `huddle_id` (seen).
-- **Decline (unverified):** `huddles.decline` with `huddle_id` and `channel_id`. The method
-  name and params are a guess; the real call is unknown. It is a write: only
-  a 429 is retried.
+- **Decline (`rooms.inviteResponse`, from the web client's code, not verified live):** the
+  callee answers a ring with `rooms.inviteResponse`: `response` (`accept`, `decline` or
+  `joining_soon`), `channel_id`, `room_id`, `_x_reason=respond-to-huddle-invite`. Errors in the
+  client code: `user_not_found`, `already_in_call`, `channel_not_found`, `huddle_not_found`,
+  `invalid_response`, `invite_not_found`, `permission_denied`, `team_not_found`,
+  `max_potential_participants`, `invite_failed`. Parla sends `decline` from
+  `WebClient::rooms_invite_response` (`decline_live_call`). It is a write: only a 429 is
+  retried. It replaces the guessed `huddles.decline`, which is gone.
+- **Invite (`rooms.notifyMember`, verified live 2026-12-16):** rings one user into a huddle,
+  one call per person. Params: `token`, `channel_id`, `user_id`, `_x_reason=huddle-notify-member`,
+  `_x_mode=online`, `_x_app_name=client`, `_x_sonic=true`. Response `{"ok":true}`. Errors in the
+  client code: `invalid_user`, `channel_not_found`, `invalid_channel_id`, `permission_denied`,
+  `user_is_external_guest`, `cannot_invite_external`, `invite_failed`, `huddle_not_found`,
+  `team_not_found`. Parla sends it from `WebClient::rooms_notify_member`
+  (`invite_to_live_call`): the errors about one person (`invalid_user`,
+  `user_is_external_guest`, `cannot_invite_external`, `permission_denied`, `invite_failed`) go
+  in the report and the next person is still rung; any other error stops the loop.
+  A write that notifies someone: only a 429 is retried.
+- **Invite state:** after an invite, `sh_room_update` carries `room.pending_invitees` =
+  `{uid: "pending"}` and `room.last_invite_status_by_user` = `{uid: "pending"}` (also in the
+  edge `huddles/list` entry). The value for a declined invite was never captured (unverified):
+  Parla treats any status containing `declin` or `reject` as declined. `LiveCall.invited` is
+  `pending_invitees` minus the decliners; `LiveCall.declined` the decliners.
+- **DM ring:** no extra call. In a DM the server rings the other member on `rooms.join`
+  (Parla's native start already uses `rooms.join`), so the caller sends nothing more.
+- **Leave:** `rooms.leave` exists (`channel_id`, `call_id`, `attendee_id`, `reason`). Not
+  implemented in Parla.
 - **Ring:** derived, not a frame (the DM join with a pending invitee is seen in the 2026-11-18 capture). A `sh_room_join` whose `pending_invitees`
   (object keys, or a list) contains the signed-in user rings that user. No dedicated ring
   event is known. `huddle_invite_cancel` (seen) stops the ring; the callee-answered-elsewhere

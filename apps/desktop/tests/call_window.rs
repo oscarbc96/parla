@@ -168,6 +168,8 @@ fn join_with_thread(r: &Rig, thread: Option<domain::MessageTs>, cx: &mut TestApp
             is_dm: false,
             webinar: None,
             thread,
+            invited: Default::default(),
+            declined: Default::default(),
         }));
     cx.run_until_parked();
     r.session.update(cx, |s, cx| {

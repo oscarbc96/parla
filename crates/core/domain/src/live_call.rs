@@ -22,6 +22,10 @@ pub struct LiveCall {
     /// The root of the call's message thread in `conversation` (where its
     /// people chat), when the provider says.
     pub thread: Option<MessageTs>,
+    /// People rung into the call who have not answered yet.
+    pub invited: Arc<[UserId]>,
+    /// People who declined the ring.
+    pub declined: Arc<[UserId]>,
 }
 
 /// What a webinar's call object says beside the stage people.

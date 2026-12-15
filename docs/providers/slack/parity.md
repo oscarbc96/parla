@@ -199,8 +199,8 @@ means `crates/core/domain/src`. Tickets live in the owner's local tracker
 | Video | partial: camera sent from macOS only; no backgrounds | `crates/desktop/calls/src/video/` | PAR-056, PAR-058, PAR-060, PAR-066 |
 | Screen share | partial: 720p at 5 fps, no system audio, no drawing | `crates/desktop/calls/src/video/capture/` | PAR-053, PAR-055 |
 | Huddle chat thread | partial: the huddle thread opens as a normal thread; no chat panel in the call window | `markup/calls.rs` | PAR-090 |
-| Invite someone into a huddle | missing: the invite endpoint is not captured | `web-client/huddles.md` | PAR-091 |
-| Ring a DM peer, decline a ring | partial: incoming rings work; outgoing ring not documented; `huddles.decline` is guessed | `web-client/huddles.md` | PAR-091 |
+| Invite someone into a huddle | partial: `rooms.notifyMember` (verified) in the provider; invited and declined people shown in the model; no UI yet | `web-client/huddles.md` | PAR-091 |
+| Ring a DM peer, decline a ring | partial: incoming rings work; the DM ring is the server's on `rooms.join`; decline uses `rooms.inviteResponse` (from client code, not verified live) | `web-client/huddles.md` | PAR-091 |
 | Knock to join | missing (`knocks` field seen in `huddles/list`) | `web-client/huddles.md` | |
 | Raise hand, reactions in a call | missing for Slack (built for the native provider only) | `domain/provider.rs` | PAR-092 |
 | Captions, recording, AI notes | won't do for now: no documented endpoint, paid-plan features | | |

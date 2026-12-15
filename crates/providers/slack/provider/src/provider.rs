@@ -537,6 +537,8 @@ impl SlackProvider {
             scheduled_send: true,
             // Confirmed by the huddle captures (docs/providers/slack/web-client/huddles.md).
             live_calls: true,
+            // `rooms.notifyMember`, verified live 2026-12-16.
+            live_call_invite: true,
             call_surface: true,
             native_calls: true,
             custom_emoji: true,
@@ -2641,10 +2643,20 @@ impl ChatProvider for SlackProvider {
         Box::pin(async move {
             self.sh
                 .client
-                .huddles_decline(&c.0, &id.0)
+                .rooms_invite_response(&c.0, &id.0, "decline")
                 .await
                 .or_fail(&self.sh)
         })
+    }
+
+    fn invite_to_live_call(
+        &self,
+        c: &ConversationId,
+        _id: &LiveCallId,
+        users: &[UserId],
+    ) -> BoxFuture<'_, Result<domain::InviteReport, ProviderError>> {
+        let (c, users) = (c.clone(), users.to_vec());
+        Box::pin(async move { self.do_invite_to_live_call(&c.0, &users).await })
     }
 
     fn live_call_url(&self, c: &ConversationId) -> Option<String> {

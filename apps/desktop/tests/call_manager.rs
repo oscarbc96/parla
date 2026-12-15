@@ -107,6 +107,8 @@ fn live_call(p: &FakeProvider, c: &str, with_me: bool) {
         is_dm: false,
         webinar: None,
         thread: None,
+        invited: Default::default(),
+        declined: Default::default(),
     }));
 }
 

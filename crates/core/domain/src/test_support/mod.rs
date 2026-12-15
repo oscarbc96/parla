@@ -178,6 +178,7 @@ pub enum Op {
     Starred,
     LiveCalls,
     DeclineLiveCall,
+    InviteToLiveCall,
     CallSurface,
     NativeCallJoin,
     NativeCallStart,
@@ -340,6 +341,11 @@ pub enum Call {
     DeclineLiveCall {
         conversation: ConversationId,
         id: LiveCallId,
+    },
+    InviteToLiveCall {
+        conversation: ConversationId,
+        id: LiveCallId,
+        users: Vec<UserId>,
     },
     CallSurface(ConversationId),
     NativeCallJoin(ConversationId),
@@ -2317,6 +2323,46 @@ impl ChatProvider for FakeProvider {
         let (conversation, id) = (c.clone(), id.clone());
         self.m3(self.caps.live_calls, Op::DeclineLiveCall, move |g| {
             g.calls.push(Call::DeclineLiveCall { conversation, id });
+        })
+    }
+
+    fn invite_to_live_call(
+        &self,
+        c: &ConversationId,
+        id: &LiveCallId,
+        users: &[UserId],
+    ) -> BoxFuture<'_, Result<crate::InviteReport, ProviderError>> {
+        let (conversation, id, users) = (c.clone(), id.clone(), users.to_vec());
+        self.m3(self.caps.live_call_invite, Op::InviteToLiveCall, move |g| {
+            g.calls.push(Call::InviteToLiveCall {
+                conversation: conversation.clone(),
+                id: id.clone(),
+                users: users.clone(),
+            });
+            let mut r = crate::InviteReport::default();
+            let Some(l) = g
+                .live_calls
+                .iter_mut()
+                .find(|l| l.conversation == conversation && l.id == id)
+            else {
+                for u in users {
+                    r.failed
+                        .push((u, ProviderError::NotAllowed("huddle_not_found".into())));
+                }
+                return r;
+            };
+            for u in users {
+                if l.participants.contains(&u) {
+                    r.failed
+                        .push((u, ProviderError::NotAllowed("already_in_call".into())));
+                } else {
+                    r.added.push(u);
+                }
+            }
+            let mut all = l.invited.to_vec();
+            all.extend(r.added.iter().filter(|u| !all.contains(u)).cloned());
+            l.invited = all.into();
+            r
         })
     }
 

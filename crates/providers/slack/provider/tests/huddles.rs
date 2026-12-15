@@ -1,4 +1,4 @@
-//! Huddles through the provider (synthetic fixtures; the decline call and the active-state
+//! Huddles through the provider (synthetic fixtures; the decline status value and the active-state
 //! source are unverified, see docs/providers/slack/web-client/huddles.md).
 
 use std::sync::Arc;
@@ -135,13 +135,15 @@ async fn running_huddles_load_once_from_the_edge_list() {
 }
 
 #[tokio::test]
-async fn decline_params_match_the_plan_and_a_failure_is_structured() {
+async fn decline_answers_the_ring_with_invite_response_and_a_failure_is_structured() {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
-        .and(path("/api/huddles.decline"))
-        .and(Field("huddle_id", "R0000031"))
+        .and(path("/api/rooms.inviteResponse"))
+        .and(Field("response", "decline"))
+        .and(Field("room_id", "R0000031"))
         .and(Field("channel_id", "D0000007"))
-        .respond_with(json(api_fixture("decline.json")))
+        .and(Field("_x_reason", "respond-to-huddle-invite"))
+        .respond_with(json(r#"{"ok":true}"#.into()))
         .expect(1)
         .mount(&server)
         .await;
@@ -155,7 +157,7 @@ async fn decline_params_match_the_plan_and_a_failure_is_structured() {
 
     let server = MockServer::start().await;
     Mock::given(method("POST"))
-        .and(path("/api/huddles.decline"))
+        .and(path("/api/rooms.inviteResponse"))
         .respond_with(json(r#"{"ok":false,"error":"invalid_auth"}"#.into()))
         .mount(&server)
         .await;
@@ -174,7 +176,7 @@ async fn decline_params_match_the_plan_and_a_failure_is_structured() {
 async fn decline_is_not_resent_after_a_server_error() {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
-        .and(path("/api/huddles.decline"))
+        .and(path("/api/rooms.inviteResponse"))
         .respond_with(ResponseTemplate::new(500))
         .expect(1)
         .mount(&server)
@@ -188,6 +190,111 @@ async fn decline_is_not_resent_after_a_server_error() {
         .await
         .unwrap_err();
     assert!(matches!(e, ProviderError::Network(_)), "{e:?}");
+}
+
+fn uid(s: &str) -> domain::UserId {
+    domain::UserId(Arc::from(s))
+}
+
+#[tokio::test]
+async fn invite_rings_each_person_and_reports_per_person_failures() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/rooms.notifyMember"))
+        .and(Field("user_id", "U0000002"))
+        .and(Field("channel_id", "C0000005"))
+        .and(Field("_x_reason", "huddle-notify-member"))
+        .respond_with(json(r#"{"ok":true}"#.into()))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api/rooms.notifyMember"))
+        .and(Field("user_id", "U0000003"))
+        .respond_with(json(
+            r#"{"ok":false,"error":"user_is_external_guest"}"#.into(),
+        ))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api/rooms.notifyMember"))
+        .and(Field("user_id", "U0000004"))
+        .respond_with(json(r#"{"ok":true}"#.into()))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let (p, _ws) = provider(&server).await;
+    assert!(p.capabilities().live_call_invite);
+    let r = p
+        .invite_to_live_call(
+            &ConversationId(Arc::from("C0000005")),
+            &LiveCallId(Arc::from("R0000014")),
+            &[uid("U0000002"), uid("U0000003"), uid("U0000004")],
+        )
+        .await
+        .unwrap();
+    assert_eq!(r.added, [uid("U0000002"), uid("U0000004")]);
+    assert_eq!(r.failed.len(), 1);
+    assert_eq!(r.failed[0].0, uid("U0000003"));
+}
+
+#[tokio::test]
+async fn invite_stops_on_a_call_level_error() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/rooms.notifyMember"))
+        .respond_with(json(r#"{"ok":false,"error":"huddle_not_found"}"#.into()))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let (p, _ws) = provider(&server).await;
+    let e = p
+        .invite_to_live_call(
+            &ConversationId(Arc::from("C0000005")),
+            &LiveCallId(Arc::from("R0000014")),
+            &[uid("U0000002"), uid("U0000003")],
+        )
+        .await;
+    assert!(e.is_err(), "the second person is not tried: {e:?}");
+}
+
+/// The edge list of a ringing DM huddle, with the invite status of the one invitee swapped.
+async fn ringing_call(status: &str) -> domain::LiveCall {
+    let server = MockServer::start().await;
+    let mut ex: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(format!(
+            "{}/../api/tests/fixtures/huddles-active/0002-post.json",
+            env!("CARGO_MANIFEST_DIR")
+        ))
+        .unwrap(),
+    )
+    .unwrap();
+    let body = &mut ex["response"]["body"]["json"];
+    let room = &mut body["huddles"][0];
+    room["last_invite_status_by_user"] = serde_json::json!({ "U0000013": status });
+    if status != "pending" {
+        room["pending_invitees"] = serde_json::json!({});
+    }
+    Mock::given(method("POST"))
+        .and(path("/cache/T0000001/huddles/list"))
+        .respond_with(json(body.to_string()))
+        .mount(&server)
+        .await;
+    let (p, _ws) = provider(&server).await;
+    p.live_calls().await.unwrap().remove(0)
+}
+
+#[tokio::test]
+async fn a_pending_invitee_is_invited_and_a_decliner_is_declined() {
+    let c = ringing_call("pending").await;
+    assert_eq!(&*c.invited, [uid("U0000013")]);
+    assert!(c.declined.is_empty());
+
+    // The declined value is unverified: any status naming a decline counts.
+    let c = ringing_call("declined").await;
+    assert!(c.invited.is_empty());
+    assert_eq!(&*c.declined, [uid("U0000013")]);
 }
 
 #[tokio::test]

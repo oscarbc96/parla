@@ -46,6 +46,8 @@ fn live_call(c: &str, id: &str, who: &[&str]) -> LiveCall {
         is_dm: c.starts_with('D'),
         webinar: None,
         thread: None,
+        invited: Default::default(),
+        declined: Default::default(),
     }
 }
 fn ev(s: &mut WorkspaceState, e: ProviderEvent) -> Vec<Effect> {

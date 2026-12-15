@@ -3,13 +3,26 @@
 
 use std::sync::Arc;
 
-use domain::{ConversationId, LiveCall, LiveCallId, MessageTs, ProviderEvent, UserId};
-use slack_api::Room;
+use domain::{
+    ConversationId, InviteReport, LiveCall, LiveCallId, MessageTs, ProviderError, ProviderEvent,
+    UserId,
+};
+use slack_api::{ApiError, Room};
 use slack_realtime::huddle::HuddleEvent;
+
+use crate::map::map_error;
+use crate::provider::SlackProvider;
 
 /// `None` when the room names no conversation (it could not be shown anywhere).
 pub(crate) fn map_room(r: &Room) -> Option<LiveCall> {
     let channel = r.channels.iter().find(|c| !c.is_empty())?;
+    // Declined is read from the unverified status text; a decliner is no longer pending.
+    let declined = r.declined_invitees();
+    let invited: Vec<&String> = r
+        .pending_invitees
+        .iter()
+        .filter(|u| !declined.contains(u))
+        .collect();
     Some(LiveCall {
         id: LiveCallId(Arc::from(r.id.as_str())),
         conversation: ConversationId(Arc::from(channel.as_str())),
@@ -23,7 +36,48 @@ pub(crate) fn map_room(r: &Room) -> Option<LiveCall> {
         is_dm: r.is_dm_call,
         webinar: None,
         thread: r.thread_root_ts.as_deref().map(|t| MessageTs(t.into())),
+        invited: invited
+            .into_iter()
+            .map(|u| UserId(Arc::from(u.as_str())))
+            .collect(),
+        declined: declined
+            .into_iter()
+            .map(|u| UserId(Arc::from(u.as_str())))
+            .collect(),
     })
+}
+
+/// `rooms.notifyMember` answers that are about one person, not the whole call: the rest of
+/// the people are still rung.
+fn per_person(e: &ApiError) -> bool {
+    matches!(e, ApiError::Slack { error, .. } if matches!(
+        error.as_str(),
+        "invalid_user"
+            | "user_is_external_guest"
+            | "cannot_invite_external"
+            | "permission_denied"
+            | "invite_failed"
+    ))
+}
+
+impl SlackProvider {
+    /// One `rooms.notifyMember` per person. A per-person error goes in the report; anything
+    /// else (session, channel, call, network) stops the loop and is the call's error.
+    pub(crate) async fn do_invite_to_live_call(
+        &self,
+        c: &str,
+        users: &[UserId],
+    ) -> Result<InviteReport, ProviderError> {
+        let mut report = InviteReport::default();
+        for u in users {
+            match self.sh.client.rooms_notify_member(c, &u.0).await {
+                Ok(()) => report.added.push(u.clone()),
+                Err(e) if per_person(&e) => report.failed.push((u.clone(), map_error(&e))),
+                Err(e) => return Err(self.sh.fail(&e)),
+            }
+        }
+        Ok(report)
+    }
 }
 
 fn room_events(r: &Room, ring_for: Option<(&str, &str)>) -> Vec<ProviderEvent> {

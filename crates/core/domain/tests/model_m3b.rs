@@ -125,6 +125,8 @@ async fn fake_scripts_live_calls_and_pins_async() {
         is_dm: false,
         webinar: None,
         thread: None,
+        invited: Default::default(),
+        declined: Default::default(),
     };
     p.set_live_calls(vec![h.clone()]);
     assert_eq!(p.live_calls().await.unwrap().len(), 1);
@@ -262,4 +264,65 @@ fn without_underline_marks_keeps_spans_on_their_text() {
     let s = t.without_underline_marks();
     assert_eq!(&*s.text, "x @bob");
     assert_eq!(&s.text[s.spans[0].range.clone()], "@bob");
+}
+
+fn invite_call(participants: &[&str]) -> LiveCall {
+    LiveCall {
+        id: LiveCallId(Arc::from("H1")),
+        conversation: cid("C1"),
+        participants: participants.iter().map(|u| uid(u)).collect(),
+        started: 100,
+        created_by: Some(uid("U2")),
+        is_dm: false,
+        webinar: None,
+        thread: None,
+        invited: Default::default(),
+        declined: Default::default(),
+    }
+}
+
+#[test]
+fn fake_invites_to_a_live_call_and_records_who_is_invited() {
+    block_on(async {
+        let p = FakeProvider::new().with_capabilities(Capabilities {
+            live_calls: true,
+            live_call_invite: true,
+            ..Capabilities::default()
+        });
+        p.set_live_calls(vec![invite_call(&["U2"])]);
+        let id = LiveCallId(Arc::from("H1"));
+        let r = p
+            .invite_to_live_call(&cid("C1"), &id, &[uid("U3"), uid("U2")])
+            .await
+            .unwrap();
+        assert_eq!(r.added, [uid("U3")]);
+        assert_eq!(
+            r.failed.len(),
+            1,
+            "a person already in the call is not rung"
+        );
+        let all = p.live_calls().await.unwrap();
+        assert_eq!(&*all[0].invited, [uid("U3")]);
+        assert!(matches!(
+            p.calls().last(),
+            Some(Call::InviteToLiveCall { users, .. }) if users.len() == 2
+        ));
+        let r = p
+            .invite_to_live_call(&cid("C1"), &LiveCallId(Arc::from("nope")), &[uid("U4")])
+            .await
+            .unwrap();
+        assert!(r.added.is_empty() && r.failed.len() == 1);
+    });
+}
+
+#[test]
+fn fake_live_call_invite_needs_the_capability() {
+    block_on(async {
+        let p = FakeProvider::new();
+        let e = p
+            .invite_to_live_call(&cid("C1"), &LiveCallId(Arc::from("H1")), &[uid("U3")])
+            .await
+            .unwrap_err();
+        assert!(matches!(e, ProviderError::Unsupported));
+    });
 }
