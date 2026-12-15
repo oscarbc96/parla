@@ -970,6 +970,8 @@ impl CallBar {
             .border_1()
             .border_color(colors.border)
             .bg(colors.elevated_surface_background)
+            // Its own text colour: the bar's is for its dark ground.
+            .text_color(colors.text)
             .on_mouse_down_out(cx.listener(|this, _, _, cx| this.close_reactions(cx)))
             .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
                 if e.keystroke.key == "escape" {
