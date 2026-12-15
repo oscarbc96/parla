@@ -2493,35 +2493,21 @@ fn linear_panel_tree(confirm: bool) -> Arc<ViewTree> {
         vbutton("Refresh", ButtonLook::Default),
     );
     t.id(top, "open", vbutton("Open in Linear", ButtonLook::Default));
-    t.add(0, vcaption("Team: Engineering"));
-    t.add(0, vcaption("Project: Accessible themes"));
-    t.add(0, vcaption("Cycle: Cycle 12"));
     let labels = t.add(0, ViewNodeKind::Row);
     t.add(labels, vchip("Design"));
     t.add(labels, vchip("Accessibility"));
-    t.add(0, ViewNodeKind::Divider);
-    t.add(
-        0,
-        vtext("The focus ring on the orange accent fails 3:1 against the dark surface."),
-    );
-    t.add(
-        0,
-        vtext("Darken the ring in Parla Dark and check the composer send button."),
-    );
-    t.add(0, ViewNodeKind::Divider);
-    t.add(0, vlabel("Comments"));
-    for (who, body) in [
-        (
-            "Marc Vidal \u{b7} 2026-12-10",
-            "Reproduced on the composer and the sidebar.",
-        ),
-        (
-            "Aiko Tanaka \u{b7} 2026-12-11",
-            "Picking a darker token, PR coming today.",
-        ),
-    ] {
-        t.add(0, vcaption(who));
-        t.add(0, vtext(body));
+    // The confirm shot is an issue with no description or comments, so the
+    // whole confirmation step fits in the panel.
+    if !confirm {
+        t.add(0, ViewNodeKind::Divider);
+        t.add(
+            0,
+            vtext("The focus ring on the orange accent fails 3:1 against the dark surface."),
+        );
+        t.add(0, ViewNodeKind::Divider);
+        t.add(0, vlabel("Comments"));
+        t.add(0, vcaption("Marc Vidal \u{b7} 2026-12-10"));
+        t.add(0, vtext("Reproduced on the composer and the sidebar."));
     }
     t.add(0, ViewNodeKind::Divider);
     let choice = |value: &str, label: &str| client_plugin_view::Choice {
