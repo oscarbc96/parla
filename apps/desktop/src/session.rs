@@ -52,6 +52,8 @@ pub enum SessionEvent {
     Session,
     Thread(MessageId),
     Emoji,
+    /// The workspace's app command list changed.
+    AppCommands,
     Lean,
     Scheduled,
     /// Late local schedules need an answer.
@@ -198,6 +200,7 @@ impl From<Changed> for SessionEvent {
             Changed::Session => SessionEvent::Session,
             Changed::Thread(id) => SessionEvent::Thread(id),
             Changed::Emoji => SessionEvent::Emoji,
+            Changed::AppCommands => SessionEvent::AppCommands,
             Changed::Lean => SessionEvent::Lean,
             Changed::Scheduled => SessionEvent::Scheduled,
             Changed::Jump(id) => SessionEvent::Jump(id),
@@ -3835,6 +3838,18 @@ impl WorkspaceSession {
                     },
                 );
             }
+            Effect::FetchAppCommands => {
+                let p = self.provider.clone();
+                self.run(
+                    cx,
+                    async move { effects::app_commands(&*p).await },
+                    |s, r, cx| {
+                        if let Ok(all) = r {
+                            s.apply(Input::AppCommandsLoaded(all), cx)
+                        }
+                    },
+                );
+            }
             Effect::FetchUserGroups => {
                 let p = self.provider.clone();
                 self.run(
@@ -5702,6 +5717,35 @@ impl ComposerSource for WorkspaceSession {
 
     fn provider_name(&self) -> &str {
         &self.provider_name
+    }
+
+    fn app_commands(&self) -> &[domain::AppCommand] {
+        &self.state.app_commands
+    }
+
+    fn run_app_command(
+        &mut self,
+        c: ConversationId,
+        thread: Option<domain::MessageTs>,
+        cmd: domain::AppCommand,
+        text: String,
+        cx: &mut App,
+    ) -> gpui::Task<Result<(), domain::AppCommandError>> {
+        // A direct call, never retried: a second run would repeat what the app did.
+        let p = self.provider.clone();
+        let handle = crate::runtime::handle(cx);
+        cx.background_spawn(async move {
+            let run = async move {
+                effects::run_app_command(&*p, &c, thread.as_ref(), &cmd, &text).await
+            };
+            match handle {
+                Some(h) => h
+                    .spawn(run)
+                    .await
+                    .unwrap_or(Err(domain::AppCommandError::NoAnswer)),
+                None => run.await,
+            }
+        })
     }
 
     fn run_slash(

@@ -85,6 +85,9 @@ pub struct Capabilities {
     pub channel_admin: bool,
     /// A member can be removed from a channel (`ChatProvider::remove_member`).
     pub remove_member: bool,
+    /// The workspace has app commands that can be listed and run
+    /// (`ChatProvider::app_commands`, `ChatProvider::run_app_command`).
+    pub app_commands: bool,
     /// A me-message ("/me waves", shown as an action line) can be sent
     /// (`ChatProvider::send_me`).
     pub me_messages: bool,

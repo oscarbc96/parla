@@ -225,7 +225,7 @@ means `crates/core/domain/src`. Tickets live in the owner's local tracker
 | Feature | Status | Where | Ticket |
 | --- | --- | --- | --- |
 | Built-in slash commands | partial: `/remind`, `/dnd`, `/status`, `/away`, `/active`, `/invite`, `/topic`, `/leave`, `/mute`, `/msg`, `/me`, `/shrug`, `/gif`, `/collapse`, `/expand` (both Parla-local: a per-conversation preview switch, nothing sent to Slack); others say "not supported" with a link to Slack | `domain/slash.rs`, `components/slash_menu.rs` | PAR-080 |
-| App slash commands | missing: no command list or run call | `components/slash_menu.rs` | PAR-104 |
+| App slash commands | supported: installed app commands are listed in the slash menu and run with `chat.command`; replies arrive on the socket; modals opened from a command wait on PAR-082 | `components/slash_menu.rs` | PAR-104 |
 | Interactive Block Kit (buttons, selects, modals) | missing: controls render disabled; no `block_actions`, `views.open`/`views.submit` | `markup/blocks.rs` | PAR-082 |
 | Message and global shortcuts | missing | | PAR-082 |
 | Run a workflow, link triggers | missing: the `workflows` capability is set but unused | `provider/provider.rs` | |

@@ -1,0 +1,251 @@
+{
+  "method": "POST",
+  "request": {
+    "body": {
+      "form": [
+        [
+          "token",
+          "REDACTED"
+        ]
+      ]
+    },
+    "headers": [],
+    "query": []
+  },
+  "response": {
+    "body": {
+      "json": {
+        "cache_ts": "1797339476.011400",
+        "commands": {
+          "/abandonar": {
+            "alias_of": "/salir",
+            "alias_of_normalized": "/salir",
+            "canonical_name": "/part",
+            "is_workspace_agnostic": true,
+            "name": "Name 88",
+            "name_normalized": "Name 88",
+            "type": "core"
+          },
+          "/abrir": {
+            "canonical_name": "/open",
+            "desc": "Abre un canal",
+            "is_workspace_agnostic": true,
+            "name": "Name 89",
+            "name_normalized": "Name 89",
+            "type": "core",
+            "usage": "[canal]"
+          },
+          "/aplicaciones": {
+            "canonical_name": "/apps",
+            "desc": "Busca aplicaciones de Slack en el Directorio",
+            "is_workspace_agnostic": true,
+            "name": "Name 90",
+            "name_normalized": "Name 90",
+            "type": "core",
+            "usage": "[término de búsqueda]"
+          },
+          "/archivar": {
+            "canonical_name": "/archive",
+            "desc": "Permite archivar este canal",
+            "is_workspace_agnostic": true,
+            "name": "Name 91",
+            "name_normalized": "Name 91",
+            "type": "core",
+            "usage": ""
+          },
+          "/ausente": {
+            "canonical_name": "/away",
+            "desc": "Cambia tu estado a \"ausente\"",
+            "is_workspace_agnostic": true,
+            "name": "Name 92",
+            "name_normalized": "Name 92",
+            "type": "core",
+            "usage": ""
+          },
+          "/cerrar": {
+            "alias_of": "/salir",
+            "alias_of_normalized": "/salir",
+            "canonical_name": "/close",
+            "is_workspace_agnostic": true,
+            "name": "Name 93",
+            "name_normalized": "Name 93",
+            "type": "core"
+          },
+          "/disponible": {
+            "canonical_name": "/active",
+            "desc": "Indica que estás disponible",
+            "is_workspace_agnostic": true,
+            "name": "Name 94",
+            "name_normalized": "Name 94",
+            "type": "core",
+            "usage": ""
+          },
+          "/eliminar": {
+            "canonical_name": "/remove",
+            "desc": "Elimina a una persona del canal",
+            "is_workspace_agnostic": true,
+            "name": "Name 95",
+            "name_normalized": "Name 95",
+            "type": "core",
+            "usage": "(o eliminar-a) @usuario"
+          },
+          "/encoger_hombros": {
+            "canonical_name": "/shrug",
+            "desc": "Añade ¯\\_(ツ)_/¯ a tu mensaje",
+            "is_workspace_agnostic": true,
+            "name": "Name 96",
+            "name_normalized": "Name 96",
+            "type": "core",
+            "usage": "texto"
+          },
+          "/enviar_mensaje": {
+            "alias_of": "/msj",
+            "alias_of_normalized": "/msj",
+            "canonical_name": "/dm",
+            "is_workspace_agnostic": true,
+            "name": "Name 97",
+            "name_normalized": "Name 97",
+            "type": "core",
+            "usage": "@usuario [tu mensaje]"
+          },
+          "/estado": {
+            "canonical_name": "/status",
+            "desc": "Fija o borrar tu estado personalizado",
+            "is_workspace_agnostic": true,
+            "name": "Name 98",
+            "name_normalized": "Name 98",
+            "type": "core",
+            "usage": "[borrar] o [:tu_nuevo_emoji_de_estado:] [tu nuevo mensaje de estado]"
+          },
+          "/feed": {
+            "canonical_name": "/feed",
+            "desc": "Gestiona tus suscripciones RSS",
+            "is_workspace_agnostic": true,
+            "name": "Name 99",
+            "name_normalized": "Name 99",
+            "type": "core",
+            "usage": "ayuda [o suscribirse, lista, eliminar…]"
+          },
+          "/feedback": {
+            "canonical_name": "/feedback",
+            "desc": "Envía tus comentarios al equipo de Slack",
+            "is_workspace_agnostic": true,
+            "name": "Name 100",
+            "name_normalized": "Name 100",
+            "type": "core",
+            "usage": "tus sugerencias"
+          },
+          "/invitar": {
+            "canonical_name": "/invite",
+            "desc": "Invita a un miembro a un canal",
+            "is_workspace_agnostic": true,
+            "name": "Name 101",
+            "name_normalized": "Name 101",
+            "type": "core",
+            "usage": "@usuario [canal]"
+          },
+          "/msj": {
+            "canonical_name": "/msg",
+            "desc": "Enviar un MD a otro usuario",
+            "is_workspace_agnostic": true,
+            "name": "Name 102",
+            "name_normalized": "Name 102",
+            "type": "core",
+            "usage": "@usuario [tu mensaje]"
+          },
+          "/parla-echo": {
+            "app": "A0000003",
+            "app_name": "parla-recon",
+            "desc": "Echoes the text back",
+            "icons": {
+              "image_32": "https://files.example.test/image/75",
+              "image_48": "https://files.example.test/image/75",
+              "image_64": "https://files.example.test/image/75",
+              "image_72": "https://files.example.test/image/75"
+            },
+            "name": "Name 103",
+            "type": "app",
+            "usage": "[text]"
+          },
+          "/quitar_a": {
+            "alias_of": "/eliminar",
+            "alias_of_normalized": "/eliminar",
+            "canonical_name": "/kick",
+            "is_workspace_agnostic": true,
+            "name": "Name 104",
+            "name_normalized": "Name 104",
+            "type": "core"
+          },
+          "/quiénes": {
+            "canonical_name": "/who",
+            "desc": "Para obtener una lista de los usuarios de un canal",
+            "is_workspace_agnostic": true,
+            "name": "Name 105",
+            "name_normalized": "Name 106",
+            "type": "core",
+            "usage": ""
+          },
+          "/recordar": {
+            "canonical_name": "/remind",
+            "desc": "Programa un recordatorio",
+            "is_workspace_agnostic": true,
+            "name": "Name 107",
+            "name_normalized": "Name 107",
+            "type": "core",
+            "usage": "[#canal] [qué] [cuándo]"
+          },
+          "/salir": {
+            "canonical_name": "/leave",
+            "desc": "Permite abandonar un canal",
+            "is_workspace_agnostic": true,
+            "name": "Name 108",
+            "name_normalized": "Name 108",
+            "type": "core",
+            "usage": ""
+          },
+          "/silenciar": {
+            "canonical_name": "/mute",
+            "desc": "Silencia [nombre de un canal] o el canal actual. Deja de seguir el hilo actual",
+            "is_workspace_agnostic": true,
+            "name": "Name 109",
+            "name_normalized": "Name 109",
+            "type": "core",
+            "usage": "[canal]"
+          },
+          "/tema": {
+            "canonical_name": "/topic",
+            "desc": "Define el tema de un canal",
+            "is_workspace_agnostic": true,
+            "name": "Name 110",
+            "name_normalized": "Name 110",
+            "type": "core",
+            "usage": "nuevo tema"
+          },
+          "/unirse": {
+            "alias_of": "/abrir",
+            "alias_of_normalized": "/abrir",
+            "canonical_name": "/join",
+            "is_workspace_agnostic": true,
+            "name": "Name 111",
+            "name_normalized": "Name 111",
+            "type": "core"
+          },
+          "/yo": {
+            "canonical_name": "/me",
+            "desc": "Muestra texto de acción",
+            "is_workspace_agnostic": true,
+            "name": "Name 112",
+            "name_normalized": "Name 112",
+            "type": "core",
+            "usage": "tu mensaje"
+          }
+        },
+        "ok": true
+      }
+    },
+    "headers": [],
+    "mime": "application/json; charset=utf-8",
+    "status": 200
+  },
+  "url": "/api/commands.list?slack_route=T0000001"
+}

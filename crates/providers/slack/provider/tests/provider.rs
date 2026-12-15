@@ -1279,6 +1279,12 @@ fn map_reaction_and_thread_events() {
         ev(r#"{"type":"emoji_changed","subtype":"add","name":"x"}"#).as_slice(),
         [ProviderEvent::CustomEmojiChanged]
     ));
+    for kind in ["apps_changed", "app_actions_updated", "apps_installed"] {
+        assert!(matches!(
+            ev(&format!(r#"{{"type":"{kind}","event_ts":"1.0"}}"#)).as_slice(),
+            [ProviderEvent::AppCommandsChanged]
+        ));
+    }
 }
 
 #[tokio::test]
@@ -1784,4 +1790,24 @@ fn a_message_with_its_own_files_and_no_forward_keeps_only_those() {
     )
     .unwrap();
     assert_eq!(slack::map_message("C1", m).files.len(), 1);
+}
+
+#[test]
+fn an_ephemeral_reply_maps_to_an_ephemeral_message() {
+    let private = slack::map_message(
+        "C0000002",
+        serde_json::from_str(
+            r#"{"type":"message","subtype":"bot_message","bot_id":"B0000002","is_ephemeral":true,"ts":"1797339567.000600","text":"lorem ipsum dolor"}"#,
+        )
+        .unwrap(),
+    );
+    assert!(private.ephemeral);
+    let public = slack::map_message(
+        "C0000002",
+        serde_json::from_str(
+            r#"{"type":"message","subtype":"bot_message","bot_id":"B0000002","ts":"1797339582.152649","text":"hi"}"#,
+        )
+        .unwrap(),
+    );
+    assert!(!public.ephemeral);
 }

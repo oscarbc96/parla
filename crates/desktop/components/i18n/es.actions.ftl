@@ -164,6 +164,7 @@ header-members =
 ## Mensajes
 author-unknown = Desconocido
 message-edited = (editado)
+message-ephemeral = Solo visible para ti
 message-editing = Editando
 timeline-show-previews = Mostrar vistas previas
 timeline-enter-actions = Pulsa Intro para ver las acciones

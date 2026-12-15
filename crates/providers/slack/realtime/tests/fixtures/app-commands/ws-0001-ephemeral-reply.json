@@ -1,0 +1,41 @@
+{
+  "data": {
+    "json": {
+      "blocks": [
+        {
+          "block_id": "Ijlxg",
+          "elements": [
+            {
+              "elements": [
+                {
+                  "text": "lorem ipsum",
+                  "type": "text"
+                },
+                {
+                  "style": {
+                    "bold": true
+                  },
+                  "text": "lorem",
+                  "type": "text"
+                }
+              ],
+              "type": "rich_text_section"
+            }
+          ],
+          "type": "rich_text"
+        }
+      ],
+      "bot_id": "B0000002",
+      "channel": "C0000002",
+      "event_ts": "1797339567.003700",
+      "is_ephemeral": true,
+      "subtype": "bot_message",
+      "text": "lorem ipsum dolor",
+      "ts": "1797339567.000600",
+      "type": "message"
+    }
+  },
+  "direction": "receive",
+  "opcode": 1,
+  "url": "wss://wss-primary.slack.com/"
+}

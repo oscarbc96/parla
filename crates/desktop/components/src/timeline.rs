@@ -3646,6 +3646,18 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             .when(editing, |d| d.bg(colors.accent_soft))
             .children(broadcast_line)
             .child(row)
+            // A private reply says so under its text.
+            .when(m.ephemeral, |d| {
+                d.child(
+                    div()
+                        .debug_selector(|| "message-ephemeral".into())
+                        .pl(crate::message_row::body_indent())
+                        .pb(themes::metrics::SPACE_2)
+                        .text_size(themes::metrics::FONT_SIZE_XS)
+                        .text_color(colors.text_muted)
+                        .child(t!(l, "message-ephemeral").into_owned()),
+                )
+            })
             .children(hover_bar)
             .children(enter_hint)
             .children(actions_menu)

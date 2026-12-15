@@ -73,6 +73,8 @@ pub struct Draft {
     pub presend: Vec<components::presend::PresendFinding>,
     /// Slash commands the installed plugins add (the menu lists them).
     pub plugin_slash: Vec<components::slash_menu::PluginSlash>,
+    /// Slash commands apps of the workspace answer (the menu lists them).
+    pub app_commands: Vec<domain::AppCommand>,
     /// The draft is out in this editor (pinned as `$VISUAL`; it never
     /// runs): the "Editing in" banner shows over a read-only composer.
     pub external_editor: Option<&'static str>,
@@ -4282,6 +4284,49 @@ fn composer_slash_plugin() -> Scenario {
     )
 }
 
+/// The slash menu with the workspace's app commands under the built-ins: the
+/// Workspace badge and the argument hint beside each name.
+fn composer_slash_app() -> Scenario {
+    let app = |name: &str, description: &str, usage: &str, app: &str| domain::AppCommand {
+        name: name.into(),
+        description: description.into(),
+        usage: usage.into(),
+        app: app.into(),
+        key: format!("A-{name}"),
+    };
+    composer(
+        "composer_slash_app",
+        Some(Draft {
+            text: "/po".into(),
+            typed: true,
+            app_commands: vec![
+                app("poll", "Create a poll", "[question] \"a\" \"b\"", "Polls"),
+                app("pomodoro", "Start a focus timer", "[minutes]", "Focus"),
+            ],
+            ..Default::default()
+        }),
+    )
+}
+
+/// An app's private reply in the open conversation: the "Only visible to
+/// you" label under its text.
+fn message_ephemeral_reply() -> Scenario {
+    let mut private = from(
+        "C1",
+        &at(T0, 2),
+        "u2",
+        "Poll created. Votes are only visible to you until you publish it.",
+    );
+    private.ephemeral = true;
+    general(
+        "message_ephemeral_reply",
+        vec![
+            from("C1", &at(T0, 1), "u1", "/poll lunch? \"pizza\" \"sushi\""),
+            private,
+        ],
+    )
+}
+
 fn composer_presend_check() -> Scenario {
     let text = "Tagging tomorow morning instead";
     composer(
@@ -7023,6 +7068,8 @@ pub fn all() -> Vec<Scenario> {
             }),
         ),
         composer_slash_plugin(),
+        composer_slash_app(),
+        message_ephemeral_reply(),
         composer(
             "composer_link_editor",
             Some(Draft {

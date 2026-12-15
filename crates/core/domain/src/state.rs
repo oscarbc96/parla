@@ -72,6 +72,8 @@ pub struct WorkspaceState {
     /// few kept ones cannot starve the rest.
     pub(crate) gone_asked: HashSet<ConversationId>,
     pub custom_emoji: HashMap<Arc<str>, CustomEmoji>,
+    /// The slash commands apps of the workspace answer (empty until loaded).
+    pub app_commands: Arc<[crate::app_commands::AppCommand]>,
     /// The workspace's user groups (at most `MAX_USER_GROUPS`), for `@` completion
     /// and group mentions.
     pub user_groups: crate::user_groups::UserGroups,
@@ -298,6 +300,7 @@ impl WorkspaceState {
             gone_candidates: HashSet::new(),
             gone_asked: HashSet::new(),
             custom_emoji: HashMap::new(),
+            app_commands: Arc::from(Vec::new()),
             user_groups: HashMap::new(),
             user_groups_fresh: false,
             user_group_members: None,

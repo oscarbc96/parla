@@ -133,6 +133,9 @@ pub struct Message {
     pub saved: bool,
     /// A provider notice such as 'X started a call': no author header.
     pub notice: bool,
+    /// Only the user sees it (an app's private reply): shown while the
+    /// conversation is open, never stored, never unread or notified.
+    pub ephemeral: bool,
 }
 
 impl Message {
@@ -158,6 +161,7 @@ impl Message {
             pinned: false,
             saved: false,
             notice: false,
+            ephemeral: false,
         }
     }
 }
@@ -314,6 +318,9 @@ pub enum ProviderEvent {
     /// message carrying it and keeps the rest of the message.
     FileChanged(FileRef),
     CustomEmojiChanged,
+    /// Apps were installed, removed or changed what they offer: the app
+    /// command list is stale.
+    AppCommandsChanged,
     /// A user group was created or updated (`is_member` as the provider says).
     UserGroupChanged(crate::user_groups::UserGroup),
     /// A user group's name, handle, description or count changed, where the

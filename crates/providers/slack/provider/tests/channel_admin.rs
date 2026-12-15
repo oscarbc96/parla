@@ -739,3 +739,83 @@ async fn forward_maps_a_refusal_to_a_provider_error() {
         .unwrap_err();
     assert!(!matches!(e, ProviderError::Unsupported), "{e:?}");
 }
+
+fn app_fixture(name: &str) -> String {
+    std::fs::read_to_string(format!(
+        "{}/../api/tests/fixtures/app-commands/{name}",
+        env!("CARGO_MANIFEST_DIR")
+    ))
+    .unwrap()
+}
+
+/// The JSON a fixture's response carries.
+fn app_response(name: &str) -> String {
+    let v: serde_json::Value = serde_json::from_str(&app_fixture(name)).unwrap();
+    v["response"]["body"]["json"].to_string()
+}
+
+#[tokio::test]
+async fn app_commands_lists_only_apps_and_runs_one() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/commands.list"))
+        .respond_with(json(app_response("0001-commands.list.json")))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api/chat.command"))
+        .and(Field("command", "/parla-echo"))
+        .and(Field("disp", "/parla-echo"))
+        .and(Field("app_id", "A0000003"))
+        .and(Field("channel", "C0000002"))
+        .and(Field("team_id", "T0000001"))
+        .and(Field("thread_ts", "1700000000.000100"))
+        .and(FieldHas("blocks", r#""text":"lorem""#))
+        .respond_with(json(app_response("0002-chat.command.json")))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let (p, _ws) = provider(&server).await;
+    assert!(p.capabilities().app_commands);
+    let all = p.app_commands().await.unwrap();
+    assert_eq!(all.len(), 1);
+    let c = &all[0];
+    assert_eq!(
+        (
+            c.name.as_str(),
+            c.app.as_str(),
+            c.key.as_str(),
+            c.usage.as_str()
+        ),
+        ("parla-echo", "parla-recon", "A0000003", "[text]")
+    );
+    let root = domain::MessageTs(Arc::from("1700000000.000100"));
+    p.run_app_command(&cid("C0000002"), Some(&root), c, "lorem")
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn an_app_that_does_not_answer_is_no_answer() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/chat.command"))
+        .respond_with(json(app_response("0003-chat.command-dispatch_failed.json")))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let (p, _ws) = provider(&server).await;
+    let cmd = domain::AppCommand {
+        name: "parla-echo".into(),
+        description: String::new(),
+        usage: String::new(),
+        app: "parla-recon".into(),
+        key: "A0000003".into(),
+    };
+    let e = p
+        .run_app_command(&cid("C0000002"), None, &cmd, "lorem ipsum")
+        .await
+        .unwrap_err();
+    assert_eq!(e, domain::AppCommandError::NoAnswer);
+}

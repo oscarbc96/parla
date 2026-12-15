@@ -5,6 +5,7 @@
 mod accounts;
 mod activity;
 mod aggregate;
+mod app_commands;
 mod call_keys;
 mod call_surface;
 mod calls;
@@ -72,6 +73,7 @@ pub use aggregate::{
     AggregateRow, AggregateScheduled, WorkspaceRef, all_mentions, all_scheduled, all_unreads,
     unread_previews,
 };
+pub use app_commands::{AppCommand, AppCommandError, MAX_APP_COMMANDS};
 pub use call_keys::{
     CallE2eeJoin, CallKeyDelivery, CallKeyEvent, CallKeyPin, CallRosterDevice, CommitAnswer,
     CommitsAfter, GroupClaim, KeyFailure, OutgoingCommit,

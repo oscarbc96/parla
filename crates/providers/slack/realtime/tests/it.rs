@@ -7,6 +7,7 @@ mod support {
     pub mod fake_server;
 }
 
+mod app_commands;
 mod channel_events;
 mod conn;
 mod drafts;

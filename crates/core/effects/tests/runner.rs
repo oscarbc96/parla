@@ -531,6 +531,73 @@ fn custom_emoji_ok_and_error() {
 }
 
 #[test]
+fn app_commands_ok_and_error() {
+    let r = rig_with(
+        50,
+        domain::Capabilities {
+            app_commands: true,
+            ..Default::default()
+        },
+    );
+    r.fake.add_app_command(domain::AppCommand {
+        name: "echo".into(),
+        description: String::new(),
+        usage: String::new(),
+        app: "Echo".into(),
+        key: "A1".into(),
+    });
+    let Settled::Input(Input::AppCommandsLoaded(all)) = r.run(Effect::FetchAppCommands) else {
+        panic!("not loaded");
+    };
+    assert_eq!(all.len(), 1);
+    r.fake.fail_next(Op::AppCommands, err());
+    let Settled::Failed { effect, error } = r.run(Effect::FetchAppCommands) else {
+        panic!("not failed");
+    };
+    assert!(matches!(effect, Effect::FetchAppCommands));
+    assert_eq!(error, Some(err()));
+}
+
+#[test]
+fn running_an_app_command_is_a_direct_call_that_is_not_retried() {
+    let r = rig_with(
+        50,
+        domain::Capabilities {
+            app_commands: true,
+            ..Default::default()
+        },
+    );
+    let cmd = domain::AppCommand {
+        name: "echo".into(),
+        description: String::new(),
+        usage: String::new(),
+        app: "Echo".into(),
+        key: "A1".into(),
+    };
+    r.fake
+        .set_app_command_error(Some(domain::AppCommandError::NoAnswer));
+    let failed = futures::executor::block_on(effects::run_app_command(
+        &*r.fake,
+        &cid("c1"),
+        None,
+        &cmd,
+        "hi",
+    ));
+    assert_eq!(failed, Err(domain::AppCommandError::NoAnswer));
+    assert!(r.fake.calls().is_empty());
+    r.fake.set_app_command_error(None);
+    futures::executor::block_on(effects::run_app_command(
+        &*r.fake,
+        &cid("c1"),
+        None,
+        &cmd,
+        "hi",
+    ))
+    .unwrap();
+    assert_eq!(r.fake.calls().len(), 1);
+}
+
+#[test]
 fn user_groups_ok() {
     // The fake cannot fail this call (no `Op`), so only the answer is checked.
     let r = rig(50);

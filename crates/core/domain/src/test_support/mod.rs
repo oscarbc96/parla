@@ -314,6 +314,8 @@ pub enum Op {
     MarkThreadRead,
     Counts,
     CustomEmoji,
+    AppCommands,
+    RunAppCommand,
     Fetch,
     Download,
     Upload,
@@ -485,6 +487,13 @@ pub enum Call {
     SetPresence(PresenceSetting),
     WatchPresence(Vec<UserId>),
     OpenDirect(UserId),
+    /// An app command run (`run_app_command`).
+    AppCommand {
+        conversation: ConversationId,
+        thread: Option<MessageTs>,
+        cmd: crate::AppCommand,
+        text: Arc<str>,
+    },
     /// A me-message (`send_me`).
     SendMe {
         conversation: ConversationId,
@@ -735,6 +744,9 @@ struct Inner {
     emoji: Vec<CustomEmoji>,
     lists: HashMap<FileId, crate::ListDoc>,
     list_too_large: bool,
+    app_commands: Vec<crate::AppCommand>,
+    /// The failure `run_app_command` answers while set (`None`: it succeeds).
+    app_command_error: Option<crate::AppCommandError>,
     user_groups: Vec<crate::UserGroup>,
     user_group_members: HashMap<String, Vec<UserId>>,
     canvases: HashMap<crate::FileId, crate::Canvas>,
@@ -1068,6 +1080,16 @@ impl FakeProvider {
     /// Script the answer of `counts()` (default: derived from conversations).
     pub fn set_counts(&self, counts: Vec<ConversationCounts>) {
         self.lock().counts = Some(counts);
+    }
+
+    /// Adds an app command to `app_commands()`'s answer.
+    pub fn add_app_command(&self, c: crate::AppCommand) {
+        self.lock().app_commands.push(c);
+    }
+
+    /// Makes `run_app_command` fail with `e` (`None`: succeed again).
+    pub fn set_app_command_error(&self, e: Option<crate::AppCommandError>) {
+        self.lock().app_command_error = e;
     }
 
     pub fn add_custom_emoji(&self, e: CustomEmoji) {
@@ -1794,6 +1816,44 @@ impl ChatProvider for FakeProvider {
         c: &ConversationId,
     ) -> BoxFuture<'_, Result<Option<crate::FileId>, ProviderError>> {
         Box::pin(ready(Ok(self.lock().conversation_canvases.get(c).cloned())))
+    }
+
+    fn app_commands(&self) -> BoxFuture<'_, Result<Vec<crate::AppCommand>, ProviderError>> {
+        let caps = self.caps.app_commands;
+        self.m3(caps, Op::AppCommands, |g| g.app_commands.clone())
+    }
+
+    fn run_app_command(
+        &self,
+        c: &ConversationId,
+        thread: Option<&MessageTs>,
+        cmd: &crate::AppCommand,
+        text: &str,
+    ) -> BoxFuture<'_, Result<(), crate::AppCommandError>> {
+        let (conversation, thread, cmd, text) = (
+            c.clone(),
+            thread.cloned(),
+            cmd.clone(),
+            Arc::<str>::from(text),
+        );
+        let r = self.m3(self.caps.app_commands, Op::RunAppCommand, move |g| {
+            if let Some(e) = g.app_command_error.clone() {
+                return Err(e);
+            }
+            g.calls.push(Call::AppCommand {
+                conversation,
+                thread,
+                cmd,
+                text,
+            });
+            Ok(())
+        });
+        Box::pin(async move {
+            match r.await {
+                Ok(done) => done,
+                Err(e) => Err(crate::AppCommandError::Provider(e)),
+            }
+        })
     }
 
     fn user_groups(&self) -> BoxFuture<'_, Result<Vec<crate::UserGroup>, ProviderError>> {

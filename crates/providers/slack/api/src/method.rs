@@ -75,6 +75,12 @@ method!(
     "chat.shareMessage",
     PostMessage
 );
+method!(
+    /// The slash commands of the workspace (`commands.list`, 2026-12-15 capture).
+    COMMANDS_LIST,
+    "commands.list",
+    T2
+);
 method!(CHAT_UPDATE, "chat.update", T3);
 method!(CHAT_DELETE, "chat.delete", T3);
 method!(CONVERSATIONS_MARK, "conversations.mark", T2);
