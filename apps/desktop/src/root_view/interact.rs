@@ -158,7 +158,7 @@ impl RootView {
             session.update(cx, |s, cx| {
                 s.apply(
                     Input::RunShortcut {
-                        shortcut,
+                        shortcut: shortcut.into(),
                         conversation,
                         message: None,
                     },

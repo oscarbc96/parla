@@ -25,6 +25,12 @@ pub(crate) struct Ctx {
 }
 
 impl Ctx {
+    /// Blocks copied from elsewhere (a forwarded message): their controls
+    /// belong to the original, so they are shown disabled.
+    pub(crate) fn inert() -> Self {
+        Ctx { container: None }
+    }
+
     /// Top-level blocks of a message; `bot_id` is the app that sent it.
     pub(crate) fn message(bot_id: Option<&str>, bot_team_id: Option<&str>) -> Self {
         let mut c = serde_json::json!({ "type": "message" });

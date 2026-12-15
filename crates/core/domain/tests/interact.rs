@@ -285,7 +285,7 @@ fn shortcuts_load_replaces_the_list() {
 fn run_shortcut_asks_the_provider_and_failure_is_flagged() {
     let mut s = state();
     let input = Input::RunShortcut {
-        shortcut: shortcut("a", ShortcutScope::Message),
+        shortcut: shortcut("a", ShortcutScope::Message).into(),
         conversation: cid("C1"),
         message: Some(mid("C1", "1.0")),
     };
@@ -364,7 +364,7 @@ fn a_second_shortcut_run_while_one_is_in_flight_does_nothing() {
     let mut s = state();
     s.caps.app_shortcuts = true;
     let input = Input::RunShortcut {
-        shortcut: shortcut("a", ShortcutScope::Global),
+        shortcut: shortcut("a", ShortcutScope::Global).into(),
         conversation: cid("C1"),
         message: None,
     };

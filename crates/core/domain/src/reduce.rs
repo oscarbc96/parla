@@ -440,7 +440,7 @@ pub enum Input {
     LoadAppShortcuts,
     /// Run an app shortcut; `message` is set for a message shortcut.
     RunShortcut {
-        shortcut: crate::interact::AppShortcut,
+        shortcut: Arc<crate::interact::AppShortcut>,
         conversation: ConversationId,
         message: Option<MessageId>,
     },

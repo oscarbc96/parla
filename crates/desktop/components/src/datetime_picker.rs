@@ -101,7 +101,7 @@ pub fn month_grid(year: i16, month: i8) -> Vec<(Date, bool)> {
 fn day_label(date: Date, l: &Localizer) -> String {
     let tz = jiff::tz::TimeZone::UTC;
     date.at(12, 0, 0, 0)
-        .to_zoned(tz.clone())
+        .to_zoned_datetime(tz.clone())
         .map_or_else(|_| date.to_string(), |z| l.date(z.timestamp(), &tz))
 }
 
@@ -191,6 +191,7 @@ pub(crate) fn calendar_grid<V: 'static>(
         (year, month),
         selected,
         today,
+        max,
         colors,
         tokens,
         cx,
@@ -205,6 +206,7 @@ pub(crate) fn calendar_days<V: 'static>(
     (year, month): (i16, i8),
     selected: Option<Date>,
     today: Date,
+    max: Option<Date>,
     colors: &themes::ThemeColors,
     tokens: &themes::ParlaTokens,
     cx: &mut Context<V>,

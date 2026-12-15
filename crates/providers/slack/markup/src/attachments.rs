@@ -102,7 +102,10 @@ fn attachment(a: &Value, out: &mut Vec<Block>, bot_id: Option<&str>, bot_team_id
     // shows in place of the flattened `text`.
     let shared = a.get("is_share").and_then(Value::as_bool) == Some(true);
     if shared && let Some(b) = a.get("blocks") {
-        body = crate::tidy::blocks(crate::blocks::blocks_from_value(b));
+        body = crate::tidy::blocks(crate::blocks::blocks_from_value(
+            b,
+            &crate::blocks::Ctx::inert(),
+        ));
     }
     if body.is_empty()
         && let Some(t) = s(a, "text")

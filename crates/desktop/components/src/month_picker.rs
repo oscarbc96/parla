@@ -135,6 +135,7 @@ impl Render for MonthPicker {
                 self.view,
                 self.selected,
                 self.today,
+                None,
                 &colors,
                 &tokens,
                 cx,

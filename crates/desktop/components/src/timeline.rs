@@ -2545,7 +2545,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                         if let Some(shortcut) = shortcut {
                             s.interact(
                                 domain::Input::RunShortcut {
-                                    shortcut,
+                                    shortcut: shortcut.into(),
                                     conversation: m.id.conversation.clone(),
                                     message: Some(m.id.clone()),
                                 },

@@ -153,7 +153,7 @@ pub(crate) fn press(
 /// A shortcut run: dropped while another press or shortcut run is pending.
 pub(crate) fn run_shortcut(
     state: &mut WorkspaceState,
-    shortcut: AppShortcut,
+    shortcut: Arc<AppShortcut>,
     conversation: ConversationId,
     message: Option<MessageId>,
     fx: &mut Vec<Effect>,

@@ -569,6 +569,7 @@ impl Render for AppFormDialog {
 
 impl AppFormDialog {
     /// A popover whose trigger looks like a field; the caller adds the content.
+    #[allow(clippy::too_many_arguments)]
     fn picker_field(
         &self,
         ix: usize,

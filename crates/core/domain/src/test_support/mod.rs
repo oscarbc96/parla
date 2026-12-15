@@ -506,8 +506,8 @@ pub enum Call {
     /// A control pressed or changed (`press_control`).
     PressControl {
         message: MessageId,
-        control: crate::ControlRef,
-        input: crate::ControlInput,
+        control: Box<crate::ControlRef>,
+        input: Box<crate::ControlInput>,
     },
     /// A form submitted (`submit_form`).
     SubmitForm {
@@ -516,7 +516,7 @@ pub enum Call {
     },
     /// A shortcut run (`run_shortcut`).
     RunShortcut {
-        shortcut: crate::AppShortcut,
+        shortcut: Box<crate::AppShortcut>,
         conversation: ConversationId,
         message: Option<MessageId>,
     },
@@ -2465,7 +2465,11 @@ impl ChatProvider for FakeProvider {
         control: &crate::ControlRef,
         input: &crate::ControlInput,
     ) -> BoxFuture<'_, Result<(), ProviderError>> {
-        let (message, control, input) = (msg.clone(), control.clone(), input.clone());
+        let (message, control, input) = (
+            msg.clone(),
+            Box::new(control.clone()),
+            Box::new(input.clone()),
+        );
         self.m3(self.caps.interactive_controls, Op::PressControl, move |g| {
             g.calls.push(Call::PressControl {
                 message,
@@ -2499,8 +2503,11 @@ impl ChatProvider for FakeProvider {
         conversation: &ConversationId,
         message: Option<&MessageId>,
     ) -> BoxFuture<'_, Result<(), ProviderError>> {
-        let (shortcut, conversation, message) =
-            (shortcut.clone(), conversation.clone(), message.cloned());
+        let (shortcut, conversation, message) = (
+            Box::new(shortcut.clone()),
+            conversation.clone(),
+            message.cloned(),
+        );
         self.m3(self.caps.app_shortcuts, Op::RunShortcut, move |g| {
             g.calls.push(Call::RunShortcut {
                 shortcut,

@@ -150,7 +150,7 @@ pub enum ProviderCall {
     },
     /// Run an app shortcut (`Capabilities::app_shortcuts`).
     RunShortcut {
-        shortcut: crate::interact::AppShortcut,
+        shortcut: Arc<crate::interact::AppShortcut>,
         conversation: ConversationId,
         message: Option<MessageId>,
     },
