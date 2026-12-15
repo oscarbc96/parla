@@ -1,9 +1,13 @@
 //! Navigation allowlist for the login webview.
 
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use slack_api::validate::{is_slack_host, is_team_id};
 use url::Url;
 
 use super::capture::{UrlKind, classify_url};
+use crate::AuthError;
 
 /// Hooks SPA route changes in the login webview and posts `location.href` to the
 /// host. `gone` suppresses events from a page that is unloading, and `lastHref`
@@ -52,7 +56,12 @@ pub enum Handoff {
     Lookup { domain: String },
 }
 
-fn client_url(team: &str) -> Option<Url> {
+/// The origins whose frames may post script messages: the ones [`spa_route`] and
+/// [`chooser_list`] accept as senders.
+pub const MESSAGE_ORIGINS: [&str; 2] = ["https://slack.com", "https://app.slack.com"];
+
+/// The web-client URL of a workspace (`None` for a malformed `team`).
+pub fn client_url(team: &str) -> Option<Url> {
     Url::parse(&format!("https://app.slack.com/client/{team}")).ok()
 }
 
@@ -136,7 +145,7 @@ pub fn spa_route(sender: &str, body: &str) -> Option<Url> {
     if url.scheme() != "https" || from.origin() != url.origin() {
         return None;
     }
-    if !matches!(from.host_str(), Some("slack.com") | Some("app.slack.com")) {
+    if !is_message_origin(&from) {
         return None;
     }
     matches!(
@@ -144,6 +153,15 @@ pub fn spa_route(sender: &str, body: &str) -> Option<Url> {
         UrlKind::SessionPage | UrlKind::ClientReady
     )
     .then_some(url)
+}
+
+/// Whether `from` is one of [`MESSAGE_ORIGINS`] (an `https` page on `slack.com`
+/// or `app.slack.com`).
+fn is_message_origin(from: &Url) -> bool {
+    from.scheme() == "https"
+        && MESSAGE_ORIGINS
+            .iter()
+            .any(|o| o.strip_prefix("https://") == from.host_str())
 }
 
 /// Prefix of the IPC message that carries the chooser's workspace list.
@@ -262,9 +280,7 @@ fn is_login_link(u: &str) -> bool {
 /// be `https`.
 pub fn chooser_list(sender: &str, body: &str) -> Option<ChooserList> {
     let from = Url::parse(sender).ok()?;
-    if from.scheme() != "https"
-        || !matches!(from.host_str(), Some("slack.com") | Some("app.slack.com"))
-    {
+    if !is_message_origin(&from) {
         return None;
     }
     let json = zeroize::Zeroizing::new(body.strip_prefix(CHOOSER_PREFIX)?.to_string());
@@ -289,4 +305,145 @@ pub fn chooser_list(sender: &str, body: &str) -> Option<ChooserList> {
         });
     }
     (!out.teams.is_empty()).then_some(out)
+}
+
+/// What the caller does for a navigation verdict of [`NavPolicy`]: the
+/// platform side effects stay with the webview that owns them.
+pub trait NavEffects {
+    /// A URL for the capture: an allowed page, a handoff or an SPA route.
+    fn report(&self, url: &Url);
+    /// Opens `url` in the default browser.
+    fn open_externally(&self, url: &Url);
+}
+
+/// The state and rules of one login webview's navigation, shared by the desktop
+/// webview and the mobile bridge. `Send + Sync`: the handlers run on the
+/// platform's threads.
+#[derive(Debug)]
+pub struct NavPolicy {
+    during_sign_in: AtomicBool,
+    /// Set to let one handoff page load as is (no web-client URL was found for it).
+    show_handoff: AtomicBool,
+    /// The workspaces Slack's chooser listed, posted by [`CHOOSER_HOOK_SCRIPT`].
+    chooser: Mutex<Option<ChooserList>>,
+}
+
+impl Default for NavPolicy {
+    fn default() -> Self {
+        Self {
+            during_sign_in: AtomicBool::new(true),
+            show_handoff: AtomicBool::new(false),
+            chooser: Mutex::new(None),
+        }
+    }
+}
+
+impl NavPolicy {
+    fn chooser(&self) -> std::sync::MutexGuard<'_, Option<ChooserList>> {
+        self.chooser.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// After capture, other hosts open in the browser instead of the login view.
+    pub fn sign_in_done(&self) {
+        self.during_sign_in.store(false, Ordering::Relaxed);
+    }
+
+    /// Whether the sign-in is still going on.
+    pub fn is_signing_in(&self) -> bool {
+        self.during_sign_in.load(Ordering::Relaxed)
+    }
+
+    /// Whether the view may load `url`; reports and opens through `fx`.
+    pub fn should_load(&self, url: &Url, fx: &dyn NavEffects) -> bool {
+        match allow_navigation(url, self.is_signing_in()) {
+            NavDecision::Allow => {
+                fx.report(url);
+                true
+            }
+            NavDecision::OpenExternally => {
+                fx.open_externally(url);
+                false
+            }
+            NavDecision::Block => false,
+            NavDecision::Handoff => {
+                // Not loaded: the capture sends the view to the web client. The
+                // one fallback load of the page itself passes through. Scheme
+                // first, so a `slack://` link cannot use up the flag.
+                let page =
+                    url.scheme() == "https" && self.show_handoff.swap(false, Ordering::Relaxed);
+                if !page {
+                    fx.report(url);
+                }
+                page
+            }
+        }
+    }
+
+    /// A page asked for a new window onto `url`. No window is opened: returns
+    /// `true` when the caller should load `url` in its own view now; every other
+    /// verdict is handled through `fx`.
+    pub fn new_window(&self, url: &Url, fx: &dyn NavEffects) -> bool {
+        match new_window_action(url, self.is_signing_in()) {
+            NewWindowAction::LoadHere => return true,
+            NewWindowAction::Handoff => fx.report(url),
+            NewWindowAction::OpenExternally => fx.open_externally(url),
+            NewWindowAction::Drop => {}
+        }
+        false
+    }
+
+    /// A script message from the frame at `sender`: the chooser's list is kept,
+    /// an SPA route is reported.
+    pub fn script_message(&self, sender: &str, body: &str, fx: &dyn NavEffects) {
+        if body.starts_with(CHOOSER_PREFIX) {
+            if let Some(list) = chooser_list(sender, body) {
+                *self.chooser() = Some(list);
+            }
+            return;
+        }
+        if let Some(url) = spa_route(sender, body) {
+            fx.report(&url);
+        }
+    }
+
+    /// The workspaces the chooser listed, `None` until it has been seen.
+    pub fn chooser_workspaces(&self) -> Option<Vec<slack_api::SigninWorkspace>> {
+        self.chooser().as_ref().map(|c| c.teams.clone())
+    }
+
+    /// Opens `team_id`'s web client through `load`. A team from the chooser goes
+    /// through its one-time login link (taken out so it is followed once), which
+    /// creates the session cookie; then this returns `true`. Otherwise it loads
+    /// the client URL and returns `false`.
+    pub fn open_team(
+        &self,
+        team_id: &str,
+        load: &dyn Fn(&Url) -> Result<(), AuthError>,
+    ) -> Result<bool, AuthError> {
+        let link = self
+            .chooser()
+            .as_mut()
+            .and_then(|c| c.links.remove(team_id));
+        if let Some(link) = link {
+            let url = Url::parse(&link).map_err(|_| AuthError::Webview("bad link".into()))?;
+            load(&url)?;
+            return Ok(true);
+        }
+        let target = client_url(team_id).ok_or_else(|| AuthError::Webview("bad team id".into()))?;
+        load(&target).map(|()| false)
+    }
+
+    /// Loads a handoff page as is through `load` (an `https` page only), letting
+    /// that one load pass the policy.
+    pub fn show_handoff_page(
+        &self,
+        url: &Url,
+        load: &dyn Fn(&Url) -> Result<(), AuthError>,
+    ) -> Result<(), AuthError> {
+        if url.scheme() != "https" {
+            return Ok(());
+        }
+        self.show_handoff.store(true, Ordering::Relaxed);
+        load(url)
+    }
 }

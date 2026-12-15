@@ -28,11 +28,9 @@ use sign_in::{
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use zeroize::Zeroizing;
 
-use crate::web::{
-    CookieSnapshot, CookiesResult, EvalResult, SignInWebView, WebHandle, WebPolicy, WebSignIn,
-    WebViewSetup,
-};
+use crate::web::{CookiesResult, EvalResult, SignInWebView};
 use crate::{ParlaError, localizer_for};
+use sign_in::{CookieSnapshot, WebHandle, WebPolicy, WebSignIn, WebViewSetup};
 
 // ---------- platform traits implemented by the app ----------
 
@@ -997,7 +995,10 @@ impl Bridge {
         let web = self.web_provider(provider)?;
         let (tx, urls) = futures::channel::mpsc::unbounded();
         Some(WebParts {
-            policy: web.policy(tx, self.host.clone()),
+            policy: web.policy(tx, {
+                let platform = self.host.clone();
+                Arc::new(move |url: &str| platform.open_url(url.to_string()))
+            }),
             setup: web.setup(),
             urls,
         })
@@ -1391,7 +1392,7 @@ impl WebHandle for CoreWebHandle {
     fn eval(
         &self,
         script: &str,
-    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = crate::web::EvalOutcome>>> {
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = sign_in::EvalOutcome>>> {
         if self.shared.is_torn() {
             return Box::pin(std::future::ready(Err("the web view is gone".into())));
         }
@@ -1425,9 +1426,9 @@ const EVAL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 /// when the completion was dropped unresolved, "script timed out" after
 /// `limit`. The timer lives only as long as the pending script.
 async fn await_eval(
-    reply: tokio::sync::oneshot::Receiver<crate::web::EvalOutcome>,
+    reply: tokio::sync::oneshot::Receiver<sign_in::EvalOutcome>,
     limit: std::time::Duration,
-) -> crate::web::EvalOutcome {
+) -> sign_in::EvalOutcome {
     match tokio::time::timeout(limit, reply).await {
         Ok(Ok(outcome)) => outcome,
         Ok(Err(_)) => Err("script cancelled".to_string()),
@@ -1532,7 +1533,7 @@ fn bridge_thread(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::web::WebCookie;
+    use sign_in::WebCookie;
     use std::time::Duration;
 
     const SHORT: Duration = Duration::from_millis(60);

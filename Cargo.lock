@@ -2987,7 +2987,6 @@ dependencies = [
  "settings",
  "sign_in",
  "slack",
- "slack_api",
  "slack_auth",
  "tempfile",
  "thiserror 2.0.21",
@@ -10585,6 +10584,7 @@ dependencies = [
  "raw-window-handle",
  "settings",
  "tokio",
+ "zeroize",
 ]
 
 [[package]]

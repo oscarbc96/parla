@@ -35,7 +35,6 @@ sign_in.path = "../../core/sign_in"
 # The registered providers, named only in src/providers.rs.
 native = { path = "../../providers/native/provider" }
 slack = { path = "../../providers/slack/provider" }
-slack_api = { path = "../../providers/slack/api" }
 slack_auth = { path = "../../providers/slack/auth" }
 tokio = { workspace = true, features = ["rt", "sync", "time"] }
 futures.workspace = true

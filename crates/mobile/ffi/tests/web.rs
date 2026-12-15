@@ -216,7 +216,7 @@ impl WebSignIn for FakeWeb {
     fn policy(
         &self,
         urls: UnboundedSender<String>,
-        _host: Arc<dyn PlatformHost>,
+        _opener: parla_ffi::UrlOpener,
     ) -> Arc<dyn WebPolicy> {
         Arc::new(FakePolicy {
             urls,

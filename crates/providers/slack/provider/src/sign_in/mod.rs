@@ -6,6 +6,7 @@ mod consent;
 mod finish;
 mod manual;
 mod picker;
+mod web;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -20,6 +21,7 @@ use slack_auth::webview::{AdderWebview, CaptureFailure, CaptureState, run_captur
 pub use finish::{complete_capture, sign_out};
 pub use manual::complete_manual;
 pub use picker::{PreparedPicker, SlackAdder, early_session, prepare_picker, refresh_teams};
+pub use web::web_sign_in;
 
 use crate::factory::CredentialBackend;
 
@@ -48,6 +50,11 @@ pub fn web_option() -> SignInOption {
         help: None,
         copy: None,
     }
+}
+
+/// The failure text when the user closes the sign-in web view.
+pub fn closed_text() -> SignInText {
+    text("signin-error-closed")
 }
 
 /// What the screen shows for an auth failure. `AuthError` Display never
