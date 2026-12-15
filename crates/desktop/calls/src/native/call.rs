@@ -1102,7 +1102,9 @@ impl Engine {
                         }
                         Output::Event(SignalEvent::Data(d)) => {
                             // Our own messages come back with our attendee id.
-                            if self.role == Role::Normal && *d.sender_attendee_id != *self.join.attendee_id {
+                            if self.role == Role::Normal
+                                && *d.sender_attendee_id != *self.join.attendee_id
+                            {
                                 self.on_data(machine, d, hand_up, &mut out);
                             }
                         }

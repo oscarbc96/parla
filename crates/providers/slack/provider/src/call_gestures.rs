@@ -165,7 +165,9 @@ impl CallGestureCodec for SlackGestureCodec {
             AWARENESS => {
                 let a = Awareness::decode(data).ok()?;
                 if let Some(s) = a.state {
-                    let up = s.sticky.is_some_and(|k| k.emoji.as_deref() == Some(HAND_EMOJI));
+                    let up = s
+                        .sticky
+                        .is_some_and(|k| k.emoji.as_deref() == Some(HAND_EMOJI));
                     Some(CallGesture::Hand(up))
                 } else {
                     a.hello.map(|_| CallGesture::StateWanted)

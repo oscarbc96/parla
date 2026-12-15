@@ -119,9 +119,9 @@ impl EventSender {
             }
             match &event {
                 CallEvent::Hand { attendee_id, .. } => {
-                    let same = inner.queue.iter_mut().find(|q| {
-                        matches!(q, CallEvent::Hand { attendee_id: a, .. } if a == attendee_id)
-                    });
+                    let same = inner.queue.iter_mut().find(
+                        |q| matches!(q, CallEvent::Hand { attendee_id: a, .. } if a == attendee_id),
+                    );
                     match same {
                         Some(queued) => *queued = event,
                         None => {

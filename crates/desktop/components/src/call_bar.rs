@@ -1046,6 +1046,10 @@ impl Render for CallBar {
             .as_ref()
             .filter(|m| m.open)
             .map(|m| self.device_menu(m, cx).into_any_element());
+        // Built before the localizer borrows `cx`.
+        let reaction_menu = self
+            .react_open
+            .then(|| self.reaction_menu(cx).into_any_element());
         let in_window = self.model.in_window;
         let tabular = self.tabular.clone();
         let theme = cx.theme().clone();
@@ -1505,8 +1509,8 @@ impl Render for CallBar {
                     }
                 }));
                 let mut wrap = div().relative().flex_none().child(react);
-                if self.react_open {
-                    wrap = wrap.child(self.reaction_menu(cx));
+                if let Some(menu) = reaction_menu {
+                    wrap = wrap.child(menu);
                 }
                 controls = controls.child(wrap);
             }

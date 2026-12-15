@@ -580,6 +580,7 @@ async fn run(
                     Event::Failed(r) => {
                         failure.get_or_insert(format!("machine failed: {}", mask(&r)));
                     }
+                    Event::Data(d) => step(t0, "data message", &format!("{} bytes", d.data.len())),
                 },
             }
         }

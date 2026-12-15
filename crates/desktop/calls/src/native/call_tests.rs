@@ -12,9 +12,9 @@ use crate::frames::{LocalVideoState, TileKey, VideoKind};
 use crate::video::{FakeCodecs, VideoCodecs, VideoError, VideoInput};
 use chime_signal::proto::sdk_signal_frame::Type;
 use chime_signal::proto::{
-    SdkAudioStatusFrame, SdkAudioStreamIdInfo, SdkAudioStreamIdInfoFrame, SdkErrorFrame,
-    SdkDataMessageFrame, SdkDataMessagePayload, SdkIndexFrame, SdkJoinAckFrame, SdkSignalFrame, SdkStreamDescriptor, SdkStreamMediaType,
-    SdkStreamServiceType, SdkSubscribeAckFrame,
+    SdkAudioStatusFrame, SdkAudioStreamIdInfo, SdkAudioStreamIdInfoFrame, SdkDataMessageFrame,
+    SdkDataMessagePayload, SdkErrorFrame, SdkIndexFrame, SdkJoinAckFrame, SdkSignalFrame,
+    SdkStreamDescriptor, SdkStreamMediaType, SdkStreamServiceType, SdkSubscribeAckFrame,
 };
 use chime_signal::{decode, encode};
 use domain::{MediaCapability, NativeCallJoin, SecretText};
@@ -2308,10 +2308,8 @@ async fn the_hand_and_reactions_are_sent_as_data_messages() {
     wait_for(|| sent_gestures(&live.server) == ["hello", "hand:up"]).await;
     live.call.send_reaction("heart");
     live.call.set_hand(false);
-    wait_for(|| {
-        sent_gestures(&live.server) == ["hello", "hand:up", "react:heart", "hand:down"]
-    })
-    .await;
+    wait_for(|| sent_gestures(&live.server) == ["hello", "hand:up", "react:heart", "hand:down"])
+        .await;
     live.call.leave();
 }
 
@@ -2383,7 +2381,10 @@ async fn pending_reactions_are_bounded() {
     wait_for(|| sent_gestures(&server).len() > 1).await;
     tokio::time::sleep(Duration::from_millis(300)).await;
     let reactions = sent_gestures(&server).len() - 1;
-    assert!(reactions <= super::call::MAX_PENDING_REACTIONS, "{reactions}");
+    assert!(
+        reactions <= super::call::MAX_PENDING_REACTIONS,
+        "{reactions}"
+    );
     drop(played);
     call.leave();
 }

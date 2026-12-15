@@ -114,7 +114,10 @@ fn decodes_a_raised_and_a_lowered_hand() {
 fn another_sticky_emoji_is_not_a_raised_hand() {
     let sticky = cat(&[ld(1, b"stickyEmoji"), ld(2, b"wave"), vi(3, 5)]);
     let d = ld(11, &cat(&[who(), ld(3, &sticky)]));
-    assert_eq!(codec().decode(AWARENESS, &d), Some(CallGesture::Hand(false)));
+    assert_eq!(
+        codec().decode(AWARENESS, &d),
+        Some(CallGesture::Hand(false))
+    );
 }
 
 #[test]
@@ -134,7 +137,10 @@ fn decodes_a_state_request_and_a_reaction() {
 #[test]
 fn unknown_fields_are_ignored() {
     let d = cat(&[ld(11, &who()), vi(99, 7)]);
-    assert_eq!(codec().decode(AWARENESS, &d), Some(CallGesture::Hand(false)));
+    assert_eq!(
+        codec().decode(AWARENESS, &d),
+        Some(CallGesture::Hand(false))
+    );
 }
 
 #[test]

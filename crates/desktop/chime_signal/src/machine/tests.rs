@@ -1308,7 +1308,10 @@ fn data_messages_are_capped_in_size_and_count_per_frame() {
     let out = r.frame(100, data_frame(ps));
     let evs = events(&out);
     assert_eq!(evs.len(), MAX_DATA_PER_FRAME);
-    assert!(evs.iter().all(|e| matches!(e, Event::Data(d) if d.topic == "ok")));
+    assert!(
+        evs.iter()
+            .all(|e| matches!(e, Event::Data(d) if d.topic == "ok"))
+    );
 }
 
 #[test]
