@@ -1,5 +1,36 @@
 # Changelog
 
+## [0.0.21](https://github.com/oscarbc96/parla/compare/android-v0.0.20...android-v0.0.21) (2026-12-15)
+
+
+### Features
+
+* **android:** edit your own profile and photo ([#681](https://github.com/oscarbc96/parla/issues/681)) ([e3ebb2a](https://github.com/oscarbc96/parla/commit/e3ebb2ab6a9d5388892f1f393a67175cbbc463f9))
+* **android:** find archived channels in the browser and unarchive them ([#670](https://github.com/oscarbc96/parla/issues/670)) ([d003a08](https://github.com/oscarbc96/parla/commit/d003a082a993cd3b341a40a81f27a34faf8a0903))
+* **android:** jump to a date from a day divider ([#660](https://github.com/oscarbc96/parla/issues/660)) ([a7de91b](https://github.com/oscarbc96/parla/commit/a7de91bd572a7cc4927669f79db1f3172137c487))
+* **android:** open canvases read-only in a Canvas tab and viewer ([#690](https://github.com/oscarbc96/parla/issues/690)) ([6fbb4b3](https://github.com/oscarbc96/parla/commit/6fbb4b3c22aa1e7a1a470640f2f23de3059044dd))
+* **android:** remove a member from a channel ([#662](https://github.com/oscarbc96/parla/issues/662)) ([4d70b2d](https://github.com/oscarbc96/parla/commit/4d70b2dbd98fde97d8af3f4866738c1710f630e7))
+* **android:** sync drafts with Slack across devices ([#688](https://github.com/oscarbc96/parla/issues/688)) ([184f393](https://github.com/oscarbc96/parla/commit/184f393f9e4f6edd41e7cb7aefaa35122ef7e049))
+
+## [0.0.20](https://github.com/oscarbc96/parla/compare/android-v0.0.19...android-v0.0.20) (2026-12-14)
+
+
+### Features
+
+* **android:** delete a file you uploaded from its message's menu ([#673](https://github.com/oscarbc96/parla/issues/673)) ([1c2d8d1](https://github.com/oscarbc96/parla/commit/1c2d8d1b9d4aa31feff420cd8d90c0fab8629e0c))
+
+
+### Fixes
+
+* **android:** never show a mobile sign-in as done when no workspace was verified ([#677](https://github.com/oscarbc96/parla/issues/677)) ([14a5077](https://github.com/oscarbc96/parla/commit/14a507733ecdb1352731df74b5a60c8c109d9797))
+
+## [0.0.19](https://github.com/oscarbc96/parla/compare/android-v0.0.18...android-v0.0.19) (2026-12-14)
+
+
+### Features
+
+* **android:** shortcuts for previous unread, previous and next conversation, mark read and search in conversation ([#622](https://github.com/oscarbc96/parla/issues/622)) ([bbc1adb](https://github.com/oscarbc96/parla/commit/bbc1adbe946b55adb503ddaadbff5367a20096d4))
+
 ## [0.0.18](https://github.com/oscarbc96/parla/compare/android-v0.0.17...android-v0.0.18) (2026-12-14)
 
 

@@ -464,25 +464,21 @@ impl SignInScreen {
             self.inputs.clear();
         }
         match result {
-            Ok(SignInResult::Workspaces(found)) => {
-                let ready: Vec<Candidate> = found.into_iter().filter(|c| c.ready).collect();
-                match ready.len() {
-                    0 => {
-                        let msg = t!(cx, "sign-in-no-workspace").into_owned();
-                        self.fail(msg.into())
-                    }
+            Ok(SignInResult::Workspaces(found)) => match sign_in_api::ready_candidates(found) {
+                Err(text) => self.fail(text),
+                Ok(ready) => match ready.len() {
                     1 => {
                         let key = ready[0].key.clone();
                         self.step = Step::Options;
                         cx.emit(SignInEvent::SignedIn(key));
                     }
                     _ => self.step = Step::Pick(ready),
-                }
-            }
+                },
+            },
             Ok(SignInResult::Restart(found)) => {
-                let mut keys: Vec<WorkspaceKey> = found
+                let mut keys: Vec<WorkspaceKey> = sign_in_api::ready_candidates(found)
+                    .unwrap_or_default()
                     .into_iter()
-                    .filter(|c| c.ready)
                     .map(|c| c.key)
                     .collect();
                 let reported = std::mem::take(&mut self.reported_refresh);
@@ -492,8 +488,7 @@ impl SignInScreen {
                     }
                 }
                 if keys.is_empty() {
-                    let msg = t!(cx, "sign-in-no-workspace").into_owned();
-                    self.fail(msg.into());
+                    self.fail(sign_in_api::SignInText::no_workspace());
                 } else {
                     self.step = Step::Options;
                     cx.emit(SignInEvent::Added(keys));

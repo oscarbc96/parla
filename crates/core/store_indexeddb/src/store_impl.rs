@@ -1662,6 +1662,26 @@ impl Inner {
         end(tx, r).await
     }
 
+    async fn drafts_synced_at(&self, ws: &WorkspaceKey) -> Result<Option<i64>, StoreError> {
+        let tx = self.tx(&["local"], false)?;
+        let r = get_one(
+            &tx.store("local")?,
+            &rows::local_key(ws, rows::LOCAL_DRAFTS_SYNCED, "").into(),
+        )
+        .await;
+        end(tx, r)
+            .await?
+            .map(|row| Read(&row).int("at"))
+            .transpose()
+    }
+
+    async fn drafts_synced_at_put(&self, ws: &WorkspaceKey, secs: i64) -> Result<(), StoreError> {
+        let row = rows::local_row(ws, rows::LOCAL_DRAFTS_SYNCED, "")
+            .int("at", secs)
+            .value();
+        self.put_one("local", Ok(row)).await
+    }
+
     async fn last_open(&self, ws: &WorkspaceKey) -> Result<Option<ConversationId>, StoreError> {
         let tx = self.tx(&["local"], false)?;
         let r = get_one(
@@ -1986,6 +2006,23 @@ impl Store for IdbStore {
                 .map(rows::decode_extras)
                 .collect()
         })
+    }
+
+    fn drafts_synced_at(
+        &self,
+        ws: &WorkspaceKey,
+    ) -> BoxFuture<'_, Result<Option<i64>, StoreError>> {
+        let ws = ws.clone();
+        self.run(move |i| async move { i.drafts_synced_at(&ws).await })
+    }
+
+    fn drafts_synced_at_put(
+        &self,
+        ws: &WorkspaceKey,
+        secs: i64,
+    ) -> BoxFuture<'_, Result<(), StoreError>> {
+        let ws = ws.clone();
+        self.run(move |i| async move { i.drafts_synced_at_put(&ws, secs).await })
     }
 
     fn last_open(

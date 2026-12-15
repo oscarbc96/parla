@@ -5,6 +5,8 @@
 
 mod blocks;
 mod calls;
+mod canvas_html;
+mod drafts;
 mod emoji;
 mod encode;
 mod mrkdwn;

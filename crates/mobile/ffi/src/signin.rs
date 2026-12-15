@@ -817,17 +817,27 @@ impl Bridge {
         let l = self.locale.current();
         match result {
             // `Restart` carries saved, ready workspaces: the same as `Workspaces`.
+            // Only verified workspaces are offered; a run that verified none fails.
             Ok(SignInResult::Workspaces(found) | SignInResult::Restart(found)) => {
-                let views: Vec<CandidateView> = found
-                    .into_iter()
-                    .map(|c| CandidateView {
-                        key: c.key.to_string(),
-                        name: c.name,
-                        ready: c.ready,
-                    })
-                    .collect();
-                terminal_sent.set(true);
-                gate.deliver(|| listener.on_done(views));
+                match sign_in::ready_candidates(found) {
+                    Err(text) => {
+                        let text = text.resolve(&l);
+                        terminal_sent.set(true);
+                        gate.deliver(|| listener.on_failed(text));
+                    }
+                    Ok(ready) => {
+                        let views: Vec<CandidateView> = ready
+                            .into_iter()
+                            .map(|c| CandidateView {
+                                key: c.key.to_string(),
+                                name: c.name,
+                                ready: c.ready,
+                            })
+                            .collect();
+                        terminal_sent.set(true);
+                        gate.deliver(|| listener.on_done(views));
+                    }
+                }
             }
             Ok(SignInResult::Pick(_)) => {
                 // The S2 options never return a picker session; S3 (workspace

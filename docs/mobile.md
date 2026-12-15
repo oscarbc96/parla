@@ -105,7 +105,7 @@ render and forward input: no URL building, token parsing, validation or retry.
   so entries and errors match the desktop's. The generic fallback texts
   ("Sign-in was interrupted.", "The session has expired.") are core `i18n`
   ids (`signin-error-interrupted`, `signin-error-expired`,
-  `signin-error-unavailable`).
+  `signin-error-no-workspace`, `signin-error-unavailable`).
 - `ParlaCore::sign_in` returns a `Result` (Kotlin: throws `ParlaException.Io`
   when the bridge thread cannot be spawned). `SignInService.start(provider_id,
   option_id)` gives a `SignInSession`; an unknown id is
@@ -155,8 +155,10 @@ render and forward input: no URL building, token parsing, validation or retry.
   `LocalSet`, because the sign-ins are `!Send`) and a small multi-thread runtime
   for network work. Dropping the service ends them and any run still live ends
   with no callback.
-- `Restart(candidates)` ends the run as `on_done(candidates)` (the saved
-  workspaces). A `Pick` result (the workspace picker, S3) ends the run as
+- `on_done(candidates)` carries only verified (`ready`) candidates; a run that
+  verified none (made-up pasted values) ends in `on_failed("No workspace could
+  be verified.")`, never in `on_done`. `Restart(candidates)` ends the run the
+  same way (the saved workspaces). A `Pick` result (the workspace picker, S3) ends the run as
   `on_failed` with the generic "Sign-in was interrupted." text until S3 lands.
   `RefreshOutcome::Updated` progress is not reported yet (S3).
 

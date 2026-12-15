@@ -14,7 +14,7 @@ pub use sign_in::{
     AddState, AddStep, Candidate, Capability, HostTask, HostWindow, RefreshOutcome, RefreshStep,
     SignIn, SignInError, SignInField, SignInFieldKind, SignInHost, SignInInsets, SignInOption,
     SignInResult, SignInText, WorkspaceAdder, WorkspaceChoice, WorkspacePickerSession, host_ready,
-    overlay_top, provider_initials,
+    overlay_top, provider_initials, ready_candidates,
 };
 
 /// Height of the browser bar kept above a provider window (lock, waiting state,

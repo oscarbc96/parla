@@ -142,11 +142,12 @@ impl SlackProvider {
         query: &str,
         cursor: Option<Arc<str>>,
         limit: u32,
+        archived: bool,
     ) -> Result<domain::Page<Conversation>, ProviderError> {
         let r = self
             .sh
             .client
-            .browse_channels(query, cursor.as_deref(), limit)
+            .browse_channels(query, cursor.as_deref(), limit, archived)
             .await
             .or_fail(&self.sh)?;
         Ok(domain::Page {
@@ -212,10 +213,12 @@ impl SlackProvider {
         let r = match op {
             AdminOp::Leave(c) => client.leave_channel(c).await,
             AdminOp::Archive(c) => client.archive_channel(c).await,
+            AdminOp::Unarchive(c) => client.unarchive_channel(c).await,
             AdminOp::Rename(c, name) => client.rename_channel(c, name).await,
             AdminOp::Topic(c, t) => client.set_channel_topic(c, t).await,
             AdminOp::Purpose(c, p) => client.set_channel_purpose(c, p).await,
             AdminOp::Star(c, on) => client.star_channel(c, on).await,
+            AdminOp::Kick(c, u) => client.kick_from_channel(c, u).await,
         };
         r.map_err(|e| match (&op_kind, e) {
             (Kind::Topic, ApiError::Slack { error, .. }) if error == "too_long" => {
@@ -232,8 +235,10 @@ impl SlackProvider {
 pub(crate) enum AdminOp<'a> {
     Leave(&'a str),
     Archive(&'a str),
+    Unarchive(&'a str),
     Rename(&'a str, &'a str),
     Topic(&'a str, &'a str),
     Purpose(&'a str, &'a str),
     Star(&'a str, bool),
+    Kick(&'a str, &'a str),
 }

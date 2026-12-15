@@ -1,5 +1,36 @@
 # Changelog
 
+## [0.0.13](https://github.com/oscarbc96/parla/compare/desktop-v0.0.12...desktop-v0.0.13) (2026-12-15)
+
+
+### Features
+
+* **channels:** find archived channels in the browser and unarchive them ([#670](https://github.com/oscarbc96/parla/issues/670)) ([beddbc1](https://github.com/oscarbc96/parla/commit/beddbc1c9ffd6064a242ee88d24a34a1d91583b4))
+* **channels:** remove a member from a channel ([#662](https://github.com/oscarbc96/parla/issues/662)) ([1954f41](https://github.com/oscarbc96/parla/commit/1954f4113074e8b30f8bd9e4e35a0e1eaf82fd30))
+* **components:** delete a file you uploaded from its message's menu ([#673](https://github.com/oscarbc96/parla/issues/673)) ([a5153e0](https://github.com/oscarbc96/parla/commit/a5153e0425747899add2ad692f8ef3b1b6a4f761))
+* **profile:** edit your own profile and photo ([#681](https://github.com/oscarbc96/parla/issues/681)) ([0c2c330](https://github.com/oscarbc96/parla/commit/0c2c330f5841125d88ab75fd176cabeb2dc9080d))
+* **slack:** sync drafts with Slack across devices ([#688](https://github.com/oscarbc96/parla/issues/688)) ([76bb389](https://github.com/oscarbc96/parla/commit/76bb389536738da656c52ec8c372b5610fa888c6))
+
+
+### Fixes
+
+* **sign-in:** never show a mobile sign-in as done when no workspace was verified ([#677](https://github.com/oscarbc96/parla/issues/677)) ([511e8bd](https://github.com/oscarbc96/parla/commit/511e8bdc43323cadbe4734a040f3aef6b062dc8c))
+
+## [0.0.12](https://github.com/oscarbc96/parla/compare/desktop-v0.0.11...desktop-v0.0.12) (2026-12-14)
+
+
+### Features
+
+* **desktop:** light and dark app icon, and an App icon style setting ([#621](https://github.com/oscarbc96/parla/issues/621)) ([94f9b97](https://github.com/oscarbc96/parla/commit/94f9b973b32dd8e8c1d592925ac6b41d16d9c187))
+* **desktop:** shortcuts for previous unread, previous and next conversation, mark read and search in conversation ([#622](https://github.com/oscarbc96/parla/issues/622)) ([3e9d369](https://github.com/oscarbc96/parla/commit/3e9d369556a523addb2d0ec2a6f4c61f1d87ffbc))
+* **desktop:** warn before a workspace session ends ([#609](https://github.com/oscarbc96/parla/issues/609)) ([a6b5d19](https://github.com/oscarbc96/parla/commit/a6b5d19ccde06ab68f66ab37794f6a0da709de98))
+* **people:** browse user groups and their members ([#654](https://github.com/oscarbc96/parla/issues/654)) ([4714676](https://github.com/oscarbc96/parla/commit/47146763fe3973ad76d01ab64a31b8bc0972a849))
+* **search:** find by to:, with:, is:thread and -word, filter by start date and see recent searches ([#648](https://github.com/oscarbc96/parla/issues/648)) ([f0ed866](https://github.com/oscarbc96/parla/commit/f0ed866fb0fa34379554065ee82e09bfe56d0938))
+* **settings:** add a Reduce motion switch that works on macOS, Windows and Linux ([#661](https://github.com/oscarbc96/parla/issues/661)) ([8ba26c8](https://github.com/oscarbc96/parla/commit/8ba26c8dafb71ae2187675c23e4cf6f528544d1c))
+* **slack:** mark shared channels and show the organisation of people from outside ([#655](https://github.com/oscarbc96/parla/issues/655)) ([8a7d81c](https://github.com/oscarbc96/parla/commit/8a7d81cafca7c48f692b2ebf10a18fac1cf5b409))
+* **slack:** save messages for later, mark them done and set due dates in the Later view ([#663](https://github.com/oscarbc96/parla/issues/663)) ([d0c8d2b](https://github.com/oscarbc96/parla/commit/d0c8d2ba565deff16f35ae58903c229a8df92502))
+* **slack:** sync mute, notification levels and highlight keywords with the workspace ([#650](https://github.com/oscarbc96/parla/issues/650)) ([e91d106](https://github.com/oscarbc96/parla/commit/e91d1069e47dbfe3dd1aa33ce5697fce2238f454))
+
 ## [0.0.11](https://github.com/oscarbc96/parla/compare/desktop-v0.0.10...desktop-v0.0.11) (2026-12-14)
 
 

@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use serde::Deserialize;
 use serde_json::Value;
 
-use crate::client::Retry;
+use crate::client::{FilePart, Retry};
 use crate::{ApiError, Priority, WebClient, method};
 
 /// `null` counts as the default (the server may send `"title": null`).
@@ -41,8 +41,8 @@ pub struct ProfileRaw {
     pub status_expiration: i64,
     pub email: String,
     pub phone: String,
-    /// Custom profile fields as `(label, value)`, empty values dropped, sorted by label.
-    pub fields: Vec<(String, String)>,
+    /// Custom profile fields as `(id, label, value)`, empty values dropped, sorted by label.
+    pub fields: Vec<(String, String, String)>,
     /// URL of the largest avatar served over https.
     pub image: Option<String>,
     pub is_bot: bool,
@@ -102,19 +102,96 @@ struct InfoUser {
     tz: Option<String>,
 }
 
-fn fields_of(v: &Value) -> Vec<(String, String)> {
+fn fields_of(v: &Value) -> Vec<(String, String, String)> {
     let Some(o) = v.as_object() else {
         return Vec::new();
     };
-    let mut out: BTreeMap<String, String> = BTreeMap::new();
-    for f in o.values() {
+    // Keyed by label so the order is by label, as before.
+    let mut out: BTreeMap<String, (String, String)> = BTreeMap::new();
+    for (id, f) in o {
         let label = f.get("label").and_then(Value::as_str).unwrap_or_default();
         let value = f.get("value").and_then(Value::as_str).unwrap_or_default();
         if !label.is_empty() && !value.is_empty() {
-            out.insert(label.to_string(), value.to_string());
+            out.insert(label.to_string(), (id.clone(), value.to_string()));
         }
     }
-    out.into_iter().collect()
+    out.into_iter().map(|(l, (id, v))| (id, l, v)).collect()
+}
+
+/// What an own-profile edit changes; `None` leaves a key out, `Some("")` clears it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ProfileEditRaw {
+    pub display_name: Option<String>,
+    pub real_name: Option<String>,
+    pub title: Option<String>,
+    pub pronouns: Option<String>,
+    /// Custom fields changed, as (field id, value).
+    pub fields: Vec<(String, String)>,
+}
+
+/// An editable text field the workspace defines (`team.profile.get`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProfileFieldDefRaw {
+    pub id: String,
+    pub label: String,
+    pub hint: String,
+}
+
+/// The most field definitions kept.
+pub const MAX_FIELD_DEFS: usize = 50;
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct TeamProfileEnvelope {
+    #[serde(deserialize_with = "null_default")]
+    profile: TeamProfileBody,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct TeamProfileBody {
+    #[serde(deserialize_with = "null_default")]
+    fields: Vec<TeamField>,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct TeamField {
+    #[serde(deserialize_with = "null_default")]
+    id: String,
+    #[serde(deserialize_with = "null_default")]
+    label: String,
+    #[serde(deserialize_with = "null_default")]
+    hint: String,
+    #[serde(rename = "type", deserialize_with = "null_default")]
+    kind: String,
+    #[serde(deserialize_with = "null_default")]
+    is_hidden: bool,
+    #[serde(deserialize_with = "null_default")]
+    ordering: i64,
+    options: TeamFieldOptions,
+    permissions: TeamFieldPermissions,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct TeamFieldOptions {
+    #[serde(deserialize_with = "null_default")]
+    is_protected: bool,
+    #[serde(deserialize_with = "null_default")]
+    is_scim: bool,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct TeamFieldPermissions {
+    ui: Option<bool>,
+}
+
+#[derive(Deserialize, Default)]
+struct PhotoId {
+    #[serde(default)]
+    id: String,
 }
 
 impl ProfileBody {
@@ -182,6 +259,113 @@ impl WebClient {
         self.call_ok(
             method::USERS_PROFILE_SET,
             &[("profile", profile.as_str())],
+            Priority::User,
+            Retry::Write,
+        )
+        .await
+    }
+
+    /// `users.profile.set` of the changed profile keys only: `fields` goes in only when some
+    /// field changed, as `{"<id>": {"value": v, "alt": ""}}`.
+    pub async fn profile_set(&self, edit: &ProfileEditRaw) -> Result<(), ApiError> {
+        let mut o = serde_json::Map::new();
+        for (k, v) in [
+            ("display_name", &edit.display_name),
+            ("real_name", &edit.real_name),
+            ("title", &edit.title),
+            ("pronouns", &edit.pronouns),
+        ] {
+            if let Some(v) = v {
+                o.insert(k.to_string(), Value::String(v.clone()));
+            }
+        }
+        if !edit.fields.is_empty() {
+            let fields: serde_json::Map<String, Value> = edit
+                .fields
+                .iter()
+                .map(|(id, v)| (id.clone(), serde_json::json!({"value": v, "alt": ""})))
+                .collect();
+            o.insert("fields".to_string(), Value::Object(fields));
+        }
+        let profile = Value::Object(o).to_string();
+        self.call_ok(
+            method::USERS_PROFILE_SET,
+            &[("profile", profile.as_str())],
+            Priority::User,
+            Retry::Write,
+        )
+        .await
+    }
+
+    /// `team.profile.get`: the workspace's profile fields a person may edit as text, in
+    /// display order (text type, shown, writable in the UI, not protected or SCIM-managed).
+    pub async fn team_profile_fields(&self) -> Result<Vec<ProfileFieldDefRaw>, ApiError> {
+        let r = self
+            .call::<TeamProfileEnvelope>(method::TEAM_PROFILE_GET, &[], Priority::Visible)
+            .await?;
+        let mut fields: Vec<TeamField> = r
+            .profile
+            .fields
+            .into_iter()
+            .filter(|f| {
+                f.kind == "text"
+                    && !f.id.is_empty()
+                    && !f.is_hidden
+                    && f.permissions.ui != Some(false)
+                    && !f.options.is_protected
+                    && !f.options.is_scim
+            })
+            .collect();
+        fields.sort_by_key(|f| f.ordering);
+        fields.truncate(MAX_FIELD_DEFS);
+        Ok(fields
+            .into_iter()
+            .map(|f| ProfileFieldDefRaw {
+                id: f.id,
+                label: f.label,
+                hint: f.hint,
+            })
+            .collect())
+    }
+
+    /// `users.preparePhoto`: uploads the image (multipart part `image`) and returns the
+    /// pending photo id for [`set_photo`](Self::set_photo).
+    pub async fn prepare_photo(
+        &self,
+        bytes: Vec<u8>,
+        file_name: &str,
+        mime: &str,
+    ) -> Result<String, ApiError> {
+        let file = FilePart {
+            name: "image",
+            file_name: file_name.to_string(),
+            mime: mime.to_string(),
+            bytes: bytes::Bytes::from(bytes),
+        };
+        let r: PhotoId = self
+            .call_write_file(method::USERS_PREPARE_PHOTO, &[], &file, Priority::User)
+            .await?;
+        Ok(r.id)
+    }
+
+    /// `users.setPhoto`: makes the prepared image `id` the photo, cropped to the square at
+    /// (`x`, `y`) of side `w` pixels.
+    pub async fn set_photo(&self, id: &str, x: u32, y: u32, w: u32) -> Result<(), ApiError> {
+        let (x, y, w) = (x.to_string(), y.to_string(), w.to_string());
+        self.call_ok(
+            method::USERS_SET_PHOTO,
+            &[("id", id), ("crop_x", &x), ("crop_y", &y), ("crop_w", &w)],
+            Priority::User,
+            Retry::Write,
+        )
+        .await
+    }
+
+    /// `users.deletePhoto`.
+    pub async fn delete_photo(&self) -> Result<(), ApiError> {
+        self.call_ok(
+            method::USERS_DELETE_PHOTO,
+            &[],
             Priority::User,
             Retry::Write,
         )

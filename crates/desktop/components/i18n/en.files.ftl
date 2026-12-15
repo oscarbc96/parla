@@ -60,7 +60,6 @@ rich-image-alt = [image: { $alt }]
 ## Sign-in
 sign-in-back = Back
 sign-in-pick = Pick a workspace
-sign-in-no-workspace = No workspace could be verified.
 sign-in-wordmark = Parla
 sign-in-independent = Parla is independent and not affiliated with any chat service.
 sign-in-consent = I understand and accept
@@ -84,3 +83,4 @@ sign-in-aside-keeps-list = Your workspace list
 sign-in-aside-keeps-password = Your password, ever
 sign-in-aside-info = The password stays inside this page. Credentials go straight to your system keychain, never to a server of ours.
 sign-in-aside-manual = Enter manually instead
+file-canvas = Canvas

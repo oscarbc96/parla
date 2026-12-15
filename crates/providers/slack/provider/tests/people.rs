@@ -147,6 +147,8 @@ async fn profile_maps_fields_and_tz() {
     assert_eq!(pr.pronouns.as_deref(), Some("they/them"));
     assert_eq!(pr.tz.as_deref(), Some("Europe/Madrid"));
     assert_eq!(pr.fields.len(), 2);
+    assert_eq!(&*pr.fields[0].id, "Xf0000001");
+    assert_eq!(&*pr.fields[0].label, "Location");
     let st = pr.status.unwrap();
     assert_eq!(&*st.text, "In a meeting");
     assert_eq!(st.expires, Some(1_800_000_000));
@@ -637,4 +639,180 @@ async fn snooze_fails_when_the_follow_up_read_fails() {
     )
     .await;
     assert!(p.snooze(30).await.is_err());
+}
+
+// Edit own profile and photo (captured 2026-12-14).
+
+fn png_file(w: u32, h: u32) -> tempfile::NamedTempFile {
+    let mut b = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".to_vec();
+    b.extend(w.to_be_bytes());
+    b.extend(h.to_be_bytes());
+    b.extend([8, 2, 0, 0, 0]);
+    let f = tempfile::NamedTempFile::new().unwrap();
+    std::fs::write(f.path(), b).unwrap();
+    f
+}
+
+fn captured(name: &str) -> String {
+    let v: serde_json::Value = serde_json::from_str(&fx(&format!("profile/{name}"))).unwrap();
+    v["response"]["body"]["json"].to_string()
+}
+
+#[tokio::test]
+async fn the_profile_edit_caps_are_on() {
+    let server = MockServer::start().await;
+    let p = started(&server).await;
+    assert!(p.capabilities().profile_edit);
+    assert!(p.capabilities().profile_photo);
+}
+
+#[tokio::test]
+async fn set_photo_crops_the_centre_square_of_a_wide_image() {
+    let server = MockServer::start().await;
+    let p = started(&server).await;
+    mount(
+        &server,
+        "users.preparePhoto",
+        &captured("0008-users.preparePhoto.json"),
+    )
+    .await;
+    mount(
+        &server,
+        "users.setPhoto",
+        &captured("0009-users.setPhoto.json"),
+    )
+    .await;
+    let f = png_file(800, 600);
+    p.set_photo(f.path().to_path_buf()).await.unwrap();
+    let reqs = server.received_requests().await.unwrap();
+    let set = reqs
+        .iter()
+        .find(|r| r.url.path() == "/api/users.setPhoto")
+        .unwrap();
+    assert_eq!(body_field(set, "id").as_deref(), Some("12886945389943"));
+    assert_eq!(body_field(set, "crop_x").as_deref(), Some("100"));
+    assert_eq!(body_field(set, "crop_y").as_deref(), Some("0"));
+    assert_eq!(body_field(set, "crop_w").as_deref(), Some("600"));
+    let prep = reqs
+        .iter()
+        .find(|r| r.url.path() == "/api/users.preparePhoto")
+        .unwrap();
+    assert!(String::from_utf8_lossy(&prep.body).contains("filename=\"photo.png\""));
+}
+
+#[tokio::test]
+async fn set_photo_refuses_a_non_image_and_an_oversized_file() {
+    let server = MockServer::start().await;
+    let p = started(&server).await;
+    let f = tempfile::NamedTempFile::new().unwrap();
+    std::fs::write(f.path(), b"not an image").unwrap();
+    let e = p.set_photo(f.path().to_path_buf()).await.unwrap_err();
+    assert!(
+        matches!(e, ProviderError::NotAllowed(ref c) if c == "bad_image"),
+        "{e:?}"
+    );
+
+    let big = tempfile::NamedTempFile::new().unwrap();
+    big.as_file().set_len(10 * 1024 * 1024 + 1).unwrap();
+    let e = p.set_photo(big.path().to_path_buf()).await.unwrap_err();
+    assert!(matches!(e, ProviderError::TooLarge), "{e:?}");
+    // Nothing went to the server.
+    assert!(
+        !server
+            .received_requests()
+            .await
+            .unwrap()
+            .iter()
+            .any(|r| r.url.path().contains("Photo"))
+    );
+}
+
+#[tokio::test]
+async fn set_photo_maps_slack_errors() {
+    let server = MockServer::start().await;
+    let p = started(&server).await;
+    mount(
+        &server,
+        "users.preparePhoto",
+        r#"{"ok":false,"error":"too_many_frames"}"#,
+    )
+    .await;
+    let f = png_file(10, 10);
+    let e = p.set_photo(f.path().to_path_buf()).await.unwrap_err();
+    assert!(
+        matches!(e, ProviderError::NotAllowed(ref c) if c == "too_many_frames"),
+        "{e:?}"
+    );
+}
+
+#[tokio::test]
+async fn set_profile_and_remove_photo_go_through() {
+    let server = MockServer::start().await;
+    let p = started(&server).await;
+    mount(
+        &server,
+        "users.profile.set",
+        &captured("0007-users.profile.set.json"),
+    )
+    .await;
+    mount(
+        &server,
+        "users.deletePhoto",
+        &captured("0010-users.deletePhoto.json"),
+    )
+    .await;
+    p.set_profile(domain::ProfileEdit {
+        title: Some(Arc::from("Lead")),
+        ..Default::default()
+    })
+    .await
+    .unwrap();
+    p.remove_photo().await.unwrap();
+    let reqs = server.received_requests().await.unwrap();
+    let set = reqs
+        .iter()
+        .find(|r| r.url.path() == "/api/users.profile.set")
+        .unwrap();
+    assert_eq!(
+        body_field(set, "profile").as_deref(),
+        Some(r#"{"title":"Lead"}"#)
+    );
+}
+
+#[tokio::test]
+async fn profile_fields_come_from_the_team_profile() {
+    let server = MockServer::start().await;
+    let p = started(&server).await;
+    mount(
+        &server,
+        "team.profile.get",
+        &captured("0003-team.profile.get.json"),
+    )
+    .await;
+    let defs = p.profile_fields().await.unwrap();
+    assert_eq!(defs.len(), 1);
+    assert_eq!(&*defs[0].id, "Xf0CJRMDKADC");
+}
+
+#[tokio::test]
+async fn set_photo_refuses_an_empty_photo_id_before_setting() {
+    let server = MockServer::start().await;
+    let p = started(&server).await;
+    mount(
+        &server,
+        "users.preparePhoto",
+        r#"{"ok":true,"id":"","url":"https://files.example.test/file/21"}"#,
+    )
+    .await;
+    let f = png_file(10, 10);
+    let e = p.set_photo(f.path().to_path_buf()).await.unwrap_err();
+    assert!(matches!(e, ProviderError::NotAllowed(_)), "{e:?}");
+    assert!(
+        !server
+            .received_requests()
+            .await
+            .unwrap()
+            .iter()
+            .any(|r| r.url.path() == "/api/users.setPhoto")
+    );
 }

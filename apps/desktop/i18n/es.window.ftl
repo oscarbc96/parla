@@ -89,3 +89,6 @@ mcp-notice-audit-unavailable = MCP: no se pudo abrir el registro de auditoría e
 warning-keymap = mapa de teclas: { $detail }
 warning-keymap-bad-keystrokes = mapa de teclas: pulsaciones no válidas { $keystrokes }
 warning-keymap-bad-context = mapa de teclas: contexto no válido "{ $context }" para { $keystrokes }, enlace ignorado
+shell-photo-remove-title = ¿Quitar tu foto de perfil?
+shell-photo-remove-detail = En su lugar se mostrarán tus iniciales.
+shell-photo-remove-confirm = Quitar foto

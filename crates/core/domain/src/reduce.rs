@@ -7,7 +7,7 @@ use web_time::Instant;
 use crate::calls::{CallOutput, Load, Loaded, ProviderCall};
 use crate::collections;
 use crate::dnd_logic;
-use crate::ids::{ClientMsgId, ConversationId, MessageId, MessageTs, UserId};
+use crate::ids::{ClientMsgId, ConversationId, FileId, MessageId, MessageTs, UserId};
 use crate::live_calls_logic;
 use crate::live_calls_logic::RingEnd;
 use crate::message_events;
@@ -129,6 +129,9 @@ pub enum Input {
         text: Arc<str>,
     },
     Delete(MessageId),
+    /// Delete a file the user uploaded (`Capabilities::delete_files`). On
+    /// success the host applies `ProviderEvent::FileDeleted` for it.
+    DeleteFile(FileId),
     CountsLoaded(Vec<ConversationCounts>),
     Focus {
         conversation: Option<ConversationId>,
@@ -238,6 +241,12 @@ pub enum Input {
     },
     /// Open a message that may be far from the live end.
     JumpTo(MessageId),
+    /// Bring the first message at or after `at` (the start of a local day,
+    /// chosen by the user) into view.
+    JumpToDate {
+        conversation: ConversationId,
+        at: MessageTs,
+    },
     /// The answer of `Effect::FetchAround`.
     AroundLoaded {
         target: MessageId,
@@ -368,6 +377,14 @@ pub enum Input {
     StarredLoaded(std::collections::HashSet<ConversationId>),
     /// Set or clear self status; optimistic, a failure refetches.
     SetStatus(Option<Status>),
+    /// The profile editor opened: load the workspace's custom fields once.
+    EditProfile,
+    /// Save changes to the own profile; optimistic, refetched when settled.
+    SaveProfile(crate::people::ProfileEdit),
+    /// Set the own photo from a local image file (not optimistic).
+    SetPhoto(std::path::PathBuf),
+    /// Remove the own photo (not optimistic).
+    RemovePhoto,
     /// Set self presence; optimistic, a failure leaves it unknown.
     SetPresence(PresenceSetting),
     /// The people whose presence is on screen now (the host debounces it).
@@ -564,6 +581,11 @@ pub enum Effect {
     CallDelete {
         id: MessageId,
     },
+    /// Deletes an uploaded file at the provider; on success the file is
+    /// marked deleted as `ProviderEvent::FileDeleted` does.
+    CallDeleteFile {
+        file: FileId,
+    },
     /// A provider write; the answer returns as `Input::CallFinished`.
     Call(ProviderCall),
     /// A provider read; the answer returns as `Input::Loaded`.
@@ -698,6 +720,9 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
         }
         Input::SetLean(on) => crate::lean::set_lean(state, on, &mut fx),
         Input::JumpTo(id) => crate::jump::jump_to(state, id, &mut fx),
+        Input::JumpToDate { conversation, at } => {
+            crate::jump::jump_to_date(state, conversation, at, &mut fx)
+        }
         Input::AroundLoaded { target, page } => {
             crate::jump::around_loaded(state, target, page, &mut fx)
         }
@@ -1165,6 +1190,10 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
             collections::remove_bookmark(state, conversation, id, &mut fx);
         }
         Input::SetStatus(s) => profiles::set_status(state, s, &mut fx),
+        Input::EditProfile => profiles::edit_profile(state, &mut fx),
+        Input::SaveProfile(e) => profiles::save_profile(state, e, &mut fx),
+        Input::SetPhoto(p) => profiles::set_photo(state, p, &mut fx),
+        Input::RemovePhoto => profiles::remove_photo(state, &mut fx),
         Input::SetPresence(p) => profiles::set_presence(state, p, &mut fx),
         Input::WatchPresence(users) => presence_logic::watch(state, users, &mut fx),
         Input::OpenDirect(u) => presence_logic::open_direct(state, u, &mut fx),
@@ -1178,6 +1207,11 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
         Input::CloseProfile => state.open_profile = None,
         Input::Edit { id, text } => fx.push(Effect::CallEdit { id, text }),
         Input::Delete(id) => fx.push(Effect::CallDelete { id }),
+        Input::DeleteFile(file) => {
+            if state.caps.delete_files {
+                fx.push(Effect::CallDeleteFile { file });
+            }
+        }
     }
     live_calls_logic::dnd_check(state, &mut fx);
     crate::members_logic::scan(state, &mut fx);
@@ -1874,6 +1908,6 @@ fn provider(state: &mut WorkspaceState, e: ProviderEvent, fx: &mut Vec<Effect>) 
             }
         }
         // Sections are the host's own settings, not workspace state.
-        ProviderEvent::SectionChanged(_) => {}
+        ProviderEvent::SectionChanged(_) | ProviderEvent::DraftChanged { .. } => {}
     }
 }

@@ -290,3 +290,158 @@ fn newer_fetch_can_retry_after_failure() {
     );
     assert_eq!(fetches(&reduce(&mut s, bottom())), 1);
 }
+
+fn at(n: u32) -> domain::MessageTs {
+    ts(&t(n))
+}
+
+#[test]
+fn date_jump_held_window_marks_first_message_of_the_day() {
+    let mut s = state(200, 100);
+    let fx = reduce(
+        &mut s,
+        Input::JumpToDate {
+            conversation: cid("c1"),
+            at: at(98),
+        },
+    );
+    assert_eq!(s.jump, Some(mid("c1", &t(98))));
+    assert!(!fx.iter().any(|e| matches!(e, Effect::FetchAround { .. })));
+}
+
+#[test]
+fn date_jump_not_held_fetches_and_marks_first_at_or_after() {
+    let mut s = state(200, 100);
+    let fx = reduce(
+        &mut s,
+        Input::JumpToDate {
+            conversation: cid("c1"),
+            at: at(10),
+        },
+    );
+    assert!(
+        fx.iter()
+            .any(|e| matches!(e, Effect::FetchAround { target } if target.ts == at(10)))
+    );
+    assert!(s.jump.is_none());
+    // No message sits exactly at 10: the page starts at 8 and has a gap.
+    let page = AroundPage {
+        messages: [8, 9, 11, 12].into_iter().map(m).collect(),
+        has_more_before: true,
+        has_more_after: true,
+    };
+    reduce(
+        &mut s,
+        Input::AroundLoaded {
+            target: mid("c1", &t(10)),
+            page,
+        },
+    );
+    assert_eq!(s.jump, Some(mid("c1", &t(11))));
+    let w = &s.windows[&cid("c1")];
+    assert_eq!(w.messages().len(), 4);
+    assert!(!w.is_live());
+}
+
+#[test]
+fn date_jump_answer_all_older_marks_last() {
+    let mut s = state(200, 100);
+    reduce(
+        &mut s,
+        Input::JumpToDate {
+            conversation: cid("c1"),
+            at: at(10),
+        },
+    );
+    reduce(
+        &mut s,
+        Input::AroundLoaded {
+            target: mid("c1", &t(10)),
+            page: around(5, 8, true, false),
+        },
+    );
+    assert_eq!(s.jump, Some(mid("c1", &t(8))));
+}
+
+#[test]
+fn plain_jump_after_pending_date_jump_is_not_a_date_answer() {
+    let mut s = state(200, 100);
+    reduce(
+        &mut s,
+        Input::JumpToDate {
+            conversation: cid("c1"),
+            at: at(10),
+        },
+    );
+    reduce(&mut s, Input::JumpTo(mid("c1", &t(20))));
+    // Exact target 20 is missing from the page: nothing is marked.
+    reduce(
+        &mut s,
+        Input::AroundLoaded {
+            target: mid("c1", &t(20)),
+            page: AroundPage {
+                messages: [18, 19, 21].into_iter().map(m).collect(),
+                has_more_before: true,
+                has_more_after: true,
+            },
+        },
+    );
+    assert!(s.jump.is_none());
+}
+
+#[test]
+fn stale_date_answer_after_jump_to_latest_is_not_a_date_answer() {
+    let mut s = state(200, 100);
+    reduce(
+        &mut s,
+        Input::JumpToDate {
+            conversation: cid("c1"),
+            at: at(10),
+        },
+    );
+    reduce(&mut s, Input::JumpToLatest(cid("c1")));
+    reduce(
+        &mut s,
+        Input::AroundLoaded {
+            target: mid("c1", &t(10)),
+            page: around(11, 15, true, true),
+        },
+    );
+    assert!(s.jump.is_none());
+}
+
+#[test]
+fn date_jump_empty_answer_leaves_the_window_alone() {
+    let mut s = state(200, 100);
+    reduce(
+        &mut s,
+        Input::JumpToDate {
+            conversation: cid("c1"),
+            at: at(10),
+        },
+    );
+    let before: Vec<_> = s.windows[&cid("c1")]
+        .messages()
+        .iter()
+        .map(|m| m.id.clone())
+        .collect();
+    let fx = reduce(
+        &mut s,
+        Input::AroundLoaded {
+            target: mid("c1", &t(10)),
+            page: AroundPage {
+                messages: vec![],
+                has_more_before: false,
+                has_more_after: false,
+            },
+        },
+    );
+    let after: Vec<_> = s.windows[&cid("c1")]
+        .messages()
+        .iter()
+        .map(|m| m.id.clone())
+        .collect();
+    assert_eq!(before, after);
+    assert!(s.jump.is_none());
+    assert!(fx.is_empty(), "{fx:?}");
+}

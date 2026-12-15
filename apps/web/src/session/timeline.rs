@@ -30,6 +30,9 @@ impl TimelineSource for WebSession {
     fn jump_to_latest(&mut self, c: ConversationId, cx: &mut App) {
         self.defer_to(cx, move |s, cx| WebSession::jump_to_latest(s, c, cx));
     }
+    fn jump_to_date(&mut self, c: ConversationId, at: MessageTs, cx: &mut App) {
+        self.defer_to(cx, move |s, cx| WebSession::jump_to_date(s, c, at, cx));
+    }
     fn retry_history(&mut self, c: ConversationId, cx: &mut App) {
         self.defer_to(cx, move |s, cx| {
             if s.history_failed.contains(&c) {
@@ -48,6 +51,9 @@ impl TimelineSource for WebSession {
     }
     fn edit(&mut self, id: MessageId, text: String, cx: &mut App) {
         self.defer_to(cx, move |s, cx| s.edit_message(id, text, cx));
+    }
+    fn delete_file(&mut self, file: domain::FileId, cx: &mut App) {
+        self.defer_to(cx, move |s, cx| s.delete_file(file, cx));
     }
     fn delete(&mut self, id: MessageId, cx: &mut App) {
         self.defer_to(cx, move |s, cx| s.delete_message(id, cx));

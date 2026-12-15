@@ -79,6 +79,16 @@ impl ChatPane {
                         window,
                         cx,
                     ),
+                    TimelineEvent::DeleteFileRequested { id, file: _, name } => {
+                        crate::delete_confirm::open_file(
+                            this,
+                            t.clone(),
+                            id.clone(),
+                            name.clone(),
+                            window,
+                            cx,
+                        )
+                    }
                     TimelineEvent::DeleteCancelled => {
                         crate::delete_confirm::close(this, false, window, cx);
                     }
@@ -158,8 +168,14 @@ pub(crate) fn handle_composer_event(
             body,
             broadcast,
         } => {
+            let key = DraftKey {
+                conversation: root.conversation.clone(),
+                thread: Some(root.ts.clone()),
+            };
             session.update(cx, |s, cx| {
                 let text = ComposerSource::encode(s, &body);
+                // The composer's draft goes with the reply, on the provider too.
+                s.set_draft(key, "", cx);
                 s.reply(root, text, broadcast, cx)
             });
         }

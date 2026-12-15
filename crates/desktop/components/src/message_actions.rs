@@ -30,7 +30,27 @@ pub enum MessageAction {
     /// [`PluginMenuAction`] list for the message.
     Plugin(u8),
     Edit,
+    /// Delete one file of the message (the user's own upload): the index into
+    /// the message's files. The menu names the file when there are several.
+    DeleteFile(u8),
     Delete,
+}
+
+/// Most files one message's menu offers to delete.
+pub const MAX_FILE_ACTIONS: usize = 16;
+
+/// The menu label of [`MessageAction::DeleteFile`] for file `ix` of `m`:
+/// "Delete file" when it is the only file left to delete, else "Delete" and
+/// the file's name.
+pub fn delete_file_label(m: &Message, ix: u8, l: &i18n::Localizer) -> String {
+    let left = m.files.iter().filter(|f| !f.tombstone).count();
+    match m.files.get(usize::from(ix)) {
+        Some(f) if left > 1 => {
+            let name = f.title.as_deref().unwrap_or(&f.name);
+            t!(l, "message-action-delete-named-file", name = name).into_owned()
+        }
+        _ => t!(l, "message-action-delete-file").into_owned(),
+    }
 }
 
 impl MessageAction {
@@ -53,6 +73,8 @@ impl MessageAction {
             MessageAction::Plugin(_) => t!(l, "message-actions-plugins"),
             MessageAction::Edit => t!(l, "message-action-edit"),
             MessageAction::Delete => t!(l, "message-action-delete"),
+            // The menu names the file (see [`delete_file_label`]).
+            MessageAction::DeleteFile(_) => t!(l, "message-action-delete-file"),
         }
         .into_owned()
     }
@@ -72,7 +94,7 @@ impl MessageAction {
             MessageAction::CreateIssue => IconName::Plus,
             MessageAction::Plugin(_) => IconName::Plug,
             MessageAction::Edit => IconName::Pencil,
-            MessageAction::Delete => IconName::Trash,
+            MessageAction::Delete | MessageAction::DeleteFile(_) => IconName::Trash,
         }
     }
 
@@ -91,7 +113,7 @@ impl MessageAction {
             | MessageAction::Pin
             | MessageAction::Unpin
             | MessageAction::OpenInNewWindow => 1,
-            MessageAction::Edit | MessageAction::Delete => 2,
+            MessageAction::Edit | MessageAction::DeleteFile(_) | MessageAction::Delete => 2,
             MessageAction::PreviewLinks | MessageAction::CreateIssue | MessageAction::Plugin(_) => {
                 3
             }
@@ -116,12 +138,13 @@ impl MessageAction {
             MessageAction::Edit => 12,
             MessageAction::Delete => 13,
             MessageAction::Plugin(ix) => 14 + usize::from(ix),
+            MessageAction::DeleteFile(ix) => 14 + MAX_PLUGIN_ACTIONS + usize::from(ix),
         }
     }
 
     /// A step that cannot easily be undone (Delete): danger text.
     pub fn danger(self) -> bool {
-        self == MessageAction::Delete
+        matches!(self, MessageAction::Delete | MessageAction::DeleteFile(_))
     }
 }
 
@@ -175,6 +198,14 @@ pub fn actions_for(
     out.push(MessageAction::OpenInNewWindow);
     if own && caps.edit {
         out.push(MessageAction::Edit);
+    }
+    if own && caps.delete_files {
+        // One entry per file still there; a deleted one has no entry.
+        for (ix, f) in m.files.iter().enumerate().take(MAX_FILE_ACTIONS) {
+            if !f.tombstone {
+                out.push(MessageAction::DeleteFile(ix as u8));
+            }
+        }
     }
     if own && caps.delete {
         out.push(MessageAction::Delete);
@@ -252,6 +283,83 @@ mod tests {
                 MessageAction::OpenInNewWindow,
             ]
         );
+    }
+
+    fn file(id: &str, name: &str, tombstone: bool) -> domain::FileRef {
+        domain::FileRef {
+            id: domain::FileId(std::sync::Arc::from(id)),
+            name: std::sync::Arc::from(name),
+            title: None,
+            mime: std::sync::Arc::from("text/plain"),
+            size: 1,
+            kind: domain::FileKind::Other,
+            thumbs: std::sync::Arc::from([]),
+            animated: std::sync::Arc::from([]),
+            download: None,
+            preview: None,
+            lines: None,
+            video: None,
+            tombstone,
+            ext: domain::ProviderExt::none(),
+        }
+    }
+
+    fn files_caps() -> Capabilities {
+        Capabilities {
+            delete_files: true,
+            ..caps()
+        }
+    }
+
+    /// Delete file shows only on the user's own message, for a file that is
+    /// still there, when the provider can delete files; it sits before
+    /// Delete message.
+    #[test]
+    fn delete_file_is_offered_for_own_live_files_with_the_capability() {
+        let mut m = mine();
+        m.files = std::sync::Arc::from([file("F1", "a.txt", false), file("F2", "b.txt", true)]);
+        let acts = actions_for(&m, &files_caps(), true, true);
+        assert_eq!(
+            &acts[acts.len() - 3..],
+            [
+                MessageAction::Edit,
+                MessageAction::DeleteFile(0),
+                MessageAction::Delete
+            ]
+        );
+        assert!(!acts.contains(&MessageAction::DeleteFile(1)));
+        assert!(!actions_for(&m, &caps(), true, true).contains(&MessageAction::DeleteFile(0)));
+        assert!(
+            !actions_for(&m, &files_caps(), false, true).contains(&MessageAction::DeleteFile(0))
+        );
+        assert!(
+            !actions_for(&mine(), &files_caps(), true, true)
+                .iter()
+                .any(|a| matches!(a, MessageAction::DeleteFile(_)))
+        );
+    }
+
+    #[test]
+    fn several_files_get_one_entry_each_named_by_file() {
+        let mut m = mine();
+        m.files = std::sync::Arc::from([file("F1", "a.txt", false), file("F2", "b.txt", false)]);
+        let acts = actions_for(&m, &files_caps(), true, true);
+        assert!(acts.contains(&MessageAction::DeleteFile(0)));
+        assert!(acts.contains(&MessageAction::DeleteFile(1)));
+        assert!(MessageAction::DeleteFile(1).danger());
+        let pref = i18n::LocalePref::Code("en".parse().unwrap());
+        let l = i18n::Localizer::new(
+            i18n::chain(&pref, &[], i18n::LocaleSet::embedded()),
+            &[crate::catalog()],
+        )
+        .unwrap();
+        let named = delete_file_label(&m, 1, &l);
+        assert!(
+            named.starts_with("Delete ") && named.contains("b.txt"),
+            "{named}"
+        );
+        m.files = std::sync::Arc::from([file("F1", "a.txt", false)]);
+        assert_eq!(delete_file_label(&m, 0, &l), "Delete file");
     }
 
     #[test]

@@ -89,3 +89,6 @@ mcp-notice-audit-unavailable = MCP: no s'ha pogut obrir el registre d'auditoria 
 warning-keymap = mapa de tecles: { $detail }
 warning-keymap-bad-keystrokes = mapa de tecles: tecles no vàlides { $keystrokes }
 warning-keymap-bad-context = mapa de tecles: context no vàlid "{ $context }" per a { $keystrokes }, enllaç ignorat
+shell-photo-remove-title = Vols treure la teva foto de perfil?
+shell-photo-remove-detail = Es mostraran les teves inicials en lloc seu.
+shell-photo-remove-confirm = Treu la foto

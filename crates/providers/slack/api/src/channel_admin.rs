@@ -83,6 +83,11 @@ impl WebClient {
             .await
     }
 
+    pub async fn unarchive_channel(&self, channel: &str) -> Result<(), ApiError> {
+        self.channel_write(method::CONVERSATIONS_UNARCHIVE, &[("channel", channel)])
+            .await
+    }
+
     pub async fn rename_channel(&self, channel: &str, name: &str) -> Result<(), ApiError> {
         self.channel_write(
             method::CONVERSATIONS_RENAME,
@@ -119,6 +124,20 @@ impl WebClient {
         self.channel_write(
             method::CONVERSATIONS_INVITE,
             &[("channel", channel), ("users", &users)],
+        )
+        .await
+    }
+
+    /// `conversations.kick`: removes one member, with the reason the web
+    /// client sends (captured 2026-12-13, conversations.md "Removing a member").
+    pub async fn kick_from_channel(&self, channel: &str, user: &str) -> Result<(), ApiError> {
+        self.channel_write(
+            method::CONVERSATIONS_KICK,
+            &[
+                ("channel", channel),
+                ("user", user),
+                ("_x_reason", "submitKickFromChannel"),
+            ],
         )
         .await
     }

@@ -25,6 +25,7 @@ signin-capability-files = Files
 signin-error-interrupted = Sign-in was interrupted.
 signin-error-expired = The session has expired.
 signin-error-unavailable = This way of signing in is not available.
+signin-error-no-workspace = No workspace could be verified.
 signin-planned-teams-description = Chats and channels from your work or school account.
 signin-planned-google-chat-description = Spaces and direct messages from your Google account.
 signin-planned-mattermost-description = Self-hosted team chat on your own server.

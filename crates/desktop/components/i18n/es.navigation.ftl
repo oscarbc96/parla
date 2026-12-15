@@ -29,6 +29,7 @@ switcher-file-video = Vídeo
 switcher-file-audio = Audio
 switcher-file-pdf = PDF
 switcher-file-snippet = Fragmento
+switcher-file-canvas = Canvas
 switcher-file-other = Archivo
 
 ## Command palette
@@ -106,6 +107,10 @@ scheduled-edit-hint = Programado en el servidor · los cambios se sincronizan
 sidebar-scheduled = Programados
 
 timeline-jump-to-latest = Viendo mensajes antiguos. Ir al último
+timeline-jump-date = Ir a una fecha
+timeline-jump-yesterday = Ayer
+timeline-jump-last-week = La semana pasada
+timeline-jump-last-month = El mes pasado
 
 search-scope-messages = Mensajes
 search-scope-files = Archivos

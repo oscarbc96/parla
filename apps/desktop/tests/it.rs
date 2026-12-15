@@ -16,6 +16,7 @@ mod bundle;
 mod call_manager;
 mod call_window;
 mod calls_exec;
+mod canvas;
 mod catch_up;
 mod catch_up_all;
 mod channel_admin;

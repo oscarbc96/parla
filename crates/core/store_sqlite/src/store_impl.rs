@@ -1131,6 +1131,38 @@ impl Store for SqliteStore {
         self.read(ws, |c, _| crate::notify_prefs::load_notify_prefs(c))
     }
 
+    fn drafts_synced_at(
+        &self,
+        ws: &WorkspaceKey,
+    ) -> BoxFuture<'_, Result<Option<i64>, StoreError>> {
+        self.read(ws, |c, _| {
+            use rusqlite::OptionalExtension;
+            c.query_row(
+                "SELECT synced_at FROM local_drafts_synced WHERE id = 0",
+                [],
+                |r| r.get::<_, i64>(0),
+            )
+            .optional()
+            .map_err(db)
+        })
+    }
+
+    fn drafts_synced_at_put(
+        &self,
+        ws: &WorkspaceKey,
+        secs: i64,
+    ) -> BoxFuture<'_, Result<(), StoreError>> {
+        self.write(ws, move |c, _| {
+            c.execute(
+                "INSERT INTO local_drafts_synced (id, synced_at) VALUES (0, ?1) \
+                 ON CONFLICT (id) DO UPDATE SET synced_at = excluded.synced_at",
+                [secs],
+            )
+            .map(|_| ())
+            .map_err(db)
+        })
+    }
+
     fn last_open(
         &self,
         ws: &WorkspaceKey,
@@ -1298,7 +1330,7 @@ impl Store for SqliteStore {
                  DELETE FROM gaps; DELETE FROM outbox; DELETE FROM drafts; \
                  DELETE FROM opened; DELETE FROM local_schedules; DELETE FROM recent_emoji; DELETE FROM recent_searches; \
                  DELETE FROM local_notify_prefs; DELETE FROM local_notify_extras; DELETE FROM local_starred; \
-                 DELETE FROM local_sidebar_collapsed; DELETE FROM local_last_open; \
+                 DELETE FROM local_sidebar_collapsed; DELETE FROM local_last_open; DELETE FROM local_drafts_synced; \
                  DELETE FROM local_reminders; \
                  DELETE FROM user_groups;",
             )

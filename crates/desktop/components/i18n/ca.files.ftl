@@ -60,7 +60,6 @@ rich-image-alt = [imatge: { $alt }]
 ## Inici de sessió
 sign-in-back = Enrere
 sign-in-pick = Tria un espai de treball
-sign-in-no-workspace = No s'ha pogut verificar cap espai de treball.
 sign-in-wordmark = Parla
 sign-in-independent = Parla és independent i no està afiliat a cap servei de xat.
 sign-in-consent = Ho entenc i ho accepto
@@ -84,3 +83,4 @@ sign-in-aside-keeps-list = La teva llista d'espais de treball
 sign-in-aside-keeps-password = La teva contrasenya, mai
 sign-in-aside-info = La contrasenya es queda dins d'aquesta pàgina. Les credencials van directament al clauer del sistema, mai a un servidor nostre.
 sign-in-aside-manual = Entra manualment
+file-canvas = Canvas

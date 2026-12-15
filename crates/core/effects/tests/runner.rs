@@ -466,6 +466,32 @@ fn delete_ok_and_error() {
 }
 
 #[test]
+fn delete_file_marks_the_file_deleted_on_success_and_fails_with_the_effect() {
+    let r = rig_with(
+        50,
+        domain::Capabilities {
+            delete_files: true,
+            ..Default::default()
+        },
+    );
+    let file = domain::FileId(Arc::from("F1"));
+    let e = Effect::CallDeleteFile { file: file.clone() };
+    let Settled::Input(Input::Provider(domain::ProviderEvent::FileDeleted(done))) =
+        r.run(e.clone())
+    else {
+        panic!("not applied as a deleted file");
+    };
+    assert_eq!(done, file);
+    assert_eq!(r.fake.calls(), vec![Call::DeleteFile(file)]);
+    r.fake.fail_next(Op::DeleteFile, err());
+    let Settled::Failed { effect, error } = r.run(e) else {
+        panic!("not failed");
+    };
+    assert!(matches!(effect, Effect::CallDeleteFile { .. }));
+    assert_eq!(error, Some(err()));
+}
+
+#[test]
 fn mark_thread_read_ok_and_error() {
     let r = rig(50);
     let e = Effect::MarkThreadRead {
@@ -537,6 +563,7 @@ fn open() -> Rig {
             thread_follow: true,
             notify_prefs: true,
             channel_admin: true,
+            remove_member: true,
             conversation_stars: true,
             thread_inbox: true,
             member_lookup: true,
@@ -764,6 +791,7 @@ fn every_admin_call_reaches_the_provider_as_that_call() {
         AdminCall::Join(cid("c1")),
         AdminCall::Leave(cid("c1")),
         AdminCall::Archive(cid("c1")),
+        AdminCall::Unarchive(cid("c1")),
         AdminCall::Rename {
             conversation: cid("c1"),
             name: "renamed".into(),
@@ -779,6 +807,10 @@ fn every_admin_call_reaches_the_provider_as_that_call() {
         AdminCall::Invite {
             conversation: cid("c1"),
             users: vec![uid("u2")],
+        },
+        AdminCall::Remove {
+            conversation: cid("c1"),
+            user: uid("u2"),
         },
     ];
     for a in table {
@@ -840,6 +872,7 @@ fn every_load_asks_the_provider_once_and_answers_as_that_load() {
         setup.set_profile(domain::Profile {
             user: uid("u1"),
             display_name: "Ann".into(),
+            own_display_name: Default::default(),
             real_name: "Ann".into(),
             title: None,
             pronouns: None,

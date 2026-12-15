@@ -37,3 +37,7 @@ shell-leave-ok = Surt
 shell-archive-title = Vols arxivar #{ $channel }?
 shell-archive-body = Ningú hi podrà publicar. Els missatges es podran continuar llegint i cercant.
 shell-archive-ok = Arxiva
+shell-remove-member-title = Vols treure { $person } de #{ $channel }?
+shell-remove-member-body = { $person } perdrà l'accés. Pot tornar a entrar des d'Explora els canals.
+shell-remove-member-body-private = Perdrà l'accés. Algú l'haurà de tornar a convidar per tornar-hi.
+shell-remove-member-ok = Treu

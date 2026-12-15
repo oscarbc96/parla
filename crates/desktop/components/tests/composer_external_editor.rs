@@ -683,6 +683,26 @@ fn a_late_result_waits_for_another_editor_and_is_taken_on_cancel(cx: &mut TestAp
     assert_eq!(text(&v, vcx), "late");
 }
 
+/// Another device changing the draft does not drop a pending late result.
+#[gpui::test]
+fn a_remote_draft_change_leaves_a_pending_late_result_alone(cx: &mut TestAppContext) {
+    let root = tempfile::tempdir().unwrap();
+    settings_with(cx, ZED);
+    let (_tx, rx) = std::sync::mpsc::channel();
+    let (h, _seen) = host_seq(root.path(), vec![rx]);
+    let (v, _late, _ev, vcx) = setup_late(cx, h);
+    vcx.simulate_input("base");
+    vcx.dispatch_action(OpenInEditor);
+    vcx.run_until_parked();
+    let base = ComposedText::plain("base");
+    let result = ComposedText::plain("late");
+    assert!(!v.update(vcx, |c, cx| c.take_late_edit(&base, &result, cx)));
+    let remote = ComposedText::plain("from phone");
+    assert!(!v.update(vcx, |c, cx| c.take_remote_edit(&base, &remote, cx)));
+    v.update(vcx, |c, cx| c.finish_external(false, cx));
+    assert_eq!(text(&v, vcx), "late");
+}
+
 /// ... and dropped when the other editor's text is newer.
 #[gpui::test]
 fn a_pending_late_result_loses_to_the_other_editors_text(cx: &mut TestAppContext) {

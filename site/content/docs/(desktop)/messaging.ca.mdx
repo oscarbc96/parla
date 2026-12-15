@@ -86,6 +86,11 @@ els canals per pàgines, i Parla filtra i ordena les pàgines carregades fins ar
 mentre hi hagi més pàgines, l'explorador ho indica. **Mostra'n més** carrega la pàgina següent amb el mateix
 filtre i ordre.
 
+L'etiqueta **Arxivats** és diferent: demana al servei els canals arxivats, que
+les altres etiquetes no inclouen, i cadascun porta la marca **Arxivat**. Tria
+**Desarxiva** en un per recuperar-lo; Parla l'obre després. El servei rebutja
+qui no té permís, i l'explorador ho indica.
+
 **Crea un canal** té dos passos. Primer dona al canal un nom, una descripció
 opcional i la seva visibilitat, i tria **Següent**. Si el nom no compleix les
 regles del servei, el diàleg diu per què i ofereix un nom que pots fer servir.
@@ -100,7 +105,8 @@ fixats** i **Copia l'enllaç del canal**. A **Membres**, el botó **Opcions del
 membre** de cada persona obre un menú amb **Missatge**, que obre el teu missatge
 directe amb ella, i **Mostra el perfil**. Quan Parla només té les persones que
 han escrit fa poc al canal, **Mostra tots els membres** demana al servei la
-llista completa de membres.
+llista completa de membres. Quan el servei ho permet, el menú també té **Treu del
+canal**, que et demana confirmació i després treu aquesta persona (no tu) del canal.
 
 Per moure converses a les teves pròpies seccions, tria **Organitza la barra
 lateral** al menú de l'espai de treball. Arrossega converses a una secció, o
@@ -185,6 +191,12 @@ una finestra nova, i als teus missatges Edita el missatge i Elimina el missatge.
 Cada entrada mostra la tecla que l'executa quan n'hi ha una d'assignada. Parla
 pregunta abans d'eliminar.
 
+Quan el servei permet eliminar fitxers, els teus missatges amb fitxers també
+inclouen **Elimina el fitxer** (o **Elimina** i el nom del fitxer si n'hi ha
+diversos). Parla pregunta abans. En confirmar, la targeta del fitxer mostra
+"Fitxer eliminat". Si el servei ho rebutja, un avís diu que el fitxer encara hi
+és i no canvia res.
+
 Una resposta de fil enviada amb l'opció **Envia també a** apareix a més a la
 conversa. Una línia tènue a sobre, "Ha respost en un fil" amb l'inici del primer
 missatge, obre el fil (fes clic, o ves-hi amb Tab i prem Retorn). Al tauler del
@@ -227,7 +239,9 @@ fixa una data de venciment a la vista **Més tard** del mateix espai.
 Els missatges d'aplicacions i bots porten una etiqueta **APP** després del nom de
 l'autor.
 
-Un canal té pestanyes Missatges i Fitxers sota la capçalera. Un missatge directe
+Un canal té pestanyes Missatges i Fitxers sota la capçalera, i una pestanya
+Canvas quan el servei li dona un canvas (la pestanya el mostra de només
+lectura, amb **Obre al navegador** per editar-lo allà). Un missatge directe
 no té fila de pestanyes: obre'n la vista de Fitxers, i torna a Missatges, des del
 menú Més de la seva capçalera.
 
@@ -238,6 +252,17 @@ enllaç http, https o mailto, que es desa amb el botó o amb Retorn i es cancel�
 amb Escape. Els canvis d'altres persones apareixen a l'instant. No es mostren
 les carpetes ni els marcadors de fitxer o canvas; els enllaços dins d'una
 carpeta sí que apareixen a la barra.
+
+## Vés a una data
+
+Fes clic en un separador de dia (la pastilla amb «Avui», «Ahir» o la data) per
+obrir a sota el menú de salt. **Ahir**, **La setmana passada** i **El mes
+passat** salten a l'inici d'aquell dia; a sota hi ha un calendari que comença al
+mes del separador, amb fletxes per al mes anterior i el següent. Fes clic en un
+dia per obrir la conversa al primer missatge, carregant historial més antic si
+encara no és en pantalla. Els dies posteriors a avui no es poden triar. El menú
+es tanca en triar, en prémer `escape` o en fer clic a fora. Amb el teclat, vés
+amb Tab al separador i prem Retorn o Espai.
 
 ## Escriure i enviar
 
@@ -272,7 +297,8 @@ a la conversa. Editar i esborrar només funcionen en missatges que pots canviar.
 
 Parla desa el text del compositor com a esborrany de cada conversa i fil. L'esborrany
 es desa en canviar de conversa, tancar un fil o sortir, no amb un temporitzador.
-Buidar el compositor esborra l'esborrany. **Esborranys** a la barra lateral
+Buidar el compositor esborra l'esborrany. Amb un servei que guarda esborranys,
+et segueixen als altres dispositius. **Esborranys** a la barra lateral
 enumera tots els esborranys, del més recent al més antic. Prem `escape` o obre
 una conversa per sortir de la llista.
 
@@ -614,6 +640,22 @@ L'emoji d'estat dels altres apareix just després del seu nom als missatges dire
 de la barra lateral, a les targetes del directori de persones i als suggeriments
 de `@`. Apunta amb el punter per llegir el text de l'estat. Un estat que ja ha
 acabat no es mostra.
+
+### Edita el teu perfil i la teva foto
+
+Si el servei ho permet, **Edita el perfil** apareix al teu propi perfil, al costat
+d'**Edita l'estat**. Obre un diàleg amb el teu nom complet, el teu nom visible, el
+teu càrrec i els teus pronoms, i un camp per a cada camp personalitzat de
+l'espai de treball (apareixen un instant després d'obrir el diàleg). Desa envia
+només el que has canviat; buidar un camp l'esborra. Escape o **Cancel·la** tanca
+el diàleg sense desar. Si el servei rebutja el canvi, el teu perfil mostra "No
+s'ha pogut desar el teu perfil" i ho pots tornar a provar.
+
+Si el servei et deixa canviar la foto, el menú **Vista de la imatge** del teu
+propi perfil també té **Puja una foto** i, quan tens foto, **Treu la foto**. Sense
+foto, **Puja una foto** és a la mateixa portada. Tria un fitxer PNG, JPEG o GIF.
+El perfil diu "Pujant la foto..." fins que el servei respon. **Treu la foto**
+demana confirmació abans; es mostraran les teves inicials en lloc seu.
 
 ### Canals compartits i persones d'altres organitzacions
 

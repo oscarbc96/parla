@@ -1064,6 +1064,29 @@
     }
   },
   {
+    "action": "sidebar::NextConversation",
+    "defaults": {
+      "linux": [
+        {
+          "context": null,
+          "keys": "alt-down"
+        }
+      ],
+      "macos": [
+        {
+          "context": null,
+          "keys": "alt-down"
+        }
+      ],
+      "windows": [
+        {
+          "context": null,
+          "keys": "alt-down"
+        }
+      ]
+    }
+  },
+  {
     "action": "sidebar::NextUnread",
     "defaults": {
       "linux": [
@@ -1105,6 +1128,52 @@
         {
           "context": "Sidebar && !SidebarField",
           "keys": "enter"
+        }
+      ]
+    }
+  },
+  {
+    "action": "sidebar::PrevConversation",
+    "defaults": {
+      "linux": [
+        {
+          "context": null,
+          "keys": "alt-up"
+        }
+      ],
+      "macos": [
+        {
+          "context": null,
+          "keys": "alt-up"
+        }
+      ],
+      "windows": [
+        {
+          "context": null,
+          "keys": "alt-up"
+        }
+      ]
+    }
+  },
+  {
+    "action": "sidebar::PrevUnread",
+    "defaults": {
+      "linux": [
+        {
+          "context": null,
+          "keys": "alt-shift-up"
+        }
+      ],
+      "macos": [
+        {
+          "context": null,
+          "keys": "alt-shift-up"
+        }
+      ],
+      "windows": [
+        {
+          "context": null,
+          "keys": "alt-shift-up"
         }
       ]
     }
@@ -2582,6 +2651,52 @@
     }
   },
   {
+    "action": "workspace::MarkAllRead",
+    "defaults": {
+      "linux": [
+        {
+          "context": null,
+          "keys": "shift-escape"
+        }
+      ],
+      "macos": [
+        {
+          "context": null,
+          "keys": "shift-escape"
+        }
+      ],
+      "windows": [
+        {
+          "context": null,
+          "keys": "shift-escape"
+        }
+      ]
+    }
+  },
+  {
+    "action": "workspace::MarkConversationRead",
+    "defaults": {
+      "linux": [
+        {
+          "context": null,
+          "keys": "escape"
+        }
+      ],
+      "macos": [
+        {
+          "context": null,
+          "keys": "escape"
+        }
+      ],
+      "windows": [
+        {
+          "context": null,
+          "keys": "escape"
+        }
+      ]
+    }
+  },
+  {
     "action": "workspace::NewWindow",
     "defaults": {
       "linux": [
@@ -2756,16 +2871,28 @@
       "linux": [
         {
           "context": null,
+          "keys": "ctrl-f"
+        },
+        {
+          "context": null,
           "keys": "ctrl-shift-f"
         }
       ],
       "macos": [
         {
           "context": null,
+          "keys": "cmd-f"
+        },
+        {
+          "context": null,
           "keys": "cmd-shift-f"
         }
       ],
       "windows": [
+        {
+          "context": null,
+          "keys": "ctrl-f"
+        },
         {
           "context": null,
           "keys": "ctrl-shift-f"

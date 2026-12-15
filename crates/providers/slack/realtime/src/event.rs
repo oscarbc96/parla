@@ -170,6 +170,22 @@ pub enum SlackEvent {
         id: String,
         channels: Vec<String>,
     },
+    /// `draft_create` or `draft_update` (captured 2026-12-15): the whole draft.
+    /// `event_ts` is the server time of the change.
+    DraftUpserted {
+        draft: Box<slack_api::DraftRaw>,
+        event_ts: String,
+    },
+    /// `draft_delete`: the draft is gone (the frame carries only its id).
+    DraftDeleted {
+        id: String,
+        event_ts: String,
+    },
+    /// `draft_send`: the draft was sent as a message (its id only).
+    DraftSent {
+        id: String,
+        event_ts: String,
+    },
     /// A `thread_subscribed` without its subscription: the Threads view is stale.
     ThreadInboxChanged,
     /// `update_global_thread_state` (captured): the whole unread thread state, per
@@ -555,6 +571,24 @@ pub fn parse_frame(text: &str) -> Result<SlackEvent, FrameError> {
                 SlackEvent::SectionChannelsRemoved { id, channels }
             }
         }
+        "draft_create" | "draft_update" => match v
+            .get("draft")
+            .and_then(|d| serde_json::from_value::<slack_api::DraftRaw>(d.clone()).ok())
+        {
+            Some(draft) => SlackEvent::DraftUpserted {
+                draft: Box::new(draft),
+                event_ts: str_of(&v, kind, "event_ts")?,
+            },
+            None => return Err(field(kind, "draft")()),
+        },
+        "draft_delete" => SlackEvent::DraftDeleted {
+            id: str_of(&v, kind, "draft_id")?,
+            event_ts: str_of(&v, kind, "event_ts")?,
+        },
+        "draft_send" => SlackEvent::DraftSent {
+            id: str_of(&v, kind, "draft_id")?,
+            event_ts: str_of(&v, kind, "event_ts")?,
+        },
         "thread_subscribed" => match v.get("subscription") {
             Some(sub) => SlackEvent::ThreadSubscribed {
                 channel: str_of(sub, kind, "channel")?,

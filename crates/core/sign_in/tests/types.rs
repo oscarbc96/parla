@@ -1,5 +1,5 @@
 use sign_in::{
-    AddState, Capability, PLANNED_SERVICES, RefreshOutcome, SignInError, SignInField,
+    AddState, Candidate, Capability, PLANNED_SERVICES, RefreshOutcome, SignInError, SignInField,
     SignInFieldKind, SignInInsets, SignInText,
 };
 
@@ -191,4 +191,28 @@ fn a_field_has_a_kind_and_only_secret_is_masked() {
     .map(|k| k == SignInFieldKind::Secret)
     .collect();
     assert_eq!(masked, [false, false, false, true]);
+}
+
+#[test]
+fn ready_candidates_keeps_only_verified_ones() {
+    let cand = |id: &str, ready| Candidate {
+        key: settings::WorkspaceKey::new("p", id),
+        name: id.into(),
+        ready,
+    };
+    let kept = sign_in::ready_candidates(vec![cand("a", false), cand("b", true)]).unwrap();
+    assert_eq!(kept, vec![cand("b", true)]);
+    assert_eq!(
+        sign_in::ready_candidates(vec![cand("a", false)]),
+        Err(SignInText::no_workspace())
+    );
+    assert_eq!(
+        sign_in::ready_candidates(Vec::new()),
+        Err(SignInText::no_workspace())
+    );
+    let l = i18n::Localizer::new(vec!["en".parse().unwrap()], &[]).unwrap();
+    assert_eq!(
+        SignInText::no_workspace().resolve(&l),
+        "No workspace could be verified."
+    );
 }

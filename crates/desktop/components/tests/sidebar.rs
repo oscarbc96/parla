@@ -6,7 +6,7 @@ use std::collections::HashSet;
 
 use components::{
     MemberIndex, NextUnread, Open, SelectNext, SelectPrev, Sidebar, SidebarRow, SidebarSource,
-    build_rows, build_rows_pinned, next_unread,
+    adjacent_conversation, build_rows, build_rows_pinned, next_unread, prev_unread,
 };
 use domain::{
     Conversation, ConversationId, ConversationKind, Member, MessageTs, ProviderExt, UserId,
@@ -394,6 +394,100 @@ fn next_unread_wraps(cx: &mut TestAppContext) {
     vcx.dispatch_action(NextUnread);
     let opened = src.read_with(vcx, |s, _| s.opened.clone());
     assert_eq!(opened, vec![ConversationId(Arc::from("C1"))]);
+}
+
+fn three_unread_rows(muted_middle: bool) -> Vec<SidebarRow> {
+    let mut b = unread(conv("C2", ConversationKind::Channel, "b"), 0, "2.000001");
+    b.is_muted = muted_middle;
+    let s = state(vec![
+        unread(conv("C1", ConversationKind::Channel, "a"), 0, "1.000001"),
+        b,
+        unread(conv("C3", ConversationKind::Channel, "c"), 0, "3.000001"),
+    ]);
+    let off = SidebarSettings {
+        show_unreads_section: false,
+        ..Default::default()
+    };
+    build_rows(&s, None, &off, &HashSet::new(), &common::en())
+}
+
+#[test]
+fn prev_unread_picks_before_selected_and_wraps() {
+    let id = |x: &str| ConversationId(Arc::from(x));
+    let rows = three_unread_rows(false);
+    assert_eq!(prev_unread(&rows, Some(&id("C3"))), Some(id("C2")));
+    assert_eq!(prev_unread(&rows, Some(&id("C1"))), Some(id("C3")));
+    assert_eq!(prev_unread(&rows, None), Some(id("C3")));
+}
+
+#[test]
+fn prev_unread_skips_muted_and_handles_read_selection() {
+    let id = |x: &str| ConversationId(Arc::from(x));
+    let rows = three_unread_rows(true);
+    assert_eq!(prev_unread(&rows, Some(&id("C3"))), Some(id("C1")));
+    let s = state(vec![
+        unread(conv("C1", ConversationKind::Channel, "a"), 0, "1.000001"),
+        conv("C2", ConversationKind::Channel, "b"),
+        unread(conv("C3", ConversationKind::Channel, "c"), 0, "3.000001"),
+    ]);
+    let off = SidebarSettings {
+        show_unreads_section: false,
+        ..Default::default()
+    };
+    let rows = build_rows(&s, None, &off, &HashSet::new(), &common::en());
+    // A read selection goes to the first unread above it, else the last.
+    assert_eq!(prev_unread(&rows, Some(&id("C2"))), Some(id("C1")));
+    assert_eq!(prev_unread(&rows, Some(&id("C1"))), Some(id("C3")));
+    let only = state(vec![unread(
+        conv("C1", ConversationKind::Channel, "a"),
+        0,
+        "1.000001",
+    )]);
+    let rows = build_rows(&only, None, &off, &HashSet::new(), &common::en());
+    assert_eq!(prev_unread(&rows, Some(&id("C1"))), None);
+    let none = state(vec![conv("C1", ConversationKind::Channel, "a")]);
+    let rows = build_rows(&none, None, &off, &HashSet::new(), &common::en());
+    assert_eq!(prev_unread(&rows, None), None);
+}
+
+#[test]
+fn adjacent_conversation_steps_in_sidebar_order_and_wraps() {
+    let id = |x: &str| ConversationId(Arc::from(x));
+    let mut b = conv("C2", ConversationKind::Channel, "b");
+    b.is_muted = true;
+    let s = state(vec![
+        unread(conv("C1", ConversationKind::Channel, "a"), 0, "1.000001"),
+        b,
+        conv("C3", ConversationKind::Channel, "c"),
+    ]);
+    let rows = rows_for(&s, None);
+    let mut at = Some(id("C1"));
+    let mut order = Vec::new();
+    for _ in 0..3 {
+        at = adjacent_conversation(&rows, at.as_ref(), true);
+        order.push(at.clone().unwrap());
+    }
+    assert_eq!(order, [id("C2"), id("C3"), id("C1")]);
+    assert_eq!(
+        adjacent_conversation(&rows, Some(&id("C1")), false),
+        Some(id("C3"))
+    );
+    assert_eq!(
+        adjacent_conversation(&rows, Some(&id("C3")), false),
+        Some(id("C2"))
+    );
+    assert_eq!(adjacent_conversation(&rows, None, true), Some(id("C1")));
+    assert_eq!(adjacent_conversation(&rows, None, false), Some(id("C3")));
+}
+
+#[test]
+fn adjacent_conversation_is_none_without_another_one() {
+    let id = |x: &str| ConversationId(Arc::from(x));
+    let s = state(vec![conv("C1", ConversationKind::Channel, "a")]);
+    let rows = rows_for(&s, None);
+    assert_eq!(adjacent_conversation(&rows, Some(&id("C1")), true), None);
+    assert_eq!(adjacent_conversation(&rows, Some(&id("C1")), false), None);
+    assert_eq!(adjacent_conversation(&[], None, true), None);
 }
 
 #[test]

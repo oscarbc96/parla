@@ -998,3 +998,88 @@ async fn slash_msg_that_cannot_open_the_dm_sends_nothing(cx: &mut TestAppContext
     cx.run_until_parked();
     assert!(sent(&f).is_empty());
 }
+
+fn uploaded(id: &str) -> domain::FileRef {
+    domain::FileRef {
+        id: domain::FileId(Arc::from(id)),
+        name: Arc::from("notes.txt"),
+        title: None,
+        mime: Arc::from("text/plain"),
+        size: 1,
+        kind: domain::FileKind::Other,
+        thumbs: Arc::from([]),
+        animated: Arc::from([]),
+        download: None,
+        preview: None,
+        lines: None,
+        video: None,
+        tombstone: false,
+        ext: domain::ProviderExt::none(),
+    }
+}
+
+/// A fixture whose provider deletes files and holds one message of the user
+/// with the file `F1`.
+fn with_file(cx: &mut TestAppContext) -> Fixture {
+    let f = setup_with(
+        cx,
+        domain::Capabilities {
+            delete_files: true,
+            ..Default::default()
+        },
+    );
+    let mut m = msg("C1", "2.000000", "see file");
+    m.author = Some(uid("u1"));
+    m.files = Arc::from([uploaded("F1")]);
+    f.provider.add_message(m);
+    f.session.update(cx, |s, cx| s.open(cid("C1"), cx));
+    cx.run_until_parked();
+    f
+}
+
+fn file_is_deleted(f: &Fixture, cx: &mut TestAppContext) -> bool {
+    f.session.read_with(cx, |s, _| {
+        s.state().windows[&cid("C1")]
+            .messages()
+            .iter()
+            .find(|m| m.id == mid("C1", "2.000000"))
+            .is_some_and(|m| m.files[0].tombstone)
+    })
+}
+
+#[gpui::test]
+async fn deleting_a_file_calls_the_provider_and_shows_the_tombstone(cx: &mut TestAppContext) {
+    let f = with_file(cx);
+    assert!(!file_is_deleted(&f, cx));
+    f.session.update(cx, |s, cx| {
+        s.delete_file(domain::FileId(Arc::from("F1")), cx)
+    });
+    cx.run_until_parked();
+    assert!(
+        f.provider
+            .calls()
+            .iter()
+            .any(|c| matches!(c, domain::test_support::Call::DeleteFile(x) if &*x.0 == "F1"))
+    );
+    assert!(file_is_deleted(&f, cx));
+    assert_eq!(notice(&f, cx), None);
+}
+
+#[gpui::test]
+async fn a_failed_file_delete_shows_a_notice_and_changes_nothing(cx: &mut TestAppContext) {
+    let f = with_file(cx);
+    f.provider
+        .fail_next(Op::DeleteFile, ProviderError::NotAllowed("no".into()));
+    f.session.update(cx, |s, cx| {
+        s.delete_file(domain::FileId(Arc::from("F1")), cx)
+    });
+    cx.run_until_parked();
+    assert_eq!(
+        notice(&f, cx),
+        Some(FileNotice::Error(i18n::LocalizedText::new(
+            "parla",
+            "file-delete-failed"
+        )))
+    );
+    assert!(!file_is_deleted(&f, cx));
+}

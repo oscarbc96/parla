@@ -14,6 +14,7 @@ mod broadcast_context;
 pub mod call_bar;
 pub mod call_card;
 pub mod call_mini;
+pub mod canvas_view;
 pub mod caret;
 pub mod catch_up;
 pub mod catch_up_all;
@@ -73,6 +74,7 @@ pub mod plugin_panel;
 pub mod plugin_view;
 pub mod popover;
 pub mod presend;
+pub mod profile_editor;
 pub mod profile_panel;
 pub(crate) mod pump;
 pub mod quick_switcher;
@@ -139,6 +141,9 @@ pub use call_mini::{
     CallMini, CallMiniLayout, MiniFace, call_window_people, call_window_people_label,
     call_window_tools, call_window_wide,
 };
+pub use canvas_view::{
+    CanvasDone, CanvasError, CanvasIdDone, CanvasLoad, CanvasSource, CanvasView,
+};
 pub use channel_admin::{
     BROWSE_DEBOUNCE, BrowseFilter, BrowseRow, BrowseRowText, BrowseSort, ChannelBrowser,
     ChannelBrowserEvent, ChecklistRow, ConfirmDialog, ConfirmEvent, CreateChannelDialog,
@@ -200,6 +205,7 @@ pub use picker::{MAX_ROWS, PasteOutcome, Picker, PickerDelegate, PickerEvent};
 pub use pins_popover::PinsPopover;
 pub use plugin_panel::{PluginPanel, PluginPanelEvent};
 pub use plugin_view::{OnViewEvent, ViewUi, render_tree};
+pub use profile_editor::{EditorField, ProfileEditor, ProfileEditorEvent};
 pub use profile_panel::{
     PictureView, ProfileModel, ProfilePanel, ProfilePanelEvent, ProfileSource, local_time_line,
     next_presence, profile_model, zone_place,
@@ -244,10 +250,11 @@ pub use share_picker::{
     system_share_name,
 };
 pub use sidebar::{
-    DraggedRow, DraggedSection, MemberIndex, NextUnread, Open, SelectNext, SelectPrev, Sidebar,
-    SidebarEvent, SidebarOption, SidebarRow, SidebarSection, SidebarSource, SidebarView, best_name,
-    build_rows, build_rows_indexed, build_rows_pinned, build_rows_sections, build_rows_with,
-    conversation_label, header_chevron, next_unread,
+    DraggedRow, DraggedSection, MemberIndex, NextConversation, NextUnread, Open, PrevConversation,
+    PrevUnread, SelectNext, SelectPrev, Sidebar, SidebarEvent, SidebarOption, SidebarRow,
+    SidebarSection, SidebarSource, SidebarView, adjacent_conversation, best_name, build_rows,
+    build_rows_indexed, build_rows_pinned, build_rows_sections, build_rows_with,
+    conversation_label, header_chevron, next_unread, prev_unread,
 };
 pub use sidebar_sections::{
     ChangeContext, DirtyPush, RemoteCall, SECTION_NAME_MAX, SectionApplied, SectionJob,

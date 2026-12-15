@@ -23,6 +23,7 @@ signin-capability-files = Fitxers
 signin-error-interrupted = L'inici de sessió s'ha interromput.
 signin-error-expired = La sessió ha caducat.
 signin-error-unavailable = Aquesta manera d'iniciar la sessió no està disponible.
+signin-error-no-workspace = No s'ha pogut verificar cap espai de treball.
 signin-planned-teams-description = Xats i canals del teu compte de feina o d'estudis.
 signin-planned-google-chat-description = Espais i missatges directes del teu compte de Google.
 signin-planned-mattermost-description = Xat d'equip autoallotjat al teu propi servidor.

@@ -149,8 +149,29 @@ fn leave_archive_rename_topic_and_description_apply_on_success() {
     assert_eq!(&*c.purpose, "Company wide news");
     finished(&mut st, AdminCall::Archive(cid("c1")), CallOutput::None);
     assert!(st.conversations[&cid("c1")].is_archived);
+    finished(&mut st, AdminCall::Unarchive(cid("c1")), CallOutput::None);
+    assert!(!st.conversations[&cid("c1")].is_archived);
     finished(&mut st, AdminCall::Leave(cid("c1")), CallOutput::None);
     assert!(!st.conversations[&cid("c1")].is_member);
+}
+
+#[test]
+fn an_unarchived_channel_not_held_is_asked_for() {
+    let mut st = state();
+    st.caps.conversation_lookup = true;
+    let fx = finished(&mut st, AdminCall::Unarchive(cid("c9")), CallOutput::None);
+    assert!(
+        fx.iter()
+            .any(|e| matches!(e, Effect::Load(Load::Conversation(id)) if *id == cid("c9")))
+    );
+}
+
+#[test]
+fn unarchive_names_its_conversation() {
+    assert_eq!(
+        AdminCall::Unarchive(cid("c1")).conversation(),
+        Some(&cid("c1"))
+    );
 }
 
 #[test]
@@ -419,6 +440,95 @@ fn an_invite_counts_only_the_people_added() {
     assert_eq!(st.conversations[&cid("c1")].member_count, Some(4));
 }
 
+fn remove_state() -> WorkspaceState {
+    let mut st = state();
+    st.caps.remove_member = true;
+    st
+}
+
+fn remove_op() -> AdminCall {
+    AdminCall::Remove {
+        conversation: cid("c1"),
+        user: uid("u2"),
+    }
+}
+
+#[test]
+fn removing_a_member_is_gated_by_its_own_capability() {
+    // channel_admin alone is not enough.
+    let mut st = state();
+    assert_eq!(call_of(&reduce(&mut st, Input::Admin(remove_op()))), None);
+    let mut st = remove_state();
+    st.caps.channel_admin = false;
+    assert_eq!(
+        call_of(&reduce(&mut st, Input::Admin(remove_op()))),
+        Some(remove_op())
+    );
+    assert_eq!(remove_op().conversation(), Some(&cid("c1")));
+}
+
+#[test]
+fn a_removal_with_a_held_list_drops_the_user_and_the_count() {
+    let mut st = remove_state();
+    let c = st.conversations.get_mut(&cid("c1")).unwrap();
+    c.member_ids = Arc::from([uid("u1"), uid("u2")]);
+    c.member_count = Some(2);
+    let fx = finished(&mut st, remove_op(), CallOutput::None);
+    let c = &st.conversations[&cid("c1")];
+    assert_eq!(c.member_ids.to_vec(), [uid("u1")]);
+    assert_eq!(c.member_count, Some(1));
+    assert!(changed(&fx));
+    // The provider's own member-left event afterwards changes nothing more.
+    reduce(
+        &mut st,
+        Input::Provider(ProviderEvent::ConversationMemberChanged {
+            conversation: cid("c1"),
+            user: uid("u2"),
+            joined: false,
+        }),
+    );
+    assert_eq!(st.conversations[&cid("c1")].member_count, Some(1));
+}
+
+#[test]
+fn a_member_left_event_before_the_removal_finishes_counts_once() {
+    let mut st = remove_state();
+    let c = st.conversations.get_mut(&cid("c1")).unwrap();
+    c.member_ids = Arc::from([uid("u1"), uid("u2")]);
+    c.member_count = Some(2);
+    reduce(
+        &mut st,
+        Input::Provider(ProviderEvent::ConversationMemberChanged {
+            conversation: cid("c1"),
+            user: uid("u2"),
+            joined: false,
+        }),
+    );
+    assert_eq!(st.conversations[&cid("c1")].member_count, Some(1));
+    finished(&mut st, remove_op(), CallOutput::None);
+    let c = &st.conversations[&cid("c1")];
+    assert_eq!(c.member_ids.to_vec(), [uid("u1")]);
+    assert_eq!(c.member_count, Some(1));
+}
+
+#[test]
+fn a_removal_without_a_held_list_changes_nothing_until_the_event() {
+    let mut st = remove_state();
+    st.conversations.get_mut(&cid("c1")).unwrap().member_count = Some(5);
+    let fx = finished(&mut st, remove_op(), CallOutput::None);
+    assert_eq!(st.conversations[&cid("c1")].member_count, Some(5));
+    assert!(!changed(&fx));
+    reduce(
+        &mut st,
+        Input::Provider(ProviderEvent::ConversationMemberChanged {
+            conversation: cid("c1"),
+            user: uid("u2"),
+            joined: false,
+        }),
+    );
+    assert_eq!(st.conversations[&cid("c1")].member_count, Some(4));
+}
+
 #[test]
 fn the_fake_provider_has_simple_name_rules() {
     let p = fake();
@@ -462,7 +572,7 @@ fn the_fake_provider_creates_browses_and_joins() {
     let made = futures::executor::block_on(p.create_channel("launch-plan", true)).unwrap();
     assert_eq!(made.kind, ConversationKind::PrivateChannel);
     assert!(made.is_member);
-    let page = futures::executor::block_on(p.browse_channels("design", None, 20)).unwrap();
+    let page = futures::executor::block_on(p.browse_channels("design", None, 20, false)).unwrap();
     assert_eq!(page.items.len(), 1);
     assert_eq!(&*page.items[0].purpose, "Show work early");
     let joined = futures::executor::block_on(p.join_conversation(&cid("c2"))).unwrap();
@@ -471,10 +581,20 @@ fn the_fake_provider_creates_browses_and_joins() {
     futures::executor::block_on(p.rename_conversation(&cid("c1"), "town-square")).unwrap();
     futures::executor::block_on(p.invite(&cid("c1"), &[uid("u2")])).unwrap();
     // An empty query lists every channel, members and not.
-    let all = futures::executor::block_on(p.browse_channels("", None, 20)).unwrap();
+    let all = futures::executor::block_on(p.browse_channels("", None, 20, false)).unwrap();
     assert_eq!(all.items.len(), 3);
     assert!(all.items.iter().any(|c| &*c.name == "town-square"));
     assert!(!all.items.iter().any(|c| c.id == cid("c2") && c.is_member));
+    // Archived channels list only when asked for, and unarchive brings one back.
+    futures::executor::block_on(p.archive_conversation(&cid("c1"))).unwrap();
+    let active = futures::executor::block_on(p.browse_channels("", None, 20, false)).unwrap();
+    assert!(!active.items.iter().any(|c| c.id == cid("c1")));
+    let archived = futures::executor::block_on(p.browse_channels("", None, 20, true)).unwrap();
+    assert_eq!(archived.items.len(), 1);
+    assert_eq!(archived.items[0].id, cid("c1"));
+    futures::executor::block_on(p.unarchive_conversation(&cid("c1"))).unwrap();
+    let archived = futures::executor::block_on(p.browse_channels("", None, 20, true)).unwrap();
+    assert!(archived.items.is_empty());
 }
 
 #[test]

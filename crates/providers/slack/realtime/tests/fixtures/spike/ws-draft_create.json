@@ -31,7 +31,7 @@
           }
         ],
         "file_ids": [],
-        "id": "Dr0000000001",
+        "id": "Dr0000001",
         "is_deleted": false,
         "is_from_composer": false,
         "is_sent": false,
@@ -40,7 +40,7 @@
         "team_id": "T0000001",
         "user_id": "U0000001"
       },
-      "draft_id": "Dr0000000001",
+      "draft_id": "Dr0000001",
       "event_ts": "1794525938.315300",
       "type": "draft_create"
     }

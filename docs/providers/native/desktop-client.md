@@ -42,6 +42,8 @@ With capability `files` the client sends files (the three-step upload of protoco
 section 9.2: create, `PUT` the bytes, complete) and reads them back through the
 file's own address, with the token sent to the server's host only. The browser
 app shows and downloads files with the same capability; it does not attach yet.
+With the same capability the uploader can delete a file (`DELETE /workspaces/{w}/files/{id}`);
+the message then shows the file as deleted.
 
 ## Calls
 

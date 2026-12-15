@@ -205,6 +205,10 @@ pub struct ProfileStage {
     pub picture_view: Option<components::PictureView>,
     /// The cover's picture view menu is open.
     pub picture_menu: bool,
+    /// The provider can edit the own profile and photo (the panel's buttons).
+    pub edit: bool,
+    /// The profile editor is open over the window (implies `edit`).
+    pub editor: bool,
 }
 
 /// A cross-workspace view (All unreads, mentions or scheduled) filling the
@@ -270,6 +274,8 @@ pub enum AdminStage {
         components::BrowseFilter,
         components::BrowseSort,
     ),
+    /// The browser on the Archived chip with these (archived) rows.
+    BrowseArchived(Vec<components::BrowseRow>),
     /// The browser after the provider refused the page.
     BrowseError(&'static str),
     /// Edit the open channel: name, topic, description.
@@ -422,6 +428,9 @@ pub struct Scenario {
     pub sidebar_settings: bool,
     /// The menu of this custom section is open.
     pub section_menu: Option<u32>,
+    /// The timeline's "Jump to a date" menu is open on the day divider above
+    /// this message.
+    pub date_menu: Option<MessageTs>,
     /// The provider has pins, bookmarks, saved items and the Threads inbox.
     pub collections: Option<Collections>,
     /// The search panel is open in the right column.
@@ -473,6 +482,11 @@ pub struct Scenario {
     pub group: Option<GroupStage>,
     /// The open conversation shows its Files tab instead of the messages.
     pub files_tab: bool,
+    /// The open conversation has this canvas and shows its Canvas tab instead
+    /// of the messages (`canvas_tab`), or only offers the tab (`canvas`).
+    pub canvas: Option<domain::Canvas>,
+    /// Show the Canvas tab's body (needs `canvas`).
+    pub canvas_tab: bool,
     /// Cards the plugin renders under messages in the open conversation.
     pub plugin_previews: Vec<PluginPreview>,
     /// A plugin view open beside the timeline.
@@ -635,6 +649,7 @@ fn scenario(name: &'static str, provider: FakeProvider) -> Scenario {
         sidebar_organise: false,
         sidebar_settings: false,
         section_menu: None,
+        date_menu: None,
         collections: None,
         search: None,
         jump: None,
@@ -659,6 +674,8 @@ fn scenario(name: &'static str, provider: FakeProvider) -> Scenario {
         people: None,
         group: None,
         files_tab: false,
+        canvas: None,
+        canvas_tab: false,
         plugin_previews: Vec::new(),
         plugin_panel: None,
         spinner_shown: false,
@@ -1667,6 +1684,8 @@ fn presence_dots() -> Scenario {
         failed: false,
         picture_view: None,
         picture_menu: false,
+        edit: false,
+        editor: false,
     });
     s.presence = vec![(uid("u2"), true), (uid("u3"), false)];
     s
@@ -3233,6 +3252,36 @@ fn timeline_unread_divider() -> Scenario {
     s
 }
 
+/// The "Jump to a date" menu open under the day divider of the first day.
+fn timeline_date_menu() -> Scenario {
+    let yesterday = T0 + DAY;
+    let today = T0 + 2 * DAY;
+    let p = base();
+    p.add_conversation(conv("C1", "general"));
+    p.add_messages(
+        &cid("C1"),
+        vec![
+            from("C1", &at(yesterday, 1), "u2", "Release branch is cut."),
+            from(
+                "C1",
+                &at(yesterday + 600, 1),
+                "u3",
+                "Changelog looks good to me.",
+            ),
+            from(
+                "C1",
+                &at(today, 1),
+                "u2",
+                "Morning. Tagging the release now.",
+            ),
+        ],
+    );
+    let mut s = scenario("timeline_date_menu", p);
+    s.open = Some(cid("C1"));
+    s.date_menu = Some(ts(&at(yesterday, 1)));
+    s
+}
+
 fn text(s: &str, bold: bool, italic: bool, strike: bool) -> Inline {
     Inline::Text {
         text: Arc::from(s),
@@ -4321,6 +4370,7 @@ fn profile_of(user: &str, name: &str) -> domain::Profile {
     domain::Profile {
         user: uid(user),
         display_name: Arc::from(name),
+        own_display_name: Default::default(),
         real_name: Arc::from(name),
         title: None,
         pronouns: None,
@@ -4428,6 +4478,23 @@ fn channel_details_member_menu() -> Scenario {
         false,
         domain::Capabilities {
             open_direct: true,
+            ..Default::default()
+        },
+    );
+    s.details_member_menu = Some(uid("u3"));
+    s
+}
+
+/// The same menu where the provider can remove members: Remove from channel
+/// follows View profile, in the error colour.
+fn channel_details_member_menu_remove() -> Scenario {
+    let mut s = channel_details_caps(
+        "channel_details_member_menu_remove",
+        components::DetailsTab::Members,
+        false,
+        domain::Capabilities {
+            open_direct: true,
+            remove_member: true,
             ..Default::default()
         },
     );
@@ -4636,8 +4703,16 @@ fn profile_panel() -> Scenario {
     p.email = Some(Arc::from("ana@example.com"));
     p.phone = Some(Arc::from("+34 600 000 000"));
     p.fields = vec![
-        (Arc::from("Team"), Arc::from("Platform")),
-        (Arc::from("Office"), Arc::from("Barcelona")),
+        domain::ProfileField {
+            id: Arc::from("Xf_team"),
+            label: Arc::from("Team"),
+            value: Arc::from("Platform"),
+        },
+        domain::ProfileField {
+            id: Arc::from("Xf_office"),
+            label: Arc::from("Office"),
+            value: Arc::from("Barcelona"),
+        },
     ];
     s.profile = Some(ProfileStage {
         profile: p,
@@ -4651,6 +4726,8 @@ fn profile_panel() -> Scenario {
         failed: false,
         picture_view: None,
         picture_menu: false,
+        edit: false,
+        editor: false,
     });
     s
 }
@@ -4778,6 +4855,7 @@ fn browse_rows() -> Vec<components::BrowseRow> {
             purpose: purpose.to_string().into(),
             members: Some(members),
             is_member,
+            archived: false,
         };
     vec![
         row(
@@ -4816,6 +4894,28 @@ fn browse_filtered_stage() -> AdminStage {
         components::BrowseFilter::NotJoined,
         components::BrowseSort::Members,
     )
+}
+
+/// The Archived chip on, two archived channels: the muted mark and Unarchive.
+fn browse_archived_stage() -> AdminStage {
+    let row = |id: &str, name: &str, purpose: &str, members| components::BrowseRow {
+        id: ConversationId(Arc::from(id)),
+        name: name.to_string().into(),
+        private: false,
+        purpose: purpose.to_string().into(),
+        members: Some(members),
+        is_member: false,
+        archived: true,
+    };
+    AdminStage::BrowseArchived(vec![
+        row(
+            "C30",
+            "launch-2025",
+            "The 2025 launch, kept for reference",
+            31,
+        ),
+        row("C31", "q3-retro", "", 12),
+    ])
 }
 
 fn invite_stage() -> AdminStage {
@@ -4861,7 +4961,32 @@ fn status_dialog(name: &'static str, custom: bool) -> Scenario {
         failed: false,
         picture_view: None,
         picture_menu: false,
+        edit: false,
+        editor: false,
     });
+    s
+}
+
+/// The own profile with the editor open over the window: names, title,
+/// pronouns and the workspace's Team and Office fields.
+fn profile_editor() -> Scenario {
+    let mut s = status_dialog("profile_editor", false);
+    let mut p = profile_of(SELF, "Me");
+    p.real_name = Arc::from("Maya Lindqvist");
+    p.title = Some(Arc::from("Engineer"));
+    p.pronouns = Some(Arc::from("she/her"));
+    p.tz = Some(Arc::from("Europe/Madrid"));
+    p.fields = vec![domain::ProfileField {
+        id: Arc::from("Xf_team"),
+        label: Arc::from("Team"),
+        value: Arc::from("Platform"),
+    }];
+    if let Some(st) = s.profile.as_mut() {
+        st.profile = p;
+        st.dialog = false;
+        st.edit = true;
+        st.editor = true;
+    }
     s
 }
 
@@ -5367,6 +5492,30 @@ fn files_tab(name: &'static str, with_files: bool) -> Scenario {
         rail: None,
     });
     s.files_tab = true;
+    s
+}
+
+/// `#general`'s Canvas tab: the channel's canvas (`sample_canvas`) read-only,
+/// in place of the messages.
+fn canvas_tab(name: &'static str) -> Scenario {
+    let mut s = general(
+        name,
+        vec![from(
+            "C1",
+            &at(T0, 1),
+            "u2",
+            "The handbook is pinned as a canvas.",
+        )],
+    );
+    let canvas = domain::test_support::sample_canvas("F9");
+    s.provider.add_canvas(Some(&cid("C1")), canvas.clone());
+    s.canvas = Some(canvas);
+    s.canvas_tab = true;
+    s.chrome = Some(Chrome {
+        me: false,
+        icon: None,
+        rail: None,
+    });
     s
 }
 
@@ -6234,6 +6383,7 @@ pub fn all() -> Vec<Scenario> {
         sidebar_collapsed(),
         timeline_rich(),
         timeline_unread_divider(),
+        timeline_date_menu(),
         timeline_markup(),
         timeline_bot_alert(),
         shared_channel(),
@@ -6540,6 +6690,7 @@ pub fn all() -> Vec<Scenario> {
         ),
         channel_admin("channel_browser_loading", AdminStage::BrowseLoading),
         channel_admin("channel_browser_filtered", browse_filtered_stage()),
+        channel_admin("channel_browser_archived", browse_archived_stage()),
         channel_admin("channel_browser_empty", AdminStage::BrowseEmpty),
         channel_admin(
             "channel_browser_error",
@@ -6558,8 +6709,10 @@ pub fn all() -> Vec<Scenario> {
             true,
         ),
         channel_details_member_menu(),
+        channel_details_member_menu_remove(),
         status_dialog("status_dialog", false),
         status_dialog("status_dialog_custom", true),
+        profile_editor(),
         status_presets(),
         dm_scenario("dm_header", true),
         dm_scenario("popout_dm", true),
@@ -6599,6 +6752,7 @@ pub fn all() -> Vec<Scenario> {
         files("files", Vec::new()),
         files_tab("files_tab", true),
         files_tab("files_tab_empty", false),
+        canvas_tab("canvas_tab"),
         files(
             "files_upload_progress",
             vec![("design-review.mov".into(), UploadState::Progress(0.4))],

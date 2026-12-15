@@ -240,6 +240,9 @@ pub struct HeaderActions {
     pub tab: ConversationTab,
     /// Switches the tab. Without it only the Messages tab is drawn.
     pub switch_tab: Option<TabFn>,
+    /// The open conversation has a canvas: the Canvas tab is drawn after
+    /// Files (needs `switch_tab`).
+    pub canvas: bool,
     /// The conversation's bookmarks, drawn as plain links after the tabs (the
     /// Main board keeps them in the tab row, past a divider). Built lazily so
     /// the header owns no bookmarks state.
@@ -285,6 +288,8 @@ pub enum ConversationTab {
     Messages,
     /// The files shared in the conversation.
     Files,
+    /// The conversation's canvas, read-only (only where it has one).
+    Canvas,
 }
 
 /// Shows a tab of the open conversation.
@@ -1067,6 +1072,14 @@ pub fn conversation_header(
             t!(&l, "header-tab-files").into_owned(),
         ));
     }
+    if actions.switch_tab.is_some() && actions.canvas {
+        tabs = tabs.child(tab(
+            ConversationTab::Canvas,
+            "header-tab-canvas",
+            IconName::File,
+            t!(&l, "header-tab-canvas").into_owned(),
+        ));
+    }
     if let Some(bookmarks) = &actions.bookmarks {
         // The board puts the conversation's bookmarks in the tab row, past a
         // short rule, as plain links rather than chips.
@@ -1226,6 +1239,7 @@ mod tests {
             domain::Profile {
                 user: peer.clone(),
                 display_name: Arc::from("Aiko"),
+                own_display_name: Default::default(),
                 real_name: Arc::from("Aiko Tanaka"),
                 title: None,
                 pronouns: None,
