@@ -133,8 +133,8 @@ pub use call_bar::{
     CallAvatar, CallBar, CallBarEvent, CallBarLayout, CallBarModel, CallBarPhase, CallPending,
     CallPerson, CallShortcut, CallShortcutKind, DeviceMenu, DeviceMenuView, DeviceRow,
     GuestLinkControl, GuestLinkNote, MediaState, MuteControl, VideoButton, VideoButtons,
-    VideoControl, VideoControls, VideoSide, call_bar_layout, call_title, call_title_strip,
-    call_pending_room, elapsed_label, pending_label, pending_people,
+    VideoControl, VideoControls, VideoSide, call_bar_layout, call_pending_room, call_title,
+    call_title_strip, elapsed_label, pending_label, pending_people,
 };
 pub use call_card::{CallAction, CallNode};
 pub use call_mini::{
