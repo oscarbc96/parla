@@ -32,7 +32,7 @@ const CHUNK_VIDEO_TICKS: u64 = VIDEO_TIMESCALE as u64 / 2;
 const CHUNK_AUDIO_SAMPLES: u64 = AUDIO_TIMESCALE as u64 / 2;
 
 /// Hard caps: the longest clip (`MAX_CLIP_MS`, five minutes) at 60 fps
-/// video and 20 ms Opus packets, plus slack.
+/// video and 20 ms Opus packets, plus headroom.
 pub const MAX_VIDEO_SAMPLES: usize = 20_000;
 /// See [`MAX_VIDEO_SAMPLES`].
 pub const MAX_AUDIO_SAMPLES: usize = 16_000;
