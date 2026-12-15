@@ -1167,7 +1167,7 @@ async fn add_people_rings_the_people_picked_and_nobody_in_the_call_is_offered(
     cx.run_until_parked();
     let vcx = window_context(cx);
     click(vcx, "call-bar-add-people");
-    let dialog = invite_dialog(vcx.cx).expect("the picker opens");
+    let dialog = invite_dialog(&mut vcx.cx).expect("the picker opens");
     let offered: Vec<_> =
         dialog.read_with(vcx, |d, _| d.shown().iter().map(|r| r.id.clone()).collect());
     // Ada is in the call and the user is the caller: only Cleo is offered.
@@ -1178,7 +1178,7 @@ async fn add_people_rings_the_people_picked_and_nobody_in_the_call_is_offered(
         d.submit(cx);
     });
     vcx.run_until_parked();
-    assert!(invite_dialog(vcx.cx).is_none(), "the picker closes");
+    assert!(invite_dialog(&mut vcx.cx).is_none(), "the picker closes");
     let rang: Vec<_> = r
         .provider
         .calls()

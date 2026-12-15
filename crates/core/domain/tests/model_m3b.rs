@@ -284,7 +284,7 @@ fn invite_call(participants: &[&str]) -> LiveCall {
 #[test]
 fn fake_invites_to_a_live_call_and_records_who_is_invited() {
     block_on(async {
-        let p = FakeProvider::new().with_capabilities(Capabilities {
+        let p = FakeProvider::new("W1", uid("U1")).with_capabilities(Capabilities {
             live_calls: true,
             live_call_invite: true,
             ..Capabilities::default()
@@ -318,7 +318,7 @@ fn fake_invites_to_a_live_call_and_records_who_is_invited() {
 #[test]
 fn fake_live_call_invite_needs_the_capability() {
     block_on(async {
-        let p = FakeProvider::new();
+        let p = FakeProvider::new("W1", uid("U1"));
         let e = p
             .invite_to_live_call(&cid("C1"), &LiveCallId(Arc::from("H1")), &[uid("U3")])
             .await
