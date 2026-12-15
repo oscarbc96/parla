@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.0.22](https://github.com/oscarbc96/parla/compare/ios-v0.0.21...ios-v0.0.22) (2026-12-15)
+
+
+### Features
+
+* **ios:** jump to a date from a day divider ([#660](https://github.com/oscarbc96/parla/issues/660)) ([01f83d1](https://github.com/oscarbc96/parla/commit/01f83d195c36b9ae6112d25f425ca0938dac6998))
+
 ## [0.0.21](https://github.com/oscarbc96/parla/compare/ios-v0.0.20...ios-v0.0.21) (2026-12-15)
 
 
