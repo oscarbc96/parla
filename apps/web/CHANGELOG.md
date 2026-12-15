@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.0.20](https://github.com/oscarbc96/parla/compare/web-v0.0.19...web-v0.0.20) (2026-12-15)
+
+
+### Features
+
+* **slack:** sync drafts with Slack across devices ([#688](https://github.com/oscarbc96/parla/issues/688)) ([76bb389](https://github.com/oscarbc96/parla/commit/76bb389536738da656c52ec8c372b5610fa888c6))
+* **web:** remove a member from a channel ([#662](https://github.com/oscarbc96/parla/issues/662)) ([05f59ab](https://github.com/oscarbc96/parla/commit/05f59ab1cdf60315e96c20bdf1a4d937f4b3c97f))
+
 ## [0.0.19](https://github.com/oscarbc96/parla/compare/web-v0.0.18...web-v0.0.19) (2026-12-15)
 
 
