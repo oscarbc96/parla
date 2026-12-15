@@ -1,7 +1,7 @@
-# Linear plugin strings,. The
+# Linear plugin strings. The
 # plugin package carries them; the client only resolves keys from this
 # catalog, never from its own.
-# unused-ok: about cannot-preview retry open-in-browser not-signed-in-title not-signed-in-text sign-in offline too-many too-large not-found failed no-title issue-line project-line cycle-line cycle-title unassigned assigned-to priority-0 priority-1 priority-2 priority-3 priority-4 priority-line project-lead project-no-lead target-date cycle-dates progress-label status-backlog status-planned status-started status-paused status-completed status-canceled open-panel panel-busy close login-title login-intro login-link login-key-label login-key-placeholder login-save login-stored login-key-first login-not-saved login-rejected login-signed-in-title login-signed-in-as login-signed-in login-sign-out login-signed-out-title login-signed-out-text login-saved-toast issue-refresh line-team line-project line-cycle no-description comments-title no-comments comment-by comment-label comment-placeholder comment-ask comment-go confirm-title confirm-comment comment-first state-label state-ask state-go confirm-state assignee-label assignee-ask assignee-go confirm-assignee confirm-unassign keep-editing not-sent not-sent-text done-comment done-state done-assignee posted-as-you new-heading new-intro new-team-label new-title-label new-description-label new-ask new-go confirm-new new-team-first new-title-first new-no-teams new-not-created new-created new-created-text
+# unused-ok: about cannot-preview retry open-in-browser not-signed-in-title not-signed-in-text sign-in offline too-many too-large not-found failed no-title issue-line project-line cycle-line cycle-title unassigned assigned-to priority-0 priority-1 priority-2 priority-3 priority-4 priority-line project-lead project-no-lead target-date cycle-dates progress-label status-backlog status-planned status-started status-paused status-completed status-canceled open-panel panel-busy close login-title login-intro login-link login-key-label login-key-placeholder login-save login-stored login-key-first login-not-saved login-rejected login-signed-in-title login-signed-in-as login-signed-in login-sign-out login-signed-out-title login-signed-out-text login-saved-toast issue-refresh line-team line-project line-cycle no-description comments-title no-comments comment-by comment-label comment-placeholder comment-ask comment-go confirm-title confirm-comment comment-first state-label state-ask state-go confirm-state assignee-label assignee-ask assignee-go confirm-assignee confirm-unassign keep-editing not-sent not-sent-text done-comment done-state done-assignee posted-as-you new-heading new-intro new-team-label new-title-label new-description-label new-ask new-go confirm-new new-team-first new-title-first new-no-teams new-not-created new-created new-created-text comment-too-long assignee-unknown
 about = Previews pasted Linear links over the Linear API.
 cannot-preview = Cannot preview this link
 retry = Retry
@@ -73,12 +73,14 @@ comment-go = Post
 confirm-title = Confirm
 confirm-comment = Post this comment on { $identifier } as you?
 comment-first = Write a comment first
+comment-too-long = This comment is too long to send. Shorten it first.
 state-label = Status
 state-ask = Change status
 state-go = Change
 confirm-state = Change the status of { $identifier } to { $state }?
 assignee-label = Assignee
 assignee-ask = Change assignee
+assignee-unknown = That person is not in the first 50 members of the team, so Parla cannot assign them.
 assignee-go = Change
 confirm-assignee = Assign { $identifier } to { $name }?
 confirm-unassign = Remove the assignee of { $identifier }?

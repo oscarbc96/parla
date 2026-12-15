@@ -25,7 +25,7 @@ pub const CYCLE: &str = "query($key: String!, $number: Float!) { \
 
 /// The signed-in user: also how a key is checked before it is kept.
 pub const VIEWER: &str = "query { viewer { id name } }";
-/// One issue in full, for the panel. The comments are the first 20; the
+/// One issue in full, for the panel. The comments are the newest 20 (Linear lists newest first); the
 /// workflow states and the members are what the two selects offer.
 pub const ISSUE_FULL: &str = "query($identifier: String!) { issue(id: $identifier) { \
     id identifier title url description priority updatedAt \
@@ -34,7 +34,7 @@ pub const ISSUE_FULL: &str = "query($identifier: String!) { issue(id: $identifie
     project { name } cycle { number name } \
     team { id key name states(first: 50) { nodes { id name type } } \
     members(first: 50) { nodes { id name displayName } } } \
-    comments(first: 20) { nodes { body createdAt user { name displayName } } } } }";
+    comments(first: 20, orderBy: createdAt) { nodes { body createdAt user { name displayName } } } } }";
 pub const TEAMS: &str = "query { teams(first: 50) { nodes { id key name } } }";
 pub const COMMENT_CREATE: &str = "mutation($input: CommentCreateInput!) { \
     commentCreate(input: $input) { success } }";

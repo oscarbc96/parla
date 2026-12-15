@@ -53,12 +53,16 @@ struct Shown {
     view: Option<ViewId>,
     panel: &'static str,
     screen: Screen,
+    /// What the confirmation step last asked about: the write and the value
+    /// (state, user or team) named in its question.
+    asked: Option<(Write, String)>,
 }
 
 plugin_state!(static SHOWN: Shown = Shown {
     view: None,
     panel: ids::LOGIN_PANEL,
     screen: Screen::None,
+    asked: None,
 });
 
 pub struct LinearPreviewer;
@@ -82,6 +86,20 @@ impl Plugin for LinearPreviewer {
             tree,
             cache_seconds,
         })
+    }
+
+    fn message_action(
+        id: String,
+        _message: parla_client_plugin_sdk::types::MessageRef,
+        _context: Context,
+    ) -> Result<(), Error> {
+        // The host sends the message to the `message-action` form; this only
+        // says the action exists.
+        if id == ids::CREATE_ISSUE_ACTION {
+            Ok(())
+        } else {
+            Err(Error::NotFound)
+        }
     }
 
     fn view_event(view: ViewId, event: Event) -> Result<(), Error> {
@@ -397,7 +415,7 @@ fn check(
             if fields.text.trim().is_empty() {
                 Err(Some(Notice::Warning(strings::t("comment-first"))))
             } else if fields.text.len() > panel::MAX_BODY_BYTES {
-                Err(None)
+                Err(Some(Notice::Warning(strings::t("comment-too-long"))))
             } else {
                 Ok(())
             }
@@ -412,7 +430,7 @@ fn check(
                 .iter()
                 .any(|(id, _)| *id == fields.choice))
         .then_some(())
-        .ok_or(None),
+        .ok_or_else(|| Some(Notice::Warning(strings::t("assignee-unknown")))),
         Write::NewIssue => {
             if !teams.iter().any(|(id, _)| *id == fields.choice) {
                 Err(Some(Notice::Warning(strings::t("new-team-first"))))
@@ -439,6 +457,7 @@ fn write_submit(
     let button = pressed(values);
     let slot = write.slot();
     if confirmed && button == write.back() {
+        SHOWN.with(|shown| shown.asked = None);
         let tree = panel::slot_form(write, &issue, &teams, &fields, None).build();
         return patch_node(view, &slot, &tree);
     }
@@ -452,12 +471,26 @@ fn write_submit(
             let tree = panel::slot_form(write, &issue, &teams, &fields, Some(&notice)).build();
             patch_node(view, &slot, &tree)
         }
-        Ok(()) if !confirmed => {
+        Ok(()) if !confirmed || !was_asked(write, &fields) => {
+            SHOWN.with(|shown| shown.asked = Some((write, fields.choice.clone())));
             let tree = panel::slot_confirm(write, &issue, &teams, &fields).build();
             patch_node(view, &slot, &tree)
         }
         Ok(()) => perform(view, write, &issue, &teams, &fields),
     }
+}
+
+/// Whether the question on screen named this value. A comment's question
+/// names no value; the others must not write a value the user was not asked
+/// about, which a select changed after the question would be.
+fn was_asked(write: Write, fields: &Fields) -> bool {
+    write == Write::Comment
+        || SHOWN.with(|shown| {
+            shown
+                .asked
+                .as_ref()
+                .is_some_and(|(asked, choice)| *asked == write && *choice == fields.choice)
+        })
 }
 
 fn perform(
@@ -467,6 +500,7 @@ fn perform(
     teams: &[(String, String)],
     fields: &Fields,
 ) -> Result<(), Error> {
+    SHOWN.with(|shown| shown.asked = None);
     let id = cards::s(issue, "id");
     let outcome = match write {
         Write::Comment => api::comment_create(id, fields.text.trim()).map(|()| None),

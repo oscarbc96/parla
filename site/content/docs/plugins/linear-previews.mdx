@@ -22,12 +22,13 @@ The card shows the same permission block before and after installing:
 - **This plugin talks to Linear for you**: `api.linear.app` and `linear.app`,
   over HTTPS only. Nothing else is reachable.
 - **Shows previews for**: issue, project and cycle links, one pattern per line.
-- **Opens a side panel**: for an issue, with the full issue and its comments.
+- **Opens a side panel**: the sign-in panel, the issue panel (the full issue
+  and its comments) and the new issue panel.
 
 ## Sign in
 
-The first preview, or the sign-in button on its card, opens the sign-in panel.
-Linear needs a personal API key:
+Until a key is saved, a preview card shows an **Add API key** button, which
+opens the sign-in panel. Linear needs a personal API key:
 
 1. In Linear, open **Settings > Account > Security & access** and create a
    personal API key.
@@ -60,7 +61,7 @@ not poll: nothing is fetched while no card or panel is on screen.
 
 Opening an issue from its card opens a side panel with the full issue: title,
 description, state, assignee, priority, labels, project and cycle, and its
-comments. **Refresh** loads it again. **Open in browser** opens the issue on
+comments. **Refresh** loads it again. **Open in Linear** opens the issue on
 linear.app. Links opened by the plugin's buttons go only to linear.app.
 
 Turning the plugin off, uninstalling it, changing what it may reach or a crash

@@ -1049,3 +1049,123 @@ fn a_message_action_without_a_key_opens_the_sign_in_panel() {
     .unwrap();
     opened(&fake, "login");
 }
+
+#[test]
+fn the_message_action_is_exported_for_create_issue_only() {
+    let fake = host_signed_out();
+    fake.set_invocation(Invocation::UserAction);
+    let message = || parla_client_plugin_sdk::types::MessageRef {
+        conversation: "c1".into(),
+        message: "m1".into(),
+    };
+    let context = || Context {
+        workspace: None,
+        conversation: None,
+        thread: None,
+        message: None,
+    };
+    assert!(
+        <LinearPreviewer as parla_client_plugin_sdk::Plugin>::message_action(
+            "create-issue".into(),
+            message(),
+            context()
+        )
+        .is_ok()
+    );
+    assert!(matches!(
+        <LinearPreviewer as parla_client_plugin_sdk::Plugin>::message_action(
+            "other".into(),
+            message(),
+            context()
+        ),
+        Err(Error::NotFound)
+    ));
+}
+
+/// Asks for `asked`, then confirms with `confirmed`: nothing is written unless
+/// they are the same value.
+fn ask_then_confirm_other(write: ids::Write, field_id: &'static str, asked: &str, other: &str) {
+    let fake = host();
+    let (view, calls) = if write == ids::Write::NewIssue {
+        fake.set_invocation(Invocation::UserAction);
+        let calls = on_linear(&fake, ISSUE_CREATED);
+        LinearPreviewer::view_event(
+            VIEW.into(),
+            Event::Submit(SubmitEvent {
+                form: ids::MESSAGE_ACTION_FORM.into(),
+                values: vec![(ids::MESSAGE_ACTION_ID.into(), text("create-issue"))],
+            }),
+        )
+        .unwrap();
+        (opened(&fake, "new-issue").0, calls)
+    } else {
+        issue_panel(&fake, ISSUE_UPDATED)
+    };
+    let with = |pick: &str| {
+        let mut values = vec![(field_id, choice(pick))];
+        if write == ids::Write::NewIssue {
+            values.push((ids::NEW_TITLE, text("A title")));
+        }
+        values
+    };
+    press(&view, &write.form(), with(asked), &write.ask());
+    press(&view, &write.confirm_form(), with(other), &write.go());
+    assert!(
+        mutations(&calls).is_empty(),
+        "a value that was not confirmed was written"
+    );
+    // The confirmation is drawn again for the new value, then it writes.
+    let slot = last_patch(&fake, &write.slot());
+    let labels: Vec<_> = buttons(&slot).into_iter().map(|(_, l)| l).collect();
+    assert!(labels.contains(&"Keep editing".to_string()), "{labels:?}");
+    press(&view, &write.confirm_form(), with(other), &write.go());
+    assert_eq!(mutations(&calls).len(), 1);
+}
+
+#[test]
+fn a_changed_state_is_asked_again_before_it_is_written() {
+    ask_then_confirm_other(ids::Write::State, ids::STATE_PICK, "st-todo", "st-done");
+}
+
+#[test]
+fn a_changed_assignee_is_asked_again_before_it_is_written() {
+    ask_then_confirm_other(ids::Write::Assignee, ids::ASSIGNEE_PICK, "u-1", "u-2");
+}
+
+#[test]
+fn a_changed_team_is_asked_again_before_a_new_issue_is_created() {
+    ask_then_confirm_other(ids::Write::NewIssue, ids::NEW_TEAM, "team-1", "team-2");
+}
+
+#[test]
+fn a_comment_over_the_cap_and_an_unknown_assignee_say_so() {
+    let fake = host();
+    let (view, calls) = issue_panel(&fake, COMMENT_CREATED);
+    let long = "x".repeat(panel::MAX_BODY_BYTES + 1);
+    press(
+        &view,
+        &ids::Write::Comment.form(),
+        vec![(ids::COMMENT_BODY, text(&long))],
+        &ids::Write::Comment.ask(),
+    );
+    assert_text(
+        &last_patch(&fake, &ids::Write::Comment.slot()),
+        &strings::t("comment-too-long"),
+    );
+    press(
+        &view,
+        &ids::Write::Assignee.form(),
+        vec![(ids::ASSIGNEE_PICK, choice("u-99"))],
+        &ids::Write::Assignee.ask(),
+    );
+    assert_text(
+        &last_patch(&fake, &ids::Write::Assignee.slot()),
+        &strings::t("assignee-unknown"),
+    );
+    assert!(mutations(&calls).is_empty());
+}
+
+#[test]
+fn the_issue_query_asks_for_the_newest_comments() {
+    assert!(graphql::ISSUE_FULL.contains("comments(first: 20, orderBy: createdAt)"));
+}
