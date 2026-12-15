@@ -39,7 +39,7 @@ against the maintainer's own web client. Page format: see [README](README.md).
 | Visits | visits.list, visits.record | http | visits.record no | `crates/providers/slack/api/tests/fixtures/spike/<method>.json` | 2026-11-13 | 2026-11-13 |
 | Misc | users.interactions.list, subscriptions.thread.get, subscriptions.thread.getTimestamps, messages.list | http | yes | `crates/providers/slack/api/tests/fixtures/spike/<method>.json` | 2026-11-13 | 2026-11-13 |
 | Prefs and profile | users.prefs.set, users.profile.set | http | no | `crates/providers/slack/api/tests/fixtures/spike/<method>.json` | 2026-11-13 | 2026-11-13 |
-| Clip upload and playback | files.getUploadURLExternal, files.completeUploadExternal, files.info (unconfirmed) | http | no | none yet (capture pending, see files.md) | 2026-11-13 | not verified |
+| Clip upload and playback | files.getUploadURL, files.completeUpload, files.share, files.info | http | no | `crates/providers/slack/api/tests/fixtures/clips/` (files.md) | 2026-11-13 | 2026-12-15 |
 | File info | files.info | http | yes | `crates/providers/slack/api/tests/fixtures/files/info_*.json` (synthetic) | 2026-11-13 | not verified (documented flow, synthetic fixtures) |
 | Delete own file | files.delete | http | no | `crates/providers/slack/api/tests/fixtures/files_delete/0001-files.delete.json` | 2026-12-14 | 2026-12-14 (HTTP only; realtime follow-up not captured) |
 | File upload (step 1) | files.getUploadURLExternal | http | no | `crates/providers/slack/api/tests/fixtures/files/get_upload_url.json` (synthetic) | 2026-11-13 | not verified (documented flow, synthetic fixtures) |

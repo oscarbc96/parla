@@ -5502,7 +5502,7 @@ impl ComposerSource for WorkspaceSession {
                 thread,
                 clip.path,
                 name,
-                crate::files::Adopt::SendAlone { text: caption },
+                crate::files::Adopt::SendClip { text: caption },
                 cx,
             )
         });

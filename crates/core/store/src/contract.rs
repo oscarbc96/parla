@@ -835,6 +835,7 @@ fn local_schedule(id: &str, post_at: i64, thread: Option<&str>) -> LocalSchedule
             mime: Arc::from("text/plain"),
             size: 3,
             filetype: None,
+            clip: None,
         }],
         post_at,
         created_ms: 7,

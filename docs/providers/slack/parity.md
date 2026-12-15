@@ -101,7 +101,7 @@ means `crates/core/domain/src`. Tickets live in the owner's local tracker
 | PDF previews | partial: the server's first-page thumbnail only | `site/content/docs` files | |
 | Code snippet previews and viewer | supported | `components/snippet.rs`, `desktop/code_viewer.rs` | |
 | Create a snippet | partial: offered only for long pastes; no explicit New snippet entry | `components/composer.rs` | |
-| Voice clips | partial: macOS only, sent as a plain upload (may lack Slack's clip subtype) | `desktop/clip_recorder.rs` | |
+| Voice clips | partial: macOS only | `desktop/clip_recorder.rs` | |
 | Video clips | missing: clip upload calls not captured yet (PAR-001 `clip-views`) | `web-client/files.md` | PAR-101 |
 | Clip playback, captions, transcript | supported | `components/vtt.rs` | |
 | Download | supported (allowed hosts, quarantine mark) | `desktop/files.rs` | |

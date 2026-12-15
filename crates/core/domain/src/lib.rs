@@ -93,7 +93,8 @@ pub use dnd_logic::{DndDay, DndEnds, dnd_ends, dnd_starts};
 pub use dnd_logic::{NotifyOverride, next_mute_deadline, notify_overrides};
 pub use ext::ProviderExt;
 pub use files::{
-    FileKind, FileRef, Rendition, Upload, UploadSource, VideoInfo, tombstone as tombstone_file,
+    ClipKind, FileKind, FileRef, Rendition, Upload, UploadSource, VideoInfo,
+    tombstone as tombstone_file,
 };
 pub use ids::{ClientMsgId, ConversationId, FileId, MessageId, MessageTs, RemoteUrl, UserId};
 pub use live_call::{LiveCall, LiveCallId, LiveCallWebinar};
