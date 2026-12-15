@@ -210,7 +210,8 @@ frame is fixtured (they carry meeting credentials, ICE credentials and SDP).
   (the first starts with `T`, see the video notes below). The provider maps
   it to the part that starts with `U` or `W` and is alphanumeric. A user not
   in the workspace directory is requested by id (the provider's member lookup) and
-  named when it arrives; "Someone" shows only if that fails.
+  named when it arrives; "Someone" shows only when the user cannot be found
+  or looked up (lookup off, or lean mode).
 
 **Video** (from the published SDK source and `SignalingProtocol.proto`; see
 "Checked on a live huddle" below for what a live run confirmed): Cameras and screen shares are video streams of

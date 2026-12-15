@@ -543,7 +543,17 @@ impl Machine {
                 }
             }
             Type::SubscribeAck => self.on_suback(now, frame.suback, out),
-            Type::AudioStreamIdInfo if self.state == State::Joined => {
+            // Frames are deltas, so one that arrives between the join ack and
+            // the subscribe ack is merged too, or its people would be lost.
+            Type::AudioStreamIdInfo
+                if matches!(
+                    self.state,
+                    State::AwaitIndex
+                        | State::AwaitOffer
+                        | State::AwaitSubscribeAck
+                        | State::Joined
+                ) =>
+            {
                 let streams = frame
                     .audio_stream_id_info
                     .map(|i| i.streams)
@@ -582,11 +592,22 @@ impl Machine {
                     }
                     // A new stream without an attendee is not a person yet.
                     let Some(attendee) = attendee else { continue };
+                    // The same attendee on a new stream is a rejoin: the old
+                    // streams go first, so a full roster still takes it.
+                    let old: Vec<u32> = self
+                        .roster
+                        .iter()
+                        .filter(|(_, p)| p.attendee_id == attendee)
+                        .map(|(k, _)| *k)
+                        .collect();
+                    for k in old {
+                        self.roster.remove(&k);
+                        self.levels.remove(&k);
+                        changed = true;
+                    }
                     if self.roster.len() >= MAX_TRACKED_STREAMS {
                         continue;
                     }
-                    // The same attendee on a new stream is a rejoin.
-                    self.roster.retain(|_, p| p.attendee_id != attendee);
                     self.roster.insert(
                         stream,
                         Participant {
@@ -604,7 +625,9 @@ impl Machine {
                         self.roster.values().cloned().collect(),
                     )));
                 }
-                self.update_speaking(now, out);
+                if self.state == State::Joined {
+                    self.update_speaking(now, out);
+                }
             }
             Type::AudioMetadata if self.state == State::Joined => {
                 let states = frame

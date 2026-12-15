@@ -667,6 +667,70 @@ fn unchanged_roster_sends_no_event() {
 }
 
 #[test]
+fn stream_info_before_the_subscribe_ack_is_listed_once_joined() {
+    let mut r = Rig::new();
+    r.feed(0, Input::Opened);
+    r.frame(10, joinack());
+    let early = r.frame(
+        15,
+        stream_frame(vec![stream_info(
+            7,
+            Some("att-1"),
+            Some("ext-1"),
+            None,
+            None,
+        )]),
+    );
+    assert_eq!(
+        events(&early),
+        vec![&Event::Participants(vec![person(
+            7, "att-1", "ext-1", false
+        )])]
+    );
+    r.frame(20, index(1));
+    r.feed(30, Input::LocalOffer { sdp: "o".into() });
+    r.frame(40, suback(Some("answer")));
+    assert_eq!(r.m.state(), State::Joined);
+    // A later mute-only delta still finds the attendee.
+    let out = r.frame(
+        50,
+        stream_frame(vec![stream_info(7, None, None, Some(true), None)]),
+    );
+    assert_eq!(
+        events(&out),
+        vec![&Event::Participants(vec![person(
+            7, "att-1", "ext-1", true
+        )])]
+    );
+}
+
+#[test]
+fn a_rejoin_on_a_full_roster_replaces_the_old_stream() {
+    let mut r = Rig::new();
+    r.join();
+    let many = (0..MAX_TRACKED_STREAMS as u32)
+        .map(|i| stream_info(i + 1, Some(&format!("att-{i}")), Some("e"), None, None))
+        .collect();
+    r.frame(100, stream_frame(many));
+    let out = r.frame(
+        110,
+        stream_frame(vec![stream_info(
+            9_000,
+            Some("att-0"),
+            Some("e"),
+            None,
+            None,
+        )]),
+    );
+    let Event::Participants(list) = events(&out)[0] else {
+        panic!("participants expected");
+    };
+    assert_eq!(list.len(), MAX_TRACKED_STREAMS);
+    assert!(list.iter().any(|p| p.stream_id == 9_000));
+    assert!(!list.iter().any(|p| p.stream_id == 1));
+}
+
+#[test]
 fn index_frames_after_join_are_reported() {
     let mut r = Rig::new();
     r.join();

@@ -448,6 +448,9 @@ struct Native {
     /// This join's own attendee id (a rejoin gets a new one); empty before
     /// the join answered. Its screen share is this id plus `#content`.
     own_attendee: String,
+    /// Users already asked for in this call (bounded by the people count),
+    /// so a roster change that names no one new asks for nothing.
+    asked: std::collections::HashSet<UserId>,
     /// The attendees present (not dropped), as the call lists them.
     people: Vec<Participant>,
     /// Attendee ids speaking now.
@@ -750,15 +753,22 @@ fn attendee_member<'a, V>(
     call_member(members, external)
 }
 
-/// The user an attendee stands for, known as a member or not.
+/// The user an attendee stands for, known as a member or not: the provider's
+/// mapped user when it is a member or `me`, else the member [`call_member`]
+/// finds in a composite id, else the mapped user.
 fn attendee_user<V>(
     provider: &dyn ChatProvider,
     members: &std::collections::HashMap<UserId, V>,
+    me: Option<&UserId>,
     external: &str,
 ) -> Option<UserId> {
-    provider
-        .call_attendee_user(external)
-        .or_else(|| call_member(members, external).map(|(id, _)| id))
+    let mapped = provider.call_attendee_user(external);
+    if let Some(u) = &mapped
+        && (members.contains_key(u) || me == Some(u))
+    {
+        return mapped;
+    }
+    call_member(members, external).map(|(id, _)| id).or(mapped)
 }
 
 /// Whether the attendee is this user: this join's own attendee (or its
@@ -778,7 +788,7 @@ fn attendee_is_me<V>(
         return false;
     };
     let who = match members {
-        Some(m) => attendee_user(n.provider.as_ref(), m, external),
+        Some(m) => attendee_user(n.provider.as_ref(), m, Some(me), external),
         None => n.provider.call_attendee_user(external),
     };
     who.as_ref() == Some(me)
@@ -1180,6 +1190,7 @@ impl CallManager {
             rejoin_from: None,
             meeting_id: None,
             own_attendee: String::new(),
+            asked: std::collections::HashSet::new(),
             people: Vec::new(),
             speaking: Vec::new(),
             gestures: false,
@@ -1629,7 +1640,7 @@ impl CallManager {
     /// Asks the workspace for the attendees it does not know as members, so
     /// their names show once the answer arrives (the directory may hold only
     /// part of the workspace). The domain bounds and dedupes the request.
-    fn look_up_attendees(&self, cx: &mut Context<Self>) {
+    fn look_up_attendees(&mut self, cx: &mut Context<Self>) {
         let Some(n) = self.native.as_ref() else {
             return;
         };
@@ -1640,6 +1651,9 @@ impl CallManager {
             return;
         };
         let state = session.read(cx).state();
+        if !state.caps.member_lookup || state.lean {
+            return;
+        }
         let me = state.self_user.as_ref();
         let mut ids: Vec<UserId> = Vec::new();
         for p in &n.people {
@@ -1652,8 +1666,10 @@ impl CallManager {
             ) {
                 continue;
             }
-            if let Some(u) = n.provider.call_attendee_user(&p.external_user_id)
+            if let Some(u) =
+                attendee_user(n.provider.as_ref(), &state.members, me, &p.external_user_id)
                 && !state.members.contains_key(&u)
+                && !n.asked.contains(&u)
                 && !ids.contains(&u)
             {
                 ids.push(u);
@@ -1661,6 +1677,12 @@ impl CallManager {
         }
         if ids.is_empty() {
             return;
+        }
+        if let Some(n) = self.native.as_mut() {
+            if n.asked.len() > n.people.len() {
+                n.asked.clear();
+            }
+            n.asked.extend(ids.iter().cloned());
         }
         // Deferred: the session may be updating right now.
         cx.defer(move |cx| {
