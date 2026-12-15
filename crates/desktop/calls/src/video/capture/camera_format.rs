@@ -15,8 +15,11 @@ use crate::video::VideoError;
 use super::convert::{FormatCandidate, choose_format};
 
 /// The raw camera formats Parla converts, by `spa_video_format` value.
+#[cfg(any(target_os = "linux", test))]
 const SPA_I420: u32 = 2;
+#[cfg(any(target_os = "linux", test))]
 const SPA_YUY2: u32 = 4;
+#[cfg(any(target_os = "linux", test))]
 const SPA_NV12: u32 = 23;
 
 /// A raw camera pixel layout (video range, 4:2:0 or packed 4:2:2).
@@ -42,6 +45,7 @@ impl CameraPixels {
     }
 
     /// How many planes the layout has.
+    #[cfg(any(target_os = "linux", test))]
     fn planes(self) -> usize {
         match self {
             Self::I420 => 3,
@@ -51,6 +55,7 @@ impl CameraPixels {
     }
 }
 
+#[cfg(any(target_os = "linux", test))]
 /// The layout of an SPA video format Parla converts (`None` for anything
 /// else; MJPG is a different media subtype and never reaches here).
 pub fn camera_pixels(spa_format: u32) -> Option<CameraPixels> {
@@ -97,6 +102,7 @@ pub fn pick_candidate(
     choose_format(&formats, width, height, fps).map(|i| order[i])
 }
 
+#[cfg(any(target_os = "linux", test))]
 /// One `spa_data` of a buffer: its chunk (what the producer filled) and the
 /// size of the memory mapped for it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -107,6 +113,7 @@ pub struct DataChunk {
     pub maxsize: usize,
 }
 
+#[cfg(any(target_os = "linux", test))]
 /// Where one plane starts: in data block `data`, `offset` bytes in, with
 /// `stride` bytes per row.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -116,6 +123,7 @@ pub struct PlaneSpan {
     pub stride: usize,
 }
 
+#[cfg(any(target_os = "linux", test))]
 /// The planes of one frame, `count` of the `spans` in use (Y, U, V; or Y,
 /// UV; or the one packed plane).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -124,12 +132,14 @@ pub struct CameraPlanes {
     pub count: usize,
 }
 
+#[cfg(any(target_os = "linux", test))]
 /// One plane's shape: its rows, the bytes a row needs, the tight stride.
 struct Shape {
     rows: u64,
     row_bytes: u64,
 }
 
+#[cfg(any(target_os = "linux", test))]
 fn shapes(pixels: CameraPixels, width: u64, height: u64) -> Vec<Shape> {
     let (cw, ch) = (width.div_ceil(2), height.div_ceil(2));
     match pixels {
@@ -164,6 +174,7 @@ fn shapes(pixels: CameraPixels, width: u64, height: u64) -> Vec<Shape> {
     }
 }
 
+#[cfg(any(target_os = "linux", test))]
 /// Where the planes of a `width` x `height` frame are, after checking every
 /// plane against the memory mapped for it.
 ///
@@ -245,6 +256,7 @@ pub fn chosen_fps(requested: u32, max_fps: f64) -> u32 {
     requested.max(1).min(reach)
 }
 
+#[cfg(any(target_os = "linux", test))]
 /// Which nodes to keep when one camera is exposed twice (for example through
 /// both v4l2 and libcamera): a node is dropped when an earlier one has the
 /// same `object.path` or the same `device.id`. The nodes come in the order

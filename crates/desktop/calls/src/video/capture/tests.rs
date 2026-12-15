@@ -912,7 +912,7 @@ fn nv12_layout_finds_the_chroma_plane() {
     // Aligned height: 4x4 stored as 4x6 rows (luma 6, chroma 3).
     let aligned = nv12_layout(4, 4, 4, 36).unwrap();
     assert_eq!(aligned.uv_offset, 24);
-    // Trailing slack that is not a whole chroma plane leaves the height.
+    // Trailing bytes that are not a whole chroma plane leave the height.
     assert_eq!(nv12_layout(4, 4, 4, 30).unwrap().uv_offset, 16);
     // Negative, narrow and short are refused.
     assert_eq!(nv12_layout(4, 4, -4, 24), None);
