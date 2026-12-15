@@ -207,5 +207,7 @@ pub fn decode(v: &JsValue, codec: &Codec) -> Result<Message, StoreError> {
         pinned: false,
         saved: false,
         notice: r.flag("nt"),
+        // Ephemeral messages are never stored.
+        ephemeral: false,
     })
 }

@@ -183,6 +183,8 @@ pub(crate) fn message_from_row(r: &Row, codec: &Codec) -> Result<Message, StoreE
         pinned: false,
         saved: false,
         notice: r.get::<_, i64>(16).map_err(db)? != 0,
+        // Ephemeral messages are never stored.
+        ephemeral: false,
     })
 }
 
