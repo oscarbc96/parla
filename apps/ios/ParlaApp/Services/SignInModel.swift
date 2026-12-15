@@ -15,11 +15,15 @@ extension SignInSession: SignInSessioning {}
 protocol SignInStarting {
     func options(providerId: String) -> [SignInChoice]
     func start(providerId: String, optionId: String) throws -> SignInSessioning
+    /// The localized line for a failed call; never the raw error text.
+    func errorText(_ error: Error) -> String
 }
 
 /// The real service behind the seam.
 struct BridgeSignIn: SignInStarting {
     let service: SignInService
+    /// The line for an error that is not a `ParlaError`.
+    let interrupted: String
 
     func options(providerId: String) -> [SignInChoice] {
         service.options(providerId: providerId)
@@ -28,22 +32,10 @@ struct BridgeSignIn: SignInStarting {
     func start(providerId: String, optionId: String) throws -> SignInSessioning {
         try service.start(providerId: providerId, optionId: optionId)
     }
-}
 
-/// Looks of one numbered step.
-enum StepState: Equatable {
-    case done, current, upcoming
-}
-
-enum SignInSteps {
-    /// Idle: the first step is current. Running: the first step is done as soon
-    /// as the run starts and each progress line moves one step on, up to the
-    /// last step. The core reports progress as text, so this is only a mapping
-    /// from "how far it has got" to the circles.
-    static func states(count: Int, running: Bool, progressLines: Int) -> [StepState] {
-        guard count > 0 else { return [] }
-        let current = running ? min(1 + progressLines, count - 1) : 0
-        return (0..<count).map { $0 < current ? .done : $0 == current ? .current : .upcoming }
+    func errorText(_ error: Error) -> String {
+        guard let error = error as? ParlaError else { return interrupted }
+        return service.errorText(error: error)
     }
 }
 
@@ -67,7 +59,6 @@ final class SignInModel: ObservableObject {
     @Published private(set) var selectedOption: String = ""
     @Published private(set) var form: SignInForm?
     @Published private(set) var phase: SignInPhase = .idle
-    @Published private(set) var progressLines = 0
     @Published private(set) var banner: String?
     @Published private(set) var info: String?
     @Published private(set) var statuses: [String: String] = [:]
@@ -76,6 +67,8 @@ final class SignInModel: ObservableObject {
     private let providerId: String
     private let makeService: () throws -> SignInStarting
     private let browser: BrowserPresenting
+    /// Shown when the service cannot be created at all (no service to ask).
+    private let startFailure: String
     private let onDone: ([String]) -> Void
     private var service: SignInStarting?
     private var session: SignInSessioning?
@@ -85,11 +78,13 @@ final class SignInModel: ObservableObject {
         providerId: String,
         service: @escaping () throws -> SignInStarting,
         browser: BrowserPresenting,
+        startFailure: String,
         onDone: @escaping ([String]) -> Void = { _ in }
     ) {
         self.providerId = providerId
         makeService = service
         self.browser = browser
+        self.startFailure = startFailure
         self.onDone = onDone
     }
 
@@ -107,7 +102,7 @@ final class SignInModel: ObservableObject {
             choices = service.options(providerId: providerId)
             if let first = choices.first { open(first.id) }
         } catch {
-            banner = "\(error)"
+            banner = startFailure
         }
     }
 
@@ -127,7 +122,6 @@ final class SignInModel: ObservableObject {
         guard let session, !isRunning else { return }
         banner = nil
         info = nil
-        progressLines = 0
         phase = .running(progress: nil)
         generation += 1
         session.run(values: values, listener: RunListener(model: self, generation: generation))
@@ -162,7 +156,6 @@ final class SignInModel: ObservableObject {
 
     fileprivate func progress(_ text: String, generation: Int) {
         guard generation == self.generation, isRunning else { return }
-        progressLines += 1
         phase = .running(progress: text)
     }
 
@@ -198,7 +191,7 @@ final class SignInModel: ObservableObject {
             values = [:]
             statuses = [:]
         } catch {
-            banner = "\(error)"
+            banner = service.errorText(error)
         }
     }
 }

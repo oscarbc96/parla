@@ -5,12 +5,18 @@ import SwiftUI
 /// core. The screen only renders what the core's form describes.
 struct SignInView: View {
     let strings: Strings
+    /// The brand name of the service being signed in to.
+    let providerName: String
     @StateObject private var model: SignInModel
     /// Applies the system language to the core before labels are read again.
     let applyLocale: () -> Void
 
-    init(strings: Strings, model: @autoclosure @escaping () -> SignInModel, applyLocale: @escaping () -> Void) {
+    init(
+        strings: Strings, providerName: String, model: @autoclosure @escaping () -> SignInModel,
+        applyLocale: @escaping () -> Void
+    ) {
         self.strings = strings
+        self.providerName = providerName
         _model = StateObject(wrappedValue: model())
         self.applyLocale = applyLocale
     }
@@ -31,7 +37,7 @@ struct SignInView: View {
                     .disabled(model.isRunning)
                 }
                 if let steps = model.form?.steps, !steps.isEmpty {
-                    StepList(strings: strings, steps: steps, model: model)
+                    StepList(steps: steps)
                 }
                 if let banner = model.banner {
                     Banner(text: banner, symbol: "exclamationmark.triangle.fill",
@@ -59,7 +65,7 @@ struct SignInView: View {
         .scrollDismissesKeyboard(.interactively)
         .parlaNoTopScrollEdge()
         .parlaBounceOnOverflow()
-        .navigationTitle(strings("mobile-signin-title"))
+        .navigationTitle(strings("sign-in-title", ["provider": providerName]))
         .navigationBarTitleDisplayMode(.large)
         .background(ParlaTokens.bgApp.ignoresSafeArea())
         .safeAreaInset(edge: .bottom, spacing: 0) { continueBar }
@@ -79,12 +85,12 @@ struct SignInView: View {
     private func actions(_ form: SignInForm) -> some View {
         HStack(spacing: ParlaTokens.space6) {
             if let copy = form.copy {
-                Button(strings("mobile-signin-copy")) { UIPasteboard.general.string = copy }
+                Button(strings("sign-in-copy")) { UIPasteboard.general.string = copy }
                     .buttonStyle(.bordered)
                     .tint(ParlaTokens.accentDefault)
             }
             if let guide = form.guideUrl {
-                Button(strings("mobile-signin-guide")) { model.openGuide(guide) }
+                Button(strings("sign-in-guide")) { model.openGuide(guide) }
                     .parlaFont(ParlaTokens.fontSizeMd, .medium)
                     .foregroundStyle(ParlaTokens.textLink)
             }
@@ -92,27 +98,37 @@ struct SignInView: View {
     }
 
     private var continueBar: some View {
-        Button {
-            model.submit()
-        } label: {
-            HStack(spacing: ParlaTokens.space5) {
-                if case .running(let progress) = model.phase {
-                    ProgressView().tint(ParlaTokens.accentText)
-                    Text(progress ?? strings("mobile-signin-working"))
-                } else {
-                    Text(strings("mobile-continue"))
+        VStack(spacing: ParlaTokens.space3) {
+            Button {
+                model.submit()
+            } label: {
+                HStack(spacing: ParlaTokens.space5) {
+                    if model.isRunning {
+                        ProgressView().tint(ParlaTokens.accentText)
+                        Text(strings("sign-in-waiting"))
+                    } else {
+                        Text(strings("sign-in-submit"))
+                    }
                 }
+                .parlaFont(ParlaTokens.mobileFontBody, .semibold)
+                .foregroundStyle(ParlaTokens.accentText)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity, minHeight: ParlaTokens.mobileButtonHeight)
+                .parlaGlass(
+                    in: RoundedRectangle(cornerRadius: ParlaTokens.mobileButtonRadius, style: .continuous),
+                    tint: ParlaTokens.accentDefault)
             }
-            .parlaFont(ParlaTokens.mobileFontBody, .semibold)
-            .foregroundStyle(ParlaTokens.accentText)
-            .multilineTextAlignment(.center)
-            .frame(maxWidth: .infinity, minHeight: ParlaTokens.mobileButtonHeight)
-            .parlaGlass(
-                in: RoundedRectangle(cornerRadius: ParlaTokens.mobileButtonRadius, style: .continuous),
-                tint: ParlaTokens.accentDefault)
+            .buttonStyle(.plain)
+            .disabled(model.isRunning || model.form == nil)
+            if case .running(let progress?) = model.phase {
+                Text(progress)
+                    .parlaFont(ParlaTokens.fontSizeSm, relativeTo: .footnote)
+                    .foregroundStyle(ParlaTokens.textMuted)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity)
+                    .accessibilityAddTraits(.updatesFrequently)
+            }
         }
-        .buttonStyle(.plain)
-        .disabled(model.isRunning || model.form == nil)
         .padding(.horizontal, ParlaTokens.mobileCardMargin)
         .padding(.vertical, ParlaTokens.space5)
         .frame(maxWidth: .infinity)
@@ -120,73 +136,57 @@ struct SignInView: View {
     }
 }
 
-/// The numbered steps, each in a circle: done, current or still to come.
+/// The numbered steps, each in a circle. A static list: the core reports
+/// progress as text, shown under the button, not as a step position.
 private struct StepList: View {
-    let strings: Strings
     let steps: [String]
-    @ObservedObject var model: SignInModel
 
     var body: some View {
-        let states = SignInSteps.states(
-            count: steps.count, running: model.isRunning, progressLines: model.progressLines)
         VStack(alignment: .leading, spacing: ParlaTokens.space5) {
             ForEach(Array(steps.enumerated()), id: \.offset) { index, text in
                 HStack(alignment: .top, spacing: ParlaTokens.space5) {
-                    StepCircle(number: index + 1, state: states[index])
+                    StepCircle(number: index + 1)
                     Text(text)
                         .parlaFont(ParlaTokens.fontSizeMd)
-                        .foregroundStyle(
-                            states[index] == .upcoming ? ParlaTokens.textSubtle : ParlaTokens.textDefault)
+                        .foregroundStyle(ParlaTokens.textDefault)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .accessibilityElement(children: .combine)
-                .accessibilityLabel(label(index, text, states[index]))
             }
         }
-    }
-
-    private func label(_ index: Int, _ text: String, _ state: StepState) -> String {
-        let id: String
-        switch state {
-        case .done: id = "mobile-signin-step-done"
-        case .current: id = "mobile-signin-step-current"
-        case .upcoming: id = "mobile-signin-step-upcoming"
-        }
-        return strings(id, ["number": "\(index + 1)", "text": text])
     }
 }
 
 private struct StepCircle: View {
     let number: Int
-    let state: StepState
 
     var body: some View {
-        ZStack {
-            Circle().fill(ground)
-            if state == .done {
-                Image(systemName: "checkmark")
-                    .font(.system(size: ParlaTokens.fontSizeXs, weight: .bold))
-            } else {
-                Text("\(number)").parlaFont(ParlaTokens.fontSizeXs, .semibold, relativeTo: .caption)
-            }
+        Text("\(number)")
+            .parlaFont(ParlaTokens.fontSizeXs, .semibold, relativeTo: .caption)
+            .foregroundStyle(ParlaTokens.accentText)
+            .frame(width: ParlaTokens.mobileStepCircle, height: ParlaTokens.mobileStepCircle)
+            .background(ParlaTokens.accentDefault, in: Circle())
+    }
+}
+
+/// How a field is typed into, from what the core says it holds.
+enum FieldInput: Equatable {
+    case secure, url, email, plain
+
+    init(_ kind: SignInFieldKind) {
+        switch kind {
+        case .secret: self = .secure
+        case .url: self = .url
+        case .email: self = .email
+        case .text: self = .plain
         }
-        .foregroundStyle(foreground)
-        .frame(width: ParlaTokens.mobileStepCircle, height: ParlaTokens.mobileStepCircle)
     }
 
-    private var ground: Color {
-        switch state {
-        case .done: ParlaTokens.statusSuccessSoft
-        case .current: ParlaTokens.accentDefault
-        case .upcoming: ParlaTokens.bgSunken
-        }
-    }
-
-    private var foreground: Color {
-        switch state {
-        case .done: ParlaTokens.statusSuccess
-        case .current: ParlaTokens.accentText
-        case .upcoming: ParlaTokens.textSubtle
+    var keyboard: UIKeyboardType {
+        switch self {
+        case .secure, .plain: .default
+        case .url: .URL
+        case .email: .emailAddress
         }
     }
 }
@@ -195,13 +195,15 @@ private struct FieldRow: View {
     let field: SignInFormField
     @ObservedObject var model: SignInModel
 
+    private var input: FieldInput { FieldInput(field.kind) }
+
     var body: some View {
         VStack(alignment: .leading, spacing: ParlaTokens.space3) {
             Text(field.label)
                 .parlaFont(ParlaTokens.fontSizeSm, .semibold, relativeTo: .footnote)
                 .foregroundStyle(ParlaTokens.textMuted)
             Group {
-                if field.secret {
+                if input == .secure {
                     SecureField("", text: binding)
                 } else {
                     TextField("", text: binding)
@@ -209,7 +211,7 @@ private struct FieldRow: View {
             }
             .textInputAutocapitalization(.never)
             .autocorrectionDisabled()
-            .keyboardType(field.secret ? .asciiCapable : .URL)
+            .keyboardType(input.keyboard)
             .parlaFont(ParlaTokens.mobileFontBody)
             .foregroundStyle(ParlaTokens.textDefault)
             .padding(ParlaTokens.space6)
@@ -219,7 +221,7 @@ private struct FieldRow: View {
             )
             .overlay(
                 RoundedRectangle(cornerRadius: ParlaTokens.radiusLg, style: .continuous)
-                    .strokeBorder(ParlaTokens.borderDefault, lineWidth: 1)
+                    .strokeBorder(ParlaTokens.borderDefault, lineWidth: ParlaTokens.mobileBorderWidth)
             )
             .disabled(model.isRunning)
             .opacity(model.isRunning ? ParlaTokens.opacityDimmed : 1)

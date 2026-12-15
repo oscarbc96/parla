@@ -23,6 +23,8 @@ private final class FakeSession: SignInSessioning {
 private final class FakeService: SignInStarting {
     var sessions: [String: FakeSession] = [:]
     var choices: [SignInChoice]
+    /// Option ids whose `start` throws.
+    var failing: Set<String> = []
 
     init(choices: [SignInChoice]) {
         self.choices = choices
@@ -30,13 +32,17 @@ private final class FakeService: SignInStarting {
             sessions[choice.id] = FakeSession(
                 SignInForm(
                     optionId: choice.id, label: choice.label,
-                    fields: [SignInFormField(id: "address", label: "Address", secret: false)],
+                    fields: [SignInFormField(id: "address", label: "Address", kind: .url)],
                     help: nil, steps: ["One", "Two", "Three"], warning: nil, guideUrl: nil, copy: nil))
         }
     }
 
     func options(providerId: String) -> [SignInChoice] { choices }
-    func start(providerId: String, optionId: String) throws -> SignInSessioning { sessions[optionId]! }
+    func start(providerId: String, optionId: String) throws -> SignInSessioning {
+        if failing.contains(optionId) { throw ParlaError.InvalidInput(detail: "raw detail \(optionId)") }
+        return sessions[optionId]!
+    }
+    func errorText(_ error: Error) -> String { "localized" }
 }
 
 private final class FakeBrowser: BrowserPresenting {
@@ -57,7 +63,8 @@ final class SignInModelTests: XCTestCase {
 
     private func model() -> SignInModel {
         let model = SignInModel(
-            providerId: "p", service: { self.service }, browser: browser, onDone: { self.done.append($0) })
+            providerId: "p", service: { self.service }, browser: browser, startFailure: "interrupted",
+            onDone: { self.done.append($0) })
         model.load()
         return model
     }
@@ -93,7 +100,6 @@ final class SignInModelTests: XCTestCase {
         service.sessions["browser"]?.listener?.onProgress(text: "Waiting")
         await drain()
         XCTAssertEqual(model.phase, .running(progress: "Waiting"))
-        XCTAssertEqual(model.progressLines, 1)
     }
 
     func testFailureShowsBannerAndKeepsTheFormEditable() async {
@@ -172,12 +178,33 @@ final class SignInModelTests: XCTestCase {
         XCTAssertEqual(browser.presented, ["https://example.com/guide"])
     }
 
-    func testStepStates() {
-        XCTAssertEqual(SignInSteps.states(count: 3, running: false, progressLines: 0), [.current, .upcoming, .upcoming])
-        XCTAssertEqual(SignInSteps.states(count: 3, running: true, progressLines: 0), [.done, .current, .upcoming])
-        XCTAssertEqual(SignInSteps.states(count: 3, running: true, progressLines: 1), [.done, .done, .current])
-        XCTAssertEqual(SignInSteps.states(count: 3, running: true, progressLines: 9), [.done, .done, .current])
-        XCTAssertEqual(SignInSteps.states(count: 1, running: true, progressLines: 2), [.current])
-        XCTAssertEqual(SignInSteps.states(count: 0, running: true, progressLines: 0), [])
+    func testAFailedStartShowsTheLocalizedTextNotTheRawError() {
+        service.failing = ["browser"]
+        let model = model()
+        XCTAssertEqual(model.banner, "localized")
+    }
+
+    func testAFailedSelectShowsTheLocalizedText() {
+        let model = model()
+        service.failing = ["paste"]
+        model.select("paste")
+        XCTAssertEqual(model.banner, "localized")
+        XCTAssertEqual(model.selectedOption, "browser")
+    }
+
+    func testAServiceThatCannotBeCreatedShowsTheStartFailureText() {
+        struct Boom: Error {}
+        let model = SignInModel(
+            providerId: "p", service: { throw Boom() }, browser: browser, startFailure: "interrupted")
+        model.load()
+        XCTAssertEqual(model.banner, "interrupted")
+    }
+
+    func testFieldKindPicksTheKeyboardAndMasking() {
+        XCTAssertEqual(FieldInput(.secret), .secure)
+        XCTAssertEqual(FieldInput(.url).keyboard, .URL)
+        XCTAssertEqual(FieldInput(.email).keyboard, .emailAddress)
+        XCTAssertEqual(FieldInput(.text).keyboard, .default)
+        XCTAssertEqual(FieldInput(.secret).keyboard, .default)
     }
 }

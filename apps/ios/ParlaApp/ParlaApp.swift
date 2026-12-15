@@ -96,12 +96,18 @@ struct RootView: View {
                         )
                     case .signIn(let id):
                         let environment = signIn
+                        let interrupted = strings("signin-error-interrupted")
                         SignInView(
                             strings: strings,
+                            providerName: sections.available.first { $0.id == id }?.name ?? id,
                             model: SignInModel(
                                 providerId: id,
-                                service: { BridgeSignIn(service: try environment.service(core: core)) },
+                                service: {
+                                    BridgeSignIn(
+                                        service: try environment.service(core: core), interrupted: interrupted)
+                                },
                                 browser: environment.host,
+                                startFailure: interrupted,
                                 onDone: { path.append(.signedIn($0)) }),
                             applyLocale: { core.followSystemLanguage() }
                         )
