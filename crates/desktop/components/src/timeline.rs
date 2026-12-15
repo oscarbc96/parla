@@ -698,9 +698,6 @@ pub struct Timeline<S: TimelineSource + 'static> {
     /// The press that is starting closed the date menu from outside: the
     /// day divider's pill leaves it closed.
     date_menu_just_closed: crate::menu_toggle::JustClosed<MessageTs>,
-    /// The open date menu's pill as last painted: the menu flips above it
-    /// when there is no room below.
-    date_anchor: crate::submenu::SubmenuAnchor,
     /// The date menu's first quick date, focused when it opens.
     date_first: FocusHandle,
     /// "Jump to a date" in the locale it was built for (rebuilt when the
@@ -908,7 +905,6 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             menu_just_closed: Default::default(),
             date_menu: None,
             date_menu_just_closed: Default::default(),
-            date_anchor: Default::default(),
             date_first: cx.focus_handle().tab_stop(true),
             jump_label: (None, SharedString::default()),
             refocus: false,
@@ -2333,8 +2329,6 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             return false;
         };
         self.menu = None;
-        // A pill from an earlier open is not this one.
-        self.date_anchor = Default::default();
         self.date_menu = Some(DateMenu {
             ix_ts: ts,
             view: (day.year(), day.month()),
@@ -3953,24 +3947,15 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         let mut col = div().w_full().flex().flex_col().children(intro);
         if let Some(day) = lead.day {
             let ts = day_ts.clone();
-            let menu_open = date_menu.is_some();
-            let anchor = self.date_anchor.clone();
             col = col.child(timeline_dividers::render_day(
                 ix,
                 timeline_dividers::day_text(day, &self.tz, &l),
                 self.jump_label.1.clone(),
                 &theme,
                 |pill| match ts {
-                    Some(ts) => {
-                        let pill = if menu_open {
-                            pill.relative().child(date_probe(anchor))
-                        } else {
-                            pill
-                        };
-                        crate::controls::on_activate(pill, cx, move |this, window, cx| {
-                            this.toggle_date_menu(ts.clone(), window, cx)
-                        })
-                    }
+                    Some(ts) => crate::controls::on_activate(pill, cx, move |this, window, cx| {
+                        this.toggle_date_menu(ts.clone(), window, cx)
+                    }),
                     None => pill,
                 },
                 date_menu,
@@ -4320,48 +4305,25 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 },
             ));
         // Under the pill; with no room below it flips above (never over it).
-        let mut at = gpui::anchored()
+        // The menu hangs from the pill's bottom-left corner, so the pill is
+        // the box of its height just above, in local coordinates: no
+        // measuring, the same place on every frame.
+        let pill = gpui::Bounds {
+            origin: gpui::point(themes::metrics::SPACE_0, -timeline_dividers::PILL_HEIGHT),
+            size: gpui::size(themes::metrics::SPACE_0, timeline_dividers::PILL_HEIGHT),
+        };
+        let at = gpui::anchored()
+            .position_mode(gpui::AnchoredPositionMode::Local)
             .anchor(gpui::Anchor::TopLeft)
+            .attach(pill, gpui::Anchor::BottomLeft)
             .offset(gpui::point(
                 themes::metrics::SPACE_0,
                 themes::metrics::SPACE_2,
             ))
             .snap_to_window_with_margin(themes::metrics::SPACE_2);
-        if let Some(pill) = self.date_anchor.bounds() {
-            at = at.attach(pill, gpui::Anchor::BottomLeft);
-        }
         Some(gpui::deferred(at.child(menu)).into_any_element())
     }
-}
 
-/// Records the open date menu's pill bounds while it paints. The menu's place
-/// is read from them in `render`, outside any entity, so a change asks for one
-/// more frame: a retained timeline would otherwise replay the old place.
-fn date_probe(anchor: crate::submenu::SubmenuAnchor) -> impl IntoElement {
-    let seen = anchor.clone();
-    div()
-        .absolute()
-        .top_0()
-        .left_0()
-        .size_full()
-        .child(
-            gpui::canvas(
-                move |b, window, _| {
-                    if seen.bounds() != Some(b) {
-                        window.request_animation_frame();
-                    }
-                },
-                |_, _, _, _| {},
-            )
-            .absolute()
-            .top_0()
-            .left_0()
-            .size_full(),
-        )
-        .child(anchor.probe())
-}
-
-impl<S: TimelineSource + 'static> Timeline<S> {
     /// The start of a direct message or group: avatar, name, a line, and View
     /// profile (a direct message) and Share a file (while signed in). A channel
     /// instead shows the state board's tile, heading and three suggestion cards.

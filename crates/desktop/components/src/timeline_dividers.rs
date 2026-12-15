@@ -169,6 +169,9 @@ pub fn quick_dates(today: Date) -> [Date; 3] {
 /// The day divider element: a pill centred on a hairline. `press` adds the
 /// press behaviour to the pill (the hairlines are not clickable); `menu` is
 /// the date menu drawn under it while open.
+/// The day pill's height: the date menu hangs from it.
+pub const PILL_HEIGHT: gpui::Pixels = metrics::SPACE_8;
+
 pub fn render_day(
     ix: usize,
     text: String,
@@ -185,7 +188,7 @@ pub fn render_day(
         .debug_selector(move || format!("timeline-day-divider-pill-{ix}"))
         .role(gpui::Role::Button)
         .aria_label(label)
-        .h(metrics::SPACE_8)
+        .h(PILL_HEIGHT)
         .flex()
         .items_center()
         .px(metrics::SPACE_5)

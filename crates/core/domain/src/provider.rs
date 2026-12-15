@@ -180,7 +180,7 @@ pub trait ChatProvider: Send + Sync + 'static {
     /// `history_between` answers newest first, so the messages right after
     /// `ts` are reached by paging down from an upper bound: an hour, a day,
     /// a week, a month and a year after `ts`, then none. The first bound
-    /// whose range holds `limit / 2` messages is paged through, at most
+    /// whose range holds more than `limit / 2` messages is paged through, at most
     /// [`AROUND_MAX_PAGES`] pages, and fails when that is not enough. A
     /// provider with an oldest-anchored read overrides this.
     fn history_around(
@@ -230,9 +230,9 @@ pub trait ChatProvider: Send + Sync + 'static {
                         ));
                     }
                 }
-                if after.len() >= half as usize || bound.is_none() {
-                    has_more_after = after.len() > half as usize
-                        || (bound.is_some() && after.len() >= half as usize);
+                // One more than `half` proves there is more after the page.
+                if after.len() > half as usize || bound.is_none() {
+                    has_more_after = after.len() > half as usize;
                     break;
                 }
             }
