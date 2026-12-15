@@ -164,6 +164,20 @@ pub enum CallEvent {
     CaptureError(String),
     /// The speaker stream failed mid-call; the owner may reopen it.
     PlaybackError(String),
+    /// Someone raised (`up`) or lowered their hand. A person's own hand is not
+    /// reported. Coalesces per attendee (the latest wins).
+    Hand {
+        attendee_id: String,
+        external_user_id: String,
+        up: bool,
+    },
+    /// Someone sent an emoji reaction, as a shortcode. Never coalesced, but the
+    /// queue keeps only the newest few (see `events`).
+    Reaction {
+        attendee_id: String,
+        external_user_id: String,
+        emoji: String,
+    },
     /// The call ended with an error. `before_media` is true when media never
     /// came up, so the caller may fall back to another way to join.
     Failed { before_media: bool, reason: String },
@@ -194,8 +208,15 @@ struct Shared {
     /// Video start/stop requests; the latest per kind replaces one not yet
     /// run.
     video: std::sync::Mutex<VideoRequests>,
+    /// Whether this person's hand is up; the latest request wins.
+    hand: AtomicBool,
+    /// Reactions waiting to be sent, at most [`MAX_PENDING_REACTIONS`].
+    reactions: std::sync::Mutex<std::collections::VecDeque<String>>,
     wake: Notify,
 }
+
+/// Reactions queued to send at most; later ones are dropped until some go out.
+pub(crate) const MAX_PENDING_REACTIONS: usize = 8;
 
 /// Pending [`NativeCall::set_video`] requests: `Some(None)` stops, `Some(Some)`
 /// starts.
@@ -252,6 +273,8 @@ pub(crate) fn content_join(join: &NativeCallJoin) -> Option<NativeCallJoin> {
         video: domain::MediaCapability::Send,
         content: domain::MediaCapability::Send,
         turn_control_url: join.turn_control_url.clone(),
+        // The screen-share attendee never sends a hand or a reaction.
+        gestures: None,
     })
 }
 
@@ -488,6 +511,24 @@ impl NativeCall {
     /// audio control. Coalesces: only the latest value matters.
     pub fn mute(&self, muted: bool) {
         self.shared.muted.store(muted, Ordering::Relaxed);
+        self.shared.wake.notify_one();
+    }
+
+    /// Raises or lowers this person's hand (when the join has gestures).
+    /// Coalesces: only the latest value matters.
+    pub fn set_hand(&self, up: bool) {
+        self.shared.hand.store(up, Ordering::Relaxed);
+        self.shared.wake.notify_one();
+    }
+
+    /// Sends an emoji reaction (a shortcode; when the join has gestures).
+    /// At most [`MAX_PENDING_REACTIONS`] wait to go out; more are dropped.
+    pub fn send_reaction(&self, shortcode: &str) {
+        if let Ok(mut q) = self.shared.reactions.lock()
+            && q.len() < MAX_PENDING_REACTIONS
+        {
+            q.push_back(shortcode.to_string());
+        }
         self.shared.wake.notify_one();
     }
 
@@ -860,6 +901,9 @@ impl Engine {
         // A running screen share (the child call and its events).
         let mut content: Option<Content> = None;
         let mut muted = false;
+        // Whether the hello went out, and the hand state last sent.
+        let mut hello_sent = false;
+        let mut hand_up = false;
         // The socket closed in a way that is a drop, not the server's word.
         let mut ws_dropped = false;
         let mut leave_deadline: Option<Instant> = None;
@@ -886,6 +930,7 @@ impl Engine {
                 out.extend(machine.handle(now, Input::SetMuted(muted)));
                 self.emit(CallEvent::Muted(muted));
             }
+            self.send_gestures(machine, &mut hello_sent, &mut hand_up, &mut out);
             self.apply_reopen(rtp);
             self.apply_video_requests(video, &mut content, &status_tx, &sender_tx);
             self.check_camera(video, rtp);
@@ -1055,6 +1100,12 @@ impl Engine {
                         Output::Event(SignalEvent::ResubscribeFailed(reason)) => {
                             self.fail_resubscribe(video, rtp, &reason);
                         }
+                        Output::Event(SignalEvent::Data(d)) => {
+                            // Our own messages come back with our attendee id.
+                            if self.role == Role::Normal && *d.sender_attendee_id != *self.join.attendee_id {
+                                self.on_data(machine, d, hand_up, &mut out);
+                            }
+                        }
                         Output::Event(SignalEvent::TurnCredentials(_)) => {}
                     }
                 }
@@ -1089,6 +1140,8 @@ impl Engine {
             if rtp.connected && rtp.pipeline.is_some() && !self.live {
                 self.live = true;
                 self.emit(CallEvent::Live);
+                // Wakes the loop to send the hello.
+                self.shared.wake.notify_one();
             }
             if let Some(reason) = rtp.lost.take() {
                 return self.lost(reason, ws_rx).await;
@@ -1274,6 +1327,101 @@ impl Engine {
                     }
                     let _ = rtp.rtc.handle_input(RtcInput::Timeout(now));
                     rtp.drain(sock).await;
+                }
+            }
+        }
+    }
+
+    /// Sends what the owner asked for in gestures: the hello once live, the
+    /// hand when it changed and the queued reactions. Nothing without a codec.
+    fn send_gestures(
+        &self,
+        machine: &mut Machine,
+        hello_sent: &mut bool,
+        hand_up: &mut bool,
+        out: &mut Vec<Output>,
+    ) {
+        let Some(codec) = self.join.gestures.as_ref() else {
+            // Nothing can be sent: do not keep the requests.
+            if let Ok(mut q) = self.shared.reactions.lock() {
+                q.clear();
+            }
+            return;
+        };
+        if !self.live {
+            return;
+        }
+        let now = Instant::now();
+        let mut send = |data: Vec<domain::CallData>, out: &mut Vec<Output>| {
+            for d in data {
+                out.extend(machine.handle(
+                    now,
+                    Input::SendData {
+                        topic: d.topic,
+                        data: d.data,
+                    },
+                ));
+            }
+        };
+        if !*hello_sent {
+            *hello_sent = true;
+            *hand_up = false;
+            send(codec.hello(), out);
+        }
+        let want = self.shared.hand.load(Ordering::Relaxed);
+        if want != *hand_up {
+            *hand_up = want;
+            send(codec.encode(&domain::CallGesture::Hand(want)), out);
+        }
+        let reactions: Vec<String> = self
+            .shared
+            .reactions
+            .lock()
+            .map(|mut q| q.drain(..).collect())
+            .unwrap_or_default();
+        for r in reactions {
+            send(codec.encode(&domain::CallGesture::Reaction(r)), out);
+        }
+    }
+
+    /// Acts on a gesture another attendee sent.
+    fn on_data(
+        &mut self,
+        machine: &mut Machine,
+        d: chime_signal::DataMessage,
+        hand_up: bool,
+        out: &mut Vec<Output>,
+    ) {
+        let Some(codec) = self.join.gestures.clone() else {
+            return;
+        };
+        let Some(gesture) = codec.decode(&d.topic, &d.data) else {
+            return;
+        };
+        match gesture {
+            domain::CallGesture::Hand(up) => self.emit(CallEvent::Hand {
+                attendee_id: d.sender_attendee_id,
+                external_user_id: d.sender_external_user_id,
+                up,
+            }),
+            domain::CallGesture::Reaction(emoji) => self.emit(CallEvent::Reaction {
+                attendee_id: d.sender_attendee_id,
+                external_user_id: d.sender_external_user_id,
+                emoji,
+            }),
+            // Someone joined and wants to know who has a hand up.
+            domain::CallGesture::StateWanted => {
+                if self.live {
+                    let now = Instant::now();
+                    for m in codec.encode(&domain::CallGesture::Hand(hand_up)) {
+                        out.extend(machine.handle(
+                            now,
+                            Input::SendData {
+                                topic: m.topic,
+                                data: m.data,
+                            },
+                        ));
+                    }
                 }
             }
         }

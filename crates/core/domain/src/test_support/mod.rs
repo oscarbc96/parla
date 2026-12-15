@@ -553,6 +553,8 @@ struct Inner {
     native_media: Option<(MediaCapability, MediaCapability)>,
     /// The meeting `native_call_join` answers with instead of its own.
     native_meeting: Option<String>,
+    /// `native_call_join` answers without a gesture codec.
+    native_no_gestures: bool,
     pins: HashMap<ConversationId, Vec<Pin>>,
     bookmarks: HashMap<ConversationId, Vec<Bookmark>>,
     saved: Vec<SavedItem>,
@@ -895,6 +897,12 @@ impl FakeProvider {
         self.lock().native_media = Some((video, content));
     }
 
+    /// Whether later `native_call_join` answers carry a gesture codec (they
+    /// do by default).
+    pub fn set_native_call_gestures(&self, on: bool) {
+        self.lock().native_no_gestures = !on;
+    }
+
     pub fn set_pins(&self, c: &ConversationId, all: Vec<Pin>) {
         self.lock().pins.insert(c.clone(), all);
     }
@@ -1096,6 +1104,53 @@ fn fake_native_join(g: &Inner, c: &ConversationId, me: Option<UserId>) -> Native
         video,
         content,
         turn_control_url: Some("https://turn.example.test/v2/turn_sessions".into()),
+        gestures: (!g.native_no_gestures)
+            .then(|| Arc::new(FakeGestureCodec) as Arc<dyn crate::CallGestureCodec>),
+    }
+}
+
+/// A neutral gesture codec for tests: topic `gesture`, data `hello`,
+/// `hand:up`, `hand:down`, `react:<shortcode>` or `want`.
+#[derive(Debug)]
+pub struct FakeGestureCodec;
+
+impl FakeGestureCodec {
+    pub const TOPIC: &'static str = "gesture";
+
+    fn data(bytes: &[u8]) -> Vec<crate::CallData> {
+        vec![crate::CallData {
+            topic: Self::TOPIC.into(),
+            data: bytes.to_vec(),
+        }]
+    }
+}
+
+impl crate::CallGestureCodec for FakeGestureCodec {
+    fn hello(&self) -> Vec<crate::CallData> {
+        Self::data(b"hello")
+    }
+
+    fn encode(&self, gesture: &crate::CallGesture) -> Vec<crate::CallData> {
+        match gesture {
+            crate::CallGesture::Hand(true) => Self::data(b"hand:up"),
+            crate::CallGesture::Hand(false) => Self::data(b"hand:down"),
+            crate::CallGesture::Reaction(r) => Self::data(format!("react:{r}").as_bytes()),
+            crate::CallGesture::StateWanted => Self::data(b"want"),
+        }
+    }
+
+    fn decode(&self, topic: &str, data: &[u8]) -> Option<crate::CallGesture> {
+        if topic != Self::TOPIC {
+            return None;
+        }
+        match std::str::from_utf8(data).ok()? {
+            "hand:up" => Some(crate::CallGesture::Hand(true)),
+            "hand:down" => Some(crate::CallGesture::Hand(false)),
+            "want" => Some(crate::CallGesture::StateWanted),
+            other => other
+                .strip_prefix("react:")
+                .map(|r| crate::CallGesture::Reaction(r.to_string())),
+        }
     }
 }
 

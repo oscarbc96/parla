@@ -133,7 +133,8 @@ pub use call_bar::{
     CallAvatar, CallBar, CallBarEvent, CallBarLayout, CallBarModel, CallBarPhase, CallPerson,
     CallShortcut, CallShortcutKind, DeviceMenu, DeviceMenuView, DeviceRow, GuestLinkControl,
     GuestLinkNote, MediaState, MuteControl, VideoButton, VideoButtons, VideoControl, VideoControls,
-    VideoSide, call_bar_layout, call_title, call_title_strip, elapsed_label,
+    VideoSide, call_bar_layout, call_reaction_glyph, call_title, call_title_strip,
+    elapsed_label,
 };
 pub use call_card::{CallAction, CallNode};
 pub use call_mini::{

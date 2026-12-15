@@ -10717,6 +10717,7 @@ dependencies = [
  "jiff 1.1.1",
  "log",
  "opus",
+ "prost",
  "raw-window-handle",
  "redact",
  "serde",

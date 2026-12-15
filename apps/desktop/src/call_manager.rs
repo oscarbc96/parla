@@ -202,6 +202,12 @@ pub trait NativeHandle: Send {
     fn share_screen(&self, _choice: ShareChoice) {
         self.set_video(VideoKind::Screen, true, &CallDevices::default());
     }
+    /// Raises (`true`) or lowers this person's hand; only called when the
+    /// join had gestures.
+    fn set_hand(&self, _up: bool) {}
+    /// Sends an emoji reaction (a shortcode of [`domain::CALL_REACTIONS`]);
+    /// only called when the join had gestures.
+    fn send_reaction(&self, _shortcode: &str) {}
 }
 
 /// Starts native calls. The app uses [`CpalEngine`]; tests use a fake.
@@ -280,6 +286,12 @@ impl NativeHandle for NativeCall {
     }
     fn share_screen(&self, choice: ShareChoice) {
         NativeCall::set_video(self, VideoKind::Screen, screen_input(choice));
+    }
+    fn set_hand(&self, up: bool) {
+        NativeCall::set_hand(self, up);
+    }
+    fn send_reaction(&self, shortcode: &str) {
+        NativeCall::send_reaction(self, shortcode);
     }
 }
 
@@ -437,6 +449,15 @@ struct Native {
     people: Vec<Participant>,
     /// Attendee ids speaking now.
     speaking: Vec<String>,
+    /// The join had a gesture codec: the hand and reactions work.
+    gestures: bool,
+    /// This person's hand is up.
+    hand_up: bool,
+    /// Attendee ids with a raised hand, in the order they raised it; pruned
+    /// when a person leaves, at most [`MAX_RAISED_HANDS`].
+    hands: Vec<String>,
+    /// The latest reactions, oldest first, at most [`MAX_RECENT_REACTIONS`].
+    reactions: std::collections::VecDeque<CallReaction>,
     /// The attendee the call window's speaker view keeps large: sticky, it
     /// moves only when this person is not speaking and someone else starts
     /// (see [`next_focus`]). Never this user while anyone else is present.
@@ -490,6 +511,40 @@ struct Native {
     id: u64,
     /// Fetches the join, then reads the call's events.
     _task: Task<()>,
+}
+
+/// How long a reaction stays on its tile.
+pub const REACTION_SHOWN: std::time::Duration = std::time::Duration::from_secs(4);
+
+/// The hands and reactions the stage shows now (see
+/// [`CallManager::stage_gestures`]).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct StageGestures {
+    /// Tile ids with a hand up.
+    pub hands: Vec<SharedString>,
+    /// Tile id and the reaction's shortcode, newest per tile.
+    pub reactions: Vec<(SharedString, SharedString)>,
+    /// Until the first shown reaction leaves; `None` when there is none.
+    pub next_expiry: Option<std::time::Duration>,
+}
+
+/// Reactions kept for the UI to show; older ones are dropped.
+pub const MAX_RECENT_REACTIONS: usize = 8;
+/// Raised hands kept at most (a call has far fewer people).
+const MAX_RAISED_HANDS: usize = 64;
+
+/// An emoji reaction someone sent in the call.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CallReaction {
+    /// Empty for this person's own reaction.
+    pub attendee_id: String,
+    pub external_user_id: String,
+    /// The emoji shortcode (one of [`domain::CALL_REACTIONS`] for this app's
+    /// own, anything the other client sends otherwise).
+    pub emoji: String,
+    /// When it arrived; the UI hides it after a moment (its own one-shot
+    /// timer, nothing here expires it).
+    pub at: std::time::Instant,
 }
 
 /// One audio side (microphone or speaker) of a native call.
@@ -826,6 +881,27 @@ impl CallManager {
         (native.and_then(|n| n.handle), leave)
     }
 
+    /// The running native call can raise a hand and send reactions (its join
+    /// had a gesture codec).
+    pub fn gestures_supported(&self) -> bool {
+        self.native.as_ref().is_some_and(|n| n.gestures)
+    }
+
+    /// This person's hand is up in the running native call.
+    pub fn hand_up(&self) -> bool {
+        self.native.as_ref().is_some_and(|n| n.hand_up)
+    }
+
+    /// The attendee ids with a raised hand, earliest first (not this person).
+    pub fn raised_hands(&self) -> &[String] {
+        self.native.as_ref().map_or(&[], |n| n.hands.as_slice())
+    }
+
+    /// The latest reactions, oldest first, each with its arrival time.
+    pub fn recent_reactions(&self) -> impl Iterator<Item = &CallReaction> {
+        self.native.iter().flat_map(|n| n.reactions.iter())
+    }
+
     /// A call is being set up or running.
     pub fn in_call(&self, cx: &App) -> bool {
         self.native.is_some()
@@ -1050,6 +1126,10 @@ impl CallManager {
             meeting_id: None,
             people: Vec::new(),
             speaking: Vec::new(),
+            gestures: false,
+            hand_up: false,
+            hands: Vec::new(),
+            reactions: std::collections::VecDeque::new(),
             focus: None,
             sharing: false,
             devices,
@@ -1123,6 +1203,7 @@ impl CallManager {
     ) -> Option<CallEvents> {
         let devices = self.native.as_ref()?.devices.clone();
         let (video_cap, content_cap) = (join.video, join.content);
+        let gestures = join.gestures.is_some();
         let (handle, events) = engine.join(join, &devices);
         let watch = if rejoin {
             None
@@ -1140,6 +1221,7 @@ impl CallManager {
         n.system_dialog = n.video_ok && handle.system_share_dialog();
         n.video_cap = video_cap;
         n.content_cap = content_cap;
+        n.gestures = gestures;
         n.frames = handle.frames();
         n.handle = Some(handle);
         if !rejoin {
@@ -1262,6 +1344,10 @@ impl CallManager {
         n.seen_self = false;
         n.people.clear();
         n.speaking.clear();
+        // The new engine starts with the hand down and no one else's known.
+        n.hand_up = false;
+        n.hands.clear();
+        n.reactions.clear();
         n.sharing = false;
         n.streams.clear();
         n.video_ok = false;
@@ -1311,6 +1397,31 @@ impl CallManager {
                 let present = &n.people;
                 n.speaking
                     .retain(|a| present.iter().any(|p| &p.attendee_id == a));
+                n.hands
+                    .retain(|a| present.iter().any(|p| &p.attendee_id == a));
+            }
+            CallEvent::Hand {
+                attendee_id, up, ..
+            } => {
+                n.hands.retain(|a| *a != attendee_id);
+                if up && n.hands.len() < MAX_RAISED_HANDS {
+                    n.hands.push(attendee_id);
+                }
+            }
+            CallEvent::Reaction {
+                attendee_id,
+                external_user_id,
+                emoji,
+            } => {
+                if n.reactions.len() >= MAX_RECENT_REACTIONS {
+                    n.reactions.pop_front();
+                }
+                n.reactions.push_back(CallReaction {
+                    attendee_id,
+                    external_user_id,
+                    emoji,
+                    at: std::time::Instant::now(),
+                });
             }
             CallEvent::Speaking(who) => n.speaking = who,
             CallEvent::ScreenShare(on) => n.sharing = on,
@@ -2167,6 +2278,46 @@ impl CallManager {
         Self::drive(cx, |c, cx| c.toggle_mute(cx));
     }
 
+    /// Raises or lowers this person's hand in the running native call. Does
+    /// nothing without gestures, or while a rejoin has no engine yet.
+    pub fn toggle_hand(cx: &mut App) {
+        Self::native_action(cx, |m, _| {
+            if let Some(n) = m.native.as_mut()
+                && n.gestures
+                && let Some(h) = &n.handle
+            {
+                n.hand_up = !n.hand_up;
+                h.set_hand(n.hand_up);
+            }
+        });
+    }
+
+    /// Sends an emoji reaction (one of [`domain::CALL_REACTIONS`]; anything
+    /// else is ignored) in the running native call, and shows it on this
+    /// person's own tile: the service does not echo it back.
+    pub fn send_reaction(shortcode: &str, cx: &mut App) {
+        if !domain::CALL_REACTIONS.contains(&shortcode) {
+            return;
+        }
+        Self::native_action(cx, |m, _| {
+            if let Some(n) = m.native.as_mut()
+                && n.gestures
+                && let Some(h) = &n.handle
+            {
+                h.send_reaction(shortcode);
+                if n.reactions.len() >= MAX_RECENT_REACTIONS {
+                    n.reactions.pop_front();
+                }
+                n.reactions.push_back(CallReaction {
+                    attendee_id: String::new(),
+                    external_user_id: String::new(),
+                    emoji: shortcode.to_owned(),
+                    at: std::time::Instant::now(),
+                });
+            }
+        });
+    }
+
     /// Turns the camera of the running call on or off
     /// (`CallBarEvent::ToggleCamera`).
     pub fn toggle_camera(cx: &mut App) {
@@ -2755,6 +2906,67 @@ impl CallManager {
         }
     }
 
+    /// What the stage's tiles show of hands and reactions at `now`, for the
+    /// tiles of `model`: the tile ids with a hand up (this person's included)
+    /// and the newest reaction still on screen per tile, with the time until
+    /// the first of them leaves ([`REACTION_SHOWN`] after it arrived). The
+    /// view arms one timer for that time, so nothing else expires them.
+    pub fn stage_gestures(
+        &self,
+        model: &VideoStageModel,
+        now: std::time::Instant,
+        cx: &App,
+    ) -> StageGestures {
+        let mut out = StageGestures::default();
+        let Some(n) = self.native.as_ref().filter(|n| n.gestures) else {
+            return out;
+        };
+        let own_attendee = cx
+            .try_global::<Notifications>()
+            .and_then(|h| h.session(&n.key.workspace))
+            .and_then(|s| {
+                let me = s.read(cx).state().self_user.clone()?;
+                n.people
+                    .iter()
+                    .find(|p| p.external_user_id == *me.0)
+                    .map(|p| p.attendee_id.clone())
+            });
+        let tile_of = |attendee: &str| -> Option<SharedString> {
+            // An empty attendee is this person's own reaction (sent here).
+            if attendee.is_empty() || own_attendee.as_deref() == Some(attendee) {
+                return Some(OWN_TILE.into());
+            }
+            model
+                .cameras
+                .iter()
+                .find(|t| !t.own && tile_attendee(&t.id) == Some(attendee))
+                .map(|t| t.id.clone())
+        };
+        if n.hand_up {
+            out.hands.push(OWN_TILE.into());
+        }
+        for a in &n.hands {
+            if let Some(id) = tile_of(a)
+                && !out.hands.contains(&id)
+            {
+                out.hands.push(id);
+            }
+        }
+        for r in &n.reactions {
+            let left = REACTION_SHOWN.saturating_sub(now.saturating_duration_since(r.at));
+            if left.is_zero() {
+                continue;
+            }
+            out.next_expiry = Some(out.next_expiry.map_or(left, |w| w.min(left)));
+            if let Some(id) = tile_of(&r.attendee_id) {
+                // Oldest first: a newer reaction replaces the tile's.
+                out.reactions.retain(|(t, _)| *t != id);
+                out.reactions.push((id, r.emoji.clone().into()));
+            }
+        }
+        out
+    }
+
     /// The layout of the call window's cameras.
     pub fn stage_layout(&self) -> components::StageLayout {
         self.stage_layout
@@ -3163,6 +3375,8 @@ impl CallManager {
             E::ToggleCamera => Self::toggle_camera(cx),
             E::ToggleScreen => Self::toggle_screen(cx),
             E::OpenChat => Self::open_chat(cx),
+            E::ToggleHand => Self::toggle_hand(cx),
+            E::React(shortcode) => Self::send_reaction(&shortcode, cx),
             // Only the browser app offers a guest link.
             E::GuestLink => {}
         }

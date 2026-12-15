@@ -13,7 +13,7 @@ use crate::video::{FakeCodecs, VideoCodecs, VideoError, VideoInput};
 use chime_signal::proto::sdk_signal_frame::Type;
 use chime_signal::proto::{
     SdkAudioStatusFrame, SdkAudioStreamIdInfo, SdkAudioStreamIdInfoFrame, SdkErrorFrame,
-    SdkIndexFrame, SdkJoinAckFrame, SdkSignalFrame, SdkStreamDescriptor, SdkStreamMediaType,
+    SdkDataMessageFrame, SdkDataMessagePayload, SdkIndexFrame, SdkJoinAckFrame, SdkSignalFrame, SdkStreamDescriptor, SdkStreamMediaType,
     SdkStreamServiceType, SdkSubscribeAckFrame,
 };
 use chime_signal::{decode, encode};
@@ -482,6 +482,10 @@ struct Seen {
     index: Mutex<Vec<mpsc::UnboundedSender<Vec<SdkStreamDescriptor>>>>,
     /// LEAVE frames seen.
     leaves: AtomicUsize,
+    /// The data messages clients sent, as (topic, data).
+    data: Mutex<Vec<(String, Vec<u8>)>>,
+    /// Where data message pushes go, one per connection.
+    data_out: Mutex<Vec<mpsc::UnboundedSender<Vec<SdkDataMessagePayload>>>>,
     /// JOIN and LEAVE frames in arrival order, as `join:<token>` /
     /// `leave:<token>`.
     timeline: Mutex<Vec<String>>,
@@ -498,6 +502,16 @@ impl SignalServer {
     fn push_index(&self, sources: Vec<SdkStreamDescriptor>) {
         let mut senders = self.seen.index.lock().unwrap();
         senders.retain(|tx| tx.send(sources.clone()).is_ok());
+    }
+
+    /// Pushes data messages (as another attendee sent them) to every client.
+    fn push_data(&self, payloads: Vec<SdkDataMessagePayload>) {
+        let mut senders = self.seen.data_out.lock().unwrap();
+        senders.retain(|tx| tx.send(payloads.clone()).is_ok());
+    }
+
+    fn data(&self) -> Vec<(String, Vec<u8>)> {
+        self.seen.data.lock().unwrap().clone()
     }
 
     /// Leaves the next SUBSCRIBE unanswered (the call must survive it).
@@ -573,6 +587,8 @@ async fn serve_connection(
     seen.timeline.lock().unwrap().push(format!("join:{token}"));
     let (index_tx, mut index_rx) = mpsc::unbounded_channel::<Vec<SdkStreamDescriptor>>();
     seen.index.lock().unwrap().push(index_tx);
+    let (data_tx, mut data_rx) = mpsc::unbounded_channel::<Vec<SdkDataMessagePayload>>();
+    seen.data_out.lock().unwrap().push(data_tx);
     let (mut tx, mut rx) = ws.split();
     loop {
         let msg = tokio::select! {
@@ -617,6 +633,14 @@ async fn serve_connection(
                 });
                 let _ = tx.send(bin(&f)).await;
                 return;
+            }
+            Some(messages) = data_rx.recv() => {
+                let mut f = frame(Type::DataMessage);
+                f.data_message = Some(SdkDataMessageFrame { messages });
+                if tx.send(bin(&f)).await.is_err() {
+                    return;
+                }
+                continue;
             }
             Some(sources) = index_rx.recv() => {
                 let mut index = frame(Type::Index);
@@ -724,6 +748,14 @@ async fn serve_connection(
                 });
                 let _ = tx.send(bin(&info)).await;
             }
+            Type::DataMessage => {
+                for m in f.data_message.unwrap_or_default().messages {
+                    seen.data
+                        .lock()
+                        .unwrap()
+                        .push((m.topic.unwrap_or_default(), m.data.unwrap_or_default()));
+                }
+            }
             Type::AudioControl => {
                 if let Some(c) = f.audio_control {
                     seen.mutes.lock().unwrap().push(c.muted.unwrap_or(false));
@@ -779,6 +811,7 @@ fn join_for(signal: SocketAddr, audio: SocketAddr) -> NativeCallJoin {
         video: MediaCapability::SendReceive,
         content: MediaCapability::SendReceive,
         turn_control_url: None,
+        gestures: Some(Arc::new(domain::test_support::FakeGestureCodec)),
     }
 }
 
@@ -2199,6 +2232,7 @@ fn plain_join(content: MediaCapability) -> NativeCallJoin {
         video: MediaCapability::SendReceive,
         content,
         turn_control_url: Some("https://turn.example.test/v2/turn_sessions".into()),
+        gestures: Some(Arc::new(domain::test_support::FakeGestureCodec)),
     }
 }
 
@@ -2218,6 +2252,8 @@ fn content_join_is_a_second_attendee_of_the_same_meeting() {
     );
     assert_eq!(j.video, MediaCapability::Send);
     assert_eq!(j.content, MediaCapability::Send);
+    // The screen share's attendee never raises a hand or reacts.
+    assert!(j.gestures.is_none());
     let d = format!("{j:?}");
     assert!(!d.contains("t0ken-value"), "{d}");
 }
@@ -2236,4 +2272,118 @@ fn content_join_needs_content_send() {
             "{cap:?}"
         );
     }
+}
+
+fn gesture(sender: &str, data: &[u8]) -> SdkDataMessagePayload {
+    SdkDataMessagePayload {
+        topic: Some("gesture".into()),
+        data: Some(data.to_vec()),
+        sender_attendee_id: Some(sender.into()),
+        sender_external_user_id: Some(format!("ext-{sender}")),
+        ..Default::default()
+    }
+}
+
+fn sent_gestures(server: &SignalServer) -> Vec<String> {
+    server
+        .data()
+        .into_iter()
+        .filter(|(t, _)| t == "gesture")
+        .map(|(_, d)| String::from_utf8_lossy(&d).to_string())
+        .collect()
+}
+
+#[tokio::test]
+async fn going_live_announces_us_with_the_hand_down() {
+    let live = live_call().await;
+    wait_for(|| sent_gestures(&live.server) == ["hello"]).await;
+    live.call.leave();
+}
+
+#[tokio::test]
+async fn the_hand_and_reactions_are_sent_as_data_messages() {
+    let live = live_call().await;
+    wait_for(|| sent_gestures(&live.server) == ["hello"]).await;
+    live.call.set_hand(true);
+    wait_for(|| sent_gestures(&live.server) == ["hello", "hand:up"]).await;
+    live.call.send_reaction("heart");
+    live.call.set_hand(false);
+    wait_for(|| {
+        sent_gestures(&live.server) == ["hello", "hand:up", "react:heart", "hand:down"]
+    })
+    .await;
+    live.call.leave();
+}
+
+#[tokio::test]
+async fn a_hand_raised_before_live_is_sent_after_the_hello() {
+    let host = audio_host().await;
+    let server = signalling(Behaviour::Normal, vec![host.clone()]).await;
+    let (devices, played) = devices();
+    let (call, mut events) = NativeCall::join(join_for(server.addr, host.addr), devices);
+    call.set_hand(true);
+    until(&mut events, |e| *e == CallEvent::Live).await;
+    wait_for(|| sent_gestures(&server) == ["hello", "hand:up"]).await;
+    drop(played);
+    call.leave();
+}
+
+#[tokio::test]
+async fn other_attendees_hands_and_reactions_become_events_and_our_own_are_ignored() {
+    let mut live = live_call().await;
+    wait_for(|| sent_gestures(&live.server) == ["hello"]).await;
+    live.server.push_data(vec![
+        gesture("att-self", b"hand:up"),
+        gesture("att-host", b"hand:up"),
+        gesture("att-host", b"react:tada"),
+        gesture("att-host", &[0xff, 0xfe]),
+    ]);
+    let e = until(&mut live.events, |e| matches!(e, CallEvent::Hand { .. })).await;
+    assert_eq!(
+        e,
+        CallEvent::Hand {
+            attendee_id: "att-host".into(),
+            external_user_id: "ext-att-host".into(),
+            up: true,
+        }
+    );
+    let e = next(&mut live.events).await;
+    assert_eq!(
+        e,
+        CallEvent::Reaction {
+            attendee_id: "att-host".into(),
+            external_user_id: "ext-att-host".into(),
+            emoji: "tada".into(),
+        }
+    );
+    live.call.leave();
+}
+
+#[tokio::test]
+async fn a_state_request_is_answered_with_our_current_hand() {
+    let live = live_call().await;
+    wait_for(|| sent_gestures(&live.server) == ["hello"]).await;
+    live.call.set_hand(true);
+    wait_for(|| sent_gestures(&live.server) == ["hello", "hand:up"]).await;
+    live.server.push_data(vec![gesture("att-host", b"want")]);
+    wait_for(|| sent_gestures(&live.server) == ["hello", "hand:up", "hand:up"]).await;
+    live.call.leave();
+}
+
+#[tokio::test]
+async fn pending_reactions_are_bounded() {
+    let host = audio_host().await;
+    let server = signalling(Behaviour::Normal, vec![host.clone()]).await;
+    let (devices, played) = devices();
+    let (call, mut events) = NativeCall::join(join_for(server.addr, host.addr), devices);
+    for i in 0..100 {
+        call.send_reaction(&format!("r{i}"));
+    }
+    until(&mut events, |e| *e == CallEvent::Live).await;
+    wait_for(|| sent_gestures(&server).len() > 1).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let reactions = sent_gestures(&server).len() - 1;
+    assert!(reactions <= super::call::MAX_PENDING_REACTIONS, "{reactions}");
+    drop(played);
+    call.leave();
 }
