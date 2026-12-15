@@ -273,9 +273,10 @@ impl<S: FilesSource> FilesTab<S> {
         self.reload(cx);
     }
 
-    /// The first row in view (a test hook).
-    pub fn scroll_top_index(&self) -> usize {
-        self.scroll.logical_scroll_top_index()
+    /// Whether the list is scrolled to its end (a test hook; the uniform
+    /// list does not report its top row once scrolled).
+    pub fn scrolled_to_end(&self) -> bool {
+        self.scroll.is_scrolled_to_end() == Some(true)
     }
 
     pub fn load(&self) -> FilesLoad {
@@ -406,8 +407,9 @@ impl<S: FilesSource> FilesTab<S> {
         // Always a whole page: the provider's cursor is a page number, so a
         // smaller limit would shift the next offset (the list takes only what
         // fits under the cap).
-        self.session
-            .update(cx, |s, cx| s.load_files(scope, cursor, FILES_PAGE, done, cx));
+        self.session.update(cx, |s, cx| {
+            s.load_files(scope, cursor, FILES_PAGE, done, cx)
+        });
     }
 
     fn answered(

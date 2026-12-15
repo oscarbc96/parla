@@ -627,10 +627,7 @@ fn a_file_without_a_message_hides_open_in_channel_and_shows_its_upload_time(
     let vcx = gpui::VisualTestContext::from_window(w.into(), cx).into_mut();
     vcx.update(|w, cx| w.draw(cx).clear(cx));
     assert!(vcx.debug_bounds("media-viewer-open-in-channel").is_none());
-    let time = w
-        .read_with(vcx, |v, cx| v.shown_time(cx))
-        .unwrap()
-        .unwrap();
+    let time = w.read_with(vcx, |v, cx| v.shown_time(cx)).unwrap().unwrap();
     assert!(!time.is_empty(), "the upload time shows");
 
     let w = open_items(cx, vec![item("1000.000001", None)]);

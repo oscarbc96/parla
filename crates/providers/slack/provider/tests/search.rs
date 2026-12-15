@@ -301,10 +301,7 @@ async fn files_page_queries_per_kind_and_creator() {
         ),
         // Code files are grouped under snippets, so Other asks for everything
         // and filters the answer.
-        (
-            list_query(Some(domain::FileKind::Other), None),
-            all.into(),
-        ),
+        (list_query(Some(domain::FileKind::Other), None), all.into()),
         (
             list_query(Some(domain::FileKind::Image), Some("U01")),
             "type:images creator:<@U01>".into(),

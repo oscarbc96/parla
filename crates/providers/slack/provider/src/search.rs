@@ -270,6 +270,7 @@ fn files_query(q: &FileListQuery) -> String {
         Some(FileKind::Audio) => &["audio"],
         Some(FileKind::Pdf) => &["pdfs"],
         Some(FileKind::Snippet) => &["snippets"],
+        Some(FileKind::Canvas) => &["canvases"],
         // Every type: the server groups code files under `snippets` and the
         // groups overlap, so `do_list_files` keeps only what maps to Other.
         Some(FileKind::Other) => &ALL_TYPES,

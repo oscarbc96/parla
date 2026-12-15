@@ -594,7 +594,9 @@ fn empty_pages_are_looked_past_a_few_times_then_the_user_decides(cx: &mut TestAp
     assert_eq!(view.read_with(vcx, |v, _| v.load()), FilesLoad::Ready);
     assert!(vcx.debug_bounds("files-empty").is_some());
     assert!(vcx.debug_bounds("files-more-loading").is_none());
-    let more = vcx.debug_bounds("files-look-back").expect("look further back");
+    let more = vcx
+        .debug_bounds("files-look-back")
+        .expect("look further back");
     src.update(vcx, |s, _| s.pages.push_back(page(sample(), None)));
     vcx.simulate_click(more.center(), gpui::Modifiers::none());
     draw(vcx);
@@ -608,7 +610,10 @@ fn while_looking_past_an_empty_page_the_loading_row_shows_not_the_empty_state(
     cx: &mut TestAppContext,
 ) {
     let (src, _view, vcx) = setup(cx, vec![page(Vec::new(), Some("p2"))]);
-    assert!(src.read_with(vcx, |s, _| !s.held.is_empty()), "page two held");
+    assert!(
+        src.read_with(vcx, |s, _| !s.held.is_empty()),
+        "page two held"
+    );
     assert!(vcx.debug_bounds("files-more-loading").is_some());
     assert!(vcx.debug_bounds("files-empty").is_none());
 }
@@ -619,16 +624,25 @@ fn another_scope_starts_at_the_top_of_its_list(cx: &mut TestAppContext) {
         cx,
         vec![page(many("S", 60), None), page(many("T", 60), None)],
     );
+    // One draw after the page arrives lays the list out; the scroll needs it.
+    view.update(vcx, |_, cx| cx.notify());
+    draw(vcx);
     view.update(vcx, |v, _| v.scroll_to_end());
     draw(vcx);
-    assert!(view.read_with(vcx, |v, _| v.scroll_top_index()) > 0, "scrolled down");
+    assert!(
+        view.read_with(vcx, |v, _| v.scrolled_to_end()),
+        "scrolled down"
+    );
     let q = domain::FileListQuery {
         kind: Some(FileKind::Other),
         author: None,
     };
     view.update(vcx, |v, cx| v.set_scope(FilesScope::Workspace(q), cx));
     draw(vcx);
-    assert_eq!(view.read_with(vcx, |v, _| v.scroll_top_index()), 0);
+    assert!(
+        !view.read_with(vcx, |v, _| v.scrolled_to_end()),
+        "back at the top"
+    );
 }
 
 #[gpui::test]
@@ -645,9 +659,15 @@ fn a_late_answer_for_the_previous_scope_is_dropped(cx: &mut TestAppContext) {
     let (old, new) = (held.remove(0), held.remove(0));
     vcx.update(|_, cx| new(page(sample()[1..2].to_vec(), None), cx));
     draw(vcx);
-    assert_eq!(view.read_with(vcx, |v, _| v.file_names()), ["report-q3.pdf"]);
+    assert_eq!(
+        view.read_with(vcx, |v, _| v.file_names()),
+        ["report-q3.pdf"]
+    );
     vcx.update(|_, cx| old(page(sample()[..1].to_vec(), Some("p2")), cx));
     draw(vcx);
-    assert_eq!(view.read_with(vcx, |v, _| v.file_names()), ["report-q3.pdf"]);
+    assert_eq!(
+        view.read_with(vcx, |v, _| v.file_names()),
+        ["report-q3.pdf"]
+    );
     assert!(!view.read_with(vcx, |v, _| v.has_more()));
 }

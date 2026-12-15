@@ -65,16 +65,15 @@ fn hit(id: &str) -> FileHit {
     }
 }
 
-fn setup(
-    cx: &mut TestAppContext,
-    extra_members: usize,
-    answer: Vec<FileHit>,
-) -> (
+type Events = Rc<RefCell<Vec<FilesPageEvent>>>;
+type Setup<'a> = (
     Entity<Src>,
     Entity<FilesPage<Src>>,
-    Rc<RefCell<Vec<FilesPageEvent>>>,
-    &mut VisualTestContext,
-) {
+    Events,
+    &'a mut VisualTestContext,
+);
+
+fn setup(cx: &mut TestAppContext, extra_members: usize, answer: Vec<FileHit>) -> Setup<'_> {
     cx.update(|cx| {
         themes::init_default(cx);
         components::init(cx);
