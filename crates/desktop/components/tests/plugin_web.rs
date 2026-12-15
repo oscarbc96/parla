@@ -8,7 +8,7 @@ use std::rc::Rc;
 use components::PluginPanel;
 use components::plugin_panel::WindowChrome;
 use components::plugin_web::{WebBody, WebFactory, WebSurface};
-use gpui::{Bounds, Entity, Pixels, TestAppContext, VisualTestContext};
+use gpui::{AppContext as _, Bounds, Entity, Pixels, TestAppContext, VisualTestContext};
 
 #[derive(Default)]
 struct Log {

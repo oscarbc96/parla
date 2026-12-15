@@ -11,10 +11,10 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use gpui::{
-    AnyElement, App, Bounds, Context, ElementId, FocusHandle, Focusable as _,
-    InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Pixels, RenderOnce,
-    Role, StatefulInteractiveElement as _, Styled as _, Window, WindowId, canvas, deferred, div,
-    prelude::FluentBuilder as _,
+    AnyElement, App, BorrowAppContext as _, Bounds, Context, ElementId, FocusHandle,
+    Focusable as _, InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Pixels,
+    RenderOnce, Role, StatefulInteractiveElement as _, Styled as _, Window, WindowId, canvas,
+    deferred, div, prelude::FluentBuilder as _,
 };
 use gpui_base::{Align, Placement, PopoverState, Positioner};
 use themes::{ActiveTheme as _, metrics};
@@ -61,12 +61,13 @@ impl Counted {
         let mut counts = counts.borrow_mut();
         if open && !self.open {
             *counts.entry(window).or_insert(0) += 1;
-        } else if !open && self.open {
-            if let Some(n) = counts.get_mut(&window) {
-                *n = n.saturating_sub(1);
-                if *n == 0 {
-                    counts.remove(&window);
-                }
+        } else if !open
+            && self.open
+            && let Some(n) = counts.get_mut(&window)
+        {
+            *n = n.saturating_sub(1);
+            if *n == 0 {
+                counts.remove(&window);
             }
         }
         self.open = open;
