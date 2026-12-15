@@ -47,7 +47,7 @@ pub use limit::RateLimits;
 pub use megaphone::SessionWarning;
 pub use method::{Method, Priority, Tier};
 pub use page::{Paged, ResponseMetadata};
-pub use people::{PresenceMode, ProfileRaw};
+pub use people::{PresenceMode, ProfileEditRaw, ProfileFieldDefRaw, ProfileRaw};
 pub use pins::PinRaw;
 pub use prefs::{ChannelPrefRaw, NotifyPrefsRaw};
 pub use saved::{SavedPage, SavedRaw, SavedUpdate};

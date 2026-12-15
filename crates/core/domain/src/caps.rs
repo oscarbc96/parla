@@ -48,6 +48,12 @@ pub struct Capabilities {
     pub reminder_for_others: bool,
     pub dnd: bool,
     pub status: bool,
+    /// The own profile (names, title, pronouns, custom fields) can be edited
+    /// (`ChatProvider::set_profile`, `profile_fields`).
+    pub profile_edit: bool,
+    /// The own photo can be set and removed (`ChatProvider::set_photo`,
+    /// `remove_photo`).
+    pub profile_photo: bool,
     pub pins: bool,
     pub bookmarks: bool,
     pub saved: bool,

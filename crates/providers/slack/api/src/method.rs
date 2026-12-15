@@ -163,6 +163,30 @@ method!(
 method!(USERS_PROFILE_GET, "users.profile.get", T4);
 method!(USERS_PROFILE_SET, "users.profile.set", T3);
 method!(USERS_SET_PRESENCE, "users.setPresence", T2);
+method!(
+    /// Captured from the web client (2026-12-14 edit-profile capture); the tier is assumed.
+    TEAM_PROFILE_GET,
+    "team.profile.get",
+    T3
+);
+method!(
+    /// Captured 2026-12-14; the tier is assumed.
+    USERS_PREPARE_PHOTO,
+    "users.preparePhoto",
+    T2
+);
+method!(
+    /// Captured 2026-12-14; the tier is assumed.
+    USERS_SET_PHOTO,
+    "users.setPhoto",
+    T2
+);
+method!(
+    /// Captured 2026-12-14; the tier is assumed.
+    USERS_DELETE_PHOTO,
+    "users.deletePhoto",
+    T2
+);
 method!(USERS_PREFS_GET, "users.prefs.get", T3);
 method!(
     /// Captured from the web client (2026-12 notify-web capture); the tier is assumed.

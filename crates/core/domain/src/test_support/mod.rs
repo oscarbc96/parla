@@ -160,6 +160,10 @@ pub enum Op {
     DeleteReminder,
     Profile,
     SetStatus,
+    ProfileFields,
+    SetProfile,
+    SetPhoto,
+    RemovePhoto,
     SetPresence,
     WatchPresence,
     OpenDirect,
@@ -288,6 +292,9 @@ pub enum Call {
     CompleteReminder(ReminderId),
     DeleteReminder(ReminderId),
     SetStatus(Option<Status>),
+    SetProfile(crate::ProfileEdit),
+    SetPhoto(std::path::PathBuf),
+    RemovePhoto,
     SetPresence(PresenceSetting),
     WatchPresence(Vec<UserId>),
     OpenDirect(UserId),
@@ -1761,6 +1768,41 @@ impl ChatProvider for FakeProvider {
     fn set_status(&self, s: Option<Status>) -> BoxFuture<'_, Result<(), ProviderError>> {
         self.m3(self.caps.status, Op::SetStatus, move |g| {
             g.calls.push(Call::SetStatus(s));
+        })
+    }
+
+    fn profile_fields(&self) -> BoxFuture<'_, Result<Vec<crate::ProfileFieldDef>, ProviderError>> {
+        self.m3(self.caps.profile_edit, Op::ProfileFields, |_| {
+            ["Team", "Office"]
+                .into_iter()
+                .map(|l| crate::ProfileFieldDef {
+                    id: Arc::from(format!("Xf_{}", l.to_lowercase())),
+                    label: Arc::from(l),
+                    hint: Arc::from(if l == "Office" {
+                        "Where you work from"
+                    } else {
+                        ""
+                    }),
+                })
+                .collect()
+        })
+    }
+
+    fn set_profile(&self, e: crate::ProfileEdit) -> BoxFuture<'_, Result<(), ProviderError>> {
+        self.m3(self.caps.profile_edit, Op::SetProfile, move |g| {
+            g.calls.push(Call::SetProfile(e));
+        })
+    }
+
+    fn set_photo(&self, path: std::path::PathBuf) -> BoxFuture<'_, Result<(), ProviderError>> {
+        self.m3(self.caps.profile_photo, Op::SetPhoto, move |g| {
+            g.calls.push(Call::SetPhoto(path));
+        })
+    }
+
+    fn remove_photo(&self) -> BoxFuture<'_, Result<(), ProviderError>> {
+        self.m3(self.caps.profile_photo, Op::RemovePhoto, |g| {
+            g.calls.push(Call::RemovePhoto);
         })
     }
 

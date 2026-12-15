@@ -348,7 +348,7 @@ enum Body {
         /// A plugin view beside the timeline.
         plugin_panel: Option<Entity<PluginPanel>>,
         /// The status dialog over the window.
-        dialog: Option<Entity<components::StatusDialog>>,
+        dialog: Option<gpui::AnyView>,
         /// A channel admin dialog over the window, and its width.
         admin: Option<(gpui::AnyView, gpui::Pixels)>,
         search: Option<Entity<SearchPanel<ScenarioSession>>>,
@@ -998,6 +998,10 @@ impl Stage {
             });
             panel
         });
+        let editor: Option<gpui::AnyView> = s.profile.as_ref().filter(|p| p.editor).map(|_| {
+            let ss = session.clone();
+            cx.new(|cx| components::ProfileEditor::new(ss, cx)).into()
+        });
         let dialog = s.profile.as_ref().filter(|p| p.dialog).map(|p| {
             let custom = p.dialog_custom;
             let preset = p.dialog_preset;
@@ -1014,7 +1018,9 @@ impl Stage {
                 }
                 d
             })
+            .into()
         });
+        let dialog = dialog.or(editor);
         let admin = s.admin.clone().map(|a| admin_dialog(a, cx));
         let aggregate = s.aggregate.as_ref().map(|a| {
             let src = cx.new(|_| crate::source::AggregateFixture { data: a.clone() });

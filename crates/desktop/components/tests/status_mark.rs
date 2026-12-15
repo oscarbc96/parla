@@ -78,6 +78,7 @@ fn the_member_status_wins_over_the_profile_status() {
         domain::Profile {
             user: uid("u1"),
             display_name: Arc::from("Ana"),
+            own_display_name: Default::default(),
             real_name: Arc::from("Ana"),
             title: None,
             pronouns: None,

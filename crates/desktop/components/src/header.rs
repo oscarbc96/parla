@@ -1226,6 +1226,7 @@ mod tests {
             domain::Profile {
                 user: peer.clone(),
                 display_name: Arc::from("Aiko"),
+                own_display_name: Default::default(),
                 real_name: Arc::from("Aiko Tanaka"),
                 title: None,
                 pronouns: None,

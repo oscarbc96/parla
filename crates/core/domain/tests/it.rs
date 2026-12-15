@@ -30,6 +30,7 @@ mod notify_overrides;
 mod notify_text;
 mod outbox;
 mod presence;
+mod profile_edit;
 mod profiles;
 mod provider_keywords;
 mod prune;

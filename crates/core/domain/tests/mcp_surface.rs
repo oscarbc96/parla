@@ -80,6 +80,7 @@ fn m3_provides_profile_fields() {
     f.set_profile(Profile {
         user: uid("u2"),
         display_name: Arc::from("bo"),
+        own_display_name: Default::default(),
         real_name: Arc::from("Bo"),
         title: Some(Arc::from("Engineer")),
         pronouns: None,

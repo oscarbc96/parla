@@ -23,6 +23,7 @@ fn profile(u: &str) -> Profile {
     Profile {
         user: uid(u),
         display_name: Arc::from(u),
+        own_display_name: Default::default(),
         real_name: Arc::from(u),
         title: None,
         pronouns: None,

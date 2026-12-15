@@ -866,6 +866,7 @@ fn every_load_asks_the_provider_once_and_answers_as_that_load() {
         setup.set_profile(domain::Profile {
             user: uid("u1"),
             display_name: "Ann".into(),
+            own_display_name: Default::default(),
             real_name: "Ann".into(),
             title: None,
             pronouns: None,

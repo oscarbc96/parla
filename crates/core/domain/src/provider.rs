@@ -280,6 +280,29 @@ pub trait ChatProvider: Send + Sync + 'static {
     fn set_status(&self, _s: Option<Status>) -> BoxFuture<'_, Result<(), ProviderError>> {
         unsupported()
     }
+    /// The editable custom profile fields of the workspace, in display order.
+    /// Needs `Capabilities::profile_edit`.
+    fn profile_fields(
+        &self,
+    ) -> BoxFuture<'_, Result<Vec<crate::people::ProfileFieldDef>, ProviderError>> {
+        unsupported()
+    }
+    /// Saves the changed parts of the own profile. Needs `Capabilities::profile_edit`.
+    fn set_profile(
+        &self,
+        _e: crate::people::ProfileEdit,
+    ) -> BoxFuture<'_, Result<(), ProviderError>> {
+        unsupported()
+    }
+    /// Sets the own photo from a local image file; the provider reads, crops
+    /// and uploads it. Needs `Capabilities::profile_photo`.
+    fn set_photo(&self, _path: std::path::PathBuf) -> BoxFuture<'_, Result<(), ProviderError>> {
+        unsupported()
+    }
+    /// Removes the own photo. Needs `Capabilities::profile_photo`.
+    fn remove_photo(&self) -> BoxFuture<'_, Result<(), ProviderError>> {
+        unsupported()
+    }
     fn set_presence(&self, _p: PresenceSetting) -> BoxFuture<'_, Result<(), ProviderError>> {
         unsupported()
     }

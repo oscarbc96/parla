@@ -173,3 +173,43 @@ the query `slack_route=<team>`, `fp`. No error seen.
   `elementKey`, `legacyFieldId`, `label`, `hint`, `text`, `type` (seen
   `TEXT`), `order`, `defaultVisibility`, `isHidden`, `isMissing`,
   `isFilterable`, `isScimManaged`, `options` (null), `permissions`).
+
+## Edit own profile and photo (captured 2026-12-14)
+
+The web client's Edit profile dialog sends four writes. Captured in a test
+workspace (redacted, `recon:check` clean); fixtures
+`crates/providers/slack/api/tests/fixtures/profile/`. All are form POSTs with
+`token`, the tail (`_x_mode=online`, `_x_app_name=client`, `_x_sonic=true`) and
+the query `slack_route=<team>`, `fp`. Writes are not retried after the request
+went out (only on 429).
+
+| Method | Params | `_x_reason` | Response | Fixture |
+|---|---|---|---|---|
+| `users.profile.set` | **`profile`**: JSON text | `EditProfileFormPane` | `{ok, profile, username}` | `0007-users.profile.set.json` |
+| `users.preparePhoto` | multipart, file part **`image`** (png seen) | `EditProfileModal` | `{ok, id, url}` | `0008-users.preparePhoto.json` |
+| `users.setPhoto` | **`id`** (from `preparePhoto`), **`crop_x`**, **`crop_y`**, **`crop_w`** | `edit-profile-set-photo` | `{ok, profile: {image_24..image_1024, image_original, avatar_hash}}` | `0009-users.setPhoto.json` |
+| `users.deletePhoto` | none | `edit_profile_delete_photo` | `{ok}` | `0010-users.deletePhoto.json` |
+
+- `profile` is a JSON object of the changed keys: `display_name`, `real_name`,
+  `title`, and `fields`, an object keyed by field id of `{value, alt}`
+  (`{}` when no custom field changed). The public docs also accept
+  `pronouns` in the same object. An empty string clears a key. Parla sends
+  only the keys that changed, and `fields` only when some field changed.
+- Photo: upload the file with `preparePhoto`, then `setPhoto` with the returned
+  `id` and a square crop in pixels of the uploaded image (seen `0,0,512` for a
+  512x512 image). Parla crops the centre square: `w = min(width, height)`,
+  `x = (width - w) / 2`, `y = (height - w) / 2`, reading the size from the file
+  header (png, jpeg, gif). A JPEG's size is the stored (unrotated) one from its
+  start-of-frame marker: an EXIF orientation is not applied, so the crop of a
+  rotated photo may be off. The only capture is a square PNG, so how the server
+  treats orientation is unverified. The file is read once with a 10 MB bound
+  (larger files are refused before any call), and an empty `id` from
+  `preparePhoto` is an error before `setPhoto`. The web client asks for confirmation before `deletePhoto`; Parla's UI does too.
+- Field definitions come from `team.profile.get` (above). Parla offers a field
+  for editing when `type` is `text`, `is_hidden` is false, `permissions.ui` is
+  not false, and neither `options.is_protected` nor `options.is_scim` is set; they
+  are sorted by `ordering` and capped at 50. `users.profile.get`'s `fields`
+  object keys are the ids that `profile.fields` addresses.
+- Errors Parla maps (public docs, not seen in the capture): `too_large` (too
+  large), `bad_image`, `too_many_frames`, `invalid_profile`, `not_allowed`
+  (not allowed, final). Anything else is a generic failure.

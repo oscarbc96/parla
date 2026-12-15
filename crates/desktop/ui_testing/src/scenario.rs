@@ -205,6 +205,10 @@ pub struct ProfileStage {
     pub picture_view: Option<components::PictureView>,
     /// The cover's picture view menu is open.
     pub picture_menu: bool,
+    /// The provider can edit the own profile and photo (the panel's buttons).
+    pub edit: bool,
+    /// The profile editor is open over the window (implies `edit`).
+    pub editor: bool,
 }
 
 /// A cross-workspace view (All unreads, mentions or scheduled) filling the
@@ -1667,6 +1671,8 @@ fn presence_dots() -> Scenario {
         failed: false,
         picture_view: None,
         picture_menu: false,
+        edit: false,
+        editor: false,
     });
     s.presence = vec![(uid("u2"), true), (uid("u3"), false)];
     s
@@ -4321,6 +4327,7 @@ fn profile_of(user: &str, name: &str) -> domain::Profile {
     domain::Profile {
         user: uid(user),
         display_name: Arc::from(name),
+        own_display_name: Default::default(),
         real_name: Arc::from(name),
         title: None,
         pronouns: None,
@@ -4636,8 +4643,16 @@ fn profile_panel() -> Scenario {
     p.email = Some(Arc::from("ana@example.com"));
     p.phone = Some(Arc::from("+34 600 000 000"));
     p.fields = vec![
-        (Arc::from("Team"), Arc::from("Platform")),
-        (Arc::from("Office"), Arc::from("Barcelona")),
+        domain::ProfileField {
+            id: Arc::from("Xf_team"),
+            label: Arc::from("Team"),
+            value: Arc::from("Platform"),
+        },
+        domain::ProfileField {
+            id: Arc::from("Xf_office"),
+            label: Arc::from("Office"),
+            value: Arc::from("Barcelona"),
+        },
     ];
     s.profile = Some(ProfileStage {
         profile: p,
@@ -4651,6 +4666,8 @@ fn profile_panel() -> Scenario {
         failed: false,
         picture_view: None,
         picture_menu: false,
+        edit: false,
+        editor: false,
     });
     s
 }
@@ -4861,7 +4878,32 @@ fn status_dialog(name: &'static str, custom: bool) -> Scenario {
         failed: false,
         picture_view: None,
         picture_menu: false,
+        edit: false,
+        editor: false,
     });
+    s
+}
+
+/// The own profile with the editor open over the window: names, title,
+/// pronouns and the workspace's Team and Office fields.
+fn profile_editor() -> Scenario {
+    let mut s = status_dialog("profile_editor", false);
+    let mut p = profile_of(SELF, "Me");
+    p.real_name = Arc::from("Maya Lindqvist");
+    p.title = Some(Arc::from("Engineer"));
+    p.pronouns = Some(Arc::from("she/her"));
+    p.tz = Some(Arc::from("Europe/Madrid"));
+    p.fields = vec![domain::ProfileField {
+        id: Arc::from("Xf_team"),
+        label: Arc::from("Team"),
+        value: Arc::from("Platform"),
+    }];
+    if let Some(st) = s.profile.as_mut() {
+        st.profile = p;
+        st.dialog = false;
+        st.edit = true;
+        st.editor = true;
+    }
     s
 }
 
@@ -6560,6 +6602,7 @@ pub fn all() -> Vec<Scenario> {
         channel_details_member_menu(),
         status_dialog("status_dialog", false),
         status_dialog("status_dialog_custom", true),
+        profile_editor(),
         status_presets(),
         dm_scenario("dm_header", true),
         dm_scenario("popout_dm", true),

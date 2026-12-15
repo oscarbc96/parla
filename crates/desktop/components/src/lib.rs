@@ -73,6 +73,7 @@ pub mod plugin_panel;
 pub mod plugin_view;
 pub mod popover;
 pub mod presend;
+pub mod profile_editor;
 pub mod profile_panel;
 pub(crate) mod pump;
 pub mod quick_switcher;
@@ -200,6 +201,7 @@ pub use picker::{MAX_ROWS, PasteOutcome, Picker, PickerDelegate, PickerEvent};
 pub use pins_popover::PinsPopover;
 pub use plugin_panel::{PluginPanel, PluginPanelEvent};
 pub use plugin_view::{OnViewEvent, ViewUi, render_tree};
+pub use profile_editor::{EditorField, ProfileEditor, ProfileEditorEvent};
 pub use profile_panel::{
     PictureView, ProfileModel, ProfilePanel, ProfilePanelEvent, ProfileSource, local_time_line,
     next_presence, profile_model, zone_place,

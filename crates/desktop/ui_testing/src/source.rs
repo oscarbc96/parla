@@ -140,6 +140,10 @@ pub struct ScenarioSession {
     history_failed: bool,
     replies_failed: bool,
     profile_failed: bool,
+    /// The own profile and photo can be edited (the scenario's caps).
+    can_edit: bool,
+    /// The workspace's custom profile fields, once loaded.
+    field_defs: Option<Vec<domain::ProfileFieldDef>>,
     followed: Option<bool>,
     /// The sidebar offers "People" (the directory scenarios).
     people: bool,
@@ -390,6 +394,21 @@ impl ScenarioSession {
             history_failed: s.history == LoadStage::Failed,
             replies_failed: s.replies == LoadStage::Failed,
             profile_failed: s.profile.as_ref().is_some_and(|p| p.failed),
+            can_edit: s.profile.as_ref().is_some_and(|p| p.edit),
+            field_defs: s.profile.as_ref().filter(|p| p.edit).map(|_| {
+                ["Team", "Office"]
+                    .map(|l| domain::ProfileFieldDef {
+                        id: Arc::from(format!("Xf_{}", l.to_lowercase())),
+                        label: Arc::from(l),
+                        // One definition carries a hint, so its helper line renders.
+                        hint: Arc::from(if l == "Office" {
+                            "Where you work from"
+                        } else {
+                            ""
+                        }),
+                    })
+                    .to_vec()
+            }),
             followed: s.followed,
             people: s.people.is_some(),
             previews,
@@ -499,6 +518,18 @@ impl components::ProfileSource for ScenarioSession {
     }
     fn can_set_presence(&self) -> bool {
         self.caps.presence
+    }
+    fn own_profile(&self) -> Option<&domain::Profile> {
+        self.state.profiles.get(self.state.self_user.as_ref()?)
+    }
+    fn can_edit_profile(&self) -> bool {
+        self.can_edit
+    }
+    fn can_set_photo(&self) -> bool {
+        self.can_edit
+    }
+    fn profile_field_defs(&self) -> Option<&[domain::ProfileFieldDef]> {
+        self.field_defs.as_deref()
     }
 }
 

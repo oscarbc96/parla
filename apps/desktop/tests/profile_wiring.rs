@@ -26,6 +26,7 @@ fn profile(u: &str, name: &str) -> Profile {
     Profile {
         user: uid(u),
         display_name: Arc::from(name),
+        own_display_name: Default::default(),
         real_name: Arc::from(name),
         title: Some(Arc::from("Engineer")),
         pronouns: None,
@@ -52,6 +53,8 @@ fn window(cx: &mut TestAppContext) -> View<'_> {
             status: true,
             presence: true,
             dnd: true,
+            profile_edit: true,
+            profile_photo: true,
             ..Default::default()
         }),
     );
@@ -215,4 +218,70 @@ async fn a_failed_profile_load_shows_retry_and_retry_loads_it(cx: &mut TestAppCo
     cx.run_until_parked();
     session.read_with(cx, |s, _| assert!(!s.profile_failed(&uid("u9"))));
     assert_eq!(shown(&view, cx).as_deref(), Some("Zed Zorro"));
+}
+
+fn click(cx: &mut gpui::VisualTestContext, selector: &'static str) {
+    for _ in 0..3 {
+        cx.run_until_parked();
+        cx.update(|w, cx| w.draw(cx).clear(cx));
+    }
+    let b = cx
+        .debug_bounds(selector)
+        .unwrap_or_else(|| panic!("{selector} is drawn"));
+    cx.simulate_click(b.center(), gpui::Modifiers::none());
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+async fn edit_profile_opens_the_editor_and_save_reaches_the_provider(cx: &mut TestAppContext) {
+    let _dir = init(cx);
+    let (view, provider, cx) = window(cx);
+    let session = view.read_with(cx, |v, _| v.session().unwrap().clone());
+    session.update(cx, |s, cx| s.open_profile(uid("u1"), cx));
+    cx.run_until_parked();
+    click(cx, "profile-edit-profile");
+    let editor = view
+        .read_with(cx, |v, _| v.profile_editor().cloned())
+        .expect("the editor opened");
+    editor.update(cx, |e, cx| {
+        e.set_text(components::EditorField::Title, "Staff engineer", cx)
+    });
+    click(cx, "profile-editor-save");
+    // The save settled: the dialog closed.
+    cx.run_until_parked();
+    view.read_with(cx, |v, _| assert!(v.profile_editor().is_none()));
+    assert!(
+        provider.calls().iter().any(|c| matches!(
+            c,
+            Call::SetProfile(e) if e.title.as_deref() == Some("Staff engineer")
+                && e.real_name.is_none()
+        )),
+        "{:?}",
+        provider.calls()
+    );
+}
+
+#[gpui::test]
+async fn a_failed_save_keeps_the_editor_open(cx: &mut TestAppContext) {
+    use domain::ProviderError;
+    use domain::test_support::Op;
+    let _dir = init(cx);
+    let (view, provider, cx) = window(cx);
+    let session = view.read_with(cx, |v, _| v.session().unwrap().clone());
+    session.update(cx, |s, cx| s.open_profile(uid("u1"), cx));
+    cx.run_until_parked();
+    click(cx, "profile-edit-profile");
+    let editor = view
+        .read_with(cx, |v, _| v.profile_editor().cloned())
+        .expect("the editor opened");
+    editor.update(cx, |e, cx| {
+        e.set_text(components::EditorField::Title, "Staff engineer", cx)
+    });
+    provider.fail_next(Op::SetProfile, ProviderError::Other("offline".into()));
+    click(cx, "profile-editor-save");
+    cx.run_until_parked();
+    view.read_with(cx, |v, _| assert!(v.profile_editor().is_some()));
+    assert!(cx.debug_bounds("profile-editor-save-failed").is_some());
+    let edit = editor.read_with(cx, |e, cx| e.edit(cx));
+    assert_eq!(edit.title.as_deref(), Some("Staff engineer"));
 }
