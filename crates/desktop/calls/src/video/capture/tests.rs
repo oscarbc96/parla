@@ -689,20 +689,19 @@ fn linux_has_a_portal_camera_and_a_screen_only_through_the_system_dialog() {
 #[test]
 fn windows_permission_answers_without_prompting() {
     // Windows asks for nothing: the screen is allowed when the system can
-    // capture, and the camera is not captured on Windows.
+    // capture, and the camera follows the privacy setting (never a prompt).
     assert!(matches!(
         screen_permission(),
-        Permission::Granted | Permission::Unsupported
+        Permission::Granted | Permission::Denied | Permission::Unsupported
     ));
     assert_eq!(request_screen_permission(), screen_permission());
-    assert_eq!(camera_permission(), Permission::Unsupported);
-    assert_eq!(microphone_permission(), Permission::Unsupported);
-    assert!(matches!(list_cameras(), Err(VideoError::Unsupported(_))));
-    let events: CaptureEvents = std::sync::Arc::new(|_| {});
     assert!(matches!(
-        CameraSource::begin(CameraRequest::default(), events),
-        Err(VideoError::Unsupported(_))
+        camera_permission(),
+        Permission::Granted | Permission::Denied
     ));
+    assert_eq!(microphone_permission(), Permission::Unsupported);
+    // Listing works with or without a camera (an empty list is an answer).
+    assert!(list_cameras().is_ok());
 }
 
 #[cfg(windows)]
@@ -828,6 +827,155 @@ fn pick_candidate_follows_choose_format_then_prefers_i420_nv12_yuy2() {
     let sizes = [cand(I420, 640, 480, 30.0), cand(Yuy2, 1280, 720, 30.0)];
     assert_eq!(pick_candidate(&sizes, 1280, 720, 30), Some(1));
     assert_eq!(pick_candidate(&[], 1280, 720, 30), None);
+}
+
+// ------------------------------------------------------------ Windows camera (portable parts)
+
+#[test]
+fn mf_subtypes_are_read_from_their_fourcc() {
+    let fourcc = |s: &[u8; 4]| u32::from_le_bytes(*s);
+    assert_eq!(mf_pixels(fourcc(b"NV12")), Some(CameraPixels::Nv12));
+    assert_eq!(mf_pixels(fourcc(b"YUY2")), Some(CameraPixels::Yuy2));
+    assert_eq!(mf_pixels(fourcc(b"I420")), Some(CameraPixels::I420));
+    assert_eq!(mf_pixels(fourcc(b"IYUV")), Some(CameraPixels::I420));
+    // MJPG, H.264 and RGB32 (D3DFMT 22) are not read raw.
+    assert_eq!(mf_pixels(fourcc(b"MJPG")), None);
+    assert_eq!(mf_pixels(fourcc(b"H264")), None);
+    assert_eq!(mf_pixels(22), None);
+    // Raw layouts are asked for as they are, the rest as NV12.
+    assert_eq!(mf_output_fourcc(fourcc(b"YUY2")), fourcc(b"YUY2"));
+    assert_eq!(mf_output_fourcc(fourcc(b"MJPG")), fourcc(b"NV12"));
+}
+
+#[test]
+fn mf_pairs_pack_high_then_low() {
+    assert_eq!(pack_pair(1280, 720), 0x0000_0500_0000_02D0);
+    assert_eq!(unpack_pair(pack_pair(1280, 720)), (1280, 720));
+    assert_eq!(ratio_fps(30000, 1001).round(), 30.0);
+    assert_eq!(ratio_fps(30, 0), 0.0);
+}
+
+#[test]
+fn mf_errors_map_to_capture_errors() {
+    let hr = |v: u32| v as i32;
+    assert_eq!(classify_hresult(hr(0x8007_0005)), CameraFault::Denied);
+    assert_eq!(classify_hresult(hr(0x8007_0020)), CameraFault::Busy);
+    assert_eq!(classify_hresult(hr(0x8007_00AA)), CameraFault::Busy);
+    assert_eq!(classify_hresult(hr(0x8007_048F)), CameraFault::Lost);
+    assert_eq!(classify_hresult(hr(0x8000_4005)), CameraFault::Other);
+    assert!(matches!(
+        fault_error(CameraFault::Denied, "opening", "x"),
+        VideoError::PermissionDenied(m) if m.contains("Privacy")
+    ));
+    assert!(matches!(
+        fault_error(CameraFault::Busy, "opening", "x"),
+        VideoError::Source(m) if m.contains("in use")
+    ));
+    assert!(matches!(
+        fault_error(CameraFault::Lost, "reading", "x"),
+        VideoError::Source(m) if m.contains("not connected")
+    ));
+    assert!(matches!(
+        fault_error(CameraFault::Other, "reading", "boom"),
+        VideoError::Source(m) if m == "reading: boom"
+    ));
+}
+
+#[test]
+fn camera_privacy_values_decide_the_permission() {
+    assert_eq!(consent_permission(&[]), Permission::Granted);
+    assert_eq!(consent_permission(&[None, None]), Permission::Granted);
+    assert_eq!(
+        consent_permission(&[Some("Allow"), Some("Allow")]),
+        Permission::Granted
+    );
+    assert_eq!(
+        consent_permission(&[Some("Allow"), Some("Deny")]),
+        Permission::Denied
+    );
+    assert_eq!(
+        consent_permission(&[Some("deny"), None]),
+        Permission::Denied
+    );
+}
+
+#[test]
+fn nv12_layout_finds_the_chroma_plane() {
+    // Tight 4x4: Y 16 bytes, UV 8 bytes.
+    let tight = nv12_layout(4, 4, 4, 24).unwrap();
+    assert_eq!((tight.stride, tight.uv_offset), (4, 16));
+    // A zero stride means tight.
+    assert_eq!(nv12_layout(4, 4, 0, 24), Some(tight));
+    // Row padding: stride 8.
+    let wide = nv12_layout(4, 4, 8, 48).unwrap();
+    assert_eq!((wide.stride, wide.uv_offset), (8, 32));
+    // Aligned height: 4x4 stored as 4x6 rows (luma 6, chroma 3).
+    let aligned = nv12_layout(4, 4, 4, 36).unwrap();
+    assert_eq!(aligned.uv_offset, 24);
+    // Trailing slack that is not a whole chroma plane leaves the height.
+    assert_eq!(nv12_layout(4, 4, 4, 30).unwrap().uv_offset, 16);
+    // Negative, narrow and short are refused.
+    assert_eq!(nv12_layout(4, 4, -4, 24), None);
+    assert_eq!(nv12_layout(4, 4, 2, 24), None);
+    assert_eq!(nv12_layout(4, 4, 4, 23), None);
+    assert_eq!(nv12_layout(0, 4, 4, 24), None);
+}
+
+#[test]
+fn nv12_layout_feeds_the_converter() {
+    // 4x2 with a padded stride of 6 and 2 padding rows.
+    let (w, h, stride) = (4u32, 2u32, 6usize);
+    let layout = nv12_layout(w, h, stride as i32, stride * 4 * 3 / 2).unwrap();
+    assert_eq!(layout.uv_offset, stride * 4);
+    let mut buf = vec![0xEEu8; stride * 6];
+    for row in 0..h as usize {
+        buf[row * stride..row * stride + 4].fill(10 + row as u8);
+    }
+    buf[layout.uv_offset..layout.uv_offset + 4].copy_from_slice(&[1, 2, 3, 4]);
+    let mut out = vec![0u8; i420_len(w, h)];
+    nv12_to_i420(
+        &buf,
+        layout.stride,
+        &buf[layout.uv_offset..],
+        layout.stride,
+        w,
+        h,
+        Range::Video,
+        &mut out,
+    )
+    .unwrap();
+    assert_eq!(&out[..8], &[10, 10, 10, 10, 11, 11, 11, 11]);
+    assert_eq!(&out[8..10], &[1, 3]);
+    assert_eq!(&out[10..12], &[2, 4]);
+}
+
+#[test]
+fn camera_samples_become_i420_in_every_layout() {
+    // NV12 4x2 with stride 6.
+    let mut nv12 = vec![0u8; 6 * 3];
+    nv12[0..4].fill(20);
+    nv12[6..10].fill(30);
+    nv12[12..16].copy_from_slice(&[5, 6, 7, 8]);
+    let out = sample_to_i420(CameraPixels::Nv12, &nv12, 4, 2, 6).unwrap();
+    assert_eq!(out.len(), i420_len(4, 2));
+    assert_eq!(&out[..8], &[20, 20, 20, 20, 30, 30, 30, 30]);
+    assert_eq!(&out[8..], &[5, 7, 6, 8]);
+    // YUY2 2x2, tight: Y0 U Y1 V per row.
+    let yuy2 = [1, 100, 2, 200, 3, 110, 4, 210];
+    let out = sample_to_i420(CameraPixels::Yuy2, &yuy2, 2, 2, 0).unwrap();
+    assert_eq!(&out[..4], &[1, 2, 3, 4]);
+    assert_eq!((out[4], out[5]), (105, 205));
+    // I420 2x2 with stride 4: Y rows, then U, then V (stride 2).
+    let i420 = [1, 2, 9, 9, 3, 4, 9, 9, 50, 9, 60, 9];
+    let out = sample_to_i420(CameraPixels::I420, &i420, 2, 2, 4).unwrap();
+    assert_eq!(out, [1, 2, 3, 4, 50, 60]);
+    // An odd camera size loses its last row and column.
+    let out = sample_to_i420(CameraPixels::Yuy2, &[0u8; 3 * 2 * 3], 3, 3, 0).unwrap();
+    assert_eq!(out.len(), i420_len(2, 2));
+    // Short and negative-stride samples are refused, not read out of bounds.
+    assert!(sample_to_i420(CameraPixels::Nv12, &nv12[..10], 4, 2, 6).is_err());
+    assert!(sample_to_i420(CameraPixels::Yuy2, &yuy2, 2, 2, -4).is_err());
+    assert!(sample_to_i420(CameraPixels::I420, &i420[..8], 2, 2, 4).is_err());
 }
 
 #[test]
@@ -1059,7 +1207,7 @@ mod hardware {
         on
     }
 
-    /// `asked`, and this system has a camera backend (Windows has none yet).
+    /// `asked`, and this system has a camera backend.
     fn asked_camera() -> bool {
         asked() && camera_permission() != Permission::Unsupported
     }
