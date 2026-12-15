@@ -36,6 +36,7 @@ fn files() -> Vec<Upload> {
         mime: Arc::from("application/pdf"),
         size: 10,
         filetype: None,
+        clip: None,
     }]
 }
 

@@ -144,6 +144,10 @@ method!(FILES_INFO, "files.info", T4);
 // Lists, recorded live on 2026-12-13 (lists.md); a list is a file, its schema comes from `files.info`.
 method!(LISTS_RECORDS_LIST, "lists.records.list", T3);
 method!(FILES_DELETE, "files.delete", T3);
+// The web client's clip upload, captured 2026-12-15 (web-client/files.md, "Clips").
+method!(FILES_GET_UPLOAD_URL, "files.getUploadURL", T4);
+method!(FILES_COMPLETE_UPLOAD, "files.completeUpload", T4);
+method!(FILES_SHARE, "files.share", T3);
 method!(
     FILES_GET_UPLOAD_URL_EXTERNAL,
     "files.getUploadURLExternal",

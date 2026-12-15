@@ -984,6 +984,9 @@ impl SlackProvider {
         text: Option<String>,
         id: ClientMsgId,
     ) -> Result<Message, ProviderError> {
+        if files.iter().any(|u| u.clip.is_some()) {
+            return self.share_clips(c, thread, files, text, id).await;
+        }
         let paths: Vec<(slack_api::UploadContent<'_>, &str, Option<&str>)> = files
             .iter()
             .map(|u| {
@@ -1029,6 +1032,63 @@ impl SlackProvider {
         let raw = slack_api::Message {
             r#type: "message".into(),
             ts,
+            user: Some(self.sh.self_user.clone()),
+            text: text.unwrap_or_default(),
+            thread_ts: thread.map(|t| t.0.to_string()),
+            ..Default::default()
+        };
+        let mut m = map_message_as(&c.0, raw, Some(&self.sh.self_user));
+        m.files = infos.iter().map(map_file).collect();
+        m.client_msg_id = Some(id);
+        self.sh.index_files(&m);
+        Ok(m)
+    }
+
+    /// The web client's clip flow for a batch with a recorded clip: the share reply
+    /// carries the message ts, so only the file details come from `files.info`.
+    async fn share_clips(
+        &self,
+        c: &ConversationId,
+        thread: Option<MessageTs>,
+        files: &[Upload],
+        text: Option<String>,
+        id: ClientMsgId,
+    ) -> Result<Message, ProviderError> {
+        let parts: Vec<slack_api::ClipFile<'_>> = files
+            .iter()
+            .map(|u| slack_api::ClipFile {
+                content: match &u.source {
+                    domain::UploadSource::Path(p) => slack_api::UploadContent::Path(p),
+                    domain::UploadSource::Bytes(b) => slack_api::UploadContent::Bytes(b),
+                },
+                name: &u.name,
+                mime: &u.mime,
+                subtype: u.clip.map(|k| match k {
+                    domain::ClipKind::Audio => "slack_audio",
+                    domain::ClipKind::Video => "slack_video",
+                }),
+            })
+            .collect();
+        // The share carries the caption only as blocks; text `outgoing` cannot map
+        // faithfully goes as one literal text element so it is never dropped.
+        let blocks = text
+            .as_deref()
+            .filter(|t| !t.trim().is_empty())
+            .map(caption_blocks);
+        let blocks = blocks.as_deref();
+        let shared = self
+            .sh
+            .client
+            .upload_clips(&c.0, thread.as_ref().map(|t| &*t.0), &parts, blocks, &id.0)
+            .await
+            .or_fail(&self.sh)?;
+        let mut infos = Vec::new();
+        for f in &shared.file_ids {
+            infos.push(self.sh.client.files_info(f).await.or_fail(&self.sh)?);
+        }
+        let raw = slack_api::Message {
+            r#type: "message".into(),
+            ts: shared.ts,
             user: Some(self.sh.self_user.clone()),
             text: text.unwrap_or_default(),
             thread_ts: thread.map(|t| t.0.to_string()),
@@ -2971,6 +3031,23 @@ fn native_join(j: slack_api::RoomsJoin, me: &str) -> NativeCallJoin {
     }
 }
 
+/// The caption of a clip share as `rich_text` blocks. The share carries the caption
+/// only as blocks, so text `outgoing` cannot map faithfully (a date, an unknown
+/// command) goes as one literal text element instead of being dropped.
+fn caption_blocks(text: &str) -> String {
+    let out = slack_markup::outgoing(text);
+    out.blocks.unwrap_or_else(|| {
+        serde_json::json!([{
+            "type": "rich_text",
+            "elements": [{
+                "type": "rich_text_section",
+                "elements": [{ "type": "text", "text": out.text }],
+            }],
+        }])
+        .to_string()
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2987,5 +3064,22 @@ mod tests {
             Some(ProviderEvent::Connected { reconnect: true })
         ));
         assert!(matches!(s.next().await, Some(ProviderEvent::Disconnected)));
+    }
+
+    #[test]
+    fn clip_caption_blocks_keep_text_outgoing_cannot_map() {
+        let b: serde_json::Value =
+            serde_json::from_str(&super::caption_blocks("see <!date^1700000000^{date}|x>"))
+                .unwrap();
+        assert_eq!(b[0]["type"], "rich_text");
+        let text = b[0]["elements"][0]["elements"][0]["text"].as_str().unwrap();
+        assert!(text.contains("<!date^1700000000"));
+    }
+
+    #[test]
+    fn clip_caption_blocks_use_rich_text_for_plain_text() {
+        let b: serde_json::Value =
+            serde_json::from_str(&super::caption_blocks("clip notes")).unwrap();
+        assert_eq!(b[0]["type"], "rich_text");
     }
 }

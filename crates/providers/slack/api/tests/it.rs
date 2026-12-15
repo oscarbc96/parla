@@ -7,6 +7,7 @@ mod boot;
 mod canvas;
 mod channel_admin;
 mod client;
+mod clips;
 mod collections;
 mod drafts;
 mod files;
