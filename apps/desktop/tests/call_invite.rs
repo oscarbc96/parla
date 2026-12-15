@@ -71,16 +71,16 @@ fn only_new_declines_are_told_and_the_first_sight_is_not_news() {
     let mut seen = None;
     let (b, c) = (uid("b"), uid("c"));
     // First sight of the call records what it already says.
-    assert!(new_declines(&mut seen, &1, &[b.clone()]).is_empty());
-    assert!(new_declines(&mut seen, &1, &[b.clone()]).is_empty());
+    assert!(new_declines(&mut seen, &1, std::slice::from_ref(&b)).is_empty());
+    assert!(new_declines(&mut seen, &1, std::slice::from_ref(&b)).is_empty());
     assert_eq!(
         new_declines(&mut seen, &1, &[b.clone(), c.clone()]),
-        [c.clone()]
+        std::slice::from_ref(&c)
     );
     // Told once.
     assert!(new_declines(&mut seen, &1, &[b.clone(), c.clone()]).is_empty());
     // Someone declined, was rung again and declines again: news again.
-    assert!(new_declines(&mut seen, &1, &[b.clone()]).is_empty());
+    assert!(new_declines(&mut seen, &1, std::slice::from_ref(&b)).is_empty());
     assert_eq!(new_declines(&mut seen, &1, &[b.clone(), c.clone()]), [c]);
     // Another call starts over.
     assert!(new_declines(&mut seen, &2, &[b]).is_empty());
