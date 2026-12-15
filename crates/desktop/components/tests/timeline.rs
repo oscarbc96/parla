@@ -2028,7 +2028,10 @@ mod date_menu {
             menu.bottom() <= pill.top() || menu.top() >= pill.bottom(),
             "the menu {menu:?} covers its pill {pill:?}"
         );
-        assert!(menu.bottom() <= pill.top(), "the menu {menu:?} is above {pill:?}");
+        assert!(
+            menu.bottom() <= pill.top(),
+            "the menu {menu:?} is not above {pill:?}"
+        );
     }
 
     #[gpui::test]
