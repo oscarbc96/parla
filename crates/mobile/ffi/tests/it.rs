@@ -4,4 +4,5 @@ mod bridge;
 mod localize;
 mod providers;
 mod signin;
+mod web;
 mod welcome;

@@ -35,6 +35,7 @@ sign_in.path = "../../core/sign_in"
 # The registered providers, named only in src/providers.rs.
 native = { path = "../../providers/native/provider" }
 slack = { path = "../../providers/slack/provider" }
+slack_api = { path = "../../providers/slack/api" }
 slack_auth = { path = "../../providers/slack/auth" }
 tokio = { workspace = true, features = ["rt", "sync", "time"] }
 futures.workspace = true
@@ -42,6 +43,7 @@ zeroize.workspace = true
 raw-window-handle = "0.6"
 settings = { path = "../../core/settings", default-features = false, features = ["fs"] }
 serde_json.workspace = true
+url.workspace = true
 thiserror.workspace = true
 uniffi.workspace = true
 

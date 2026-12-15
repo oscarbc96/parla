@@ -1,0 +1,785 @@
+//! The web sign-in bridge: a fake web view that resolves its completions from
+//! another thread, and a neutral fake `WebSignIn` injected through the
+//! provider factory. No network, no provider.
+
+use std::any::Any;
+use std::collections::HashMap;
+use std::rc::Rc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use futures::StreamExt;
+use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender};
+use parla_ffi::{
+    CandidateView, CookiesResult, EvalResult, ParlaError, PlatformHost, ProviderEntry,
+    SignInListener, SignInService, SignInSession, SignInWebView, WebCookie, WebHandle, WebPolicy,
+    WebSignIn, WebViewSetup,
+};
+use sign_in::{
+    Candidate, HostTask, RefreshStep, SignIn, SignInError, SignInHost, SignInOption, SignInResult,
+    SignInText,
+};
+
+const ALLOWED: &str = "https://login.example.test";
+const PAGE: &str = "https://login.example.test/page";
+
+fn plain(s: &str) -> SignInText {
+    SignInText::Plain(s.to_string())
+}
+
+// ---- the fake web view ----
+
+#[derive(Clone, Copy, PartialEq)]
+enum Completion {
+    /// Resolve from another thread.
+    Resolve,
+    /// Drop the completion unresolved.
+    Drop,
+    /// Keep the completion; the test resolves it later.
+    Hold,
+}
+
+struct FakeView {
+    eval: Completion,
+    cookies: Completion,
+    done_calls: AtomicUsize,
+    done_tx: Mutex<Sender<()>>,
+    held_cookies: Mutex<Vec<Arc<CookiesResult>>>,
+    cookies_asked: Mutex<Sender<()>>,
+    loads: Mutex<Vec<String>>,
+}
+
+struct ViewProbe {
+    done: Receiver<()>,
+    cookies_asked: Receiver<()>,
+}
+
+impl FakeView {
+    fn new(eval: Completion, cookies: Completion) -> (Arc<Self>, ViewProbe) {
+        let (done_tx, done) = channel();
+        let (asked_tx, cookies_asked) = channel();
+        let view = Arc::new(Self {
+            eval,
+            cookies,
+            done_calls: AtomicUsize::new(0),
+            done_tx: Mutex::new(done_tx),
+            held_cookies: Mutex::new(Vec::new()),
+            cookies_asked: Mutex::new(asked_tx),
+            loads: Mutex::new(Vec::new()),
+        });
+        (
+            view,
+            ViewProbe {
+                done,
+                cookies_asked,
+            },
+        )
+    }
+
+    fn done_calls(&self) -> usize {
+        self.done_calls.load(Ordering::SeqCst)
+    }
+}
+
+fn jar() -> Vec<WebCookie> {
+    vec![WebCookie {
+        name: "d".into(),
+        domain: ".example.test".into(),
+        value: "secret-value".into(),
+    }]
+}
+
+impl SignInWebView for FakeView {
+    fn load(&self, url: String) {
+        self.loads.lock().unwrap().push(url);
+    }
+    fn eval(&self, _script: String, done: Arc<EvalResult>) {
+        match self.eval {
+            Completion::Resolve => {
+                std::thread::spawn(move || done.resolve_json(Some("{\"n\":7}".into())));
+            }
+            Completion::Drop => drop(done),
+            Completion::Hold => std::mem::forget(done),
+        }
+    }
+    fn cookies(&self, done: Arc<CookiesResult>) {
+        let _ = self.cookies_asked.lock().unwrap().send(());
+        match self.cookies {
+            Completion::Resolve => {
+                std::thread::spawn(move || done.resolve(jar()));
+            }
+            Completion::Drop => drop(done),
+            Completion::Hold => self.held_cookies.lock().unwrap().push(done),
+        }
+    }
+    fn set_visible(&self, _visible: bool) {}
+    fn done(&self) {
+        self.done_calls.fetch_add(1, Ordering::SeqCst);
+        let _ = self.done_tx.lock().unwrap().send(());
+    }
+}
+
+// ---- the neutral fake provider ----
+
+#[derive(Clone, Copy)]
+enum Behavior {
+    /// After the first page URL: eval, read the cookies, finish.
+    Complete,
+    /// Never finishes by itself.
+    Wait,
+    /// Returns a picker.
+    Pick,
+}
+
+#[derive(Default)]
+struct PolicyLog {
+    messages: Mutex<Vec<String>>,
+    windows: Mutex<Vec<String>>,
+}
+
+struct FakePolicy {
+    urls: UnboundedSender<String>,
+    log: Arc<PolicyLog>,
+    /// Which session made it.
+    tag: usize,
+}
+
+impl WebPolicy for FakePolicy {
+    fn as_any(self: Arc<Self>) -> Arc<dyn Any + Send + Sync> {
+        self
+    }
+    fn should_load(&self, url: &str) -> bool {
+        if url.starts_with("https://blocked.") {
+            return false;
+        }
+        let _ = self.urls.unbounded_send(url.to_string());
+        true
+    }
+    fn new_window(&self, url: &str) -> bool {
+        self.log.windows.lock().unwrap().push(url.to_string());
+        url.starts_with("https://load.")
+    }
+    fn page_loaded(&self, url: &str) {
+        let _ = self.urls.unbounded_send(url.to_string());
+    }
+    fn script_message(&self, frame_url: &str, body: &str) {
+        self.log
+            .messages
+            .lock()
+            .unwrap()
+            .push(format!("{frame_url}|{body}"));
+    }
+}
+
+struct FakeWeb {
+    behavior: Behavior,
+    log: Arc<PolicyLog>,
+    made: AtomicUsize,
+}
+
+struct NoAdder;
+impl sign_in::WorkspaceAdder for NoAdder {
+    fn add(
+        &self,
+        _ids: Vec<String>,
+        _progress: UnboundedSender<sign_in::AddStep>,
+        _host: &dyn SignInHost,
+    ) -> HostTask<Result<Vec<Candidate>, SignInError>> {
+        sign_in::host_ready(Ok(Vec::new()))
+    }
+}
+
+impl WebSignIn for FakeWeb {
+    fn options(&self) -> Vec<SignInOption> {
+        vec![SignInOption {
+            id: "window".into(),
+            label: plain("In-app window"),
+            fields: Vec::new(),
+            help: None,
+            copy: None,
+        }]
+    }
+    fn setup(&self) -> WebViewSetup {
+        WebViewSetup {
+            user_agent: Some("UA".into()),
+            init_scripts: vec!["init();".into()],
+            message_handler: "ipc".into(),
+            ephemeral: true,
+            allowed_message_origins: vec![ALLOWED.into()],
+        }
+    }
+    fn closed_text(&self) -> SignInText {
+        plain("closed")
+    }
+    fn policy(
+        &self,
+        urls: UnboundedSender<String>,
+        _host: Arc<dyn PlatformHost>,
+    ) -> Arc<dyn WebPolicy> {
+        Arc::new(FakePolicy {
+            urls,
+            log: self.log.clone(),
+            tag: self.made.fetch_add(1, Ordering::SeqCst),
+        })
+    }
+    fn run(
+        &self,
+        _option: &str,
+        policy: Arc<dyn WebPolicy>,
+        web: Rc<dyn WebHandle>,
+        mut urls: UnboundedReceiver<String>,
+        _progress: UnboundedSender<RefreshStep>,
+        _host: &dyn SignInHost,
+    ) -> HostTask<Result<SignInResult, SignInError>> {
+        let behavior = self.behavior;
+        let tag = policy
+            .as_any()
+            .downcast::<FakePolicy>()
+            .map(|p| p.tag)
+            .unwrap_or(usize::MAX);
+        Box::pin(async move {
+            match behavior {
+                Behavior::Wait => std::future::pending().await,
+                Behavior::Pick => {
+                    let _ = urls.next().await;
+                    Ok(SignInResult::Pick(sign_in::WorkspacePickerSession {
+                        choices: Vec::new(),
+                        adder: Rc::new(NoAdder),
+                        refreshed: Vec::new(),
+                        refresh: Vec::new(),
+                    }))
+                }
+                Behavior::Complete => {
+                    let _ = urls.next().await;
+                    let value = match web.eval("1").await {
+                        Ok(v) => v.map(|v| v.to_string()).unwrap_or_default(),
+                        Err(detail) => return Err(SignInError::Failed(plain(&detail))),
+                    };
+                    let names: Vec<String> = web
+                        .cookies()
+                        .cookies()
+                        .iter()
+                        .map(|c| c.name.clone())
+                        .collect();
+                    web.done();
+                    Ok(SignInResult::Workspaces(vec![Candidate {
+                        key: settings::WorkspaceKey::new("fake", "w1"),
+                        name: format!("{value}|{}|{tag}", names.join(",")),
+                        ready: true,
+                    }]))
+                }
+            }
+        })
+    }
+}
+
+struct PlainFake;
+impl SignIn for PlainFake {
+    fn provider_name(&self) -> String {
+        "Fake".into()
+    }
+    fn notice(&self) -> Vec<SignInText> {
+        Vec::new()
+    }
+    fn options(&self) -> Vec<SignInOption> {
+        vec![SignInOption {
+            id: "only".into(),
+            label: plain("Only"),
+            fields: Vec::new(),
+            help: None,
+            copy: None,
+        }]
+    }
+    fn run(
+        &self,
+        _option: &str,
+        _values: Vec<(String, String)>,
+        _progress: UnboundedSender<RefreshStep>,
+        _host: &dyn SignInHost,
+    ) -> HostTask<Result<SignInResult, SignInError>> {
+        sign_in::host_ready(Err(SignInError::Failed(plain("unused"))))
+    }
+    fn sign_out(&self, _ws: &settings::WorkspaceKey) -> HostTask<Result<(), String>> {
+        sign_in::host_ready(Ok(()))
+    }
+}
+
+struct NoHost;
+impl PlatformHost for NoHost {
+    fn open_url(&self, _url: String) {}
+}
+
+fn service(b: Behavior, web_view: bool) -> (Arc<SignInService>, Arc<PolicyLog>) {
+    let log = Arc::new(PolicyLog::default());
+    let shared_log = log.clone();
+    let svc = SignInService::with_providers_web(
+        Arc::new(Mutex::new("en".to_string())),
+        Arc::new(NoHost),
+        Box::new(move |_rt| {
+            let web = Rc::new(FakeWeb {
+                behavior: b,
+                log: shared_log,
+                made: AtomicUsize::new(0),
+            });
+            vec![ProviderEntry::new("fake", Rc::new(PlainFake) as Rc<dyn SignIn>).with_web(web)]
+        }),
+        web_view,
+    )
+    .expect("service");
+    (svc, log)
+}
+
+fn start(
+    b: Behavior,
+    eval: Completion,
+    cookies: Completion,
+) -> (Arc<SignInSession>, Arc<FakeView>, ViewProbe, Arc<PolicyLog>) {
+    let (svc, log) = service(b, true);
+    let (view, probe) = FakeView::new(eval, cookies);
+    let session = svc
+        .start_web("fake".into(), "window".into(), view.clone())
+        .expect("web session");
+    (session, view, probe, log)
+}
+
+#[derive(Debug, Clone, PartialEq)]
+enum Event {
+    Progress(String),
+    Done(Vec<CandidateView>),
+    Switch(String, String),
+    Failed(String),
+}
+
+struct Collector(Sender<Event>);
+
+impl SignInListener for Collector {
+    fn on_progress(&self, text: String) {
+        let _ = self.0.send(Event::Progress(text));
+    }
+    fn on_done(&self, c: Vec<CandidateView>) {
+        let _ = self.0.send(Event::Done(c));
+    }
+    fn on_switch(&self, o: String, r: String) {
+        let _ = self.0.send(Event::Switch(o, r));
+    }
+    fn on_failed(&self, t: String) {
+        let _ = self.0.send(Event::Failed(t));
+    }
+}
+
+fn listener() -> (Arc<Collector>, Receiver<Event>) {
+    let (tx, rx) = channel();
+    (Arc::new(Collector(tx)), rx)
+}
+
+fn next(rx: &Receiver<Event>) -> Event {
+    rx.recv_timeout(Duration::from_secs(5)).expect("an event")
+}
+
+fn quiet<T>(rx: &Receiver<T>) {
+    assert!(rx.recv_timeout(Duration::from_millis(400)).is_err());
+}
+
+// ---- options, ids and the form ----
+
+#[test]
+fn web_options_are_listed_only_when_the_app_supports_a_web_view() {
+    let (off, _) = service(Behavior::Wait, false);
+    let plain_only = off.options("fake".into());
+    assert_eq!(plain_only.len(), 1);
+    assert!(!plain_only[0].web);
+
+    let (on, _) = service(Behavior::Wait, true);
+    let all = on.options("fake".into());
+    assert_eq!(
+        all.iter()
+            .map(|o| (o.id.as_str(), o.web))
+            .collect::<Vec<_>>(),
+        [("only", false), ("window", true)]
+    );
+    assert_eq!(all[1].label, "In-app window");
+}
+
+#[test]
+fn start_and_start_web_check_the_kind_of_option() {
+    let (svc, _) = service(Behavior::Wait, true);
+    let (view, _probe) = FakeView::new(Completion::Resolve, Completion::Resolve);
+    assert!(matches!(
+        svc.clone().start("fake".into(), "window".into()),
+        Err(ParlaError::InvalidInput { .. })
+    ));
+    assert!(matches!(
+        svc.clone()
+            .start_web("fake".into(), "only".into(), view.clone()),
+        Err(ParlaError::InvalidInput { .. })
+    ));
+    assert!(matches!(
+        svc.start_web("fake".into(), "nope".into(), view),
+        Err(ParlaError::InvalidInput { .. })
+    ));
+    // Without web_view the web option does not exist.
+    let (off, _) = service(Behavior::Wait, false);
+    let (view, _probe) = FakeView::new(Completion::Resolve, Completion::Resolve);
+    assert!(matches!(
+        off.start_web("fake".into(), "window".into(), view),
+        Err(ParlaError::InvalidInput { .. })
+    ));
+}
+
+#[test]
+fn a_web_options_form_has_no_fields_or_steps() {
+    let (session, _view, _probe, _log) =
+        start(Behavior::Wait, Completion::Resolve, Completion::Resolve);
+    let form = session.form();
+    assert_eq!(form.option_id, "window");
+    assert_eq!(form.label, "In-app window");
+    assert!(form.fields.is_empty() && form.steps.is_empty());
+    assert!(form.help.is_none() && form.warning.is_none() && form.copy.is_none());
+    let setup = session.web_setup().expect("a web setup");
+    assert_eq!(setup.message_handler, "ipc");
+    assert_eq!(setup.allowed_message_origins, [ALLOWED]);
+}
+
+#[test]
+fn a_plain_session_has_no_web_setup() {
+    let (svc, _) = service(Behavior::Wait, true);
+    let session = svc.start("fake".into(), "only".into()).unwrap();
+    assert!(session.web_setup().is_none());
+    assert!(!session.should_load(PAGE.into()));
+}
+
+// ---- a run ----
+
+#[test]
+fn completions_resolved_from_another_thread_finish_the_run() {
+    let (session, view, probe, _log) =
+        start(Behavior::Complete, Completion::Resolve, Completion::Resolve);
+    let (l, rx) = listener();
+    session.run(HashMap::new(), l);
+    assert!(session.should_load(PAGE.into()));
+    match next(&rx) {
+        // The eval result and the cookie snapshot taken at the page URL.
+        Event::Done(c) => assert_eq!(c[0].name, "{\"n\":7}|d|0"),
+        other => panic!("unexpected {other:?}"),
+    }
+    probe
+        .done
+        .recv_timeout(Duration::from_secs(5))
+        .expect("done");
+    assert_eq!(view.done_calls(), 1);
+    assert!(!session.should_load(PAGE.into()), "false after teardown");
+    quiet(&probe.done);
+    assert_eq!(view.done_calls(), 1);
+}
+
+#[test]
+fn a_dropped_eval_completion_fails_the_run() {
+    let (session, view, probe, _log) =
+        start(Behavior::Complete, Completion::Drop, Completion::Resolve);
+    let (l, rx) = listener();
+    session.run(HashMap::new(), l);
+    assert!(session.should_load(PAGE.into()));
+    assert_eq!(next(&rx), Event::Failed("script cancelled".into()));
+    probe
+        .done
+        .recv_timeout(Duration::from_secs(5))
+        .expect("done");
+    assert_eq!(view.done_calls(), 1);
+}
+
+#[test]
+fn a_failed_cookie_read_keeps_the_old_snapshot_and_still_forwards_the_url() {
+    let (session, _view, _probe, _log) =
+        start(Behavior::Complete, Completion::Resolve, Completion::Drop);
+    let (l, rx) = listener();
+    session.run(HashMap::new(), l);
+    assert!(session.should_load(PAGE.into()));
+    match next(&rx) {
+        Event::Done(c) => assert_eq!(c[0].name, "{\"n\":7}||0"),
+        other => panic!("unexpected {other:?}"),
+    }
+}
+
+#[test]
+fn cancel_fires_no_callback_and_one_done() {
+    let (session, view, probe, _log) =
+        start(Behavior::Wait, Completion::Resolve, Completion::Resolve);
+    let (l, rx) = listener();
+    session.run(HashMap::new(), l);
+    session.cancel();
+    assert_eq!(view.done_calls(), 1);
+    quiet(&rx);
+    probe
+        .done
+        .recv_timeout(Duration::from_secs(1))
+        .expect("done");
+    quiet(&probe.done);
+    assert_eq!(view.done_calls(), 1);
+    assert!(!session.should_load(PAGE.into()));
+}
+
+#[test]
+fn a_late_completion_after_cancel_is_ignored() {
+    let (session, view, probe, _log) =
+        start(Behavior::Complete, Completion::Resolve, Completion::Hold);
+    let (l, rx) = listener();
+    session.run(HashMap::new(), l);
+    assert!(session.should_load(PAGE.into()));
+    probe
+        .cookies_asked
+        .recv_timeout(Duration::from_secs(5))
+        .expect("the cookies were asked for");
+    session.cancel();
+    let held: Vec<_> = view.held_cookies.lock().unwrap().drain(..).collect();
+    std::thread::spawn(move || {
+        for h in held {
+            h.resolve(jar());
+        }
+    })
+    .join()
+    .unwrap();
+    quiet(&rx);
+    assert_eq!(view.done_calls(), 1);
+}
+
+#[test]
+fn dropping_the_service_mid_run_tears_the_view_down() {
+    let (session, view, probe, _log) =
+        start(Behavior::Wait, Completion::Resolve, Completion::Resolve);
+    let (l, rx) = listener();
+    session.run(HashMap::new(), l);
+    drop(session);
+    probe
+        .done
+        .recv_timeout(Duration::from_secs(5))
+        .expect("done");
+    assert_eq!(view.done_calls(), 1);
+    quiet(&rx);
+}
+
+#[test]
+fn a_session_dropped_before_running_tears_the_view_down() {
+    let (session, view, probe, _log) =
+        start(Behavior::Wait, Completion::Resolve, Completion::Resolve);
+    drop(session);
+    probe
+        .done
+        .recv_timeout(Duration::from_secs(5))
+        .expect("done");
+    assert_eq!(view.done_calls(), 1);
+}
+
+#[test]
+fn closing_the_view_ends_the_run_as_a_failure_with_the_providers_text() {
+    let (session, view, probe, _log) =
+        start(Behavior::Wait, Completion::Resolve, Completion::Resolve);
+    let (l, rx) = listener();
+    session.run(HashMap::new(), l);
+    session.web_closed();
+    assert_eq!(next(&rx), Event::Failed("closed".into()));
+    probe
+        .done
+        .recv_timeout(Duration::from_secs(5))
+        .expect("done");
+    assert_eq!(view.done_calls(), 1);
+    // After teardown this is a no-op.
+    session.web_closed();
+    quiet(&rx);
+    assert_eq!(view.done_calls(), 1);
+}
+
+#[test]
+fn web_closed_after_the_run_finished_is_a_no_op() {
+    let (session, view, probe, _log) =
+        start(Behavior::Complete, Completion::Resolve, Completion::Resolve);
+    let (l, rx) = listener();
+    session.run(HashMap::new(), l);
+    assert!(session.should_load(PAGE.into()));
+    assert!(matches!(next(&rx), Event::Done(_)));
+    probe
+        .done
+        .recv_timeout(Duration::from_secs(5))
+        .expect("done");
+    session.web_closed();
+    quiet(&rx);
+    assert_eq!(view.done_calls(), 1);
+}
+
+#[test]
+fn a_picker_outcome_is_interrupted_and_still_tears_the_view_down() {
+    let (session, view, probe, _log) =
+        start(Behavior::Pick, Completion::Resolve, Completion::Resolve);
+    let (l, rx) = listener();
+    session.run(HashMap::new(), l);
+    assert!(session.should_load(PAGE.into()));
+    assert_eq!(next(&rx), Event::Failed("Sign-in was interrupted.".into()));
+    probe
+        .done
+        .recv_timeout(Duration::from_secs(5))
+        .expect("done");
+    assert_eq!(view.done_calls(), 1);
+}
+
+// ---- navigation policy and secrets ----
+
+#[test]
+fn the_policy_decides_navigation_and_is_silent_after_teardown() {
+    let (session, _view, _probe, log) =
+        start(Behavior::Wait, Completion::Resolve, Completion::Resolve);
+    assert!(session.should_load(PAGE.into()));
+    assert!(!session.should_load("https://blocked.example.test/".into()));
+    assert!(!session.new_window("https://other.example.test/".into()));
+    assert!(session.new_window("https://load.example.test/".into()));
+    assert_eq!(
+        *log.windows.lock().unwrap(),
+        ["https://other.example.test/", "https://load.example.test/"]
+    );
+    session.cancel();
+    assert!(!session.new_window("https://load.late.example.test/".into()));
+    assert_eq!(log.windows.lock().unwrap().len(), 2);
+}
+
+#[test]
+fn messages_from_frames_outside_the_allowed_origins_are_dropped() {
+    let (session, _view, _probe, log) =
+        start(Behavior::Wait, Completion::Resolve, Completion::Resolve);
+    session.script_message("https://evil.example.test/p".into(), "x".into());
+    session.script_message("https://login.example.test.evil.test/p".into(), "x".into());
+    session.script_message("http://login.example.test/p".into(), "x".into());
+    session.script_message("not a url".into(), "x".into());
+    assert!(log.messages.lock().unwrap().is_empty());
+    session.script_message(format!("{ALLOWED}/inner"), "hello".into());
+    assert_eq!(
+        *log.messages.lock().unwrap(),
+        [format!("{ALLOWED}/inner|hello")]
+    );
+}
+
+#[test]
+fn a_web_cookie_debug_redacts_the_value() {
+    let c = WebCookie {
+        name: "d".into(),
+        domain: ".example.test".into(),
+        value: "secret-value".into(),
+    };
+    let shown = format!("{c:?}");
+    assert!(!shown.contains("secret-value"));
+    assert!(shown.contains("<redacted>"));
+}
+
+// ---- one policy per session, drop, duplicate ids ----
+
+#[test]
+fn two_sessions_started_before_either_runs_keep_their_own_policy() {
+    let (svc, _log) = service(Behavior::Complete, true);
+    let (view_a, _pa) = FakeView::new(Completion::Resolve, Completion::Resolve);
+    let (view_b, _pb) = FakeView::new(Completion::Resolve, Completion::Resolve);
+    let a = svc
+        .clone()
+        .start_web("fake".into(), "window".into(), view_a)
+        .unwrap();
+    let b = svc
+        .start_web("fake".into(), "window".into(), view_b)
+        .unwrap();
+    // The later session runs first: each run still gets the policy made for
+    // its own session (tags 0 and 1, in the order the sessions started).
+    let (lb, rxb) = listener();
+    b.run(HashMap::new(), lb);
+    assert!(b.should_load(PAGE.into()));
+    match next(&rxb) {
+        Event::Done(c) => assert!(c[0].name.ends_with("|1"), "{}", c[0].name),
+        other => panic!("unexpected {other:?}"),
+    }
+    let (la, rxa) = listener();
+    a.run(HashMap::new(), la);
+    assert!(a.should_load(PAGE.into()));
+    match next(&rxa) {
+        Event::Done(c) => assert!(c[0].name.ends_with("|0"), "{}", c[0].name),
+        other => panic!("unexpected {other:?}"),
+    }
+}
+
+#[test]
+fn dropping_a_running_session_stops_its_run_and_tears_the_view_down_while_the_service_lives() {
+    let (svc, _log) = service(Behavior::Wait, true);
+    let (view, probe) = FakeView::new(Completion::Resolve, Completion::Resolve);
+    let session = svc
+        .clone()
+        .start_web("fake".into(), "window".into(), view.clone())
+        .unwrap();
+    let (l, rx) = listener();
+    session.run(HashMap::new(), l);
+    drop(session);
+    probe
+        .done
+        .recv_timeout(Duration::from_secs(5))
+        .expect("done");
+    assert_eq!(view.done_calls(), 1);
+    quiet(&rx);
+    quiet(&probe.done);
+    assert_eq!(view.done_calls(), 1);
+    // The service is still usable.
+    assert_eq!(svc.options("fake".into()).len(), 2);
+}
+
+/// A provider whose plain option has the id of its web option.
+struct DupFake;
+impl SignIn for DupFake {
+    fn provider_name(&self) -> String {
+        "Dup".into()
+    }
+    fn notice(&self) -> Vec<SignInText> {
+        Vec::new()
+    }
+    fn options(&self) -> Vec<SignInOption> {
+        vec![SignInOption {
+            id: "window".into(),
+            label: plain("Plain window"),
+            fields: Vec::new(),
+            help: None,
+            copy: None,
+        }]
+    }
+    fn run(
+        &self,
+        _option: &str,
+        _values: Vec<(String, String)>,
+        _progress: UnboundedSender<RefreshStep>,
+        _host: &dyn SignInHost,
+    ) -> HostTask<Result<SignInResult, SignInError>> {
+        sign_in::host_ready(Err(SignInError::Failed(plain("unused"))))
+    }
+    fn sign_out(&self, _ws: &settings::WorkspaceKey) -> HostTask<Result<(), String>> {
+        sign_in::host_ready(Ok(()))
+    }
+}
+
+#[test]
+fn a_web_option_with_the_id_of_a_plain_option_of_the_provider_is_skipped() {
+    let svc = SignInService::with_providers_web(
+        Arc::new(Mutex::new("en".to_string())),
+        Arc::new(NoHost),
+        Box::new(|_rt| {
+            let web = Rc::new(FakeWeb {
+                behavior: Behavior::Wait,
+                log: Arc::new(PolicyLog::default()),
+                made: AtomicUsize::new(0),
+            });
+            vec![ProviderEntry::new("dup", Rc::new(DupFake) as Rc<dyn SignIn>).with_web(web)]
+        }),
+        true,
+    )
+    .expect("service");
+    let options = svc.options("dup".into());
+    assert_eq!(options.len(), 1);
+    assert_eq!((options[0].id.as_str(), options[0].web), ("window", false));
+    assert_eq!(options[0].label, "Plain window");
+    let (view, _probe) = FakeView::new(Completion::Resolve, Completion::Resolve);
+    assert!(matches!(
+        svc.clone().start_web("dup".into(), "window".into(), view),
+        Err(ParlaError::InvalidInput { .. })
+    ));
+    assert!(svc.start("dup".into(), "window".into()).is_ok());
+}

@@ -29,3 +29,4 @@ pub use policy::{
 pub use sequence::{Start, TeamOutcome, TeamResult, capture_team, capture_teams};
 pub use ua::os_major;
 pub use ua::safari_user_agent;
+pub use ua::web_user_agent;

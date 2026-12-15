@@ -19,14 +19,19 @@ use settings::{ConfigPaths, Settings, SettingsStore, WorkspaceKey};
 
 mod providers;
 mod signin;
+mod web;
 mod welcome;
 pub use providers::{
     MANUAL_FORM, SignInOption, SignInSections, sign_in_selection, wired_secret_store,
 };
 pub use signin::{
     CandidateView, KeychainAdapter, KeychainEntry, KeychainFailure, PlatformHost, PlatformKeychain,
-    ProviderFactory, SignInChoice, SignInFieldKind, SignInForm, SignInFormField, SignInListener,
-    SignInService, SignInSession,
+    ProviderEntry, ProviderFactory, SignInChoice, SignInFieldKind, SignInForm, SignInFormField,
+    SignInListener, SignInService, SignInSession,
+};
+pub use web::{
+    CookieSnapshot, CookiesResult, EvalOutcome, EvalResult, SignInWebView, WebCookie, WebHandle,
+    WebPolicy, WebSignIn, WebViewSetup,
 };
 pub use welcome::{MobilePlatform, WelcomeFeature};
 
@@ -200,17 +205,22 @@ impl ParlaCore {
     /// A sign-in service over the wired providers, with their accounts under
     /// the data directory and their secrets in `keychain`. Each call makes a
     /// service with its own bridge thread; keep one for the sign-in screen.
-    /// `Io` when the thread cannot start.
+    /// `Io` when the thread cannot start. `web_view` (default false) says the
+    /// app can host an in-app web view: only then are web sign-in options
+    /// listed (`SignInChoice.web`), to start with `start_web`.
+    #[uniffi::method(default(web_view = false))]
     pub fn sign_in(
         &self,
         host: Arc<dyn PlatformHost>,
         keychain: Arc<dyn PlatformKeychain>,
+        web_view: bool,
     ) -> Result<Arc<SignInService>, ParlaError> {
         let data_dir = self.paths.root.clone();
-        SignInService::with_providers(
+        SignInService::with_providers_web(
             self.locale.clone(),
             host,
             Box::new(move |rt| providers::wired(rt, &data_dir, keychain)),
+            web_view,
         )
     }
 
