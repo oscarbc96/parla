@@ -660,7 +660,7 @@ fn field(tree: &ViewTree, id: &str) -> Option<String> {
     })
 }
 
-fn press(view: &str, form: &str, mut values: Vec<(&str, FieldValue)>, button: &str) {
+fn press<'a>(view: &str, form: &str, mut values: Vec<(&'a str, FieldValue)>, button: &'a str) {
     values.push((button, FieldValue::Toggle(true)));
     LinearPreviewer::view_event(
         view.into(),

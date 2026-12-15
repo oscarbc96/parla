@@ -164,11 +164,11 @@ fn click(view: &str, node: &str) -> Result<(), Error> {
 /// first). `None` when the host has no room for it.
 fn show(panel_id: &'static str, tree: &ViewTree, screen: Screen) -> Result<Option<ViewId>, Error> {
     let held = SHOWN.with(|shown| shown.view.clone().map(|v| (v, shown.panel == panel_id)));
-    if let Some((view, true)) = &held {
-        if ui::update(view, tree).is_ok() {
-            SHOWN.with(|shown| shown.screen = screen);
-            return Ok(Some(view.clone()));
-        }
+    if let Some((view, true)) = &held
+        && ui::update(view, tree).is_ok()
+    {
+        SHOWN.with(|shown| shown.screen = screen);
+        return Ok(Some(view.clone()));
     }
     if let Some((view, _)) = held {
         let _ = ui::close(&view);
