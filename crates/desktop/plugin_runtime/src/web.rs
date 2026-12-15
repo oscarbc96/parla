@@ -491,7 +491,10 @@ mod tests {
         let a = [1u8; 16];
         let b = [2u8; 16];
         let mut s = StoreSession::default();
-        assert!(!s.remove_now(), "no web view yet: leave it to the next sweep");
+        assert!(
+            !s.remove_now(),
+            "no web view yet: leave it to the next sweep"
+        );
         assert_eq!(s.installed(vec![a]), None, "the sweep waits");
         assert_eq!(
             s.view_created(Some(b)),
