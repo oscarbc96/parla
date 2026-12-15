@@ -3406,7 +3406,7 @@ impl RootView {
         }
         for c in composers {
             c.update(cx, |c, cx| {
-                c.take_late_edit(&late.baseline, &late.text, cx);
+                c.take_remote_edit(&late.baseline, &late.text, cx);
             });
         }
     }

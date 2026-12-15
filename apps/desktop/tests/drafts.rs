@@ -1636,8 +1636,11 @@ mod sync {
             stored(&store, key("C1", None)).await.as_deref(),
             Some("new remote")
         );
-        // Applying remote drafts never pushes them back.
-        assert!(puts(&p).is_empty());
+        // What was taken is never pushed back; the newer local draft is sent.
+        assert_eq!(
+            puts(&p),
+            vec![(key("C2", None), Some("local wins".to_string()))]
+        );
     }
 
     #[gpui::test]
@@ -1645,12 +1648,46 @@ mod sync {
         let _dir = init(cx);
         let p = syncing();
         let store = seeded(&[(key("C1", None), "only here", 100)]).await;
-        let (view, cx) = start_with(cx, store, p.clone()).await;
+        let (view, cx) = start_with(cx, store.clone(), p.clone()).await;
+        assert_eq!(store.drafts_synced_at(&ws()).await.unwrap(), None);
         connect(&p, cx);
         let session = session_of(&view, cx).await;
         assert_eq!(
             draft(&session, cx, &key("C1", None)).as_deref(),
             Some("only here")
+        );
+        // The first sync has no time to compare with: it is uploaded.
+        assert_eq!(
+            puts(&p),
+            vec![(key("C1", None), Some("only here".to_string()))]
+        );
+        assert!(store.drafts_synced_at(&ws()).await.unwrap().is_some());
+    }
+
+    #[gpui::test]
+    async fn a_draft_the_provider_dropped_since_the_last_sync_goes_locally(
+        cx: &mut TestAppContext,
+    ) {
+        let _dir = init(cx);
+        let p = syncing();
+        let store = seeded(&[
+            (key("C1", None), "sent from the phone", 100),
+            (key("C2", None), "typed after the sync", 300),
+        ])
+        .await;
+        store.drafts_synced_at_put(&ws(), 200).await.unwrap();
+        let (view, cx) = start_with(cx, store.clone(), p.clone()).await;
+        connect(&p, cx);
+        let session = session_of(&view, cx).await;
+        assert_eq!(draft(&session, cx, &key("C1", None)), None);
+        assert_eq!(stored(&store, key("C1", None)).await, None);
+        assert_eq!(
+            draft(&session, cx, &key("C2", None)).as_deref(),
+            Some("typed after the sync")
+        );
+        assert_eq!(
+            puts(&p),
+            vec![(key("C2", None), Some("typed after the sync".to_string()))]
         );
     }
 
@@ -1698,7 +1735,7 @@ mod sync {
     }
 
     #[gpui::test]
-    async fn sending_from_the_composer_deletes_the_remote_draft(cx: &mut TestAppContext) {
+    async fn a_send_that_is_not_the_composers_keeps_the_draft(cx: &mut TestAppContext) {
         let _dir = init(cx);
         let p = syncing();
         let (view, cx) = start_with(cx, Arc::new(MemoryStore::default()), p.clone()).await;
@@ -1708,25 +1745,98 @@ mod sync {
             s.set_draft(key("C1", None), ComposedText::plain("m"), cx);
         });
         cx.run_until_parked();
+        let before = puts(&p);
+        // A notification reply, a due local schedule or a `/msg` goes through
+        // `send` and `reply`: the draft being typed elsewhere stays.
         session.update(cx, |s, cx| {
-            s.send(cid("C1"), "m".into(), cx);
+            s.send(cid("C1"), "other text".into(), cx);
             s.reply(
                 domain::MessageId {
                     conversation: cid("C2"),
                     ts: ts("1.000000"),
                 },
-                "r".into(),
+                "other".into(),
                 false,
                 cx,
             );
         });
         cx.run_until_parked();
-        let all = puts(&p);
-        assert!(all.contains(&(key("C1", None), None)), "{all:?}");
-        assert!(
-            all.contains(&(key("C2", Some("1.000000")), None)),
-            "{all:?}"
+        assert_eq!(puts(&p), before);
+        assert_eq!(draft(&session, cx, &key("C1", None)).as_deref(), Some("m"));
+        assert_eq!(
+            draft(&session, cx, &key("C2", Some("1.000000"))).as_deref(),
+            Some("r")
         );
+    }
+
+    #[gpui::test]
+    async fn clearing_the_draft_at_submit_deletes_the_remote_one(cx: &mut TestAppContext) {
+        let _dir = init(cx);
+        let p = syncing();
+        let (view, cx) = start_with(cx, Arc::new(MemoryStore::default()), p.clone()).await;
+        let session = session_of(&view, cx).await;
+        session.update(cx, |s, cx| {
+            s.set_draft(key("C1", None), ComposedText::plain("m"), cx)
+        });
+        cx.run_until_parked();
+        // What the composer's submit does: clear the draft, then send.
+        session.update(cx, |s, cx| {
+            s.set_draft(key("C1", None), "", cx);
+            s.send(cid("C1"), "m".into(), cx);
+        });
+        cx.run_until_parked();
+        assert!(puts(&p).contains(&(key("C1", None), None)));
+    }
+
+    #[gpui::test]
+    async fn two_saves_during_a_push_send_only_the_latest_after_it(cx: &mut TestAppContext) {
+        let _dir = init(cx);
+        let p = syncing();
+        let (view, cx) = start_with(cx, Arc::new(MemoryStore::default()), p.clone()).await;
+        let session = session_of(&view, cx).await;
+        p.hold(Op::PutDraft);
+        for body in ["a", "ab", "abc"] {
+            session.update(cx, |s, cx| {
+                s.set_draft(key("C1", None), ComposedText::plain(body), cx)
+            });
+            cx.run_until_parked();
+        }
+        // One push in flight; the others wait for it.
+        assert_eq!(puts(&p), vec![(key("C1", None), Some("a".to_string()))]);
+        p.release();
+        cx.run_until_parked();
+        assert_eq!(
+            puts(&p),
+            vec![
+                (key("C1", None), Some("a".to_string())),
+                (key("C1", None), Some("abc".to_string()))
+            ]
+        );
+    }
+
+    #[gpui::test]
+    async fn an_echo_of_a_push_in_flight_does_not_replace_the_draft(cx: &mut TestAppContext) {
+        let _dir = init(cx);
+        let p = syncing();
+        let (view, cx) = start_with(cx, Arc::new(MemoryStore::default()), p.clone()).await;
+        let session = session_of(&view, cx).await;
+        p.hold(Op::PutDraft);
+        session.update(cx, |s, cx| {
+            s.set_draft(key("C1", None), ComposedText::plain("rich *text*"), cx)
+        });
+        cx.run_until_parked();
+        // The provider's own frame, in a lossier form, newer than the edit.
+        p.push_event(ProviderEvent::DraftChanged {
+            key: key("C1", None),
+            text: Some(Arc::from("rich text")),
+            updated: 9_999_999_999,
+        });
+        cx.run_until_parked();
+        assert_eq!(
+            draft(&session, cx, &key("C1", None)).as_deref(),
+            Some("rich *text*")
+        );
+        p.release();
     }
 
     #[gpui::test]
@@ -1743,6 +1853,11 @@ mod sync {
         assert!(puts(&p).is_empty());
         connect(&p, cx);
         assert_eq!(puts(&p), vec![(key("C1", None), Some("hi".to_string()))]);
+        // The provider's drafts are read before anything is pushed, so an id
+        // it knows is not unknown to the push.
+        let calls = p.calls();
+        let at = |f: fn(&Call) -> bool| calls.iter().position(f).unwrap();
+        assert!(at(|c| matches!(c, Call::ListDrafts)) < at(|c| matches!(c, Call::PutDraft { .. })));
         // Delivered: the next connect sends nothing.
         connect(&p, cx);
         assert_eq!(puts(&p).len(), 1);

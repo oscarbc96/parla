@@ -1136,7 +1136,13 @@ impl PopoutView {
             session.update(cx, |s, _| s.claim_late_draft(key));
         }
         composer.update(cx, |c, cx| {
-            c.take_late_edit(&late.baseline, &late.text, cx);
+            // `claim` marks a late editor result; otherwise another device
+            // changed the draft, which must not drop a pending editor result.
+            if claim {
+                c.take_late_edit(&late.baseline, &late.text, cx);
+            } else {
+                c.take_remote_edit(&late.baseline, &late.text, cx);
+            }
         });
     }
 }

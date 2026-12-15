@@ -324,6 +324,15 @@ pub struct WorkspaceSession {
     /// sent again at the next connect. Memory only, at most as many as the
     /// session ever drafted or deleted, and capped (`drafts_sync`).
     pub(crate) drafts_unpushed: HashSet<DraftKey>,
+    /// Keys with a push in flight, with the latest body saved while it ran
+    /// (`(wire text or None for a delete, edited)`): one push per key at a
+    /// time, the newest body follows the first. Bounded by the pushes running.
+    pub(crate) drafts_pushing: HashMap<DraftKey, Option<(Option<String>, i64)>>,
+    /// The stored drafts have been read (or the store is unavailable): the
+    /// connect-time merge needs them.
+    pub(crate) drafts_loaded: bool,
+    /// A connect came before the stored drafts were read.
+    pub(crate) drafts_sync_wanted: bool,
     /// Drafts whose late editor result a shown composer took the decision of
     /// (set while the event is handled, cleared right after).
     late_claimed: HashSet<DraftKey>,
@@ -582,6 +591,7 @@ impl WorkspaceSession {
                     s.health = StoreHealth::after_open_error(&e);
                     s.note_sync(|p| p.store_ready = true, cx);
                     s.load_local_reminders(cx);
+                    s.drafts_are_loaded(cx);
                     cx.emit(SessionEvent::Store);
                     cx.notify();
                     s.start_bootstrap(cx);
@@ -686,6 +696,9 @@ impl WorkspaceSession {
             last_open: None,
             drafts_deleted: HashSet::new(),
             drafts_unpushed: HashSet::new(),
+            drafts_pushing: HashMap::new(),
+            drafts_loaded: false,
+            drafts_sync_wanted: false,
             late_claimed: HashSet::new(),
             late_at_quit: HashMap::new(),
             parked: HashMap::new(),
@@ -1009,6 +1022,7 @@ impl WorkspaceSession {
                     s.apply(Input::UserGroupsCached(groups), cx);
                 }
                 s.reopen_last(cx);
+                s.drafts_are_loaded(cx);
                 if bootstrap {
                     s.start_bootstrap(cx);
                 }
@@ -2627,13 +2641,6 @@ impl WorkspaceSession {
     }
 
     pub fn send(&mut self, c: ConversationId, text: String, cx: &mut Context<Self>) {
-        self.sent_clears_draft(
-            DraftKey {
-                conversation: c.clone(),
-                thread: None,
-            },
-            cx,
-        );
         let (now, now_ms) = now_pair(cx);
         let input = Input::Send {
             conversation: c,
@@ -2789,13 +2796,6 @@ impl WorkspaceSession {
         broadcast: bool,
         cx: &mut Context<Self>,
     ) {
-        self.sent_clears_draft(
-            DraftKey {
-                conversation: root.conversation.clone(),
-                thread: Some(root.ts.clone()),
-            },
-            cx,
-        );
         let (now, now_ms) = now_pair(cx);
         let input = Input::Reply {
             root,
@@ -2986,7 +2986,13 @@ impl WorkspaceSession {
             Input::Provider(ProviderEvent::Connected { reconnect }) => {
                 crate::log::info(&format!("realtime connected (reconnect: {reconnect})"));
                 self.sync_sections(cx);
-                self.sync_drafts(cx);
+                // The merge needs the stored drafts: a connect that beats the
+                // store load waits for it.
+                if self.drafts_loaded {
+                    self.sync_drafts(cx);
+                } else {
+                    self.drafts_sync_wanted = true;
+                }
             }
             Input::Provider(ProviderEvent::DraftChanged { key, text, updated }) => {
                 self.apply_remote_draft(key, text.as_deref(), *updated, cx);

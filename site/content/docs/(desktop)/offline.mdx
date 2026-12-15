@@ -56,8 +56,11 @@ quit, not on a timer. Clearing the composer deletes the draft.
 Drafts stay on this computer in the encrypted cache. With a service that keeps
 drafts, they also follow you to your other devices: Parla sends a draft when it
 is saved (not while you type) and reads the service's drafts each time it
-connects. The newer edit wins. A draft that exists only on this computer stays,
-and is sent the next time it changes or after a send that failed offline.
+connects. The newer edit wins. A draft that exists only on this computer is
+sent at connect when it was written after the last sync, or when an earlier send
+failed offline. One that the service no longer has, and that you have not
+edited since the last sync, was sent or deleted on another device, so Parla
+removes it here too.
 
 ## Offline banner
 

@@ -137,6 +137,18 @@ async fn mount(server: &MockServer, m: &str, fields: Vec<Field>, body: String, t
         .await;
 }
 
+/// The (empty) list a first write reads before it creates or deletes.
+async fn mount_empty_list(server: &MockServer) {
+    mount(
+        server,
+        "drafts.list",
+        vec![],
+        r#"{"ok":true,"drafts":[]}"#.into(),
+        1,
+    )
+    .await;
+}
+
 #[tokio::test]
 async fn slack_syncs_drafts() {
     let server = MockServer::start().await;
@@ -196,6 +208,7 @@ async fn drafts_that_are_scheduled_sent_or_multi_destination_are_left_out() {
 #[tokio::test]
 async fn a_first_save_creates_then_updates_then_deletes_with_the_remembered_id() {
     let server = MockServer::start().await;
+    mount_empty_list(&server).await;
     let k = key("C0000002", None);
     mount(
         &server,
@@ -246,6 +259,7 @@ async fn a_first_save_creates_then_updates_then_deletes_with_the_remembered_id()
 #[tokio::test]
 async fn a_thread_draft_names_its_parent_and_no_broadcast() {
     let server = MockServer::start().await;
+    mount_empty_list(&server).await;
     mount(
         &server,
         "drafts.create",
@@ -270,6 +284,7 @@ async fn a_thread_draft_names_its_parent_and_no_broadcast() {
 #[tokio::test]
 async fn text_with_a_date_token_is_sent_as_one_plain_block() {
     let server = MockServer::start().await;
+    mount_empty_list(&server).await;
     mount(
         &server,
         "drafts.create",
@@ -348,6 +363,7 @@ async fn deleting_a_draft_already_gone_is_success() {
 #[tokio::test]
 async fn a_failed_write_is_an_error() {
     let server = MockServer::start().await;
+    mount_empty_list(&server).await;
     mount(
         &server,
         "drafts.create",
@@ -457,4 +473,92 @@ async fn an_upsert_that_marks_the_draft_sent_removes_it() {
     assert!(next_draft(&mut ev).await.1.is_some());
     let (k, t, _) = next_draft(&mut ev).await;
     assert_eq!((k, t), (key("C0000002", None), None));
+}
+
+#[tokio::test]
+async fn a_delete_before_any_list_reads_the_server_first_and_deletes_its_draft() {
+    let server = MockServer::start().await;
+    mount(
+        &server,
+        "drafts.list",
+        vec![],
+        api_fixture("0011-drafts.list.json").to_string(),
+        1,
+    )
+    .await;
+    mount(
+        &server,
+        "drafts.delete",
+        vec![Field("draft_id", "Dr0000004")],
+        r#"{"ok":true}"#.into(),
+        1,
+    )
+    .await;
+    let (p, _ws, _gate) = provider(&server, vec![]).await;
+    p.put_draft(&key("C0000002", None), None, 5).await.unwrap();
+}
+
+#[tokio::test]
+async fn an_edit_before_any_list_updates_the_servers_draft_not_a_duplicate() {
+    let server = MockServer::start().await;
+    mount(
+        &server,
+        "drafts.list",
+        vec![],
+        api_fixture("0011-drafts.list.json").to_string(),
+        1,
+    )
+    .await;
+    mount(
+        &server,
+        "drafts.update",
+        vec![Field("draft_id", "Dr0000004")],
+        api_fixture("0002-drafts.update.json").to_string(),
+        1,
+    )
+    .await;
+    let (p, _ws, _gate) = provider(&server, vec![]).await;
+    p.put_draft(&key("C0000002", None), Some("edited"), 5)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn a_failed_first_list_fails_the_write_so_it_is_retried() {
+    let server = MockServer::start().await;
+    mount(
+        &server,
+        "drafts.list",
+        vec![],
+        r#"{"ok":false,"error":"internal_error"}"#.into(),
+        1,
+    )
+    .await;
+    let (p, _ws, _gate) = provider(&server, vec![]).await;
+    assert!(p.put_draft(&key("C0000002", None), None, 5).await.is_err());
+}
+
+#[tokio::test]
+async fn an_upsert_that_is_now_scheduled_or_multi_destination_removes_the_known_draft() {
+    for edit in ["scheduled", "multi"] {
+        let server = MockServer::start().await;
+        let mut changed: serde_json::Value =
+            serde_json::from_str(&frame("ws-0002-draft_update.json")).unwrap();
+        if edit == "scheduled" {
+            changed["draft"]["date_scheduled"] = 1797400000.into();
+        } else {
+            let dest = changed["draft"]["destinations"][0].clone();
+            changed["draft"]["destinations"] = serde_json::json!([dest.clone(), dest]);
+        }
+        let (p, _ws, gate) = provider(
+            &server,
+            vec![frame("ws-0001-draft_create.json"), changed.to_string()],
+        )
+        .await;
+        let mut ev = p.events();
+        gate.notify_one();
+        assert!(next_draft(&mut ev).await.1.is_some());
+        let (k, t, _) = next_draft(&mut ev).await;
+        assert_eq!((k, t), (key("C0000002", None), None), "{edit}");
+    }
 }

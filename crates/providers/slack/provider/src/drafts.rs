@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use domain::{ConversationId, DraftKey, MessageTs, ProviderError, ProviderEvent, RemoteDraft};
 use futures::future::BoxFuture;
-use serde_json::{Value, json};
+use serde_json::json;
 use slack_api::{ApiError, DraftRaw};
 use slack_realtime::event::SlackEvent;
 
@@ -32,6 +32,9 @@ pub(crate) struct DraftMap {
     by_id: HashMap<String, DraftKey>,
     /// Insertion order, for eviction.
     order: VecDeque<DraftKey>,
+    /// Whether a list filled the map this session: before that, a key the
+    /// map lacks may still have a draft on the server.
+    pub(crate) listed: bool,
 }
 
 impl DraftMap {
@@ -43,6 +46,7 @@ impl DraftMap {
         self.by_id.get(id).cloned()
     }
 
+    #[cfg(test)]
     pub(crate) fn len(&self) -> usize {
         self.by_key.len()
     }
@@ -74,10 +78,10 @@ impl DraftMap {
         }
         self.by_id.insert(id.to_string(), key);
         while self.order.len() > MAP_CAP {
-            if let Some(old) = self.order.pop_front() {
-                if let Some(k) = self.by_key.remove(&old) {
-                    self.by_id.remove(&k.id);
-                }
+            if let Some(old) = self.order.pop_front()
+                && let Some(k) = self.by_key.remove(&old)
+            {
+                self.by_id.remove(&k.id);
             }
         }
     }
@@ -190,15 +194,15 @@ impl Shared {
                             updated: r.updated,
                         })
                     }
-                    // Sent or deleted: the frame says so in the object.
-                    None if draft.is_sent || draft.is_deleted => {
-                        map.remove_id(&draft.id)
-                            .map(|key| ProviderEvent::DraftChanged {
-                                key,
-                                text: None,
-                                updated: secs_of(&draft.last_updated_ts),
-                            })
-                    }
+                    // Sent, deleted, scheduled or now several destinations:
+                    // no longer a draft Parla syncs, so a known one goes.
+                    None if !is_live(draft) || key_of(draft).is_none() => map
+                        .remove_id(&draft.id)
+                        .map(|key| ProviderEvent::DraftChanged {
+                            key,
+                            text: None,
+                            updated: secs_of(&draft.last_updated_ts),
+                        }),
                     None => None,
                 }
             }
@@ -224,6 +228,7 @@ impl SlackProvider {
             let list = self.sh.client.list_drafts().await.or_fail(&self.sh)?;
             let mut out = Vec::with_capacity(list.len());
             let mut map = self.sh.drafts.lock().unwrap();
+            map.listed = true;
             for d in &list {
                 if let Some(r) = remote_of(d) {
                     map.insert(r.key.clone(), &d.id, d.file_ids.clone());
@@ -243,7 +248,14 @@ impl SlackProvider {
         let key = key.clone();
         let text = text.map(str::to_string);
         Box::pin(async move {
-            let known = self.sh.drafts.lock().unwrap().get(&key);
+            let mut known = self.sh.drafts.lock().unwrap().get(&key);
+            // Before a list this session an unknown key may have a draft on
+            // the server: read first, so a delete is not a no-op and an edit
+            // is not a duplicate. A failed list fails the push (retried).
+            if known.is_none() && !self.sh.drafts.lock().unwrap().listed {
+                self.do_drafts().await?;
+                known = self.sh.drafts.lock().unwrap().get(&key);
+            }
             let edited_ms = edited.saturating_mul(1000);
             match (text, known) {
                 (Some(t), None) => self.create_draft(&key, &t).await,
@@ -315,6 +327,7 @@ impl SlackProvider {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::Value;
 
     fn k(c: &str) -> DraftKey {
         DraftKey {

@@ -216,6 +216,8 @@ pub enum Op {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Call {
     ReconnectNow,
+    /// `ChatProvider::drafts` (the provider's drafts were listed).
+    ListDrafts,
     /// `ChatProvider::put_draft`.
     PutDraft {
         key: crate::DraftKey,
@@ -2106,6 +2108,7 @@ impl ChatProvider for FakeProvider {
 
     fn drafts(&self) -> BoxFuture<'_, Result<Vec<crate::RemoteDraft>, ProviderError>> {
         self.m3(self.caps.drafts_sync, Op::Drafts, |g| {
+            g.calls.push(Call::ListDrafts);
             g.remote_drafts.clone()
         })
     }
@@ -2118,6 +2121,15 @@ impl ChatProvider for FakeProvider {
     ) -> BoxFuture<'_, Result<(), ProviderError>> {
         let (key, text) = (key.clone(), text.map(str::to_string));
         self.m3(self.caps.drafts_sync, Op::PutDraft, move |g| {
+            // The provider keeps what it was sent, as a real one does.
+            g.remote_drafts.retain(|d| d.key != key);
+            if let Some(t) = &text {
+                g.remote_drafts.push(crate::RemoteDraft {
+                    key: key.clone(),
+                    text: Arc::from(t.as_str()),
+                    updated: edited,
+                });
+            }
             g.calls.push(Call::PutDraft { key, text, edited });
         })
     }
