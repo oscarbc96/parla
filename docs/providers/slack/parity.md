@@ -102,7 +102,7 @@ means `crates/core/domain/src`. Tickets live in the owner's local tracker
 | Code snippet previews and viewer | supported | `components/snippet.rs`, `desktop/code_viewer.rs` | |
 | Create a snippet | partial: offered only for long pastes; no explicit New snippet entry | `components/composer.rs` | |
 | Voice clips | partial: macOS only | `desktop/clip_recorder.rs` | |
-| Video clips | missing: clip upload calls not captured yet (PAR-001 `clip-views`) | `web-client/files.md` | PAR-101 |
+| Video clips | missing: recorder (upload flow captured 2026-12-15, voice clips use it) | `web-client/files.md` | PAR-101 |
 | Clip playback, captions, transcript | supported | `components/vtt.rs` | |
 | Download | supported (allowed hosts, quarantine mark) | `desktop/files.rs` | |
 | Files browser | partial: a per-conversation Files tab from stored messages; no workspace-wide Files page (`files.list`) | `components/files_tab.rs` | PAR-099 |

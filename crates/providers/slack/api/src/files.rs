@@ -403,7 +403,11 @@ impl WebClient {
             }
             done.push(entry);
         }
-        let files_json = serde_json::Value::Array(done.clone()).to_string();
+        let file_ids: Vec<String> = done
+            .iter()
+            .filter_map(|e| e["id"].as_str().map(str::to_string))
+            .collect();
+        let files_json = serde_json::Value::Array(done).to_string();
         let _: serde_json::Value = self
             .call_write(
                 method::FILES_COMPLETE_UPLOAD,
@@ -411,10 +415,6 @@ impl WebClient {
                 Priority::User,
             )
             .await?;
-        let file_ids: Vec<String> = done
-            .iter()
-            .filter_map(|e| e["id"].as_str().map(str::to_string))
-            .collect();
         let joined = file_ids.join(",");
         let mut params = vec![
             ("files", joined.as_str()),

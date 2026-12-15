@@ -114,7 +114,7 @@ async fn mount_flow(api: &MockServer, files: &MockServer, in_thread: bool) {
                 && has(r, "broadcast", "false")
                 && has(r, "client_msg_id", "cm-1")
                 && has(r, "unfurl", "[]")
-                && has(r, "blocks", "[]")
+                && has(r, "blocks", CAPTION)
                 && if in_thread {
                     has(r, "thread_ts", "1794500000.000100")
                 } else {
@@ -127,13 +127,16 @@ async fn mount_flow(api: &MockServer, files: &MockServer, in_thread: bool) {
         .await;
 }
 
+/// The caption as the web client sends it: one `rich_text` section.
+const CAPTION: &str = r#"[{"type":"rich_text","elements":[{"type":"rich_text_section","elements":[{"type":"text","text":"clip notes"}]}]}]"#;
+
 #[tokio::test]
 async fn clip_upload_runs_the_four_calls_and_returns_the_share_ts() {
     let (api, files) = (MockServer::start().await, MockServer::start().await);
     mount_flow(&api, &files, false).await;
     let bytes: Arc<[u8]> = Arc::from(&b"hello"[..]);
     let out = client_for(&api, &[&files])
-        .upload_clips("C0000001", None, &[clip(&bytes)], Some("[]"), "cm-1")
+        .upload_clips("C0000001", None, &[clip(&bytes)], Some(CAPTION), "cm-1")
         .await
         .unwrap();
     assert_eq!(out.ts, "1794500969.628009");
@@ -165,7 +168,7 @@ async fn clip_in_a_thread_sends_thread_ts() {
             "C0000001",
             Some("1794500000.000100"),
             &[clip(&bytes)],
-            Some("[]"),
+            Some(CAPTION),
             "cm-1",
         )
         .await
