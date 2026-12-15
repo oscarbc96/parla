@@ -57,6 +57,7 @@ fn the_fake_answers_scripted_drafts_and_records_writes() {
     assert_eq!(
         f.calls(),
         vec![
+            Call::ListDrafts,
             Call::PutDraft {
                 key: key("c2", Some("1.0")),
                 text: Some("x".into()),

@@ -46,8 +46,23 @@ struct Field(&'static str, &'static str);
 
 impl Match for Field {
     fn matches(&self, r: &Request) -> bool {
-        String::from_utf8_lossy(&r.body)
-            .contains(&format!("name=\"{}\"\r\n\r\n{}\r\n", self.0, self.1))
+        // JSON values compare as JSON: key order depends on serde_json features.
+        let body = String::from_utf8_lossy(&r.body);
+        let head = format!("name=\"{}\"\r\n\r\n", self.0);
+        let Some(start) = body.find(&head).map(|i| i + head.len()) else {
+            return false;
+        };
+        let Some(len) = body[start..].find("\r\n") else {
+            return false;
+        };
+        let got = &body[start..start + len];
+        match (
+            serde_json::from_str::<serde_json::Value>(got),
+            serde_json::from_str::<serde_json::Value>(self.1),
+        ) {
+            (Ok(a), Ok(b)) => a == b,
+            _ => got == self.1,
+        }
     }
 }
 
@@ -169,7 +184,8 @@ async fn the_list_gives_each_draft_as_wire_text_with_its_key() {
     .await;
     let (p, _ws, _gate) = provider(&server, vec![]).await;
     let mut got = p.drafts().await.unwrap();
-    got.sort_by_key(|d| d.updated);
+    // Both were saved in the same second: order by the thread, not the time.
+    got.sort_by_key(|d| d.key.thread.is_some());
     assert_eq!(got.len(), 2);
     assert_eq!(got[0].key, key("C0000002", None));
     assert_eq!(&*got[0].text, "lorem ipsum");
