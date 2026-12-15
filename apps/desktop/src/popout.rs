@@ -198,6 +198,18 @@ pub enum PopoutKind {
     },
 }
 
+impl crate::forward::ForwardHost for PopoutView {
+    fn forward_slot(&mut self) -> &mut Option<crate::forward::ForwardPane> {
+        &mut self.forward
+    }
+    fn forward_return_focus(&self, cx: &App) -> Option<gpui::FocusHandle> {
+        match &self.kind {
+            PopoutKind::Conversation { composer, .. } => Some(composer.read(cx).focus_handle(cx)),
+            PopoutKind::Thread { .. } => None,
+        }
+    }
+}
+
 impl crate::delete_confirm::DeleteConfirmHost for PopoutView {
     fn delete_confirm_slot(&mut self) -> &mut Option<crate::delete_confirm::DeleteConfirm> {
         &mut self.delete_confirm
@@ -210,6 +222,7 @@ pub struct PopoutView {
     session: Entity<WorkspaceSession>,
     kind: PopoutKind,
     delete_confirm: Option<crate::delete_confirm::DeleteConfirm>,
+    forward: Option<crate::forward::ForwardPane>,
     _session_obs: Subscription,
     /// Takes an editor result that outlived the composer of this draft, even
     /// while the main window shows another workspace.
@@ -255,6 +268,11 @@ impl PopoutView {
 
     #[doc(hidden)]
     /// The open delete confirmation, if any.
+    /// The open forward dialog, if any.
+    pub fn forward_dialog(&self) -> Option<&Entity<components::ForwardDialog>> {
+        self.forward.as_ref().map(|p| p.dialog())
+    }
+
     pub fn delete_confirm(&self) -> Option<&crate::delete_confirm::DeleteConfirm> {
         self.delete_confirm.as_ref()
     }
@@ -845,6 +863,11 @@ impl Render for PopoutView {
                     .as_ref()
                     .map(|p| crate::delete_confirm::render_scrim(p, cx)),
             )
+            .children(
+                self.forward
+                    .as_ref()
+                    .map(|p| crate::forward::render_scrim(p, cx)),
+            )
             .on_action(cx.listener(|this, _: &PopOutConversation, _, cx| {
                 if let PopoutKind::Conversation { conversation, .. } = &this.kind {
                     let target =
@@ -1271,6 +1294,7 @@ fn build_view(
             session,
             kind,
             delete_confirm: None,
+            forward: None,
             _session_obs: session_obs,
             _late_sub: late_sub,
             last_title: Default::default(),

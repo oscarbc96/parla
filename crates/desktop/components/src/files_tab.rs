@@ -69,6 +69,10 @@ pub trait FilesSource: 'static {
     fn open_canvas(&mut self, file: &FileRef, cx: &mut App) {
         self.download_file(file, cx);
     }
+    /// Whether the service can forward a message: the rows then offer Forward.
+    fn files_can_forward(&self) -> bool {
+        false
+    }
     /// The `messages.inline_images` setting: `always` shows every image's
     /// thumbnail, `on_click` only those already cached, `never` none.
     fn files_inline_images(&self, _cx: &App) -> InlineImages {
@@ -155,6 +159,19 @@ pub fn open_for(
     }
     Some(FileOpen::View(Gallery::new(items, at)))
 }
+
+/// What the tab asks of its host.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FilesTabEvent {
+    /// The row's Forward: the host opens the forward dialog for this message.
+    ForwardRequested {
+        id: domain::MessageId,
+        /// The file's name, for a message the host has not loaded.
+        file: SharedString,
+    },
+}
+
+impl<S: FilesSource> gpui::EventEmitter<FilesTabEvent> for FilesTab<S> {}
 
 pub struct FilesTab<S: FilesSource> {
     session: Entity<S>,
@@ -483,6 +500,8 @@ impl<S: FilesSource> FilesTab<S> {
         let tokens = themes::parla_tokens(&theme);
         let ring_at = self.focus.is_focused(window).then_some(self.cursor);
         let inline = self.session.read(cx).files_inline_images(cx);
+        let can_forward = self.session.read(cx).files_can_forward();
+        let me = cx.entity();
         let tile = LAYOUT_MSG_AVATAR;
         let mut out = Vec::with_capacity(range.len());
         for i in range {
@@ -597,6 +616,32 @@ impl<S: FilesSource> FilesTab<S> {
                                     .child(meta),
                             ),
                     )
+                    .children(
+                        forward_target(&self.hits[i], can_forward && !gone).map(|id| {
+                            let me = me.clone();
+                            let label = display_name(f);
+                            let file_name = SharedString::from(label.clone());
+                            let name = t!(cx, "forward-file-action", name = label);
+                            crate::controls::icon_button_sized(
+                                SharedString::from(format!("files-forward-{i}")),
+                                IconName::Forward,
+                                name.into_owned(),
+                                crate::controls::IconButtonSize::Large,
+                                &colors,
+                                move |_, cx| {
+                                    me.update(cx, |_, cx| {
+                                        cx.emit(FilesTabEvent::ForwardRequested {
+                                            id: id.clone(),
+                                            file: file_name.clone(),
+                                        })
+                                    })
+                                },
+                            )
+                            .debug_selector(move || format!("files-forward-{i}"))
+                            // The row's own click opens the file.
+                            .on_click(|_, _, cx| cx.stop_propagation())
+                        }),
+                    )
                     .into_any_element(),
             );
         }
@@ -675,6 +720,17 @@ impl<S: FilesSource> gpui::Focusable for FilesTab<S> {
     fn focus_handle(&self, _: &App) -> FocusHandle {
         self.focus.clone()
     }
+}
+
+/// The message a row's Forward sends: where the file was shared, when known.
+fn forward_target(hit: &FileHit, on: bool) -> Option<domain::MessageId> {
+    if !on {
+        return None;
+    }
+    Some(domain::MessageId {
+        conversation: hit.conversation.clone()?,
+        ts: hit.ts.clone()?,
+    })
 }
 
 impl<S: FilesSource> Render for FilesTab<S> {

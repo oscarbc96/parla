@@ -446,3 +446,50 @@ fn rich_text_underline_style_is_read() {
     assert!(matches!(&i[0], Inline::Text{style,..} if style.underline && !style.bold));
     assert!(matches!(&i[1], Inline::Link{style,..} if style.underline && style.bold));
 }
+
+/// The attachment of the 2026-12-15 forward captures (`conversations.history`).
+fn forwarded_attachments(name: &str) -> Box<RawValue> {
+    let p = format!(
+        "{}/../api/tests/fixtures/forward/{name}",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(p).unwrap()).unwrap();
+    raw(&v["response"]["body"]["json"]["messages"][0]["attachments"].to_string())
+}
+
+#[test]
+fn forwarded_message_card_shows_the_original_rich_text() {
+    let b = parse_attachments(&forwarded_attachments("history_shared_text.json"));
+    let Block::Card(c) = &b[0] else {
+        panic!("{:?}", b)
+    };
+    assert!(
+        matches!(c.author.as_deref(), Some([Inline::Link{label,..}]) if label.as_deref()==Some("lorem ipsum"))
+    );
+    assert!(c.footer.is_some());
+    assert_eq!(c.body, vec![Block::Paragraph(vec![txt("lorem ipsum")])]);
+}
+
+#[test]
+fn forwarded_card_prefers_blocks_over_text() {
+    let atts = raw(
+        r#"[{"is_share":true,"author_name":"a","text":"flat","blocks":[{"type":"rich_text","elements":[{"type":"rich_text_section","elements":[{"type":"text","text":"rich","style":{"bold":true}}]}]}]}]"#,
+    );
+    let b = parse_attachments(&atts);
+    let Block::Card(c) = &b[0] else {
+        panic!("{:?}", b)
+    };
+    assert!(
+        matches!(&c.body[0], Block::Paragraph(i) if matches!(&i[0], Inline::Text{text,style} if &**text=="rich" && style.bold))
+    );
+}
+
+#[test]
+fn a_forwarded_card_without_blocks_falls_back_to_text() {
+    let atts = raw(r#"[{"is_share":true,"author_name":"a","text":"flat"}]"#);
+    let b = parse_attachments(&atts);
+    let Block::Card(c) = &b[0] else {
+        panic!("{:?}", b)
+    };
+    assert_eq!(c.body, vec![Block::Paragraph(vec![txt("flat")])]);
+}

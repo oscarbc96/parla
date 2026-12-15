@@ -510,6 +510,18 @@ pub trait ChatProvider: Send + Sync + 'static {
     fn delete_file(&self, _file: &FileId) -> BoxFuture<'_, Result<(), ProviderError>> {
         unsupported()
     }
+    /// Forwards message `m` to conversation `to` with an optional `note`
+    /// (already trimmed, maybe empty). `note` is wire markup, encoded by the
+    /// caller like the text of `send_me`. No row is answered: it arrives as a
+    /// live event (`Capabilities::forward`).
+    fn forward(
+        &self,
+        _m: &MessageId,
+        _to: &ConversationId,
+        _note: &str,
+    ) -> BoxFuture<'_, Result<(), ProviderError>> {
+        unsupported()
+    }
     // ---- Channel admin (`Capabilities::channel_admin`).
 
     /// Creates a channel named `name` (already normalized); `private` makes it

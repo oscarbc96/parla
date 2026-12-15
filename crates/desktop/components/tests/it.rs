@@ -42,6 +42,7 @@ mod external_editor;
 mod files;
 mod files_tab;
 mod format_toolbar;
+mod forward_dialog;
 mod fuzzy_score;
 mod gif_folder;
 mod gif_picker;

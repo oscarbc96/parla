@@ -86,6 +86,41 @@ impl WebClient {
         .await
     }
 
+    /// Forwards message `ts` of `channel` to `share_channel` as the web client
+    /// does (`chat.shareMessage`, 2026-12-15 capture): the note travels as
+    /// `blocks` only (`text` stays empty), and with no note neither is
+    /// `blocks` sent. The shared message arrives on the socket. Never retried
+    /// blindly, a repeat would post twice.
+    pub async fn share_message(
+        &self,
+        channel: &str,
+        ts: &str,
+        share_channel: &str,
+        note_blocks: Option<&str>,
+        client_msg_id: &str,
+    ) -> Result<(), ApiError> {
+        let mut params = vec![
+            ("channel", channel),
+            ("timestamp", ts),
+            ("share_channel", share_channel),
+            ("client_msg_id", client_msg_id),
+            ("text", ""),
+            ("pending_slug_urls", "[]"),
+            ("skip_dlp_user_warning", "false"),
+            ("_x_reason", "sendShareMessage"),
+        ];
+        if let Some(b) = note_blocks {
+            params.push(("blocks", b));
+        }
+        self.call_ok(
+            method::CHAT_SHARE_MESSAGE,
+            &params,
+            Priority::User,
+            Retry::Write,
+        )
+        .await
+    }
+
     /// `blocks` is the JSON array of Slack blocks the text is also sent as, if any.
     pub async fn update_message(
         &self,

@@ -11,6 +11,7 @@ mod collections;
 mod drafts;
 mod files;
 mod files_delete;
+mod forward;
 mod huddles;
 mod later;
 mod limit;

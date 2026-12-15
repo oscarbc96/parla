@@ -85,6 +85,9 @@ pub struct Capabilities {
     /// A file the user uploaded can be deleted (`ChatProvider::delete_file`);
     /// the message actions offer "Delete file" on their own messages.
     pub delete_files: bool,
+    /// Forwards a message, with an optional note, to another conversation
+    /// (`ChatProvider::forward`).
+    pub forward: bool,
     /// A conversation can be fetched by id (`ChatProvider::conversation`), for
     /// a live change to one the app does not hold yet.
     pub conversation_lookup: bool,

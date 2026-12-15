@@ -45,6 +45,8 @@ impl Shell {
             TimelineEvent::DeleteCancelled => self.close_delete(false, window, cx),
             TimelineEvent::OpenThread(root) => self.open_thread(root.clone(), window, cx),
             TimelineEvent::OpenInNewWindow(_) => {}
+            // The browser app has no forward dialog yet; its sessions do not offer the action.
+            TimelineEvent::ForwardRequested { .. } => {}
         }
     }
 

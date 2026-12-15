@@ -400,6 +400,13 @@ pub enum Input {
         conversation: ConversationId,
         text: Arc<str>,
     },
+    /// Forward a message to a conversation (maybe the same one) with an
+    /// optional note, when the provider has `Capabilities::forward`.
+    Forward {
+        message: MessageId,
+        to: ConversationId,
+        note: Arc<str>,
+    },
     /// Show a conversation's pins, loading them once.
     OpenPins(ConversationId),
     /// Show a conversation's bookmarks, loading them once.
@@ -1201,6 +1208,12 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
         Input::SendMe { conversation, text } => {
             if state.caps.me_messages {
                 fx.push(Effect::Call(ProviderCall::SendMe { conversation, text }));
+            }
+        }
+        Input::Forward { message, to, note } => {
+            if state.caps.forward {
+                let note = Arc::from(note.trim());
+                fx.push(Effect::Call(ProviderCall::Forward { message, to, note }));
             }
         }
         Input::OpenProfile(u) => profiles::open(state, u, &mut fx),

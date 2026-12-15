@@ -2770,6 +2770,37 @@ impl WorkspaceSession {
         );
     }
 
+    /// Whether the service can forward a message to another conversation.
+    pub fn can_forward(&self) -> bool {
+        self.state.caps.forward
+    }
+
+    /// Forwards `id` to `to` with an optional note. The note is typed text:
+    /// it is trimmed and encoded as wire markup like any sent message, so
+    /// `<!channel>` or `<url|x>` stay literal.
+    pub fn forward(
+        &mut self,
+        id: MessageId,
+        to: ConversationId,
+        note: String,
+        cx: &mut Context<Self>,
+    ) {
+        let note = note.trim();
+        let note = if note.is_empty() {
+            String::new()
+        } else {
+            self.encoder.encode(&domain::ComposedText::plain(note))
+        };
+        self.apply(
+            Input::Forward {
+                message: id,
+                to,
+                note: Arc::from(note),
+            },
+            cx,
+        );
+    }
+
     pub fn delete(&mut self, id: MessageId, cx: &mut Context<Self>) {
         self.apply(Input::Delete(id), cx);
     }

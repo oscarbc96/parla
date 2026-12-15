@@ -116,6 +116,14 @@ pub enum ProviderCall {
         conversation: ConversationId,
         text: Arc<str>,
     },
+    /// Forward a message to another conversation with an optional note, when
+    /// the provider has `Capabilities::forward`. No answer row: it arrives as
+    /// a live event.
+    Forward {
+        message: crate::ids::MessageId,
+        to: ConversationId,
+        note: Arc<str>,
+    },
     /// Channel admin; `Create` and `Join` answer `CallOutput::Conversation`.
     Admin(crate::channel_admin::AdminCall),
 }
