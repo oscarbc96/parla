@@ -29,6 +29,7 @@ switcher-file-video = Video
 switcher-file-audio = Audio
 switcher-file-pdf = PDF
 switcher-file-snippet = Snippet
+switcher-file-list = List
 switcher-file-other = File
 
 ## Command palette

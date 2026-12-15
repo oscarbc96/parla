@@ -466,6 +466,11 @@ pub trait ChatProvider: Send + Sync + 'static {
     ) -> BoxFuture<'_, Result<Vec<crate::user_groups::UserGroup>, ProviderError>> {
         unsupported()
     }
+    /// Reads the list document `file`: its columns and at most `MAX_LIST_ROWS` rows.
+    /// Needs `Capabilities::lists`.
+    fn list(&self, _file: &FileId) -> BoxFuture<'_, Result<crate::list_doc::ListDoc, ProviderError>> {
+        unsupported()
+    }
     /// The members of user group `id` (`Capabilities::user_groups`).
     fn user_group_members(&self, _id: &str) -> BoxFuture<'_, Result<Vec<UserId>, ProviderError>> {
         unsupported()

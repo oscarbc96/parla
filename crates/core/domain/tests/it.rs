@@ -12,6 +12,7 @@ mod collections;
 mod draft_spans;
 mod fake_provider;
 mod jump;
+mod list_doc;
 mod lean;
 mod live_calls;
 mod mark_read_queue;

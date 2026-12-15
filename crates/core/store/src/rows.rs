@@ -77,6 +77,7 @@ enum FileKindRow {
     Audio,
     Pdf,
     Snippet,
+    List,
     #[default]
     Other,
 }
@@ -241,6 +242,7 @@ pub fn encode_files(
                 FileKind::Audio => FileKindRow::Audio,
                 FileKind::Pdf => FileKindRow::Pdf,
                 FileKind::Snippet => FileKindRow::Snippet,
+                FileKind::List => FileKindRow::List,
                 FileKind::Other => FileKindRow::Other,
             },
             thumbs: f.thumbs.iter().map(rendition_to).collect(),
@@ -282,6 +284,7 @@ pub fn decode_files(
                 FileKindRow::Audio => FileKind::Audio,
                 FileKindRow::Pdf => FileKind::Pdf,
                 FileKindRow::Snippet => FileKind::Snippet,
+                FileKindRow::List => FileKind::List,
                 FileKindRow::Other => FileKind::Other,
             },
             thumbs: f.thumbs.into_iter().map(rendition_from).collect(),

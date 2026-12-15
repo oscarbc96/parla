@@ -11,6 +11,8 @@ pub enum FileKind {
     Audio,
     Pdf,
     Snippet,
+    /// A list document; `ChatProvider::list` reads it.
+    List,
     Other,
 }
 

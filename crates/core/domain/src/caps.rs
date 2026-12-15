@@ -29,6 +29,7 @@ pub struct Capabilities {
     pub call_guests: bool,
     pub custom_emoji: bool,
     pub canvases: bool,
+    /// Lists can be read (`ChatProvider::list`).
     pub lists: bool,
     pub workflows: bool,
     pub user_groups: bool,

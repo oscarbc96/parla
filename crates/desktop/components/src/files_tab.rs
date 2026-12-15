@@ -86,7 +86,7 @@ pub fn kind_icon(kind: FileKind) -> IconName {
         FileKind::Video => IconName::Video,
         FileKind::Audio => IconName::Volume,
         FileKind::Snippet => IconName::Code,
-        FileKind::Pdf | FileKind::Other => IconName::File,
+        FileKind::Pdf | FileKind::List | FileKind::Other => IconName::File,
     }
 }
 

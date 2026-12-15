@@ -20,6 +20,7 @@ mod flight;
 mod ids;
 mod jump;
 mod lean;
+mod list_doc;
 mod live_call;
 mod live_calls_logic;
 mod mark_read_queue;
@@ -94,6 +95,7 @@ pub use files::{
     FileKind, FileRef, Rendition, Upload, UploadSource, VideoInfo, tombstone as tombstone_file,
 };
 pub use ids::{ClientMsgId, ConversationId, FileId, MessageId, MessageTs, RemoteUrl, UserId};
+pub use list_doc::{ListCell, ColumnKind, ListColumn, ListDoc, ListRow, MAX_LIST_ROWS, SortDir};
 pub use live_call::{LiveCall, LiveCallId, LiveCallWebinar};
 pub use live_calls_logic::{RING_TIMEOUT, Ring, RingEnd};
 pub use mark_read_queue::MarkReadQueue;
