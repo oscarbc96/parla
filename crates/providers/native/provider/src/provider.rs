@@ -874,6 +874,7 @@ impl ChatProvider for NativeProvider {
                         conversation: Some(ConversationId(h.conversation.as_str().into())),
                         author: h.author.as_deref().map(map::uid),
                         ts: Some(map::ts_from_micros(h.ts)),
+                        created: None,
                     })
                     .collect(),
                 next: page.next_cursor.map(|c| c.as_str().into()),

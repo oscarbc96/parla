@@ -273,6 +273,7 @@ fn hit(f: FileRef) -> FileHit {
         conversation: Some(cid("C1")),
         author: Some(uid("u2")),
         ts: Some(domain::MessageTs(Arc::from("1000.000001"))),
+        created: None,
     }
 }
 

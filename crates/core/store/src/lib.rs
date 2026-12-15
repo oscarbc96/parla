@@ -72,6 +72,7 @@ pub fn files_page(messages: Vec<Message>, limit: usize) -> domain::Page<domain::
                     conversation: Some(m.id.conversation.clone()),
                     author: m.author.clone(),
                     ts: Some(m.id.ts.clone()),
+                    created: None,
                 }),
         );
     }

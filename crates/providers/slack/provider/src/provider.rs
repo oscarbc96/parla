@@ -602,6 +602,8 @@ impl SlackProvider {
             read_state: true,
             search_messages: true,
             search_files: true,
+            // Recorded live on 2026-12-15 (search.md "Files page").
+            list_files: true,
             // Message search always sends `sort=timestamp`, `sort_dir=desc`
             // (search.md); no other order is documented.
             search_sorts: &[domain::SearchSort::Newest],
@@ -2605,6 +2607,16 @@ impl ChatProvider for SlackProvider {
     ) -> BoxFuture<'_, Result<domain::Page<domain::FileHit>, ProviderError>> {
         let q = q.clone();
         Box::pin(async move { self.do_search_files(&q, cursor, limit).await })
+    }
+
+    fn list_files(
+        &self,
+        q: &domain::FileListQuery,
+        cursor: Option<Arc<str>>,
+        limit: u32,
+    ) -> BoxFuture<'_, Result<domain::Page<domain::FileHit>, ProviderError>> {
+        let q = q.clone();
+        Box::pin(async move { self.do_list_files(&q, cursor, limit).await })
     }
 
     fn search_people(

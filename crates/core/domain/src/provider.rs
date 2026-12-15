@@ -26,7 +26,7 @@ use crate::reminder::{Reminder, ReminderId};
 use crate::rich::EmojiRef;
 use crate::saved::{Bookmark, BookmarkId, InboxThread, Pin, SavedChange, SavedFilter, SavedItem};
 use crate::schedule::ScheduledMessage;
-use crate::search::{AroundPage, FileHit, MessageHit, Page, SearchQuery};
+use crate::search::{AroundPage, FileHit, FileListQuery, MessageHit, Page, SearchQuery};
 use crate::sync_types::ConversationCounts;
 
 /// A provider permalink resolved to a neutral conversation target.
@@ -157,6 +157,17 @@ pub trait ChatProvider: Send + Sync + 'static {
     fn search_files(
         &self,
         _q: &SearchQuery,
+        _cursor: Option<Arc<str>>,
+        _limit: u32,
+    ) -> BoxFuture<'_, Result<Page<FileHit>, ProviderError>> {
+        unsupported()
+    }
+    /// Every file shared in the workspace the user can see, newest first,
+    /// filtered by type and uploader (the Files page). Needs
+    /// `Capabilities::list_files`.
+    fn list_files(
+        &self,
+        _q: &FileListQuery,
         _cursor: Option<Arc<str>>,
         _limit: u32,
     ) -> BoxFuture<'_, Result<Page<FileHit>, ProviderError>> {

@@ -104,6 +104,7 @@ fn hit(f: FileRef, author: &str, t: &str) -> FileHit {
         conversation: Some(cid("C1")),
         author: Some(uid(author)),
         ts: Some(ts(t)),
+        created: None,
     }
 }
 

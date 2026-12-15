@@ -1173,6 +1173,7 @@ impl components::FilesSource for ScenarioSession {
                             conversation: Some(c.clone()),
                             author: m.author.clone(),
                             ts: Some(m.id.ts.clone()),
+                            created: None,
                         })
                     })
                     .take(limit)

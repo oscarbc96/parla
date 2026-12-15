@@ -116,6 +116,9 @@ pub struct Capabilities {
     pub search_messages: bool,
     /// Files can be searched (`ChatProvider::search_files`).
     pub search_files: bool,
+    /// Every file in the workspace can be listed, newest first, by type and
+    /// person (`ChatProvider::list_files`).
+    pub list_files: bool,
     /// The orders of [`crate::SearchQuery::sort`] the provider's server
     /// applies to message search; any other is applied by the app to the
     /// hits it has loaded.
