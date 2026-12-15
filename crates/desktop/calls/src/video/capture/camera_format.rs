@@ -5,8 +5,11 @@
 //! so it is compiled and tested on every system.
 #![cfg_attr(not(any(target_os = "linux", windows)), allow(dead_code))]
 
+#[cfg(any(windows, test))]
 use super::Permission;
+#[cfg(any(windows, test))]
 use super::convert::{Range, even_size, i420_copy, i420_len, nv12_to_i420, yuy2_to_i420};
+#[cfg(any(windows, test))]
 use crate::video::VideoError;
 
 use super::convert::{FormatCandidate, choose_format};
@@ -269,14 +272,19 @@ pub fn first_of_each_camera(keys: &[(Option<&str>, Option<&str>)]) -> Vec<bool> 
 
 /// `MFVideoFormat_*` subtypes are `{fourcc-0000-0010-8000-00AA00389B71}`
 /// GUIDs: the first field is the fourcc, read little endian.
+#[cfg(any(windows, test))]
 const MF_NV12: u32 = u32::from_le_bytes(*b"NV12");
+#[cfg(any(windows, test))]
 const MF_YUY2: u32 = u32::from_le_bytes(*b"YUY2");
+#[cfg(any(windows, test))]
 const MF_I420: u32 = u32::from_le_bytes(*b"I420");
 /// IYUV is I420 under another name.
+#[cfg(any(windows, test))]
 const MF_IYUV: u32 = u32::from_le_bytes(*b"IYUV");
 
 /// The layout of a raw Media Foundation subtype Parla converts (`None` for
 /// anything else: MJPG, H.264, RGB).
+#[cfg(any(windows, test))]
 pub fn mf_pixels(subtype_fourcc: u32) -> Option<CameraPixels> {
     match subtype_fourcc {
         MF_I420 | MF_IYUV => Some(CameraPixels::I420),
@@ -290,6 +298,7 @@ pub fn mf_pixels(subtype_fourcc: u32) -> Option<CameraPixels> {
 /// natively: a raw layout Parla converts is asked for as is; anything else
 /// (MJPG, the usual one) is asked for as NV12, which the reader's decoder
 /// and video processor produce.
+#[cfg(any(windows, test))]
 pub fn mf_output_fourcc(native_fourcc: u32) -> u32 {
     if mf_pixels(native_fourcc).is_some() {
         native_fourcc
@@ -300,15 +309,18 @@ pub fn mf_output_fourcc(native_fourcc: u32) -> u32 {
 
 /// Media Foundation packs a frame size and a frame rate as two `u32` in one
 /// `u64`: the first (width, numerator) high, the second low.
+#[cfg(any(windows, test))]
 pub fn unpack_pair(packed: u64) -> (u32, u32) {
     ((packed >> 32) as u32, packed as u32)
 }
 
+#[cfg(any(windows, test))]
 pub fn pack_pair(hi: u32, lo: u32) -> u64 {
     (u64::from(hi) << 32) | u64::from(lo)
 }
 
 /// A frame rate ratio as frames per second (0 for a zero denominator).
+#[cfg(any(windows, test))]
 pub fn ratio_fps(numerator: u32, denominator: u32) -> f64 {
     if denominator == 0 {
         0.0
@@ -318,6 +330,7 @@ pub fn ratio_fps(numerator: u32, denominator: u32) -> f64 {
 }
 
 /// What a Media Foundation failure means for the call.
+#[cfg(any(windows, test))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CameraFault {
     /// The Windows camera privacy setting (or a policy) refuses the app.
@@ -332,15 +345,23 @@ pub enum CameraFault {
 
 // The HRESULTs below are `HRESULT_FROM_WIN32` of the Win32 errors a camera
 // open or read reports.
+#[cfg(any(windows, test))]
 const E_ACCESSDENIED: i32 = 0x8007_0005_u32 as i32;
+#[cfg(any(windows, test))]
 const SHARING_VIOLATION: i32 = 0x8007_0020_u32 as i32;
+#[cfg(any(windows, test))]
 const BUSY: i32 = 0x8007_00AA_u32 as i32;
+#[cfg(any(windows, test))]
 const DEVICE_IN_USE: i32 = 0x8007_0964_u32 as i32;
+#[cfg(any(windows, test))]
 const GEN_FAILURE: i32 = 0x8007_001F_u32 as i32;
+#[cfg(any(windows, test))]
 const DEVICE_NOT_CONNECTED: i32 = 0x8007_048F_u32 as i32;
+#[cfg(any(windows, test))]
 const NOT_FOUND: i32 = 0x8007_0490_u32 as i32;
 
 /// Sorts an HRESULT from Media Foundation into a [`CameraFault`].
+#[cfg(any(windows, test))]
 pub fn classify_hresult(hr: i32) -> CameraFault {
     match hr {
         E_ACCESSDENIED => CameraFault::Denied,
@@ -352,6 +373,7 @@ pub fn classify_hresult(hr: i32) -> CameraFault {
 
 /// The capture error for a fault while doing `what`; `detail` is the
 /// system's own text.
+#[cfg(any(windows, test))]
 pub fn fault_error(fault: CameraFault, what: &str, detail: &str) -> VideoError {
     match fault {
         CameraFault::Denied => VideoError::PermissionDenied(format!(
@@ -371,6 +393,7 @@ pub fn fault_error(fault: CameraFault, what: &str, detail: &str) -> VideoError {
 /// `CapabilityAccessManager\ConsentStore\webcam` (the all-apps switch and
 /// the desktop-apps switch): any `Deny` is [`Permission::Denied`]; `Allow`
 /// or nothing set is granted (desktop apps are never prompted).
+#[cfg(any(windows, test))]
 pub fn consent_permission(values: &[Option<&str>]) -> Permission {
     if values
         .iter()
@@ -384,6 +407,7 @@ pub fn consent_permission(values: &[Option<&str>]) -> Permission {
 }
 
 /// Where the planes of one contiguous NV12 sample are.
+#[cfg(any(windows, test))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Nv12Layout {
     pub stride: usize,
@@ -396,6 +420,7 @@ pub struct Nv12Layout {
 /// rows the buffer holds, which can exceed `height` by alignment padding
 /// (at most 16 rows); that is read from the buffer's length when it fits
 /// exactly. `None` for a negative or too narrow stride or a short buffer.
+#[cfg(any(windows, test))]
 pub fn nv12_layout(width: u32, height: u32, stride: i32, len: usize) -> Option<Nv12Layout> {
     let (w, h) = (width as usize, height as usize);
     if w == 0 || h == 0 || stride < 0 {
@@ -426,6 +451,7 @@ pub fn nv12_layout(width: u32, height: u32, stride: i32, len: usize) -> Option<N
 /// Converts one contiguous Media Foundation sample of `pixels` (`width` x
 /// `height` as the camera reports, `stride` bytes a row of the first plane,
 /// 0 for tight) into packed I420 of the even size inside it.
+#[cfg(any(windows, test))]
 pub fn sample_to_i420(
     pixels: CameraPixels,
     data: &[u8],
