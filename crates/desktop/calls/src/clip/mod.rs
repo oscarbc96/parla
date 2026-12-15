@@ -20,9 +20,9 @@ use crate::native::{Ring, SAMPLE_RATE};
 mod m4a;
 pub mod mp4;
 pub mod opus_file;
-pub mod video;
 #[cfg(test)]
 mod tests;
+pub mod video;
 
 /// Audio between two level reports: 100 ms.
 pub const LEVEL_SAMPLES: usize = SAMPLE_RATE as usize / 10;
