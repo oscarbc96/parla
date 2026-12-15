@@ -510,6 +510,8 @@ pub struct Scenario {
     pub canvas: Option<domain::Canvas>,
     /// Show the Canvas tab's body (needs `canvas`).
     pub canvas_tab: bool,
+    /// The workspace Files page fills the centre column.
+    pub files_page: bool,
     /// Cards the plugin renders under messages in the open conversation.
     pub plugin_previews: Vec<PluginPreview>,
     /// A plugin view open beside the timeline.
@@ -702,6 +704,7 @@ fn scenario(name: &'static str, provider: FakeProvider) -> Scenario {
         list: None,
         canvas: None,
         canvas_tab: false,
+        files_page: false,
         plugin_previews: Vec::new(),
         plugin_panel: None,
         spinner_shown: false,
@@ -5612,6 +5615,15 @@ fn canvas_tab(name: &'static str) -> Scenario {
     s
 }
 
+/// The workspace Files page: every file of the workspace, newest first, with
+/// the type and person filters closed.
+fn files_page(name: &'static str) -> Scenario {
+    let mut s = files_tab(name, true);
+    s.files_tab = false;
+    s.files_page = true;
+    s
+}
+
 /// Rust source of `lines` lines, for the snippet scenarios.
 fn rust_source(lines: usize) -> String {
     let head = [
@@ -6933,6 +6945,7 @@ pub fn all() -> Vec<Scenario> {
         list_view(),
         files_tab("files_tab_empty", false),
         canvas_tab("canvas_tab"),
+        files_page("files_page"),
         files(
             "files_upload_progress",
             vec![("design-review.mov".into(), UploadState::Progress(0.4))],

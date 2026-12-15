@@ -29,6 +29,7 @@ mod delete_all;
 mod delete_confirm;
 mod drafts;
 mod files;
+mod files_page_wiring;
 mod files_tab;
 mod follow_remind_wiring;
 mod forward_dialog;

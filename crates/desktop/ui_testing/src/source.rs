@@ -148,6 +148,8 @@ pub struct ScenarioSession {
     followed: Option<bool>,
     /// The sidebar offers "People" (the directory scenarios).
     people: bool,
+    /// The sidebar offers "Files" (the files page scenarios).
+    files_page: bool,
     /// Link preview cards, with the timestamp of the message they hang under.
     previews: Vec<(domain::MessageTs, LinkPreview)>,
     /// The open conversation's canvas, when the scenario has one.
@@ -418,6 +420,7 @@ impl ScenarioSession {
             }),
             followed: s.followed,
             people: s.people.is_some(),
+            files_page: s.files_page,
             previews,
             canvas: s.open.clone().zip(s.canvas.clone()),
             preview_events: Vec::new(),
@@ -680,6 +683,9 @@ impl SidebarSource for ScenarioSession {
     }
     fn people_entry(&self) -> bool {
         self.people
+    }
+    fn files_entry(&self) -> bool {
+        self.files_page
     }
     fn workspace_name(&self, _cx: &App) -> Option<SharedString> {
         let name = self.state.name.as_ref();
@@ -1146,40 +1152,70 @@ impl components::ListSource for ScenarioSession {
 }
 
 /// The Files tab lists the files of the open conversation's loaded messages,
-/// newest first, answering on the next effect cycle like a store read.
+/// newest first, answering on the next effect cycle like a store read. The
+/// workspace Files page lists those of every loaded conversation, filtered by
+/// type and person, each with the upload time its message ts gives.
 impl components::FilesSource for ScenarioSession {
     fn files_state(&self) -> &WorkspaceState {
         &self.state
     }
     fn load_files(
         &mut self,
-        c: ConversationId,
+        scope: components::FilesScope,
         _cursor: Option<Arc<str>>,
         limit: usize,
         done: components::FilesDone,
         cx: &mut App,
     ) {
-        let items: Vec<domain::FileHit> = self
-            .state
-            .windows
-            .get(&c)
-            .map(|w| {
-                w.messages()
-                    .iter()
-                    .rev()
-                    .flat_map(|m| {
-                        m.files.iter().map(|f| domain::FileHit {
-                            file: f.clone(),
-                            conversation: Some(c.clone()),
-                            author: m.author.clone(),
-                            ts: Some(m.id.ts.clone()),
-                            created: None,
+        let hits = |c: &ConversationId| -> Vec<domain::FileHit> {
+            self.state
+                .windows
+                .get(c)
+                .map(|w| {
+                    w.messages()
+                        .iter()
+                        .rev()
+                        .flat_map(|m| {
+                            m.files.iter().map(|f| domain::FileHit {
+                                file: f.clone(),
+                                conversation: Some(c.clone()),
+                                author: m.author.clone(),
+                                ts: Some(m.id.ts.clone()),
+                                created: None,
+                            })
                         })
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
+        let items: Vec<domain::FileHit> = match scope {
+            components::FilesScope::Conversation(c) => hits(&c).into_iter().take(limit).collect(),
+            components::FilesScope::Workspace(q) => {
+                let secs = |h: &domain::FileHit| {
+                    h.ts.as_ref()
+                        .and_then(|t| t.0.split('.').next()?.parse::<i64>().ok())
+                        .unwrap_or(0)
+                };
+                let mut all: Vec<domain::FileHit> = self
+                    .state
+                    .windows
+                    .keys()
+                    .flat_map(hits)
+                    .filter(|h| q.kind.is_none_or(|k| h.file.kind == k))
+                    .filter(|h| {
+                        q.author
+                            .as_ref()
+                            .is_none_or(|a| h.author.as_ref() == Some(a))
                     })
-                    .take(limit)
-                    .collect()
-            })
-            .unwrap_or_default();
+                    .collect();
+                all.sort_by_key(|h| std::cmp::Reverse(secs(h)));
+                all.truncate(limit);
+                for h in &mut all {
+                    h.created = jiff::Timestamp::from_second(secs(h)).ok();
+                }
+                all
+            }
+        };
         cx.defer(move |cx| done(Ok(domain::Page { items, next: None }), cx));
     }
     fn view_file(&mut self, _gallery: components::media_viewer::Gallery, _cx: &mut App) {}

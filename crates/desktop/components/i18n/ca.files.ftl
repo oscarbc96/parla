@@ -111,3 +111,23 @@ list-check-on = Marcat
 list-check-off = Sense marcar
 list-link-open = Obre { $url }
 file-canvas = Canvas
+
+## Files page
+sidebar-files = Fitxers
+files-page-title = Fitxers
+files-page-close = Tanca els fitxers
+files-filter-type-label = Filtra per tipus: { $kind }
+files-filter-person-label = Filtra per persona: { $person }
+files-type-all = Tots els tipus
+files-type-image = Imatges
+files-type-video = Vídeos
+files-type-audio = Àudio
+files-type-pdf = PDF
+files-type-snippet = Fragments
+files-type-other = Altres
+files-person-anyone = Qualsevol
+files-person-me = Tu
+files-person-search = Cerca persones
+files-person-search-label = Cerca persones per filtrar-hi els fitxers
+files-workspace-empty-title = Cap fitxer coincideix
+files-workspace-empty-hint = Prova un altre tipus o una altra persona.

@@ -6,11 +6,11 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 
 use components::media_viewer::Gallery;
-use components::{FilesDone, FilesLoad, FilesSource, FilesTab};
+use components::{FilesDone, FilesLoad, FilesScope, FilesSource, FilesTab};
 use domain::test_support::{cid, member, ts, uid};
 use domain::{
-    ConversationId, FileHit, FileId, FileKind, FileRef, FixedNow, Page, ProviderExt, RemoteUrl,
-    Rendition, WorkspaceState,
+    FileHit, FileId, FileKind, FileRef, FixedNow, Page, ProviderExt, RemoteUrl, Rendition,
+    WorkspaceState,
 };
 use gpui::{App, AppContext as _, Entity, TestAppContext, VisualTestContext};
 use jiff::Timestamp;
@@ -27,6 +27,8 @@ struct Src {
     pages: VecDeque<Result<Page<FileHit>, String>>,
     /// The cursor and limit of each load asked for.
     calls: Vec<(Option<Arc<str>>, usize)>,
+    /// The scope of each load asked for.
+    scopes: Vec<FilesScope>,
     /// Loads not answered yet.
     held: Vec<FilesDone>,
     /// File ids of each gallery opened, and the one shown.
@@ -42,12 +44,13 @@ impl FilesSource for Src {
     }
     fn load_files(
         &mut self,
-        _c: ConversationId,
+        scope: FilesScope,
         cursor: Option<Arc<str>>,
         limit: usize,
         done: FilesDone,
         cx: &mut App,
     ) {
+        self.scopes.push(scope);
         self.calls.push((cursor, limit));
         match self.pages.pop_front() {
             Some(r) => cx.defer(move |cx| done(r, cx)),
@@ -170,6 +173,7 @@ fn setup(
         state: state(),
         pages: pages.into(),
         calls: Vec::new(),
+        scopes: Vec::new(),
         held: Vec::new(),
         viewed: Vec::new(),
         downloaded: Vec::new(),
@@ -177,7 +181,8 @@ fn setup(
         forward: false,
     });
     let s = src.clone();
-    let (view, vcx) = cx.add_window_view(move |_w, cx| FilesTab::new(s, cid("C1"), cx));
+    let (view, vcx) =
+        cx.add_window_view(move |_w, cx| FilesTab::new(s, FilesScope::Conversation(cid("C1")), cx));
     draw(vcx);
     (src, view, vcx)
 }
@@ -482,4 +487,57 @@ fn a_forward_button_asks_the_host_for_the_files_message(cx: &mut TestAppContext)
     );
     // The click did not also open the viewer.
     assert!(src.read_with(vcx, |s, _| s.viewed.is_empty()));
+}
+
+#[gpui::test]
+fn a_row_without_a_message_time_shows_its_upload_date(cx: &mut TestAppContext) {
+    let mut h = hit(
+        file(
+            "F9",
+            "upload.bin",
+            "application/octet-stream",
+            FileKind::Other,
+        ),
+        "u2",
+        "1794650400.000100",
+    );
+    h.ts = None;
+    h.created = Some(Timestamp::from_second(NOW - 86_400).unwrap());
+    let (_src, view, vcx) = setup(cx, vec![page(vec![h], None)]);
+    let meta = view.read_with(vcx, |v, _| v.row_meta(0));
+    assert_eq!(
+        meta.as_deref(),
+        Some("50.0 KB \u{b7} Aiko Tanaka \u{b7} Nov 14, 2026")
+    );
+}
+
+#[gpui::test]
+fn another_scope_starts_over_and_the_same_one_does_nothing(cx: &mut TestAppContext) {
+    let (src, view, vcx) = setup(cx, vec![page(sample(), None), page(Vec::new(), None)]);
+    let q = domain::FileListQuery {
+        kind: Some(FileKind::Pdf),
+        author: None,
+    };
+    view.update(vcx, |v, cx| {
+        v.set_scope(FilesScope::Workspace(q.clone()), cx)
+    });
+    draw(vcx);
+    view.update(vcx, |v, cx| {
+        v.set_scope(FilesScope::Workspace(q.clone()), cx)
+    });
+    draw(vcx);
+    src.read_with(vcx, |s, _| {
+        assert_eq!(
+            s.scopes,
+            [
+                FilesScope::Conversation(cid("C1")),
+                FilesScope::Workspace(q.clone())
+            ]
+        );
+    });
+    view.read_with(vcx, |v, _| {
+        assert_eq!(v.scope(), &FilesScope::Workspace(q));
+        assert!(v.file_names().is_empty());
+    });
+    assert!(vcx.debug_bounds("files-empty").is_some());
 }

@@ -1,4 +1,5 @@
-//! A conversation's Files tab: the files shared in it, newest first. Each row
+//! A Files list: a conversation's Files tab (the files shared in it) or the
+//! workspace Files page's list (every file, filtered by type and person), newest first. Each row
 //! has the file's type icon (or its thumbnail), name, size, sharer and date.
 //! Images and PDFs open in the media viewer; other files download. Pages come
 //! from the host ([`FilesSource`]); the list keeps at most
@@ -8,7 +9,9 @@
 use std::ops::Range;
 use std::sync::Arc;
 
-use domain::{ConversationId, FileHit, FileKind, FileRef, ImageRef, Page, WorkspaceState};
+use domain::{
+    ConversationId, FileHit, FileKind, FileListQuery, FileRef, ImageRef, Page, WorkspaceState,
+};
 use gpui::{
     App, Context, Entity, FocusHandle, IntoElement, Render, SharedString, UniformListScrollHandle,
     Window, div, prelude::*, uniform_list,
@@ -37,16 +40,25 @@ const PREFETCH_ROWS: usize = 8;
 /// failed. Runs on the main thread.
 pub type FilesDone = Box<dyn FnOnce(Result<Page<FileHit>, String>, &mut App)>;
 
+/// Which files a [`FilesTab`] lists.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FilesScope {
+    /// The files shared in one conversation.
+    Conversation(ConversationId),
+    /// Every file of the workspace, filtered by type and person.
+    Workspace(FileListQuery),
+}
+
 /// What the Files tab needs from the session.
 pub trait FilesSource: 'static {
     /// Members (sharer names) and the workspace's conversations.
     fn files_state(&self) -> &WorkspaceState;
-    /// Loads up to `limit` files of `c` older than `cursor` (newest first;
+    /// Loads up to `limit` files of `scope` older than `cursor` (newest first;
     /// `None` is the newest page), then calls `done`. `done` must not run
     /// inside this call.
     fn load_files(
         &mut self,
-        c: ConversationId,
+        scope: FilesScope,
         cursor: Option<Arc<str>>,
         limit: usize,
         done: FilesDone,
@@ -186,7 +198,7 @@ impl<S: FilesSource> gpui::EventEmitter<FilesTabEvent> for FilesTab<S> {}
 
 pub struct FilesTab<S: FilesSource> {
     session: Entity<S>,
-    conversation: ConversationId,
+    scope: FilesScope,
     hits: Vec<FileHit>,
     next: Option<Arc<str>>,
     load: FilesLoad,
@@ -213,10 +225,10 @@ pub struct FilesTab<S: FilesSource> {
 }
 
 impl<S: FilesSource> FilesTab<S> {
-    pub fn new(session: Entity<S>, conversation: ConversationId, cx: &mut Context<Self>) -> Self {
+    pub fn new(session: Entity<S>, scope: FilesScope, cx: &mut Context<Self>) -> Self {
         let mut this = Self {
             session,
-            conversation,
+            scope,
             hits: Vec::new(),
             next: None,
             load: FilesLoad::Loading,
@@ -233,8 +245,22 @@ impl<S: FilesSource> FilesTab<S> {
         this
     }
 
-    pub fn conversation(&self) -> &ConversationId {
-        &self.conversation
+    pub fn scope(&self) -> &FilesScope {
+        &self.scope
+    }
+
+    /// Lists another scope: starts over from its newest page. The same scope
+    /// is a no-op.
+    pub fn set_scope(&mut self, scope: FilesScope, cx: &mut Context<Self>) {
+        if self.scope == scope {
+            return;
+        }
+        self.scope = scope;
+        self.hits.clear();
+        self.metas.clear();
+        self.next = None;
+        self.cursor = 0;
+        self.reload(cx);
     }
 
     pub fn load(&self) -> FilesLoad {
@@ -332,14 +358,14 @@ impl<S: FilesSource> FilesTab<S> {
                     .ok();
             });
         });
-        let c = self.conversation.clone();
+        let scope = self.scope.clone();
         let limit = if more {
             FILES_PAGE.min(FILES_LOADED_MAX.saturating_sub(self.hits.len()))
         } else {
             FILES_PAGE
         };
         self.session
-            .update(cx, |s, cx| s.load_files(c, cursor, limit, done, cx));
+            .update(cx, |s, cx| s.load_files(scope, cursor, limit, done, cx));
     }
 
     fn answered(
@@ -401,6 +427,7 @@ impl<S: FilesSource> FilesTab<S> {
                 h.ts.as_ref()
                     .and_then(|t| t.0.split('.').next()?.parse::<i64>().ok())
                     .and_then(|s| jiff::Timestamp::from_second(s).ok())
+                    .or(h.created)
                     .map(|t| l.date(t, &tz))
                     .unwrap_or_default();
             self.metas.push(
@@ -749,6 +776,7 @@ impl<S: FilesSource> Render for FilesTab<S> {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
         let colors = *theme.colors();
+        let workspace = matches!(self.scope, FilesScope::Workspace(_));
         let root = div()
             .id("files-tab")
             .debug_selector(|| "files-tab".into())
@@ -788,8 +816,16 @@ impl<S: FilesSource> Render for FilesTab<S> {
                     )
                     .child(
                         crate::controls::empty_state(
-                            t!(cx, "files-empty-title").into_owned(),
-                            t!(cx, "files-empty-hint").into_owned(),
+                            if workspace {
+                                t!(cx, "files-workspace-empty-title").into_owned()
+                            } else {
+                                t!(cx, "files-empty-title").into_owned()
+                            },
+                            if workspace {
+                                t!(cx, "files-workspace-empty-hint").into_owned()
+                            } else {
+                                t!(cx, "files-empty-hint").into_owned()
+                            },
                             &colors,
                         )
                         .py_0(),

@@ -670,7 +670,7 @@ struct SelectState {
 }
 
 /// A pick run from a key press (Enter in a select's search field).
-type PickFn = Rc<dyn Fn(&mut Window, &mut App)>;
+pub type PickFn = Rc<dyn Fn(&mut Window, &mut App)>;
 
 /// The search field on top of a select's list (see [`searchable_select`]).
 struct SelectSearch {
@@ -960,6 +960,46 @@ fn select_core(
                 .priority(1),
             ),
         )
+}
+
+/// A select whose list has a search field on top that the caller owns: the
+/// caller filters `rows` itself (so a very long list never builds every row)
+/// and `first` is what Enter in the field picks (`None` when no row matches).
+/// `empty` is the "No matches" text. The field is `<id>-search`. Like
+/// [`select_below`] otherwise: `height` is the trigger's, a press outside or
+/// Escape calls `on_dismiss`, and the caller closes the list after a pick.
+#[allow(clippy::too_many_arguments)]
+pub fn select_with_field(
+    id: impl Into<SharedString>,
+    trigger: Stateful<Div>,
+    height: Pixels,
+    rows: Option<Vec<Stateful<Div>>>,
+    input: &Entity<TextInput>,
+    first: Option<PickFn>,
+    empty: SharedString,
+    colors: &ThemeColors,
+    on_dismiss: impl Fn(&mut Window, &mut App) + 'static,
+    window: &mut Window,
+    cx: &mut App,
+) -> Div {
+    let search = SelectSearch {
+        input: input.clone(),
+        first,
+        empty,
+        border: themes::parla_tokens(cx.theme()).border_control,
+        focused: input.focus_handle(cx).is_focused(window),
+    };
+    select_core(
+        id,
+        trigger,
+        height,
+        rows,
+        Some(search),
+        colors,
+        on_dismiss,
+        window,
+        cx,
+    )
 }
 
 /// A select with more items than this shows a search field at the top of its
