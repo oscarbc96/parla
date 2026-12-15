@@ -15,14 +15,6 @@ use url::Url;
 use wiremock::matchers::{method, path};
 use wiremock::{Match, Mock, MockServer, Request, ResponseTemplate};
 
-fn api_fixture(name: &str) -> String {
-    std::fs::read_to_string(format!(
-        "{}/../api/tests/fixtures/huddles/{name}",
-        env!("CARGO_MANIFEST_DIR")
-    ))
-    .unwrap()
-}
-
 fn frame(name: &str) -> SlackEvent {
     let text = std::fs::read_to_string(format!(
         "{}/../realtime/tests/fixtures/huddles/{name}",
