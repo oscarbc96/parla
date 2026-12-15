@@ -258,25 +258,68 @@ fn dir_is_empty_but(dir: &Path, keep: &str) -> bool {
         .all(|e| e.unwrap().file_name() == keep)
 }
 
+/// Codecs whose encoder reports every frame it makes (is it a keyframe?)
+/// on a channel, so a test can follow the sender without sleeping.
+struct Watched(Mutex<mpsc::Sender<bool>>);
+
+struct WatchedEncoder(Box<dyn VideoEncoder>, mpsc::Sender<bool>);
+
+impl VideoEncoder for WatchedEncoder {
+    fn encode(
+        &mut self,
+        frame: &crate::video::I420Frame,
+        timestamp_us: u64,
+        keyframe: bool,
+    ) -> Result<Option<EncodedVideo>, VideoError> {
+        let out = self.0.encode(frame, timestamp_us, keyframe)?;
+        if let Some(f) = &out {
+            let _ = self.1.send(f.keyframe);
+        }
+        Ok(out)
+    }
+    fn set_bitrate_kbps(&mut self, kbps: u32) -> Result<(), VideoError> {
+        self.0.set_bitrate_kbps(kbps)
+    }
+}
+
+impl VideoCodecs for Watched {
+    fn encoder(&self, settings: EncoderSettings) -> Result<Box<dyn VideoEncoder>, VideoError> {
+        let tx = self.0.lock().unwrap().clone();
+        Ok(Box::new(WatchedEncoder(FakeCodecs.encoder(settings)?, tx)))
+    }
+    fn decoder(&self) -> Result<Box<dyn crate::video::VideoDecoder>, VideoError> {
+        FakeCodecs.decoder()
+    }
+}
+
 #[test]
 fn a_slow_writer_drops_frames_and_recovers_with_a_keyframe() {
     let dir = tempfile::tempdir().unwrap();
     let mut o = opts(dir.path());
-    let (level_tx, level_rx) = mpsc::channel();
+    let (frame_tx, frame_rx) = mpsc::channel::<bool>();
+    let (release_tx, release_rx) = mpsc::channel::<()>();
     let mut stalled = false;
+    // The writer thread stalls on the first level until the test lets go,
+    // so the queue of 8 overflows however fast or slow the machine is.
     o.on_level = Some(Box::new(move |_| {
         if !stalled {
             stalled = true;
-            // The writer thread stalls: 30 fps overruns a queue of 8.
-            std::thread::sleep(Duration::from_millis(700));
+            release_rx.recv_timeout(WAIT).expect("released");
         }
-        let _ = level_tx.send(());
     }));
-    let clip = VideoClip::start_with(o, parts()).expect("starts");
-    for _ in 0..8 {
-        level_rx.recv_timeout(WAIT).unwrap();
+    let mut p = parts();
+    p.codecs = Arc::new(Watched(Mutex::new(frame_tx)));
+    let clip = VideoClip::start_with(o, p).expect("starts");
+    while clip.dropped_frames() == 0 {
+        frame_rx.recv_timeout(WAIT).expect("frames keep coming");
     }
-    assert!(clip.dropped_frames() > 0, "frames were dropped");
+    // Only frames made after the writer is let go count.
+    while frame_rx.try_recv().is_ok() {}
+    release_tx.send(()).unwrap();
+    while !frame_rx.recv_timeout(WAIT).expect("a recovery keyframe") {}
+    for _ in 0..3 {
+        frame_rx.recv_timeout(WAIT).expect("frames continue");
+    }
     let done = clip.stop().expect("stops");
     let tracks = Mp4::read(&done.path).tracks();
     let video = &tracks[0];
