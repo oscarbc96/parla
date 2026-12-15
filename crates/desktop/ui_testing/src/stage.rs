@@ -1114,6 +1114,7 @@ impl Stage {
                 command_palette: None,
                 menu: None,
                 title_menu: false,
+                forward: None,
             };
         }
         let search = s.search.as_ref().map(|st| {
