@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.0.24](https://github.com/oscarbc96/parla/compare/android-v0.0.23...android-v0.0.24) (2026-12-15)
+
+
+### Features
+
+* **android:** open a list as a table you can sort and filter ([#689](https://github.com/oscarbc96/parla/issues/689)) ([7398a39](https://github.com/oscarbc96/parla/commit/7398a391bee3b926c3061b4d85b3552493f72c6f))
+* **android:** raise your hand and send reactions in live calls ([#694](https://github.com/oscarbc96/parla/issues/694)) ([26b189c](https://github.com/oscarbc96/parla/commit/26b189c9a5ac486b72d3ba3096a22d60c6602238))
+* **android:** sign in by pasting session values ([#715](https://github.com/oscarbc96/parla/issues/715)) ([6b5cc28](https://github.com/oscarbc96/parla/commit/6b5cc28a2b69f28923c06446aa9bc4b924296c4f))
+
 ## [0.0.23](https://github.com/oscarbc96/parla/compare/android-v0.0.22...android-v0.0.23) (2026-12-15)
 
 
