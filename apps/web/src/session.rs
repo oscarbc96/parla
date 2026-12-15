@@ -515,6 +515,19 @@ impl WebSession {
         cx.notify();
     }
 
+    /// Opens the first message at or after `at` (the start of a local day),
+    /// fetching around it when the window does not hold it.
+    pub fn jump_to_date(&mut self, c: ConversationId, at: MessageTs, cx: &mut Context<Self>) {
+        self.apply(
+            Input::JumpToDate {
+                conversation: c,
+                at,
+            },
+            cx,
+        );
+        cx.notify();
+    }
+
     /// Leaves the open conversation.
     pub fn close(&mut self, cx: &mut Context<Self>) {
         // Leaving cancels a direct message still on its way, as opening does.

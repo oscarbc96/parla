@@ -106,6 +106,10 @@ scheduled-edit-hint = Programat al servidor · els canvis se sincronitzen
 sidebar-scheduled = Programats
 
 timeline-jump-to-latest = Veient missatges antics. Vés a l'últim
+timeline-jump-date = Vés a una data
+timeline-jump-yesterday = Ahir
+timeline-jump-last-week = La setmana passada
+timeline-jump-last-month = El mes passat
 
 search-scope-messages = Missatges
 search-scope-files = Fitxers

@@ -4871,6 +4871,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                             (vy, vm),
                             selected,
                             today,
+                            None,
                             colors,
                             &tokens,
                             cx,

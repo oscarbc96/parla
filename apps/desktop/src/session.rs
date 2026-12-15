@@ -2645,6 +2645,19 @@ impl WorkspaceSession {
         self.touch_timeline(cx);
     }
 
+    /// Opens the first message at or after `at` (the start of a local day),
+    /// fetching around it when the window does not hold it.
+    pub fn jump_to_date(&mut self, c: ConversationId, at: MessageTs, cx: &mut Context<Self>) {
+        self.apply(
+            Input::JumpToDate {
+                conversation: c,
+                at,
+            },
+            cx,
+        );
+        self.touch_timeline(cx);
+    }
+
     pub fn send(&mut self, c: ConversationId, text: String, cx: &mut Context<Self>) {
         let (now, now_ms) = now_pair(cx);
         let input = Input::Send {
@@ -4908,6 +4921,12 @@ impl TimelineSource for WorkspaceSession {
 
     fn jump_to_latest(&mut self, c: ConversationId, cx: &mut App) {
         self.defer_to(cx, move |s, cx| WorkspaceSession::jump_to_latest(s, c, cx));
+    }
+
+    fn jump_to_date(&mut self, c: ConversationId, at: MessageTs, cx: &mut App) {
+        self.defer_to(cx, move |s, cx| {
+            WorkspaceSession::jump_to_date(s, c, at, cx)
+        });
     }
 
     fn edit(&mut self, id: MessageId, text: String, cx: &mut App) {

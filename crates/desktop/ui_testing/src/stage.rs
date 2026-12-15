@@ -646,6 +646,11 @@ impl Stage {
                 cx,
             );
         });
+        if let Some(at) = &s.date_menu {
+            timeline.update(cx, |t, cx| {
+                t.open_date_menu(at.clone(), cx);
+            });
+        }
         let composer = {
             let (ss, o) = (session.clone(), open.clone());
             cx.new(|cx| Composer::new(ss, o, cx))

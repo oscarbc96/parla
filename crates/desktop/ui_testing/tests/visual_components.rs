@@ -519,6 +519,7 @@ plain_tests!(
     notify_controls,
     timeline_rich,
     timeline_unread_divider,
+    timeline_date_menu,
     timeline_markup,
     timeline_bot_alert,
     shared_channel,

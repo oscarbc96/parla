@@ -1194,6 +1194,7 @@ impl<S: CollectionsSource + 'static> SavedView<S> {
                         (vy, vm),
                         selected,
                         today,
+                        None,
                         colors,
                         &tokens,
                         cx,
