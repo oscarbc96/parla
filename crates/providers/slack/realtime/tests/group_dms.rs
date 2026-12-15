@@ -43,7 +43,7 @@ fn opens_and_closes_name_the_conversation() {
         open_of("group-dms", "ws-0005-im_close.json"),
         ("D0000003".into(), false, false)
     );
-    assert_eq!(open_of("group-dm-add", "ws-0010-mpim_open.json").1, true);
+    assert!(open_of("group-dm-add", "ws-0010-mpim_open.json").1);
 }
 
 #[test]
