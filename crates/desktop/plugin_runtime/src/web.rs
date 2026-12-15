@@ -261,7 +261,7 @@ mod mac {
     };
 
     thread_local! {
-        /// What WebKit was asked this session; the main thread only.
+        // What WebKit was asked this session; the main thread only.
         static SESSION: std::cell::RefCell<StoreSession> =
             std::cell::RefCell::new(StoreSession::default());
     }
