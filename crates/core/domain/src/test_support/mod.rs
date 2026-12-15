@@ -343,6 +343,7 @@ pub enum Op {
     OpenDirect,
     SendMe,
     DeleteFile,
+    Forward,
     Dnd,
     DndUsers,
     Snooze,
@@ -487,6 +488,12 @@ pub enum Call {
     },
     /// A file deletion (`delete_file`).
     DeleteFile(FileId),
+    /// A forwarded message (`forward`).
+    Forward {
+        message: MessageId,
+        to: ConversationId,
+        note: Arc<str>,
+    },
     /// A channel admin write (`create_channel` ... `invite`).
     Admin(crate::AdminCall),
     /// A channel browser page for this query.
@@ -2251,6 +2258,18 @@ impl ChatProvider for FakeProvider {
         let file = file.clone();
         self.m3(self.caps.delete_files, Op::DeleteFile, move |g| {
             g.calls.push(Call::DeleteFile(file));
+        })
+    }
+
+    fn forward(
+        &self,
+        m: &MessageId,
+        to: &ConversationId,
+        note: &str,
+    ) -> BoxFuture<'_, Result<(), ProviderError>> {
+        let (message, to, note) = (m.clone(), to.clone(), Arc::<str>::from(note));
+        self.m3(self.caps.forward, Op::Forward, move |g| {
+            g.calls.push(Call::Forward { message, to, note });
         })
     }
 

@@ -163,6 +163,29 @@ fn reactions(m: &types::Message, me: Option<&str>) -> Arc<[Reaction]> {
         .collect()
 }
 
+/// The files of the original message inside a forward (`is_share`
+/// attachments carry them in `files`). The substring test keeps the common
+/// message, with no forward, from parsing its attachments.
+fn shared_files(attachments: Option<&serde_json::value::RawValue>) -> Vec<types::File> {
+    let Some(raw) = attachments.filter(|a| a.get().contains("\"is_share\"")) else {
+        return Vec::new();
+    };
+    #[derive(serde::Deserialize)]
+    struct Att {
+        #[serde(default)]
+        is_share: bool,
+        #[serde(default)]
+        files: Vec<Box<serde_json::value::RawValue>>,
+    }
+    serde_json::from_str::<Vec<Att>>(raw.get())
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|a| a.is_share)
+        .flat_map(|a| a.files)
+        .filter_map(|f| serde_json::from_str(f.get()).ok())
+        .collect()
+}
+
 /// `me`: the signed-in user, to flag own reactions.
 pub fn map_message_as(channel: &str, m: types::Message, me: Option<&str>) -> Message {
     let text = slack_markup::ParsedText::new(&m.text);
@@ -188,8 +211,12 @@ pub(crate) fn map_message_parsed(
     // Editing keeps underline, which mrkdwn text cannot say; a message without it
     // costs one substring search of its blocks.
     let edit_text = slack_markup::edit_text(m.blocks.as_deref());
-    let files: Arc<[domain::FileRef]> =
-        m.files_typed().iter().map(crate::files::map_file).collect();
+    let files: Arc<[domain::FileRef]> = m
+        .files_typed()
+        .iter()
+        .chain(shared_files(m.attachments.as_deref()).iter())
+        .map(crate::files::map_file)
+        .collect();
     Message {
         id: MessageId {
             conversation: ConversationId(Arc::from(channel)),

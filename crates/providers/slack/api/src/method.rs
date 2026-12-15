@@ -69,6 +69,12 @@ method!(
     "chat.command",
     PostMessage
 );
+method!(
+    /// Forward a message to another conversation (2026-12-15 capture).
+    CHAT_SHARE_MESSAGE,
+    "chat.shareMessage",
+    PostMessage
+);
 method!(CHAT_UPDATE, "chat.update", T3);
 method!(CHAT_DELETE, "chat.delete", T3);
 method!(CONVERSATIONS_MARK, "conversations.mark", T2);

@@ -448,6 +448,8 @@ pub enum TimelineEvent {
         file: domain::FileId,
         name: String,
     },
+    /// The menu's Forward: the host opens the forward dialog for the message.
+    ForwardRequested { id: MessageId },
     /// The pending delete went away without an answer (the conversation or
     /// the selection changed); the host closes its confirmation dialog.
     DeleteCancelled,
@@ -2500,6 +2502,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 self.remeasure_all();
                 window.focus(&self.remind_first, cx);
             }
+            MessageAction::Forward => cx.emit(TimelineEvent::ForwardRequested { id }),
             MessageAction::MarkUnread => self.mark_unread(id, cx),
             MessageAction::OpenInNewWindow => cx.emit(TimelineEvent::OpenInNewWindow(id)),
             MessageAction::PreviewLinks => {
@@ -4216,6 +4219,7 @@ fn action_shortcut(
         MessageAction::Edit => window.bindings_for_action_in(&EditMessage, focus),
         MessageAction::Delete => window.bindings_for_action_in(&DeleteMessage, focus),
         MessageAction::RemindMe
+        | MessageAction::Forward
         | MessageAction::OpenInNewWindow
         | MessageAction::PreviewLinks
         | MessageAction::CreateIssue

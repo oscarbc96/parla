@@ -3668,6 +3668,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
             }
             TimelineEvent::DeleteRequested { .. }
             | TimelineEvent::DeleteFileRequested { .. }
+            | TimelineEvent::ForwardRequested { .. }
             | TimelineEvent::DeleteCancelled
             | TimelineEvent::OpenThread(_)
             | TimelineEvent::OpenInNewWindow(_) => {}

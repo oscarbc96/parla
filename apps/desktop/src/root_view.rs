@@ -250,6 +250,8 @@ struct Chat {
     canvas: Option<domain::FileId>,
     /// The Canvas tab, while it is the one shown.
     canvas_view: Option<Entity<components::CanvasView<WorkspaceSession>>>,
+    /// The Files tab's Forward requests; dropped with the tab.
+    files_sub: Option<Subscription>,
     _subs: Vec<Subscription>,
 }
 
@@ -557,6 +559,19 @@ struct SignInWindowState {
     _subs: Vec<Subscription>,
 }
 
+impl crate::forward::ForwardHost for RootView {
+    fn forward_slot(&mut self) -> &mut Option<crate::forward::ForwardPane> {
+        &mut self.forward
+    }
+    fn forward_return_focus(&self, cx: &App) -> Option<gpui::FocusHandle> {
+        let chat = self.ready.as_ref()?.chat.as_ref()?;
+        Some(match &chat.files {
+            Some(files) => files.read(cx).focus_handle(),
+            None => chat.composer.read(cx).focus_handle(cx),
+        })
+    }
+}
+
 impl crate::delete_confirm::DeleteConfirmHost for RootView {
     fn delete_confirm_slot(&mut self) -> &mut Option<crate::delete_confirm::DeleteConfirm> {
         &mut self.delete_confirm
@@ -619,6 +634,7 @@ pub struct RootView {
     profile_editor: Option<ProfileEditorPane>,
     /// The open delete-message confirmation, if any.
     delete_confirm: Option<crate::delete_confirm::DeleteConfirm>,
+    forward: Option<crate::forward::ForwardPane>,
     /// The open confirmation for a destructive action (remove a workspace,
     /// delete all data), if any.
     app_confirm: Option<ConfirmPane<Self>>,
@@ -804,6 +820,7 @@ impl RootView {
             status: None,
             profile_editor: None,
             delete_confirm: None,
+            forward: None,
             app_confirm: None,
             admin: None,
             aggregate: None,
@@ -2586,6 +2603,7 @@ impl RootView {
                 files: None,
                 canvas: None,
                 canvas_view: None,
+                files_sub: None,
                 _subs: pane.subs,
             });
         }
@@ -2609,9 +2627,26 @@ impl RootView {
         match tab {
             components::ConversationTab::Files => {
                 let c = chat.conversation.clone();
+                let forward_session = session.clone();
                 let files = cx.new(|cx| components::FilesTab::new(session, c, cx));
+                let sub = cx.subscribe_in(
+                    &files,
+                    window,
+                    move |this, _, ev: &components::FilesTabEvent, window, cx| {
+                        let components::FilesTabEvent::ForwardRequested { id, file } = ev;
+                        crate::forward::open(
+                            this,
+                            forward_session.clone(),
+                            id.clone(),
+                            Some(file.to_string()),
+                            window,
+                            cx,
+                        );
+                    },
+                );
                 let focus = files.read(cx).focus_handle();
                 chat.files = Some(files);
+                chat.files_sub = Some(sub);
                 chat.canvas_view = None;
                 window.focus(&focus, cx);
             }
@@ -2632,11 +2667,13 @@ impl RootView {
                 let focus = view.read(cx).focus_handle();
                 chat.canvas_view = Some(view);
                 chat.files = None;
+                chat.files_sub = None;
                 window.focus(&focus, cx);
             }
             components::ConversationTab::Messages => {
                 chat.files = None;
                 chat.canvas_view = None;
+                chat.files_sub = None;
                 let focus = chat.composer.read(cx).focus_handle(cx);
                 window.focus(&focus, cx);
             }
@@ -2832,6 +2869,11 @@ impl RootView {
     /// The open delete confirmation, if any.
     pub fn delete_confirm(&self) -> Option<&crate::delete_confirm::DeleteConfirm> {
         self.delete_confirm.as_ref()
+    }
+
+    /// The open forward dialog, if any.
+    pub fn forward_dialog(&self) -> Option<&Entity<components::ForwardDialog>> {
+        self.forward.as_ref().map(|p| p.dialog())
     }
 
     /// The open app confirmation (remove a workspace, delete all data), if any.
@@ -7324,6 +7366,11 @@ impl Render for RootView {
                 self.delete_confirm
                     .as_ref()
                     .map(|p| crate::delete_confirm::render_scrim(p, cx)),
+            )
+            .children(
+                self.forward
+                    .as_ref()
+                    .map(|p| crate::forward::render_scrim(p, cx)),
             )
             .children(
                 self.app_confirm

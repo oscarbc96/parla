@@ -12,6 +12,7 @@ mod channel_admin;
 mod collections;
 mod draft_spans;
 mod fake_provider;
+mod forward;
 mod jump;
 mod lean;
 mod list_doc;

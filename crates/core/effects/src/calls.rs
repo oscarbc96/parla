@@ -108,6 +108,10 @@ pub async fn call(p: &dyn ChatProvider, c: ProviderCall) -> Result<CallOutput, P
             .send_me(&conversation, &text)
             .await
             .map(|()| CallOutput::None),
+        ProviderCall::Forward { message, to, note } => p
+            .forward(&message, &to, &note)
+            .await
+            .map(|()| CallOutput::None),
         ProviderCall::Admin(a) => admin(p, a).await,
     }
 }

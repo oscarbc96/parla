@@ -171,6 +171,7 @@ message-action-unsave = Remove from saved
 message-action-pin = Pin to conversation
 message-action-unpin = Unpin
 message-action-copy-link = Copy link
+message-action-forward = Forward
 message-action-mark-unread = Mark unread
 message-action-open-window = Open in new window
 message-action-preview-links = Show link previews

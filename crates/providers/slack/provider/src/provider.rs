@@ -582,6 +582,8 @@ impl SlackProvider {
             // `chat.command` with `/yo`, captured 2026-12-13 (messages.md "/me").
             me_messages: true,
             delete_files: true,
+            // `chat.shareMessage`, captured 2026-12-15 (messages.md "Forward").
+            forward: true,
             // `conversations.info`, for a live change to a channel not held yet.
             conversation_lookup: true,
             conversation_stars: true,
@@ -2573,6 +2575,43 @@ impl ChatProvider for SlackProvider {
                     &out.text,
                     out.blocks.as_deref(),
                     &client_token(),
+                )
+                .await
+                .or_fail(&self.sh)
+        })
+    }
+
+    fn forward(
+        &self,
+        m: &MessageId,
+        to: &ConversationId,
+        note: &str,
+    ) -> BoxFuture<'_, Result<(), ProviderError>> {
+        let (m, to) = (m.clone(), to.clone());
+        // An empty note sends no blocks; a note goes out as rich text like a message.
+        // Text the blocks cannot carry faithfully goes as one plain text element.
+        let blocks = (!note.trim().is_empty()).then(|| {
+            let out = slack_markup::outgoing(note);
+            out.blocks.unwrap_or_else(|| {
+                serde_json::json!([{
+                    "type": "rich_text",
+                    "elements": [{
+                        "type": "rich_text_section",
+                        "elements": [{ "type": "text", "text": out.text }],
+                    }],
+                }])
+                .to_string()
+            })
+        });
+        Box::pin(async move {
+            self.sh
+                .client
+                .share_message(
+                    &m.conversation.0,
+                    &m.ts.0,
+                    &to.0,
+                    blocks.as_deref(),
+                    &uuid::Uuid::new_v4().to_string(),
                 )
                 .await
                 .or_fail(&self.sh)

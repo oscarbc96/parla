@@ -42,6 +42,7 @@ pub mod external_editor;
 pub mod files;
 pub mod files_tab;
 pub mod format_toolbar;
+pub mod forward_dialog;
 pub mod gif_picker;
 pub mod group_panel;
 pub mod header;
@@ -177,7 +178,10 @@ pub use emoji_picker::{
     PickerDismissed, PickerTab, SelectLeft, SelectRight, fuzzy_score,
 };
 pub use files::{FileNotice, StagedFile, StagedSnippet, StagedState};
-pub use files_tab::{FileOpen, FilesDone, FilesLoad, FilesSource, FilesTab};
+pub use files_tab::{FileOpen, FilesDone, FilesLoad, FilesSource, FilesTab, FilesTabEvent};
+pub use forward_dialog::{
+    FORWARD_ROWS_MAX, ForwardDialog, ForwardEvent, ForwardQuote, forward_quote,
+};
 pub use group_panel::{
     GroupBody, GroupMemberRow, GroupModel, GroupPanel, GroupPanelEvent, GroupSource, group_model,
 };

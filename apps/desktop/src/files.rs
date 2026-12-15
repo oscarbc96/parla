@@ -925,6 +925,10 @@ impl components::FilesSource for WorkspaceSession {
     fn files_inline_images(&self, cx: &App) -> settings::InlineImages {
         self.settings(cx).messages.inline_images
     }
+
+    fn files_can_forward(&self) -> bool {
+        self.can_forward()
+    }
 }
 
 #[cfg(test)]
