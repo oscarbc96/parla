@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.0.22](https://github.com/oscarbc96/parla/compare/ios-v0.0.21...ios-v0.0.22) (2026-12-15)
+
+
+### Features
+
+* **ios:** jump to a date from a day divider ([#660](https://github.com/oscarbc96/parla/issues/660)) ([01f83d1](https://github.com/oscarbc96/parla/commit/01f83d195c36b9ae6112d25f425ca0938dac6998))
+
+## [0.0.21](https://github.com/oscarbc96/parla/compare/ios-v0.0.20...ios-v0.0.21) (2026-12-15)
+
+
+### Features
+
+* **ios:** sync drafts with Slack across devices ([#688](https://github.com/oscarbc96/parla/issues/688)) ([f4c88e4](https://github.com/oscarbc96/parla/commit/f4c88e4f4b0d2103a8a35d24ce6cb8a39efbb767))
+
+## [0.0.20](https://github.com/oscarbc96/parla/compare/ios-v0.0.19...ios-v0.0.20) (2026-12-15)
+
+
+### Features
+
+* **ios:** remove a member from a channel ([#662](https://github.com/oscarbc96/parla/issues/662)) ([9bb084b](https://github.com/oscarbc96/parla/commit/9bb084b29d4a8efaf5ad7ac42efe88d786203c41))
+
 ## [0.0.19](https://github.com/oscarbc96/parla/compare/ios-v0.0.18...ios-v0.0.19) (2026-12-15)
 
 

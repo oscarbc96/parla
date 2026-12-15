@@ -62,6 +62,10 @@ pub struct RichColors {
     pub code_type: Hsla,
     /// The accent fill of a primary button (`element.background`).
     pub accent: Hsla,
+    /// The border of an unticked check box (`border.control`, 3:1).
+    pub border_control: Hsla,
+    /// Readable text and icons on an `accent` fill (`text_on_accent`).
+    pub on_accent: Hsla,
 }
 
 impl RichColors {
@@ -91,6 +95,8 @@ impl RichColors {
             code_type: t.code_type,
             accent: c.element_background,
             success_soft: t.success_soft,
+            border_control: t.border_control,
+            on_accent: c.text_on_accent,
         }
     }
 
@@ -122,6 +128,8 @@ impl RichColors {
             code_number: fade(self.code_number),
             code_type: fade(self.code_type),
             accent: fade(self.accent),
+            border_control: fade(self.border_control),
+            on_accent: fade(self.on_accent),
         }
     }
 }
@@ -331,6 +339,13 @@ pub enum Node {
     List {
         indent: u8,
         items: Vec<(String, TextNode)>,
+    },
+    /// Read-only check list items (a canvas checklist), each drawn as a check
+    /// box then its text; `checked` is the state of all of `items`.
+    Check {
+        indent: u8,
+        checked: bool,
+        items: Vec<TextNode>,
     },
     Divider,
     Image {
@@ -565,6 +580,15 @@ fn block_node(b: &Block, cx: &RichTextCx) -> Node {
             None => code_block(lang.as_deref(), text),
         }),
         Block::List {
+            style: ListStyle::Check { checked },
+            indent,
+            items,
+        } => Node::Check {
+            indent: *indent,
+            checked: *checked,
+            items: items.iter().map(|it| text_node(it, cx)).collect(),
+        },
+        Block::List {
             style,
             indent,
             items,
@@ -577,6 +601,8 @@ fn block_node(b: &Block, cx: &RichTextCx) -> Node {
                     let marker = match style {
                         ListStyle::Bullet => "\u{2022}".to_string(),
                         ListStyle::Ordered { start } => format!("{}.", *start as usize + i),
+                        // Handled above (a check box, not a marker).
+                        ListStyle::Check { .. } => String::new(),
                     };
                     (marker, text_node(it, cx))
                 })
@@ -993,6 +1019,55 @@ fn syntax_line(
     }))
 }
 
+/// One read-only checklist item: a check box (filled with the accent and a
+/// check mark when done, so the state is not colour alone) and its text,
+/// muted and struck through when done. Exposed as a read-only check box with
+/// its state.
+fn check_item(checked: bool, t: &TextNode, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement {
+    let c = cx.colors;
+    let box_ = crate::controls::check_box_small_parts(
+        checked,
+        crate::controls::BoxColors {
+            fill: c.accent,
+            ground: c.raised,
+            mark: c.on_accent,
+            border: c.border_control,
+        },
+    )
+    .debug_selector(move || {
+        if checked {
+            "canvas-check-checked".into()
+        } else {
+            "canvas-check-unchecked".into()
+        }
+    })
+    .mt(themes::metrics::SPACE_1);
+    div()
+        .id(next_id(cx, ids))
+        .flex()
+        .items_start()
+        .gap(themes::metrics::SPACE_4)
+        .role(gpui::Role::CheckBox)
+        .aria_label(SharedString::from(t.text.clone()))
+        .aria_description(SharedString::from(
+            t!(cx.localizer, "canvas-check-read-only").into_owned(),
+        ))
+        .aria_toggled(if checked {
+            gpui::Toggled::True
+        } else {
+            gpui::Toggled::False
+        })
+        .child(box_)
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .when(checked, |d| d.text_color(c.muted).line_through())
+                .child(text_element(t, cx, ids)),
+        )
+        .into_any_element()
+}
+
 fn render_node(n: &Node, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement {
     let c = cx.colors;
     match n {
@@ -1048,6 +1123,16 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement {
                     .child(div().min_w(px(14.0)).child(marker.clone()))
                     .child(div().flex_1().min_w_0().child(text_element(t, cx, ids)))
             }))
+            .into_any_element(),
+        Node::Check {
+            indent,
+            checked,
+            items,
+        } => div()
+            .flex()
+            .flex_col()
+            .pl(themes::metrics::SPACE_6 * (*indent as f32 + 1.0))
+            .children(items.iter().map(|t| check_item(*checked, t, cx, ids)))
             .into_any_element(),
         Node::Divider => div()
             .w_full()

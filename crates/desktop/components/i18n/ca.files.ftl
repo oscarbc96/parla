@@ -116,3 +116,4 @@ list-column-label = { $column }, { $state }
 list-check-on = Marcat
 list-check-off = Sense marcar
 list-link-open = Obre { $url }
+file-canvas = Canvas

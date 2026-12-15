@@ -241,6 +241,12 @@ pub enum Input {
     },
     /// Open a message that may be far from the live end.
     JumpTo(MessageId),
+    /// Bring the first message at or after `at` (the start of a local day,
+    /// chosen by the user) into view.
+    JumpToDate {
+        conversation: ConversationId,
+        at: MessageTs,
+    },
     /// The answer of `Effect::FetchAround`.
     AroundLoaded {
         target: MessageId,
@@ -714,6 +720,9 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
         }
         Input::SetLean(on) => crate::lean::set_lean(state, on, &mut fx),
         Input::JumpTo(id) => crate::jump::jump_to(state, id, &mut fx),
+        Input::JumpToDate { conversation, at } => {
+            crate::jump::jump_to_date(state, conversation, at, &mut fx)
+        }
         Input::AroundLoaded { target, page } => {
             crate::jump::around_loaded(state, target, page, &mut fx)
         }
@@ -1899,6 +1908,6 @@ fn provider(state: &mut WorkspaceState, e: ProviderEvent, fx: &mut Vec<Effect>) 
             }
         }
         // Sections are the host's own settings, not workspace state.
-        ProviderEvent::SectionChanged(_) => {}
+        ProviderEvent::SectionChanged(_) | ProviderEvent::DraftChanged { .. } => {}
     }
 }

@@ -116,3 +116,4 @@ list-column-label = { $column }, { $state }
 list-check-on = Checked
 list-check-off = Not checked
 list-link-open = Open { $url }
+file-canvas = Canvas

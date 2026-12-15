@@ -109,6 +109,8 @@ el botón **Opciones del miembro** de cada persona abre un menú con **Mensaje**
 que abre tu mensaje directo con ella, y **Ver perfil**. Cuando Parla solo tiene
 a las personas que han escrito hace poco en el canal, **Mostrar todos los
 miembros** pide al servicio la lista completa de miembros.
+Cuando el servicio lo permite, el menú también tiene **Quitar del canal**, que pide
+confirmación y luego quita a esa persona (no a ti) del canal.
 
 Para mover conversaciones a tus propias secciones, elige **Organizar la barra
 lateral** en el menú del espacio de trabajo. Arrastra conversaciones a una
@@ -243,7 +245,9 @@ fija una fecha de vencimiento en la vista **Más tarde** del propio espacio.
 Los mensajes de aplicaciones y bots llevan una etiqueta **APP** después del
 nombre del autor.
 
-Un canal tiene pestañas Mensajes y Archivos bajo la cabecera. Un mensaje directo
+Un canal tiene pestañas Mensajes y Archivos bajo la cabecera, y una pestaña
+Canvas cuando el servicio le da un canvas (la pestaña lo muestra de solo
+lectura, con **Abrir en el navegador** para editarlo allí). Un mensaje directo
 no tiene fila de pestañas: abre su vista de Archivos, y vuelve a Mensajes, desde
 el menú Más de su cabecera.
 
@@ -254,6 +258,17 @@ formulario: un título y un enlace http, https o mailto, que se guarda con el
 botón o con Intro y se cancela con Escape. Los cambios de otras personas
 aparecen al instante. No se muestran las carpetas ni los marcadores de archivo
 o canvas; los enlaces dentro de una carpeta sí aparecen en la barra.
+
+## Ir a una fecha
+
+Haz clic en un separador de día (la píldora con «Hoy», «Ayer» o la fecha) para
+abrir debajo el menú de salto. **Ayer**, **La semana pasada** y **El mes
+pasado** saltan al principio de ese día; debajo hay un calendario que empieza en
+el mes del separador, con flechas para el mes anterior y el siguiente. Haz clic
+en un día para abrir la conversación en su primer mensaje, cargando historial
+más antiguo si aún no está en pantalla. Los días posteriores a hoy no se pueden
+elegir. El menú se cierra al elegir, al pulsar `escape` o al hacer clic fuera.
+Con el teclado, ve con Tab al separador y pulsa Intro o Espacio.
 
 ## Escribir y enviar
 
@@ -291,7 +306,8 @@ cambiar.
 
 Parla guarda el texto del compositor como borrador de cada conversación e hilo.
 El borrador se guarda al cambiar de conversación, cerrar un hilo o salir, no con
-un temporizador. Vaciar el compositor borra el borrador. **Borradores** en la
+un temporizador. Vaciar el compositor borra el borrador. Con un servicio que
+guarda borradores, estos te siguen a tus otros dispositivos. **Borradores** en la
 barra lateral enumera todos los borradores, del más reciente al más antiguo.
 Pulsa `escape` o abre una conversación para salir de la lista.
 

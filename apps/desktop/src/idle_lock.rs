@@ -290,6 +290,7 @@ impl IdleLock {
         crate::media_viewer::close(cx);
         crate::code_viewer::close(cx);
         crate::list_viewer::close(cx);
+        crate::canvas_viewer::close(cx);
         crate::mcp_status::close_audit_log(cx);
         crate::ask::close(cx);
         crate::write_confirm_window::decline_all(cx);

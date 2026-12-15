@@ -428,6 +428,9 @@ pub struct Scenario {
     pub sidebar_settings: bool,
     /// The menu of this custom section is open.
     pub section_menu: Option<u32>,
+    /// The timeline's "Jump to a date" menu is open on the day divider above
+    /// this message.
+    pub date_menu: Option<MessageTs>,
     /// The provider has pins, bookmarks, saved items and the Threads inbox.
     pub collections: Option<Collections>,
     /// The search panel is open in the right column.
@@ -481,6 +484,11 @@ pub struct Scenario {
     pub files_tab: bool,
     /// Show this list as the list viewer window does: the table alone.
     pub list: Option<domain::ListDoc>,
+    /// The open conversation has this canvas and shows its Canvas tab instead
+    /// of the messages (`canvas_tab`), or only offers the tab (`canvas`).
+    pub canvas: Option<domain::Canvas>,
+    /// Show the Canvas tab's body (needs `canvas`).
+    pub canvas_tab: bool,
     /// Cards the plugin renders under messages in the open conversation.
     pub plugin_previews: Vec<PluginPreview>,
     /// A plugin view open beside the timeline.
@@ -643,6 +651,7 @@ fn scenario(name: &'static str, provider: FakeProvider) -> Scenario {
         sidebar_organise: false,
         sidebar_settings: false,
         section_menu: None,
+        date_menu: None,
         collections: None,
         search: None,
         jump: None,
@@ -668,6 +677,8 @@ fn scenario(name: &'static str, provider: FakeProvider) -> Scenario {
         group: None,
         files_tab: false,
         list: None,
+        canvas: None,
+        canvas_tab: false,
         plugin_previews: Vec::new(),
         plugin_panel: None,
         spinner_shown: false,
@@ -3244,6 +3255,36 @@ fn timeline_unread_divider() -> Scenario {
     s
 }
 
+/// The "Jump to a date" menu open under the day divider of the first day.
+fn timeline_date_menu() -> Scenario {
+    let yesterday = T0 + DAY;
+    let today = T0 + 2 * DAY;
+    let p = base();
+    p.add_conversation(conv("C1", "general"));
+    p.add_messages(
+        &cid("C1"),
+        vec![
+            from("C1", &at(yesterday, 1), "u2", "Release branch is cut."),
+            from(
+                "C1",
+                &at(yesterday + 600, 1),
+                "u3",
+                "Changelog looks good to me.",
+            ),
+            from(
+                "C1",
+                &at(today, 1),
+                "u2",
+                "Morning. Tagging the release now.",
+            ),
+        ],
+    );
+    let mut s = scenario("timeline_date_menu", p);
+    s.open = Some(cid("C1"));
+    s.date_menu = Some(ts(&at(yesterday, 1)));
+    s
+}
+
 fn text(s: &str, bold: bool, italic: bool, strike: bool) -> Inline {
     Inline::Text {
         text: Arc::from(s),
@@ -4447,6 +4488,23 @@ fn channel_details_member_menu() -> Scenario {
     s
 }
 
+/// The same menu where the provider can remove members: Remove from channel
+/// follows View profile, in the error colour.
+fn channel_details_member_menu_remove() -> Scenario {
+    let mut s = channel_details_caps(
+        "channel_details_member_menu_remove",
+        components::DetailsTab::Members,
+        false,
+        domain::Capabilities {
+            open_direct: true,
+            remove_member: true,
+            ..Default::default()
+        },
+    );
+    s.details_member_menu = Some(uid("u3"));
+    s
+}
+
 /// Members with profile pictures in the channel details list (presence dots
 /// on their corners) beside a message list with the same pictures. The test
 /// pictures have dark blue corners (`edge-*` in the stage's fetcher), so a
@@ -5453,6 +5511,30 @@ fn files_tab(name: &'static str, with_files: bool) -> Scenario {
     s
 }
 
+/// `#general`'s Canvas tab: the channel's canvas (`sample_canvas`) read-only,
+/// in place of the messages.
+fn canvas_tab(name: &'static str) -> Scenario {
+    let mut s = general(
+        name,
+        vec![from(
+            "C1",
+            &at(T0, 1),
+            "u2",
+            "The handbook is pinned as a canvas.",
+        )],
+    );
+    let canvas = domain::test_support::sample_canvas("F9");
+    s.provider.add_canvas(Some(&cid("C1")), canvas.clone());
+    s.canvas = Some(canvas);
+    s.canvas_tab = true;
+    s.chrome = Some(Chrome {
+        me: false,
+        icon: None,
+        rail: None,
+    });
+    s
+}
+
 /// Rust source of `lines` lines, for the snippet scenarios.
 fn rust_source(lines: usize) -> String {
     let head = [
@@ -6317,6 +6399,7 @@ pub fn all() -> Vec<Scenario> {
         sidebar_collapsed(),
         timeline_rich(),
         timeline_unread_divider(),
+        timeline_date_menu(),
         timeline_markup(),
         timeline_bot_alert(),
         shared_channel(),
@@ -6642,6 +6725,7 @@ pub fn all() -> Vec<Scenario> {
             true,
         ),
         channel_details_member_menu(),
+        channel_details_member_menu_remove(),
         status_dialog("status_dialog", false),
         status_dialog("status_dialog_custom", true),
         profile_editor(),
@@ -6685,6 +6769,7 @@ pub fn all() -> Vec<Scenario> {
         files_tab("files_tab", true),
         list_view(),
         files_tab("files_tab_empty", false),
+        canvas_tab("canvas_tab"),
         files(
             "files_upload_progress",
             vec![("design-review.mov".into(), UploadState::Progress(0.4))],

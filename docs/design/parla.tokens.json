@@ -198,6 +198,7 @@
     "tab-height": { "$value": "38px", "$description": "Height of the tab row under the channel header." },
     "code-head": { "$value": "36px", "$description": "Height of a code block head (name, language, actions) and of its Expand row." },
     "code-max-w": { "$value": "760px", "$description": "Maximum width of a code block in the timeline." },
+    "canvas-max-w": { "$value": "720px", "$description": "Readable maximum width of a canvas's text in the Canvas tab and the canvas viewer window." },
     "code-gutter": { "$value": "40px", "$description": "Width of the line-number gutter of a code block." },
     "code-fade": { "$value": "56px", "$description": "Height of the fade above the Expand row of a collapsed code block." },
     "list-column-w": { "$value": "176px", "$description": "Width of one column of a list table; wider tables scroll sideways." },

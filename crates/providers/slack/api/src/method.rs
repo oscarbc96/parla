@@ -89,6 +89,7 @@ method!(CONVERSATIONS_RENAME, "conversations.rename", T2);
 method!(CONVERSATIONS_SET_TOPIC, "conversations.setTopic", T3);
 method!(CONVERSATIONS_SET_PURPOSE, "conversations.setPurpose", T3);
 method!(CONVERSATIONS_INVITE, "conversations.invite", T3);
+method!(CONVERSATIONS_KICK, "conversations.kick", T3);
 method!(CONVERSATIONS_MEMBERS, "conversations.members", T4);
 method!(STARS_ADD, "stars.add", T2);
 method!(STARS_REMOVE, "stars.remove", T2);
@@ -104,6 +105,12 @@ method!(
     "users.channelSections.channels.bulkUpdate",
     T2
 );
+
+// Drafts, recorded live on 2026-12-15 (drafts.md). Tiers are assumed.
+method!(DRAFTS_LIST, "drafts.list", T2);
+method!(DRAFTS_CREATE, "drafts.create", T2);
+method!(DRAFTS_UPDATE, "drafts.update", T2);
+method!(DRAFTS_DELETE, "drafts.delete", T2);
 
 method!(CONVERSATIONS_REPLIES, "conversations.replies", T3);
 method!(REACTIONS_ADD, "reactions.add", T3);

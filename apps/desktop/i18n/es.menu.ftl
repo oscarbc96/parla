@@ -37,3 +37,7 @@ shell-leave-ok = Salir
 shell-archive-title = ¿Archivar #{ $channel }?
 shell-archive-body = Nadie podrá publicar en él. Sus mensajes seguirán pudiéndose leer y buscar.
 shell-archive-ok = Archivar
+shell-remove-member-title = ¿Quitar a { $person } de #{ $channel }?
+shell-remove-member-body = { $person } perderá el acceso. Puede volver a unirse desde Explorar canales.
+shell-remove-member-body-private = Perderá el acceso. Habrá que invitar de nuevo a esa persona para que vuelva.
+shell-remove-member-ok = Quitar

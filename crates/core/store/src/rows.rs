@@ -79,6 +79,7 @@ enum FileKindRow {
     Snippet,
     List,
     #[default]
+    #[serde(other)]
     Other,
 }
 
@@ -101,6 +102,10 @@ struct FileRow {
     #[serde(default)]
     lines: Option<u32>,
     ext: Option<Vec<u8>>,
+    /// A canvas is stored as kind `Other` plus this flag, so an older build
+    /// that does not know canvases still decodes the row.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    canvas: bool,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -243,7 +248,7 @@ pub fn encode_files(
                 FileKind::Pdf => FileKindRow::Pdf,
                 FileKind::Snippet => FileKindRow::Snippet,
                 FileKind::List => FileKindRow::List,
-                FileKind::Other => FileKindRow::Other,
+                FileKind::Canvas | FileKind::Other => FileKindRow::Other,
             },
             thumbs: f.thumbs.iter().map(rendition_to).collect(),
             animated: f.animated.iter().map(rendition_to).collect(),
@@ -261,6 +266,7 @@ pub fn encode_files(
             tombstone: f.tombstone,
             lines: f.lines,
             ext: codec.encode(ExtKind::File, &f.ext),
+            canvas: f.kind == FileKind::Canvas,
         })
         .collect();
     to_blob(&rows)
@@ -279,6 +285,7 @@ pub fn decode_files(
             mime: arc(f.mime),
             size: f.size,
             kind: match f.kind {
+                FileKindRow::Other if f.canvas => FileKind::Canvas,
                 FileKindRow::Image => FileKind::Image,
                 FileKindRow::Video => FileKind::Video,
                 FileKindRow::Audio => FileKind::Audio,

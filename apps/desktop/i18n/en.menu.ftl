@@ -37,3 +37,7 @@ shell-leave-ok = Leave
 shell-archive-title = Archive #{ $channel }?
 shell-archive-body = Nobody can post in it any more. Its messages stay readable and searchable.
 shell-archive-ok = Archive
+shell-remove-member-title = Remove { $person } from #{ $channel }?
+shell-remove-member-body = { $person } will lose access. They can join again from Browse channels.
+shell-remove-member-body-private = They will lose access to it. Someone has to invite them again to come back.
+shell-remove-member-ok = Remove

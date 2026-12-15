@@ -218,6 +218,7 @@ impl SlackProvider {
             AdminOp::Topic(c, t) => client.set_channel_topic(c, t).await,
             AdminOp::Purpose(c, p) => client.set_channel_purpose(c, p).await,
             AdminOp::Star(c, on) => client.star_channel(c, on).await,
+            AdminOp::Kick(c, u) => client.kick_from_channel(c, u).await,
         };
         r.map_err(|e| match (&op_kind, e) {
             (Kind::Topic, ApiError::Slack { error, .. }) if error == "too_long" => {
@@ -239,4 +240,5 @@ pub(crate) enum AdminOp<'a> {
     Topic(&'a str, &'a str),
     Purpose(&'a str, &'a str),
     Star(&'a str, bool),
+    Kick(&'a str, &'a str),
 }

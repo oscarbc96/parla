@@ -163,6 +163,7 @@ fn layout_matches_tokens() {
             ("row-cozy", LAYOUT_ROW_COZY),
             ("code-head", LAYOUT_CODE_HEAD),
             ("code-max-w", LAYOUT_CODE_MAX_W),
+            ("canvas-max-w", LAYOUT_CANVAS_MAX_W),
             ("code-gutter", LAYOUT_CODE_GUTTER),
             ("code-fade", LAYOUT_CODE_FADE),
             ("list-column-w", LAYOUT_LIST_COLUMN_W),

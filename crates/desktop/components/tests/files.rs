@@ -589,6 +589,8 @@ fn image_placeholder_download_does_not_reveal_the_image(cx: &mut TestAppContext)
 #[gpui::test]
 fn download_button_is_reachable_and_activated_from_the_keyboard(cx: &mut TestAppContext) {
     let (downloads, mut vcx) = timeline_with(cx, vec![named("Z", "backup.zip", FileKind::Other)]);
+    // The day pill first, then the download button.
+    vcx.update(|w, cx| w.focus_next(cx));
     vcx.update(|w, cx| w.focus_next(cx));
     vcx.simulate_keystrokes("enter");
     vcx.run_until_parked();

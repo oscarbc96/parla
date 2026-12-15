@@ -28,7 +28,7 @@ means `crates/core/domain/src`. Tickets live in the owner's local tracker
 | Edit own message | supported | `api/writes.rs` (`chat.update`), `components/timeline.rs` (inline editor) | |
 | Edit last message with Up | supported | `components/composer.rs`; works in the thread composer too | |
 | Delete own message | supported | `api/writes.rs` (`chat.delete`), `desktop/delete_confirm.rs` | |
-| Drafts | partial: local per conversation and thread, with a Drafts view; Slack's server drafts (`drafts.*`, `draft_create`/`draft_update` events) are not synced | `desktop/drafts.rs` | PAR-084 |
+| Drafts | synced: local per conversation and thread, with a Drafts view, and kept on Slack's server drafts (`drafts.*`, `draft_*` events) | `slack/provider/src/drafts.rs`, `desktop/drafts.rs` | PAR-084 |
 | Mentions (`@user`, `@here`, `@channel`, `@everyone`) | supported: a typed name that is not picked from the list is sent as plain text | `markup/encode.rs` | |
 | User group mentions | supported | `provider/provider.rs` (`usergroups.list`), `markup/encode.rs` | |
 | Large-channel `@channel` warning | missing | | |
@@ -44,7 +44,7 @@ means `crates/core/domain/src`. Tickets live in the owner's local tracker
 | Legacy attachments | supported | `markup/attachments.rs` | |
 | Bot and app messages | supported (APP tag, `bot_profile`, `bots.info`) | `web-client/messages.md` | |
 | History paging and gap fill | supported (`conversations.history` cursors) | `desktop/session.rs`, `provider/provider.rs` | |
-| Jump to a date | missing: jumping to a message (search, links) works, a date picker does not exist | `domain/jump.rs` | PAR-103 |
+| Jump to a date | supported: click a day divider for Yesterday, Last week, Last month or a day on a calendar; `conversations.history` with `oldest`/`latest` around the day's start | `domain/jump.rs`, `components/timeline.rs` | |
 | Day dividers and the **New** divider | supported | `components/timeline_dividers.rs` | |
 | Typing indicator | supported: sending `user_typing` works; the received shape and thread typing are unverified | `domain/typing.rs` | |
 | Ephemeral messages | missing: no special rendering of messages only you can see | `realtime/event.rs` | |
@@ -133,7 +133,7 @@ means `crates/core/domain/src`. Tickets live in the owner's local tracker
 | Archive | supported: archive, unarchive, and an Archived filter in the channel browser | `components/channel_details.rs` | PAR-096 |
 | Channel details and members | supported (`conversations.members`, live member events) | `components/channel_details.rs` | |
 | Invite members | supported (`conversations.invite`, not captured) | `components/channel_details.rs` | |
-| Remove a member | missing: `conversations.kick` captured in PR 611 | `components/channel_details.rs` | PAR-097 |
+| Remove a member | supported (`conversations.kick`) | `components/channel_details.rs` | |
 | Start a group DM, add people to a DM | missing: New message opens 1:1 DMs only; group DM add captured in PR 611 | `domain/provider.rs` | PAR-077 |
 | Leave or close a DM or group DM | missing | | PAR-077 |
 | Convert a group DM to a channel | missing | | |

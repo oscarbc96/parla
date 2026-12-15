@@ -5,8 +5,10 @@ open a canvas, edit its text, close it. Fixtures:
 `crates/providers/slack/api/tests/fixtures/canvas/` (HTTP) and
 `crates/providers/slack/realtime/tests/fixtures/canvas/` (frames).
 
-A canvas is a file (`filetype` canvas, ids `F...`). Its text is not JSON: the
-document travels as protobuf (`application/protobuf`) in two non-`/api/`
+A canvas is a file (`filetype` `quip`, also seen as `canvas`; `mimetype`
+`application/vnd.slack-docs`, `mode` `quip`; ids `F...`). Parla reads it
+read-only from the HTML download (below). The live document is not JSON: it
+travels as protobuf (`application/protobuf`) in two non-`/api/`
 endpoints and as base64 protobuf in two websocket frames. Parla needs the
 protobuf schema before it can read or write the body; only the envelope is
 documented here (UNVERIFIED beyond the captured shapes).
@@ -55,6 +57,38 @@ answer, query has `fp`), `0003` is `edit-document` (query has no `fp`; the
 answer carries long document text, redacted to lorem ipsum). Fixtures
 `0002-post.json`, `0003-post.json`, `0005-post.json`. The request schema is not
 decoded. No error seen.
+
+### GET url_private_download (HTML body)
+
+Kind: http, a plain GET on the file's `url_private_download` with the session
+(the same authenticated, file-host-checked fetch as any file download; Parla
+caps it at 4 MiB). Verified 2026-12-14: answers `text/html; charset=utf-8`, a
+`<div class="quip-canvas-content">` wrapping `<h1 id="...">` and
+`<p id="..." class="line">` paragraphs. Fixture `canvas.html` (lorem text; it
+also holds the assumed shapes below, so it is not a capture).
+
+UNVERIFIED (assumed Quip-style, never captured; the parser is tolerant and
+unknown tags descend into their children):
+
+- Lists: `ul` / `ol` / `li`, nesting depth is the indent.
+- Checklists: `ul` with a class containing `checklist`, `li` class `checked`
+  (or `unchecked`).
+- `blockquote`, `pre` (code), `hr`, `br`, `table` / `tr` / `th` / `td`,
+  `h1`..`h3`.
+- Inline: `a href`, `b` / `strong`, `i` / `em`, `s` / `del` / `strike`, `code`.
+- Mentions: a link to `https://<workspace>.slack.com/team/U...` (user) or
+  `/archives/C...` (conversation), or an element with `data-remote-id` starting
+  `U` / `C`.
+- Images: `img src alt`; sources on the provider file host are provider images.
+
+### conversations.info `channel.properties`
+
+Kind: http, the usual `conversations.info` (`channel` param). Verified
+2026-12-14: `channel.properties.tabs[]` items `{id, type, label?, data:
+{file_id, shared_ts}}` with `type` `canvas` (also `list`, `bookmarks`,
+`folder`). `channel.properties.meeting_notes: {file_id}` also exists but is
+not the channel canvas and is ignored. The channel canvas is the first
+`canvas` tab with a `data.file_id`. Fixture `conversations.info.json` (synthetic ids).
 
 ## Frames
 

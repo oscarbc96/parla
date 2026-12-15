@@ -330,6 +330,8 @@ enum Body {
         people: Option<Entity<components::PeopleDirectory<ScenarioSession>>>,
         /// The open conversation's Files tab, shown instead of the messages.
         files: Option<Entity<components::FilesTab<ScenarioSession>>>,
+        /// The open conversation's canvas, shown instead of the messages.
+        canvas: Option<Entity<components::CanvasView<ScenarioSession>>>,
         /// Later or Threads in place of the conversation.
         collection: Option<StageCollection>,
         /// The pins popover under the header.
@@ -648,6 +650,11 @@ impl Stage {
                 cx,
             );
         });
+        if let Some(at) = &s.date_menu {
+            timeline.update(cx, |t, cx| {
+                t.open_date_menu(at.clone(), cx);
+            });
+        }
         let composer = {
             let (ss, o) = (session.clone(), open.clone());
             cx.new(|cx| Composer::new(ss, o, cx))
@@ -856,6 +863,12 @@ impl Stage {
             let (ss, c) = (session.clone(), open.clone());
             cx.new(|cx| components::FilesTab::new(ss, c, cx))
         });
+        let canvas = s
+            .canvas
+            .as_ref()
+            .filter(|_| s.canvas_tab)
+            .map(|c| (session.clone(), c.id.clone()))
+            .map(|(ss, id)| cx.new(|cx| components::CanvasView::new(ss, id, None, cx)));
         let (collection, pins, bookmarks) = match &s.collections {
             Some(c) => {
                 if let Some(ts) = &c.menu {
@@ -1267,6 +1280,7 @@ impl Stage {
                 drafts,
                 people,
                 files,
+                canvas,
                 collection,
                 pins,
                 bookmarks,
@@ -1322,6 +1336,7 @@ impl Render for Stage {
                 drafts,
                 people,
                 files,
+                canvas,
                 collection,
                 pins,
                 bookmarks,
@@ -1607,13 +1622,15 @@ impl Render for Stage {
                                 },
                             ),
                             title_menu_open: self.title_menu && self.menu.is_some(),
+                            canvas: canvas.is_some(),
                             tab: if files.is_some() {
                                 components::ConversationTab::Files
+                            } else if canvas.is_some() {
+                                components::ConversationTab::Canvas
                             } else {
                                 components::ConversationTab::Messages
                             },
-                            switch_tab: files
-                                .is_some()
+                            switch_tab: (files.is_some() || canvas.is_some())
                                 .then(|| -> components::TabFn { std::rc::Rc::new(|_, _, _| {}) }),
                             // The app draws the bookmarks in the header's tab
                             // row; the stage keeps the same composition.
@@ -1704,25 +1721,29 @@ impl Render for Stage {
                                 (None, None, None) => header
                                     .into_iter()
                                     .chain(live_call.clone().map(|b| b.into_any_element()))
-                                    .chain(match files {
-                                        Some(f) => vec![
-                                            div()
-                                                .flex_1()
-                                                .min_h_0()
-                                                .child(f.clone())
-                                                .into_any_element(),
-                                        ],
-                                        None => vec![
-                                            div()
-                                                .flex_1()
-                                                .child(timeline.clone())
-                                                .into_any_element(),
-                                        ]
-                                        .into_iter()
-                                        .chain(above_composer)
-                                        .chain([composer.clone().into_any_element()])
-                                        .collect::<Vec<_>>(),
-                                    })
+                                    .chain(
+                                        match files.clone().map(|f| f.into_any_element()).or_else(
+                                            || canvas.clone().map(|c| c.into_any_element()),
+                                        ) {
+                                            Some(f) => vec![
+                                                div()
+                                                    .flex_1()
+                                                    .min_h_0()
+                                                    .child(f)
+                                                    .into_any_element(),
+                                            ],
+                                            None => vec![
+                                                div()
+                                                    .flex_1()
+                                                    .child(timeline.clone())
+                                                    .into_any_element(),
+                                            ]
+                                            .into_iter()
+                                            .chain(above_composer)
+                                            .chain([composer.clone().into_any_element()])
+                                            .collect::<Vec<_>>(),
+                                        },
+                                    )
                                     .chain(pins.clone().map(|p| {
                                         div()
                                             .absolute()

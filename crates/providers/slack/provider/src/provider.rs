@@ -128,6 +128,8 @@ pub(crate) struct Shared {
     /// The whole section list in order, from the last read of it; live section
     /// frames are read against it. One entry per section, replaced on each read.
     pub(crate) section_order: Mutex<Option<crate::sections::Order>>,
+    /// Slack's draft ids by key (bounded, see `drafts`).
+    pub(crate) drafts: Mutex<crate::drafts::DraftMap>,
     /// The signed-in workspace's team and organisation, to tell people from
     /// another organisation from the own ones. The organisation is read from
     /// the boot payload.
@@ -575,6 +577,8 @@ impl SlackProvider {
             member_lookup: true,
             // Seen in the 2026-11-24 web-client capture (conversations.md "Channel admin").
             channel_admin: true,
+            // `conversations.kick`, captured 2026-12-13 (conversations.md "Removing a member").
+            remove_member: true,
             // `chat.command` with `/yo`, captured 2026-12-13 (messages.md "/me").
             me_messages: true,
             delete_files: true,
@@ -583,6 +587,8 @@ impl SlackProvider {
             conversation_stars: true,
             // Recorded live on 2026-12-11 (sections.md); the list read is hand-built.
             sidebar_sections: true,
+            // Recorded live on 2026-12-15 (drafts.md).
+            drafts_sync: true,
             // Recorded live on 2026-11-24 (messages.md "Thread follow").
             thread_follow: true,
             files: true,
@@ -625,6 +631,7 @@ impl SlackProvider {
             conversations: Mutex::new(HashMap::new()),
             member_names: Mutex::new(HashMap::new()),
             section_order: Mutex::new(None),
+            drafts: Mutex::new(crate::drafts::DraftMap::default()),
             home: Mutex::new(match enterprise {
                 Some(e) => crate::map::Home::new(creds.workspace.id.0.to_string(), e),
                 None => crate::map::Home::unknown_enterprise(creds.workspace.id.0.to_string()),
@@ -751,6 +758,12 @@ async fn pump(sh: Arc<Shared>, mut rx: mpsc::Receiver<ConnEvent>) {
                     let id = m.id.clone();
                     sh.emit(ProviderEvent::MemberUpdated(m));
                     sh.emit(ProviderEvent::ProfileChanged(id));
+                    continue;
+                }
+                if let Some(change) = sh.draft_event(&e) {
+                    if let Some(ev) = change {
+                        sh.emit(ev);
+                    }
                     continue;
                 }
                 let section = crate::sections::change_of(&mut sh.section_order.lock().unwrap(), &e);
@@ -2386,6 +2399,59 @@ impl ChatProvider for SlackProvider {
         })
     }
 
+    fn canvas(
+        &self,
+        file: &domain::FileId,
+    ) -> BoxFuture<'_, Result<domain::Canvas, ProviderError>> {
+        let id = file.clone();
+        Box::pin(async move {
+            // The canvas body is the HTML download, which a rich canvas can
+            // make large: capped at 4 MiB.
+            const MAX_CANVAS_BYTES: u64 = 4 * 1024 * 1024;
+            let info = self.sh.client.files_info(&id.0).await.or_fail(&self.sh)?;
+            let url = info
+                .url_private_download
+                .as_deref()
+                .or(info.url_private.as_deref())
+                .ok_or_else(|| ProviderError::Other("canvas has no download".into()))?;
+            let bytes = self
+                .sh
+                .client
+                .fetch_private(url, MAX_CANVAS_BYTES)
+                .await
+                .or_fail(&self.sh)?;
+            let body = slack_markup::canvas_to_rich(&String::from_utf8_lossy(&bytes));
+            let title = info
+                .title
+                .as_deref()
+                .filter(|t| !t.is_empty())
+                .or(info.name.as_deref())
+                .unwrap_or("");
+            Ok(domain::Canvas {
+                id,
+                title: title.into(),
+                body,
+                web_url: info.permalink.as_deref().map(Into::into),
+            })
+        })
+    }
+
+    fn conversation_canvas(
+        &self,
+        c: &ConversationId,
+    ) -> BoxFuture<'_, Result<Option<domain::FileId>, ProviderError>> {
+        let id = c.0.to_string();
+        Box::pin(async move {
+            let file = self
+                .sh
+                .client
+                .conversation_canvas_file(&id)
+                .await
+                .or_fail(&self.sh)?;
+            Ok(file.map(|f| domain::FileId(f.into())))
+        })
+    }
+
     fn fetch(&self, url: &RemoteUrl, max: u64) -> BoxFuture<'_, Result<Vec<u8>, ProviderError>> {
         let url = url.clone();
         Box::pin(async move {
@@ -2567,6 +2633,15 @@ impl ChatProvider for SlackProvider {
         Box::pin(async move { self.do_invite(&c.0, &users).await })
     }
 
+    fn remove_member(
+        &self,
+        c: &ConversationId,
+        user: &UserId,
+    ) -> BoxFuture<'_, Result<(), ProviderError>> {
+        let (c, user) = (c.clone(), user.clone());
+        Box::pin(async move { self.do_admin(AdminOp::Kick(&c.0, &user.0)).await })
+    }
+
     fn conversation_members(
         &self,
         c: &ConversationId,
@@ -2594,6 +2669,19 @@ impl ChatProvider for SlackProvider {
 
     fn sidebar_sections(&self) -> BoxFuture<'_, Result<Vec<domain::RemoteSection>, ProviderError>> {
         self.do_sidebar_sections()
+    }
+
+    fn drafts(&self) -> BoxFuture<'_, Result<Vec<domain::RemoteDraft>, ProviderError>> {
+        self.do_drafts()
+    }
+
+    fn put_draft(
+        &self,
+        key: &domain::DraftKey,
+        text: Option<&str>,
+        edited: i64,
+    ) -> BoxFuture<'_, Result<(), ProviderError>> {
+        self.do_put_draft(key, text, edited)
     }
 
     fn create_section(

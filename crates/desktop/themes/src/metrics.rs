@@ -955,6 +955,9 @@ pub const LAYOUT_CODE_HEAD: Pixels = px(36.0);
 /// Token `layout.code-max-w`.
 pub const LAYOUT_CODE_MAX_W: Pixels = px(760.0);
 
+/// Token `layout.canvas-max-w`.
+pub const LAYOUT_CANVAS_MAX_W: Pixels = px(720.0);
+
 /// Token `layout.clip-volume`.
 pub const LAYOUT_CLIP_VOLUME: Pixels = px(64.0);
 

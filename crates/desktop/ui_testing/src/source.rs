@@ -150,6 +150,8 @@ pub struct ScenarioSession {
     people: bool,
     /// Link preview cards, with the timestamp of the message they hang under.
     previews: Vec<(domain::MessageTs, LinkPreview)>,
+    /// The open conversation's canvas, when the scenario has one.
+    canvas: Option<(ConversationId, domain::Canvas)>,
     /// Preview card events the source has seen (used by end-to-end scripts).
     preview_events: Vec<(client_plugin_view::ViewId, client_plugin_view::ViewEvent)>,
 }
@@ -172,6 +174,7 @@ impl ScenarioSession {
         state.caps.member_lookup = p.capabilities().member_lookup;
         state.caps.channel_admin = p.capabilities().channel_admin;
         state.caps.open_direct = p.capabilities().open_direct;
+        state.caps.remove_member = p.capabilities().remove_member;
         state.caps.custom_emoji = s.custom_emoji_capability;
         let boot = block_on(p.bootstrap()).expect("fake bootstrap");
         let fx = reduce(&mut state, Input::Bootstrapped(boot));
@@ -357,6 +360,7 @@ impl ScenarioSession {
                 thread_follow: s.followed.is_some(),
                 // Clip scenarios: the record button needs file uploads.
                 files: s.draft.as_ref().is_some_and(|d| d.clip.is_some()),
+                canvases: s.canvas.is_some(),
                 ..Capabilities::default()
             },
             drafts,
@@ -414,6 +418,7 @@ impl ScenarioSession {
             followed: s.followed,
             people: s.people.is_some(),
             previews,
+            canvas: s.open.clone().zip(s.canvas.clone()),
             preview_events: Vec::new(),
         }
     }
@@ -460,6 +465,24 @@ impl components::ChannelDetailsSource for ScenarioSession {
     /// has channel admin.
     fn details_can_list_members(&self) -> bool {
         self.details_can_admin()
+    }
+    /// As the app does: the provider can remove members, in a channel the
+    /// user is in, for someone else.
+    fn details_can_remove(&self, user: &UserId) -> bool {
+        self.state.caps.remove_member
+            && self.state.self_user.as_ref() != Some(user)
+            && self
+                .selected
+                .as_ref()
+                .and_then(|c| self.state.conversations.get(c))
+                .is_some_and(|c| {
+                    matches!(
+                        c.kind,
+                        domain::ConversationKind::Channel
+                            | domain::ConversationKind::PrivateChannel
+                    ) && c.is_member
+                        && !c.is_archived
+                })
     }
     /// As the app does: channel admin on a channel the user is in.
     fn details_can_admin(&self) -> bool {
@@ -1150,4 +1173,29 @@ impl components::FilesSource for ScenarioSession {
     }
     fn view_file(&mut self, _gallery: components::media_viewer::Gallery, _cx: &mut App) {}
     fn download_file(&mut self, _file: &domain::FileRef, _cx: &mut App) {}
+}
+
+impl components::CanvasSource for ScenarioSession {
+    fn load_canvas(&mut self, id: domain::FileId, done: components::CanvasDone, cx: &mut App) {
+        let found = self
+            .canvas
+            .as_ref()
+            .map(|(_, c)| c)
+            .filter(|c| c.id == id)
+            .cloned();
+        cx.defer(move |cx| done(found.ok_or(components::CanvasError::Failed), cx));
+    }
+    fn load_conversation_canvas(
+        &mut self,
+        c: ConversationId,
+        done: components::CanvasIdDone,
+        cx: &mut App,
+    ) {
+        let id = self
+            .canvas
+            .as_ref()
+            .filter(|(conv, _)| *conv == c)
+            .map(|(_, canvas)| canvas.id.clone());
+        cx.defer(move |cx| done(id, cx));
+    }
 }

@@ -194,6 +194,27 @@ fn a_file_row_from_before_animated_and_lines_still_decodes() {
 }
 
 #[test]
+fn a_canvas_is_stored_as_kind_other_with_a_flag_so_older_builds_decode_it() {
+    let codec: Arc<dyn ExtCodec> = Arc::new(ByteCodec);
+    let one = [bare_file(FileKind::Canvas)];
+    let lit = bare_literal("Other").replace(r#""ext":null}"#, r#""ext":null,"canvas":true}"#);
+    assert_eq!(text(encode_files(&one, &codec).unwrap()), lit);
+    let got = decode_files(bytes(&lit), &codec).unwrap();
+    assert_eq!(got[0].kind, FileKind::Canvas);
+    // An older build reads the same bytes as an ordinary file of kind Other.
+    let old = lit.replace(r#","canvas":true"#, "");
+    let got = decode_files(bytes(&old), &codec).unwrap();
+    assert_eq!(got[0].kind, FileKind::Other);
+}
+
+#[test]
+fn an_unknown_file_kind_decodes_as_other() {
+    let lit = bare_literal("Hologram");
+    let got = decode_files(bytes(&lit), &fixed()).unwrap();
+    assert_eq!(got[0].kind, FileKind::Other);
+}
+
+#[test]
 fn missing_or_empty_blobs_decode_to_defaults() {
     assert_eq!(decode_outbox_state(None).unwrap(), OutboxState::Queued);
     for b in [None, Some(vec![])] {

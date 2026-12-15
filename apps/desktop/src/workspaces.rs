@@ -725,6 +725,7 @@ impl Workspaces {
             crate::media_viewer::close_for(&prev, cx);
             crate::code_viewer::close_for(&prev, cx);
             crate::list_viewer::close_for(&prev, cx);
+            crate::canvas_viewer::close_for(&prev, cx);
         }
         self.refresh_timer(key, cx);
         if changed {
@@ -764,6 +765,7 @@ impl Workspaces {
             crate::media_viewer::close(cx);
             crate::code_viewer::close(cx);
             crate::list_viewer::close(cx);
+            crate::canvas_viewer::close(cx);
             self.install_media(key, false, cx);
             self.activate_media(key, cx);
         }

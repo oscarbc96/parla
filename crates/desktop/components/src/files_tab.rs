@@ -69,6 +69,11 @@ pub trait FilesSource: 'static {
     fn open_list(&mut self, file: &FileRef, cx: &mut App) {
         self.download_file(file, cx);
     }
+    /// Opens a canvas file in the read-only canvas viewer; downloads it where
+    /// there is none.
+    fn open_canvas(&mut self, file: &FileRef, cx: &mut App) {
+        self.download_file(file, cx);
+    }
     /// The `messages.inline_images` setting: `always` shows every image's
     /// thumbnail, `on_click` only those already cached, `never` none.
     fn files_inline_images(&self, _cx: &App) -> InlineImages {
@@ -92,18 +97,20 @@ pub fn kind_icon(kind: FileKind) -> IconName {
         FileKind::Audio => IconName::Volume,
         FileKind::Snippet => IconName::Code,
         FileKind::List => IconName::Grid,
-        FileKind::Pdf | FileKind::Other => IconName::File,
+        FileKind::Pdf | FileKind::Canvas | FileKind::Other => IconName::File,
     }
 }
 
 /// What a click on hit `i` of `hits` (newest first) does: the viewer on the
 /// listed images, oldest first, showing the clicked one; a PDF on its own; a
-/// snippet or code file in the code viewer; a list in the list viewer;
+/// snippet or code file in the code viewer; a canvas in the canvas viewer;
+/// a list in the list viewer;
 /// anything else downloads.
 pub enum FileOpen {
     View(Gallery),
     Code(Gallery),
     List(FileRef),
+    Canvas(FileRef),
     Download(FileRef),
 }
 
@@ -133,6 +140,9 @@ pub fn open_for(
     };
     if f.kind == FileKind::List {
         return Some(FileOpen::List(f.clone()));
+    }
+    if f.kind == FileKind::Canvas {
+        return Some(FileOpen::Canvas(f.clone()));
     }
     if !viewable(f) {
         if crate::code_viewer::is_code(f) {
@@ -404,6 +414,7 @@ impl<S: FilesSource> FilesTab<S> {
             Some(FileOpen::View(g)) => self.session.update(cx, |s, cx| s.view_file(g, cx)),
             Some(FileOpen::Code(g)) => self.session.update(cx, |s, cx| s.view_code(g, cx)),
             Some(FileOpen::List(f)) => self.session.update(cx, |s, cx| s.open_list(&f, cx)),
+            Some(FileOpen::Canvas(f)) => self.session.update(cx, |s, cx| s.open_canvas(&f, cx)),
             Some(FileOpen::Download(f)) => self.session.update(cx, |s, cx| s.download_file(&f, cx)),
             None => {}
         }

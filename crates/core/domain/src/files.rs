@@ -13,6 +13,8 @@ pub enum FileKind {
     Snippet,
     /// A list document; `ChatProvider::list` reads it.
     List,
+    /// A canvas document (`ChatProvider::canvas` reads its body).
+    Canvas,
     Other,
 }
 
