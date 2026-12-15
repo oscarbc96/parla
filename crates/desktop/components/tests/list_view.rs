@@ -12,7 +12,7 @@ use domain::test_support::{member, sample_list, uid};
 use domain::{
     Capabilities, ConversationId, FileId, Member, MessageWindow, SortDir, UserId, WorkspaceState,
 };
-use gpui::{App, Entity, Modifiers, TestAppContext, VisualTestContext};
+use gpui::{App, AppContext as _, Entity, Modifiers, TestAppContext, VisualTestContext};
 use settings::WorkspaceKey;
 
 struct Src {
