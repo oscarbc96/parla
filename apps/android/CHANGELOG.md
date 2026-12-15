@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.0.26](https://github.com/oscarbc96/parla/compare/android-v0.0.25...android-v0.0.26) (2026-12-15)
+
+
+### Features
+
+* **android:** send recorded voice clips as clips with a player and transcript ([#703](https://github.com/oscarbc96/parla/issues/703)) ([7d653d5](https://github.com/oscarbc96/parla/commit/7d653d5668bd9aec65c6c2ed0f44911c598fbb7c))
+
 ## [0.0.25](https://github.com/oscarbc96/parla/compare/android-v0.0.24...android-v0.0.25) (2026-12-15)
 
 
