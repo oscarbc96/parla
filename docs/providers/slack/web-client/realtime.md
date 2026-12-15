@@ -148,7 +148,8 @@ the whole message, so reactions and replies that arrived later are kept.
 `visits_changed`, `badge_counts_updated`, `pref_change`,
 `user_interaction_changed`, `draft_create`, `draft_update`. One fixture each,
 `ws-<type>.json`. `activity` with subtype `activity_updated` is mapped (an `ActivityChanged`
-event, see [activity](activity.md)); its other subtypes are ignored.
+event, see [activity](activity.md)); `activity_deleted` with a `key`, and an `activity_updated`
+entry with `is_archived` true, map to `ActivityRemoved`; its other subtypes are ignored.
 
 ### Pins, bookmarks, saved and Threads events (ws)
 

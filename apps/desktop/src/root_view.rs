@@ -3155,6 +3155,7 @@ impl RootView {
             AggregateTarget::Message(id) => {
                 self.navigate(ws, id.conversation.clone(), Some(id), window, cx)
             }
+            AggregateTarget::Thread(root) => self.navigate_thread(ws, root, None, window, cx),
             AggregateTarget::Schedule(_) => {
                 self.show_here(&ws, cx);
                 // The window shows the new workspace once the activation has settled.

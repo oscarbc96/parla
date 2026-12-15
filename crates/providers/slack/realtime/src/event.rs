@@ -124,6 +124,10 @@ pub enum SlackEvent {
     ActivityUpdated {
         entry: Box<slack_api::ActivityRaw>,
     },
+    /// `activity` with subtype `activity_deleted` and its `key`: the item is gone.
+    ActivityDeleted {
+        key: String,
+    },
     /// A message was pinned (`pin_added`).
     PinAdded {
         channel: String,
@@ -516,17 +520,26 @@ pub fn parse_frame(text: &str) -> Result<SlackEvent, FrameError> {
                 .to_string(),
             joined: kind == "subteam_self_added",
         },
-        "activity" => match v
-            .get("subtype")
-            .and_then(Value::as_str)
-            .filter(|s| *s == "activity_updated")
-            .and_then(|_| v.get("entry"))
-            .and_then(slack_api::ActivityRaw::from_json)
-        {
-            Some(entry) => SlackEvent::ActivityUpdated {
-                entry: Box::new(entry),
+        "activity" => match v.get("subtype").and_then(Value::as_str) {
+            Some("activity_updated") => {
+                match v.get("entry").and_then(slack_api::ActivityRaw::from_json) {
+                    Some(entry) => SlackEvent::ActivityUpdated {
+                        entry: Box::new(entry),
+                    },
+                    None => unknown()?,
+                }
+            }
+            Some("activity_deleted") => match v
+                .get("key")
+                .and_then(Value::as_str)
+                .filter(|k| !k.is_empty())
+            {
+                Some(key) => SlackEvent::ActivityDeleted {
+                    key: key.to_string(),
+                },
+                None => unknown()?,
             },
-            None => unknown()?,
+            _ => unknown()?,
         },
         "pin_added" | "pin_removed" => match item_message(&v) {
             Some((channel, ts)) => {

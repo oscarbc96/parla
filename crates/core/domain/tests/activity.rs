@@ -211,6 +211,101 @@ fn a_page_in_flight_does_not_unread_an_item_being_marked() {
     assert!(!s.activity.as_ref().unwrap()[0].unread);
 }
 
+fn mark(s: &mut WorkspaceState, key: &str) -> ProviderCall {
+    let fx = reduce(
+        s,
+        Input::MarkActivityRead {
+            key: Arc::from(key),
+        },
+    );
+    calls(&fx).remove(0)
+}
+
+fn finish(s: &mut WorkspaceState, call: ProviderCall, ok: bool) {
+    let result = if ok {
+        Ok(CallOutput::None)
+    } else {
+        Err(ProviderError::Network("x".into()))
+    };
+    reduce(s, Input::CallFinished { call, result });
+}
+
+#[test]
+fn a_mark_finishing_during_a_page_read_is_followed_by_another_read() {
+    let mut s = state(true);
+    reduce(&mut s, Input::OpenActivity);
+    loaded(&mut s, vec![item("a", "1.1", true)]);
+    reduce(&mut s, Input::OpenActivity);
+    let call = mark(&mut s, "a");
+    finish(&mut s, call, true);
+    // The page in flight may predate the mark: a read started after it follows.
+    let fx = loaded(&mut s, vec![item("a", "1.1", true)]);
+    assert_eq!(loads(&fx).len(), 1);
+}
+
+#[test]
+fn a_change_during_a_page_read_is_followed_by_another_read() {
+    let mut s = state(true);
+    reduce(&mut s, Input::OpenActivity);
+    loaded(&mut s, vec![item("a", "1.1", true)]);
+    reduce(&mut s, Input::OpenActivity);
+    reduce(
+        &mut s,
+        Input::Provider(ProviderEvent::ActivityChanged(item("n", "9.9", true))),
+    );
+    let fx = loaded(&mut s, vec![item("a", "1.1", true)]);
+    assert_eq!(loads(&fx).len(), 1);
+}
+
+#[test]
+fn an_unread_change_for_an_item_being_marked_keeps_it_read() {
+    let mut s = state(true);
+    reduce(&mut s, Input::OpenActivity);
+    loaded(&mut s, vec![item("a", "1.1", true)]);
+    let _call = mark(&mut s, "a");
+    reduce(
+        &mut s,
+        Input::Provider(ProviderEvent::ActivityChanged(item("a", "1.1", true))),
+    );
+    assert!(!s.activity.as_ref().unwrap()[0].unread);
+}
+
+#[test]
+fn a_failed_mark_after_a_read_echo_does_not_unread_the_item() {
+    let mut s = state(true);
+    reduce(&mut s, Input::OpenActivity);
+    loaded(&mut s, vec![item("a", "1.1", true)]);
+    let call = mark(&mut s, "a");
+    reduce(
+        &mut s,
+        Input::Provider(ProviderEvent::ActivityChanged(item("a", "1.1", false))),
+    );
+    finish(&mut s, call, false);
+    assert!(!s.activity.as_ref().unwrap()[0].unread);
+}
+
+#[test]
+fn removed_event_drops_the_held_item() {
+    let mut s = state(true);
+    reduce(&mut s, Input::OpenActivity);
+    loaded(&mut s, vec![item("a", "1.1", true), item("b", "2.2", true)]);
+    let fx = reduce(
+        &mut s,
+        Input::Provider(ProviderEvent::ActivityRemoved {
+            key: Arc::from("b"),
+        }),
+    );
+    assert!(has(&fx, Changed::Activity));
+    assert_eq!(keys(&s), ["a"]);
+    let fx = reduce(
+        &mut s,
+        Input::Provider(ProviderEvent::ActivityRemoved {
+            key: Arc::from("zzz"),
+        }),
+    );
+    assert!(!has(&fx, Changed::Activity));
+}
+
 #[test]
 fn changed_event_upserts_by_key_in_order() {
     let mut s = state(true);

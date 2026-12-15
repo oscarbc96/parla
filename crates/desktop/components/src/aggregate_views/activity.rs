@@ -5,7 +5,6 @@ use std::sync::Arc;
 
 use domain::ActivityKind;
 use gpui::SharedString;
-use i18n::Translate as _;
 
 use super::{AggregateTarget, WorkspaceTag};
 use crate::send_later::SendLaterConfig;
@@ -50,9 +49,11 @@ pub struct ActivityCard {
     pub label: SharedString,
 }
 
-/// The emoji glyph of a reaction name, else `:name:`.
-fn emoji_text(name: &str) -> String {
-    emojis::get_by_shortcode(name)
+/// The emoji glyph of a reaction name, else `:name:`. A `::skin-tone-N`
+/// suffix (the provider's way to tint one) is dropped before the lookup.
+pub(crate) fn emoji_text(name: &str) -> String {
+    let base = name.split_once("::skin-tone-").map_or(name, |(b, _)| b);
+    emojis::get_by_shortcode(base)
         .map(|e| e.as_str().to_string())
         .unwrap_or_else(|| format!(":{name}:"))
 }
@@ -86,17 +87,18 @@ pub fn activity_card(
         ActivityKind::Reminder => t!(l, "aggregate-activity-reminder").into_owned(),
         ActivityKind::Other => t!(l, "aggregate-activity-other").into_owned(),
     };
-    let when = jiff::Timestamp::from_second(row.at)
+    let (date, time) = jiff::Timestamp::from_second(row.at)
         .map(|t| {
             let hc = crate::message_row::hour_cycle(cfg.clock);
-            format!("{} {}", l.date(t, &cfg.zone), l.time(t, &cfg.zone, hc))
+            (l.date(t, &cfg.zone), l.time(t, &cfg.zone, hc))
         })
         .unwrap_or_default();
     let place: String = t!(
         l,
         "aggregate-activity-place",
         conversation = row.conversation.to_string(),
-        when = when
+        date = date,
+        time = time
     )
     .into_owned();
     let heading: SharedString = row
@@ -109,7 +111,8 @@ pub fn activity_card(
             "aggregate-activity-label-unread",
             heading = heading.to_string(),
             summary = summary.clone(),
-            place = place.clone()
+            place = place.clone(),
+            workspace = row.workspace.name.to_string()
         )
         .into_owned()
     } else {
@@ -118,7 +121,8 @@ pub fn activity_card(
             "aggregate-activity-label",
             heading = heading.to_string(),
             summary = summary.clone(),
-            place = place.clone()
+            place = place.clone(),
+            workspace = row.workspace.name.to_string()
         )
         .into_owned()
     };
@@ -252,5 +256,18 @@ impl<S: super::AggregateSource + 'static> super::AggregateView<S> {
         crate::controls::on_activate(row, cx, move |this, _, cx| {
             this.open_activity(ws.clone(), target.clone(), key.clone(), unread, cx)
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::emoji_text;
+
+    #[test]
+    fn a_skin_tone_suffix_is_dropped_before_the_lookup() {
+        let plain = emoji_text("thumbsup");
+        assert_ne!(plain, ":thumbsup:", "the base shortcode resolves");
+        assert_eq!(emoji_text("thumbsup::skin-tone-2"), plain);
+        assert_eq!(emoji_text("no_such_emoji"), ":no_such_emoji:");
     }
 }

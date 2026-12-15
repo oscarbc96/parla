@@ -748,10 +748,19 @@ pub fn map_events_as(e: SlackEvent, me: Option<&str>) -> Vec<ProviderEvent> {
             // The Threads view shows unread counts: a read mark makes it stale.
             ProviderEvent::ThreadInboxChanged,
         ],
+        // An archived entry leaves the feed; the web client drops it the same way.
+        SlackEvent::ActivityUpdated { entry } if entry.archived => {
+            vec![ProviderEvent::ActivityRemoved {
+                key: Arc::from(entry.key.as_str()),
+            }]
+        }
         SlackEvent::ActivityUpdated { entry } => map_activity(*entry)
             .map(ProviderEvent::ActivityChanged)
             .into_iter()
             .collect(),
+        SlackEvent::ActivityDeleted { key } => vec![ProviderEvent::ActivityRemoved {
+            key: Arc::from(key.as_str()),
+        }],
         SlackEvent::PinAdded { channel, ts } => vec![pin_event(&channel, &ts, true)],
         SlackEvent::PinRemoved { channel, ts } => vec![pin_event(&channel, &ts, false)],
         SlackEvent::BookmarksChanged { channel } => vec![ProviderEvent::BookmarksChanged(
@@ -1206,6 +1215,23 @@ mod activity_tests {
         let mut e = raw("at_user");
         e.message = Some(ActivityMessage::default());
         assert!(map_activity(e).is_none());
+    }
+
+    #[test]
+    fn an_archived_or_deleted_activity_frame_becomes_activity_removed() {
+        let mut r = raw("at_user");
+        r.key = "k1".into();
+        r.archived = true;
+        let ev = map_events_as(SlackEvent::ActivityUpdated { entry: Box::new(r) }, None);
+        assert!(matches!(
+            ev.as_slice(),
+            [ProviderEvent::ActivityRemoved { key }] if &**key == "k1"
+        ));
+        let ev = map_events_as(SlackEvent::ActivityDeleted { key: "k2".into() }, None);
+        assert!(matches!(
+            ev.as_slice(),
+            [ProviderEvent::ActivityRemoved { key }] if &**key == "k2"
+        ));
     }
 
     #[test]

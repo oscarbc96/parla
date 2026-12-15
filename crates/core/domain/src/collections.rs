@@ -1129,8 +1129,17 @@ fn activity_mark_finished(
     err: bool,
     fx: &mut Vec<Effect>,
 ) {
-    state.collections.activity_marking.remove(&item.key);
+    // A live echo of the item read already ended the protection: the mark
+    // is not undone by a later failure.
+    let pending = state.collections.activity_marking.remove(&item.key);
     if !err {
+        // A page read out now may predate the mark: read again after it.
+        if state.collections.activity.inflight.is_some() {
+            state.collections.activity.stale = true;
+        }
+        return;
+    }
+    if !pending {
         return;
     }
     if let Some(i) = state
@@ -1145,7 +1154,24 @@ fn activity_mark_finished(
 }
 
 /// `ActivityChanged`: replace or insert one item of a feed already held.
-pub(crate) fn activity_event(state: &mut WorkspaceState, item: ActivityItem, fx: &mut Vec<Effect>) {
+pub(crate) fn activity_event(
+    state: &mut WorkspaceState,
+    mut item: ActivityItem,
+    fx: &mut Vec<Effect>,
+) {
+    // A page read out now may predate this change: read again after it.
+    if state.collections.activity.inflight.is_some() {
+        state.collections.activity.stale = true;
+    }
+    if state.collections.activity_marking.contains(&item.key) {
+        if item.unread {
+            // The mark write is out: the item stays read.
+            item.unread = false;
+        } else {
+            // The service echoes the mark: a later failure must not undo it.
+            state.collections.activity_marking.remove(&item.key);
+        }
+    }
     let Some(list) = state.activity.as_mut() else {
         return;
     };
@@ -1155,4 +1181,17 @@ pub(crate) fn activity_event(state: &mut WorkspaceState, item: ActivityItem, fx:
     }
     sort_activity(list);
     fx.push(Effect::Changed(Changed::Activity));
+}
+
+/// `ActivityRemoved`: drop one held item.
+pub(crate) fn activity_removed(state: &mut WorkspaceState, key: &Arc<str>, fx: &mut Vec<Effect>) {
+    state.collections.activity_marking.remove(key);
+    let Some(list) = state.activity.as_mut() else {
+        return;
+    };
+    let before = list.len();
+    list.retain(|i| i.key != *key);
+    if list.len() != before {
+        fx.push(Effect::Changed(Changed::Activity));
+    }
 }

@@ -62,12 +62,26 @@ fn activity_updated_carries_the_feed_item() {
 }
 
 #[test]
-fn other_activity_subtypes_stay_unknown() {
+fn activity_deleted_carries_the_key() {
     let f = r#"{"type":"activity","subtype":"activity_deleted","key":"k","entry":{"key":"k","feed_ts":"1.0"}}"#;
-    assert!(matches!(
-        parse_frame(f).unwrap(),
-        SlackEvent::Unknown { .. }
-    ));
+    match parse_frame(f).unwrap() {
+        SlackEvent::ActivityDeleted { key } => assert_eq!(key, "k"),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn activity_deleted_without_a_key_and_other_subtypes_stay_unknown() {
+    for f in [
+        r#"{"type":"activity","subtype":"activity_deleted","entry":{"key":"k","feed_ts":"1.0"}}"#,
+        r#"{"type":"activity","subtype":"activity_deleted","key":""}"#,
+        r#"{"type":"activity","subtype":"activity_other","key":"k"}"#,
+    ] {
+        assert!(matches!(
+            parse_frame(f).unwrap(),
+            SlackEvent::Unknown { .. }
+        ));
+    }
 }
 
 #[test]

@@ -1966,6 +1966,7 @@ fn provider(state: &mut WorkspaceState, e: ProviderEvent, fx: &mut Vec<Effect>) 
         ProviderEvent::BookmarksChanged(c) => collections::bookmarks_event(state, c, fx),
         ProviderEvent::SavedChanged => collections::saved_event(state, fx),
         ProviderEvent::ActivityChanged(item) => collections::activity_event(state, item, fx),
+        ProviderEvent::ActivityRemoved { key } => collections::activity_removed(state, &key, fx),
         ProviderEvent::WorkspaceRenamed { name } => {
             if state.name != name {
                 state.name = name;

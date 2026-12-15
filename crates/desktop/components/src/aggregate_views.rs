@@ -41,8 +41,17 @@ pub enum AggregateKind {
 pub enum AggregateTarget {
     Conversation(ConversationId),
     Message(MessageId),
+    /// The thread under this root message.
+    Thread(MessageId),
     Schedule(ScheduleId),
 }
+
+/// The rows as filtered, the workspaces before filtering and the tab counts.
+type ViewRead = (
+    Vec<AggregateEntry>,
+    Vec<WorkspaceTag>,
+    (usize, usize, Option<usize>),
+);
 
 /// The workspace a row belongs to.
 #[derive(Clone, Debug, PartialEq)]
@@ -137,6 +146,11 @@ pub trait AggregateSource {
     /// Every workspace's feed items, in workspace order.
     fn activity(&self, _cx: &App) -> Vec<ActivityRow> {
         Vec::new()
+    }
+    /// How many feed items are unread, without building the rows (the All tab
+    /// count the other views show).
+    fn activity_unread(&self, cx: &App) -> usize {
+        self.activity(cx).iter().filter(|r| r.unread).count()
     }
     /// Asks every workspace with a feed to load it (the All tab opened).
     fn load_activity(&mut self, _cx: &mut App) {}
@@ -258,7 +272,9 @@ type GroupKey = (WorkspaceKey, ConversationId);
 fn group_key(e: &AggregateEntry) -> Option<GroupKey> {
     match &e.target {
         AggregateTarget::Conversation(c) => Some((e.workspace.key.clone(), c.clone())),
-        AggregateTarget::Message(id) => Some((e.workspace.key.clone(), id.conversation.clone())),
+        AggregateTarget::Message(id) | AggregateTarget::Thread(id) => {
+            Some((e.workspace.key.clone(), id.conversation.clone()))
+        }
         AggregateTarget::Schedule(_) => None,
     }
 }
@@ -361,14 +377,7 @@ impl<S: AggregateSource + 'static> AggregateView<S> {
     }
 
     /// The rows as filtered, the workspaces before filtering and the tab counts.
-    fn read(
-        &self,
-        cx: &App,
-    ) -> (
-        Vec<AggregateEntry>,
-        Vec<WorkspaceTag>,
-        (usize, usize, Option<usize>),
-    ) {
+    fn read(&self, cx: &App) -> ViewRead {
         let all = self.all_entries(cx);
         let mut tags: Vec<WorkspaceTag> = Vec::new();
         for e in &all {
@@ -385,13 +394,13 @@ impl<S: AggregateSource + 'static> AggregateView<S> {
                 all.len(),
                 all.iter().filter(|e| e.mentions > 0).count(),
                 // The extra read: the All tab's count.
-                feed.then(|| s.activity(cx).iter().filter(|r| r.unread).count()),
+                feed.then(|| s.activity_unread(cx)),
             ),
             // The one extra read: the Unreads tab's count.
             AggregateKind::Mentions => (
                 s.unreads(cx).len(),
                 all.len(),
-                feed.then(|| s.activity(cx).iter().filter(|r| r.unread).count()),
+                feed.then(|| s.activity_unread(cx)),
             ),
             AggregateKind::Activity => {
                 (s.unreads(cx).len(), s.mentions(cx).len(), feed_unread(&all))

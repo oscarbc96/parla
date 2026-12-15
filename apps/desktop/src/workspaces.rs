@@ -1571,6 +1571,16 @@ impl AggregateSource for Workspaces {
             .any(|e| e.session.read(cx).state().caps.activity)
     }
 
+    fn activity_unread(&self, cx: &App) -> usize {
+        self.entries
+            .iter()
+            .map(|e| e.session.read(cx).state())
+            .filter(|s| s.caps.activity)
+            .filter_map(|s| s.activity.as_ref())
+            .map(|items| items.iter().filter(|i| i.unread).count())
+            .sum()
+    }
+
     fn activity(&self, cx: &App) -> Vec<ActivityRow> {
         let tags = self.tags(cx);
         let mut out = Vec::new();
@@ -1621,9 +1631,16 @@ impl AggregateSource for Workspaces {
                         .map(|r| SharedString::from(r.to_string())),
                     text,
                     count: it.count,
-                    target: match &it.message {
-                        Some(id) => components::AggregateTarget::Message(id.clone()),
-                        None => components::AggregateTarget::Conversation(it.conversation.clone()),
+                    target: match (&it.thread, &it.message) {
+                        // In or about a thread: open the thread at its root.
+                        (Some(root), _) => components::AggregateTarget::Thread(domain::MessageId {
+                            conversation: it.conversation.clone(),
+                            ts: root.clone(),
+                        }),
+                        (None, Some(id)) => components::AggregateTarget::Message(id.clone()),
+                        (None, None) => {
+                            components::AggregateTarget::Conversation(it.conversation.clone())
+                        }
                     },
                 });
             }

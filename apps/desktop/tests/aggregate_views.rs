@@ -511,6 +511,11 @@ async fn later_aside_merges_workspaces_and_opens_the_message_in_its_own(cx: &mut
 /// Three accounts as [`env`], where w1's provider has an activity feed with
 /// an unread reaction to D1's message and a read mention.
 fn activity_env(cx: &mut TestAppContext) -> Env {
+    activity_env_with(cx, false)
+}
+
+/// [`activity_env`], plus (`threaded`) a read thread item rooted at D1's message.
+fn activity_env_with(cx: &mut TestAppContext, threaded: bool) -> Env {
     use domain::test_support::{FakeProvider, member, msg, uid};
     let providers = ["w1", "w2", "w3"]
         .iter()
@@ -547,6 +552,15 @@ fn activity_env(cx: &mut TestAppContext) -> Env {
                     item("a1", domain::ActivityKind::Reaction, "9.000000", true),
                     item("a2", domain::ActivityKind::Mention, "8.000000", false),
                 ]);
+                if threaded {
+                    let mut t = item("a3", domain::ActivityKind::Thread, "7.000000", false);
+                    t.thread = Some(ts("1.000000"));
+                    p.set_activity(vec![
+                        item("a1", domain::ActivityKind::Reaction, "9.000000", true),
+                        item("a2", domain::ActivityKind::Mention, "8.000000", false),
+                        t,
+                    ]);
+                }
             }
             p.add_message(m);
             p
@@ -607,4 +621,31 @@ async fn activity_view_loads_the_feed_and_opening_an_unread_row_marks_it_read(
             .iter()
             .any(|c| matches!(c, Call::MarkActivityRead { key } if &**key == "a1"))
     });
+}
+
+#[gpui::test]
+async fn opening_a_thread_item_shows_the_thread_at_its_root(cx: &mut TestAppContext) {
+    let e = activity_env_with(cx, true);
+    pin_english(cx);
+    let (view, cx) = view(cx, &e);
+    view.update_in(cx, |v, window, cx| {
+        v.open_aggregate(AggregateKind::Activity, window, cx)
+    });
+    let v = view.clone();
+    settle_visual_until(cx, move |cx| {
+        v.read_with(cx, |v, cx| {
+            v.aggregate_view()
+                .is_some_and(|a| a.read(cx).rows().len() == 3)
+        })
+    });
+    let agg = view
+        .read_with(cx, |v, _| v.aggregate_view().cloned())
+        .unwrap();
+    assert!(view.read_with(cx, |v, _| v.thread_panel().is_none()));
+    agg.update(cx, |a, cx| a.open(2, cx));
+    settle_visual(cx);
+    let root = view.read_with(cx, |v, cx| {
+        v.thread_panel().map(|p| p.read(cx).root().clone())
+    });
+    assert_eq!(root.map(|r| r.ts), Some(ts("1.000000")));
 }
