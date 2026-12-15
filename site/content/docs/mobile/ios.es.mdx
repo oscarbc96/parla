@@ -32,11 +32,18 @@ partir de `apps/ios/project.yml`, así que no está incluido en el repositorio.
 
 ## Iniciar sesión
 
-Todavía no está disponible. Tras la presentación, la app muestra una pantalla
-de bienvenida y otra, "Elige dónde chateas", con los servicios compatibles con
-Parla; los que aún no están listos aparecen atenuados. Continuar lleva a una
-pantalla provisional: la app todavía no puede conectarse a un espacio de
-trabajo.
+Tras la presentación, la app muestra una pantalla de bienvenida y otra, "Elige
+dónde chateas", con los servicios compatibles con Parla; los que aún no están
+listos aparecen atenuados. Continuar abre la pantalla de inicio de sesión del
+servicio elegido. Muestra los pasos numerados, los campos que hay que rellenar
+y, cuando un servicio ofrece más de una forma de entrar, un selector entre
+ellas. Los campos se comprueban mientras escribes y el botón Iniciar sesión
+inicia el proceso y muestra la última línea de progreso debajo. El teclado se
+adapta al campo: una dirección web, un correo o un campo oculto para un secreto. Con un servidor Parla, la app abre la página del
+servidor en una hoja y espera a que devuelva el control; cerrar la hoja
+cancela. Si algo falla, aparece un mensaje sobre los campos y puedes volver a
+intentarlo. Si todo va bien, la app lista los espacios de trabajo encontrados.
+Las credenciales se guardan en el llavero de iOS, solo en este dispositivo.
 
 ## Qué funciona
 
@@ -53,13 +60,12 @@ trabajo.
 - La pantalla "Elige dónde chateas" lista los servicios: Slack y Parla Server
   están disponibles, con etiquetas de lo que hace cada uno, y los previstos
   (Microsoft Teams, Google Chat, Mattermost, Matrix, Discord) aparecen atenuados
-  y no se pueden elegir. Continuar con el servicio elegido lleva a una pantalla
-  provisional que dice que el inicio de sesión llegará pronto, con un botón
-  Atrás.
+  y no se pueden elegir. Continuar con el servicio elegido abre la pantalla de inicio de
+  sesión, que muestra los espacios de trabajo encontrados cuando funciona.
 
 ## Límites
 
-- Sin inicio de sesión, espacios de trabajo, mensajes, llamadas ni
+- Sin lista de espacios de trabajo más allá de los nombres que encuentra el inicio de sesión, sin mensajes, llamadas ni
   notificaciones.
 - Sin complementos; consulta [Complementos](/parla/es/docs/plugins/) para la app
   de escritorio.
