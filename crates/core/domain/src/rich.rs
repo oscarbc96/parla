@@ -82,7 +82,14 @@ pub enum Inline {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ListStyle {
     Bullet,
-    Ordered { start: u32 },
+    Ordered {
+        start: u32,
+    },
+    /// A checklist item; each item is its own list (a checklist's items
+    /// carry their own state).
+    Check {
+        checked: bool,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

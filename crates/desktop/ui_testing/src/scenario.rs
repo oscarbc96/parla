@@ -225,6 +225,9 @@ pub struct Aggregate {
     pub previews: Vec<(domain::ConversationId, Vec<components::PreviewLine>)>,
     /// Saved items of every workspace, for the Later aside (wide stage).
     pub later: Vec<components::LaterItem>,
+    /// Activity feed items of every workspace (the All tab is shown when
+    /// there are any).
+    pub activity: Vec<components::ActivityRow>,
 }
 
 /// State of an upload chip.
@@ -372,6 +375,19 @@ pub struct ShareStage {
     pub region: bool,
 }
 
+/// Raised hands and reactions in the call window (PAR-092).
+#[derive(Clone, Default)]
+pub struct GestureStage {
+    /// This person's hand is up (the Raise hand control shows pressed).
+    pub hand_up: bool,
+    /// Tile ids with a hand up.
+    pub hands: Vec<&'static str>,
+    /// Tile id and reaction shortcode.
+    pub reactions: Vec<(&'static str, &'static str)>,
+    /// The React popover is open.
+    pub react_open: bool,
+}
+
 pub struct Scenario {
     pub name: &'static str,
     pub provider: Arc<FakeProvider>,
@@ -428,6 +444,9 @@ pub struct Scenario {
     pub sidebar_settings: bool,
     /// The menu of this custom section is open.
     pub section_menu: Option<u32>,
+    /// The timeline's "Jump to a date" menu is open on the day divider above
+    /// this message.
+    pub date_menu: Option<MessageTs>,
     /// The provider has pins, bookmarks, saved items and the Threads inbox.
     pub collections: Option<Collections>,
     /// The search panel is open in the right column.
@@ -441,6 +460,8 @@ pub struct Scenario {
     pub notify: Option<NotifyStage>,
     /// Conversations the user starred (Parla's own list).
     pub starred: Vec<ConversationId>,
+    /// Conversations whose previews are collapsed (Parla's own list).
+    pub previews_collapsed: Vec<ConversationId>,
     /// The profile panel is open in the right column.
     pub profile: Option<ProfileStage>,
     /// Profiles the store already holds (no panel open).
@@ -468,6 +489,9 @@ pub struct Scenario {
     pub video: Option<components::VideoStageModel>,
     /// Screen sharing over the call window (with `call_window`).
     pub share: Option<ShareStage>,
+    /// Raised hands and reactions in the call window (the call has gestures:
+    /// Raise hand and React are in the control row).
+    pub gestures: Option<GestureStage>,
     /// The region selection overlay with this rect selected, or none yet
     /// (with `StageOptions::region_overlay`; the stage is `REGION_STAGE`
     /// points).
@@ -484,6 +508,13 @@ pub struct Scenario {
     pub group: Option<GroupStage>,
     /// The open conversation shows its Files tab instead of the messages.
     pub files_tab: bool,
+    /// Show this list as the list viewer window does: the table alone.
+    pub list: Option<domain::ListDoc>,
+    /// The open conversation has this canvas and shows its Canvas tab instead
+    /// of the messages (`canvas_tab`), or only offers the tab (`canvas`).
+    pub canvas: Option<domain::Canvas>,
+    /// Show the Canvas tab's body (needs `canvas`).
+    pub canvas_tab: bool,
     /// Cards the plugin renders under messages in the open conversation.
     pub plugin_previews: Vec<PluginPreview>,
     /// A plugin view open beside the timeline.
@@ -646,12 +677,14 @@ fn scenario(name: &'static str, provider: FakeProvider) -> Scenario {
         sidebar_organise: false,
         sidebar_settings: false,
         section_menu: None,
+        date_menu: None,
         collections: None,
         search: None,
         jump: None,
         aggregate: None,
         notify: None,
         starred: Vec::new(),
+        previews_collapsed: Vec::new(),
         profile: None,
         profiles: Vec::new(),
         details: None,
@@ -665,6 +698,7 @@ fn scenario(name: &'static str, provider: FakeProvider) -> Scenario {
         call_pending: Vec::new(),
         video: None,
         share: None,
+        gestures: None,
         region: None,
         start_live_call: false,
         offline: false,
@@ -672,6 +706,9 @@ fn scenario(name: &'static str, provider: FakeProvider) -> Scenario {
         people: None,
         group: None,
         files_tab: false,
+        list: None,
+        canvas: None,
+        canvas_tab: false,
         plugin_previews: Vec::new(),
         plugin_panel: None,
         spinner_shown: false,
@@ -1437,6 +1474,21 @@ fn call_window_live_call_named(name: &'static str) -> Scenario {
         me: false,
         icon: None,
         rail: None,
+    });
+    s
+}
+
+/// The call window of a call with raised hands and reactions (PAR-092): Cleo
+/// and this user have a hand up, Bob's tada is on his tile and the React
+/// popover is open over the control row.
+fn call_window_gestures() -> Scenario {
+    let mut s = call_window_live_call();
+    s.name = "call_window_gestures";
+    s.gestures = Some(GestureStage {
+        hand_up: true,
+        hands: vec!["pending:u3", "own"],
+        reactions: vec![("pending:u2", "tada")],
+        react_open: true,
     });
     s
 }
@@ -3280,6 +3332,36 @@ fn timeline_unread_divider() -> Scenario {
     s
 }
 
+/// The "Jump to a date" menu open under the day divider of the first day.
+fn timeline_date_menu() -> Scenario {
+    let yesterday = T0 + DAY;
+    let today = T0 + 2 * DAY;
+    let p = base();
+    p.add_conversation(conv("C1", "general"));
+    p.add_messages(
+        &cid("C1"),
+        vec![
+            from("C1", &at(yesterday, 1), "u2", "Release branch is cut."),
+            from(
+                "C1",
+                &at(yesterday + 600, 1),
+                "u3",
+                "Changelog looks good to me.",
+            ),
+            from(
+                "C1",
+                &at(today, 1),
+                "u2",
+                "Morning. Tagging the release now.",
+            ),
+        ],
+    );
+    let mut s = scenario("timeline_date_menu", p);
+    s.open = Some(cid("C1"));
+    s.date_menu = Some(ts(&at(yesterday, 1)));
+    s
+}
+
 fn text(s: &str, bold: bool, italic: bool, strike: bool) -> Inline {
     Inline::Text {
         text: Arc::from(s),
@@ -3423,6 +3505,45 @@ fn timeline_bot_alert() -> Scenario {
     let mut bot = member("u5", "Alert Bot");
     bot.is_bot = true;
     s.provider.add_member(bot);
+    s
+}
+
+/// A conversation with collapsed previews: an image file as a click-to-show
+/// card, and a bot alert whose card waits behind "Show previews".
+fn timeline_previews_collapsed() -> Scenario {
+    let t = |s: &str| text(s, false, false, false);
+    let card = domain::Card {
+        color: Some(0xa30200),
+        author: None,
+        title: Some(text("High error rate on checkout", true, false, false)),
+        body: vec![Block::Paragraph(vec![t(
+            "Error rate is 7.2% over the last 5 minutes.",
+        )])],
+        fields: Vec::new(),
+        image: None,
+        thumb: None,
+        footer: None,
+    };
+    let mut alert = from("C1", &at(T0 + 60, 1), "u5", "High error rate on checkout");
+    alert.ext = ProviderExt::new(RichExt(RichText {
+        blocks: Arc::from(vec![
+            Block::Paragraph(vec![t("Alert firing for checkout")]),
+            Block::Card(card),
+        ]),
+    }));
+    let mut image = from("C1", &at(T0, 1), "u2", "Screenshot attached.");
+    image.files = Arc::from([file(
+        "F1",
+        "screenshot.png",
+        "image/png",
+        48_000,
+        FileKind::Image,
+    )]);
+    let mut s = general("timeline_previews_collapsed", vec![image, alert]);
+    let mut bot = member("u5", "Alert Bot");
+    bot.is_bot = true;
+    s.provider.add_member(bot);
+    s.previews_collapsed = vec![cid("C1")];
     s
 }
 
@@ -4483,6 +4604,23 @@ fn channel_details_member_menu() -> Scenario {
     s
 }
 
+/// The same menu where the provider can remove members: Remove from channel
+/// follows View profile, in the error colour.
+fn channel_details_member_menu_remove() -> Scenario {
+    let mut s = channel_details_caps(
+        "channel_details_member_menu_remove",
+        components::DetailsTab::Members,
+        false,
+        domain::Capabilities {
+            open_direct: true,
+            remove_member: true,
+            ..Default::default()
+        },
+    );
+    s.details_member_menu = Some(uid("u3"));
+    s
+}
+
 /// Members with profile pictures in the channel details list (presence dots
 /// on their corners) beside a message list with the same pictures. The test
 /// pictures have dark blue corners (`edge-*` in the stage's fetcher), so a
@@ -5435,6 +5573,19 @@ fn files(name: &'static str, uploads: Vec<(String, UploadState)>) -> Scenario {
     s
 }
 
+/// A List file in its viewer window: the sample list (text, people, dates,
+/// choices, a check box, numbers and links) as a table.
+fn list_view() -> Scenario {
+    let mut s = general(
+        "list_view",
+        vec![from("C1", &at(T0, 1), "u2", "The tracker is up to date.")],
+    );
+    s.provider.add_member(member("U1", "Ana Reyes"));
+    s.provider.add_member(member("U2", "Ben Okafor"));
+    s.list = Some(domain::test_support::sample_list("L1"));
+    s
+}
+
 /// `#general`'s Files tab: the files of its messages, newest first (an
 /// image, a PDF, a binary export, a snippet in a thread and a clip), or its
 /// empty state when no message has a file.
@@ -5473,6 +5624,30 @@ fn files_tab(name: &'static str, with_files: bool) -> Scenario {
         rail: None,
     });
     s.files_tab = true;
+    s
+}
+
+/// `#general`'s Canvas tab: the channel's canvas (`sample_canvas`) read-only,
+/// in place of the messages.
+fn canvas_tab(name: &'static str) -> Scenario {
+    let mut s = general(
+        name,
+        vec![from(
+            "C1",
+            &at(T0, 1),
+            "u2",
+            "The handbook is pinned as a canvas.",
+        )],
+    );
+    let canvas = domain::test_support::sample_canvas("F9");
+    s.provider.add_canvas(Some(&cid("C1")), canvas.clone());
+    s.canvas = Some(canvas);
+    s.canvas_tab = true;
+    s.chrome = Some(Chrome {
+        me: false,
+        icon: None,
+        rail: None,
+    });
     s
 }
 
@@ -6139,7 +6314,90 @@ fn aggregate(name: &'static str, kind: components::AggregateKind) -> Scenario {
         confirm: false,
         previews: Vec::new(),
         later: Vec::new(),
+        activity: Vec::new(),
     });
+    s
+}
+
+/// The Activity view's All tab: a reaction, a mention with its text, an
+/// invitation, a thread, a direct message and an app item, read and unread,
+/// from two workspaces.
+fn all_activity() -> Scenario {
+    use domain::ActivityKind as K;
+    let mut s = aggregate("all_activity", components::AggregateKind::Activity);
+    let (a, b) = (
+        tag("w1", "Example Workspace", Some("#3b82f6")),
+        tag("w2", "Globex Labs", None),
+    );
+    let row = |ws: &components::WorkspaceTag,
+               key: &str,
+               kind: K,
+               ago: u64,
+               unread: bool,
+               conversation: &str,
+               actor: Option<&str>| components::ActivityRow {
+        workspace: ws.clone(),
+        key: Arc::from(key),
+        kind,
+        unread,
+        at: (NOW_SECS - ago) as i64,
+        conversation: conversation.to_string().into(),
+        actor: actor.map(|n| n.to_string().into()),
+        reaction: None,
+        text: None,
+        count: 0,
+        target: components::AggregateTarget::Message(mid(
+            "C9",
+            &format!("{}.000001", NOW_SECS - ago),
+        )),
+    };
+    let mut reaction = row(
+        &a,
+        "r1",
+        K::Reaction,
+        300,
+        true,
+        "#general",
+        Some("Ana Reyes"),
+    );
+    reaction.reaction = Some("tada".into());
+    let mut mention = row(
+        &a,
+        "m1",
+        K::Mention,
+        900,
+        true,
+        "#launch",
+        Some("Ben Okafor"),
+    );
+    mention.text = Some("@Me can you review the release notes before noon?".into());
+    let mut invite = row(
+        &b,
+        "i1",
+        K::Invite,
+        3_600,
+        false,
+        "#field-notes",
+        Some("Dana Kim"),
+    );
+    invite.target =
+        components::AggregateTarget::Conversation(domain::ConversationId(Arc::from("C9")));
+    let mut thread = row(&b, "t1", K::Thread, 5_400, true, "#support", None);
+    thread.count = 3;
+    let mut dm = row(
+        &a,
+        "d1",
+        K::DirectMessage,
+        7_200,
+        false,
+        "Ana Reyes",
+        Some("Ana Reyes"),
+    );
+    dm.count = 2;
+    let app = row(&b, "p1", K::App, DAY / 2, false, "#alerts", None);
+    if let Some(agg) = s.aggregate.as_mut() {
+        agg.activity = vec![reaction, mention, invite, thread, dm, app];
+    }
     s
 }
 
@@ -6340,8 +6598,10 @@ pub fn all() -> Vec<Scenario> {
         sidebar_collapsed(),
         timeline_rich(),
         timeline_unread_divider(),
+        timeline_date_menu(),
         timeline_markup(),
         timeline_bot_alert(),
+        timeline_previews_collapsed(),
         shared_channel(),
         timeline_system_line(),
         timeline_states(),
@@ -6537,6 +6797,7 @@ pub fn all() -> Vec<Scenario> {
         call_window_screen(),
         call_window_live_call(),
         call_window_ringing(),
+        call_window_gestures(),
         call_window_avatars(),
         call_window_speaker(),
         call_window_on_top(),
@@ -6666,6 +6927,7 @@ pub fn all() -> Vec<Scenario> {
             true,
         ),
         channel_details_member_menu(),
+        channel_details_member_menu_remove(),
         status_dialog("status_dialog", false),
         status_dialog("status_dialog_custom", true),
         profile_editor(),
@@ -6681,6 +6943,7 @@ pub fn all() -> Vec<Scenario> {
         aggregate("all_scheduled", components::AggregateKind::Scheduled),
         all_unreads_previews(),
         all_unreads_later(),
+        all_activity(),
         {
             let mut s = aggregate("all_unreads_confirm", components::AggregateKind::Unreads);
             if let Some(a) = s.aggregate.as_mut() {
@@ -6707,7 +6970,9 @@ pub fn all() -> Vec<Scenario> {
         composer_snippet_languages(),
         files("files", Vec::new()),
         files_tab("files_tab", true),
+        list_view(),
         files_tab("files_tab_empty", false),
+        canvas_tab("canvas_tab"),
         files(
             "files_upload_progress",
             vec![("design-review.mov".into(), UploadState::Progress(0.4))],

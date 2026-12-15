@@ -6,6 +6,9 @@ impl TimelineSource for WebSession {
     fn window(&self, c: &ConversationId) -> Option<&MessageWindow> {
         self.state.windows.get(c)
     }
+    fn previews_collapsed(&self, c: &ConversationId, _cx: &App) -> bool {
+        self.state.previews_collapsed.contains(c)
+    }
     fn member(&self, u: &UserId) -> Option<&Member> {
         self.state.members.get(u)
     }
@@ -29,6 +32,9 @@ impl TimelineSource for WebSession {
     }
     fn jump_to_latest(&mut self, c: ConversationId, cx: &mut App) {
         self.defer_to(cx, move |s, cx| WebSession::jump_to_latest(s, c, cx));
+    }
+    fn jump_to_date(&mut self, c: ConversationId, at: MessageTs, cx: &mut App) {
+        self.defer_to(cx, move |s, cx| WebSession::jump_to_date(s, c, at, cx));
     }
     fn retry_history(&mut self, c: ConversationId, cx: &mut App) {
         self.defer_to(cx, move |s, cx| {

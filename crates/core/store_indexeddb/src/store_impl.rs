@@ -1136,7 +1136,8 @@ impl Inner {
             PersistOp::LocalSchedulePut(_) | PersistOp::LocalScheduleRemove(_) => &["schedules"],
             PersistOp::LocalNotifyPrefsPut { .. }
             | PersistOp::LocalNotifyExtrasPut { .. }
-            | PersistOp::LocalStarredPut { .. } => &["local"],
+            | PersistOp::LocalStarredPut { .. }
+            | PersistOp::LocalPreviewsCollapsedPut { .. } => &["local"],
             PersistOp::LocalReminderPut(_) | PersistOp::LocalReminderRemove(_) => &["reminders"],
             PersistOp::UserGroups(_)
             | PersistOp::UserGroupUpsert(_)
@@ -1283,7 +1284,12 @@ impl Inner {
                 del(&tx.store("gaps")?, &gaps_key(ws, c))?;
                 del(&tx.store("conversations")?, &level_key(ws, &conv))?;
                 let local = tx.store("local")?;
-                for kind in [rows::LOCAL_PREFS, rows::LOCAL_EXTRAS, rows::LOCAL_STARRED] {
+                for kind in [
+                    rows::LOCAL_PREFS,
+                    rows::LOCAL_EXTRAS,
+                    rows::LOCAL_STARRED,
+                    rows::LOCAL_PREVIEWS_COLLAPSED,
+                ] {
                     del(&local, &rows::local_key(ws, kind, c).into())?;
                 }
             }
@@ -1364,6 +1370,25 @@ impl Inner {
                     del(
                         &store,
                         &rows::local_key(ws, rows::LOCAL_STARRED, &conversation.0).into(),
+                    )?;
+                }
+            }
+            PersistOp::LocalPreviewsCollapsedPut {
+                conversation,
+                collapsed,
+            } => {
+                let store = tx.store("local")?;
+                if collapsed {
+                    put(
+                        &store,
+                        &rows::local_row(ws, rows::LOCAL_PREVIEWS_COLLAPSED, &conversation.0)
+                            .value(),
+                    )?;
+                } else {
+                    del(
+                        &store,
+                        &rows::local_key(ws, rows::LOCAL_PREVIEWS_COLLAPSED, &conversation.0)
+                            .into(),
                     )?;
                 }
             }
@@ -1660,6 +1685,26 @@ impl Inner {
             del(&tx.store("searches")?, &range)
         })();
         end(tx, r).await
+    }
+
+    async fn drafts_synced_at(&self, ws: &WorkspaceKey) -> Result<Option<i64>, StoreError> {
+        let tx = self.tx(&["local"], false)?;
+        let r = get_one(
+            &tx.store("local")?,
+            &rows::local_key(ws, rows::LOCAL_DRAFTS_SYNCED, "").into(),
+        )
+        .await;
+        end(tx, r)
+            .await?
+            .map(|row| Read(&row).int("at"))
+            .transpose()
+    }
+
+    async fn drafts_synced_at_put(&self, ws: &WorkspaceKey, secs: i64) -> Result<(), StoreError> {
+        let row = rows::local_row(ws, rows::LOCAL_DRAFTS_SYNCED, "")
+            .int("at", secs)
+            .value();
+        self.put_one("local", Ok(row)).await
     }
 
     async fn last_open(&self, ws: &WorkspaceKey) -> Result<Option<ConversationId>, StoreError> {
@@ -1988,6 +2033,23 @@ impl Store for IdbStore {
         })
     }
 
+    fn drafts_synced_at(
+        &self,
+        ws: &WorkspaceKey,
+    ) -> BoxFuture<'_, Result<Option<i64>, StoreError>> {
+        let ws = ws.clone();
+        self.run(move |i| async move { i.drafts_synced_at(&ws).await })
+    }
+
+    fn drafts_synced_at_put(
+        &self,
+        ws: &WorkspaceKey,
+        secs: i64,
+    ) -> BoxFuture<'_, Result<(), StoreError>> {
+        let ws = ws.clone();
+        self.run(move |i| async move { i.drafts_synced_at_put(&ws, secs).await })
+    }
+
     fn last_open(
         &self,
         ws: &WorkspaceKey,
@@ -2015,6 +2077,21 @@ impl Store for IdbStore {
                 .into_iter()
                 .map(|n| ConversationId(Arc::from(n)))
                 .collect())
+        })
+    }
+
+    fn local_previews_collapsed(
+        &self,
+        ws: &WorkspaceKey,
+    ) -> BoxFuture<'_, Result<HashSet<ConversationId>, StoreError>> {
+        let ws = ws.clone();
+        self.run(move |i| async move {
+            Ok(
+                names(i.local_names(&ws, rows::LOCAL_PREVIEWS_COLLAPSED).await?)
+                    .into_iter()
+                    .map(|n| ConversationId(Arc::from(n)))
+                    .collect(),
+            )
         })
     }
 

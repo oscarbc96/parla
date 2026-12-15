@@ -639,3 +639,103 @@ async fn send_me_keeps_mentions_as_rich_text_elements() {
         .await
         .unwrap();
 }
+
+#[tokio::test]
+async fn removing_a_member_kicks_them_and_reads_failures() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/conversations.kick"))
+        .and(Field("channel", "C0000020"))
+        .and(Field("user", "U0000002"))
+        .respond_with(json(r#"{"ok":true,"errors":{}}"#.into()))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api/conversations.kick"))
+        .and(Field("user", "U0000003"))
+        .respond_with(json(r#"{"ok":false,"error":"restricted_action"}"#.into()))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let (p, _ws) = provider(&server).await;
+    assert!(p.capabilities().remove_member);
+    let c = cid("C0000020");
+    p.remove_member(&c, &uid("U0000002")).await.unwrap();
+    assert!(p.remove_member(&c, &uid("U0000003")).await.is_err());
+}
+
+fn mid(c: &str, ts: &str) -> domain::MessageId {
+    domain::MessageId {
+        conversation: cid(c),
+        ts: domain::MessageTs(ts.into()),
+    }
+}
+
+#[tokio::test]
+async fn forward_shares_the_message_with_a_rich_note() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/chat.shareMessage"))
+        .and(Field("channel", "C0000003"))
+        .and(Field("timestamp", "1797314304.874279"))
+        .and(Field("share_channel", "C0000002"))
+        .and(Field("text", ""))
+        .and(Field("_x_reason", "sendShareMessage"))
+        .and(FieldHas(
+            "blocks",
+            r#"{"type":"user","user_id":"U0000003"}"#,
+        ))
+        .respond_with(json(
+            r#"{"ok":true,"channel":"C0000002","ts":"1797323396.801529"}"#.to_string(),
+        ))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let (p, _ws) = provider(&server).await;
+    assert!(p.capabilities().forward);
+    p.forward(
+        &mid("C0000003", "1797314304.874279"),
+        &cid("C0000002"),
+        "look <@U0000003>",
+    )
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn forward_without_a_note_sends_no_blocks() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/chat.shareMessage"))
+        .and(Field("share_channel", "C0000003"))
+        .and(|r: &Request| !String::from_utf8_lossy(&r.body).contains("name=\"blocks\""))
+        .respond_with(json(
+            r#"{"ok":true,"channel":"C0000003","ts":"1797323463.524229"}"#.to_string(),
+        ))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let (p, _ws) = provider(&server).await;
+    p.forward(&mid("C0000002", "1797302815.306319"), &cid("C0000003"), "")
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn forward_maps_a_refusal_to_a_provider_error() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/chat.shareMessage"))
+        .respond_with(json(
+            r#"{"ok":false,"error":"channel_not_found"}"#.to_string(),
+        ))
+        .mount(&server)
+        .await;
+    let (p, _ws) = provider(&server).await;
+    let e = p
+        .forward(&mid("C0000002", "1.2"), &cid("C0000003"), "")
+        .await
+        .unwrap_err();
+    assert!(!matches!(e, ProviderError::Unsupported), "{e:?}");
+}

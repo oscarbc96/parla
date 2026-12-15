@@ -375,6 +375,12 @@ pub enum ProviderEvent {
     },
     BookmarksChanged(ConversationId),
     SavedChanged,
+    /// One activity feed item appeared or changed (new, or read elsewhere).
+    ActivityChanged(crate::activity::ActivityItem),
+    /// One activity feed item is gone (deleted or archived): drop it.
+    ActivityRemoved {
+        key: Arc<str>,
+    },
     ThreadInboxChanged,
     /// Unread thread mentions per conversation, the provider's whole current
     /// state: a conversation missing from the map has none.
@@ -391,6 +397,14 @@ pub enum ProviderEvent {
     /// (`Capabilities::sidebar_sections`). The reducer ignores it; the host
     /// applies it to its custom sections.
     SectionChanged(crate::SectionChange),
+    /// A draft changed on the provider (`Capabilities::drafts_sync`): `text`
+    /// is its wire text, `None` when it was deleted or sent elsewhere;
+    /// `updated` is Unix seconds. The reducer ignores it; the host applies it.
+    DraftChanged {
+        key: crate::DraftKey,
+        text: Option<Arc<str>>,
+        updated: i64,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, thiserror::Error)]
@@ -493,6 +507,12 @@ pub enum PersistOp {
     LocalStarredPut {
         conversation: ConversationId,
         starred: bool,
+    },
+    /// Collapses or expands the link previews and images of a conversation
+    /// (kept by Parla only; the provider never hears of it).
+    LocalPreviewsCollapsedPut {
+        conversation: ConversationId,
+        collapsed: bool,
     },
     /// Adds or replaces a reminder kept by Parla itself (the provider keeps none).
     LocalReminderPut(crate::reminder::Reminder),

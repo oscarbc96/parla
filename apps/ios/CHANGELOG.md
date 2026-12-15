@@ -1,5 +1,48 @@
 # Changelog
 
+## [0.0.24](https://github.com/oscarbc96/parla/compare/ios-v0.0.23...ios-v0.0.24) (2026-12-15)
+
+
+### Features
+
+* **ios:** sign in to a service from the phone ([#679](https://github.com/oscarbc96/parla/issues/679)) ([31568fc](https://github.com/oscarbc96/parla/commit/31568fc9ea500427b2e136b566765f29c1d55bfe))
+
+## [0.0.23](https://github.com/oscarbc96/parla/compare/ios-v0.0.22...ios-v0.0.23) (2026-12-15)
+
+
+### Features
+
+* **ios:** collapse or expand a conversation's previews with /collapse and /expand ([#671](https://github.com/oscarbc96/parla/issues/671)) ([03f66d1](https://github.com/oscarbc96/parla/commit/03f66d1eef8d2741fc67aeee2a968b8f512b80af))
+* **ios:** forward a message or file to another conversation ([#695](https://github.com/oscarbc96/parla/issues/695)) ([fb3a82e](https://github.com/oscarbc96/parla/commit/fb3a82e626a9bedd9747879d28f318ae9a08739a))
+* **ios:** list reactions, invitations and app notifications in an All tab ([#708](https://github.com/oscarbc96/parla/issues/708)) ([862e91e](https://github.com/oscarbc96/parla/commit/862e91e36a1c49298e569ad371e446fd2f8bafc9))
+* **ios:** open a list as a table you can sort and filter ([#689](https://github.com/oscarbc96/parla/issues/689)) ([c425702](https://github.com/oscarbc96/parla/commit/c425702b83a9ac72d9860190e50e84b5c2abeb29))
+* **ios:** open canvases read-only in a Canvas tab and viewer ([#690](https://github.com/oscarbc96/parla/issues/690)) ([84ad176](https://github.com/oscarbc96/parla/commit/84ad176d7a269ecc41c7e993f1f1dc9217bf47d5))
+* **ios:** raise your hand and send reactions in live calls ([#694](https://github.com/oscarbc96/parla/issues/694)) ([3af7a60](https://github.com/oscarbc96/parla/commit/3af7a60583886919545ef25d9dd47973abc731ad))
+* **ios:** send recorded voice clips as clips with a player and transcript ([#703](https://github.com/oscarbc96/parla/issues/703)) ([ab6a5d2](https://github.com/oscarbc96/parla/commit/ab6a5d23dd02655166ac15070a01a52ecfedbf27))
+* **ios:** share sign-in field kinds, error text and button labels with the desktop ([#680](https://github.com/oscarbc96/parla/issues/680)) ([42563c3](https://github.com/oscarbc96/parla/commit/42563c38db18be943aa91a1cc5753fec7df216c7))
+* **ios:** sign in by pasting session values ([#715](https://github.com/oscarbc96/parla/issues/715)) ([5f0b530](https://github.com/oscarbc96/parla/commit/5f0b530b42ed4196618f567b205e673d001c87f5))
+
+## [0.0.22](https://github.com/oscarbc96/parla/compare/ios-v0.0.21...ios-v0.0.22) (2026-12-15)
+
+
+### Features
+
+* **ios:** jump to a date from a day divider ([#660](https://github.com/oscarbc96/parla/issues/660)) ([01f83d1](https://github.com/oscarbc96/parla/commit/01f83d195c36b9ae6112d25f425ca0938dac6998))
+
+## [0.0.21](https://github.com/oscarbc96/parla/compare/ios-v0.0.20...ios-v0.0.21) (2026-12-15)
+
+
+### Features
+
+* **ios:** sync drafts with Slack across devices ([#688](https://github.com/oscarbc96/parla/issues/688)) ([f4c88e4](https://github.com/oscarbc96/parla/commit/f4c88e4f4b0d2103a8a35d24ce6cb8a39efbb767))
+
+## [0.0.20](https://github.com/oscarbc96/parla/compare/ios-v0.0.19...ios-v0.0.20) (2026-12-15)
+
+
+### Features
+
+* **ios:** remove a member from a channel ([#662](https://github.com/oscarbc96/parla/issues/662)) ([9bb084b](https://github.com/oscarbc96/parla/commit/9bb084b29d4a8efaf5ad7ac42efe88d786203c41))
+
 ## [0.0.19](https://github.com/oscarbc96/parla/compare/ios-v0.0.18...ios-v0.0.19) (2026-12-15)
 
 

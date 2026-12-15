@@ -75,9 +75,9 @@ impl WorkspaceSession {
             _ => None,
         };
         // A channel admin answer: the host closes or updates its dialog.
-        // A me-message the provider refused: the row never comes, so say why.
+        // A me-message or forward the provider refused: nothing comes, so say why.
         if let Input::CallFinished {
-            call: ProviderCall::SendMe { .. },
+            call: ProviderCall::SendMe { .. } | ProviderCall::Forward { .. },
             result: Err(e),
         } = &input
         {

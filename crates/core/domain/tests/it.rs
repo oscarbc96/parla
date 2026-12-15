@@ -3,16 +3,20 @@
 //! here as `mod <name>;` or its tests do not run (the exception: a file with
 //! its own `[[test]]` entry in Cargo.toml).
 
+mod activity;
 mod aggregate;
 mod boundaries;
 mod call_surface;
+mod canvas;
 mod caps;
 mod channel_admin;
 mod collections;
 mod draft_spans;
 mod fake_provider;
+mod forward;
 mod jump;
 mod lean;
+mod list_doc;
 mod live_calls;
 mod mark_read_queue;
 mod mcp_surface;
@@ -30,6 +34,7 @@ mod notify_overrides;
 mod notify_text;
 mod outbox;
 mod presence;
+mod previews_collapsed;
 mod profile_edit;
 mod profiles;
 mod provider_keywords;
@@ -39,6 +44,7 @@ mod reduce;
 mod remind_when;
 mod reminders;
 mod reminders_local;
+mod remote_drafts;
 mod rich;
 mod scheduling;
 mod search_query;

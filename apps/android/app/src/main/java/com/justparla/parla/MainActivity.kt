@@ -1,6 +1,9 @@
 package com.justparla.parla
 
+import android.app.Application
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -18,6 +21,9 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.LocalOverscrollFactory
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -36,8 +42,16 @@ import com.airbnb.lottie.compose.rememberLottieComposition
 import com.justparla.parla.core.MobilePlatform
 import com.justparla.parla.core.ParlaCore
 import com.justparla.parla.core.SignInSections
+import com.justparla.parla.core.SignInService
+import com.justparla.parla.signin.AesGcmCipher
+import com.justparla.parla.signin.CustomTabHost
+import com.justparla.parla.signin.KeystoreKeychain
+import com.justparla.parla.signin.ServicePort
+import com.justparla.parla.signin.SignInController
+import com.justparla.parla.signin.SignInScreen
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
 import com.justparla.parla.core.WelcomeFeature
-import com.justparla.parla.theme.ParlaThemeTokens
 import com.justparla.parla.theme.ParlaTokens
 import java.util.Locale
 import com.justparla.parla.theme.ParlaTheme
@@ -48,49 +62,115 @@ import kotlinx.coroutines.withContext
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val dataDir = filesDir.resolve("parla").apply { mkdirs() }.absolutePath
+        val model = ViewModelProvider(this, ViewModelProvider.AndroidViewModelFactory.getInstance(application))[AppModel::class.java]
         setContent {
             ParlaTheme {
-                ParlaApp(dataDir)
+                ParlaApp(model)
             }
         }
     }
 }
 
 /** What the first screens show, read from the core once at start. */
-private class StartData(
+internal class StartData(
     val strings: Strings,
     val features: List<WelcomeFeature>,
     val sections: SignInSections,
+    /** One per app: it owns the sign-in bridge thread. */
+    val signIn: SignInService,
+    val signInThread: ExecutorService,
 )
+
+/**
+ * Outlives configuration changes: the core, and the sign-in controller with
+ * what the user typed (kept in memory only; secrets never enter a saved Bundle).
+ */
+internal class AppModel(app: Application) : AndroidViewModel(app) {
+    var start by mutableStateOf<StartData?>(null)
+        private set
+    var failure by mutableStateOf<String?>(null)
+        private set
+    var splashDone by mutableStateOf(false)
+    val began: Long = SystemClock.elapsedRealtime()
+
+    private var loaded = false
+    private var controller: SignInController? = null
+    private var controllerProvider: String? = null
+    private val main = Handler(Looper.getMainLooper())
+
+    /** Blocking and idempotent: call it off the main thread. */
+    @Synchronized
+    fun load() {
+        if (loaded) return
+        loaded = true
+        val context = getApplication<Application>()
+        try {
+            val core = ParlaCore(context.filesDir.resolve("parla").apply { mkdirs() }.absolutePath)
+            core.setLocale(Locale.getDefault().toLanguageTag())
+            start = StartData(
+                Strings(core),
+                core.welcomeFeatures(MobilePlatform.ANDROID),
+                core.signInSections(),
+                core.signIn(
+                    CustomTabHost(context) { main.post(it) },
+                    KeystoreKeychain(context.filesDir.resolve("keychain"), AesGcmCipher.androidKeystore()),
+                ),
+                Executors.newSingleThreadExecutor { Thread(it, "parla-signin").apply { isDaemon = true } },
+            )
+        } catch (error: Exception) {
+            failure = error.toString()
+        }
+    }
+
+    /** The live controller for [providerId], opened on first use. */
+    fun signInController(providerId: String): SignInController {
+        controller?.let { if (controllerProvider == providerId) return it }
+        controller?.dispose()
+        val data = checkNotNull(start)
+        val created = SignInController(
+            service = ServicePort(data.signIn),
+            providerId = providerId,
+            post = { main.post(it) },
+            background = data.signInThread,
+        )
+        controller = created
+        controllerProvider = providerId
+        created.start()
+        return created
+    }
+
+    /** The user left sign-in: drop the session and what was typed. */
+    fun leaveSignIn() {
+        controller?.cancel()
+        controller?.dispose()
+        controller = null
+        controllerProvider = null
+    }
+
+    override fun onCleared() {
+        controller?.dispose()
+        controller = null
+        start?.let {
+            // The queued cancel from dispose runs before the thread stops; then the bridge closes.
+            it.signInThread.execute { it.signIn.close() }
+            it.signInThread.shutdown()
+        }
+    }
+}
 
 private enum class Screen { WELCOME, SERVICE, SIGN_IN }
 
 @Composable
-private fun ParlaApp(dataDir: String) {
-    var showSplash by remember { mutableStateOf(true) }
-    var start by remember { mutableStateOf<StartData?>(null) }
-    var failure by remember { mutableStateOf<String?>(null) }
-
-    LaunchedEffect(dataDir) {
-        val started = SystemClock.elapsedRealtime()
-        withContext(Dispatchers.IO) {
-            try {
-                val core = ParlaCore(dataDir)
-                core.setLocale(Locale.getDefault().toLanguageTag())
-                start = StartData(
-                    Strings(core),
-                    core.welcomeFeatures(MobilePlatform.ANDROID),
-                    core.signInSections(),
-                )
-            } catch (error: Exception) {
-                failure = error.toString()
-            }
-        }
-        val elapsed = SystemClock.elapsedRealtime() - started
+private fun ParlaApp(model: AppModel) {
+    LaunchedEffect(Unit) {
+        withContext(Dispatchers.IO) { model.load() }
+        val elapsed = SystemClock.elapsedRealtime() - model.began
         if (elapsed < SPLASH_MILLIS) delay(SPLASH_MILLIS - elapsed)
-        showSplash = false
+        model.splashDone = true
     }
+    val showSplash = !model.splashDone
+    val start = model.start
+    val failure = model.failure
 
     // No bounce or glow: the screens scroll only when their content overflows.
     CompositionLocalProvider(LocalOverscrollFactory provides null) {
@@ -102,7 +182,7 @@ private fun ParlaApp(dataDir: String) {
             if (showSplash) {
                 SplashScreen()
             } else if (data != null) {
-                FirstScreens(data)
+                FirstScreens(data, model)
             } else {
                 Text(
                     modifier = Modifier
@@ -116,7 +196,7 @@ private fun ParlaApp(dataDir: String) {
 }
 
 @Composable
-private fun FirstScreens(data: StartData) {
+private fun FirstScreens(data: StartData, model: AppModel) {
     var screen by rememberSaveable { mutableStateOf(Screen.WELCOME) }
     var selectedId by rememberSaveable { mutableStateOf(data.sections.defaultId) }
     val selection = ServiceSelection(data.sections, selectedId)
@@ -133,25 +213,32 @@ private fun FirstScreens(data: StartData) {
             )
         }
         Screen.SIGN_IN -> {
-            BackHandler { screen = Screen.SERVICE }
-            SignInPlaceholder(
-                data.strings("mobile-signin-placeholder", mapOf("name" to selection.selected?.name.orEmpty())),
-            )
+            val provider = selection.selected
+            if (provider == null) {
+                LaunchedEffect(Unit) { screen = Screen.SERVICE }
+            } else {
+                SignInRoute(data, model, provider.id, provider.name, onBack = { screen = Screen.SERVICE })
+            }
         }
     }
 }
 
-/** Stands in until the sign-in screen lands. */
 @Composable
-private fun SignInPlaceholder(text: String) {
-    Text(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(ParlaThemeTokens.colors.bgApp)
-            .safeDrawingPadding()
-            .padding(ParlaTokens.space8),
-        text = text,
-        color = ParlaThemeTokens.colors.textDefault,
+private fun SignInRoute(data: StartData, model: AppModel, providerId: String, providerName: String, onBack: () -> Unit) {
+    val context = LocalContext.current
+    val controller = remember(providerId) { model.signInController(providerId) }
+    val leave = {
+        model.leaveSignIn()
+        onBack()
+    }
+    BackHandler(onBack = leave)
+    SignInScreen(
+        strings = data.strings,
+        providerName = providerName,
+        state = controller.state,
+        controller = controller,
+        onOpenUrl = { url -> CustomTabHost(context) { it.run() }.openUrl(url) },
+        onBack = leave,
     )
 }
 

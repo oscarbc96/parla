@@ -185,6 +185,15 @@ pub trait Store: Send + Sync + 'static {
         body: Option<ComposedText>,
         edited: i64,
     ) -> BoxFuture<'_, Result<(), StoreError>>;
+    /// When the provider's drafts were last read and merged (local clock,
+    /// Unix seconds, taken just before the read); `None` before the first.
+    fn drafts_synced_at(&self, ws: &WorkspaceKey)
+    -> BoxFuture<'_, Result<Option<i64>, StoreError>>;
+    fn drafts_synced_at_put(
+        &self,
+        ws: &WorkspaceKey,
+        secs: i64,
+    ) -> BoxFuture<'_, Result<(), StoreError>>;
     /// One message by its timestamp, wherever it sits (channel or thread).
     fn message(
         &self,
@@ -234,6 +243,11 @@ pub trait Store: Send + Sync + 'static {
     ) -> BoxFuture<'_, Result<(), StoreError>>;
     /// The conversations the user starred.
     fn local_starred(
+        &self,
+        ws: &WorkspaceKey,
+    ) -> BoxFuture<'_, Result<std::collections::HashSet<ConversationId>, StoreError>>;
+    /// The conversations whose previews the user collapsed.
+    fn local_previews_collapsed(
         &self,
         ws: &WorkspaceKey,
     ) -> BoxFuture<'_, Result<std::collections::HashSet<ConversationId>, StoreError>>;

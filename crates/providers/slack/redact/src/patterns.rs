@@ -18,12 +18,12 @@ pub fn tokens() -> Vec<Regex> {
     ]
 }
 
-/// IDs: a type letter plus 8-10 upper-case alphanumerics. Synthetic IDs
-/// (`T0000001`) have a 7-digit body and never match. No `\b` here: `_` is a word
+/// IDs: a type letter (or `Dr`, a draft) plus 8-10 upper-case alphanumerics.
+/// Synthetic IDs (`T0000001`, `Dr0000001`) have a 7-digit body and never match. No `\b` here: `_` is a word
 /// character, so `key_U...` and `U..._T...` would slip through; the engine keeps
 /// only matches with no ASCII letter or digit on either side.
 pub fn ids() -> Regex {
-    re(r"[TUWCGDFBEARLS][A-Z0-9]{8,10}")
+    re(r"(?:Dr|[TUWCGDFBEARLS])[A-Z0-9]{8,10}")
 }
 
 /// Hosts that serve user files and avatars (and gravatar), optionally with a scheme and path.

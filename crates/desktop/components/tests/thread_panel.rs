@@ -852,6 +852,8 @@ fn enter_on_the_focused_context_line_opens_the_thread(cx: &mut TestAppContext) {
         let f = view.read(cx).focus_handle(cx);
         w.focus(&f, cx);
     });
+    // Past the day pill: Enter there opens the date menu instead.
+    vcx.update(|w, cx| w.focus_next(cx));
     for _ in 0..8 {
         vcx.update(|w, cx| w.focus_next(cx));
         vcx.simulate_keystrokes("enter");

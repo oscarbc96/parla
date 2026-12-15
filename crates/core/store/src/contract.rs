@@ -53,12 +53,14 @@ macro_rules! contract_cases {
         drafts_treat_equal_thread_timestamps_as_one,
         sidebar_collapsed_round_trip_and_expand_deletes,
         last_open_round_trip_replace_and_clear,
+        drafts_synced_at_round_trip_and_wipe,
         wipe_removes_one_workspace_only,
         local_schedules_round_trip_ordered,
         local_schedule_refuses_an_upload_held_in_memory,
         local_notify_prefs_round_trip_and_default_deletes,
         local_notify_extras_round_trip_and_default_deletes,
         local_starred_round_trip_and_unstar_deletes,
+        local_previews_collapsed_round_trip_and_expand_deletes,
         messages_after_ascending_excludes_replies,
         recent_emoji_most_recent_first_capped,
         recent_searches_order_dedup_cap_clear,
@@ -759,6 +761,19 @@ pub async fn last_open_round_trip_replace_and_clear(s: &dyn Store) {
     assert_eq!(s.last_open(&b).await.unwrap(), None);
 }
 
+pub async fn drafts_synced_at_round_trip_and_wipe(s: &dyn Store) {
+    let (a, b) = (ws("a"), ws("b"));
+    assert_eq!(s.drafts_synced_at(&a).await.unwrap(), None);
+    s.drafts_synced_at_put(&a, 100).await.unwrap();
+    s.drafts_synced_at_put(&a, 250).await.unwrap();
+    s.drafts_synced_at_put(&b, 7).await.unwrap();
+    assert_eq!(s.drafts_synced_at(&a).await.unwrap(), Some(250));
+    assert_eq!(s.drafts_synced_at(&b).await.unwrap(), Some(7));
+    s.wipe(&b).await.unwrap();
+    assert_eq!(s.drafts_synced_at(&b).await.unwrap(), None);
+    assert_eq!(s.drafts_synced_at(&a).await.unwrap(), Some(250));
+}
+
 pub async fn wipe_removes_one_workspace_only(s: &dyn Store) {
     let a = ws("a");
     let b = ws("b");
@@ -821,6 +836,7 @@ fn local_schedule(id: &str, post_at: i64, thread: Option<&str>) -> LocalSchedule
             mime: Arc::from("text/plain"),
             size: 3,
             filetype: None,
+            clip: None,
         }],
         post_at,
         created_ms: 7,
@@ -992,6 +1008,46 @@ pub async fn local_notify_extras_round_trip_and_default_deletes(s: &dyn Store) {
     assert!(s.local_notify_extras(&ws("b")).await.unwrap().is_empty());
     s.wipe(&w).await.unwrap();
     assert!(s.local_notify_extras(&w).await.unwrap().is_empty());
+}
+
+pub async fn local_previews_collapsed_round_trip_and_expand_deletes(s: &dyn Store) {
+    let w = ws("a");
+    for (c, collapsed) in [("c1", true), ("c2", true), ("c1", true)] {
+        s.apply(
+            &w,
+            PersistOp::LocalPreviewsCollapsedPut {
+                conversation: cid(c),
+                collapsed,
+            },
+        )
+        .await
+        .unwrap();
+    }
+    let got = s.local_previews_collapsed(&w).await.unwrap();
+    assert_eq!(got.len(), 2);
+    assert!(got.contains(&cid("c1")) && got.contains(&cid("c2")));
+    s.apply(
+        &w,
+        PersistOp::LocalPreviewsCollapsedPut {
+            conversation: cid("c1"),
+            collapsed: false,
+        },
+    )
+    .await
+    .unwrap();
+    let got = s.local_previews_collapsed(&w).await.unwrap();
+    assert_eq!(got.len(), 1);
+    assert!(got.contains(&cid("c2")));
+    // Another workspace has its own flags.
+    assert!(
+        s.local_previews_collapsed(&ws("b"))
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    // A wipe clears them.
+    s.wipe(&w).await.unwrap();
+    assert!(s.local_previews_collapsed(&w).await.unwrap().is_empty());
 }
 
 pub async fn local_starred_round_trip_and_unstar_deletes(s: &dyn Store) {

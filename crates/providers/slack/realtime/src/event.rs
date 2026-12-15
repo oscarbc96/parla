@@ -119,6 +119,15 @@ pub enum SlackEvent {
         id: String,
         joined: bool,
     },
+    /// `activity` with subtype `activity_updated` (captured 2026-12-15): one activity feed
+    /// item, new or changed. Other subtypes stay `Unknown`.
+    ActivityUpdated {
+        entry: Box<slack_api::ActivityRaw>,
+    },
+    /// `activity` with subtype `activity_deleted` and its `key`: the item is gone.
+    ActivityDeleted {
+        key: String,
+    },
     /// A message was pinned (`pin_added`).
     PinAdded {
         channel: String,
@@ -169,6 +178,22 @@ pub enum SlackEvent {
     SectionChannelsRemoved {
         id: String,
         channels: Vec<String>,
+    },
+    /// `draft_create` or `draft_update` (captured 2026-12-15): the whole draft.
+    /// `event_ts` is the server time of the change.
+    DraftUpserted {
+        draft: Box<slack_api::DraftRaw>,
+        event_ts: String,
+    },
+    /// `draft_delete`: the draft is gone (the frame carries only its id).
+    DraftDeleted {
+        id: String,
+        event_ts: String,
+    },
+    /// `draft_send`: the draft was sent as a message (its id only).
+    DraftSent {
+        id: String,
+        event_ts: String,
     },
     /// A `thread_subscribed` without its subscription: the Threads view is stale.
     ThreadInboxChanged,
@@ -495,6 +520,27 @@ pub fn parse_frame(text: &str) -> Result<SlackEvent, FrameError> {
                 .to_string(),
             joined: kind == "subteam_self_added",
         },
+        "activity" => match v.get("subtype").and_then(Value::as_str) {
+            Some("activity_updated") => {
+                match v.get("entry").and_then(slack_api::ActivityRaw::from_json) {
+                    Some(entry) => SlackEvent::ActivityUpdated {
+                        entry: Box::new(entry),
+                    },
+                    None => unknown()?,
+                }
+            }
+            Some("activity_deleted") => match v
+                .get("key")
+                .and_then(Value::as_str)
+                .filter(|k| !k.is_empty())
+            {
+                Some(key) => SlackEvent::ActivityDeleted {
+                    key: key.to_string(),
+                },
+                None => unknown()?,
+            },
+            _ => unknown()?,
+        },
         "pin_added" | "pin_removed" => match item_message(&v) {
             Some((channel, ts)) => {
                 if kind == "pin_added" {
@@ -555,6 +601,24 @@ pub fn parse_frame(text: &str) -> Result<SlackEvent, FrameError> {
                 SlackEvent::SectionChannelsRemoved { id, channels }
             }
         }
+        "draft_create" | "draft_update" => match v
+            .get("draft")
+            .and_then(|d| serde_json::from_value::<slack_api::DraftRaw>(d.clone()).ok())
+        {
+            Some(draft) => SlackEvent::DraftUpserted {
+                draft: Box::new(draft),
+                event_ts: str_of(&v, kind, "event_ts")?,
+            },
+            None => return Err(field(kind, "draft")()),
+        },
+        "draft_delete" => SlackEvent::DraftDeleted {
+            id: str_of(&v, kind, "draft_id")?,
+            event_ts: str_of(&v, kind, "event_ts")?,
+        },
+        "draft_send" => SlackEvent::DraftSent {
+            id: str_of(&v, kind, "draft_id")?,
+            event_ts: str_of(&v, kind, "event_ts")?,
+        },
         "thread_subscribed" => match v.get("subscription") {
             Some(sub) => SlackEvent::ThreadSubscribed {
                 channel: str_of(sub, kind, "channel")?,

@@ -420,8 +420,77 @@ impl RootView {
                 AdminCall::Leave(c),
             )
         };
-        // Leaving and archiving cannot be undone from here: the confirm button
-        // is the danger one (the ErrorStates board's `btn-danger`).
+        self.show_confirm(session, title, body, ok, call, window, cx);
+    }
+
+    /// Asks before removing `user` from channel `c`. The row shows on
+    /// `remove_member` alone, so this does not need `channel_admin`.
+    pub fn confirm_remove(
+        &mut self,
+        c: ConversationId,
+        user: domain::UserId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(session) = self.ready.as_ref().map(|r| r.session.clone()) else {
+            return;
+        };
+        if !session.read(cx).can_remove_members() {
+            return;
+        }
+        let st = session.read(cx).state();
+        let Some(conv) = st.conversations.get(&c) else {
+            return;
+        };
+        let l = i18n::gpui::localizer(cx);
+        let person = st
+            .members
+            .get(&user)
+            .map(|m| {
+                if m.display_name.is_empty() {
+                    m.real_name.to_string()
+                } else {
+                    m.display_name.to_string()
+                }
+            })
+            .filter(|n| !n.is_empty())
+            .unwrap_or_else(|| user.0.to_string());
+        let channel = conv.name.to_string();
+        let private = conv.kind == ConversationKind::PrivateChannel;
+        let title = t!(
+            l,
+            "shell-remove-member-title",
+            person = person.clone(),
+            channel = channel
+        )
+        .into_owned();
+        let body = if private {
+            t!(l, "shell-remove-member-body-private")
+        } else {
+            t!(l, "shell-remove-member-body", person = person)
+        }
+        .into_owned();
+        let ok = t!(l, "shell-remove-member-ok").into_owned();
+        let call = AdminCall::Remove {
+            conversation: c,
+            user,
+        };
+        self.show_confirm(session, title, body, ok, call, window, cx);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn show_confirm(
+        &mut self,
+        session: Entity<WorkspaceSession>,
+        title: String,
+        body: String,
+        ok: String,
+        call: AdminCall,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        // Leaving, archiving and removing cannot be undone from here: the
+        // confirm button is the danger one (the ErrorStates board's `btn-danger`).
         let danger = true;
         let dialog = cx.new(|cx| ConfirmDialog::new(title, body, ok, cx).danger(danger));
         let target = session.clone();

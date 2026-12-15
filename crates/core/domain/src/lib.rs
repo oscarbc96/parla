@@ -3,10 +3,12 @@
 //! Nothing provider-specific may appear here (see the boundary tests).
 
 mod accounts;
+mod activity;
 mod aggregate;
 mod call_keys;
 mod call_surface;
 mod calls;
+mod canvas;
 mod caps;
 mod channel_admin;
 pub mod clock;
@@ -20,6 +22,7 @@ mod flight;
 mod ids;
 mod jump;
 mod lean;
+mod list_doc;
 mod live_call;
 mod live_calls_logic;
 mod mark_read_queue;
@@ -64,6 +67,7 @@ mod when_parse;
 mod window;
 
 pub use accounts::{AccountInfo, OrgInfo};
+pub use activity::{ACTIVITY_KEEP, ActivityItem, ActivityKind};
 pub use aggregate::{
     AggregateRow, AggregateScheduled, WorkspaceRef, all_mentions, all_scheduled, all_unreads,
     unread_previews,
@@ -73,10 +77,12 @@ pub use call_keys::{
     CommitsAfter, GroupClaim, KeyFailure, OutgoingCommit,
 };
 pub use call_surface::{
-    CallMedia, CallMediaAnswer, CallSurface, MediaCapability, NativeCallJoin, RelayCallJoin,
-    RelayTransport, RelayTransportKind, SurfaceCookie,
+    CALL_REACTIONS, CallData, CallGesture, CallGestureCodec, CallMedia, CallMediaAnswer,
+    CallSurface, MediaCapability, NativeCallJoin, RelayCallJoin, RelayTransport,
+    RelayTransportKind, SurfaceCookie,
 };
 pub use calls::{CallOutput, Load, Loaded, ProviderCall};
+pub use canvas::Canvas;
 pub use caps::Capabilities;
 pub use channel_admin::{AdminCall, ChannelName, InviteReport, NameProblem};
 #[cfg(feature = "test-support")]
@@ -91,9 +97,11 @@ pub use dnd_logic::{DndDay, DndEnds, dnd_ends, dnd_starts};
 pub use dnd_logic::{NotifyOverride, next_mute_deadline, notify_overrides};
 pub use ext::ProviderExt;
 pub use files::{
-    FileKind, FileRef, Rendition, Upload, UploadSource, VideoInfo, tombstone as tombstone_file,
+    ClipKind, FileKind, FileRef, Rendition, Upload, UploadSource, VideoInfo,
+    tombstone as tombstone_file,
 };
 pub use ids::{ClientMsgId, ConversationId, FileId, MessageId, MessageTs, RemoteUrl, UserId};
+pub use list_doc::{ColumnKind, ListCell, ListColumn, ListDoc, ListRow, MAX_LIST_ROWS, SortDir};
 pub use live_call::{LiveCall, LiveCallId, LiveCallWebinar};
 pub use live_calls_logic::{RING_TIMEOUT, Ring, RingEnd};
 pub use mark_read_queue::MarkReadQueue;
@@ -104,7 +112,7 @@ pub use model::{
     DIRECT_MESSAGES_SHOWN, DeliveryState, HistoryPage, Member, Message, PersistOp, ProviderError,
     ProviderEvent,
 };
-pub use outbox::{DraftKey, OutboxItem, OutboxState};
+pub use outbox::{DraftKey, OutboxItem, OutboxState, RemoteDraft};
 pub use outbox_logic::{MAX_IN_FLIGHT, OutboxOp, RESTART_REASON};
 pub use people::{
     ConversationPrefs, DndStatus, MAX_PROFILE_FIELD_DEFS, NotifyExtras, NotifyLevel,

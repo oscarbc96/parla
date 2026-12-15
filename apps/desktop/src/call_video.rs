@@ -24,7 +24,7 @@ use gpui::{
     App, Context, IntoElement, Render, RenderImage, SharedString, Subscription, Task, Window, div,
 };
 
-use crate::call_manager::{CallManagerHandle, VideoPlace};
+use crate::call_manager::{CallManagerHandle, StageGestures, VideoPlace};
 
 pub struct CallVideoView {
     /// The prepared tiles and labels; rebuilt when the call changes, never in
@@ -37,6 +37,9 @@ pub struct CallVideoView {
     retired: Vec<Arc<RenderImage>>,
     frames: Option<Arc<VideoFrames>>,
     _wake: Option<Task<()>>,
+    /// The one-shot to the moment the first reaction on screen leaves; armed
+    /// only while one is shown, dropped (cancelled) when none remain.
+    _expiry: Option<Task<()>>,
     _manager: Option<Subscription>,
     /// Fills the call window instead of sitting under the call bar.
     fill: bool,
@@ -95,6 +98,7 @@ impl CallVideoView {
             retired: Vec::new(),
             frames: None,
             _wake: None,
+            _expiry: None,
             _manager: manager,
             fill,
             bottom_room: gpui::px(0.0),
@@ -174,7 +178,7 @@ impl CallVideoView {
             return;
         }
         let fill = self.fill;
-        let (model, frames, keys) = match cx.try_global::<CallManagerHandle>() {
+        let (model, frames, keys, gestures) = match cx.try_global::<CallManagerHandle>() {
             Some(h) => {
                 let m = h.0.read(cx);
                 let model = m.video_stage(cx);
@@ -191,7 +195,8 @@ impl CallVideoView {
                     .into_iter()
                     .filter_map(|id| m.tile_key(&id).map(|k| (id, k)))
                     .collect();
-                (model, m.frames(), keys)
+                let gestures = m.stage_gestures(&model, std::time::Instant::now(), cx);
+                (model, m.frames(), keys, gestures)
             }
             None => (
                 VideoStageModel {
@@ -200,10 +205,36 @@ impl CallVideoView {
                 },
                 None,
                 Vec::new(),
+                StageGestures::default(),
             ),
         };
         self.mode = model.mode;
-        let content = model.content(cx);
+        let mut content = model.content(cx);
+        content.set_gestures(
+            |id| gestures.hands.iter().any(|h| h == id),
+            |id| {
+                gestures
+                    .reactions
+                    .iter()
+                    .find(|(t, _)| t == id)
+                    .map(|(_, c)| c.clone())
+            },
+            cx,
+        );
+        // The first reaction to leave repaints the tiles once; the next sync
+        // arms the one after, and none shown means no timer at all.
+        self._expiry = gestures.next_expiry.map(|wait| {
+            cx.spawn(async move |this, cx| {
+                cx.background_executor()
+                    .timer(wait + std::time::Duration::from_millis(10))
+                    .await;
+                this.update(cx, |v, cx| {
+                    v._expiry = None;
+                    v.sync(cx);
+                })
+                .ok();
+            })
+        });
         let same = match (&self.frames, &frames) {
             (Some(a), Some(b)) => Arc::ptr_eq(a, b),
             (None, None) => true,
@@ -273,6 +304,7 @@ impl CallVideoView {
         self.shown.clear();
         self.frames = None;
         self._wake = None;
+        self._expiry = None;
         if !self.content.tiles.is_empty()
             || self.content.focus.is_some()
             || self.content.screen.is_some()

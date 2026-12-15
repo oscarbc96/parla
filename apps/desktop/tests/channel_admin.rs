@@ -587,3 +587,95 @@ async fn the_browser_fits_the_window(cx: &mut TestAppContext) {
         "Close {close:?} is inside the window {win:?}"
     );
 }
+
+/// Opens the Members tab of `C3` (a channel of three) as the app does.
+async fn members_open(
+    cx: &mut TestAppContext,
+    remove: bool,
+) -> (Arc<FakeProvider>, Entity<RootView>, &mut VisualTestContext) {
+    members_open_with(cx, true, remove).await
+}
+
+/// `members_open` with the channel admin capability chosen.
+async fn members_open_with(
+    cx: &mut TestAppContext,
+    admin: bool,
+    remove: bool,
+) -> (Arc<FakeProvider>, Entity<RootView>, &mut VisualTestContext) {
+    let _dir = init(cx);
+    let p = Arc::new(
+        FakeProvider::new("w1", uid("u1")).with_capabilities(Capabilities {
+            channel_admin: admin,
+            remove_member: remove,
+            ..Default::default()
+        }),
+    );
+    let mut c = conv("C3", "launch");
+    c.member_ids = Arc::from([uid("u1"), uid("u2"), uid("u3")]);
+    c.member_count = Some(3);
+    p.add_conversation(c);
+    p.add_member(member("u1", "Me"));
+    p.add_member(member("u2", "Ada Lovelace"));
+    p.add_member(member("u3", "Grace Hopper"));
+    let (view, cx) = start(cx, p.clone()).await;
+    let s = session(&view, cx);
+    s.update(cx, |s, cx| s.open(cid("C3"), cx));
+    cx.run_until_parked();
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    click(cx, "header-members");
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    (p, view, cx)
+}
+
+#[gpui::test]
+async fn removing_a_member_asks_first_and_sends_the_removal(cx: &mut TestAppContext) {
+    let (p, view, cx) = members_open(cx, true).await;
+    click(cx, "details-member-more-u2");
+    click(cx, "details-member-remove");
+    assert!(view.read_with(cx, |v, _| v.admin_confirm().is_some()));
+    // Cancel sends nothing.
+    click(cx, "confirm-cancel");
+    assert!(admin_calls(&p).is_empty());
+    click(cx, "details-member-more-u2");
+    click(cx, "details-member-remove");
+    click(cx, "confirm-ok");
+    assert_eq!(
+        admin_calls(&p),
+        [AdminCall::Remove {
+            conversation: cid("C3"),
+            user: uid("u2")
+        }]
+    );
+    assert!(view.read_with(cx, |v, _| v.admin_confirm().is_none()));
+}
+
+/// A provider that can remove members but has no other channel admin still
+/// sends the removal (the row shows on `remove_member` alone).
+#[gpui::test]
+async fn removing_a_member_needs_only_the_remove_capability(cx: &mut TestAppContext) {
+    let (p, _view, cx) = members_open_with(cx, false, true).await;
+    click(cx, "details-member-more-u2");
+    click(cx, "details-member-remove");
+    click(cx, "confirm-ok");
+    assert_eq!(
+        admin_calls(&p),
+        [AdminCall::Remove {
+            conversation: cid("C3"),
+            user: uid("u2")
+        }]
+    );
+}
+
+#[gpui::test]
+async fn the_member_menu_has_no_remove_without_the_capability(cx: &mut TestAppContext) {
+    let (_p, _view, cx) = members_open(cx, false).await;
+    click(cx, "details-member-more-u2");
+    assert!(cx.debug_bounds("details-member-remove").is_none());
+}
+
+#[gpui::test]
+async fn the_member_menu_has_no_remove_for_yourself(cx: &mut TestAppContext) {
+    let (_p, _view, cx) = members_open(cx, true).await;
+    click(cx, "details-member-more-u1");
+    assert!(cx.debug_bounds("details-member-remove").is_none());
+}

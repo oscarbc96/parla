@@ -21,7 +21,13 @@
 //! `LAYOUT_CALL_WINDOW_WIDTH` the panel takes the stage's whole width. A call
 //! with no known thread has no panel: Chat opens the live_call's conversation
 //! in the main window. Only what the call reports is shown: it reports no
-//! recording, raised hands or reactions.
+//! recording.
+//!
+//! A call whose service has raised hands and reactions adds Raise hand (a
+//! toggle, pressed while this person's hand is up) and React (a popover of six
+//! reactions) to the control row; without them neither button is drawn. A raised
+//! hand is a badge on that person's tile and a reaction an emoji on it for a few
+//! seconds (see `call_video`).
 
 use calls::CallKey;
 use components::{
@@ -404,6 +410,7 @@ impl CallWindow {
             self.sharing = sharing;
             changed = true;
         }
+        let gestures = m.gestures_supported().then(|| m.hand_up());
         let region = m.region_sharing().is_some();
         if region != self.sharing_region {
             self.sharing_region = region;
@@ -447,6 +454,7 @@ impl CallWindow {
         if thread.as_ref().map(|t| &t.root) != self.thread.as_ref().map(|t| &t.root) {
             self.thread = thread;
         }
+        self.bar.update(cx, |b, cx| b.set_gestures(gestures, cx));
         self.push_chat(cx);
         if changed {
             cx.notify();

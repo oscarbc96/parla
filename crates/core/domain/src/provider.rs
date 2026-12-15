@@ -8,7 +8,9 @@ use settings::{ProviderId, WorkspaceKey};
 use url::Url;
 
 use crate::accounts::AccountInfo;
+use crate::activity::ActivityItem;
 use crate::call_surface::{CallMedia, CallMediaAnswer, CallSurface, NativeCallJoin, RelayCallJoin};
+use crate::canvas::Canvas;
 use crate::caps::Capabilities;
 use crate::compose::{ContentEncoder, PlainEncoder};
 use crate::content::{ContentParser, ExtCodec};
@@ -178,8 +180,10 @@ pub trait ChatProvider: Send + Sync + 'static {
     /// including `ts`, then `limit / 2` after it.
     ///
     /// `history_between` answers newest first, so the messages right after
-    /// `ts` are only reachable by paging down from the newest; the default
-    /// pages at most [`AROUND_MAX_PAGES`] times and fails beyond that. A
+    /// `ts` are reached by paging down from an upper bound: an hour, a day,
+    /// a week, a month and a year after `ts`, then none. The first bound
+    /// whose range holds more than `limit / 2` messages is paged through, at most
+    /// [`AROUND_MAX_PAGES`] pages, and fails when that is not enough. A
     /// provider with an oldest-anchored read overrides this.
     fn history_around(
         &self,
@@ -191,28 +195,50 @@ pub trait ChatProvider: Send + Sync + 'static {
         Box::pin(async move {
             let half = (limit / 2).max(1);
             let upto = self.history(&c, Some(ts.just_after()), half).await?;
+            let secs = ts.0.split('.').next().and_then(|s| s.parse::<u64>().ok());
+            let mut bounds: Vec<Option<MessageTs>> = match secs {
+                Some(s) => [3_600u64, 86_400, 7 * 86_400, 30 * 86_400, 365 * 86_400]
+                    .into_iter()
+                    .map(|d| {
+                        Some(MessageTs(Arc::from(format!(
+                            "{}.000000",
+                            s.saturating_add(d)
+                        ))))
+                    })
+                    .collect(),
+                None => Vec::new(),
+            };
+            bounds.push(None);
             let mut after: Vec<Message> = Vec::new();
-            let mut before_bound: Option<MessageTs> = None;
-            let mut pages = 0;
-            loop {
-                let page = self
-                    .history_between(&c, ts.clone(), before_bound.clone(), half)
-                    .await?;
-                before_bound = page.messages.iter().map(|m| m.id.ts.clone()).min();
-                let more = page.has_more && before_bound.is_some();
-                after.extend(page.messages);
-                if !more {
-                    break;
+            let mut has_more_after = false;
+            for bound in bounds {
+                after.clear();
+                let mut before = bound.clone();
+                let mut pages = 0;
+                loop {
+                    let page = self
+                        .history_between(&c, ts.clone(), before.clone(), half)
+                        .await?;
+                    before = page.messages.iter().map(|m| m.id.ts.clone()).min();
+                    let more = page.has_more && before.is_some();
+                    after.extend(page.messages);
+                    if !more {
+                        break;
+                    }
+                    pages += 1;
+                    if pages >= AROUND_MAX_PAGES {
+                        return Err(ProviderError::Other(
+                            "message is too far from the newest one".into(),
+                        ));
+                    }
                 }
-                pages += 1;
-                if pages >= AROUND_MAX_PAGES {
-                    return Err(ProviderError::Other(
-                        "message is too far from the newest one".into(),
-                    ));
+                // One more than `half` proves there is more after the page.
+                if after.len() > half as usize || bound.is_none() {
+                    has_more_after = after.len() > half as usize;
+                    break;
                 }
             }
             after.sort_by(|a, b| a.id.ts.cmp(&b.id.ts));
-            let has_more_after = after.len() > half as usize;
             after.truncate(half as usize);
             let mut messages = upto.messages;
             messages.extend(after);
@@ -447,6 +473,17 @@ pub trait ChatProvider: Send + Sync + 'static {
     fn set_saved(&self, _id: &MessageId, _saved: bool) -> BoxFuture<'_, Result<(), ProviderError>> {
         unsupported()
     }
+    /// The activity feed, newest first (`Capabilities::activity`).
+    fn activity(
+        &self,
+        _cursor: Option<Arc<str>>,
+    ) -> BoxFuture<'_, Result<Page<ActivityItem>, ProviderError>> {
+        unsupported()
+    }
+    /// Mark that one feed item read in the provider (`Capabilities::activity`).
+    fn mark_activity_read(&self, _item: &ActivityItem) -> BoxFuture<'_, Result<(), ProviderError>> {
+        unsupported()
+    }
     fn thread_inbox(
         &self,
         _cursor: Option<Arc<str>>,
@@ -476,6 +513,14 @@ pub trait ChatProvider: Send + Sync + 'static {
     ) -> BoxFuture<'_, Result<Vec<crate::user_groups::UserGroup>, ProviderError>> {
         unsupported()
     }
+    /// Reads the list document `file`: its columns and at most `MAX_LIST_ROWS` rows.
+    /// Needs `Capabilities::lists`.
+    fn list(
+        &self,
+        _file: &FileId,
+    ) -> BoxFuture<'_, Result<crate::list_doc::ListDoc, ProviderError>> {
+        unsupported()
+    }
     /// The members of user group `id` (`Capabilities::user_groups`).
     fn user_group_members(&self, _id: &str) -> BoxFuture<'_, Result<Vec<UserId>, ProviderError>> {
         unsupported()
@@ -493,6 +538,18 @@ pub trait ChatProvider: Send + Sync + 'static {
     /// answer is only success or failure: the host marks the file deleted
     /// itself (`Capabilities::delete_files`).
     fn delete_file(&self, _file: &FileId) -> BoxFuture<'_, Result<(), ProviderError>> {
+        unsupported()
+    }
+    /// Forwards message `m` to conversation `to` with an optional `note`
+    /// (already trimmed, maybe empty). `note` is wire markup, encoded by the
+    /// caller like the text of `send_me`. No row is answered: it arrives as a
+    /// live event (`Capabilities::forward`).
+    fn forward(
+        &self,
+        _m: &MessageId,
+        _to: &ConversationId,
+        _note: &str,
+    ) -> BoxFuture<'_, Result<(), ProviderError>> {
         unsupported()
     }
     // ---- Channel admin (`Capabilities::channel_admin`).
@@ -573,6 +630,14 @@ pub trait ChatProvider: Send + Sync + 'static {
     ) -> BoxFuture<'_, Result<crate::InviteReport, ProviderError>> {
         unsupported()
     }
+    /// Removes one person from a channel.
+    fn remove_member(
+        &self,
+        _c: &ConversationId,
+        _user: &UserId,
+    ) -> BoxFuture<'_, Result<(), ProviderError>> {
+        unsupported()
+    }
     /// Everyone in a channel (all pages), for the invite picker.
     fn conversation_members(
         &self,
@@ -607,6 +672,21 @@ pub trait ChatProvider: Send + Sync + 'static {
     /// The user's own sections on the provider, in display order
     /// (`Capabilities::sidebar_sections`).
     fn sidebar_sections(&self) -> BoxFuture<'_, Result<Vec<crate::RemoteSection>, ProviderError>> {
+        unsupported()
+    }
+    /// The drafts the user has on the provider (`Capabilities::drafts_sync`).
+    fn drafts(&self) -> BoxFuture<'_, Result<Vec<crate::RemoteDraft>, ProviderError>> {
+        unsupported()
+    }
+    /// Stores the draft for `key` on the provider, `text` in the form
+    /// `send_message` takes; `None` deletes it. `edited` is the Unix seconds
+    /// of the local edit.
+    fn put_draft(
+        &self,
+        _key: &crate::DraftKey,
+        _text: Option<&str>,
+        _edited: i64,
+    ) -> BoxFuture<'_, Result<(), ProviderError>> {
         unsupported()
     }
     /// Creates a section above the custom section `before` (last for `None`);
@@ -821,6 +901,19 @@ pub trait ChatProvider: Send + Sync + 'static {
         _c: &ConversationId,
         _call: &str,
     ) -> BoxFuture<'_, Result<String, ProviderError>> {
+        unsupported()
+    }
+    /// Reads the canvas document `file` (its title, body and web link).
+    /// Needs `Capabilities::canvases`.
+    fn canvas(&self, _file: &FileId) -> BoxFuture<'_, Result<Canvas, ProviderError>> {
+        unsupported()
+    }
+    /// The file id of the canvas pinned to conversation `c`, `None` when it
+    /// has none. Needs `Capabilities::canvases`.
+    fn conversation_canvas(
+        &self,
+        _c: &ConversationId,
+    ) -> BoxFuture<'_, Result<Option<FileId>, ProviderError>> {
         unsupported()
     }
     /// Tells the provider we left the live call for `c` (default: nothing to do).

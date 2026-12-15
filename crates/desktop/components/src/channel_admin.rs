@@ -28,7 +28,7 @@ pub type NameCheck = Rc<dyn Fn(&str) -> ChannelName>;
 /// People rows the invite dialog draws at most (a workspace can hold thousands).
 pub const INVITE_ROWS_MAX: usize = 50;
 
-fn single_line(cx: &mut App, placeholder: String) -> Entity<TextInput> {
+pub(crate) fn single_line(cx: &mut App, placeholder: String) -> Entity<TextInput> {
     cx.new(|cx| {
         let mut i = TextInput::new(cx);
         i.set_single_line(true);
@@ -39,7 +39,7 @@ fn single_line(cx: &mut App, placeholder: String) -> Entity<TextInput> {
 
 /// The raised card every dialog sits in, a labelled dialog for assistive
 /// technology.
-fn frame(id: &'static str, label: SharedString, colors: &ThemeColors) -> Stateful<Div> {
+pub(crate) fn frame(id: &'static str, label: SharedString, colors: &ThemeColors) -> Stateful<Div> {
     div()
         .id(id)
         .role(gpui::Role::Dialog)
@@ -57,14 +57,14 @@ fn frame(id: &'static str, label: SharedString, colors: &ThemeColors) -> Statefu
         .text_color(colors.text)
 }
 
-fn title(text: String) -> Div {
+pub(crate) fn title(text: String) -> Div {
     div()
         .font_weight(metrics::FONT_WEIGHT_BOLD)
         .text_size(metrics::FONT_SIZE_2XL)
         .child(text)
 }
 
-fn label(text: String, colors: &ThemeColors) -> Div {
+pub(crate) fn label(text: String, colors: &ThemeColors) -> Div {
     div()
         .text_size(metrics::FONT_SIZE_XS)
         .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
@@ -72,7 +72,7 @@ fn label(text: String, colors: &ThemeColors) -> Div {
         .child(text)
 }
 
-fn field(input: &Entity<TextInput>, sel: &'static str, theme: &themes::Theme) -> Div {
+pub(crate) fn field(input: &Entity<TextInput>, sel: &'static str, theme: &themes::Theme) -> Div {
     field_frame(false, theme.colors(), parla_tokens(theme).border_control)
         .debug_selector(move || sel.to_string())
         .child(input.clone())
@@ -80,7 +80,7 @@ fn field(input: &Entity<TextInput>, sel: &'static str, theme: &themes::Theme) ->
 
 /// A one-line note under a field; an error reads in the danger colour
 /// (`status.error`, the `danger` token).
-fn hint(text: String, error: bool, theme: &themes::Theme) -> Div {
+pub(crate) fn hint(text: String, error: bool, theme: &themes::Theme) -> Div {
     div()
         .text_size(metrics::FONT_SIZE_XS)
         .text_color(if error {
@@ -91,7 +91,7 @@ fn hint(text: String, error: bool, theme: &themes::Theme) -> Div {
         .child(text)
 }
 
-fn button(
+pub(crate) fn button(
     id: &'static str,
     label: String,
     primary: bool,
@@ -127,7 +127,7 @@ fn small(b: Stateful<Div>) -> Stateful<Div> {
         .text_size(metrics::FONT_SIZE_XS)
 }
 
-fn footer() -> Div {
+pub(crate) fn footer() -> Div {
     div().flex().flex_none().gap_2().justify_end()
 }
 

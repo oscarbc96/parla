@@ -126,6 +126,7 @@ pub struct ScenarioSession {
     uploads: Vec<(u64, SharedString, UploadState)>,
     scheduled: Option<crate::scenario::Scheduled>,
     reminders: Option<crate::scenario::Reminders>,
+    list: Option<domain::ListDoc>,
     saved_drafts: Option<crate::scenario::Drafts>,
     collapsed: std::collections::BTreeSet<components::SidebarSection>,
     sidebar_settings: SidebarSettings,
@@ -149,6 +150,8 @@ pub struct ScenarioSession {
     people: bool,
     /// Link preview cards, with the timestamp of the message they hang under.
     previews: Vec<(domain::MessageTs, LinkPreview)>,
+    /// The open conversation's canvas, when the scenario has one.
+    canvas: Option<(ConversationId, domain::Canvas)>,
     /// Preview card events the source has seen (used by end-to-end scripts).
     preview_events: Vec<(client_plugin_view::ViewId, client_plugin_view::ViewEvent)>,
 }
@@ -171,6 +174,7 @@ impl ScenarioSession {
         state.caps.member_lookup = p.capabilities().member_lookup;
         state.caps.channel_admin = p.capabilities().channel_admin;
         state.caps.open_direct = p.capabilities().open_direct;
+        state.caps.remove_member = p.capabilities().remove_member;
         state.caps.custom_emoji = s.custom_emoji_capability;
         let boot = block_on(p.bootstrap()).expect("fake bootstrap");
         let fx = reduce(&mut state, Input::Bootstrapped(boot));
@@ -323,6 +327,7 @@ impl ScenarioSession {
             .map(|h| (h.conversation.clone(), h.clone()))
             .collect();
         state.starred = s.starred.iter().cloned().collect();
+        state.previews_collapsed = s.previews_collapsed.iter().cloned().collect();
         if let Some(n) = &s.notify {
             state.local_notify_prefs = n.levels.iter().cloned().collect();
             state.local_notify_extras = n.extras.iter().cloned().collect();
@@ -356,6 +361,7 @@ impl ScenarioSession {
                 thread_follow: s.followed.is_some(),
                 // Clip scenarios: the record button needs file uploads.
                 files: s.draft.as_ref().is_some_and(|d| d.clip.is_some()),
+                canvases: s.canvas.is_some(),
                 ..Capabilities::default()
             },
             drafts,
@@ -369,6 +375,7 @@ impl ScenarioSession {
                 .collect(),
             scheduled: s.scheduled.clone(),
             reminders: s.reminders.clone(),
+            list: s.list.clone(),
             saved_drafts: s.saved_drafts.clone(),
             collapsed: s.collapsed.iter().copied().collect(),
             sidebar_settings: SidebarSettings {
@@ -412,6 +419,7 @@ impl ScenarioSession {
             followed: s.followed,
             people: s.people.is_some(),
             previews,
+            canvas: s.open.clone().zip(s.canvas.clone()),
             preview_events: Vec::new(),
         }
     }
@@ -458,6 +466,24 @@ impl components::ChannelDetailsSource for ScenarioSession {
     /// has channel admin.
     fn details_can_list_members(&self) -> bool {
         self.details_can_admin()
+    }
+    /// As the app does: the provider can remove members, in a channel the
+    /// user is in, for someone else.
+    fn details_can_remove(&self, user: &UserId) -> bool {
+        self.state.caps.remove_member
+            && self.state.self_user.as_ref() != Some(user)
+            && self
+                .selected
+                .as_ref()
+                .and_then(|c| self.state.conversations.get(c))
+                .is_some_and(|c| {
+                    matches!(
+                        c.kind,
+                        domain::ConversationKind::Channel
+                            | domain::ConversationKind::PrivateChannel
+                    ) && c.is_member
+                        && !c.is_archived
+                })
     }
     /// As the app does: channel admin on a channel the user is in.
     fn details_can_admin(&self) -> bool {
@@ -758,6 +784,9 @@ impl TimelineSource for ScenarioSession {
     fn window(&self, c: &ConversationId) -> Option<&MessageWindow> {
         self.state.windows.get(c)
     }
+    fn previews_collapsed(&self, c: &ConversationId, _cx: &App) -> bool {
+        self.state.previews_collapsed.contains(c)
+    }
     fn thread_open(&self, root: &MessageId) -> bool {
         self.state.threads.contains_key(root)
     }
@@ -1024,6 +1053,12 @@ impl components::AggregateSource for AggregateFixture {
     fn later(&self, _: &App) -> Vec<components::LaterItem> {
         self.data.later.clone()
     }
+    fn has_activity(&self, _: &App) -> bool {
+        !self.data.activity.is_empty()
+    }
+    fn activity(&self, _: &App) -> Vec<components::ActivityRow> {
+        self.data.activity.clone()
+    }
     fn mark_all_read(&mut self, _: &mut App) {}
     fn mark_read(
         &mut self,
@@ -1102,6 +1137,14 @@ fn staged_size(name: &str) -> u64 {
     }
 }
 
+/// A list file reads the scenario's list, answering on the next effect cycle.
+impl components::ListSource for ScenarioSession {
+    fn load_list(&mut self, _id: domain::FileId, done: components::ListDone, cx: &mut App) {
+        let r = self.list.clone().ok_or(components::ListError::Failed);
+        cx.defer(move |cx| done(r, cx));
+    }
+}
+
 /// The Files tab lists the files of the open conversation's loaded messages,
 /// newest first, answering on the next effect cycle like a store read.
 impl components::FilesSource for ScenarioSession {
@@ -1140,4 +1183,29 @@ impl components::FilesSource for ScenarioSession {
     }
     fn view_file(&mut self, _gallery: components::media_viewer::Gallery, _cx: &mut App) {}
     fn download_file(&mut self, _file: &domain::FileRef, _cx: &mut App) {}
+}
+
+impl components::CanvasSource for ScenarioSession {
+    fn load_canvas(&mut self, id: domain::FileId, done: components::CanvasDone, cx: &mut App) {
+        let found = self
+            .canvas
+            .as_ref()
+            .map(|(_, c)| c)
+            .filter(|c| c.id == id)
+            .cloned();
+        cx.defer(move |cx| done(found.ok_or(components::CanvasError::Failed), cx));
+    }
+    fn load_conversation_canvas(
+        &mut self,
+        c: ConversationId,
+        done: components::CanvasIdDone,
+        cx: &mut App,
+    ) {
+        let id = self
+            .canvas
+            .as_ref()
+            .filter(|(conv, _)| *conv == c)
+            .map(|(_, canvas)| canvas.id.clone());
+        cx.defer(move |cx| done(id, cx));
+    }
 }

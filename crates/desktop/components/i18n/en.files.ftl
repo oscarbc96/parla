@@ -58,12 +58,7 @@ rich-image = [image]
 rich-image-alt = [image: { $alt }]
 
 ## Sign-in
-sign-in-title = Sign in to { $provider }
-sign-in-waiting = Waiting for sign-in...
-sign-in-cancel = Cancel
 sign-in-back = Back
-sign-in-copy = Copy
-sign-in-submit = Sign in
 sign-in-pick = Pick a workspace
 sign-in-wordmark = Parla
 sign-in-independent = Parla is independent and not affiliated with any chat service.
@@ -76,7 +71,6 @@ sign-in-show-secret = Show
 sign-in-hide-secret = Hide
 sign-in-paste-secret = Paste
 sign-in-where = Where to find them
-sign-in-guide = Step-by-step guide
 sign-in-aside-title = Sign in as you normally do
 sign-in-aside-body = Use the page on the right exactly like your browser. When you land in your workspace, Parla picks up the session and closes this window.
 sign-in-aside-step-address = Workspace address
@@ -89,3 +83,31 @@ sign-in-aside-keeps-list = Your workspace list
 sign-in-aside-keeps-password = Your password, ever
 sign-in-aside-info = The password stays inside this page. Credentials go straight to your system keychain, never to a server of ours.
 sign-in-aside-manual = Enter manually instead
+file-list = List
+list-loading = Loading list
+list-load-error-title = Couldn't load the list
+list-load-error-hint = Check your connection, then try again.
+list-untitled = Untitled list
+list-open-browser = Open in browser
+list-viewer-title = List
+list-too-large-title = This list is too large to show here
+list-too-large-hint = Use the service's own app to see it.
+list-filter-placeholder = Filter rows
+list-rows =
+    { $count ->
+        [one] 1 row
+       *[other] { $count } rows
+    }
+list-rows-filtered = { $shown } of { $total }
+list-truncated = Only the first { $count } rows are shown
+list-no-match-title = No rows match
+list-no-match-hint = Try a different filter.
+list-no-rows-title = This list has no rows
+list-sort-none = not sorted
+list-sort-asc = sorted ascending
+list-sort-desc = sorted descending
+list-column-label = { $column }, { $state }
+list-check-on = Checked
+list-check-off = Not checked
+list-link-open = Open { $url }
+file-canvas = Canvas

@@ -18,6 +18,8 @@ Files shared in a conversation appear as cards under the message:
   button, the duration and, when the service supplies captions, a **CC** mark.
   An audio clip is a compact row instead: a round play button, the file name
   and the duration, with no picture area.
+- **Canvases** (where the service has them) show a card with a canvas icon, the
+  name and a **Canvas** label.
 - **Other files** show an icon, name and size.
 - Deleted files show a placeholder.
 
@@ -38,6 +40,11 @@ who sent it, when and its size.
   are in the toolbar. Escape closes the viewer.
 - A PDF shows the picture of its first page the service supplies, when there is
   one, with **Open in default app** to read the rest.
+
+Click a canvas to read it in its own window, read-only: the title and the
+content, with headings, lists, links and check lists (a ticked item shows a
+filled box with a check mark and is struck through). **Open in browser** edits
+it on the service. Escape closes the window.
 
 Click a code or text file, or **Open in viewer** on a snippet card, to open the
 code viewer. It shows the file name, who sent it, where and when, with line
@@ -104,7 +111,8 @@ default) under it. Recording stops by itself at 5:00.
 
 The review plays the clip, takes an optional caption, and offers **Retake**,
 **Discard** and **Send clip**. The clip is saved as an AAC `.m4a` file on your
-computer and is sent like any other upload, with the caption as the message
+computer and is sent as a voice clip where the workspace has them (with its
+player and transcript), with the caption as the message
 text. If microphone access was refused, the recorder says so and **Open System
 Settings** goes to Privacy & Security › Microphone. Video clips and trimming
 are not available yet.
@@ -163,10 +171,28 @@ type, name, size, who shared it and when.
 
 Click a row, or move with the arrow keys and press Enter or Space, to open it:
 images and PDFs in the media viewer, snippets and code files in the code viewer,
-and other files as downloads. The list loads in pages as you scroll, up to 500
+canvases in the canvas viewer, and other files as downloads. The list loads in pages as you scroll, up to 500
 files. **Messages** goes back to the conversation.
 
 The tab lists the files of messages Parla has stored, so older files appear once
 their messages have been loaded.
+
+## Lists
+
+When the service has Lists, a List file opens in its own window as a read-only
+table. Click its card in a message or its row in the **Files** tab. Where the
+service has no Lists, the file downloads as usual.
+
+Scroll the table to see every column. Click a column header, or focus it and
+press Enter or Space, to sort by it: once for ascending, again for descending,
+a third time to clear. Type in **Filter rows** to keep only the rows with a
+matching cell; the count above the table shows how many rows match. Check boxes
+show as checked or not checked, dates show as YYYY-MM-DD and numbers as plain numbers, people
+show by name, and links open in your browser.
+
+Parla shows the first 5000 rows of a list. A longer list says so below the
+table. A list too large to load says so; use the service's own app to see it. The
+**Open in browser** button in the window's header opens the list where the
+service offers a link. Edits are made in the service, not in Parla.
 
 Next: [Notifications](/parla/docs/notifications/).

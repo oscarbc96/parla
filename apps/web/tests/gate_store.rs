@@ -276,6 +276,18 @@ impl Store for GateStore {
     fn local_starred(&self, ws: &WorkspaceKey) -> R<'_, std::collections::HashSet<ConversationId>> {
         self.inner.local_starred(ws)
     }
+    fn drafts_synced_at(&self, ws: &WorkspaceKey) -> R<'_, Option<i64>> {
+        self.inner.drafts_synced_at(ws)
+    }
+    fn drafts_synced_at_put(&self, ws: &WorkspaceKey, secs: i64) -> R<'_, ()> {
+        self.inner.drafts_synced_at_put(ws, secs)
+    }
+    fn local_previews_collapsed(
+        &self,
+        ws: &WorkspaceKey,
+    ) -> R<'_, std::collections::HashSet<ConversationId>> {
+        self.inner.local_previews_collapsed(ws)
+    }
     fn last_open(&self, ws: &WorkspaceKey) -> R<'_, Option<ConversationId>> {
         self.inner.last_open(ws)
     }

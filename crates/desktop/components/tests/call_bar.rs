@@ -1122,6 +1122,154 @@ fn a_disabled_guest_link_button_does_not_click(cx: &mut TestAppContext) {
     assert!(seen.lock().unwrap().is_empty());
 }
 
+fn window_bar(cx: &mut TestAppContext) -> (Entity<CallBar>, &mut gpui::VisualTestContext) {
+    let mut m = model();
+    m.in_window = true;
+    m.show_window = false;
+    let (b, vcx) = bar(cx, m);
+    vcx.run_until_parked();
+    (b, vcx)
+}
+
+#[gpui::test]
+fn raise_hand_and_react_only_appear_when_the_call_has_gestures(cx: &mut TestAppContext) {
+    let (b, vcx) = window_bar(cx);
+    assert!(vcx.debug_bounds("call-bar-hand").is_none());
+    assert!(vcx.debug_bounds("call-bar-react").is_none());
+
+    b.update(vcx, |b, cx| b.set_gestures(Some(false), cx));
+    vcx.run_until_parked();
+    let hand = vcx.debug_bounds("call-bar-hand").expect("Raise hand");
+    let react = vcx.debug_bounds("call-bar-react").expect("React");
+    let chat = vcx.debug_bounds("call-bar-chat").expect("Chat");
+    assert!(hand.right() <= react.left() && react.right() <= chat.left());
+    assert_eq!(hand.size.height, themes::metrics::LAYOUT_CALL_CONTROL);
+
+    let seen = recorder(&b, vcx);
+    click_on(vcx, "call-bar-hand");
+    assert_eq!(*seen.lock().unwrap(), [CallBarEvent::ToggleHand]);
+
+    // The main window's bar has neither.
+    b.update(vcx, |b, cx| b.set_model(model(), cx));
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("call-bar-hand").is_none());
+}
+
+#[gpui::test]
+fn the_hand_control_is_pressed_while_up_and_repaints_only_on_change(cx: &mut TestAppContext) {
+    let (b, vcx) = window_bar(cx);
+    b.update(vcx, |b, cx| b.set_gestures(Some(true), cx));
+    vcx.run_until_parked();
+    assert_eq!(b.read_with(vcx, |b, _| b.gestures()), Some(true));
+    let before = b.read_with(vcx, |b, _| b.renders());
+    b.update(vcx, |b, cx| b.set_gestures(Some(true), cx));
+    vcx.run_until_parked();
+    assert_eq!(b.read_with(vcx, |b, _| b.renders()), before);
+}
+
+/// Hosts the bar at the window's foot, as the call window does, so a
+/// popover above it is inside the window and takes clicks.
+struct AtFoot(Entity<CallBar>);
+
+impl gpui::Render for AtFoot {
+    fn render(
+        &mut self,
+        _: &mut gpui::Window,
+        _: &mut gpui::Context<Self>,
+    ) -> impl gpui::IntoElement {
+        use gpui::{ParentElement as _, Styled as _};
+        gpui::div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .justify_end()
+            .child(self.0.clone())
+    }
+}
+
+fn window_bar_at_foot(cx: &mut TestAppContext) -> (Entity<CallBar>, &mut gpui::VisualTestContext) {
+    setup(cx);
+    let mut m = model();
+    m.in_window = true;
+    m.show_window = false;
+    let (host, vcx) = cx.add_window_view(move |_, cx| AtFoot(cx.new(|cx| CallBar::new(m, cx))));
+    let b = host.read_with(vcx, |h, _| h.0.clone());
+    vcx.run_until_parked();
+    (b, vcx)
+}
+
+#[gpui::test]
+fn react_opens_a_popover_of_six_and_a_pick_sends_and_closes(cx: &mut TestAppContext) {
+    let (b, vcx) = window_bar_at_foot(cx);
+    b.update(vcx, |b, cx| b.set_gestures(Some(false), cx));
+    vcx.run_until_parked();
+    let seen = recorder(&b, vcx);
+    click_on(vcx, "call-bar-react");
+    vcx.run_until_parked();
+    assert!(b.read_with(vcx, |b, _| b.reactions_open()));
+    let react = vcx.debug_bounds("call-bar-react").unwrap();
+    let menu = vcx.debug_bounds("call-bar-reaction-menu").expect("popover");
+    assert!(menu.bottom() <= react.top(), "above its button");
+    for id in [
+        "call-bar-reaction-0",
+        "call-bar-reaction-1",
+        "call-bar-reaction-2",
+        "call-bar-reaction-3",
+        "call-bar-reaction-4",
+        "call-bar-reaction-5",
+    ] {
+        assert!(vcx.debug_bounds(id).is_some(), "{id}");
+    }
+    assert!(vcx.debug_bounds("call-bar-reaction-6").is_none());
+    // The row keeps its width: every reaction is inside the popover.
+    let last = vcx.debug_bounds("call-bar-reaction-5").unwrap();
+    let first = vcx.debug_bounds("call-bar-reaction-0").unwrap();
+    assert!(menu.left() <= first.left() && last.right() <= menu.right());
+
+    click_on(vcx, "call-bar-reaction-4");
+    vcx.run_until_parked();
+    assert_eq!(*seen.lock().unwrap(), [CallBarEvent::React("+1".into())]);
+    assert!(!b.read_with(vcx, |b, _| b.reactions_open()));
+    assert!(vcx.debug_bounds("call-bar-reaction-menu").is_none());
+}
+
+#[gpui::test]
+fn escape_closes_the_reaction_popover_and_a_second_press_on_react_does_not_reopen(
+    cx: &mut TestAppContext,
+) {
+    let (b, vcx) = window_bar(cx);
+    b.update(vcx, |b, cx| b.set_gestures(Some(false), cx));
+    vcx.run_until_parked();
+    click_on(vcx, "call-bar-react");
+    vcx.run_until_parked();
+    assert!(b.read_with(vcx, |b, _| b.reactions_open()));
+    vcx.simulate_keystrokes("escape");
+    vcx.run_until_parked();
+    assert!(!b.read_with(vcx, |b, _| b.reactions_open()));
+
+    click_on(vcx, "call-bar-react");
+    vcx.run_until_parked();
+    assert!(b.read_with(vcx, |b, _| b.reactions_open()));
+    click_on(vcx, "call-bar-react");
+    vcx.run_until_parked();
+    assert!(!b.read_with(vcx, |b, _| b.reactions_open()), "toggles shut");
+
+    // Losing the gestures closes it too.
+    click_on(vcx, "call-bar-react");
+    vcx.run_until_parked();
+    b.update(vcx, |b, cx| b.set_gestures(None, cx));
+    assert!(!b.read_with(vcx, |b, _| b.reactions_open()));
+}
+
+#[gpui::test]
+fn call_reactions_have_glyphs(_cx: &mut TestAppContext) {
+    for code in domain::CALL_REACTIONS {
+        assert!(components::call_reaction_glyph(code).is_some(), "{code}");
+    }
+    assert_eq!(components::call_reaction_glyph("clap"), Some("\u{1f44f}"));
+    assert_eq!(components::call_reaction_glyph("no_such_emoji_x"), None);
+}
+
 #[gpui::test]
 fn add_people_is_offered_only_when_the_host_says_so(cx: &mut TestAppContext) {
     let mut m = model();

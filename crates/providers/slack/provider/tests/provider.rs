@@ -1737,3 +1737,34 @@ async fn a_failed_megaphone_call_is_silent() {
     // Not mounted: the server answers 404; connecting still works, no event, no expiry.
     assert_eq!(connect_with_megaphone(None).await, None);
 }
+
+fn forwarded(name: &str) -> slack_api::Message {
+    let p = format!(
+        "{}/../api/tests/fixtures/forward/{name}",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(p).unwrap()).unwrap();
+    serde_json::from_value(v["response"]["body"]["json"]["messages"][0].clone()).unwrap()
+}
+
+#[test]
+fn a_forward_shows_the_original_files_as_message_files() {
+    let d = slack::map_message("C1", forwarded("history_shared_files.json"));
+    assert_eq!(d.files.len(), 5);
+    assert!(d.files.iter().all(|f| !f.id.0.is_empty()));
+}
+
+#[test]
+fn a_forward_of_text_has_no_files() {
+    let d = slack::map_message("C1", forwarded("history_shared_text.json"));
+    assert!(d.files.is_empty());
+}
+
+#[test]
+fn a_message_with_its_own_files_and_no_forward_keeps_only_those() {
+    let m: slack_api::Message = serde_json::from_str(
+        r#"{"type":"message","ts":"1.2","text":"x","files":[{"id":"F1"}],"attachments":[{"text":"a","files":[{"id":"F2"}]}]}"#,
+    )
+    .unwrap();
+    assert_eq!(slack::map_message("C1", m).files.len(), 1);
+}

@@ -173,6 +173,8 @@ pub struct RoomsJoin {
     /// Screen shares.
     pub content: Capability,
     pub turn_control_url: Option<String>,
+    /// The huddle (room) id, `huddle.id`; the hand and reaction messages carry it.
+    pub room_id: Option<String>,
 }
 
 impl RoomsJoin {
@@ -202,6 +204,7 @@ impl RoomsJoin {
             video: Capability::parse(v.pointer(&format!("{base}/attendee/Capabilities/Video"))),
             content: Capability::parse(v.pointer(&format!("{base}/attendee/Capabilities/Content"))),
             turn_control_url: at(&format!("{base}/meeting/MediaPlacement/TurnControlUrl")).ok(),
+            room_id: at("/huddle/id").or_else(|_| at("/call/call_id")).ok(),
         })
     }
 }

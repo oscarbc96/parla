@@ -519,8 +519,10 @@ plain_tests!(
     notify_controls,
     timeline_rich,
     timeline_unread_divider,
+    timeline_date_menu,
     timeline_markup,
     timeline_bot_alert,
+    timeline_previews_collapsed,
     shared_channel,
     timeline_system_line,
     timeline_states,
@@ -640,6 +642,7 @@ plain_tests!(
     channel_details_about_admin,
     channel_details_settings_admin,
     channel_details_member_menu,
+    channel_details_member_menu_remove,
     status_presets,
     dm_header,
     dm_intro,
@@ -650,6 +653,7 @@ plain_tests!(
     all_unreads_confirm,
     all_unreads_previews,
     all_unreads_later,
+    all_activity,
     composer_mention_picker,
     composer_mention_groups,
     composer_channel_picker,
@@ -676,6 +680,7 @@ plain_tests!(
     files,
     files_tab,
     files_tab_empty,
+    canvas_tab,
     files_upload_progress,
     files_upload_failed,
     search_results,
@@ -706,6 +711,14 @@ fn call_window_live_call() {
 #[test]
 fn call_window_ringing() {
     run("call_window_ringing", || StageOptions {
+        call_window: true,
+        ..Default::default()
+    });
+}
+
+#[test]
+fn call_window_gestures() {
+    run("call_window_gestures", || StageOptions {
         call_window: true,
         ..Default::default()
     });
@@ -953,6 +966,59 @@ fn quick_switcher_open() {
         ]
     };
     switcher_test("quick_switcher_open", items, "e");
+}
+
+/// The Forward dialog open over `rail_multi`: a quoted message, a search and
+/// a chosen conversation.
+#[test]
+fn forward_dialog_open() {
+    use components::{SwitchGroup, SwitchItem, SwitchKind, SwitchTarget};
+    use domain::test_support::cid;
+    let item = |c: &str, label: &str, kind: SwitchKind| SwitchItem {
+        workspace: settings::WorkspaceKey::new("fake", "w1"),
+        target: SwitchTarget::Conversation(cid(c)),
+        label: label.to_string().into(),
+        workspace_name: Default::default(),
+        unread: false,
+        mentions: 0,
+        joined: true,
+        kind,
+        initials: Default::default(),
+        avatar: None,
+        presence: None,
+        context: None,
+        group: SwitchGroup::default(),
+        meta: Default::default(),
+        highlights: Vec::new(),
+    };
+    for v in Variant::defaults() {
+        let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
+        let s = scenario::by_name("rail_multi").unwrap();
+        let img = stage::capture(
+            &mut h,
+            s,
+            StageOptions {
+                forward: Some((
+                    vec![
+                        item("C1", "general", SwitchKind::Channel),
+                        item("C2", "design-reviews", SwitchKind::Channel),
+                        item("D1", "Ana Lopez", SwitchKind::Direct),
+                    ],
+                    components::ForwardQuote {
+                        author: "Ana Lopez".into(),
+                        time: "14:10".into(),
+                        text: "The accent presets are ready for review.".into(),
+                        is_file: false,
+                    },
+                    String::new(),
+                    Some(1),
+                )),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_matches(SUITE, "forward_dialog_open", &v, &img, Tolerance::default());
+    }
 }
 
 /// A matched label longer than the switcher ends in an ellipsis with its
@@ -3833,6 +3899,24 @@ fn settings_general_links_unavailable() {
 fn settings_general_en_xa() {
     for v in Variant::defaults() {
         settings_general_capture(&v, "settings_general_en_xa", true);
+    }
+}
+
+/// A List file in its viewer window, at `LAYOUT_WINDOW_WIDTH` by `LAYOUT_WINDOW_HEIGHT`.
+#[test]
+fn list_view() {
+    for v in Variant::defaults() {
+        let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
+        let s = scenario::by_name("list_view").unwrap();
+        let w = h.open_sized(
+            themes::metrics::LAYOUT_WINDOW_WIDTH.into(),
+            themes::metrics::LAYOUT_WINDOW_HEIGHT.into(),
+            move |window, app| {
+                app.new(|cx| stage::Stage::new(&s, StageOptions::default(), window, cx))
+            },
+        );
+        let img = h.capture(w.into()).unwrap();
+        assert_matches(SUITE, "list_view", &v, &img, Tolerance::default());
     }
 }
 

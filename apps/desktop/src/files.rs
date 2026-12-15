@@ -29,6 +29,9 @@ pub(crate) enum Adopt {
     /// Goes out at once on its own, `text` as the message; the draft's text
     /// and attachments stay (a recorded clip).
     SendAlone { text: Option<String> },
+    /// [`Self::SendAlone`] for a recorded clip: the upload is marked as a clip
+    /// (audio, or video for an `.mp4`) so the provider sends it as one.
+    SendClip { text: Option<String> },
 }
 
 /// The draft a staged file belongs to: a conversation, or one of its threads.
@@ -389,6 +392,10 @@ impl WorkspaceSession {
         upload.name = name.as_str().into();
         if let Adopt::SendAlone { text } = then {
             return self.send_alone(c, thread, upload, text, cx);
+        }
+        if let Adopt::SendClip { text } = then {
+            let kind = domain::ClipKind::of_file_name(&name);
+            return self.send_alone(c, thread, upload.with_clip(kind), text, cx);
         }
         self.files.next_id += 1;
         self.files.staged.push(Staged {
@@ -914,8 +921,20 @@ impl components::FilesSource for WorkspaceSession {
         components::TimelineSource::download(self, file, cx);
     }
 
+    fn open_list(&mut self, file: &FileRef, cx: &mut App) {
+        components::TimelineSource::open_list(self, file, cx);
+    }
+
+    fn open_canvas(&mut self, file: &FileRef, cx: &mut App) {
+        components::TimelineSource::open_canvas(self, file, cx);
+    }
+
     fn files_inline_images(&self, cx: &App) -> settings::InlineImages {
         self.settings(cx).messages.inline_images
+    }
+
+    fn files_can_forward(&self) -> bool {
+        self.can_forward()
     }
 }
 
@@ -1128,6 +1147,7 @@ mod tests {
         };
         assert_eq!(files[0].name.as_ref(), "clip-1a2b3c4d.m4a");
         assert_eq!(files[0].mime.as_ref(), "audio/mp4");
+        assert_eq!(files[0].clip, Some(domain::ClipKind::Audio));
         assert_eq!(text.as_deref(), Some("standup notes"));
         assert!(!path.exists());
     }

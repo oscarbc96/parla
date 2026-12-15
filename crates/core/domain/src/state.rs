@@ -101,6 +101,9 @@ pub struct WorkspaceState {
     pub(crate) refetching: Option<ConversationId>,
     /// The row the timeline scrolls to and highlights once (a jump).
     pub jump: Option<MessageId>,
+    /// The pending date jump: the `FetchAround` target whose answer marks the
+    /// first message at or after its ts rather than the exact message.
+    pub(crate) date_jump: Option<MessageId>,
     /// From `performance.message_window` (default 200).
     pub window_capacity: usize,
     /// Provider-side scheduled sends, by `post_at`.
@@ -131,6 +134,11 @@ pub struct WorkspaceState {
     /// start; a provider that keeps stars (`caps.conversation_stars`) is also
     /// written to and read back, and its set wins.
     pub starred: std::collections::HashSet<ConversationId>,
+    /// Conversations whose link previews and images the user collapsed (kept
+    /// by Parla only, persisted in the store).
+    pub previews_collapsed: std::collections::HashSet<ConversationId>,
+    /// Ids set this session: they win over the stored set when it loads later.
+    pub previews_collapsed_touched: std::collections::HashSet<ConversationId>,
     /// Ids the user starred or unstarred this session: they win over the
     /// stored set when it loads after them.
     pub starred_touched: std::collections::HashSet<ConversationId>,
@@ -145,6 +153,9 @@ pub struct WorkspaceState {
     pub saved: Option<Page<SavedItem>>,
     /// The Later tab shown; `saved` holds a page of this filter.
     pub saved_filter: crate::saved::SavedFilter,
+    /// The activity feed, newest first, at most `ACTIVITY_KEEP` items; `None`
+    /// until opened.
+    pub activity: Option<Vec<crate::activity::ActivityItem>>,
     /// The aggregate Threads view; `None` until loaded.
     pub thread_inbox: Option<Page<InboxThread>>,
     /// Messages fetched for those lists, at most `MAX_REFERENCED`, oldest
@@ -297,6 +308,7 @@ impl WorkspaceState {
             opened: None,
             refetching: None,
             jump: None,
+            date_jump: None,
             conversation_fetching: HashMap::new(),
             conversation_pending: HashMap::new(),
             window_capacity,
@@ -311,12 +323,15 @@ impl WorkspaceState {
             local_notify_prefs: HashMap::new(),
             local_notify_extras: HashMap::new(),
             starred: std::collections::HashSet::new(),
+            previews_collapsed: std::collections::HashSet::new(),
+            previews_collapsed_touched: std::collections::HashSet::new(),
             starred_touched: std::collections::HashSet::new(),
             starred_remote_loaded: false,
             pins: HashMap::new(),
             bookmarks: HashMap::new(),
             saved: None,
             saved_filter: crate::saved::SavedFilter::default(),
+            activity: None,
             thread_inbox: None,
             referenced: HashMap::new(),
             profiles: HashMap::new(),

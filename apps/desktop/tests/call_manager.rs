@@ -389,6 +389,10 @@ struct EngineState {
     shares: Mutex<Vec<components::ShareChoice>>,
     /// The camera each camera start asked for (`None`: the system default).
     cameras: Mutex<Vec<Option<String>>>,
+    /// Each hand request asked of the engine.
+    hands: Mutex<Vec<bool>>,
+    /// Each reaction asked of the engine.
+    reactions: Mutex<Vec<String>>,
 }
 
 #[derive(Clone, Default)]
@@ -427,6 +431,12 @@ impl NativeHandle for FakeHandle {
         if kind == VideoKind::Camera && on {
             self.0.cameras.lock().unwrap().push(devices.camera.clone());
         }
+    }
+    fn set_hand(&self, up: bool) {
+        self.0.hands.lock().unwrap().push(up);
+    }
+    fn send_reaction(&self, shortcode: &str) {
+        self.0.reactions.lock().unwrap().push(shortcode.into());
     }
     fn share_screen(&self, choice: components::ShareChoice) {
         self.0.shares.lock().unwrap().push(choice);
@@ -2833,4 +2843,185 @@ async fn the_mini_window_follows_the_sticky_focus(cx: &mut TestAppContext) {
     let only = stage(cx).speaker_only();
     assert_eq!(only.cameras.len(), 1);
     assert_eq!(only.cameras[0].id.as_ref(), "avatar:a-ada");
+}
+
+fn gestures(cx: &mut TestAppContext) -> (bool, bool, Vec<String>, Vec<(String, String)>) {
+    cx.update(|cx| {
+        let m = cx.global::<CallManagerHandle>().0.read(cx);
+        (
+            m.gestures_supported(),
+            m.hand_up(),
+            m.raised_hands().to_vec(),
+            m.recent_reactions()
+                .map(|r| (r.attendee_id.clone(), r.emoji.clone()))
+                .collect(),
+        )
+    })
+}
+
+fn hand_event(a: &str, up: bool) -> CallEvent {
+    CallEvent::Hand {
+        attendee_id: a.into(),
+        external_user_id: format!("u-{a}"),
+        up,
+    }
+}
+
+fn reaction_event(a: &str, emoji: &str) -> CallEvent {
+    CallEvent::Reaction {
+        attendee_id: a.into(),
+        external_user_id: format!("u-{a}"),
+        emoji: emoji.into(),
+    }
+}
+
+#[gpui::test]
+async fn gestures_are_supported_only_when_the_join_has_a_codec(cx: &mut TestAppContext) {
+    let (r, _e) = native_setup(cx, "native", true);
+    assert!(!gestures(cx).0, "no call yet");
+    join(&r.session, "C1", cx);
+    assert!(gestures(cx).0);
+
+    let (r, _e) = native_setup(cx, "native", true);
+    r.provider.set_native_call_gestures(false);
+    join(&r.session, "C1", cx);
+    assert!(!gestures(cx).0);
+}
+
+#[gpui::test]
+async fn toggling_the_hand_asks_the_engine_and_tracks_our_own_hand(cx: &mut TestAppContext) {
+    let (r, e) = native_setup(cx, "native", true);
+    join(&r.session, "C1", cx);
+    e.say(CallEvent::Live);
+    cx.run_until_parked();
+    cx.update(CallManager::toggle_hand);
+    assert!(gestures(cx).1);
+    cx.update(CallManager::toggle_hand);
+    assert!(!gestures(cx).1);
+    assert_eq!(*e.0.hands.lock().unwrap(), vec![true, false]);
+}
+
+#[gpui::test]
+async fn only_the_fixed_reactions_are_sent(cx: &mut TestAppContext) {
+    let (r, e) = native_setup(cx, "native", true);
+    join(&r.session, "C1", cx);
+    e.say(CallEvent::Live);
+    cx.run_until_parked();
+    cx.update(|cx| CallManager::send_reaction("tada", cx));
+    cx.update(|cx| CallManager::send_reaction("not-in-the-set", cx));
+    cx.update(|cx| CallManager::send_reaction("+1", cx));
+    assert_eq!(*e.0.reactions.lock().unwrap(), vec!["tada", "+1"]);
+    // The service does not echo our own: they show locally, as ours.
+    assert_eq!(
+        gestures(cx).3,
+        vec![
+            (String::new(), "tada".to_owned()),
+            (String::new(), "+1".to_owned())
+        ]
+    );
+}
+
+#[gpui::test]
+async fn hands_follow_events_and_leave_with_the_person(cx: &mut TestAppContext) {
+    let (r, e) = native_setup(cx, "native", true);
+    join(&r.session, "C1", cx);
+    e.say(CallEvent::Live);
+    roster(&e, &["a-ada", "a-bob"]);
+    e.say(hand_event("a-ada", true));
+    e.say(hand_event("a-bob", true));
+    e.say(hand_event("a-ada", true));
+    cx.run_until_parked();
+    assert_eq!(gestures(cx).2, vec!["a-ada", "a-bob"]);
+    e.say(hand_event("a-ada", false));
+    cx.run_until_parked();
+    assert_eq!(gestures(cx).2, vec!["a-bob"]);
+    // Bob leaves the call: his hand goes with him.
+    roster(&e, &["a-ada"]);
+    cx.run_until_parked();
+    assert!(gestures(cx).2.is_empty());
+}
+
+#[gpui::test]
+async fn recent_reactions_are_kept_bounded_newest_last(cx: &mut TestAppContext) {
+    let (r, e) = native_setup(cx, "native", true);
+    join(&r.session, "C1", cx);
+    e.say(CallEvent::Live);
+    for i in 0..20 {
+        e.say(reaction_event("a-ada", &format!("e{i}")));
+    }
+    cx.run_until_parked();
+    let got = gestures(cx).3;
+    assert_eq!(got.len(), 8);
+    assert_eq!(got.first().unwrap().1, "e12");
+    assert_eq!(got.last().unwrap().1, "e19");
+}
+
+#[gpui::test]
+async fn a_rejoin_clears_the_hands_and_reactions(cx: &mut TestAppContext) {
+    let (r, e) = live_rejoin_rig(cx, NATIVE_UNMUTED);
+    let _ = &r;
+    cx.update(CallManager::toggle_hand);
+    e.say(hand_event("a-ada", true));
+    e.say(reaction_event("a-ada", "heart"));
+    cx.run_until_parked();
+    assert!(!gestures(cx).2.is_empty());
+    e.drop_connection();
+    cx.run_until_parked();
+    let g = gestures(cx);
+    assert!(!g.1 && g.2.is_empty() && g.3.is_empty());
+}
+
+fn stage_gestures(cx: &mut TestAppContext) -> parla::call_manager::StageGestures {
+    cx.update(|cx| {
+        let m = cx.global::<CallManagerHandle>().0.read(cx);
+        let model = m.video_stage(cx);
+        m.stage_gestures(&model, std::time::Instant::now(), cx)
+    })
+}
+
+#[gpui::test]
+async fn a_raised_hand_maps_to_the_tile_of_that_person_and_our_own(cx: &mut TestAppContext) {
+    let (r, e) = video_setup(cx);
+    join(&r.session, "C1", cx);
+    e.say(CallEvent::Live);
+    roster(&e, &["a-ada", "a-bob"]);
+    e.say(hand_event("a-bob", true));
+    cx.run_until_parked();
+    let g = stage_gestures(cx);
+    assert_eq!(g.hands.len(), 1);
+    assert_eq!(g.hands[0].as_ref(), "avatar:a-bob");
+
+    cx.update(CallManager::toggle_hand);
+    let g = stage_gestures(cx);
+    assert!(g.hands.iter().any(|h| h.as_ref() == "own"), "our own tile");
+
+    e.say(hand_event("a-bob", false));
+    cx.run_until_parked();
+    assert_eq!(stage_gestures(cx).hands.len(), 1, "only ours is left");
+}
+
+#[gpui::test]
+async fn a_reaction_shows_on_its_tile_until_it_expires(cx: &mut TestAppContext) {
+    let (r, e) = video_setup(cx);
+    join(&r.session, "C1", cx);
+    e.say(CallEvent::Live);
+    roster(&e, &["a-ada"]);
+    e.say(reaction_event("a-ada", "clap"));
+    e.say(reaction_event("a-ada", "tada"));
+    cx.run_until_parked();
+    let g = stage_gestures(cx);
+    assert_eq!(g.reactions.len(), 1, "the newest per tile");
+    assert_eq!(g.reactions[0].0.as_ref(), "avatar:a-ada");
+    assert_eq!(g.reactions[0].1.as_ref(), "tada");
+    let wait = g.next_expiry.expect("a timer is due");
+    assert!(wait <= parla::call_manager::REACTION_SHOWN);
+
+    // Past the display time nothing is shown and no timer is wanted.
+    let later = std::time::Instant::now() + parla::call_manager::REACTION_SHOWN;
+    let g = cx.update(|cx| {
+        let m = cx.global::<CallManagerHandle>().0.read(cx);
+        let model = m.video_stage(cx);
+        m.stage_gestures(&model, later, cx)
+    });
+    assert!(g.reactions.is_empty() && g.next_expiry.is_none());
 }

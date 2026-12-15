@@ -18,6 +18,8 @@ use crate::native::{Ring, SAMPLE_RATE};
 
 #[cfg(target_os = "macos")]
 mod m4a;
+pub mod mp4;
+pub mod opus_file;
 #[cfg(test)]
 mod tests;
 

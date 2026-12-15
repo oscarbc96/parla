@@ -1,5 +1,54 @@
 # Changelog
 
+## [0.0.26](https://github.com/oscarbc96/parla/compare/android-v0.0.25...android-v0.0.26) (2026-12-15)
+
+
+### Features
+
+* **android:** send recorded voice clips as clips with a player and transcript ([#703](https://github.com/oscarbc96/parla/issues/703)) ([7d653d5](https://github.com/oscarbc96/parla/commit/7d653d5668bd9aec65c6c2ed0f44911c598fbb7c))
+
+## [0.0.25](https://github.com/oscarbc96/parla/compare/android-v0.0.24...android-v0.0.25) (2026-12-15)
+
+
+### Features
+
+* **android:** forward a message or file to another conversation ([#695](https://github.com/oscarbc96/parla/issues/695)) ([d832921](https://github.com/oscarbc96/parla/commit/d8329218e6d3b377c5fc0cf638aacab43eba2c36))
+
+## [0.0.24](https://github.com/oscarbc96/parla/compare/android-v0.0.23...android-v0.0.24) (2026-12-15)
+
+
+### Features
+
+* **android:** open a list as a table you can sort and filter ([#689](https://github.com/oscarbc96/parla/issues/689)) ([7398a39](https://github.com/oscarbc96/parla/commit/7398a391bee3b926c3061b4d85b3552493f72c6f))
+* **android:** raise your hand and send reactions in live calls ([#694](https://github.com/oscarbc96/parla/issues/694)) ([26b189c](https://github.com/oscarbc96/parla/commit/26b189c9a5ac486b72d3ba3096a22d60c6602238))
+* **android:** sign in by pasting session values ([#715](https://github.com/oscarbc96/parla/issues/715)) ([6b5cc28](https://github.com/oscarbc96/parla/commit/6b5cc28a2b69f28923c06446aa9bc4b924296c4f))
+
+## [0.0.23](https://github.com/oscarbc96/parla/compare/android-v0.0.22...android-v0.0.23) (2026-12-15)
+
+
+### Features
+
+* **android:** share sign-in field kinds, error text and button labels with the desktop ([#680](https://github.com/oscarbc96/parla/issues/680)) ([d44dc46](https://github.com/oscarbc96/parla/commit/d44dc461129b3c0f26d17f53e0ae5e01e7a3dca1))
+
+## [0.0.22](https://github.com/oscarbc96/parla/compare/android-v0.0.21...android-v0.0.22) (2026-12-15)
+
+
+### Features
+
+* **android:** collapse or expand a conversation's previews with /collapse and /expand ([#671](https://github.com/oscarbc96/parla/issues/671)) ([1ab6243](https://github.com/oscarbc96/parla/commit/1ab624373a26606b3765e3242414dc8ffd8374a5))
+
+## [0.0.21](https://github.com/oscarbc96/parla/compare/android-v0.0.20...android-v0.0.21) (2026-12-15)
+
+
+### Features
+
+* **android:** edit your own profile and photo ([#681](https://github.com/oscarbc96/parla/issues/681)) ([e3ebb2a](https://github.com/oscarbc96/parla/commit/e3ebb2ab6a9d5388892f1f393a67175cbbc463f9))
+* **android:** find archived channels in the browser and unarchive them ([#670](https://github.com/oscarbc96/parla/issues/670)) ([d003a08](https://github.com/oscarbc96/parla/commit/d003a082a993cd3b341a40a81f27a34faf8a0903))
+* **android:** jump to a date from a day divider ([#660](https://github.com/oscarbc96/parla/issues/660)) ([a7de91b](https://github.com/oscarbc96/parla/commit/a7de91bd572a7cc4927669f79db1f3172137c487))
+* **android:** open canvases read-only in a Canvas tab and viewer ([#690](https://github.com/oscarbc96/parla/issues/690)) ([6fbb4b3](https://github.com/oscarbc96/parla/commit/6fbb4b3c22aa1e7a1a470640f2f23de3059044dd))
+* **android:** remove a member from a channel ([#662](https://github.com/oscarbc96/parla/issues/662)) ([4d70b2d](https://github.com/oscarbc96/parla/commit/4d70b2dbd98fde97d8af3f4866738c1710f630e7))
+* **android:** sync drafts with Slack across devices ([#688](https://github.com/oscarbc96/parla/issues/688)) ([184f393](https://github.com/oscarbc96/parla/commit/184f393f9e4f6edd41e7cb7aefaa35122ef7e049))
+
 ## [0.0.20](https://github.com/oscarbc96/parla/compare/android-v0.0.19...android-v0.0.20) (2026-12-14)
 
 

@@ -9,6 +9,7 @@ mod support {
 
 mod channel_events;
 mod conn;
+mod drafts;
 mod event;
 mod huddle;
 mod pins;

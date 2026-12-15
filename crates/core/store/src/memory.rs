@@ -24,10 +24,12 @@ struct Workspace {
     drafts: HashMap<DraftKey, (ComposedText, i64)>,
     collapsed: std::collections::BTreeSet<String>,
     last_open: Option<ConversationId>,
+    drafts_synced_at: Option<i64>,
     schedules: BTreeMap<ScheduleId, LocalSchedule>,
     notify_prefs: HashMap<ConversationId, ConversationPrefs>,
     notify_extras: HashMap<ConversationId, domain::NotifyExtras>,
     starred: std::collections::HashSet<ConversationId>,
+    previews_collapsed: std::collections::HashSet<ConversationId>,
     reminders: BTreeMap<domain::ReminderId, domain::Reminder>,
     /// `(emoji, used_ms)`, unordered.
     emoji: HashMap<Arc<str>, (EmojiRef, i64)>,
@@ -167,6 +169,7 @@ impl Store for MemoryStore {
                 w.notify_prefs.remove(&c);
                 w.notify_extras.remove(&c);
                 w.starred.remove(&c);
+                w.previews_collapsed.remove(&c);
                 if let Some(v) = w.vectors.as_mut() {
                     v.rows.retain(|id, _| id.conversation != c);
                 }
@@ -323,6 +326,16 @@ impl Store for MemoryStore {
                     w.starred.insert(conversation);
                 } else {
                     w.starred.remove(&conversation);
+                }
+            }
+            PersistOp::LocalPreviewsCollapsedPut {
+                conversation,
+                collapsed,
+            } => {
+                if collapsed {
+                    w.previews_collapsed.insert(conversation);
+                } else {
+                    w.previews_collapsed.remove(&conversation);
                 }
             }
             PersistOp::LocalReminderPut(r) => {
@@ -590,6 +603,23 @@ impl Store for MemoryStore {
         async move { r }.boxed()
     }
 
+    fn drafts_synced_at(
+        &self,
+        ws: &WorkspaceKey,
+    ) -> BoxFuture<'_, Result<Option<i64>, StoreError>> {
+        let r = self.peek(ws, |w| w.drafts_synced_at);
+        async move { r }.boxed()
+    }
+
+    fn drafts_synced_at_put(
+        &self,
+        ws: &WorkspaceKey,
+        secs: i64,
+    ) -> BoxFuture<'_, Result<(), StoreError>> {
+        let r = self.with(ws, |w| w.drafts_synced_at = Some(secs));
+        async move { r }.boxed()
+    }
+
     fn last_open(
         &self,
         ws: &WorkspaceKey,
@@ -644,6 +674,14 @@ impl Store for MemoryStore {
         ws: &WorkspaceKey,
     ) -> BoxFuture<'_, Result<std::collections::HashSet<ConversationId>, StoreError>> {
         let r = self.peek(ws, |w| w.starred.clone());
+        async move { r }.boxed()
+    }
+
+    fn local_previews_collapsed(
+        &self,
+        ws: &WorkspaceKey,
+    ) -> BoxFuture<'_, Result<std::collections::HashSet<ConversationId>, StoreError>> {
+        let r = self.peek(ws, |w| w.previews_collapsed.clone());
         async move { r }.boxed()
     }
 

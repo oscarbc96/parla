@@ -158,13 +158,15 @@ pub(crate) fn weekday_head(
 }
 
 /// Six weeks of `(year, month)`, Monday first: the selected day on the
-/// accent, today ringed. A click runs `pick` with the day.
+/// accent, today ringed. A click runs `pick` with the day. Days after `max`
+/// are drawn muted and do nothing.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn calendar_grid<V: 'static>(
     prefix: &'static str,
     (year, month): (i16, i8),
     selected: Option<Date>,
     today: Date,
+    max: Option<Date>,
     colors: &themes::ThemeColors,
     tokens: &themes::ParlaTokens,
     cx: &mut Context<V>,
@@ -181,36 +183,41 @@ pub(crate) fn calendar_grid<V: 'static>(
             let date = *date;
             let on = selected == Some(date);
             let is_today = date == today;
+            let blocked = max.is_some_and(|m| date > m);
             let pick = pick.clone();
-            row = row.child(
-                div()
-                    .id((prefix, row_ix * 7 + col_ix))
-                    .debug_selector(move || format!("{prefix}-day-{date}"))
-                    .flex()
-                    .flex_1()
-                    .h(themes::metrics::LAYOUT_DAY_TILE)
-                    .items_center()
-                    .justify_center()
-                    .rounded(themes::metrics::RADIUS_SM)
-                    .text_size(themes::metrics::FONT_SIZE_XS)
-                    .text_color(if on {
-                        colors.text_on_accent
-                    } else if *in_month {
-                        colors.text
-                    } else {
-                        tokens.text_subtle
-                    })
-                    .when(on, |d| {
-                        d.bg(colors.element_background)
-                            .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
-                    })
-                    .when(is_today && !on, |d| {
-                        d.border_1().border_color(colors.border_strong)
-                    })
-                    .cursor_pointer()
+            let cell = div()
+                .id((prefix, row_ix * 7 + col_ix))
+                .debug_selector(move || format!("{prefix}-day-{date}"))
+                .flex()
+                .flex_1()
+                .h(themes::metrics::LAYOUT_DAY_TILE)
+                .items_center()
+                .justify_center()
+                .rounded(themes::metrics::RADIUS_SM)
+                .text_size(themes::metrics::FONT_SIZE_XS)
+                .text_color(if blocked {
+                    crate::controls::dimmed(tokens.text_subtle)
+                } else if on {
+                    colors.text_on_accent
+                } else if *in_month {
+                    colors.text
+                } else {
+                    tokens.text_subtle
+                })
+                .when(on, |d| {
+                    d.bg(colors.element_background)
+                        .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                })
+                .when(is_today && !on, |d| {
+                    d.border_1().border_color(colors.border_strong)
+                })
+                .child(date.day().to_string());
+            row = row.child(if blocked {
+                cell
+            } else {
+                cell.cursor_pointer()
                     .on_click(cx.listener(move |this, _, _, cx| pick(this, date, cx)))
-                    .child(date.day().to_string()),
-            );
+            });
         }
         grid = grid.child(row);
     }

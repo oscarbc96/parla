@@ -828,6 +828,7 @@ impl<S: ScheduledSource + 'static> ScheduledView<S> {
                     view,
                     selected,
                     today,
+                    None,
                     colors,
                     &tokens,
                     cx,

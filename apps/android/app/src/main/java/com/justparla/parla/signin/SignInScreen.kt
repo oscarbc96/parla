@@ -1,0 +1,508 @@
+package com.justparla.parla.signin
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import com.justparla.parla.Strings
+import com.justparla.parla.core.SignInFieldKind
+import com.justparla.parla.core.SignInForm
+import com.justparla.parla.core.SignInFormField
+import com.justparla.parla.theme.ParlaThemeTokens
+import com.justparla.parla.theme.ParlaTokens
+
+private const val FIELD_MAX_LINES = 4
+
+/**
+ * Third screen (board AndroidSignIn): the core's form for one service, run
+ * through the Custom Tab or the pasted fields. It only renders [state] and
+ * forwards input to [controller]; the flow is the core's.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun SignInScreen(
+    strings: Strings,
+    providerName: String,
+    state: SignInState,
+    controller: SignInController,
+    onOpenUrl: (String) -> Unit,
+    onBack: () -> Unit,
+) {
+    val colors = ParlaThemeTokens.colors
+    Scaffold(
+        containerColor = colors.bgApp,
+        contentWindowInsets = WindowInsets(0),
+        topBar = {
+            TopAppBar(
+                title = {
+                    Text(
+                        text = strings("sign-in-title", mapOf("provider" to providerName)),
+                        color = colors.textDefault,
+                        fontSize = ParlaTokens.fontSize2xl,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.semantics { heading() },
+                    )
+                },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = strings("onboarding-back"),
+                            tint = colors.textDefault,
+                        )
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = colors.bgApp,
+                    scrolledContainerColor = colors.bgApp,
+                    titleContentColor = colors.textDefault,
+                ),
+            )
+        },
+        bottomBar = { ActionBar(strings, state, controller) },
+    ) { inner ->
+        val scroll = rememberScrollState()
+        // A run's progress and failure sit below the form: bring them into view.
+        LaunchedEffect(state.phase, scroll.maxValue) {
+            if (state.phase == Phase.RUNNING || state.phase == Phase.FAILED) scroll.animateScrollTo(scroll.maxValue)
+        }
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(inner)
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+                .verticalScroll(scroll)
+                .padding(horizontal = ParlaTokens.mobileCardMargin)
+                .padding(bottom = ParlaTokens.space6),
+            verticalArrangement = Arrangement.spacedBy(ParlaTokens.space6),
+        ) {
+            if (state.choices.size > 1) OptionChoices(state, controller)
+            val form = state.form
+            if (form != null && state.phase != Phase.DONE) {
+                state.notice?.let { Banner(it, colors.statusInfoSoft, colors.textDefault) }
+                FormBody(strings, form, state, controller, onOpenUrl)
+            }
+            when (state.phase) {
+                Phase.RUNNING -> RunningPanel(strings, state.progress)
+                Phase.FAILED -> state.error?.let {
+                    Banner(it, colors.statusDangerSoft, colors.statusDanger, alert = true)
+                }
+                Phase.DONE -> DonePanel(strings, state)
+                Phase.IDLE -> Unit
+            }
+            Text(
+                text = strings("onboarding-footer"),
+                color = colors.textSubtle,
+                fontSize = ParlaTokens.fontSizeSm,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ActionBar(strings: Strings, state: SignInState, controller: SignInController) {
+    val colors = ParlaThemeTokens.colors
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(colors.bgApp)
+            .windowInsetsPadding(
+                WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal),
+            )
+            .padding(horizontal = ParlaTokens.mobileCardMargin, vertical = ParlaTokens.space5),
+    ) {
+        val shape = RoundedCornerShape(ParlaTokens.mobileButtonRadius)
+        val height = Modifier
+            .fillMaxWidth()
+            .heightIn(min = ParlaTokens.mobileButtonHeight)
+        when (state.phase) {
+            Phase.RUNNING -> OutlinedButton(
+                onClick = controller::cancel,
+                modifier = height,
+                shape = shape,
+            ) {
+                Text(
+                    text = strings("sign-in-cancel"),
+                    color = colors.textDefault,
+                    fontSize = ParlaTokens.mobileFontBody,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+            Phase.DONE -> Unit
+            else -> Button(
+                onClick = controller::run,
+                enabled = !state.loading,
+                modifier = height,
+                shape = shape,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = colors.accentDefault,
+                    contentColor = colors.accentText,
+                    disabledContainerColor = colors.accentDefault.copy(alpha = ParlaTokens.opacityDimmed),
+                    disabledContentColor = colors.accentText.copy(alpha = ParlaTokens.opacityDimmed),
+                ),
+            ) {
+                Text(
+                    text = strings(
+                        if (state.phase == Phase.FAILED) "mobile-signin-retry" else "sign-in-submit",
+                    ),
+                    fontSize = ParlaTokens.mobileFontBody,
+                    fontWeight = FontWeight.SemiBold,
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
+    }
+}
+
+/** The provider's other ways to sign in, named by the core. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun OptionChoices(state: SignInState, controller: SignInController) {
+    val colors = ParlaThemeTokens.colors
+    FlowRow(
+        modifier = Modifier.selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(ParlaTokens.space4),
+        verticalArrangement = Arrangement.spacedBy(ParlaTokens.space4),
+    ) {
+        state.choices.forEach { choice ->
+            val selected = choice.id == state.selectedId
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .heightIn(min = ParlaTokens.space11)
+                    .background(
+                        if (selected) colors.accentSoft else colors.bgSurface,
+                        RoundedCornerShape(ParlaTokens.radiusFull),
+                    )
+                    .border(
+                        if (selected) ParlaTokens.mobileCardRing else Dp.Hairline,
+                        if (selected) colors.borderFocus else colors.borderControl,
+                        RoundedCornerShape(ParlaTokens.radiusFull),
+                    )
+                    .selectable(
+                        selected = selected,
+                        enabled = !state.running,
+                        role = Role.RadioButton,
+                        onClick = { controller.select(choice.id) },
+                    )
+                    .padding(horizontal = ParlaTokens.space6),
+            ) {
+                Text(
+                    text = choice.label,
+                    color = if (selected) colors.accentSoftText else colors.textMuted,
+                    fontSize = ParlaTokens.fontSizeMd,
+                    fontWeight = FontWeight.Medium,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun FormBody(
+    strings: Strings,
+    form: SignInForm,
+    state: SignInState,
+    controller: SignInController,
+    onOpenUrl: (String) -> Unit,
+) {
+    val colors = ParlaThemeTokens.colors
+    form.help?.let {
+        Text(text = it, color = colors.textMuted, fontSize = ParlaTokens.fontSizeMd)
+    }
+    if (form.steps.isNotEmpty()) {
+        Column(verticalArrangement = Arrangement.spacedBy(ParlaTokens.space5)) {
+            form.steps.forEachIndexed { index, step -> StepRow(index + 1, step) }
+        }
+    }
+    form.warning?.let { Banner(it, colors.statusWarningSoft, colors.textDefault) }
+    form.guideUrl?.let { url ->
+        TextButton(
+            onClick = { onOpenUrl(url) },
+            modifier = Modifier.heightIn(min = ParlaTokens.space11),
+            contentPadding = PaddingValues(horizontal = ParlaTokens.space0),
+        ) {
+            Text(
+                text = strings("sign-in-guide"),
+                color = colors.textLink,
+                fontSize = ParlaTokens.fontSizeMd,
+            )
+        }
+    }
+    form.copy?.let { CopySnippet(strings, it) }
+    form.fields.forEach { field ->
+        FieldInput(
+            field = field,
+            value = state.values[field.id].orEmpty(),
+            status = state.statuses[field.id],
+            enabled = !state.running,
+            onChange = { controller.edit(field.id, it) },
+        )
+    }
+}
+
+@Composable
+private fun StepRow(number: Int, text: String) {
+    val colors = ParlaThemeTokens.colors
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(ParlaTokens.space5),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(ParlaTokens.space8)
+                .background(colors.accentDefault, RoundedCornerShape(ParlaTokens.radiusFull)),
+        ) {
+            Text(
+                text = number.toString(),
+                color = colors.accentText,
+                fontSize = ParlaTokens.fontSizeXs,
+                fontWeight = FontWeight.Bold,
+            )
+        }
+        Text(
+            text = text,
+            color = colors.textDefault,
+            fontSize = ParlaTokens.fontSizeLg,
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+@Composable
+private fun FieldInput(
+    field: SignInFormField,
+    value: String,
+    status: String?,
+    enabled: Boolean,
+    onChange: (String) -> Unit,
+) {
+    val colors = ParlaThemeTokens.colors
+    val secret = field.kind == SignInFieldKind.SECRET
+    Column(verticalArrangement = Arrangement.spacedBy(ParlaTokens.space3)) {
+    // The label wraps in full above the field; the field keeps it for screen readers.
+    Text(
+        text = field.label,
+        color = colors.textMuted,
+        fontSize = ParlaTokens.fontSizeMd,
+        modifier = Modifier.clearAndSetSemantics { },
+    )
+    OutlinedTextField(
+        value = value,
+        onValueChange = onChange,
+        enabled = enabled,
+        modifier = Modifier.fillMaxWidth().semantics { contentDescription = field.label },
+        singleLine = secret,
+        minLines = 1,
+        maxLines = if (secret) 1 else FIELD_MAX_LINES,
+        visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
+        keyboardOptions = KeyboardOptions(
+            keyboardType = keyboardFor(field.kind),
+            autoCorrectEnabled = false,
+        ),
+        shape = RoundedCornerShape(ParlaTokens.radiusMd),
+        supportingText = status?.let {
+            { Text(text = it, color = colors.statusSuccess, fontSize = ParlaTokens.fontSizeXs) }
+        },
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedTextColor = colors.textDefault,
+            unfocusedTextColor = colors.textDefault,
+            disabledTextColor = colors.textMuted,
+            focusedBorderColor = colors.borderFocus,
+            unfocusedBorderColor = colors.borderControl,
+            focusedLabelColor = colors.textMuted,
+            unfocusedLabelColor = colors.textMuted,
+            cursorColor = colors.accentDefault,
+        ),
+    )
+    }
+}
+
+/** The keyboard the core's field kind asks for; only a secret is masked. */
+internal fun keyboardFor(kind: SignInFieldKind): KeyboardType = when (kind) {
+    SignInFieldKind.TEXT -> KeyboardType.Text
+    SignInFieldKind.URL -> KeyboardType.Uri
+    SignInFieldKind.EMAIL -> KeyboardType.Email
+    SignInFieldKind.SECRET -> KeyboardType.Password
+}
+
+@Composable
+private fun CopySnippet(strings: Strings, snippet: String) {
+    val colors = ParlaThemeTokens.colors
+    val context = LocalContext.current
+    val shape = RoundedCornerShape(ParlaTokens.radiusMd)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(colors.codeBg, shape)
+            .border(Dp.Hairline, colors.codeBorder, shape)
+            .padding(ParlaTokens.space5),
+        verticalArrangement = Arrangement.spacedBy(ParlaTokens.space0),
+    ) {
+        Text(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            text = snippet,
+            color = colors.codeText,
+            fontFamily = FontFamily.Monospace,
+            fontSize = ParlaTokens.fontSizeXs,
+            softWrap = false,
+        )
+        TextButton(
+            onClick = { copyToClipboard(context, snippet) },
+            modifier = Modifier
+                .heightIn(min = ParlaTokens.space11)
+                .semantics { contentDescription = strings("mobile-signin-copy-label") },
+            contentPadding = PaddingValues(horizontal = ParlaTokens.space0),
+        ) {
+            Text(
+                text = strings("sign-in-copy"),
+                color = colors.textLink,
+                fontSize = ParlaTokens.fontSizeMd,
+            )
+        }
+    }
+}
+
+private fun copyToClipboard(context: Context, text: String) {
+    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+    clipboard.setPrimaryClip(ClipData.newPlainText("", text))
+}
+
+@Composable
+private fun Banner(
+    text: String,
+    background: Color,
+    foreground: Color,
+    alert: Boolean = false,
+) {
+    Text(
+        text = text,
+        color = foreground,
+        fontSize = ParlaTokens.fontSizeMd,
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(background, RoundedCornerShape(ParlaTokens.radiusMd))
+            .padding(ParlaTokens.space5)
+            .then(if (alert) Modifier.semantics { liveRegion = LiveRegionMode.Assertive } else Modifier),
+    )
+}
+
+@Composable
+private fun RunningPanel(strings: Strings, progress: String?) {
+    val colors = ParlaThemeTokens.colors
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(ParlaTokens.space5),
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(colors.bgSurface, RoundedCornerShape(ParlaTokens.radiusXl))
+            .padding(ParlaTokens.mobileCardPadding)
+            .semantics { liveRegion = LiveRegionMode.Polite },
+    ) {
+        CircularProgressIndicator(
+            modifier = Modifier.size(ParlaTokens.space8),
+            color = colors.accentDefault,
+            strokeWidth = ParlaTokens.space2,
+        )
+        Text(
+            text = progress ?: strings("sign-in-waiting"),
+            color = colors.textDefault,
+            fontSize = ParlaTokens.fontSizeLg,
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+/** Minimal end state until the workspace picker (S3) replaces it. */
+@Composable
+private fun DonePanel(strings: Strings, state: SignInState) {
+    val colors = ParlaThemeTokens.colors
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(colors.bgSurface, RoundedCornerShape(ParlaTokens.radiusXl))
+            .padding(ParlaTokens.mobileCardPadding)
+            .semantics { liveRegion = LiveRegionMode.Polite },
+        verticalArrangement = Arrangement.spacedBy(ParlaTokens.space4),
+    ) {
+        Text(
+            text = strings("mobile-signin-done"),
+            color = colors.textDefault,
+            fontSize = ParlaTokens.fontSizeXl,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.semantics { heading() },
+        )
+        state.candidates.forEach {
+            Text(text = it.name, color = colors.textMuted, fontSize = ParlaTokens.fontSizeMd)
+        }
+        Text(
+            text = strings("mobile-signin-done-next"),
+            color = colors.textSubtle,
+            fontSize = ParlaTokens.fontSizeSm,
+        )
+    }
+}

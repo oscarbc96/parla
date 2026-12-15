@@ -111,6 +111,40 @@ impl WorkspaceSession {
         );
     }
 
+    pub(crate) fn load_previews_collapsed(&self, cx: &mut Context<Self>) {
+        let (st, ws) = (self.store_handle(), self.state.workspace.clone());
+        self.run(
+            cx,
+            async move { st.local_previews_collapsed(&ws).await },
+            |s, r, cx| {
+                if let Ok(all) = r {
+                    s.apply(Input::PreviewsCollapsedLoaded(all), cx);
+                }
+            },
+        );
+    }
+
+    /// Whether the user collapsed the previews of the conversation.
+    pub fn previews_collapsed(&self, c: &ConversationId) -> bool {
+        self.state.previews_collapsed.contains(c)
+    }
+
+    /// Collapses or expands the previews of a conversation: Parla only, no provider call.
+    pub fn set_previews_collapsed(
+        &mut self,
+        c: ConversationId,
+        collapsed: bool,
+        cx: &mut Context<Self>,
+    ) {
+        self.apply(
+            Input::SetPreviewsCollapsed {
+                conversation: c,
+                collapsed,
+            },
+            cx,
+        );
+    }
+
     /// Whether the user starred the conversation.
     pub fn is_starred(&self, c: &ConversationId) -> bool {
         self.state.starred.contains(c)

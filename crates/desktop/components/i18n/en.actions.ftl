@@ -167,6 +167,7 @@ header-members =
 author-unknown = Unknown
 message-edited = (edited)
 message-editing = Editing
+timeline-show-previews = Show previews
 timeline-enter-actions = Press Enter for actions
 inline-edit-save = Save
 message-app-tag = APP

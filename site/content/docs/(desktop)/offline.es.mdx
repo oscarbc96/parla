@@ -56,8 +56,14 @@ Parla guarda el texto del compositor como borrador de cada conversación y de ca
 hilo. El borrador se guarda al cambiar de conversación, cerrar un hilo o salir,
 no con un temporizador. Vaciar el compositor borra el borrador.
 
-Los borradores se quedan en este ordenador, en la caché cifrada, y no se
-comparten con el servicio.
+Los borradores se quedan en este ordenador, en la caché cifrada. Con un servicio
+que guarda borradores, además te siguen a tus otros dispositivos: Parla envía un
+borrador al guardarlo (no mientras escribes) y lee los del servicio cada vez que
+se conecta. Gana la edición más reciente. Un borrador que solo existe en este
+ordenador se envía al conectar si lo escribiste después de la última
+sincronización o si un envío anterior falló sin conexión. Uno que el servicio ya
+no tiene y que no has editado desde la última sincronización se envió o se borró
+en otro dispositivo, así que Parla lo quita también aquí.
 
 ## Aviso sin conexión
 

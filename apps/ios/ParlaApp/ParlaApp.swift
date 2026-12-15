@@ -24,18 +24,43 @@ struct ParlaApp: App {
 private enum Route: Hashable {
     case service
     case signIn(String)
+    case signedIn([String])
+}
+
+/// The app's one sign-in service, its browser sheet and keychain, created the
+/// first time the Sign in screen needs them.
+@MainActor
+final class SignInEnvironment {
+    let host = SignInHost()
+    private let keychain = KeychainStore()
+    private var service: SignInService?
+
+    func service(core: ParlaCore) throws -> SignInService {
+        if let service { return service }
+        let created = try core.signIn(host: host, keychain: keychain)
+        service = created
+        return created
+    }
 }
 
 /// Shows the animated brand intro while the core starts, then fades into the
-/// first-run flow: Welcome, Choose service, then sign-in (a placeholder until
-/// that screen lands). The intro also covers the native launch screen, so the
+/// first-run flow: Welcome, Choose service, Sign in and its result. The intro also covers the native launch screen, so the
 /// splash is the same mark in both light and dark.
 struct RootView: View {
     @State private var showingSplash = true
     @State private var core: ParlaCore?
     @State private var sections: SignInSections?
     @State private var failure: String?
-    @State private var path: [Route] = StartRoute.parse(ProcessInfo.processInfo.arguments) == .service ? [.service] : []
+    @State private var signIn = SignInEnvironment()
+    @State private var path: [Route] = RootView.startPath(StartRoute.parse(ProcessInfo.processInfo.arguments))
+
+    private static func startPath(_ start: StartRoute?) -> [Route] {
+        switch start {
+        case .service: [.service]
+        case .signIn(let id): [.service, .signIn(id)]
+        case nil: []
+        }
+    }
 
     var body: some View {
         ZStack {
@@ -70,11 +95,24 @@ struct RootView: View {
                             onContinue: { path.append(.signIn($0.id)) }
                         )
                     case .signIn(let id):
-                        if let card = (sections.available + sections.planned).first(where: { $0.id == id }).map(ServiceCard.init) {
-                            SignInPlaceholderView(
-                                strings: strings, card: card
-                            )
-                        }
+                        let environment = signIn
+                        let interrupted = strings("signin-error-interrupted")
+                        SignInView(
+                            strings: strings,
+                            providerName: sections.available.first { $0.id == id }?.name ?? id,
+                            model: SignInModel(
+                                providerId: id,
+                                service: {
+                                    BridgeSignIn(
+                                        service: try environment.service(core: core), interrupted: interrupted)
+                                },
+                                browser: environment.host,
+                                startFailure: interrupted,
+                                onDone: { path.append(.signedIn($0)) }),
+                            applyLocale: { core.followSystemLanguage() }
+                        )
+                    case .signedIn(let names):
+                        SignInResultView(strings: strings, names: names)
                     }
                 }
         }

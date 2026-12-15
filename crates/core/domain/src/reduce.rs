@@ -241,6 +241,12 @@ pub enum Input {
     },
     /// Open a message that may be far from the live end.
     JumpTo(MessageId),
+    /// Bring the first message at or after `at` (the start of a local day,
+    /// chosen by the user) into view.
+    JumpToDate {
+        conversation: ConversationId,
+        at: MessageTs,
+    },
     /// The answer of `Effect::FetchAround`.
     AroundLoaded {
         target: MessageId,
@@ -369,6 +375,13 @@ pub enum Input {
     },
     /// Parla's own stars, read from the store once per session.
     StarredLoaded(std::collections::HashSet<ConversationId>),
+    /// Collapse or expand the previews of a conversation: Parla only, persisted.
+    SetPreviewsCollapsed {
+        conversation: ConversationId,
+        collapsed: bool,
+    },
+    /// The conversations with collapsed previews, read from the store once per session.
+    PreviewsCollapsedLoaded(std::collections::HashSet<ConversationId>),
     /// Set or clear self status; optimistic, a failure refetches.
     SetStatus(Option<Status>),
     /// The profile editor opened: load the workspace's custom fields once.
@@ -394,12 +407,25 @@ pub enum Input {
         conversation: ConversationId,
         text: Arc<str>,
     },
+    /// Forward a message to a conversation (maybe the same one) with an
+    /// optional note, when the provider has `Capabilities::forward`.
+    Forward {
+        message: MessageId,
+        to: ConversationId,
+        note: Arc<str>,
+    },
     /// Show a conversation's pins, loading them once.
     OpenPins(ConversationId),
     /// Show a conversation's bookmarks, loading them once.
     OpenBookmarks(ConversationId),
     /// Show Saved for later, loading it once.
     OpenSaved,
+    /// Show the activity feed, reading it again when already loaded.
+    OpenActivity,
+    /// Mark the feed item with this key read (here at once, then in the provider).
+    MarkActivityRead {
+        key: Arc<str>,
+    },
     /// Show the Threads inbox, loading it once.
     OpenThreadInbox,
     /// The next page of Saved for later.
@@ -509,6 +535,10 @@ pub enum Changed {
     Bookmarks(ConversationId),
     /// Saved for later changed.
     Saved,
+    /// A conversation's collapsed-previews flag changed: its timeline draws again.
+    PreviewsCollapsed(ConversationId),
+    /// The activity feed changed.
+    Activity,
     /// The Threads inbox changed.
     ThreadInbox,
     /// A profile, or the self presence setting, changed.
@@ -721,6 +751,9 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
         }
         Input::SetLean(on) => crate::lean::set_lean(state, on, &mut fx),
         Input::JumpTo(id) => crate::jump::jump_to(state, id, &mut fx),
+        Input::JumpToDate { conversation, at } => {
+            crate::jump::jump_to_date(state, conversation, at, &mut fx)
+        }
         Input::AroundLoaded { target, page } => {
             crate::jump::around_loaded(state, target, page, &mut fx)
         }
@@ -792,6 +825,49 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
             }
         }
         Input::StarredLoaded(all) => crate::stars_logic::stored_loaded(state, all, &mut fx),
+        Input::SetPreviewsCollapsed {
+            conversation,
+            collapsed,
+        } => {
+            // A first write for an id is stored even when it changes nothing
+            // in memory: the stored set may not have loaded yet.
+            let first = state
+                .previews_collapsed_touched
+                .insert(conversation.clone());
+            let changed = if collapsed {
+                state.previews_collapsed.insert(conversation.clone())
+            } else {
+                state.previews_collapsed.remove(&conversation)
+            };
+            if changed {
+                fx.push(Effect::Changed(Changed::PreviewsCollapsed(
+                    conversation.clone(),
+                )));
+            }
+            if changed || first {
+                fx.push(Effect::Persist(
+                    crate::PersistOp::LocalPreviewsCollapsedPut {
+                        conversation,
+                        collapsed,
+                    },
+                ));
+            }
+        }
+        Input::PreviewsCollapsedLoaded(mut all) => {
+            for c in &state.previews_collapsed_touched {
+                if state.previews_collapsed.contains(c) {
+                    all.insert(c.clone());
+                } else {
+                    all.remove(c);
+                }
+            }
+            if state.previews_collapsed != all {
+                for c in state.previews_collapsed.symmetric_difference(&all) {
+                    fx.push(Effect::Changed(Changed::PreviewsCollapsed(c.clone())));
+                }
+                state.previews_collapsed = all;
+            }
+        }
         Input::LocalNotifyPrefsLoaded(mut all) => {
             all.extend(state.local_notify_prefs.clone());
             if state.local_notify_prefs != all {
@@ -1170,6 +1246,8 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
         Input::OpenPins(c) => collections::open_pins(state, c, &mut fx),
         Input::OpenBookmarks(c) => collections::open_bookmarks(state, c, &mut fx),
         Input::OpenSaved => collections::open_saved(state, &mut fx),
+        Input::OpenActivity => collections::open_activity(state, &mut fx),
+        Input::MarkActivityRead { key } => collections::mark_activity_read(state, &key, &mut fx),
         Input::OpenThreadInbox => collections::open_inbox(state, &mut fx),
         Input::MoreSaved => collections::more_saved(state, &mut fx),
         Input::MoreThreadInbox => collections::more_inbox(state, &mut fx),
@@ -1203,6 +1281,12 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
         Input::SendMe { conversation, text } => {
             if state.caps.me_messages {
                 fx.push(Effect::Call(ProviderCall::SendMe { conversation, text }));
+            }
+        }
+        Input::Forward { message, to, note } => {
+            if state.caps.forward {
+                let note = Arc::from(note.trim());
+                fx.push(Effect::Call(ProviderCall::Forward { message, to, note }));
             }
         }
         Input::OpenProfile(u) => profiles::open(state, u, &mut fx),
@@ -1390,6 +1474,8 @@ fn conversations_gone(state: &mut WorkspaceState, ids: Vec<ConversationId>, fx: 
         state.local_notify_prefs.remove(&id);
         state.local_notify_extras.remove(&id);
         state.starred.remove(&id);
+        state.previews_collapsed.remove(&id);
+        state.previews_collapsed_touched.remove(&id);
         state.pins.remove(&id);
         state.bookmarks.remove(&id);
         state.live_calls.remove(&id);
@@ -1903,6 +1989,8 @@ fn provider(state: &mut WorkspaceState, e: ProviderEvent, fx: &mut Vec<Effect>) 
         ProviderEvent::PinChanged { id, pinned } => collections::pin_event(state, id, pinned, fx),
         ProviderEvent::BookmarksChanged(c) => collections::bookmarks_event(state, c, fx),
         ProviderEvent::SavedChanged => collections::saved_event(state, fx),
+        ProviderEvent::ActivityChanged(item) => collections::activity_event(state, item, fx),
+        ProviderEvent::ActivityRemoved { key } => collections::activity_removed(state, &key, fx),
         ProviderEvent::WorkspaceRenamed { name } => {
             if state.name != name {
                 state.name = name;
@@ -1910,6 +1998,6 @@ fn provider(state: &mut WorkspaceState, e: ProviderEvent, fx: &mut Vec<Effect>) 
             }
         }
         // Sections are the host's own settings, not workspace state.
-        ProviderEvent::SectionChanged(_) => {}
+        ProviderEvent::SectionChanged(_) | ProviderEvent::DraftChanged { .. } => {}
     }
 }

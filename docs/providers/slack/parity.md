@@ -28,7 +28,7 @@ means `crates/core/domain/src`. Tickets live in the owner's local tracker
 | Edit own message | supported | `api/writes.rs` (`chat.update`), `components/timeline.rs` (inline editor) | |
 | Edit last message with Up | supported | `components/composer.rs`; works in the thread composer too | |
 | Delete own message | supported | `api/writes.rs` (`chat.delete`), `desktop/delete_confirm.rs` | |
-| Drafts | partial: local per conversation and thread, with a Drafts view; Slack's server drafts (`drafts.*`, `draft_create`/`draft_update` events) are not synced | `desktop/drafts.rs` | PAR-084 |
+| Drafts | synced: local per conversation and thread, with a Drafts view, and kept on Slack's server drafts (`drafts.*`, `draft_*` events) | `slack/provider/src/drafts.rs`, `desktop/drafts.rs` | PAR-084 |
 | Mentions (`@user`, `@here`, `@channel`, `@everyone`) | supported: a typed name that is not picked from the list is sent as plain text | `markup/encode.rs` | |
 | User group mentions | supported | `provider/provider.rs` (`usergroups.list`), `markup/encode.rs` | |
 | Large-channel `@channel` warning | missing | | |
@@ -37,14 +37,14 @@ means `crates/core/domain/src`. Tickets live in the owner's local tracker
 | Copy message text | missing | | |
 | Mark unread | supported (`conversations.mark`, Cmd+Shift+U, Alt+click) | `domain/reduce.rs` | |
 | Pins | supported (`pins.list`/`add`/`remove`, `pin_added`/`pin_removed`; recorded 2026-12-13, web-client/pins.md; the `already_pinned` and `no_pin` errors were not provoked) | `provider/provider.rs`, `desktop/root_view.rs` | |
-| Forward / share a message | missing: shared messages arrive as legacy attachments and render as plain cards | | PAR-086 |
+| Forward / share a message | supported (`chat.shareMessage`, note as rich text; the forward arrives as an `is_share` attachment card with the original's rich text, and its files show as message files; verified 2026-12-15, web-client/messages.md) | `provider/provider.rs`, `markup/attachments.rs`, `provider/map.rs` | PAR-086 |
 | Link previews (unfurls) | supported: Slack unfurls render as cards; plugins can add previews | `markup/attachments.rs` | |
 | Remove a link preview | missing | | |
 | Block Kit rendering | partial: section, header, divider, image, context, rich text, table and call blocks render; buttons and selects show disabled with an "Open in Slack" link | `markup/blocks.rs`, `components/rich_text.rs` | PAR-082 |
 | Legacy attachments | supported | `markup/attachments.rs` | |
 | Bot and app messages | supported (APP tag, `bot_profile`, `bots.info`) | `web-client/messages.md` | |
 | History paging and gap fill | supported (`conversations.history` cursors) | `desktop/session.rs`, `provider/provider.rs` | |
-| Jump to a date | missing: jumping to a message (search, links) works, a date picker does not exist | `domain/jump.rs` | PAR-103 |
+| Jump to a date | supported: click a day divider for Yesterday, Last week, Last month or a day on a calendar; `conversations.history` with `oldest`/`latest` around the day's start | `domain/jump.rs`, `components/timeline.rs` | |
 | Day dividers and the **New** divider | supported | `components/timeline_dividers.rs` | |
 | Typing indicator | supported: sending `user_typing` works; the received shape and thread typing are unverified | `domain/typing.rs` | |
 | Ephemeral messages | missing: no special rendering of messages only you can see | `realtime/event.rs` | |
@@ -101,8 +101,8 @@ means `crates/core/domain/src`. Tickets live in the owner's local tracker
 | PDF previews | partial: the server's first-page thumbnail only | `site/content/docs` files | |
 | Code snippet previews and viewer | supported | `components/snippet.rs`, `desktop/code_viewer.rs` | |
 | Create a snippet | partial: offered only for long pastes; no explicit New snippet entry | `components/composer.rs` | |
-| Voice clips | partial: macOS only, sent as a plain upload (may lack Slack's clip subtype) | `desktop/clip_recorder.rs` | |
-| Video clips | missing: clip upload calls not captured yet (PAR-001 `clip-views`) | `web-client/files.md` | PAR-101 |
+| Voice clips | partial: macOS only | `desktop/clip_recorder.rs` | |
+| Video clips | missing: recorder (upload flow captured 2026-12-15, voice clips use it) | `web-client/files.md` | PAR-101 |
 | Clip playback, captions, transcript | supported | `components/vtt.rs` | |
 | Download | supported (allowed hosts, quarantine mark) | `desktop/files.rs` | |
 | Files browser | partial: a per-conversation Files tab from stored messages; no workspace-wide Files page (`files.list`) | `components/files_tab.rs` | PAR-099 |
@@ -133,7 +133,7 @@ means `crates/core/domain/src`. Tickets live in the owner's local tracker
 | Archive | supported: archive, unarchive, and an Archived filter in the channel browser | `components/channel_details.rs` | PAR-096 |
 | Channel details and members | supported (`conversations.members`, live member events) | `components/channel_details.rs` | |
 | Invite members | supported (`conversations.invite`, not captured) | `components/channel_details.rs` | |
-| Remove a member | missing: `conversations.kick` captured in PR 611 | `components/channel_details.rs` | PAR-097 |
+| Remove a member | supported (`conversations.kick`) | `components/channel_details.rs` | |
 | Start a group DM, add people to a DM | missing: New message opens 1:1 DMs only; group DM add captured in PR 611 | `domain/provider.rs` | PAR-077 |
 | Leave or close a DM or group DM | missing | | PAR-077 |
 | Convert a group DM to a channel | missing | | |
@@ -202,7 +202,7 @@ means `crates/core/domain/src`. Tickets live in the owner's local tracker
 | Invite someone into a huddle | partial: `rooms.notifyMember` (observed live, no fixture) in the provider; Add people in the call window, ringing and declined people shown for those you rang | `web-client/huddles.md` | PAR-091 |
 | Ring a DM peer, decline a ring | partial: incoming rings work; the DM ring is the server's on `rooms.join`; decline uses `rooms.inviteResponse` (from client code, not verified live) | `web-client/huddles.md` | PAR-091 |
 | Knock to join | missing (`knocks` field seen in `huddles/list`) | `web-client/huddles.md` | |
-| Raise hand, reactions in a call | missing for Slack (built for the native provider only) | `domain/provider.rs` | PAR-092 |
+| Raise hand, reactions in a call | supported in the native huddle client: Chime data messages (`provider/call_gestures.rs`, `web-client/huddles.md`) | `provider/call_gestures.rs` | PAR-092 |
 | Captions, recording, AI notes | won't do for now: no documented endpoint, paid-plan features | | |
 | Third-party call cards | supported (card with a join link; field names unverified) | `markup/calls.rs` | |
 
@@ -217,14 +217,14 @@ means `crates/core/domain/src`. Tickets live in the owner's local tracker
 
 | Feature | Status | Where | Ticket |
 | --- | --- | --- | --- |
-| View a list | missing: the `lists` capability is set but unused; `lists.open`, `lists.records.list` captured in PR 611 (`lists.md`) | `provider/provider.rs` | PAR-088 |
+| View a list | supported: `files.info` (schema, views) and `lists.records.list` (paged, at most 5000 rows) read into a read-only table; columns follow the all-items view; channel, vote, attachment, message and canvas cells are not shown (`lists.md`) | `provider/lists.rs`, `provider/provider.rs`, `api/lists.rs` | PAR-088 |
 | Edit list records | missing | | PAR-088 |
 
 ## Workflows and apps
 
 | Feature | Status | Where | Ticket |
 | --- | --- | --- | --- |
-| Built-in slash commands | partial: `/remind`, `/dnd`, `/status`, `/away`, `/active`, `/invite`, `/topic`, `/leave`, `/mute`, `/msg`, `/me`, `/shrug`, `/gif`; `/collapse` and `/expand` pending (PAR-106); others say "not supported" with a link to Slack | `domain/slash.rs`, `components/slash_menu.rs` | PAR-080 |
+| Built-in slash commands | partial: `/remind`, `/dnd`, `/status`, `/away`, `/active`, `/invite`, `/topic`, `/leave`, `/mute`, `/msg`, `/me`, `/shrug`, `/gif`, `/collapse`, `/expand` (both Parla-local: a per-conversation preview switch, nothing sent to Slack); others say "not supported" with a link to Slack | `domain/slash.rs`, `components/slash_menu.rs` | PAR-080 |
 | App slash commands | missing: no command list or run call | `components/slash_menu.rs` | PAR-104 |
 | Interactive Block Kit (buttons, selects, modals) | missing: controls render disabled; no `block_actions`, `views.open`/`views.submit` | `markup/blocks.rs` | PAR-082 |
 | Message and global shortcuts | missing | | PAR-082 |
@@ -270,7 +270,7 @@ means `crates/core/domain/src`. Tickets live in the owner's local tracker
 
 | Feature | Status | Where | Ticket |
 | --- | --- | --- | --- |
-| Activity (Unreads, Threads, Mentions, Later) | partial: Mentions are built from local counts; Slack's activity feed (reactions, app and invitation items, the `activity` event) is not read | `components/aggregate_views.rs` | PAR-089 |
+| Activity (Unreads, Threads, Mentions, Later) | supported: the All tab reads Slack's activity feed (reactions, mentions, invitations, threads, DMs, app items), follows the `activity_updated` event and marks items read | `slack_api/src/activity.rs`, `components/aggregate_views.rs` |  |
 | All unreads view | supported (Cmd+Shift+A) | `components/aggregate_views.rs` | |
 | Catch up | supported, different model: an AI summary through the user's own model | `desktop/catch_up.rs` | |
 

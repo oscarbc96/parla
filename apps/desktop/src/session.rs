@@ -82,6 +82,9 @@ pub enum SessionEvent {
     },
     /// A draft was deleted from the Drafts view: a composer showing it empties.
     DraftDeleted(DraftKey),
+    /// The provider changed a draft (another device): composers showing it
+    /// and still holding `baseline` take `text`.
+    DraftChanged(LateDraft),
     /// An external editor that outlived its composer exited: composers showing
     /// the draft take its text (`WorkspaceSession::claim_late_draft`).
     LateEditorDraft(LateDraft),
@@ -112,6 +115,8 @@ pub enum SessionEvent {
     Saved,
     /// The Threads inbox changed.
     ThreadInbox,
+    /// The activity feed changed.
+    Activity,
     /// The store's health changed (unreadable, rebuilt).
     Store,
     /// A viewer showed a file (for the quick switcher's Recent group).
@@ -205,7 +210,9 @@ impl From<Changed> for SessionEvent {
             Changed::Pins(id) => SessionEvent::Pins(id),
             Changed::Bookmarks(id) => SessionEvent::Bookmarks(id),
             Changed::Saved => SessionEvent::Saved,
+            Changed::PreviewsCollapsed(id) => SessionEvent::Timeline(id),
             Changed::ThreadInbox => SessionEvent::ThreadInbox,
+            Changed::Activity => SessionEvent::Activity,
         }
     }
 }
@@ -295,7 +302,7 @@ pub struct WorkspaceSession {
     lean_again: bool,
     pub(crate) content: Arc<dyn ContentParser>,
     /// Turns composed text into the provider's markup before it is sent.
-    encoder: Arc<dyn domain::ContentEncoder>,
+    pub(crate) encoder: Arc<dyn domain::ContentEncoder>,
     /// Emoji used in this workspace, newest first (mirrors the store).
     recent_emoji: Vec<EmojiRef>,
     /// Queries the user opened a hit with, newest first (mirrors the store;
@@ -317,6 +324,19 @@ pub struct WorkspaceSession {
     /// Drafts deleted this session: a store load that answers later must not
     /// bring them back.
     pub(crate) drafts_deleted: HashSet<DraftKey>,
+    /// Drafts whose last change did not reach the provider (a failed push):
+    /// sent again at the next connect. Memory only, at most as many as the
+    /// session ever drafted or deleted, and capped (`drafts_sync`).
+    pub(crate) drafts_unpushed: HashSet<DraftKey>,
+    /// Keys with a push in flight, with the latest body saved while it ran
+    /// (`(wire text or None for a delete, edited)`): one push per key at a
+    /// time, the newest body follows the first. Bounded by the pushes running.
+    pub(crate) drafts_pushing: HashMap<DraftKey, Option<(Option<String>, i64)>>,
+    /// The stored drafts have been read (or the store is unavailable): the
+    /// connect-time merge needs them.
+    pub(crate) drafts_loaded: bool,
+    /// A connect came before the stored drafts were read.
+    pub(crate) drafts_sync_wanted: bool,
     /// Drafts whose late editor result a shown composer took the decision of
     /// (set while the event is handled, cleared right after).
     late_claimed: HashSet<DraftKey>,
@@ -539,6 +559,7 @@ impl WorkspaceSession {
         this.load_local_notify_prefs(cx);
         this.load_local_notify_extras(cx);
         this.load_starred(cx);
+        this.load_previews_collapsed(cx);
         this.load_collapsed(cx);
         this.load_last_open(cx);
         this.load_drafts(cx);
@@ -575,6 +596,7 @@ impl WorkspaceSession {
                     s.health = StoreHealth::after_open_error(&e);
                     s.note_sync(|p| p.store_ready = true, cx);
                     s.load_local_reminders(cx);
+                    s.drafts_are_loaded(cx);
                     cx.emit(SessionEvent::Store);
                     cx.notify();
                     s.start_bootstrap(cx);
@@ -598,6 +620,7 @@ impl WorkspaceSession {
         self.load_local_notify_prefs(cx);
         self.load_local_notify_extras(cx);
         self.load_starred(cx);
+        self.load_previews_collapsed(cx);
         self.load_collapsed(cx);
         self.load_last_open(cx);
         if reminders {
@@ -678,6 +701,10 @@ impl WorkspaceSession {
             collapsed_touched: HashSet::new(),
             last_open: None,
             drafts_deleted: HashSet::new(),
+            drafts_unpushed: HashSet::new(),
+            drafts_pushing: HashMap::new(),
+            drafts_loaded: false,
+            drafts_sync_wanted: false,
             late_claimed: HashSet::new(),
             late_at_quit: HashMap::new(),
             parked: HashMap::new(),
@@ -1001,6 +1028,7 @@ impl WorkspaceSession {
                     s.apply(Input::UserGroupsCached(groups), cx);
                 }
                 s.reopen_last(cx);
+                s.drafts_are_loaded(cx);
                 if bootstrap {
                     s.start_bootstrap(cx);
                 }
@@ -1357,6 +1385,22 @@ impl WorkspaceSession {
                     starred: false,
                 }),
         );
+        ops.extend(self.state.previews_collapsed.iter().map(|c| {
+            domain::PersistOp::LocalPreviewsCollapsedPut {
+                conversation: c.clone(),
+                collapsed: true,
+            }
+        }));
+        ops.extend(
+            self.state
+                .previews_collapsed_touched
+                .iter()
+                .filter(|c| !self.state.previews_collapsed.contains(*c))
+                .map(|c| domain::PersistOp::LocalPreviewsCollapsedPut {
+                    conversation: c.clone(),
+                    collapsed: false,
+                }),
+        );
         ops.extend(
             self.state
                 .local_schedules
@@ -1591,6 +1635,7 @@ impl WorkspaceSession {
         if changed {
             self.sidebar_cache.borrow_mut().rows = None;
             cx.notify();
+            self.push_draft(&key, body.as_ref(), edited, cx);
         }
         let (done, rx) = futures::channel::oneshot::channel();
         self.queue_write(
@@ -2427,6 +2472,11 @@ impl WorkspaceSession {
         self.joining.remove(c);
     }
 
+    /// Whether the provider can remove a person from a channel.
+    pub fn can_remove_members(&self) -> bool {
+        self.state.caps.remove_member
+    }
+
     /// Whether the provider has channel admin (create, browse, join, ...).
     pub fn can_admin(&self) -> bool {
         self.state.caps.channel_admin
@@ -2617,6 +2667,19 @@ impl WorkspaceSession {
         self.touch_timeline(cx);
     }
 
+    /// Opens the first message at or after `at` (the start of a local day),
+    /// fetching around it when the window does not hold it.
+    pub fn jump_to_date(&mut self, c: ConversationId, at: MessageTs, cx: &mut Context<Self>) {
+        self.apply(
+            Input::JumpToDate {
+                conversation: c,
+                at,
+            },
+            cx,
+        );
+        self.touch_timeline(cx);
+    }
+
     pub fn send(&mut self, c: ConversationId, text: String, cx: &mut Context<Self>) {
         let (now, now_ms) = now_pair(cx);
         let input = Input::Send {
@@ -2724,6 +2787,37 @@ impl WorkspaceSession {
             Input::Edit {
                 id,
                 text: Arc::from(text),
+            },
+            cx,
+        );
+    }
+
+    /// Whether the service can forward a message to another conversation.
+    pub fn can_forward(&self) -> bool {
+        self.state.caps.forward
+    }
+
+    /// Forwards `id` to `to` with an optional note. The note is typed text:
+    /// it is trimmed and encoded as wire markup like any sent message, so
+    /// `<!channel>` or `<url|x>` stay literal.
+    pub fn forward(
+        &mut self,
+        id: MessageId,
+        to: ConversationId,
+        note: String,
+        cx: &mut Context<Self>,
+    ) {
+        let note = note.trim();
+        let note = if note.is_empty() {
+            String::new()
+        } else {
+            self.encoder.encode(&domain::ComposedText::plain(note))
+        };
+        self.apply(
+            Input::Forward {
+                message: id,
+                to,
+                note: Arc::from(note),
             },
             cx,
         );
@@ -2963,6 +3057,16 @@ impl WorkspaceSession {
             Input::Provider(ProviderEvent::Connected { reconnect }) => {
                 crate::log::info(&format!("realtime connected (reconnect: {reconnect})"));
                 self.sync_sections(cx);
+                // The merge needs the stored drafts: a connect that beats the
+                // store load waits for it.
+                if self.drafts_loaded {
+                    self.sync_drafts(cx);
+                } else {
+                    self.drafts_sync_wanted = true;
+                }
+            }
+            Input::Provider(ProviderEvent::DraftChanged { key, text, updated }) => {
+                self.apply_remote_draft(key, text.as_deref(), *updated, cx);
             }
             Input::Provider(ProviderEvent::SectionChanged(change)) => {
                 self.apply_remote_section_change(change, cx);
@@ -4840,6 +4944,9 @@ impl TimelineSource for WorkspaceSession {
     fn members_rev(&self) -> Option<u64> {
         Some(self.members_rev)
     }
+    fn previews_collapsed(&self, c: &ConversationId, _cx: &App) -> bool {
+        self.state.previews_collapsed.contains(c)
+    }
     fn shown_rev(&self) -> Option<u64> {
         Some(self.timeline_rev)
     }
@@ -4870,6 +4977,12 @@ impl TimelineSource for WorkspaceSession {
 
     fn jump_to_latest(&mut self, c: ConversationId, cx: &mut App) {
         self.defer_to(cx, move |s, cx| WorkspaceSession::jump_to_latest(s, c, cx));
+    }
+
+    fn jump_to_date(&mut self, c: ConversationId, at: MessageTs, cx: &mut App) {
+        self.defer_to(cx, move |s, cx| {
+            WorkspaceSession::jump_to_date(s, c, at, cx)
+        });
     }
 
     fn edit(&mut self, id: MessageId, text: String, cx: &mut App) {
@@ -5026,11 +5139,25 @@ impl TimelineSource for WorkspaceSession {
         });
     }
 
+    fn open_list(&mut self, file: &domain::FileRef, cx: &mut App) {
+        // Without list support the file downloads, as any other.
+        if !TimelineSource::capabilities(self).lists {
+            return TimelineSource::download(self, file, cx);
+        }
+        let (this, id) = (self.this.clone(), file.id.clone());
+        cx.defer(move |cx| crate::list_viewer::open(this, id, cx));
+    }
+
     fn open_code(&mut self, gallery: components::media_viewer::Gallery, cx: &mut App) {
         self.file_opened(&gallery, true, cx);
         let host: std::rc::Rc<dyn crate::code_viewer::CodeHost> =
             std::rc::Rc::new(self.this.clone());
         cx.defer(move |cx| crate::code_viewer::open(gallery, host, cx));
+    }
+
+    fn open_canvas(&mut self, file: &domain::FileRef, cx: &mut App) {
+        let (this, id) = (self.this.clone(), file.id.clone());
+        cx.defer(move |cx| crate::canvas_viewer::open(this, id, cx));
     }
 
     fn stage(
@@ -5440,7 +5567,7 @@ impl ComposerSource for WorkspaceSession {
                 thread,
                 clip.path,
                 name,
-                crate::files::Adopt::SendAlone { text: caption },
+                crate::files::Adopt::SendClip { text: caption },
                 cx,
             )
         });
@@ -5649,6 +5776,24 @@ impl components::ChannelDetailsSource for WorkspaceSession {
 
     fn details_profile(&mut self, user: UserId, cx: &mut App) {
         components::TimelineSource::open_profile(self, user, cx)
+    }
+
+    /// Remove from channel: the provider can, in a channel the user is in and
+    /// that is not archived, for someone other than the user.
+    fn details_can_remove(&self, user: &UserId) -> bool {
+        self.state.caps.remove_member
+            && self.state.self_user.as_ref() != Some(user)
+            && self
+                .selected()
+                .and_then(|c| self.state.conversations.get(c))
+                .is_some_and(|c| {
+                    matches!(
+                        c.kind,
+                        domain::ConversationKind::Channel
+                            | domain::ConversationKind::PrivateChannel
+                    ) && c.is_member
+                        && !c.is_archived
+                })
     }
 
     /// The provider lists a channel's members for the invite picker

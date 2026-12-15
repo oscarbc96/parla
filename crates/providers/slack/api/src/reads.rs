@@ -70,6 +70,15 @@ impl WebClient {
         Ok(r.channel)
     }
 
+    /// File id of `channel`'s canvas, from `conversations.info`
+    /// (`Conversation::canvas_file_id`); `None` when it has none.
+    pub async fn conversation_canvas_file(
+        &self,
+        channel: &str,
+    ) -> Result<Option<String>, ApiError> {
+        Ok(self.conversations_info(channel).await?.canvas_file_id())
+    }
+
     /// `conversations.info` read for membership only: a missing `is_member`
     /// stays `None`.
     pub async fn conversation_status(&self, channel: &str) -> Result<ConversationStatus, ApiError> {

@@ -244,6 +244,14 @@ struct Chat {
     /// The Files tab, while it is the one shown (built on each visit, so it
     /// lists what the store holds then).
     files: Option<Entity<components::FilesTab<WorkspaceSession>>>,
+    /// The canvas of the open conversation, asked once when it opened (the
+    /// Canvas tab shows only when there is one). Dropped on a switch; no
+    /// other conversation's answer is kept.
+    canvas: Option<domain::FileId>,
+    /// The Canvas tab, while it is the one shown.
+    canvas_view: Option<Entity<components::CanvasView<WorkspaceSession>>>,
+    /// The Files tab's Forward requests; dropped with the tab.
+    files_sub: Option<Subscription>,
     _subs: Vec<Subscription>,
 }
 
@@ -551,6 +559,19 @@ struct SignInWindowState {
     _subs: Vec<Subscription>,
 }
 
+impl crate::forward::ForwardHost for RootView {
+    fn forward_slot(&mut self) -> &mut Option<crate::forward::ForwardPane> {
+        &mut self.forward
+    }
+    fn forward_return_focus(&self, cx: &App) -> Option<gpui::FocusHandle> {
+        let chat = self.ready.as_ref()?.chat.as_ref()?;
+        Some(match &chat.files {
+            Some(files) => files.read(cx).focus_handle(),
+            None => chat.composer.read(cx).focus_handle(cx),
+        })
+    }
+}
+
 impl crate::delete_confirm::DeleteConfirmHost for RootView {
     fn delete_confirm_slot(&mut self) -> &mut Option<crate::delete_confirm::DeleteConfirm> {
         &mut self.delete_confirm
@@ -613,6 +634,7 @@ pub struct RootView {
     profile_editor: Option<ProfileEditorPane>,
     /// The open delete-message confirmation, if any.
     delete_confirm: Option<crate::delete_confirm::DeleteConfirm>,
+    forward: Option<crate::forward::ForwardPane>,
     /// The open confirmation for a destructive action (remove a workspace,
     /// delete all data), if any.
     app_confirm: Option<ConfirmPane<Self>>,
@@ -798,6 +820,7 @@ impl RootView {
             status: None,
             profile_editor: None,
             delete_confirm: None,
+            forward: None,
             app_confirm: None,
             admin: None,
             aggregate: None,
@@ -2048,6 +2071,8 @@ impl RootView {
     ) {
         crate::media_viewer::close(cx);
         crate::code_viewer::close(cx);
+        crate::list_viewer::close(cx);
+        crate::canvas_viewer::close(cx);
         let name = {
             let w = self.workspaces.read(cx);
             w.accounts()
@@ -2212,6 +2237,8 @@ impl RootView {
         };
         crate::media_viewer::close(cx);
         crate::code_viewer::close(cx);
+        crate::list_viewer::close(cx);
+        crate::canvas_viewer::close(cx);
         let task = signin.sign_out(&ws);
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
@@ -2296,6 +2323,7 @@ impl RootView {
                 SessionEvent::ShowPeople => this.open_people(window, cx),
                 SessionEvent::DraftDeleted(key) => this.clear_deleted_draft(key, cx),
                 SessionEvent::LateEditorDraft(late) => this.apply_late_editor_draft(late, cx),
+                SessionEvent::DraftChanged(late) => this.apply_remote_draft_change(late, cx),
                 SessionEvent::DirectOpened(u) => this.direct_opened(u, window, cx),
                 SessionEvent::DirectFailed(u, why) => this.direct_failed(u, why, cx),
                 SessionEvent::ShowProfile => this.open_profile_panel(window, cx),
@@ -2422,6 +2450,70 @@ impl RootView {
 
     /// Shows the timeline and composer for the session's selected conversation.
     fn sync_chat(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let mut opened = None;
+        self.sync_chat_inner(&mut opened, window, cx);
+        if let Some(c) = opened {
+            self.ask_canvas(c, cx);
+        }
+    }
+
+    /// Asks the provider whether `c` has a canvas, once per open, and keeps
+    /// the answer on the open pane only while `c` stays the open conversation.
+    fn ask_canvas(&mut self, c: ConversationId, cx: &mut Context<Self>) {
+        let Some(ready) = self.ready.as_ref() else {
+            return;
+        };
+        let session = ready.session.clone();
+        let has_tabs = session
+            .read(cx)
+            .state()
+            .conversations
+            .get(&c)
+            .is_some_and(components::header::has_tabs);
+        if !has_tabs || !components::TimelineSource::capabilities(session.read(cx)).canvases {
+            return;
+        }
+        let root = cx.entity().downgrade();
+        let asked = c.clone();
+        let done: components::CanvasIdDone = Box::new(move |id, cx| {
+            cx.defer(move |cx| {
+                root.update(cx, |this, cx| this.set_canvas(asked, id, cx))
+                    .ok();
+            });
+        });
+        session.update(cx, |s, cx| {
+            components::CanvasSource::load_conversation_canvas(s, c, done, cx)
+        });
+    }
+
+    /// Takes the answer of [`Self::ask_canvas`] for `c`. A late `None` while
+    /// the Canvas tab is shown drops the tab and its view for Messages.
+    pub fn set_canvas(
+        &mut self,
+        c: ConversationId,
+        id: Option<domain::FileId>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(chat) = self.ready.as_mut().and_then(|r| r.chat.as_mut()) else {
+            return;
+        };
+        // The user moved on while the answer was on its way.
+        if chat.conversation != c || chat.canvas == id {
+            return;
+        }
+        chat.canvas = id;
+        if chat.canvas.is_none() {
+            chat.canvas_view = None;
+        }
+        cx.notify();
+    }
+
+    fn sync_chat_inner(
+        &mut self,
+        opened: &mut Option<ConversationId>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(ready) = self.ready.as_mut() else {
             return;
         };
@@ -2445,6 +2537,10 @@ impl RootView {
                     ready.session.update(cx, |s, cx| s.set_draft(key, text, cx));
                 }
                 chat.conversation = selected.clone();
+                // The canvas belongs to the conversation left.
+                chat.canvas = None;
+                chat.canvas_view = None;
+                *opened = Some(selected.clone());
                 // Another conversation leaves Threads, Later and the pins.
                 replace_collection(
                     &mut ready.collection,
@@ -2481,6 +2577,7 @@ impl RootView {
             };
             let can_admin = session.read(cx).can_admin();
             let channel_intro = channel_intro_actions(can_admin, selected.clone(), cx);
+            *opened = Some(selected.clone());
             let pane = chat_pane::ChatPane::new(
                 session,
                 selected,
@@ -2504,6 +2601,9 @@ impl RootView {
                 timeline: pane.timeline,
                 composer: pane.composer,
                 files: None,
+                canvas: None,
+                canvas_view: None,
+                files_sub: None,
                 _subs: pane.subs,
             });
         }
@@ -2527,13 +2627,53 @@ impl RootView {
         match tab {
             components::ConversationTab::Files => {
                 let c = chat.conversation.clone();
+                let forward_session = session.clone();
                 let files = cx.new(|cx| components::FilesTab::new(session, c, cx));
+                let sub = cx.subscribe_in(
+                    &files,
+                    window,
+                    move |this, _, ev: &components::FilesTabEvent, window, cx| {
+                        let components::FilesTabEvent::ForwardRequested { id, file } = ev;
+                        crate::forward::open(
+                            this,
+                            forward_session.clone(),
+                            id.clone(),
+                            Some(file.to_string()),
+                            window,
+                            cx,
+                        );
+                    },
+                );
                 let focus = files.read(cx).focus_handle();
                 chat.files = Some(files);
+                chat.files_sub = Some(sub);
+                chat.canvas_view = None;
+                window.focus(&focus, cx);
+            }
+            components::ConversationTab::Canvas => {
+                // Only where the conversation has a canvas.
+                let Some(id) = chat.canvas.clone() else {
+                    return;
+                };
+                let open_url = {
+                    let root = cx.entity().downgrade();
+                    std::rc::Rc::new(move |url: String, window: &mut Window, cx: &mut App| {
+                        root.update(cx, |root, cx| root.open_link_url(url, window, cx))
+                            .ok();
+                    })
+                };
+                let view =
+                    cx.new(|cx| components::CanvasView::new(session, id, Some(open_url), cx));
+                let focus = view.read(cx).focus_handle();
+                chat.canvas_view = Some(view);
+                chat.files = None;
+                chat.files_sub = None;
                 window.focus(&focus, cx);
             }
             components::ConversationTab::Messages => {
                 chat.files = None;
+                chat.canvas_view = None;
+                chat.files_sub = None;
                 let focus = chat.composer.read(cx).focus_handle(cx);
                 window.focus(&focus, cx);
             }
@@ -2541,10 +2681,19 @@ impl RootView {
         cx.notify();
     }
 
+    /// The Canvas tab's view, while it is the tab shown.
+    pub fn canvas_view(&self) -> Option<&Entity<components::CanvasView<WorkspaceSession>>> {
+        self.ready
+            .as_ref()
+            .and_then(|r| r.chat.as_ref())
+            .and_then(|c| c.canvas_view.as_ref())
+    }
+
     /// The tab the open conversation shows.
     pub fn conversation_tab(&self) -> components::ConversationTab {
         match self.ready.as_ref().and_then(|r| r.chat.as_ref()) {
             Some(c) if c.files.is_some() => components::ConversationTab::Files,
+            Some(c) if c.canvas_view.is_some() => components::ConversationTab::Canvas,
             _ => components::ConversationTab::Messages,
         }
     }
@@ -2720,6 +2869,11 @@ impl RootView {
     /// The open delete confirmation, if any.
     pub fn delete_confirm(&self) -> Option<&crate::delete_confirm::DeleteConfirm> {
         self.delete_confirm.as_ref()
+    }
+
+    /// The open forward dialog, if any.
+    pub fn forward_dialog(&self) -> Option<&Entity<components::ForwardDialog>> {
+        self.forward.as_ref().map(|p| p.dialog())
     }
 
     /// The open app confirmation (remove a workspace, delete all data), if any.
@@ -3043,6 +3197,7 @@ impl RootView {
             AggregateTarget::Message(id) => {
                 self.navigate(ws, id.conversation.clone(), Some(id), window, cx)
             }
+            AggregateTarget::Thread(root) => self.navigate_thread(ws, root, None, window, cx),
             AggregateTarget::Schedule(_) => {
                 self.show_here(&ws, cx);
                 // The window shows the new workspace once the activation has settled.
@@ -3373,6 +3528,39 @@ impl RootView {
         for c in composers {
             c.update(cx, |c, cx| {
                 c.take_late_edit(&late.baseline, &late.text, cx);
+            });
+        }
+    }
+
+    /// Another device changed a draft: the composer on screen for it (the
+    /// conversation's, the open thread's) takes the new text only while it
+    /// still holds the old draft; one typed in since wins and is saved when
+    /// left. Pop-outs subscribe to the session themselves.
+    fn apply_remote_draft_change(
+        &mut self,
+        late: &crate::session::LateDraft,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(ready) = self.ready.as_ref() else {
+            return;
+        };
+        let key = &late.key;
+        let mut composers: Vec<_> = ready
+            .chat
+            .as_ref()
+            .filter(|c| key.thread.is_none() && c.conversation == key.conversation)
+            .map(|c| c.composer.clone())
+            .into_iter()
+            .collect();
+        if let Some(RightPanel::Thread(t)) = &ready.right {
+            let panel = t.panel.read(cx);
+            if thread_key(panel.root()) == *key {
+                composers.push(panel.composer().clone());
+            }
+        }
+        for c in composers {
+            c.update(cx, |c, cx| {
+                c.take_remote_edit(&late.baseline, &late.text, cx);
             });
         }
     }
@@ -3808,6 +3996,15 @@ impl RootView {
                     cx.notify();
                 }
                 ChannelDetailsEvent::PopOut => this.pop_out_conversation(window, cx),
+                ChannelDetailsEvent::RemoveMember(user) => {
+                    let open = this
+                        .ready
+                        .as_ref()
+                        .and_then(|r| r.session.read(cx).selected().cloned());
+                    if let Some(c) = open {
+                        this.confirm_remove(c, user.clone(), window, cx);
+                    }
+                }
                 ChannelDetailsEvent::ToggleStar
                 | ChannelDetailsEvent::LiveCall
                 | ChannelDetailsEvent::Files
@@ -5284,7 +5481,8 @@ impl RootView {
             .get(&c)
             .is_some_and(|conv| !components::header::has_tabs(conv));
         if no_tabs {
-            let (label, tab) = if self.conversation_tab() == components::ConversationTab::Files {
+            // Only Messages and Files exist here (a canvas needs the tab row).
+            let (label, tab) = if self.conversation_tab() != components::ConversationTab::Messages {
                 (
                     i18n::gpui::localizer(cx)
                         .format("components", "header-tab-messages", None)
@@ -5473,6 +5671,29 @@ impl RootView {
                 .after_notifications(),
             );
         }
+        let collapsed = session.read(cx).previews_collapsed(&c);
+        let (c_previews, s_previews) = (c.clone(), session.clone());
+        extra.push(
+            components::MenuExtra::new(
+                if collapsed {
+                    t!(l, "menu-expand-previews")
+                } else {
+                    t!(l, "menu-collapse-previews")
+                }
+                .into_owned(),
+                std::rc::Rc::new(move |_, cx| {
+                    s_previews.update(cx, |s, cx| {
+                        s.set_previews_collapsed(c_previews.clone(), !collapsed, cx)
+                    });
+                }),
+            )
+            .icon(if collapsed {
+                components::IconName::Eye
+            } else {
+                components::IconName::EyeOff
+            })
+            .after_notifications(),
+        );
         // Only a binding the keymap really has is shown.
         let pop_out_key = window
             .bindings_for_action(&PopOutConversation)
@@ -6280,8 +6501,10 @@ impl RootView {
                 }
                 // Offline: a strip above the composer when one shows (the
                 // MessageStates board), else at the top of the pane.
-                let composer_shown =
-                    r.collection.is_none() && r.chat.as_ref().is_some_and(|c| c.files.is_none());
+                let composer_shown = r.collection.is_none()
+                    && r.chat
+                        .as_ref()
+                        .is_some_and(|c| c.files.is_none() && c.canvas_view.is_none());
                 let mut offline = None;
                 if self.offline_banner_visible(cx) {
                     let session = r.session.clone();
@@ -6330,8 +6553,11 @@ impl RootView {
                                 self.menu_opened_by(MenuButton::Title),
                                 cx,
                             );
+                            actions.canvas = chat.canvas.is_some();
                             actions.tab = if chat.files.is_some() {
                                 components::ConversationTab::Files
+                            } else if chat.canvas_view.is_some() {
+                                components::ConversationTab::Canvas
                             } else {
                                 components::ConversationTab::Messages
                             };
@@ -6370,9 +6596,14 @@ impl RootView {
                             })
                         })
                         .children(chat.live_call.clone())
-                        .map(|col| match &chat.files {
-                            Some(files) => col.child(div().flex_1().min_h_0().child(files.clone())),
-                            None => col
+                        .map(|col| match (&chat.files, &chat.canvas_view) {
+                            (Some(files), _) => {
+                                col.child(div().flex_1().min_h_0().child(files.clone()))
+                            }
+                            (None, Some(canvas)) => {
+                                col.child(div().flex_1().min_h_0().child(canvas.clone()))
+                            }
+                            (None, None) => col
                                 .child(
                                     div().flex_1().min_h_0().child(
                                         chat.timeline
@@ -7138,6 +7369,11 @@ impl Render for RootView {
                     .map(|p| crate::delete_confirm::render_scrim(p, cx)),
             )
             .children(
+                self.forward
+                    .as_ref()
+                    .map(|p| crate::forward::render_scrim(p, cx)),
+            )
+            .children(
                 self.app_confirm
                     .as_ref()
                     .map(|pane| app_confirm::render(pane, cx)),
@@ -7445,6 +7681,7 @@ fn header_actions(
         clock: None,
         tab: components::ConversationTab::Messages,
         switch_tab: None,
+        canvas: false,
         pins: None,
         bookmarks: None,
         notify_menu: Some(notify),

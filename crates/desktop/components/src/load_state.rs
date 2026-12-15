@@ -173,3 +173,27 @@ pub fn load_error<T: 'static>(
         .child(div().mt(metrics::SPACE_4).child(btn))
         .into_any_element()
 }
+
+/// A pane that cannot show its content and a retry would not help: the same
+/// alert as [`load_error`] without the button.
+pub fn load_notice<T: 'static>(
+    key: &'static str,
+    title: String,
+    hint: String,
+    cx: &mut Context<T>,
+) -> AnyElement {
+    let colors = *cx.theme().colors();
+    let name = gpui::SharedString::from(title.clone());
+    let description = gpui::SharedString::from(hint.clone());
+    crate::controls::empty_state(title, hint, &colors)
+        .id(key)
+        .debug_selector(move || key.into())
+        .role(LOAD_ERROR_ROLE)
+        .aria_label(name)
+        .aria_description(description)
+        .a11y_synthetic_children(crate::a11y::assertive_live_region)
+        .size_full()
+        .justify_center()
+        .py_0()
+        .into_any_element()
+}

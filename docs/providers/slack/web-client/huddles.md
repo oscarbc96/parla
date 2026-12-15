@@ -216,6 +216,38 @@ must be told when a camera or share starts is unknown: `participants_camera_on`
 and `participants_screenshare_on` in `sh_room_update` are seen, their trigger
 is not.
 
+### Raise hand and reactions
+Verified 2026-12-15 on the web client in a test workspace. No Slack HTTP call
+is made: a hand and a reaction are Chime data messages on the signalling
+websocket, `SdkSignalFrame.data_message` (field 23, `SdkDataMessageFrame`, a
+list of `SdkDataMessagePayload`). The signalling frames are not fixtured (the
+connection carries join credentials); the shapes below are what Parla's
+codec is unit-tested against with synthetic bytes. Outgoing payloads set only
+`topic` (1) and `data` (2), no lifetime. Incoming ones also carry
+`sender_attendee_id` (4), `ingest_time_ns` (5) and `sender_external_user_id`
+(6, three ids joined by `-`). `data` is itself protobuf, with these field
+numbers (strings unless noted):
+
+- Topic `awareness-sync-channel`
+  - Hello (on join, a state request): `{12: {1: <room id>, 2: <user id>}}`,
+    then the client's own state `{11: {1: room, 2: user}}` (hand down).
+  - Raise hand: `{11: {1: room, 2: user, 3: {1: "stickyEmoji", 2: "raised_hand",
+    3: <unix ms, varint>}}}`.
+  - Lower hand: `{11: {1: room, 2: user}}` (field 3 absent). The web client
+    sent it twice; once is enough.
+  - A `12` from another session means "send me your state": answer with the
+    current `11`.
+- Topic `data-channel`, a reaction: `{1: {1: <emoji shortcode, e.g. "heart" or
+  "+1">, 2: 2 (varint, meaning unknown)}, 4: <sender's own attendee id>}`.
+
+The room id is the huddle id (`huddle.id` in `rooms.join`) and the user id the
+signed-in user. Parla sends the hello when the media is up, sends a state
+with the hand up or down on request, a reaction from a fixed set (`clap`,
+`heart`, `joy`, `tada`, `+1`, `open_mouth`) and ignores messages from its own
+attendee id. Decoding is tolerant: unknown fields are skipped and malformed
+data is dropped. A hand is up when the state carries the `raised_hand` sticky
+emoji.
+
 ### Parla's huddle client
 `capabilities().huddles` and `capabilities().call_surface` are on.
 - **Active state at load:** one `huddles/list` call (`WebClient::huddles_list` in

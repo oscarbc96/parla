@@ -95,7 +95,9 @@ with **Edit** for channel admins, then **Files**, **Pinned messages** and **Copy
 channel link**. On **Members**, each person's **Member options** button opens a
 menu with **Message**, which opens your direct message with them, and **View
 profile**. When Parla holds only the people who wrote in the channel recently,
-**Show all members** asks the service for the whole member list.
+**Show all members** asks the service for the whole member list. Where the
+service lets you, the menu also has **Remove from channel**, which asks you to
+confirm and then removes that person (not yourself) from the channel.
 
 To move conversations into your own sections, choose **Organise sidebar** from
 the workspace menu. Drag conversations onto a section, or drag sections to
@@ -194,6 +196,12 @@ All unreads and All mentions open **Activity**, with the tabs Unreads,
 Threads, Mentions and Later. Unreads and Mentions show a count and cover every
 workspace; Threads and Later open the current workspace's views.
 
+When a service has an activity feed, Activity also starts with an **All** tab.
+It lists, newest first across workspaces, reactions to your messages, mentions,
+invitations, thread replies, direct messages and app items. Unread items have a
+dot and bolder text; opening one shows it in its workspace and marks it read on
+the service too. Services without a feed show no All tab.
+
 Unreads lists unread conversations, mentions first, each with its newest
 messages; a message that mentions you is highlighted. A conversation shows its
 first three messages and **Show N more messages** for the rest. Click the arrow
@@ -214,7 +222,9 @@ a due date in the workspace's own **Later** view.
 
 Messages from apps and bots carry an **APP** tag after the author's name.
 
-A channel has Messages and Files tabs under its header. A direct message has no
+A channel has Messages and Files tabs under its header, and a Canvas tab when
+the service gives the channel a canvas (the tab shows it read-only, with **Open
+in browser** to edit it there). A direct message has no
 tab row: open its Files view, and switch back to Messages, from the More menu of
 its header.
 
@@ -224,6 +234,17 @@ its end. Add and edit open the same form: a title and an http, https or mailto
 link, saved with the button or Enter, cancelled with Escape. Changes made by
 others appear live. Folders and file or canvas bookmarks are not shown; links
 inside a folder show in the bar.
+
+## Jump to a date
+
+Click a day divider (the pill with "Today", "Yesterday" or the date) to open
+the jump menu under it. **Yesterday**, **Last week** and **Last month** jump to
+the start of that day; below them a calendar starts on the divider's month,
+with arrows for the previous and next month. Click a day to open the
+conversation at its first message, loading older history when it is not on
+screen yet. Days after today cannot be picked. The menu closes when you pick,
+press `escape` or click outside it. With the keyboard, Tab to the divider and
+press Enter or Space.
 
 ## Write and send
 
@@ -258,7 +279,8 @@ allowed to change.
 
 Parla keeps the text in a composer as a draft for each conversation and thread.
 Drafts are saved when you switch conversation, close a thread or quit. Clearing
-the composer deletes the draft. **Drafts** in the sidebar lists every draft,
+the composer deletes the draft. With a service that keeps drafts, they follow
+you to your other devices. **Drafts** in the sidebar lists every draft,
 newest first. Press `escape` or open a conversation to leave the list.
 
 When someone else is typing, a line above the composer says who. It starts with
@@ -395,6 +417,11 @@ Type `/` at the start of an empty composer to list commands. Parla supports
 - `/me <text>` sends an action line, like "/me waves", when the service
   supports it. It works in a conversation, not in a thread's reply box, where
   the composer says so. The message appears when the service delivers it.
+- `/collapse` hides the previews of the open conversation (images, clips,
+  link cards) behind a click; `/expand` shows them again. The choice is per
+  conversation, stays on this device and is not sent to the service. Each
+  preview then opens with a click or a "Show previews" row under the message.
+  The conversation's title menu offers the same.
 
 `/invite`, `/topic` and `/leave` work only in a channel; in a direct message the
 composer says so. If a command fails, a notice says why. A command Parla cannot run shows "/name is not supported in Parla"
@@ -425,6 +452,17 @@ and the composer starts with “Reply…”. When the first message is not from
 today, its time includes the day. **Open in new window** moves the thread to
 its own window, whose header shows the same names, a button back to the main
 window, the notification bell and a menu to close the thread.
+
+## Forward a message
+
+Choose **Forward** in a message's menu (hover it and open **More**, or
+right-click it) to send a copy to another conversation. The entry shows only
+when the service can forward and the message is sent. A dialog quotes the
+message (its author and the start of its text, or the file name for a file),
+searches channels and people the way the quick switcher does, and takes an
+optional note. **Forward** stays off until you pick a conversation. Press Enter
+in the note to send, or Escape to close. The **Files** tab has the same
+**Forward** button on each file. If the service refuses, a toast says so.
 
 ## Search
 

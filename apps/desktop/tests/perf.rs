@@ -195,6 +195,21 @@ impl Store for CountingStore {
         self.read();
         self.inner.local_starred(ws)
     }
+    fn drafts_synced_at(&self, ws: &WorkspaceKey) -> R<'_, Option<i64>> {
+        self.read();
+        self.inner.drafts_synced_at(ws)
+    }
+    fn drafts_synced_at_put(&self, ws: &WorkspaceKey, secs: i64) -> R<'_, ()> {
+        self.write();
+        self.inner.drafts_synced_at_put(ws, secs)
+    }
+    fn local_previews_collapsed(
+        &self,
+        ws: &WorkspaceKey,
+    ) -> R<'_, std::collections::HashSet<ConversationId>> {
+        self.read();
+        self.inner.local_previews_collapsed(ws)
+    }
     fn last_open(&self, ws: &WorkspaceKey) -> R<'_, Option<ConversationId>> {
         self.read();
         self.inner.last_open(ws)

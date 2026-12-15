@@ -16,8 +16,8 @@ pub mod proto {
 
 pub use codec::{Error, MAX_FRAME_LEN, decode, encode};
 pub use machine::{
-    Config, Event, Input, Machine, Output, Participant, State, Subscription, Track,
-    TurnCredentials, VideoSend, VideoSource,
+    Config, DataMessage, Event, Input, MAX_DATA_LEN, MAX_DATA_PER_FRAME, Machine, Output,
+    Participant, State, Subscription, Track, TurnCredentials, VideoSend, VideoSource,
 };
 pub use proto::SdkSignalFrame;
 pub use secret::Secret;
