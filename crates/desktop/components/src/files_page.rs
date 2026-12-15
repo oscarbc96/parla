@@ -81,7 +81,7 @@ fn type_key(kind: Option<FileKind>) -> &'static str {
         Some(FileKind::Audio) => "audio",
         Some(FileKind::Pdf) => "pdf",
         Some(FileKind::Snippet) => "snippet",
-        Some(FileKind::Canvas | FileKind::Other) => "other",
+        Some(FileKind::Canvas | FileKind::List | FileKind::Other) => "other",
     }
 }
 
@@ -93,7 +93,7 @@ fn type_label(kind: Option<FileKind>, l: &i18n::Localizer) -> SharedString {
         Some(FileKind::Audio) => t!(l, "files-type-audio"),
         Some(FileKind::Pdf) => t!(l, "files-type-pdf"),
         Some(FileKind::Snippet) => t!(l, "files-type-snippet"),
-        Some(FileKind::Canvas | FileKind::Other) => t!(l, "files-type-other"),
+        Some(FileKind::Canvas | FileKind::List | FileKind::Other) => t!(l, "files-type-other"),
     }
     .into_owned()
     .into()
