@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.0.15](https://github.com/oscarbc96/parla/compare/desktop-v0.0.14...desktop-v0.0.15) (2026-12-15)
+
+
+### Features
+
+* **activity:** list reactions, invitations and app notifications in an All tab ([#708](https://github.com/oscarbc96/parla/issues/708)) ([eb4d960](https://github.com/oscarbc96/parla/commit/eb4d9607eb86db4e147fbe5268b5d3218e88368f))
+* **calls:** raise your hand and send reactions in live calls ([#694](https://github.com/oscarbc96/parla/issues/694)) ([78790c0](https://github.com/oscarbc96/parla/commit/78790c079030a537e84cb4ac664abfdc262b0fe4))
+* **calls:** send camera video from Windows ([#709](https://github.com/oscarbc96/parla/issues/709)) ([b2e454f](https://github.com/oscarbc96/parla/commit/b2e454f837f0b59ceda7e36b0507c82761ebe762))
+* **files:** send recorded voice clips as clips with a player and transcript ([#703](https://github.com/oscarbc96/parla/issues/703)) ([7de8bcb](https://github.com/oscarbc96/parla/commit/7de8bcbb6b332606b8c21894b2b8ecaa4b122a48))
+* **lists:** open a list as a table you can sort and filter ([#689](https://github.com/oscarbc96/parla/issues/689)) ([d5560d2](https://github.com/oscarbc96/parla/commit/d5560d2b6460915fb28e74cd3939f985a133fa1e))
+* **messages:** forward a message or file to another conversation ([#695](https://github.com/oscarbc96/parla/issues/695)) ([4b33d12](https://github.com/oscarbc96/parla/commit/4b33d126a057152834ef524150edd353c817b7dd))
+* **mobile:** share sign-in field kinds, error text and button labels with the desktop ([#680](https://github.com/oscarbc96/parla/issues/680)) ([dc0064d](https://github.com/oscarbc96/parla/commit/dc0064d3a1f467c9ae237ae529b22bcdf62d86b6))
+
+
+### Fixes
+
+* **components:** blink the caret in the quick switcher and emoji picker ([#723](https://github.com/oscarbc96/parla/issues/723)) ([64b542a](https://github.com/oscarbc96/parla/commit/64b542a95fa6bba64ffec357351b3a9c1f396685))
+* **desktop:** mouse back and forward buttons go back and forward ([#718](https://github.com/oscarbc96/parla/issues/718)) ([03f5f52](https://github.com/oscarbc96/parla/commit/03f5f5214fc0c7e58815ca48ab6748389ddafd64))
+
 ## [0.0.14](https://github.com/oscarbc96/parla/compare/desktop-v0.0.13...desktop-v0.0.14) (2026-12-15)
 
 
