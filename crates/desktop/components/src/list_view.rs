@@ -77,7 +77,6 @@ struct Labels {
     title: SharedString,
     open: Option<SharedString>,
     count: SharedString,
-    placeholder: SharedString,
     truncated: SharedString,
     check_on: SharedString,
     check_off: SharedString,
