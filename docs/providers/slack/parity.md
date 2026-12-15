@@ -270,7 +270,7 @@ means `crates/core/domain/src`. Tickets live in the owner's local tracker
 
 | Feature | Status | Where | Ticket |
 | --- | --- | --- | --- |
-| Activity (Unreads, Threads, Mentions, Later) | partial: Mentions are built from local counts; Slack's activity feed (reactions, app and invitation items, the `activity` event) is not read | `components/aggregate_views.rs` | PAR-089 |
+| Activity (Unreads, Threads, Mentions, Later) | supported: the All tab reads Slack's activity feed (reactions, mentions, invitations, threads, DMs, app items), follows the `activity_updated` event and marks items read | `slack_api/src/activity.rs`, `components/aggregate_views.rs` |  |
 | All unreads view | supported (Cmd+Shift+A) | `components/aggregate_views.rs` | |
 | Catch up | supported, different model: an AI summary through the user's own model | `desktop/catch_up.rs` | |
 

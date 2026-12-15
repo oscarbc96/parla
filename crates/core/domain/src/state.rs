@@ -153,6 +153,9 @@ pub struct WorkspaceState {
     pub saved: Option<Page<SavedItem>>,
     /// The Later tab shown; `saved` holds a page of this filter.
     pub saved_filter: crate::saved::SavedFilter,
+    /// The activity feed, newest first, at most `ACTIVITY_KEEP` items; `None`
+    /// until opened.
+    pub activity: Option<Vec<crate::activity::ActivityItem>>,
     /// The aggregate Threads view; `None` until loaded.
     pub thread_inbox: Option<Page<InboxThread>>,
     /// Messages fetched for those lists, at most `MAX_REFERENCED`, oldest
@@ -328,6 +331,7 @@ impl WorkspaceState {
             bookmarks: HashMap::new(),
             saved: None,
             saved_filter: crate::saved::SavedFilter::default(),
+            activity: None,
             thread_inbox: None,
             referenced: HashMap::new(),
             profiles: HashMap::new(),

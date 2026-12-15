@@ -3,6 +3,7 @@
 //! here as `mod <name>;` or its tests do not run (the exception: a file with
 //! its own `[[test]]` entry in Cargo.toml).
 
+mod activity;
 mod boot;
 mod canvas;
 mod channel_admin;

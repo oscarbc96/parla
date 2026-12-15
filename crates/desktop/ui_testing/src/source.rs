@@ -1053,6 +1053,12 @@ impl components::AggregateSource for AggregateFixture {
     fn later(&self, _: &App) -> Vec<components::LaterItem> {
         self.data.later.clone()
     }
+    fn has_activity(&self, _: &App) -> bool {
+        !self.data.activity.is_empty()
+    }
+    fn activity(&self, _: &App) -> Vec<components::ActivityRow> {
+        self.data.activity.clone()
+    }
     fn mark_all_read(&mut self, _: &mut App) {}
     fn mark_read(
         &mut self,

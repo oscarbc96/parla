@@ -124,10 +124,10 @@ pub mod vtt;
 pub mod workspace_picker;
 
 pub use aggregate_views::{
-    ActivityTab, AggregateEntry, AggregateEvent, AggregateKind, AggregateSource, AggregateTarget,
-    AggregateView, AllMentions, AllScheduled, AllUnreads, LaterGroup, LaterItem, LaterRow,
-    MentionItem, MentionLine, PAGE, PREVIEW_FOLD, ScheduledItem, UnreadItem, WorkspaceTag,
-    later_aside_fits, later_groups, mention_spans,
+    ActivityCard, ActivityRow, ActivityTab, AggregateEntry, AggregateEvent, AggregateKind,
+    AggregateSource, AggregateTarget, AggregateView, AllMentions, AllScheduled, AllUnreads,
+    LaterGroup, LaterItem, LaterRow, MentionItem, MentionLine, PAGE, PREVIEW_FOLD, ScheduledItem,
+    UnreadItem, WorkspaceTag, activity_card, later_aside_fits, later_groups, mention_spans,
 };
 pub use audit_log::{AuditError, AuditLogView, AuditNames, ClearAuditLog};
 pub use badge::{workspace_badge, workspace_badge_sized};

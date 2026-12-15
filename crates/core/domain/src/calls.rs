@@ -4,6 +4,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use crate::activity::ActivityItem;
 use crate::ids::{ConversationId, MessageId, MessageTs, UserId};
 use crate::live_call::{LiveCall, LiveCallId};
 use crate::model::{Conversation, Member, Message};
@@ -83,6 +84,8 @@ pub enum ProviderCall {
         id: MessageId,
         saved: bool,
     },
+    /// Mark one activity feed item read (`Capabilities::activity`).
+    MarkActivityRead(ActivityItem),
     AddBookmark {
         conversation: ConversationId,
         title: Arc<str>,
@@ -162,6 +165,10 @@ pub enum Load {
     ThreadInbox {
         cursor: Option<Arc<str>>,
     },
+    /// The activity feed, one page (`Capabilities::activity`).
+    Activity {
+        cursor: Option<Arc<str>>,
+    },
     Message(MessageId),
     /// A conversation by id, for a live change to one not held yet.
     Conversation(ConversationId),
@@ -189,6 +196,8 @@ pub enum Loaded {
     /// A page of the tab `SavedFilter`.
     Saved(SavedFilter, Page<SavedItem>),
     ThreadInbox(Page<InboxThread>),
+    /// A page of the activity feed, newest first.
+    Activity(Page<ActivityItem>),
     Message(Message),
     /// A conversation by id; `None` fields are unknown, not empty.
     Conversation(Conversation),

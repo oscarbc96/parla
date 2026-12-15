@@ -1,0 +1,218 @@
+{
+  "method": "POST",
+  "request": {
+    "body": {
+      "form": [
+        [
+          "token",
+          "REDACTED"
+        ],
+        [
+          "limit",
+          "20"
+        ],
+        [
+          "types",
+          "at_user,at_user_group,at_channel,at_everyone,keyword,list_record_assigned,list_user_mentioned,list_todo_notification,list_approval_request,list_approval_reviewed,unjoined_channel_mention,code_review_requested,at_user,unjoined_channel_mention,code_review_requested,at_channel,at_everyone,at_user_group,keyword,thread_v2,message_reaction,bot_dm_bundle,dm,prejoin_dm_welcome_party_alert,internal_channel_invite,external_channel_invite,external_dm_invite,quietly_added_to_channel,channel,saved_reminder,list_record_edited"
+        ],
+        [
+          "mode",
+          "chrono_v1"
+        ],
+        [
+          "archive_only",
+          "false"
+        ],
+        [
+          "unread_only",
+          "false"
+        ],
+        [
+          "priority_only",
+          "false"
+        ],
+        [
+          "only_salesforce_channels",
+          "false"
+        ],
+        [
+          "exclude_automations",
+          "false"
+        ],
+        [
+          "automations_only",
+          "false"
+        ],
+        [
+          "is_activity_inbox",
+          "true"
+        ],
+        [
+          "_x_reason",
+          "fetchActivityFeed"
+        ],
+        [
+          "_x_mode",
+          "online"
+        ],
+        [
+          "_x_app_name",
+          "client"
+        ],
+        [
+          "_x_sonic",
+          "true"
+        ]
+      ]
+    },
+    "headers": [],
+    "query": []
+  },
+  "response": {
+    "body": {
+      "json": {
+        "items": [
+          {
+            "feed_ts": "1797339874.000000",
+            "is_archived": false,
+            "is_unread": false,
+            "item": {
+              "message": {
+                "channel": "C0000001",
+                "ts": "1795874867.218769"
+              },
+              "reaction": {
+                "name": "Name 129",
+                "user": "U0000003"
+              },
+              "type": "message_reaction"
+            },
+            "key": "message_reaction-C0000001-1795874867.218769",
+            "version": "a9cdc9b942c491a7e3523231cb99bc46d51f566ddaf5bf963c500e3c44be348b"
+          },
+          {
+            "feed_ts": "1797339870.191349",
+            "is_archived": false,
+            "is_bot": false,
+            "is_unread": true,
+            "item": {
+              "bundle_info": {
+                "payload": {
+                  "thread_entry": {
+                    "channel_id": "C0000001",
+                    "latest_ts": "1797339870.191349",
+                    "min_unread_ts": "1797339870.191349",
+                    "thread_ts": "1795874867.218769",
+                    "unread_msg_count": 1
+                  }
+                }
+              },
+              "type": "thread_v2"
+            },
+            "key": "thread_v2-C0000001-1795874867.218769",
+            "version": "1c28d88a50cf9d46f1906869bf4d18a165de0c9be72283110bfccf340f803afe"
+          },
+          {
+            "feed_ts": "1797339842.426399",
+            "is_archived": false,
+            "is_bot": false,
+            "is_unread": true,
+            "item": {
+              "bundle_info": {
+                "payload": {
+                  "thread_entry": {
+                    "channel_id": "C0000008",
+                    "latest_ts": "1797339842.426399",
+                    "min_unread_ts": "1797339817.703319",
+                    "thread_ts": "1797339810.429649",
+                    "unread_msg_count": 4
+                  }
+                }
+              },
+              "type": "thread_v2"
+            },
+            "key": "thread_v2-C0000008-1797339810.429649",
+            "version": "fa3213db8a5d985b38fa8afb680251c86f064b4b7e4467978b61e2de9d7cf42b"
+          },
+          {
+            "feed_ts": "1797339840.876699",
+            "is_archived": false,
+            "is_bot": false,
+            "is_unread": true,
+            "item": {
+              "message": {
+                "author_user_id": "U0000003",
+                "channel": "C0000008",
+                "is_broadcast": true,
+                "thread_ts": "1797339810.429649",
+                "ts": "1797339840.876699"
+              },
+              "type": "at_user"
+            },
+            "key": "at_user-C0000008-1797339840.876699-1797339810.429649",
+            "version": "e945934a62ae0f8b092331ad70cec0c07d9ccdca9a0a53811abc8b94ac9f45f1"
+          },
+          {
+            "feed_ts": "1797339810.429649",
+            "is_archived": false,
+            "is_bot": false,
+            "is_unread": true,
+            "item": {
+              "message": {
+                "author_user_id": "U0000003",
+                "channel": "C0000008",
+                "is_broadcast": false,
+                "ts": "1797339810.429649"
+              },
+              "type": "at_user"
+            },
+            "key": "at_user-C0000008-1797339810.429649",
+            "version": "6e87bf9ed9e0da594a46558e4e7ad7a8ed791271d758e0e6f699b82e57e79613"
+          },
+          {
+            "feed_ts": "1797339791.970579",
+            "is_archived": false,
+            "is_bot": false,
+            "is_unread": true,
+            "item": {
+              "message": {
+                "author_user_id": "U0000003",
+                "channel": "C0000008",
+                "is_broadcast": false,
+                "ts": "1797339791.970579"
+              },
+              "type": "internal_channel_invite"
+            },
+            "key": "internal_channel_invite-C0000008-1797339791.970579",
+            "version": "6135a3ff61c39b6d4ca102beba9f66e431988e3dc418487bc3430737b8fa3374"
+          },
+          {
+            "feed_ts": "1797283963.964889",
+            "is_archived": false,
+            "is_unread": false,
+            "item": {
+              "bundle_info": {
+                "payload": {
+                  "dm_entry": {
+                    "latest_message": {
+                      "channel": "D0000003",
+                      "ts": "1797283963.964889"
+                    }
+                  }
+                }
+              },
+              "type": "dm"
+            },
+            "key": "dm-D0000003",
+            "version": "ef148b914b1eb3e73e0f00658d2cc01f74ffec32038c4f288ed3d0f7b1243fb4"
+          }
+        ],
+        "ok": true
+      }
+    },
+    "headers": [],
+    "mime": "application/json",
+    "status": 200
+  },
+  "url": "https://workspace.slack.com/api/activity.feed"
+}

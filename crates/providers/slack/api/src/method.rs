@@ -249,3 +249,7 @@ method!(SAVED_ADD, "saved.add", T2);
 method!(SAVED_DELETE, "saved.delete", T2);
 // Captured with a due date and a completion (fixtures/reminders-web, later-web).
 method!(SAVED_UPDATE, "saved.update", T2);
+
+// The Activity feed, seen in the 2026-12-15 capture (docs/providers/slack/web-client/activity.md).
+method!(ACTIVITY_FEED, "activity.feed", T2);
+method!(ACTIVITY_MARK_READ, "activity.markRead", T2);

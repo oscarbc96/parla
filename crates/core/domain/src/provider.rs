@@ -8,6 +8,7 @@ use settings::{ProviderId, WorkspaceKey};
 use url::Url;
 
 use crate::accounts::AccountInfo;
+use crate::activity::ActivityItem;
 use crate::call_surface::{CallMedia, CallMediaAnswer, CallSurface, NativeCallJoin, RelayCallJoin};
 use crate::canvas::Canvas;
 use crate::caps::Capabilities;
@@ -460,6 +461,17 @@ pub trait ChatProvider: Send + Sync + 'static {
         unsupported()
     }
     fn set_saved(&self, _id: &MessageId, _saved: bool) -> BoxFuture<'_, Result<(), ProviderError>> {
+        unsupported()
+    }
+    /// The activity feed, newest first (`Capabilities::activity`).
+    fn activity(
+        &self,
+        _cursor: Option<Arc<str>>,
+    ) -> BoxFuture<'_, Result<Page<ActivityItem>, ProviderError>> {
+        unsupported()
+    }
+    /// Mark that one feed item read in the provider (`Capabilities::activity`).
+    fn mark_activity_read(&self, _item: &ActivityItem) -> BoxFuture<'_, Result<(), ProviderError>> {
         unsupported()
     }
     fn thread_inbox(

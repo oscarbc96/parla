@@ -3,6 +3,7 @@
 //! Nothing provider-specific may appear here (see the boundary tests).
 
 mod accounts;
+mod activity;
 mod aggregate;
 mod call_keys;
 mod call_surface;
@@ -66,6 +67,7 @@ mod when_parse;
 mod window;
 
 pub use accounts::{AccountInfo, OrgInfo};
+pub use activity::{ACTIVITY_KEEP, ActivityItem, ActivityKind};
 pub use aggregate::{
     AggregateRow, AggregateScheduled, WorkspaceRef, all_mentions, all_scheduled, all_unreads,
     unread_previews,
