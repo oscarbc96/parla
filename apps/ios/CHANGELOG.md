@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.0.20](https://github.com/oscarbc96/parla/compare/ios-v0.0.19...ios-v0.0.20) (2026-12-15)
+
+
+### Features
+
+* **ios:** remove a member from a channel ([#662](https://github.com/oscarbc96/parla/issues/662)) ([9bb084b](https://github.com/oscarbc96/parla/commit/9bb084b29d4a8efaf5ad7ac42efe88d786203c41))
+
 ## [0.0.19](https://github.com/oscarbc96/parla/compare/ios-v0.0.18...ios-v0.0.19) (2026-12-15)
 
 
