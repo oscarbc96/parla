@@ -88,7 +88,11 @@ fn once(on_end: OnEnd) -> impl Fn(CheckEnd) + Send + Sync + Clone {
 
 impl DeviceCheck for SystemChecks {
     fn has_camera(&self) -> bool {
-        cfg!(any(target_os = "macos", target_os = "linux"))
+        cfg!(any(
+            target_os = "macos",
+            target_os = "windows",
+            target_os = "linux"
+        ))
     }
 
     fn cameras(&self) -> Vec<String> {

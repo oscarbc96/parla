@@ -266,9 +266,9 @@ impl NativeHandle for NativeCall {
         )) && NativeCall::video(self)
     }
     fn camera(&self) -> bool {
-        // Linux and Windows have no camera capture yet; add the platform
-        // here when its camera source lands.
-        cfg!(target_os = "macos") && NativeCall::video(self)
+        // Linux has no camera capture yet; add the platform here when its
+        // camera source lands.
+        cfg!(any(target_os = "macos", target_os = "windows")) && NativeCall::video(self)
     }
     fn system_share_dialog(&self) -> bool {
         calls::video::capture::system_picker()
@@ -325,11 +325,11 @@ fn screen_input(choice: ShareChoice) -> Option<calls::video::VideoInput> {
 }
 
 /// What a camera or screen share sends: the chosen camera (the system
-/// default for `None`, macOS only), or the main display (Parla's own windows
+/// default for `None`, macOS and Windows), or the main display (Parla's own windows
 /// left out) or what the system's share dialog gives.
 fn video_input(kind: VideoKind, camera: Option<String>) -> Option<calls::video::VideoInput> {
     match kind {
-        VideoKind::Camera if cfg!(target_os = "macos") => {
+        VideoKind::Camera if cfg!(any(target_os = "macos", target_os = "windows")) => {
             Some(calls::video::VideoInput::camera(camera))
         }
         VideoKind::Camera => None,
