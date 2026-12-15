@@ -939,6 +939,10 @@ impl Stage {
                     if call_chat {
                         bar.set_chat(Some(true), cx);
                     }
+                    if let Some(g) = &s.gestures {
+                        bar.set_gestures(Some(g.hand_up), cx);
+                        bar.set_reactions_open(g.react_open, cx);
+                    }
                 }
                 bar
             })
@@ -946,7 +950,7 @@ impl Stage {
         let call_title = s.call.as_ref().map(|m| m.title.clone());
         let video = s.video.clone().map(|mut m| {
             m.fill = call_window;
-            StageVideo::new(m, cx)
+            StageVideo::new(m, s.gestures.as_ref(), cx)
         });
         let live_call = (!s.live_calls.is_empty() || s.start_live_call).then(|| {
             let ss = session.clone();
@@ -2222,7 +2226,11 @@ pub(crate) struct StageVideo {
 }
 
 impl StageVideo {
-    fn new(model: components::VideoStageModel, cx: &App) -> Self {
+    fn new(
+        model: components::VideoStageModel,
+        gestures: Option<&crate::scenario::GestureStage>,
+        cx: &App,
+    ) -> Self {
         let mut images = std::collections::HashMap::new();
         let tiles = model.cameras.iter().chain(model.screen.iter());
         for (i, t) in tiles.enumerate() {
@@ -2243,10 +2251,20 @@ impl StageVideo {
                 images.insert(t.id.clone(), img);
             }
         }
-        Self {
-            content: model.content(cx),
-            images,
+        let mut content = model.content(cx);
+        if let Some(g) = gestures {
+            content.set_gestures(
+                |id| g.hands.contains(&id),
+                |id| {
+                    g.reactions
+                        .iter()
+                        .find(|(t, _)| *t == id)
+                        .map(|(_, c)| gpui::SharedString::from(*c))
+                },
+                cx,
+            );
         }
+        Self { content, images }
     }
 
     fn render(&self, window: &Window, cx: &App) -> gpui::AnyElement {

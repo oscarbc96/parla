@@ -11,6 +11,12 @@
 //! around it. The queue therefore holds at most one update per kind plus the
 //! one-shots, which come from the call's life cycle and the person's own
 //! actions; sending never blocks and never fails.
+//!
+//! Gestures are the exception to "one-shots are never dropped", because other
+//! people drive them: a hand replaces the queued hand of the same attendee
+//! (the latest state wins), at most [`MAX_QUEUED_HANDS`] hands wait (the
+//! oldest goes first) and at most [`MAX_QUEUED_REACTIONS`] reactions wait (the
+//! oldest goes first), so a flood cannot grow the queue.
 
 use super::call::CallEvent;
 use crate::frames::{LocalVideoState, VideoKind};
@@ -20,6 +26,11 @@ use std::collections::VecDeque;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::task::{Context, Poll, Waker};
+
+/// Hand events waiting at most; the oldest is dropped past it.
+pub const MAX_QUEUED_HANDS: usize = 64;
+/// Reaction events waiting at most; the oldest is dropped past it.
+pub const MAX_QUEUED_REACTIONS: usize = 16;
 
 /// Creates a connected sender and receiver.
 pub fn channel() -> (EventSender, CallEvents) {
@@ -66,6 +77,8 @@ fn slot(event: &CallEvent) -> Option<(Slot, bool)> {
         | CallEvent::CaptureDenied
         | CallEvent::Failed { .. }
         | CallEvent::Dropped { .. }
+        | CallEvent::Hand { .. }
+        | CallEvent::Reaction { .. }
         | CallEvent::Left => None,
     }
 }
@@ -84,6 +97,17 @@ fn lock(inner: &Mutex<Inner>) -> MutexGuard<'_, Inner> {
 /// Sends [`CallEvent`]s; the stream ends once every sender is dropped.
 pub struct EventSender(Arc<Mutex<Inner>>);
 
+/// Makes room for one more event of a kind: drops the oldest queued one of it
+/// while `max` or more are queued.
+fn trim(queue: &mut VecDeque<CallEvent>, max: usize, of_kind: impl Fn(&CallEvent) -> bool) {
+    while queue.iter().filter(|q| of_kind(q)).count() >= max {
+        match queue.iter().position(&of_kind) {
+            Some(i) => queue.remove(i),
+            None => return,
+        };
+    }
+}
+
 impl EventSender {
     /// Queues `event`, or replaces the queued update of the same kind. A
     /// receiver that is gone discards it.
@@ -92,6 +116,34 @@ impl EventSender {
             let mut inner = lock(&self.0);
             if !inner.receiver {
                 return;
+            }
+            match &event {
+                CallEvent::Hand { attendee_id, .. } => {
+                    let same = inner.queue.iter_mut().find(
+                        |q| matches!(q, CallEvent::Hand { attendee_id: a, .. } if a == attendee_id),
+                    );
+                    match same {
+                        Some(queued) => *queued = event,
+                        None => {
+                            trim(&mut inner.queue, MAX_QUEUED_HANDS, |q| {
+                                matches!(q, CallEvent::Hand { .. })
+                            });
+                            inner.queue.push_back(event);
+                        }
+                    }
+                    let waker = inner.waker.take();
+                    drop(inner);
+                    if let Some(waker) = waker {
+                        waker.wake();
+                    }
+                    return;
+                }
+                CallEvent::Reaction { .. } => {
+                    trim(&mut inner.queue, MAX_QUEUED_REACTIONS, |q| {
+                        matches!(q, CallEvent::Reaction { .. })
+                    });
+                }
+                _ => {}
             }
             let queued = match slot(&event) {
                 Some((kind, true)) => inner

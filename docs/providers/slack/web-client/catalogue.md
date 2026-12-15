@@ -32,6 +32,7 @@ against the maintainer's own web client. Page format: see [README](README.md).
 | Huddle join | rooms.join | http | no | `api/tests/fixtures/huddles/rooms-join-native.json` (synthetic; the real response carries media join credentials) | 2026-11-13 | 2026-11-21 |
 | Huddle start | rooms.join (`_x_reason=calls-api/joinRoom`) | http | no | `api/tests/fixtures/huddles/rooms-join-start.json` (synthetic; the real response carries media join credentials) | 2026-12-11 | 2026-12-11 |
 | Huddle media | Chime SDK signalling websocket (`signal.<region>.m.chime.aws/control/<meeting>`, `SdkSignalFrame`) | ws | no (joins the call) | none (credentials and SDP; shapes in huddles.md "Media") | 2026-11-21 | 2026-11-21 |
+| Huddle hand and reactions | Chime data messages on the signalling websocket (`SdkDataMessageFrame`, topics `awareness-sync-channel` and `data-channel`) | ws | no (joins the call) | none (signalling frames carry join credentials; shapes in huddles.md "Raise hand and reactions") | 2026-12-15 | 2026-12-15 |
 | Huddle info | huddles.get, huddles.history, screenhero.rooms.info | http | yes | `crates/providers/slack/api/tests/fixtures/spike/<method>.json` | 2026-11-13 | 2026-11-13 |
 | Huddle active | huddles/list, huddles/info (edge API) | http | yes | `crates/providers/slack/api/tests/fixtures/huddles-active/0205-post.json`, `0002-post.json` | 2026-11-18 | 2026-11-18 |
 | Huddle ended | ended_huddle_update (plus sh_room_* with has_ended) | ws | yes | `crates/providers/slack/realtime/tests/fixtures/huddles-live/ws-<n>-<type>.json` | 2026-11-18 | 2026-11-18 |

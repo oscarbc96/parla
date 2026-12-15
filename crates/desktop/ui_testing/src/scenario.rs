@@ -372,6 +372,19 @@ pub struct ShareStage {
     pub region: bool,
 }
 
+/// Raised hands and reactions in the call window (PAR-092).
+#[derive(Clone, Default)]
+pub struct GestureStage {
+    /// This person's hand is up (the Raise hand control shows pressed).
+    pub hand_up: bool,
+    /// Tile ids with a hand up.
+    pub hands: Vec<&'static str>,
+    /// Tile id and reaction shortcode.
+    pub reactions: Vec<(&'static str, &'static str)>,
+    /// The React popover is open.
+    pub react_open: bool,
+}
+
 pub struct Scenario {
     pub name: &'static str,
     pub provider: Arc<FakeProvider>,
@@ -468,6 +481,9 @@ pub struct Scenario {
     pub video: Option<components::VideoStageModel>,
     /// Screen sharing over the call window (with `call_window`).
     pub share: Option<ShareStage>,
+    /// Raised hands and reactions in the call window (the call has gestures:
+    /// Raise hand and React are in the control row).
+    pub gestures: Option<GestureStage>,
     /// The region selection overlay with this rect selected, or none yet
     /// (with `StageOptions::region_overlay`; the stage is `REGION_STAGE`
     /// points).
@@ -672,6 +688,7 @@ fn scenario(name: &'static str, provider: FakeProvider) -> Scenario {
         call: None,
         video: None,
         share: None,
+        gestures: None,
         region: None,
         start_live_call: false,
         offline: false,
@@ -1415,6 +1432,21 @@ fn call_window_live_call() -> Scenario {
         me: false,
         icon: None,
         rail: None,
+    });
+    s
+}
+
+/// The call window of a call with raised hands and reactions (PAR-092): Cleo
+/// and this user have a hand up, Bob's tada is on his tile and the React
+/// popover is open over the control row.
+fn call_window_gestures() -> Scenario {
+    let mut s = call_window_live_call();
+    s.name = "call_window_gestures";
+    s.gestures = Some(GestureStage {
+        hand_up: true,
+        hands: vec!["pending:u3", "own"],
+        reactions: vec![("pending:u2", "tada")],
+        react_open: true,
     });
     s
 }
@@ -6639,6 +6671,7 @@ pub fn all() -> Vec<Scenario> {
         call_video_live(),
         call_window_screen(),
         call_window_live_call(),
+        call_window_gestures(),
         call_window_avatars(),
         call_window_speaker(),
         call_window_on_top(),

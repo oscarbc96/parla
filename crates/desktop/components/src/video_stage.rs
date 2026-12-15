@@ -109,6 +109,12 @@ pub struct VideoTileContent {
     pub speaking: bool,
     pub own: bool,
     pub muted: bool,
+    /// The person's hand is up (a badge on the tile; set by
+    /// [`VideoStageContent::set_gestures`]).
+    pub hand: bool,
+    /// A reaction on the tile, as the glyph to draw (set by
+    /// [`VideoStageContent::set_gestures`]).
+    pub reaction: Option<SharedString>,
     pub camera: bool,
     pub avatar: Option<domain::ImageRef>,
     /// The name's initials, for the avatar's fallback face.
@@ -316,6 +322,8 @@ impl VideoStageModel {
             speaking: t.speaking,
             own: t.own,
             muted: t.muted,
+            hand: false,
+            reaction: None,
             camera: t.camera,
             avatar: t.avatar.clone(),
             initials: initials_shared(t.face_name.as_ref().unwrap_or(&t.name)),
@@ -338,6 +346,8 @@ impl VideoStageModel {
                 speaking: false,
                 own: false,
                 muted: false,
+                hand: false,
+                reaction: None,
                 camera: true,
                 avatar: None,
                 initials: SharedString::default(),
@@ -358,6 +368,42 @@ impl VideoStageModel {
             .into_owned()
             .into(),
             fill: self.fill,
+        }
+    }
+}
+
+impl VideoStageContent {
+    /// Marks the camera tiles whose person has a hand up (`hand`, by tile id)
+    /// and shows the reaction they sent (`reaction`, by tile id: a
+    /// shortcode), and adds both to the tile's accessible label. The host
+    /// calls it after [`VideoStageModel::content`], so the model stays free
+    /// of what is on screen for a few seconds.
+    pub fn set_gestures(
+        &mut self,
+        hand: impl Fn(&str) -> bool,
+        reaction: impl Fn(&str) -> Option<SharedString>,
+        cx: &App,
+    ) {
+        let l = i18n::Translate::localizer(cx);
+        for t in self.focus.iter_mut().chain(self.tiles.iter_mut()) {
+            let mut label = t.label.to_string();
+            if hand(&t.id) {
+                t.hand = true;
+                label = format!("{label}, {}", t!(l, "call-video-hand-raised").into_owned());
+            }
+            if let Some(code) = reaction(&t.id) {
+                let glyph = crate::call_reaction_glyph(&code)
+                    .map(SharedString::from)
+                    .unwrap_or_else(|| format!(":{code}:").into());
+                label = format!(
+                    "{label}, {}",
+                    t!(l, "call-video-reacted", reaction = glyph.to_string()).into_owned()
+                );
+                t.reaction = Some(glyph);
+            }
+            if t.hand || t.reaction.is_some() {
+                t.label = label.into();
+            }
         }
     }
 }
@@ -441,6 +487,7 @@ pub fn video_stage_full(
     let tokens = parla_tokens(theme);
     let colors = *theme.colors();
     let danger = theme.status().error;
+    let warning = theme.status().warning;
     let name_tag = |text: SharedString, speaking: bool, selector: Option<String>| {
         div()
             .absolute()
@@ -547,6 +594,46 @@ pub fn video_stage_full(
                         .color(tokens.danger_text),
                 )
         });
+        // A raised hand (top left, opposite the mute badge): a hand icon in
+        // the warning colour on the raised ground; the tile's label says it
+        // in words.
+        let hand = t.hand.then(|| {
+            div()
+                .debug_selector(move || format!("video-tile-{i}-hand"))
+                .absolute()
+                .top(metrics::SPACE_4)
+                .left(metrics::SPACE_4)
+                .size(metrics::SPACE_8)
+                .rounded_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(colors.elevated_surface_background)
+                .border_1()
+                .border_color(tokens.border_subtle)
+                .child(
+                    Icon::new(IconName::Hand)
+                        .size(metrics::ICON_SIZE_SM)
+                        .color(warning),
+                )
+        });
+        // A reaction someone just sent: its emoji on a round raised ground at
+        // the tile's bottom right, for a few seconds (the host removes it).
+        let reaction = t.reaction.clone().map(|glyph| {
+            div()
+                .debug_selector(move || format!("video-tile-{i}-reaction"))
+                .absolute()
+                .right(metrics::SPACE_4)
+                .bottom(metrics::SPACE_4)
+                .px(metrics::SPACE_3)
+                .py(metrics::SPACE_1)
+                .rounded_full()
+                .bg(colors.elevated_surface_background)
+                .border_1()
+                .border_color(tokens.border_subtle)
+                .text_size(metrics::FONT_SIZE_3XL)
+                .child(glyph)
+        });
         div()
             .id(("video-tile", i))
             .debug_selector(move || format!("video-tile-{i}"))
@@ -567,6 +654,8 @@ pub fn video_stage_full(
             .child(face)
             .child(name_tag(t.name.clone(), t.speaking, selector))
             .children(muted)
+            .children(hand)
+            .children(reaction)
             .children(ring)
     };
     let mut stage = div()

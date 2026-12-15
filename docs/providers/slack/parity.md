@@ -202,7 +202,7 @@ means `crates/core/domain/src`. Tickets live in the owner's local tracker
 | Invite someone into a huddle | missing: the invite endpoint is not captured | `web-client/huddles.md` | PAR-091 |
 | Ring a DM peer, decline a ring | partial: incoming rings work; outgoing ring not documented; `huddles.decline` is guessed | `web-client/huddles.md` | PAR-091 |
 | Knock to join | missing (`knocks` field seen in `huddles/list`) | `web-client/huddles.md` | |
-| Raise hand, reactions in a call | missing for Slack (built for the native provider only) | `domain/provider.rs` | PAR-092 |
+| Raise hand, reactions in a call | supported in the native huddle client: Chime data messages (`provider/call_gestures.rs`, `web-client/huddles.md`) | `provider/call_gestures.rs` | PAR-092 |
 | Captions, recording, AI notes | won't do for now: no documented endpoint, paid-plan features | | |
 | Third-party call cards | supported (card with a join link; field names unverified) | `markup/calls.rs` | |
 

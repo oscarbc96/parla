@@ -2811,7 +2811,7 @@ impl ChatProvider for SlackProvider {
             slack_auth::webview::huddle_url(&self.ws.id.0, &c.0)
                 .ok_or_else(|| ProviderError::Other("malformed conversation id".into()))?;
             let j = self.sh.client.rooms_join(&c.0).await.or_fail(&self.sh)?;
-            Ok(native_join(j))
+            Ok(native_join(j, &self.sh.self_user))
         })
     }
 
@@ -2826,7 +2826,7 @@ impl ChatProvider for SlackProvider {
             slack_auth::webview::huddle_url(&self.ws.id.0, &c.0)
                 .ok_or_else(|| ProviderError::Other("malformed conversation id".into()))?;
             let j = self.sh.client.rooms_start(&c.0).await.or_fail(&self.sh)?;
-            Ok(native_join(j))
+            Ok(native_join(j, &self.sh.self_user))
         })
     }
 
@@ -2910,7 +2910,14 @@ fn event_stream(rx: broadcast::Receiver<ProviderEvent>) -> BoxStream<'static, Pr
 }
 
 /// The neutral native join from a `rooms.join` answer (join or start).
-fn native_join(j: slack_api::RoomsJoin) -> NativeCallJoin {
+fn native_join(j: slack_api::RoomsJoin, me: &str) -> NativeCallJoin {
+    let gestures = j.room_id.as_deref().map(|room| {
+        Arc::new(crate::call_gestures::SlackGestureCodec::new(
+            room,
+            me,
+            &j.attendee_id,
+        )) as Arc<dyn domain::CallGestureCodec>
+    });
     NativeCallJoin {
         meeting_id: Arc::from(j.meeting_id),
         attendee_id: Arc::from(j.attendee_id),
@@ -2921,6 +2928,7 @@ fn native_join(j: slack_api::RoomsJoin) -> NativeCallJoin {
         video: media_capability(j.video),
         content: media_capability(j.content),
         turn_control_url: j.turn_control_url.map(Arc::from),
+        gestures,
     }
 }
 

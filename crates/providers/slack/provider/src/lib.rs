@@ -5,6 +5,7 @@
 
 i18n::namespace!("slack");
 
+mod call_gestures;
 mod channel_admin;
 mod drafts;
 mod ext;
@@ -22,6 +23,7 @@ mod search;
 mod sections;
 pub mod sign_in;
 
+pub use call_gestures::SlackGestureCodec;
 pub use ext::{SlackCodec, SlackConversationExt, SlackMessageExt, SlackParser};
 pub use factory::{CredentialBackend, CredentialSource, SlackFactory, factory, refresh_account};
 pub use files::map_file;
