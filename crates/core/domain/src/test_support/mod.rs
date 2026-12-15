@@ -347,6 +347,10 @@ pub enum Op {
     OpenGroup,
     CloseConversation,
     SendMe,
+    PressControl,
+    SubmitForm,
+    AppShortcuts,
+    RunShortcut,
     DeleteFile,
     Forward,
     Dnd,
@@ -499,6 +503,23 @@ pub enum Call {
     },
     OpenGroup(Vec<UserId>),
     CloseConversation(ConversationId),
+    /// A control pressed or changed (`press_control`).
+    PressControl {
+        message: MessageId,
+        control: crate::ControlRef,
+        input: crate::ControlInput,
+    },
+    /// A form submitted (`submit_form`).
+    SubmitForm {
+        form: crate::FormId,
+        values: Vec<crate::FormValue>,
+    },
+    /// A shortcut run (`run_shortcut`).
+    RunShortcut {
+        shortcut: crate::AppShortcut,
+        conversation: ConversationId,
+        message: Option<MessageId>,
+    },
     /// A me-message (`send_me`).
     SendMe {
         conversation: ConversationId,
@@ -701,6 +722,10 @@ type SurfaceFactory = Arc<dyn Fn() -> Result<CallSurface, ProviderError> + Send 
 struct Inner {
     /// The provider's drafts (`drafts`).
     remote_drafts: Vec<crate::RemoteDraft>,
+    /// What `app_shortcuts` answers.
+    app_shortcuts: Vec<crate::AppShortcut>,
+    /// What `submit_form` answers (`Closed` when unset).
+    form_outcome: Option<crate::FormOutcome>,
     /// The user's own sections (`sidebar_sections`), in order.
     sections: Vec<crate::RemoteSection>,
     /// How many section calls were attempted, with or without the capability.
@@ -941,6 +966,21 @@ impl FakeProvider {
         let slot = g.messages.0.entry(c.clone()).or_default();
         debug_assert!(slot.items.get().is_none(), "history already forced");
         *slot.generate.borrow_mut() = Some(Box::new(generate));
+    }
+
+    /// Set what `app_shortcuts` answers.
+    pub fn set_app_shortcuts(&self, list: Vec<crate::AppShortcut>) {
+        self.lock().app_shortcuts = list;
+    }
+
+    /// Set what `submit_form` answers next and after (default `Closed`).
+    pub fn set_form_outcome(&self, outcome: crate::FormOutcome) {
+        self.lock().form_outcome = Some(outcome);
+    }
+
+    /// Open `form` as if an app had (a `FormOpened` event).
+    pub fn open_form(&self, form: crate::Form) {
+        self.push_event(ProviderEvent::FormOpened(form));
     }
 
     /// Outgoing calls so far, in order.
@@ -2416,6 +2456,57 @@ impl ChatProvider for FakeProvider {
         let (conversation, text) = (c.clone(), Arc::<str>::from(text));
         self.m3(self.caps.me_messages, Op::SendMe, move |g| {
             g.calls.push(Call::SendMe { conversation, text });
+        })
+    }
+
+    fn press_control(
+        &self,
+        msg: &MessageId,
+        control: &crate::ControlRef,
+        input: &crate::ControlInput,
+    ) -> BoxFuture<'_, Result<(), ProviderError>> {
+        let (message, control, input) = (msg.clone(), control.clone(), input.clone());
+        self.m3(self.caps.interactive_controls, Op::PressControl, move |g| {
+            g.calls.push(Call::PressControl {
+                message,
+                control,
+                input,
+            });
+        })
+    }
+
+    fn submit_form(
+        &self,
+        form: &crate::FormId,
+        values: &[crate::FormValue],
+    ) -> BoxFuture<'_, Result<crate::FormOutcome, ProviderError>> {
+        let (form, values) = (form.clone(), values.to_vec());
+        self.m3(self.caps.interactive_controls, Op::SubmitForm, move |g| {
+            g.calls.push(Call::SubmitForm { form, values });
+            g.form_outcome.clone().unwrap_or(crate::FormOutcome::Closed)
+        })
+    }
+
+    fn app_shortcuts(&self) -> BoxFuture<'_, Result<Vec<crate::AppShortcut>, ProviderError>> {
+        self.m3(self.caps.app_shortcuts, Op::AppShortcuts, |g| {
+            g.app_shortcuts.clone()
+        })
+    }
+
+    fn run_shortcut(
+        &self,
+        shortcut: &crate::AppShortcut,
+        conversation: &ConversationId,
+        message: Option<&MessageId>,
+    ) -> BoxFuture<'_, Result<(), ProviderError>> {
+        let (shortcut, conversation, message) =
+            (shortcut.clone(), conversation.clone(), message.cloned());
+        self.m3(self.caps.app_shortcuts, Op::RunShortcut, move |g| {
+            g.calls.push(Call::RunShortcut {
+                shortcut,
+                conversation,
+                message,
+            });
         })
     }
 

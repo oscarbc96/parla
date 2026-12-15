@@ -15,6 +15,8 @@ pub struct Edited {
 #[serde(default)]
 pub struct BotProfile {
     pub id: Option<String>,
+    /// The workspace the app is installed in (`service_team_id` of a press).
+    pub team_id: Option<String>,
     pub name: Option<String>,
     /// The bot's icons (`image_48`, `image_72`), when the message carries them.
     #[serde(deserialize_with = "crate::people::null_default")]

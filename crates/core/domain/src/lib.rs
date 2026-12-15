@@ -21,6 +21,7 @@ mod ext;
 mod files;
 mod flight;
 mod ids;
+mod interact;
 mod jump;
 mod lean;
 mod list_doc;
@@ -103,6 +104,10 @@ pub use files::{
     tombstone as tombstone_file,
 };
 pub use ids::{ClientMsgId, ConversationId, FileId, MessageId, MessageTs, RemoteUrl, UserId};
+pub use interact::{
+    AppShortcut, ControlInput, Form, FormField, FormFieldKind, FormFieldValue, FormId, FormOutcome,
+    FormValue, InteractBook, InteractFailure, ShortcutScope,
+};
 pub use list_doc::{ColumnKind, ListCell, ListColumn, ListDoc, ListRow, MAX_LIST_ROWS, SortDir};
 pub use live_call::{LiveCall, LiveCallId, LiveCallWebinar};
 pub use live_calls_logic::{RING_TIMEOUT, Ring, RingEnd};
@@ -132,8 +137,8 @@ pub use reminder::{
 };
 pub use reminders_logic::next_reminder_due;
 pub use rich::{
-    Block, Broadcast, CallCard, CallKind, Card, ContextItem, Control, ControlKind, EmojiRef,
-    ImageRef, Inline, ListStyle, Mention, RichText, Style,
+    Block, Broadcast, CallCard, CallKind, Card, ContextItem, Control, ControlKind, ControlOption,
+    ControlRef, ControlStyle, EmojiRef, ImageRef, Inline, ListStyle, Mention, RichText, Style,
 };
 pub use saved::{Bookmark, BookmarkId, InboxThread, Pin, SavedChange, SavedFilter, SavedItem};
 pub use schedule::{LocalSchedule, LocalScheduleState, ScheduleId, ScheduledMessage};

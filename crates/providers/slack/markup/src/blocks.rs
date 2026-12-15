@@ -2,7 +2,10 @@
 
 use std::sync::Arc;
 
-use domain::{Block, ContextItem, Control, ControlKind, ImageRef, Inline, RemoteUrl, Style};
+use domain::{
+    Block, ContextItem, Control, ControlKind, ControlOption, ControlRef, ControlStyle, ImageRef,
+    Inline, RemoteUrl, RichText, Style,
+};
 use serde_json::Value;
 use serde_json::value::RawValue;
 
@@ -10,18 +13,61 @@ use crate::{mrkdwn, rich_text};
 
 pub fn parse_blocks(json: &RawValue) -> Vec<Block> {
     match serde_json::from_str::<Value>(json.get()) {
-        Ok(v) => crate::tidy::blocks(blocks_from_value(&v)),
+        Ok(v) => crate::tidy::blocks(blocks_from_value(&v, &Ctx::message(None, None))),
         Err(_) => Vec::new(),
     }
 }
 
-pub(crate) fn blocks_from_value(v: &Value) -> Vec<Block> {
+/// Where the blocks being parsed sit: what a pressed control sends back.
+pub(crate) struct Ctx {
+    /// JSON of the container; `None`: controls here are shown disabled.
+    container: Option<String>,
+}
+
+impl Ctx {
+    /// Top-level blocks of a message; `bot_id` is the app that sent it.
+    pub(crate) fn message(bot_id: Option<&str>, bot_team_id: Option<&str>) -> Self {
+        let mut c = serde_json::json!({ "type": "message" });
+        if let Some(b) = bot_id {
+            c["bot_id"] = b.into();
+        }
+        if let Some(t) = bot_team_id {
+            c["bot_team_id"] = t.into();
+        }
+        Ctx {
+            container: Some(c.to_string()),
+        }
+    }
+
+    /// Blocks of the legacy attachment `id`; without the app that owns it
+    /// (`bot_id`) a press has nobody to go to, so they are shown disabled.
+    pub(crate) fn attachment(
+        id: Option<u64>,
+        bot_id: Option<&str>,
+        bot_team_id: Option<&str>,
+    ) -> Self {
+        let container = id.zip(bot_id).map(|(id, b)| {
+            let mut c = serde_json::json!({
+                "type": "message_attachment",
+                "attachment_id": id,
+                "bot_id": b,
+            });
+            if let Some(t) = bot_team_id {
+                c["bot_team_id"] = t.into();
+            }
+            c.to_string()
+        });
+        Ctx { container }
+    }
+}
+
+pub(crate) fn blocks_from_value(v: &Value, ctx: &Ctx) -> Vec<Block> {
     let Some(arr) = v.as_array() else {
         return Vec::new();
     };
     let mut out = Vec::new();
     for b in arr {
-        block(b, &mut out);
+        block(b, &mut out, ctx);
     }
     out
 }
@@ -104,25 +150,89 @@ fn fallback_text(v: &Value) -> Arc<str> {
 fn control_kind(ty: &str) -> ControlKind {
     match ty {
         "button" => ControlKind::Button,
+        "datepicker" => ControlKind::DatePicker,
+        "overflow" => ControlKind::Overflow,
         t if t.ends_with("_select") => ControlKind::Select,
         t if t.contains("_select_") => ControlKind::Select,
         _ => ControlKind::Other,
     }
 }
 
-fn control(v: &Value, label_fallback: Option<&str>) -> Control {
+/// Text of an option label: plain text, or the flattened text of a rich_text block.
+fn option_label(t: Option<&Value>) -> String {
+    match t {
+        Some(o) if str_of(o, "type") == Some("rich_text") => RichText {
+            blocks: rich_text::parse(o).into(),
+        }
+        .plain_text(),
+        t => text_of(t).unwrap_or("").to_string(),
+    }
+}
+
+/// The `options` of a select or overflow element (rich_text labels flattened).
+pub fn element_options(v: &Value) -> Vec<ControlOption> {
+    v.get("options")
+        .and_then(Value::as_array)
+        .map(|os| {
+            os.iter()
+                .filter_map(|o| {
+                    Some(ControlOption {
+                        label: option_label(o.get("text")).into(),
+                        value: str_of(o, "value")?.into(),
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// `block` is the id of the block the element sits in; `None` shows it disabled.
+fn control(v: &Value, label_fallback: Option<&str>, ctx: &Ctx, block: Option<&str>) -> Control {
     let ty = str_of(v, "type").unwrap_or("");
     let label = text_of(v.get("text"))
         .or_else(|| text_of(v.get("placeholder")))
         .or(label_fallback)
         .unwrap_or("");
-    Control {
-        label: label.into(),
-        kind: control_kind(ty),
+    let kind = control_kind(ty);
+    let mut c = Control::inert(label, kind);
+    c.style = match str_of(v, "style") {
+        Some("primary") => ControlStyle::Primary,
+        Some("danger") => ControlStyle::Danger,
+        _ => ControlStyle::Default,
+    };
+    if matches!(kind, ControlKind::Select | ControlKind::Overflow) {
+        c.options = element_options(v);
     }
+    c.initial = v
+        .pointer("/initial_option/value")
+        .and_then(Value::as_str)
+        .or_else(|| str_of(v, "initial_date"))
+        .map(Into::into);
+    // Selects whose choices are not in the message (users, channels, external)
+    // and multi-selects stay disabled.
+    let actionable = match kind {
+        ControlKind::Button | ControlKind::DatePicker => true,
+        ControlKind::Overflow => !c.options.is_empty(),
+        ControlKind::Select => !ty.starts_with("multi_") && !c.options.is_empty(),
+        ControlKind::Other => false,
+    };
+    if let (true, Some(container), Some(block), Some(action)) = (
+        actionable,
+        ctx.container.as_deref(),
+        block.filter(|b| !b.is_empty()),
+        str_of(v, "action_id").filter(|a| !a.is_empty()),
+    ) {
+        c.action = Some(Arc::new(ControlRef {
+            action_id: action.into(),
+            block_id: block.into(),
+            payload: v.to_string().into(),
+            container: container.into(),
+        }));
+    }
+    c
 }
 
-fn block(b: &Value, out: &mut Vec<Block>) {
+fn block(b: &Value, out: &mut Vec<Block>, ctx: &Ctx) {
     let Some(ty) = str_of(b, "type") else {
         out.push(Block::Unsupported {
             fallback: fallback_text(b),
@@ -130,7 +240,7 @@ fn block(b: &Value, out: &mut Vec<Block>) {
         return;
     };
     match ty {
-        "section" => out.push(section(b)),
+        "section" => out.push(section(b, ctx)),
         "header" => out.push(Block::Heading(text_object_inlines(b.get("text")))),
         "divider" => out.push(Block::Divider),
         "call" => out.push(Block::Call(crate::calls::call_block_card(b))),
@@ -144,17 +254,17 @@ fn block(b: &Value, out: &mut Vec<Block>) {
         "actions" => out.push(Block::Actions(
             b.get("elements")
                 .and_then(Value::as_array)
-                .map(|els| els.iter().map(|e| control(e, None)).collect())
+                .map(|els| {
+                    let id = str_of(b, "block_id");
+                    els.iter().map(|e| control(e, None, ctx, id)).collect()
+                })
                 .unwrap_or_default(),
         )),
         "input" => {
             let label = text_of(b.get("label"));
             let c = match b.get("element") {
-                Some(e) => control(e, label),
-                None => Control {
-                    label: label.unwrap_or("").into(),
-                    kind: ControlKind::Other,
-                },
+                Some(e) => control(e, label, ctx, None),
+                None => Control::inert(label.unwrap_or(""), ControlKind::Other),
             };
             let label = label
                 .map(Arc::<str>::from)
@@ -169,7 +279,7 @@ fn block(b: &Value, out: &mut Vec<Block>) {
     }
 }
 
-fn section(b: &Value) -> Block {
+fn section(b: &Value, ctx: &Ctx) -> Block {
     let text = match text_of(b.get("text")) {
         Some(_) => {
             let inl = text_object_inlines(b.get("text"));
@@ -193,7 +303,7 @@ fn section(b: &Value) -> Block {
     let accessory = b.get("accessory").map(|a| {
         Box::new(match str_of(a, "type") {
             Some("image") => image(a),
-            Some(_) => Block::Actions(vec![control(a, None)]),
+            Some(_) => Block::Actions(vec![control(a, None, ctx, str_of(b, "block_id"))]),
             None => Block::Unsupported {
                 fallback: fallback_text(a),
             },

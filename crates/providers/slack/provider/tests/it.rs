@@ -15,6 +15,7 @@ mod drafts;
 mod factory_m3;
 mod files;
 mod huddles;
+mod interactive;
 mod lists;
 mod members;
 mod native_call_join;

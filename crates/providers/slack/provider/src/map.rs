@@ -202,10 +202,12 @@ pub(crate) fn map_message_parsed(
     let thread_root = m.thread_ts.as_deref().filter(|t| *t != m.ts).map(ts_of);
     // The mentions come from the text even when the blocks replace it.
     let mentions: Arc<[_]> = text.mentions().into();
-    let rich = text.into_message(
+    let rich = text.into_message_from(
         m.blocks.as_deref(),
         m.attachments.as_deref(),
         m.room.as_deref(),
+        m.bot_id.as_deref(),
+        m.bot_profile.as_ref().and_then(|b| b.team_id.as_deref()),
     );
     let reactions = reactions(&m, me);
     // Only your own messages can be edited: rebuild their text from the blocks in the
@@ -250,6 +252,7 @@ pub(crate) fn map_message_parsed(
         ext: ProviderExt::new(SlackMessageExt {
             subtype: m.subtype,
             bot_id: m.bot_id,
+            bot_team_id: m.bot_profile.and_then(|b| b.team_id),
             blocks: m.blocks,
             files: m.files,
             attachments: m.attachments,
@@ -954,6 +957,14 @@ pub fn map_events_as(e: SlackEvent, me: Option<&str>) -> Vec<ProviderEvent> {
         }
         SlackEvent::MemberJoined { channel, user } => vec![member(&channel, &user, true)],
         SlackEvent::MemberLeft { channel, user } => vec![member(&channel, &user, false)],
+        SlackEvent::ViewOpened { view, .. } => crate::interact::map_view(view.get())
+            .map(ProviderEvent::FormOpened)
+            .into_iter()
+            .collect(),
+        SlackEvent::ViewUpdated { view } => crate::interact::map_view(view.get())
+            .map(ProviderEvent::FormUpdated)
+            .into_iter()
+            .collect(),
         SlackEvent::Hello
         // The notification prefs need `prefs_get`, which only the async provider can do.
         | SlackEvent::PrefChange { .. }
@@ -992,6 +1003,10 @@ pub(crate) fn map_error(e: &ApiError) -> ProviderError {
         ApiError::TooLarge { .. } => ProviderError::TooLarge,
         ApiError::ForeignHost => {
             ProviderError::Localized(i18n::LocalizedText::new("slack", "error-foreign-host"))
+        }
+        // The app did not take the press or the shortcut (not installed, down).
+        ApiError::Slack { error, .. } if error == "dispatch_failed" => {
+            ProviderError::Localized(i18n::LocalizedText::new("slack", "error-dispatch-failed"))
         }
         ApiError::Slack { error, .. } if is_not_allowed(error) => {
             ProviderError::NotAllowed(error.clone())

@@ -111,6 +111,13 @@ list-check-on = Marcado
 list-check-off = Sin marcar
 list-link-open = Abrir { $url }
 file-canvas = Canvas
+app-form-submit = Enviar
+app-form-cancel = Cancelar
+app-form-choose = Elegir
+app-form-required = Obligatorio
+app-date-previous-month = Mes anterior
+app-date-next-month = Mes siguiente
+app-control-more = Más acciones
 
 ## Files page
 sidebar-files = Archivos

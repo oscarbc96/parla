@@ -1,0 +1,117 @@
+{
+  "method": "POST",
+  "request": {
+    "body": {
+      "form": [
+        [
+          "token",
+          "REDACTED"
+        ],
+        [
+          "action_id",
+          "Aa0000001"
+        ],
+        [
+          "app_id",
+          "A0000004"
+        ],
+        [
+          "team_id",
+          "T0000001"
+        ],
+        [
+          "context",
+          "{\"channel_id\":\"C0000001\"}"
+        ],
+        [
+          "client_token",
+          "REDACTED"
+        ],
+        [
+          "_x_reason",
+          "command-autocomplete-menu"
+        ],
+        [
+          "_x_mode",
+          "online"
+        ],
+        [
+          "_x_app_name",
+          "client"
+        ],
+        [
+          "_x_sonic",
+          "true"
+        ]
+      ]
+    },
+    "headers": [],
+    "query": [
+      [
+        "_x_id",
+        "bbd6f21f-1797339658.654"
+      ],
+      [
+        "_x_gantry",
+        "true"
+      ],
+      [
+        "_x_desktop_ia",
+        "4"
+      ],
+      [
+        "_x_ia_version",
+        "ia4"
+      ],
+      [
+        "_x_csid",
+        "eE5Y9QAPTKU"
+      ],
+      [
+        "slack_route",
+        "T0000001"
+      ],
+      [
+        "_x_version_ts",
+        "1797336453"
+      ],
+      [
+        "_x_foreground",
+        "true"
+      ],
+      [
+        "_x_fg_v2",
+        "true"
+      ],
+      [
+        "_x_fg_src",
+        "focus_event"
+      ],
+      [
+        "_x_fg_chk",
+        "001101000"
+      ],
+      [
+        "_x_frontend_build_type",
+        "next-8e48c84f87f5"
+      ],
+      [
+        "fp",
+        "66"
+      ],
+      [
+        "_x_num_retries",
+        "0"
+      ]
+    ]
+  },
+  "response": {
+    "body": {
+      "text": ""
+    },
+    "headers": [],
+    "mime": "",
+    "status": 0
+  },
+  "url": "https://workspace.slack.com/api/apps.actions.v2.execute?_x_id=bbd6f21f-1797339658.654&_x_gantry=true&_x_desktop_ia=4&_x_ia_version=ia4&_x_csid=eE5Y9QAPTKU&slack_route=T0000001&_x_version_ts=1797336453&_x_foreground=true&_x_fg_v2=true&_x_fg_src=focus_event&_x_fg_chk=001101000&_x_frontend_build_type=next-8e48c84f87f5&fp=66&_x_num_retries=0"
+}

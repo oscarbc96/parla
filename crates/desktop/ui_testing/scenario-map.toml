@@ -56,7 +56,7 @@ scenarios = ["gif_picker_*"]
 
 [[map]]
 glob = "crates/desktop/components/src/{timeline,message_row,rich_text,reactions,message_actions}.rs"
-scenarios = ["timeline_*", "plugin_link_previews", "jira_preview_cards", "reactions", "message_actions_menu", "long_names", "unresolved_names", "thread_open", "thread_broadcast_channel", "dm_header", "dm_intro", "dm_group_intro", "people_directory*", "shared_channel"]
+scenarios = ["timeline_*", "plugin_link_previews", "jira_preview_cards", "reactions", "message_actions_menu", "long_names", "unresolved_names", "thread_open", "thread_broadcast_channel", "dm_header", "dm_intro", "dm_group_intro", "people_directory*", "shared_channel", "app_controls"]
 
 [[map]]
 glob = "crates/desktop/components/src/{plugin_view,plugin_panel}.rs"
@@ -141,6 +141,10 @@ scenarios = ["sign_in*", "workspace_picker"]
 [[map]]
 glob = "crates/desktop/components/src/onboarding.rs"
 scenarios = ["onboarding_welcome", "onboarding_provider", "onboarding_language_open", "onboarding_first_sync", "onboarding_transition"]
+
+[[map]]
+glob = "crates/desktop/components/src/{app_controls,app_form,month_picker,datetime_picker}.rs"
+scenarios = ["app_controls", "app_form"]
 
 [[map]]
 glob = "crates/desktop/components/src/nav_stack.rs"

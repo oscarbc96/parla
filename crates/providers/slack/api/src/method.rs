@@ -81,6 +81,18 @@ method!(
     "commands.list",
     T2
 );
+
+// Interactive blocks, dialogs and app shortcuts (2026-12-15 capture).
+method!(
+    /// A control pressed in a message.
+    BLOCKS_ACTIONS,
+    "blocks.actions",
+    T3
+);
+method!(VIEWS_SUBMIT, "views.submit", T3);
+method!(CLIENT_APP_COMMANDS, "client.appCommands", T3);
+method!(APPS_ACTIONS_EXECUTE, "apps.actions.v2.execute", T3);
+
 method!(CHAT_UPDATE, "chat.update", T3);
 method!(CHAT_DELETE, "chat.delete", T3);
 method!(CONVERSATIONS_MARK, "conversations.mark", T2);

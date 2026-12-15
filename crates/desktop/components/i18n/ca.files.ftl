@@ -111,6 +111,13 @@ list-check-on = Marcat
 list-check-off = Sense marcar
 list-link-open = Obre { $url }
 file-canvas = Canvas
+app-form-submit = Envia
+app-form-cancel = Cancel·la
+app-form-choose = Tria
+app-form-required = Obligatori
+app-date-previous-month = Mes anterior
+app-date-next-month = Mes següent
+app-control-more = Més accions
 
 ## Files page
 sidebar-files = Fitxers

@@ -399,21 +399,23 @@ fn handle_only_member_mention_shows_the_handle() {
 fn actions_render_disabled_with_open_link() {
     let s = src();
     let rt = RichText {
-        blocks: Arc::from(vec![Block::Actions(vec![Control {
-            label: "Approve".into(),
-            kind: ControlKind::Button,
-        }])]),
+        blocks: Arc::from(vec![Block::Actions(vec![Control::inert(
+            "Approve",
+            ControlKind::Button,
+        )])]),
     };
     let nodes = build_nodes(&rt, &rcx(&s));
     match &nodes[0] {
         Node::Actions {
-            labels,
-            kinds,
+            controls,
+            interactive,
             open_label,
             open_url,
         } => {
-            assert_eq!(labels, &["Approve".to_string()]);
-            assert_eq!(kinds, &[ControlKind::Button]);
+            assert_eq!(controls.len(), 1);
+            assert_eq!(controls[0].label, "Approve");
+            assert_eq!(controls[0].kind, ControlKind::Button);
+            assert!(!interactive);
             assert_eq!(open_label, "Open in Fake");
             assert_eq!(
                 open_url.as_deref(),

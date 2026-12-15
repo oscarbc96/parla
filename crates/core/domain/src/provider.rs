@@ -558,6 +558,38 @@ pub trait ChatProvider: Send + Sync + 'static {
     ) -> BoxFuture<'_, Result<(), ProviderError>> {
         unsupported()
     }
+    /// An app's control in message `msg` was pressed or changed
+    /// (`Capabilities::interactive_controls`). The app's reaction arrives as
+    /// live events.
+    fn press_control(
+        &self,
+        _msg: &MessageId,
+        _control: &crate::ControlRef,
+        _input: &crate::ControlInput,
+    ) -> BoxFuture<'_, Result<(), ProviderError>> {
+        unsupported()
+    }
+    /// Submits the values of the form `form` an app opened.
+    fn submit_form(
+        &self,
+        _form: &crate::FormId,
+        _values: &[crate::FormValue],
+    ) -> BoxFuture<'_, Result<crate::FormOutcome, ProviderError>> {
+        unsupported()
+    }
+    /// The shortcuts the user's apps offer (`Capabilities::app_shortcuts`).
+    fn app_shortcuts(&self) -> BoxFuture<'_, Result<Vec<crate::AppShortcut>, ProviderError>> {
+        unsupported()
+    }
+    /// Runs `shortcut` in `conversation`, on `message` for a message shortcut.
+    fn run_shortcut(
+        &self,
+        _shortcut: &crate::AppShortcut,
+        _conversation: &ConversationId,
+        _message: Option<&MessageId>,
+    ) -> BoxFuture<'_, Result<(), ProviderError>> {
+        unsupported()
+    }
     /// Deletes the file `file` the user uploaded, wherever it is shared. The
     /// answer is only success or failure: the host marks the file deleted
     /// itself (`Capabilities::delete_files`).

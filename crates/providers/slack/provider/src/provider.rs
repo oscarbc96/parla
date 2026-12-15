@@ -138,9 +138,19 @@ pub(crate) struct Shared {
     home: Mutex<crate::map::Home>,
     /// Names of the organisations of external people (bounded, see `orgs`).
     orgs: Mutex<crate::orgs::Orgs>,
+    /// Tokens and views of Parla's own app interactions (bounded).
+    pub(crate) interactions: crate::interact::SentTokens,
 }
 
 impl Shared {
+    /// A fresh `client_token` for a request that may open a dialog, remembered
+    /// so the dialog's `view_opened` is recognised as ours.
+    fn sent_token(&self) -> String {
+        let t = client_token();
+        self.interactions.note(&t);
+        t
+    }
+
     /// Maps a directory user against the signed-in workspace. An external
     /// person gets the organisation's name when it is known; otherwise the
     /// team is asked once in the background (`team.info` with `team=<id>`, no
@@ -590,6 +600,10 @@ impl SlackProvider {
             remove_member: true,
             // `chat.command` with `/yo`, captured 2026-12-13 (messages.md "/me").
             me_messages: true,
+            // Captured 2026-12-15 (interactivity.md): `blocks.actions`, `views.submit`,
+            // `client.appCommands`, `apps.actions.v2.execute`.
+            interactive_controls: true,
+            app_shortcuts: true,
             delete_files: true,
             // `chat.shareMessage`, captured 2026-12-15 (messages.md "Forward").
             forward: true,
@@ -653,6 +667,7 @@ impl SlackProvider {
                 None => crate::map::Home::unknown_enterprise(creds.workspace.id.0.to_string()),
             }),
             orgs: Mutex::new(crate::orgs::Orgs::default()),
+            interactions: crate::interact::SentTokens::default(),
         });
         let provider = SlackProvider {
             ws: creds.workspace.clone(),
@@ -780,6 +795,9 @@ async fn pump(sh: Arc<Shared>, mut rx: mpsc::Receiver<ConnEvent>) {
                     if let Some(ev) = change {
                         sh.emit(ev);
                     }
+                    continue;
+                }
+                if !sh.interactions.admits(&e) {
                     continue;
                 }
                 let section = crate::sections::change_of(&mut sh.section_order.lock().unwrap(), &e);
@@ -2817,7 +2835,7 @@ impl ChatProvider for SlackProvider {
                     &cmd.key,
                     &blocks,
                     thread.as_deref(),
-                    &client_token(),
+                    &self.sh.sent_token(),
                 )
                 .await
                 .map_err(|f| match f {
@@ -2826,6 +2844,106 @@ impl ChatProvider for SlackProvider {
                     F::Unknown => E::Unknown,
                     F::Api(e) => E::Provider(self.sh.fail(&e)),
                 })
+        })
+    }
+
+    fn press_control(
+        &self,
+        msg: &MessageId,
+        control: &domain::ControlRef,
+        input: &domain::ControlInput,
+    ) -> BoxFuture<'_, Result<(), ProviderError>> {
+        let (msg, control, input) = (msg.clone(), control.clone(), input.clone());
+        Box::pin(async move {
+            let p = crate::interact::press(&control, &input)?;
+            let token = self.sh.sent_token();
+            self.sh
+                .client
+                .block_actions(&slack_api::BlockAction {
+                    service_id: &p.service_id,
+                    service_team_id: p.service_team_id.as_deref().unwrap_or(&self.ws.id.0),
+                    element: &control.payload,
+                    block_id: &control.block_id,
+                    selected_option: p.selected_option.as_deref(),
+                    selected_date: p.selected_date.as_deref(),
+                    container: &control.container,
+                    channel_id: &msg.conversation.0,
+                    message_ts: &msg.ts.0,
+                    is_ephemeral: false,
+                    client_token: &token,
+                })
+                .await
+                .or_fail(&self.sh)
+        })
+    }
+
+    fn submit_form(
+        &self,
+        form: &domain::FormId,
+        values: &[domain::FormValue],
+    ) -> BoxFuture<'_, Result<domain::FormOutcome, ProviderError>> {
+        let form = form.clone();
+        let view = self.sh.interactions.view(&form.0);
+        let state = crate::interact::state_json(values, view.as_ref());
+        Box::pin(async move {
+            let r = self
+                .sh
+                .client
+                .views_submit(&form.0, &state, &self.sh.sent_token())
+                .await
+                .or_fail(&self.sh)?;
+            if let Some(v) = r.view.as_deref() {
+                self.sh.interactions.remember_view(v.get());
+            }
+            Ok(crate::interact::outcome(r))
+        })
+    }
+
+    fn app_shortcuts(&self) -> BoxFuture<'_, Result<Vec<domain::AppShortcut>, ProviderError>> {
+        Box::pin(async move {
+            let apps = self.sh.client.app_commands().await.or_fail(&self.sh)?;
+            Ok(crate::interact::map_shortcuts(apps))
+        })
+    }
+
+    fn run_shortcut(
+        &self,
+        shortcut: &domain::AppShortcut,
+        conversation: &ConversationId,
+        message: Option<&MessageId>,
+    ) -> BoxFuture<'_, Result<(), ProviderError>> {
+        let (shortcut, conversation, message) =
+            (shortcut.clone(), conversation.clone(), message.cloned());
+        Box::pin(async move {
+            let (context, team, reason) = match (shortcut.scope, &message) {
+                (domain::ShortcutScope::Message, Some(m)) => (
+                    serde_json::json!({ "channel_id": &*conversation.0, "message_ts": &*m.ts.0 }),
+                    None,
+                    "message-shortcuts-menu",
+                ),
+                (domain::ShortcutScope::Message, None) => {
+                    return Err(ProviderError::Other(
+                        "message shortcut without a message".into(),
+                    ));
+                }
+                (domain::ShortcutScope::Global, _) => (
+                    serde_json::json!({ "channel_id": &*conversation.0 }),
+                    Some(&*self.ws.id.0),
+                    "command-autocomplete-menu",
+                ),
+            };
+            self.sh
+                .client
+                .apps_actions_execute(
+                    &shortcut.id,
+                    &shortcut.app_id,
+                    team,
+                    &context.to_string(),
+                    &self.sh.sent_token(),
+                    reason,
+                )
+                .await
+                .or_fail(&self.sh)
         })
     }
 

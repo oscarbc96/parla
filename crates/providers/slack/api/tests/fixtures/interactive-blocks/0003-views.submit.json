@@ -1,0 +1,113 @@
+{
+  "method": "POST",
+  "request": {
+    "body": {
+      "form": [
+        [
+          "token",
+          "REDACTED"
+        ],
+        [
+          "client_token",
+          "REDACTED"
+        ],
+        [
+          "view_id",
+          "V0000001"
+        ],
+        [
+          "state",
+          "{\"values\":{\"DrJbw\":{\"1911aa22-61ef-489b-a134-1c29b1b9e066\":{\"selected_option\":{\"text\":{\"block_id\":\"53e433e8-80ed-43b2-ab43-3b65e173b260\",\"elements\":[{\"elements\":[{\"text\":\"lorem\",\"type\":\"text\"}],\"type\":\"rich_text_section\"}],\"type\":\"rich_text\"},\"value\":\"Alpha\"},\"type\":\"static_select\"}},\"iy29\":{\"76b4f556-5e31-4485-8cf0-969fe5fc6e2a\":{\"type\":\"plain_text_input\",\"value\":\"Recon tester\"}},\"piI0i\":{\"ddefc12c-6411-413a-8806-3d8d9601352d\":{\"selected_date\":\"2026-12-18\",\"type\":\"datepicker\"}}}}"
+        ],
+        [
+          "_x_reason",
+          "submit-view"
+        ],
+        [
+          "_x_mode",
+          "online"
+        ],
+        [
+          "_x_app_name",
+          "client"
+        ],
+        [
+          "_x_sonic",
+          "true"
+        ]
+      ]
+    },
+    "headers": [],
+    "query": [
+      [
+        "_x_id",
+        "bbd6f21f-1797340896.593"
+      ],
+      [
+        "_x_gantry",
+        "true"
+      ],
+      [
+        "_x_desktop_ia",
+        "4"
+      ],
+      [
+        "_x_ia_version",
+        "ia4"
+      ],
+      [
+        "_x_csid",
+        "3CVwGZ2U0KQ"
+      ],
+      [
+        "slack_route",
+        "T0000001"
+      ],
+      [
+        "_x_version_ts",
+        "1797336453"
+      ],
+      [
+        "_x_foreground",
+        "true"
+      ],
+      [
+        "_x_fg_v2",
+        "true"
+      ],
+      [
+        "_x_fg_src",
+        "focus_event"
+      ],
+      [
+        "_x_fg_chk",
+        "001100000"
+      ],
+      [
+        "_x_frontend_build_type",
+        "next-8e48c84f87f5"
+      ],
+      [
+        "fp",
+        "cf"
+      ],
+      [
+        "_x_num_retries",
+        "0"
+      ]
+    ]
+  },
+  "response": {
+    "body": {
+      "json": {
+        "ok": true,
+        "response_action": "clear",
+        "view": null
+      }
+    },
+    "headers": [],
+    "mime": "application/json; charset=utf-8",
+    "status": 200
+  },
+  "url": "https://workspace.slack.com/api/views.submit?_x_id=bbd6f21f-1797340896.593&_x_gantry=true&_x_desktop_ia=4&_x_ia_version=ia4&_x_csid=3CVwGZ2U0KQ&slack_route=T0000001&_x_version_ts=1797336453&_x_foreground=true&_x_fg_v2=true&_x_fg_src=focus_event&_x_fg_chk=001100000&_x_frontend_build_type=next-8e48c84f87f5&fp=cf&_x_num_retries=0"
+}

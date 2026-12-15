@@ -116,6 +116,8 @@ pub enum SessionEvent {
     Typing(ConversationId),
     LiveCalls,
     Ring,
+    /// The open app form, app shortcuts or an interaction failure changed.
+    Interact,
     /// A conversation's pins changed.
     Pins(ConversationId),
     /// A conversation's bookmarks changed.
@@ -216,6 +218,7 @@ impl From<Changed> for SessionEvent {
             Changed::Presence => SessionEvent::Presence,
             Changed::LiveCalls => SessionEvent::LiveCalls,
             Changed::Ring => SessionEvent::Ring,
+            Changed::Interact => SessionEvent::Interact,
             Changed::Typing(id) => SessionEvent::Typing(id),
             Changed::Pins(id) => SessionEvent::Pins(id),
             Changed::Bookmarks(id) => SessionEvent::Bookmarks(id),
@@ -825,6 +828,8 @@ impl WorkspaceSession {
                 // a state that has the bootstrap applied.
                 s.sync(cx);
                 s.apply(Input::Bootstrapped(b), cx);
+                // Once per session; the shortcuts change rarely, no timer.
+                s.apply(Input::LoadAppShortcuts, cx);
                 s.reopen_last(cx);
                 s.load_outbox(cx);
                 s.load_local_schedules(cx);
@@ -5072,6 +5077,23 @@ impl TimelineSource for WorkspaceSession {
         self.defer_to(cx, move |s, cx| {
             WorkspaceSession::react(s, id, emoji, add, cx)
         });
+    }
+
+    fn interact(&mut self, input: Input, cx: &mut App) {
+        self.defer_to(cx, move |s, cx| s.apply(input, cx));
+    }
+
+    fn message_shortcuts(&self, _m: &Message, _cx: &App) -> Vec<domain::AppShortcut> {
+        if !self.state.caps.app_shortcuts {
+            return Vec::new();
+        }
+        self.state
+            .interact
+            .shortcuts
+            .iter()
+            .filter(|s| s.scope == domain::ShortcutScope::Message)
+            .cloned()
+            .collect()
     }
 
     fn custom_emoji(&self) -> Vec<CustomEmoji> {

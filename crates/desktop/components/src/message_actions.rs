@@ -31,6 +31,10 @@ pub enum MessageAction {
     /// A plugin's own message action: the index into the source's
     /// [`PluginMenuAction`] list for the message.
     Plugin(u8),
+    /// An app's message shortcut: the index into the source's
+    /// [`TimelineSource::message_shortcuts`](crate::TimelineSource) for the
+    /// message.
+    AppShortcut(u8),
     Edit,
     /// Delete one file of the message (the user's own upload): the index into
     /// the message's files. The menu names the file when there are several.
@@ -74,6 +78,8 @@ impl MessageAction {
             MessageAction::CreateIssue => t!(l, "message-action-create-issue"),
             // The menu shows the plugin's own title (see `PluginMenuAction`).
             MessageAction::Plugin(_) => t!(l, "message-actions-plugins"),
+            // The menu shows the shortcut's own name.
+            MessageAction::AppShortcut(_) => t!(l, "message-actions-app-shortcuts"),
             MessageAction::Edit => t!(l, "message-action-edit"),
             MessageAction::Delete => t!(l, "message-action-delete"),
             // The menu names the file (see [`delete_file_label`]).
@@ -97,6 +103,7 @@ impl MessageAction {
             MessageAction::PreviewLinks => IconName::Eye,
             MessageAction::CreateIssue => IconName::Plus,
             MessageAction::Plugin(_) => IconName::Plug,
+            MessageAction::AppShortcut(_) => IconName::Zap,
             MessageAction::Edit => IconName::Pencil,
             MessageAction::Delete | MessageAction::DeleteFile(_) => IconName::Trash,
         }
@@ -122,6 +129,7 @@ impl MessageAction {
             MessageAction::PreviewLinks | MessageAction::CreateIssue | MessageAction::Plugin(_) => {
                 3
             }
+            MessageAction::AppShortcut(_) => 4,
         }
     }
 
@@ -145,6 +153,9 @@ impl MessageAction {
             MessageAction::Forward => 14,
             MessageAction::Plugin(ix) => 15 + usize::from(ix),
             MessageAction::DeleteFile(ix) => 15 + MAX_PLUGIN_ACTIONS + usize::from(ix),
+            MessageAction::AppShortcut(ix) => {
+                15 + MAX_PLUGIN_ACTIONS + MAX_FILE_ACTIONS + usize::from(ix)
+            }
         }
     }
 
@@ -166,6 +177,9 @@ pub struct PluginMenuAction {
 
 /// Most plugin actions one message's menu lists.
 pub const MAX_PLUGIN_ACTIONS: usize = 16;
+
+/// Most app shortcuts one message's menu lists.
+pub const MAX_APP_SHORTCUTS: usize = 16;
 
 /// The actions of `m`, in menu order. `own` is whether the user wrote it and
 /// `has_link` whether the provider can make a link to it.
