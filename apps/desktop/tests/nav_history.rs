@@ -308,6 +308,40 @@ async fn back_forward_across_workspaces(cx: &mut TestAppContext) {
     expect_at(&view, cx, "w3", "D1");
 }
 
+/// The mouse's back and forward side buttons walk the history from anywhere
+/// in the window: the sidebar, the conversation and the composer.
+#[gpui::test]
+async fn mouse_back_and_forward_buttons_walk_the_history(cx: &mut TestAppContext) {
+    use gpui::{Modifiers, MouseButton, NavigationDirection, point};
+    let e = env(cx, "{}");
+    add_channels(&e);
+    let (view, cx) = view(cx, &e);
+    wait_channels_loaded(cx);
+    open(&view, "w1", "D1", cx);
+    open(&view, "w1", "C1", cx);
+    open(&view, "w2", "C2", cx);
+    let size = cx.update(|window, _| window.viewport_size());
+    let press = |cx: &mut gpui::VisualTestContext, x: f32, y: f32, d: NavigationDirection| {
+        let at = point(size.width * x, size.height * y);
+        let button = MouseButton::Navigate(d);
+        cx.simulate_mouse_down(at, button, Modifiers::none());
+        cx.simulate_mouse_up(at, button, Modifiers::none());
+    };
+    // The sidebar, the middle of the conversation, the composer at the bottom.
+    press(cx, 0.1, 0.5, NavigationDirection::Back);
+    expect_at(&view, cx, "w1", "C1");
+    press(cx, 0.6, 0.5, NavigationDirection::Back);
+    expect_at(&view, cx, "w1", "D1");
+    press(cx, 0.6, 0.95, NavigationDirection::Forward);
+    expect_at(&view, cx, "w1", "C1");
+    press(cx, 0.6, 0.5, NavigationDirection::Forward);
+    expect_at(&view, cx, "w2", "C2");
+    // A forward press with nothing ahead stays put.
+    press(cx, 0.6, 0.5, NavigationDirection::Forward);
+    settle_visual(cx);
+    assert_eq!(where_am_i(&view, cx), ("w2".into(), "C2".into()));
+}
+
 /// The titlebar's callbacks and labels are built once and reused by every
 /// redraw; a language switch rewrites the labels and keeps the callbacks.
 #[gpui::test]

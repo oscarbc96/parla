@@ -7112,8 +7112,19 @@ impl Render for RootView {
         root.track_focus(&self.focus)
             // Painted before the menu, so this runs before its press-outside:
             // a stale "just closed" never stops a later press on the title.
-            .capture_any_mouse_down(cx.listener(|this, _, _, _| {
+            .capture_any_mouse_down(cx.listener(|this, ev: &gpui::MouseDownEvent, window, cx| {
                 this.menu_just_closed.clear();
+                // The mouse's back and forward side buttons walk the history
+                // from anywhere in the window, before any view below sees the
+                // press (macOS sends some mice's side buttons as swipes; GPUI
+                // turns both into this button).
+                if let gpui::MouseButton::Navigate(direction) = ev.button {
+                    cx.stop_propagation();
+                    match direction {
+                        gpui::NavigationDirection::Back => this.go_back(window, cx),
+                        gpui::NavigationDirection::Forward => this.go_forward(window, cx),
+                    }
+                }
             }))
             .on_action(cx.listener(|this, _: &RebuildCache, _, cx| this.rebuild_cache(cx)))
             .on_action(cx.listener(|this, _: &ToggleSidebar, _, cx| this.toggle_sidebar(cx)))
