@@ -29,7 +29,9 @@ pub fn tokens() -> Vec<Regex> {
 /// character, so `key_U...` and `U..._T...` would slip through; the engine keeps
 /// only matches with no ASCII letter or digit on either side.
 pub fn ids() -> Regex {
-    re(r"(?:Dr|[TUWCGDFBEARLS])[A-Z0-9]{8,10}|V[0-9][A-Z0-9]{8,10}|(?:Aa|Ft|Wf|Fn|Fx|Tr)[0-9][A-Z0-9]{7,11}")
+    re(
+        r"(?:Dr|[TUWCGDFBEARLS])[A-Z0-9]{8,10}|V[0-9][A-Z0-9]{8,10}|(?:Aa|Ft|Wf|Fn|Fx|Tr)[0-9][A-Z0-9]{7,11}",
+    )
 }
 
 /// Hosts that serve user files and avatars (and gravatar), optionally with a scheme and path.
