@@ -42,6 +42,7 @@ impl DraftMap {
         self.by_key.get(key).cloned()
     }
 
+    #[cfg(test)]
     pub(crate) fn key_of(&self, id: &str) -> Option<DraftKey> {
         self.by_id.get(id).cloned()
     }
