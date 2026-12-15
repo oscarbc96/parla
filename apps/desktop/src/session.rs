@@ -2598,7 +2598,9 @@ impl WorkspaceSession {
         match self.state.group_direct_with(&users).map(|c| c.id.clone()) {
             Some(id) => {
                 self.apply(Input::OpenGroup(users), cx);
-                self.open(id, cx);
+                self.open(id.clone(), cx);
+                // No provider answer is awaited: tell the window now.
+                cx.emit(SessionEvent::GroupOpened(id));
             }
             None => self.apply(Input::OpenGroup(users), cx),
         }

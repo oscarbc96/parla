@@ -81,11 +81,19 @@ fn without_the_capability_nothing_is_asked() {
 #[test]
 fn a_held_group_with_the_same_people_is_reopened_without_a_call() {
     let mut st = state();
-    let mut g = group("g1", &["u1", "u2", "u3"]);
-    g.is_open = false;
+    let g = group("g1", &["u1", "u2", "u3"]);
     st.conversations.insert(g.id.clone(), g);
     let fx = reduce(&mut st, Input::OpenGroup(vec![uid("u3"), uid("u2")]));
     assert!(calls(&fx).is_empty());
+    // A closed one is shown again here and reopened at the provider.
+    let id = domain::test_support::cid("g1");
+    st.conversations.get_mut(&id).unwrap().is_open = false;
+    let fx = reduce(&mut st, Input::OpenGroup(vec![uid("u3"), uid("u2")]));
+    assert!(matches!(
+        calls(&fx).as_slice(),
+        [ProviderCall::OpenGroup(u)] if *u == vec![uid("u2"), uid("u3")]
+    ));
+    assert!(fx.iter().any(|e| matches!(e, Effect::Persist(_))));
     assert!(st.conversations.values().next().unwrap().is_open);
     assert!(changed(&fx));
     assert_eq!(
@@ -216,4 +224,93 @@ fn meta_is_open_merges_and_an_unknown_open_conversation_is_asked_for() {
         })),
     );
     assert!(fx.iter().any(|e| matches!(e, Effect::Load(_))));
+}
+
+#[test]
+fn a_closed_direct_message_is_shown_again_and_reopened_at_the_provider() {
+    let mut st = state();
+    let mut dm = conv("d1", "");
+    dm.kind = ConversationKind::Direct;
+    dm.peer = Some(uid("u2"));
+    dm.is_open = false;
+    let id = dm.id.clone();
+    st.conversations.insert(id.clone(), dm);
+    let fx = reduce(&mut st, Input::OpenDirect(uid("u2")));
+    assert!(st.conversations[&id].is_open);
+    assert!(changed(&fx));
+    assert!(matches!(
+        calls(&fx).as_slice(),
+        [ProviderCall::OpenDirect(u)] if *u == uid("u2")
+    ));
+    // Open already: no call.
+    let fx = reduce(&mut st, Input::OpenDirect(uid("u2")));
+    assert!(calls(&fx).is_empty());
+}
+
+#[test]
+fn an_open_answer_keeps_the_held_conversations_state() {
+    let mut st = state();
+    let mut held = group("g1", &[]);
+    held.is_open = false;
+    held.is_muted = true;
+    held.unread = true;
+    held.mentions = 2;
+    held.latest = Some(domain::MessageTs("5.0".into()));
+    st.conversations.insert(held.id.clone(), held);
+    let answer = group("g1", &["u1", "u2", "u3"]);
+    let fx = reduce(
+        &mut st,
+        Input::CallFinished {
+            call: ProviderCall::OpenGroup(vec![uid("u2"), uid("u3")]),
+            result: Ok(CallOutput::Conversation(answer)),
+        },
+    );
+    let c = &st.conversations[&domain::test_support::cid("g1")];
+    assert!(c.is_open && c.is_member);
+    assert!(c.is_muted && c.unread && c.mentions == 2);
+    assert!(c.latest.is_some());
+    assert_eq!(c.member_ids.len(), 3);
+    assert!(fx.iter().any(|e| matches!(e, Effect::Persist(_))));
+}
+
+#[test]
+fn closing_and_a_failed_close_persist() {
+    let mut st = state();
+    let g = group("g1", &["u1", "u2", "u3"]);
+    let id = g.id.clone();
+    st.conversations.insert(id.clone(), g);
+    let fx = reduce(&mut st, Input::CloseConversation(id.clone()));
+    assert!(fx.iter().any(|e| matches!(e, Effect::Persist(_))));
+    let fx = reduce(
+        &mut st,
+        Input::CallFinished {
+            call: ProviderCall::CloseConversation(id),
+            result: Err(ProviderError::Unsupported),
+        },
+    );
+    assert!(fx.iter().any(|e| matches!(e, Effect::Persist(_))));
+}
+
+#[test]
+fn a_bootstrap_does_not_reopen_a_closed_group_without_newer_activity() {
+    let mut st = state();
+    let mut held = group("g1", &["u1", "u2", "u3"]);
+    held.is_open = false;
+    held.latest = Some(domain::MessageTs("5.0".into()));
+    st.conversations.insert(held.id.clone(), held);
+    let boot = |latest: &str| domain::Bootstrap {
+        self_user: uid("u1"),
+        workspace_name: "W".into(),
+        conversations: vec![{
+            let mut g = group("g1", &["u1", "u2", "u3"]);
+            g.is_open = true;
+            g.latest = Some(domain::MessageTs(latest.into()));
+            g
+        }],
+        members: vec![],
+    };
+    reduce(&mut st, Input::Bootstrapped(boot("5.0")));
+    assert!(!st.conversations[&domain::test_support::cid("g1")].is_open);
+    reduce(&mut st, Input::Bootstrapped(boot("9.0")));
+    assert!(st.conversations[&domain::test_support::cid("g1")].is_open);
 }

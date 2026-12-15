@@ -1352,7 +1352,18 @@ fn bootstrapped(state: &mut WorkspaceState, mut b: Bootstrap, fx: &mut Vec<Effec
     nominate_unlisted(state, &b.conversations, fx);
     // The bootstrap's thread counts are the provider's truth.
     state.thread_reads.clear();
-    for c in &b.conversations {
+    for c in &mut b.conversations {
+        // A group the person closed stays closed across a restart: a bootstrap
+        // that shows it open (providers may infer that for groups) has no
+        // newer message than the held copy.
+        if let Some(held) = state.conversations.get(&c.id)
+            && c.kind == crate::model::ConversationKind::Group
+            && c.is_open
+            && !held.is_open
+            && c.latest <= held.latest
+        {
+            c.is_open = false;
+        }
         state.conversations.insert(c.id.clone(), c.clone());
     }
     for m in &mut b.members {

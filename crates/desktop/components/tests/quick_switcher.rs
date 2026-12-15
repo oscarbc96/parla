@@ -584,3 +584,25 @@ fn the_new_group_action_leads(cx: &mut TestAppContext) {
         assert_eq!(d.matches()[0].group, SwitchGroup::Actions);
     });
 }
+
+#[gpui::test]
+fn an_empty_query_selects_the_first_row_after_the_new_group_action(cx: &mut TestAppContext) {
+    let items = vec![
+        item("w1", "C1", "general", true),
+        person("w1", "u2", "Ada"),
+        components::quick_switcher::new_group_item(ws("w1"), "Message several people…".into()),
+    ];
+    let (picker, cx) =
+        cx.add_window_view(|_, cx| QuickSwitcher::new(SwitchDelegate::new(items, vec![]), cx));
+    cx.update(|_, cx| {
+        let p = picker.read(cx);
+        assert_eq!(p.delegate().matches()[0].target, SwitchTarget::NewGroup);
+        assert_eq!(p.selected(), 1);
+    });
+    // A typed query selects the top match as before.
+    picker.update(cx, |p, cx| p.set_query("ada", cx));
+    cx.update(|_, cx| assert_eq!(picker.read(cx).selected(), 0));
+    // Emptying it selects past the action again.
+    picker.update(cx, |p, cx| p.set_query("", cx));
+    cx.update(|_, cx| assert_eq!(picker.read(cx).selected(), 1));
+}

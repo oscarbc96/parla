@@ -87,6 +87,10 @@ lists it with unreads or a `latest` within the last 30 days; one missing from
 `client.counts` (which lists only conversations with recent state) or older is
 closed. Closed ones are hidden like closed 1:1 DMs and reopen on a new message.
 A group DM that carries `is_open` (from `users.conversations`) uses it as is.
+The inferred value never overrides a close the person made: when the bootstrap
+shows a held, closed group as open and its `latest` is not newer than the held
+one, the group stays closed (the domain's bootstrap merge). A newer message, or
+a realtime `mpim_open` / `im_open`, still reopens it.
 Not verified against a capture: no `client.userBoot` response is saved yet (see
 [boot.md](boot.md)), so which entries actually carry `is_open` is assumed from
 the public conversation object. A live `message` in a closed conversation

@@ -42,21 +42,33 @@ pub(crate) fn event(state: &mut WorkspaceState, user: UserId, active: bool, fx: 
 }
 
 /// `Input::OpenDirect`: ask the provider unless the direct message is known
-/// (the host then just navigates to it).
-pub(crate) fn open_direct(state: &WorkspaceState, user: UserId, fx: &mut Vec<Effect>) {
-    let known = state
+/// and shown (the host then just navigates to it). A known but closed one is
+/// shown again at once and the provider is asked too, so it reopens there.
+pub(crate) fn open_direct(state: &mut WorkspaceState, user: UserId, fx: &mut Vec<Effect>) {
+    let held = state
         .conversations
-        .values()
-        .any(|c| c.kind == ConversationKind::Direct && c.peer.as_ref() == Some(&user));
-    if !known && state.caps.open_direct {
+        .values_mut()
+        .find(|c| c.kind == ConversationKind::Direct && c.peer.as_ref() == Some(&user));
+    let ask = match held {
+        None => true,
+        Some(c) if !c.is_open => {
+            c.is_open = true;
+            fx.push(Effect::Persist(PersistOp::Conversations(vec![c.clone()])));
+            fx.push(Effect::Changed(Changed::Conversations));
+            true
+        }
+        Some(_) => false,
+    };
+    if ask && state.caps.open_direct {
         fx.push(Effect::Call(ProviderCall::OpenDirect(user)));
     }
 }
 
 /// `Input::OpenGroup`: the other people sorted, deduplicated and without the
 /// signed-in user; one person is a direct message. A held group with exactly
-/// these people is shown again and needs no call (the host navigates to
-/// [`WorkspaceState::group_direct_with`]).
+/// these people is shown again (the host navigates to
+/// [`WorkspaceState::group_direct_with`]); it needs no call while open, and a
+/// closed one is also reopened at the provider.
 pub(crate) fn open_group(state: &mut WorkspaceState, users: Vec<UserId>, fx: &mut Vec<Effect>) {
     let mut users: Vec<UserId> = users
         .into_iter()
@@ -75,6 +87,10 @@ pub(crate) fn open_group(state: &mut WorkspaceState, users: Vec<UserId>, fx: &mu
                     c.is_open = true;
                     fx.push(Effect::Persist(PersistOp::Conversations(vec![c.clone()])));
                     fx.push(Effect::Changed(Changed::Conversations));
+                    // Shown again here; the provider reopens it there too.
+                    if state.caps.group_direct {
+                        fx.push(Effect::Call(ProviderCall::OpenGroup(users)));
+                    }
                 }
             } else if state.caps.group_direct {
                 fx.push(Effect::Call(ProviderCall::OpenGroup(users)));
@@ -101,6 +117,7 @@ pub(crate) fn close_conversation(
     }
     if c.is_open {
         c.is_open = false;
+        fx.push(Effect::Persist(PersistOp::Conversations(vec![c.clone()])));
         fx.push(Effect::Changed(Changed::Conversations));
     }
     fx.push(Effect::Call(ProviderCall::CloseConversation(id)));
@@ -121,6 +138,7 @@ pub(crate) fn call_finished(
             && !c.is_open
         {
             c.is_open = true;
+            fx.push(Effect::Persist(PersistOp::Conversations(vec![c.clone()])));
             fx.push(Effect::Changed(Changed::Conversations));
         }
         return;
@@ -130,10 +148,28 @@ pub(crate) fn call_finished(
     else {
         return;
     };
-    let mut c = c.clone();
-    c.is_open = true;
-    c.is_member = true;
-    state.conversations.insert(c.id.clone(), c.clone());
+    let c = match state.conversations.get_mut(&c.id) {
+        // Held: keep its read state, counts and mute; only show it and fill
+        // what the held copy lacks.
+        Some(held) => {
+            held.is_open = true;
+            held.is_member = true;
+            if held.member_ids.is_empty() {
+                held.member_ids = c.member_ids.clone();
+            }
+            if held.name.is_empty() {
+                held.name = c.name.clone();
+            }
+            held.clone()
+        }
+        None => {
+            let mut c = c.clone();
+            c.is_open = true;
+            c.is_member = true;
+            state.conversations.insert(c.id.clone(), c.clone());
+            c
+        }
+    };
     fx.push(Effect::Persist(PersistOp::Conversations(vec![c])));
     fx.push(Effect::Changed(Changed::Conversations));
 }

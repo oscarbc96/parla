@@ -420,6 +420,8 @@ pub struct SwitchDelegate {
     /// How many matches each section holds, in [`SwitchGroup`] order.
     group_counts: [usize; 4],
     chosen: Option<SwitchItem>,
+    /// The query the matches were computed for is empty.
+    query_empty: bool,
     on_paste: Option<PasteHandler>,
     scope: SwitchScope,
     /// The mark of a channel the user is not in, built with the matches (not
@@ -437,6 +439,7 @@ impl SwitchDelegate {
             matches: Vec::new(),
             group_counts: [0; 4],
             chosen: None,
+            query_empty: true,
             on_paste: None,
             scope: SwitchScope::All,
             not_joined: SharedString::default(),
@@ -460,6 +463,7 @@ impl SwitchDelegate {
     }
 
     fn refresh(&mut self, query: &str) {
+        self.query_empty = query.is_empty();
         // "@" first narrows the full switcher to people (board Search).
         let (query, people_only) = match query.strip_prefix('@') {
             Some(rest) if self.scope == SwitchScope::All => (rest, true),
@@ -715,6 +719,16 @@ impl PickerDelegate for SwitchDelegate {
             .child(name)
             .child(side)
             .into_any_element()
+    }
+
+    /// An empty query opens on the first person or channel, not on the
+    /// leading "message several people" action.
+    fn initial_selected(&self) -> usize {
+        let action_first = self
+            .matches
+            .first()
+            .is_some_and(|it| it.target == SwitchTarget::NewGroup);
+        usize::from(action_first && self.query_empty && self.matches.len() > 1)
     }
 
     fn confirm(&mut self, i: usize, _cx: &mut App) {

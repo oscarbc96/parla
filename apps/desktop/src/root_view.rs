@@ -6074,7 +6074,7 @@ impl RootView {
                         s_close.update(cx, |s, cx| s.close_conversation_now(c_close.clone(), cx));
                     }),
                 )
-                .icon(components::IconName::EyeOff)
+                .icon(components::IconName::X)
                 .after_notifications(),
             );
         }
