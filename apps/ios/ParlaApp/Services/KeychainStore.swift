@@ -64,11 +64,13 @@ final class KeychainStore: PlatformKeychain {
     /// Maps a Security status to the bridge's failure kinds.
     static func failure(_ status: OSStatus) -> KeychainFailure {
         switch status {
-        case errSecInteractionNotAllowed: .locked
-        case errSecAuthFailed, errSecMissingEntitlement: .denied
+        case errSecInteractionNotAllowed:
+            return .Locked
+        case errSecAuthFailed, errSecMissingEntitlement:
+            return .Denied
         default:
             let message = SecCopyErrorMessageString(status, nil) as String? ?? ""
-            .failed(detail: "\(status) \(message)")
+            return .Failed(detail: "\(status) \(message)")
         }
     }
 }

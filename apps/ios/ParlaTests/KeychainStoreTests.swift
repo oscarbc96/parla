@@ -36,10 +36,10 @@ final class KeychainStoreTests: XCTestCase {
     }
 
     func testFailureMapping() {
-        XCTAssertEqual(KeychainStore.failure(errSecInteractionNotAllowed), .locked)
-        XCTAssertEqual(KeychainStore.failure(errSecAuthFailed), .denied)
-        XCTAssertEqual(KeychainStore.failure(errSecMissingEntitlement), .denied)
-        if case .failed(let detail) = KeychainStore.failure(errSecParam) {
+        XCTAssertEqual(KeychainStore.failure(errSecInteractionNotAllowed), .Locked)
+        XCTAssertEqual(KeychainStore.failure(errSecAuthFailed), .Denied)
+        XCTAssertEqual(KeychainStore.failure(errSecMissingEntitlement), .Denied)
+        if case .Failed(let detail) = KeychainStore.failure(errSecParam) {
             XCTAssertTrue(detail.hasPrefix("\(errSecParam)"))
         } else {
             XCTFail("expected failed")
