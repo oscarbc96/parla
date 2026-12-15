@@ -59,6 +59,14 @@ pub enum Card {
     },
 }
 
+/// The click-to-show card a collapsed conversation draws for a clip.
+pub fn collapsed_clip(f: &FileRef) -> Card {
+    Card::ImagePlaceholder {
+        name: display_name(f),
+        size: f.size,
+    }
+}
+
 fn display_name(f: &FileRef) -> String {
     f.title
         .as_deref()

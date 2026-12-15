@@ -522,6 +522,7 @@ plain_tests!(
     timeline_date_menu,
     timeline_markup,
     timeline_bot_alert,
+    timeline_previews_collapsed,
     shared_channel,
     timeline_system_line,
     timeline_states,

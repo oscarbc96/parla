@@ -198,6 +198,9 @@ pub struct RichTextCx<'a> {
     /// Links a plugin preview already shows: a card whose title links to
     /// one of them is not drawn, so the same link is not previewed twice.
     pub replaced_cards: &'a [SharedString],
+    /// The conversation's previews are collapsed: the provider's cards and
+    /// rich-text images are not drawn (see [`has_previews`]).
+    pub hide_cards: bool,
     /// The message's highlighted code blocks, when its parse is cached;
     /// without it each build highlights them again.
     pub code: Option<&'a CodeHighlights>,
@@ -228,6 +231,7 @@ impl<'a> RichTextCx<'a> {
             on_join_live_call: None,
             suffix: None,
             replaced_cards: &[],
+            hide_cards: false,
             code: None,
         }
     }
@@ -656,9 +660,21 @@ fn block_node(b: &Block, cx: &RichTextCx) -> Node {
 pub fn build_nodes(rt: &RichText, cx: &RichTextCx) -> Vec<Node> {
     rt.blocks
         .iter()
+        .filter(|b| !(cx.hide_cards && is_preview_block(b)))
         .filter(|b| !card_is_replaced(b, cx.replaced_cards))
         .map(|b| block_node(b, cx))
         .collect()
+}
+
+/// A block that collapsing previews hides: a link card or an image.
+fn is_preview_block(block: &Block) -> bool {
+    matches!(block, Block::Card(_) | Block::Image { .. })
+}
+
+/// Whether `rt` has blocks that collapsed previews hide (the "Show previews"
+/// row is offered only then).
+pub fn has_previews(rt: &RichText) -> bool {
+    rt.blocks.iter().any(is_preview_block)
 }
 
 /// Whether `block` is a link card for one of `urls` (compared without a

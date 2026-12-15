@@ -165,6 +165,7 @@ header-members =
 author-unknown = Desconocido
 message-edited = (editado)
 message-editing = Editando
+timeline-show-previews = Mostrar vistas previas
 timeline-enter-actions = Pulsa Intro para ver las acciones
 inline-edit-save = Guardar
 message-app-tag = APP

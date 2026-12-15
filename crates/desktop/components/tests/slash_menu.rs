@@ -113,9 +113,9 @@ fn text(v: &Entity<Composer<Src>>, vcx: &mut VisualTestContext) -> String {
 fn names(v: &Entity<Composer<Src>>, vcx: &mut VisualTestContext) -> Option<Vec<&'static str>> {
     v.read_with(vcx, |c, _| {
         // Every row here is a built-in, so its name is one of these.
-        const BUILTIN: [&str; 13] = [
+        const BUILTIN: [&str; 15] = [
             "remind", "dnd", "status", "away", "active", "invite", "topic", "leave", "mute", "msg",
-            "me", "shrug", "gif",
+            "me", "collapse", "expand", "shrug", "gif",
         ];
         c.slash_items().map(|i| {
             i.iter()
@@ -139,7 +139,7 @@ fn slash_menu_lists_capable_commands(cx: &mut TestAppContext) {
         names(&v, vcx),
         Some(vec![
             "remind", "dnd", "status", "away", "active", "invite", "topic", "leave", "mute", "msg",
-            "me", "shrug"
+            "me", "collapse", "expand", "shrug"
         ])
     );
     vcx.simulate_input("a");
@@ -158,12 +158,18 @@ fn slash_menu_lists_capable_commands(cx: &mut TestAppContext) {
         },
     );
     vcx.simulate_input("/");
-    assert_eq!(names(&v, vcx), Some(vec!["remind", "mute", "msg", "shrug"]));
+    assert_eq!(
+        names(&v, vcx),
+        Some(vec!["remind", "mute", "msg", "collapse", "expand", "shrug"])
+    );
 
-    // /mute, /msg and /shrug need no capability.
+    // /mute, /msg, /collapse, /expand and /shrug need no capability.
     let (v, _e, _l, vcx) = setup(cx, Capabilities::default());
     vcx.simulate_input("/");
-    assert_eq!(names(&v, vcx), Some(vec!["mute", "msg", "shrug"]));
+    assert_eq!(
+        names(&v, vcx),
+        Some(vec!["mute", "msg", "collapse", "expand", "shrug"])
+    );
 
     // /me follows the me-message capability.
     let (v, _e, _l, vcx) = setup(
@@ -174,7 +180,10 @@ fn slash_menu_lists_capable_commands(cx: &mut TestAppContext) {
         },
     );
     vcx.simulate_input("/");
-    assert_eq!(names(&v, vcx), Some(vec!["mute", "msg", "me", "shrug"]));
+    assert_eq!(
+        names(&v, vcx),
+        Some(vec!["mute", "msg", "me", "collapse", "expand", "shrug"])
+    );
 
     // The channel commands follow channel admin.
     let (v, _e, _l, vcx) = setup(
@@ -187,7 +196,9 @@ fn slash_menu_lists_capable_commands(cx: &mut TestAppContext) {
     vcx.simulate_input("/");
     assert_eq!(
         names(&v, vcx),
-        Some(vec!["invite", "topic", "leave", "mute", "msg", "shrug"])
+        Some(vec![
+            "invite", "topic", "leave", "mute", "msg", "collapse", "expand", "shrug"
+        ])
     );
 }
 
@@ -352,7 +363,7 @@ fn every_row_has_a_one_line_description(cx: &mut TestAppContext) {
     vcx.update(|_, cx| {
         for n in [
             "remind", "dnd", "status", "away", "active", "invite", "topic", "leave", "mute", "msg",
-            "me", "shrug",
+            "me", "collapse", "expand", "shrug",
         ] {
             let d = components::slash_menu::description(cx.localizer(), n);
             assert!(!d.is_empty() && !d.contains('\n'), "{n}: {d}");
