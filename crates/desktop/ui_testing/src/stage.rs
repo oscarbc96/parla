@@ -2357,6 +2357,7 @@ impl StageVideo {
 /// nothing; it holds each capture's events so none ends on its own.
 #[derive(Default)]
 struct StagedClipBackend {
+    kinds: Vec<components::clip_recorder::RecordKind>,
     held: std::cell::RefCell<Vec<components::clip_recorder::RecorderEvents>>,
 }
 
@@ -2368,12 +2369,15 @@ impl components::clip_recorder::ClipCapture for StagedCapture {
 }
 
 impl components::clip_recorder::ClipBackend for StagedClipBackend {
+    fn kinds(&self) -> &[components::clip_recorder::RecordKind] {
+        &self.kinds
+    }
     fn device_name(&self, _cx: &App) -> Option<String> {
         Some("Studio Display Microphone".into())
     }
     fn start(
         &self,
-        _path: std::path::PathBuf,
+        _request: components::clip_recorder::ClipRequest,
         events: components::clip_recorder::RecorderEvents,
         _cx: &App,
     ) -> Box<dyn components::clip_recorder::ClipCapture> {
@@ -2396,9 +2400,18 @@ fn stage_clip_recorder(
 ) {
     use crate::scenario::ClipStage;
     use components::clip_recorder::{
-        ClipRecorderBackend, Level, RecordedClip, RecorderFailure, RecorderInput,
+        ClipRecorderBackend, Level, RecordKind, RecordedClip, RecorderFailure, RecorderInput,
     };
-    cx.set_global(ClipRecorderBackend(Rc::new(StagedClipBackend::default())));
+    // The video stages show the choice; the others keep the single label.
+    let kinds = if matches!(stage, ClipStage::Kinds | ClipStage::DeniedScreen) {
+        vec![RecordKind::Audio, RecordKind::Camera, RecordKind::Screen]
+    } else {
+        vec![RecordKind::Audio]
+    };
+    cx.set_global(ClipRecorderBackend(Rc::new(StagedClipBackend {
+        kinds,
+        ..Default::default()
+    })));
     if stage == ClipStage::Button {
         return;
     }
@@ -2406,7 +2419,10 @@ fn stage_clip_recorder(
         c.recorder_input(RecorderInput::Open, cx);
         match stage {
             ClipStage::Button => {}
-            ClipStage::Recording => {
+            ClipStage::Recording | ClipStage::Kinds => {
+                if stage == ClipStage::Kinds {
+                    c.choose_record_kind(RecordKind::Camera, cx);
+                }
                 let last = STAGED_WAVE.len() as u64 - 1;
                 for (i, h) in STAGED_WAVE.iter().enumerate() {
                     c.recorder_input(
@@ -2424,12 +2440,20 @@ fn stage_clip_recorder(
                     RecorderInput::Finished(Ok(RecordedClip {
                         path: std::path::PathBuf::from("clip-staged.m4a"),
                         duration_ms: 42_000,
+                        kind: RecordKind::Audio,
                     })),
                     cx,
                 );
             }
             ClipStage::Denied => {
                 c.recorder_input(RecorderInput::Finished(Err(RecorderFailure::Denied)), cx)
+            }
+            ClipStage::DeniedScreen => {
+                c.choose_record_kind(RecordKind::Screen, cx);
+                c.recorder_input(
+                    RecorderInput::Finished(Err(RecorderFailure::ScreenDenied)),
+                    cx,
+                )
             }
         }
     });
