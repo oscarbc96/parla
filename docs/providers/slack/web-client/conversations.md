@@ -113,6 +113,7 @@ fields, which Parla leaves out. All answered `ok: true`.
 | `conversations.join` | `channel`, `request_in_background=true` | `{ok, channel, ...}` | `join_channel` |
 | `conversations.leave` | `channel` | `{ok}` | `leave_channel` |
 | `conversations.archive` | `channel` | `{ok}` | `archive_channel` |
+| `conversations.unarchive` | `channel` (not captured; the mirror of archive) | `{ok}`; errors seen: none (not captured); `not_archived` is expected when it is not archived | `unarchive_channel` |
 | `conversations.rename` | `channel`, `name`, `validate` | `{ok, channel}` | `rename_channel` (`validate=true`) |
 | `conversations.setTopic` | `channel`, `topic` | `{ok, channel}` | `set_channel_topic` |
 | `conversations.setPurpose` | `channel`, `purpose`, `name_tagging` | `{ok, channel}`; the UI calls the purpose "description" | `set_channel_purpose` (`name_tagging=true`) |
@@ -127,6 +128,12 @@ first, last}` (live capture), so the next page is `page + 1` until
 `purpose.value` to `Conversation.purpose`. Parla asks once the typed text
 settles (250 ms after the last key) and drops the page on its way when the
 text changes again.
+
+The browser's Archived chip asks the service for the archived channels
+instead: Parla sends `channel_type=archived`, a best guess that is **not yet
+captured** (the constant `BROWSE_ARCHIVED` in `slack_api` waits for a live
+capture of the web client's archived filter). The other chips send
+`channel_type=all` and drop archived items.
 
 The browser's Joined / Not joined chips and its Name / Most members sort
 apply to the pages loaded: only `sort=recommended`, `exclude_my_channels=0` and

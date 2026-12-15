@@ -84,6 +84,7 @@ method!(CONVERSATIONS_CREATE, "conversations.create", T2);
 method!(CONVERSATIONS_JOIN, "conversations.join", T3);
 method!(CONVERSATIONS_LEAVE, "conversations.leave", T3);
 method!(CONVERSATIONS_ARCHIVE, "conversations.archive", T2);
+method!(CONVERSATIONS_UNARCHIVE, "conversations.unarchive", T2);
 method!(CONVERSATIONS_RENAME, "conversations.rename", T2);
 method!(CONVERSATIONS_SET_TOPIC, "conversations.setTopic", T3);
 method!(CONVERSATIONS_SET_PURPOSE, "conversations.setPurpose", T3);

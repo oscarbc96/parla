@@ -149,8 +149,29 @@ fn leave_archive_rename_topic_and_description_apply_on_success() {
     assert_eq!(&*c.purpose, "Company wide news");
     finished(&mut st, AdminCall::Archive(cid("c1")), CallOutput::None);
     assert!(st.conversations[&cid("c1")].is_archived);
+    finished(&mut st, AdminCall::Unarchive(cid("c1")), CallOutput::None);
+    assert!(!st.conversations[&cid("c1")].is_archived);
     finished(&mut st, AdminCall::Leave(cid("c1")), CallOutput::None);
     assert!(!st.conversations[&cid("c1")].is_member);
+}
+
+#[test]
+fn an_unarchived_channel_not_held_is_asked_for() {
+    let mut st = state();
+    st.caps.conversation_lookup = true;
+    let fx = finished(&mut st, AdminCall::Unarchive(cid("c9")), CallOutput::None);
+    assert!(
+        fx.iter()
+            .any(|e| matches!(e, Effect::Load(Load::Conversation(id)) if *id == cid("c9")))
+    );
+}
+
+#[test]
+fn unarchive_names_its_conversation() {
+    assert_eq!(
+        AdminCall::Unarchive(cid("c1")).conversation(),
+        Some(&cid("c1"))
+    );
 }
 
 #[test]
@@ -462,7 +483,7 @@ fn the_fake_provider_creates_browses_and_joins() {
     let made = futures::executor::block_on(p.create_channel("launch-plan", true)).unwrap();
     assert_eq!(made.kind, ConversationKind::PrivateChannel);
     assert!(made.is_member);
-    let page = futures::executor::block_on(p.browse_channels("design", None, 20)).unwrap();
+    let page = futures::executor::block_on(p.browse_channels("design", None, 20, false)).unwrap();
     assert_eq!(page.items.len(), 1);
     assert_eq!(&*page.items[0].purpose, "Show work early");
     let joined = futures::executor::block_on(p.join_conversation(&cid("c2"))).unwrap();
@@ -471,10 +492,20 @@ fn the_fake_provider_creates_browses_and_joins() {
     futures::executor::block_on(p.rename_conversation(&cid("c1"), "town-square")).unwrap();
     futures::executor::block_on(p.invite(&cid("c1"), &[uid("u2")])).unwrap();
     // An empty query lists every channel, members and not.
-    let all = futures::executor::block_on(p.browse_channels("", None, 20)).unwrap();
+    let all = futures::executor::block_on(p.browse_channels("", None, 20, false)).unwrap();
     assert_eq!(all.items.len(), 3);
     assert!(all.items.iter().any(|c| &*c.name == "town-square"));
     assert!(!all.items.iter().any(|c| c.id == cid("c2") && c.is_member));
+    // Archived channels list only when asked for, and unarchive brings one back.
+    futures::executor::block_on(p.archive_conversation(&cid("c1"))).unwrap();
+    let active = futures::executor::block_on(p.browse_channels("", None, 20, false)).unwrap();
+    assert!(!active.items.iter().any(|c| c.id == cid("c1")));
+    let archived = futures::executor::block_on(p.browse_channels("", None, 20, true)).unwrap();
+    assert_eq!(archived.items.len(), 1);
+    assert_eq!(archived.items[0].id, cid("c1"));
+    futures::executor::block_on(p.unarchive_conversation(&cid("c1"))).unwrap();
+    let archived = futures::executor::block_on(p.browse_channels("", None, 20, true)).unwrap();
+    assert!(archived.items.is_empty());
 }
 
 #[test]

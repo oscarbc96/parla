@@ -274,6 +274,8 @@ pub enum AdminStage {
         components::BrowseFilter,
         components::BrowseSort,
     ),
+    /// The browser on the Archived chip with these (archived) rows.
+    BrowseArchived(Vec<components::BrowseRow>),
     /// The browser after the provider refused the page.
     BrowseError(&'static str),
     /// Edit the open channel: name, topic, description.
@@ -4795,6 +4797,7 @@ fn browse_rows() -> Vec<components::BrowseRow> {
             purpose: purpose.to_string().into(),
             members: Some(members),
             is_member,
+            archived: false,
         };
     vec![
         row(
@@ -4833,6 +4836,28 @@ fn browse_filtered_stage() -> AdminStage {
         components::BrowseFilter::NotJoined,
         components::BrowseSort::Members,
     )
+}
+
+/// The Archived chip on, two archived channels: the muted mark and Unarchive.
+fn browse_archived_stage() -> AdminStage {
+    let row = |id: &str, name: &str, purpose: &str, members| components::BrowseRow {
+        id: ConversationId(Arc::from(id)),
+        name: name.to_string().into(),
+        private: false,
+        purpose: purpose.to_string().into(),
+        members: Some(members),
+        is_member: false,
+        archived: true,
+    };
+    AdminStage::BrowseArchived(vec![
+        row(
+            "C30",
+            "launch-2025",
+            "The 2025 launch, kept for reference",
+            31,
+        ),
+        row("C31", "q3-retro", "", 12),
+    ])
 }
 
 fn invite_stage() -> AdminStage {
@@ -6582,6 +6607,7 @@ pub fn all() -> Vec<Scenario> {
         ),
         channel_admin("channel_browser_loading", AdminStage::BrowseLoading),
         channel_admin("channel_browser_filtered", browse_filtered_stage()),
+        channel_admin("channel_browser_archived", browse_archived_stage()),
         channel_admin("channel_browser_empty", AdminStage::BrowseEmpty),
         channel_admin(
             "channel_browser_error",

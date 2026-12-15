@@ -31,6 +31,10 @@ channel-browse-open = Open
 channel-browse-join-label = Join #{ $name }
 channel-browse-open-label = Open #{ $name }
 channel-browse-joined = Joined
+channel-browse-archived = Archived
+channel-browse-unarchive = Unarchive
+channel-browse-unarchiving = Unarchiving…
+channel-browse-unarchive-label = Unarchive #{ $name }
 channel-browse-members = { $count ->
     [one] 1 member
    *[other] { $count } members
@@ -45,6 +49,7 @@ channel-browse-more = Show more
 channel-browse-filter-all = All channels
 channel-browse-filter-joined = Joined
 channel-browse-filter-not-joined = Not joined
+channel-browse-filter-archived = Archived
 channel-browse-sort = Sort
 channel-browse-sort-label = Sort: { $sort }
 channel-browse-sort-recommended = Recommended

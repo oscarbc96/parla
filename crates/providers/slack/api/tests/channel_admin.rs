@@ -154,6 +154,13 @@ async fn leave_archive_and_invite() {
     .await;
     mount(
         &server,
+        "conversations.unarchive",
+        |r| field(r, "channel", "C0000020"),
+        "unarchive.json",
+    )
+    .await;
+    mount(
+        &server,
         "conversations.invite",
         |r| field(r, "channel", "C0000020") && field(r, "users", "U0000002,U0000003"),
         "invite.json",
@@ -162,6 +169,7 @@ async fn leave_archive_and_invite() {
     let c = client(&server);
     c.leave_channel("C0000020").await.unwrap();
     c.archive_channel("C0000020").await.unwrap();
+    c.unarchive_channel("C0000020").await.unwrap();
     c.invite_to_channel("C0000020", &["U0000002", "U0000003"])
         .await
         .unwrap();
@@ -231,7 +239,10 @@ async fn browse_sends_the_captured_params_and_starts_on_page_one() {
         "browse.json",
     )
     .await;
-    let page = client(&server).browse_channels("", None, 50).await.unwrap();
+    let page = client(&server)
+        .browse_channels("", None, 50, false)
+        .await
+        .unwrap();
     assert_eq!(page.items.len(), 2);
     let first = &page.items[0];
     assert_eq!(first.id, "C0000022");
@@ -242,6 +253,23 @@ async fn browse_sends_the_captured_params_and_starts_on_page_one() {
         Some("Show work early")
     );
     assert_eq!(page.next_cursor.as_deref(), Some("2"));
+}
+
+#[tokio::test]
+async fn browsing_archived_channels_asks_for_the_archived_type() {
+    let server = MockServer::start().await;
+    mount(
+        &server,
+        "search.modules.channels",
+        |r| field(r, "channel_type", "archived") && field(r, "page", "1"),
+        "browse.json",
+    )
+    .await;
+    let page = client(&server)
+        .browse_channels("", None, 50, true)
+        .await
+        .unwrap();
+    assert_eq!(page.items.len(), 2);
 }
 
 #[tokio::test]

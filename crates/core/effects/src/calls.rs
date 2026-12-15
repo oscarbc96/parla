@@ -159,6 +159,7 @@ async fn admin(p: &dyn ChatProvider, a: AdminCall) -> Result<CallOutput, Provide
         AdminCall::Join(c) => p.join_conversation(&c).await.map(CallOutput::Conversation),
         AdminCall::Leave(c) => none(p.leave_conversation(&c).await),
         AdminCall::Archive(c) => none(p.archive_conversation(&c).await),
+        AdminCall::Unarchive(c) => none(p.unarchive_conversation(&c).await),
         AdminCall::Rename { conversation, name } => {
             none(p.rename_conversation(&conversation, &name).await)
         }

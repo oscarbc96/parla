@@ -83,6 +83,11 @@ impl WebClient {
             .await
     }
 
+    pub async fn unarchive_channel(&self, channel: &str) -> Result<(), ApiError> {
+        self.channel_write(method::CONVERSATIONS_UNARCHIVE, &[("channel", channel)])
+            .await
+    }
+
     pub async fn rename_channel(&self, channel: &str, name: &str) -> Result<(), ApiError> {
         self.channel_write(
             method::CONVERSATIONS_RENAME,

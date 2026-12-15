@@ -790,6 +790,7 @@ fn every_admin_call_reaches_the_provider_as_that_call() {
         AdminCall::Join(cid("c1")),
         AdminCall::Leave(cid("c1")),
         AdminCall::Archive(cid("c1")),
+        AdminCall::Unarchive(cid("c1")),
         AdminCall::Rename {
             conversation: cid("c1"),
             name: "renamed".into(),
