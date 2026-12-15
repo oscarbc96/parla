@@ -1628,7 +1628,7 @@ impl CallManager {
             CallEvent::Left => self.drop_native(cx),
         }
         if refocus {
-            self.refocus();
+            self.refocus(cx);
         }
         if looks_up {
             self.look_up_attendees(cx);
@@ -1692,26 +1692,34 @@ impl CallManager {
 
     /// Moves the speaker view's focus after the roster or the speakers
     /// changed.
-    fn refocus(&mut self) {
-        let own = self.own_attendee();
-        let Some(n) = self.native.as_mut() else {
+    fn refocus(&mut self, cx: &App) {
+        let Some(n) = self.native.as_ref() else {
             return;
         };
-        let others: Vec<&str> = n
+        let session = cx
+            .try_global::<Notifications>()
+            .and_then(|h| h.session(&n.key.workspace));
+        let state = session.as_ref().map(|s| s.read(cx).state());
+        let me = state.and_then(|s| s.self_user.as_ref());
+        let others: Vec<String> = n
             .people
             .iter()
-            .map(|p| p.attendee_id.as_str())
-            .filter(|a| Some(*a) != own.as_deref())
+            .filter(|p| {
+                !attendee_is_me(
+                    n,
+                    state.map(|s| &s.members),
+                    me,
+                    &p.attendee_id,
+                    &p.external_user_id,
+                )
+            })
+            .map(|p| p.attendee_id.clone())
             .collect();
-        n.focus = next_focus(n.focus.as_deref(), &n.speaking, &others);
-    }
-
-    /// This user's attendee id in the call, once the join answered.
-    fn own_attendee(&self) -> Option<String> {
-        self.native
-            .as_ref()
-            .map(|n| n.own_attendee.clone())
-            .filter(|a| !a.is_empty())
+        let others: Vec<&str> = others.iter().map(String::as_str).collect();
+        let focus = next_focus(n.focus.as_deref(), &n.speaking, &others);
+        if let Some(n) = self.native.as_mut() {
+            n.focus = focus;
+        }
     }
 
     /// Native could not join before media: take the next rung, once.
@@ -3041,10 +3049,22 @@ impl CallManager {
         let Some(n) = self.native.as_ref().filter(|n| n.gestures) else {
             return out;
         };
-        let own_attendee = Some(n.own_attendee.clone()).filter(|a| !a.is_empty());
+        let session = cx
+            .try_global::<Notifications>()
+            .and_then(|h| h.session(&n.key.workspace));
+        let state = session.as_ref().map(|s| s.read(cx).state());
+        let me = state.and_then(|s| s.self_user.as_ref());
+        let is_me = |attendee: &str| {
+            let external = n
+                .people
+                .iter()
+                .find(|p| p.attendee_id == attendee)
+                .map_or("", |p| p.external_user_id.as_str());
+            attendee_is_me(n, state.map(|s| &s.members), me, attendee, external)
+        };
         let tile_of = |attendee: &str| -> Option<SharedString> {
             // An empty attendee is this person's own reaction (sent here).
-            if attendee.is_empty() || own_attendee.as_deref() == Some(attendee) {
+            if attendee.is_empty() || is_me(attendee) {
                 return Some(OWN_TILE.into());
             }
             model
