@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.0.17](https://github.com/oscarbc96/parla/compare/ios-v0.0.16...ios-v0.0.17) (2026-12-15)
+
+
+### Features
+
+* **ios:** delete a file you uploaded from its message's menu ([#673](https://github.com/oscarbc96/parla/issues/673)) ([e55ba83](https://github.com/oscarbc96/parla/commit/e55ba83a262c3cc1561572942d0f232819f24ec8))
+* **ios:** find by to:, with:, is:thread and -word, filter by start date and see recent searches ([#648](https://github.com/oscarbc96/parla/issues/648)) ([6a6af79](https://github.com/oscarbc96/parla/commit/6a6af795f49976be4bb63f65f9e90aa01c396152))
+* **ios:** pick up 2 changes from shared code ([1e95fc8](https://github.com/oscarbc96/parla/commit/1e95fc81869e787bd85a1805149bfe381e115b4c))
+* **ios:** save messages for later, mark them done and set due dates in the Later view ([#663](https://github.com/oscarbc96/parla/issues/663)) ([27c090b](https://github.com/oscarbc96/parla/commit/27c090bac86b2ce8e692fe594210008e123d3d78))
+* **ios:** shortcuts for previous unread, previous and next conversation, mark read and search in conversation ([#622](https://github.com/oscarbc96/parla/issues/622)) ([e522215](https://github.com/oscarbc96/parla/commit/e5222155e5dea5091d98fb1050b9418441a4da75))
+
+
+### Fixes
+
+* **ios:** never show a mobile sign-in as done when no workspace was verified ([#677](https://github.com/oscarbc96/parla/issues/677)) ([e2659d6](https://github.com/oscarbc96/parla/commit/e2659d6a5987a1809fb8b0c1df0195c448f5d2d4))
+
 ## [0.0.16](https://github.com/oscarbc96/parla/compare/ios-v0.0.15...ios-v0.0.16) (2026-12-14)
 
 
