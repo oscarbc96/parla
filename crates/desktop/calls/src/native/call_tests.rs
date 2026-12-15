@@ -883,6 +883,18 @@ async fn live_from(
         *e == CallEvent::Live
     })
     .await;
+    // The hello goes out once live: let it land, so a test's server close
+    // does not race the client's write.
+    let hello_seen = server.seen.clone();
+    wait_for(|| {
+        hello_seen
+            .data
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|(t, d)| t == "gesture" && d == b"hello")
+    })
+    .await;
     Live {
         call,
         events,

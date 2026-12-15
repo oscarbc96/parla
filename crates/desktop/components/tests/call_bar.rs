@@ -1165,9 +1165,40 @@ fn the_hand_control_is_pressed_while_up_and_repaints_only_on_change(cx: &mut Tes
     assert_eq!(b.read_with(vcx, |b, _| b.renders()), before);
 }
 
+/// Hosts the bar at the window's foot, as the call window does, so a
+/// popover above it is inside the window and takes clicks.
+struct AtFoot(Entity<CallBar>);
+
+impl gpui::Render for AtFoot {
+    fn render(
+        &mut self,
+        _: &mut gpui::Window,
+        _: &mut gpui::Context<Self>,
+    ) -> impl gpui::IntoElement {
+        use gpui::{ParentElement as _, Styled as _};
+        gpui::div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .justify_end()
+            .child(self.0.clone())
+    }
+}
+
+fn window_bar_at_foot(cx: &mut TestAppContext) -> (Entity<CallBar>, &mut gpui::VisualTestContext) {
+    setup(cx);
+    let mut m = model();
+    m.in_window = true;
+    m.show_window = false;
+    let (host, vcx) = cx.add_window_view(move |_, cx| AtFoot(cx.new(|cx| CallBar::new(m, cx))));
+    let b = host.read_with(vcx, |h, _| h.0.clone());
+    vcx.run_until_parked();
+    (b, vcx)
+}
+
 #[gpui::test]
 fn react_opens_a_popover_of_six_and_a_pick_sends_and_closes(cx: &mut TestAppContext) {
-    let (b, vcx) = window_bar(cx);
+    let (b, vcx) = window_bar_at_foot(cx);
     b.update(vcx, |b, cx| b.set_gestures(Some(false), cx));
     vcx.run_until_parked();
     let seen = recorder(&b, vcx);
