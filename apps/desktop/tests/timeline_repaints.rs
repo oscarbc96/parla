@@ -350,9 +350,8 @@ async fn collapsing_and_expanding_previews_draws_the_timeline(cx: &mut TestAppCo
     assert!(!r.timeline.read_with(cx, |t, _| t.previews_collapsed()));
     // Another conversation's flag is not this timeline's business.
     let before = renders(&r, cx);
-    r.session.update(cx, |s, cx| {
-        s.set_previews_collapsed(cid("C2"), true, cx)
-    });
+    r.session
+        .update(cx, |s, cx| s.set_previews_collapsed(cid("C2"), true, cx));
     settle(cx);
     assert_eq!(renders(&r, cx) - before, 0);
 }

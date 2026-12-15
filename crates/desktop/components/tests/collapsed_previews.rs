@@ -10,13 +10,12 @@ use components::timeline::ClipDone;
 use components::{Timeline, TimelineSource};
 use domain::test_support::{cid, member, msg, uid};
 use domain::{
-    Block, Capabilities, ConversationId, FileId, FileKind, FileRef,
-    HistoryPage, Input, Member, Message, MessageId, MessageWindow, ProviderExt, RemoteUrl,
-    RichText, Rendition, UserId, VideoInfo, WorkspaceState, reduce,
+    Block, Capabilities, ConversationId, FileId, FileKind, FileRef, HistoryPage, Input, Member,
+    Message, MessageId, MessageWindow, ProviderExt, RemoteUrl, Rendition, RichText, UserId,
+    VideoInfo, WorkspaceState, reduce,
 };
 use gpui::{
-    App, AppContext as _, Modifiers, Render, TestAppContext, VisualTestContext, Window,
-    prelude::*,
+    App, AppContext as _, Modifiers, Render, TestAppContext, VisualTestContext, Window, prelude::*,
 };
 use settings::{Clock, InlineImages, WorkspaceKey};
 
@@ -32,9 +31,17 @@ fn file(id: &str, kind: FileKind) -> FileRef {
     });
     FileRef {
         id: FileId(Arc::from(id)),
-        name: Arc::from(if video.is_some() { "clip.mp4" } else { "cat.png" }),
+        name: Arc::from(if video.is_some() {
+            "clip.mp4"
+        } else {
+            "cat.png"
+        }),
         title: None,
-        mime: Arc::from(if video.is_some() { "video/mp4" } else { "image/png" }),
+        mime: Arc::from(if video.is_some() {
+            "video/mp4"
+        } else {
+            "image/png"
+        }),
         size: 2048,
         kind,
         thumbs: Arc::from([Rendition {
@@ -269,4 +276,3 @@ fn a_collapsed_message_without_previews_has_no_row(cx: &mut TestAppContext) {
     let s = setup(cx, true, false, vec![], InlineImages::OnClick);
     assert!(s.vcx.debug_bounds("timeline-show-previews").is_none());
 }
-

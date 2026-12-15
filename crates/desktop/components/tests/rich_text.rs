@@ -1818,5 +1818,7 @@ fn hide_cards_drops_cards_and_images_but_keeps_text() {
     let mut hidden = rcx(&s);
     hidden.hide_cards = true;
     assert_eq!(build_nodes(&rt, &hidden).len(), 1, "only the text stays");
-    assert!(!components::rich_text::has_previews(&para(vec![text("hi")])));
+    assert!(!components::rich_text::has_previews(&para(vec![text(
+        "hi"
+    )])));
 }

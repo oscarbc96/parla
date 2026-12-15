@@ -1382,15 +1382,12 @@ impl WorkspaceSession {
                     starred: false,
                 }),
         );
-        ops.extend(
-            self.state
-                .previews_collapsed
-                .iter()
-                .map(|c| domain::PersistOp::LocalPreviewsCollapsedPut {
-                    conversation: c.clone(),
-                    collapsed: true,
-                }),
-        );
+        ops.extend(self.state.previews_collapsed.iter().map(|c| {
+            domain::PersistOp::LocalPreviewsCollapsedPut {
+                conversation: c.clone(),
+                collapsed: true,
+            }
+        }));
         ops.extend(
             self.state
                 .previews_collapsed_touched

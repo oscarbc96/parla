@@ -586,7 +586,10 @@ fn collapse_and_expand_parse_without_arguments() {
 #[test]
 fn collapse_and_expand_set_previews_of_the_open_conversation() {
     let st = WorkspaceState::new(WorkspaceKey::new("fake", "w1"), 100);
-    for (cmd, want) in [(SlashCommand::Collapse, true), (SlashCommand::Expand, false)] {
+    for (cmd, want) in [
+        (SlashCommand::Collapse, true),
+        (SlashCommand::Expand, false),
+    ] {
         match to_action(cmd, &st, NOW, &cid("c1")) {
             Ok(SlashAction::Apply(Input::SetPreviewsCollapsed {
                 conversation,

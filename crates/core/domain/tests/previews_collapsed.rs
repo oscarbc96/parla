@@ -27,7 +27,10 @@ fn toggle_applies_persists_and_repaints_the_timeline() {
     )));
     assert!(fx.iter().any(|e| matches!(
         e,
-        Effect::Persist(PersistOp::LocalPreviewsCollapsedPut { collapsed: true, .. })
+        Effect::Persist(PersistOp::LocalPreviewsCollapsedPut {
+            collapsed: true,
+            ..
+        })
     )));
     assert!(!fx.iter().any(|e| matches!(e, Effect::Call(_))));
     // The same write again changes nothing.
@@ -36,7 +39,10 @@ fn toggle_applies_persists_and_repaints_the_timeline() {
     assert!(st.previews_collapsed.is_empty());
     assert!(fx.iter().any(|e| matches!(
         e,
-        Effect::Persist(PersistOp::LocalPreviewsCollapsedPut { collapsed: false, .. })
+        Effect::Persist(PersistOp::LocalPreviewsCollapsedPut {
+            collapsed: false,
+            ..
+        })
     )));
 }
 
@@ -46,7 +52,10 @@ fn first_expand_is_stored_even_when_nothing_changes_in_memory() {
     let fx = reduce(&mut st, set("c1", false));
     assert!(fx.iter().any(|e| matches!(
         e,
-        Effect::Persist(PersistOp::LocalPreviewsCollapsedPut { collapsed: false, .. })
+        Effect::Persist(PersistOp::LocalPreviewsCollapsedPut {
+            collapsed: false,
+            ..
+        })
     )));
 }
 

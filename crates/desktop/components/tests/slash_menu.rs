@@ -158,12 +158,18 @@ fn slash_menu_lists_capable_commands(cx: &mut TestAppContext) {
         },
     );
     vcx.simulate_input("/");
-    assert_eq!(names(&v, vcx), Some(vec!["remind", "mute", "msg", "collapse", "expand", "shrug"]));
+    assert_eq!(
+        names(&v, vcx),
+        Some(vec!["remind", "mute", "msg", "collapse", "expand", "shrug"])
+    );
 
     // /mute, /msg, /collapse, /expand and /shrug need no capability.
     let (v, _e, _l, vcx) = setup(cx, Capabilities::default());
     vcx.simulate_input("/");
-    assert_eq!(names(&v, vcx), Some(vec!["mute", "msg", "collapse", "expand", "shrug"]));
+    assert_eq!(
+        names(&v, vcx),
+        Some(vec!["mute", "msg", "collapse", "expand", "shrug"])
+    );
 
     // /me follows the me-message capability.
     let (v, _e, _l, vcx) = setup(
@@ -174,7 +180,10 @@ fn slash_menu_lists_capable_commands(cx: &mut TestAppContext) {
         },
     );
     vcx.simulate_input("/");
-    assert_eq!(names(&v, vcx), Some(vec!["mute", "msg", "me", "collapse", "expand", "shrug"]));
+    assert_eq!(
+        names(&v, vcx),
+        Some(vec!["mute", "msg", "me", "collapse", "expand", "shrug"])
+    );
 
     // The channel commands follow channel admin.
     let (v, _e, _l, vcx) = setup(

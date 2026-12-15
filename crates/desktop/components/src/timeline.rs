@@ -1822,7 +1822,10 @@ impl<S: TimelineSource + 'static> Timeline<S> {
     /// Copies the source's collapsed flag; a flip drops the reveals made under
     /// the old one and lays the rows out again.
     fn sync_collapsed(&mut self, cx: &mut Context<Self>) {
-        let now = self.session.read(cx).previews_collapsed(&self.conversation, cx);
+        let now = self
+            .session
+            .read(cx)
+            .previews_collapsed(&self.conversation, cx);
         if now == self.collapsed {
             return;
         }
@@ -1890,7 +1893,10 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         }
         self.conversation = c;
         self.previews_revealed.clear();
-        self.collapsed = self.session.read(cx).previews_collapsed(&self.conversation, cx);
+        self.collapsed = self
+            .session
+            .read(cx)
+            .previews_collapsed(&self.conversation, cx);
         self.selected = None;
         self.drop_pending_delete(cx);
         self.requested_older = None;

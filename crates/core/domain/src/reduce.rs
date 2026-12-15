@@ -809,20 +809,26 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
         } => {
             // A first write for an id is stored even when it changes nothing
             // in memory: the stored set may not have loaded yet.
-            let first = state.previews_collapsed_touched.insert(conversation.clone());
+            let first = state
+                .previews_collapsed_touched
+                .insert(conversation.clone());
             let changed = if collapsed {
                 state.previews_collapsed.insert(conversation.clone())
             } else {
                 state.previews_collapsed.remove(&conversation)
             };
             if changed {
-                fx.push(Effect::Changed(Changed::PreviewsCollapsed(conversation.clone())));
+                fx.push(Effect::Changed(Changed::PreviewsCollapsed(
+                    conversation.clone(),
+                )));
             }
             if changed || first {
-                fx.push(Effect::Persist(crate::PersistOp::LocalPreviewsCollapsedPut {
-                    conversation,
-                    collapsed,
-                }));
+                fx.push(Effect::Persist(
+                    crate::PersistOp::LocalPreviewsCollapsedPut {
+                        conversation,
+                        collapsed,
+                    },
+                ));
             }
         }
         Input::PreviewsCollapsedLoaded(mut all) => {
