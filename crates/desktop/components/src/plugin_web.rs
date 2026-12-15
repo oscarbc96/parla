@@ -8,8 +8,10 @@
 //! panel's window change or when the panel closes.
 //!
 //! A native view sits above everything GPUI draws, so it is hidden while the
-//! panel is not the one on show, while a host overlay is open and while the
-//! header's menu is open.
+//! panel is not the one on show, while a host overlay is open and while a
+//! `components::popover::Popover` (the header's menu among them) is open.
+//! Overlays built another way (the timeline and composer pickers, the call
+//! bar, the submenu menus) are not tracked and may sit behind the page.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -41,7 +43,7 @@ struct Inner {
     shown: bool,
     /// A host overlay (a dialog, a menu, the switcher) is open.
     covered: bool,
-    /// A popover, menu or picker is open in the window (set at paint).
+    /// A `components::popover::Popover` is open in the window (set at paint).
     menu_open: bool,
     /// The app is locked: its cover is up and nothing may float above it.
     locked: bool,
@@ -172,6 +174,8 @@ impl WebBody {
         let mut inner = self.0.borrow_mut();
         inner.owner = None;
         inner.held = true;
+        // An overlay of the window it left says nothing about the new one.
+        inner.covered = false;
     }
 
     /// What `window`'s render says about the body: `docked` when the panel is
@@ -194,6 +198,14 @@ impl WebBody {
         }
     }
 
+    /// The panel is docked again (its window never opened or closed): the
+    /// surface goes and the next window to draw the body, the docked one,
+    /// may make its own.
+    pub fn unhold(&self) {
+        self.release();
+        self.0.borrow_mut().held = false;
+    }
+
     /// Drops the surface (its memory goes back); the next paint makes a new
     /// one, in whichever window then draws the body.
     pub fn release(&self) {
@@ -210,21 +222,22 @@ impl WebBody {
     /// and keeps it on the bounds.
     pub fn paint(&self, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
         let id = window.window_handle().window_id();
-        let (factory, url, make) = {
+        // Only a paint that makes the surface clones the url and the factory.
+        let (made_with, make) = {
             let mut inner = self.0.borrow_mut();
             // A surface belongs to the window it was made in.
             if inner.held || inner.owner.is_some_and(|owner| owner != id) {
                 return;
             }
             inner.owner = Some(id);
+            let make = inner.surface.is_none() && !inner.failed;
             (
-                inner.factory.clone(),
-                inner.url.clone(),
-                inner.surface.is_none() && !inner.failed,
+                make.then(|| (inner.factory.clone(), inner.url.clone())),
+                make,
             )
         };
         // The factory runs with no borrow held.
-        let made = make.then(|| factory(&url, window, cx));
+        let made = made_with.map(|(factory, url)| factory(&url, window, cx));
         let mut inner = self.0.borrow_mut();
         if let Some(made) = made {
             match made {
@@ -232,9 +245,11 @@ impl WebBody {
                 None => inner.failed = true,
             }
         }
-        // Any popover, menu or picker open in this window floats above the
-        // page: the page hides while one is (the panel repaints when the
-        // count moves, see `PluginPanel::new`).
+        // Any `components::popover::Popover` open in this window floats above
+        // the page: the page hides while one is (the panel repaints when the
+        // count moves, see `PluginPanel::new`). Overlays that do not use
+        // `Popover` (the timeline and composer pickers, the call bar, the
+        // submenu menus) are not counted here.
         let popovers = crate::popover::OpenPopovers::any_in(id, cx);
         let covered_changed = inner.menu_open != popovers;
         inner.menu_open = popovers;

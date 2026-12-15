@@ -162,9 +162,11 @@ interfaces.
   `www.excalidraw.com`, and `*.example.org` covers subdomains but not
   `example.org` itself. Any other link is not opened in the page. A new window
   the page asks for always opens in your browser, after the same check as
-  `ui.open-url` (a link to a listed host passes). Downloads, camera and microphone are denied. Each plugin keeps its
-  own cookies and storage (on macOS 14 or later; older versions keep nothing
-  between runs), and Parla deletes them when you uninstall the plugin.
+  `ui.open-url` (a link to a listed host passes). Downloads, camera and
+  microphone are denied. Each plugin keeps its own cookies and storage (on macOS
+  14 or later; older versions keep nothing between runs), and Parla deletes them
+  when you uninstall the plugin: at once if a plugin page was open in this run,
+  otherwise the next time a plugin page opens.
 
 ## Build and test
 

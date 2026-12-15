@@ -36,20 +36,32 @@ pub struct PluginOwner {
     pub authors: String,
 }
 
+/// The install row's `source` of a plugin from the registry
+/// (`InstallSource::Registry.as_row()`).
+const REGISTRY_SOURCE: &str = "registry";
+
 /// The first bytes of every plugin data store id: the sweep removes only
 /// stores that carry it.
 const STORE_TAG: [u8; 4] = *b"plw1";
 
 /// The plugin's persistent web data store: a stable 16-byte id, a tag and 96
-/// bits of FNV-1a (128 bit) over the plugin id, source and authors, so the
-/// same plugin from the same source and author always finds its cookies and
+/// bits of FNV-1a (128 bit) over the plugin id, source and (but for a registry
+/// plugin) authors, so the same plugin from the same source and author always finds its cookies and
 /// storage and nothing else does.
 pub fn data_store_id(plugin: &str, owner: &PluginOwner) -> [u8; 16] {
     const OFFSET: u128 = 0x6c62_272e_07bb_0142_62b8_2175_6295_c58d;
     const PRIME: u128 = 0x0000_0000_0100_0000_0000_0000_0000_013b;
     let mut hash = OFFSET;
     // A separator no field holds keeps `a|bc` and `ab|c` apart.
-    let parts = [plugin, &owner.source, &owner.authors];
+    // The registry vouches for its ids, so a registry plugin keeps its data
+    // when its authors change (the installer's `same_owner` rule); a file's
+    // authors are self-declared and part of who owns the data.
+    let authors = if owner.source == REGISTRY_SOURCE {
+        ""
+    } else {
+        owner.authors.as_str()
+    };
+    let parts = [plugin, &owner.source, authors];
     let bytes = b"parla-plugin-web:"
         .iter()
         .copied()
@@ -78,6 +90,57 @@ pub fn orphaned_stores(found: &[[u8; 16]], keep: &[[u8; 16]]) -> Vec<[u8; 16]> {
         .filter(|id| is_plugin_store(id) && !keep.contains(id))
         .copied()
         .collect()
+}
+
+/// What WebKit may be asked about plugin data stores this session. WebKit is
+/// not touched until a plugin page made its first web view: before that the
+/// store calls fault, and a user with no web plugin never loads WebKit.
+#[derive(Debug, Default)]
+pub struct StoreSession {
+    /// A web view was created this session.
+    view_made: bool,
+    /// The stores the installed plugins own, read at the first load; the
+    /// sweep waits here for the first web view. `None`: nothing to sweep.
+    pending: Option<Vec<[u8; 16]>>,
+    /// The stores views were made with this session: never swept.
+    in_use: Vec<[u8; 16]>,
+}
+
+impl StoreSession {
+    /// The installed plugins' stores are known. Returns the keep list to
+    /// sweep with now when a web view already exists, else holds it.
+    pub fn installed(&mut self, keep: Vec<[u8; 16]>) -> Option<Vec<[u8; 16]>> {
+        if self.view_made {
+            Some(self.with_in_use(keep))
+        } else {
+            self.pending = Some(keep);
+            None
+        }
+    }
+
+    /// A web view was created (with `store` when it is a persistent one).
+    /// Returns the keep list to sweep with, once, after the session's first
+    /// view.
+    pub fn view_created(&mut self, store: Option<[u8; 16]>) -> Option<Vec<[u8; 16]>> {
+        if let Some(id) = store.filter(|id| !self.in_use.contains(id)) {
+            self.in_use.push(id);
+        }
+        self.view_made = true;
+        let keep = self.pending.take()?;
+        Some(self.with_in_use(keep))
+    }
+
+    /// Whether an uninstall may remove its store now: only when WebKit is
+    /// already in use. Otherwise the next session's sweep removes it (it has
+    /// no install row any more).
+    pub fn remove_now(&self) -> bool {
+        self.view_made
+    }
+
+    fn with_in_use(&self, mut keep: Vec<[u8; 16]>) -> Vec<[u8; 16]> {
+        keep.extend(self.in_use.iter().copied());
+        keep
+    }
 }
 
 /// Where a page keeps its cookies and storage.
@@ -193,7 +256,15 @@ mod mac {
     use gpui::{Bounds, Pixels};
     use web_view::{ChildWebView, open_external};
 
-    use super::{DataStore, NavPolicy, PluginOwner, Route, data_store, orphaned_stores};
+    use super::{
+        DataStore, NavPolicy, PluginOwner, Route, StoreSession, data_store, orphaned_stores,
+    };
+
+    thread_local! {
+        /// What WebKit was asked this session; the main thread only.
+        static SESSION: std::cell::RefCell<StoreSession> =
+            std::cell::RefCell::new(StoreSession::default());
+    }
 
     /// The macOS major version, read once from the process info.
     fn macos_major() -> Option<u32> {
@@ -257,7 +328,18 @@ mod mac {
                 DataStore::Incognito => builder.incognito(true),
             };
             match builder.build_as_child(&*window) {
-                Ok(view) => Some(Box::new(Surface(view)) as Box<dyn WebSurface>),
+                Ok(view) => {
+                    // WebKit is up now: the session's first sweep may run.
+                    let persistent = match store {
+                        DataStore::Persistent(id) => Some(id),
+                        DataStore::Incognito => None,
+                    };
+                    let sweep = SESSION.with(|s| s.borrow_mut().view_created(persistent));
+                    if let Some(keep) = sweep {
+                        sweep_now(keep);
+                    }
+                    Some(Box::new(Surface(view)) as Box<dyn WebSurface>)
+                }
                 Err(e) => {
                     app_core::log::warn(&format!("plugin web: no web view: {e}"));
                     None
@@ -271,6 +353,15 @@ mod mac {
     /// failure is logged (the store id and WebKit's error, no page data) and
     /// the next start's sweep tries again.
     pub fn remove_data_store(id: [u8; 16]) {
+        // No web view yet: WebKit is not loaded and is not touched. The
+        // next session's sweep removes the store (no install row owns it).
+        if SESSION.with(|s| !s.borrow().remove_now()) {
+            return;
+        }
+        remove_store(id);
+    }
+
+    fn remove_store(id: [u8; 16]) {
         if macos_major().is_some_and(|major| major >= 14) {
             web_view::remove_data_store(id, |result| {
                 if let Err(e) = result {
@@ -280,17 +371,24 @@ mod mac {
         }
     }
 
-    /// The startup sweep: removes the plugin data stores WebKit holds that no
-    /// installed plugin owns (an uninstall whose removal failed, a plugin
-    /// removed by hand). Run once after the installed plugins were read; it
-    /// is the retry of [`remove_data_store`], so nothing is timed.
+    /// The session's sweep of plugin data stores no installed plugin owns (an
+    /// uninstall whose removal failed or was left, a plugin removed by hand).
+    /// `keep` is read at the first load; the sweep itself waits for the first
+    /// web view of the session (WebKit is never loaded for it), runs once,
+    /// and is the retry of [`remove_data_store`], so nothing is timed.
     pub fn sweep_orphans(keep: Vec<[u8; 16]>) {
+        if let Some(keep) = SESSION.with(|s| s.borrow_mut().installed(keep)) {
+            sweep_now(keep);
+        }
+    }
+
+    fn sweep_now(keep: Vec<[u8; 16]>) {
         if !macos_major().is_some_and(|major| major >= 14) {
             return;
         }
         let listed = web_view::fetch_data_store_identifiers(move |found| {
             for id in orphaned_stores(&found, &keep) {
-                remove_data_store(id);
+                remove_store(id);
             }
         });
         if let Err(e) = listed {
@@ -361,12 +459,59 @@ mod tests {
         let id = data_store_id("board", &o);
         assert_ne!(id, data_store_id("board2", &o));
         assert_ne!(id, data_store_id("board", &owner("file", "A")));
-        assert_ne!(id, data_store_id("board", &owner("registry", "B")));
         // Field boundaries count: moving a byte between fields changes it.
         assert_ne!(
             data_store_id("ab", &owner("c", "")),
             data_store_id("a", &owner("bc", ""))
         );
+    }
+
+    #[test]
+    fn a_registry_plugin_keeps_its_store_when_its_authors_change() {
+        assert_eq!(
+            data_store_id("board", &owner("registry", "A")),
+            data_store_id("board", &owner("registry", "B"))
+        );
+        assert_eq!(
+            data_store_id("board", &owner("registry", "A")),
+            data_store_id("board", &owner("registry", ""))
+        );
+    }
+
+    #[test]
+    fn a_file_plugin_gets_another_store_when_its_authors_change() {
+        assert_ne!(
+            data_store_id("board", &owner("file", "A")),
+            data_store_id("board", &owner("file", "B"))
+        );
+    }
+
+    #[test]
+    fn nothing_is_swept_or_removed_before_the_first_web_view() {
+        let a = [1u8; 16];
+        let b = [2u8; 16];
+        let mut s = StoreSession::default();
+        assert!(!s.remove_now(), "no web view yet: leave it to the next sweep");
+        assert_eq!(s.installed(vec![a]), None, "the sweep waits");
+        assert_eq!(
+            s.view_created(Some(b)),
+            Some(vec![a, b]),
+            "swept once, after the first view, sparing the store in use"
+        );
+        assert!(s.remove_now());
+        assert_eq!(s.view_created(Some(b)), None, "only once");
+        assert_eq!(
+            s.installed(vec![a]),
+            Some(vec![a, b]),
+            "a later list sweeps at once"
+        );
+    }
+
+    #[test]
+    fn a_view_without_a_pending_list_sweeps_nothing() {
+        let mut s = StoreSession::default();
+        assert_eq!(s.view_created(None), None);
+        assert!(s.remove_now());
     }
 
     #[test]

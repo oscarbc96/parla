@@ -244,7 +244,7 @@ fn a_surface_that_cannot_be_made_is_not_retried_on_every_paint(cx: &mut TestAppC
     assert_eq!(log.borrow().made.len(), 1);
 }
 
-/// Any popover open in the window hides the page behind it, whatever view the
+/// Any `Popover` open in the window hides the page behind it, whatever view the
 /// popover is in, and the page comes back when it closes (Escape, a press
 /// outside or the trigger), with no callback from the popover's owner.
 struct WithPopover {
@@ -313,4 +313,35 @@ fn any_open_popover_hides_the_page_and_closing_it_shows_it_again(cx: &mut TestAp
     vcx.update(|window, cx| window.draw(cx).clear(cx));
     vcx.run_until_parked();
     assert!(body.is_visible(), "closed again");
+}
+
+fn chrome() -> Option<WindowChrome> {
+    Some(WindowChrome {
+        workspace: "Team".into(),
+        lights: false,
+    })
+}
+
+#[gpui::test]
+fn a_failed_pop_out_lets_the_docked_page_paint_again(cx: &mut TestAppContext) {
+    let (view, body, log, vcx) = setup(cx, true);
+    view.update(vcx, |p, cx| p.set_window_chrome(chrome(), cx));
+    repaint(&view, vcx);
+    assert!(!body.has_surface(), "held for the window that never binds");
+    // The window failed to open: the panel goes back to the right column.
+    view.update(vcx, |p, cx| p.set_window_chrome(None, cx));
+    repaint(&view, vcx);
+    assert!(body.has_surface(), "the docked page is made again");
+    assert_eq!(log.borrow().made.len(), 2);
+}
+
+#[gpui::test]
+fn a_covered_flag_does_not_survive_a_pop_out(cx: &mut TestAppContext) {
+    let (view, body, _log, vcx) = setup(cx, true);
+    body.set_covered(true);
+    view.update(vcx, |p, cx| p.set_window_chrome(chrome(), cx));
+    body.bind(window_id(vcx));
+    repaint(&view, vcx);
+    assert!(body.has_surface());
+    assert!(body.is_visible(), "the old overlay no longer covers it");
 }

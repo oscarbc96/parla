@@ -396,7 +396,7 @@ impl PluginPanel {
                 if chrome.is_some() {
                     web.hold();
                 } else {
-                    web.release();
+                    web.unhold();
                 }
                 web.set_shown(true);
             }
@@ -429,8 +429,8 @@ impl PluginPanel {
 
     /// Makes the body a web page (the header still comes from the tree).
     pub fn set_web(&mut self, web: Option<WebBody>, cx: &mut Context<Self>) {
-        // A popover, menu or picker opening or closing in the window shows or
-        // hides the page above it: repaint so the page learns at paint.
+        // A `Popover` opening or closing in the window shows or hides the page
+        // above it (other overlays are not counted): repaint so the page learns at paint.
         if web.is_some() && self.web.is_none() {
             self._subs
                 .push(cx.observe_global::<crate::popover::OpenPopovers>(|_, cx| cx.notify()));

@@ -27,10 +27,12 @@ type TriggerBuilder = Box<dyn FnOnce(bool, &Window, &App) -> AnyElement>;
 type ContentBuilder =
     Box<dyn FnOnce(&mut PopoverState, &mut Window, &mut Context<PopoverState>) -> AnyElement>;
 
-/// How many popovers are open in each window. A native view (a plugin's web
-/// page) floats above everything GPUI draws, so it asks this to hide while any
-/// popover, menu or picker is open. Every [`Popover`] reports into it as it
-/// renders; setting it notifies the observers of this global, which repaint.
+/// How many [`Popover`]s are open in each window. A native view (a plugin's
+/// web page) floats above everything GPUI draws, so it asks this to hide while
+/// one is open. Only `Popover` users report into it as they render; overlays
+/// built another way (the timeline and composer pickers, the call bar, the
+/// submenu menus) are not counted. Setting it notifies the observers of this
+/// global, which repaint.
 #[derive(Default)]
 pub struct OpenPopovers(Rc<RefCell<HashMap<WindowId, usize>>>);
 
@@ -75,6 +77,11 @@ impl Counted {
 }
 
 impl Drop for Counted {
+    /// Leaves the count without notifying: a drop has no `App` to notify
+    /// through. It is safe because a popover closes through [`track_open`]
+    /// (which notifies) before it stops rendering, and a drop while open
+    /// means its window or its parent view is gone, which repaints the
+    /// panel's window; every panel paint reads the count afresh.
     fn drop(&mut self) {
         self.set(false);
     }

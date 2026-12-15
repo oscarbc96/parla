@@ -171,10 +171,12 @@ interfícies WASI permeses.
   els subdominis però no `example.org`. Qualsevol altre enllaç no s'obre a la
   pàgina. Una finestra nova que demani la pàgina sempre s'obre al teu navegador,
   després de la mateixa comprovació que `ui.open-url` (un enllaç a un servidor
-  de la llista la passa). Les baixades, la càmera i el
-  micròfon es deneguen. Cada connector guarda les seves pròpies galetes i el seu
-  emmagatzematge (a macOS 14 o posterior; les versions anteriors no guarden res
-  entre execucions), i Parla els esborra en desinstal·lar el connector.
+  de la llista la passa). Les baixades, la càmera i el micròfon es deneguen. Cada
+  connector guarda les seves pròpies galetes i el seu emmagatzematge (a macOS 14
+  o posterior; les versions anteriors no guarden res entre execucions), i Parla
+  els esborra en desinstal·lar el connector: a l'instant si s'ha obert una
+  pàgina de connector en aquesta execució, i si no, la propera vegada que
+  s'obri una.
 
 ## Compilar i provar
 
