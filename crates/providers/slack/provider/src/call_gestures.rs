@@ -7,6 +7,7 @@
 
 use domain::{CallData, CallGesture, CallGestureCodec};
 use prost::Message;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 const AWARENESS: &str = "awareness-sync-channel";
 const CHANNEL: &str = "data-channel";
@@ -78,6 +79,10 @@ pub struct SlackGestureCodec {
     user: String,
     attendee: String,
     clock: fn() -> u64,
+    /// When our hand went up (unix ms), 0 while it is down. Every state we
+    /// send while it stays up repeats this time, so peers that ask late see
+    /// the original raise order.
+    raised_at: AtomicU64,
 }
 
 fn unix_ms() -> u64 {
@@ -101,6 +106,7 @@ impl SlackGestureCodec {
             user: user.into(),
             attendee: attendee.into(),
             clock,
+            raised_at: AtomicU64::new(0),
         }
     }
 
@@ -111,15 +117,31 @@ impl SlackGestureCodec {
         }
     }
 
+    fn raise_time(&self, up: bool) -> Option<u64> {
+        if !up {
+            self.raised_at.store(0, Ordering::Relaxed);
+            return None;
+        }
+        let now = (self.clock)().max(1);
+        match self
+            .raised_at
+            .compare_exchange(0, now, Ordering::Relaxed, Ordering::Relaxed)
+        {
+            Ok(_) => Some(now),
+            Err(at) => Some(at),
+        }
+    }
+
     fn state(&self, up: bool) -> CallData {
+        let at_ms = self.raise_time(up);
         Self::awareness(Awareness {
             state: Some(State {
                 room: Some(self.room.clone()),
                 user: Some(self.user.clone()),
-                sticky: up.then(|| Sticky {
+                sticky: at_ms.map(|at| Sticky {
                     kind: Some(STICKY_KIND.into()),
                     emoji: Some(HAND_EMOJI.into()),
-                    at_ms: Some((self.clock)()),
+                    at_ms: Some(at),
                 }),
             }),
             hello: None,

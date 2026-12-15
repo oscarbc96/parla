@@ -76,6 +76,26 @@ fn raising_the_hand_sends_a_sticky_emoji_with_the_time() {
 }
 
 #[test]
+fn later_state_answers_keep_the_time_the_hand_went_up() {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NOW: AtomicU64 = AtomicU64::new(1_000);
+    let c =
+        SlackGestureCodec::with_clock(ROOM, USER, ATT, || NOW.fetch_add(500, Ordering::Relaxed));
+    let first = one(c.encode(&CallGesture::Hand(true)));
+    let again = one(c.encode(&CallGesture::Hand(true)));
+    assert_eq!(
+        first.data, again.data,
+        "a repeat state keeps the raise time"
+    );
+    one(c.encode(&CallGesture::Hand(false)));
+    let raised_again = one(c.encode(&CallGesture::Hand(true)));
+    assert_ne!(
+        first.data, raised_again.data,
+        "a new raise takes a new time"
+    );
+}
+
+#[test]
 fn lowering_the_hand_sends_the_state_without_the_sticky_emoji() {
     let d = one(codec().encode(&CallGesture::Hand(false)));
     assert_eq!(d.topic, AWARENESS);
