@@ -32,7 +32,7 @@ pub use map::{
     map_user, map_user_in,
 };
 pub use permalink::{LINK_SCHEMES, parse_permalink};
-pub use provider::{ConnTune, SlackProvider, WsOptions};
+pub use provider::{ConnTune, SlackProvider, WsOptions, user_in_call_external_id};
 pub use search::{snippet, to_query};
 pub use sign_in::SlackSignIn;
 

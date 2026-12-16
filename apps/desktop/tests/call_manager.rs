@@ -968,6 +968,66 @@ async fn native_attendees_map_to_members_and_the_speaker_is_marked(cx: &mut Test
 }
 
 #[gpui::test]
+async fn own_attendee_shows_no_people_whatever_its_external_id_looks_like(cx: &mut TestAppContext) {
+    let (r, e) = native_setup(cx, "native", true);
+    join(&r.session, "C1", cx);
+    e.say(CallEvent::Live);
+    // The join's own attendee (the fake names it `attendee-<user>`), listed
+    // with an external id that is not a bare user id, and the same user on
+    // another device.
+    e.say(CallEvent::Participants(vec![
+        person("attendee-u1", "T0-u9-R0"),
+        person("a-other-device", "u1"),
+    ]));
+    cx.run_until_parked();
+    let m = bar(cx).unwrap();
+    assert!(m.people.is_empty(), "no one else: {:?}", m.people.len());
+}
+
+#[gpui::test]
+async fn a_joiner_unknown_to_the_members_is_looked_up_and_named(cx: &mut TestAppContext) {
+    let (dir, fake) = init(cx, "native", true);
+    let engine = FakeEngine::default();
+    let en = engine.clone();
+    cx.update(|cx| cx.global::<CallManagerHandle>().0.clone())
+        .update(cx, |m, _| m.set_native_engine(Some(Arc::new(en))));
+    let (provider, session) = session(
+        cx,
+        "w1",
+        Capabilities {
+            member_lookup: true,
+            ..native_caps()
+        },
+    );
+    provider.add_lookup_member(member("u7", "Grace"));
+    live_call(&provider, "C1", false);
+    cx.run_until_parked();
+    join(&session, "C1", cx);
+    engine.say(CallEvent::Live);
+    engine.say(CallEvent::Participants(vec![
+        person("attendee-u1", "u1"),
+        person("a-grace", "u7"),
+    ]));
+    cx.run_until_parked();
+    cx.run_until_parked();
+    assert!(
+        provider
+            .calls()
+            .iter()
+            .any(|c| matches!(c, domain::test_support::Call::Members(ids) if ids == &[uid("u7")])),
+        "the unknown attendee was looked up"
+    );
+    let names: Vec<_> = bar(cx)
+        .unwrap()
+        .people
+        .iter()
+        .map(|p| p.name.to_string())
+        .collect();
+    assert_eq!(names, ["Grace"]);
+    let _ = (dir, fake);
+}
+
+#[gpui::test]
 async fn a_share_offers_open_in_browser_on_the_native_bar(cx: &mut TestAppContext) {
     let (r, e) = native_setup(cx, "native", true);
     join(&r.session, "C1", cx);

@@ -198,6 +198,10 @@ pub enum Input {
     },
     /// The members of a group could not be loaded.
     UserGroupMembersFailed(Arc<str>),
+    /// Asks the provider for users a screen shows but the directory lacks
+    /// (a live call's attendees); a no-op without member lookup, in lean
+    /// mode, or for ids already known, in flight or failed.
+    LookUpMembers(Vec<UserId>),
     /// Closes the member list: clears the slot.
     HideUserGroup,
     /// A `Effect::Call` finished.
@@ -1108,6 +1112,7 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
             crate::user_groups::members_failed(state, &id, &mut fx)
         }
         Input::HideUserGroup => crate::user_groups::hide(state, &mut fx),
+        Input::LookUpMembers(ids) => crate::members_logic::look_up(state, ids, &mut fx),
         Input::CallFinished { call, result } => {
             dnd_logic::call_finished(state, &call, &result, &mut fx);
             collections::call_finished(state, &call, &result, &mut fx);

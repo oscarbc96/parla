@@ -195,8 +195,23 @@ frame is fixtured (they carry meeting credentials, ICE credentials and SDP).
   `audio_stream_id`, `volume` (attenuation, 0 loudest, 127 silent) and
   `muted`; Parla counts a stream as speaking at `volume <= 39` unless muted,
   and names it through `audio_stream_id_info`. A screen share joins as a
-  second attendee whose id ends in `#content`. `ExternalUserId` is taken as
-  the Slack user id (the synthetic fixture uses `U...`).
+  second attendee whose id ends in `#content`.
+- `audio_stream_id_info` is a delta, not the full roster (published SDK
+  source, not yet checked on a live huddle). A stream's first entry carries
+  `attendee_id` and `external_user_id`; later entries for the same
+  `audio_stream_id` may carry only `muted`; `dropped: true` removes the
+  stream. Parla keeps the roster per stream id (bounded), merges each frame
+  (a field that is absent or empty keeps the stored value), lists a new
+  stream only once it has an attendee id, replaces an older stream of the
+  same attendee (a rejoin) and reports the whole list only when it changed.
+  Its own attendee is the one the join answered with (or that id plus
+  `#content`), or any attendee whose external id maps to the signed-in user.
+- The external user id is the bare Slack user id, or three ids joined by `-`
+  (the first starts with `T`, see the video notes below). The provider maps
+  it to the part that starts with `U` or `W` and is alphanumeric. A user not
+  in the workspace directory is requested by id (the provider's member lookup) and
+  named when it arrives; "Someone" shows only when the user cannot be found
+  or looked up (lookup off, or lean mode).
 
 **Video** (from the published SDK source and `SignalingProtocol.proto`; see
 "Checked on a live huddle" below for what a live run confirmed): Cameras and screen shares are video streams of
