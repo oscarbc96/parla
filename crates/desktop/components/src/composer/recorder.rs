@@ -607,7 +607,6 @@ impl<S: ComposerSource + 'static> Composer<S> {
         }
         .into_owned();
         #[cfg(target_os = "macos")]
-        #[cfg(target_os = "macos")]
         let settings = match why {
             RecorderFailure::Denied => Some(MIC_SETTINGS_URL),
             RecorderFailure::CameraDenied => Some(CAMERA_SETTINGS_URL),
