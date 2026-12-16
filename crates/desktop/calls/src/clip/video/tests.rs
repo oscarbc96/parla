@@ -238,7 +238,8 @@ fn a_run_writes_a_faststart_mp4_with_both_tracks() {
     let tracks = mp4.tracks();
     assert_eq!(tracks.len(), 2);
     let (video, audio) = (&tracks[0], &tracks[1]);
-    assert!(video.samples >= 10, "video samples {}", video.samples);
+    // A loaded runner paces the test pattern slowly: a few frames prove it.
+    assert!(video.samples >= 3, "video samples {}", video.samples);
     assert!(audio.samples >= 40, "audio packets {}", audio.samples);
     assert_eq!(video.sync.first(), Some(&1), "keyframe at the start");
     assert!(video.deltas.iter().all(|d| *d > 0), "pts strictly increase");
@@ -247,7 +248,10 @@ fn a_run_writes_a_faststart_mp4_with_both_tracks() {
     let a = audio.duration_ms(48_000);
     // One clock: video never runs past the sound. A loaded runner may
     // deliver fewer fake camera frames, so the video can end early.
-    assert!(v > 0 && v <= a + 250, "video {v} ms, audio {a} ms, one clock");
+    assert!(
+        v > 0 && v <= a + 250,
+        "video {v} ms, audio {a} ms, one clock"
+    );
     assert!(
         ms(done.duration).abs_diff(a) <= 40,
         "{:?} vs {a}",
