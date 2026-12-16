@@ -1,6 +1,6 @@
 id = "jira"
 name = "Jira"
-version = "0.0.1"
+version = "0.0.9"
 api = "0.2"
 description = "Previews Jira Cloud issue links over the Jira API, signed in with your email and an API token. Can comment on and move issues, and create an issue from a message or with /jira, when you ask."
 license = "Apache-2.0 OR MIT"
