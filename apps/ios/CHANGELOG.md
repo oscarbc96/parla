@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.0.27](https://github.com/oscarbc96/parla/compare/ios-v0.0.26...ios-v0.0.27) (2026-12-16)
+
+
+### Features
+
+* **mobile:** pick which workspaces to add after signing in, shared by the iOS and Android apps ([#751](https://github.com/oscarbc96/parla/issues/751)) ([cc8f871](https://github.com/oscarbc96/parla/commit/cc8f871153e709d9a90b6e0f21493358219d1443))
+
 ## [0.0.26](https://github.com/oscarbc96/parla/compare/ios-v0.0.25...ios-v0.0.26) (2026-12-16)
 
 
