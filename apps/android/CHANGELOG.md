@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.0.35](https://github.com/oscarbc96/parla/compare/android-v0.0.34...android-v0.0.35) (2026-12-16)
+
+
+### Features
+
+* **android:** use buttons, menus, date pickers, forms and shortcuts from apps ([#726](https://github.com/oscarbc96/parla/issues/726)) ([abf3cf4](https://github.com/oscarbc96/parla/commit/abf3cf4eb24840ceee224584f96f5ebf85dbbc40))
+
 ## [0.0.34](https://github.com/oscarbc96/parla/compare/android-v0.0.33...android-v0.0.34) (2026-12-16)
 
 
