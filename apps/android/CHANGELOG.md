@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.0.29](https://github.com/oscarbc96/parla/compare/android-v0.0.28...android-v0.0.29) (2026-12-16)
+
+
+### Fixes
+
+* **android:** show who is really in a live call and name people who join ([#719](https://github.com/oscarbc96/parla/issues/719)) ([91270fd](https://github.com/oscarbc96/parla/commit/91270fd5aa0f4da2feb23cb933c950cdc8436e0d))
+
 ## [0.0.28](https://github.com/oscarbc96/parla/compare/android-v0.0.27...android-v0.0.28) (2026-12-16)
 
 
