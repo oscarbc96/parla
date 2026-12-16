@@ -2992,6 +2992,7 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "uniffi",
+ "url",
  "zeroize",
 ]
 
@@ -10585,6 +10586,7 @@ dependencies = [
  "raw-window-handle",
  "settings",
  "tokio",
+ "zeroize",
 ]
 
 [[package]]

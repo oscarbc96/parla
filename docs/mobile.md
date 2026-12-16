@@ -91,7 +91,7 @@ The Welcome and Choose service screens are thin SwiftUI views over the bridge:
 
 ## Sign-in bridge
 
-`ParlaCore::sign_in(host, keychain)` returns a `SignInService` that drives the
+`ParlaCore::sign_in(host, keychain, web_view = false)` returns a `SignInService` that drives the
 registered providers' `sign_in::SignIn` impls with real stores. The apps only
 render and forward input: no URL building, token parsing, validation or retry.
 
@@ -121,10 +121,12 @@ render and forward input: no URL building, token parsing, validation or retry.
   bytes; the core zeroizes its copies, and `KeychainEntry`'s `Debug` redacts
   the secret.
 - `SignInService.options(provider_id)` lists the provider's sign-in options as
-  `SignInChoice(id, label)`, in the provider's order (the first is the default),
-  labelled in the core's current language (call it again after `set_locale`).
+  `SignInChoice(id, label, web)`, in the provider's order (the first is the
+  default), labelled in the core's current language (call it again after `set_locale`).
   Pass an `id` to `start`. An unknown provider or a dead bridge gives an empty
-  list.
+  list. `web` marks an option that needs a web view: it is listed only when
+  the app passed `web_view = true` to `sign_in`, and it starts with `start_web`
+  (see "Web sign-in"), never `start`.
 - `SignInSession.form()` returns the option's fields (each `SignInFormField(id,
   label, kind)`; `kind` is `Text`, `Url`, `Email` or `Secret` and picks the
   keyboard, only `Secret` is masked), help, steps, warning,
@@ -171,6 +173,134 @@ render and forward input: no URL building, token parsing, validation or retry.
   same way (the saved workspaces). A `Pick` result (the workspace picker, S3) ends the run as
   `on_failed` with the generic "Sign-in was interrupted." text until S3 lands.
   `RefreshOutcome::Updated` progress is not reported yet (S3).
+
+## Web sign-in
+
+A provider can offer an option that signs in inside the app (a web view the
+app owns). The core owns the whole flow (navigation policy, scripts, the
+cookie read, the capture); the app only builds the view and forwards its
+events.
+
+Call order:
+
+1. `ParlaCore::sign_in(host, keychain, web_view = true)`: without it web
+   options are never listed.
+2. `SignInService.options(provider_id)`: the web option has `web = true`.
+3. `SignInService.start_web(provider_id, option_id, web)` with the app's
+   `SignInWebView` (`load`, `eval`, `cookies`, `set_visible`, `done`). A web
+   option passed to `start`, or a plain option to `start_web`, is
+   `ParlaError.InvalidInput`. `form()` of a web option has no fields or steps.
+4. `SignInSession.web_setup()`, read before the view exists: `user_agent`,
+   `init_scripts`, `message_handler` (`ipc`), `ephemeral` and
+   `allowed_message_origins`.
+5. Build the view, wire its navigation events to the session (`should_load`,
+   `new_window`, `page_loaded`, `script_message`, `web_closed`), then call
+   `run({}, listener)`. While the view is hidden the app shows the core
+   `sign-in-waiting` line; the run ends as any other (`on_done`, `on_switch`,
+   `on_failed`).
+
+`SignInService.start` and `start_web` block on round trips to the bridge
+thread: call them off the main thread.
+
+A web session runs once: a second `run` on it fails with `on_failed`
+("interrupted", in the core's language) and the first run goes on untouched.
+
+The generated `WebCookie` type (Kotlin `toString`, Swift `description`)
+includes the cookie value: the app must never log, print or interpolate a
+`WebCookie`.
+
+Threading: every app-to-core call (`should_load`, `new_window`, `page_loaded`,
+`script_message`, `web_closed`) may come on the main thread and never blocks;
+`should_load` answers from state the core already holds. The core calls
+`SignInWebView` from its bridge thread (or from whichever thread drops the last
+reference to the session) and expects each call to return at once: post to the
+main thread. The completions (`EvalResult`, `CookiesResult`) may be resolved on
+any thread, once; a completion dropped unresolved fails the script or keeps the
+previous cookie snapshot. A script that is not resolved within 10 seconds fails
+with "script timed out". A cookie read that fails or takes more than 5 seconds
+is retried once before the page URL is reported to the run; if both fail the
+previous snapshot stays.
+
+`done()` may be called on any thread: synchronously inside `cancel()`, from the
+bridge thread when the run ends, or when the last reference to the session (or
+the service) drops. The app must not block in it and must not call back into
+the core expecting a lock to be free: post the teardown to the main thread.
+
+Eval contract: the app returns JSON text. `eval(script, done)` gets a script the
+app runs in the top frame (the core does not wrap it), and resolves
+`EvalResult.resolve_json(raw)` with the JSON text of the script's result
+(`None`, or the text `null`, for no value). iOS wraps the script in
+`JSON.stringify(...)` itself (`callAsyncJavaScript` and `evaluateJavaScript`
+return native values) and passes the string it gets. Android passes the raw
+result of `WebView.evaluateJavascript` through unwrapped: it already is JSON
+text (a string result arrives quoted, no value as `null`). The scripts the
+provider evaluates return strings, so `"abc"` is read as `abc` and anything
+else as no value. Cookie reads include HTTP-only cookies, and the core takes a
+snapshot at each page URL before it reports that URL to the run.
+
+Teardown: the core calls `SignInWebView.done()` once, on success, failure,
+`cancel()`, `web_closed()` or when the session drops (a dropped web session
+stops its run without callbacks and tears the view down, so the app need not
+keep the session alive for the view's sake, but must keep it for as long as
+the sign-in should run). The core treats `done` as final: later events are
+ignored (`should_load` answers false) and late completions are dropped. `done`
+is still idempotent in the app. When the user closes the view, call
+`web_closed()` to end the run as a failure with the provider's "closed" text,
+or `cancel()` to end it silently. After teardown `web_closed()` is a no-op.
+
+Navigation events:
+
+- `should_load(url)` is for main-frame navigations the page or the user starts
+  (iOS: `decidePolicyFor` with `navigationAction.targetFrame?.isMainFrame`
+  true; Android: `shouldOverrideUrlLoading` with `request.isForMainFrame`).
+  Load only when it returns true. Subframe navigations (third-party iframes)
+  are not passed to the core: the app allows them itself, so they are neither
+  reported to the capture (each report costs a cookie read) nor opened in the
+  browser after sign-in. A URL the core asks the view to load itself
+  (`SignInWebView.load`, and the URL of a `new_window` that returned true) is
+  already vetted: on Android `loadUrl` bypasses `shouldOverrideUrlLoading`, so
+  nothing is checked twice, and on iOS such a load does reach the delegate and
+  is simply allowed again. The core never depends on that echo.
+- `new_window(url)` returns a bool: true means "load this URL in the current
+  view now" (the app calls its own load, as for any navigation; the view never
+  opens a second window). Any other verdict (open in the browser, hand off,
+  ignore) is handled inside the core and returns false.
+- `page_loaded(url)` after a page finished; only `https` URLs matter, the core
+  ignores the rest (`about:blank`, `data:`).
+- `script_message(frame_url, body)`: pass the URL of the frame that posted.
+  Prefer `frameInfo.securityOrigin` on iOS (scheme, host and port of the frame
+  that posted; it cannot be changed by the page) over `frameInfo.request.url`.
+  The core drops messages whose frame origin is outside
+  `allowed_message_origins`.
+
+Init scripts:
+
+- iOS: every `WKUserScript` at document start with `forMainFrameOnly: false`,
+  so they run in all frames (main and subframes) before the page's own scripts.
+- Android: `WebViewCompat.addDocumentStartJavaScript(view, script,
+  allowed_message_origins)` runs them at document start in every frame whose
+  origin is allowed (not in frames of other origins). The same origin list goes
+  to `addWebMessageListener`.
+
+Platform glue:
+
+- iOS: a non-persistent `WKWebsiteDataStore`; `customUserAgent` from
+  `user_agent`; the init scripts, preceded by a shim that defines
+  `window.ipc.postMessage(b)` as `webkit.messageHandlers.ipc.postMessage(b)`;
+  the `WKScriptMessage` `frameInfo` gives the frame for `script_message`.
+- Android: `WebViewCompat.addWebMessageListener(view, "ipc",
+  allowed_message_origins, ...)` (its `sourceOrigin`/`isMainFrame` give the
+  frame; pass the page URL of the frame when known, else the origin) and
+  `addDocumentStartJavaScript` as above; `settings.userAgentString` from
+  `user_agent`; `CookieManager` cleared before the sign-in and after it ends
+  (success, failure, cancel).
+- Secrets: cookie values, script results, page messages and URLs (a one-time
+  login link passes through them) are never logged by the core and must not be
+  logged by the apps.
+
+A provider that lists several workspaces after sign-in ends the web run as
+`on_failed` (interrupted) until the workspace picker (S3) lands; the workspaces
+already refreshed stay saved.
 
 ## Tasks
 

@@ -6,6 +6,7 @@ mod consent;
 mod finish;
 mod manual;
 mod picker;
+mod web;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -15,11 +16,12 @@ use settings::WorkspaceKey;
 use sign_in::RefreshStep;
 use sign_in::{Capability, SignInError, SignInField, SignInFieldKind, SignInOption, SignInText};
 use sign_in::{HostTask, HostWindow, SignIn, SignInHost, SignInResult};
-use slack_auth::webview::CaptureFailure;
+use slack_auth::webview::{AdderWebview, CaptureFailure, CaptureState, run_capture_with};
 
 pub use finish::{complete_capture, sign_out};
 pub use manual::complete_manual;
 pub use picker::{PreparedPicker, SlackAdder, early_session, prepare_picker, refresh_teams};
+pub use web::web_sign_in;
 
 use crate::factory::CredentialBackend;
 
@@ -37,6 +39,23 @@ pub(crate) fn text(id: &str) -> SignInText {
 }
 
 pub use consent::notice;
+
+/// The "sign in with a web window" option, for hosts that supply their own
+/// webview (it is only listed by `options()` on macOS).
+pub fn web_option() -> SignInOption {
+    SignInOption {
+        id: OPTION_WINDOW.to_string(),
+        label: text("signin-option-window"),
+        fields: vec![],
+        help: None,
+        copy: None,
+    }
+}
+
+/// The failure text when the user closes the sign-in web view.
+pub fn closed_text() -> SignInText {
+    text("signin-error-closed")
+}
 
 /// What the screen shows for an auth failure. `AuthError` Display never
 /// includes a secret; the detail of the generic case is that fixed text.
@@ -148,13 +167,7 @@ impl SignIn for SlackSignIn {
     fn options(&self) -> Vec<SignInOption> {
         let mut out = Vec::new();
         if cfg!(target_os = "macos") {
-            out.push(SignInOption {
-                id: OPTION_WINDOW.to_string(),
-                label: text("signin-option-window"),
-                fields: vec![],
-                help: None,
-                copy: None,
-            });
+            out.push(web_option());
         }
         out.push(SignInOption {
             id: OPTION_PASTE.to_string(),
@@ -295,7 +308,7 @@ impl SlackSignIn {
         progress: UnboundedSender<RefreshStep>,
         window: &dyn HostWindow,
     ) -> HostTask<Result<SignInResult, SignInError>> {
-        use slack_auth::webview::{CaptureState, LoginWebview, run_capture_with};
+        use slack_auth::webview::LoginWebview;
 
         let mut wv = match LoginWebview::open(window) {
             Ok(w) => w,
@@ -322,6 +335,19 @@ impl SlackSignIn {
                 }
             }));
         }
+        self.run_with_webview(wv, urls, progress)
+    }
+}
+
+impl SlackSignIn {
+    /// Runs the webview sign-in capture over any webview that implements
+    /// [`AdderWebview`]; the host owns layout and passes the navigation URLs.
+    pub fn run_with_webview<W: AdderWebview>(
+        &self,
+        wv: std::rc::Rc<W>,
+        urls: futures::channel::mpsc::UnboundedReceiver<url::Url>,
+        progress: UnboundedSender<RefreshStep>,
+    ) -> HostTask<Result<SignInResult, SignInError>> {
         let slot = self.relayout.clone();
         let backend = self.backend.clone();
         let path = self.accounts_path.clone();
@@ -426,9 +452,8 @@ impl SlackSignIn {
                                 return result.map(SignInResult::Workspaces);
                             }
                             picker::ListedAction::RefreshAllAdded { rows, refresh } => {
-                                let driver = wv.driver();
                                 let refreshed = refresh_all_added(
-                                    &driver,
+                                    &wv.driver(),
                                     &mut urls,
                                     &refresh,
                                     &rows,
@@ -491,7 +516,6 @@ impl SlackSignIn {
     }
 }
 
-#[cfg(target_os = "macos")]
 async fn read_client_workspace(
     driver: &dyn slack_auth::webview::WebviewDriver,
 ) -> Option<Vec<slack_auth::DiscoveredWorkspace>> {
@@ -506,9 +530,8 @@ async fn read_client_workspace(
 
 /// What the webview capture flows hand from one step to the next: the webview, how to
 /// relayout it, the runtime and account store, and the navigation/header state.
-#[cfg(target_os = "macos")]
-struct SignInCtx<'a> {
-    wv: std::rc::Rc<slack_auth::webview::LoginWebview>,
+struct SignInCtx<'a, W: AdderWebview> {
+    wv: std::rc::Rc<W>,
     slot: &'a Relayout,
     rt: tokio::runtime::Handle,
     backend: Arc<dyn CredentialBackend>,
@@ -517,9 +540,8 @@ struct SignInCtx<'a> {
     header: zeroize::Zeroizing<String>,
 }
 
-#[cfg(target_os = "macos")]
-async fn handle_done(
-    ctx: SignInCtx<'_>,
+async fn handle_done<W: AdderWebview>(
+    ctx: SignInCtx<'_, W>,
     mut found: Vec<slack_auth::DiscoveredWorkspace>,
     listed: Option<Vec<slack_api::SigninWorkspace>>,
 ) -> Result<SignInResult, SignInError> {
@@ -581,20 +603,17 @@ async fn handle_done(
 }
 
 /// Closes a webview nobody else holds (the single-workspace flow).
-#[cfg(target_os = "macos")]
-fn close_webview(wv: std::rc::Rc<slack_auth::webview::LoginWebview>, slot: &Relayout) {
+fn close_webview<W: AdderWebview>(wv: std::rc::Rc<W>, slot: &Relayout) {
     wv.sign_in_done();
     slot.borrow_mut().take();
-    if let Ok(wv) = std::rc::Rc::try_unwrap(wv) {
-        wv.close();
-    }
+    // The last owner drops the webview, which releases its engine memory.
+    drop(std::rc::Rc::try_unwrap(wv));
 }
 
 /// Hides the webview and hands the window to the native picker, keeping the
 /// webview alive (hidden) for the rows that need the user.
-#[cfg(target_os = "macos")]
-fn open_picker(
-    ctx: SignInCtx<'_>,
+fn open_picker<W: AdderWebview>(
+    ctx: SignInCtx<'_, W>,
     rows: Vec<sign_in::WorkspaceChoice>,
     refreshed: Vec<WorkspaceKey>,
     refresh: Vec<String>,
@@ -631,7 +650,6 @@ fn open_picker(
 /// Lists the workspaces the session can open, or `None` when the lookup failed.
 /// The cookie is parsed again inside the blocking task because `SessionCookie`
 /// is not `Clone`.
-#[cfg(target_os = "macos")]
 async fn list_workspaces(
     rt: &tokio::runtime::Handle,
     cookie: &slack_api::SessionCookie,
@@ -659,7 +677,6 @@ impl SlackSignIn {
 }
 
 /// A capture that needs the user must show the webview and resume.
-#[cfg(any(target_os = "macos", test))]
 pub(crate) fn capture_needs_resume(outcome: &slack_auth::webview::TeamOutcome) -> bool {
     matches!(outcome, slack_auth::webview::TeamOutcome::NeedsUser)
 }
@@ -668,7 +685,6 @@ pub(crate) fn capture_needs_resume(outcome: &slack_auth::webview::TeamOutcome) -
 /// webview and resumes if the user must finish sign-in, then maps the final
 /// outcome. A resume never needs the user again, so a `NeedsUser` outcome at the
 /// end means the capture could not complete.
-#[cfg(any(target_os = "macos", test))]
 pub(crate) async fn capture_single_new<D, S, V>(
     driver: &D,
     urls: &mut S,
@@ -699,7 +715,6 @@ where
 /// Refreshes added workspaces in the sign-in webview: navigates to each,
 /// shows the webview and resumes if the user must finish sign-in, saves each
 /// captured workspace, and reports every saved key as it is saved.
-#[cfg(any(target_os = "macos", test))]
 pub(crate) async fn refresh_all_added<D, S, V, Save, SaveFut>(
     driver: &D,
     urls: &mut S,
@@ -764,12 +779,10 @@ where
 
 /// Finds a workspace's team id from its subdomain with `signin.findWorkspaces`, so the
 /// desktop-app handoff page can be replaced by the web client.
-#[cfg(target_os = "macos")]
 struct HandoffLookup {
     rt: tokio::runtime::Handle,
 }
 
-#[cfg(target_os = "macos")]
 impl slack_auth::webview::TeamLookup for HandoffLookup {
     fn team_id(
         &self,
@@ -824,6 +837,13 @@ mod tests {
             provider: ProviderId("slack".to_string()),
             id: WorkspaceId(id.to_string()),
         }
+    }
+
+    #[test]
+    fn web_option_is_the_window_option_without_fields() {
+        let o = web_option();
+        assert_eq!(o.id, OPTION_WINDOW);
+        assert!(o.fields.is_empty());
     }
 
     #[test]

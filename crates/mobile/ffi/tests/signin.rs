@@ -256,7 +256,9 @@ fn fake_service_seq(b: Vec<Behavior>, host: Arc<dyn PlatformHost>) -> Arc<SignIn
     SignInService::with_providers(
         locale,
         host,
-        Box::new(move |_rt| vec![("fake".to_string(), Rc::new(Fake(queue)) as Rc<dyn SignIn>)]),
+        Box::new(move |_rt| {
+            vec![("fake".to_string(), Rc::new(Fake(queue)) as Rc<dyn SignIn>).into()]
+        }),
     )
     .expect("service")
 }
@@ -346,7 +348,7 @@ fn real_core() -> (tempfile::TempDir, Arc<ParlaCore>, Arc<RecordingHost>) {
 fn the_manual_form_has_fields_steps_warning_and_copy() {
     let (_dir, core, host) = real_core();
     let service = core
-        .sign_in(host, Arc::new(MemoryKeychain::default()))
+        .sign_in(host, Arc::new(MemoryKeychain::default()), false)
         .unwrap();
     let session = service
         .start(MANUAL_FORM.0.into(), MANUAL_FORM.1.into())
@@ -370,7 +372,7 @@ fn the_manual_form_has_fields_steps_warning_and_copy() {
 fn form_strings_follow_set_locale_when_asked_again() {
     let (_dir, core, host) = real_core();
     let service = core
-        .sign_in(host, Arc::new(MemoryKeychain::default()))
+        .sign_in(host, Arc::new(MemoryKeychain::default()), false)
         .unwrap();
     let session = service
         .start(MANUAL_FORM.0.into(), MANUAL_FORM.1.into())
@@ -387,7 +389,7 @@ fn form_strings_follow_set_locale_when_asked_again() {
 fn field_status_confirms_shape_and_ignores_garbage() {
     let (_dir, core, host) = real_core();
     let service = core
-        .sign_in(host, Arc::new(MemoryKeychain::default()))
+        .sign_in(host, Arc::new(MemoryKeychain::default()), false)
         .unwrap();
     let session = service
         .start(MANUAL_FORM.0.into(), MANUAL_FORM.1.into())
@@ -404,7 +406,7 @@ fn field_status_confirms_shape_and_ignores_garbage() {
 fn unknown_provider_or_option_is_invalid_input() {
     let (_dir, core, host) = real_core();
     let service = core
-        .sign_in(host, Arc::new(MemoryKeychain::default()))
+        .sign_in(host, Arc::new(MemoryKeychain::default()), false)
         .unwrap();
     for (p, o) in [("nope", MANUAL_FORM.1), (MANUAL_FORM.0, "nope")] {
         match service.clone().start(p.into(), o.into()) {
@@ -424,7 +426,8 @@ fn options_list_a_providers_choices_in_its_order() {
         svc.options("fake".into()),
         vec![SignInChoice {
             id: "only".into(),
-            label: "Only".into()
+            label: "Only".into(),
+            web: false
         }]
     );
 }
@@ -439,7 +442,7 @@ fn options_of_an_unknown_provider_are_empty() {
 fn options_match_each_forms_label_and_follow_set_locale() {
     let (_dir, core, host) = real_core();
     let service = core
-        .sign_in(host, Arc::new(MemoryKeychain::default()))
+        .sign_in(host, Arc::new(MemoryKeychain::default()), false)
         .unwrap();
     let en = service.options(MANUAL_FORM.0.into());
     assert!(en.iter().any(|c| c.id == MANUAL_FORM.1));
@@ -874,7 +877,7 @@ fn the_native_secret_store_maps_keychain_failures_to_text() {
 fn the_native_address_field_is_a_url() {
     let (_dir, core, host) = real_core();
     let service = core
-        .sign_in(host, Arc::new(MemoryKeychain::default()))
+        .sign_in(host, Arc::new(MemoryKeychain::default()), false)
         .unwrap();
     let choices = service.options("native".into());
     assert!(!choices.is_empty());

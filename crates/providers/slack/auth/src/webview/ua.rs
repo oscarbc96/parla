@@ -18,6 +18,12 @@ pub fn safari_user_agent(os_major: u32) -> String {
     )
 }
 
+/// The Safari user agent for a host webview off macOS. Never reads the OS
+/// version (no `sw_vers` spawn): it pins the current Safari line.
+pub fn web_user_agent() -> String {
+    safari_user_agent(26)
+}
+
 /// Major macOS version from `sw_vers`, or 26 when it cannot be read (always
 /// 26 off macOS, where `sw_vers` does not exist).
 pub fn os_major() -> u32 {
@@ -28,4 +34,16 @@ pub fn os_major() -> u32 {
         .and_then(|o| String::from_utf8(o.stdout).ok())
         .and_then(|s| s.trim().split('.').next().and_then(|m| m.parse().ok()))
         .unwrap_or(26)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn web_user_agent_pins_safari_26() {
+        let ua = web_user_agent();
+        assert!(ua.contains("Version/26"));
+        assert_eq!(ua, safari_user_agent(26));
+    }
 }

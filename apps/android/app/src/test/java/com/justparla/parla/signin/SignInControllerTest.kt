@@ -8,6 +8,7 @@ import com.justparla.parla.core.SignInFieldKind
 import com.justparla.parla.core.SignInFormField
 import com.justparla.parla.core.SignInListener
 import com.justparla.parla.core.SignInSessionInterface
+import com.justparla.parla.core.WebViewSetup
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -35,6 +36,12 @@ class SignInControllerTest {
             ran = values
             this.listener = listener
         }
+        override fun webSetup(): WebViewSetup? = null
+        override fun shouldLoad(url: String): Boolean = false
+        override fun newWindow(url: String): Boolean = false
+        override fun pageLoaded(url: String) {}
+        override fun scriptMessage(frameUrl: String, body: String) {}
+        override fun webClosed() {}
     }
 
     private inner class FakeService : SignInPort {
