@@ -235,7 +235,8 @@ private final class FakeWebSession: WebSignInSessioning {
     var cancels = 0
     var setup: WebViewSetup? = WebViewSetup(
         userAgent: "UA", initScripts: ["init();"], messageHandler: "ipc", ephemeral: true,
-        allowedMessageOrigins: ["https://login.example.test"])
+        allowedMessageOrigins: ["https://login.example.test"], webkitBridgeScript: "bridge();")
+    var runnable = true
 
     func form() -> SignInForm {
         SignInForm(
@@ -249,8 +250,9 @@ private final class FakeWebSession: WebSignInSessioning {
     }
     func cancel() { cancels += 1 }
     func webSetup() -> WebViewSetup? { setup }
-    func shouldLoad(url: String) -> Bool { true }
-    func newWindow(url: String) -> Bool { false }
+    func canRun() -> Bool { runnable }
+    func shouldLoad(url: String, isMainFrame: Bool) -> Bool { true }
+    func newWindow(url: String, userGesture: Bool) -> Bool { false }
     func pageLoaded(url: String) {}
     func scriptMessage(frameUrl: String, body: String) {}
     func webClosed() {}
@@ -355,6 +357,18 @@ final class SignInModelWebTests: XCTestCase {
         XCTAssertEqual(model.banner, "localized")
         XCTAssertEqual(model.phase, .idle)
         XCTAssertNil(bridge.configured)
+    }
+
+    func testASessionThatCannotRunIsCancelledAndNeverRun() async {
+        service.session.runnable = false
+        let model = model()
+        model.submit()
+        await flush()
+        XCTAssertNil(service.session.ran)
+        XCTAssertNil(bridge.configured)
+        XCTAssertEqual(service.session.cancels, 1)
+        XCTAssertEqual(model.phase, .idle)
+        XCTAssertEqual(model.banner, "interrupted")
     }
 
     func testMissingSetupFailsTheStart() async {

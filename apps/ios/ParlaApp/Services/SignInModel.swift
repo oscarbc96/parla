@@ -209,7 +209,7 @@ final class SignInModel: ObservableObject {
             phase = .idle
             banner = service?.errorText(error) ?? startFailure
         case .success(let session):
-            guard let setup = session.webSetup() else {
+            guard session.canRun(), let setup = session.webSetup() else {
                 session.cancel()
                 phase = .idle
                 banner = startFailure

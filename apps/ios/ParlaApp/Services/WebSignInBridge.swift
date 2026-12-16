@@ -4,8 +4,8 @@ import ParlaKit
 /// What the bridge sends to the core session: its navigation and page events.
 /// The core owns every verdict; the bridge only forwards.
 protocol WebSignInEvents: AnyObject {
-    func shouldLoad(url: String) -> Bool
-    func newWindow(url: String) -> Bool
+    func shouldLoad(url: String, isMainFrame: Bool) -> Bool
+    func newWindow(url: String, userGesture: Bool) -> Bool
     func pageLoaded(url: String)
     func scriptMessage(frameUrl: String, body: String)
     func webClosed()
@@ -14,6 +14,8 @@ protocol WebSignInEvents: AnyObject {
 /// A core session that can run a web sign-in.
 protocol WebSignInSessioning: SignInSessioning, WebSignInEvents {
     func webSetup() -> WebViewSetup?
+    /// False once a run was taken or the session was torn down.
+    func canRun() -> Bool
 }
 
 extension SignInSession: WebSignInSessioning {}
@@ -21,12 +23,12 @@ extension SignInSession: WebSignInSessioning {}
 /// What the native web view reports back to the bridge. Called on the main
 /// thread.
 protocol WebPageEvents: AnyObject {
-    /// A navigation the page or the user started. `isMainFrame` false is a
-    /// subframe: allowed without asking the core.
+    /// A navigation the page or the user started, with its target frame's
+    /// flag (false for a subframe or no target). The core decides.
     func shouldLoad(url: String?, isMainFrame: Bool) -> Bool
     /// `window.open` or a target blank link. The view never opens a second
     /// window: the bridge loads the URL in place when the core says so.
-    func newWindow(url: String?)
+    func newWindow(url: String?, userGesture: Bool)
     func pageLoaded(url: String?)
     func message(frameUrl: String, body: String)
     /// The user dismissed the sheet.
@@ -103,11 +105,11 @@ final class WebSignInBridge: NSObject, SignInWebView, WebSignInBridging, WebPage
     }
 
     func eval(script: String, done: EvalResult) {
-        runEval(script, resolve: { done.resolveJson(raw: $0) }, fail: { done.fail(detail: $0) })
+        runEval(script, resolve: { done.resolveJson(raw: $0) }, fail: { done.fail(reason: $0) })
     }
 
     func cookies(done: CookiesResult) {
-        readCookies(resolve: { done.resolve(cookies: $0) }, fail: { done.fail(detail: $0) })
+        readCookies(resolve: { done.resolve(cookies: $0) }, fail: { done.fail(reason: $0) })
     }
 
     func setVisible(visible: Bool) {
@@ -133,15 +135,15 @@ final class WebSignInBridge: NSObject, SignInWebView, WebSignInBridging, WebPage
     /// string it returns (nil for no value) on.
     func runEval(
         _ script: String, resolve: @escaping @Sendable (String?) -> Void,
-        fail: @escaping @Sendable (String) -> Void
+        fail: @escaping @Sendable (WebFailure) -> Void
     ) {
         hop { [self] in
-            guard let page else { return fail("web view closed") }
+            guard let page else { return fail(.closed) }
             page.evaluate(Self.wrap(script)) { result in
                 switch result {
                 case .success(let raw): resolve(raw)
-                // The error text can carry page content: send a fixed line.
-                case .failure: fail("script failed")
+                // The error text can carry page content: send only the code.
+                case .failure: fail(.script)
                 }
             }
         }
@@ -149,10 +151,10 @@ final class WebSignInBridge: NSObject, SignInWebView, WebSignInBridging, WebPage
 
     func readCookies(
         resolve: @escaping @Sendable ([WebCookie]) -> Void,
-        fail: @escaping @Sendable (String) -> Void
+        fail: @escaping @Sendable (WebFailure) -> Void
     ) {
         hop { [self] in
-            guard let page else { return fail("web view closed") }
+            guard let page else { return fail(.closed) }
             page.readCookies { resolve($0) }
         }
     }
@@ -172,15 +174,14 @@ final class WebSignInBridge: NSObject, SignInWebView, WebSignInBridging, WebPage
     // MARK: WebPageEvents (main thread)
 
     func shouldLoad(url: String?, isMainFrame: Bool) -> Bool {
-        guard !isMainFrame else {
-            guard !isTorn, let url, let events else { return false }
-            return events.shouldLoad(url: url)
-        }
-        return true
+        guard !isTorn, let events else { return false }
+        return events.shouldLoad(url: url ?? "", isMainFrame: isMainFrame)
     }
 
-    func newWindow(url: String?) {
-        guard !isTorn, let url, let events, events.newWindow(url: url) else { return }
+    func newWindow(url: String?, userGesture: Bool) {
+        guard !isTorn, let events,
+            events.newWindow(url: url ?? "", userGesture: userGesture), let url
+        else { return }
         page?.load(url)
     }
 

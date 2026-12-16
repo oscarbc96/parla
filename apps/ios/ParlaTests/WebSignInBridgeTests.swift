@@ -24,18 +24,18 @@ private final class FakePage: WebPage, @unchecked Sendable {
 private final class FakeEvents: WebSignInEvents {
     var loadVerdict = true
     var windowVerdict = false
-    var shouldLoads: [String] = []
-    var windows: [String] = []
+    var shouldLoads: [(String, Bool)] = []
+    var windows: [(String, Bool)] = []
     var loaded: [String] = []
     var messages: [(String, String)] = []
     var closes = 0
 
-    func shouldLoad(url: String) -> Bool {
-        shouldLoads.append(url)
+    func shouldLoad(url: String, isMainFrame: Bool) -> Bool {
+        shouldLoads.append((url, isMainFrame))
         return loadVerdict
     }
-    func newWindow(url: String) -> Bool {
-        windows.append(url)
+    func newWindow(url: String, userGesture: Bool) -> Bool {
+        windows.append((url, userGesture))
         return windowVerdict
     }
     func pageLoaded(url: String) { loaded.append(url) }
@@ -57,7 +57,7 @@ final class WebSignInBridgeTests: XCTestCase {
     private let events = FakeEvents()
     private let setup = WebViewSetup(
         userAgent: nil, initScripts: [], messageHandler: "ipc", ephemeral: true,
-        allowedMessageOrigins: [])
+        allowedMessageOrigins: [], webkitBridgeScript: "bridge();")
 
     /// A bridge whose main hop runs at once, configured with the fake page.
     private func bridge() -> WebSignInBridge {
@@ -67,36 +67,34 @@ final class WebSignInBridgeTests: XCTestCase {
         return bridge
     }
 
-    func testMainFrameNavigationsAskTheCore() {
+    func testNavigationsAskTheCoreWithTheFrameFlagAndObeyIt() {
         let bridge = bridge()
         events.loadVerdict = true
         XCTAssertTrue(bridge.shouldLoad(url: "https://a.test/x", isMainFrame: true))
         events.loadVerdict = false
         XCTAssertFalse(bridge.shouldLoad(url: "https://b.test/y", isMainFrame: true))
-        XCTAssertEqual(events.shouldLoads, ["https://a.test/x", "https://b.test/y"])
+        XCTAssertFalse(bridge.shouldLoad(url: "https://ads.test/f", isMainFrame: false))
+        XCTAssertEqual(events.shouldLoads.map(\.0), ["https://a.test/x", "https://b.test/y", "https://ads.test/f"])
+        XCTAssertEqual(events.shouldLoads.map(\.1), [true, true, false])
     }
 
-    func testAMainFrameNavigationWithoutAURLIsCancelled() {
-        XCTAssertFalse(bridge().shouldLoad(url: nil, isMainFrame: true))
-        XCTAssertTrue(events.shouldLoads.isEmpty)
-    }
-
-    func testSubframesAreAllowedWithoutACall() {
-        let bridge = bridge()
+    func testANavigationWithoutAURLStillGoesToTheCore() {
         events.loadVerdict = false
-        XCTAssertTrue(bridge.shouldLoad(url: "https://ads.test/f", isMainFrame: false))
-        XCTAssertTrue(events.shouldLoads.isEmpty)
+        XCTAssertFalse(bridge().shouldLoad(url: nil, isMainFrame: false))
+        XCTAssertEqual(events.shouldLoads.count, 1)
+        XCTAssertEqual(events.shouldLoads.first?.0, "")
     }
 
     func testNewWindowLoadsInPlaceWhenTheCoreSaysSo() {
         let bridge = bridge()
         events.windowVerdict = true
-        bridge.newWindow(url: "https://a.test/popup")
+        bridge.newWindow(url: "https://a.test/popup", userGesture: true)
         XCTAssertEqual(page.loads, ["https://a.test/popup"])
         events.windowVerdict = false
-        bridge.newWindow(url: "https://b.test/other")
+        bridge.newWindow(url: "https://b.test/other", userGesture: false)
         XCTAssertEqual(page.loads, ["https://a.test/popup"])
-        XCTAssertEqual(events.windows, ["https://a.test/popup", "https://b.test/other"])
+        XCTAssertEqual(events.windows.map(\.0), ["https://a.test/popup", "https://b.test/other"])
+        XCTAssertEqual(events.windows.map(\.1), [true, false])
     }
 
     func testPageLoadedAndMessagesAreForwarded() {
@@ -118,28 +116,28 @@ final class WebSignInBridgeTests: XCTestCase {
         let bridge = bridge()
         page.evalResult = .success("\"abc\"")
         let got = Box<[String?]>([])
-        bridge.runEval("document.title // x", resolve: { got.value.append($0) }, fail: { XCTFail($0) })
+        bridge.runEval("document.title // x", resolve: { got.value.append($0) }, fail: { _ in XCTFail("failed") })
         XCTAssertEqual(page.evaluated, ["JSON.stringify(document.title // x\n)"])
         XCTAssertEqual(got.value, ["\"abc\""])
         page.evalResult = .success(nil)
-        bridge.runEval("undefined", resolve: { got.value.append($0) }, fail: { XCTFail($0) })
+        bridge.runEval("undefined", resolve: { got.value.append($0) }, fail: { _ in XCTFail("failed") })
         XCTAssertEqual(got.value.count, 2)
         XCTAssertNil(got.value[1])
     }
 
-    func testEvalFailureCarriesNoErrorText() {
+    func testEvalFailureIsTheScriptCode() {
         let bridge = bridge()
         page.evalResult = .failure(Boom())
-        let failed = Box<[String]>([])
+        let failed = Box<[WebFailure]>([])
         bridge.runEval("1", resolve: { _ in XCTFail("resolved") }, fail: { failed.value.append($0) })
-        XCTAssertEqual(failed.value, ["script failed"])
+        XCTAssertEqual(failed.value, [.script])
     }
 
     func testCookiesAreMappedAndResolved() {
         let bridge = bridge()
         page.cookieList = [WebCookie(name: "n", domain: ".a.test", value: "v")]
         let got = Box<[WebCookie]>([])
-        bridge.readCookies(resolve: { got.value = $0 }, fail: { XCTFail($0) })
+        bridge.readCookies(resolve: { got.value = $0 }, fail: { _ in XCTFail("failed") })
         XCTAssertEqual(got.value.map(\.name), ["n"])
         XCTAssertEqual(got.value.map(\.domain), [".a.test"])
     }
@@ -180,9 +178,11 @@ final class WebSignInBridgeTests: XCTestCase {
     func testEvalAfterDoneFailsInsteadOfHanging() {
         let bridge = bridge()
         bridge.done()
-        let failed = Box<[String]>([])
+        let failed = Box<[WebFailure]>([])
         bridge.runEval("1", resolve: { _ in XCTFail("resolved") }, fail: { failed.value.append($0) })
-        XCTAssertEqual(failed.value, ["web view closed"])
+        XCTAssertEqual(failed.value, [.closed])
+        bridge.readCookies(resolve: { _ in XCTFail("resolved") }, fail: { failed.value.append($0) })
+        XCTAssertEqual(failed.value, [.closed, .closed])
     }
 
     func testDoneFromABackgroundThreadHopsToMain() {
@@ -200,11 +200,5 @@ final class WebSignInBridgeTests: XCTestCase {
         DispatchQueue.global().async { bridge.done() }
         wait(for: [hopped], timeout: 2)
         XCTAssertEqual(page.tearDowns, 1)
-    }
-
-    func testTheShimDefinesPostMessageOnTheHandlerName() {
-        let shim = WKWebPage.shim(handler: "ipc")
-        XCTAssertTrue(shim.contains("window[\"ipc\"]"))
-        XCTAssertTrue(shim.contains("window.webkit.messageHandlers[\"ipc\"].postMessage(b)"))
     }
 }

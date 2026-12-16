@@ -22,6 +22,9 @@ final class WKWebPage: NSObject, WebPage, WKNavigationDelegate, WKUIDelegate, WK
         self.clear = clear
         let config = WKWebViewConfiguration()
         config.websiteDataStore = setup.ephemeral ? .nonPersistent() : .default()
+        // With no gesture flag in `WKUIDelegate`, WebKit blocks opens a page
+        // starts without a gesture only while this is false.
+        config.preferences.javaScriptCanOpenWindowsAutomatically = false
         webView = WKWebView(frame: .zero, configuration: config)
         handlerName = setup.messageHandler
         ephemeral = setup.ephemeral
@@ -30,9 +33,9 @@ final class WKWebPage: NSObject, WebPage, WKNavigationDelegate, WKUIDelegate, WK
         if let agent = setup.userAgent { webView.customUserAgent = agent }
         let content = webView.configuration.userContentController
         content.add(WeakScriptHandler(self), name: handlerName)
-        // The shim first, then the core's scripts, at document start in every
-        // frame.
-        for source in [Self.shim(handler: handlerName)] + setup.initScripts {
+        // The core's bridge script first, then its init scripts, at document
+        // start in every frame.
+        for source in [setup.webkitBridgeScript] + setup.initScripts {
             content.addUserScript(
                 WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: false))
         }
@@ -51,10 +54,11 @@ final class WKWebPage: NSObject, WebPage, WKNavigationDelegate, WKUIDelegate, WK
         store.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast) {}
     }
 
-    /// `window.<name>.postMessage(b)` reaches `webkit.messageHandlers.<name>`.
-    static func shim(handler: String) -> String {
-        let name = (try? String(data: JSONEncoder().encode(handler), encoding: .utf8)) ?? "\"ipc\""
-        return "window[\(name)]={postMessage:function(b){window.webkit.messageHandlers[\(name)].postMessage(b);}};"
+    /// The scripts the view injects, for tests.
+    var userScripts: [WKUserScript] { webView.configuration.userContentController.userScripts }
+
+    var javaScriptCanOpenWindowsAutomatically: Bool {
+        webView.configuration.preferences.javaScriptCanOpenWindowsAutomatically
     }
 
     // MARK: WebPage
@@ -134,26 +138,20 @@ final class WKWebPage: NSObject, WebPage, WKNavigationDelegate, WKUIDelegate, WK
 
     // MARK: WKNavigationDelegate
 
-    /// Only a main-frame navigation asks the core. A subframe is allowed; a
-    /// navigation with no target frame is a new window, which
-    /// `createWebViewWith` and the core's `new_window` decide.
-    static func policy(
-        targetFrameIsMain: Bool?, url: String?, events: WebPageEvents?
-    ) -> WKNavigationActionPolicy {
-        guard let targetFrameIsMain else { return .allow }
-        guard targetFrameIsMain else { return .allow }
-        return events?.shouldLoad(url: url, isMainFrame: true) == true ? .allow : .cancel
+    /// Every navigation goes to the core, with the target frame's flag; the
+    /// view only maps its answer.
+    static func decision(isMainFrame: Bool, url: String?, events: WebPageEvents?) -> WKNavigationActionPolicy {
+        events?.shouldLoad(url: url, isMainFrame: isMainFrame) == true ? .allow : .cancel
     }
 
     func webView(
         _ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
         decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void
     ) {
-        let allow =
-            Self.policy(
-                targetFrameIsMain: action.targetFrame?.isMainFrame, url: action.request.url?.absoluteString,
-                events: events) == .allow
-        decisionHandler(allow ? .allow : .cancel)
+        decisionHandler(
+            Self.decision(
+                isMainFrame: action.targetFrame?.isMainFrame ?? false,
+                url: action.request.url?.absoluteString, events: events))
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
@@ -166,7 +164,9 @@ final class WKWebPage: NSObject, WebPage, WKNavigationDelegate, WKUIDelegate, WK
         _ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
         for action: WKNavigationAction, windowFeatures: WKWindowFeatures
     ) -> WKWebView? {
-        events?.newWindow(url: action.request.url?.absoluteString)
+        // WKUIDelegate has no gesture flag; the configuration above keeps
+        // WebKit from opening windows the page starts without one.
+        events?.newWindow(url: action.request.url?.absoluteString, userGesture: true)
         return nil
     }
 
