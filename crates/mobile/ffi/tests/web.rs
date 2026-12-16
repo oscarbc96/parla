@@ -106,7 +106,6 @@ impl SignInWebView for FakeView {
         self.loads.lock().unwrap().push(url);
     }
     fn eval(&self, _script: String, done: Arc<EvalResult>) {
-        let _ = self.eval_asked.lock().unwrap().send(());
         match self.eval {
             Completion::Resolve => {
                 std::thread::spawn(move || done.resolve_json(Some("{\"n\":7}".into())));
@@ -114,9 +113,10 @@ impl SignInWebView for FakeView {
             Completion::Drop => drop(done),
             Completion::Hold => self.held_evals.lock().unwrap().push(done),
         }
+        // Signal after storing a held completion, so the test finds it.
+        let _ = self.eval_asked.lock().unwrap().send(());
     }
     fn cookies(&self, done: Arc<CookiesResult>) {
-        let _ = self.cookies_asked.lock().unwrap().send(());
         match self.cookies {
             Completion::Resolve => {
                 std::thread::spawn(move || done.resolve(jar()));
@@ -124,6 +124,8 @@ impl SignInWebView for FakeView {
             Completion::Drop => drop(done),
             Completion::Hold => self.held_cookies.lock().unwrap().push(done),
         }
+        // Signal after storing a held completion, so the test finds it.
+        let _ = self.cookies_asked.lock().unwrap().send(());
     }
     fn set_visible(&self, _visible: bool) {}
     fn done(&self) {
