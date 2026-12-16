@@ -91,6 +91,10 @@ pub enum ClipStage {
     Review,
     /// Microphone access was refused.
     Denied,
+    /// Recording the camera, with the Audio / Camera / Screen choice.
+    Kinds,
+    /// Screen recording access was refused.
+    DeniedScreen,
 }
 
 /// A GIF picker open over the composer: the source's tabs and its first page.
@@ -5943,6 +5947,14 @@ fn composer_clip_denied() -> Scenario {
     composer_clip("composer_clip_denied", ClipStage::Denied)
 }
 
+fn composer_clip_recorder_kinds() -> Scenario {
+    composer_clip("composer_clip_recorder_kinds", ClipStage::Kinds)
+}
+
+fn composer_clip_denied_screen() -> Scenario {
+    composer_clip("composer_clip_denied_screen", ClipStage::DeniedScreen)
+}
+
 fn composer_attachments() -> Scenario {
     let mut s = composer(
         "composer_attachments",
@@ -7094,6 +7106,8 @@ pub fn all() -> Vec<Scenario> {
         composer_clip_recorder(),
         composer_clip_review(),
         composer_clip_denied(),
+        composer_clip_recorder_kinds(),
+        composer_clip_denied_screen(),
         composer(
             "composer_slash_menu",
             Some(Draft {
