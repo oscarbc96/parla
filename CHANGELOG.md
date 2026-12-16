@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.0.19](https://github.com/oscarbc96/parla/compare/desktop-v0.0.18...desktop-v0.0.19) (2026-12-16)
+
+
+### Features
+
+* **mobile:** pick which workspaces to add after signing in, shared by the iOS and Android apps ([#751](https://github.com/oscarbc96/parla/issues/751)) ([cc8f871](https://github.com/oscarbc96/parla/commit/cc8f871153e709d9a90b6e0f21493358219d1443))
+* **plugins:** show pictures a plugin makes in its views ([#737](https://github.com/oscarbc96/parla/issues/737)) ([1475608](https://github.com/oscarbc96/parla/commit/1475608021daf65d32f3bbf4683302e2968b4e6c))
+
 ## [0.0.18](https://github.com/oscarbc96/parla/compare/desktop-v0.0.17...desktop-v0.0.18) (2026-12-16)
 
 
