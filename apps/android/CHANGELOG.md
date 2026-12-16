@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.0.30](https://github.com/oscarbc96/parla/compare/android-v0.0.29...android-v0.0.30) (2026-12-16)
+
+
+### Features
+
+* **android:** show plugin web pages in a panel or window on macOS ([#625](https://github.com/oscarbc96/parla/issues/625)) ([9f41694](https://github.com/oscarbc96/parla/commit/9f4169437e788d997a180adc4c453ba46cff5e90))
+
 ## [0.0.29](https://github.com/oscarbc96/parla/compare/android-v0.0.28...android-v0.0.29) (2026-12-16)
 
 
