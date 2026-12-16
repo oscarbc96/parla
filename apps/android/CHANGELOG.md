@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.0.33](https://github.com/oscarbc96/parla/compare/android-v0.0.32...android-v0.0.33) (2026-12-16)
+
+
+### Features
+
+* **android:** list and run the workspace's app slash commands ([#704](https://github.com/oscarbc96/parla/issues/704)) ([357bf8d](https://github.com/oscarbc96/parla/commit/357bf8d1975bb70888dcb41c8a4167ede2bc383e))
+
 ## [0.0.32](https://github.com/oscarbc96/parla/compare/android-v0.0.31...android-v0.0.32) (2026-12-16)
 
 
