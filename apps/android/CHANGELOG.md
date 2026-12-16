@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.0.34](https://github.com/oscarbc96/parla/compare/android-v0.0.33...android-v0.0.34) (2026-12-16)
+
+
+### Features
+
+* **android:** sign in through an in-app web view ([#743](https://github.com/oscarbc96/parla/issues/743)) ([045a1c5](https://github.com/oscarbc96/parla/commit/045a1c5f51fd8ba210491472e16f9897d54737ef))
+* **android:** start group DMs, add people to a DM and close DMs ([#676](https://github.com/oscarbc96/parla/issues/676)) ([6b569e8](https://github.com/oscarbc96/parla/commit/6b569e880b9e4bb954949117d613cf0887343a3d))
+
 ## [0.0.33](https://github.com/oscarbc96/parla/compare/android-v0.0.32...android-v0.0.33) (2026-12-16)
 
 
