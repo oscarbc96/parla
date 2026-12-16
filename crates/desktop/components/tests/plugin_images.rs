@@ -56,14 +56,14 @@ impl Render for Host {
         div().size_full().child(render_tree(
             &self.tree,
             &self.ui,
-            Arc::new(|_, _, _| {}),
+            std::rc::Rc::new(|_, _, _| {}),
             window,
             cx,
         ))
     }
 }
 
-fn host(cx: &mut TestAppContext, src: &str, view: &str) -> &mut VisualTestContext {
+fn host<'a>(cx: &'a mut TestAppContext, src: &str, view: &str) -> &'a mut VisualTestContext {
     cx.update(|cx| {
         themes::init_default(cx);
         components::init(cx);

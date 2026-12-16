@@ -124,7 +124,6 @@ fn decode_svg(bytes: &[u8]) -> Result<RgbaImage, PluginImageError> {
             resolve_data: Box::new(|_, _, _, _| None),
             resolve_string: Box::new(|_, _, _| None),
         },
-        ..usvg::Resolvers::default()
     };
     let tree = usvg::Tree::from_data(bytes, &options, &resolvers)
         .map_err(|_| PluginImageError::Invalid)?;
@@ -205,6 +204,7 @@ mod tests {
     fn an_svg_is_drawn_at_its_own_size_and_demultiplied() {
         let img = decode(
             Encoding::Svg,
+            // design: allow a test SVG a plugin would send, not app UI
             &svg(r##"<rect width="40" height="20" fill="#c81e0a" fill-opacity="0.5"/>"##),
         )
         .unwrap();
