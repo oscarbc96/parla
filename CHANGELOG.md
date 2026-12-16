@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.0.16](https://github.com/oscarbc96/parla/compare/desktop-v0.0.15...desktop-v0.0.16) (2026-12-16)
+
+
+### Features
+
+* **calls:** add people to a live call and see who declined ([#702](https://github.com/oscarbc96/parla/issues/702)) ([18db6dd](https://github.com/oscarbc96/parla/commit/18db6dda32643d6859b070f6d199441042c82f30))
+* **files:** browse every file in the workspace, filtered by type and person ([#710](https://github.com/oscarbc96/parla/issues/710)) ([2c052f4](https://github.com/oscarbc96/parla/commit/2c052f41b49d66ef678342f0247e2a160402aded))
+* **plugins:** preview Linear links and act on them ([#711](https://github.com/oscarbc96/parla/issues/711)) ([6c34a80](https://github.com/oscarbc96/parla/commit/6c34a808aef5e8ea541f181bac6b8e799a0e8c97))
+* **plugins:** show plugin web pages in a panel or window on macOS ([#625](https://github.com/oscarbc96/parla/issues/625)) ([d7a373d](https://github.com/oscarbc96/parla/commit/d7a373d7bd530686a37ae8bfe5565b60fd432bf2))
+
+
+### Fixes
+
+* **calls:** show who is really in a live call and name people who join ([#719](https://github.com/oscarbc96/parla/issues/719)) ([2d66df3](https://github.com/oscarbc96/parla/commit/2d66df3d594eb8e7ff986832b0938f1b27349eb9))
+* **composer:** keep formatting when you edit a message ([#720](https://github.com/oscarbc96/parla/issues/720)) ([4ad7fa2](https://github.com/oscarbc96/parla/commit/4ad7fa2905eafef751b8520df4d17e1a03a93ef9))
+
 ## [0.0.15](https://github.com/oscarbc96/parla/compare/desktop-v0.0.14...desktop-v0.0.15) (2026-12-15)
 
 
