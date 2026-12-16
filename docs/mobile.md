@@ -138,7 +138,8 @@ render and forward input: no URL building, token parsing, validation or retry.
   nothing (both are empty if the bridge is dead).
 - `SignInSession.run(values, listener)` returns at once. The `SignInListener`
   gets `on_progress` lines, then exactly one of `on_done(candidates)`,
-  `on_switch(option_id, reason)` or `on_failed(text)`. `run` on a session
+  `on_switch(option_id, reason)`, `on_failed(text)` or `on_pick(picker)` (see
+  "Workspace picker" below). `run` on a session
   silences its live run (the old listener hears nothing more) and starts a new
   one.
 - `cancel()` is a guarantee: once it returns, no callback of that run is
@@ -204,9 +205,8 @@ render and forward input: no URL building, token parsing, validation or retry.
 - `on_done(candidates)` carries only verified (`ready`) candidates; a run that
   verified none (made-up pasted values) ends in `on_failed("No workspace could
   be verified.")`, never in `on_done`. `Restart(candidates)` ends the run the
-  same way (the saved workspaces). A `Pick` result (the workspace picker, S3) ends the run as
-  `on_failed` with the generic "Sign-in was interrupted." text until S3 lands.
-  `RefreshOutcome::Updated` progress is not reported yet (S3).
+  same way (the saved workspaces). A `Pick` result ends the run with
+  `on_pick(picker)`: the app gets a `WorkspacePicker` (next section).
 
 ## Web sign-in
 
@@ -376,9 +376,59 @@ Platform glue:
   login link passes through them) are never logged by the core and must not be
   logged by the apps.
 
-A provider that lists several workspaces after sign-in ends the web run as
-`on_failed` (interrupted) until the workspace picker (S3) lands; the workspaces
-already refreshed stay saved.
+A provider that lists several workspaces after sign-in ends the web run with
+`on_pick(picker)`. The picker owns the web view from then on: the core hides it
+before `on_pick` (the adder may show it again for a row that needs the user),
+and it is released (`SignInWebView.done`) when the picker ends (`on_done`,
+`on_failed`, `cancel`, or the user closing the view, which fails the picker).
+`SignInSession.cancel()` or dropping the session after `on_pick` no longer tears
+the view down.
+
+The view's events exist only on `SignInSession` (`should_load`, `page_loaded`,
+`script_message`, `new_window`, `web_closed`). Until the picker ends the app
+keeps the `SignInService` and the `SignInSession` alive and keeps routing those
+events through the session; the picker needs them for the cookie snapshot and
+for noticing that the view closed. If the bridge ends first (the service was
+dropped), the picker ends with one `on_failed("Sign-in was interrupted.")`.
+
+## Workspace picker
+
+`SignInListener.on_pick(picker: WorkspacePicker)` is a terminal callback like
+`on_done`: the run is over and the app shows a list. All the logic (selection,
+rules, text) is in the core; the app renders rows and forwards taps.
+
+- `rows()`, `can_confirm()`, `confirm_label()`, `cancel_label()`,
+  `skip_label()`, `refreshed()`: current state, readable from any thread. Text
+  comes from core `i18n` ids in the session language at call time.
+  `WorkspaceRowView` has `id`, `name`, `domain`, `initials`, `badges` (SSO, 2FA,
+  signed out), `status` (nullable line, "Updated", "Signing in", "Already
+  added", ...), `status_is_error`, `selected`, `enabled` and
+  `add_state` (`AddStateView`).
+- `start(listener: PickerListener)` begins the picker (refreshes the saved
+  workspaces, reports rows). `PickerListener.on_rows(rows, can_confirm)` fires
+  on `start()`, after every `toggle`, and whenever the adder or a refresh
+  changes a row (progress, "Updated", failures); `can_confirm` is the state to
+  enable the button with. Then exactly one terminal:
+  `on_done(added: List<CandidateView>, refreshed: List<String>)` or
+  `on_failed(text)` (nothing added, or the add itself failed). Nothing fires
+  after `cancel()`.
+- `toggle(id)` ticks or unticks a row (added or locked rows ignore it).
+  `confirm()` adds the ticked rows; once an add left failed rows in view it
+  closes with `on_done` (the button reads "Close"). `confirm()`, `toggle()` and
+  `cancel()` never block.
+- `skip()` gives up the one row that waits for the user (needs sign-in); the add
+  run goes on and ends normally with what was added. `cancel()` aborts the
+  whole picker with no further callback; workspaces already refreshed stay
+  saved and the app learns their keys from `refreshed()`. `cancel()` is
+  idempotent, also after `confirm()` and after the terminal callback. Dropping
+  the picker cancels it.
+- Threading is as for `SignInSession`: callbacks arrive on the bridge thread
+  (never inline in the app's own call). A callback may call `toggle`,
+  `confirm`, `skip` and `cancel` (a command issued from inside a callback runs
+  right after it returns; `cancel()` silences at once). The picker lets go of
+  the app's listener after the terminal callback and after `cancel()`, so a
+  listener that owns the picker is no cycle. A panic in the provider's add ends
+  the picker with `on_failed` (the interrupted text).
 
 ## Tasks
 

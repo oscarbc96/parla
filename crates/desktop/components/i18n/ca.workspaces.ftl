@@ -1,11 +1,6 @@
 ## Workspace picker (several workspaces found after a sign-in)
 workspace-picker-title = Tria espais de treball
 workspace-picker-subtitle = Aquesta sessió pot obrir { $total } espais de treball. Cadascun se sincronitza per separat i pots afegir-los o treure'ls més tard a Configuració.
-workspace-picker-add =
-    { $count ->
-        [one] Afegir un espai de treball
-       *[other] Afegir { $count } espais de treball
-    }
 workspace-picker-back = Enrere
 workspace-picker-another-account = Usa un altre compte
 workspace-picker-selected =
@@ -13,23 +8,7 @@ workspace-picker-selected =
         [one] Un seleccionat
        *[other] { $count } seleccionats
     }
-workspace-picker-cancel = Cancel·la
-workspace-picker-added = Ja afegit
-workspace-picker-sso = SSO
-workspace-picker-2fa = 2FA
-workspace-picker-signed-out = sessió tancada
-workspace-picker-state-waiting = En espera
-workspace-picker-state-signing-in = Iniciant la sessió
-workspace-picker-state-done = Afegit
-workspace-picker-state-needs-user = Et necessita
-workspace-picker-state-failed = Ha fallat
 workspace-picker-needs-you = Inicia la sessió a { $name } per continuar
-workspace-picker-skip = Omet
-workspace-picker-close = Tanca
-workspace-picker-state-skipped = Omès
-workspace-picker-updated = Actualitzat
-workspace-picker-updating = Actualitzant...
-workspace-picker-nothing-added = No s'ha pogut afegir cap espai de treball.
 
 # The label of an icon-only close button.
 close-label = Tanca

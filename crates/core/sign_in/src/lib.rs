@@ -7,6 +7,7 @@
 
 pub mod host;
 pub mod keychain;
+pub mod picker;
 pub mod web;
 
 use std::rc::Rc;

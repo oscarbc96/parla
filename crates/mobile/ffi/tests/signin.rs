@@ -81,8 +81,25 @@ impl PlatformHost for RecordingHost {
     }
 }
 
+/// A picker the app was handed (compared by identity).
+#[derive(Clone)]
+struct PickerHandle(Arc<parla_ffi::WorkspacePicker>);
+
+impl std::fmt::Debug for PickerHandle {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("PickerHandle")
+    }
+}
+
+impl PartialEq for PickerHandle {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 enum Event {
+    Pick(PickerHandle),
     Progress(String),
     Done(Vec<CandidateView>),
     Switch(String, String),
@@ -103,6 +120,9 @@ impl SignInListener for Collector {
     }
     fn on_failed(&self, text: String) {
         let _ = self.0.send(Event::Failed(text));
+    }
+    fn on_pick(&self, picker: Arc<parla_ffi::WorkspacePicker>) {
+        let _ = self.0.send(Event::Pick(PickerHandle(picker)));
     }
 }
 
@@ -534,10 +554,9 @@ fn restart_reports_its_saved_workspaces_as_done() {
 }
 
 #[test]
-fn pick_maps_to_the_interrupted_failure_until_the_picker_lands() {
-    // S3 (workspace picker) will handle it; the S2 options never produce it.
+fn pick_hands_the_app_a_picker() {
     let (rx, _session) = run_fake(Behavior::Pick);
-    assert_eq!(next(&rx), Event::Failed("Sign-in was interrupted.".into()));
+    assert!(matches!(next(&rx), Event::Pick(_)));
     no_more(&rx);
 }
 
@@ -612,6 +631,7 @@ impl SignInListener for ReentrantListener {
     fn on_progress(&self, _text: String) {}
     fn on_done(&self, _candidates: Vec<CandidateView>) {}
     fn on_failed(&self, _text: String) {}
+    fn on_pick(&self, _picker: Arc<parla_ffi::WorkspacePicker>) {}
     fn on_switch(&self, option_id: String, reason: String) {
         let service = self.service.upgrade().expect("service");
         let session = service.start("fake".into(), "only".into()).unwrap();
@@ -672,6 +692,9 @@ impl SignInListener for StressListener {
         self.seen()
     }
     fn on_failed(&self, _text: String) {
+        self.seen()
+    }
+    fn on_pick(&self, _picker: Arc<parla_ffi::WorkspacePicker>) {
         self.seen()
     }
 }
@@ -765,6 +788,7 @@ impl SignInListener for PanickingListener {
     fn on_failed(&self, _text: String) {
         self.0.fetch_add(100, Ordering::SeqCst);
     }
+    fn on_pick(&self, _picker: Arc<parla_ffi::WorkspacePicker>) {}
 }
 
 #[test]

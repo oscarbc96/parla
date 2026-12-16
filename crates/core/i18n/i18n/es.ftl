@@ -49,3 +49,26 @@ sign-in-cancel = Cancelar
 sign-in-copy = Copiar
 sign-in-submit = Iniciar sesión
 sign-in-guide = Guía paso a paso
+
+# Workspace picker (several workspaces found after a sign-in), shared by the desktop and the phone apps.
+signin-picker-add =
+    { $count ->
+        [one] Añadir un espacio de trabajo
+       *[other] Añadir { $count } espacios de trabajo
+    }
+signin-picker-cancel = Cancelar
+signin-picker-added = Ya añadido
+signin-picker-sso = SSO
+signin-picker-2fa = 2FA
+signin-picker-signed-out = sesión cerrada
+signin-picker-state-waiting = En espera
+signin-picker-state-signing-in = Iniciando sesión
+signin-picker-state-done = Añadido
+signin-picker-state-needs-user = Te necesita
+signin-picker-state-failed = Falló
+signin-picker-skip = Omitir
+signin-picker-close = Cerrar
+signin-picker-state-skipped = Omitido
+signin-picker-updated = Actualizado
+signin-picker-updating = Actualizando...
+signin-picker-nothing-added = No se pudo añadir ningún espacio de trabajo.
