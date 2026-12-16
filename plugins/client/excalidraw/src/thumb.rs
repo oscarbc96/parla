@@ -386,10 +386,15 @@ mod tests {
         assert_safe(&thumb.svg);
         let path = format!("{}/tests/fixtures/{name}.svg", env!("CARGO_MANIFEST_DIR"));
         if std::env::var_os("UPDATE_SNAPSHOTS").is_some() {
-            std::fs::write(&path, &thumb.svg).unwrap();
+            std::fs::write(&path, format!("{}\n", thumb.svg)).unwrap();
         }
+        // The file ends with a newline (repo lint); the thumbnail does not.
         let expected = std::fs::read_to_string(&path).expect("run with UPDATE_SNAPSHOTS=1");
-        assert_eq!(thumb.svg, expected, "{name}.svg changed");
+        assert_eq!(
+            thumb.svg,
+            expected.trim_end_matches('\n'),
+            "{name}.svg changed"
+        );
     }
 
     fn assert_safe(svg: &str) {
