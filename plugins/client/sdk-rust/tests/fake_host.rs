@@ -798,7 +798,11 @@ fn web_windows_count_toward_two() {
 #[test]
 fn set_image_checks_the_key_the_size_and_the_count() {
     let fake = FakeHost::with_grants(Grants::none().panel());
-    let v = ui::open_panel("main", &column().child(image("view:scene", "Scene")).build()).unwrap();
+    let v = ui::open_panel(
+        "main",
+        &column().child(image("view:scene", "Scene")).build(),
+    )
+    .unwrap();
     let png = ui::ImageFormat::Png;
     not_found(ui::set_image("nope", "scene", png, b"x"));
     for key in ["", "Scene", "a_b", &"k".repeat(33)] {
@@ -822,6 +826,13 @@ fn set_image_checks_the_key_the_size_and_the_count() {
 #[test]
 fn a_view_source_needs_a_valid_key() {
     let _fake = FakeHost::with_grants(Grants::none().panel());
-    let v = ui::open_panel("main", &column().child(image("view:scene-1", "Scene")).build()).unwrap();
-    invalid(ui::update(&v, &column().child(image("view:Bad", "Scene")).build()));
+    let v = ui::open_panel(
+        "main",
+        &column().child(image("view:scene-1", "Scene")).build(),
+    )
+    .unwrap();
+    invalid(ui::update(
+        &v,
+        &column().child(image("view:Bad", "Scene")).build(),
+    ));
 }
