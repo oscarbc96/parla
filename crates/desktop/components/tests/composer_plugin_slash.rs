@@ -14,7 +14,9 @@ use components::plugin_view::LinkGate;
 use components::slash_menu::{PluginSlash, PluginSlashCommands};
 use components::{Composer, ComposerEvent, ComposerSource, Send};
 use domain::test_support::{cid, uid};
-use domain::{Capabilities, ConversationId, MessageWindow, UserId};
+use domain::{
+    AppCommand, AppCommandError, Capabilities, ConversationId, MessageTs, MessageWindow, UserId,
+};
 use gpui::{AppContext as _, Entity, Focusable as _, Task, TestAppContext, VisualTestContext};
 use i18n::Translate as _;
 
@@ -22,12 +24,15 @@ type Runs = Rc<RefCell<Vec<PluginSlashRun>>>;
 type Events = Rc<RefCell<Vec<ComposerEvent>>>;
 type Sent = Rc<RefCell<Vec<(ViewId, ViewEvent)>>>;
 type Answer = Result<PluginSlashDone, String>;
+type AppRan = Rc<RefCell<Vec<String>>>;
 
 struct Src {
     me: UserId,
     caps: Capabilities,
     runs: Runs,
     sent: Sent,
+    app: Vec<AppCommand>,
+    app_ran: AppRan,
     /// Answers handed out one per run; a receiver stays pending until sent.
     answers: Vec<futures::channel::oneshot::Receiver<Answer>>,
 }
@@ -41,6 +46,20 @@ impl ComposerSource for Src {
     }
     fn capabilities(&self) -> &Capabilities {
         &self.caps
+    }
+    fn app_commands(&self) -> &[AppCommand] {
+        &self.app
+    }
+    fn run_app_command(
+        &mut self,
+        _: ConversationId,
+        _: Option<MessageTs>,
+        cmd: AppCommand,
+        _: String,
+        _: &mut gpui::App,
+    ) -> Task<Result<(), AppCommandError>> {
+        self.app_ran.borrow_mut().push(cmd.key);
+        Task::ready(Ok(()))
     }
     fn run_plugin_slash(
         &mut self,
@@ -63,11 +82,20 @@ struct Rig {
     view: Entity<Composer<Src>>,
     runs: Runs,
     sent: Sent,
+    app_ran: AppRan,
     events: Events,
     answers: Vec<futures::channel::oneshot::Sender<Answer>>,
 }
 
 fn setup(cx: &mut TestAppContext, answers: usize) -> (Rig, &mut VisualTestContext) {
+    setup_with(cx, answers, Vec::new())
+}
+
+fn setup_with(
+    cx: &mut TestAppContext,
+    answers: usize,
+    app: Vec<AppCommand>,
+) -> (Rig, &mut VisualTestContext) {
     cx.update(|cx| {
         themes::init_default(cx);
         components::init(cx);
@@ -87,16 +115,18 @@ fn setup(cx: &mut TestAppContext, answers: usize) -> (Rig, &mut VisualTestContex
             .into(),
         ));
     });
-    let (runs, sent) = (Runs::default(), Sent::default());
+    let (runs, sent, app_ran) = (Runs::default(), Sent::default(), AppRan::default());
     let (txs, rxs): (Vec<_>, Vec<_>) = (0..answers)
         .map(|_| futures::channel::oneshot::channel::<Answer>())
         .unzip();
-    let (r, s) = (runs.clone(), sent.clone());
+    let (r, s, a) = (runs.clone(), sent.clone(), app_ran.clone());
     let src = cx.new(move |_| Src {
         me: uid("u0"),
         caps: Capabilities::default(),
         runs: r,
         sent: s,
+        app,
+        app_ran: a,
         answers: rxs,
     });
     let (view, vcx) = cx.add_window_view(move |_w, cx| Composer::new(src, cid("C1"), cx));
@@ -115,6 +145,7 @@ fn setup(cx: &mut TestAppContext, answers: usize) -> (Rig, &mut VisualTestContex
             view,
             runs,
             sent,
+            app_ran,
             events,
             answers: txs,
         },
@@ -432,4 +463,51 @@ fn dismissing_the_note_unregisters_it(cx: &mut TestAppContext) {
     click(vcx, "composer-plugin-note-dismiss");
     let view: ViewId = "plug:1".into();
     assert!(vcx.update(|_, cx| !PluginNotes::has(&view, cx)));
+}
+
+fn app_plug() -> AppCommand {
+    AppCommand {
+        name: "plug".into(),
+        description: "An app command".into(),
+        usage: String::new(),
+        app: "Apps".into(),
+        key: "A1".into(),
+    }
+}
+
+#[gpui::test]
+fn an_app_command_runs_before_a_plugin_command_of_the_same_name(cx: &mut TestAppContext) {
+    let (rig, vcx) = setup_with(cx, 1, vec![app_plug()]);
+    set(&rig, vcx, "/plug x");
+    enter(vcx);
+    assert_eq!(rig.app_ran.borrow().as_slice(), ["A1".to_owned()]);
+    assert!(rig.runs.borrow().is_empty());
+}
+
+#[gpui::test]
+fn the_menu_lists_the_app_command_not_the_plugin_one_of_the_same_name(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+        cx.set_global(PluginSlashCommands(
+            vec![PluginSlash {
+                name: "plug".into(),
+                description: "A plugin command".into(),
+                plugin: "Plugger".into(),
+            }]
+            .into(),
+        ));
+        let list = components::slash_menu::entries_with(
+            &Capabilities::default(),
+            &[app_plug()],
+            "plug",
+            cx,
+        );
+        let plugs: Vec<_> = list.iter().filter(|e| &*e.name == "plug").collect();
+        assert_eq!(plugs.len(), 1);
+        assert_eq!(
+            plugs[0].source,
+            components::slash_menu::SlashSource::Workspace
+        );
+    });
 }
