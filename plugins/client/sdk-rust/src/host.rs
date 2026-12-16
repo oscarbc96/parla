@@ -131,7 +131,9 @@ pub mod settings {
 
 /// Panels, windows, toasts and navigation.
 pub mod ui {
-    pub use crate::bindings::parla::client_plugin::ui::{NotifyTarget, ToastKind, WindowSpec};
+    pub use crate::bindings::parla::client_plugin::ui::{
+        ImageFormat, NotifyTarget, ToastKind, WindowSpec,
+    };
     use crate::types::{Error, ViewId};
     use crate::view::ViewTree;
     wrap!(ui {
@@ -139,6 +141,7 @@ pub mod ui {
         fn open_window(spec: &WindowSpec, tree: &ViewTree) -> ViewId;
         fn update(view: &str, tree: &ViewTree) -> ();
         fn patch(view: &str, node: &str, tree: &ViewTree) -> ();
+        fn set_image(view: &str, key: &str, format: ImageFormat, bytes: &[u8]) -> ();
         fn close(view: &str) -> ();
         fn refresh_after(view: &str, seconds: u32) -> ();
         fn progress(view: &str, step: Option<&str>) -> ();

@@ -11,6 +11,7 @@ use client_plugin_host::backend::{
 use client_plugin_host::caps::{UrlPattern, host_matches};
 use client_plugin_host::manifest::Manifest;
 use client_plugin_view::{NodeKind, ViewId, ViewTree};
+use components::plugin_images::PluginPicture;
 use components::plugin_panel::{PluginPanel, PluginPanelEvent};
 use components::plugin_slash::{NoteOp, PluginNotes};
 use components::plugin_web::WebBody;
@@ -96,6 +97,20 @@ pub trait UiSink: Send + Sync {
         _guard: StopGuard,
     ) -> BoxFuture<'_, Result<UiReply, ApiError>> {
         self.call(plugin, request)
+    }
+
+    /// Keeps the decoded picture `key` of `view` (`ui.set-image`) and draws
+    /// the view again. The bytes were decoded before this call, off the UI
+    /// thread. The default refuses: there is no view to show it in.
+    fn set_image(
+        &self,
+        _plugin: &str,
+        _view: ViewId,
+        _key: String,
+        _picture: PluginPicture,
+        _guard: StopGuard,
+    ) -> BoxFuture<'_, Result<UiReply, ApiError>> {
+        Box::pin(async { Err(ApiError::Unsupported) })
     }
 
     /// A write `plugin` ran through `exec` succeeded (a comment was posted,
@@ -244,6 +259,22 @@ impl UiSink for ScopedUi {
             return Box::pin(async { Err(e) });
         }
         self.inner.call_guarded(plugin, request, self.guard.clone())
+    }
+
+    fn set_image(
+        &self,
+        plugin: &str,
+        view: ViewId,
+        key: String,
+        picture: PluginPicture,
+        _guard: StopGuard,
+    ) -> BoxFuture<'_, Result<UiReply, ApiError>> {
+        // The instance's own guard wins over the one the caller holds.
+        let own = self.guard.clone();
+        if let Err(e) = own.check() {
+            return Box::pin(async { Err(e) });
+        }
+        self.inner.set_image(plugin, view, key, picture, own)
     }
 
     fn wrote(&self, plugin: &str) {
@@ -469,6 +500,14 @@ impl PluginUi {
         view
     }
 
+    /// Draws the panel of `view` again (a picture it shows changed).
+    fn redraw(&self, view: &ViewId, cx: &mut Context<Self>) {
+        if let Some(panel) = self.panels.get(view) {
+            panel.update(cx, |_, cx| cx.notify());
+            cx.emit(PluginUiEvent::Changed(view.clone()));
+        }
+    }
+
     fn update_tree(&self, view: &ViewId, tree: ViewTree, cx: &mut Context<Self>) {
         if let Some(panel) = self.panels.get(view) {
             // Another pull request in the same view: the header (and the
@@ -517,6 +556,8 @@ impl PluginUi {
             if let Some(web) = panel.read(cx).web() {
                 web.release();
             }
+            // Its pictures go with it, whoever closed it (the user too).
+            components::plugin_images::forget(cx, view);
             cx.emit(PluginUiEvent::Closed(view.clone()));
         }
     }
@@ -625,6 +666,7 @@ pub fn stop_plugin(plugin: &str, cx: &mut App) {
 
 /// Closes `plugin`'s views in every window.
 fn close_views(plugin: &str, cx: &mut App) {
+    components::plugin_images::forget_plugin(cx, plugin);
     if let Some(handle) = cx.try_global::<PluginUiHandle>().cloned() {
         handle.0.update(cx, |ui, cx| {
             ui.close_plugin(plugin, cx);
@@ -673,6 +715,15 @@ enum UiJob {
         Option<StopGuard>,
         oneshot::Sender<Result<UiReply, ApiError>>,
     ),
+    /// [`UiSink::set_image`]: the plugin, view, key and the decoded picture.
+    Image(
+        String,
+        ViewId,
+        String,
+        PluginPicture,
+        Option<StopGuard>,
+        oneshot::Sender<Result<UiReply, ApiError>>,
+    ),
     /// [`UiSink::uninstalled`].
     Uninstalled(Option<[u8; 16]>),
     SweepStores(Vec<[u8; 16]>),
@@ -718,6 +769,34 @@ impl UiSink for UiBridge {
         let sent = self
             .tx
             .unbounded_send(UiJob::Web(plugin.to_owned(), request, Some(guard), tx))
+            .is_ok();
+        Box::pin(async move {
+            if !sent {
+                return Err(ApiError::Unsupported);
+            }
+            rx.await.unwrap_or(Err(ApiError::Unsupported))
+        })
+    }
+
+    fn set_image(
+        &self,
+        plugin: &str,
+        view: ViewId,
+        key: String,
+        picture: PluginPicture,
+        guard: StopGuard,
+    ) -> BoxFuture<'_, Result<UiReply, ApiError>> {
+        let (tx, rx) = oneshot::channel();
+        let sent = self
+            .tx
+            .unbounded_send(UiJob::Image(
+                plugin.to_owned(),
+                view,
+                key,
+                picture,
+                Some(guard),
+                tx,
+            ))
             .is_ok();
         Box::pin(async move {
             if !sent {
@@ -799,6 +878,13 @@ pub fn install(cx: &mut App) {
                     let answer = match guard.as_ref().map(StopGuard::check) {
                         Some(Err(e)) => Err(e),
                         _ => cx.update(|cx| apply(&plugin, request, cx)),
+                    };
+                    let _ = reply.send(answer);
+                }
+                UiJob::Image(plugin, view, key, picture, guard, reply) => {
+                    let answer = match guard.as_ref().map(StopGuard::check) {
+                        Some(Err(e)) => Err(e),
+                        _ => cx.update(|cx| apply_image(&plugin, &view, &key, picture, cx)),
                     };
                     let _ = reply.send(answer);
                 }
@@ -901,6 +987,51 @@ fn apply_web(plugin: &str, request: WebRequest, cx: &mut App) -> Result<UiReply,
     }
 }
 
+/// Keeps a decoded picture of `view` and draws the view again: its panel, or
+/// the link preview card it belongs to. The views whose pictures were dropped
+/// to make room are drawn again too (they show their placeholder).
+fn apply_image(
+    plugin: &str,
+    view: &ViewId,
+    key: &str,
+    picture: PluginPicture,
+    cx: &mut App,
+) -> Result<UiReply, ApiError> {
+    // A view id is `<plugin>:<n>`: a plugin sets pictures of its own views.
+    if !view.split_once(':').is_some_and(|(id, _)| id == plugin) {
+        return Err(ApiError::Denied("view".into()));
+    }
+    // Only a view that is open takes a picture: a closed one would hold it
+    // until the budget pushed it out.
+    let panel = cx
+        .try_global::<PluginUiHandle>()
+        .cloned()
+        .is_some_and(|handle| handle.0.read(cx).has_panel(view));
+    let card = cx
+        .try_global::<super::previews::LinkPreviews>()
+        .is_some_and(|previews| previews.has_view(view));
+    if !panel && !card {
+        return Err(ApiError::Invalid("view".into()));
+    }
+    let evicted = components::plugin_images::set(cx, view, key, picture)
+        .map_err(|_| ApiError::Limit("view".into()))?;
+    redraw_view(view, cx);
+    for gone in &evicted {
+        redraw_view(gone, cx);
+    }
+    Ok(UiReply::Done)
+}
+
+/// Draws the panel or the link preview card of `view` again.
+fn redraw_view(view: &ViewId, cx: &mut App) {
+    if let Some(handle) = cx.try_global::<PluginUiHandle>().cloned() {
+        handle.0.update(cx, |ui, cx| ui.redraw(view, cx));
+    }
+    if let Some(previews) = cx.try_global::<super::previews::LinkPreviews>().cloned() {
+        previews.notify_view(view, cx);
+    }
+}
+
 fn apply(plugin: &str, request: UiRequest, cx: &mut App) -> Result<UiReply, ApiError> {
     let Some(handle) = cx.try_global::<PluginUiHandle>().cloned() else {
         return Err(ApiError::Unsupported);
@@ -955,6 +1086,11 @@ fn apply(plugin: &str, request: UiRequest, cx: &mut App) -> Result<UiReply, ApiE
                 return Ok(UiReply::Done);
             }
             handle.0.update(cx, |ui, cx| ui.close(&view, cx));
+            // Also a link preview's view, which has no panel; a plugin frees
+            // only its own.
+            if view.split_once(':').is_some_and(|(id, _)| id == plugin) {
+                components::plugin_images::forget(cx, &view);
+            }
             Ok(UiReply::Done)
         }
         UiRequest::RefreshAfter { view, seconds } => {
@@ -966,6 +1102,9 @@ fn apply(plugin: &str, request: UiRequest, cx: &mut App) -> Result<UiReply, ApiE
             service.refresh_after(&view, seconds, cx);
             Ok(UiReply::Done)
         }
+        // Decoded by the backend and sent through `UiSink::set_image`; the
+        // raw bytes never get to this thread.
+        UiRequest::SetImage { .. } => Err(ApiError::Unsupported),
         UiRequest::Toast { text, kind } => {
             let name = official::get(plugin).map(|o| o.title).unwrap_or(plugin);
             let kind = match kind {
@@ -1071,6 +1210,30 @@ mod tests {
             // Not a note any more: handled as a panel call (nothing to do).
             apply("standup-notes", UiRequest::Close { view }, cx).unwrap();
             assert_eq!(seen.borrow().len(), 3);
+        });
+    }
+
+    fn picture() -> PluginPicture {
+        let frame = image::RgbaImage::from_raw(1, 1, vec![0; 4]).unwrap();
+        PluginPicture {
+            image: Arc::new(gpui::RenderImage::new(vec![image::Frame::new(frame)])),
+            width: 1,
+            height: 1,
+            bytes: 4,
+        }
+    }
+
+    /// A plugin sets pictures of its own views, and only of a view that is
+    /// open: a closed one would hold the picture for nothing.
+    #[gpui::test]
+    fn set_image_needs_an_open_view_of_the_plugin(cx: &mut gpui::TestAppContext) {
+        cx.update(|cx| {
+            install(cx);
+            let foreign = apply_image("writer", &"other:1".into(), "k", picture(), cx);
+            assert!(matches!(foreign, Err(ApiError::Denied(_))), "{foreign:?}");
+            let closed = apply_image("writer", &"writer:1".into(), "k", picture(), cx);
+            assert!(matches!(closed, Err(ApiError::Invalid(_))), "{closed:?}");
+            assert_eq!(components::plugin_images::view_count(cx), 0);
         });
     }
 }

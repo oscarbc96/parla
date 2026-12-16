@@ -134,13 +134,15 @@ struct PreviewRow {
 }
 
 /// Hash of what the height of a message's previews depends on: which views
-/// there are and the state (and tree) of each.
-fn previews_signature(previews: &[LinkPreview]) -> u64 {
+/// there are, the state (and tree) of each and the pictures set for it.
+fn previews_signature(previews: &[LinkPreview], cx: &App) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
     previews.len().hash(&mut h);
     for p in previews {
         p.view.hash(&mut h);
+        // A picture landing after the card was laid out changes its height.
+        crate::plugin_images::revision(cx, &p.view).hash(&mut h);
         match &p.state {
             LinkPreviewState::Loading => 0u8.hash(&mut h),
             LinkPreviewState::Ready(tree) => (1u8, Arc::as_ptr(tree) as usize).hash(&mut h),
@@ -3223,7 +3225,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             }
             return None;
         }
-        let sig = previews_signature(&previews);
+        let sig = previews_signature(&previews, cx);
         let row = self.previews.entry(id.clone()).or_default();
         if row.sig != sig {
             row.sig = sig;
@@ -3245,6 +3247,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 Some((_, ui)) => ui.clone(),
                 None => {
                     let ui = ViewUi::new();
+                    ui.set_view(&p.view);
                     let this = cx.entity().downgrade();
                     ui.set_on_change(move |_, cx| {
                         this.update(cx, |t, cx| {

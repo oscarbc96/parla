@@ -108,6 +108,7 @@ impl PluginPanel {
         cx: &mut Context<Self>,
     ) -> Self {
         let ui = ViewUi::new();
+        ui.set_view(&view);
         let this = cx.entity().downgrade();
         // A picked tab or an opened list is this panel's state: draw again.
         ui.set_on_change(move |_, cx| {

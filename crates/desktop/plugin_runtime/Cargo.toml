@@ -11,6 +11,8 @@ path = "src/lib.rs"
 [dependencies]
 app_core.path = "../app_core"
 components.path = "../components"
+image.workspace = true
+resvg.workspace = true
 themes.path = "../themes"
 settings.path = "../../core/settings"
 domain.path = "../../core/domain"

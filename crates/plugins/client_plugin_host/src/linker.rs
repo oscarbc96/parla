@@ -78,6 +78,9 @@ pub fn forbidden_import(engine: &Engine, component: &Component) -> Option<String
 pub const MAX_OWNED_VIEWS: usize = 256;
 /// Most windows one plugin has open at once.
 pub const MAX_WINDOWS: usize = 2;
+/// Most images (`ui.set-image`) one view holds; setting a key it has
+/// replaces that image.
+pub const MAX_VIEW_IMAGES: usize = 8;
 
 /// What an instance is handling right now. The guest call entry points set
 /// it; `ui.copy`, `ui.open-url` and `ui.toast` read it.
@@ -119,6 +122,9 @@ pub struct PluginState {
     progress: std::collections::BTreeSet<String>,
     /// The composer draft of the slash command in progress, if any.
     composer: Option<crate::slash::ComposerDraft>,
+    /// The image keys each owned view holds (`ui.set-image`), at most
+    /// [`MAX_VIEW_IMAGES`] a view; a subset of `views`.
+    images: std::collections::BTreeMap<String, std::collections::BTreeSet<String>>,
 }
 
 impl PluginState {
@@ -156,6 +162,7 @@ impl PluginState {
             web_views: std::collections::BTreeSet::new(),
             progress: std::collections::BTreeSet::new(),
             composer: None,
+            images: std::collections::BTreeMap::new(),
         }
     }
 
@@ -243,6 +250,7 @@ impl PluginState {
             if let Some(gone) = self.views.remove(at) {
                 self.windows.retain(|w| *w != gone);
                 self.web_views.remove(&gone);
+                self.images.remove(&gone);
             }
         }
         self.views.push_back(view.to_owned());
@@ -254,6 +262,23 @@ impl PluginState {
         self.windows.retain(|v| v != view);
         self.web_views.remove(view);
         self.progress.remove(view);
+        self.images.remove(view);
+    }
+
+    /// Whether `view` may hold an image under `key`: it has it already
+    /// (replaced) or has room for one more.
+    pub fn image_fits(&self, view: &str, key: &str) -> bool {
+        self.images
+            .get(view)
+            .is_none_or(|keys| keys.contains(key) || keys.len() < MAX_VIEW_IMAGES)
+    }
+
+    /// Records that `view` holds an image under `key`.
+    pub fn note_image(&mut self, view: &str, key: &str) {
+        self.images
+            .entry(view.to_owned())
+            .or_default()
+            .insert(key.to_owned());
     }
 
     /// Whether `view` is an owned view that shows a web page.

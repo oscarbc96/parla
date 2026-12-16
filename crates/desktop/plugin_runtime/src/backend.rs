@@ -37,6 +37,7 @@ use url::{Host, Url};
 use super::exec::ExecResolver;
 use super::secrets::Secrets;
 use super::ui::{OpenUrlHosts, ScopedUi, StopGuard, UiSink};
+use components::plugin_images::PluginPicture;
 
 /// `User-Agent` of every plugin request; the plugin id is appended.
 const USER_AGENT: &str = "Parla-Plugin";
@@ -625,6 +626,25 @@ impl HostBackend for AppBackend {
         plugin: &PluginId,
         request: UiRequest,
     ) -> BoxFuture<'_, Result<UiReply, ApiError>> {
+        if let UiRequest::SetImage {
+            view,
+            key,
+            format,
+            bytes,
+        } = request
+        {
+            // Decoded on the blocking pool, not in the host-call future and
+            // not on the UI thread; only the finished picture hops to it.
+            let plugin = plugin.as_str().to_owned();
+            return Box::pin(async move {
+                let picture = tokio::task::spawn_blocking(move || decode_picture(format, &bytes))
+                    .await
+                    .map_err(|_| ApiError::Cancelled)??;
+                self.ui
+                    .set_image(&plugin, view, key, picture, StopGuard::default())
+                    .await
+            });
+        }
         self.ui.call(plugin.as_str(), request)
     }
 
@@ -679,6 +699,30 @@ impl AppBackend {
                 UiReply::Done => Err(ApiError::Unsupported),
             }
         })
+    }
+}
+
+/// Decodes the bytes of a `ui.set-image` call into a picture to keep. Bad
+/// bytes are `invalid`, a PNG past the side limit is a `limit`.
+fn decode_picture(
+    format: client_plugin_host::backend::ImageFormat,
+    bytes: &[u8],
+) -> Result<PluginPicture, ApiError> {
+    use crate::plugin_image::{Encoding, PluginImageError, decode};
+    use client_plugin_host::backend::ImageFormat;
+    let encoding = match format {
+        ImageFormat::Png => Encoding::Png,
+        ImageFormat::Svg => Encoding::Svg,
+    };
+    match decode(encoding, bytes) {
+        Ok(image) => Ok(PluginPicture {
+            image: image.image,
+            width: image.width,
+            height: image.height,
+            bytes: image.bytes,
+        }),
+        Err(PluginImageError::TooLarge) => Err(ApiError::Limit("image".into())),
+        Err(PluginImageError::Invalid) => Err(ApiError::Invalid("image".into())),
     }
 }
 
@@ -964,7 +1008,7 @@ write = [["pr", "comment", "*", "--body=**"], ["pr", "review", "*", "--approve"]
 
     fn stoppable(
         generation: &StopGen,
-        ui: Arc<CountingUi>,
+        ui: Arc<dyn UiSink>,
         stop_while_asking: bool,
     ) -> (AppBackend, Arc<Approves>) {
         let manifest = Arc::new(
@@ -1184,7 +1228,7 @@ write = [["pr", "comment", "*", "--body=**"], ["pr", "review", "*", "--approve"]
     #[test]
     fn an_approval_that_lands_after_the_stop_is_void() {
         let generation = StopGen::default();
-        let (backend, confirmer) = stoppable(&generation, Arc::default(), true);
+        let (backend, confirmer) = stoppable(&generation, Arc::<CountingUi>::default(), true);
         let answer = rt().block_on(backend.exec_confirm(&id(), write_run()));
         assert_eq!(answer, Err(ApiError::Cancelled));
         assert_eq!(confirmer.asked.load(std::sync::atomic::Ordering::SeqCst), 1);
@@ -1193,7 +1237,7 @@ write = [["pr", "comment", "*", "--body=**"], ["pr", "review", "*", "--approve"]
     #[test]
     fn an_approved_write_does_not_run_once_the_plugin_stopped() {
         let generation = StopGen::default();
-        let (backend, _) = stoppable(&generation, Arc::default(), false);
+        let (backend, _) = stoppable(&generation, Arc::<CountingUi>::default(), false);
         let request = || ExecRequest {
             program: "gh".into(),
             path: PathBuf::from("/definitely/not/a/program"),
@@ -1216,7 +1260,7 @@ write = [["pr", "comment", "*", "--body=**"], ["pr", "review", "*", "--approve"]
         let generation = StopGen::default();
         generation.bump();
         // The instance made after the stop has a guard of the new generation.
-        let (backend, confirmer) = stoppable(&generation, Arc::default(), false);
+        let (backend, confirmer) = stoppable(&generation, Arc::<CountingUi>::default(), false);
         assert_eq!(
             rt().block_on(backend.exec_confirm(&id(), write_run())),
             Ok(())
@@ -1338,5 +1382,67 @@ write = [["pr", "comment", "*", "--body=**"], ["pr", "review", "*", "--approve"]
         assert!(matches!(seen[0].1, WebRequest::OpenPanel { .. }));
         assert!(matches!(seen[1].1, WebRequest::OpenWindow { .. }));
         assert!(matches!(seen[2].1, WebRequest::Navigate { .. }));
+    }
+
+    /// Records the pictures `set-image` hands to the UI.
+    #[derive(Default)]
+    struct ImageUi(std::sync::Mutex<Vec<(String, String, u32, u32)>>);
+
+    impl UiSink for ImageUi {
+        fn call(
+            &self,
+            _plugin: &str,
+            _request: UiRequest,
+        ) -> BoxFuture<'_, Result<UiReply, ApiError>> {
+            Box::pin(async { Err(ApiError::Unsupported) })
+        }
+
+        fn set_image(
+            &self,
+            _plugin: &str,
+            view: client_plugin_view::ViewId,
+            key: String,
+            picture: PluginPicture,
+            _guard: StopGuard,
+        ) -> BoxFuture<'_, Result<UiReply, ApiError>> {
+            self.0
+                .lock()
+                .unwrap()
+                .push((view, key, picture.width, picture.height));
+            Box::pin(async { Ok(UiReply::Done) })
+        }
+    }
+
+    fn set_image(bytes: &[u8]) -> UiRequest {
+        UiRequest::SetImage {
+            view: "writer:1".into(),
+            key: "thumb".into(),
+            format: client_plugin_host::backend::ImageFormat::Svg,
+            bytes: bytes.to_vec(),
+        }
+    }
+
+    const SVG: &[u8] =
+        br#"<svg xmlns="http://www.w3.org/2000/svg" width="4" height="2"><rect width="4" height="2" fill="red"/></svg>"#;
+
+    #[test]
+    fn set_image_decodes_before_the_ui_and_bad_bytes_never_reach_it() {
+        let generation = StopGen::default();
+        let ui = Arc::new(ImageUi::default());
+        let (backend, _) = stoppable(&generation, ui.clone(), false);
+        rt().block_on(async {
+            assert_eq!(backend.ui(&id(), set_image(SVG)).await, Ok(UiReply::Done));
+            assert!(matches!(
+                backend.ui(&id(), set_image(b"not an image")).await,
+                Err(ApiError::Invalid(_))
+            ));
+            generation.bump();
+            assert_eq!(
+                backend.ui(&id(), set_image(SVG)).await,
+                Err(ApiError::Cancelled)
+            );
+        });
+        let seen = ui.0.lock().unwrap();
+        assert_eq!(*seen, [("writer:1".into(), "thumb".into(), 4, 2)]);
     }
 }

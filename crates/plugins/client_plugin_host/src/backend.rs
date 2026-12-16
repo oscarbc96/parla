@@ -146,6 +146,17 @@ pub enum UiRequest {
         view: ViewId,
         seconds: u32,
     },
+    /// A picture the plugin made for the view's `image` nodes whose `src` is
+    /// `view:<key>`. The host checked the owner, the key, the size
+    /// ([`MAX_IMAGE_BYTES`]) and the count per view; the app decodes the
+    /// bytes (PNG at most 2048 px a side, SVG drawn without fonts or
+    /// external files) and answers [`ApiError::Invalid`] when it cannot.
+    SetImage {
+        view: ViewId,
+        key: String,
+        format: ImageFormat,
+        bytes: Vec<u8>,
+    },
     /// Plain text of at most 200 bytes.
     Toast {
         text: String,
@@ -159,6 +170,16 @@ pub enum UiRequest {
         url: String,
     },
 }
+
+/// How the bytes of a [`UiRequest::SetImage`] are encoded.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ImageFormat {
+    Png,
+    Svg,
+}
+
+/// Most bytes `ui.set-image` takes.
+pub const MAX_IMAGE_BYTES: usize = 256 * 1024;
 
 /// A web page the host checked: https, a host of the plugin's `web` grant,
 /// no port, user info or IP address, a title of at most 100 bytes and a

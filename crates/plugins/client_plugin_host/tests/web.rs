@@ -309,3 +309,9 @@ fn an_unavailable_backend_answers_unsupported() {
         assert!(backend.web_requests().is_empty());
     });
 }
+
+#[test]
+fn set_image_on_a_web_view_is_unsupported() {
+    let (result, _) = run(ALL, "image-web");
+    assert!(matches!(result, Err(GuestError::Unsupported)), "{result:?}");
+}
