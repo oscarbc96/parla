@@ -22,6 +22,7 @@ pub mod mp4;
 pub mod opus_file;
 #[cfg(test)]
 mod tests;
+pub mod video;
 
 /// Audio between two level reports: 100 ms.
 pub const LEVEL_SAMPLES: usize = SAMPLE_RATE as usize / 10;
@@ -140,6 +141,8 @@ enum Msg {
     Stop,
     Cancel,
     SourceFailed(String),
+    /// One encoded video frame (the video clip's worker; an audio clip never gets one).
+    Video(crate::video::EncodedVideo),
 }
 
 /// How the microphone hands audio to the worker; allocation-free and
@@ -429,6 +432,7 @@ fn run(
                 return Outcome::Cancelled;
             }
             Msg::SourceFailed(e) => break Err(ClipError::Device(e)),
+            Msg::Video(_) => {}
         }
     };
     drop(source);
