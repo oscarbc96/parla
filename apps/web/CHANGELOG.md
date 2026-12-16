@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.0.24](https://github.com/oscarbc96/parla/compare/web-v0.0.23...web-v0.0.24) (2026-12-16)
+
+
+### Features
+
+* **desktop:** start group DMs, add people to a DM and close DMs ([#676](https://github.com/oscarbc96/parla/issues/676)) ([1a1954c](https://github.com/oscarbc96/parla/commit/1a1954cea65173bc3c01ee71785aafb804278f51))
+* **web:** list and run the workspace's app slash commands ([#704](https://github.com/oscarbc96/parla/issues/704)) ([e994bce](https://github.com/oscarbc96/parla/commit/e994bcea3977e8cf63efc29884fa4e376f712cc5))
+* **web:** pick which workspaces to add after signing in, shared by the iOS and Android apps ([#751](https://github.com/oscarbc96/parla/issues/751)) ([448675c](https://github.com/oscarbc96/parla/commit/448675ca8d6597a37d24d1c652986f061c90ab66))
+* **web:** record camera or screen clips from the composer ([#728](https://github.com/oscarbc96/parla/issues/728)) ([0a683b8](https://github.com/oscarbc96/parla/commit/0a683b8a51fcd207650efb2abb665aa302e3a139))
+* **web:** run plugin slash commands from the composer ([#730](https://github.com/oscarbc96/parla/issues/730)) ([ab79a14](https://github.com/oscarbc96/parla/commit/ab79a143c7ca32c545945b0aaf0d422e24f2648a))
+* **web:** show pictures a plugin makes in its views ([#737](https://github.com/oscarbc96/parla/issues/737)) ([185d009](https://github.com/oscarbc96/parla/commit/185d009c14e7d69d7882df3e1da0d611cad3e779))
+* **web:** sign in through an in-app web view ([#743](https://github.com/oscarbc96/parla/issues/743)) ([2034faf](https://github.com/oscarbc96/parla/commit/2034faf980fd5d2115a69f74bbabbdbbf614820a))
+* **web:** sign in through an in-app web view (shared core) ([#725](https://github.com/oscarbc96/parla/issues/725)) ([9ee1fa1](https://github.com/oscarbc96/parla/commit/9ee1fa17469b6ab1873829c9d1e4fb4a739af2f0))
+* **web:** use buttons, menus, date pickers, forms and shortcuts from apps ([#726](https://github.com/oscarbc96/parla/issues/726)) ([9768786](https://github.com/oscarbc96/parla/commit/9768786a7ebad52ea061ce579f57bbf08f2203fb))
+
 ## [0.0.23](https://github.com/oscarbc96/parla/compare/web-v0.0.22...web-v0.0.23) (2026-12-16)
 
 

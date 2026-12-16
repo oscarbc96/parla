@@ -5,7 +5,7 @@
   "plugins/client/github": "0.0.9",
   "plugins/client/linear": "0.0.1",
   "plugins/client/jira": "0.0.9",
-  "apps/web": "0.0.23",
+  "apps/web": "0.0.24",
   "apps/server": "0.0.10",
   "apps/ios": "0.0.27",
   "apps/android": "0.0.35"
