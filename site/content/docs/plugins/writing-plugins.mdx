@@ -196,6 +196,19 @@ interfaces.
   14 or later; older versions keep nothing between runs), and Parla deletes them
   when you uninstall the plugin: at once if a plugin page was open in this run,
   otherwise the next time a plugin page opens.
+- **Pictures a plugin makes.** An `image` node whose `src` is `view:<key>`
+  shows a picture the plugin set with `ui.set-image(view, key, format, bytes)`.
+  The caller must own the view, as for `ui.update`; a link renderer gets its
+  `view-id` with the render call. `format` is `png` or `svg`. A `key` is 1 to 32
+  bytes of `a-z`, `0-9` and `-`. The bytes are at most 256 KiB; a PNG is at most
+  2048 pixels a side, and a picture is kept at no more than 1024 pixels a side.
+  An SVG is drawn at its own size: it has no fonts (text is not drawn) and it
+  never loads files or URLs, so an `<image>` inside it stays empty. A view holds
+  at most 8 pictures, and setting a key again replaces it. Bad bytes or a bad
+  key return `invalid`; going over a limit returns `limit`. Pictures live in memory
+  only and go when the view closes. Until a key is set, and for `assets/` and
+  `https` sources, the node shows its alt text in a box. The Rust SDK has
+  `ui::set_image`, with a fake in `FakeHost`.
 
 ## Build and test
 

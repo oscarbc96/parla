@@ -46,7 +46,10 @@
 /// 10. Images: an `image` `src` is a bundled `assets/` path (relative, no
 ///    `..` segment) or an `https://` URL; the host also requires the URL's
 ///    host to be in the plugin's `network` grant, with no port, user
-///    info or IP address. An `avatar` `url` is always such a URL.
+///    info or IP address. A `view:<key>` `src` (1 to 32 bytes of
+///    `[a-z0-9-]`) shows the bytes the plugin gave `ui.set-image` for that
+///    key (the placeholder until it does). An `avatar` `url` is always an
+///    https URL.
 interface view {
   use types.{node-id, conversation-target, user-target};
 
@@ -94,7 +97,8 @@ interface view {
   record progress-block { value: option<f32>, label: option<string> }
   record badge-block { text: string, tone: tone }
   record avatar-block { name: string, url: option<string> }
-  /// `src` is a bundled `assets/` path or an https URL on a granted host.
+  /// `src` is a bundled `assets/` path, an https URL on a granted host, or
+  /// `view:<key>` for bytes set with `ui.set-image`.
   record image-block { src: string, alt: string, width: option<u32>, height: option<u32> }
   record icon-block { name: string, label: string, tone: option<tone> }
   record text-input { label: string, value: string, placeholder: option<string> }

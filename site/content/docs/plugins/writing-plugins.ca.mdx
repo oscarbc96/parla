@@ -208,6 +208,21 @@ interfícies WASI permeses.
   els esborra en desinstal·lar el connector: a l'instant si s'ha obert una
   pàgina de connector en aquesta execució, i si no, la propera vegada que
   s'obri una.
+- **Imatges que crea un connector.** Un node `image` el `src` del qual és
+  `view:<clau>` mostra una imatge que el connector ha fixat amb
+  `ui.set-image(view, key, format, bytes)`. Qui crida ha de ser el propietari de
+  la vista, com a `ui.update`; un renderitzador d'enllaços rep el seu `view-id`
+  amb la crida de render. `format` és `png` o `svg`. Una `key` té d'1 a 32 bytes
+  d'`a-z`, `0-9` i `-`. Els bytes són com a màxim 256 KiB; un PNG fa com a màxim
+  2048 píxels per costat, i una imatge es guarda amb no més de 1024 píxels per
+  costat. Un SVG es dibuixa a la seua mida: no té tipus de lletra (el text no es
+  dibuixa) i mai carrega fitxers ni URL, així que un `<image>` a dins queda
+  buit. Una vista guarda com a màxim 8 imatges, i fixar de nou una clau la
+  substitueix. Bytes o clau no vàlids retornen `invalid`; passar-se d'un límit
+  retorna `limit`. Les imatges viuen només en memòria i se'n van en tancar la
+  vista. Mentre no es fixe la clau, i per a orígens `assets/` i `https`, el node
+  mostra el seu text alternatiu en un requadre. El SDK de Rust té
+  `ui::set_image`, amb un de fals a `FakeHost`.
 
 ## Compilar i provar
 

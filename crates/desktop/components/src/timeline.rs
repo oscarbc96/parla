@@ -3245,6 +3245,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 Some((_, ui)) => ui.clone(),
                 None => {
                     let ui = ViewUi::new();
+                    ui.set_view(&p.view);
                     let this = cx.entity().downgrade();
                     ui.set_on_change(move |_, cx| {
                         this.update(cx, |t, cx| {

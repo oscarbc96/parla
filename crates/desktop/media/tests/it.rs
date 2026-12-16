@@ -4,3 +4,4 @@
 //! its own `[[test]]` entry in Cargo.toml).
 
 mod pipeline;
+mod plugin_image;

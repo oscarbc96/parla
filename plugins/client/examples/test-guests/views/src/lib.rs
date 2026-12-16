@@ -24,12 +24,15 @@
 //! returns `open("panel-1")`; `/copy` calls `ui.copy`; `/fail` replaces the
 //! draft and then fails; `/big` and `/bigresult` go over 40 KB;
 //! `view-event` with `click(composer)` reads the composer draft.
+//! `click("image:<key>:<png|svg>:<len>")` calls `ui.set-image` on the view with
+//! `<len>` zero bytes; `images-9` sets 9 different keys; `image-web` sets one on
+//! a web page; `image-foreign` on a view the plugin does not own.
 //!
 //! `message-action` copies `<id>:<workspace>:<conversation>/<message>`.
 
 use parla_client_plugin_sdk::host::composer;
 use parla_client_plugin_sdk::host::exec;
-use parla_client_plugin_sdk::host::ui::{self, ToastKind, WindowSpec};
+use parla_client_plugin_sdk::host::ui::{self, ImageFormat, ToastKind, WindowSpec};
 use parla_client_plugin_sdk::host::web::{self, Page};
 use parla_client_plugin_sdk::renderer::Rendered;
 use parla_client_plugin_sdk::slash::SlashResult;
@@ -187,6 +190,27 @@ fn click(view: &str, node: &str) -> Result<(), Error> {
             ui::close(&view)?;
             // Closed: the view is not the plugin's any more.
             web::navigate(&view, "https://excalidraw.com/b")
+        }
+        "images-9" => {
+            for n in 0..9 {
+                ui::set_image(view, &format!("k{n}"), ImageFormat::Png, &[0; 4])?;
+            }
+            Ok(())
+        }
+        "image-web" => {
+            let web = web::open_panel("main", &page("https://excalidraw.com/a"))?;
+            ui::set_image(&web, "scene", ImageFormat::Svg, &[0; 4])
+        }
+        "image-foreign" => ui::set_image("someone-elses-view", "scene", ImageFormat::Svg, &[0; 4]),
+        n if n.starts_with("image:") => {
+            let mut parts = n.splitn(4, ':').skip(1);
+            let key = parts.next().unwrap_or_default();
+            let format = match parts.next() {
+                Some("png") => ImageFormat::Png,
+                _ => ImageFormat::Svg,
+            };
+            let len: usize = parts.next().and_then(|l| l.parse().ok()).unwrap_or(0);
+            ui::set_image(view, key, format, &vec![0u8; len])
         }
         "window" => ui::open_window(
             &WindowSpec {

@@ -450,6 +450,18 @@ mod tests {
     }
 
     #[test]
+    fn a_view_source_needs_a_valid_key_and_no_grant() {
+        check_tree(&image("view:scene-1"), &Grant::default()).unwrap();
+        for src in ["view:", "view:Scene", "view:a/b", "view:a.svg"] {
+            let err = check_tree(&image(src), &Grant::default()).unwrap_err();
+            assert!(
+                matches!(&err, ViewError::Invalid(why) if why.starts_with("rule 10:")),
+                "{src}: {err:?}"
+            );
+        }
+    }
+
+    #[test]
     fn an_image_needs_a_granted_host() {
         let g = grant(&["img.example.test"]);
         check_tree(&image("https://img.example.test/a.png"), &g).unwrap();

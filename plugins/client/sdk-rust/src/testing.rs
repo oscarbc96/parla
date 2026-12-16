@@ -51,7 +51,7 @@ use crate::host::exec::ExecOutput;
 use crate::host::http::{Request, Response};
 use crate::host::settings::SettingValue;
 use crate::host::storage::Scope;
-use crate::host::ui::{NotifyTarget, ToastKind, WindowSpec};
+use crate::host::ui::{ImageFormat, NotifyTarget, ToastKind, WindowSpec};
 use crate::host::web::Page;
 use crate::types::*;
 use crate::view::{self, NodeKind, ViewTree};
@@ -364,6 +364,13 @@ pub enum UiCall {
         view: ViewId,
         tree: ViewTree,
     },
+    /// `ui.set-image`.
+    SetImage {
+        view: ViewId,
+        key: String,
+        format: ImageFormat,
+        bytes: Vec<u8>,
+    },
     Patch {
         view: ViewId,
         node: NodeId,
@@ -513,6 +520,8 @@ struct OpenView {
     /// Shows a web page: it has no tree, so `update` and `patch` are
     /// `unsupported`.
     web: bool,
+    /// The keys set with `ui.set-image`, at most 8.
+    images: BTreeSet<String>,
 }
 
 type HttpHandler = Box<dyn FnMut(&Request) -> Result<Response, Error>>;
@@ -1043,6 +1052,7 @@ impl FakeHost {
                     kind: ViewKind::Host,
                     tree: None,
                     web: false,
+                    images: BTreeSet::new(),
                 },
             );
         });
@@ -1737,6 +1747,7 @@ pub mod imp {
                         kind,
                         tree: None,
                         web: true,
+                        images: BTreeSet::new(),
                     },
                 );
                 id
@@ -1874,6 +1885,7 @@ pub mod imp {
                         kind,
                         tree: Some(tree.clone()),
                         web: false,
+                        images: BTreeSet::new(),
                     },
                 );
                 id
@@ -1967,6 +1979,40 @@ pub mod imp {
                 view: view.into(),
                 node: node.into(),
                 tree: tree.clone(),
+            });
+            Ok(())
+        }
+        /// A key of 1 to 32 bytes of `[a-z0-9-]`, at most 256 KiB, at most 8
+        /// images per view (a set key is replaced). The fake does not
+        /// decode the bytes.
+        pub fn set_image(
+            view: &str,
+            key: &str,
+            format: ImageFormat,
+            bytes: &[u8],
+        ) -> Result<(), Error> {
+            gate("ui.set_image")?;
+            open(view)?;
+            not_web(view)?;
+            if !view::valid_image_key(key) {
+                return Err(Error::Invalid(
+                    "image key: 1 to 32 bytes of a-z, 0-9 and -".into(),
+                ));
+            }
+            too_big("image", bytes.len(), 256 * 1024)?;
+            with(|s| {
+                let images = &mut s.views.get_mut(view).unwrap().images;
+                if !images.contains(key) && images.len() >= 8 {
+                    return Err(Error::Limit("images: at most 8 per view".into()));
+                }
+                images.insert(key.into());
+                Ok(())
+            })?;
+            push(UiCall::SetImage {
+                view: view.into(),
+                key: key.into(),
+                format,
+                bytes: bytes.to_vec(),
             });
             Ok(())
         }

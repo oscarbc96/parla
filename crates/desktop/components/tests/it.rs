@@ -67,6 +67,7 @@ mod onboarding;
 mod open_window;
 mod people_directory;
 mod picker_caret_blink;
+mod plugin_images;
 mod plugin_install;
 mod plugin_progress;
 mod plugin_view;

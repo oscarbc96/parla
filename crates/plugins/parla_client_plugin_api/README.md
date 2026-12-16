@@ -84,6 +84,17 @@ not call it keeps loading, and the version stays 0.2.0:
   subdomains; no scheme, port, path or IP address). A new or wider `web` list
   is a new permission for an update.
 
+The `ui.set-image(view, key, format, bytes)` function, also additive:
+
+- Capability: owner of the view, as `ui.update`. `format` is `png` or `svg`;
+  `key` is 1 to 32 bytes of `[a-z0-9-]`; `bytes` at most 256 KiB. A PNG is at
+  most 2048 px a side; an SVG is drawn at its own size, capped to 1024 px a
+  side, with no fonts and no external file or URL. At most 8 images per view
+  (an existing key is replaced). They live in memory and go when the view
+  closes. Bad input is `invalid`.
+- An `image` node whose `src` is `view:<key>` shows them; until the key is set
+  it draws the placeholder.
+
 ## Licence
 
 Licensed under either of Apache License, Version 2.0 (`LICENSE-APACHE`) or

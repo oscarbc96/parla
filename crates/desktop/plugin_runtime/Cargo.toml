@@ -11,6 +11,7 @@ path = "src/lib.rs"
 [dependencies]
 app_core.path = "../app_core"
 components.path = "../components"
+media = { path = "../media", default-features = false }
 themes.path = "../themes"
 settings.path = "../../core/settings"
 domain.path = "../../core/domain"

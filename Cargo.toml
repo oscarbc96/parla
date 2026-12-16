@@ -41,6 +41,9 @@ gpui_base = { package = "gpui-base", version = "=0.13.0", default-features = fal
 serde_json_lenient = "0.2"
 anyhow = "1"
 image = { version = "0.25.10", default-features = false, features = ["png"] }
+# No fonts, no raster `<image>`, no gzip: the window icons and the pictures plugins
+# draw (`media::plugin_image`). gpui-fast uses an older resvg, so this is a second copy.
+resvg = { version = "0.51.0", default-features = false }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = { version = "1.0", features = ["raw_value"] }
 serde_path_to_error = "0.1.17"

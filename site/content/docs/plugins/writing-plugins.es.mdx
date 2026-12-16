@@ -211,6 +211,21 @@ interfaces WASI permitidas.
   Parla los borra al desinstalar el complemento: al instante si se abrió una
   página de complemento en esta ejecución, y si no, la próxima vez que se abra
   una.
+- **Imágenes que crea un complemento.** Un nodo `image` cuyo `src` es
+  `view:<clave>` muestra una imagen que el complemento fijó con
+  `ui.set-image(view, key, format, bytes)`. Quien llama debe ser el dueño de la
+  vista, como en `ui.update`; un renderizador de enlaces recibe su `view-id` con
+  la llamada de render. `format` es `png` o `svg`. Una `key` tiene de 1 a 32
+  bytes de `a-z`, `0-9` y `-`. Los bytes son como máximo 256 KiB; un PNG mide
+  como máximo 2048 píxeles por lado, y una imagen se guarda con no más de 1024
+  píxeles por lado. Un SVG se dibuja a su propio tamaño: no tiene fuentes (el
+  texto no se dibuja) y nunca carga archivos ni URL, así que un `<image>` dentro
+  queda vacío. Una vista guarda como máximo 8 imágenes, y fijar otra vez una
+  clave la sustituye. Bytes o clave no válidos devuelven `invalid`; pasarse de
+  un límite devuelve `limit`. Las imágenes viven solo en memoria y se van al
+  cerrar la vista. Mientras no se fije la clave, y para orígenes `assets/` y
+  `https`, el nodo muestra su texto alternativo en un recuadro. El SDK de Rust
+  tiene `ui::set_image`, con un falso en `FakeHost`.
 
 ## Compilar y probar
 

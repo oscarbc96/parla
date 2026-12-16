@@ -37,6 +37,7 @@ use url::{Host, Url};
 use super::exec::ExecResolver;
 use super::secrets::Secrets;
 use super::ui::{OpenUrlHosts, ScopedUi, StopGuard, UiSink};
+use components::plugin_images::PluginPicture;
 
 /// `User-Agent` of every plugin request; the plugin id is appended.
 const USER_AGENT: &str = "Parla-Plugin";
@@ -625,6 +626,24 @@ impl HostBackend for AppBackend {
         plugin: &PluginId,
         request: UiRequest,
     ) -> BoxFuture<'_, Result<UiReply, ApiError>> {
+        if let UiRequest::SetImage {
+            view,
+            key,
+            format,
+            bytes,
+        } = request
+        {
+            // Decoded here, in the plugin's own host-call future, off the UI
+            // thread; only the finished picture hops to it.
+            let plugin = plugin.as_str().to_owned();
+            return Box::pin(async move {
+                let picture = decode_picture(format, &bytes)?;
+                drop(bytes);
+                self.ui
+                    .set_image(&plugin, view, key, picture, StopGuard::default())
+                    .await
+            });
+        }
         self.ui.call(plugin.as_str(), request)
     }
 
@@ -684,6 +703,30 @@ impl AppBackend {
 
 /// Whether `args` is one of the manifest's `write` shapes for `program` and
 /// none of its read shapes: a run that changes something outside Parla.
+/// Decodes the bytes of a `ui.set-image` call into a picture to keep. Bad
+/// bytes are `invalid`, a PNG past the side limit is a `limit`.
+fn decode_picture(
+    format: client_plugin_host::backend::ImageFormat,
+    bytes: &[u8],
+) -> Result<PluginPicture, ApiError> {
+    use client_plugin_host::backend::ImageFormat;
+    use media::plugin_image::{Encoding, PluginImageError, decode};
+    let encoding = match format {
+        ImageFormat::Png => Encoding::Png,
+        ImageFormat::Svg => Encoding::Svg,
+    };
+    match decode(encoding, bytes) {
+        Ok(image) => Ok(PluginPicture {
+            image: image.image,
+            width: image.width,
+            height: image.height,
+            bytes: image.bytes,
+        }),
+        Err(PluginImageError::TooLarge) => Err(ApiError::Limit("image too large".into())),
+        Err(PluginImageError::Invalid) => Err(ApiError::Invalid("not a valid image".into())),
+    }
+}
+
 fn is_write(manifest: &Manifest, program: &str, args: &[String]) -> bool {
     let mut rules = manifest
         .capabilities
@@ -1338,5 +1381,67 @@ write = [["pr", "comment", "*", "--body=**"], ["pr", "review", "*", "--approve"]
         assert!(matches!(seen[0].1, WebRequest::OpenPanel { .. }));
         assert!(matches!(seen[1].1, WebRequest::OpenWindow { .. }));
         assert!(matches!(seen[2].1, WebRequest::Navigate { .. }));
+    }
+
+    /// Records the pictures `set-image` hands to the UI.
+    #[derive(Default)]
+    struct ImageUi(std::sync::Mutex<Vec<(String, String, u32, u32)>>);
+
+    impl UiSink for ImageUi {
+        fn call(
+            &self,
+            _plugin: &str,
+            _request: UiRequest,
+        ) -> BoxFuture<'_, Result<UiReply, ApiError>> {
+            Box::pin(async { Err(ApiError::Unsupported) })
+        }
+
+        fn set_image(
+            &self,
+            _plugin: &str,
+            view: client_plugin_view::ViewId,
+            key: String,
+            picture: PluginPicture,
+            _guard: StopGuard,
+        ) -> BoxFuture<'_, Result<UiReply, ApiError>> {
+            self.0
+                .lock()
+                .unwrap()
+                .push((view, key, picture.width, picture.height));
+            Box::pin(async { Ok(UiReply::Done) })
+        }
+    }
+
+    fn set_image(bytes: &[u8]) -> UiRequest {
+        UiRequest::SetImage {
+            view: "writer:1".into(),
+            key: "thumb".into(),
+            format: client_plugin_host::backend::ImageFormat::Svg,
+            bytes: bytes.to_vec(),
+        }
+    }
+
+    const SVG: &[u8] =
+        br#"<svg xmlns="http://www.w3.org/2000/svg" width="4" height="2"><rect width="4" height="2" fill="red"/></svg>"#;
+
+    #[test]
+    fn set_image_decodes_before_the_ui_and_bad_bytes_never_reach_it() {
+        let generation = StopGen::default();
+        let ui = Arc::new(ImageUi::default());
+        let (backend, _) = stoppable(&generation, ui.clone(), false);
+        rt().block_on(async {
+            assert_eq!(backend.ui(&id(), set_image(SVG)).await, Ok(UiReply::Done));
+            assert!(matches!(
+                backend.ui(&id(), set_image(b"not an image")).await,
+                Err(ApiError::Invalid(_))
+            ));
+            generation.bump();
+            assert_eq!(
+                backend.ui(&id(), set_image(SVG)).await,
+                Err(ApiError::Cancelled)
+            );
+        });
+        let seen = ui.0.lock().unwrap();
+        assert_eq!(*seen, [("writer:1".into(), "thumb".into(), 4, 2)]);
     }
 }

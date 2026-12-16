@@ -625,6 +625,8 @@ impl LinkPreviews {
     /// draw renders again with the new instance; the old view ids are gone, so
     /// pending refreshes for them are dropped too.
     pub fn forget_plugin(&self, id: &str, cx: &mut App) {
+        // The old view ids are gone: so are the pictures set for them.
+        components::plugin_images::forget_plugin(cx, id);
         let sessions = {
             let mut inner = self.lock();
             inner.inflight.retain(|(plugin, _)| plugin != id);
@@ -643,6 +645,23 @@ impl LinkPreviews {
             sessions
         };
         for session in sessions {
+            notify_session(&session, cx);
+        }
+    }
+
+    /// Draws the card of `view` again (a picture it shows was set).
+    pub fn notify_view(&self, view: &ViewId, cx: &mut App) {
+        let Some(plugin) = view.split_once(':').map(|(p, _)| p) else {
+            return;
+        };
+        let session = self.lock().plugins.get(plugin).and_then(|cache| {
+            cache
+                .entries
+                .values()
+                .find(|e| &e.view == view)
+                .and_then(|e| e.session.clone())
+        });
+        if let Some(session) = session {
             notify_session(&session, cx);
         }
     }

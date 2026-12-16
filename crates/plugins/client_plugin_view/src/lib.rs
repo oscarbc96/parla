@@ -9,7 +9,7 @@
 
 mod validate;
 
-pub use validate::{ViewError, apply_patch, kind_name, measure, validate};
+pub use validate::{ViewError, apply_patch, kind_name, measure, valid_image_key, validate};
 
 /// Assigned by the host to every view: panels, windows, rendered links.
 pub type ViewId = String;
@@ -20,6 +20,8 @@ pub type NodeId = String;
 pub const MAX_NODES: usize = 2_000;
 /// At most this many measured bytes per tree (see `view.wit`, rule 8).
 pub const MAX_BYTES: usize = 262_144;
+/// The longest `view:<key>` image key (see `ui.wit`, `set-image`).
+pub const MAX_IMAGE_KEY_BYTES: usize = 32;
 /// At most this many header actions (see `view.wit`, rule 8).
 pub const MAX_HEADER_ACTIONS: usize = 6;
 /// At most this many header menu items (see `view.wit`, rule 8).
@@ -207,7 +209,8 @@ pub struct AvatarBlock {
     pub url: Option<String>,
 }
 
-/// `src` is a bundled `assets/` path or an https URL on a granted host.
+/// `src` is a bundled `assets/` path, an https URL on a granted host, or
+/// `view:<key>` for bytes the plugin set with `ui.set-image`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ImageBlock {
     pub src: String,
