@@ -151,7 +151,10 @@ impl RootView {
                 .filter(|u| Some(*u) != st.self_user.as_ref())
                 .cloned()
                 .collect();
-            (crate::call_invite::invite_rows(st, |u| inside.contains(u)), keep)
+            (
+                crate::call_invite::invite_rows(st, |u| inside.contains(u)),
+                keep,
+            )
         };
         let dialog = cx.new(|cx| {
             InviteDialog::new(t!(l, "shell-group-add-title").into_owned(), people, cx)
