@@ -425,6 +425,27 @@ pub enum Input {
         to: ConversationId,
         note: Arc<str>,
     },
+    /// Press or change an app's control in a message, when the provider has
+    /// `Capabilities::interactive_controls`.
+    PressControl {
+        message: MessageId,
+        control: Arc<crate::rich::ControlRef>,
+        input: crate::interact::ControlInput,
+    },
+    /// Submit the open form with these values.
+    SubmitForm(Vec<crate::interact::FormValue>),
+    /// Dismiss the open form without submitting.
+    CloseForm,
+    /// Read the apps' shortcuts (`Capabilities::app_shortcuts`).
+    LoadAppShortcuts,
+    /// Run an app shortcut; `message` is set for a message shortcut.
+    RunShortcut {
+        shortcut: Arc<crate::interact::AppShortcut>,
+        conversation: ConversationId,
+        message: Option<MessageId>,
+    },
+    /// Clear the last interaction failure.
+    DismissInteractFailure,
     /// Show a conversation's pins, loading them once.
     OpenPins(ConversationId),
     /// Show a conversation's bookmarks, loading them once.
@@ -564,6 +585,8 @@ pub enum Changed {
     Ring,
     /// Who is typing in this conversation (or one of its threads) changed.
     Typing(ConversationId),
+    /// The open form, the app shortcuts or the last interaction failure changed.
+    Interact,
 }
 
 #[derive(Clone, Debug)]
@@ -1133,6 +1156,7 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
             crate::channel_admin::call_finished(state, &call, &result, &mut fx);
             scheduling::call_finished(state, call.clone(), result.clone(), &mut fx);
             crate::thread_follow::call_finished(state, &call, &result, &mut fx);
+            crate::interact::call_finished(state, &call, &result, &mut fx);
             reminders_logic::call_finished(state, call, result, &mut fx);
         }
         Input::Clock { unix, mono } => live_calls_logic::clock(state, unix, mono),
@@ -1178,6 +1202,7 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
             crate::members_logic::handle_loaded(state, &r, &mut fx);
             collections::handle_loaded(state, &r, &mut fx);
             profiles::handle_loaded(state, &r, &mut fx);
+            crate::interact::handle_loaded(state, &r, &mut fx);
             scheduling::handle_loaded(state, r.clone(), &mut fx);
             reminders_logic::handle_loaded(state, r, &mut fx);
         }
@@ -1308,6 +1333,24 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
                 fx.push(Effect::Call(ProviderCall::Forward { message, to, note }));
             }
         }
+        Input::PressControl {
+            message,
+            control,
+            input,
+        } => {
+            crate::interact::press(state, message, control, input, &mut fx);
+        }
+        Input::SubmitForm(values) => crate::interact::submit(state, values, &mut fx),
+        Input::CloseForm => crate::interact::close(state, &mut fx),
+        Input::LoadAppShortcuts => crate::interact::request_shortcuts(state, &mut fx),
+        Input::RunShortcut {
+            shortcut,
+            conversation,
+            message,
+        } => {
+            crate::interact::run_shortcut(state, shortcut, conversation, message, &mut fx);
+        }
+        Input::DismissInteractFailure => crate::interact::dismiss_failure(state, &mut fx),
         Input::OpenProfile(u) => profiles::open(state, u, &mut fx),
         Input::CloseProfile => state.open_profile = None,
         Input::Edit { id, text } => fx.push(Effect::CallEdit { id, text }),
@@ -1925,6 +1968,8 @@ fn provider(state: &mut WorkspaceState, e: ProviderEvent, fx: &mut Vec<Effect>) 
             user,
             added,
         } => reactions_logic::changed(state, id, emoji, user, added, fx),
+        ProviderEvent::FormOpened(f) => crate::interact::opened(state, f, fx),
+        ProviderEvent::FormUpdated(f) => crate::interact::updated(state, f, fx),
         ProviderEvent::CustomEmojiChanged => fx.push(Effect::FetchCustomEmoji),
         ProviderEvent::AppCommandsChanged => {
             if state.caps.app_commands {

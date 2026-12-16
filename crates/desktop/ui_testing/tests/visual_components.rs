@@ -518,6 +518,8 @@ plain_tests!(
     rail_org,
     notify_controls,
     timeline_rich,
+    app_controls,
+    app_form,
     timeline_unread_divider,
     timeline_date_menu,
     timeline_markup,

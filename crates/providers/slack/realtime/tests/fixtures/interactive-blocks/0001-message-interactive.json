@@ -1,0 +1,83 @@
+{
+  "data": {
+    "json": {
+      "app_id": "A0000002",
+      "attachments": [
+        {
+          "blocks": [
+            {
+              "block_id": "B5U6V",
+              "elements": [
+                {
+                  "action_id": "e3a33d20-7516-4489-a7a7-b1a7b778e5a2",
+                  "style": "primary",
+                  "text": {
+                    "emoji": true,
+                    "text": "lorem",
+                    "type": "plain_text"
+                  },
+                  "third_party_auth": {
+                    "enable_dynamic_auth": true
+                  },
+                  "type": "button",
+                  "value": "button"
+                }
+              ],
+              "type": "actions"
+            }
+          ],
+          "fallback": "lorem ipsum dolor",
+          "id": 1
+        }
+      ],
+      "blocks": [
+        {
+          "block_id": "frhKv",
+          "elements": [
+            {
+              "elements": [
+                {
+                  "text": "lorem ipsum dolor",
+                  "type": "text"
+                }
+              ],
+              "type": "rich_text_section"
+            }
+          ],
+          "type": "rich_text"
+        }
+      ],
+      "bot_id": "B0000001",
+      "bot_profile": {
+        "app_id": "A0000002",
+        "deleted": false,
+        "icons": {
+          "image_36": "https://files.example.test/image/52",
+          "image_48": "https://files.example.test/image/52",
+          "image_72": "https://files.example.test/image/52"
+        },
+        "id": "B0000001",
+        "is_workflow_bot": true,
+        "name": "Name 79",
+        "team_id": "T0000001",
+        "updated": 1797302635
+      },
+      "channel": "C0000002",
+      "event_ts": "1797340866.849829",
+      "source_team": "T0000001",
+      "subtype": "bot_message",
+      "suppress_notification": false,
+      "team": "T0000001",
+      "text": "lorem ipsum dolor",
+      "trigger_id": "Ft0000001",
+      "ts": "1797340866.849829",
+      "type": "message",
+      "user_team": "T0000001",
+      "username": "Name 79",
+      "workflow_id": "Wf0000001"
+    }
+  },
+  "direction": "receive",
+  "opcode": 1,
+  "url": "wss://wss-primary.slack.com/?token=REDACTED&sync_desync=1&slack_client=desktop&start_args=%3Fagent%3Dclient%26org_wide_aware%3Dtrue%26agent_version%3D1797336453%26eac_cache_ts%3Dtrue%26cache_ts%3D0%26name_tagging%3Dtrue%26only_self_subteams%3Dtrue%26connect_only%3Dtrue%26ms_latest%3Dtrue&no_query_on_subscribe=1&flannel=3&lazy_channels=1&gateway_server=T0000001-4&batch_presence_aware=1"
+}

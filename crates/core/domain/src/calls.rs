@@ -137,6 +137,23 @@ pub enum ProviderCall {
         to: ConversationId,
         note: Arc<str>,
     },
+    /// An app's control was pressed or changed (`Capabilities::interactive_controls`).
+    PressControl {
+        message: MessageId,
+        control: Arc<crate::rich::ControlRef>,
+        input: crate::interact::ControlInput,
+    },
+    /// Submit the open form; answers `CallOutput::Form`.
+    SubmitForm {
+        form: crate::interact::FormId,
+        values: Vec<crate::interact::FormValue>,
+    },
+    /// Run an app shortcut (`Capabilities::app_shortcuts`).
+    RunShortcut {
+        shortcut: Arc<crate::interact::AppShortcut>,
+        conversation: ConversationId,
+        message: Option<MessageId>,
+    },
     /// Channel admin; `Create` and `Join` answer `CallOutput::Conversation`.
     Admin(crate::channel_admin::AdminCall),
 }
@@ -149,6 +166,8 @@ pub enum CallOutput {
     Dnd(DndStatus),
     Bookmark(Bookmark),
     Conversation(Conversation),
+    /// The app's answer to a submitted form.
+    Form(crate::interact::FormOutcome),
     /// A channel invite or a live call invite, person by person.
     Invite(crate::channel_admin::InviteReport),
 }
@@ -162,6 +181,8 @@ pub enum Load {
     NotifyPrefs,
     /// The conversations the provider has starred (`Capabilities::conversation_stars`).
     Starred,
+    /// The apps' shortcuts (`Capabilities::app_shortcuts`).
+    AppShortcuts,
     Profile(UserId),
     /// The editable custom profile fields of the workspace.
     ProfileFields,
@@ -198,6 +219,7 @@ pub enum Loaded {
     NotifyPrefs(HashMap<ConversationId, ConversationPrefs>),
     /// The provider's whole starred set.
     Starred(Vec<ConversationId>),
+    AppShortcuts(Vec<crate::interact::AppShortcut>),
     Profile(Profile),
     ProfileFields(Vec<crate::people::ProfileFieldDef>),
     LiveCalls(Vec<LiveCall>),

@@ -1,8 +1,9 @@
 # Slack provider catalog (English, source). Provider text only: errors and the
 # unofficial notice.
-# unused-ok: unofficial-notice error-foreign-host error-upload-not-visible
+# unused-ok: unofficial-notice error-foreign-host error-upload-not-visible error-dispatch-failed
 unofficial-notice = Not created by, affiliated with, or supported by Slack Technologies, LLC.
 error-foreign-host = This address is not on a file host of the workspace, so it was not contacted.
+error-dispatch-failed = This app did not respond. Try again later.
 error-upload-not-visible = The upload finished but the message is not visible yet.
 
 # unused-ok: signin-notice-unofficial signin-notice-session signin-notice-token signin-notice-employer

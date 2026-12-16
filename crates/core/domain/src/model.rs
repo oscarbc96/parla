@@ -298,6 +298,10 @@ pub enum ProviderEvent {
         user: UserId,
         active: bool,
     },
+    /// An app opened a dialog for the user; it replaces any open one.
+    FormOpened(crate::interact::Form),
+    /// The open dialog with the same id changed.
+    FormUpdated(crate::interact::Form),
     /// Full replacement (unfurls, file changes).
     MessageUpdated(Message),
     ReactionChanged {

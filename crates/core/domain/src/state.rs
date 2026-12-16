@@ -58,6 +58,8 @@ pub struct WorkspaceState {
     /// those mentions do not leave twice. Every count clears it, so it holds
     /// at most one entry per mention that count reported.
     pub(crate) thread_reads: HashMap<MessageId, MessageTs>,
+    /// The open app form, app shortcuts and the last interaction failure.
+    pub interact: crate::interact::InteractBook,
     /// Follow state per thread root, as the user or the provider last set it
     /// (at most `MAX_THREAD_FOLLOW`); see `thread_followed`.
     pub(crate) thread_follow: crate::thread_follow::FollowStates,
@@ -320,6 +322,7 @@ impl WorkspaceState {
             windows: HashMap::new(),
             threads: HashMap::new(),
             thread_reads: HashMap::new(),
+            interact: Default::default(),
             thread_follow: Default::default(),
             failed_catch_up: Default::default(),
             gone_candidates: HashSet::new(),

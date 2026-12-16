@@ -40,7 +40,7 @@ means `crates/core/domain/src`. Tickets live in the owner's local tracker
 | Forward / share a message | supported (`chat.shareMessage`, note as rich text; the forward arrives as an `is_share` attachment card with the original's rich text, and its files show as message files; verified 2026-12-15, web-client/messages.md) | `provider/provider.rs`, `markup/attachments.rs`, `provider/map.rs` | PAR-086 |
 | Link previews (unfurls) | supported: Slack unfurls render as cards; plugins can add previews | `markup/attachments.rs` | |
 | Remove a link preview | missing | | |
-| Block Kit rendering | partial: section, header, divider, image, context, rich text, table and call blocks render; buttons and selects show disabled with an "Open in Slack" link | `markup/blocks.rs`, `components/rich_text.rs` | PAR-082 |
+| Block Kit rendering | supported: section, header, divider, image, context, rich text, table and call blocks render; buttons, selects, overflow menus and date pickers are live | `markup/blocks.rs`, `components/rich_text.rs`, `components/app_controls.rs` | PAR-082 |
 | Legacy attachments | supported | `markup/attachments.rs` | |
 | Bot and app messages | supported (APP tag, `bot_profile`, `bots.info`) | `web-client/messages.md` | |
 | History paging and gap fill | supported (`conversations.history` cursors) | `desktop/session.rs`, `provider/provider.rs` | |
@@ -225,9 +225,9 @@ means `crates/core/domain/src`. Tickets live in the owner's local tracker
 | Feature | Status | Where | Ticket |
 | --- | --- | --- | --- |
 | Built-in slash commands | partial: `/remind`, `/dnd`, `/status`, `/away`, `/active`, `/invite`, `/topic`, `/leave`, `/mute`, `/msg`, `/me`, `/shrug`, `/gif`, `/collapse`, `/expand` (both Parla-local: a per-conversation preview switch, nothing sent to Slack); others say "not supported" with a link to Slack | `domain/slash.rs`, `components/slash_menu.rs` | PAR-080 |
-| App slash commands | supported: installed app commands are listed in the slash menu and run with `chat.command`; replies arrive on the socket; modals opened from a command wait on PAR-082 | `components/slash_menu.rs` | PAR-104 |
-| Interactive Block Kit (buttons, selects, modals) | missing: controls render disabled; no `block_actions`, `views.open`/`views.submit` | `markup/blocks.rs` | PAR-082 |
-| Message and global shortcuts | missing | | PAR-082 |
+| App slash commands | supported: installed app commands are listed in the slash menu and run with `chat.command`; replies arrive on the socket; a dialog the command opens is shown when its `view_opened` carries the command's `client_token` | `components/slash_menu.rs` | PAR-104 |
+| Interactive Block Kit (buttons, selects, modals) | partial: `blocks.actions`, `view_opened`/`view_updated` and `views.submit` work; only dialogs Parla caused are shown (matched by `client_token`); known gaps: closing a form does not tell the service (no `views.close` or `view_closed` sent), ephemeral replies, local required-field checks and rich info fields pending | `api/interact.rs`, `components/app_form.rs` | PAR-082 |
+| Message and global shortcuts | supported: listed in message actions and the command palette, run through `apps.actions.v2.execute` | `api/interact.rs`, `components/message_actions.rs` | PAR-082 |
 | Run a workflow, link triggers | missing: the `workflows` capability is set but unused | `provider/provider.rs` | |
 | App Home tab | missing | | |
 | Bot messages, app unfurls | supported | `components/message_row.rs`, `markup/attachments.rs` | |

@@ -643,3 +643,42 @@ fn captured_notification_pref_change_carries_the_prefs_as_a_json_string() {
         other => panic!("{other:?}"),
     }
 }
+
+fn interactive_frame(name: &str) -> String {
+    let text = std::fs::read_to_string(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/interactive-blocks")
+            .join(name),
+    )
+    .unwrap();
+    let v: serde_json::Value = serde_json::from_str(&text).unwrap();
+    v["data"]["json"].to_string()
+}
+
+#[test]
+fn view_opened_carries_the_view() {
+    match parse_frame(&interactive_frame("0002-view_opened.json")).unwrap() {
+        SlackEvent::ViewOpened { view, client_token } => {
+            assert_eq!(client_token.as_deref(), Some("REDACTED"));
+            let v: serde_json::Value = serde_json::from_str(view.get()).unwrap();
+            assert_eq!(v["id"], "V0000001");
+            assert_eq!(v["type"], "modal");
+            assert_eq!(v["blocks"].as_array().unwrap().len(), 3);
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn view_updated_has_the_same_shape() {
+    let text = interactive_frame("0002-view_opened.json").replace("view_opened", "view_updated");
+    assert!(matches!(
+        parse_frame(&text).unwrap(),
+        SlackEvent::ViewUpdated { .. }
+    ));
+}
+
+#[test]
+fn a_view_frame_without_a_view_is_an_error() {
+    assert!(parse_frame(r#"{"type":"view_opened"}"#).is_err());
+}

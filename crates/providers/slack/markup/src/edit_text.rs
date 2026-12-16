@@ -37,7 +37,10 @@ pub fn blocks_to_wire(blocks: &RawValue) -> Option<String> {
     if !supported(&v) {
         return None;
     }
-    let parsed = crate::tidy::blocks(crate::blocks::blocks_from_value(&v));
+    let parsed = crate::tidy::blocks(crate::blocks::blocks_from_value(
+        &v,
+        &crate::blocks::Ctx::inert(),
+    ));
     let mut out = String::with_capacity(blocks.get().len() / 4);
     for (n, b) in parsed.iter().enumerate() {
         if n > 0 {

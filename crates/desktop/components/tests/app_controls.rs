@@ -1,0 +1,216 @@
+//! App controls in a message: a press sends the control and its input.
+
+use crate::common;
+
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::sync::Arc;
+
+use components::{ControlPress, RichColors, RichTextCx, TimelineSource, render_rich_text};
+use domain::test_support::{member, mid, uid};
+use domain::{
+    Block, Capabilities, Control, ControlInput, ControlKind, ControlOption, ControlRef,
+    Conversation, ConversationId, EmojiRef, Member, MessageId, MessageWindow, RichText, UserId,
+    WorkspaceState,
+};
+use gpui::{App, Context, IntoElement, ParentElement as _, Render, TestAppContext, Window, div};
+use jiff::tz::TimeZone;
+use settings::WorkspaceKey;
+
+struct Src {
+    state: WorkspaceState,
+}
+
+impl TimelineSource for Src {
+    fn window(&self, c: &ConversationId) -> Option<&MessageWindow> {
+        self.state.windows.get(c)
+    }
+    fn member(&self, u: &UserId) -> Option<&Member> {
+        self.state.members.get(u)
+    }
+    fn self_user(&self) -> Option<&UserId> {
+        self.state.self_user.as_ref()
+    }
+    fn capabilities(&self) -> &Capabilities {
+        &self.state.caps
+    }
+    fn load_older(&mut self, _: ConversationId, _: &mut App) {}
+    fn edit(&mut self, _: MessageId, _: String, _: &mut App) {}
+    fn delete(&mut self, _: MessageId, _: &mut App) {}
+    fn react(&mut self, _: MessageId, _: EmojiRef, _: bool, _: &mut App) {}
+    fn conversation(&self, id: &ConversationId) -> Option<&Conversation> {
+        self.state.conversations.get(id)
+    }
+    fn custom_emoji(&self) -> Vec<domain::CustomEmoji> {
+        Vec::new()
+    }
+}
+
+fn src() -> Src {
+    let mut state = WorkspaceState::new(WorkspaceKey::new("fake", "w1"), 1000);
+    state.self_user = Some(uid("u1"));
+    state.members.insert(uid("u1"), member("u1", "Alice"));
+    Src { state }
+}
+
+fn control_ref(action: &str) -> Arc<ControlRef> {
+    Arc::new(ControlRef {
+        action_id: action.into(),
+        block_id: "b1".into(),
+        payload: "{}".into(),
+        container: "m".into(),
+    })
+}
+
+fn button(label: &str, action: Option<Arc<ControlRef>>) -> Control {
+    Control {
+        action,
+        ..Control::inert(label, ControlKind::Button)
+    }
+}
+
+struct Host {
+    src: Src,
+    rt: RichText,
+    enabled: bool,
+    presses: Rc<RefCell<Vec<ControlPress>>>,
+}
+
+impl Render for Host {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let mut rcx = RichTextCx::new(
+            &self.src,
+            RichColors::default(),
+            Arc::new(common::en()),
+            TimeZone::UTC,
+        );
+        rcx.message = Some(mid("C1", "1000.000001"));
+        rcx.controls_enabled = self.enabled;
+        let presses = self.presses.clone();
+        rcx.on_control = Some(Rc::new(move |p, _, _| presses.borrow_mut().push(p)));
+        let _ = cx;
+        div().child(render_rich_text(&self.rt, &rcx))
+    }
+}
+
+fn host(
+    cx: &mut TestAppContext,
+    controls: Vec<Control>,
+    enabled: bool,
+) -> (Rc<RefCell<Vec<ControlPress>>>, &mut gpui::VisualTestContext) {
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+    });
+    let presses = Rc::new(RefCell::new(Vec::new()));
+    let p = presses.clone();
+    let (_v, vcx) = cx.add_window_view(move |_, _| Host {
+        src: src(),
+        rt: RichText {
+            blocks: Arc::from(vec![Block::Actions(controls)]),
+        },
+        enabled,
+        presses: p,
+    });
+    vcx.run_until_parked();
+    draw(vcx);
+    (presses, vcx)
+}
+
+fn draw(vcx: &mut gpui::VisualTestContext) {
+    vcx.update(|window, cx| window.draw(cx).clear(cx));
+}
+
+fn click(vcx: &mut gpui::VisualTestContext, selector: &'static str) {
+    let b = vcx
+        .debug_bounds(selector)
+        .unwrap_or_else(|| panic!("{selector} is drawn"));
+    vcx.simulate_click(b.center(), gpui::Modifiers::none());
+    vcx.run_until_parked();
+    draw(vcx);
+    draw(vcx);
+}
+
+#[gpui::test]
+fn a_button_press_is_sent_with_the_control(cx: &mut TestAppContext) {
+    let (presses, vcx) = host(
+        cx,
+        vec![button("Approve", Some(control_ref("approve")))],
+        true,
+    );
+    click(vcx, "app-control-0");
+    let got = presses.borrow();
+    assert_eq!(got.len(), 1);
+    assert_eq!(got[0].message, mid("C1", "1000.000001"));
+    assert_eq!(&*got[0].control.action_id, "approve");
+    assert_eq!(got[0].input, ControlInput::Press);
+}
+
+#[gpui::test]
+fn a_control_without_an_action_stays_disabled(cx: &mut TestAppContext) {
+    let (presses, vcx) = host(cx, vec![button("Approve", None)], true);
+    click(vcx, "app-control-0");
+    assert!(presses.borrow().is_empty());
+}
+
+#[gpui::test]
+fn controls_are_disabled_without_the_capability(cx: &mut TestAppContext) {
+    let (presses, vcx) = host(cx, vec![button("Approve", Some(control_ref("a")))], false);
+    click(vcx, "app-control-0");
+    assert!(presses.borrow().is_empty());
+}
+
+fn option(label: &str, value: &str) -> ControlOption {
+    ControlOption {
+        label: label.into(),
+        value: value.into(),
+    }
+}
+
+#[gpui::test]
+fn choosing_a_select_option_sends_it(cx: &mut TestAppContext) {
+    let select = Control {
+        options: vec![option("Red", "r"), option("Blue", "b")],
+        action: Some(control_ref("color")),
+        ..Control::inert("Colour", ControlKind::Select)
+    };
+    let (presses, vcx) = host(cx, vec![select], true);
+    click(vcx, "app-control-0");
+    assert!(presses.borrow().is_empty(), "opening sends nothing");
+    click(vcx, "app-control-option-1");
+    let got = presses.borrow();
+    assert_eq!(got.len(), 1);
+    assert_eq!(got[0].input, ControlInput::Option(option("Blue", "b")));
+}
+
+#[gpui::test]
+fn choosing_an_overflow_option_sends_it(cx: &mut TestAppContext) {
+    let overflow = Control {
+        options: vec![option("Edit", "e"), option("Delete", "d")],
+        action: Some(control_ref("more")),
+        ..Control::inert("More", ControlKind::Overflow)
+    };
+    let (presses, vcx) = host(cx, vec![overflow], true);
+    click(vcx, "app-control-0");
+    click(vcx, "app-control-option-0");
+    assert_eq!(
+        presses.borrow()[0].input,
+        ControlInput::Option(option("Edit", "e"))
+    );
+}
+
+#[gpui::test]
+fn picking_a_day_sends_the_date(cx: &mut TestAppContext) {
+    let date = Control {
+        initial: Some("2026-05-01".into()),
+        action: Some(control_ref("when")),
+        ..Control::inert("Pick a date", ControlKind::DatePicker)
+    };
+    let (presses, vcx) = host(cx, vec![date], true);
+    click(vcx, "app-control-0");
+    click(vcx, "app-date-day-2026-05-03");
+    assert_eq!(
+        presses.borrow()[0].input,
+        ControlInput::Date("2026-05-03".into())
+    );
+}

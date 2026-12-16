@@ -17,6 +17,7 @@ mod files_delete;
 mod forward;
 mod group_dms;
 mod huddles;
+mod interactive_blocks;
 mod later;
 mod limit;
 mod lists;

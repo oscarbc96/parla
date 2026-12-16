@@ -14,6 +14,7 @@ mod error;
 mod files;
 mod huddles;
 mod inbox;
+mod interact;
 mod later;
 mod limit;
 mod lists;
@@ -51,6 +52,7 @@ pub use error::{AUTH_ERRORS, ApiError};
 pub use files::{ClipFile, FileHosts, SharedClips, UploadContent, is_file_host};
 pub use huddles::{Capability, HISTORY_LIMIT, Huddles, Room, RoomsJoin};
 pub use inbox::{InboxPage, InboxRaw};
+pub use interact::{AppActionRaw, AppActionsRaw, BlockAction, ViewSubmitted};
 pub use later::{LaterItem, LaterPage, LaterTarget};
 pub use limit::RateLimits;
 pub use lists::{

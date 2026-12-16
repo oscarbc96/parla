@@ -1073,7 +1073,11 @@ impl Stage {
             })
             .into()
         });
-        let dialog = dialog.or(editor);
+        let app_form: Option<gpui::AnyView> = s.app_form.clone().map(|(form, errors)| {
+            cx.new(|cx| components::AppFormDialog::new(form, errors, false, cx))
+                .into()
+        });
+        let dialog = dialog.or(editor).or(app_form);
         let admin = s.admin.clone().map(|a| admin_dialog(a, cx));
         let aggregate = s.aggregate.as_ref().map(|a| {
             let src = cx.new(|_| crate::source::AggregateFixture { data: a.clone() });

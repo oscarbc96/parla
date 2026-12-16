@@ -485,6 +485,8 @@ pub struct Scenario {
     pub details_member_menu: Option<domain::UserId>,
     /// A channel admin dialog is open over the window.
     pub admin: Option<AdminStage>,
+    /// An app's form dialog is open over the window, with its field errors.
+    pub app_form: Option<(domain::Form, FieldErrors)>,
     /// Whether each person on screen is active (the presence dots).
     pub presence: Vec<(domain::UserId, bool)>,
     /// People typing in the open conversation (the line above the composer).
@@ -705,6 +707,7 @@ fn scenario(name: &'static str, provider: FakeProvider) -> Scenario {
         details: None,
         details_member_menu: None,
         admin: None,
+        app_form: None,
         presence: Vec::new(),
         typing: Vec::new(),
         live_calls: Vec::new(),
@@ -731,6 +734,9 @@ fn scenario(name: &'static str, provider: FakeProvider) -> Scenario {
     }
 }
 
+/// `(block id, message)` per field of a form.
+pub type FieldErrors = Vec<(Arc<str>, Arc<str>)>;
+
 /// A workspace with `#general` open and the given messages in it.
 fn general(name: &'static str, messages: Vec<Message>) -> Scenario {
     let p = base();
@@ -738,6 +744,161 @@ fn general(name: &'static str, messages: Vec<Message>) -> Scenario {
     p.add_messages(&cid("C1"), messages);
     let mut s = scenario(name, p);
     s.open = Some(cid("C1"));
+    s
+}
+
+/// An app message with a primary and a danger button, a select, an overflow
+/// menu and a date picker, drawn live (the provider has interactive controls).
+fn app_controls() -> Scenario {
+    let caps = domain::Capabilities {
+        interactive_controls: true,
+        app_shortcuts: true,
+        ..domain::ChatProvider::capabilities(&base()).clone()
+    };
+    let p = base().with_capabilities(caps);
+    p.add_conversation(conv("C1", "general"));
+    let action = |id: &str| {
+        Some(Arc::new(domain::ControlRef {
+            action_id: id.into(),
+            block_id: "b1".into(),
+            payload: "{}".into(),
+            container: "m".into(),
+        }))
+    };
+    let control =
+        |label: &str, kind: domain::ControlKind, style: domain::ControlStyle, id: &str| {
+            domain::Control {
+                style,
+                action: action(id),
+                ..domain::Control::inert(label, kind)
+            }
+        };
+    let mut select = control(
+        "Priority",
+        domain::ControlKind::Select,
+        domain::ControlStyle::Default,
+        "prio",
+    );
+    select.options = vec![
+        domain::ControlOption {
+            label: "Low".into(),
+            value: "low".into(),
+        },
+        domain::ControlOption {
+            label: "High".into(),
+            value: "high".into(),
+        },
+    ];
+    select.initial = Some("high".into());
+    let mut date = control(
+        "Due date",
+        domain::ControlKind::DatePicker,
+        domain::ControlStyle::Default,
+        "due",
+    );
+    date.initial = Some("2026-05-03".into());
+    let mut m = from(
+        "C1",
+        &at(T0, 1),
+        "u2",
+        "Deploy request: api v2.4 to production",
+    );
+    m.ext = ProviderExt::new(RichExt(RichText {
+        blocks: Arc::from(vec![
+            Block::Paragraph(vec![domain::Inline::Text {
+                text: "Deploy request: api v2.4 to production".into(),
+                style: Default::default(),
+            }]),
+            Block::Actions(vec![
+                control(
+                    "Approve",
+                    domain::ControlKind::Button,
+                    domain::ControlStyle::Primary,
+                    "approve",
+                ),
+                control(
+                    "Reject",
+                    domain::ControlKind::Button,
+                    domain::ControlStyle::Danger,
+                    "reject",
+                ),
+                control(
+                    "Details",
+                    domain::ControlKind::Button,
+                    domain::ControlStyle::Default,
+                    "details",
+                ),
+                select,
+                date,
+                domain::Control {
+                    action: action("more"),
+                    ..domain::Control::inert("Later", domain::ControlKind::Overflow)
+                },
+            ]),
+        ]),
+    }));
+    p.add_messages(&cid("C1"), vec![m]);
+    let mut s = scenario("app_controls", p);
+    s.open = Some(cid("C1"));
+    s
+}
+
+/// An app's form dialog over the window, one field with an error.
+fn app_form() -> Scenario {
+    let mut s = general(
+        "app_form",
+        vec![from("C1", &at(T0, 1), "u2", "Use /ticket to file one.")],
+    );
+    let field =
+        |block: &str, label: &str, optional: bool, kind: domain::FormFieldKind| domain::FormField {
+            block_id: block.into(),
+            action_id: format!("{block}-a").into(),
+            label: label.into(),
+            optional,
+            hint: None,
+            kind,
+        };
+    let form = domain::Form {
+        id: domain::FormId("f1".into()),
+        title: "Create ticket".into(),
+        submit: None,
+        close: None,
+        app_name: Some("Tickets".into()),
+        fields: vec![
+            field(
+                "title",
+                "Title",
+                false,
+                domain::FormFieldKind::Text {
+                    multiline: false,
+                    placeholder: Some("What is wrong?".into()),
+                    initial: None,
+                },
+            ),
+            field(
+                "prio",
+                "Priority",
+                true,
+                domain::FormFieldKind::Select {
+                    options: vec![domain::ControlOption {
+                        label: "High".into(),
+                        value: "high".into(),
+                    }],
+                    placeholder: None,
+                    initial: Some("high".into()),
+                },
+            ),
+            field(
+                "due",
+                "Due date",
+                true,
+                domain::FormFieldKind::Date {
+                    initial: Some("2026-05-03".into()),
+                },
+            ),
+        ],
+    };
+    s.app_form = Some((form, vec![("title".into(), "Enter a title.".into())]));
     s
 }
 
@@ -7302,6 +7463,8 @@ pub fn all() -> Vec<Scenario> {
         sidebar_width_max(),
         sidebar_collapsed(),
         timeline_rich(),
+        app_controls(),
+        app_form(),
         timeline_unread_divider(),
         timeline_date_menu(),
         timeline_markup(),

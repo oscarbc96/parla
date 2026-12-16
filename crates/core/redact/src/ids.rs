@@ -49,7 +49,8 @@ impl IdMap {
         write_private(path, text.as_bytes())
     }
 
-    /// Synthetic ID for `real`: same prefix letter, `{prefix}{n:07}`, stable.
+    /// Synthetic ID for `real`: same prefix, `{prefix}{n:07}`, stable. The prefix is the
+    /// first character, plus a following lower-case letter (`Ab9XY12QR34Z` -> `Ab0000001`).
     pub fn id(&mut self, real: &str) -> String {
         if let Some(found) = self.ids.get(real) {
             return found.clone();

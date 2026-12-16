@@ -97,6 +97,11 @@ pub struct Capabilities {
     /// A me-message ("/me waves", shown as an action line) can be sent
     /// (`ChatProvider::send_me`).
     pub me_messages: bool,
+    /// Controls in app messages can be pressed (`ChatProvider::press_control`)
+    /// and app forms submitted (`ChatProvider::submit_form`).
+    pub interactive_controls: bool,
+    /// Apps offer shortcuts (`ChatProvider::app_shortcuts`, `run_shortcut`).
+    pub app_shortcuts: bool,
     /// A file the user uploaded can be deleted (`ChatProvider::delete_file`);
     /// the message actions offer "Delete file" on their own messages.
     pub delete_files: bool,

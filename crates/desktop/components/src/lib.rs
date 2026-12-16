@@ -6,6 +6,8 @@ i18n::namespace!("components");
 pub mod a11y;
 pub mod aggregate_views;
 pub mod ai_problem;
+pub(crate) mod app_controls;
+pub mod app_form;
 pub mod ask;
 pub mod audit_log;
 pub mod badge;
@@ -62,6 +64,8 @@ pub mod load_state;
 pub mod logo;
 pub mod media_viewer;
 pub mod menu_toggle;
+pub mod month_picker;
+pub use app_form::{AppFormDialog, AppFormEvent};
 pub mod message_actions;
 pub mod message_row;
 pub mod nav_stack;
@@ -241,9 +245,9 @@ pub use reminders_view::{
 };
 pub use render_cache::RenderCache;
 pub use rich_text::{
-    CodeHighlights, ImageHook, Node, OpenConversation, OpenGroup, OpenUrl, OpenUser, RichColors,
-    RichTextCx, Role, Span, TextNode, break_long_tokens, build_nodes, code_block_builds,
-    render_rich_text, role_highlight,
+    CodeHighlights, ControlNode, ControlPress, ImageHook, Node, OnControl, OpenConversation,
+    OpenGroup, OpenUrl, OpenUser, RichColors, RichTextCx, Role, Span, TextNode, break_long_tokens,
+    build_nodes, code_block_builds, render_rich_text, role_highlight,
 };
 pub use ring_banner::{RingBannerData, ring_banner};
 pub use saved_view::{

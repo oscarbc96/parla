@@ -241,6 +241,17 @@ a due date in the workspace's own **Later** view.
 
 Messages from apps and bots carry an **APP** tag after the author's name.
 
+Where the service supports it, an app's buttons, menus and date pickers in a
+message work in place: press a button, choose an option from a menu, or pick a
+day from the calendar, and the choice goes to the app. The primary and danger
+styles show as the filled and red buttons. Without the support, or for a
+control the app did not make pressable, the control is dimmed with an **Open in**
+link to the service. An app can open a dialog with fields (text, choice, date)
+and required marks; **Submit** is off while the app is answering, **Cancel** or
+Escape closes it, and an error the app reports shows under its field. Apps'
+shortcuts appear in the message's actions menu under **App shortcuts**, and
+global ones in the command palette as "name (app)".
+
 A channel has Messages and Files tabs under its header, and a Canvas tab when
 the service gives the channel a canvas (the tab shows it read-only, with **Open
 in browser** to edit it there). A direct message has no

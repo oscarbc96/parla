@@ -9,6 +9,8 @@ mod a11y;
 mod aggregate_views;
 mod ai_problem;
 mod app_commands;
+mod app_controls;
+mod app_form;
 mod audit_log;
 mod avatar;
 mod badge;

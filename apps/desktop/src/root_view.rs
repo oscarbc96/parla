@@ -3,6 +3,7 @@
 
 mod channel_admin;
 pub(crate) mod chat_pane;
+mod interact;
 
 use std::rc::Rc;
 use std::sync::Arc;
@@ -651,6 +652,7 @@ pub struct RootView {
     nav_target: Option<NavEntry>,
     switcher: Option<SwitcherPane>,
     status: Option<StatusPane>,
+    app_form: Option<interact::AppFormPane>,
     profile_editor: Option<ProfileEditorPane>,
     /// The open delete-message confirmation, if any.
     delete_confirm: Option<crate::delete_confirm::DeleteConfirm>,
@@ -840,6 +842,7 @@ impl RootView {
             nav_target: None,
             switcher: None,
             status: None,
+            app_form: None,
             profile_editor: None,
             delete_confirm: None,
             forward: None,
@@ -2350,6 +2353,7 @@ impl RootView {
     ) {
         // An admin dialog acts on the workspace it opened in: it goes with it.
         self.admin = None;
+        self.app_form = None;
         let sidebar = cx.new(|cx| Sidebar::new(session.clone(), cx));
         let sub = cx.observe_in(&session, window, |this, _, window, cx| {
             this.refresh_rail_icon(cx);
@@ -2362,6 +2366,7 @@ impl RootView {
             &session,
             window,
             |this, _, ev: &SessionEvent, window, cx| match ev {
+                SessionEvent::Interact => this.sync_interact(window, cx),
                 SessionEvent::ShowScheduled => this.open_scheduled(window, cx),
                 SessionEvent::ShowReminders => this.open_reminders(window, cx),
                 SessionEvent::Picked(_) => {
@@ -2460,6 +2465,9 @@ impl RootView {
         if self.ready.as_ref().is_some_and(|r| r.chat.is_none()) {
             window.focus(&self.focus, cx);
         }
+        // The workspace's open form (one a background workspace's app opened
+        // meanwhile) shows now.
+        self.sync_interact(window, cx);
         cx.notify();
     }
 
@@ -2841,6 +2849,7 @@ impl RootView {
     fn overlay_open(&self) -> bool {
         self.switcher.is_some()
             || self.status.is_some()
+            || self.app_form.is_some()
             || self.delete_confirm.is_some()
             || self.app_confirm.is_some()
             || self.admin.is_some()
@@ -5180,7 +5189,9 @@ impl RootView {
             return;
         }
         let previous_focus = window.focused(cx);
-        let items = Self::command_palette_items(window, cx);
+        let mut items = Self::command_palette_items(window, cx);
+        items.extend(self.app_shortcut_items(cx));
+        items.sort_by(|a, b| a.title.cmp(&b.title).then(a.name.cmp(&b.name)));
         let picker = cx.new(|cx| CommandPalette::new(CommandDelegate::new(items), cx));
         let sub = cx.subscribe_in(
             &picker,
@@ -5198,6 +5209,9 @@ impl RootView {
                 if let Some(name) = chosen {
                     if let Some(h) = prev {
                         window.focus(&h, cx);
+                    }
+                    if this.run_app_shortcut(&name, cx) {
+                        return;
                     }
                     if let Ok(action) = cx.build_action(&name, None) {
                         window.dispatch_action(action, cx);
@@ -7539,6 +7553,16 @@ impl Render for RootView {
                                 this.close_status_dialog(window, cx)
                             }))
                             .child(s.dialog.clone()),
+                    )
+            }))
+            .children(self.app_form.as_ref().map(|f| {
+                scrim("app-form-scrim")
+                    .bg(tokens.bg_overlay)
+                    .pt(themes::metrics::LAYOUT_DIALOG_TOP)
+                    .child(
+                        div()
+                            .w(themes::metrics::LAYOUT_DIALOG_STATUS)
+                            .child(f.dialog.clone()),
                     )
             }))
             .children(self.profile_editor.as_ref().map(|e| {

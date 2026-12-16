@@ -278,6 +278,16 @@ pub enum SlackEvent {
     Huddle {
         event: Box<HuddleEvent>,
     },
+    /// An app opened a dialog; `view` is the frame's `view` object.
+    ViewOpened {
+        view: Box<RawValue>,
+        /// The `client_token` of the request that opened it, when the frame has one.
+        client_token: Option<String>,
+    },
+    /// An open dialog was replaced; same shape as `ViewOpened`.
+    ViewUpdated {
+        view: Box<RawValue>,
+    },
     Pong {
         reply_to: u64,
     },
@@ -741,6 +751,25 @@ pub fn parse_frame(text: &str) -> Result<SlackEvent, FrameError> {
                     .map_or_else(|| "null".to_string(), Value::to_string),
             )?,
         },
+        "view_opened" | "view_updated" => {
+            let view = RawValue::from_string(
+                v.get("view")
+                    .filter(|x| x.is_object())
+                    .ok_or_else(field(kind, "view"))?
+                    .to_string(),
+            )?;
+            if kind == "view_opened" {
+                SlackEvent::ViewOpened {
+                    view,
+                    client_token: v
+                        .get("client_token")
+                        .and_then(Value::as_str)
+                        .map(str::to_string),
+                }
+            } else {
+                SlackEvent::ViewUpdated { view }
+            }
+        }
         "sh_room_join"
         | "sh_room_update"
         | "sh_room_leave"
