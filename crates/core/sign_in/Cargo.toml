@@ -25,5 +25,6 @@ settings = { path = "../settings", default-features = false }
 i18n.path = "../i18n"
 futures.workspace = true
 zeroize.workspace = true
+url.workspace = true
 tokio = { version = "1", default-features = false, features = ["rt"], optional = true }
 raw-window-handle = "0.6"

@@ -24,8 +24,8 @@ pub use host::{
 };
 pub use keychain::{ImmediateKeychain, Keychain, KeychainError};
 pub use web::{
-    CookieSnapshot, EvalOutcome, UrlOpener, WebCookie, WebHandle, WebPolicy, WebSignIn,
-    WebViewSetup,
+    CookieHeader, CookieSnapshot, EvalOutcome, UrlOpener, WebCookie, WebHandle, WebPolicy,
+    WebSignIn, WebViewSetup, webkit_bridge_script,
 };
 
 /// Extra space the host page keeps free around a provider window, beyond the
