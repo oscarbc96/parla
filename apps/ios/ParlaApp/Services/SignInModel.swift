@@ -15,6 +15,9 @@ extension SignInSession: SignInSessioning {}
 protocol SignInStarting {
     func options(providerId: String) -> [SignInChoice]
     func start(providerId: String, optionId: String) throws -> SignInSessioning
+    /// Starts a web option. Blocks on the bridge thread: call it off main.
+    func startWeb(providerId: String, optionId: String, web: SignInWebView) throws
+        -> WebSignInSessioning
     /// The localized line for a failed call; never the raw error text.
     func errorText(_ error: Error) -> String
 }
@@ -31,6 +34,12 @@ struct BridgeSignIn: SignInStarting {
 
     func start(providerId: String, optionId: String) throws -> SignInSessioning {
         try service.start(providerId: providerId, optionId: optionId)
+    }
+
+    func startWeb(providerId: String, optionId: String, web: SignInWebView) throws
+        -> WebSignInSessioning
+    {
+        try service.startWeb(providerId: providerId, optionId: optionId, web: web)
     }
 
     func errorText(_ error: Error) -> String {
@@ -58,7 +67,9 @@ final class SignInModel: ObservableObject {
     @Published private(set) var choices: [SignInChoice] = []
     @Published private(set) var selectedOption: String = ""
     @Published private(set) var form: SignInForm?
-    @Published private(set) var phase: SignInPhase = .idle
+    @Published private(set) var phase: SignInPhase = .idle {
+        didSet { if !phase.isRunning { webRun = false } }
+    }
     @Published private(set) var banner: String?
     @Published private(set) var info: String?
     @Published private(set) var statuses: [String: String] = [:]
@@ -70,17 +81,27 @@ final class SignInModel: ObservableObject {
     /// Shown when the service cannot be created at all (no service to ask).
     private let startFailure: String
     private let onDone: ([String]) -> Void
+    private let makeWeb: (() -> WebSignInBridging)?
+    private let background: (@escaping @Sendable () -> Void) -> Void
     private var service: SignInStarting?
     private var session: SignInSessioning?
     private var generation = 0
+    /// A web sign-in is starting or running.
+    private var webRun = false
 
     init(
         providerId: String,
         service: @escaping () throws -> SignInStarting,
         browser: BrowserPresenting,
         startFailure: String,
-        onDone: @escaping ([String]) -> Void = { _ in }
+        onDone: @escaping ([String]) -> Void = { _ in },
+        makeWeb: (() -> WebSignInBridging)? = nil,
+        background: @escaping (@escaping @Sendable () -> Void) -> Void = {
+            DispatchQueue.global(qos: .userInitiated).async(execute: $0)
+        }
     ) {
+        self.makeWeb = makeWeb
+        self.background = background
         self.providerId = providerId
         makeService = service
         self.browser = browser
@@ -89,6 +110,12 @@ final class SignInModel: ObservableObject {
     }
 
     var isRunning: Bool { phase.isRunning }
+
+    /// The selected option signs in inside the app's web view.
+    var isWebSelected: Bool { choices.first { $0.id == selectedOption }?.web ?? false }
+
+    /// A form to run, or a web option (which has none).
+    var canSubmit: Bool { form != nil || isWebSelected }
 
     /// Opens the screen: the provider's options, the first one selected.
     func load() {
@@ -119,7 +146,9 @@ final class SignInModel: ObservableObject {
     }
 
     func submit() {
-        guard let session, !isRunning else { return }
+        guard !isRunning else { return }
+        if isWebSelected { return submitWeb() }
+        guard let session else { return }
         banner = nil
         info = nil
         phase = .running(progress: nil)
@@ -129,6 +158,9 @@ final class SignInModel: ObservableObject {
 
     /// The user closed the browser sheet before the run ended: stop and edit.
     func browserClosed() {
+        // In a web run the sheet is the sign-in page; an outside link the core
+        // opens over it (privacy, terms) closes without ending the run.
+        guard !webRun else { return }
         cancelRun()
     }
 
@@ -141,6 +173,54 @@ final class SignInModel: ObservableObject {
         browser.dismiss()
     }
 
+    /// Starts the web option: `start_web` blocks, so it runs off main; the view
+    /// is built and the run begins back on main.
+    private func submitWeb() {
+        guard let service, let makeWeb else { return }
+        banner = nil
+        info = nil
+        phase = .running(progress: nil)
+        webRun = true
+        generation += 1
+        let generation = generation
+        let bridge = makeWeb()
+        let (providerId, optionId) = (providerId, selectedOption)
+        let work = WebStart(service: service, bridge: bridge)
+        background { [weak self] in
+            let result = work.start(providerId: providerId, optionId: optionId)
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    self?.webStarted(result, bridge: work.bridge, generation: generation)
+                }
+            }
+        }
+    }
+
+    private func webStarted(
+        _ result: Result<WebSignInSessioning, Error>, bridge: WebSignInBridging, generation: Int
+    ) {
+        guard generation == self.generation, isRunning else {
+            // Cancelled while starting: end the session so the core tears down.
+            if case .success(let session) = result { session.cancel() }
+            return
+        }
+        switch result {
+        case .failure(let error):
+            phase = .idle
+            banner = service?.errorText(error) ?? startFailure
+        case .success(let session):
+            guard let setup = session.webSetup() else {
+                session.cancel()
+                phase = .idle
+                banner = startFailure
+                return
+            }
+            self.session = session
+            bridge.configure(setup: setup, events: session)
+            session.run(values: [:], listener: RunListener(model: self, generation: generation))
+        }
+    }
+
     func openGuide(_ url: String) {
         browser.present(url)
     }
@@ -149,7 +229,7 @@ final class SignInModel: ObservableObject {
     func refresh() {
         guard let service else { return }
         choices = service.options(providerId: providerId)
-        form = session?.form()
+        form = isWebSelected ? nil : session?.form()
     }
 
     // MARK: Listener callbacks (already on the main actor)
@@ -184,6 +264,15 @@ final class SignInModel: ObservableObject {
 
     private func open(_ optionId: String) {
         guard let service else { return }
+        if choices.first(where: { $0.id == optionId })?.web == true {
+            // A web session needs the view, so it starts on submit.
+            session = nil
+            selectedOption = optionId
+            form = nil
+            values = [:]
+            statuses = [:]
+            return
+        }
         do {
             session = try service.start(providerId: providerId, optionId: optionId)
             selectedOption = optionId
@@ -233,5 +322,16 @@ private final class RunListener: SignInListener, @unchecked Sendable {
     func onFailed(text: String) {
         let generation = generation
         main { $0.finished(.failed(text), generation: generation) }
+    }
+}
+
+/// What the background hop carries: the service and the bridge, used on one
+/// thread at a time (the call blocks on the core's bridge thread).
+private struct WebStart: @unchecked Sendable {
+    let service: SignInStarting
+    let bridge: WebSignInBridging
+
+    func start(providerId: String, optionId: String) -> Result<WebSignInSessioning, Error> {
+        Result { try service.startWeb(providerId: providerId, optionId: optionId, web: bridge.view) }
     }
 }

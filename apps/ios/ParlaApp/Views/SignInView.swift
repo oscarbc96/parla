@@ -119,7 +119,7 @@ struct SignInView: View {
                     tint: ParlaTokens.accentDefault)
             }
             .buttonStyle(.plain)
-            .disabled(model.isRunning || model.form == nil)
+            .disabled(model.isRunning || !model.canSubmit)
             if case .running(let progress?) = model.phase {
                 Text(progress)
                     .parlaFont(ParlaTokens.fontSizeSm, relativeTo: .footnote)

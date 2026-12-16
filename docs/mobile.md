@@ -284,7 +284,8 @@ Init scripts:
 
 Platform glue:
 
-- iOS: a non-persistent `WKWebsiteDataStore`; `customUserAgent` from
+- iOS: a non-persistent `WKWebsiteDataStore` when `ephemeral` (the default
+  store is used, and never cleared, when it is not); `customUserAgent` from
   `user_agent`; the init scripts, preceded by a shim that defines
   `window.ipc.postMessage(b)` as `webkit.messageHandlers.ipc.postMessage(b)`;
   the `WKScriptMessage` `frameInfo` gives the frame for `script_message`.
@@ -479,3 +480,23 @@ sheet, not `ASWebAuthenticationSession`, because the core waits for a loopback
 redirect). The app holds one `SignInService`; `SignInModel` hops every callback
 to the main actor, cancels on disappear or when the user closes the sheet, and
 re-reads `options` and `form` after a locale change.
+
+The web sign-in is two thin classes with no URL or provider logic.
+`WebSignInBridge` implements the generated `SignInWebView`: each core call
+hops to the main thread, `eval` wraps the script in `JSON.stringify`, `done()`
+is idempotent and after it events are ignored (`should_load` answers false).
+It forwards the view's events to the session (`should_load` for main-frame
+navigations only, `new_window` loading in place on true, `page_loaded`,
+`script_message` with the frame's security origin, `web_closed` when the user
+dismisses the sheet). `WKWebPage` is the `WKWebView` built from `web_setup()`
+(data store, user agent, shim plus init scripts at document start in all
+frames, one message handler). A subframe or a navigation with no target frame
+is allowed without asking the core (the latter is a new window, which
+`createWebViewWith` hands to `new_window`). `SheetCoordinator` shows the one
+sheet and orders show and hide: a hide completes (it dismisses from the
+presenting controller, so an in-app browser opened over the sheet goes too)
+before the next show starts. `teardown` clears website data only for the
+ephemeral store the page created. A web option has no form: `SignInModel`
+calls `start_web` off the main thread when the user continues, and while a
+web run is live closing the in-app browser (an outside link the core opened
+over the sheet) does not cancel it.
