@@ -13,4 +13,7 @@ mod child;
 pub use allow::{host_allowed, https_host_allowed};
 pub use bounds::Bounds;
 #[cfg(target_os = "macos")]
-pub use child::{ChildWebView, ChildWebViewBuilder, PageLoad, open_external};
+pub use child::{
+    ChildWebView, ChildWebViewBuilder, PageLoad, fetch_data_store_identifiers, open_external,
+    remove_data_store,
+};

@@ -321,6 +321,22 @@ impl Ready {
             }
             // The member list on the session goes with the panel.
             Some(RightPanel::Group(_)) => self.session.update(cx, |s, cx| s.hide_user_group(cx)),
+            // A plugin's panel replaced by another view is closed the way
+            // the user closing it is: the plugin hears `Closed`, and the
+            // panel leaves the plugin UI (its page's web view and WebKit
+            // processes with it), so nothing hidden is left behind.
+            Some(RightPanel::Plugin(p)) => {
+                let id = p.panel.read(cx).view_id().clone();
+                self.session.update(cx, |s, cx| {
+                    s.plugin_view_event(&id, client_plugin_view::ViewEvent::Closed, cx)
+                });
+                if let Some(handle) = cx
+                    .try_global::<crate::plugins::ui::PluginUiHandle>()
+                    .cloned()
+                {
+                    handle.0.update(cx, |u, cx| u.close(&id, cx));
+                }
+            }
             _ => {}
         }
     }
@@ -977,6 +993,39 @@ impl RootView {
             crate::plugin_window::PopOut::Existing(_) => self.finish_pop_out_plugin(view, cx),
             crate::plugin_window::PopOut::Nothing => {}
         }
+    }
+
+    /// Tells the plugin web views which panel is docked in the right column
+    /// and whether an overlay (menu, dialog, switcher) covers the window.
+    fn sync_plugin_web(&self, covered: bool, window: &Window, cx: &App) {
+        let Some(handle) = cx.try_global::<crate::plugins::ui::PluginUiHandle>() else {
+            return;
+        };
+        let Some(ready) = self.ready.as_ref() else {
+            return;
+        };
+        // The aggregate pane takes the right column's place: no page shows.
+        let shown = match &ready.right {
+            Some(RightPanel::Plugin(p)) if self.aggregate.is_none() => {
+                Some(p.panel.read(cx).view_id())
+            }
+            _ => None,
+        };
+        let covered = covered
+            || self.tour.is_some()
+            || self.notice.is_some()
+            || self.switcher.is_some()
+            || self.status.is_some()
+            || self.delete_confirm.is_some()
+            || self.app_confirm.is_some()
+            || self.admin.is_some()
+            || self.menu.is_some()
+            || self.command_palette.is_some()
+            || self.shortcuts_sheet.is_some();
+        handle
+            .0
+            .read(cx)
+            .sync_web(window.window_handle().window_id(), shown, covered, cx);
     }
 
     /// The panel of `view` has its window: the right column lets it go.
@@ -6766,6 +6815,11 @@ impl Render for RootView {
         let theme = cx.theme().clone();
         let colors = theme.colors();
         let tokens = parla_tokens(&theme);
+        // A cover that replaces the workspace (sign in, onboarding) leaves
+        // no room for a native page above it.
+        if self.onboarding.is_some() || self.sign_in.is_some() {
+            self.sync_plugin_web(true, window, cx);
+        }
         if let Some((ob, _)) = &self.onboarding {
             let error = self.error_banner(cx);
             return div()
@@ -7058,6 +7112,9 @@ impl Render for RootView {
                 cx,
             )
         });
+        // A native web view floats above everything GPUI draws, so it is
+        // hidden while the panel is not the one shown or any overlay is up.
+        self.sync_plugin_web(crash_dialog.is_some() || plugin_off.is_some(), window, cx);
         let mut banner_el = None;
         let bar = || {
             div()

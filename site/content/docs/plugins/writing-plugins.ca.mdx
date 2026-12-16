@@ -165,6 +165,18 @@ interfícies WASI permeses.
   tancament de la pàgina arriben per `view-event`. L'SDK de Rust té
   `web::available`, `open_panel`, `open_window` i `navigate`, amb un simulat a
   `FakeHost`.
+  La vista web integrada existeix només a macOS per ara. Una pàgina només pot
+  anar als servidors de la llista per `https`, amb coincidència exacta:
+  `excalidraw.com` no cobreix `www.excalidraw.com`, i `*.example.org` cobreix
+  els subdominis però no `example.org`. Qualsevol altre enllaç no s'obre a la
+  pàgina. Una finestra nova que demani la pàgina sempre s'obre al teu navegador,
+  després de la mateixa comprovació que `ui.open-url` (un enllaç a un servidor
+  de la llista la passa). Les baixades, la càmera i el micròfon es deneguen. Cada
+  connector guarda les seves pròpies galetes i el seu emmagatzematge (a macOS 14
+  o posterior; les versions anteriors no guarden res entre execucions), i Parla
+  els esborra en desinstal·lar el connector: a l'instant si s'ha obert una
+  pàgina de connector en aquesta execució, i si no, la propera vegada que
+  s'obri una.
 
 ## Compilar i provar
 

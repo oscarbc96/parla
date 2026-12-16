@@ -65,6 +65,7 @@ mod picker_caret_blink;
 mod plugin_install;
 mod plugin_progress;
 mod plugin_view;
+mod plugin_web;
 mod popover_dialog;
 mod profile_panel;
 mod quick_switcher;

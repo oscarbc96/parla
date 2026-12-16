@@ -2,7 +2,10 @@
 
 use url::Url;
 use wry::raw_window_handle::HasWindowHandle;
-use wry::{NewWindowResponse, PageLoadEvent, WebView, WebViewBuilder};
+use wry::{
+    NewWindowResponse, PageLoadEvent, PermissionResponse, WebView, WebViewBuilder,
+    WebViewBuilderExtDarwin as _, WebViewExtDarwin as _,
+};
 
 use crate::Bounds;
 
@@ -24,6 +27,8 @@ pub struct ChildWebViewBuilder {
     url: Option<String>,
     user_agent: Option<String>,
     incognito: bool,
+    data_store: Option<[u8; 16]>,
+    locked_down: bool,
     scripts: Vec<String>,
     ipc: Option<IpcFn>,
     navigation: Option<NavFn>,
@@ -47,6 +52,23 @@ impl ChildWebViewBuilder {
     /// A non-persistent data store, dropped with the view.
     pub fn incognito(mut self, on: bool) -> Self {
         self.incognito = on;
+        self
+    }
+
+    /// A persistent data store of its own (cookies, local storage), named by
+    /// `id`; macOS 14 and later. Ignored with [`Self::incognito`]; on an older
+    /// system WebKit would fall back to the shared default store, so callers
+    /// pick incognito there instead.
+    pub fn data_store_identifier(mut self, id: [u8; 16]) -> Self {
+        self.data_store = Some(id);
+        self
+    }
+
+    /// Denies downloads and every permission prompt WebKit raises through
+    /// wry (camera and microphone capture). WebKit has no handler here for
+    /// geolocation or notifications; those stay at the system default.
+    pub fn locked_down(mut self, on: bool) -> Self {
+        self.locked_down = on;
         self
     }
 
@@ -89,6 +111,14 @@ impl ChildWebViewBuilder {
         let mut b = WebViewBuilder::new().with_incognito(self.incognito);
         if let Some(url) = self.url {
             b = b.with_url(url);
+        }
+        if let Some(id) = self.data_store {
+            b = b.with_data_store_identifier(id);
+        }
+        if self.locked_down {
+            b = b
+                .with_download_started_handler(|_, _| false)
+                .with_permission_handler(|_| PermissionResponse::Deny);
         }
         if let Some(ua) = self.user_agent {
             b = b.with_user_agent(ua);
@@ -167,6 +197,24 @@ impl ChildWebView {
     pub fn inner(&self) -> &WebView {
         &self.inner
     }
+}
+
+/// Removes the persistent data store `id` made by
+/// [`ChildWebViewBuilder::data_store_identifier`]: drop every view using it
+/// first. Runs on the main thread and answers later; a store that does not
+/// exist or an older system is not an error worth surfacing, so the result is
+/// handed to `done`.
+pub fn remove_data_store(id: [u8; 16], done: impl FnOnce(Result<(), wry::Error>) + Send + 'static) {
+    WebView::remove_data_store(&id, done);
+}
+
+/// Lists the persistent data stores this app holds (macOS 14 and later) and
+/// hands them to `done` on the main thread, later. An error means they could
+/// not be listed.
+pub fn fetch_data_store_identifiers(
+    done: impl FnOnce(Vec<[u8; 16]>) + Send + 'static,
+) -> Result<(), wry::Error> {
+    WebView::fetch_data_store_identifiers(done)
 }
 
 /// Hand a link to the default browser. The child is reaped on a short-lived
