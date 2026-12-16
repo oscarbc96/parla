@@ -34,8 +34,8 @@ fn a_drawing_at_the_json_cap_renders_within_the_memory_limit() {
     common::runtime().block_on(async {
         // The test profile runs the Pulley interpreter unoptimised, many times
         // slower than the app: stretch the deadline, the memory limit is what
-        // this checks.
-        let engine = PluginEngine::new().with_deadline_scale(8);
+        // this checks. CI runners took 46 s on Linux, past an 8x (40 s) deadline.
+        let engine = PluginEngine::new().with_deadline_scale(40);
         let backend = common::memory_backend();
         backend.script(200, vec![], payload);
         let grant = Grant::from_manifest(&manifest);
