@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.0.32](https://github.com/oscarbc96/parla/compare/android-v0.0.31...android-v0.0.32) (2026-12-16)
+
+
+### Features
+
+* **mobile:** sign in through an in-app web view (shared core) ([#725](https://github.com/oscarbc96/parla/issues/725)) ([40b64b3](https://github.com/oscarbc96/parla/commit/40b64b34a3083a43b8c855ff5c3375ebb53a9232))
+
 ## [0.0.31](https://github.com/oscarbc96/parla/compare/android-v0.0.30...android-v0.0.31) (2026-12-16)
 
 
