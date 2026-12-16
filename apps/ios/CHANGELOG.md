@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.0.26](https://github.com/oscarbc96/parla/compare/ios-v0.0.25...ios-v0.0.26) (2026-12-16)
+
+
+### Features
+
+* **ios:** sign in through an in-app web view ([#743](https://github.com/oscarbc96/parla/issues/743)) ([9495023](https://github.com/oscarbc96/parla/commit/94950230b859d253a102a4b171d2a1179dc2e8c2))
+* **ios:** sign in through the service's own page in an in-app browser window ([#746](https://github.com/oscarbc96/parla/issues/746)) ([099a72d](https://github.com/oscarbc96/parla/commit/099a72de6b5e5314efa30a12965646d1995bb69c))
+* **ios:** use buttons, menus, date pickers, forms and shortcuts from apps ([#726](https://github.com/oscarbc96/parla/issues/726)) ([77c6eaa](https://github.com/oscarbc96/parla/commit/77c6eaa492561dbea16d7e4f9bdb38b9bddf8c72))
+
 ## [0.0.25](https://github.com/oscarbc96/parla/compare/ios-v0.0.24...ios-v0.0.25) (2026-12-16)
 
 
