@@ -709,6 +709,14 @@ fn call_window_live_call() {
 }
 
 #[test]
+fn call_window_ringing() {
+    run("call_window_ringing", || StageOptions {
+        call_window: true,
+        ..Default::default()
+    });
+}
+
+#[test]
 fn call_window_gestures() {
     run("call_window_gestures", || StageOptions {
         call_window: true,

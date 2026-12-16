@@ -232,6 +232,7 @@
     "call-window-min-width": { "$value": "480px", "$description": "Minimum call window width: a small camera grid and the controls." },
     "call-window-min-height": { "$value": "320px", "$description": "Minimum call window height: a camera row, the shared screen above it and the controls." },
     "call-bar-height": { "$value": "68px", "$description": "Height the call's controls take at the bottom of the call window (a row of call-control buttons with 12px above and below; the video stage fits above it)." },
+    "call-pending-height": { "$value": "32px", "$description": "Height of the call window's row of who the call rang and has not answered, over the controls: one line of small text with 6px above and below; the video stage fits above it." },
     "call-button": { "$value": "34px", "$description": "Size of an icon button in the in-call bar (board CallInChannel `.hb-btn`), and the height of its Leave button." },
     "call-tile": { "$value": "32px", "$description": "Size of the in-call bar's leading headphones tile (board CallInChannel)." },
     "call-control": { "$value": "44px", "$description": "Size of a control button in the call window's control row (board CallWindows `.cw-ctl`)." },

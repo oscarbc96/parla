@@ -640,6 +640,13 @@ pub struct CallManager {
     _settings: Option<Subscription>,
     /// `calls.openh264` as last seen: a change fetches or removes the codec.
     openh264: bool,
+    /// The call whose declines the caller was last told about, and who had
+    /// declined then (one call at a time: bounded).
+    declines_told: Option<(CallKey, Vec<UserId>)>,
+    /// The people this client rang into the running call, from the invite reports
+    /// (one call at a time: bounded). Only they are listed as pending and only their
+    /// declines are announced.
+    rung: Option<(CallKey, Vec<UserId>)>,
 }
 
 /// One counter per region window kind (overlay, border), bumped whenever
@@ -786,6 +793,8 @@ impl CallManager {
                 openh264: cx
                     .try_global::<SettingsStore>()
                     .is_none_or(|s| s.current().calls.openh264),
+                declines_told: None,
+                rung: None,
             }
         });
         cx.set_global(CallManagerHandle(mgr.clone()));
@@ -1732,6 +1741,46 @@ impl CallManager {
         });
     }
 
+    /// An invite report: `added` were rung into the call `key` from this client.
+    pub fn note_rung(&mut self, key: CallKey, added: &[UserId], cx: &mut Context<Self>) {
+        crate::call_invite::note_rung(&mut self.rung, &key, added);
+        cx.notify();
+    }
+
+    /// Who this client rang into the call `key`.
+    pub fn rung_for(&self, key: &CallKey) -> &[UserId] {
+        crate::call_invite::rung_for(&self.rung, key)
+    }
+
+    /// Tells the caller, once each, who declined the running call's ring since
+    /// the last update ("Bob declined the call"). Derived from the call's
+    /// `declined` list as the provider reports it: no timer, no polling. Only the
+    /// people this client rang count: someone else's invite is not this caller's news.
+    fn tell_declines(&mut self, ws: &WorkspaceKey, state: &WorkspaceState, cx: &mut Context<Self>) {
+        let Some(key) = self.call_key(cx).filter(|k| k.workspace == *ws) else {
+            return;
+        };
+        let Some(call) = state.live_calls.get(&key.conversation) else {
+            return;
+        };
+        let mine = crate::call_invite::declines_of_rung(
+            &call.declined,
+            crate::call_invite::rung_for(&self.rung, &key),
+        );
+        let fresh = crate::call_invite::new_declines(&mut self.declines_told, &key, &mine);
+        let l = i18n::gpui::localizer(cx);
+        for u in fresh {
+            let name = components::user_name(state.members.get(&u), &l);
+            components::Toasts::push(
+                cx,
+                components::Toast::new(
+                    components::ToastKind::Info,
+                    t!(l, "call-declined-toast", name = name).into_owned(),
+                ),
+            );
+        }
+    }
+
     /// The workspace's live_calls changed: a call whose live_call ended, or that this
     /// user left from another device, closes its window.
     pub fn live_calls_changed(
@@ -1740,6 +1789,7 @@ impl CallManager {
         state: &WorkspaceState,
         cx: &mut Context<Self>,
     ) {
+        self.tell_declines(ws, state, cx);
         if let Some(n) = self.native.as_mut()
             && n.key.workspace == *ws
         {
@@ -3375,6 +3425,8 @@ impl CallManager {
             E::ToggleCamera => Self::toggle_camera(cx),
             E::ToggleScreen => Self::toggle_screen(cx),
             E::OpenChat => Self::open_chat(cx),
+            // The call window's own Add people: its picker lives there.
+            E::AddPeople => {}
             E::ToggleHand => Self::toggle_hand(cx),
             E::React(shortcode) => Self::send_reaction(&shortcode, cx),
             // Only the browser app offers a guest link.

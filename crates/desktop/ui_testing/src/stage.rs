@@ -946,6 +946,8 @@ impl Stage {
                         }],
                         cx,
                     );
+                    bar.set_invite(s.call_invite, cx);
+                    bar.set_pending(s.call_pending.clone(), cx);
                     // The chat panel is open: Chat shows pressed.
                     if call_chat {
                         bar.set_chat(Some(true), cx);
@@ -961,7 +963,12 @@ impl Stage {
         let call_title = s.call.as_ref().map(|m| m.title.clone());
         let video = s.video.clone().map(|mut m| {
             m.fill = call_window;
-            StageVideo::new(m, s.gestures.as_ref(), cx)
+            StageVideo::new(
+                m,
+                components::call_pending_room(!s.call_pending.is_empty()),
+                s.gestures.as_ref(),
+                cx,
+            )
         });
         let live_call = (!s.live_calls.is_empty() || s.start_live_call).then(|| {
             let ss = session.clone();
@@ -2266,11 +2273,14 @@ fn admin_dialog(a: crate::scenario::AdminStage, cx: &mut App) -> (gpui::AnyView,
 pub(crate) struct StageVideo {
     content: components::VideoStageContent,
     images: std::collections::HashMap<gpui::SharedString, std::sync::Arc<gpui::RenderImage>>,
+    /// Room under the stage besides the call bar (the pending row).
+    bottom_room: gpui::Pixels,
 }
 
 impl StageVideo {
     fn new(
         model: components::VideoStageModel,
+        bottom_room: gpui::Pixels,
         gestures: Option<&crate::scenario::GestureStage>,
         cx: &App,
     ) -> Self {
@@ -2307,7 +2317,11 @@ impl StageVideo {
                 cx,
             );
         }
-        Self { content, images }
+        Self {
+            content,
+            images,
+            bottom_room,
+        }
     }
 
     fn render(&self, window: &Window, cx: &App) -> gpui::AnyElement {
@@ -2326,7 +2340,8 @@ impl StageVideo {
                 viewport.width,
                 viewport.height
                     - themes::metrics::LAYOUT_MAC_TOP_INSET
-                    - themes::metrics::LAYOUT_CALL_BAR_HEIGHT,
+                    - themes::metrics::LAYOUT_CALL_BAR_HEIGHT
+                    - self.bottom_room,
             )
         } else {
             window.viewport_size()

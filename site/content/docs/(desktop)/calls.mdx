@@ -99,6 +99,22 @@ they have none) with Mute, the camera and Leave under it. Drag it anywhere. Its
 window again. The mini window closes with the call. Both have actions you can
 bind: `call::ToggleKeepOnTop` and `call::ShowMiniWindow`.
 
+### Adding people to a call
+
+Where the workspace can ring people into a call, the call window's row of
+controls has **Add people to the call**. It opens a picker with the people of
+the workspace who are not in the call and not already ringing; pick one or more
+and confirm. Each person is rung, and anyone Parla could not ring is named in a
+message with the reason. Starting a call in a direct message rings the other
+person the same way.
+
+Under the video, a row lists the people you rang from here who are not in the
+call yet, each with a word: **Ringing** until they answer, **Declined** if they
+turned the call down. When someone you rang declines, Parla also shows a short
+message ("Bob declined the call"), once. People someone else rang are not
+listed, and their declines are not announced. You can add a person who declined again. Where the
+workspace cannot ring people, the control and the row are not shown.
+
 ### Sharing your screen
 
 On Windows and macOS, **Share screen** opens the call window with the share

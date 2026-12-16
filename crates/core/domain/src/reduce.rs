@@ -485,6 +485,13 @@ pub enum Input {
     /// Start a live call in a conversation. Where one already runs or rings
     /// this is `JoinLiveCall`; otherwise it emits `Effect::StartLiveCall`.
     StartLiveCall(ConversationId),
+    /// Ring these people into the live call of a conversation
+    /// (`Capabilities::live_call_invite`). Nothing without a running live call,
+    /// the capability or anyone to ring.
+    InviteToLiveCall {
+        conversation: ConversationId,
+        users: Vec<UserId>,
+    },
     /// Decline the active ring.
     DeclineRing,
     /// The ring timer fired.
@@ -1115,6 +1122,10 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
         Input::SetRingEnabled(on) => live_calls_logic::set_ring_enabled(state, on, &mut fx),
         Input::JoinLiveCall(c) => live_calls_logic::join(state, c, &mut fx),
         Input::StartLiveCall(c) => live_calls_logic::start(state, c, &mut fx),
+        Input::InviteToLiveCall {
+            conversation,
+            users,
+        } => live_calls_logic::invite(state, conversation, users, &mut fx),
         Input::DeclineRing => live_calls_logic::decline(state, &mut fx),
         Input::RingTimeout { now } => live_calls_logic::timeout(state, now, &mut fx),
         Input::Typed {
