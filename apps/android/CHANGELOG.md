@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.0.27](https://github.com/oscarbc96/parla/compare/android-v0.0.26...android-v0.0.27) (2026-12-16)
+
+
+### Features
+
+* **android:** list reactions, invitations and app notifications in an All tab ([#708](https://github.com/oscarbc96/parla/issues/708)) ([5d1c63f](https://github.com/oscarbc96/parla/commit/5d1c63fef1f29483afa53646ca65f0d16dcd9677))
+* **ios:** sign in to a service from the phone ([#679](https://github.com/oscarbc96/parla/issues/679)) ([31568fc](https://github.com/oscarbc96/parla/commit/31568fc9ea500427b2e136b566765f29c1d55bfe))
+
 ## [0.0.26](https://github.com/oscarbc96/parla/compare/android-v0.0.25...android-v0.0.26) (2026-12-15)
 
 
