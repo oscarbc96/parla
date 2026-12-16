@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.0.18](https://github.com/oscarbc96/parla/compare/desktop-v0.0.17...desktop-v0.0.18) (2026-12-16)
+
+
+### Features
+
+* **messages:** use buttons, menus, date pickers, forms and shortcuts from apps ([#726](https://github.com/oscarbc96/parla/issues/726)) ([68f2ed5](https://github.com/oscarbc96/parla/commit/68f2ed5ffb1b487f143bb97b9911b501261e7336))
+* **plugins:** run plugin slash commands from the composer ([#730](https://github.com/oscarbc96/parla/issues/730)) ([dc5bcb1](https://github.com/oscarbc96/parla/commit/dc5bcb1e2414a2de49f01b4b643c070c0abb6205))
+
 ## [0.0.17](https://github.com/oscarbc96/parla/compare/desktop-v0.0.16...desktop-v0.0.17) (2026-12-16)
 
 
