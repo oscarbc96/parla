@@ -297,9 +297,7 @@ pub fn step(state: RecorderState, input: RecorderInput) -> (RecorderState, Vec<R
             S::Starting | S::Recording { .. } | S::Finishing { .. },
             I::Finished(Err(RecorderFailure::Cancelled)),
         ) => (S::Idle, vec![]),
-        (S::Starting | S::Recording { .. }, I::Restart) => {
-            (S::Starting, vec![E::Cancel, E::Start])
-        }
+        (S::Starting | S::Recording { .. }, I::Restart) => (S::Starting, vec![E::Cancel, E::Start]),
         (S::Starting | S::Recording { .. } | S::Finishing { .. }, I::Finished(Err(why))) => {
             (S::Failed(why), vec![])
         }

@@ -13,7 +13,6 @@
 //! command channel until the clip is stopped, cancelled or ended by itself
 //! (the length cap); nothing polls.
 
-use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -311,7 +310,13 @@ mod tests {
 
     #[test]
     fn the_platform_offers_what_it_can_record() {
-        assert_eq!(KINDS.contains(&RecordKind::Audio), cfg!(target_os = "macos"));
-        assert_eq!(KINDS.contains(&RecordKind::Camera), cfg!(target_os = "macos"));
+        assert_eq!(
+            KINDS.contains(&RecordKind::Audio),
+            cfg!(target_os = "macos")
+        );
+        assert_eq!(
+            KINDS.contains(&RecordKind::Camera),
+            cfg!(target_os = "macos")
+        );
     }
 }

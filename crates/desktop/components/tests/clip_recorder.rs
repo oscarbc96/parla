@@ -8,8 +8,8 @@ use std::rc::Rc;
 
 use components::clip_recorder::{
     ClipBackend, ClipCapture, ClipRecorderBackend, ClipRequest, Level, MAX_CLIP_MS, RecordKind,
-    RecordedClip, RecorderEffect as E, RecorderEvents, RecorderFailure, RecorderInput as I, RecorderState as S,
-    WAVE_BARS, Wave, step,
+    RecordedClip, RecorderEffect as E, RecorderEvents, RecorderFailure, RecorderInput as I,
+    RecorderState as S, WAVE_BARS, Wave, step,
 };
 use components::{Composer, ComposerSource};
 use domain::test_support::{cid, uid};
@@ -162,10 +162,7 @@ fn a_dismissed_share_dialog_closes_without_a_failure() {
 
 #[test]
 fn camera_and_screen_denials_are_distinct_failures() {
-    for why in [
-        RecorderFailure::CameraDenied,
-        RecorderFailure::ScreenDenied,
-    ] {
+    for why in [RecorderFailure::CameraDenied, RecorderFailure::ScreenDenied] {
         let (s, _) = step(S::Starting, I::Finished(Err(why)));
         assert_eq!(s, S::Failed(why));
         assert_ne!(why, RecorderFailure::Denied);
@@ -185,7 +182,6 @@ fn record_kinds_know_their_file_extension() {
 struct Log {
     starts: Vec<PathBuf>,
     started_kinds: Vec<RecordKind>,
-    kinds: Vec<RecordKind>,
     stops: usize,
     cancels: usize,
     events: Option<RecorderEvents>,
@@ -465,7 +461,7 @@ fn without_an_uploads_folder_there_is_nowhere_to_record_and_no_button(cx: &mut T
 
 #[gpui::test]
 fn the_kind_choice_shows_only_when_the_backend_offers_more_than_one(cx: &mut TestAppContext) {
-    let mut r = setup(cx, true);
+    let r = setup(cx, true);
     click(r.vcx, "composer-record");
     assert!(!drawn(r.vcx, "clip-recorder-kind-camera"));
     assert!(!drawn(r.vcx, "clip-recorder-kind-audio"));
@@ -476,7 +472,7 @@ fn the_kind_choice_shows_only_when_the_backend_offers_more_than_one(cx: &mut Tes
 
 #[gpui::test]
 fn choosing_camera_restarts_the_capture_as_an_mp4(cx: &mut TestAppContext) {
-    let mut r = setup_kinds(
+    let r = setup_kinds(
         cx,
         true,
         vec![RecordKind::Audio, RecordKind::Camera, RecordKind::Screen],
@@ -492,7 +488,10 @@ fn choosing_camera_restarts_the_capture_as_an_mp4(cx: &mut TestAppContext) {
     let path = r.log.borrow().starts[1].clone();
     assert_eq!(path.extension().and_then(|e| e.to_str()), Some("mp4"));
     click(r.vcx, "clip-recorder-kind-screen");
-    assert_eq!(r.log.borrow().started_kinds.last(), Some(&RecordKind::Screen));
+    assert_eq!(
+        r.log.borrow().started_kinds.last(),
+        Some(&RecordKind::Screen)
+    );
 }
 
 #[gpui::test]

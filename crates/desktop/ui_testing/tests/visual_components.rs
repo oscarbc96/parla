@@ -665,6 +665,8 @@ plain_tests!(
     composer_clip_recorder,
     composer_clip_review,
     composer_clip_denied,
+    composer_clip_recorder_kinds,
+    composer_clip_denied_screen,
     composer_snippet_offer,
     composer_snippet_languages,
     snippet_card,

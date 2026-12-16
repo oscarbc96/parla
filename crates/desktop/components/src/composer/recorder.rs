@@ -16,8 +16,8 @@ use super::{Composer, ComposerSource};
 use crate::clip::{ClipController, ClipState, control_label, format_time};
 use crate::clip_recorder::{
     ClipCapture, ClipRecorderBackend, ClipRequest, Level, MAX_CLIP_MS, RecordKind, RecordedClip,
-    RecorderEffect,
-    RecorderFailure, RecorderInput, RecorderState, WAVE_BARS, recorder_channel, step,
+    RecorderEffect, RecorderFailure, RecorderInput, RecorderState, WAVE_BARS, recorder_channel,
+    step,
 };
 use crate::controls::{ButtonKind, button_frame, on_activate};
 use crate::icon::{Icon, IconName};
@@ -657,8 +657,8 @@ impl<S: ComposerSource + 'static> Composer<S> {
                                     | RecorderFailure::ScreenDenied => IconName::VideoOff,
                                     _ => IconName::MicOff,
                                 })
-                                    .size(metrics::ICON_SIZE_MD)
-                                    .color(theme.status().error),
+                                .size(metrics::ICON_SIZE_MD)
+                                .color(theme.status().error),
                             )
                             .child(div().flex_1().min_w_0().child(text)),
                     )
