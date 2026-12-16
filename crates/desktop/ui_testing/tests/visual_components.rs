@@ -535,6 +535,7 @@ plain_tests!(
     plugin_linear_panel,
     plugin_linear_panel_confirm,
     jira_preview_cards,
+    excalidraw_preview_cards,
     plugin_panel,
     plugin_panel_conversation,
     plugin_panel_markdown,

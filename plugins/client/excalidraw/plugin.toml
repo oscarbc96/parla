@@ -1,0 +1,39 @@
+id = "excalidraw"
+name = "Whiteboards: Excalidraw"
+namespace = "excalidraw"
+version = "0.0.0"
+api = "0.2"
+description = "Previews Excalidraw links as cards, opens whiteboards in a panel or window and starts a live whiteboard with /excalidraw."
+license = "Apache-2.0 OR MIT"
+authors = ["Parla contributors"]
+repository = "https://github.com/oscarbc96/parla"
+categories = ["renderers", "panels"]
+activation = ["render:excalidraw", "slash:/excalidraw", "panel:board"]
+
+[limits]
+# Decoding a drawing holds the encrypted bytes, the inflated JSON (at most 512 KiB)
+# and the parsed scene together; 32 MiB leaves room for the SVG and the host glue.
+memory_mb = 32
+
+[capabilities]
+# Shared drawings are fetched, still encrypted, from Excalidraw's JSON store.
+# The key stays in the link and is never sent.
+network = ["json.excalidraw.com"]
+# The whiteboard itself loads in the app's web view from excalidraw.com only.
+web = ["excalidraw.com"]
+panel = true
+windows = true
+
+[[renderers]]
+id = "excalidraw"
+patterns = ["excalidraw.com/", "www.excalidraw.com/"]
+
+[[slash]]
+name = "/excalidraw"
+description = "Start a live whiteboard and put its link in the message"
+usage = "/excalidraw"
+
+[[panels]]
+id = "board"
+title = "Whiteboard"
+icon = "plugin"

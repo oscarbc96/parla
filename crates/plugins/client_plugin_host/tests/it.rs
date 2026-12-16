@@ -9,6 +9,7 @@ mod caps;
 mod composer_checks;
 mod engine;
 mod examples;
+mod excalidraw;
 mod host_api;
 mod install;
 mod lifecycle;

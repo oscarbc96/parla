@@ -431,7 +431,7 @@ fn entries(dir: &Path) -> Vec<String> {
 #[test]
 fn official_plugin_packing_is_deterministic_and_opens() {
     let repo = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../..");
-    for id in ["giphy", "klipy"] {
+    for id in ["giphy", "klipy", "excalidraw"] {
         let wasm = repo.join("target/plugins").join(format!("{id}.wasm"));
         if !wasm.is_file() {
             eprintln!(

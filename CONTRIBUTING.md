@@ -359,6 +359,7 @@ environment, and it releases only when a commit touches its own files.
 | `client-plugin-github` | `plugins/client/github` | `client-plugin-github-vX.Y.Z` | `plugins/client/github/CHANGELOG.md` | `release-client-plugin-github` |
 | `client-plugin-linear` | `plugins/client/linear` | `client-plugin-linear-vX.Y.Z` | `plugins/client/linear/CHANGELOG.md` | `release-client-plugin-linear` |
 | `client-plugin-jira` | `plugins/client/jira` | `client-plugin-jira-vX.Y.Z` | `plugins/client/jira/CHANGELOG.md` | `release-client-plugin-jira` |
+| `client-plugin-excalidraw` | `plugins/client/excalidraw` | `client-plugin-excalidraw-vX.Y.Z` | `plugins/client/excalidraw/CHANGELOG.md` | `release-client-plugin-excalidraw` |
 | `server` | `apps/server` | `server-vX.Y.Z` | `apps/server/CHANGELOG.md` | `release-server` |
 | `web` | `apps/web` | `web-vX.Y.Z` | `apps/web/CHANGELOG.md` | `release-web` |
 

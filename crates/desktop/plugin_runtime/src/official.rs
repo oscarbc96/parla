@@ -90,7 +90,7 @@ struct Definition {
     glyph: IconName,
 }
 
-const DEFS: [Definition; 5] = [
+const DEFS: [Definition; 6] = [
     Definition {
         id: "giphy",
         title: "GIPHY",
@@ -135,6 +135,15 @@ const DEFS: [Definition; 5] = [
         key_url: None,
         kind: OfficialKind::Renderer,
         glyph: IconName::Code,
+    },
+    Definition {
+        id: "excalidraw",
+        title: "Excalidraw",
+        description_key: "",
+        hosts: &["json.excalidraw.com", "excalidraw.com"],
+        key_url: None,
+        kind: OfficialKind::Renderer,
+        glyph: IconName::Pencil,
     },
 ];
 
@@ -235,6 +244,26 @@ mod tests {
                 .network
                 .iter()
                 .any(|host| host.as_str() == "*.atlassian.net")
+        );
+        let board = get("excalidraw").expect("renderer plugin");
+        assert_eq!(board.kind, OfficialKind::Renderer);
+        assert_eq!(board.hosts, ["json.excalidraw.com", "excalidraw.com"]);
+        let board_manifest = manifest("excalidraw").expect("the catalog's manifest");
+        assert_eq!(board_manifest.id.as_str(), "excalidraw");
+        assert!(board_manifest.capabilities.exec.is_empty());
+        assert!(
+            board_manifest
+                .capabilities
+                .network
+                .iter()
+                .any(|host| host.as_str() == "json.excalidraw.com")
+        );
+        assert!(
+            board_manifest
+                .capabilities
+                .web
+                .iter()
+                .any(|host| host.as_str() == "excalidraw.com")
         );
         assert!(get("nope").is_none());
     }

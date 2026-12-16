@@ -7,8 +7,9 @@ use std::sync::Arc;
 use crate::source::RichExt;
 use client_plugin_view::{
     BadgeBlock, ButtonBlock, ButtonLook, CalloutBlock, CodeBlock, DiffBlock, DiffHunk, DiffLine,
-    DiffLineKind, DiffNote, HeaderAction, HeaderSpec, IconBlock, MenuItem, Node as ViewNode,
-    NodeKind as ViewNodeKind, Span as ViewSpan, SplitBlock, Tone, TreeBlock, TreeEntry, ViewTree,
+    DiffLineKind, DiffNote, HeaderAction, HeaderSpec, IconBlock, ImageBlock, MenuItem,
+    Node as ViewNode, NodeKind as ViewNodeKind, Span as ViewSpan, SplitBlock, Tone, TreeBlock,
+    TreeEntry, ViewTree,
 };
 use domain::test_support::{FakeProvider, cid, cmid, conv, member, mid, ts, uid};
 use domain::{
@@ -534,6 +535,9 @@ pub struct Scenario {
     pub files_page: bool,
     /// Cards the plugin renders under messages in the open conversation.
     pub plugin_previews: Vec<PluginPreview>,
+    /// Pictures plugins set for their cards (`view:<key>` images), as
+    /// `(view, key)`; the stage draws a synthetic sketch for each.
+    pub plugin_pictures: Vec<(&'static str, &'static str)>,
     /// A plugin view open beside the timeline.
     pub plugin_panel: Option<PluginPanel>,
     /// The shot is taken after the loading spinner's delay, so it shows the
@@ -729,6 +733,7 @@ fn scenario(name: &'static str, provider: FakeProvider) -> Scenario {
         canvas_tab: false,
         files_page: false,
         plugin_previews: Vec::new(),
+        plugin_pictures: Vec::new(),
         plugin_panel: None,
         spinner_shown: false,
     }
@@ -3023,6 +3028,94 @@ fn jira_preview_cards() -> Scenario {
             state: PluginPreviewState::Ready(jira_sign_in_card()),
         },
     ];
+    s
+}
+
+/// An Excalidraw card as `plugins/client/excalidraw/src/cards.rs` builds it:
+/// the title, the thumbnail of a shared drawing (when `thumb`), the caption
+/// and Open in panel / Open in window / Open in browser.
+fn excalidraw_card(title: &str, text: &str, thumb: bool) -> Arc<ViewTree> {
+    let mut t = TreeBuilder::new(ViewNodeKind::Column);
+    let body = t.add(0, ViewNodeKind::Column);
+    t.add(body, vlabel(title));
+    if thumb {
+        t.add(
+            body,
+            ViewNodeKind::Image(ImageBlock {
+                src: "view:thumb".into(),
+                alt: "Preview of the whiteboard".into(),
+                width: None,
+                height: None,
+            }),
+        );
+    }
+    t.add(body, vcaption(text));
+    let actions = t.add(body, ViewNodeKind::Row);
+    t.id(
+        actions,
+        "open-panel",
+        vbutton("Open in panel", ButtonLook::Primary),
+    );
+    t.id(
+        actions,
+        "open-window",
+        vbutton("Open in window", ButtonLook::Default),
+    );
+    t.id(
+        actions,
+        "open-browser",
+        vbutton("Open in browser", ButtonLook::Ghost),
+    );
+    t.arc()
+}
+
+/// Two messages with Excalidraw links: a shared drawing with its thumbnail
+/// and a live whiteboard room.
+fn excalidraw_preview_cards() -> Scenario {
+    let day = T0 + DAY;
+    let mut s = general(
+        "excalidraw_preview_cards",
+        vec![
+            from(
+                "C1",
+                &at(day, 1),
+                "u2",
+                "Here is the sketch of the new onboarding flow: https://excalidraw.com/#json=Qx7mZk2,AAECAwQFBgcICQoLDA0ODw",
+            ),
+            from(
+                "C1",
+                &at(day + 60, 1),
+                "u3",
+                "Let's go through it live: https://excalidraw.com/#room=0a1b2c3d4e5f6a7b8c9d,AAECAwQFBgcICQoLDA0ODw",
+            ),
+        ],
+    );
+    let plugin = "Excalidraw";
+    s.plugin_previews = vec![
+        PluginPreview {
+            ts: at(day, 1),
+            view: "snapshot",
+            url: "https://excalidraw.com/#json=Qx7mZk2,AAECAwQFBgcICQoLDA0ODw",
+            plugin,
+            state: PluginPreviewState::Ready(excalidraw_card(
+                "Shared whiteboard",
+                "A drawing shared with an Excalidraw link.",
+                true,
+            )),
+        },
+        PluginPreview {
+            ts: at(day + 60, 1),
+            view: "room",
+            url: "https://excalidraw.com/#room=0a1b2c3d4e5f6a7b8c9d,AAECAwQFBgcICQoLDA0ODw",
+            plugin,
+            state: PluginPreviewState::Ready(excalidraw_card(
+                "Live whiteboard",
+                "Anyone with this link can draw together in real time.",
+                false,
+            )),
+        },
+    ];
+    s.plugin_pictures = vec![("snapshot", "thumb")];
     s
 }
 
@@ -7482,6 +7575,7 @@ pub fn all() -> Vec<Scenario> {
         plugin_linear_panel(),
         plugin_linear_panel_confirm(),
         jira_preview_cards(),
+        excalidraw_preview_cards(),
         gif_picker_loading(),
         plugin_panel(),
         plugin_panel_conversation(),
