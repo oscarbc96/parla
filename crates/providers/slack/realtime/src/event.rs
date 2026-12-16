@@ -64,6 +64,15 @@ pub enum SlackEvent {
         channel: String,
         ts: String,
     },
+    /// `im_open`, `im_close`, `mpim_open`, `mpim_close` and `mpim_joined`: a
+    /// direct or group conversation was opened (`open`) or closed (hidden) for
+    /// the signed-in user. `member` is set by `mpim_joined` (the user was
+    /// added to a group).
+    ConversationOpen {
+        channel: String,
+        open: bool,
+        member: bool,
+    },
     /// A thread's read position moved (`ts` is the last read reply).
     ThreadMarked {
         channel: String,
@@ -438,6 +447,13 @@ pub fn parse_frame(text: &str) -> Result<SlackEvent, FrameError> {
             SlackEvent::ChannelMarked {
                 channel: str_of(&v, kind, "channel")?,
                 ts: str_of(&v, kind, "ts")?,
+            }
+        }
+        "im_open" | "im_close" | "mpim_open" | "mpim_close" | "mpim_joined" => {
+            SlackEvent::ConversationOpen {
+                channel: channel_of(&v, kind)?,
+                open: !kind.ends_with("_close"),
+                member: kind == "mpim_joined",
             }
         }
         "thread_marked" => {

@@ -344,6 +344,8 @@ pub enum Op {
     SetPresence,
     WatchPresence,
     OpenDirect,
+    OpenGroup,
+    CloseConversation,
     SendMe,
     DeleteFile,
     Forward,
@@ -495,6 +497,8 @@ pub enum Call {
         cmd: Box<crate::AppCommand>,
         text: Arc<str>,
     },
+    OpenGroup(Vec<UserId>),
+    CloseConversation(ConversationId),
     /// A me-message (`send_me`).
     SendMe {
         conversation: ConversationId,
@@ -2294,6 +2298,41 @@ impl ChatProvider for FakeProvider {
                 c.is_member = false;
             }
             c
+        })
+    }
+
+    /// Creates the group conversation (id `grp-<users joined by ->`, members
+    /// the other people and the signed-in user) unless one exists.
+    fn open_group(&self, users: &[UserId]) -> BoxFuture<'_, Result<Conversation, ProviderError>> {
+        let users = users.to_vec();
+        self.m3(self.caps.group_direct, Op::OpenGroup, move |g| {
+            g.calls.push(Call::OpenGroup(users.clone()));
+            let mut sorted = users.clone();
+            sorted.sort();
+            let id = format!(
+                "grp-{}",
+                sorted.iter().map(|u| &*u.0).collect::<Vec<_>>().join("-")
+            );
+            let existing = g.conversations.iter().find(|c| *c.id.0 == *id).cloned();
+            existing.unwrap_or_else(|| {
+                let mut c = conv(&id, "");
+                c.kind = ConversationKind::Group;
+                let mut ids = sorted.clone();
+                ids.extend(g.self_user.clone());
+                c.member_ids = ids.into();
+                g.conversations.push(c.clone());
+                c
+            })
+        })
+    }
+
+    fn close_conversation(&self, c: &ConversationId) -> BoxFuture<'_, Result<(), ProviderError>> {
+        let c = c.clone();
+        self.m3(self.caps.close_direct, Op::CloseConversation, move |g| {
+            g.calls.push(Call::CloseConversation(c.clone()));
+            if let Some(x) = g.conversations.iter_mut().find(|x| x.id == c) {
+                x.is_open = false;
+            }
         })
     }
 

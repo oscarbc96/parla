@@ -2223,10 +2223,18 @@ fn admin_dialog(a: crate::scenario::AdminStage, cx: &mut App) -> (gpui::AnyView,
             title,
             people,
             picked,
+            note,
+            submit,
         } => {
             let ids: Vec<_> = picked.iter().map(|&i| people[i].id.clone()).collect();
             let d = cx.new(|cx| {
                 let mut d = components::InviteDialog::new(title.to_string(), people, cx);
+                if let Some(note) = note {
+                    d = d.with_note(note);
+                }
+                if let Some(submit) = submit {
+                    d = d.with_submit_label(submit);
+                }
                 for id in &ids {
                     d.toggle(id, cx);
                 }

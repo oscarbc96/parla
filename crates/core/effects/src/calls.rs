@@ -46,6 +46,10 @@ pub async fn call(p: &dyn ChatProvider, c: ProviderCall) -> Result<CallOutput, P
             p.watch_presence(&users).await.map(|()| CallOutput::None)
         }
         ProviderCall::OpenDirect(u) => p.open_direct(&u).await.map(CallOutput::Conversation),
+        ProviderCall::OpenGroup(users) => p.open_group(&users).await.map(CallOutput::Conversation),
+        ProviderCall::CloseConversation(c) => {
+            p.close_conversation(&c).await.map(|()| CallOutput::None)
+        }
         ProviderCall::Snooze(m) => p.snooze(m).await.map(CallOutput::Dnd),
         ProviderCall::EndSnooze => p.end_snooze().await.map(CallOutput::Dnd),
         ProviderCall::SetNotifyPrefs {

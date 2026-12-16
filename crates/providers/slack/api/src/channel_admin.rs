@@ -78,6 +78,13 @@ impl WebClient {
             .await
     }
 
+    /// `conversations.close`: hides a direct or group conversation. A repeat
+    /// answers `already_closed` with ok true, so it is not an error.
+    pub async fn close_conversation(&self, channel: &str) -> Result<(), ApiError> {
+        self.channel_write(method::CONVERSATIONS_CLOSE, &[("channel", channel)])
+            .await
+    }
+
     pub async fn archive_channel(&self, channel: &str) -> Result<(), ApiError> {
         self.channel_write(method::CONVERSATIONS_ARCHIVE, &[("channel", channel)])
             .await

@@ -62,6 +62,11 @@ pub enum ProviderCall {
     WatchPresence(Vec<UserId>),
     /// Open (or create) the direct message with a person.
     OpenDirect(UserId),
+    /// Open (or create) the group conversation with these other people
+    /// (sorted, deduplicated, the signed-in user left out).
+    OpenGroup(Vec<UserId>),
+    /// Hide a direct or group conversation.
+    CloseConversation(ConversationId),
     Snooze(u32),
     EndSnooze,
     SetNotifyPrefs {

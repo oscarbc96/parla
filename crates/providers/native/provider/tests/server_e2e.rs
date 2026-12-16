@@ -2497,3 +2497,29 @@ async fn renewed_tokens_that_cannot_be_saved_keep_the_session_working() {
     assert!(p.tokens_unsaved());
     p.bootstrap().await.unwrap();
 }
+
+#[tokio::test]
+async fn open_group_and_close_conversation() {
+    let Some(srv) = Srv::start().await else {
+        return;
+    };
+    let alice = srv.provider("alice").await;
+    let caps = alice.capabilities();
+    assert!(caps.group_direct && caps.close_direct);
+    let (bob, carol) = (user(&alice, "bob").await, user(&alice, "carol").await);
+    let g = alice
+        .open_group(&[bob.clone(), carol.clone()])
+        .await
+        .unwrap();
+    assert_eq!(g.kind, ConversationKind::Group);
+    let again = alice.open_group(&[carol, bob]).await.unwrap();
+    assert_eq!(g.id, again.id);
+    alice.close_conversation(&g.id).await.unwrap();
+    let b = alice.bootstrap().await.unwrap();
+    assert!(
+        b.conversations
+            .iter()
+            .find(|c| c.id == g.id)
+            .is_none_or(|c| !c.is_open)
+    );
+}

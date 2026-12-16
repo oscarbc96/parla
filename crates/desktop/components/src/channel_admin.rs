@@ -2342,6 +2342,10 @@ pub struct InviteDialog {
     /// Indices into `all` the filter keeps, at most [`INVITE_ROWS_MAX`].
     shown: Vec<usize>,
     picked: Vec<UserId>,
+    /// The confirm button's text; the channel invite wording when unset.
+    submit_label: Option<SharedString>,
+    /// A line under the title, when set.
+    note: Option<SharedString>,
     _sub: Subscription,
 }
 
@@ -2369,10 +2373,24 @@ impl InviteDialog {
             all: people,
             shown: Vec::new(),
             picked: Vec::new(),
+            submit_label: None,
+            note: None,
             _sub: sub,
         };
         d.filter("");
         d
+    }
+
+    /// Replaces the confirm button's text (it keeps no count).
+    pub fn with_submit_label(mut self, label: impl Into<SharedString>) -> Self {
+        self.submit_label = Some(label.into());
+        self
+    }
+
+    /// Shows a line of explanation under the title.
+    pub fn with_note(mut self, note: impl Into<SharedString>) -> Self {
+        self.note = Some(note.into());
+        self
     }
 
     fn filter(&mut self, q: &str) {
@@ -2518,6 +2536,9 @@ impl Render for InviteDialog {
                 cx.stop_propagation();
             }))
             .child(title(self.title.to_string()))
+            .when_some(self.note.clone(), |d, note| {
+                d.child(hint(note.to_string(), false, &theme))
+            })
             .child(field(&self.query, "invite-query", &theme))
             .when(self.shown.is_empty(), |d| {
                 d.child(hint(
@@ -2543,7 +2564,10 @@ impl Render for InviteDialog {
                     .child(crate::controls::on_activate(
                         button(
                             "invite-submit",
-                            t!(l, "channel-invite-submit", count = n).into_owned(),
+                            match &self.submit_label {
+                                Some(label) => label.to_string(),
+                                None => t!(l, "channel-invite-submit", count = n).into_owned(),
+                            },
                             true,
                             n > 0,
                             &colors,
