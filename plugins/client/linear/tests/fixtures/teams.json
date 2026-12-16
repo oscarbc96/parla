@@ -1,0 +1,1 @@
+{ "data": { "teams": { "nodes": [ { "id": "team-1", "key": "ENG", "name": "Engineering" }, { "id": "team-2", "key": "OPS", "name": "Operations" } ] } } }
