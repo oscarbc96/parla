@@ -359,6 +359,18 @@ pub trait ChatProvider: Send + Sync + 'static {
     fn open_direct(&self, _user: &UserId) -> BoxFuture<'_, Result<Conversation, ProviderError>> {
         unsupported()
     }
+    /// Opens (or creates) the group conversation with `users`, the other
+    /// people (the signed-in user excluded, two or more), and returns it. The
+    /// existing group answers when there is one. Needs
+    /// `Capabilities::group_direct`.
+    fn open_group(&self, _users: &[UserId]) -> BoxFuture<'_, Result<Conversation, ProviderError>> {
+        unsupported()
+    }
+    /// Hides a direct or group conversation from the list (it comes back
+    /// with a new message). Needs `Capabilities::close_direct`.
+    fn close_conversation(&self, _c: &ConversationId) -> BoxFuture<'_, Result<(), ProviderError>> {
+        unsupported()
+    }
     /// The signed-in user's own do-not-disturb state.
     fn dnd(&self) -> BoxFuture<'_, Result<DndStatus, ProviderError>> {
         unsupported()

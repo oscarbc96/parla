@@ -74,6 +74,20 @@ impl WorkspaceSession {
             )),
             _ => None,
         };
+        // The group conversation the person asked for exists now: go to it.
+        let group = match &input {
+            Input::CallFinished {
+                call: ProviderCall::OpenGroup(_),
+                result,
+            } => Some(match result {
+                Ok(CallOutput::Conversation(c)) => Ok(c.id.clone()),
+                Ok(_) => Err(crate::error_text::provider_error(
+                    &ProviderError::Unsupported,
+                )),
+                Err(e) => Err(crate::error_text::provider_error(e)),
+            }),
+            _ => None,
+        };
         // A channel admin answer: the host closes or updates its dialog.
         // A me-message or forward the provider refused: nothing comes, so say why.
         if let Input::CallFinished {
@@ -169,6 +183,17 @@ impl WorkspaceSession {
                 call,
                 result: result.map(|_| ()),
             });
+        }
+        match group {
+            Some(Ok(id)) => {
+                self.open(id.clone(), cx);
+                cx.emit(crate::session::SessionEvent::GroupOpened(id));
+            }
+            Some(Err(why)) => {
+                let why = i18n::gpui::localizer(cx).text(&why).into_owned();
+                cx.emit(crate::session::SessionEvent::GroupFailed(why));
+            }
+            None => {}
         }
         match opened {
             Some((u, Ok(id))) => {

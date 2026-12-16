@@ -1138,6 +1138,7 @@ mod tests {
                 components::clip_recorder::RecordedClip {
                     path: path.clone(),
                     duration_ms: 4_000,
+                    kind: components::clip_recorder::RecordKind::Audio,
                 },
                 Some("standup notes".into()),
                 cx,
@@ -1158,6 +1159,43 @@ mod tests {
         assert_eq!(files[0].clip, Some(domain::ClipKind::Audio));
         assert_eq!(text.as_deref(), Some("standup notes"));
         assert!(!path.exists());
+    }
+
+    /// A camera or screen recording is an `.mp4`: it goes out as a video clip.
+    #[gpui::test]
+    async fn a_recorded_mp4_is_sent_as_a_video_clip(cx: &mut TestAppContext) {
+        use components::ComposerSource as _;
+        let (provider, session) = session(cx);
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("clip-5e6f7a8b.mp4");
+        std::fs::write(&path, b"mp4").unwrap();
+        session.update(cx, |s, cx| {
+            s.files.upload_dir = Some(dir.path().to_path_buf());
+            s.send_clip(
+                cid("C1"),
+                None,
+                components::clip_recorder::RecordedClip {
+                    path: path.clone(),
+                    duration_ms: 6_000,
+                    kind: components::clip_recorder::RecordKind::Camera,
+                },
+                None,
+                cx,
+            );
+        });
+        cx.run_until_parked();
+        let uploads: Vec<_> = provider
+            .calls()
+            .into_iter()
+            .filter(|c| matches!(c, domain::test_support::Call::Upload { .. }))
+            .collect();
+        assert_eq!(uploads.len(), 1);
+        let domain::test_support::Call::Upload { files, .. } = &uploads[0] else {
+            unreachable!()
+        };
+        assert_eq!(files[0].name.as_ref(), "clip-5e6f7a8b.mp4");
+        assert_eq!(files[0].mime.as_ref(), "video/mp4");
+        assert_eq!(files[0].clip, Some(domain::ClipKind::Video));
     }
 
     /// Sending a clip sends only the clip: files attached to the draft and
@@ -1187,6 +1225,7 @@ mod tests {
                 components::clip_recorder::RecordedClip {
                     path: clip.clone(),
                     duration_ms: 2_000,
+                    kind: components::clip_recorder::RecordKind::Audio,
                 },
                 Some("listen".into()),
                 cx,

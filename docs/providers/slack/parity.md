@@ -102,7 +102,7 @@ means `crates/core/domain/src`. Tickets live in the owner's local tracker
 | Code snippet previews and viewer | supported | `components/snippet.rs`, `desktop/code_viewer.rs` | |
 | Create a snippet | partial: offered only for long pastes; no explicit New snippet entry | `components/composer.rs` | |
 | Voice clips | partial: macOS only | `desktop/clip_recorder.rs` | |
-| Video clips | missing: recorder (upload flow captured 2026-12-15, voice clips use it) | `web-client/files.md` | PAR-101 |
+| Video clips | partial: camera and screen recorder (camera macOS and Windows, screen macOS, Windows, Linux); no live preview, no trimming | `desktop/clip_recorder.rs`, `web-client/files.md` | PAR-101 |
 | Clip playback, captions, transcript | supported | `components/vtt.rs` | |
 | Download | supported (allowed hosts, quarantine mark) | `desktop/files.rs` | |
 | Files browser | supported: a per-conversation Files tab from stored messages, and the workspace Files page backed by `list_files` over `search.modules.files` (type and creator filters, newest first) | `components/files_tab.rs` | PAR-099 |
@@ -134,8 +134,8 @@ means `crates/core/domain/src`. Tickets live in the owner's local tracker
 | Channel details and members | supported (`conversations.members`, live member events) | `components/channel_details.rs` | |
 | Invite members | supported (`conversations.invite`, not captured) | `components/channel_details.rs` | |
 | Remove a member | supported (`conversations.kick`) | `components/channel_details.rs` | |
-| Start a group DM, add people to a DM | missing: New message opens 1:1 DMs only; group DM add captured in PR 611 | `domain/provider.rs` | PAR-077 |
-| Leave or close a DM or group DM | missing | | PAR-077 |
+| Start a group DM, add people to a DM | supported: New message picks several people; Add people opens the group with the old and new people (`conversations.open` with `users`) | `components/quick_switcher.rs`, `components/channel_admin.rs` | PAR-077 |
+| Leave or close a DM or group DM | partial: close (`conversations.close`, `im_close`, `mpim_close`); leave is not supported by Slack for group DMs (`method_not_supported_for_channel_type`) | `domain/provider.rs` | PAR-077 |
 | Convert a group DM to a channel | missing | | |
 | Shared channels (Slack Connect) | supported: shared mark on channels; people from other organisations show their organisation; no invitations | `provider/ext.rs` | PAR-093 |
 | Mute a conversation | supported: kept in the workspace both ways (`users.prefs.setNotifications`, `pref_change`) | `components/notify_menu.rs`, `api/prefs.rs` | |

@@ -34,11 +34,40 @@ pub struct Level {
     pub peak: f32,
 }
 
+/// What a clip records. Audio is a `.m4a`; the others are an `.mp4` with
+/// the microphone as its sound.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum RecordKind {
+    #[default]
+    Audio,
+    Camera,
+    Screen,
+}
+
+impl RecordKind {
+    /// The recorded file's extension.
+    pub fn extension(self) -> &'static str {
+        match self {
+            Self::Audio => "m4a",
+            Self::Camera | Self::Screen => "mp4",
+        }
+    }
+}
+
+/// What a capture is asked to record.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ClipRequest {
+    /// The file to write; its extension is [`RecordKind::extension`].
+    pub path: PathBuf,
+    pub kind: RecordKind,
+}
+
 /// A finished recording on disk.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RecordedClip {
     pub path: PathBuf,
     pub duration_ms: u64,
+    pub kind: RecordKind,
 }
 
 /// Why a recording did not start or did not finish. Rendered through the
@@ -47,7 +76,14 @@ pub struct RecordedClip {
 pub enum RecorderFailure {
     /// The user (or a policy) refused microphone access.
     Denied,
-    /// No microphone, or it could not be opened.
+    /// Camera access was refused.
+    CameraDenied,
+    /// Screen recording access was refused.
+    ScreenDenied,
+    /// The person dismissed the system's share dialog: the recorder just
+    /// closes, nothing is shown.
+    Cancelled,
+    /// No microphone, camera or screen, or it could not be opened.
     Device,
     /// The encoder or the file failed.
     Write,
@@ -101,16 +137,24 @@ pub trait ClipCapture {
     fn cancel(&mut self);
 }
 
-/// Records audio clips. The app installs the platform's backend as the
+/// Records clips. The app installs the platform's backend as the
 /// [`ClipRecorderBackend`] global; without it the composer has no record
 /// button.
 pub trait ClipBackend {
+    /// What this system can record, first the default. The composer offers
+    /// a choice only when there is more than one.
+    fn kinds(&self) -> &[RecordKind];
     /// The microphone a clip records from, for the recorder's label.
     fn device_name(&self, cx: &gpui::App) -> Option<String>;
-    /// Starts recording audio into `path` (an `.m4a`), asking for microphone
-    /// access first when it was never asked. Levels and the end arrive on
-    /// `events`; a refusal ends it with [`RecorderFailure::Denied`].
-    fn start(&self, path: PathBuf, events: RecorderEvents, cx: &gpui::App) -> Box<dyn ClipCapture>;
+    /// Starts recording `request` (the kind's file type), asking for access
+    /// first when it was never asked. Levels and the end arrive on `events`;
+    /// a refusal ends it with the kind's denial.
+    fn start(
+        &self,
+        request: ClipRequest,
+        events: RecorderEvents,
+        cx: &gpui::App,
+    ) -> Box<dyn ClipCapture>;
 }
 
 /// The clip backend the composer records with.
@@ -183,6 +227,9 @@ pub enum RecorderInput {
     Retake,
     /// Send clip on the review.
     Send,
+    /// Record again as another kind: drops the running capture and starts a
+    /// new one (the composer has set the kind).
+    Restart,
 }
 
 /// What the composer must do after a step.
@@ -246,6 +293,11 @@ pub fn step(state: RecorderState, input: RecorderInput) -> (RecorderState, Vec<R
         (S::Starting | S::Recording { .. } | S::Finishing { .. }, I::Finished(Ok(clip))) => {
             (S::Review(clip), vec![])
         }
+        (
+            S::Starting | S::Recording { .. } | S::Finishing { .. },
+            I::Finished(Err(RecorderFailure::Cancelled)),
+        ) => (S::Idle, vec![]),
+        (S::Starting | S::Recording { .. }, I::Restart) => (S::Starting, vec![E::Cancel, E::Start]),
         (S::Starting | S::Recording { .. } | S::Finishing { .. }, I::Finished(Err(why))) => {
             (S::Failed(why), vec![])
         }

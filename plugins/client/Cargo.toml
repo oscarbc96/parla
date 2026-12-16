@@ -12,6 +12,7 @@ members = [
   "klipy",
   "github",
   "linear",
+  "jira",
 ]
 
 [workspace.package]

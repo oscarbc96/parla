@@ -229,6 +229,10 @@ plugin-browser-chip-network = { $count ->
     [one] red · 1 host
    *[other] red · { $count } hosts
 }
+plugin-browser-chip-network-wildcard = { $count ->
+    [one] red · cualquier sitio bajo 1 dominio
+   *[other] red · cualquier sitio bajo { $count } dominios
+}
 plugin-browser-chip-reads = { $count ->
     [one] lee · 1 área
    *[other] lee · { $count } áreas
@@ -298,6 +302,10 @@ plugin-cap-writes-detail = Las escrituras actúan en tu nombre. Parla pregunta a
 plugin-cap-network = { $count ->
     [one] Conectarse a un servidor
    *[other] Conectarse a { $count } servidores
+}
+plugin-cap-network-wildcard = { $count ->
+    [one] Conectarse a cualquier sitio bajo { $name }
+   *[other] Conectarse a cualquier sitio bajo { $count } dominios
 }
 plugin-cap-web = { $count ->
     [one] Mostrar páginas web de un sitio en su propio panel o ventana

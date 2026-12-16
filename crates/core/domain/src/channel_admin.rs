@@ -282,6 +282,7 @@ pub(crate) fn apply_meta(state: &mut WorkspaceState, meta: ConversationMeta, fx:
     flag(&mut c.is_archived, meta.is_archived);
     flag(&mut c.is_member, meta.is_member);
     flag(&mut c.external, meta.external);
+    flag(&mut c.is_open, meta.is_open);
     if let Some(n) = meta.member_count
         && c.member_count != Some(n)
     {
@@ -302,8 +303,11 @@ pub(crate) fn ask_for(state: &mut WorkspaceState, meta: ConversationMeta, fx: &m
     if !state.caps.conversation_lookup {
         return;
     }
-    // Leaving or archiving a channel the app does not hold needs nothing.
-    if meta.is_member == Some(false) || meta.is_archived == Some(true) {
+    // Leaving, archiving or closing a conversation the app does not hold needs nothing.
+    if meta.is_member == Some(false)
+        || meta.is_archived == Some(true)
+        || meta.is_open == Some(false)
+    {
         return;
     }
     if let Some(pending) = state.conversation_fetching.get_mut(&meta.id) {
@@ -341,6 +345,9 @@ fn merge_hint(into: &mut ConversationMeta, from: ConversationMeta) {
     if from.external.is_some() {
         into.external = from.external;
     }
+    if from.is_open.is_some() {
+        into.is_open = from.is_open;
+    }
 }
 
 /// `Loaded::Conversation`: the answer to [`ask_for`]. A conversation not held
@@ -366,6 +373,7 @@ pub(crate) fn conversation_loaded(
             member_count: c.member_count,
             purpose: (!c.purpose.is_empty()).then(|| c.purpose.clone()),
             external: Some(c.external),
+            is_open: None,
         };
         apply_meta(state, meta, fx);
         return;
@@ -391,6 +399,9 @@ pub(crate) fn conversation_loaded(
         }
         if let Some(v) = h.external {
             c.external = v;
+        }
+        if let Some(v) = h.is_open {
+            c.is_open = v;
         }
     }
     let id = c.id.clone();

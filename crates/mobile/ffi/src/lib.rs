@@ -25,15 +25,15 @@ pub use providers::{
     MANUAL_FORM, SignInOption, SignInSections, sign_in_selection, wired_secret_store,
 };
 pub use sign_in::{
-    CookieSnapshot, EvalOutcome, UrlOpener, WebCookie, WebHandle, WebPolicy, WebSignIn,
-    WebViewSetup,
+    CookieHeader, CookieSnapshot, EvalOutcome, UrlOpener, WebCookie, WebHandle, WebPolicy,
+    WebSignIn, WebViewSetup,
 };
 pub use signin::{
     CandidateView, KeychainAdapter, KeychainEntry, KeychainFailure, PlatformHost, PlatformKeychain,
     ProviderEntry, ProviderFactory, SignInChoice, SignInFieldKind, SignInForm, SignInFormField,
     SignInListener, SignInService, SignInSession,
 };
-pub use web::{CookiesResult, EvalResult, SignInWebView};
+pub use web::{CookiesResult, EvalResult, SignInWebView, WebFailure};
 pub use welcome::{MobilePlatform, WelcomeFeature};
 
 uniffi::setup_scaffolding!("parla");

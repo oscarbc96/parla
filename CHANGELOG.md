@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.0.17](https://github.com/oscarbc96/parla/compare/desktop-v0.0.16...desktop-v0.0.17) (2026-12-16)
+
+
+### Features
+
+* **composer:** list and run the workspace's app slash commands ([#704](https://github.com/oscarbc96/parla/issues/704)) ([41531cb](https://github.com/oscarbc96/parla/commit/41531cbc04da5d392df20d64c610b4a476a8c348))
+* **composer:** record camera or screen clips from the composer ([#728](https://github.com/oscarbc96/parla/issues/728)) ([17894a0](https://github.com/oscarbc96/parla/commit/17894a061e809438aa158c6af1f15c4ba21901ba))
+* **desktop:** start group DMs, add people to a DM and close DMs ([#676](https://github.com/oscarbc96/parla/issues/676)) ([1a1954c](https://github.com/oscarbc96/parla/commit/1a1954cea65173bc3c01ee71785aafb804278f51))
+* **jira:** preview Jira links and comment on, move or create Jira issues ([#722](https://github.com/oscarbc96/parla/issues/722)) ([07d622b](https://github.com/oscarbc96/parla/commit/07d622bf498118173651f468b0dd4e83cb1aa6c5))
+* **mobile:** sign in through an in-app web view (shared core) ([#725](https://github.com/oscarbc96/parla/issues/725)) ([40b64b3](https://github.com/oscarbc96/parla/commit/40b64b34a3083a43b8c855ff5c3375ebb53a9232))
+
+
+### Fixes
+
+* **desktop:** mouse side buttons run the Back and Forward commands ([#739](https://github.com/oscarbc96/parla/issues/739)) ([6313374](https://github.com/oscarbc96/parla/commit/631337483cc36d41dd4b97bf2c4d8bdf8320186c))
+
 ## [0.0.16](https://github.com/oscarbc96/parla/compare/desktop-v0.0.15...desktop-v0.0.16) (2026-12-16)
 
 

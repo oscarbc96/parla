@@ -77,6 +77,12 @@ impl WebPolicy for SlackPolicy {
         };
         {
             let mut shown = self.shown();
+            // The remembered handoff page is still allowed after the sign-in
+            // ended (nothing clears it on teardown). That is harmless: the core
+            // answers `false` for a finished run before this policy is asked
+            // (`SignInSession::should_load` checks the live state first), and
+            // the URL is an https page the core itself chose to show, so no
+            // other page gains access to anything.
             if shown.as_ref() == Some(&url) {
                 return true;
             }
@@ -117,13 +123,13 @@ impl WebSignIn for SlackWeb {
     }
 
     fn setup(&self) -> WebViewSetup {
-        WebViewSetup {
-            user_agent: Some(web_user_agent()),
-            init_scripts: vec![ROUTE_HOOK_SCRIPT.into(), CHOOSER_HOOK_SCRIPT.into()],
-            message_handler: "ipc".into(),
-            ephemeral: true,
-            allowed_message_origins: MESSAGE_ORIGINS.map(String::from).to_vec(),
-        }
+        WebViewSetup::new(
+            Some(web_user_agent()),
+            vec![ROUTE_HOOK_SCRIPT.into(), CHOOSER_HOOK_SCRIPT.into()],
+            "ipc".into(),
+            true,
+            MESSAGE_ORIGINS.map(String::from).to_vec(),
+        )
     }
 
     fn closed_text(&self) -> SignInText {

@@ -35,6 +35,10 @@ pub trait PickerDelegate: 'static {
         None
     }
     fn render_item(&self, i: usize, selected: bool, cx: &mut App) -> AnyElement;
+    /// The match highlighted after the matches change (0: the first).
+    fn initial_selected(&self) -> usize {
+        0
+    }
     /// The user chose match `i`.
     fn confirm(&mut self, i: usize, cx: &mut App);
     fn placeholder(&self, _cx: &App) -> String {
@@ -81,12 +85,13 @@ impl<D: PickerDelegate> Picker<D> {
     pub fn new(mut delegate: D, cx: &mut Context<Self>) -> Self {
         delegate.update_matches("", cx);
         let focus = cx.focus_handle();
+        let selected = delegate.initial_selected();
         Self {
             caret: CaretBar::new(focus.clone(), cx),
             renders: 0,
             delegate,
             query: String::new(),
-            selected: 0,
+            selected,
             focus,
         }
     }
@@ -133,12 +138,18 @@ impl<D: PickerDelegate> Picker<D> {
         self.selected
     }
 
+    /// Highlights match `i` (clamped to the matches).
+    pub fn select(&mut self, i: usize, cx: &mut Context<Self>) {
+        self.selected = i.min(self.delegate.matches().len().saturating_sub(1));
+        cx.notify();
+    }
+
     /// Replaces the query and recomputes the matches.
     pub fn set_query(&mut self, q: impl Into<String>, cx: &mut Context<Self>) {
         self.query = q.into();
         self.caret.update(cx, |c, cx| c.restart(cx));
-        self.selected = 0;
         self.delegate.update_matches(&self.query, cx);
+        self.selected = self.delegate.initial_selected();
         cx.notify();
     }
 

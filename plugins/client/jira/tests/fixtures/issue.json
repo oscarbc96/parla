@@ -1,0 +1,157 @@
+{
+  "id": "10412",
+  "key": "PLAT-214",
+  "self": "https://northwind.atlassian.net/rest/api/3/issue/10412",
+  "fields": {
+    "summary": "Sync stalls after the laptop wakes from sleep",
+    "status": {
+      "name": "In Progress",
+      "statusCategory": {
+        "key": "indeterminate",
+        "name": "In Progress"
+      }
+    },
+    "assignee": {
+      "displayName": "Marta Vidal",
+      "accountId": "acc-marta"
+    },
+    "reporter": {
+      "displayName": "Joan Serra",
+      "accountId": "acc-joan"
+    },
+    "priority": {
+      "name": "High"
+    },
+    "issuetype": {
+      "name": "Bug"
+    },
+    "created": "2026-11-20T09:12:44.000+0100",
+    "updated": "2026-12-01T16:40:02.000+0100",
+    "labels": [
+      "backend",
+      "sync"
+    ],
+    "description": {
+      "type": "doc",
+      "version": 1,
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "After waking the laptop the socket never reconnects."
+            },
+            {
+              "type": "hardBreak"
+            },
+            {
+              "type": "text",
+              "text": "Seen on two machines."
+            }
+          ]
+        },
+        {
+          "type": "bulletList",
+          "content": [
+            {
+              "type": "listItem",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Close the lid"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "listItem",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Ask "
+                    },
+                    {
+                      "type": "mention",
+                      "attrs": {
+                        "id": "acc-marta",
+                        "text": "@Marta"
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "comment": {
+      "total": 2,
+      "maxResults": 2,
+      "startAt": 0,
+      "comments": [
+        {
+          "id": "1",
+          "author": {
+            "displayName": "Marta Vidal"
+          },
+          "created": "2026-11-21T10:05:00.000+0100",
+          "body": {
+            "type": "doc",
+            "version": 1,
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Reproduced on my laptop."
+                  }
+                ]
+              },
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Looking at the socket code."
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "id": "2",
+          "author": {
+            "displayName": "Joan Serra"
+          },
+          "created": "2026-12-01T16:40:02.000+0100",
+          "body": {
+            "type": "doc",
+            "version": 1,
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Fix is in review."
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

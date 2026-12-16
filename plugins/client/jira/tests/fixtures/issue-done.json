@@ -1,0 +1,20 @@
+{
+  "id": "10388",
+  "key": "PLAT-101",
+  "fields": {
+    "summary": "Document the retry budget",
+    "status": {
+      "name": "Done",
+      "statusCategory": { "key": "done", "name": "Done" }
+    },
+    "assignee": null,
+    "reporter": { "displayName": "Joan Serra" },
+    "priority": null,
+    "issuetype": { "name": "Task" },
+    "created": "2026-10-02T08:00:00.000+0000",
+    "updated": "2026-10-09T12:30:00.000+0000",
+    "labels": [],
+    "description": null,
+    "comment": { "total": 1, "comments": [] }
+  }
+}

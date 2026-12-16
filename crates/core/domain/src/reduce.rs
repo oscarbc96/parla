@@ -404,6 +404,11 @@ pub enum Input {
     WatchPresence(Vec<UserId>),
     /// Start (or find) the direct message with a person and have it known.
     OpenDirect(UserId),
+    /// Start (or find) the group conversation with several people. One person
+    /// is a direct message; the signed-in user in the list is ignored.
+    OpenGroup(Vec<UserId>),
+    /// Hide a direct or group conversation (optimistic; a failure shows it again).
+    CloseConversation(ConversationId),
     /// A channel admin write (create, join, leave, ...), when the provider
     /// has `Capabilities::channel_admin`.
     Admin(crate::channel_admin::AdminCall),
@@ -1289,6 +1294,8 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
         Input::SetPresence(p) => profiles::set_presence(state, p, &mut fx),
         Input::WatchPresence(users) => presence_logic::watch(state, users, &mut fx),
         Input::OpenDirect(u) => presence_logic::open_direct(state, u, &mut fx),
+        Input::OpenGroup(users) => presence_logic::open_group(state, users, &mut fx),
+        Input::CloseConversation(c) => presence_logic::close_conversation(state, c, &mut fx),
         Input::Admin(call) => crate::channel_admin::request(state, call, &mut fx),
         Input::SendMe { conversation, text } => {
             if state.caps.me_messages {
@@ -1345,7 +1352,18 @@ fn bootstrapped(state: &mut WorkspaceState, mut b: Bootstrap, fx: &mut Vec<Effec
     nominate_unlisted(state, &b.conversations, fx);
     // The bootstrap's thread counts are the provider's truth.
     state.thread_reads.clear();
-    for c in &b.conversations {
+    for c in &mut b.conversations {
+        // A group the person closed stays closed across a restart: a bootstrap
+        // that shows it open (providers may infer that for groups) has no
+        // newer message than the held copy.
+        if let Some(held) = state.conversations.get(&c.id)
+            && c.kind == crate::model::ConversationKind::Group
+            && c.is_open
+            && !held.is_open
+            && c.latest <= held.latest
+        {
+            c.is_open = false;
+        }
         state.conversations.insert(c.id.clone(), c.clone());
     }
     for m in &mut b.members {

@@ -521,6 +521,11 @@ async fn session(
                 if let p::Event::CallStarted { call } | p::Event::CallUpdated { call } = &event {
                     cfg.keys.call(call);
                 }
+                if let Some(ev) = map::prefs_visibility(&event)
+                    && !put(tx, None, ev)
+                {
+                    return Outcome::ConsumerGone;
+                }
                 if let Some(mut ev) = map::event(event) {
                     // Whether the call is a webinar is in the JSON only.
                     if is_call && let ProviderEvent::LiveCallUpdated(h) = &mut ev {

@@ -235,6 +235,31 @@ pub struct WorkspaceState {
 }
 
 impl WorkspaceState {
+    /// The held group conversation whose other members are exactly `users`
+    /// (any order, the signed-in user not counted), when its members are
+    /// listed.
+    pub fn group_direct_with(&self, users: &[UserId]) -> Option<&crate::model::Conversation> {
+        let mut want: Vec<&UserId> = users
+            .iter()
+            .filter(|u| self.self_user.as_ref() != Some(u))
+            .collect();
+        want.sort();
+        want.dedup();
+        self.conversations.values().find(|c| {
+            if c.kind != crate::model::ConversationKind::Group || c.member_ids.is_empty() {
+                return false;
+            }
+            let mut have: Vec<&UserId> = c
+                .member_ids
+                .iter()
+                .filter(|u| self.self_user.as_ref() != Some(u))
+                .collect();
+            have.sort();
+            have.dedup();
+            have == want
+        })
+    }
+
     /// The instant (Unix seconds) the "session ends soon" warning starts
     /// showing: `SESSION_EXPIRY_LEAD_SECS` before the reported end. `None`
     /// when no end is known or the session already expired.

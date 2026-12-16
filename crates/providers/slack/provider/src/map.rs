@@ -933,6 +933,16 @@ pub fn map_events_as(e: SlackEvent, me: Option<&str>) -> Vec<ProviderEvent> {
         SlackEvent::ChannelArchived { channel, archived } => {
             vec![meta(&channel, |m| m.is_archived = Some(archived))]
         }
+        SlackEvent::ConversationOpen {
+            channel,
+            open,
+            member,
+        } => vec![meta(&channel, |m| {
+            m.is_open = Some(open);
+            if member {
+                m.is_member = Some(true);
+            }
+        })],
         SlackEvent::ChannelLeft { channel } => vec![meta(&channel, |m| m.is_member = Some(false))],
         // The signed-in user's own membership changes the list itself; anyone
         // else's changes its member list and count.

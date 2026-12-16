@@ -806,8 +806,22 @@ fn capabilities(c: RawCapabilities, sink: &mut Sink<'_>) -> CapabilitySet {
     }
 }
 
-/// Design §7.2: exact host names, https implied, no wildcard, no IP
-/// literal; `localhost` only when listed by name.
+const PUBLIC_SUFFIX_WILDCARD: &str =
+    "a `*.` entry cannot cover a public suffix such as `co.uk` or `github.io`";
+
+/// Whether `name` is itself a public suffix (an ICANN or private entry of
+/// the Public Suffix List, or a bare top-level label): `*.name` would then
+/// cover sites of unrelated owners. `*.atlassian.net` is fine (`net` is the
+/// suffix there). A private multi-tenant suffix the list does not carry is
+/// the plugin reviewer's call.
+pub(crate) fn is_public_suffix(name: &str) -> bool {
+    psl::suffix_str(name).is_some_and(|s| s == name)
+}
+
+/// Design §7.2: host names, https implied, no IP literal; `localhost` only
+/// when listed by name. An optional leading `*.` stands for every
+/// subdomain of the name after it (never the bare name, never `localhost`);
+/// any other `*` is rejected.
 pub(super) fn network_host(h: &str) -> Result<(), (ErrorKind, &'static str)> {
     if h.contains("://") {
         return Err((
@@ -815,23 +829,30 @@ pub(super) fn network_host(h: &str) -> Result<(), (ErrorKind, &'static str)> {
             "list the host name only; connections are always https",
         ));
     }
-    if h.contains('*') {
+    let (name, wildcard) = match h.strip_prefix("*.") {
+        Some(name) => (name, true),
+        None => (h, false),
+    };
+    if name.contains('*') {
         return Err((
             ErrorKind::NetworkWildcard,
-            "wildcards are not allowed; list each host",
+            "only a leading `*.` is allowed, as in `*.example.org`",
         ));
     }
-    if h.starts_with('[')
-        || h.parse::<Ipv4Addr>().is_ok()
-        || h.parse::<Ipv6Addr>().is_ok()
-        || h.rsplit('.').next().is_some_and(is_numeric_label)
+    if name.starts_with('[')
+        || name.parse::<Ipv4Addr>().is_ok()
+        || name.parse::<Ipv6Addr>().is_ok()
+        || name.rsplit('.').next().is_some_and(is_numeric_label)
     {
         return Err((
             ErrorKind::NetworkIpLiteral,
             "IP addresses are not allowed; use a host name",
         ));
     }
-    if h == "localhost" || is_host_name(h) {
+    if (name == "localhost" && !wildcard) || is_host_name(name) {
+        if wildcard && is_public_suffix(name) {
+            return Err((ErrorKind::NetworkWildcard, PUBLIC_SUFFIX_WILDCARD));
+        }
         Ok(())
     } else {
         Err((
@@ -841,18 +862,10 @@ pub(super) fn network_host(h: &str) -> Result<(), (ErrorKind, &'static str)> {
     }
 }
 
-/// `capabilities.web`: the `network` host rules, with an optional leading
-/// `*.` (every subdomain of the name after it) and no `localhost`.
+/// `capabilities.web`: the `network` host rules, but no `localhost`.
 pub(super) fn web_host(h: &str) -> Result<(), (ErrorKind, &'static str)> {
-    let name = h.strip_prefix("*.").unwrap_or(h);
-    if name.contains('*') {
-        return Err((
-            ErrorKind::NetworkWildcard,
-            "only a leading `*.` is allowed, as in `*.example.org`",
-        ));
-    }
-    network_host(name)?;
-    if name == "localhost" {
+    network_host(h)?;
+    if h == "localhost" {
         return Err((
             ErrorKind::NetworkInvalidHost,
             "not a host name (lowercase, no port, no path)",
@@ -1139,13 +1152,17 @@ fn check_contributions(c: &Contributions, sink: &mut Sink<'_>) {
     }
 }
 
-/// `host/path`: the host is a literal host name, `*` only in the path.
+/// `host/path`: the host is a host name, optionally with a leading `*.`
+/// (any subdomain, not `localhost`); `*` otherwise only in the path.
 fn is_link_pattern(p: &str) -> bool {
     if p.contains("://") {
         return false;
     }
     match p.split_once('/') {
-        Some((host, _)) => is_host_name(host) || host == "localhost",
+        Some((host, _)) => match host.strip_prefix("*.") {
+            Some(name) => is_host_name(name) && !is_public_suffix(name),
+            None => is_host_name(host) || host == "localhost",
+        },
         None => false,
     }
 }

@@ -84,6 +84,8 @@ pub struct ConversationMeta {
     pub purpose: Option<Arc<str>>,
     /// Shared with people from another organisation.
     pub external: Option<bool>,
+    /// Shown in the sidebar (a direct or group conversation opened or closed).
+    pub is_open: Option<bool>,
 }
 
 impl ConversationMeta {
@@ -98,6 +100,7 @@ impl ConversationMeta {
             member_count: None,
             purpose: None,
             external: None,
+            is_open: None,
         }
     }
 }

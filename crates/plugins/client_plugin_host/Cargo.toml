@@ -27,6 +27,7 @@ domain = { path = "../../core/domain" }
 i18n = { path = "../../core/i18n" }
 flate2 = "1"
 futures.workspace = true
+psl.workspace = true
 semver.workspace = true
 serde.workspace = true
 serde_json.workspace = true

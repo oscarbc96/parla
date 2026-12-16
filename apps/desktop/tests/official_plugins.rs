@@ -319,3 +319,24 @@ fn the_install_dialog_names_the_official_plugin_source() {
     assert_eq!(info.glyph, IconName::Plug, "a file keeps the generic glyph");
     assert_eq!(info.source_url, None);
 }
+
+/// The Jira card names the packaged manifest's hosts and has no key or
+/// local program.
+#[test]
+fn the_jira_card_matches_its_manifest() {
+    let o = official::get("jira").expect("renderer plugin");
+    assert_eq!(o.kind, official::OfficialKind::Renderer);
+    assert!(o.key_url.is_none());
+    assert_eq!(o.hosts, ["*.atlassian.net", "id.atlassian.com"]);
+    let manifest = plugin_manifest("jira");
+    assert!(manifest.capabilities.exec.is_empty());
+    let hosts: Vec<&str> = manifest
+        .capabilities
+        .network
+        .iter()
+        .map(|host| host.as_str())
+        .collect();
+    assert_eq!(hosts, o.hosts);
+    assert_eq!(manifest.contributions.renderers.len(), 1);
+    assert_eq!(manifest.contributions.media_providers.len(), 0);
+}

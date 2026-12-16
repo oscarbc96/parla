@@ -79,6 +79,11 @@ pub enum SessionEvent {
     /// The direct message asked for could not be opened.
     /// The reason is in the active language.
     DirectFailed(UserId, String),
+    /// The group conversation asked for (several people) is open now.
+    GroupOpened(ConversationId),
+    /// The group conversation asked for could not be opened.
+    /// The reason is in the active language.
+    GroupFailed(String),
     /// A channel admin call finished; the error is in the active language.
     AdminFinished {
         call: domain::AdminCall,
@@ -2586,6 +2591,28 @@ impl WorkspaceSession {
         }
     }
 
+    /// Opens the group conversation with `users` (the other people): goes to
+    /// the held one with exactly these people, else the provider opens it and
+    /// the answer navigates (`feed_back`). One person is a direct message.
+    pub fn open_group_now(&mut self, users: Vec<UserId>, cx: &mut Context<Self>) {
+        match self.state.group_direct_with(&users).map(|c| c.id.clone()) {
+            Some(id) => {
+                self.apply(Input::OpenGroup(users), cx);
+                self.open(id.clone(), cx);
+                // No provider answer is awaited: tell the window now.
+                cx.emit(SessionEvent::GroupOpened(id));
+            }
+            None => self.apply(Input::OpenGroup(users), cx),
+        }
+    }
+
+    /// Closes a direct or group conversation: hidden at once, shown again by
+    /// a new message; the provider is told. When it is the shown one, the
+    /// next sidebar row opens (`apply`).
+    pub fn close_conversation_now(&mut self, c: ConversationId, cx: &mut Context<Self>) {
+        self.apply(Input::CloseConversation(c), cx);
+    }
+
     /// `/msg`: goes to the conversation (the provider opens a direct message
     /// first when it is not known) and sends `text` there.
     fn message_to(
@@ -3110,6 +3137,18 @@ impl WorkspaceSession {
                 .iter()
                 .find(|c| self.selected.as_ref() == Some(c))
                 .cloned(),
+            // Closed here: it leaves the sidebar, so the shown one moves on.
+            Input::CloseConversation(c)
+                if self.state.caps.close_direct
+                    && self.state.conversations.get(c).is_some_and(|c| {
+                        matches!(
+                            c.kind,
+                            domain::ConversationKind::Direct | domain::ConversationKind::Group
+                        )
+                    }) =>
+            {
+                Some(c.clone())
+            }
             _ => None,
         }
         .filter(|c| self.selected.as_ref() == Some(c))
@@ -6297,7 +6336,10 @@ fn gif_url_allowed(url: &str, hosts: &[String]) -> bool {
     let Some(host) = url.host_str() else {
         return false;
     };
-    hosts.iter().any(|h| h.eq_ignore_ascii_case(host))
+    // The plugin host's rule: ignores case and one trailing dot, and honours `*.name`.
+    hosts
+        .iter()
+        .any(|h| client_plugin_host::caps::host_matches(h, host))
 }
 
 /// The hosts of the enabled, bundled providers.
@@ -6437,6 +6479,13 @@ mod gif_upload_tests {
             &hosts
         ));
         assert!(!gif_url_allowed("not a url", &hosts));
+        assert!(gif_url_allowed(
+            "https://media.giphy.com./media/x/giphy.gif",
+            &hosts
+        ));
+        let wild = vec!["*.example.org".to_string()];
+        assert!(gif_url_allowed("https://a.example.org/x.gif", &wild));
+        assert!(!gif_url_allowed("https://example.org/x.gif", &wild));
     }
 
     #[test]

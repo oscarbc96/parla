@@ -28,7 +28,7 @@ use sign_in::{
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use zeroize::Zeroizing;
 
-use crate::web::{CookiesResult, EvalResult, SignInWebView};
+use crate::web::{CookiesResult, EvalResult, SignInWebView, WebFailure};
 use crate::{ParlaError, localizer_for};
 use sign_in::{CookieSnapshot, WebHandle, WebPolicy, WebSignIn, WebViewSetup};
 
@@ -219,7 +219,9 @@ pub struct CandidateView {
 /// Receives the outcome of [`SignInSession::run`].
 ///
 /// Callbacks arrive on a bridge thread, never the main thread, so apps hop to
-/// the main thread before touching the UI, and a callback must not block on
+/// the main thread before touching the UI. The one exception is a refused
+/// `run()` (a web session runs once): its `on_failed` arrives on the thread
+/// that called `run()`, which may be the main thread. A callback must not block on
 /// the thread that calls `cancel()`. A run ends with exactly one terminal
 /// callback (`on_done`, `on_switch` or `on_failed`); `on_progress` may come
 /// before it. After `cancel()` returns, no callback fires and none is running;
@@ -396,9 +398,55 @@ struct WebShared {
     torn: AtomicBool,
     closed: AtomicBool,
     closed_signal: tokio::sync::Notify,
+    /// The https origins a per-URL cookie store is asked about.
+    origins: Mutex<Origins>,
+}
+
+/// At most this many distinct origins are tracked for the cookie read; later
+/// ones are ignored (the set never grows past it).
+const MAX_COOKIE_ORIGINS: usize = 32;
+
+/// The distinct https origins of a web session, in first-seen order, capped at
+/// [`MAX_COOKIE_ORIGINS`]. Keyed by origin, never by full URL (a URL can carry
+/// a one-time login link).
+#[derive(Default)]
+struct Origins(Vec<String>);
+
+impl Origins {
+    /// Adds the origin of `url` when it is https, new and there is room.
+    fn insert_url(&mut self, url: &str) {
+        let Some(origin) = origin_of(url).filter(|o| o.starts_with("https://")) else {
+            return;
+        };
+        if self.0.len() < MAX_COOKIE_ORIGINS && !self.0.contains(&origin) {
+            self.0.push(origin);
+        }
+    }
 }
 
 impl WebShared {
+    fn new(web: Arc<dyn SignInWebView>, message_origins: &[String]) -> Self {
+        let mut origins = Origins::default();
+        for o in message_origins {
+            origins.insert_url(o);
+        }
+        Self {
+            web,
+            torn: AtomicBool::new(false),
+            closed: AtomicBool::new(false),
+            closed_signal: tokio::sync::Notify::new(),
+            origins: Mutex::new(origins),
+        }
+    }
+
+    fn cookie_origins(&self) -> Vec<String> {
+        self.origins
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .0
+            .clone()
+    }
+
     /// Calls the view's `done` once; later calls do nothing.
     fn teardown(&self) {
         if !self.torn.swap(true, Ordering::SeqCst) {
@@ -608,12 +656,7 @@ impl SignInService {
             .iter()
             .filter_map(|o| origin_of(o))
             .collect();
-        let shared = Arc::new(WebShared {
-            web,
-            torn: AtomicBool::new(false),
-            closed: AtomicBool::new(false),
-            closed_signal: tokio::sync::Notify::new(),
-        });
+        let shared = Arc::new(WebShared::new(web, &parts.setup.allowed_message_origins));
         Ok(Arc::new(SignInSession {
             service: self,
             provider: provider_id,
@@ -802,6 +845,15 @@ impl SignInSession {
         }
     }
 
+    /// Whether `run` can still start this session. A web session runs once:
+    /// `false` once its run was taken or it was torn down (the app opens a new
+    /// session then). Always `true` for a plain session.
+    pub fn can_run(&self) -> bool {
+        self.web.as_ref().is_none_or(|w| {
+            !w.shared.is_torn() && w.urls.lock().unwrap_or_else(|p| p.into_inner()).is_some()
+        })
+    }
+
     /// How to build the web view of a web session; read it before the view
     /// exists. `None` for a session that is not a web session.
     pub fn web_setup(&self) -> Option<WebViewSetup> {
@@ -809,11 +861,13 @@ impl SignInSession {
     }
 
     /// Whether the view may load `url`. Synchronous and non-blocking; `false`
-    /// after the sign-in ended. Call it for main-frame navigations only: the app
-    /// allows subframe navigations (third-party iframes) itself, so they are
-    /// neither reported to the capture nor opened in the browser.
-    pub fn should_load(&self, url: String) -> bool {
-        self.live_web().is_some_and(|w| w.policy.should_load(&url))
+    /// after the sign-in ended. `is_main_frame` says whether the navigation is
+    /// the top frame's: a subframe navigation (a third-party iframe) is always
+    /// allowed and never reaches the policy, so it is neither reported to the
+    /// capture nor opened in the browser. The app does not filter.
+    pub fn should_load(&self, url: String, is_main_frame: bool) -> bool {
+        self.live_web()
+            .is_some_and(|w| !is_main_frame || w.policy.should_load(&url))
     }
 
     /// The page asked for a new window onto `url`. The view never opens one.
@@ -821,14 +875,28 @@ impl SignInSession {
     /// (the app calls its own load, as for any navigation it initiates; the
     /// URL is already vetted and is not passed through `should_load` again).
     /// `false` when the core handled it (opened in the browser, handed off) or
-    /// ignored it.
-    pub fn new_window(&self, url: String) -> bool {
+    /// ignored it. An open the user did not start (`user_gesture` false), and
+    /// an empty or `about:` URL (blank, srcdoc, ...), are ignored without reaching the policy.
+    pub fn new_window(&self, url: String, user_gesture: bool) -> bool {
+        let blank = {
+            let u = url.trim();
+            u.is_empty() || u.get(..6).is_some_and(|p| p.eq_ignore_ascii_case("about:"))
+        };
+        if !user_gesture || blank {
+            return false;
+        }
         self.live_web().is_some_and(|w| w.policy.new_window(&url))
     }
 
-    /// A page finished loading at `url`.
+    /// A page finished loading at `url`. The core remembers the origin of an
+    /// https URL (at most 32 distinct origins) for `CookiesResult::urls`.
     pub fn page_loaded(&self, url: String) {
         if let Some(w) = self.live_web() {
+            w.shared
+                .origins
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .insert_url(&url);
             w.policy.page_loaded(&url);
         }
     }
@@ -1419,7 +1487,7 @@ impl WebHandle for CoreWebHandle {
         script: &str,
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = sign_in::EvalOutcome>>> {
         if self.shared.is_torn() {
-            return Box::pin(std::future::ready(Err("the web view is gone".into())));
+            return Box::pin(std::future::ready(Err(WebFailure::NoView.detail())));
         }
         let (done, reply) = EvalResult::channel();
         self.shared.web.eval(script.to_string(), done);
@@ -1464,7 +1532,7 @@ async fn await_eval(
 /// One cookie read: `None` when the app failed it, dropped the completion or
 /// took longer than `limit`.
 async fn read_cookies(shared: &WebShared, limit: std::time::Duration) -> Option<CookieSnapshot> {
-    let (done, reply) = CookiesResult::channel();
+    let (done, reply) = CookiesResult::channel(shared.cookie_origins());
     shared.web.cookies(done);
     match tokio::time::timeout(limit, reply).await {
         Ok(Ok(Ok(snapshot))) => Some(snapshot),
@@ -1597,7 +1665,7 @@ mod tests {
             self.asked.fetch_add(1, Ordering::SeqCst);
             match self.plan.lock().unwrap().pop_front() {
                 Some(Some(cookies)) => done.resolve(cookies),
-                Some(None) => done.fail("nope".into()),
+                Some(None) => done.fail(WebFailure::Store),
                 // Never answered: kept so the completion is not dropped.
                 None => self.held.lock().unwrap().push(done),
             }
@@ -1607,12 +1675,7 @@ mod tests {
     }
 
     fn shared(view: Arc<Planned>) -> Arc<WebShared> {
-        Arc::new(WebShared {
-            web: view,
-            torn: AtomicBool::new(false),
-            closed: AtomicBool::new(false),
-            closed_signal: tokio::sync::Notify::new(),
-        })
+        Arc::new(WebShared::new(view, &[]))
     }
 
     fn jar(value: &str) -> Vec<WebCookie> {
@@ -1671,6 +1734,44 @@ mod tests {
     }
 
     #[test]
+    fn origins_keep_https_origins_once_in_order_and_stop_at_the_cap() {
+        let mut o = Origins::default();
+        for url in [
+            "https://a.example.test/login?token=secret",
+            "http://b.example.test/",
+            "about:blank",
+            "not a url",
+            "https://a.example.test/other",
+            "https://c.example.test:8443/x",
+        ] {
+            o.insert_url(url);
+        }
+        assert_eq!(
+            o.0,
+            ["https://a.example.test", "https://c.example.test:8443"]
+        );
+        for i in 0..100 {
+            o.insert_url(&format!("https://h{i}.example.test/"));
+        }
+        assert_eq!(o.0.len(), MAX_COOKIE_ORIGINS);
+    }
+
+    #[test]
+    fn the_cookie_read_offers_the_tracked_origins() {
+        let shared = WebShared::new(Planned::new(Vec::new()), &["https://m.example.test".into()]);
+        shared
+            .origins
+            .lock()
+            .unwrap()
+            .insert_url("https://p.example.test/x");
+        let (done, _reply) = CookiesResult::channel(shared.cookie_origins());
+        assert_eq!(
+            done.urls(),
+            ["https://m.example.test", "https://p.example.test"]
+        );
+    }
+
+    #[test]
     fn an_eval_that_never_resolves_times_out() {
         let rt = runtime();
         let (_done, reply) = EvalResult::channel();
@@ -1695,7 +1796,7 @@ mod tests {
 
     #[test]
     fn a_completion_resolved_after_its_receiver_is_gone_does_not_panic() {
-        let (done, reply) = CookiesResult::channel();
+        let (done, reply) = CookiesResult::channel(Vec::new());
         drop(reply);
         done.resolve(jar("secret"));
         let (done, reply) = EvalResult::channel();

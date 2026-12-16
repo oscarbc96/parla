@@ -7,9 +7,9 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use components::clip_recorder::{
-    ClipBackend, ClipCapture, ClipRecorderBackend, Level, MAX_CLIP_MS, RecordedClip,
-    RecorderEffect as E, RecorderEvents, RecorderFailure, RecorderInput as I, RecorderState as S,
-    WAVE_BARS, Wave, step,
+    ClipBackend, ClipCapture, ClipRecorderBackend, ClipRequest, Level, MAX_CLIP_MS, RecordKind,
+    RecordedClip, RecorderEffect as E, RecorderEvents, RecorderFailure, RecorderInput as I,
+    RecorderState as S, WAVE_BARS, Wave, step,
 };
 use components::{Composer, ComposerSource};
 use domain::test_support::{cid, uid};
@@ -20,6 +20,7 @@ fn clip(name: &str, ms: u64) -> RecordedClip {
     RecordedClip {
         path: PathBuf::from(name),
         duration_ms: ms,
+        kind: RecordKind::Audio,
     }
 }
 
@@ -135,11 +136,52 @@ fn a_refusal_fails_and_close_returns_to_idle() {
     assert_eq!(step(s, I::Open), (S::Starting, vec![E::Start]));
 }
 
+#[test]
+fn restart_switches_the_kind_of_a_running_capture() {
+    let s = step(step(S::Idle, I::Open).0, lvl(1_000)).0;
+    let (s, fx) = step(s, I::Restart);
+    assert_eq!(s, S::Starting);
+    assert_eq!(fx, vec![E::Cancel, E::Start]);
+    let (s, fx) = step(s, I::Restart);
+    assert_eq!((s, fx), (S::Starting, vec![E::Cancel, E::Start]));
+}
+
+#[test]
+fn restart_does_nothing_outside_a_recording() {
+    assert_eq!(step(S::Idle, I::Restart), (S::Idle, vec![]));
+    let review = S::Review(clip("a.m4a", 2_000));
+    assert_eq!(step(review.clone(), I::Restart), (review, vec![]));
+}
+
+#[test]
+fn a_dismissed_share_dialog_closes_without_a_failure() {
+    let (s, _) = step(S::Idle, I::Open);
+    let (s, fx) = step(s, I::Finished(Err(RecorderFailure::Cancelled)));
+    assert_eq!((s, fx), (S::Idle, vec![]));
+}
+
+#[test]
+fn camera_and_screen_denials_are_distinct_failures() {
+    for why in [RecorderFailure::CameraDenied, RecorderFailure::ScreenDenied] {
+        let (s, _) = step(S::Starting, I::Finished(Err(why)));
+        assert_eq!(s, S::Failed(why));
+        assert_ne!(why, RecorderFailure::Denied);
+    }
+}
+
+#[test]
+fn record_kinds_know_their_file_extension() {
+    assert_eq!(RecordKind::Audio.extension(), "m4a");
+    assert_eq!(RecordKind::Camera.extension(), "mp4");
+    assert_eq!(RecordKind::Screen.extension(), "mp4");
+}
+
 // ---- composer with a fake backend ----
 
 #[derive(Default)]
 struct Log {
     starts: Vec<PathBuf>,
+    started_kinds: Vec<RecordKind>,
     stops: usize,
     cancels: usize,
     events: Option<RecorderEvents>,
@@ -147,7 +189,7 @@ struct Log {
 
 type Shared = Rc<RefCell<Log>>;
 
-struct FakeBackend(Shared);
+struct FakeBackend(Shared, Vec<RecordKind>);
 
 struct FakeCapture(Shared);
 
@@ -164,14 +206,18 @@ impl ClipBackend for FakeBackend {
     fn device_name(&self, _cx: &gpui::App) -> Option<String> {
         Some("Desk microphone".into())
     }
+    fn kinds(&self) -> &[RecordKind] {
+        &self.1
+    }
     fn start(
         &self,
-        path: PathBuf,
+        request: ClipRequest,
         events: RecorderEvents,
         _cx: &gpui::App,
     ) -> Box<dyn ClipCapture> {
         let mut log = self.0.borrow_mut();
-        log.starts.push(path);
+        log.starts.push(request.path);
+        log.started_kinds.push(request.kind);
         log.events = Some(events);
         Box::new(FakeCapture(self.0.clone()))
     }
@@ -215,13 +261,17 @@ struct Rig<'a> {
 }
 
 fn setup(cx: &mut TestAppContext, backend: bool) -> Rig<'_> {
+    setup_kinds(cx, backend, vec![RecordKind::Audio])
+}
+
+fn setup_kinds(cx: &mut TestAppContext, backend: bool, kinds: Vec<RecordKind>) -> Rig<'_> {
     let log = Shared::default();
     let b = log.clone();
     cx.update(|cx| {
         themes::init_default(cx);
         components::init(cx);
         if backend {
-            cx.set_global(ClipRecorderBackend(Rc::new(FakeBackend(b))));
+            cx.set_global(ClipRecorderBackend(Rc::new(FakeBackend(b, kinds))));
         }
     });
     let sent = Sent::default();
@@ -407,4 +457,49 @@ fn without_an_uploads_folder_there_is_nowhere_to_record_and_no_button(cx: &mut T
     assert!(!drawn(r.vcx, "composer-record"));
     r.view.update(r.vcx, |c, cx| c.open_recorder(cx));
     assert!(r.log.borrow().starts.is_empty(), "no capture starts");
+}
+
+#[gpui::test]
+fn the_kind_choice_shows_only_when_the_backend_offers_more_than_one(cx: &mut TestAppContext) {
+    let r = setup(cx, true);
+    click(r.vcx, "composer-record");
+    assert!(!drawn(r.vcx, "clip-recorder-kind-camera"));
+    assert!(!drawn(r.vcx, "clip-recorder-kind-audio"));
+    // A single kind is only a label: clicking it restarts nothing.
+    click(r.vcx, "clip-recorder-audio");
+    assert_eq!(r.log.borrow().starts.len(), 1);
+}
+
+#[gpui::test]
+fn choosing_camera_restarts_the_capture_as_an_mp4(cx: &mut TestAppContext) {
+    let r = setup_kinds(
+        cx,
+        true,
+        vec![RecordKind::Audio, RecordKind::Camera, RecordKind::Screen],
+    );
+    click(r.vcx, "composer-record");
+    assert_eq!(r.log.borrow().started_kinds, vec![RecordKind::Audio]);
+    click(r.vcx, "clip-recorder-kind-camera");
+    assert_eq!(r.log.borrow().cancels, 1);
+    assert_eq!(
+        r.log.borrow().started_kinds,
+        vec![RecordKind::Audio, RecordKind::Camera]
+    );
+    let path = r.log.borrow().starts[1].clone();
+    assert_eq!(path.extension().and_then(|e| e.to_str()), Some("mp4"));
+    click(r.vcx, "clip-recorder-kind-screen");
+    assert_eq!(
+        r.log.borrow().started_kinds.last(),
+        Some(&RecordKind::Screen)
+    );
+}
+
+#[gpui::test]
+fn a_dismissed_share_dialog_returns_to_the_composer(cx: &mut TestAppContext) {
+    let mut r = setup_kinds(cx, true, vec![RecordKind::Audio, RecordKind::Screen]);
+    click(r.vcx, "composer-record");
+    click(r.vcx, "clip-recorder-kind-screen");
+    finish(&mut r, Err(RecorderFailure::Cancelled));
+    assert_eq!(state(&mut r), S::Idle);
+    assert!(drawn(r.vcx, "composer-input"));
 }

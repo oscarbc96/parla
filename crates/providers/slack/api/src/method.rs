@@ -49,7 +49,7 @@ method!(USERS_CONVERSATIONS, "users.conversations", T3);
 method!(CONVERSATIONS_HISTORY, "conversations.history", T3);
 method!(CONVERSATIONS_INFO, "conversations.info", T3);
 method!(
-    /// Unverified against a capture (public Web API method).
+    /// Public Web API method; the group form was called on 2026-12-14.
     CONVERSATIONS_OPEN,
     "conversations.open",
     T3
@@ -90,6 +90,12 @@ method!(CONVERSATIONS_MARK, "conversations.mark", T2);
 method!(
     CONVERSATIONS_VALIDATE_NAME,
     "conversations.validateName",
+    T3
+);
+method!(
+    /// Hides a direct or group conversation (captured 2026-12-14).
+    CONVERSATIONS_CLOSE,
+    "conversations.close",
     T3
 );
 method!(CONVERSATIONS_CREATE, "conversations.create", T2);

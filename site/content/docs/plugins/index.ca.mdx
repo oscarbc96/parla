@@ -27,7 +27,7 @@ un connector només es baixa quan l'instal·les.
 Un manifest pot demanar aquests, i el diàleg d'instal·lació mostra cadascun en
 llenguatge planer:
 
-- **Servidors de xarxa.** Una llista exacta de servidors, només per HTTPS.
+- **Servidors de xarxa.** Una llista de servidors, només per HTTPS. Un `*.` inicial permet tots els subdominis (`*.example.org`), mai el nom sense subdomini. Parla mostra aquest servidor com una línia pròpia, de més risc («Connectar-se a qualsevol lloc sota ...»), i rebutja un `*.` sobre un sufix públic com `*.co.uk` o `*.github.io`.
 - **Àrees de l'espai de treball per llegir o escriure.** Per exemple missatges,
   converses, persones o reaccions. A un connector sense `messages:read` no se li
   dona el text d'un missatge.

@@ -15,6 +15,7 @@ mod drafts;
 mod files;
 mod files_delete;
 mod forward;
+mod group_dms;
 mod huddles;
 mod later;
 mod limit;
