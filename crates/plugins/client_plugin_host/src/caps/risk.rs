@@ -54,10 +54,19 @@ pub(super) fn rows(g: &Grant, warn: bool) -> Vec<CardRow> {
             .iter()
             .map(|a| CardRow::new(write_id(*a), Risk::Writes)),
     );
-    if !g.network.is_empty() {
+    // A `*.name` entry reaches every site under a domain, not one host: its
+    // own, higher-risk row, so it is never read as "one host".
+    let (wild, exact): (Vec<_>, Vec<_>) = g.network.iter().partition(|h| h.is_wildcard());
+    if !exact.is_empty() {
         out.push(CardRow {
-            args: g.network.iter().map(|h| h.as_str().to_owned()).collect(),
+            args: exact.iter().map(|h| h.as_str().to_owned()).collect(),
             ..CardRow::new("plugin-cap-network", Risk::Medium)
+        });
+    }
+    if !wild.is_empty() {
+        out.push(CardRow {
+            args: wild.iter().map(|h| h.as_str().to_owned()).collect(),
+            ..CardRow::new("plugin-cap-network-wildcard", Risk::Writes)
         });
     }
     if !g.web.is_empty() {

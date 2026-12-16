@@ -6,7 +6,7 @@
 use std::path::PathBuf;
 
 /// The official plugins, in the order the settings page lists them.
-const OFFICIALS: &[&str] = &["giphy", "klipy", "github", "linear"];
+const OFFICIALS: &[&str] = &["giphy", "klipy", "github", "linear", "jira"];
 
 fn main() {
     // The plugin index key is read with `option_env!` (index.rs).

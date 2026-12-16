@@ -451,6 +451,42 @@ fn http_follows_its_grant_and_rules() {
     limit(http::fetch(&get("https://api.example.com/x", &[])));
 }
 
+/// The fake host matches `network` entries as the real one does (case, one
+/// trailing dot, `*.name` for subdomains only).
+#[test]
+fn network_matching_follows_the_real_host() {
+    let fake = FakeHost::with_grants(
+        Grants::none()
+            .network("api.example.com")
+            .network("*.atlassian.net"),
+    );
+    fake.on_http(|_| {
+        Ok(http::Response {
+            status: 200,
+            headers: vec![],
+            body: vec![],
+        })
+    });
+    for ok in [
+        "https://api.example.com./x",
+        "https://API.example.com/x",
+        "https://acme.atlassian.net/x",
+        "https://acme.atlassian.net./x",
+        "https://a.b.atlassian.net/x",
+    ] {
+        http::fetch(&get(ok, &[])).unwrap_or_else(|e| panic!("{ok}: {e:?}"));
+    }
+    for bad in [
+        "https://atlassian.net/x",
+        "https://atlassian.net./x",
+        "https://evilatlassian.net/x",
+        "https://acme.atlassian.net.evil.test/x",
+        "https://x.api.example.com/x",
+    ] {
+        denied(http::fetch(&get(bad, &[])));
+    }
+}
+
 #[test]
 fn errors_can_be_injected_per_call() {
     let fake = FakeHost::with_grants(Grants::none().network("api.example.com"));

@@ -532,6 +532,7 @@ plain_tests!(
     plugin_linear_previews,
     plugin_linear_panel,
     plugin_linear_panel_confirm,
+    jira_preview_cards,
     plugin_panel,
     plugin_panel_conversation,
     plugin_panel_markdown,
@@ -2116,6 +2117,57 @@ fn plugin_panel_issue() {
         let img = h.capture(w.into()).unwrap();
         assert_matches(SUITE, "plugin_panel_issue", &v, &img, Tolerance::default());
     }
+}
+
+/// A Jira plugin panel at the width of a side panel, drawn from `tree`.
+fn jira_panel_scenario(
+    name: &str,
+    title: &'static str,
+    tree: fn() -> std::sync::Arc<client_plugin_view::ViewTree>,
+) {
+    use gpui::AppContext as _;
+    for v in Variant::defaults() {
+        let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
+        let w = h.open_sized(
+            themes::metrics::LAYOUT_DETAIL_PANEL.into(),
+            themes::metrics::LAYOUT_WINDOW_POPOUT_HEIGHT.into(),
+            move |_, app| {
+                app.new(|cx| {
+                    let mut panel = components::PluginPanel::new(
+                        "jira:1".into(),
+                        "Jira".into(),
+                        title.into(),
+                        cx,
+                    );
+                    panel.set_tree(tree(), cx);
+                    panel
+                })
+            },
+        );
+        let img = h.capture(w.into()).unwrap();
+        assert_matches(SUITE, name, &v, &img, Tolerance::default());
+    }
+}
+
+/// The Jira issue panel: the issue in full, the move picker and the comment
+/// form with a draft.
+#[test]
+fn jira_issue_panel() {
+    jira_panel_scenario(
+        "jira_issue_panel",
+        "PLAT-214",
+        scenario::jira_issue_panel_tree,
+    );
+}
+
+/// The Jira "New Jira issue" panel at its confirmation step.
+#[test]
+fn jira_create_confirm() {
+    jira_panel_scenario(
+        "jira_create_confirm",
+        "New Jira issue",
+        scenario::jira_create_confirm_tree,
+    );
 }
 
 /// Names for the audit log stage.

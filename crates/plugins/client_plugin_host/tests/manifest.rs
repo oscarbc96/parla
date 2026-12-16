@@ -314,6 +314,14 @@ fn network_host_rules() {
     assert_has(&errs, ErrorKind::NetworkInvalidHost, &at(8));
     assert_has(&errs, ErrorKind::NetworkInvalidHost, &at(9));
     assert_has(&errs, ErrorKind::NetworkInvalidHost, &at(10));
+    assert!(!errs.iter().any(|e| e.key == at(11)), "{errs:#?}");
+    assert_has(&errs, ErrorKind::NetworkWildcard, &at(12));
+    assert_has(&errs, ErrorKind::NetworkInvalidHost, &at(13));
+    assert_has(&errs, ErrorKind::NetworkWildcard, &at(14));
+    // A wildcard over a public suffix would cover unrelated owners.
+    assert_has(&errs, ErrorKind::NetworkWildcard, &at(15));
+    assert_has(&errs, ErrorKind::NetworkWildcard, &at(16));
+    assert!(!errs.iter().any(|e| e.key == at(17)), "{errs:#?}");
     // Lines point at each entry.
     assert_eq!(errs.iter().find(|e| e.key == at(2)).unwrap().line, Some(10));
 
@@ -349,6 +357,8 @@ fn web_hosts_parse_and_validate() {
         "*example.org",
         "localhost",
         "",
+        "*.co.uk",
+        "*.herokuapp.com",
     ];
     let list: Vec<String> = bad.iter().map(|h| format!("{h:?}")).collect();
     let errs = errors(&minimal(
@@ -428,8 +438,20 @@ fn renderer_patterns_max_16() {
 
     let errs = errors(&minimal(
         "pattern-bad",
-        "[[renderers]]\nid = \"r\"\npatterns = [\"*.example.com/x\", \"https://example.com/*\", \"\"]\n",
+        "[[renderers]]\nid = \"r\"\npatterns = [\"a*.example.com/x\", \"https://example.com/*\", \"\", \"*.localhost/x\", \"*/x\", \"*.*.example.com/x\", \"*.atlassian.net/browse/*\", \"*.github.io/x\", \"*.vercel.app/x\"]\n",
     ));
+    assert!(!has(
+        &errs,
+        ErrorKind::InvalidPattern,
+        "renderers[0].patterns[6]"
+    ));
+    for i in [3, 4, 5, 7, 8] {
+        assert_has(
+            &errs,
+            ErrorKind::InvalidPattern,
+            &format!("renderers[0].patterns[{i}]"),
+        );
+    }
     assert_has(&errs, ErrorKind::InvalidPattern, "renderers[0].patterns[0]");
     assert_has(&errs, ErrorKind::InvalidPattern, "renderers[0].patterns[1]");
     assert_has(&errs, ErrorKind::InvalidPattern, "renderers[0].patterns[2]");

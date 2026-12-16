@@ -229,13 +229,19 @@ impl CapabilitySet {
     }
 }
 
-/// An exact host the plugin may reach over https.
+/// A host the plugin may reach over https: a lowercase DNS name, or
+/// `*.name` for every subdomain of `name` (not `name` itself).
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct NetworkHost(pub(super) String);
 
 impl NetworkHost {
     pub fn as_str(&self) -> &str {
         &self.0
+    }
+
+    /// `*.name`: matches subdomains only.
+    pub fn is_wildcard(&self) -> bool {
+        self.0.starts_with("*.")
     }
 
     /// `localhost`, shown on the card as "this computer".

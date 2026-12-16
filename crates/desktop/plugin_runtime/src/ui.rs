@@ -8,7 +8,7 @@
 use client_plugin_host::backend::{
     ApiError, ToastKind as PluginToastKind, UiReply, UiRequest, WebPage, WebRequest, WebWindow,
 };
-use client_plugin_host::caps::UrlPattern;
+use client_plugin_host::caps::{UrlPattern, host_matches};
 use client_plugin_host::manifest::Manifest;
 use client_plugin_view::{NodeKind, ViewId, ViewTree};
 use components::plugin_panel::{PluginPanel, PluginPanelEvent};
@@ -184,7 +184,7 @@ impl OpenUrlHosts {
             || !parsed.username().is_empty()
             || parsed.password().is_some()
             || !matches!(parsed.host(), Some(Host::Domain(_)));
-        if bad || !self.0.iter().any(|allowed| allowed == &host) {
+        if bad || !self.0.iter().any(|allowed| host_matches(allowed, &host)) {
             return Err(ApiError::Denied(host));
         }
         Ok(())
@@ -979,6 +979,15 @@ fn apply(plugin: &str, request: UiRequest, cx: &mut App) -> Result<UiReply, ApiE
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn open_url_hosts_accept_subdomains_of_a_wildcard_host() {
+        let hosts = OpenUrlHosts(Arc::from(["*.atlassian.net".to_owned()]));
+        assert!(hosts.check("https://acme.atlassian.net/browse/A-1").is_ok());
+        assert!(hosts.check("https://atlassian.net/").is_err());
+        assert!(hosts.check("https://evilatlassian.net/").is_err());
+        assert!(hosts.check("http://acme.atlassian.net/").is_err());
+    }
 
     /// A plugin's `refresh-after` reaches the UI thread through the bridge;
     /// without the link-preview service (an app or test that installs only

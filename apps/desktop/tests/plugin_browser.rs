@@ -188,6 +188,17 @@ fn chips_come_from_the_manifest() {
     );
 }
 
+#[test]
+fn a_wildcard_host_is_its_own_warning_chip() {
+    let jira = official::manifest("jira").expect("the catalog's Jira manifest");
+    let chips = chips(&jira);
+    assert!(chips.contains(&Chip::Network { hosts: 1 }), "{chips:?}");
+    let wild = Chip::NetworkWildcard { domains: 1 };
+    assert!(chips.contains(&wild), "{chips:?}");
+    assert!(wild.writes());
+    assert!(!Chip::Network { hosts: 1 }.writes());
+}
+
 /// Update names the catalog's version; Install and Installed name none.
 #[test]
 fn update_names_the_catalog_version() {

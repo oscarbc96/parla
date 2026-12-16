@@ -27,7 +27,7 @@ install it.
 A manifest can ask for these, and the install dialog shows each one in plain
 words:
 
-- **Network hosts.** An exact list of hosts, reached over HTTPS only.
+- **Network hosts.** A list of hosts, reached over HTTPS only. A leading `*.` allows every subdomain (`*.example.org`), never the bare name. Parla shows such a host as its own, higher-risk line ("Connect to any site under ..."), and refuses a `*.` over a public suffix such as `*.co.uk` or `*.github.io`.
 - **Workspace areas to read or write.** For example messages, conversations,
   people or reactions. A plugin that is not granted `messages:read` is not given
   the text of a message.

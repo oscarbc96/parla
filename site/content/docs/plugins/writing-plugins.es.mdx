@@ -115,7 +115,7 @@ desde Parla.
 - **`activation`**: qué carga el complemento, como `transform:todo`,
   `render:github` o `media:giphy`.
 - **`[capabilities]`**: los permisos que muestra el diálogo de instalación. Las
-  claves son `network` (servidores exactos, solo HTTPS), `workspace_read` y
+  claves son `network` (servidores, solo HTTPS; un `*.` inicial permite todos los subdominios, nunca uno sobre un sufijo público como `*.co.uk`), `workspace_read` y
   `workspace_write` (áreas como `messages:read` o `reactions:write`), `storage`,
   `web` (más abajo), `windows`, `panel`, `notifications`, `clipboard_write` y `exec`.
 - **`[limits]`**: `memory_mb`, de 1 a 64 (16 por defecto).

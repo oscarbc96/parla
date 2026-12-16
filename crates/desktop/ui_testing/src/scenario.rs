@@ -2753,6 +2753,251 @@ fn plugin_link_preview_loading() -> Scenario {
     s
 }
 
+/// A Jira issue card as `plugins/client/jira/src/cards.rs` builds it: key
+/// chip and status badge, the summary, the facts line, labels, the comment
+/// count and Open panel / Open in browser.
+fn jira_issue_card() -> Arc<ViewTree> {
+    let mut t = TreeBuilder::new(ViewNodeKind::Column);
+    let head = t.add(0, ViewNodeKind::Column);
+    let key = t.add(head, ViewNodeKind::Row);
+    t.add(key, vchip("PLAT-214"));
+    t.add(key, vbadge("In Progress", Tone::Info));
+    t.add(
+        head,
+        vheading("Focus ring fails 3:1 on the orange accent in dark mode"),
+    );
+    t.add(
+        0,
+        vcaption("Bug \u{b7} Priority High \u{b7} Assigned to Lena Ortiz"),
+    );
+    let labels = t.add(0, ViewNodeKind::Row);
+    t.add(labels, vchip("accessibility"));
+    t.add(labels, vchip("design-system"));
+    t.add(0, vcaption("2 comments"));
+    let actions = t.add(0, ViewNodeKind::Row);
+    t.id(
+        actions,
+        "open-panel",
+        vbutton("Open panel", ButtonLook::Primary),
+    );
+    t.id(
+        actions,
+        "open",
+        vbutton("Open in browser", ButtonLook::Ghost),
+    );
+    t.arc()
+}
+
+/// The card for a Jira link while nothing is signed in (cards.rs
+/// `sign_in_card`): the warning callout and Sign in / Open in browser.
+fn jira_sign_in_card() -> Arc<ViewTree> {
+    let mut t = TreeBuilder::new(ViewNodeKind::Column);
+    t.add(
+        0,
+        ViewNodeKind::Callout(CalloutBlock {
+            tone: Tone::Warning,
+            title: Some("Sign in to northwind.atlassian.net".into()),
+            text: "Set up your Jira site, email and API token in Settings to preview \
+                   issues from this Jira site."
+                .into(),
+        }),
+    );
+    let actions = t.add(0, ViewNodeKind::Row);
+    t.id(actions, "sign-in", vbutton("Sign in", ButtonLook::Primary));
+    t.id(
+        actions,
+        "open",
+        vbutton("Open in browser", ButtonLook::Ghost),
+    );
+    t.arc()
+}
+
+/// Two messages with Jira links: one loaded issue card and the sign-in card.
+fn jira_preview_cards() -> Scenario {
+    let day = T0 + DAY;
+    let mut s = general(
+        "jira_preview_cards",
+        vec![
+            from(
+                "C1",
+                &at(day, 1),
+                "u2",
+                "Can someone look at northwind.atlassian.net/browse/PLAT-214 before standup?",
+            ),
+            from(
+                "C1",
+                &at(day + 60, 1),
+                "u3",
+                "Same site, the follow-up is northwind.atlassian.net/browse/PLAT-230",
+            ),
+        ],
+    );
+    let plugin = "Jira";
+    s.plugin_previews = vec![
+        PluginPreview {
+            ts: at(day, 1),
+            view: "issue",
+            url: "https://northwind.atlassian.net/browse/PLAT-214",
+            plugin,
+            state: PluginPreviewState::Ready(jira_issue_card()),
+        },
+        PluginPreview {
+            ts: at(day + 60, 1),
+            view: "sign-in",
+            url: "https://northwind.atlassian.net/browse/PLAT-230",
+            plugin,
+            state: PluginPreviewState::Ready(jira_sign_in_card()),
+        },
+    ];
+    s
+}
+
+/// The Jira issue panel as `panel.rs` builds it: the head, facts, dates,
+/// labels, description, comment count, Refresh / Open in browser, the move
+/// picker and the comment form.
+pub fn jira_issue_panel_tree() -> Arc<ViewTree> {
+    let mut t = TreeBuilder::new(ViewNodeKind::Column);
+    t.nodes[0].id = Some("panel-root".into());
+    let head = t.add(0, ViewNodeKind::Column);
+    let key = t.add(head, ViewNodeKind::Row);
+    t.add(key, vchip("PLAT-214"));
+    t.add(key, vbadge("In Progress", Tone::Info));
+    t.add(
+        head,
+        vheading("Focus ring fails 3:1 on the orange accent in dark mode"),
+    );
+    t.add(
+        0,
+        vcaption("Bug \u{b7} Priority High \u{b7} Assigned to Lena Ortiz"),
+    );
+    t.add(0, vcaption("Reported by Marc Vidal"));
+    t.add(0, vcaption("Created 2026-11-24"));
+    t.add(0, vcaption("Updated 2026-12-02"));
+    t.add(0, vcaption("Labels"));
+    let labels = t.add(0, ViewNodeKind::Row);
+    t.add(labels, vchip("accessibility"));
+    t.add(labels, vchip("design-system"));
+    t.add(0, ViewNodeKind::Divider);
+    t.add(0, vheading("Description"));
+    t.add(
+        0,
+        vtext(
+            "The focus ring on the composer send button measures 2.4:1 against the \
+             orange accent in Parla Dark.\n- Seen on macOS and Linux\n- Passes in the \
+             light theme",
+        ),
+    );
+    t.add(0, ViewNodeKind::Divider);
+    t.add(0, vheading("2 comments"));
+    t.add(0, vcaption("Marta Vidal, 2026-11-25 10:05"));
+    t.add(
+        0,
+        vtext("Reproduced with the high-contrast overlay off.\nLooking at the ring token."),
+    );
+    t.add(0, vcaption("Lena Ortiz, 2026-12-02 16:40"));
+    t.add(0, vtext("Fix is in review."));
+    let actions = t.add(0, ViewNodeKind::Row);
+    t.id(actions, "refresh", vbutton("Refresh", ButtonLook::Primary));
+    t.id(
+        actions,
+        "open",
+        vbutton("Open in browser", ButtonLook::Ghost),
+    );
+    t.add(0, ViewNodeKind::Divider);
+    let choice = |value: &str, label: &str| client_plugin_view::Choice {
+        value: value.into(),
+        label: label.into(),
+    };
+    let move_slot = t.id(0, "move-slot", ViewNodeKind::Column);
+    let move_form = t.id(move_slot, "move-form", ViewNodeKind::Form);
+    t.id(
+        move_form,
+        "move-choice",
+        ViewNodeKind::Select(client_plugin_view::SelectInput {
+            label: "Move to".into(),
+            options: vec![
+                choice("31|To Do", "To Do"),
+                choice("41|In Review", "In Review"),
+                choice("51|Done", "Done"),
+            ],
+            value: Some("41|In Review".into()),
+        }),
+    );
+    let move_row = t.add(move_form, ViewNodeKind::Row);
+    t.id(move_row, "move-go", vbutton("Move", ButtonLook::Primary));
+    let comment_slot = t.id(0, "comment-slot", ViewNodeKind::Column);
+    let comment_form = t.id(comment_slot, "comment-form", ViewNodeKind::Form);
+    t.id(
+        comment_form,
+        "comment-body",
+        ViewNodeKind::Textarea(client_plugin_view::TextInput {
+            label: "Comment".into(),
+            value: "Reproduced on 1.8.2, the ring is also too thin.".into(),
+            placeholder: Some("Write a comment".into()),
+        }),
+    );
+    let comment_row = t.add(comment_form, ViewNodeKind::Row);
+    t.id(
+        comment_row,
+        "comment-post",
+        vbutton("Comment", ButtonLook::Primary),
+    );
+    t.add(
+        comment_slot,
+        vcaption("Comments are posted with your own Jira account."),
+    );
+    t.arc()
+}
+
+/// The Jira "New Jira issue" panel at its confirmation step (`create.rs`
+/// `confirm`): the warning callout above the same fields, Create issue now
+/// and Keep editing.
+pub fn jira_create_confirm_tree() -> Arc<ViewTree> {
+    let mut t = TreeBuilder::new(ViewNodeKind::Column);
+    t.nodes[0].id = Some("create-panel".into());
+    t.add(0, vheading("New Jira issue"));
+    t.add(
+        0,
+        ViewNodeKind::Callout(CalloutBlock {
+            tone: Tone::Warning,
+            title: Some("Create this issue?".into()),
+            text: "The issue is created in project PLAT as you.".into(),
+        }),
+    );
+    // The confirm step shows the frozen values as text: only its two
+    // buttons can be submitted.
+    t.add(0, vlabel("Project"));
+    t.add(0, vtext("PLAT"));
+    t.add(0, vlabel("Issue type"));
+    t.add(0, vtext("Bug"));
+    t.add(0, vlabel("Summary"));
+    t.add(
+        0,
+        vtext("Focus ring fails 3:1 on the orange accent in dark mode"),
+    );
+    t.add(0, vlabel("Description"));
+    t.add(
+        0,
+        vtext(
+            "Focus ring fails 3:1 on the orange accent in dark mode\n\n\
+             https://example.test/archives/C1/p1700000000000100",
+        ),
+    );
+    let form = t.id(0, "create-confirm-form", ViewNodeKind::Form);
+    let buttons = t.add(form, ViewNodeKind::Row);
+    t.id(
+        buttons,
+        "create-confirm",
+        vbutton("Create issue now", ButtonLook::Primary),
+    );
+    t.id(
+        buttons,
+        "create-back",
+        vbutton("Keep editing", ButtonLook::Ghost),
+    );
+    t.arc()
+}
+
 /// The same PR open in a plugin panel beside the timeline.
 fn plugin_panel() -> Scenario {
     let mut s = general(
@@ -6958,6 +7203,7 @@ pub fn all() -> Vec<Scenario> {
         plugin_linear_previews(),
         plugin_linear_panel(),
         plugin_linear_panel_confirm(),
+        jira_preview_cards(),
         gif_picker_loading(),
         plugin_panel(),
         plugin_panel_conversation(),

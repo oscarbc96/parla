@@ -28,7 +28,7 @@ mantiene pequeña: un complemento solo se descarga cuando lo instalas.
 Un manifiesto puede pedir estos, y el diálogo de instalación muestra cada uno en
 lenguaje llano:
 
-- **Servidores de red.** Una lista exacta de servidores, solo por HTTPS.
+- **Servidores de red.** Una lista de servidores, solo por HTTPS. Un `*.` inicial permite todos los subdominios (`*.example.org`), nunca el nombre sin subdominio. Parla muestra ese servidor como una línea propia, de mayor riesgo («Conectarse a cualquier sitio bajo ...»), y rechaza un `*.` sobre un sufijo público como `*.co.uk` o `*.github.io`.
 - **Áreas del espacio de trabajo que leer o escribir.** Por ejemplo mensajes,
   conversaciones, personas o reacciones. A un complemento sin `messages:read` no
   se le da el texto de un mensaje.
