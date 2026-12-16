@@ -219,7 +219,9 @@ pub struct CandidateView {
 /// Receives the outcome of [`SignInSession::run`].
 ///
 /// Callbacks arrive on a bridge thread, never the main thread, so apps hop to
-/// the main thread before touching the UI, and a callback must not block on
+/// the main thread before touching the UI. The one exception is a refused
+/// `run()` (a web session runs once): its `on_failed` arrives on the thread
+/// that called `run()`, which may be the main thread. A callback must not block on
 /// the thread that calls `cancel()`. A run ends with exactly one terminal
 /// callback (`on_done`, `on_switch` or `on_failed`); `on_progress` may come
 /// before it. After `cancel()` returns, no callback fires and none is running;

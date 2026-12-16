@@ -151,8 +151,9 @@ render and forward input: no URL building, token parsing, validation or retry.
 - Panics are contained. A panicking run ends with exactly one
   `on_failed("Sign-in was interrupted.")` and its slot is freed; a panicking
   listener is not retried. The bridge thread survives both.
-- Callbacks arrive on a bridge thread, never the main thread, so the app hops
-  to main.
+- Callbacks arrive on a bridge thread, never the main thread (except the
+  `on_failed` of a refused second `run`, which arrives on the thread that
+  called `run`), so the app hops to main.
 - Android glue (`apps/android/.../signin/`): `CustomTabHost` is the
   `PlatformHost` (a Chrome Custom Tab, posted to main). `KeystoreKeychain` is
   the `PlatformKeychain`: one AES-GCM sealed file per url (account plus secret)
@@ -163,6 +164,38 @@ render and forward input: no URL building, token parsing, validation or retry.
   masking come from `SignInFormField.kind`, the steps are a static numbered list
   and only the latest `on_progress` line is shown, and the title and button
   labels are the core `sign-in-*` ids.
+- Android web sign-in (`WebSignInHost`, an `android.webkit.WebView`): offered
+  only when `WebViewFeature` supports `DOCUMENT_START_SCRIPT` and
+  `WEB_MESSAGE_LISTENER` (`sign_in(.., web_view = supported)`; the controller
+  also filters web choices out without a host factory). The controller calls
+  `startWeb` instead of `start` for a `web` choice, off the main thread, then
+  binds the session on main, which builds the view from `web_setup()`. A web
+  session runs once, so Retry after a failure or cancel opens a new session and
+  runs it. Every `SignInWebView` call is posted to main and skipped after
+  `done()`; `done()` (idempotent) removes and destroys the view and clears
+  `CookieManager`, `WebStorage`, `WebViewDatabase` (http auth, form data), the
+  view's cache and its history, but only when this host was bound (a late
+  teardown of a superseded session must not wipe a live one). The same data is
+  cleared before the view is built, which also covers a process that died
+  mid sign-in. `eval` passes the raw `evaluateJavascript` result through. `cookies`
+  has no host list in the trait: it reads `CookieManager.getCookie` (HTTP-only
+  included) for the allowed origins and every https host a page finished at,
+  and reports each cookie with the host it was read for as `domain`. The view
+  sits in a full-screen overlay with a close bar while `set_visible(true)`;
+  hidden it stays attached at full size, `View.INVISIBLE` and drawn under the
+  form so it takes no taps (the "waiting" line shows). An invisible view
+  reports a hidden page: `requestAnimationFrame` stops and timers are
+  throttled, so it does not behave exactly as when shown. The visible overlay
+  pads for the system bars and the keyboard. Close and
+  system Back call `web_closed()`. `onCreateWindow` (user gestures only;
+  `javaScriptCanOpenWindowsAutomatically` is off) hands the page a throwaway
+  view with network loads blocked, which only records the target URL
+  (`about:blank` is ignored; a probe that never navigates is destroyed at the
+  next window or at `done()`), then `new_window(url)` decides whether the main
+  view loads it. The view is built over a `MutableContextWrapper`: the screen
+  attaches the Activity while the overlay is composed and resets it to the
+  application context when it leaves (and `done()` does too), and `dispose()`
+  destroys the view, so no Activity outlives a configuration change.
 - Each service owns one bridge thread (a current-thread runtime and a
   `LocalSet`, because the sign-ins are `!Send`) and a small multi-thread runtime
   for network work. Dropping the service ends them and any run still live ends
@@ -281,6 +314,17 @@ Init scripts:
   allowed_message_origins)` runs them at document start in every frame whose
   origin is allowed (not in frames of other origins). The same origin list goes
   to `addWebMessageListener`.
+
+Android deviations from the contract:
+
+- POST main-frame navigations (a form submit) do not reach
+  `shouldOverrideUrlLoading` (the platform gives it GET navigations only), so
+  `should_load` is not asked for them.
+- `cookies()` has no host list: it reads the cookies `CookieManager` returns
+  for the origin URL of each visited https host, which are the cookies whose
+  path is `/` (or a parent path of it) for that origin.
+- Init scripts are added only for `allowed_message_origins`, as in "Init
+  scripts" above, not for every frame.
 
 Platform glue:
 

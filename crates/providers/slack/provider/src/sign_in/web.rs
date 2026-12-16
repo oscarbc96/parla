@@ -77,6 +77,12 @@ impl WebPolicy for SlackPolicy {
         };
         {
             let mut shown = self.shown();
+            // The remembered handoff page is still allowed after the sign-in
+            // ended (nothing clears it on teardown). That is harmless: the core
+            // answers `false` for a finished run before this policy is asked
+            // (`SignInSession::should_load` checks the live state first), and
+            // the URL is an https page the core itself chose to show, so no
+            // other page gains access to anything.
             if shown.as_ref() == Some(&url) {
                 return true;
             }

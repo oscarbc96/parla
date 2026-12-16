@@ -47,6 +47,7 @@ import com.justparla.parla.signin.AesGcmCipher
 import com.justparla.parla.signin.CustomTabHost
 import com.justparla.parla.signin.KeystoreKeychain
 import com.justparla.parla.signin.ServicePort
+import com.justparla.parla.signin.WebSignInHost
 import com.justparla.parla.signin.SignInController
 import com.justparla.parla.signin.SignInScreen
 import java.util.concurrent.ExecutorService
@@ -94,6 +95,7 @@ internal class AppModel(app: Application) : AndroidViewModel(app) {
     val began: Long = SystemClock.elapsedRealtime()
 
     private var loaded = false
+    private var webSupported = false
     private var controller: SignInController? = null
     private var controllerProvider: String? = null
     private val main = Handler(Looper.getMainLooper())
@@ -105,6 +107,7 @@ internal class AppModel(app: Application) : AndroidViewModel(app) {
         loaded = true
         val context = getApplication<Application>()
         try {
+            webSupported = WebSignInHost.supported()
             val core = ParlaCore(context.filesDir.resolve("parla").apply { mkdirs() }.absolutePath)
             core.setLocale(Locale.getDefault().toLanguageTag())
             start = StartData(
@@ -114,6 +117,7 @@ internal class AppModel(app: Application) : AndroidViewModel(app) {
                 core.signIn(
                     CustomTabHost(context) { main.post(it) },
                     KeystoreKeychain(context.filesDir.resolve("keychain"), AesGcmCipher.androidKeystore()),
+                    webSupported,
                 ),
                 Executors.newSingleThreadExecutor { Thread(it, "parla-signin").apply { isDaemon = true } },
             )
@@ -132,6 +136,7 @@ internal class AppModel(app: Application) : AndroidViewModel(app) {
             providerId = providerId,
             post = { main.post(it) },
             background = data.signInThread,
+            webRun = if (webSupported) ({ WebSignInHost(getApplication<Application>()) { main.post(it) } }) else null,
         )
         controller = created
         controllerProvider = providerId

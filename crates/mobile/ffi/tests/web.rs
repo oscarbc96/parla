@@ -907,6 +907,34 @@ fn done_that_cancels_or_closes_the_session_again_does_not_deadlock_and_runs_once
     }
 }
 
+/// The run ends by itself, so the bridge thread's own `TeardownGuard` (not a
+/// drop from `cancel`) calls `done`, and `done` re-enters the session.
+#[test]
+fn done_from_the_bridge_teardown_that_cancels_or_closes_again_does_not_deadlock_and_runs_once() {
+    for close in [false, true] {
+        let (session, view, probe, _log) =
+            start(Behavior::Complete, Completion::Resolve, Completion::Resolve);
+        let again = session.clone();
+        *view.on_done.lock().unwrap() = Some(Box::new(move || {
+            if close {
+                again.web_closed();
+            } else {
+                again.cancel();
+            }
+        }));
+        let (l, rx) = listener();
+        session.run(HashMap::new(), l);
+        assert!(session.should_load(PAGE.into()));
+        recv_done(&probe);
+        // The bridge thread is still alive and answers: no deadlock.
+        let s = session.clone();
+        finishes(move || s.cancel());
+        quiet(&probe.done);
+        assert_eq!(view.done_calls(), 1);
+        let _ = rx.recv_timeout(Duration::from_secs(1));
+    }
+}
+
 #[test]
 fn done_that_drops_the_last_session_reference_does_not_deadlock_and_runs_once() {
     let (session, view, probe, _log) =
