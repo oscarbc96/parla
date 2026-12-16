@@ -220,10 +220,14 @@ interfaces WASI permitidas.
   como máximo 2048 píxeles por lado, y una imagen se guarda con no más de 1024
   píxeles por lado. Un SVG se dibuja a su propio tamaño: no tiene fuentes (el
   texto no se dibuja) y nunca carga archivos ni URL, así que un `<image>` dentro
-  queda vacío. Una vista guarda como máximo 8 imágenes, y fijar otra vez una
-  clave la sustituye. Bytes o clave no válidos devuelven `invalid`; pasarse de
-  un límite devuelve `limit`. Las imágenes viven solo en memoria y se van al
-  cerrar la vista. Mientras no se fije la clave, y para orígenes `assets/` y
+  queda vacío. Una vista guarda como máximo 8 imágenes, un complemento tiene
+  imágenes en como máximo 8 vistas a la vez, y fijar otra vez una clave la
+  sustituye. Bytes no válidos, una clave no válida o una vista que no está
+  abierta devuelven `invalid`; pasarse de un límite devuelve `limit`. Las
+  imágenes viven solo en memoria y se van al cerrar la vista. Parla también
+  puede soltar las imágenes de una vista si falta memoria: la vista muestra
+  entonces su marcador, así que vuelve a fijarlas. Mientras no se fije la
+  clave, y para orígenes `assets/` y
   `https`, el nodo muestra su texto alternativo en un recuadro. El SDK de Rust
   tiene `ui::set_image`, con un falso en `FakeHost`.
 

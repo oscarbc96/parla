@@ -125,7 +125,7 @@ struct UiState {
     on_change: Option<OnUiChange>,
     on_event: Option<OnViewEvent>,
     /// The id of the view drawn: where its `view:<key>` pictures live.
-    view: Option<String>,
+    view: Option<SharedString>,
     open_url: Option<OpenUrl>,
     links: LinkGate,
     /// The button the user pressed whose call has not finished: drawn busy.
@@ -146,10 +146,10 @@ impl ViewUi {
     /// The id of the view this state draws. An `image` node whose `src` is
     /// `view:<key>` shows the picture the plugin set under `key` for it.
     pub fn set_view(&self, view: &str) {
-        self.0.borrow_mut().view = Some(view.to_owned());
+        self.0.borrow_mut().view = Some(SharedString::from(view.to_owned()));
     }
 
-    fn view(&self) -> Option<String> {
+    fn view(&self) -> Option<SharedString> {
         self.0.borrow().view.clone()
     }
 
@@ -731,7 +731,7 @@ impl Renderer<'_> {
                     None,
                 ))
                 .into_any_element(),
-            NodeKind::Image(image) => self.image(ix, image, cx).into_any_element(),
+            NodeKind::Image(image) => self.image(ix, image, window, cx).into_any_element(),
             NodeKind::Icon(icon) => self.icon(ix, icon).into_any_element(),
             NodeKind::Input(field) => {
                 block(self.field(ix, id?, field, true, window, cx)).into_any_element()
@@ -1855,18 +1855,21 @@ impl Renderer<'_> {
 
     /// The picture the plugin set for a `view:<key>` source; the alt text in a
     /// placeholder box otherwise (bundled and https pictures are not loaded).
-    fn image(&self, ix: usize, image: &ImageBlock, cx: &App) -> Stateful<Div> {
+    fn image(&self, ix: usize, image: &ImageBlock, window: &Window, cx: &App) -> Stateful<Div> {
         let picture = image
             .src
             .strip_prefix("view:")
             .zip(self.ui.view())
             .and_then(|(key, view)| crate::plugin_images::get(cx, &view, key));
         if let Some(picture) = picture {
+            // The pixels of the picture over the display's scale: its own size
+            // in layout pixels.
+            let scale = window.scale_factor().max(1.0);
             // design: allow the picture's own size in pixels, kept inside the media box
             let (w, h) = crate::plugin_images::picture_size(
                 image.width,
                 image.height,
-                (picture.width, picture.height),
+                (picture.width as f32 / scale, picture.height as f32 / scale),
                 (
                     metrics::LAYOUT_MEDIA_WIDTH.as_f32(),
                     metrics::LAYOUT_MEDIA_HEIGHT.as_f32(),

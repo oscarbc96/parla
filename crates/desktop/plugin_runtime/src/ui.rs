@@ -556,6 +556,8 @@ impl PluginUi {
             if let Some(web) = panel.read(cx).web() {
                 web.release();
             }
+            // Its pictures go with it, whoever closed it (the user too).
+            components::plugin_images::forget(cx, view);
             cx.emit(PluginUiEvent::Closed(view.clone()));
         }
     }
@@ -986,7 +988,8 @@ fn apply_web(plugin: &str, request: WebRequest, cx: &mut App) -> Result<UiReply,
 }
 
 /// Keeps a decoded picture of `view` and draws the view again: its panel, or
-/// the link preview card it belongs to.
+/// the link preview card it belongs to. The views whose pictures were dropped
+/// to make room are drawn again too (they show their placeholder).
 fn apply_image(
     plugin: &str,
     view: &ViewId,
@@ -996,16 +999,37 @@ fn apply_image(
 ) -> Result<UiReply, ApiError> {
     // A view id is `<plugin>:<n>`: a plugin sets pictures of its own views.
     if !view.split_once(':').is_some_and(|(id, _)| id == plugin) {
-        return Err(ApiError::Denied("not your view".into()));
+        return Err(ApiError::Denied("view".into()));
     }
-    components::plugin_images::set(cx, view, key, picture);
+    // Only a view that is open takes a picture: a closed one would hold it
+    // until the budget pushed it out.
+    let panel = cx
+        .try_global::<PluginUiHandle>()
+        .cloned()
+        .is_some_and(|handle| handle.0.read(cx).has_panel(view));
+    let card = cx
+        .try_global::<super::previews::LinkPreviews>()
+        .is_some_and(|previews| previews.has_view(view));
+    if !panel && !card {
+        return Err(ApiError::Invalid("view".into()));
+    }
+    let evicted = components::plugin_images::set(cx, view, key, picture)
+        .map_err(|_| ApiError::Limit("view".into()))?;
+    redraw_view(view, cx);
+    for gone in &evicted {
+        redraw_view(gone, cx);
+    }
+    Ok(UiReply::Done)
+}
+
+/// Draws the panel or the link preview card of `view` again.
+fn redraw_view(view: &ViewId, cx: &mut App) {
     if let Some(handle) = cx.try_global::<PluginUiHandle>().cloned() {
         handle.0.update(cx, |ui, cx| ui.redraw(view, cx));
     }
     if let Some(previews) = cx.try_global::<super::previews::LinkPreviews>().cloned() {
         previews.notify_view(view, cx);
     }
-    Ok(UiReply::Done)
 }
 
 fn apply(plugin: &str, request: UiRequest, cx: &mut App) -> Result<UiReply, ApiError> {
@@ -1062,8 +1086,11 @@ fn apply(plugin: &str, request: UiRequest, cx: &mut App) -> Result<UiReply, ApiE
                 return Ok(UiReply::Done);
             }
             handle.0.update(cx, |ui, cx| ui.close(&view, cx));
-            // Also a link preview's view, which has no panel.
-            components::plugin_images::forget(cx, &view);
+            // Also a link preview's view, which has no panel; a plugin frees
+            // only its own.
+            if view.split_once(':').is_some_and(|(id, _)| id == plugin) {
+                components::plugin_images::forget(cx, &view);
+            }
             Ok(UiReply::Done)
         }
         UiRequest::RefreshAfter { view, seconds } => {
@@ -1183,6 +1210,30 @@ mod tests {
             // Not a note any more: handled as a panel call (nothing to do).
             apply("standup-notes", UiRequest::Close { view }, cx).unwrap();
             assert_eq!(seen.borrow().len(), 3);
+        });
+    }
+
+    fn picture() -> PluginPicture {
+        let frame = image::RgbaImage::from_raw(1, 1, vec![0; 4]).unwrap();
+        PluginPicture {
+            image: Arc::new(gpui::RenderImage::new(vec![image::Frame::new(frame)])),
+            width: 1,
+            height: 1,
+            bytes: 4,
+        }
+    }
+
+    /// A plugin sets pictures of its own views, and only of a view that is
+    /// open: a closed one would hold the picture for nothing.
+    #[gpui::test]
+    fn set_image_needs_an_open_view_of_the_plugin(cx: &mut gpui::TestAppContext) {
+        cx.update(|cx| {
+            install(cx);
+            let foreign = apply_image("writer", &"other:1".into(), "k", picture(), cx);
+            assert!(matches!(foreign, Err(ApiError::Denied(_))), "{foreign:?}");
+            let closed = apply_image("writer", &"writer:1".into(), "k", picture(), cx);
+            assert!(matches!(closed, Err(ApiError::Invalid(_))), "{closed:?}");
+            assert_eq!(components::plugin_images::view_count(cx), 0);
         });
     }
 }

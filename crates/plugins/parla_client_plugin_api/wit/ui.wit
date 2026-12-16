@@ -34,9 +34,13 @@ interface ui {
   /// to 32 bytes of `[a-z0-9-]`. `bytes` are at most 256 KiB; a PNG is at
   /// most 2048 px a side; an SVG is drawn at its own size, capped to 1024 px
   /// a side, with no fonts loaded and no external file or URL fetched. At
-  /// most 8 images per view (setting an existing key replaces it). Kept in
-  /// memory only and dropped when the view closes. Anything else, or bytes
-  /// that do not decode, is `invalid`.
+  /// most 8 images per view (setting an existing key replaces it) and
+  /// pictures in at most 8 of the plugin's views at once. Kept in memory
+  /// only and dropped when the view closes; the host may also drop a view's
+  /// pictures under memory pressure, and the view then shows the placeholder
+  /// until they are set again. Bytes that do not decode, a bad key or a
+  /// view that is not open are `invalid`; going over a size or count limit
+  /// is `limit`.
   set-image: func(view: view-id, key: string, format: image-format, bytes: list<u8>) -> result<_, error>;
   /// Capability: owner of the view. `step` is plain text, at most 120 bytes
   /// (longer is `invalid`; blank counts as none); `none` clears it. The host

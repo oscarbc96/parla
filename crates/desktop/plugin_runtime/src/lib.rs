@@ -35,6 +35,7 @@ pub mod index;
 pub mod manager;
 pub mod official;
 pub mod pin_notice;
+pub mod plugin_image;
 pub mod previews;
 pub mod safe_mode;
 pub mod secrets;

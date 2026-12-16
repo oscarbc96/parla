@@ -103,6 +103,9 @@ struct PluginCache {
     /// The links this plugin's cards may open, built once from its manifest
     /// (the cache is dropped with the instance when its settings change).
     links: Option<LinkGate>,
+    /// Views of entries pushed out by [`Self::put`], whose pictures the next
+    /// [`LinkPreviews::start_queued`] frees.
+    evicted: Vec<ViewId>,
 }
 
 impl PluginCache {
@@ -127,7 +130,9 @@ impl PluginCache {
                 let Some(old) = self.order.pop_front() else {
                     break;
                 };
-                self.entries.remove(&old);
+                if let Some(gone) = self.entries.remove(&old) {
+                    self.evicted.push(gone.view);
+                }
             }
         }
         self.entries.insert(url.to_owned(), entry);
@@ -425,13 +430,23 @@ impl LinkPreviews {
     /// Starts the renders and the installed-set read that draws queued, off
     /// the UI thread. Called after the frame, never while drawing.
     pub fn start_queued(&self, cx: &mut App) {
-        let (queued, refresh) = {
+        let (queued, refresh, evicted) = {
             let mut inner = self.lock();
+            let evicted: Vec<ViewId> = inner
+                .plugins
+                .values_mut()
+                .flat_map(|cache| std::mem::take(&mut cache.evicted))
+                .collect();
             (
                 std::mem::take(&mut inner.queued),
                 inner.refresh_wanted.take(),
+                evicted,
             )
         };
+        // The cards that left the cache take their pictures with them.
+        for view in &evicted {
+            components::plugin_images::forget(cx, view);
+        }
         for q in queued {
             self.start(q.id, q.url, q.view, q.conversation, q.this, cx);
         }
@@ -647,6 +662,17 @@ impl LinkPreviews {
         for session in sessions {
             notify_session(&session, cx);
         }
+    }
+
+    /// Whether a cached card is drawn from `view`.
+    pub fn has_view(&self, view: &ViewId) -> bool {
+        let Some(plugin) = view.split_once(':').map(|(p, _)| p) else {
+            return false;
+        };
+        self.lock()
+            .plugins
+            .get(plugin)
+            .is_some_and(|cache| cache.entries.values().any(|e| &e.view == view))
     }
 
     /// Draws the card of `view` again (a picture it shows was set).

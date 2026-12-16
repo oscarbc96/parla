@@ -633,12 +633,13 @@ impl HostBackend for AppBackend {
             bytes,
         } = request
         {
-            // Decoded here, in the plugin's own host-call future, off the UI
-            // thread; only the finished picture hops to it.
+            // Decoded on the blocking pool, not in the host-call future and
+            // not on the UI thread; only the finished picture hops to it.
             let plugin = plugin.as_str().to_owned();
             return Box::pin(async move {
-                let picture = decode_picture(format, &bytes)?;
-                drop(bytes);
+                let picture = tokio::task::spawn_blocking(move || decode_picture(format, &bytes))
+                    .await
+                    .map_err(|_| ApiError::Cancelled)??;
                 self.ui
                     .set_image(&plugin, view, key, picture, StopGuard::default())
                     .await
@@ -701,16 +702,14 @@ impl AppBackend {
     }
 }
 
-/// Whether `args` is one of the manifest's `write` shapes for `program` and
-/// none of its read shapes: a run that changes something outside Parla.
 /// Decodes the bytes of a `ui.set-image` call into a picture to keep. Bad
 /// bytes are `invalid`, a PNG past the side limit is a `limit`.
 fn decode_picture(
     format: client_plugin_host::backend::ImageFormat,
     bytes: &[u8],
 ) -> Result<PluginPicture, ApiError> {
+    use crate::plugin_image::{Encoding, PluginImageError, decode};
     use client_plugin_host::backend::ImageFormat;
-    use media::plugin_image::{Encoding, PluginImageError, decode};
     let encoding = match format {
         ImageFormat::Png => Encoding::Png,
         ImageFormat::Svg => Encoding::Svg,
@@ -722,11 +721,13 @@ fn decode_picture(
             height: image.height,
             bytes: image.bytes,
         }),
-        Err(PluginImageError::TooLarge) => Err(ApiError::Limit("image too large".into())),
-        Err(PluginImageError::Invalid) => Err(ApiError::Invalid("not a valid image".into())),
+        Err(PluginImageError::TooLarge) => Err(ApiError::Limit("image".into())),
+        Err(PluginImageError::Invalid) => Err(ApiError::Invalid("image".into())),
     }
 }
 
+/// Whether `args` is one of the manifest's `write` shapes for `program` and
+/// none of its read shapes: a run that changes something outside Parla.
 fn is_write(manifest: &Manifest, program: &str, args: &[String]) -> bool {
     let mut rules = manifest
         .capabilities
@@ -1007,7 +1008,7 @@ write = [["pr", "comment", "*", "--body=**"], ["pr", "review", "*", "--approve"]
 
     fn stoppable(
         generation: &StopGen,
-        ui: Arc<CountingUi>,
+        ui: Arc<dyn UiSink>,
         stop_while_asking: bool,
     ) -> (AppBackend, Arc<Approves>) {
         let manifest = Arc::new(
@@ -1227,7 +1228,7 @@ write = [["pr", "comment", "*", "--body=**"], ["pr", "review", "*", "--approve"]
     #[test]
     fn an_approval_that_lands_after_the_stop_is_void() {
         let generation = StopGen::default();
-        let (backend, confirmer) = stoppable(&generation, Arc::default(), true);
+        let (backend, confirmer) = stoppable(&generation, Arc::<CountingUi>::default(), true);
         let answer = rt().block_on(backend.exec_confirm(&id(), write_run()));
         assert_eq!(answer, Err(ApiError::Cancelled));
         assert_eq!(confirmer.asked.load(std::sync::atomic::Ordering::SeqCst), 1);
@@ -1236,7 +1237,7 @@ write = [["pr", "comment", "*", "--body=**"], ["pr", "review", "*", "--approve"]
     #[test]
     fn an_approved_write_does_not_run_once_the_plugin_stopped() {
         let generation = StopGen::default();
-        let (backend, _) = stoppable(&generation, Arc::default(), false);
+        let (backend, _) = stoppable(&generation, Arc::<CountingUi>::default(), false);
         let request = || ExecRequest {
             program: "gh".into(),
             path: PathBuf::from("/definitely/not/a/program"),
@@ -1259,7 +1260,7 @@ write = [["pr", "comment", "*", "--body=**"], ["pr", "review", "*", "--approve"]
         let generation = StopGen::default();
         generation.bump();
         // The instance made after the stop has a guard of the new generation.
-        let (backend, confirmer) = stoppable(&generation, Arc::default(), false);
+        let (backend, confirmer) = stoppable(&generation, Arc::<CountingUi>::default(), false);
         assert_eq!(
             rt().block_on(backend.exec_confirm(&id(), write_run())),
             Ok(())

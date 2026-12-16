@@ -90,8 +90,11 @@ The `ui.set-image(view, key, format, bytes)` function, also additive:
   `key` is 1 to 32 bytes of `[a-z0-9-]`; `bytes` at most 256 KiB. A PNG is at
   most 2048 px a side; an SVG is drawn at its own size, capped to 1024 px a
   side, with no fonts and no external file or URL. At most 8 images per view
-  (an existing key is replaced). They live in memory and go when the view
-  closes. Bad input is `invalid`.
+  (an existing key is replaced) and pictures in at most 8 of a plugin's views.
+  They live in memory and go when the view closes; the host may drop a view's
+  pictures under memory pressure (the view then shows the placeholder: set
+  them again). Bytes that do not decode, a bad key or a view that is not open
+  are `invalid`; a size or count limit is `limit`.
 - An `image` node whose `src` is `view:<key>` shows them; until the key is set
   it draws the placeholder.
 

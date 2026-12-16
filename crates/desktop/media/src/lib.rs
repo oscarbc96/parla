@@ -11,7 +11,6 @@ pub mod caches;
 pub mod clock;
 pub mod decode;
 mod element;
-pub mod plugin_image;
 pub mod viewer;
 
 use domain::ImageRef;

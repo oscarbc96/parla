@@ -204,9 +204,12 @@ interfaces.
   2048 pixels a side, and a picture is kept at no more than 1024 pixels a side.
   An SVG is drawn at its own size: it has no fonts (text is not drawn) and it
   never loads files or URLs, so an `<image>` inside it stays empty. A view holds
-  at most 8 pictures, and setting a key again replaces it. Bad bytes or a bad
-  key return `invalid`; going over a limit returns `limit`. Pictures live in memory
-  only and go when the view closes. Until a key is set, and for `assets/` and
+  at most 8 pictures, a plugin has pictures in at most 8 views at once, and
+  setting a key again replaces it. Bad bytes, a bad key or a view that is not
+  open return `invalid`; going over a limit returns `limit`. Pictures live in
+  memory only and go when the view closes. Parla may also drop a view's
+  pictures when memory is short: the view then shows its placeholder, so set
+  them again. Until a key is set, and for `assets/` and
   `https` sources, the node shows its alt text in a box. The Rust SDK has
   `ui::set_image`, with a fake in `FakeHost`.
 
