@@ -123,13 +123,13 @@ impl WebSignIn for SlackWeb {
     }
 
     fn setup(&self) -> WebViewSetup {
-        WebViewSetup {
-            user_agent: Some(web_user_agent()),
-            init_scripts: vec![ROUTE_HOOK_SCRIPT.into(), CHOOSER_HOOK_SCRIPT.into()],
-            message_handler: "ipc".into(),
-            ephemeral: true,
-            allowed_message_origins: MESSAGE_ORIGINS.map(String::from).to_vec(),
-        }
+        WebViewSetup::new(
+            Some(web_user_agent()),
+            vec![ROUTE_HOOK_SCRIPT.into(), CHOOSER_HOOK_SCRIPT.into()],
+            "ipc".into(),
+            true,
+            MESSAGE_ORIGINS.map(String::from).to_vec(),
+        )
     }
 
     fn closed_text(&self) -> SignInText {

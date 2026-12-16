@@ -36,12 +36,17 @@ class SignInControllerTest {
         override fun fieldStatus(fieldId: String, value: String): String? = null
         override fun form(): SignInForm = form
         override fun run(values: Map<String, String>, listener: SignInListener) {
+            if (!runnable) spentRuns++
             ran = values
+            runnable = false
             this.listener = listener
         }
         override fun webSetup(): WebViewSetup? = null
-        override fun shouldLoad(url: String): Boolean = false
-        override fun newWindow(url: String): Boolean = false
+        override fun shouldLoad(url: String, isMainFrame: Boolean): Boolean = false
+        override fun newWindow(url: String, userGesture: Boolean): Boolean = false
+        var runnable = true
+        var spentRuns = 0
+        override fun canRun(): Boolean = runnable
         override fun pageLoaded(url: String) {}
         override fun scriptMessage(frameUrl: String, body: String) {}
         var webClosed = 0
@@ -254,15 +259,7 @@ class SignInControllerTest {
     }
 
     @Test
-    fun webChoicesAreFilteredWhenTheHostCannotRunThem() {
-        val service = FakeService().apply { offered = webChoices }
-        val rig = Rig(service, direct = true, webs = null)
-        rig.controller.start()
-        assertEquals(listOf("paste"), rig.controller.state.choices.map { it.id })
-    }
-
-    @Test
-    fun aWebSessionRunsOnceSoARetryReopensAndRunsAgain() {
+    fun aSessionThatCannotRunAgainIsReplacedByANewOneOnRetry() {
         val service = FakeService().apply { offered = listOf(SignInChoice("inapp", "In app", web = true)) }
         val rig = Rig(service, direct = true, webs = mutableListOf())
         rig.controller.start()
@@ -327,5 +324,20 @@ class SignInControllerTest {
         assertTrue(webs[1].bound === service.sessions[1])
         assertEquals(1, webs[0].done)
         assertEquals(0, webs[1].done)
+    }
+
+    @Test
+    fun runCancelRunQueuedQuicklyReopensInsteadOfRunningASpentSession() {
+        val service = FakeService().apply { offered = listOf(SignInChoice("inapp", "In app", web = true)) }
+        val rig = Rig(service, direct = false, webs = mutableListOf())
+        rig.controller.start()
+        rig.settle()
+        rig.controller.run()
+        rig.controller.cancel()
+        rig.controller.run()
+        rig.settle()
+        assertEquals(0, service.sessions.sumOf { it.spentRuns })
+        assertEquals(2, service.sessions.size)
+        assertTrue(service.sessions.last().ran != null)
     }
 }

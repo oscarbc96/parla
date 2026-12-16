@@ -24,7 +24,8 @@ import androidx.webkit.WebViewFeature
 import com.justparla.parla.core.CookiesResult
 import com.justparla.parla.core.EvalResult
 import com.justparla.parla.core.SignInSessionInterface
-import com.justparla.parla.core.WebCookie
+import com.justparla.parla.core.CookieHeader
+import com.justparla.parla.core.WebFailure
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -52,9 +53,6 @@ internal class WebSignInHost(
     /** The throwaway view of the last new-window request, until it is consumed. */
     private var probe: WebView? = null
 
-    /** Origins (`https://host`) the view reached, so the cookie read can ask for them. */
-    private val visited = LinkedHashSet<String>()
-
     override var view: View? by mutableStateOf(null)
         private set
     override var shown: Boolean by mutableStateOf(false)
@@ -74,7 +72,6 @@ internal class WebSignInHost(
         }
         clearBrowserData()
         val origins = setup.allowedMessageOrigins.toSet()
-        visited += origins
         val web = WebView(wrapper)
         built = true
         // A process that died mid sign-in may have left a cache or history behind.
@@ -102,24 +99,28 @@ internal class WebSignInHost(
     override fun load(url: String) = onMain { (view as? WebView)?.loadUrl(url) }
 
     override fun eval(script: String, done: EvalResult) {
-        onMain(onSkipped = { done.fail("no view") }) {
+        onMain(onSkipped = { done.fail(WebFailure.CLOSED) }) {
             val web = view as? WebView
-            if (web == null) done.fail("no view") else web.evaluateJavascript(script) { raw -> done.resolveJson(raw) }
+            if (web == null) {
+                done.fail(WebFailure.NO_VIEW)
+            } else {
+                try {
+                    web.evaluateJavascript(script) { raw -> done.resolveJson(raw) }
+                } catch (e: RuntimeException) {
+                    done.fail(WebFailure.SCRIPT)
+                }
+            }
         }
     }
 
     override fun cookies(done: CookiesResult) {
-        onMain(onSkipped = { done.fail("no view") }) {
-            val manager = CookieManager.getInstance()
-            val all = ArrayList<WebCookie>()
-            val seen = HashSet<String>()
-            for (origin in visited) {
-                val host = Uri.parse(origin).host ?: continue
-                for (cookie in parseCookieHeader(host, manager.getCookie(origin))) {
-                    if (seen.add(cookie.domain + "\u0000" + cookie.name)) all += cookie
-                }
+        onMain(onSkipped = { done.fail(WebFailure.CLOSED) }) {
+            try {
+                val manager = CookieManager.getInstance()
+                done.resolveHeaders(done.urls().map { CookieHeader(it, manager.getCookie(it) ?: "") })
+            } catch (e: RuntimeException) {
+                done.fail(WebFailure.STORE)
             }
-            done.resolve(all)
         }
     }
 
@@ -136,7 +137,6 @@ internal class WebSignInHost(
             probe?.let { destroyProbe(it) }
             probe = null
             wrapper.baseContext = context
-            visited.clear()
             if (web != null) {
                 (web.parent as? ViewGroup)?.removeView(web)
                 web.stopLoading()
@@ -177,16 +177,11 @@ internal class WebSignInHost(
 
     private inner class Client(private val session: SignInSessionInterface) : WebViewClient() {
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-            // Subframes (third-party iframes) are allowed without asking the core.
-            if (!request.isForMainFrame) return false
-            return !session.shouldLoad(request.url.toString())
+            return !session.shouldLoad(request.url.toString(), request.isForMainFrame)
         }
 
         override fun onPageFinished(view: WebView, url: String?) {
             if (url == null || finished.get()) return
-            val u = Uri.parse(url)
-            val host = u.host
-            if (u.scheme == "https" && host != null) visited += "https://$host"
             session.pageLoaded(url)
         }
     }
@@ -196,8 +191,6 @@ internal class WebSignInHost(
         private val main: WebView,
     ) : WebChromeClient() {
         override fun onCreateWindow(view: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message): Boolean {
-            // Only a user's tap may open a window; the page never gets a second one.
-            if (!isUserGesture) return false
             val transport = resultMsg.obj as? WebView.WebViewTransport ?: return false
             probe?.let { destroyProbe(it) }
             val created = WebView(context)
@@ -206,13 +199,15 @@ internal class WebSignInHost(
             probe = created
             var handled = false
             fun target(url: String) {
-                if (handled || url == "about:blank") return
+                // A new window starts on about:blank (or any about: URL) before its real target; wait
+                // for the target. Whether to open it stays the core's decision.
+                if (handled || url.isBlank() || url.trim().startsWith("about:", ignoreCase = true)) return
                 handled = true
                 // Destroy after the callback returns; the page never sees a second window.
                 post(Runnable {
                     if (probe === created) probe = null
                     destroyProbe(created)
-                    if (!finished.get() && session.newWindow(url)) main.loadUrl(url)
+                    if (!finished.get() && session.newWindow(url, isUserGesture)) main.loadUrl(url)
                 })
             }
             created.webViewClient = object : WebViewClient() {
@@ -234,19 +229,5 @@ internal class WebSignInHost(
         fun supported(): Boolean =
             WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT) &&
                 WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)
-
-        /**
-         * `CookieManager.getCookie` header (`a=1; b=2`, HTTP-only included) as
-         * cookies of [host]. The core matches `domain` by suffix on a provider
-         * host (a leading dot is ignored), and a cookie set for `.example.com`
-         * is returned for any host under it, so the host read is a valid domain.
-         * A value can hold `=`; an entry without a name is skipped.
-         */
-        internal fun parseCookieHeader(host: String, header: String?): List<WebCookie> =
-            header.orEmpty().split(';').mapNotNull { part ->
-                val at = part.indexOf('=')
-                val name = (if (at < 0) "" else part.substring(0, at)).trim()
-                if (name.isEmpty()) null else WebCookie(name, host, part.substring(at + 1).trim())
-            }
     }
 }

@@ -69,9 +69,6 @@ internal class SignInController(
     var web by mutableStateOf<WebRun?>(null)
         private set
 
-    /** A web session runs once: set when it was run, so a retry opens a new one. */
-    private var spent = false
-
     private var session: SignInSessionInterface? = null
 
     /** Bumped by every run, cancel and new session; older callbacks are dropped. */
@@ -104,19 +101,20 @@ internal class SignInController(
             return
         }
         val form = state.form ?: return
-        if (selectedIsWeb()) {
-            if (spent) {
-                open(state.selectedId, notice = null, autoRun = true)
-                return
-            }
-            spent = true
-        }
+        val web = selectedIsWeb()
+        val optionId = state.selectedId
         val values = HashMap<String, String>()
         form.fields.forEach { values[it.id] = state.values[it.id].orEmpty() }
         val mine = ++generation
         dispatch(SignInEvent.RunStarted)
         background.execute {
-            current.run(values, Listener(mine))
+            // The core owns the spent rule; asking here, on the thread that runs,
+            // sees every earlier queued run.
+            if (web && !current.canRun()) {
+                post(Runnable { if (mine == generation) open(optionId, notice = null, autoRun = true) })
+            } else {
+                current.run(values, Listener(mine))
+            }
         }
     }
 
@@ -154,12 +152,11 @@ internal class SignInController(
         // The old view is over: a retry or switch binds a fresh host (done() is idempotent).
         web?.done()
         web = null
-        spent = false
         dispatch(SignInEvent.Loading)
         background.execute {
             previous?.cancel()
             try {
-                val choices = service.options(providerId).filter { !it.web || webRun != null }
+                val choices = service.options(providerId)
                 val id = choices.firstOrNull { it.id == optionId }?.id ?: choices.firstOrNull()?.id
                 if (id == null) {
                     val text = service.errorText(ParlaException.InvalidInput(""))

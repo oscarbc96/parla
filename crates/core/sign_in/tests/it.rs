@@ -2,3 +2,4 @@
 //! listed here as `mod <name>;` or its tests do not run.
 
 mod types;
+mod web;

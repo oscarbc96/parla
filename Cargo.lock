@@ -10586,6 +10586,7 @@ dependencies = [
  "raw-window-handle",
  "settings",
  "tokio",
+ "url",
  "zeroize",
 ]
 

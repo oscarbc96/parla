@@ -13,9 +13,9 @@ use std::time::Duration;
 use futures::StreamExt;
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender};
 use parla_ffi::{
-    CandidateView, CookiesResult, EvalResult, ParlaError, PlatformHost, ProviderEntry,
-    SignInListener, SignInService, SignInSession, SignInWebView, WebCookie, WebHandle, WebPolicy,
-    WebSignIn, WebViewSetup,
+    CandidateView, CookieHeader, CookiesResult, EvalResult, ParlaError, PlatformHost,
+    ProviderEntry, SignInListener, SignInService, SignInSession, SignInWebView, WebCookie,
+    WebFailure, WebHandle, WebPolicy, WebSignIn, WebViewSetup,
 };
 use sign_in::{
     Candidate, HostTask, RefreshStep, SignIn, SignInError, SignInHost, SignInOption, SignInResult,
@@ -219,13 +219,13 @@ impl WebSignIn for FakeWeb {
         }]
     }
     fn setup(&self) -> WebViewSetup {
-        WebViewSetup {
-            user_agent: Some("UA".into()),
-            init_scripts: vec!["init();".into()],
-            message_handler: "ipc".into(),
-            ephemeral: true,
-            allowed_message_origins: vec![ALLOWED.into()],
-        }
+        WebViewSetup::new(
+            Some("UA".into()),
+            vec!["init();".into()],
+            "ipc".into(),
+            true,
+            vec![ALLOWED.into()],
+        )
     }
     fn closed_text(&self) -> SignInText {
         plain("closed")
@@ -465,6 +465,7 @@ fn a_web_options_form_has_no_fields_or_steps() {
     let setup = session.web_setup().expect("a web setup");
     assert_eq!(setup.message_handler, "ipc");
     assert_eq!(setup.allowed_message_origins, [ALLOWED]);
+    assert!(setup.webkit_bridge_script.contains("var n=\"ipc\";"));
 }
 
 #[test]
@@ -472,7 +473,7 @@ fn a_plain_session_has_no_web_setup() {
     let (svc, _) = service(Behavior::Wait, true);
     let session = svc.start("fake".into(), "only".into()).unwrap();
     assert!(session.web_setup().is_none());
-    assert!(!session.should_load(PAGE.into()));
+    assert!(!session.should_load(PAGE.into(), true));
 }
 
 // ---- a run ----
@@ -483,7 +484,7 @@ fn completions_resolved_from_another_thread_finish_the_run() {
         start(Behavior::Complete, Completion::Resolve, Completion::Resolve);
     let (l, rx) = listener();
     session.run(HashMap::new(), l);
-    assert!(session.should_load(PAGE.into()));
+    assert!(session.should_load(PAGE.into(), true));
     match next(&rx) {
         // The eval result and the cookie snapshot taken at the page URL.
         Event::Done(c) => assert_eq!(c[0].name, "{\"n\":7}|d|0"),
@@ -494,7 +495,10 @@ fn completions_resolved_from_another_thread_finish_the_run() {
         .recv_timeout(Duration::from_secs(5))
         .expect("done");
     assert_eq!(view.done_calls(), 1);
-    assert!(!session.should_load(PAGE.into()), "false after teardown");
+    assert!(
+        !session.should_load(PAGE.into(), true),
+        "false after teardown"
+    );
     quiet(&probe.done);
     assert_eq!(view.done_calls(), 1);
 }
@@ -505,7 +509,7 @@ fn a_dropped_eval_completion_fails_the_run() {
         start(Behavior::Complete, Completion::Drop, Completion::Resolve);
     let (l, rx) = listener();
     session.run(HashMap::new(), l);
-    assert!(session.should_load(PAGE.into()));
+    assert!(session.should_load(PAGE.into(), true));
     assert_eq!(next(&rx), Event::Failed("script cancelled".into()));
     probe
         .done
@@ -520,7 +524,7 @@ fn a_failed_cookie_read_keeps_the_old_snapshot_and_still_forwards_the_url() {
         start(Behavior::Complete, Completion::Resolve, Completion::Drop);
     let (l, rx) = listener();
     session.run(HashMap::new(), l);
-    assert!(session.should_load(PAGE.into()));
+    assert!(session.should_load(PAGE.into(), true));
     match next(&rx) {
         Event::Done(c) => assert_eq!(c[0].name, "{\"n\":7}||0"),
         other => panic!("unexpected {other:?}"),
@@ -542,7 +546,7 @@ fn cancel_fires_no_callback_and_one_done() {
         .expect("done");
     quiet(&probe.done);
     assert_eq!(view.done_calls(), 1);
-    assert!(!session.should_load(PAGE.into()));
+    assert!(!session.should_load(PAGE.into(), true));
 }
 
 #[test]
@@ -551,7 +555,7 @@ fn a_late_completion_after_cancel_is_ignored() {
         start(Behavior::Complete, Completion::Resolve, Completion::Hold);
     let (l, rx) = listener();
     session.run(HashMap::new(), l);
-    assert!(session.should_load(PAGE.into()));
+    assert!(session.should_load(PAGE.into(), true));
     probe
         .cookies_asked
         .recv_timeout(Duration::from_secs(5))
@@ -621,7 +625,7 @@ fn web_closed_after_the_run_finished_is_a_no_op() {
         start(Behavior::Complete, Completion::Resolve, Completion::Resolve);
     let (l, rx) = listener();
     session.run(HashMap::new(), l);
-    assert!(session.should_load(PAGE.into()));
+    assert!(session.should_load(PAGE.into(), true));
     assert!(matches!(next(&rx), Event::Done(_)));
     probe
         .done
@@ -638,7 +642,7 @@ fn a_picker_outcome_is_interrupted_and_still_tears_the_view_down() {
         start(Behavior::Pick, Completion::Resolve, Completion::Resolve);
     let (l, rx) = listener();
     session.run(HashMap::new(), l);
-    assert!(session.should_load(PAGE.into()));
+    assert!(session.should_load(PAGE.into(), true));
     assert_eq!(next(&rx), Event::Failed("Sign-in was interrupted.".into()));
     probe
         .done
@@ -653,16 +657,16 @@ fn a_picker_outcome_is_interrupted_and_still_tears_the_view_down() {
 fn the_policy_decides_navigation_and_is_silent_after_teardown() {
     let (session, _view, _probe, log) =
         start(Behavior::Wait, Completion::Resolve, Completion::Resolve);
-    assert!(session.should_load(PAGE.into()));
-    assert!(!session.should_load("https://blocked.example.test/".into()));
-    assert!(!session.new_window("https://other.example.test/".into()));
-    assert!(session.new_window("https://load.example.test/".into()));
+    assert!(session.should_load(PAGE.into(), true));
+    assert!(!session.should_load("https://blocked.example.test/".into(), true));
+    assert!(!session.new_window("https://other.example.test/".into(), true));
+    assert!(session.new_window("https://load.example.test/".into(), true));
     assert_eq!(
         *log.windows.lock().unwrap(),
         ["https://other.example.test/", "https://load.example.test/"]
     );
     session.cancel();
-    assert!(!session.new_window("https://load.late.example.test/".into()));
+    assert!(!session.new_window("https://load.late.example.test/".into(), true));
     assert_eq!(log.windows.lock().unwrap().len(), 2);
 }
 
@@ -712,14 +716,14 @@ fn two_sessions_started_before_either_runs_keep_their_own_policy() {
     // its own session (tags 0 and 1, in the order the sessions started).
     let (lb, rxb) = listener();
     b.run(HashMap::new(), lb);
-    assert!(b.should_load(PAGE.into()));
+    assert!(b.should_load(PAGE.into(), true));
     match next(&rxb) {
         Event::Done(c) => assert!(c[0].name.ends_with("|1"), "{}", c[0].name),
         other => panic!("unexpected {other:?}"),
     }
     let (la, rxa) = listener();
     a.run(HashMap::new(), la);
-    assert!(a.should_load(PAGE.into()));
+    assert!(a.should_load(PAGE.into(), true));
     match next(&rxa) {
         Event::Done(c) => assert!(c[0].name.ends_with("|0"), "{}", c[0].name),
         other => panic!("unexpected {other:?}"),
@@ -832,7 +836,7 @@ fn an_eval_completion_resolved_twice_or_resolved_then_failed_keeps_the_first() {
             start(Behavior::Complete, Completion::Hold, Completion::Resolve);
         let (l, rx) = listener();
         session.run(HashMap::new(), l);
-        assert!(session.should_load(PAGE.into()));
+        assert!(session.should_load(PAGE.into(), true));
         probe
             .eval_asked
             .recv_timeout(Duration::from_secs(5))
@@ -841,7 +845,7 @@ fn an_eval_completion_resolved_twice_or_resolved_then_failed_keeps_the_first() {
         assert_eq!(held.len(), 1);
         held[0].resolve_json(Some("{\"n\":1}".into()));
         if second_fails {
-            held[0].fail("late".into());
+            held[0].fail(WebFailure::Script);
         } else {
             held[0].resolve_json(Some("{\"n\":2}".into()));
         }
@@ -856,7 +860,7 @@ fn a_cookies_completion_resolved_twice_or_resolved_then_failed_keeps_the_first()
             start(Behavior::Complete, Completion::Resolve, Completion::Hold);
         let (l, rx) = listener();
         session.run(HashMap::new(), l);
-        assert!(session.should_load(PAGE.into()));
+        assert!(session.should_load(PAGE.into(), true));
         probe
             .cookies_asked
             .recv_timeout(Duration::from_secs(5))
@@ -864,7 +868,7 @@ fn a_cookies_completion_resolved_twice_or_resolved_then_failed_keeps_the_first()
         let held: Vec<_> = view.held_cookies.lock().unwrap().drain(..).collect();
         held[0].resolve(jar());
         if second_fails {
-            held[0].fail("late".into());
+            held[0].fail(WebFailure::Script);
         } else {
             held[0].resolve(Vec::new());
         }
@@ -924,7 +928,7 @@ fn done_from_the_bridge_teardown_that_cancels_or_closes_again_does_not_deadlock_
         }));
         let (l, rx) = listener();
         session.run(HashMap::new(), l);
-        assert!(session.should_load(PAGE.into()));
+        assert!(session.should_load(PAGE.into(), true));
         recv_done(&probe);
         // The bridge thread is still alive and answers: no deadlock.
         let s = session.clone();
@@ -945,7 +949,7 @@ fn done_that_drops_the_last_session_reference_does_not_deadlock_and_runs_once() 
     }));
     let (l, rx) = listener();
     session.run(HashMap::new(), l);
-    assert!(session.should_load(PAGE.into()));
+    assert!(session.should_load(PAGE.into(), true));
     drop(session);
     recv_done(&probe);
     let _ = rx.recv_timeout(Duration::from_secs(1));
@@ -984,8 +988,89 @@ fn a_second_run_is_refused_in_the_session_locale_and_the_first_run_goes_on() {
     assert_eq!(next(&second_rx), Event::Failed(expected));
     quiet(&first_rx);
     assert_eq!(view.done_calls(), 0);
-    assert!(session.should_load(PAGE.into()));
+    assert!(session.should_load(PAGE.into(), true));
     session.cancel();
     recv_done(&probe);
     assert_eq!(view.done_calls(), 1);
+}
+
+// ---- navigation rules the core owns ----
+
+#[test]
+fn subframes_are_allowed_without_reaching_the_policy() {
+    let (session, _view, _probe, _log) =
+        start(Behavior::Wait, Completion::Resolve, Completion::Resolve);
+    // The policy would block this host; a subframe never asks it.
+    assert!(session.should_load("https://blocked.example.test/".into(), false));
+    assert!(!session.should_load("https://blocked.example.test/".into(), true));
+    session.cancel();
+    assert!(!session.should_load("https://x.example.test/".into(), false));
+}
+
+#[test]
+fn new_windows_without_a_gesture_or_with_a_blank_url_are_ignored_by_the_core() {
+    let (session, _view, _probe, log) =
+        start(Behavior::Wait, Completion::Resolve, Completion::Resolve);
+    assert!(!session.new_window("https://load.example.test/".into(), false));
+    assert!(!session.new_window("about:blank".into(), true));
+    assert!(!session.new_window("ABOUT:BLANK".into(), true));
+    assert!(!session.new_window("about:blank#blocked".into(), true));
+    assert!(!session.new_window("about:srcdoc".into(), true));
+    assert!(!session.new_window(" About:srcdoc".into(), true));
+    assert!(!session.new_window("".into(), true));
+    assert!(!session.new_window("  ".into(), true));
+    assert!(log.windows.lock().unwrap().is_empty());
+    assert!(session.new_window("https://load.example.test/".into(), true));
+    assert_eq!(log.windows.lock().unwrap().len(), 1);
+}
+
+#[test]
+fn a_web_session_can_run_once_and_a_plain_one_always() {
+    let (session, _view, _probe, _log) =
+        start(Behavior::Wait, Completion::Resolve, Completion::Resolve);
+    assert!(session.can_run());
+    let (l, _rx) = listener();
+    session.run(HashMap::new(), l);
+    assert!(!session.can_run());
+    session.cancel();
+    assert!(!session.can_run());
+
+    let (session, _view, _probe, _log) =
+        start(Behavior::Wait, Completion::Resolve, Completion::Resolve);
+    session.cancel();
+    assert!(!session.can_run(), "torn down before run");
+
+    let (svc, _log) = service(Behavior::Wait, true);
+    let plain = svc.start("fake".into(), "only".into()).expect("plain");
+    assert!(plain.can_run());
+    let (l, _rx) = listener();
+    plain.run(HashMap::new(), l);
+    assert!(plain.can_run());
+}
+
+#[test]
+fn the_cookie_read_lists_the_loaded_https_origins_and_takes_headers() {
+    let (session, view, probe, _log) =
+        start(Behavior::Complete, Completion::Resolve, Completion::Hold);
+    let (l, rx) = listener();
+    session.run(HashMap::new(), l);
+    session.page_loaded("about:blank".into());
+    session.page_loaded("http://plain.example.test/".into());
+    session.page_loaded("https://idp.example.test/login?token=secret".into());
+    session.page_loaded(PAGE.into());
+    probe
+        .cookies_asked
+        .recv_timeout(Duration::from_secs(5))
+        .expect("cookies asked");
+    let held: Vec<_> = view.held_cookies.lock().unwrap().drain(..).collect();
+    // The first read happens after the first reported page; the message
+    // origin is always there.
+    assert!(held[0].urls().contains(&ALLOWED.to_string()));
+    assert!(held[0].urls().iter().all(|u| u.starts_with("https://")));
+    assert!(!held[0].urls().iter().any(|u| u.contains("secret")));
+    held[0].resolve_headers(vec![CookieHeader {
+        url: format!("{ALLOWED}/"),
+        header: "d=a=b; d=2".into(),
+    }]);
+    assert_eq!(cookie_names(next(&rx)), "{\"n\":7}|d|0");
 }
