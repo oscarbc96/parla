@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.0.28](https://github.com/oscarbc96/parla/compare/android-v0.0.27...android-v0.0.28) (2026-12-16)
+
+
+### Features
+
+* **android:** add people to a live call and see who declined ([#702](https://github.com/oscarbc96/parla/issues/702)) ([f8db412](https://github.com/oscarbc96/parla/commit/f8db4122fd6d277687c5e84caf60c8cb902ee1a6))
+
 ## [0.0.27](https://github.com/oscarbc96/parla/compare/android-v0.0.26...android-v0.0.27) (2026-12-16)
 
 
