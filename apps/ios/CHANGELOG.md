@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.0.25](https://github.com/oscarbc96/parla/compare/ios-v0.0.24...ios-v0.0.25) (2026-12-16)
+
+
+### Features
+
+* **ios:** add people to a live call and see who declined ([#702](https://github.com/oscarbc96/parla/issues/702)) ([27d00ee](https://github.com/oscarbc96/parla/commit/27d00ee0c69ba794ba44defa7655a5dd42f8d7ac))
+* **ios:** list and run the workspace's app slash commands ([#704](https://github.com/oscarbc96/parla/issues/704)) ([7273535](https://github.com/oscarbc96/parla/commit/72735359d3f862deb1f4b46256641b1f15f9842b))
+* **ios:** pick up 2 changes from shared code ([bfbc155](https://github.com/oscarbc96/parla/commit/bfbc1550b9352a90ca2aa7bd5ebe1b791d9aead1))
+* **ios:** show plugin web pages in a panel or window on macOS ([#625](https://github.com/oscarbc96/parla/issues/625)) ([694a69c](https://github.com/oscarbc96/parla/commit/694a69cbdaeaae2f08a22110179565ca0ad0cb2e))
+* **ios:** sign in through an in-app web view (shared core) ([#725](https://github.com/oscarbc96/parla/issues/725)) ([d33a126](https://github.com/oscarbc96/parla/commit/d33a12680ee56de7c23ca7fdeb1634759bf6b0a6))
+* **ios:** start group DMs, add people to a DM and close DMs ([#676](https://github.com/oscarbc96/parla/issues/676)) ([44e3238](https://github.com/oscarbc96/parla/commit/44e3238150d62fe50bd9486256dbe234a04b9ac9))
+
+
+### Fixes
+
+* **ios:** show who is really in a live call and name people who join ([#719](https://github.com/oscarbc96/parla/issues/719)) ([aba7898](https://github.com/oscarbc96/parla/commit/aba7898ad919c16460b01e846f2ac52e79257d09))
+
 ## [0.0.24](https://github.com/oscarbc96/parla/compare/ios-v0.0.23...ios-v0.0.24) (2026-12-15)
 
 
