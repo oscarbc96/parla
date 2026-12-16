@@ -181,6 +181,7 @@ fn a_direct_conversation_plays_the_mention_sound() {
         window_active: false,
         user_groups: None,
         readable: None,
+        provider_keywords: &[],
     };
     let n = decide(&ctx, &ws(), &c, &msg("d1", "1.1", "hi"), "Ann").unwrap();
     assert_eq!(n.sound.as_deref(), Some("glass"));
