@@ -491,7 +491,8 @@ pub enum Call {
     AppCommand {
         conversation: ConversationId,
         thread: Option<MessageTs>,
-        cmd: crate::AppCommand,
+        /// Boxed so the variant does not grow every recorded `Call`.
+        cmd: Box<crate::AppCommand>,
         text: Arc<str>,
     },
     /// A me-message (`send_me`).
@@ -1833,7 +1834,7 @@ impl ChatProvider for FakeProvider {
         let (conversation, thread, cmd, text) = (
             c.clone(),
             thread.cloned(),
-            cmd.clone(),
+            Box::new(cmd.clone()),
             Arc::<str>::from(text),
         );
         let r = self.m3(self.caps.app_commands, Op::RunAppCommand, move |g| {
