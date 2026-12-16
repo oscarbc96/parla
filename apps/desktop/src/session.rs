@@ -6336,7 +6336,10 @@ fn gif_url_allowed(url: &str, hosts: &[String]) -> bool {
     let Some(host) = url.host_str() else {
         return false;
     };
-    hosts.iter().any(|h| h.eq_ignore_ascii_case(host))
+    // The plugin host's rule: ignores case and one trailing dot, and honours `*.name`.
+    hosts
+        .iter()
+        .any(|h| client_plugin_host::caps::host_matches(h, host))
 }
 
 /// The hosts of the enabled, bundled providers.
@@ -6476,6 +6479,13 @@ mod gif_upload_tests {
             &hosts
         ));
         assert!(!gif_url_allowed("not a url", &hosts));
+        assert!(gif_url_allowed(
+            "https://media.giphy.com./media/x/giphy.gif",
+            &hosts
+        ));
+        let wild = vec!["*.example.org".to_string()];
+        assert!(gif_url_allowed("https://a.example.org/x.gif", &wild));
+        assert!(!gif_url_allowed("https://example.org/x.gif", &wild));
     }
 
     #[test]

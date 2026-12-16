@@ -18,6 +18,7 @@ use toml::de::{DeTable, DeValue};
 
 pub use areas::{ReadArea, WriteArea};
 pub use model::*;
+pub(crate) use validate::is_public_suffix;
 
 /// What is wrong; the UI and the log map it to their own words.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

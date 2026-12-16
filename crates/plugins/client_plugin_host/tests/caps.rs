@@ -393,7 +393,20 @@ fn url_pattern_star_within_segment() {
     assert!(mid.matches(&u("https://example.com/issue-12")));
     assert!(!mid.matches(&u("https://example.com/pull-12")));
     assert!(UrlPattern::new("https://example.com/*").is_none());
-    assert!(UrlPattern::new("*.example.com/*").is_none());
+    assert!(UrlPattern::new("a*.example.com/*").is_none());
+    assert!(UrlPattern::new("*.*.example.com/*").is_none());
+    assert!(UrlPattern::new("*.localhost/*").is_none());
+    assert!(UrlPattern::new("*.co.uk/*").is_none());
+    assert!(UrlPattern::new("*.github.io/*").is_none());
+    assert!(UrlPattern::new("*.example.org/*").is_some());
+    assert!(UrlPattern::new("*/x").is_none());
+    let w = UrlPattern::new("*.atlassian.net/browse/*").unwrap();
+    assert!(w.matches(&u("https://acme.atlassian.net/browse/ABC-1")));
+    assert!(w.matches(&u("https://a.b.atlassian.net/browse/ABC-1")));
+    assert!(!w.matches(&u("https://atlassian.net/browse/ABC-1")));
+    assert!(!w.matches(&u("https://evilatlassian.net/browse/ABC-1")));
+    assert!(!w.matches(&u("https://acme.atlassian.net.evil.test/browse/ABC-1")));
+    assert!(!w.matches(&u("https://acme.atlassian.net/other/ABC-1")));
 }
 
 #[test]
@@ -557,6 +570,36 @@ panel = true
     // Dropping a capability is no growth.
     let shrunk = manifest("[capabilities]\nstorage = true\n");
     assert!(old.diff(&shrunk).is_empty());
+}
+
+#[test]
+fn wildcard_network_hosts_get_their_own_riskier_row() {
+    let m = manifest(
+        "[capabilities]\nnetwork = [\"api.example.com\", \"*.atlassian.net\", \"id.atlassian.com\"]\n",
+    );
+    let rows = card_rows(&m);
+    let exact = rows.iter().find(|r| r.id == "plugin-cap-network").unwrap();
+    assert_eq!(exact.args, ["api.example.com", "id.atlassian.com"]);
+    assert_eq!(exact.risk, Risk::Medium);
+    let wild = rows
+        .iter()
+        .find(|r| r.id == "plugin-cap-network-wildcard")
+        .unwrap();
+    assert_eq!(wild.args, ["*.atlassian.net"]);
+    assert!(wild.risk > exact.risk);
+    // Only wildcards: no exact-host row.
+    let only = card_rows(&manifest(
+        "[capabilities]\nnetwork = [\"*.atlassian.net\"]\n",
+    ));
+    assert!(!only.iter().any(|r| r.id == "plugin-cap-network"));
+    // Adding a wildcard to an exact-host plugin shows the new row in the update diff.
+    let old = Grant::from_manifest(&manifest(
+        "[capabilities]\nnetwork = [\"api.example.com\"]\n",
+    ));
+    let d = old.diff(&manifest(
+        "[capabilities]\nnetwork = [\"api.example.com\", \"*.example.org\"]\n",
+    ));
+    assert_eq!(ids(d.rows()), vec!["plugin-cap-network-wildcard"]);
 }
 
 #[test]

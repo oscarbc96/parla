@@ -115,7 +115,7 @@ Parla.
 - **`activation`**: què carrega el connector, com `transform:todo`,
   `render:github` o `media:giphy`.
 - **`[capabilities]`**: els permisos que mostra el diàleg d'instal·lació. Les
-  claus són `network` (servidors exactes, només HTTPS), `workspace_read` i
+  claus són `network` (servidors, només HTTPS; un `*.` inicial permet tots els subdominis, mai un sobre un sufix públic com `*.co.uk`), `workspace_read` i
   `workspace_write` (àrees com `messages:read` o `reactions:write`), `storage`,
   `web` (més avall), `windows`, `panel`, `notifications`, `clipboard_write` i `exec`.
 - **`[limits]`**: `memory_mb`, d'1 a 64 (16 per defecte).

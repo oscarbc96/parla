@@ -90,7 +90,7 @@ struct Definition {
     glyph: IconName,
 }
 
-const DEFS: [Definition; 4] = [
+const DEFS: [Definition; 5] = [
     Definition {
         id: "giphy",
         title: "GIPHY",
@@ -126,6 +126,15 @@ const DEFS: [Definition; 4] = [
         key_url: None,
         kind: OfficialKind::Renderer,
         glyph: IconName::Link,
+    },
+    Definition {
+        id: "jira",
+        title: "Jira",
+        description_key: "",
+        hosts: &["*.atlassian.net", "id.atlassian.com"],
+        key_url: None,
+        kind: OfficialKind::Renderer,
+        glyph: IconName::Code,
     },
 ];
 
@@ -203,17 +212,30 @@ mod tests {
         assert_eq!(gh.kind, OfficialKind::Renderer);
         assert_eq!(gh.key_url, None);
         assert!(gh.hosts.contains(&"api.github.com"));
-        let manifest = manifest("github").expect("the catalog's manifest");
-        assert_eq!(manifest.id.as_str(), "github");
-        assert!(manifest.capabilities.exec.is_empty());
+        let gh_manifest = manifest("github").expect("the catalog's manifest");
+        assert_eq!(gh_manifest.id.as_str(), "github");
+        assert!(gh_manifest.capabilities.exec.is_empty());
         assert!(
-            manifest
+            gh_manifest
                 .capabilities
                 .network
                 .iter()
                 .any(|host| host.as_str() == "api.github.com")
         );
-        assert_eq!(manifest.settings.len(), 3);
+        assert_eq!(gh_manifest.settings.len(), 3);
+        let jira = get("jira").expect("renderer plugin");
+        assert_eq!(jira.kind, OfficialKind::Renderer);
+        assert_eq!(jira.hosts, ["*.atlassian.net", "id.atlassian.com"]);
+        let jira_manifest = manifest("jira").expect("the catalog's manifest");
+        assert_eq!(jira_manifest.id.as_str(), "jira");
+        assert!(jira_manifest.capabilities.exec.is_empty());
+        assert!(
+            jira_manifest
+                .capabilities
+                .network
+                .iter()
+                .any(|host| host.as_str() == "*.atlassian.net")
+        );
         assert!(get("nope").is_none());
     }
 }

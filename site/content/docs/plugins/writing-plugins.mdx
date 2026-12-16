@@ -110,7 +110,7 @@ toast, but the app does not call `commands` yet, so it never runs from Parla.
 - **`activation`**: what loads the plugin, such as `transform:todo`,
   `render:github` or `media:giphy`.
 - **`[capabilities]`**: the permissions the install dialog shows. The keys are
-  `network` (exact hosts, HTTPS only), `workspace_read` and `workspace_write`
+  `network` (hosts, HTTPS only; a leading `*.` allows every subdomain, but never one over a public suffix such as `*.co.uk`), `workspace_read` and `workspace_write`
   (areas such as `messages:read` or `reactions:write`), `storage`, `web` (see
   below), `windows`, `panel`, `notifications`, `clipboard_write` and `exec`.
 - **`[limits]`**: `memory_mb`, from 1 to 64 (16 by default).

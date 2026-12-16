@@ -53,6 +53,8 @@ thiserror = "2"
 regex = "1.13.1"
 clap = { version = "4", features = ["derive"] }
 semver = "1"
+# Public Suffix List, compiled in: refuses a `*.` host entry over a public suffix.
+psl = "2"
 url = "2"
 minisign-verify = "0.3"
 wry = "0.58.0"

@@ -1,35 +1,39 @@
-//! `network` hosts: https only, exact names.
+//! `network` and `web` hosts: https only, exact names or `*.name`.
 
 use url::{Host, Url};
 
 use super::Grant;
 use crate::manifest::{NetworkHost, WebHost};
 
+/// Whether `host` is `entry`, ignoring ASCII case and one trailing dot.
+/// `*.name` matches any subdomain of `name`, at any depth, and not `name`
+/// itself.
+pub fn host_matches(entry: &str, host: &str) -> bool {
+    let host = host.strip_suffix('.').unwrap_or(host);
+    match entry.strip_prefix("*.") {
+        Some(parent) => {
+            host.len() > parent.len() + 1
+                && host.is_char_boundary(host.len() - parent.len() - 1)
+                && host[host.len() - parent.len() - 1..]
+                    .strip_prefix('.')
+                    .is_some_and(|tail| tail.eq_ignore_ascii_case(parent))
+        }
+        None => host.eq_ignore_ascii_case(entry),
+    }
+}
+
 impl NetworkHost {
-    /// Whether `host` is this host: exact, ignoring ASCII case and one
-    /// trailing dot. No suffix or wildcard match.
+    /// Whether `host` is this host, ignoring ASCII case and one trailing
+    /// dot. `*.name` matches any subdomain of `name`, not `name` itself.
     pub fn matches(&self, host: &str) -> bool {
-        let host = host.strip_suffix('.').unwrap_or(host);
-        host.eq_ignore_ascii_case(self.as_str())
+        host_matches(self.as_str(), host)
     }
 }
 
 impl WebHost {
-    /// Whether `host` is this host, ignoring ASCII case and one trailing
-    /// dot. `*.name` matches any subdomain of `name`, at any depth, and not
-    /// `name` itself.
+    /// Same rule as [`NetworkHost::matches`].
     pub fn matches(&self, host: &str) -> bool {
-        let host = host.strip_suffix('.').unwrap_or(host);
-        match self.0.strip_prefix("*.") {
-            Some(parent) => {
-                host.len() > parent.len() + 1
-                    && host.is_char_boundary(host.len() - parent.len() - 1)
-                    && host[host.len() - parent.len() - 1..]
-                        .strip_prefix('.')
-                        .is_some_and(|tail| tail.eq_ignore_ascii_case(parent))
-            }
-            None => host.eq_ignore_ascii_case(&self.0),
-        }
+        host_matches(self.as_str(), host)
     }
 }
 
@@ -110,6 +114,33 @@ mod tests {
         ] {
             assert!(!wild.matches(bad), "{bad}");
         }
+    }
+
+    #[test]
+    fn network_hosts_match_exactly_or_by_subdomain() {
+        let exact = NetworkHost::parse("atlassian.net").unwrap();
+        assert!(exact.matches("ATLASSIAN.net."));
+        assert!(!exact.matches("acme.atlassian.net"));
+        let wild = NetworkHost::parse("*.atlassian.net").unwrap();
+        for ok in [
+            "acme.atlassian.net",
+            "a.b.atlassian.net",
+            "A.Atlassian.NET.",
+        ] {
+            assert!(wild.matches(ok), "{ok}");
+        }
+        for bad in [
+            "atlassian.net",
+            "evilatlassian.net",
+            ".atlassian.net",
+            "acme.atlassian.net.evil.test",
+        ] {
+            assert!(!wild.matches(bad), "{bad}");
+        }
+        let mut grant = Grant::default();
+        grant.network.insert(wild);
+        assert!(granted_https(&grant, "https://acme.atlassian.net/a.png"));
+        assert!(!granted_https(&grant, "https://atlassian.net/a.png"));
     }
 
     #[test]

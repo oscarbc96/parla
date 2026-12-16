@@ -5,6 +5,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use url::{Host, Url};
 
 use super::argv::glob;
+use super::net::host_matches;
 
 /// A parsed `host/path` pattern.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -22,7 +23,8 @@ thread_local! {
 
 impl UrlPattern {
     /// `pattern` as the manifest wrote it; `None` without a path, with a
-    /// scheme, or with a `*`, port or user in the host.
+    /// scheme, or with a `*` (other than a leading `*.` over a name that is not a
+    /// public suffix), port or user in the host.
     pub fn new(pattern: &str) -> Option<Self> {
         #[cfg(test)]
         CONSTRUCTIONS.with(|c| c.set(c.get() + 1));
@@ -30,7 +32,14 @@ impl UrlPattern {
             return None;
         }
         let (host, path) = pattern.split_once('/')?;
-        if host.is_empty() || host.contains(['*', ':', '@', '?', '#']) {
+        // A leading `*.` stands for every subdomain; no other `*`.
+        let name = host.strip_prefix("*.").unwrap_or(host);
+        if name.is_empty()
+            || name.contains(['*', ':', '@', '?', '#'])
+            || (name != host
+                && (name.eq_ignore_ascii_case("localhost")
+                    || crate::manifest::is_public_suffix(&name.to_ascii_lowercase())))
+        {
             return None;
         }
         Some(Self {
@@ -56,7 +65,7 @@ impl UrlPattern {
         let Some(Host::Domain(host)) = url.host() else {
             return false;
         };
-        if host.trim_end_matches('.') != self.host {
+        if !host_matches(&self.host, host.trim_end_matches('.')) {
             return false;
         }
         let path = url.path().strip_prefix('/').unwrap_or(url.path());
