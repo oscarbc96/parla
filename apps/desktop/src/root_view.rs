@@ -321,6 +321,22 @@ impl Ready {
             }
             // The member list on the session goes with the panel.
             Some(RightPanel::Group(_)) => self.session.update(cx, |s, cx| s.hide_user_group(cx)),
+            // A plugin's panel replaced by another view is closed the way
+            // the user closing it is: the plugin hears `Closed`, and the
+            // panel leaves the plugin UI (its page's web view and WebKit
+            // processes with it), so nothing hidden is left behind.
+            Some(RightPanel::Plugin(p)) => {
+                let id = p.panel.read(cx).view_id().clone();
+                self.session.update(cx, |s, cx| {
+                    s.plugin_view_event(&id, client_plugin_view::ViewEvent::Closed, cx)
+                });
+                if let Some(handle) = cx
+                    .try_global::<crate::plugins::ui::PluginUiHandle>()
+                    .cloned()
+                {
+                    handle.0.update(cx, |u, cx| u.close(&id, cx));
+                }
+            }
             _ => {}
         }
     }
@@ -379,6 +395,7 @@ enum CollectionKind {
     Reminders(Entity<RemindersView<WorkspaceSession>>),
     Drafts(Entity<components::DraftsView<WorkspaceSession>>),
     People(Entity<components::PeopleDirectory<WorkspaceSession>>),
+    Files(Entity<components::FilesPage<WorkspaceSession>>),
     /// The catch-up and its model requests (dropped with it, which cancels them).
     CatchUp(
         Entity<components::catch_up::CatchUpView>,
@@ -402,6 +419,7 @@ impl CollectionKind {
             CollectionKind::Reminders(_) => Some(V::Reminders),
             CollectionKind::Drafts(_) => Some(V::Drafts),
             CollectionKind::People(_) => Some(V::People),
+            CollectionKind::Files(_) => Some(V::Files),
             CollectionKind::CatchUp(..) | CollectionKind::CatchUpAll(..) => None,
         }
     }
@@ -415,6 +433,7 @@ impl CollectionKind {
             CollectionKind::Reminders(v) => v.focus_handle(cx),
             CollectionKind::Drafts(v) => v.focus_handle(cx),
             CollectionKind::People(v) => v.read(cx).search_focus(cx),
+            CollectionKind::Files(v) => v.read(cx).list_focus(cx),
             CollectionKind::CatchUp(v, _) => v.focus_handle(cx),
             CollectionKind::CatchUpAll(v, _) => v.focus_handle(cx),
         }
@@ -428,6 +447,7 @@ impl CollectionKind {
             CollectionKind::Reminders(v) => v.clone().into_any_element(),
             CollectionKind::Drafts(v) => v.clone().into_any_element(),
             CollectionKind::People(v) => v.clone().into_any_element(),
+            CollectionKind::Files(v) => v.clone().into_any_element(),
             CollectionKind::CatchUp(v, _) => v.clone().into_any_element(),
             CollectionKind::CatchUpAll(v, _) => v.clone().into_any_element(),
         }
@@ -977,6 +997,39 @@ impl RootView {
             crate::plugin_window::PopOut::Existing(_) => self.finish_pop_out_plugin(view, cx),
             crate::plugin_window::PopOut::Nothing => {}
         }
+    }
+
+    /// Tells the plugin web views which panel is docked in the right column
+    /// and whether an overlay (menu, dialog, switcher) covers the window.
+    fn sync_plugin_web(&self, covered: bool, window: &Window, cx: &App) {
+        let Some(handle) = cx.try_global::<crate::plugins::ui::PluginUiHandle>() else {
+            return;
+        };
+        let Some(ready) = self.ready.as_ref() else {
+            return;
+        };
+        // The aggregate pane takes the right column's place: no page shows.
+        let shown = match &ready.right {
+            Some(RightPanel::Plugin(p)) if self.aggregate.is_none() => {
+                Some(p.panel.read(cx).view_id())
+            }
+            _ => None,
+        };
+        let covered = covered
+            || self.tour.is_some()
+            || self.notice.is_some()
+            || self.switcher.is_some()
+            || self.status.is_some()
+            || self.delete_confirm.is_some()
+            || self.app_confirm.is_some()
+            || self.admin.is_some()
+            || self.menu.is_some()
+            || self.command_palette.is_some()
+            || self.shortcuts_sheet.is_some();
+        handle
+            .0
+            .read(cx)
+            .sync_web(window.window_handle().window_id(), shown, covered, cx);
     }
 
     /// The panel of `view` has its window: the right column lets it go.
@@ -2321,6 +2374,7 @@ impl RootView {
                 SessionEvent::ShowLater => this.open_collection(false, window, cx),
                 SessionEvent::ShowDrafts => this.open_drafts(window, cx),
                 SessionEvent::ShowPeople => this.open_people(window, cx),
+                SessionEvent::ShowFiles => this.open_files(window, cx),
                 SessionEvent::DraftDeleted(key) => this.clear_deleted_draft(key, cx),
                 SessionEvent::LateEditorDraft(late) => this.apply_late_editor_draft(late, cx),
                 SessionEvent::DraftChanged(late) => this.apply_remote_draft_change(late, cx),
@@ -2628,7 +2682,9 @@ impl RootView {
             components::ConversationTab::Files => {
                 let c = chat.conversation.clone();
                 let forward_session = session.clone();
-                let files = cx.new(|cx| components::FilesTab::new(session, c, cx));
+                let files = cx.new(|cx| {
+                    components::FilesTab::new(session, components::FilesScope::Conversation(c), cx)
+                });
                 let sub = cx.subscribe_in(
                     &files,
                     window,
@@ -3298,6 +3354,45 @@ impl RootView {
             CollectionKind::People(v) => Some(v),
             _ => None,
         }
+    }
+
+    /// The open workspace Files page, if any.
+    pub fn files_page(&self) -> Option<&Entity<components::FilesPage<WorkspaceSession>>> {
+        match &self.ready.as_ref()?.collection.as_ref()?.kind {
+            CollectionKind::Files(v) => Some(v),
+            _ => None,
+        }
+    }
+
+    /// Opens the workspace Files page in the centre column, with the keyboard
+    /// on its list.
+    pub fn open_files(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(ready) = self.ready.as_mut() else {
+            return;
+        };
+        ready.prepare_centre_view(cx);
+        if self.files_page().is_none() {
+            let Some(ready) = self.ready.as_mut() else {
+                return;
+            };
+            let view = cx.new(|cx| components::FilesPage::new(ready.session.clone(), cx));
+            let sub = cx.subscribe_in(
+                &view,
+                window,
+                |this, _, ev: &components::FilesPageEvent, window, cx| match ev {
+                    components::FilesPageEvent::Close => this.close_collection(window, cx),
+                },
+            );
+            ready.set_collection(
+                Some(CollectionPane {
+                    kind: CollectionKind::Files(view),
+                    _sub: sub,
+                }),
+                cx,
+            );
+        }
+        self.focus_collection(window, cx);
+        cx.notify();
     }
 
     /// The plugin panel shown in the right column, if any.
@@ -6766,6 +6861,11 @@ impl Render for RootView {
         let theme = cx.theme().clone();
         let colors = theme.colors();
         let tokens = parla_tokens(&theme);
+        // A cover that replaces the workspace (sign in, onboarding) leaves
+        // no room for a native page above it.
+        if self.onboarding.is_some() || self.sign_in.is_some() {
+            self.sync_plugin_web(true, window, cx);
+        }
         if let Some((ob, _)) = &self.onboarding {
             let error = self.error_banner(cx);
             return div()
@@ -7058,6 +7158,9 @@ impl Render for RootView {
                 cx,
             )
         });
+        // A native web view floats above everything GPUI draws, so it is
+        // hidden while the panel is not the one shown or any overlay is up.
+        self.sync_plugin_web(crash_dialog.is_some() || plugin_off.is_some(), window, cx);
         let mut banner_el = None;
         let bar = || {
             div()
@@ -7113,8 +7216,24 @@ impl Render for RootView {
         root.track_focus(&self.focus)
             // Painted before the menu, so this runs before its press-outside:
             // a stale "just closed" never stops a later press on the title.
-            .capture_any_mouse_down(cx.listener(|this, _, _, _| {
+            .capture_any_mouse_down(cx.listener(|this, ev: &gpui::MouseDownEvent, window, cx| {
                 this.menu_just_closed.clear();
+                // The mouse's back and forward side buttons walk the history
+                // from anywhere in the window, before any view below sees the
+                // press (macOS sends some mice's side buttons as swipes; GPUI
+                // turns both into this button). They dispatch the keymap's
+                // actions, so they run the same commands as the keys and menu.
+                if let gpui::MouseButton::Navigate(direction) = ev.button {
+                    cx.stop_propagation();
+                    match direction {
+                        gpui::NavigationDirection::Back => {
+                            window.dispatch_action(Box::new(GoBack), cx)
+                        }
+                        gpui::NavigationDirection::Forward => {
+                            window.dispatch_action(Box::new(GoForward), cx)
+                        }
+                    }
+                }
             }))
             .on_action(cx.listener(|this, _: &RebuildCache, _, cx| this.rebuild_cache(cx)))
             .on_action(cx.listener(|this, _: &ToggleSidebar, _, cx| this.toggle_sidebar(cx)))
@@ -7908,6 +8027,7 @@ fn open_profile_picture(
             ts: domain::MessageTs(std::sync::Arc::from("")),
         },
         sender: name,
+        created: None,
     };
     open_file_in_viewer(
         session,

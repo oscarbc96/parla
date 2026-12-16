@@ -302,6 +302,8 @@ async fn a_live_call_update_draws_the_timeline(cx: &mut TestAppContext) {
         is_dm: false,
         webinar: None,
         thread: None,
+        invited: Default::default(),
+        declined: Default::default(),
     };
     assert!(drawn_by(&r, cx, ProviderEvent::LiveCallUpdated(call)) > 0);
 }

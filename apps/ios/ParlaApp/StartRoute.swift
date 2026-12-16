@@ -1,19 +1,23 @@
 import Foundation
 
 /// A debug-only way to start the first-run flow deeper than Welcome, for
-/// screenshots: `-ParlaStartRoute service`. Release builds never read it.
+/// screenshots: `-ParlaStartRoute service` or `-ParlaStartRoute signin:<providerId>`.
+/// Release builds never read it.
 enum StartRoute: Equatable {
     case service
+    case signIn(String)
 
     static func parse(_ arguments: [String]) -> StartRoute? {
         #if DEBUG
             guard let flag = arguments.firstIndex(of: "-ParlaStartRoute"),
                 arguments.indices.contains(flag + 1)
             else { return nil }
-            switch arguments[flag + 1] {
-            case "service": return .service
-            default: return nil
+            let value = arguments[flag + 1]
+            if value == "service" { return .service }
+            if value.hasPrefix("signin:"), value.count > "signin:".count {
+                return .signIn(String(value.dropFirst("signin:".count)))
             }
+            return nil
         #else
             return nil
         #endif

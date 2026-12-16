@@ -31,13 +31,13 @@
 
 use calls::CallKey;
 use components::{
-    CallBar, CallBarEvent, CallShortcut, CallShortcutKind, SharePickerModel, ThreadPanel,
-    ThreadPanelEvent,
+    CallBar, CallBarEvent, CallShortcut, CallShortcutKind, InviteDialog, InviteEvent,
+    SharePickerModel, ThreadPanel, ThreadPanelEvent,
 };
-use domain::MessageId;
+use domain::{ConversationId, MessageId};
 use gpui::{
-    App, AppContext as _, Context, Entity, FocusHandle, IntoElement, Render, SharedString,
-    Subscription, Window, div, prelude::*,
+    App, AppContext as _, Context, Entity, FocusHandle, Focusable as _, IntoElement, Render,
+    SharedString, Subscription, Window, div, prelude::*,
 };
 use settings::WorkspaceKey;
 use themes::{ActiveTheme, metrics};
@@ -87,6 +87,44 @@ fn call_thread(key: &CallKey, cx: &App) -> Option<CallThread> {
     })
 }
 
+/// The Add people picker, while it is open, and what releases it.
+struct InvitePicker {
+    dialog: Entity<InviteDialog>,
+    session: Entity<WorkspaceSession>,
+    conversation: ConversationId,
+    /// The workspace of the call the picker was opened for: a different call closes it.
+    workspace: WorkspaceKey,
+    /// Tracks the overlay: focus that leaves it (Tab past the last control) is pulled back.
+    trap: FocusHandle,
+    /// Move the focus into the picker on the next paint.
+    focus: bool,
+    _sub: Subscription,
+}
+
+/// Whether the call offers Add people and who it has rung without an answer
+/// or who declined, read from the session's live call. Untracked, like
+/// [`call_thread`].
+fn call_invites(key: &CallKey, cx: &App) -> Option<(bool, Vec<components::CallPending>)> {
+    let session = cx
+        .try_global::<Notifications>()
+        .and_then(|n| n.session(&key.workspace))?;
+    let session = session.read(cx);
+    let st = session.state();
+    let call = st.live_calls.get(&key.conversation)?;
+    let l = i18n::gpui::localizer(cx);
+    let rung = cx
+        .try_global::<CallManagerHandle>()
+        .map(|h| h.0.read(cx).rung_for(key).to_vec())
+        .unwrap_or_default();
+    let pending = components::pending_people(call, &rung, |u| {
+        components::user_name(st.members.get(u), &l)
+    });
+    Some((
+        crate::call_invite::can_invite(st, &key.conversation),
+        pending,
+    ))
+}
+
 pub struct CallWindow {
     video: Entity<CallVideoView>,
     bar: Entity<CallBar>,
@@ -112,6 +150,10 @@ pub struct CallWindow {
     thread: Option<CallThread>,
     /// The chat panel, while it is open.
     chat: Option<ChatPanel>,
+    /// The Add people picker, while it is open.
+    invite: Option<InvitePicker>,
+    /// The picker closed: give the focus back to the Add people button on the next paint.
+    restore_focus: bool,
     /// How many times the window has rendered (a test hook: a frame or a
     /// speaking update repaints the stage or the bar, not this shell).
     renders: usize,
@@ -127,6 +169,10 @@ impl CallWindow {
         cx.new(|cx| {
             let bar_sub = cx.subscribe(&bar, |this: &mut Self, _, e: &CallBarEvent, cx| {
                 if matches!(e, CallBarEvent::OpenChat) && this.toggle_chat(cx) {
+                    return;
+                }
+                if matches!(e, CallBarEvent::AddPeople) {
+                    this.add_people(cx);
                     return;
                 }
                 CallManager::bar_event(e.clone(), cx);
@@ -156,6 +202,8 @@ impl CallWindow {
                 sharing_region: false,
                 thread: None,
                 chat: None,
+                invite: None,
+                restore_focus: false,
                 renders: 0,
                 _bar: bar_sub,
                 _manager: manager,
@@ -176,6 +224,72 @@ impl CallWindow {
     /// The chat panel, while it is open (tests).
     pub fn chat_panel(&self) -> Option<Entity<ThreadPanel<WorkspaceSession>>> {
         self.chat.as_ref().map(|c| c.panel.clone())
+    }
+
+    /// The Add people picker, while it is open (tests).
+    pub fn invite_dialog(&self) -> Option<Entity<InviteDialog>> {
+        self.invite.as_ref().map(|i| i.dialog.clone())
+    }
+
+    /// Add people: opens the picker with the workspace people who are not in
+    /// the call and not still ringing. Nothing where the call cannot ring.
+    pub fn add_people(&mut self, cx: &mut Context<Self>) {
+        if self.invite.is_some() {
+            return;
+        }
+        let Some(key) = cx
+            .try_global::<CallManagerHandle>()
+            .map(|h| h.0.clone())
+            .and_then(|h| h.read(cx).call_key(cx))
+        else {
+            return;
+        };
+        let Some(session) = cx
+            .try_global::<Notifications>()
+            .and_then(|n| n.session(&key.workspace))
+        else {
+            return;
+        };
+        let rows = {
+            let s = session.read(cx);
+            let st = s.state();
+            let Some(call) = st.live_calls.get(&key.conversation) else {
+                return;
+            };
+            if !crate::call_invite::can_invite(st, &key.conversation) {
+                return;
+            }
+            crate::call_invite::call_invite_rows(st, call)
+        };
+        let l = i18n::gpui::localizer(cx);
+        let title = t!(l, "call-invite-title").into_owned();
+        let dialog = cx.new(|cx| InviteDialog::new(title, rows, cx));
+        let sub = cx.subscribe(&dialog, |this: &mut Self, _, ev: &InviteEvent, cx| {
+            if let (InviteEvent::Invite(users), Some(i)) = (ev, this.invite.as_ref()) {
+                let (c, users) = (i.conversation.clone(), users.clone());
+                i.session
+                    .update(cx, |s, cx| s.invite_to_live_call(c, users, cx));
+            }
+            this.close_invite(cx);
+        });
+        self.invite = Some(InvitePicker {
+            dialog,
+            session,
+            conversation: key.conversation,
+            workspace: key.workspace,
+            trap: cx.focus_handle(),
+            focus: true,
+            _sub: sub,
+        });
+        cx.notify();
+    }
+
+    /// The person closed the picker: the focus returns to Add people.
+    fn close_invite(&mut self, cx: &mut Context<Self>) {
+        if self.invite.take().is_some() {
+            self.restore_focus = true;
+            cx.notify();
+        }
     }
 
     /// Chat: toggles the panel when the call has a known thread; `false` when
@@ -272,6 +386,12 @@ impl CallWindow {
         };
         let m = handle.read(cx);
         let key = m.call_key(cx);
+        let invites = key.as_ref().and_then(|k| call_invites(k, cx));
+        // A picker belongs to the call it was opened for (workspace and conversation).
+        let picker_stale = self.invite.as_ref().is_some_and(|i| {
+            key.as_ref()
+                .is_none_or(|k| k.conversation != i.conversation || k.workspace != i.workspace)
+        });
         let thread = key.and_then(|k| call_thread(&k, cx));
         let empty = m.video_stage_empty();
         let mut changed = empty != self.empty || m.keep_on_top() != self.keep_on_top;
@@ -311,6 +431,19 @@ impl CallWindow {
                 b.set_model(model, cx);
                 b.set_shortcuts(shortcuts, cx);
             });
+        }
+        // Add people and who is ringing or declined. A picker open for a call
+        // that can no longer ring, is gone or is another call closes.
+        let (can_invite, pending) = invites.unwrap_or_default();
+        let room = components::call_pending_room(!pending.is_empty());
+        self.bar.update(cx, |b, cx| {
+            b.set_invite(can_invite, cx);
+            b.set_pending(pending, cx);
+        });
+        self.video.update(cx, |v, cx| v.set_bottom_room(room, cx));
+        if (!can_invite || picker_stale) && self.invite.is_some() {
+            self.invite = None;
+            changed = true;
         }
         // The call's thread: a panel open on another thread (or on none) goes.
         let root = thread.as_ref().map(|t| &t.root);
@@ -483,6 +616,49 @@ impl Render for CallWindow {
                 cx,
             )
         });
+        if std::mem::take(&mut self.restore_focus) && self.invite.is_none() {
+            let add_people = self.bar.read(cx).add_people_focus().clone();
+            window.focus(&add_people, cx);
+        }
+        let invite = self.invite.as_mut().map(|i| {
+            // Modal: the focus starts in the search field and never rests behind the
+            // overlay (Tab past the last control comes back to it).
+            let focus = i.dialog.read(cx).focus_handle(cx);
+            if std::mem::take(&mut i.focus) || !i.trap.contains_focused(window, cx) {
+                window.focus(&focus, cx);
+            }
+            div()
+                .id("call-window-invite")
+                .debug_selector(|| "call-window-invite".to_string())
+                .track_focus(&i.trap)
+                .absolute()
+                .inset_0()
+                .flex()
+                .justify_center()
+                .items_start()
+                // Tight at the top: the smallest call window still shows the whole
+                // dialog (its list scrolls, its buttons stay).
+                .p(metrics::SPACE_6)
+                .bg(themes::parla_tokens(cx.theme()).bg_overlay)
+                .occlude()
+                .on_key_down(cx.listener(|this, ev: &gpui::KeyDownEvent, _, cx| {
+                    // Escape closes the picker wherever the focus is inside the overlay.
+                    if ev.keystroke.key == "escape" {
+                        this.close_invite(cx);
+                        cx.stop_propagation();
+                    }
+                }))
+                .child(
+                    div()
+                        .w_full()
+                        .max_w(metrics::LAYOUT_DIALOG_SM)
+                        .max_h_full()
+                        .flex()
+                        .flex_col()
+                        .on_mouse_down_out(cx.listener(|this, _, _, cx| this.close_invite(cx)))
+                        .child(i.dialog.clone()),
+                )
+        });
         let body = div()
             .relative()
             .flex()
@@ -493,7 +669,8 @@ impl Render for CallWindow {
             .child(stage)
             .child(self.bar.clone())
             .children(pill)
-            .children(picker);
+            .children(picker)
+            .children(invite);
         div()
             .flex()
             .flex_col()

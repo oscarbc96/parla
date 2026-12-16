@@ -7,12 +7,13 @@ use std::sync::Arc;
 
 use domain::{CustomEmoji, EmojiRef, ImageRef};
 use gpui::{
-    AnyElement, App, Context, EventEmitter, FocusHandle, Focusable, IntoElement, KeyBinding,
-    KeyDownEvent, Render, SharedString, UniformListScrollHandle, Window, actions, div, prelude::*,
-    uniform_list,
+    AnyElement, App, Context, Entity, EventEmitter, FocusHandle, Focusable, IntoElement,
+    KeyBinding, KeyDownEvent, Render, SharedString, UniformListScrollHandle, Window, actions, div,
+    prelude::*, uniform_list,
 };
 use themes::{ActiveTheme, metrics};
 
+use crate::caret_bar::CaretBar;
 use crate::icon::{Icon, IconName};
 use crate::reactions::{glyph, tooltip_shared};
 
@@ -251,6 +252,8 @@ pub struct EmojiPicker {
     /// Emoji used in this workspace, newest first (the host persists them).
     recent: Vec<EmojiRef>,
     focus: FocusHandle,
+    caret: Entity<CaretBar>,
+    renders: usize,
     /// Scroll of the grid, which keeps the keyboard selection in view.
     scroll: UniformListScrollHandle,
 }
@@ -265,7 +268,10 @@ impl EmojiPicker {
             .iter()
             .map(|c| (c.shortcode.clone(), c.image.clone()))
             .collect();
+        let focus = cx.focus_handle();
         let mut p = Self {
+            caret: CaretBar::new(focus.clone(), cx),
+            renders: 0,
             query: String::new(),
             custom,
             images,
@@ -278,7 +284,7 @@ impl EmojiPicker {
             cache: Vec::new(),
             labels: Vec::new(),
             recent: Vec::new(),
-            focus: cx.focus_handle(),
+            focus,
             scroll: UniformListScrollHandle::new(),
         };
         p.refresh();
@@ -297,8 +303,29 @@ impl EmojiPicker {
         &self.query
     }
 
+    #[doc(hidden)]
+    pub fn caret_opacity_for_test(&self, cx: &App) -> f32 {
+        self.caret.read(cx).opacity_for_test()
+    }
+
+    #[doc(hidden)]
+    pub fn caret_timer_armed_for_test(&self, cx: &App) -> bool {
+        self.caret.read(cx).timer_armed_for_test()
+    }
+
+    #[doc(hidden)]
+    pub fn caret_renders_for_test(&self, cx: &App) -> usize {
+        self.caret.read(cx).renders_for_test()
+    }
+
+    #[doc(hidden)]
+    pub fn renders_for_test(&self) -> usize {
+        self.renders
+    }
+
     pub fn set_query(&mut self, q: String, cx: &mut Context<Self>) {
         self.query = q;
+        self.caret.update(cx, |c, cx| c.restart(cx));
         self.selected = 0;
         self.recent_sel = None;
         self.refresh();
@@ -537,6 +564,7 @@ impl EmojiPicker {
     }
 
     fn on_key_down(&mut self, ev: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+        self.caret.update(cx, |c, cx| c.restart(cx));
         let k = &ev.keystroke;
         let m = &k.modifiers;
         if m.control || m.platform || m.alt {
@@ -670,6 +698,7 @@ impl Focusable for EmojiPicker {
 
 impl Render for EmojiPicker {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.renders += 1;
         let theme = cx.theme().clone();
         let colors = *theme.colors();
         let tokens = themes::parla_tokens(&theme);
@@ -782,7 +811,7 @@ impl Render for EmojiPicker {
                     .flex_none()
                     .w(metrics::LAYOUT_CARET)
                     .h(metrics::SPACE_6)
-                    .bg(tokens.signal),
+                    .child(self.caret.clone()),
             )
             .when(self.query.is_empty(), |d| {
                 d.child(

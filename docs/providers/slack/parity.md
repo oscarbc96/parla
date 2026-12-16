@@ -102,10 +102,10 @@ means `crates/core/domain/src`. Tickets live in the owner's local tracker
 | Code snippet previews and viewer | supported | `components/snippet.rs`, `desktop/code_viewer.rs` | |
 | Create a snippet | partial: offered only for long pastes; no explicit New snippet entry | `components/composer.rs` | |
 | Voice clips | partial: macOS only | `desktop/clip_recorder.rs` | |
-| Video clips | partial: camera and screen recorder (camera macOS only, screen macOS, Windows, Linux); no live preview, no trimming | `desktop/clip_recorder.rs`, `web-client/files.md` | PAR-101 |
+| Video clips | partial: camera and screen recorder (camera macOS and Windows, screen macOS, Windows, Linux); no live preview, no trimming | `desktop/clip_recorder.rs`, `web-client/files.md` | PAR-101 |
 | Clip playback, captions, transcript | supported | `components/vtt.rs` | |
 | Download | supported (allowed hosts, quarantine mark) | `desktop/files.rs` | |
-| Files browser | partial: a per-conversation Files tab from stored messages; no workspace-wide Files page (`files.list`) | `components/files_tab.rs` | PAR-099 |
+| Files browser | supported: a per-conversation Files tab from stored messages, and the workspace Files page backed by `list_files` over `search.modules.files` (type and creator filters, newest first) | `components/files_tab.rs` | PAR-099 |
 | Delete own file | supported (`files.delete`, captured 2026-12-14): "Delete file" in the message's actions menu, after a confirmation; the card shows the deleted tombstone | `api/files.rs`, `provider/provider.rs` | PAR-100 |
 | Share a file to another conversation | missing | | PAR-086 |
 | GIF picker | supported through a GIF plugin (`/gif`, Cmd+Shift+G), not Slack's `/giphy` | `components/gif_picker/` | |
@@ -199,8 +199,8 @@ means `crates/core/domain/src`. Tickets live in the owner's local tracker
 | Video | partial: camera sent from macOS only; no backgrounds | `crates/desktop/calls/src/video/` | PAR-056, PAR-058, PAR-060, PAR-066 |
 | Screen share | partial: 720p at 5 fps, no system audio, no drawing | `crates/desktop/calls/src/video/capture/` | PAR-053, PAR-055 |
 | Huddle chat thread | partial: the huddle thread opens as a normal thread; no chat panel in the call window | `markup/calls.rs` | PAR-090 |
-| Invite someone into a huddle | missing: the invite endpoint is not captured | `web-client/huddles.md` | PAR-091 |
-| Ring a DM peer, decline a ring | partial: incoming rings work; outgoing ring not documented; `huddles.decline` is guessed | `web-client/huddles.md` | PAR-091 |
+| Invite someone into a huddle | partial: `rooms.notifyMember` (observed live, no fixture) in the provider; Add people in the call window, ringing and declined people shown for those you rang | `web-client/huddles.md` | PAR-091 |
+| Ring a DM peer, decline a ring | partial: incoming rings work; the DM ring is the server's on `rooms.join`; decline uses `rooms.inviteResponse` (from client code, not verified live) | `web-client/huddles.md` | PAR-091 |
 | Knock to join | missing (`knocks` field seen in `huddles/list`) | `web-client/huddles.md` | |
 | Raise hand, reactions in a call | supported in the native huddle client: Chime data messages (`provider/call_gestures.rs`, `web-client/huddles.md`) | `provider/call_gestures.rs` | PAR-092 |
 | Captions, recording, AI notes | won't do for now: no documented endpoint, paid-plan features | | |

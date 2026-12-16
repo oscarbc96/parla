@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use crate::files::FileRef;
+use crate::files::{FileKind, FileRef};
 use crate::ids::{ConversationId, MessageTs, UserId};
 use crate::model::Message;
 
@@ -83,6 +83,18 @@ pub struct FileHit {
     pub conversation: Option<ConversationId>,
     pub author: Option<UserId>,
     pub ts: Option<MessageTs>,
+    /// When the file was uploaded, when the provider says. The Files page
+    /// shows it when there is no message `ts`.
+    pub created: Option<jiff::Timestamp>,
+}
+
+/// What the workspace Files page asks for ([`crate::ChatProvider::list_files`]).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct FileListQuery {
+    /// Only files of this kind; `None` is every type.
+    pub kind: Option<FileKind>,
+    /// Only files this person uploaded or created; `None` is anyone.
+    pub author: Option<UserId>,
 }
 
 /// Messages around a target, ascending.

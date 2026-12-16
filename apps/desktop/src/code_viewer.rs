@@ -738,7 +738,7 @@ impl CodeViewer {
     fn when(&self, it: &ViewerItem, l: &i18n::Localizer, cx: &App) -> String {
         use components::timeline_dividers::local_day;
         let (clock, tz) = (self.gallery.clock, &self.gallery.tz);
-        let ts = &it.message.ts;
+        let ts = &it.shown_ts();
         let time = components::message_row::format_time(ts, clock, tz, l);
         let day = components::message_row::secs(ts).and_then(|s| local_day(s, tz));
         let today = local_day(components::now_secs(cx), tz);

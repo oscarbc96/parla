@@ -41,7 +41,7 @@ extension View {
             self.background(tint, in: shape)
         } else {
             self.background(.regularMaterial, in: shape)
-                .overlay(shape.strokeBorder(ParlaTokens.borderDefault, lineWidth: 1))
+                .overlay(shape.strokeBorder(ParlaTokens.borderDefault, lineWidth: ParlaTokens.mobileBorderWidth))
         }
     }
 

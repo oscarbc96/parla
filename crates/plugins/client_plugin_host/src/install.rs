@@ -465,6 +465,15 @@ impl Installer {
     pub fn lifecycle(&self, id: &PluginId) -> Option<&Lifecycle> {
         self.plugins.get(id).map(|p| &p.lifecycle)
     }
+    /// The install row of a loaded plugin (its source and authors say whose
+    /// data it keeps).
+    pub fn row(&self, id: &PluginId) -> Option<&PluginRow> {
+        self.plugins.get(id).map(|p| &p.row)
+    }
+    /// Every install row in `app.db`, loaded or not.
+    pub async fn rows(&self) -> Result<Vec<PluginRow>, InstallError> {
+        Ok(self.cfg.store.plugins().await?)
+    }
     /// The accepted grant of a loaded plugin.
     pub fn grant(&self, id: &PluginId) -> Option<&Grant> {
         self.plugins.get(id).map(|p| &p.grant)

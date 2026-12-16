@@ -866,9 +866,9 @@ impl WorkspaceSession {
     }
 }
 
-/// The Files tab reads the files of the messages the store holds for the
-/// conversation (bounded pages, newest first). A provider-backed list is a
-/// follow-up: no provider documents a per-conversation file list yet.
+/// A conversation's Files tab reads the files of the messages the store holds
+/// for it (bounded pages, newest first). The workspace Files page asks the
+/// provider for every file, filtered by type and person.
 impl components::FilesSource for WorkspaceSession {
     fn files_state(&self) -> &domain::WorkspaceState {
         self.state()
@@ -876,7 +876,7 @@ impl components::FilesSource for WorkspaceSession {
 
     fn load_files(
         &mut self,
-        c: ConversationId,
+        scope: components::FilesScope,
         cursor: Option<std::sync::Arc<str>>,
         limit: usize,
         done: components::FilesDone,
@@ -884,6 +884,7 @@ impl components::FilesSource for WorkspaceSession {
     ) {
         let st = self.store_handle();
         let ws = self.state().workspace.clone();
+        let provider = self.provider.clone();
         self.defer_to(cx, move |s, cx| {
             // Exactly one of the two endings answers.
             let done = Rc::new(std::cell::RefCell::new(Some(done)));
@@ -891,9 +892,16 @@ impl components::FilesSource for WorkspaceSession {
             s.run_or(
                 cx,
                 async move {
-                    st.conversation_files(&ws, &c, cursor.map(MessageTs), limit)
-                        .await
-                        .map_err(|e| e.to_string())
+                    match scope {
+                        components::FilesScope::Conversation(c) => st
+                            .conversation_files(&ws, &c, cursor.map(MessageTs), limit)
+                            .await
+                            .map_err(|e| e.to_string()),
+                        components::FilesScope::Workspace(q) => provider
+                            .list_files(&q, cursor, limit as u32)
+                            .await
+                            .map_err(|e| e.to_string()),
+                    }
                 },
                 move |_, r, cx| {
                     if let Some(d) = done.borrow_mut().take() {

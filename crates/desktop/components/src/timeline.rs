@@ -1684,6 +1684,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             file: f,
             message: msg,
             sender,
+            created: None,
         };
         self.placed(crate::media_viewer::Gallery::new(vec![item], 0), cx)
     }
@@ -1726,6 +1727,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             file,
             message: msg,
             sender,
+            created: None,
         };
         let mut g = self.placed(crate::media_viewer::Gallery::new(vec![item], 0), cx);
         g.first_line = code.first_line;

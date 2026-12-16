@@ -17,6 +17,7 @@ mod forward;
 mod jump;
 mod lean;
 mod list_doc;
+mod list_files;
 mod live_calls;
 mod mark_read_queue;
 mod mcp_surface;

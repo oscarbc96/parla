@@ -1,5 +1,40 @@
 # Changelog
 
+## [0.0.16](https://github.com/oscarbc96/parla/compare/desktop-v0.0.15...desktop-v0.0.16) (2026-12-16)
+
+
+### Features
+
+* **calls:** add people to a live call and see who declined ([#702](https://github.com/oscarbc96/parla/issues/702)) ([18db6dd](https://github.com/oscarbc96/parla/commit/18db6dda32643d6859b070f6d199441042c82f30))
+* **files:** browse every file in the workspace, filtered by type and person ([#710](https://github.com/oscarbc96/parla/issues/710)) ([2c052f4](https://github.com/oscarbc96/parla/commit/2c052f41b49d66ef678342f0247e2a160402aded))
+* **plugins:** preview Linear links and act on them ([#711](https://github.com/oscarbc96/parla/issues/711)) ([6c34a80](https://github.com/oscarbc96/parla/commit/6c34a808aef5e8ea541f181bac6b8e799a0e8c97))
+* **plugins:** show plugin web pages in a panel or window on macOS ([#625](https://github.com/oscarbc96/parla/issues/625)) ([d7a373d](https://github.com/oscarbc96/parla/commit/d7a373d7bd530686a37ae8bfe5565b60fd432bf2))
+
+
+### Fixes
+
+* **calls:** show who is really in a live call and name people who join ([#719](https://github.com/oscarbc96/parla/issues/719)) ([2d66df3](https://github.com/oscarbc96/parla/commit/2d66df3d594eb8e7ff986832b0938f1b27349eb9))
+* **composer:** keep formatting when you edit a message ([#720](https://github.com/oscarbc96/parla/issues/720)) ([4ad7fa2](https://github.com/oscarbc96/parla/commit/4ad7fa2905eafef751b8520df4d17e1a03a93ef9))
+
+## [0.0.15](https://github.com/oscarbc96/parla/compare/desktop-v0.0.14...desktop-v0.0.15) (2026-12-15)
+
+
+### Features
+
+* **activity:** list reactions, invitations and app notifications in an All tab ([#708](https://github.com/oscarbc96/parla/issues/708)) ([eb4d960](https://github.com/oscarbc96/parla/commit/eb4d9607eb86db4e147fbe5268b5d3218e88368f))
+* **calls:** raise your hand and send reactions in live calls ([#694](https://github.com/oscarbc96/parla/issues/694)) ([78790c0](https://github.com/oscarbc96/parla/commit/78790c079030a537e84cb4ac664abfdc262b0fe4))
+* **calls:** send camera video from Windows ([#709](https://github.com/oscarbc96/parla/issues/709)) ([b2e454f](https://github.com/oscarbc96/parla/commit/b2e454f837f0b59ceda7e36b0507c82761ebe762))
+* **files:** send recorded voice clips as clips with a player and transcript ([#703](https://github.com/oscarbc96/parla/issues/703)) ([7de8bcb](https://github.com/oscarbc96/parla/commit/7de8bcbb6b332606b8c21894b2b8ecaa4b122a48))
+* **lists:** open a list as a table you can sort and filter ([#689](https://github.com/oscarbc96/parla/issues/689)) ([d5560d2](https://github.com/oscarbc96/parla/commit/d5560d2b6460915fb28e74cd3939f985a133fa1e))
+* **messages:** forward a message or file to another conversation ([#695](https://github.com/oscarbc96/parla/issues/695)) ([4b33d12](https://github.com/oscarbc96/parla/commit/4b33d126a057152834ef524150edd353c817b7dd))
+* **mobile:** share sign-in field kinds, error text and button labels with the desktop ([#680](https://github.com/oscarbc96/parla/issues/680)) ([dc0064d](https://github.com/oscarbc96/parla/commit/dc0064d3a1f467c9ae237ae529b22bcdf62d86b6))
+
+
+### Fixes
+
+* **components:** blink the caret in the quick switcher and emoji picker ([#723](https://github.com/oscarbc96/parla/issues/723)) ([64b542a](https://github.com/oscarbc96/parla/commit/64b542a95fa6bba64ffec357351b3a9c1f396685))
+* **desktop:** mouse back and forward buttons go back and forward ([#718](https://github.com/oscarbc96/parla/issues/718)) ([03f5f52](https://github.com/oscarbc96/parla/commit/03f5f5214fc0c7e58815ca48ab6748389ddafd64))
+
 ## [0.0.14](https://github.com/oscarbc96/parla/compare/desktop-v0.0.13...desktop-v0.0.14) (2026-12-15)
 
 

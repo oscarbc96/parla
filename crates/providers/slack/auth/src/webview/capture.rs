@@ -7,7 +7,7 @@ use slack_api::SessionCookie;
 use url::Url;
 use zeroize::Zeroizing;
 
-use super::policy::{Handoff, handoff};
+use super::policy::{Handoff, client_url, handoff};
 use crate::AuthError;
 use slack_api::validate::{is_slack_host, is_team_id};
 
@@ -56,8 +56,7 @@ pub trait WebviewDriver {
     /// one-time login link, which creates the session cookie; then this returns
     /// `true`. Otherwise it loads the client URL and returns `false`.
     fn open_team(&self, team_id: &str) -> Result<bool, AuthError> {
-        let target = Url::parse(&format!("https://app.slack.com/client/{team_id}"))
-            .map_err(|_| AuthError::Webview("bad team id".into()))?;
+        let target = client_url(team_id).ok_or_else(|| AuthError::Webview("bad team id".into()))?;
         self.load(&target).map(|()| false)
     }
 }

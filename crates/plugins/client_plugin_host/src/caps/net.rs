@@ -56,6 +56,16 @@ pub(super) fn https_host(url: &Url) -> Result<&str, BadUrl> {
     }
 }
 
+impl Grant {
+    /// Whether `url` is a page `web.open` may load for this grant: the very
+    /// rule the host applies to a `web` call ([`https_host`], then the
+    /// grant's [`WebHost::matches`]). The web view's navigation policy calls
+    /// this, so a link inside a page is held to the same rule as the page.
+    pub fn web_url_allowed(&self, url: &Url) -> bool {
+        https_host(url).is_ok_and(|host| self.web.iter().any(|h| h.matches(host)))
+    }
+}
+
 /// Whether `raw` is a URL the app may load for a plugin with `grant`: one
 /// [`https_host`] accepts, on a host of the grant's `network`. The one
 /// rule for every URL a plugin hands over (images, avatars, media items).
@@ -132,5 +142,43 @@ mod tests {
             &Grant::default(),
             "https://img.example.test/a.png"
         ));
+    }
+
+    #[test]
+    fn web_url_allowed_is_the_host_rule_on_the_accepted_grant() {
+        let grant = |hosts: &[&str]| {
+            let mut g = Grant::default();
+            for h in hosts {
+                g.web.insert(WebHost::parse(h).unwrap());
+            }
+            g
+        };
+        let exact = grant(&["excalidraw.com"]);
+        let wild = grant(&["*.example.org"]);
+        let none = Grant::default();
+        // (grant, url, allowed)
+        let table: [(&Grant, &str, bool); 14] = [
+            (&exact, "https://excalidraw.com/x", true),
+            (&exact, "https://EXCALIDRAW.com./x", true),
+            (&exact, "https://app.excalidraw.com/x", false),
+            (&wild, "https://a.example.org/", true),
+            (&wild, "https://example.org/", false),
+            (&exact, "https://excalidraw.com:8443/", false),
+            (&exact, "https://excalidraw.com:443/", true),
+            (&exact, "https://user@excalidraw.com/", false),
+            (&exact, "https://:pw@excalidraw.com/", false),
+            (&exact, "http://excalidraw.com/", false),
+            (&exact, "https://127.0.0.1/", false),
+            (&exact, "file:///etc/hosts", false),
+            (&none, "https://excalidraw.com/", false),
+            (&exact, "about:blank", false),
+        ];
+        for (g, raw, want) in table {
+            let url = Url::parse(raw).unwrap();
+            assert_eq!(g.web_url_allowed(&url), want, "{raw}");
+            // Parity: allowed exactly when the host check would pass.
+            let by_host = https_host(&url).is_ok_and(|h| g.web.iter().any(|w| w.matches(h)));
+            assert_eq!(g.web_url_allowed(&url), by_host, "{raw}");
+        }
     }
 }

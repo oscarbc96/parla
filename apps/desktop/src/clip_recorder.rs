@@ -29,7 +29,9 @@ use gpui::App;
 /// What this platform records, the default first.
 #[cfg(target_os = "macos")]
 const KINDS: &[RecordKind] = &[RecordKind::Audio, RecordKind::Camera, RecordKind::Screen];
-#[cfg(any(target_os = "windows", target_os = "linux"))]
+#[cfg(target_os = "windows")]
+const KINDS: &[RecordKind] = &[RecordKind::Camera, RecordKind::Screen];
+#[cfg(target_os = "linux")]
 const KINDS: &[RecordKind] = &[RecordKind::Screen];
 #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
 const KINDS: &[RecordKind] = &[];
@@ -316,7 +318,7 @@ mod tests {
         );
         assert_eq!(
             KINDS.contains(&RecordKind::Camera),
-            cfg!(target_os = "macos")
+            cfg!(any(target_os = "macos", target_os = "windows"))
         );
     }
 }

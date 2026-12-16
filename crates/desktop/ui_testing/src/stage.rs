@@ -340,6 +340,8 @@ enum Body {
         files: Option<Entity<components::FilesTab<ScenarioSession>>>,
         /// The open conversation's canvas, shown instead of the messages.
         canvas: Option<Entity<components::CanvasView<ScenarioSession>>>,
+        /// The workspace Files page, in place of the conversation.
+        files_page: Option<Entity<components::FilesPage<ScenarioSession>>>,
         /// Later or Threads in place of the conversation.
         collection: Option<StageCollection>,
         /// The pins popover under the header.
@@ -866,13 +868,19 @@ impl Stage {
             Some(components::SidebarView::Drafts)
         } else if people.is_some() {
             Some(components::SidebarView::People)
+        } else if s.files_page {
+            Some(components::SidebarView::Files)
         } else {
             None
         };
         sidebar.update(cx, |v, cx| v.set_open_view(open_view, cx));
         let files = s.files_tab.then(|| {
             let (ss, c) = (session.clone(), open.clone());
-            cx.new(|cx| components::FilesTab::new(ss, c, cx))
+            cx.new(|cx| components::FilesTab::new(ss, components::FilesScope::Conversation(c), cx))
+        });
+        let files_page = s.files_page.then(|| {
+            let ss = session.clone();
+            cx.new(|cx| components::FilesPage::new(ss, cx))
         });
         let canvas = s
             .canvas
@@ -946,6 +954,8 @@ impl Stage {
                         }],
                         cx,
                     );
+                    bar.set_invite(s.call_invite, cx);
+                    bar.set_pending(s.call_pending.clone(), cx);
                     // The chat panel is open: Chat shows pressed.
                     if call_chat {
                         bar.set_chat(Some(true), cx);
@@ -961,7 +971,12 @@ impl Stage {
         let call_title = s.call.as_ref().map(|m| m.title.clone());
         let video = s.video.clone().map(|mut m| {
             m.fill = call_window;
-            StageVideo::new(m, s.gestures.as_ref(), cx)
+            StageVideo::new(
+                m,
+                components::call_pending_room(!s.call_pending.is_empty()),
+                s.gestures.as_ref(),
+                cx,
+            )
         });
         let live_call = (!s.live_calls.is_empty() || s.start_live_call).then(|| {
             let ss = session.clone();
@@ -1309,6 +1324,7 @@ impl Stage {
                 people,
                 files,
                 canvas,
+                files_page,
                 collection,
                 pins,
                 bookmarks,
@@ -1365,6 +1381,7 @@ impl Render for Stage {
                 people,
                 files,
                 canvas,
+                files_page,
                 collection,
                 pins,
                 bookmarks,
@@ -1685,6 +1702,7 @@ impl Render for Stage {
                     .map(|v| gpui::AnyView::from(v.clone()))
                     .or_else(|| drafts.as_ref().map(|v| gpui::AnyView::from(v.clone())))
                     .or_else(|| people.as_ref().map(|v| gpui::AnyView::from(v.clone())))
+                    .or_else(|| files_page.as_ref().map(|v| gpui::AnyView::from(v.clone())))
                     .or_else(|| reminders.as_ref().map(|v| gpui::AnyView::from(v.clone())));
                 // A host that shows the first-run tour measures the parts it points at.
                 let targets = cx.try_global::<components::tour::TourTargets>().cloned();
@@ -2266,11 +2284,14 @@ fn admin_dialog(a: crate::scenario::AdminStage, cx: &mut App) -> (gpui::AnyView,
 pub(crate) struct StageVideo {
     content: components::VideoStageContent,
     images: std::collections::HashMap<gpui::SharedString, std::sync::Arc<gpui::RenderImage>>,
+    /// Room under the stage besides the call bar (the pending row).
+    bottom_room: gpui::Pixels,
 }
 
 impl StageVideo {
     fn new(
         model: components::VideoStageModel,
+        bottom_room: gpui::Pixels,
         gestures: Option<&crate::scenario::GestureStage>,
         cx: &App,
     ) -> Self {
@@ -2307,7 +2328,11 @@ impl StageVideo {
                 cx,
             );
         }
-        Self { content, images }
+        Self {
+            content,
+            images,
+            bottom_room,
+        }
     }
 
     fn render(&self, window: &Window, cx: &App) -> gpui::AnyElement {
@@ -2326,7 +2351,8 @@ impl StageVideo {
                 viewport.width,
                 viewport.height
                     - themes::metrics::LAYOUT_MAC_TOP_INSET
-                    - themes::metrics::LAYOUT_CALL_BAR_HEIGHT,
+                    - themes::metrics::LAYOUT_CALL_BAR_HEIGHT
+                    - self.bottom_room,
             )
         } else {
             window.viewport_size()

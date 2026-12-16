@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.0.23](https://github.com/oscarbc96/parla/compare/web-v0.0.22...web-v0.0.23) (2026-12-16)
+
+
+### Features
+
+* **calls:** add people to a live call and see who declined ([#702](https://github.com/oscarbc96/parla/issues/702)) ([18db6dd](https://github.com/oscarbc96/parla/commit/18db6dda32643d6859b070f6d199441042c82f30))
+* **messages:** forward a message or file to another conversation ([#695](https://github.com/oscarbc96/parla/issues/695)) ([4b33d12](https://github.com/oscarbc96/parla/commit/4b33d126a057152834ef524150edd353c817b7dd))
+* **mobile:** share sign-in field kinds, error text and button labels with the desktop ([#680](https://github.com/oscarbc96/parla/issues/680)) ([dc0064d](https://github.com/oscarbc96/parla/commit/dc0064d3a1f467c9ae237ae529b22bcdf62d86b6))
+* **web:** list reactions, invitations and app notifications in an All tab ([#708](https://github.com/oscarbc96/parla/issues/708)) ([0cad96c](https://github.com/oscarbc96/parla/commit/0cad96c153bc41c1aec3ede63cbb2c7eda180d2c))
+* **web:** open a list as a table you can sort and filter ([#689](https://github.com/oscarbc96/parla/issues/689)) ([b29e44a](https://github.com/oscarbc96/parla/commit/b29e44a009ff0ca9cb40c28bb02992f3a8279545))
+* **web:** pick up 2 changes from shared code ([b8c02c0](https://github.com/oscarbc96/parla/commit/b8c02c082ec89d28216cfef4ec7b01b1e2174149))
+* **web:** raise your hand and send reactions in live calls ([#694](https://github.com/oscarbc96/parla/issues/694)) ([f541588](https://github.com/oscarbc96/parla/commit/f5415886dbb353fa657842d40ee68bb2ca6477ef))
+* **web:** send recorded voice clips as clips with a player and transcript ([#703](https://github.com/oscarbc96/parla/issues/703)) ([c516436](https://github.com/oscarbc96/parla/commit/c516436b15ed9f4bdf4676da11a29eda6db6d491))
+* **web:** show plugin web pages in a panel or window on macOS ([#625](https://github.com/oscarbc96/parla/issues/625)) ([8499829](https://github.com/oscarbc96/parla/commit/84998296b6795d1dabe22e9411c08eaaa83c9cec))
+
+
+### Fixes
+
+* **web:** blink the caret in the quick switcher and emoji picker ([#723](https://github.com/oscarbc96/parla/issues/723)) ([67747ba](https://github.com/oscarbc96/parla/commit/67747baa2bfdd2e5094d3c1a31d19e8ddd63cb5e))
+* **web:** show who is really in a live call and name people who join ([#719](https://github.com/oscarbc96/parla/issues/719)) ([f8e2c8a](https://github.com/oscarbc96/parla/commit/f8e2c8a795f87b089d5480f10156a8143b5034f1))
+
 ## [0.0.22](https://github.com/oscarbc96/parla/compare/web-v0.0.21...web-v0.0.22) (2026-12-15)
 
 

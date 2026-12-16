@@ -33,6 +33,8 @@ fn live_call(c: &str, who: &[&str], started: i64) -> LiveCall {
         is_dm: false,
         webinar: None,
         thread: None,
+        invited: Vec::new().into(),
+        declined: Vec::new().into(),
     }
 }
 

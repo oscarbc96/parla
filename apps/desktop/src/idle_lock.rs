@@ -286,6 +286,8 @@ impl IdleLock {
             unlock: t!(l, "lock-unlock").into_owned().into(),
         });
         crate::log::info("idle lock: store locked");
+        // A native web page floats above the cover: hide every one.
+        crate::plugins::ui::set_locked(true, cx);
         self.workspaces.update(cx, |w, cx| w.set_locked(true, cx));
         crate::media_viewer::close(cx);
         crate::code_viewer::close(cx);
@@ -344,6 +346,7 @@ impl IdleLock {
         self.error = None;
         self.texts = None;
         crate::log::info("idle lock: store unlocked");
+        crate::plugins::ui::set_locked(false, cx);
         self.workspaces.update(cx, |w, cx| w.set_locked(false, cx));
         self.note_input(cx);
         self.check(cx);

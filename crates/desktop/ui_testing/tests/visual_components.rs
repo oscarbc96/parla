@@ -529,6 +529,9 @@ plain_tests!(
     timeline_selected,
     plugin_link_previews,
     plugin_link_preview_loading,
+    plugin_linear_previews,
+    plugin_linear_panel,
+    plugin_linear_panel_confirm,
     plugin_panel,
     plugin_panel_conversation,
     plugin_panel_markdown,
@@ -683,6 +686,7 @@ plain_tests!(
     files_tab,
     files_tab_empty,
     canvas_tab,
+    files_page,
     files_upload_progress,
     files_upload_failed,
     search_results,
@@ -705,6 +709,14 @@ fn call_window_screen() {
 #[test]
 fn call_window_live_call() {
     run("call_window_live_call", || StageOptions {
+        call_window: true,
+        ..Default::default()
+    });
+}
+
+#[test]
+fn call_window_ringing() {
+    run("call_window_ringing", || StageOptions {
         call_window: true,
         ..Default::default()
     });
@@ -4115,6 +4127,7 @@ fn viewer_gallery() -> components::media_viewer::Gallery {
                 },
                 message: domain::test_support::msg("C1", &format!("1763030640.00000{i}"), "").id,
                 sender: "Aiko Tanaka".into(),
+                created: None,
             }
         })
         .collect();

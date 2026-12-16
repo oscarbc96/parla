@@ -10,6 +10,7 @@ pub use app_core::app_confirm;
 pub mod app_icon;
 mod app_state;
 pub mod ask;
+pub mod call_invite;
 pub mod call_manager;
 pub mod call_mini_window;
 pub mod call_video;

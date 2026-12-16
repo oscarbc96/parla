@@ -198,6 +198,10 @@ pub enum Input {
     },
     /// The members of a group could not be loaded.
     UserGroupMembersFailed(Arc<str>),
+    /// Asks the provider for users a screen shows but the directory lacks
+    /// (a live call's attendees); a no-op without member lookup, in lean
+    /// mode, or for ids already known, in flight or failed.
+    LookUpMembers(Vec<UserId>),
     /// Closes the member list: clears the slot.
     HideUserGroup,
     /// A `Effect::Call` finished.
@@ -485,6 +489,13 @@ pub enum Input {
     /// Start a live call in a conversation. Where one already runs or rings
     /// this is `JoinLiveCall`; otherwise it emits `Effect::StartLiveCall`.
     StartLiveCall(ConversationId),
+    /// Ring these people into the live call of a conversation
+    /// (`Capabilities::live_call_invite`). Nothing without a running live call,
+    /// the capability or anyone to ring.
+    InviteToLiveCall {
+        conversation: ConversationId,
+        users: Vec<UserId>,
+    },
     /// Decline the active ring.
     DeclineRing,
     /// The ring timer fired.
@@ -1101,6 +1112,7 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
             crate::user_groups::members_failed(state, &id, &mut fx)
         }
         Input::HideUserGroup => crate::user_groups::hide(state, &mut fx),
+        Input::LookUpMembers(ids) => crate::members_logic::look_up(state, ids, &mut fx),
         Input::CallFinished { call, result } => {
             dnd_logic::call_finished(state, &call, &result, &mut fx);
             collections::call_finished(state, &call, &result, &mut fx);
@@ -1115,6 +1127,10 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
         Input::SetRingEnabled(on) => live_calls_logic::set_ring_enabled(state, on, &mut fx),
         Input::JoinLiveCall(c) => live_calls_logic::join(state, c, &mut fx),
         Input::StartLiveCall(c) => live_calls_logic::start(state, c, &mut fx),
+        Input::InviteToLiveCall {
+            conversation,
+            users,
+        } => live_calls_logic::invite(state, conversation, users, &mut fx),
         Input::DeclineRing => live_calls_logic::decline(state, &mut fx),
         Input::RingTimeout { now } => live_calls_logic::timeout(state, now, &mut fx),
         Input::Typed {

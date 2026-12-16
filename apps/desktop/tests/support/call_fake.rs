@@ -191,6 +191,8 @@ fn live_call() -> LiveCall {
         is_dm: false,
         webinar: None,
         thread: None,
+        invited: Default::default(),
+        declined: Default::default(),
     }
 }
 

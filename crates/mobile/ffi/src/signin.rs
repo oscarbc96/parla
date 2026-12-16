@@ -28,7 +28,9 @@ use sign_in::{
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use zeroize::Zeroizing;
 
+use crate::web::{CookiesResult, EvalResult, SignInWebView};
 use crate::{ParlaError, localizer_for};
+use sign_in::{CookieSnapshot, WebHandle, WebPolicy, WebSignIn, WebViewSetup};
 
 // ---------- platform traits implemented by the app ----------
 
@@ -179,6 +181,11 @@ pub struct SignInChoice {
     pub id: String,
     /// The option's name, resolved when [`SignInService::options`] is called.
     pub label: String,
+    /// A web option: start it with [`SignInService::start_web`], not `start`.
+    /// Only listed when the core was built with `web_view` true. Defaults to
+    /// `false` where the bindings construct the record.
+    #[uniffi(default = false)]
+    pub web: bool,
 }
 
 /// What the app renders for one sign-in option, resolved in the core's current
@@ -240,7 +247,36 @@ pub trait SignInListener: Send + Sync {
 
 // ---------- the bridge thread ----------
 
-type Providers = Vec<(String, Rc<dyn SignIn>)>;
+/// One registered provider: its sign-in and, when it can sign in through a web
+/// view, its neutral web sign-in.
+pub struct ProviderEntry {
+    pub id: String,
+    pub sign_in: Rc<dyn SignIn>,
+    pub web: Option<Rc<dyn WebSignIn>>,
+}
+
+impl ProviderEntry {
+    pub fn new(id: impl Into<String>, sign_in: Rc<dyn SignIn>) -> Self {
+        Self {
+            id: id.into(),
+            sign_in,
+            web: None,
+        }
+    }
+
+    pub fn with_web(mut self, web: Rc<dyn WebSignIn>) -> Self {
+        self.web = Some(web);
+        self
+    }
+}
+
+impl From<(String, Rc<dyn SignIn>)> for ProviderEntry {
+    fn from((id, sign_in): (String, Rc<dyn SignIn>)) -> Self {
+        Self::new(id, sign_in)
+    }
+}
+
+type Providers = Vec<ProviderEntry>;
 
 /// Builds the providers on the bridge thread, given the network runtime handle.
 pub type ProviderFactory = Box<dyn FnOnce(tokio::runtime::Handle) -> Providers + Send>;
@@ -291,7 +327,11 @@ enum Command {
     Check {
         provider: String,
         option: String,
-        reply: mpsc::Sender<bool>,
+        reply: mpsc::Sender<OptionKind>,
+    },
+    WebParts {
+        provider: String,
+        reply: mpsc::Sender<Option<WebParts>>,
     },
     Form {
         provider: String,
@@ -313,7 +353,77 @@ enum Command {
         listener: Arc<dyn SignInListener>,
         gate: Arc<RunGate>,
     },
+    RunWeb {
+        id: u64,
+        provider: String,
+        option: String,
+        listener: Arc<dyn SignInListener>,
+        gate: Arc<RunGate>,
+        web: WebRun,
+    },
     Cancel(u64),
+}
+
+/// What an option id is for a provider.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum OptionKind {
+    Unknown,
+    Plain,
+    Web,
+}
+
+/// What `start_web` takes from the bridge thread.
+struct WebParts {
+    policy: Arc<dyn WebPolicy>,
+    setup: WebViewSetup,
+    urls: UnboundedReceiverOf,
+}
+
+type UnboundedReceiverOf = futures::channel::mpsc::UnboundedReceiver<String>;
+
+/// What a web run takes along.
+struct WebRun {
+    shared: Arc<WebShared>,
+    policy: Arc<dyn WebPolicy>,
+    urls: UnboundedReceiverOf,
+}
+
+/// The state of one web sign-in shared by the session (any thread) and the run
+/// (bridge thread). Its `Drop` tears the view down, so a dropped session or a
+/// dropped run never leaves it alive.
+struct WebShared {
+    web: Arc<dyn SignInWebView>,
+    torn: AtomicBool,
+    closed: AtomicBool,
+    closed_signal: tokio::sync::Notify,
+}
+
+impl WebShared {
+    /// Calls the view's `done` once; later calls do nothing.
+    fn teardown(&self) {
+        if !self.torn.swap(true, Ordering::SeqCst) {
+            let _ = catch_unwind(AssertUnwindSafe(|| self.web.done()));
+        }
+    }
+
+    fn is_torn(&self) -> bool {
+        self.torn.load(Ordering::SeqCst)
+    }
+}
+
+impl Drop for WebShared {
+    fn drop(&mut self) {
+        self.teardown();
+    }
+}
+
+/// Tears the view down when the run's task ends or is dropped.
+struct TeardownGuard(Arc<WebShared>);
+
+impl Drop for TeardownGuard {
+    fn drop(&mut self) {
+        self.0.teardown();
+    }
 }
 
 thread_local! {
@@ -341,11 +451,22 @@ impl SignInService {
         host: Arc<dyn PlatformHost>,
         factory: ProviderFactory,
     ) -> Result<Arc<Self>, ParlaError> {
+        Self::with_providers_web(locale, host, factory, false)
+    }
+
+    /// [`Self::with_providers`] with the web options listed when `web_view`.
+    #[doc(hidden)]
+    pub fn with_providers_web(
+        locale: Arc<Mutex<String>>,
+        host: Arc<dyn PlatformHost>,
+        factory: ProviderFactory,
+        web_view: bool,
+    ) -> Result<Arc<Self>, ParlaError> {
         let (tx, rx) = unbounded_channel();
         let shared_locale = locale.clone();
         let thread = std::thread::Builder::new()
             .name("parla-sign-in".into())
-            .spawn(move || bridge_thread(rx, locale, host, factory))
+            .spawn(move || bridge_thread(rx, locale, host, factory, web_view))
             .map_err(|e| ParlaError::Io {
                 detail: format!("the sign-in thread did not start: {e}"),
             })?;
@@ -433,19 +554,15 @@ impl SignInService {
 
     /// Starts a session for `option_id` of `provider_id`. An unknown id is
     /// `ParlaError::InvalidInput`; a bridge that is not running is `Io`.
+    ///
+    /// Blocks on round trips to the bridge thread: call it off the main thread.
     pub fn start(
         self: Arc<Self>,
         provider_id: String,
         option_id: String,
     ) -> Result<Arc<SignInSession>, ParlaError> {
-        let known = self
-            .ask(|reply| Command::Check {
-                provider: provider_id.clone(),
-                option: option_id.clone(),
-                reply,
-            })
-            .ok_or_else(bridge_gone)?;
-        if !known {
+        let kind = self.check(&provider_id, &option_id)?;
+        if kind != OptionKind::Plain {
             return Err(ParlaError::InvalidInput {
                 detail: format!("unknown sign-in option {provider_id}/{option_id}"),
             });
@@ -455,8 +572,80 @@ impl SignInService {
             provider: provider_id,
             option: option_id,
             current: Mutex::new(None),
+            web: None,
         }))
     }
+
+    /// Starts a session for the web option `option_id` of `provider_id`, driving
+    /// `web`. Read `web_setup()` before building the view, forward its
+    /// navigation events to the session, then call `run`. A non-web option, an
+    /// unknown id or a core built without `web_view` is `InvalidInput`.
+    ///
+    /// Blocks on round trips to the bridge thread: call it off the main thread.
+    pub fn start_web(
+        self: Arc<Self>,
+        provider_id: String,
+        option_id: String,
+        web: Arc<dyn SignInWebView>,
+    ) -> Result<Arc<SignInSession>, ParlaError> {
+        let kind = self.check(&provider_id, &option_id)?;
+        let invalid = || ParlaError::InvalidInput {
+            detail: format!("not a web sign-in option {provider_id}/{option_id}"),
+        };
+        if kind != OptionKind::Web {
+            return Err(invalid());
+        }
+        let parts = self
+            .ask(|reply| Command::WebParts {
+                provider: provider_id.clone(),
+                reply,
+            })
+            .ok_or_else(bridge_gone)?
+            .ok_or_else(invalid)?;
+        let allowed = parts
+            .setup
+            .allowed_message_origins
+            .iter()
+            .filter_map(|o| origin_of(o))
+            .collect();
+        let shared = Arc::new(WebShared {
+            web,
+            torn: AtomicBool::new(false),
+            closed: AtomicBool::new(false),
+            closed_signal: tokio::sync::Notify::new(),
+        });
+        Ok(Arc::new(SignInSession {
+            service: self,
+            provider: provider_id,
+            option: option_id,
+            current: Mutex::new(None),
+            web: Some(WebSession {
+                shared,
+                policy: parts.policy,
+                setup: parts.setup,
+                allowed,
+                urls: Mutex::new(Some(parts.urls)),
+            }),
+        }))
+    }
+}
+
+impl SignInService {
+    fn check(&self, provider: &str, option: &str) -> Result<OptionKind, ParlaError> {
+        self.ask(|reply| Command::Check {
+            provider: provider.to_string(),
+            option: option.to_string(),
+            reply,
+        })
+        .ok_or_else(bridge_gone)
+    }
+}
+
+/// The origin (`scheme://host[:port]`) of `url`; `None` for an unparsable URL
+/// or an opaque origin.
+fn origin_of(url: &str) -> Option<String> {
+    let origin = url::Url::parse(url).ok()?.origin();
+    origin.is_tuple().then(|| origin.ascii_serialization())
 }
 
 /// One option's form and run.
@@ -467,6 +656,19 @@ pub struct SignInSession {
     option: String,
     /// The active run: its id and the gate that silences its callbacks.
     current: Mutex<Option<(u64, Arc<RunGate>)>>,
+    /// The web view this session drives, for a web option.
+    web: Option<WebSession>,
+}
+
+/// The web side of a session.
+struct WebSession {
+    shared: Arc<WebShared>,
+    policy: Arc<dyn WebPolicy>,
+    setup: WebViewSetup,
+    /// `allowed_message_origins`, normalised.
+    allowed: Vec<String>,
+    /// The URL queue the run takes when it starts.
+    urls: Mutex<Option<UnboundedReceiverOf>>,
 }
 
 impl SignInSession {
@@ -526,20 +728,60 @@ impl SignInSession {
     pub fn run(&self, values: HashMap<String, String>, listener: Arc<dyn SignInListener>) {
         let id = self.service.next_run.fetch_add(1, Ordering::Relaxed);
         let gate = RunGate::new();
+        // A web session runs once (its URL queue is taken by the run): refuse a
+        // second run before stopping the first, which goes on untouched.
+        let web_urls = match &self.web {
+            None => None,
+            Some(web) => {
+                let urls = web
+                    .urls
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner())
+                    .take()
+                    .filter(|_| !web.shared.is_torn());
+                if urls.is_none() {
+                    let code = self
+                        .service
+                        .locale
+                        .lock()
+                        .unwrap_or_else(|p| p.into_inner())
+                        .clone();
+                    let text = SignInText::interrupted().resolve(&localizer_for(&code));
+                    gate.deliver(|| listener.on_failed(text));
+                    return;
+                }
+                urls
+            }
+        };
         let previous = self
             .current
             .lock()
             .unwrap_or_else(|p| p.into_inner())
             .replace((id, gate.clone()));
         self.stop(previous);
-        let sent = self.service.dispatch(Command::Run {
-            id,
-            provider: self.provider.clone(),
-            option: self.option.clone(),
-            values,
-            listener: listener.clone(),
-            gate: gate.clone(),
-        });
+        let cmd = match (&self.web, web_urls) {
+            (Some(web), Some(urls)) => Some(Command::RunWeb {
+                id,
+                provider: self.provider.clone(),
+                option: self.option.clone(),
+                listener: listener.clone(),
+                gate: gate.clone(),
+                web: WebRun {
+                    shared: web.shared.clone(),
+                    policy: web.policy.clone(),
+                    urls,
+                },
+            }),
+            _ => Some(Command::Run {
+                id,
+                provider: self.provider.clone(),
+                option: self.option.clone(),
+                values,
+                listener: listener.clone(),
+                gate: gate.clone(),
+            }),
+        };
+        let sent = cmd.is_some_and(|cmd| self.service.dispatch(cmd));
         if !sent {
             let text = SignInText::interrupted().resolve(&localizer_for("en"));
             gate.deliver(|| listener.on_failed(text));
@@ -555,6 +797,78 @@ impl SignInSession {
             .unwrap_or_else(|p| p.into_inner())
             .take();
         self.stop(current);
+        if let Some(web) = &self.web {
+            web.shared.teardown();
+        }
+    }
+
+    /// How to build the web view of a web session; read it before the view
+    /// exists. `None` for a session that is not a web session.
+    pub fn web_setup(&self) -> Option<WebViewSetup> {
+        self.web.as_ref().map(|w| w.setup.clone())
+    }
+
+    /// Whether the view may load `url`. Synchronous and non-blocking; `false`
+    /// after the sign-in ended. Call it for main-frame navigations only: the app
+    /// allows subframe navigations (third-party iframes) itself, so they are
+    /// neither reported to the capture nor opened in the browser.
+    pub fn should_load(&self, url: String) -> bool {
+        self.live_web().is_some_and(|w| w.policy.should_load(&url))
+    }
+
+    /// The page asked for a new window onto `url`. The view never opens one.
+    /// Returns `true` when the app should load `url` in the current view now
+    /// (the app calls its own load, as for any navigation it initiates; the
+    /// URL is already vetted and is not passed through `should_load` again).
+    /// `false` when the core handled it (opened in the browser, handed off) or
+    /// ignored it.
+    pub fn new_window(&self, url: String) -> bool {
+        self.live_web().is_some_and(|w| w.policy.new_window(&url))
+    }
+
+    /// A page finished loading at `url`.
+    pub fn page_loaded(&self, url: String) {
+        if let Some(w) = self.live_web() {
+            w.policy.page_loaded(&url);
+        }
+    }
+
+    /// A script message posted by the frame at `frame_url`. The core drops it
+    /// unless that frame's origin is in `allowed_message_origins`.
+    pub fn script_message(&self, frame_url: String, body: String) {
+        let body = Zeroizing::new(body);
+        let Some(w) = self.live_web() else { return };
+        let allowed = origin_of(&frame_url).is_some_and(|o| w.allowed.contains(&o));
+        if allowed {
+            w.policy.script_message(&frame_url, &body);
+        }
+    }
+
+    /// The user closed the view. Ends the run as a failure; a no-op once the
+    /// sign-in ended. (To abandon the sign-in without a callback, call
+    /// `cancel`.)
+    pub fn web_closed(&self) {
+        if let Some(w) = self.live_web() {
+            w.shared.closed.store(true, Ordering::SeqCst);
+            w.shared.closed_signal.notify_one();
+        }
+    }
+}
+
+impl Drop for SignInSession {
+    /// A web session that goes away stops its run (no callbacks) and tears the
+    /// view down, so a view never outlives the session that drives it.
+    fn drop(&mut self) {
+        if self.web.is_some() {
+            self.cancel();
+        }
+    }
+}
+
+impl SignInSession {
+    /// The web side, unless torn down.
+    fn live_web(&self) -> Option<&WebSession> {
+        self.web.as_ref().filter(|w| !w.shared.is_torn())
     }
 }
 
@@ -596,6 +910,16 @@ impl SignInHost for BridgeHost {
     }
 }
 
+/// A host with no window that opens nothing, for unit tests.
+#[cfg(test)]
+pub(crate) fn test_host(localizer: Arc<i18n::Localizer>) -> impl SignInHost {
+    BridgeHost {
+        localizer,
+        opener: Rc::new(|_url: &str| {}),
+        window: NoWindow,
+    }
+}
+
 /// The localizer for the shared locale code, rebuilt only when the code changes.
 struct Locale {
     code: Arc<Mutex<String>>,
@@ -622,6 +946,7 @@ impl Locale {
 /// from a callback can re-enter.
 struct Bridge {
     providers: Providers,
+    web_view: bool,
     locale: Locale,
     host: Arc<dyn PlatformHost>,
     running: RefCell<HashMap<u64, tokio::task::AbortHandle>>,
@@ -629,7 +954,49 @@ struct Bridge {
 
 impl Bridge {
     fn provider(&self, id: &str) -> Option<&Rc<dyn SignIn>> {
-        self.providers.iter().find(|(p, _)| p == id).map(|(_, s)| s)
+        self.providers
+            .iter()
+            .find(|p| p.id == id)
+            .map(|p| &p.sign_in)
+    }
+
+    /// The provider's web sign-in, when the app asked for web options.
+    fn web_provider(&self, id: &str) -> Option<&Rc<dyn WebSignIn>> {
+        if !self.web_view {
+            return None;
+        }
+        self.providers
+            .iter()
+            .find(|p| p.id == id)
+            .and_then(|p| p.web.as_ref())
+    }
+
+    /// The provider's web options, minus any whose id a plain option of the
+    /// same provider already has (the plain one wins).
+    fn web_options(&self, provider: &str) -> Vec<sign_in::SignInOption> {
+        let plain: Vec<String> = self
+            .provider(provider)
+            .map(|p| p.options().into_iter().map(|o| o.id).collect())
+            .unwrap_or_default();
+        self.web_provider(provider)
+            .map(|w| w.options())
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|o| !plain.contains(&o.id))
+            .collect()
+    }
+
+    fn option_kind(&self, provider: &str, option: &str) -> OptionKind {
+        let Some(sign_in) = self.provider(provider) else {
+            return OptionKind::Unknown;
+        };
+        if sign_in.options().iter().any(|o| o.id == option) {
+            OptionKind::Plain
+        } else if self.web_options(provider).iter().any(|o| o.id == option) {
+            OptionKind::Web
+        } else {
+            OptionKind::Unknown
+        }
     }
 
     fn options(&self, provider: &str) -> Vec<SignInChoice> {
@@ -637,19 +1004,50 @@ impl Bridge {
             return Vec::new();
         };
         let l = self.locale.current();
-        sign_in
-            .options()
-            .into_iter()
-            .map(|o| SignInChoice {
+        let plain = sign_in.options().into_iter().map(|o| (o, false));
+        let web = self.web_options(provider).into_iter().map(|o| (o, true));
+        plain
+            .chain(web)
+            .map(|(o, web)| SignInChoice {
                 id: o.id,
                 label: o.label.resolve(&l),
+                web,
             })
             .collect()
+    }
+
+    fn web_parts(&self, provider: &str) -> Option<WebParts> {
+        let web = self.web_provider(provider)?;
+        let (tx, urls) = futures::channel::mpsc::unbounded();
+        Some(WebParts {
+            policy: web.policy(tx, {
+                let platform = self.host.clone();
+                Arc::new(move |url: &str| platform.open_url(url.to_string()))
+            }),
+            setup: web.setup(),
+            urls,
+        })
     }
 
     fn form(&self, provider: &str, option: &str) -> Option<SignInForm> {
         let sign_in = self.provider(provider)?;
         let l = self.locale.current();
+        if let Some(o) = self
+            .web_options(provider)
+            .into_iter()
+            .find(|o| o.id == option)
+        {
+            return Some(SignInForm {
+                option_id: o.id,
+                label: o.label.resolve(&l),
+                fields: Vec::new(),
+                help: None,
+                steps: Vec::new(),
+                warning: None,
+                guide_url: None,
+                copy: None,
+            });
+        }
         let o = sign_in.options().into_iter().find(|o| o.id == option)?;
         Some(SignInForm {
             option_id: o.id,
@@ -691,10 +1089,10 @@ impl Bridge {
                 option,
                 reply,
             } => {
-                let known = self
-                    .provider(&provider)
-                    .is_some_and(|s| s.options().iter().any(|o| o.id == option));
-                let _ = reply.send(known);
+                let _ = reply.send(self.option_kind(&provider, &option));
+            }
+            Command::WebParts { provider, reply } => {
+                let _ = reply.send(self.web_parts(&provider));
             }
             Command::Form {
                 provider,
@@ -725,6 +1123,14 @@ impl Bridge {
                 listener,
                 gate,
             } => self.run(id, provider, option, values, listener, gate),
+            Command::RunWeb {
+                id,
+                provider,
+                option,
+                listener,
+                gate,
+                web,
+            } => self.run_web(id, provider, option, listener, gate, web),
             Command::Cancel(id) => {
                 let task = self.running.borrow_mut().remove(&id);
                 if let Some(task) = task {
@@ -743,22 +1149,72 @@ impl Bridge {
         listener: Arc<dyn SignInListener>,
         gate: Arc<RunGate>,
     ) {
-        let this = self.clone();
         // The provider is started inside the task, so a panic in it is caught
         // with the rest of the run's body.
+        self.spawn_run(
+            id,
+            listener,
+            gate,
+            move |this, listener, gate, sent| async move {
+                this.drive(&provider, &option, values, &listener, &gate, &sent)
+                    .await
+            },
+        );
+    }
+
+    fn run_web(
+        self: &Rc<Self>,
+        id: u64,
+        provider: String,
+        option: String,
+        listener: Arc<dyn SignInListener>,
+        gate: Arc<RunGate>,
+        web: WebRun,
+    ) {
+        self.spawn_run(
+            id,
+            listener,
+            gate,
+            move |this, listener, gate, sent| async move {
+                // Ends the view when this task ends or is dropped (cancel, panic).
+                let _guard = TeardownGuard(web.shared.clone());
+                this.drive_web(&provider, &option, web, &listener, &gate, &sent)
+                    .await
+            },
+        );
+    }
+
+    /// Spawns one run's task: `body` runs inside it, a panic that left no
+    /// terminal callback ends the run with one, and the task leaves the table
+    /// when done.
+    fn spawn_run<F, Fut>(
+        self: &Rc<Self>,
+        id: u64,
+        listener: Arc<dyn SignInListener>,
+        gate: Arc<RunGate>,
+        body: F,
+    ) where
+        F: FnOnce(
+                Rc<Self>,
+                Arc<dyn SignInListener>,
+                Arc<RunGate>,
+                Rc<std::cell::Cell<bool>>,
+            ) -> Fut
+            + 'static,
+        Fut: std::future::Future<Output = ()> + 'static,
+    {
+        let this = self.clone();
         let handle = tokio::task::spawn_local(async move {
-            let terminal_sent = std::cell::Cell::new(false);
-            let body = AssertUnwindSafe(this.drive(
-                &provider,
-                &option,
-                values,
-                &listener,
-                &gate,
-                &terminal_sent,
+            let terminal_sent = Rc::new(std::cell::Cell::new(false));
+            let result = AssertUnwindSafe(body(
+                this.clone(),
+                listener.clone(),
+                gate.clone(),
+                terminal_sent.clone(),
             ))
             .catch_unwind()
             .await;
-            if body.is_err() && !terminal_sent.get() {
+            if result.is_err() && !terminal_sent.get() {
                 let text = SignInText::interrupted().resolve(&this.locale.current());
                 gate.deliver(|| listener.on_failed(text));
             }
@@ -766,6 +1222,75 @@ impl Bridge {
             drop(finished);
         });
         self.running.borrow_mut().insert(id, handle.abort_handle());
+    }
+
+    /// Runs a web option: the provider's task, the cookie snapshot pump and the
+    /// view-closed signal race; the first to end decides the run.
+    async fn drive_web(
+        &self,
+        provider: &str,
+        option: &str,
+        web: WebRun,
+        listener: &Arc<dyn SignInListener>,
+        gate: &RunGate,
+        terminal_sent: &std::cell::Cell<bool>,
+    ) {
+        let Some(web_signin) = self.web_provider(provider).cloned() else {
+            let text = SignInText::interrupted().resolve(&self.locale.current());
+            terminal_sent.set(true);
+            gate.deliver(|| listener.on_failed(text));
+            return;
+        };
+        let platform = self.host.clone();
+        let host = BridgeHost {
+            localizer: self.locale.current(),
+            opener: Rc::new(move |url: &str| platform.open_url(url.to_string())),
+            window: NoWindow,
+        };
+        let shared = web.shared.clone();
+        let snapshot = Rc::new(RefCell::new(Rc::new(CookieSnapshot::new(Vec::new()))));
+        let handle: Rc<dyn WebHandle> = Rc::new(CoreWebHandle {
+            shared: shared.clone(),
+            snapshot: snapshot.clone(),
+        });
+        let (fwd_tx, fwd_rx) = futures::channel::mpsc::unbounded();
+        let (progress_tx, progress_rx) = futures::channel::mpsc::unbounded();
+        let provider_task = web_signin.run(
+            option,
+            web.policy.clone(),
+            handle,
+            fwd_rx,
+            progress_tx,
+            &host,
+        );
+        drop(host);
+        let closed_text = web_signin.closed_text();
+        let task: sign_in::HostTask<Result<SignInResult, SignInError>> = Box::pin(async move {
+            let pump = cookie_pump(
+                shared.clone(),
+                snapshot,
+                web.urls,
+                fwd_tx,
+                COOKIE_READ_TIMEOUT,
+            );
+            let closed = async {
+                loop {
+                    if shared.closed.load(Ordering::SeqCst) {
+                        break;
+                    }
+                    shared.closed_signal.notified().await;
+                }
+            };
+            tokio::pin!(pump, closed, provider_task);
+            tokio::select! {
+                biased;
+                result = &mut provider_task => result,
+                () = &mut closed => Err(SignInError::Failed(closed_text)),
+                () = &mut pump => Err(SignInError::Failed(SignInText::interrupted())),
+            }
+        });
+        self.drive_task(task, progress_rx, listener, gate, terminal_sent)
+            .await;
     }
 
     /// Runs the option and reports to `listener` through `gate`: progress as it
@@ -791,12 +1316,26 @@ impl Bridge {
             opener: Rc::new(move |url: &str| platform.open_url(url.to_string())),
             window: NoWindow,
         };
-        let (progress_tx, mut progress_rx) = futures::channel::mpsc::unbounded();
+        let (progress_tx, progress_rx) = futures::channel::mpsc::unbounded();
         // The values move into the provider; nothing of them stays here.
         let mut values: Vec<(String, String)> = values.into_iter().collect();
         values.sort();
-        let mut task = sign_in.run(option, values, progress_tx, &host);
+        let task = sign_in.run(option, values, progress_tx, &host);
         drop(host);
+        self.drive_task(task, progress_rx, listener, gate, terminal_sent)
+            .await;
+    }
+
+    /// Drives a started provider `task`, reporting through `gate`: progress as
+    /// it comes, then exactly one terminal callback.
+    async fn drive_task(
+        &self,
+        mut task: sign_in::HostTask<Result<SignInResult, SignInError>>,
+        mut progress_rx: futures::channel::mpsc::UnboundedReceiver<sign_in::RefreshStep>,
+        listener: &Arc<dyn SignInListener>,
+        gate: &RunGate,
+        terminal_sent: &std::cell::Cell<bool>,
+    ) {
         let report = |step: sign_in::RefreshStep| {
             if let Some(text) = progress_text(&step.outcome) {
                 let text = text.resolve(&self.locale.current());
@@ -839,10 +1378,11 @@ impl Bridge {
                     }
                 }
             }
-            Ok(SignInResult::Pick(_)) => {
-                // The S2 options never return a picker session; S3 (workspace
-                // picker) will handle it. Until then it ends the run as a
-                // generic interruption.
+            Ok(SignInResult::Pick(session)) => {
+                // S3 (workspace picker) will handle it. Until then it ends the
+                // run as a generic interruption, and the session is dropped so
+                // whatever it holds (a web view) is released.
+                drop(session);
                 let text = SignInText::interrupted().resolve(&l);
                 terminal_sent.set(true);
                 gate.deliver(|| listener.on_failed(text));
@@ -857,6 +1397,105 @@ impl Bridge {
                 terminal_sent.set(true);
                 gate.deliver(|| listener.on_failed(text));
             }
+        }
+    }
+}
+
+/// The core's [`WebHandle`] over the app's [`SignInWebView`].
+struct CoreWebHandle {
+    shared: Arc<WebShared>,
+    snapshot: Rc<RefCell<Rc<CookieSnapshot>>>,
+}
+
+impl WebHandle for CoreWebHandle {
+    fn load(&self, url: &str) {
+        if !self.shared.is_torn() {
+            self.shared.web.load(url.to_string());
+        }
+    }
+
+    fn eval(
+        &self,
+        script: &str,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = sign_in::EvalOutcome>>> {
+        if self.shared.is_torn() {
+            return Box::pin(std::future::ready(Err("the web view is gone".into())));
+        }
+        let (done, reply) = EvalResult::channel();
+        self.shared.web.eval(script.to_string(), done);
+        Box::pin(await_eval(reply, EVAL_TIMEOUT))
+    }
+
+    fn cookies(&self) -> Rc<CookieSnapshot> {
+        self.snapshot.borrow().clone()
+    }
+
+    fn set_visible(&self, visible: bool) {
+        if !self.shared.is_torn() {
+            self.shared.web.set_visible(visible);
+        }
+    }
+
+    fn done(&self) {
+        self.shared.teardown();
+    }
+}
+
+/// How long a cookie read may take before it counts as failed.
+const COOKIE_READ_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// How long a script may take before it fails with "script timed out".
+const EVAL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// Waits for a script's completion: the app's failure text, "script cancelled"
+/// when the completion was dropped unresolved, "script timed out" after
+/// `limit`. The timer lives only as long as the pending script.
+async fn await_eval(
+    reply: tokio::sync::oneshot::Receiver<sign_in::EvalOutcome>,
+    limit: std::time::Duration,
+) -> sign_in::EvalOutcome {
+    match tokio::time::timeout(limit, reply).await {
+        Ok(Ok(outcome)) => outcome,
+        Ok(Err(_)) => Err("script cancelled".to_string()),
+        Err(_) => Err("script timed out".to_string()),
+    }
+}
+
+/// One cookie read: `None` when the app failed it, dropped the completion or
+/// took longer than `limit`.
+async fn read_cookies(shared: &WebShared, limit: std::time::Duration) -> Option<CookieSnapshot> {
+    let (done, reply) = CookiesResult::channel();
+    shared.web.cookies(done);
+    match tokio::time::timeout(limit, reply).await {
+        Ok(Ok(Ok(snapshot))) => Some(snapshot),
+        _ => None,
+    }
+}
+
+/// For each page URL the policy queues: reads the view's cookies into the
+/// snapshot (a failed or slow read is retried once; the old snapshot stays when
+/// both fail), then forwards the URL to the run, so the run always sees cookies
+/// at least as new as the URL. Ends on teardown or when forwarding fails.
+async fn cookie_pump(
+    shared: Arc<WebShared>,
+    snapshot: Rc<RefCell<Rc<CookieSnapshot>>>,
+    mut urls: UnboundedReceiverOf,
+    forward: futures::channel::mpsc::UnboundedSender<String>,
+    limit: std::time::Duration,
+) {
+    while let Some(url) = futures::StreamExt::next(&mut urls).await {
+        if shared.is_torn() {
+            break;
+        }
+        let mut read = read_cookies(&shared, limit).await;
+        if read.is_none() && !shared.is_torn() {
+            read = read_cookies(&shared, limit).await;
+        }
+        if let Some(fresh) = read {
+            *snapshot.borrow_mut() = Rc::new(fresh);
+        }
+        if forward.unbounded_send(url).is_err() {
+            break;
         }
     }
 }
@@ -876,6 +1515,7 @@ fn bridge_thread(
     locale: Arc<Mutex<String>>,
     host: Arc<dyn PlatformHost>,
     factory: ProviderFactory,
+    web_view: bool,
 ) {
     // Network work for the providers: a small multi-thread runtime.
     let Ok(net) = tokio::runtime::Builder::new_multi_thread()
@@ -895,6 +1535,7 @@ fn bridge_thread(
     let local = tokio::task::LocalSet::new();
     let bridge = Rc::new(Bridge {
         providers: factory(net.handle().clone()),
+        web_view,
         locale: Locale {
             code: locale,
             cached: RefCell::new(None),
@@ -912,4 +1553,153 @@ fn bridge_thread(
     drop(local);
     BRIDGE.with(|b| *b.borrow_mut() = None);
     net.shutdown_background();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sign_in::WebCookie;
+    use std::time::Duration;
+
+    const SHORT: Duration = Duration::from_millis(60);
+
+    fn runtime() -> tokio::runtime::Runtime {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+    }
+
+    /// A view that answers each cookie read as `plan` says, in order.
+    struct Planned {
+        plan: Mutex<std::collections::VecDeque<Option<Vec<WebCookie>>>>,
+        asked: std::sync::atomic::AtomicUsize,
+        held: Mutex<Vec<Arc<CookiesResult>>>,
+    }
+
+    impl Planned {
+        fn new(plan: Vec<Option<Vec<WebCookie>>>) -> Arc<Self> {
+            Arc::new(Self {
+                plan: Mutex::new(plan.into()),
+                asked: std::sync::atomic::AtomicUsize::new(0),
+                held: Mutex::new(Vec::new()),
+            })
+        }
+        fn asked(&self) -> usize {
+            self.asked.load(Ordering::SeqCst)
+        }
+    }
+
+    impl SignInWebView for Planned {
+        fn load(&self, _url: String) {}
+        fn eval(&self, _script: String, _done: Arc<EvalResult>) {}
+        fn cookies(&self, done: Arc<CookiesResult>) {
+            self.asked.fetch_add(1, Ordering::SeqCst);
+            match self.plan.lock().unwrap().pop_front() {
+                Some(Some(cookies)) => done.resolve(cookies),
+                Some(None) => done.fail("nope".into()),
+                // Never answered: kept so the completion is not dropped.
+                None => self.held.lock().unwrap().push(done),
+            }
+        }
+        fn set_visible(&self, _visible: bool) {}
+        fn done(&self) {}
+    }
+
+    fn shared(view: Arc<Planned>) -> Arc<WebShared> {
+        Arc::new(WebShared {
+            web: view,
+            torn: AtomicBool::new(false),
+            closed: AtomicBool::new(false),
+            closed_signal: tokio::sync::Notify::new(),
+        })
+    }
+
+    fn jar(value: &str) -> Vec<WebCookie> {
+        vec![WebCookie {
+            name: "d".into(),
+            domain: ".example.test".into(),
+            value: value.into(),
+        }]
+    }
+
+    /// Pumps one URL and gives how often the view was asked, the URL that came
+    /// out and the snapshot at that moment.
+    fn pump_one(view: Arc<Planned>) -> (usize, Option<String>, Vec<String>) {
+        let rt = runtime();
+        let shared = shared(view.clone());
+        let snapshot = Rc::new(RefCell::new(Rc::new(CookieSnapshot::new(Vec::new()))));
+        let (utx, urx) = futures::channel::mpsc::unbounded();
+        let (ftx, mut frx) = futures::channel::mpsc::unbounded();
+        utx.unbounded_send("https://x.example.test/".to_string())
+            .unwrap();
+        drop(utx);
+        rt.block_on(cookie_pump(shared, snapshot.clone(), urx, ftx, SHORT));
+        let url = frx.try_recv().ok();
+        let values = snapshot
+            .borrow()
+            .cookies()
+            .iter()
+            .map(|c| c.value.clone())
+            .collect();
+        (view.asked(), url, values)
+    }
+
+    #[test]
+    fn a_failed_cookie_read_is_retried_once_before_the_url_is_forwarded() {
+        let view = Planned::new(vec![None, Some(jar("v2"))]);
+        let (asked, url, values) = pump_one(view);
+        assert_eq!(asked, 2);
+        assert_eq!(url.as_deref(), Some("https://x.example.test/"));
+        assert_eq!(values, ["v2"]);
+    }
+
+    #[test]
+    fn a_cookie_read_that_times_out_is_retried_once_then_the_old_snapshot_stays() {
+        // Never answered, twice: two reads, then the URL goes on anyway.
+        let (asked, url, values) = pump_one(Planned::new(Vec::new()));
+        assert_eq!(asked, 2);
+        assert_eq!(url.as_deref(), Some("https://x.example.test/"));
+        assert!(values.is_empty());
+    }
+
+    #[test]
+    fn a_first_read_that_works_is_not_retried() {
+        let (asked, _, values) = pump_one(Planned::new(vec![Some(jar("v1"))]));
+        assert_eq!(asked, 1);
+        assert_eq!(values, ["v1"]);
+    }
+
+    #[test]
+    fn an_eval_that_never_resolves_times_out() {
+        let rt = runtime();
+        let (_done, reply) = EvalResult::channel();
+        let out = rt.block_on(await_eval(reply, SHORT));
+        assert_eq!(out.unwrap_err(), "script timed out");
+    }
+
+    #[test]
+    fn a_dropped_eval_completion_is_cancelled_and_a_resolved_one_passes() {
+        let rt = runtime();
+        let (done, reply) = EvalResult::channel();
+        drop(done);
+        assert_eq!(
+            rt.block_on(await_eval(reply, SHORT)).unwrap_err(),
+            "script cancelled"
+        );
+        let (done, reply) = EvalResult::channel();
+        done.resolve_json(Some("\"x\"".into()));
+        let got = rt.block_on(await_eval(reply, SHORT)).unwrap();
+        assert_eq!(got.as_deref().map(String::as_str), Some("\"x\""));
+    }
+
+    #[test]
+    fn a_completion_resolved_after_its_receiver_is_gone_does_not_panic() {
+        let (done, reply) = CookiesResult::channel();
+        drop(reply);
+        done.resolve(jar("secret"));
+        let (done, reply) = EvalResult::channel();
+        drop(reply);
+        done.resolve_json(Some("secret".into()));
+    }
 }

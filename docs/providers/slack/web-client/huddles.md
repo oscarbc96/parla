@@ -195,8 +195,23 @@ frame is fixtured (they carry meeting credentials, ICE credentials and SDP).
   `audio_stream_id`, `volume` (attenuation, 0 loudest, 127 silent) and
   `muted`; Parla counts a stream as speaking at `volume <= 39` unless muted,
   and names it through `audio_stream_id_info`. A screen share joins as a
-  second attendee whose id ends in `#content`. `ExternalUserId` is taken as
-  the Slack user id (the synthetic fixture uses `U...`).
+  second attendee whose id ends in `#content`.
+- `audio_stream_id_info` is a delta, not the full roster (published SDK
+  source, not yet checked on a live huddle). A stream's first entry carries
+  `attendee_id` and `external_user_id`; later entries for the same
+  `audio_stream_id` may carry only `muted`; `dropped: true` removes the
+  stream. Parla keeps the roster per stream id (bounded), merges each frame
+  (a field that is absent or empty keeps the stored value), lists a new
+  stream only once it has an attendee id, replaces an older stream of the
+  same attendee (a rejoin) and reports the whole list only when it changed.
+  Its own attendee is the one the join answered with (or that id plus
+  `#content`), or any attendee whose external id maps to the signed-in user.
+- The external user id is the bare Slack user id, or three ids joined by `-`
+  (the first starts with `T`, see the video notes below). The provider maps
+  it to the part that starts with `U` or `W` and is alphanumeric. A user not
+  in the workspace directory is requested by id (the provider's member lookup) and
+  named when it arrives; "Someone" shows only when the user cannot be found
+  or looked up (lookup off, or lean mode).
 
 **Video** (from the published SDK source and `SignalingProtocol.proto`; see
 "Checked on a live huddle" below for what a live run confirmed): Cameras and screen shares are video streams of
@@ -256,17 +271,45 @@ emoji.
 a DM. Parla never sweeps channels with `huddles/info`. After that, `sh_room_join`,
 `sh_room_update`, `sh_room_leave` and `ended_huddle_update` (an end) keep the
 state live. `huddles.get` takes `huddle_id` (seen).
-- **Decline (unverified):** `huddles.decline` with `huddle_id` and `channel_id`. The method
-  name and params are a guess; the real call is unknown. It is a write: only
-  a 429 is retried.
-- **Ring:** derived, not a frame (the DM join with a pending invitee is seen in the 2026-11-18 capture). A `sh_room_join` whose `pending_invitees`
-  (object keys, or a list) contains the signed-in user rings that user. No dedicated ring
+- **Decline (`rooms.inviteResponse`, from the web client's code, not verified live):** the
+  callee answers a ring with `rooms.inviteResponse`: `response` (`accept`, `decline` or
+  `joining_soon`), `channel_id`, `room_id`, `_x_reason=respond-to-huddle-invite`. Errors in the
+  client code: `user_not_found`, `already_in_call`, `channel_not_found`, `huddle_not_found`,
+  `invalid_response`, `invite_not_found`, `permission_denied`, `team_not_found`,
+  `max_potential_participants`, `invite_failed`. Parla sends `decline` from
+  `WebClient::rooms_invite_response` (`decline_live_call`). It is a write: only a 429 is
+  retried. It replaces the guessed `huddles.decline`, which is gone.
+- **Invite (`rooms.notifyMember`, observed live in the web client on 2026-12-15; no committed fixture):** rings one user into a huddle,
+  one call per person. Params: `token`, `channel_id`, `user_id`, `_x_reason=huddle-notify-member`,
+  `_x_mode=online`, `_x_app_name=client`, `_x_sonic=true`. Response `{"ok":true}`. Errors in the
+  client code: `invalid_user`, `channel_not_found`, `invalid_channel_id`, `permission_denied`,
+  `user_is_external_guest`, `cannot_invite_external`, `invite_failed`, `huddle_not_found`,
+  `team_not_found`. Parla sends it from `WebClient::rooms_notify_member`
+  (`invite_to_live_call`): the errors about one person (`invalid_user`,
+  `user_is_external_guest`, `cannot_invite_external`, `permission_denied`, `invite_failed`) go
+  in the report and the next person is still rung; any other error stops the loop.
+  A write that notifies someone: only a 429 is retried.
+- **Invite state:** after an invite, `sh_room_update` carries `room.pending_invitees` =
+  `{uid: "pending"}` and `room.last_invite_status_by_user` = `{uid: "pending"}` (also in the
+  edge `huddles/list` entry). The value for a declined invite was never captured (unverified):
+  Parla treats any status containing `declin` or `reject` as declined. `LiveCall.invited` is
+  `pending_invitees` minus the decliners; `LiveCall.declined` the decliners.
+- **DM ring:** no extra call. In a DM the server rings the other member on `rooms.join`
+  (Parla's native start already uses `rooms.join`), so the caller sends nothing more.
+- **Leave:** `rooms.leave` exists (`channel_id`, `call_id`, `attendee_id`, `reason`). Not
+  implemented in Parla.
+- **Ring:** derived, not a frame (the DM join with a pending invitee is seen in the 2026-11-18 capture). A `sh_room_join` or `sh_room_update` whose `pending_invitees`
+  (object keys, or a list) contains the signed-in user, and not among the decliners, rings that
+  user (the update case covers an invite to a running huddle; it is not captured, the
+  `sh_room_update` after an invite is). The caller is `created_by`, else the joining user (a join).
+  The mapper is stateless, so an update that repeats the pending state rings again; `domain`
+  drops it (one ring at a time, none for a dismissed call). No dedicated ring
   event is known. `huddle_invite_cancel` (seen) stops the ring; the callee-answered-elsewhere
   and unanswered cases are not captured. The 45 s ring timeout is a fallback value.
 - **Tolerance:** every room field may be missing or `null`; rooms and frames without an id are
   dropped (frames stay `Unknown`).
-- **Ring rules (Parla side):** rings only start from a `sh_room_join`, never from an update or
-  a leave, and only while the huddle capability is on. A huddle the user declined or that
+- **Ring rules (Parla side):** rings only start from a `sh_room_join` or a `sh_room_update`
+  that lists the user as pending, never from a leave, and only while the huddle capability is on. A huddle the user declined or that
   timed out does not ring again. `user_huddle_changed` (`huddle_state`, seen) is advisory: it
   only updates the displayed in-huddle flag and never starts, ends or rings a huddle.
 

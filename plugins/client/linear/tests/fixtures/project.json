@@ -1,0 +1,13 @@
+{
+  "data": {
+    "project": {
+      "name": "Offline mode",
+      "url": "https://linear.app/northwind/project/offline-mode-3f9a1c2b7d4e",
+      "state": "started",
+      "progress": 0.42,
+      "targetDate": "2026-12-20",
+      "lead": { "name": "Jon Weber" },
+      "teams": { "nodes": [ { "key": "ENG", "name": "Engineering" }, { "key": "DES", "name": "Design" } ] }
+    }
+  }
+}

@@ -484,6 +484,11 @@ pub struct Scenario {
     pub live_calls: Vec<domain::LiveCall>,
     /// The call bar for the running call (the open conversation's live_call).
     pub call: Option<components::CallBarModel>,
+    /// The call window offers Add people (with `call`).
+    pub call_invite: bool,
+    /// People the call rang who are not in it (ringing, declined), in the
+    /// call window's row (with `call`).
+    pub call_pending: Vec<components::CallPending>,
     /// The call's video stage under the bar (tiles get a test pattern).
     pub video: Option<components::VideoStageModel>,
     /// Screen sharing over the call window (with `call_window`).
@@ -514,6 +519,8 @@ pub struct Scenario {
     pub canvas: Option<domain::Canvas>,
     /// Show the Canvas tab's body (needs `canvas`).
     pub canvas_tab: bool,
+    /// The workspace Files page fills the centre column.
+    pub files_page: bool,
     /// Cards the plugin renders under messages in the open conversation.
     pub plugin_previews: Vec<PluginPreview>,
     /// A plugin view open beside the timeline.
@@ -693,6 +700,8 @@ fn scenario(name: &'static str, provider: FakeProvider) -> Scenario {
         typing: Vec::new(),
         live_calls: Vec::new(),
         call: None,
+        call_invite: false,
+        call_pending: Vec::new(),
         video: None,
         share: None,
         gestures: None,
@@ -706,6 +715,7 @@ fn scenario(name: &'static str, provider: FakeProvider) -> Scenario {
         list: None,
         canvas: None,
         canvas_tab: false,
+        files_page: false,
         plugin_previews: Vec::new(),
         plugin_panel: None,
         spinner_shown: false,
@@ -733,6 +743,8 @@ fn live_call(c: &str, who: &[&str], mins: u64) -> domain::LiveCall {
         is_dm: false,
         webinar: None,
         thread: None,
+        invited: Vec::new().into(),
+        declined: Vec::new().into(),
     }
 }
 
@@ -1370,11 +1382,41 @@ fn call_window_screen() -> Scenario {
 /// four cameras (no frames yet), Cleo and this user muted (the badges), the
 /// people count in the header, Chat in the controls and the mute shortcut.
 fn call_window_live_call() -> Scenario {
+    call_window_live_call_named("call_window_live_call")
+}
+
+/// The call window as `call_window_live_call`, after this user added people:
+/// Add people in the controls, Eve still ringing and Fay declined, each with
+/// the word in the row over the controls.
+fn call_window_ringing() -> Scenario {
+    let mut s = call_window_live_call_named("call_window_ringing");
+    for (id, n) in [("u5", "Eve Park"), ("u6", "Fay Lin")] {
+        s.provider.add_member(member(id, n));
+    }
+    s.call_invite = true;
+    s.call_pending = vec![
+        components::CallPending {
+            name: "Eve Park".into(),
+            declined: false,
+        },
+        components::CallPending {
+            name: "Fay Lin".into(),
+            declined: true,
+        },
+    ];
+    for c in &mut s.live_calls {
+        c.invited = vec![uid("u5"), uid("u6")].into();
+        c.declined = vec![uid("u6")].into();
+    }
+    s
+}
+
+fn call_window_live_call_named(name: &'static str) -> Scenario {
     use components::{
         CallBarModel, CallBarPhase, CallPerson, MediaState, VideoControl, VideoControls,
         VideoStageModel, VideoTileModel,
     };
-    let mut s = general("call_window_live_call", Vec::new());
+    let mut s = general(name, Vec::new());
     for (id, n) in [
         ("u2", "Bob Reyes"),
         ("u3", "Cleo Diaz"),
@@ -2356,6 +2398,339 @@ fn plugin_link_previews() -> Scenario {
         ),
     ];
     s
+}
+
+/// The Linear plugin's "Open in Linear" row, as `cards::open_button` draws it.
+fn linear_open(t: &mut TreeBuilder) -> u32 {
+    let actions = t.add(0, ViewNodeKind::Row);
+    t.id(
+        actions,
+        "open",
+        vbutton("Open in Linear", ButtonLook::Default),
+    );
+    actions
+}
+
+fn linear_progress(t: &mut TreeBuilder, value: f32, label: &str) {
+    t.add(
+        0,
+        ViewNodeKind::Progress(client_plugin_view::ProgressBlock {
+            value: Some(value),
+            label: Some(label.into()),
+        }),
+    );
+}
+
+/// The Linear issue card: team and identifier, title, state badge with
+/// assignee and priority, labels, then Open in Linear and Open panel.
+fn linear_card_issue() -> Arc<ViewTree> {
+    let mut t = TreeBuilder::new(ViewNodeKind::Column);
+    t.add(0, vcaption("Engineering \u{b7} ENG-142"));
+    t.add(0, vheading("Fix focus ring contrast in dark theme"));
+    let status = t.add(0, ViewNodeKind::Row);
+    t.add(status, vbadge("In Progress", Tone::Info));
+    t.add(
+        status,
+        vtext("Assigned to Aiko Tanaka \u{b7} Priority: High"),
+    );
+    let labels = t.add(0, ViewNodeKind::Row);
+    t.add(labels, vchip("Design"));
+    t.add(labels, vchip("Accessibility"));
+    let actions = linear_open(&mut t);
+    t.id(actions, "panel", vbutton("Open panel", ButtonLook::Default));
+    t.arc()
+}
+
+/// The Linear project card: teams, name, status and lead, progress.
+fn linear_card_project() -> Arc<ViewTree> {
+    let mut t = TreeBuilder::new(ViewNodeKind::Column);
+    t.add(0, vcaption("Engineering, Design \u{b7} project"));
+    t.add(0, vheading("Accessible themes"));
+    let status = t.add(0, ViewNodeKind::Row);
+    t.add(status, vbadge("In progress", Tone::Info));
+    t.add(status, vtext("Lead: Marc Vidal \u{b7} Target 2027-01-31"));
+    linear_progress(&mut t, 0.6, "60% complete");
+    linear_open(&mut t);
+    t.arc()
+}
+
+/// The Linear cycle card: team and number, title, dates, progress.
+fn linear_card_cycle() -> Arc<ViewTree> {
+    let mut t = TreeBuilder::new(ViewNodeKind::Column);
+    t.add(0, vcaption("Engineering \u{b7} cycle 12"));
+    t.add(0, vheading("Cycle 12"));
+    t.add(0, vtext("2026-12-07 to 2026-12-21"));
+    linear_progress(&mut t, 0.35, "35% complete");
+    linear_open(&mut t);
+    t.arc()
+}
+
+/// The card shown before the user adds an API key.
+fn linear_card_sign_in() -> Arc<ViewTree> {
+    let mut t = TreeBuilder::new(ViewNodeKind::Column);
+    t.add(
+        0,
+        ViewNodeKind::Callout(CalloutBlock {
+            tone: Tone::Warning,
+            title: Some("Linear needs an API key".into()),
+            text: "Add a personal API key to preview Linear links. Parla keeps it in your \
+                   system keychain."
+                .into(),
+        }),
+    );
+    let actions = t.add(0, ViewNodeKind::Row);
+    t.id(
+        actions,
+        "sign-in",
+        vbutton("Add API key", ButtonLook::Primary),
+    );
+    t.id(actions, "retry", vbutton("Retry", ButtonLook::Default));
+    t.arc()
+}
+
+/// Four messages with Linear cards: issue, project, cycle and the signed-out
+/// "Add API key" card.
+fn plugin_linear_previews() -> Scenario {
+    let day = T0 + DAY;
+    let mut s = general(
+        "plugin_linear_previews",
+        vec![
+            from(
+                "C1",
+                &at(day, 1),
+                "u2",
+                "Tracking: linear.app/northwind/issue/ENG-142",
+            ),
+            from(
+                "C1",
+                &at(day + 60, 1),
+                "u4",
+                "Part of linear.app/northwind/project/accessible-themes-1a2b3c",
+            ),
+            from(
+                "C1",
+                &at(day + 120, 1),
+                "u3",
+                "Planned in linear.app/northwind/team/ENG/cycle/12",
+            ),
+            from(
+                "C1",
+                &at(day + 180, 1),
+                "u2",
+                "And linear.app/northwind/issue/ENG-143",
+            ),
+        ],
+    );
+    let preview = |ts: &str, view, url, tree| PluginPreview {
+        ts: ts.into(),
+        view,
+        url,
+        plugin: "Linear",
+        state: PluginPreviewState::Ready(tree),
+    };
+    s.plugin_previews = vec![
+        preview(
+            &at(day, 1),
+            "issue",
+            "https://linear.app/northwind/issue/ENG-142",
+            linear_card_issue(),
+        ),
+        preview(
+            &at(day + 60, 1),
+            "project",
+            "https://linear.app/northwind/project/accessible-themes-1a2b3c",
+            linear_card_project(),
+        ),
+        preview(
+            &at(day + 120, 1),
+            "cycle",
+            "https://linear.app/northwind/team/ENG/cycle/12",
+            linear_card_cycle(),
+        ),
+        preview(
+            &at(day + 180, 1),
+            "issue",
+            "https://linear.app/northwind/issue/ENG-143",
+            linear_card_sign_in(),
+        ),
+    ];
+    s
+}
+
+/// The Linear issue panel as `panel::issue` draws it. `confirm` swaps the
+/// comment slot for its confirmation step.
+fn linear_panel_tree(confirm: bool) -> Arc<ViewTree> {
+    let mut t = TreeBuilder::new(ViewNodeKind::Column);
+    t.nodes[0].id = Some("issue".into());
+    t.add(0, vcaption("Engineering \u{b7} ENG-142"));
+    t.add(0, vheading("Fix focus ring contrast in dark theme"));
+    let status = t.add(0, ViewNodeKind::Row);
+    t.add(status, vbadge("In Progress", Tone::Info));
+    t.add(
+        status,
+        vtext("Assigned to Aiko Tanaka \u{b7} Priority: High"),
+    );
+    let top = t.add(0, ViewNodeKind::Row);
+    t.id(
+        top,
+        "issue-refresh",
+        vbutton("Refresh", ButtonLook::Default),
+    );
+    t.id(top, "open", vbutton("Open in Linear", ButtonLook::Default));
+    let labels = t.add(0, ViewNodeKind::Row);
+    t.add(labels, vchip("Design"));
+    t.add(labels, vchip("Accessibility"));
+    // The confirm shot is an issue with no description or comments, so the
+    // whole confirmation step fits in the panel.
+    if !confirm {
+        t.add(0, ViewNodeKind::Divider);
+        t.add(
+            0,
+            vtext("The focus ring on the orange accent fails 3:1 against the dark surface."),
+        );
+        t.add(0, ViewNodeKind::Divider);
+        t.add(0, vlabel("Comments"));
+        t.add(0, vcaption("Marc Vidal \u{b7} 2026-12-10"));
+        t.add(0, vtext("Reproduced on the composer and the sidebar."));
+    }
+    t.add(0, ViewNodeKind::Divider);
+    let choice = |value: &str, label: &str| client_plugin_view::Choice {
+        value: value.into(),
+        label: label.into(),
+    };
+    let comment = t.id(0, "comment-slot", ViewNodeKind::Column);
+    if confirm {
+        t.add(
+            comment,
+            ViewNodeKind::Callout(CalloutBlock {
+                tone: Tone::Warning,
+                title: Some("Confirm".into()),
+                text: "Post this comment on ENG-142 as you?".into(),
+            }),
+        );
+    }
+    let form = t.id(
+        comment,
+        if confirm {
+            "comment-confirm-form"
+        } else {
+            "comment-form"
+        },
+        ViewNodeKind::Form,
+    );
+    t.id(
+        form,
+        "comment-body",
+        ViewNodeKind::Textarea(client_plugin_view::TextInput {
+            label: "Comment".into(),
+            value: if confirm {
+                "Verified on the new token, ring is 3.4:1.".into()
+            } else {
+                String::new()
+            },
+            placeholder: Some("Write a comment".into()),
+        }),
+    );
+    let buttons = t.add(form, ViewNodeKind::Row);
+    if confirm {
+        t.id(buttons, "comment-go", vbutton("Post", ButtonLook::Primary));
+        t.id(
+            buttons,
+            "comment-back",
+            vbutton("Keep editing", ButtonLook::Ghost),
+        );
+    } else {
+        t.id(
+            buttons,
+            "comment-ask",
+            vbutton("Comment", ButtonLook::Primary),
+        );
+        t.add(comment, vcaption("Written with your Linear account."));
+    }
+    let state = t.id(0, "state-slot", ViewNodeKind::Column);
+    let form = t.id(state, "state-form", ViewNodeKind::Form);
+    t.id(
+        form,
+        "state-pick",
+        ViewNodeKind::Select(client_plugin_view::SelectInput {
+            label: "Status".into(),
+            options: vec![
+                choice("s1", "Todo"),
+                choice("s2", "In Progress"),
+                choice("s3", "In Review"),
+                choice("s4", "Done"),
+            ],
+            value: Some("s2".into()),
+        }),
+    );
+    let buttons = t.add(form, ViewNodeKind::Row);
+    t.id(
+        buttons,
+        "state-ask",
+        vbutton("Change status", ButtonLook::Primary),
+    );
+    let assignee = t.id(0, "assignee-slot", ViewNodeKind::Column);
+    let form = t.id(assignee, "assignee-form", ViewNodeKind::Form);
+    t.id(
+        form,
+        "assignee-pick",
+        ViewNodeKind::Select(client_plugin_view::SelectInput {
+            label: "Assignee".into(),
+            options: vec![
+                choice("none", "Unassigned"),
+                choice("u1", "Aiko Tanaka"),
+                choice("u2", "Marc Vidal"),
+            ],
+            value: Some("u1".into()),
+        }),
+    );
+    let buttons = t.add(form, ViewNodeKind::Row);
+    t.id(
+        buttons,
+        "assignee-ask",
+        vbutton("Change assignee", ButtonLook::Primary),
+    );
+    t.arc()
+}
+
+fn plugin_linear_panel_named(name: &'static str, confirm: bool) -> Scenario {
+    let mut s = general(
+        name,
+        vec![
+            from(
+                "C1",
+                &at(T0 + DAY, 1),
+                "u2",
+                "Tracking: linear.app/northwind/issue/ENG-142",
+            ),
+            from(
+                "C1",
+                &at(T0 + DAY + 60, 1),
+                "u3",
+                "I will pick up the ring colour today.",
+            ),
+        ],
+    );
+    s.plugin_panel = Some(PluginPanel {
+        view: "issue",
+        plugin: "Linear",
+        title: "ENG-142 Fix focus ring contrast in dark theme",
+        subtitle: "Engineering",
+        tree: Some(linear_panel_tree(confirm)),
+        tab: 0,
+        phase: PanelPhase::Ready,
+    });
+    s
+}
+
+/// The Linear issue in a plugin panel beside the timeline.
+fn plugin_linear_panel() -> Scenario {
+    plugin_linear_panel_named("plugin_linear_panel", false)
+}
+
+/// The same panel on the confirmation step of a comment.
+fn plugin_linear_panel_confirm() -> Scenario {
+    plugin_linear_panel_named("plugin_linear_panel_confirm", true)
 }
 
 /// A link preview whose plugin has not answered yet: the skeleton with the
@@ -5624,6 +5999,15 @@ fn canvas_tab(name: &'static str) -> Scenario {
     s
 }
 
+/// The workspace Files page: every file of the workspace, newest first, with
+/// the type and person filters closed.
+fn files_page(name: &'static str) -> Scenario {
+    let mut s = files_tab(name, true);
+    s.files_tab = false;
+    s.files_page = true;
+    s
+}
+
 /// Rust source of `lines` lines, for the snippet scenarios.
 fn rust_source(lines: usize) -> String {
     let head = [
@@ -6583,6 +6967,9 @@ pub fn all() -> Vec<Scenario> {
         timeline_selected(),
         plugin_link_previews(),
         plugin_link_preview_loading(),
+        plugin_linear_previews(),
+        plugin_linear_panel(),
+        plugin_linear_panel_confirm(),
         gif_picker_loading(),
         plugin_panel(),
         plugin_panel_conversation(),
@@ -6771,6 +7158,7 @@ pub fn all() -> Vec<Scenario> {
         call_video_live(),
         call_window_screen(),
         call_window_live_call(),
+        call_window_ringing(),
         call_window_gestures(),
         call_window_avatars(),
         call_window_speaker(),
@@ -6947,6 +7335,7 @@ pub fn all() -> Vec<Scenario> {
         list_view(),
         files_tab("files_tab_empty", false),
         canvas_tab("canvas_tab"),
+        files_page("files_page"),
         files(
             "files_upload_progress",
             vec![("design-review.mov".into(), UploadState::Progress(0.4))],

@@ -72,6 +72,11 @@ pub enum ProviderCall {
         conversation: ConversationId,
         id: LiveCallId,
     },
+    InviteToLiveCall {
+        conversation: ConversationId,
+        id: LiveCallId,
+        users: Vec<UserId>,
+    },
     SetPinned {
         id: MessageId,
         pinned: bool,
@@ -139,7 +144,7 @@ pub enum CallOutput {
     Dnd(DndStatus),
     Bookmark(Bookmark),
     Conversation(Conversation),
-    /// A channel invite, person by person.
+    /// A channel invite or a live call invite, person by person.
     Invite(crate::channel_admin::InviteReport),
 }
 

@@ -29,8 +29,40 @@ until someone captures it with the `web-client-recon` skill and the fixtures are
   `highlight` the match in `text` sits between U+E000 and U+E001; Parla strips
   them and flattens markup (`slack_markup::plain_text`) for the snippet.
 - `count` is clamped to 1..=100 (assumed server maximum). Hits with an empty channel id or ts are dropped.
-- Files response: `items: [{file, channel?: {id}, user?, ts?}]` plus the same
-  pagination; without `channel` the first `shares` channel is used.
+- Files response (verified live 2026-12-15, web client Files browser): `ok`,
+  `pagination {total_count, page, per_page, page_count, first, last}`, `query`,
+  `filters {file_types: [string]}`, `ai_filters`, `manual_filters`, `module`,
+  and `items`, FLAT file objects with no `file` wrapper, no channel and no
+  message ts: `{id, created, timestamp, mimetype, filetype, pretty_type,
+  user, user_team, editable, size, mode, is_external, external_type,
+  is_public, public_url_shared, display_as_bot, username, name, title,
+  url_private, url_private_download, media_display_type, thumb_*,
+  original_w, original_h, permalink, permalink_public, ...}`. `user` is the
+  uploader and `created` the upload time in epoch seconds. The parser also
+  still reads the older synthetic wrapper `{file, channel?: {id}, user?, ts?}`
+  (used by `files.json`); without `channel` the first `shares` channel is
+  used.
+- Files page (the workspace Files browser, `ChatProvider::list_files`,
+  verified live 2026-12-15 on a test workspace): `search.modules.files` with
+  `query` made only of operators, plus `sort=timestamp`, `sort_dir=desc`,
+  `count=50`, `page=N` (1-based, omitted on the first page) and
+  `search_context=desktop_files_browser`. An empty `query` fails with
+  `no_query`, so the page always sends explicit `type:` operators, OR'd
+  together. An unknown type operator is ignored (acts as no filter).
+  `creator:<@U...>` filters by uploader. Verified type operators: `images`,
+  `videos`, `audio`, `pdfs`, `snippets` (also matches canvases, lists and
+  csv), `documents` (also matches canvases and PDFs), `spreadsheets` (csv),
+  `presentations`, `canvases`, `lists`, `zips`, `emails`, `gdocs`. The 13
+  together returned every file (38 of 38). The groups overlap, so Parla maps
+  each hit to a `FileKind` and, when a kind was asked for, drops hits of
+  another kind (a page can come back short or empty; the page's next number
+  is kept so paging goes on). Kinds map to operators: all types (none), Image
+  `type:images`, Video `type:videos`, Audio `type:audio`, Pdf `type:pdfs`,
+  Snippet `type:snippets`, Other all 13 types with only the hits that map to
+  Other kept (the server files code under `snippets` and the groups overlap,
+  so asking for the eight non-snippet groups would lose code files; a page can
+  come back short). Only `list_files` sends `sort`; message `search_files`
+  sends none.
 - People and channels responses: `items: [<user>]` / `items: [<conversation>]`,
   one page, no cursor.
 - Query text: free text with `"` balanced (an unpaired last quote is dropped) and every word containing `:` quoted so it cannot act as an operator,

@@ -42,6 +42,7 @@ zeroize.workspace = true
 raw-window-handle = "0.6"
 settings = { path = "../../core/settings", default-features = false, features = ["fs"] }
 serde_json.workspace = true
+url.workspace = true
 thiserror.workspace = true
 uniffi.workspace = true
 

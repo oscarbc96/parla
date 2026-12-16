@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.0.24](https://github.com/oscarbc96/parla/compare/ios-v0.0.23...ios-v0.0.24) (2026-12-15)
+
+
+### Features
+
+* **ios:** sign in to a service from the phone ([#679](https://github.com/oscarbc96/parla/issues/679)) ([31568fc](https://github.com/oscarbc96/parla/commit/31568fc9ea500427b2e136b566765f29c1d55bfe))
+
 ## [0.0.23](https://github.com/oscarbc96/parla/compare/ios-v0.0.22...ios-v0.0.23) (2026-12-15)
 
 
