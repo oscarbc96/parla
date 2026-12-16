@@ -26,8 +26,13 @@ captured yet.
 
 ## Rich text `blocks` (`chat.postMessage`, `chat.update`, `chat.scheduleMessage`)
 
-Unverified: the shape follows Slack's public `rich_text` block reference, not a fresh capture of
-the web client's traffic (`crates/providers/slack/markup/src/outgoing.rs`).
+Verified live from the web client in the test workspace on 2026-12-15 (`chat.postMessage` and
+`chat.update`): the web client sends `blocks` only, with no `text` field, and the server writes
+the mrkdwn `text` itself. `chat.update` sends `channel`, `ts`, `blocks`, `client_context_team_id`
+and `skip_dlp_user_warning`; its answer carries `channel`, `ts`, `text` and `message` (`user`,
+`type`, `edited`, `client_msg_id`, `text`, `team`, `blocks`). Parla's builder is
+`crates/providers/slack/markup/src/outgoing.rs`. No fixture is kept: the capture held message
+text only from the private test channel.
 
 All three methods take the optional form field `blocks`, a JSON array with one `rich_text`
 block, next to `text`, which stays the mrkdwn version of the same message (the fallback for
@@ -44,8 +49,13 @@ only. An empty message has no `blocks`.
   number minus one, only when above 0), `border` 0, and one `rich_text_section` per item.
 - `rich_text_quote` and `rich_text_preformatted`: `elements` and `border` 0.
 
-An incoming `style.underline` shows as underline, and editing a message whose blocks hold
-underline rebuilds the edit text from the blocks, since its mrkdwn `text` cannot say underline.
+An incoming `style.underline` shows as underline. The server-written `text` loses formatting
+the composer needs: it drops underline, writes bold italic as `_*x*_` (italic outside), a
+nested bullet as `    ◦ x`, a quote as `&gt; x` and a code block on one line
+(```` ```x``` ````). So editing your own message rebuilds the edit text from its `blocks`
+(`crates/providers/slack/markup/src/edit_text.rs`) in the composer's own marker order, and
+falls back to `text` only when a block or element has no composer form (a date, a colour, a
+non-`rich_text` block).
 
 ## Reactions (`reactions.add`, `reactions.remove`)
 

@@ -1141,6 +1141,23 @@ async fn react_sends_the_slack_name_of_a_picker_emoji() {
     p.react(&id, &shrug, false).await.unwrap();
 }
 
+fn bold_italic_message(user: &str) -> slack_api::Message {
+    serde_json::from_str(&format!(
+        r#"{{"type":"message","user":"{user}","ts":"1700000000.000300","text":"_*bi*_",
+"blocks":[{{"type":"rich_text","elements":[{{"type":"rich_text_section","elements":[
+{{"type":"text","text":"bi","style":{{"bold":true,"italic":true}}}}]}}]}}]}}"#
+    ))
+    .unwrap()
+}
+
+#[test]
+fn own_messages_edit_from_their_blocks_in_the_composers_form() {
+    let mine = slack::map_message_as("C1", bold_italic_message("U3"), Some("U3"));
+    assert_eq!(&*mine.text, "*_bi_*");
+    let theirs = slack::map_message_as("C1", bold_italic_message("U4"), Some("U3"));
+    assert_eq!(&*theirs.text, "_*bi*_");
+}
+
 #[test]
 fn two_slack_names_for_one_emoji_make_one_reaction() {
     let m: slack_api::Message = serde_json::from_str(
