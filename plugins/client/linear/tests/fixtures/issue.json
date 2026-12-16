@@ -1,0 +1,16 @@
+{
+  "data": {
+    "issue": {
+      "identifier": "ENG-123",
+      "title": "Sync stalls after the laptop wakes from sleep",
+      "url": "https://linear.app/northwind/issue/ENG-123/sync-stalls-after-the-laptop-wakes-from-sleep",
+      "priority": 2,
+      "priorityLabel": "High",
+      "updatedAt": "2026-11-28T09:10:00.000Z",
+      "state": { "name": "In Progress", "type": "started", "color": "#f2c94c" },
+      "assignee": { "name": "Marta Vidal", "displayName": "mvidal" },
+      "labels": { "nodes": [ { "name": "bug", "color": "#eb5757" }, { "name": "sync", "color": "#5e6ad2" } ] },
+      "team": { "key": "ENG", "name": "Engineering" }
+    }
+  }
+}

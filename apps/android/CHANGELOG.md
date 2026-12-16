@@ -1,5 +1,34 @@
 # Changelog
 
+## [0.0.30](https://github.com/oscarbc96/parla/compare/android-v0.0.29...android-v0.0.30) (2026-12-16)
+
+
+### Features
+
+* **android:** show plugin web pages in a panel or window on macOS ([#625](https://github.com/oscarbc96/parla/issues/625)) ([9f41694](https://github.com/oscarbc96/parla/commit/9f4169437e788d997a180adc4c453ba46cff5e90))
+
+## [0.0.29](https://github.com/oscarbc96/parla/compare/android-v0.0.28...android-v0.0.29) (2026-12-16)
+
+
+### Fixes
+
+* **android:** show who is really in a live call and name people who join ([#719](https://github.com/oscarbc96/parla/issues/719)) ([91270fd](https://github.com/oscarbc96/parla/commit/91270fd5aa0f4da2feb23cb933c950cdc8436e0d))
+
+## [0.0.28](https://github.com/oscarbc96/parla/compare/android-v0.0.27...android-v0.0.28) (2026-12-16)
+
+
+### Features
+
+* **android:** add people to a live call and see who declined ([#702](https://github.com/oscarbc96/parla/issues/702)) ([f8db412](https://github.com/oscarbc96/parla/commit/f8db4122fd6d277687c5e84caf60c8cb902ee1a6))
+
+## [0.0.27](https://github.com/oscarbc96/parla/compare/android-v0.0.26...android-v0.0.27) (2026-12-16)
+
+
+### Features
+
+* **android:** list reactions, invitations and app notifications in an All tab ([#708](https://github.com/oscarbc96/parla/issues/708)) ([5d1c63f](https://github.com/oscarbc96/parla/commit/5d1c63fef1f29483afa53646ca65f0d16dcd9677))
+* **ios:** sign in to a service from the phone ([#679](https://github.com/oscarbc96/parla/issues/679)) ([31568fc](https://github.com/oscarbc96/parla/commit/31568fc9ea500427b2e136b566765f29c1d55bfe))
+
 ## [0.0.26](https://github.com/oscarbc96/parla/compare/android-v0.0.25...android-v0.0.26) (2026-12-15)
 
 

@@ -16,6 +16,7 @@ pub mod call_card;
 pub mod call_mini;
 pub mod canvas_view;
 pub mod caret;
+pub mod caret_bar;
 pub mod catch_up;
 pub mod catch_up_all;
 pub mod channel_admin;
@@ -40,6 +41,7 @@ pub mod emoji_picker;
 pub mod external;
 pub mod external_editor;
 pub mod files;
+pub mod files_page;
 pub mod files_tab;
 pub mod format_toolbar;
 pub mod forward_dialog;
@@ -74,6 +76,7 @@ pub mod plugin_header;
 pub mod plugin_install;
 pub mod plugin_panel;
 pub mod plugin_view;
+pub mod plugin_web;
 pub mod popover;
 pub mod presend;
 pub mod profile_editor;
@@ -133,10 +136,12 @@ pub use audit_log::{AuditError, AuditLogView, AuditNames, ClearAuditLog};
 pub use badge::{workspace_badge, workspace_badge_sized};
 pub use bookmarks_bar::{BookmarksBar, Chip};
 pub use call_bar::{
-    CallAvatar, CallBar, CallBarEvent, CallBarLayout, CallBarModel, CallBarPhase, CallPerson,
-    CallShortcut, CallShortcutKind, DeviceMenu, DeviceMenuView, DeviceRow, GuestLinkControl,
-    GuestLinkNote, MediaState, MuteControl, VideoButton, VideoButtons, VideoControl, VideoControls,
-    VideoSide, call_bar_layout, call_reaction_glyph, call_title, call_title_strip, elapsed_label,
+    CallAvatar, CallBar, CallBarEvent, CallBarLayout, CallBarModel, CallBarPhase, CallPending,
+    CallPerson, CallShortcut, CallShortcutKind, DeviceMenu, DeviceMenuView, DeviceRow,
+    GuestLinkControl, GuestLinkNote, MediaState, MuteControl, VideoButton, VideoButtons,
+    VideoControl, VideoControls, VideoSide, call_bar_layout, call_pending_room,
+    call_reaction_glyph, call_title, call_title_strip, elapsed_label, pending_label,
+    pending_people,
 };
 pub use call_card::{CallAction, CallNode};
 pub use call_mini::{
@@ -178,7 +183,10 @@ pub use emoji_picker::{
     PickerDismissed, PickerTab, SelectLeft, SelectRight, fuzzy_score,
 };
 pub use files::{FileNotice, StagedFile, StagedSnippet, StagedState};
-pub use files_tab::{FileOpen, FilesDone, FilesLoad, FilesSource, FilesTab, FilesTabEvent};
+pub use files_page::{FilesPage, FilesPageEvent};
+pub use files_tab::{
+    FileOpen, FilesDone, FilesLoad, FilesScope, FilesSource, FilesTab, FilesTabEvent,
+};
 pub use forward_dialog::{
     FORWARD_ROWS_MAX, ForwardDialog, ForwardEvent, ForwardQuote, forward_quote,
 };

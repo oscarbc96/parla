@@ -208,9 +208,13 @@ pub(crate) fn map_message_parsed(
         m.room.as_deref(),
     );
     let reactions = reactions(&m, me);
-    // Editing keeps underline, which mrkdwn text cannot say; a message without it
-    // costs one substring search of its blocks.
-    let edit_text = slack_markup::edit_text(m.blocks.as_deref());
+    // Only your own messages can be edited: rebuild their text from the blocks in the
+    // composer's form (the server's `text` loses underline and writes styles in other
+    // shapes), and spare everyone else's messages that work.
+    let own = me.is_none_or(|me| m.user.as_deref() == Some(me));
+    let edit_text = own
+        .then(|| slack_markup::edit_text(m.blocks.as_deref()))
+        .flatten();
     let files: Arc<[domain::FileRef]> = m
         .files_typed()
         .iter()
@@ -851,7 +855,7 @@ pub fn map_events_as(e: SlackEvent, me: Option<&str>) -> Vec<ProviderEvent> {
                 file_id,
             )))]
         }
-        SlackEvent::Huddle { event, .. } => crate::huddles::map_huddle(event, me),
+        SlackEvent::Huddle { event, .. } => crate::huddles::map_huddle(*event, me),
         SlackEvent::EmojiChanged => vec![ProviderEvent::CustomEmojiChanged],
         SlackEvent::UserGroupUpserted { id, .. } if id.is_empty() => Vec::new(),
         SlackEvent::UserGroupUpserted { id, deleted: true, .. } => {

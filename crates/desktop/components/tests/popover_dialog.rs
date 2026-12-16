@@ -293,3 +293,20 @@ fn a_press_inside_the_dialog_does_not_close_it(cx: &mut TestAppContext) {
     vcx.simulate_click(gpui::point(px(2.), px(2.)), Modifiers::none());
     assert_eq!(*closed.borrow(), 1);
 }
+
+/// The count of open popovers per window: a native view above the window asks
+/// it, so it hides for every popover however it is closed.
+#[gpui::test]
+fn the_open_popover_count_follows_open_and_close(cx: &mut TestAppContext) {
+    use components::popover::OpenPopovers;
+    let (_, _, vcx) = popover(cx, gpui_base::Placement::Bottom);
+    let window = vcx.update(|window, _| window.window_handle().window_id());
+    let any = |vcx: &mut VisualTestContext| vcx.update(|_, cx| OpenPopovers::any_in(window, cx));
+    assert!(!any(vcx));
+    click(vcx, "test-popover-trigger");
+    draw(vcx);
+    assert!(any(vcx));
+    vcx.simulate_keystrokes("escape");
+    draw(vcx);
+    assert!(!any(vcx));
+}

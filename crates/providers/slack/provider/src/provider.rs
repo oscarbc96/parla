@@ -543,6 +543,8 @@ impl SlackProvider {
             scheduled_send: true,
             // Confirmed by the huddle captures (docs/providers/slack/web-client/huddles.md).
             live_calls: true,
+            // `rooms.notifyMember`, observed live in the web client 2026-12-15 (no fixture).
+            live_call_invite: true,
             call_surface: true,
             native_calls: true,
             custom_emoji: true,
@@ -602,6 +604,8 @@ impl SlackProvider {
             read_state: true,
             search_messages: true,
             search_files: true,
+            // Recorded live on 2026-12-15 (search.md "Files page").
+            list_files: true,
             // Message search always sends `sort=timestamp`, `sort_dir=desc`
             // (search.md); no other order is documented.
             search_sorts: &[domain::SearchSort::Newest],
@@ -1337,6 +1341,16 @@ mod call_title_tests {
             ""
         );
     }
+}
+
+/// The user id inside a call attendee's external user id: the id itself, or
+/// the part of three ids joined by `-` (the first starts with `T`) that is a
+/// user id (`U` or `W` then letters and digits).
+pub fn user_in_call_external_id(external: &str) -> Option<&str> {
+    let is_user = |p: &str| {
+        p.len() > 1 && p.starts_with(['U', 'W']) && p.bytes().all(|b| b.is_ascii_alphanumeric())
+    };
+    external.split('-').find(|p| is_user(p))
 }
 
 impl ChatProvider for SlackProvider {
@@ -2607,6 +2621,16 @@ impl ChatProvider for SlackProvider {
         Box::pin(async move { self.do_search_files(&q, cursor, limit).await })
     }
 
+    fn list_files(
+        &self,
+        q: &domain::FileListQuery,
+        cursor: Option<Arc<str>>,
+        limit: u32,
+    ) -> BoxFuture<'_, Result<domain::Page<domain::FileHit>, ProviderError>> {
+        let q = q.clone();
+        Box::pin(async move { self.do_list_files(&q, cursor, limit).await })
+    }
+
     fn search_people(
         &self,
         text: &str,
@@ -2878,14 +2902,28 @@ impl ChatProvider for SlackProvider {
         Box::pin(async move {
             self.sh
                 .client
-                .huddles_decline(&c.0, &id.0)
+                .rooms_invite_response(&c.0, &id.0, "decline")
                 .await
                 .or_fail(&self.sh)
         })
     }
 
+    fn invite_to_live_call(
+        &self,
+        c: &ConversationId,
+        _id: &LiveCallId,
+        users: &[UserId],
+    ) -> BoxFuture<'_, Result<domain::InviteReport, ProviderError>> {
+        let (c, users) = (c.clone(), users.to_vec());
+        Box::pin(async move { self.do_invite_to_live_call(&c.0, &users).await })
+    }
+
     fn live_call_url(&self, c: &ConversationId) -> Option<String> {
         slack_auth::webview::huddle_url(&self.ws.id.0, &c.0).map(String::from)
+    }
+
+    fn call_attendee_user(&self, external_user_id: &str) -> Option<UserId> {
+        user_in_call_external_id(external_user_id).map(|u| UserId(u.into()))
     }
 
     fn app_url(&self, c: &ConversationId) -> Option<String> {

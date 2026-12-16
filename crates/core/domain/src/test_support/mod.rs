@@ -319,6 +319,7 @@ pub enum Op {
     Upload,
     SearchMessages,
     SearchFiles,
+    ListFiles,
     SearchPeople,
     SearchConversations,
     Schedule,
@@ -353,6 +354,7 @@ pub enum Op {
     Starred,
     LiveCalls,
     DeclineLiveCall,
+    InviteToLiveCall,
     CallSurface,
     NativeCallJoin,
     NativeCallStart,
@@ -531,6 +533,11 @@ pub enum Call {
     DeclineLiveCall {
         conversation: ConversationId,
         id: LiveCallId,
+    },
+    InviteToLiveCall {
+        conversation: ConversationId,
+        id: LiveCallId,
+        users: Vec<UserId>,
     },
     CallSurface(ConversationId),
     NativeCallJoin(ConversationId),
@@ -736,6 +743,7 @@ struct Inner {
     files: HashMap<RemoteUrl, Vec<u8>>,
     message_hits: Vec<MessageHit>,
     file_hits: Vec<FileHit>,
+    workspace_files: Vec<FileHit>,
     scheduled: Vec<ScheduledMessage>,
     reminders: Vec<Reminder>,
     profiles: HashMap<UserId, Profile>,
@@ -1103,6 +1111,12 @@ impl FakeProvider {
     /// Serve `bytes` for `url` from `fetch` and `download`.
     pub fn add_file(&self, url: RemoteUrl, bytes: Vec<u8>) {
         self.lock().files.insert(url, bytes);
+    }
+
+    /// Adds a file to the workspace `list_files` enumerates (needs
+    /// `Capabilities::list_files`). Separate from the `search_files` script.
+    pub fn add_workspace_file(&self, hit: FileHit) {
+        self.lock().workspace_files.push(hit);
     }
 
     /// Script the answer of `search_messages`.
@@ -1893,6 +1907,46 @@ impl ChatProvider for FakeProvider {
         self.m3(self.caps.search, Op::SearchFiles, |g| Page {
             items: g.file_hits.iter().take(limit as usize).cloned().collect(),
             next: None,
+        })
+    }
+
+    fn list_files(
+        &self,
+        q: &crate::FileListQuery,
+        cursor: Option<Arc<str>>,
+        limit: u32,
+    ) -> BoxFuture<'_, Result<Page<FileHit>, ProviderError>> {
+        let q = q.clone();
+        let start = cursor.and_then(|c| c.parse::<usize>().ok()).unwrap_or(0);
+        self.m3(self.caps.list_files, Op::ListFiles, move |g| {
+            // Newest first: `created`, else the message ts.
+            let key = |h: &FileHit| {
+                h.created
+                    .map(|t| t.as_second() as f64)
+                    .or_else(|| h.ts.as_ref().and_then(|t| t.0.parse::<f64>().ok()))
+                    .unwrap_or(0.0)
+            };
+            let mut all: Vec<&FileHit> = g
+                .workspace_files
+                .iter()
+                .filter(|h| q.kind.is_none_or(|k| h.file.kind == k))
+                .filter(|h| {
+                    q.author
+                        .as_ref()
+                        .is_none_or(|a| h.author.as_ref() == Some(a))
+                })
+                .collect();
+            all.sort_by(|a, b| key(b).total_cmp(&key(a)));
+            let end = (start + limit as usize).min(all.len());
+            Page {
+                items: all
+                    .get(start..end)
+                    .unwrap_or_default()
+                    .iter()
+                    .map(|h| (*h).clone())
+                    .collect(),
+                next: (end < all.len()).then(|| Arc::from(end.to_string())),
+            }
         })
     }
 
@@ -2716,6 +2770,50 @@ impl ChatProvider for FakeProvider {
         let (conversation, id) = (c.clone(), id.clone());
         self.m3(self.caps.live_calls, Op::DeclineLiveCall, move |g| {
             g.calls.push(Call::DeclineLiveCall { conversation, id });
+        })
+    }
+
+    fn invite_to_live_call(
+        &self,
+        c: &ConversationId,
+        id: &LiveCallId,
+        users: &[UserId],
+    ) -> BoxFuture<'_, Result<crate::InviteReport, ProviderError>> {
+        let (conversation, id, users) = (c.clone(), id.clone(), users.to_vec());
+        self.m3(self.caps.live_call_invite, Op::InviteToLiveCall, move |g| {
+            g.calls.push(Call::InviteToLiveCall {
+                conversation: conversation.clone(),
+                id: id.clone(),
+                users: users.clone(),
+            });
+            let mut r = crate::InviteReport::default();
+            let Some(l) = g
+                .live_calls
+                .iter_mut()
+                .find(|l| l.conversation == conversation && l.id == id)
+            else {
+                for u in users {
+                    r.failed
+                        .push((u, ProviderError::NotAllowed("call_not_found".into())));
+                }
+                return r;
+            };
+            for u in users {
+                if l.participants.contains(&u) {
+                    r.failed
+                        .push((u, ProviderError::NotAllowed("already_in_call".into())));
+                } else {
+                    r.added.push(u);
+                }
+            }
+            let mut all = l.invited.to_vec();
+            for u in &r.added {
+                if !all.contains(u) {
+                    all.push(u.clone());
+                }
+            }
+            l.invited = all.into();
+            r
         })
     }
 

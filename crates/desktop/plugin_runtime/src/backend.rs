@@ -21,12 +21,13 @@ use std::time::{Duration, Instant};
 
 use client_plugin_host::backend::{
     ApiError, AppInfo, ExecOutput, ExecRequest, HostBackend, HttpMethod, HttpRequest, HttpResponse,
-    SettingValue, UiReply, UiRequest, WriteRun,
+    SettingValue, UiReply, UiRequest, WebPage, WebRequest, WebWindow, WriteRun,
 };
 use client_plugin_host::exec::{
     EXEC_TIMEOUT, MAX_STDERR_BYTES, MAX_STDOUT_BYTES, run_process_with_path,
 };
 use client_plugin_host::manifest::{Manifest, PluginId};
+use client_plugin_view::ViewId;
 use domain::SecretText;
 use futures::future::BoxFuture;
 use reqwest::dns::{Addrs, Name, Resolve, Resolving};
@@ -626,6 +627,59 @@ impl HostBackend for AppBackend {
     ) -> BoxFuture<'_, Result<UiReply, ApiError>> {
         self.ui.call(plugin.as_str(), request)
     }
+
+    fn web_available(&self) -> bool {
+        super::web::web_available()
+    }
+
+    fn web_open_panel(
+        &self,
+        plugin: &PluginId,
+        panel_id: String,
+        page: WebPage,
+    ) -> BoxFuture<'_, Result<ViewId, ApiError>> {
+        self.web_call(plugin, WebRequest::OpenPanel { panel_id, page })
+    }
+
+    fn web_open_window(
+        &self,
+        plugin: &PluginId,
+        window: WebWindow,
+        page: WebPage,
+    ) -> BoxFuture<'_, Result<ViewId, ApiError>> {
+        self.web_call(plugin, WebRequest::OpenWindow { window, page })
+    }
+
+    fn web_navigate(
+        &self,
+        plugin: &PluginId,
+        view: ViewId,
+        url: String,
+    ) -> BoxFuture<'_, Result<(), ApiError>> {
+        let answer = self.ui.web(
+            plugin.as_str(),
+            WebRequest::Navigate { view, url },
+            self.guard.clone(),
+        );
+        Box::pin(async move { answer.await.map(|_| ()) })
+    }
+}
+
+impl AppBackend {
+    /// An open call: the app answers with the new view's id.
+    fn web_call(
+        &self,
+        plugin: &PluginId,
+        request: WebRequest,
+    ) -> BoxFuture<'_, Result<ViewId, ApiError>> {
+        let answer = self.ui.web(plugin.as_str(), request, self.guard.clone());
+        Box::pin(async move {
+            match answer.await? {
+                UiReply::View(view) => Ok(view),
+                UiReply::Done => Err(ApiError::Unsupported),
+            }
+        })
+    }
 }
 
 /// Whether `args` is one of the manifest's `write` shapes for `program` and
@@ -1185,5 +1239,104 @@ write = [["pr", "comment", "*", "--body=**"], ["pr", "review", "*", "--approve"]
         ] {
             assert!(public_address(ip(text)), "{text}");
         }
+    }
+
+    /// Records the `web` calls it gets and answers an open with a view.
+    #[derive(Default)]
+    struct WebUi(std::sync::Mutex<Vec<(String, WebRequest)>>);
+
+    impl UiSink for WebUi {
+        fn call(
+            &self,
+            _plugin: &str,
+            _request: UiRequest,
+        ) -> BoxFuture<'_, Result<UiReply, ApiError>> {
+            Box::pin(async { Ok(UiReply::Done) })
+        }
+
+        fn web(
+            &self,
+            plugin: &str,
+            request: WebRequest,
+            guard: StopGuard,
+        ) -> BoxFuture<'_, Result<UiReply, ApiError>> {
+            let stale = guard.check();
+            let reply = match &request {
+                WebRequest::Navigate { .. } => UiReply::Done,
+                _ => UiReply::View(format!("{plugin}:web")),
+            };
+            self.0.lock().unwrap().push((plugin.to_owned(), request));
+            Box::pin(async move { stale.map(|()| reply) })
+        }
+    }
+
+    fn web_backend(generation: &StopGen, ui: Arc<WebUi>) -> AppBackend {
+        let manifest = Arc::new(
+            client_plugin_host::manifest::parse(
+                "id = \"writer\"\nname = \"Writer\"\nversion = \"0.1.0\"\napi = \"0.2\"\n",
+                client_plugin_host::manifest::ManifestSource::Package,
+            )
+            .expect("a valid manifest"),
+        );
+        AppBackend::new(
+            manifest,
+            Arc::new(NoNet),
+            Arc::new(crate::secrets::MemorySecrets::new()),
+            PluginsSettings::default(),
+            AppInfo {
+                app_version: "0".into(),
+                platform: "test".into(),
+                locale: "en".into(),
+                appearance: Appearance::Light,
+                density: Density::Cozy,
+            },
+            Arc::new(ExecResolver::new("settings.json")),
+            ui,
+        )
+        .with_guard(generation.guard())
+    }
+
+    fn page() -> WebPage {
+        WebPage {
+            url: "https://example.test/".into(),
+            title: "Page".into(),
+            header: None,
+        }
+    }
+
+    #[test]
+    fn web_calls_reach_the_ui_and_a_stopped_plugin_is_refused() {
+        let generation = StopGen::default();
+        let ui = Arc::new(WebUi::default());
+        let backend = web_backend(&generation, ui.clone());
+        assert_eq!(backend.web_available(), super::super::web::web_available());
+        rt().block_on(async {
+            let view = backend
+                .web_open_panel(&id(), "p".into(), page())
+                .await
+                .unwrap();
+            assert_eq!(view, "writer:web");
+            let window = WebWindow {
+                title: "W".into(),
+                width: Some(800),
+                height: None,
+            };
+            assert!(backend.web_open_window(&id(), window, page()).await.is_ok());
+            assert!(
+                backend
+                    .web_navigate(&id(), view, "https://example.test/x".into())
+                    .await
+                    .is_ok()
+            );
+            generation.bump();
+            assert_eq!(
+                backend.web_open_panel(&id(), "p".into(), page()).await,
+                Err(ApiError::Cancelled)
+            );
+        });
+        let seen = ui.0.lock().unwrap();
+        assert!(matches!(seen[0].1, WebRequest::OpenPanel { .. }));
+        assert!(matches!(seen[1].1, WebRequest::OpenWindow { .. }));
+        assert!(matches!(seen[2].1, WebRequest::Navigate { .. }));
     }
 }

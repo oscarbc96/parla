@@ -138,6 +138,15 @@ pub(crate) fn scan(state: &mut WorkspaceState, fx: &mut Vec<Effect>) {
     request(state, ids, fx);
 }
 
+/// `Input::LookUpMembers`: ask for ids a caller (a live call roster) shows but
+/// the directory lacks. Same bounds as [`scan`].
+pub(crate) fn look_up(state: &mut WorkspaceState, ids: Vec<UserId>, fx: &mut Vec<Effect>) {
+    if !state.caps.member_lookup || state.lean {
+        return;
+    }
+    request(state, ids, fx);
+}
+
 /// `Loaded::Members`: store what was found, remember what was not, and send
 /// the next batch when more ids are waiting.
 pub(crate) fn handle_loaded(

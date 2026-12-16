@@ -59,6 +59,14 @@ pub async fn call(p: &dyn ChatProvider, c: ProviderCall) -> Result<CallOutput, P
             .decline_live_call(&conversation, &id)
             .await
             .map(|()| CallOutput::None),
+        ProviderCall::InviteToLiveCall {
+            conversation,
+            id,
+            users,
+        } => p
+            .invite_to_live_call(&conversation, &id, &users)
+            .await
+            .map(CallOutput::Invite),
         ProviderCall::SetPinned { id, pinned } => {
             p.set_pinned(&id, pinned).await.map(|()| CallOutput::None)
         }

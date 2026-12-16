@@ -1,0 +1,52 @@
+id = "linear"
+name = "Linear"
+version = "0.0.1"
+api = "0.2"
+description = "Previews linear.app issue, project and cycle links over the Linear API, with your own API key."
+license = "Apache-2.0 OR MIT"
+authors = ["Parla contributors"]
+repository = "https://github.com/oscarbc96/parla"
+categories = ["renderers", "panels"]
+activation = [
+  "render:linear",
+  "panel:login",
+  "panel:issue",
+  "panel:new-issue",
+  "message_action:create-issue",
+]
+
+[capabilities]
+# The GraphQL API (api.linear.app) and the links themselves (linear.app).
+network = ["api.linear.app", "linear.app"]
+panel = true
+# The message text and link the "Create Linear issue" action hands over.
+workspace_read = ["messages:read"]
+
+[[renderers]]
+id = "linear"
+patterns = [
+  "linear.app/*/issue/*",
+  "linear.app/*/issue/*/*",
+  "linear.app/*/project/*",
+  "linear.app/*/project/*/*",
+  "linear.app/*/team/*/cycle/*",
+]
+
+[[panels]]
+id = "login"
+title = "Linear sign-in"
+icon = "plugin"
+
+[[panels]]
+id = "issue"
+title = "Linear issue"
+icon = "plugin"
+
+[[panels]]
+id = "new-issue"
+title = "New Linear issue"
+icon = "plugin"
+
+[[message_actions]]
+id = "create-issue"
+title = "Create Linear issue"

@@ -267,6 +267,9 @@ pub const LAYOUT_SEARCH_FIELD: Pixels = px(44.0);
 /// Token `layout.filter-button`.
 pub const LAYOUT_FILTER_BUTTON: Pixels = px(30.0);
 
+/// Token `layout.filter-button-max`.
+pub const LAYOUT_FILTER_BUTTON_MAX: Pixels = px(200.0);
+
 /// Token `layout.group-header`.
 pub const LAYOUT_GROUP_HEADER: Pixels = px(44.0);
 
@@ -459,6 +462,9 @@ pub const LAYOUT_CALL_WINDOW_MIN_HEIGHT: Pixels = px(320.0);
 
 /// Token `layout.call-bar-height`.
 pub const LAYOUT_CALL_BAR_HEIGHT: Pixels = px(68.0);
+
+/// Token `layout.call-pending-height`.
+pub const LAYOUT_CALL_PENDING_HEIGHT: Pixels = px(32.0);
 
 /// Token `layout.call-button`.
 pub const LAYOUT_CALL_BUTTON: Pixels = px(34.0);

@@ -1,0 +1,16 @@
+{
+  "data": {
+    "cycles": {
+      "nodes": [
+        {
+          "number": 12,
+          "name": "Polish",
+          "startsAt": "2026-11-23T00:00:00.000Z",
+          "endsAt": "2026-12-07T00:00:00.000Z",
+          "progress": 0.65,
+          "team": { "key": "ENG", "name": "Engineering" }
+        }
+      ]
+    }
+  }
+}

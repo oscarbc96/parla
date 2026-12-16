@@ -44,6 +44,7 @@ fn gallery(f: FileRef) -> Gallery {
             file: f,
             message: msg("C1", "1000.000001", "").id,
             sender: "Bob".into(),
+            created: None,
         }],
         0,
     )

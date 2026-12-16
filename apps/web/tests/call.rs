@@ -68,6 +68,8 @@ fn live_call(c: &str) -> LiveCall {
         is_dm: c.starts_with('d'),
         webinar: None,
         thread: None,
+        invited: Default::default(),
+        declined: Default::default(),
     }
 }
 
@@ -1512,6 +1514,8 @@ fn in_a_narrow_window_the_call_bar_stays_while_a_thread_is_open(cx: &mut TestApp
             is_dm: false,
             webinar: None,
             thread: None,
+            invited: Default::default(),
+            declined: Default::default(),
         }));
     cx.run_until_parked();
     r.session.update(cx, |s, cx| s.join(cid("c1"), cx));

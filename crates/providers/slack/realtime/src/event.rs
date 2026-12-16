@@ -263,7 +263,7 @@ pub enum SlackEvent {
     },
     /// `sh_room_*`, `ended_huddle_update`, `user_huddle_changed`, `huddle_invite_cancel`.
     Huddle {
-        event: HuddleEvent,
+        event: Box<HuddleEvent>,
     },
     Pong {
         reply_to: u64,
@@ -724,7 +724,9 @@ pub fn parse_frame(text: &str) -> Result<SlackEvent, FrameError> {
         | "ended_huddle_update"
         | "user_huddle_changed"
         | "huddle_invite_cancel" => match crate::huddle::parse(kind, &v) {
-            Some(event) => SlackEvent::Huddle { event },
+            Some(event) => SlackEvent::Huddle {
+                event: Box::new(event),
+            },
             None => unknown()?,
         },
         _ => SlackEvent::Unknown {

@@ -26,7 +26,7 @@ use crate::reminder::{Reminder, ReminderId};
 use crate::rich::EmojiRef;
 use crate::saved::{Bookmark, BookmarkId, InboxThread, Pin, SavedChange, SavedFilter, SavedItem};
 use crate::schedule::ScheduledMessage;
-use crate::search::{AroundPage, FileHit, MessageHit, Page, SearchQuery};
+use crate::search::{AroundPage, FileHit, FileListQuery, MessageHit, Page, SearchQuery};
 use crate::sync_types::ConversationCounts;
 
 /// A provider permalink resolved to a neutral conversation target.
@@ -157,6 +157,17 @@ pub trait ChatProvider: Send + Sync + 'static {
     fn search_files(
         &self,
         _q: &SearchQuery,
+        _cursor: Option<Arc<str>>,
+        _limit: u32,
+    ) -> BoxFuture<'_, Result<Page<FileHit>, ProviderError>> {
+        unsupported()
+    }
+    /// Every file shared in the workspace the user can see, newest first,
+    /// filtered by type and uploader (the Files page). Needs
+    /// `Capabilities::list_files`.
+    fn list_files(
+        &self,
+        _q: &FileListQuery,
         _cursor: Option<Arc<str>>,
         _limit: u32,
     ) -> BoxFuture<'_, Result<Page<FileHit>, ProviderError>> {
@@ -383,6 +394,16 @@ pub trait ChatProvider: Send + Sync + 'static {
         _c: &ConversationId,
         _id: &LiveCallId,
     ) -> BoxFuture<'_, Result<(), ProviderError>> {
+        unsupported()
+    }
+    /// Rings these people into the call (`Capabilities::live_call_invite`). One failed
+    /// person does not stop the rest: the report says who was rung and who not, and why.
+    fn invite_to_live_call(
+        &self,
+        _c: &ConversationId,
+        _id: &LiveCallId,
+        _users: &[UserId],
+    ) -> BoxFuture<'_, Result<crate::InviteReport, ProviderError>> {
         unsupported()
     }
     /// One message by id.
@@ -722,6 +743,13 @@ pub trait ChatProvider: Send + Sync + 'static {
     /// Where the provider's live call for `c` can be joined in a browser.
     fn live_call_url(&self, _c: &ConversationId) -> Option<String> {
         None
+    }
+    /// The workspace user a live call's attendee stands for, from the
+    /// external user id the call service reports for it. The default takes
+    /// the id as the user id; a provider whose call ids are composite
+    /// overrides it.
+    fn call_attendee_user(&self, external_user_id: &str) -> Option<crate::ids::UserId> {
+        (!external_user_id.is_empty()).then(|| crate::ids::UserId(external_user_id.into()))
     }
     /// A URL that hands the conversation to the provider's own app.
     fn app_url(&self, _c: &ConversationId) -> Option<String> {

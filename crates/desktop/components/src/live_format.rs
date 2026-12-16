@@ -499,6 +499,10 @@ pub fn serialize(
     serialize_with(&MARKUP, text, styles, spans)
 }
 
+/// Marker placement here must stay in step with the provider's edit text
+/// renderer (`edit_text.rs` in the provider's markup crate), which rebuilds
+/// the same canonical form from a message's blocks: the composer only accepts
+/// markers when `serialize(parse(text)) == text`. Change one, change both.
 pub fn serialize_with(
     m: &Markers,
     text: &str,

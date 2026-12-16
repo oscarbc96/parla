@@ -1,8 +1,8 @@
 //! Systems without a capture backend: every entry point is Unsupported.
-//! Windows reuses the camera and microphone half and Linux the microphone
-//! (their screen is real; the Linux camera is the portal's).
+//! Windows reuses the microphone half and Linux the microphone (their screen
+//! is real; the cameras are Media Foundation's and the portal's).
 
-#![cfg_attr(target_os = "linux", allow(dead_code, unused_imports))]
+#![cfg_attr(any(windows, target_os = "linux"), allow(dead_code, unused_imports))]
 
 use super::{CameraDevice, CameraRequest, CaptureEvents, PendingCamera, Permission};
 #[cfg(not(any(windows, target_os = "linux")))]

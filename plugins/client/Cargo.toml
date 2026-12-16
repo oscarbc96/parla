@@ -11,6 +11,7 @@ members = [
   "giphy",
   "klipy",
   "github",
+  "linear",
 ]
 
 [workspace.package]
