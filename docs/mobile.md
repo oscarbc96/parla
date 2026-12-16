@@ -557,3 +557,27 @@ sheet, not `ASWebAuthenticationSession`, because the core waits for a loopback
 redirect). The app holds one `SignInService`; `SignInModel` hops every callback
 to the main actor, cancels on disappear or when the user closes the sheet, and
 re-reads `options` and `form` after a locale change.
+
+The web sign-in is two thin classes with no URL or provider logic.
+`WebSignInBridge` implements the generated `SignInWebView`: each core call
+hops to the main thread, `eval` wraps the script in `JSON.stringify`, `done()`
+is idempotent and after it events are ignored (`should_load` answers false).
+It forwards the view's events to the session (`should_load(url,
+isMainFrame)` for every navigation, `new_window(url, userGesture)` loading in
+place on true, `page_loaded`,
+`script_message` with the frame's security origin, `web_closed` when the user
+dismisses the sheet). `WKWebPage` is the `WKWebView` built from `web_setup()`
+(data store, user agent, `webkit_bridge_script` plus init scripts at document
+start in all frames, one message handler). Swift keeps no URL, frame or host
+policy: every navigation action goes to `should_load` with
+`targetFrame?.isMainFrame ?? false` and the answer is obeyed, a new window goes
+to `new_window` with `userGesture = true` (`javaScriptCanOpenWindowsAutomatically`
+stays false), failures are `WebFailure` codes and `SignInModel` checks
+`can_run()` before `run`. `SheetCoordinator` shows the one
+sheet and orders show and hide: a hide completes (it dismisses from the
+presenting controller, so an in-app browser opened over the sheet goes too)
+before the next show starts. `teardown` clears website data only for the
+ephemeral store the page created. A web option has no form: `SignInModel`
+calls `start_web` off the main thread when the user continues, and while a
+web run is live closing the in-app browser (an outside link the core opened
+over the sheet) does not cancel it.

@@ -35,9 +35,17 @@ final class SignInEnvironment {
     private let keychain = KeychainStore()
     private var service: SignInService?
 
+    func makeWebBridge() -> WebSignInBridging {
+        WebSignInBridge { setup, events in
+            // The bridge builds the page on the main thread.
+            nonisolated(unsafe) let events = events
+            return MainActor.assumeIsolated { WKWebPage(setup: setup, events: events) }
+        }
+    }
+
     func service(core: ParlaCore) throws -> SignInService {
         if let service { return service }
-        let created = try core.signIn(host: host, keychain: keychain)
+        let created = try core.signIn(host: host, keychain: keychain, webView: true)
         service = created
         return created
     }
@@ -108,7 +116,8 @@ struct RootView: View {
                                 },
                                 browser: environment.host,
                                 startFailure: interrupted,
-                                onDone: { path.append(.signedIn($0)) }),
+                                onDone: { path.append(.signedIn($0)) },
+                                makeWeb: { environment.makeWebBridge() }),
                             applyLocale: { core.followSystemLanguage() }
                         )
                     case .signedIn(let names):
