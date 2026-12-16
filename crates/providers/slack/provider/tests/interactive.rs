@@ -280,9 +280,9 @@ async fn submitting_a_form_sends_the_values_as_view_state() {
         .and(path("/api/views.submit"))
         .and(Field("view_id", "V0000001"))
         .and(Field("_x_reason", "submit-view"))
-        .and(FieldHas("state", r#""iy29":{"76b4f556-5e31-4485-8cf0-969fe5fc6e2a":{"type":"plain_text_input","value":"Recon tester"}}"#))
-        .and(FieldHas("state", r#""selected_date":"2026-12-18","type":"datepicker""#))
-        .and(FieldHas(
+        .and(FieldJsonHas("state", r#""iy29":{"76b4f556-5e31-4485-8cf0-969fe5fc6e2a":{"type":"plain_text_input","value":"Recon tester"}}"#))
+        .and(FieldJsonHas("state", r#""selected_date":"2026-12-18","type":"datepicker""#))
+        .and(FieldJsonHas(
             "state",
             r#""selected_option":{"text":{"text":"lorem","type":"plain_text"},"value":"Alpha"}"#,
         ))
@@ -444,6 +444,41 @@ impl Match for FieldHas {
     }
 }
 
+/// A form field whose JSON value holds an object with every key of
+/// `{fragment}`, compared as JSON: key order does not matter (serde_json's
+/// `preserve_order` may be on in a workspace build).
+struct FieldJsonHas(&'static str, &'static str);
+
+impl Match for FieldJsonHas {
+    fn matches(&self, r: &Request) -> bool {
+        let body = String::from_utf8_lossy(&r.body);
+        let head = format!("name=\"{}\"\r\n\r\n", self.0);
+        let Some(i) = body.find(&head) else {
+            return false;
+        };
+        let value = &body[i + head.len()..];
+        let value = &value[..value.find("\r\n").unwrap_or(value.len())];
+        let (Ok(actual), Ok(serde_json::Value::Object(want))) = (
+            serde_json::from_str::<serde_json::Value>(value),
+            serde_json::from_str::<serde_json::Value>(&format!("{{{}}}", self.1)),
+        ) else {
+            return false;
+        };
+        holds(&actual, &want)
+    }
+}
+
+/// Whether `v` or any value nested in it is an object with every entry of `want`.
+fn holds(v: &serde_json::Value, want: &serde_json::Map<String, serde_json::Value>) -> bool {
+    match v {
+        serde_json::Value::Object(m) => {
+            want.iter().all(|(k, x)| m.get(k) == Some(x)) || m.values().any(|c| holds(c, want))
+        }
+        serde_json::Value::Array(a) => a.iter().any(|c| holds(c, want)),
+        _ => false,
+    }
+}
+
 fn view_opened_event() -> slack_realtime::event::SlackEvent {
     let frame = capture("realtime", "0002-view_opened.json")["data"]["json"].to_string();
     slack_realtime::event::parse_frame(&frame).unwrap()
@@ -528,7 +563,7 @@ async fn a_submit_echoes_the_option_as_the_app_sent_it() {
     Mock::given(method("POST"))
         .and(path("/api/views.submit"))
         .and(Field("view_id", "V0000001"))
-        .and(FieldHas(
+        .and(FieldJsonHas(
             "state",
             r#""selected_option":{"text":{"block_id":"53e433e8-80ed-43b2-ab43-3b65e173b260","elements":[{"elements":[{"text":"lorem","type":"text"}],"type":"rich_text_section"}],"type":"rich_text"},"value":"Alpha"}"#,
         ))
