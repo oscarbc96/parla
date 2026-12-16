@@ -255,7 +255,8 @@ private final class FakeWebSession: WebSignInSessioning {
     func newWindow(url: String, userGesture: Bool) -> Bool { false }
     func pageLoaded(url: String) {}
     func scriptMessage(frameUrl: String, body: String) {}
-    func webClosed() {}
+    var closes = 0
+    func webClosed() { closes += 1 }
 }
 
 private final class FakeWebService: SignInStarting, @unchecked Sendable {
@@ -371,14 +372,19 @@ final class SignInModelWebTests: XCTestCase {
         XCTAssertEqual(model.banner, "interrupted")
     }
 
-    func testMissingSetupFailsTheStart() async {
+    func testMissingSetupClosesTheViewSoTheCoreGivesTheText() async {
         service.session.setup = nil
         let model = model()
         model.submit()
         await flush()
+        XCTAssertEqual(service.session.closes, 1)
+        XCTAssertEqual(service.session.cancels, 0)
+        XCTAssertNotNil(service.session.ran)
+        XCTAssertNil(bridge.configured)
+        service.session.listener?.onFailed(text: "closed")
+        await drain()
+        XCTAssertEqual(model.banner, "closed")
         XCTAssertEqual(model.phase, .idle)
-        XCTAssertEqual(model.banner, "interrupted")
-        XCTAssertEqual(service.session.cancels, 1)
     }
 
     func testCancelWhileStartingEndsTheLateSession() async {

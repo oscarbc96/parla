@@ -209,14 +209,20 @@ final class SignInModel: ObservableObject {
             phase = .idle
             banner = service?.errorText(error) ?? startFailure
         case .success(let session):
-            guard session.canRun(), let setup = session.webSetup() else {
+            guard session.canRun() else {
                 session.cancel()
                 phase = .idle
                 banner = startFailure
                 return
             }
             self.session = session
-            bridge.configure(setup: setup, events: session)
+            if let setup = session.webSetup() {
+                bridge.configure(setup: setup, events: session)
+            } else {
+                // No view to build: report it closed, so the run fails with the
+                // core's own text (as on Android).
+                session.webClosed()
+            }
             session.run(values: [:], listener: RunListener(model: self, generation: generation))
         }
     }
