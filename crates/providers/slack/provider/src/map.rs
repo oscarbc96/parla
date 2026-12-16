@@ -246,6 +246,7 @@ pub(crate) fn map_message_parsed(
         pinned: m.pinned_to.iter().flatten().any(|c| c == channel),
         saved: m.is_starred.unwrap_or(false),
         notice: false,
+        ephemeral: m.is_ephemeral.unwrap_or(false),
         ext: ProviderExt::new(SlackMessageExt {
             subtype: m.subtype,
             bot_id: m.bot_id,
@@ -857,6 +858,7 @@ pub fn map_events_as(e: SlackEvent, me: Option<&str>) -> Vec<ProviderEvent> {
         }
         SlackEvent::Huddle { event, .. } => crate::huddles::map_huddle(*event, me),
         SlackEvent::EmojiChanged => vec![ProviderEvent::CustomEmojiChanged],
+        SlackEvent::AppsChanged => vec![ProviderEvent::AppCommandsChanged],
         SlackEvent::UserGroupUpserted { id, .. } if id.is_empty() => Vec::new(),
         SlackEvent::UserGroupUpserted { id, deleted: true, .. } => {
             vec![ProviderEvent::UserGroupRemoved(Arc::from(id.as_str()))]

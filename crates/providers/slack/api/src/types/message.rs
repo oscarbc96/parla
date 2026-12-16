@@ -67,6 +67,9 @@ pub struct Message {
     pub pinned_to: Option<Vec<String>>,
     /// Saved for later (`is_starred`; UNVERIFIED: no capture).
     pub is_starred: Option<bool>,
+    /// A reply only the user sees (`is_ephemeral`, an app's private answer;
+    /// 2026-12-15 capture, fixtures/app-commands).
+    pub is_ephemeral: Option<bool>,
     /// Huddle room of a `huddle_thread` message.
     pub room: Option<Box<RawValue>>,
 }

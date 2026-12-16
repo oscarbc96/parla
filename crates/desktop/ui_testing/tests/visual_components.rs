@@ -566,6 +566,8 @@ plain_tests!(
     composer_selection,
     composer_slash_menu,
     composer_slash_plugin,
+    composer_slash_app,
+    message_ephemeral_reply,
     composer_link_editor,
     composer_link_card,
     composer_emoji_button_picker,

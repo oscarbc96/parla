@@ -2,6 +2,7 @@
 //! Slack provider.
 
 mod activity;
+mod app_commands;
 mod bookmarks;
 mod boot;
 mod channel_admin;
@@ -41,6 +42,7 @@ mod writes;
 pub use activity::{
     ActivityLatest, ActivityMessage, ActivityRaw, ActivityReaction, ActivityThread,
 };
+pub use app_commands::{AppCommandFailure, AppCommandRaw, plain_blocks};
 pub use bookmarks::BookmarkRaw;
 pub use client::{ClientConfig, DEFAULT_USER_AGENT, WebClient};
 pub use dnd::DndRaw;

@@ -20,8 +20,8 @@ mod writer;
 
 pub use calls::{call, load};
 pub use messages::{
-    between, custom_emoji, delete, delete_file, edit, history, mark_thread_read, react, replies,
-    reply, send, user_group_members, user_groups,
+    app_commands, between, custom_emoji, delete, delete_file, edit, history, mark_thread_read,
+    react, replies, reply, run_app_command, send, user_group_members, user_groups,
 };
 pub use runner::{Runner, Settled};
 pub use window::{Older, around, newer, newer_stuck, older};

@@ -93,6 +93,10 @@ pub enum SlackEvent {
         file_id: String,
     },
     EmojiChanged,
+    /// `apps_changed`, `app_actions_updated`, `apps_installed`, `apps_uninstalled`
+    /// (2026-12-15 capture, fixtures/app-commands): an app was added, removed
+    /// or changed what it offers, so the slash command list is stale.
+    AppsChanged,
     /// `subteam_created` / `subteam_updated` (UNVERIFIED, synthetic): a user group
     /// was created, renamed or deleted (`deleted`: `date_delete` is set). `users`
     /// is `None` when the frame leaves the member ids out.
@@ -478,6 +482,9 @@ pub fn parse_frame(text: &str) -> Result<SlackEvent, FrameError> {
             file_id: str_of(&v, kind, "file_id")?,
         },
         "emoji_changed" => SlackEvent::EmojiChanged,
+        "apps_changed" | "app_actions_updated" | "apps_installed" | "apps_uninstalled" => {
+            SlackEvent::AppsChanged
+        }
         "subteam_created" | "subteam_updated" => {
             let g = v.get("subteam").ok_or_else(field(kind, "subteam"))?;
             let text = |k: &str| {

@@ -9,6 +9,7 @@ use url::Url;
 
 use crate::accounts::AccountInfo;
 use crate::activity::ActivityItem;
+use crate::app_commands::{AppCommand, AppCommandError};
 use crate::call_surface::{CallMedia, CallMediaAnswer, CallSurface, NativeCallJoin, RelayCallJoin};
 use crate::canvas::Canvas;
 use crate::caps::Capabilities;
@@ -562,6 +563,25 @@ pub trait ChatProvider: Send + Sync + 'static {
         _note: &str,
     ) -> BoxFuture<'_, Result<(), ProviderError>> {
         unsupported()
+    }
+    /// The slash commands apps of the workspace answer
+    /// (`Capabilities::app_commands`).
+    fn app_commands(&self) -> BoxFuture<'_, Result<Vec<AppCommand>, ProviderError>> {
+        unsupported()
+    }
+    /// Runs app command `cmd` with the text after it in `c` (in the thread
+    /// under `thread` when given). The app's answer arrives as a live event.
+    /// Never retried: a second run would repeat the app's side effects.
+    fn run_app_command(
+        &self,
+        _c: &ConversationId,
+        _thread: Option<&MessageTs>,
+        _cmd: &AppCommand,
+        _text: &str,
+    ) -> BoxFuture<'_, Result<(), AppCommandError>> {
+        Box::pin(std::future::ready(Err(AppCommandError::Provider(
+            ProviderError::Unsupported,
+        ))))
     }
     // ---- Channel admin (`Capabilities::channel_admin`).
 

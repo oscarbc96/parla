@@ -429,6 +429,15 @@ composer says so. If a command fails, a notice says why. A command Parla cannot 
 with a link to open the conversation in the service's own client. The typed
 command name is marked as a token while you write.
 
+Commands that apps in the workspace answer (`/poll`, say) are listed after the
+built-in ones with the **Workspace** badge and their argument hint, and run in
+Parla: type the command and its text, then press Enter. The line clears once the
+app has taken it; if the app does not answer, or the command does not work in a
+thread, a notice says so and your text stays. An app's private reply shows in
+the conversation with "Only visible to you"; it is not saved, so it is gone
+after you reopen the conversation, and it never counts as unread or sends a
+notification. Commands that open a form or dialog are not supported yet.
+
 ## Reactions and threads
 
 Reactions appear as pills under a message. Click a pill to add or remove your

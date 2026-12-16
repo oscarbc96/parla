@@ -202,6 +202,13 @@ impl Runner {
                 }
             }
             .boxed(),
+            Effect::FetchAppCommands => async move {
+                match messages::app_commands(&*p).await {
+                    Ok(all) => Settled::Input(Input::AppCommandsLoaded(all)),
+                    Err(e) => failed(Effect::FetchAppCommands, e),
+                }
+            }
+            .boxed(),
             Effect::FetchUserGroups => async move {
                 match messages::user_groups(&*p).await {
                     Ok(all) => Settled::Input(Input::UserGroupsLoaded(all)),

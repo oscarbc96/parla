@@ -117,6 +117,10 @@ enum SlashNotice {
     RemindRepeat,
     /// A reminder for someone else the provider cannot send.
     RemindOthers,
+    /// An app command whose app did not answer in time.
+    AppNoAnswer(String),
+    /// An app command the provider could not run: the command and the reason.
+    AppFailed(String, String),
 }
 
 /// The open slash menu.
@@ -616,6 +620,22 @@ pub trait ComposerSource {
     ) -> Result<(), domain::SlashError> {
         Ok(())
     }
+    /// The slash commands apps of the workspace answer (none by default).
+    fn app_commands(&self) -> &[domain::AppCommand] {
+        &[]
+    }
+    /// Runs the app command `cmd` with `text` (the line after its name) in `c`
+    /// or its thread `thread`. Never retried: it resolves once with the result.
+    fn run_app_command(
+        &mut self,
+        _c: ConversationId,
+        _thread: Option<MessageTs>,
+        _cmd: domain::AppCommand,
+        _text: String,
+        _cx: &mut App,
+    ) -> gpui::Task<Result<(), domain::AppCommandError>> {
+        gpui::Task::ready(Err(domain::AppCommandError::Unknown))
+    }
     /// Opens `c` in the provider's own client.
     fn open_in_provider(&mut self, _c: &ConversationId, _cx: &mut App) {}
     /// The provider's wire markup for composed text (plain text by default).
@@ -755,6 +775,8 @@ pub struct Composer<S: ComposerSource + 'static> {
     slash_dismissed: bool,
     /// Why the last slash command did not run, with the text it was typed as.
     slash_notice: Option<(SlashNotice, String)>,
+    /// The app command on its way; one at a time, dropped with the composer.
+    app_command_task: Option<gpui::Task<()>>,
     link: Option<LinkEditor>,
     /// The link under the caret (for the card and the toolbar's active state).
     link_card: Option<LinkCard>,
@@ -979,6 +1001,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
             slash: None,
             slash_dismissed: false,
             slash_notice: None,
+            app_command_task: None,
             link: None,
             link_card: None,
             link_card_shown: false,
@@ -2103,7 +2126,10 @@ impl<S: ComposerSource + 'static> Composer<S> {
         }
         let restored = std::mem::take(&mut self.quiet_slash);
         let items = match &query {
-            Some(q) => slash_menu::entries(self.session.read(cx).capabilities(), q, cx),
+            Some(q) => {
+                let s = self.session.read(cx);
+                slash_menu::entries_with(s.capabilities(), s.app_commands(), q, cx)
+            }
             None => Vec::new(),
         };
         if query.is_none() || items.is_empty() {
@@ -2727,6 +2753,12 @@ impl<S: ComposerSource + 'static> Composer<S> {
             }
             SlashNotice::RemindRepeat => t!(l, "slash-remind-repeat-unsupported").into_owned(),
             SlashNotice::RemindOthers => t!(l, "slash-remind-others-unsupported").into_owned(),
+            SlashNotice::AppNoAnswer(name) => {
+                t!(l, "slash-app-no-answer", name = name).into_owned()
+            }
+            SlashNotice::AppFailed(name, error) => {
+                t!(l, "slash-app-failed", name = name, error = error).into_owned()
+            }
         })
     }
 
@@ -2762,6 +2794,21 @@ impl<S: ComposerSource + 'static> Composer<S> {
             .unwrap_or("")
             .to_ascii_lowercase();
         let notice = |n: SlashNotice| Some((n, text.to_string()));
+        // An app command of the workspace runs through the provider.
+        let app = (!slash_menu::is_builtin(&name))
+            .then(|| {
+                self.session
+                    .read(cx)
+                    .app_commands()
+                    .iter()
+                    .find(|c| c.name.eq_ignore_ascii_case(&name))
+                    .cloned()
+            })
+            .flatten();
+        if let Some(cmd) = app {
+            self.run_app_command(cmd, body, cx);
+            return false;
+        }
         let supported = slash_menu::available(self.session.read(cx).capabilities(), &name);
         self.slash_notice = match parse_slash(text) {
             None => return false,
@@ -2809,6 +2856,57 @@ impl<S: ComposerSource + 'static> Composer<S> {
         }
         cx.notify();
         ran
+    }
+
+    /// Runs the app command `cmd` for the line `body`. The input stays until
+    /// the app has taken it; a failure keeps it and says why.
+    fn run_app_command(
+        &mut self,
+        cmd: domain::AppCommand,
+        body: &ComposedText,
+        cx: &mut Context<Self>,
+    ) {
+        // One run at a time: a second Enter must not repeat what the app did.
+        if self.app_command_task.is_some() {
+            return;
+        }
+        let rest = slash_menu::words_after(body, 1).unwrap_or_else(|| ComposedText::plain(""));
+        let text = ComposerSource::encode(self.session.read(cx), &rest);
+        let (c, thread) = (self.conversation.clone(), self.thread_ts());
+        let name = cmd.name.clone();
+        let line = body.text.to_string();
+        let run = self
+            .session
+            .update(cx, |s, cx| s.run_app_command(c, thread, cmd, text, cx));
+        self.slash_notice = None;
+        self.app_command_task = Some(cx.spawn(async move |this, cx| {
+            let result = run.await;
+            this.update(cx, |this, cx| {
+                if let Some(t) = this.app_command_task.take() {
+                    t.detach();
+                }
+                use domain::AppCommandError as E;
+                let notice = match result {
+                    Ok(()) => {
+                        // Left alone meanwhile: it goes like a sent message.
+                        if this.composed(cx).text.trim() == line.trim() {
+                            this.reset(cx);
+                        }
+                        None
+                    }
+                    Err(E::NoAnswer) => Some(SlashNotice::AppNoAnswer(name)),
+                    Err(E::NotInThreads) => Some(SlashNotice::NotInThread(name)),
+                    Err(E::Unknown) => Some(SlashNotice::Unsupported(name)),
+                    Err(E::Provider(e)) => Some(SlashNotice::AppFailed(name, e.to_string())),
+                };
+                if let Some(n) = notice {
+                    this.slash_notice = Some((n, line));
+                }
+                cx.notify();
+            })
+            .ok();
+        }));
+        cx.notify();
     }
 
     /// Opens the draft in the user's editor (the toolbar's "Open in editor"):
@@ -5113,6 +5211,17 @@ impl<S: ComposerSource + 'static> Composer<S> {
                             .text_color(colors.text)
                             .child(format!("/{}", e.name)),
                     )
+                    .when_some(e.hint.clone(), |d, hint| {
+                        d.child(
+                            div()
+                                .debug_selector(move || format!("slash-hint-{i}"))
+                                .min_w_0()
+                                .truncate()
+                                .font_family(self.code_font.clone())
+                                .text_color(tokens.text_subtle)
+                                .child(hint),
+                        )
+                    })
                     .child(
                         div()
                             .id(("slash-desc", i))

@@ -247,3 +247,48 @@ When the original had files the attachment also carries their full file objects 
 (the forward message has no top-level `files`). Parla shows the card body from the attachment's
 `blocks` when present (else `text`), and maps the attachment's `files` like top-level message
 files so a forwarded file is visible.
+
+## App slash commands (`commands.list`, `chat.command`)
+
+Verified 2026-12-15 with a test app installed in a test workspace. Fixtures in
+`crates/providers/slack/api/tests/fixtures/app-commands/` (`0001-commands.list.json`,
+`0002-chat.command.json`, `0003-chat.command-dispatch_failed.json`,
+`0004-chat.command-restricted_in_threads.json`, `0005-chat.command-unknown_command.json`) and
+`crates/providers/slack/realtime/tests/fixtures/app-commands/` (`ws-0001-ephemeral-reply.json`,
+`ws-0002-in-channel-reply.json`, `ws-0003-apps_changed.json`, `ws-0004-app_actions_updated.json`,
+`ws-0005-apps_installed.json`).
+
+`commands.list` (form POST, `token`) returns `{ok, commands: {<name>: {...}}, cache_ts}`, keyed by
+the name as typed (localized for core commands). Core entries: `canonical_name`, `desc`, `usage`,
+`name_normalized`, `name`, `type` `core`, `is_workspace_agnostic`, `alias_of`,
+`alias_of_normalized`; the names are localized (for example `/yo` has canonical name `/me`).
+App entries: `usage`, `desc`, `name`, `type` `app`, `app` (the app id), `app_name` and `icons`
+(`image_32`, `image_48`, `image_64`, `image_72`). Parla lists only `type != core`: its built-in
+commands are its own.
+
+`chat.command` for an app command (form POST, `_x_reason=executeCommand`) params: `command` (the
+name), `disp` (what the user typed), `blocks` (JSON `rich_text` of the text after the command, styles
+kept; there is no `text` field), `channel`, `client_token` (`web-<ms>`), `team_id`, `app_id` and,
+inside a thread, `thread_ts`. Response `{ok: true, keep_input: false}`. Errors:
+
+- `dispatch_failed`: the app did not answer within about 3 s. The web client shows a local notice and
+  keeps the input.
+- `restricted_in_threads`: the web client refuses app commands in threads locally and keeps the
+  input.
+- `unknown_command`.
+
+Parla never retries `chat.command`.
+
+Replies arrive on the socket, never in the response:
+
+- An ephemeral reply is a `message` frame with `subtype=bot_message`, `is_ephemeral=true`, `bot_id`,
+  `channel`, `text`, `blocks`, `ts` and `event_ts`; it has no `user` and no `team`.
+- An in-channel reply posts the user's command line as a normal user message, then a `bot_message`
+  with `bot_profile`.
+- A silent acknowledgement shows nothing.
+
+Invalidation events: `apps_changed`, `app_actions_updated` (`app_id`, `is_uninstall`) and
+`apps_installed` (also seen with `bot_added` and `subscription_update`). Parla refetches the list at
+connect, on reconnect and on these events; it does not poll.
+
+Out of scope: modals opened from a command, until interactive Block Kit lands (PAR-082).

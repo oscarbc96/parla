@@ -234,6 +234,9 @@ impl ScenarioSession {
                 },
             );
         }
+        if let Some(d) = s.draft.as_ref().filter(|d| !d.app_commands.is_empty()) {
+            reduce(&mut state, Input::AppCommandsLoaded(d.app_commands.clone()));
+        }
         state.presence = s.presence.iter().cloned().collect();
         if let Some(open) = s.open.as_ref().filter(|_| !s.typing.is_empty()) {
             reduce(
@@ -845,6 +848,9 @@ impl TimelineSource for ScenarioSession {
 }
 
 impl ComposerSource for ScenarioSession {
+    fn app_commands(&self) -> &[domain::AppCommand] {
+        &self.state.app_commands
+    }
     /// The scenario's typers, without their expiry: a render takes no time.
     fn typing(
         &self,

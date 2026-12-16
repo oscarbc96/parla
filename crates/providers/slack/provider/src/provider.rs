@@ -591,6 +591,9 @@ impl SlackProvider {
             delete_files: true,
             // `chat.shareMessage`, captured 2026-12-15 (messages.md "Forward").
             forward: true,
+            // `commands.list` and `chat.command` with an `app_id`, captured 2026-12-15
+            // (messages.md "App commands").
+            app_commands: true,
             // `conversations.info`, for a live change to a channel not held yet.
             conversation_lookup: true,
             conversation_stars: true,
@@ -2733,6 +2736,58 @@ impl ChatProvider for SlackProvider {
                 )
                 .await
                 .or_fail(&self.sh)
+        })
+    }
+
+    fn app_commands(&self) -> BoxFuture<'_, Result<Vec<domain::AppCommand>, ProviderError>> {
+        Box::pin(async move {
+            let raw = self.sh.client.commands_list().await.or_fail(&self.sh)?;
+            Ok(raw
+                .into_iter()
+                .map(|c| domain::AppCommand {
+                    name: c.name,
+                    description: c.desc,
+                    usage: c.usage,
+                    app: c.app_name,
+                    key: c.app,
+                })
+                .collect())
+        })
+    }
+
+    fn run_app_command(
+        &self,
+        c: &ConversationId,
+        thread: Option<&MessageTs>,
+        cmd: &domain::AppCommand,
+        text: &str,
+    ) -> BoxFuture<'_, Result<(), domain::AppCommandError>> {
+        use domain::AppCommandError as E;
+        use slack_api::AppCommandFailure as F;
+        let (c, thread, cmd) = (c.clone(), thread.map(|t| t.0.to_string()), cmd.clone());
+        let out = slack_markup::outgoing(text);
+        Box::pin(async move {
+            let blocks = out
+                .blocks
+                .unwrap_or_else(|| slack_api::plain_blocks(&out.text));
+            self.sh
+                .client
+                .app_command(
+                    &c.0,
+                    &self.ws.id.0,
+                    &cmd.name,
+                    &cmd.key,
+                    &blocks,
+                    thread.as_deref(),
+                    &client_token(),
+                )
+                .await
+                .map_err(|f| match f {
+                    F::NoAnswer => E::NoAnswer,
+                    F::NotInThreads => E::NotInThreads,
+                    F::Unknown => E::Unknown,
+                    F::Api(e) => E::Provider(self.sh.fail(&e)),
+                })
         })
     }
 

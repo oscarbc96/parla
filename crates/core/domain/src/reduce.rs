@@ -184,6 +184,8 @@ pub enum Input {
         result: Result<(), ProviderError>,
     },
     CustomEmojiLoaded(Vec<CustomEmoji>),
+    /// The workspace's app commands (`Effect::FetchAppCommands`).
+    AppCommandsLoaded(Vec<crate::app_commands::AppCommand>),
     /// The provider's user groups (`Effect::FetchUserGroups`).
     UserGroupsLoaded(Vec<crate::user_groups::UserGroup>),
     /// The user groups the store held at startup; never written back.
@@ -524,6 +526,8 @@ pub enum Changed {
     Session,
     Thread(MessageId),
     Emoji,
+    /// The app command list changed.
+    AppCommands,
     Lean,
     Scheduled,
     /// `WorkspaceState::jump` or a window's detached state changed.
@@ -604,6 +608,8 @@ pub enum Effect {
         ts: MessageTs,
     },
     FetchCustomEmoji,
+    /// Lists the workspace's app commands; answered with `Input::AppCommandsLoaded`.
+    FetchAppCommands,
     /// Lists the workspace's user groups; answered with `Input::UserGroupsLoaded`.
     FetchUserGroups,
     /// Lists one group's members; answered with `Input::UserGroupMembersLoaded`
@@ -1102,6 +1108,7 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
             result,
         } => reactions_logic::finished(state, id, emoji, add, result, &mut fx),
         Input::CustomEmojiLoaded(all) => reactions_logic::emoji_loaded(state, all, &mut fx),
+        Input::AppCommandsLoaded(all) => crate::app_commands::loaded(state, all, &mut fx),
         Input::UserGroupsLoaded(all) => crate::user_groups::loaded(state, all, &mut fx),
         Input::UserGroupsCached(all) => crate::user_groups::cached(state, all, &mut fx),
         Input::ShowUserGroup(id) => crate::user_groups::show(state, id, &mut fx),
@@ -1363,6 +1370,10 @@ fn bootstrapped(state: &mut WorkspaceState, mut b: Bootstrap, fx: &mut Vec<Effec
     // The workspace's custom emoji, so reactions and text show images.
     if state.caps.custom_emoji {
         fx.push(Effect::FetchCustomEmoji);
+    }
+    // Slash commands of the workspace's apps.
+    if state.caps.app_commands {
+        fx.push(Effect::FetchAppCommands);
     }
     // User groups, for `@` completion and mentions of groups the user is in.
     if state.caps.user_groups {
@@ -1801,6 +1812,9 @@ fn provider(state: &mut WorkspaceState, e: ProviderEvent, fx: &mut Vec<Effect>) 
                 if state.caps.custom_emoji {
                     fx.push(Effect::FetchCustomEmoji);
                 }
+                if state.caps.app_commands {
+                    fx.push(Effect::FetchAppCommands);
+                }
             }
         }
         ProviderEvent::Disconnected => {
@@ -1818,6 +1832,17 @@ fn provider(state: &mut WorkspaceState, e: ProviderEvent, fx: &mut Vec<Effect>) 
             if state.session_expires_at != at {
                 state.session_expires_at = at;
                 fx.push(Effect::Changed(Changed::Session));
+            }
+        }
+        // A private reply (an app's answer to a command): shown in the open
+        // conversation, never stored, never unread, never notified.
+        ProviderEvent::MessagePosted(m) if m.ephemeral => {
+            let c = m.id.conversation.clone();
+            if m.thread_root.is_none()
+                && let Some(w) = state.windows.get_mut(&c).filter(|w| w.is_live())
+            {
+                w.insert(m);
+                fx.push(Effect::Changed(Changed::Timeline(c)));
             }
         }
         ProviderEvent::MessagePosted(mut m) => {
@@ -1883,6 +1908,11 @@ fn provider(state: &mut WorkspaceState, e: ProviderEvent, fx: &mut Vec<Effect>) 
             added,
         } => reactions_logic::changed(state, id, emoji, user, added, fx),
         ProviderEvent::CustomEmojiChanged => fx.push(Effect::FetchCustomEmoji),
+        ProviderEvent::AppCommandsChanged => {
+            if state.caps.app_commands {
+                fx.push(Effect::FetchAppCommands);
+            }
+        }
         ProviderEvent::UserGroupChanged(g) => crate::user_groups::changed(state, g, fx),
         ProviderEvent::UserGroupDetailsChanged(mut g) => {
             g.is_member = state.user_groups.get(&g.id).is_some_and(|x| x.is_member);
