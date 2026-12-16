@@ -2,6 +2,7 @@
 
 mod bridge;
 mod localize;
+mod picker;
 mod providers;
 mod signin;
 mod web;

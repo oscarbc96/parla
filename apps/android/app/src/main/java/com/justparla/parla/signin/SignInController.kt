@@ -10,6 +10,7 @@ import com.justparla.parla.core.SignInChoice
 import com.justparla.parla.core.SignInServiceInterface
 import com.justparla.parla.core.SignInSessionInterface
 import com.justparla.parla.core.SignInWebView
+import com.justparla.parla.core.WorkspacePicker
 import java.util.concurrent.Executor
 
 /** What the controller needs of the core's service; a seam so the JVM can fake it. */
@@ -199,5 +200,12 @@ internal class SignInController(
         override fun onDone(candidates: List<CandidateView>) = onMain { dispatch(SignInEvent.Done(candidates)) }
         override fun onFailed(text: String) = onMain { dispatch(SignInEvent.Failed(text)) }
         override fun onSwitch(optionId: String, reason: String) = onMain { open(optionId, reason) }
+
+        // The picker screen lands next: until then a picker ends the run as a failure.
+        override fun onPick(picker: WorkspacePicker) {
+            picker.cancel()
+            val text = service.errorText(java.io.IOException())
+            onMain { dispatch(SignInEvent.Failed(text)) }
+        }
     }
 }

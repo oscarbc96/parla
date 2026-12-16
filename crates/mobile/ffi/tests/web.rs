@@ -51,6 +51,8 @@ struct FakeView {
     cookies_asked: Mutex<Sender<()>>,
     eval_asked: Mutex<Sender<()>>,
     loads: Mutex<Vec<String>>,
+    /// Every `set_visible` call, in order.
+    visible: Mutex<Vec<bool>>,
     /// Runs inside `done`, to check re-entrancy.
     on_done: Mutex<Option<Box<dyn Fn() + Send>>>,
 }
@@ -76,6 +78,7 @@ impl FakeView {
             cookies_asked: Mutex::new(asked_tx),
             eval_asked: Mutex::new(eval_tx),
             loads: Mutex::new(Vec::new()),
+            visible: Mutex::new(Vec::new()),
             on_done: Mutex::new(None),
         });
         (
@@ -127,7 +130,9 @@ impl SignInWebView for FakeView {
         // Signal after storing a held completion, so the test finds it.
         let _ = self.cookies_asked.lock().unwrap().send(());
     }
-    fn set_visible(&self, _visible: bool) {}
+    fn set_visible(&self, visible: bool) {
+        self.visible.lock().unwrap().push(visible);
+    }
     fn done(&self) {
         self.done_calls.fetch_add(1, Ordering::SeqCst);
         let _ = self.done_tx.lock().unwrap().send(());
@@ -369,8 +374,25 @@ fn start(
     (session, view, probe, log)
 }
 
+/// A picker the app was handed (compared by identity).
+#[derive(Clone)]
+struct PickerHandle(Arc<parla_ffi::WorkspacePicker>);
+
+impl std::fmt::Debug for PickerHandle {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("PickerHandle")
+    }
+}
+
+impl PartialEq for PickerHandle {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 enum Event {
+    Pick(PickerHandle),
     Progress(String),
     Done(Vec<CandidateView>),
     Switch(String, String),
@@ -391,6 +413,9 @@ impl SignInListener for Collector {
     }
     fn on_failed(&self, t: String) {
         let _ = self.0.send(Event::Failed(t));
+    }
+    fn on_pick(&self, picker: Arc<parla_ffi::WorkspacePicker>) {
+        let _ = self.0.send(Event::Pick(PickerHandle(picker)));
     }
 }
 
@@ -637,18 +662,129 @@ fn web_closed_after_the_run_finished_is_a_no_op() {
 }
 
 #[test]
-fn a_picker_outcome_is_interrupted_and_still_tears_the_view_down() {
-    let (session, view, probe, _log) =
-        start(Behavior::Pick, Completion::Resolve, Completion::Resolve);
+fn a_picker_outcome_hands_the_view_to_the_picker_until_it_ends() {
+    // The service outlives the session: the picker needs the bridge.
+    let (svc, _log) = service(Behavior::Pick, true);
+    let (view, probe) = FakeView::new(Completion::Resolve, Completion::Resolve);
+    let session = svc
+        .clone()
+        .start_web("fake".into(), "window".into(), view.clone())
+        .expect("web session");
     let (l, rx) = listener();
     session.run(HashMap::new(), l);
     assert!(session.should_load(PAGE.into(), true));
-    assert_eq!(next(&rx), Event::Failed("Sign-in was interrupted.".into()));
+    let Event::Pick(picker) = next(&rx) else {
+        panic!("a picker")
+    };
+    // The view is hidden before the app hears of the picker, and the run
+    // ending does not tear it down: the picker owns it.
+    assert_eq!(view.visible.lock().unwrap().last(), Some(&false));
+    quiet(&probe.done);
+    assert_eq!(view.done_calls(), 0);
+    // Cancelling or dropping the session leaves the picker's view alone.
+    session.cancel();
+    drop(session);
+    quiet(&probe.done);
+    assert_eq!(view.done_calls(), 0);
+    // Cancelling the picker releases the view, once.
+    picker.0.cancel();
+    probe
+        .done
+        .recv_timeout(Duration::from_secs(5))
+        .expect("done");
+    picker.0.cancel();
+    assert_eq!(view.done_calls(), 1);
+}
+
+#[test]
+fn closing_the_view_while_picking_fails_the_picker() {
+    // The service outlives the session: the picker needs the bridge.
+    let (svc, _log) = service(Behavior::Pick, true);
+    let (view, probe) = FakeView::new(Completion::Resolve, Completion::Resolve);
+    let session = svc
+        .clone()
+        .start_web("fake".into(), "window".into(), view.clone())
+        .expect("web session");
+    let (l, rx) = listener();
+    session.run(HashMap::new(), l);
+    assert!(session.should_load(PAGE.into(), true));
+    let Event::Pick(picker) = next(&rx) else {
+        panic!("a picker")
+    };
+    let (ptx, prx) = channel();
+    picker.0.start(Arc::new(PickerCollector(ptx)));
+    assert!(matches!(
+        prx.recv_timeout(Duration::from_secs(5)),
+        Ok(PickerEvent::Rows(..))
+    ));
+    session.web_closed();
+    assert_eq!(
+        prx.recv_timeout(Duration::from_secs(5)),
+        Ok(PickerEvent::Failed("closed".into()))
+    );
     probe
         .done
         .recv_timeout(Duration::from_secs(5))
         .expect("done");
     assert_eq!(view.done_calls(), 1);
+}
+
+#[test]
+fn the_picker_keeps_reading_cookies_and_watching_the_view_after_pages_load() {
+    let (svc, _log) = service(Behavior::Pick, true);
+    let (view, probe) = FakeView::new(Completion::Resolve, Completion::Resolve);
+    let session = svc
+        .clone()
+        .start_web("fake".into(), "window".into(), view.clone())
+        .expect("web session");
+    let (l, rx) = listener();
+    session.run(HashMap::new(), l);
+    assert!(session.should_load(PAGE.into(), true));
+    let Event::Pick(picker) = next(&rx) else {
+        panic!("a picker")
+    };
+    let (ptx, prx) = channel();
+    picker.0.start(Arc::new(PickerCollector(ptx)));
+    assert!(matches!(
+        prx.recv_timeout(Duration::from_secs(5)),
+        Ok(PickerEvent::Rows(..))
+    ));
+    while probe.cookies_asked.try_recv().is_ok() {}
+    // The run's provider is gone, so nobody reads the forwarded URLs; pages
+    // loading now must still refresh the snapshot, every time.
+    for _ in 0..3 {
+        assert!(session.should_load(PAGE.into(), true));
+        probe
+            .cookies_asked
+            .recv_timeout(Duration::from_secs(5))
+            .expect("a cookie read after on_pick");
+    }
+    session.web_closed();
+    assert_eq!(
+        prx.recv_timeout(Duration::from_secs(5)),
+        Ok(PickerEvent::Failed("closed".into()))
+    );
+}
+
+#[derive(Debug, Clone, PartialEq)]
+enum PickerEvent {
+    Rows(Vec<parla_ffi::WorkspaceRowView>, bool),
+    Done(Vec<CandidateView>, Vec<String>),
+    Failed(String),
+}
+
+struct PickerCollector(Sender<PickerEvent>);
+
+impl parla_ffi::PickerListener for PickerCollector {
+    fn on_rows(&self, rows: Vec<parla_ffi::WorkspaceRowView>, can_confirm: bool) {
+        let _ = self.0.send(PickerEvent::Rows(rows, can_confirm));
+    }
+    fn on_done(&self, added: Vec<CandidateView>, refreshed: Vec<String>) {
+        let _ = self.0.send(PickerEvent::Done(added, refreshed));
+    }
+    fn on_failed(&self, text: String) {
+        let _ = self.0.send(PickerEvent::Failed(text));
+    }
 }
 
 // ---- navigation policy and secrets ----

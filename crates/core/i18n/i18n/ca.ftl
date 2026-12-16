@@ -49,3 +49,26 @@ sign-in-cancel = Cancel·la
 sign-in-copy = Copia
 sign-in-submit = Inicia la sessió
 sign-in-guide = Guia pas a pas
+
+# Workspace picker (several workspaces found after a sign-in), shared by the desktop and the phone apps.
+signin-picker-add =
+    { $count ->
+        [one] Afegir un espai de treball
+       *[other] Afegir { $count } espais de treball
+    }
+signin-picker-cancel = Cancel·la
+signin-picker-added = Ja afegit
+signin-picker-sso = SSO
+signin-picker-2fa = 2FA
+signin-picker-signed-out = sessió tancada
+signin-picker-state-waiting = En espera
+signin-picker-state-signing-in = Iniciant la sessió
+signin-picker-state-done = Afegit
+signin-picker-state-needs-user = Et necessita
+signin-picker-state-failed = Ha fallat
+signin-picker-skip = Omet
+signin-picker-close = Tanca
+signin-picker-state-skipped = Omès
+signin-picker-updated = Actualitzat
+signin-picker-updating = Actualitzant...
+signin-picker-nothing-added = No s'ha pogut afegir cap espai de treball.

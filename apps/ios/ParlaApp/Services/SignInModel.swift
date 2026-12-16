@@ -79,7 +79,7 @@ final class SignInModel: ObservableObject {
     private let makeService: () throws -> SignInStarting
     private let browser: BrowserPresenting
     /// Shown when the service cannot be created at all (no service to ask).
-    private let startFailure: String
+    fileprivate let startFailure: String
     private let onDone: ([String]) -> Void
     private let makeWeb: (() -> WebSignInBridging)?
     private let background: (@escaping @Sendable () -> Void) -> Void
@@ -328,6 +328,13 @@ private final class RunListener: SignInListener, @unchecked Sendable {
     func onFailed(text: String) {
         let generation = generation
         main { $0.finished(.failed(text), generation: generation) }
+    }
+
+    // The picker screen lands next: until then a picker ends the run as a failure.
+    func onPick(picker: WorkspacePicker) {
+        picker.cancel()
+        let generation = generation
+        main { $0.finished(.failed($0.startFailure), generation: generation) }
     }
 }
 

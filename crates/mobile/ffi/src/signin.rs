@@ -28,6 +28,10 @@ use sign_in::{
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use zeroize::Zeroizing;
 
+mod picker;
+
+pub use picker::{AddStateView, PickerListener, WorkspacePicker, WorkspaceRowView};
+
 use crate::web::{CookiesResult, EvalResult, SignInWebView, WebFailure};
 use crate::{ParlaError, localizer_for};
 use sign_in::{CookieSnapshot, WebHandle, WebPolicy, WebSignIn, WebViewSetup};
@@ -223,7 +227,7 @@ pub struct CandidateView {
 /// `run()` (a web session runs once): its `on_failed` arrives on the thread
 /// that called `run()`, which may be the main thread. A callback must not block on
 /// the thread that calls `cancel()`. A run ends with exactly one terminal
-/// callback (`on_done`, `on_switch` or `on_failed`); `on_progress` may come
+/// callback (`on_done`, `on_pick`, `on_switch` or `on_failed`); `on_progress` may come
 /// before it. After `cancel()` returns, no callback fires and none is running;
 /// a `cancel()` from inside a callback silences the callbacks after it.
 /// Dropping the service mid-run ends its runs with no callback. A callback may
@@ -235,11 +239,22 @@ pub struct CandidateView {
 #[uniffi::export(with_foreign)]
 pub trait SignInListener: Send + Sync {
     /// A progress line (resolved text). A refreshed workspace
-    /// (`RefreshOutcome::Updated`) reports nothing until S3 (the workspace
-    /// picker) shows refreshes.
+    /// (`RefreshOutcome::Updated`) reports nothing here: the workspace picker
+    /// (`on_pick`) shows refreshes as row text and in `refreshed`.
     fn on_progress(&self, text: String);
     /// Terminal: the sign-in found these workspaces.
     fn on_done(&self, candidates: Vec<CandidateView>);
+    /// Terminal: the sign-in found several workspaces to choose from. The
+    /// `picker` is the next screen: it owns whatever the sign-in still needs
+    /// (for a web session, the web view, hidden when this fires) until its own
+    /// terminal callback or `cancel()`. Call `picker.start(..)` to begin. After
+    /// this the session's `cancel()` or drop no longer ends the web view. For a
+    /// web session the app keeps the `SignInService` and the `SignInSession`
+    /// alive and keeps routing the view's events (`should_load`,
+    /// `page_loaded`, `script_message`, `web_closed`) to that session until the
+    /// picker ends. If the bridge ends first (the service was dropped), the
+    /// picker fails once with `on_failed`.
+    fn on_pick(&self, picker: Arc<WorkspacePicker>);
     /// Terminal: this option cannot work here; show `reason` and open
     /// `option_id`.
     fn on_switch(&self, option_id: String, reason: String);
@@ -321,6 +336,28 @@ impl RunGate {
     }
 }
 
+/// Sends commands to the bridge thread from any thread without keeping it
+/// alive (a weak sender: the thread ends when the service is dropped).
+#[derive(Clone)]
+struct Link {
+    tx: tokio::sync::mpsc::WeakUnboundedSender<Command>,
+    thread: ThreadId,
+}
+
+impl Link {
+    fn on_bridge_thread(&self) -> bool {
+        std::thread::current().id() == self.thread
+    }
+
+    /// Hands `cmd` to the bridge thread's queue; false when the bridge is gone.
+    /// It never runs inline, not even on the bridge thread: a command issued
+    /// from inside a callback (which holds the delivery lock) may itself
+    /// deliver one, and during shutdown there is no runtime to run it on.
+    fn dispatch_later(&self, cmd: Command) -> bool {
+        self.tx.upgrade().is_some_and(|tx| tx.send(cmd).is_ok())
+    }
+}
+
 enum Command {
     Options {
         provider: String,
@@ -364,6 +401,11 @@ enum Command {
         web: WebRun,
     },
     Cancel(u64),
+    /// A call on an open workspace picker.
+    Picker {
+        id: u64,
+        cmd: picker::PickerCmd,
+    },
 }
 
 /// What an option id is for a provider.
@@ -396,6 +438,9 @@ struct WebRun {
 struct WebShared {
     web: Arc<dyn SignInWebView>,
     torn: AtomicBool,
+    /// A workspace picker owns the view: the sign-in run ending or its session
+    /// being cancelled no longer tears it down (the picker does).
+    handed_off: AtomicBool,
     closed: AtomicBool,
     closed_signal: tokio::sync::Notify,
     /// The https origins a per-URL cookie store is asked about.
@@ -433,6 +478,7 @@ impl WebShared {
         Self {
             web,
             torn: AtomicBool::new(false),
+            handed_off: AtomicBool::new(false),
             closed: AtomicBool::new(false),
             closed_signal: tokio::sync::Notify::new(),
             origins: Mutex::new(origins),
@@ -454,6 +500,13 @@ impl WebShared {
         }
     }
 
+    /// Tears the view down unless a picker owns it.
+    fn teardown_unless_handed_off(&self) {
+        if !self.handed_off.load(Ordering::SeqCst) {
+            self.teardown();
+        }
+    }
+
     fn is_torn(&self) -> bool {
         self.torn.load(Ordering::SeqCst)
     }
@@ -470,7 +523,7 @@ struct TeardownGuard(Arc<WebShared>);
 
 impl Drop for TeardownGuard {
     fn drop(&mut self) {
-        self.0.teardown();
+        self.0.teardown_unless_handed_off();
     }
 }
 
@@ -512,9 +565,10 @@ impl SignInService {
     ) -> Result<Arc<Self>, ParlaError> {
         let (tx, rx) = unbounded_channel();
         let shared_locale = locale.clone();
+        let weak_tx = tx.downgrade();
         let thread = std::thread::Builder::new()
             .name("parla-sign-in".into())
-            .spawn(move || bridge_thread(rx, locale, host, factory, web_view))
+            .spawn(move || bridge_thread(rx, weak_tx, locale, host, factory, web_view))
             .map_err(|e| ParlaError::Io {
                 detail: format!("the sign-in thread did not start: {e}"),
             })?;
@@ -841,7 +895,7 @@ impl SignInSession {
             .take();
         self.stop(current);
         if let Some(web) = &self.web {
-            web.shared.teardown();
+            web.shared.teardown_unless_handed_off();
         }
     }
 
@@ -991,13 +1045,13 @@ pub(crate) fn test_host(localizer: Arc<i18n::Localizer>) -> impl SignInHost {
 /// The localizer for the shared locale code, rebuilt only when the code changes.
 struct Locale {
     code: Arc<Mutex<String>>,
-    cached: RefCell<Option<(String, Arc<i18n::Localizer>)>>,
+    cached: Mutex<Option<(String, Arc<i18n::Localizer>)>>,
 }
 
 impl Locale {
     fn current(&self) -> Arc<i18n::Localizer> {
         let code = self.code.lock().unwrap_or_else(|p| p.into_inner()).clone();
-        let mut cached = self.cached.borrow_mut();
+        let mut cached = self.cached.lock().unwrap_or_else(|p| p.into_inner());
         match &*cached {
             Some((c, l)) if *c == code => l.clone(),
             _ => {
@@ -1015,9 +1069,14 @@ impl Locale {
 struct Bridge {
     providers: Providers,
     web_view: bool,
-    locale: Locale,
+    locale: Arc<Locale>,
     host: Arc<dyn PlatformHost>,
     running: RefCell<HashMap<u64, tokio::task::AbortHandle>>,
+    /// Reaches this bridge from any thread (a picker object's calls).
+    link: Link,
+    /// The workspace pickers that are open, by id.
+    pickers: RefCell<HashMap<u64, picker::PickerRun>>,
+    next_picker: std::cell::Cell<u64>,
 }
 
 impl Bridge {
@@ -1205,6 +1264,7 @@ impl Bridge {
                     task.abort();
                 }
             }
+            Command::Picker { id, cmd } => self.picker_command(id, cmd),
         }
     }
 
@@ -1295,7 +1355,7 @@ impl Bridge {
     /// Runs a web option: the provider's task, the cookie snapshot pump and the
     /// view-closed signal race; the first to end decides the run.
     async fn drive_web(
-        &self,
+        self: &Rc<Self>,
         provider: &str,
         option: &str,
         web: WebRun,
@@ -1333,38 +1393,63 @@ impl Bridge {
         );
         drop(host);
         let closed_text = web_signin.closed_text();
-        let task: sign_in::HostTask<Result<SignInResult, SignInError>> = Box::pin(async move {
-            let pump = cookie_pump(
-                shared.clone(),
-                snapshot,
-                web.urls,
-                fwd_tx,
-                COOKIE_READ_TIMEOUT,
-            );
-            let closed = async {
-                loop {
-                    if shared.closed.load(Ordering::SeqCst) {
-                        break;
+        let keep: Rc<RefCell<Option<picker::Pump>>> = Rc::new(RefCell::new(None));
+        let keep_in = keep.clone();
+        let pick_shared = shared.clone();
+        let task: sign_in::HostTask<Result<SignInResult, SignInError>> = Box::pin({
+            let closed_text = closed_text.clone();
+            async move {
+                let mut pump: picker::Pump = Box::pin(cookie_pump(
+                    shared.clone(),
+                    snapshot,
+                    web.urls,
+                    fwd_tx,
+                    COOKIE_READ_TIMEOUT,
+                ));
+                let closed = async {
+                    loop {
+                        if shared.closed.load(Ordering::SeqCst) {
+                            break;
+                        }
+                        shared.closed_signal.notified().await;
                     }
-                    shared.closed_signal.notified().await;
+                };
+                tokio::pin!(closed, provider_task);
+                let result = tokio::select! {
+                    biased;
+                    result = &mut provider_task => result,
+                    () = &mut closed => Err(SignInError::Failed(closed_text)),
+                    () = &mut pump => Err(SignInError::Failed(SignInText::interrupted())),
+                };
+                // A picker keeps the cookie pump going: the snapshot stays
+                // fresh for the adder (the provider's forward channel is gone
+                // by then; the pump does not depend on it).
+                if matches!(result, Ok(SignInResult::Pick(_))) {
+                    *keep_in.borrow_mut() = Some(pump);
                 }
-            };
-            tokio::pin!(pump, closed, provider_task);
-            tokio::select! {
-                biased;
-                result = &mut provider_task => result,
-                () = &mut closed => Err(SignInError::Failed(closed_text)),
-                () = &mut pump => Err(SignInError::Failed(SignInText::interrupted())),
+                result
             }
         });
-        self.drive_task(task, progress_rx, listener, gate, terminal_sent)
-            .await;
+        let web_pick = picker::WebPick {
+            shared: pick_shared,
+            pump: keep,
+            closed_text,
+        };
+        self.drive_task(
+            task,
+            Some(web_pick),
+            progress_rx,
+            listener,
+            gate,
+            terminal_sent,
+        )
+        .await;
     }
 
     /// Runs the option and reports to `listener` through `gate`: progress as it
     /// comes, then exactly one terminal callback.
     async fn drive(
-        &self,
+        self: &Rc<Self>,
         provider: &str,
         option: &str,
         values: HashMap<String, String>,
@@ -1390,15 +1475,16 @@ impl Bridge {
         values.sort();
         let task = sign_in.run(option, values, progress_tx, &host);
         drop(host);
-        self.drive_task(task, progress_rx, listener, gate, terminal_sent)
+        self.drive_task(task, None, progress_rx, listener, gate, terminal_sent)
             .await;
     }
 
     /// Drives a started provider `task`, reporting through `gate`: progress as
     /// it comes, then exactly one terminal callback.
     async fn drive_task(
-        &self,
+        self: &Rc<Self>,
         mut task: sign_in::HostTask<Result<SignInResult, SignInError>>,
+        web: Option<picker::WebPick>,
         mut progress_rx: futures::channel::mpsc::UnboundedReceiver<sign_in::RefreshStep>,
         listener: &Arc<dyn SignInListener>,
         gate: &RunGate,
@@ -1447,13 +1533,11 @@ impl Bridge {
                 }
             }
             Ok(SignInResult::Pick(session)) => {
-                // S3 (workspace picker) will handle it. Until then it ends the
-                // run as a generic interruption, and the session is dropped so
-                // whatever it holds (a web view) is released.
-                drop(session);
-                let text = SignInText::interrupted().resolve(&l);
+                // The picker owns the session (and a web view) from here; the
+                // view is hidden before the app is told.
+                let picker = self.open_picker(session, web);
                 terminal_sent.set(true);
-                gate.deliver(|| listener.on_failed(text));
+                gate.deliver(|| listener.on_pick(picker));
             }
             Err(SignInError::SwitchTo { option, reason }) => {
                 let reason = reason.resolve(&l);
@@ -1543,7 +1627,8 @@ async fn read_cookies(shared: &WebShared, limit: std::time::Duration) -> Option<
 /// For each page URL the policy queues: reads the view's cookies into the
 /// snapshot (a failed or slow read is retried once; the old snapshot stays when
 /// both fail), then forwards the URL to the run, so the run always sees cookies
-/// at least as new as the URL. Ends on teardown or when forwarding fails.
+/// at least as new as the URL. Ends on teardown or when the URL queue closes;
+/// a forward nobody reads any more is dropped, not an end.
 async fn cookie_pump(
     shared: Arc<WebShared>,
     snapshot: Rc<RefCell<Rc<CookieSnapshot>>>,
@@ -1562,9 +1647,9 @@ async fn cookie_pump(
         if let Some(fresh) = read {
             *snapshot.borrow_mut() = Rc::new(fresh);
         }
-        if forward.unbounded_send(url).is_err() {
-            break;
-        }
+        // The run may be over (a picker keeps the pump for the snapshot and
+        // the view's lifetime): a refused forward does not end the pump.
+        let _ = forward.unbounded_send(url);
     }
 }
 
@@ -1580,6 +1665,7 @@ fn progress_text(outcome: &RefreshOutcome) -> Option<SignInText> {
 
 fn bridge_thread(
     mut rx: UnboundedReceiver<Command>,
+    weak_tx: tokio::sync::mpsc::WeakUnboundedSender<Command>,
     locale: Arc<Mutex<String>>,
     host: Arc<dyn PlatformHost>,
     factory: ProviderFactory,
@@ -1604,12 +1690,18 @@ fn bridge_thread(
     let bridge = Rc::new(Bridge {
         providers: factory(net.handle().clone()),
         web_view,
-        locale: Locale {
+        locale: Arc::new(Locale {
             code: locale,
-            cached: RefCell::new(None),
-        },
+            cached: Mutex::new(None),
+        }),
         host,
         running: RefCell::new(HashMap::new()),
+        link: Link {
+            tx: weak_tx,
+            thread: std::thread::current().id(),
+        },
+        pickers: RefCell::new(HashMap::new()),
+        next_picker: std::cell::Cell::new(1),
     });
     BRIDGE.with(|b| *b.borrow_mut() = Some(bridge.clone()));
     local.block_on(&rt, async move {
@@ -1619,7 +1711,10 @@ fn bridge_thread(
     });
     // Runs still going end here with no callback: their tasks are dropped.
     drop(local);
-    BRIDGE.with(|b| *b.borrow_mut() = None);
+    // Dropped outside the borrow: dropping the bridge ends its pickers, whose
+    // listeners may call back into the library.
+    let gone = BRIDGE.with(|b| b.borrow_mut().take());
+    drop(gone);
     net.shutdown_background();
 }
 

@@ -28,6 +28,7 @@ pub use sign_in::{
     CookieHeader, CookieSnapshot, EvalOutcome, UrlOpener, WebCookie, WebHandle, WebPolicy,
     WebSignIn, WebViewSetup,
 };
+pub use signin::{AddStateView, PickerListener, WorkspacePicker, WorkspaceRowView};
 pub use signin::{
     CandidateView, KeychainAdapter, KeychainEntry, KeychainFailure, PlatformHost, PlatformKeychain,
     ProviderEntry, ProviderFactory, SignInChoice, SignInFieldKind, SignInForm, SignInFormField,
