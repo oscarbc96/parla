@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.0.31](https://github.com/oscarbc96/parla/compare/android-v0.0.30...android-v0.0.31) (2026-12-16)
+
+
+### Features
+
+* **android:** pick up 2 changes from shared code ([9c57110](https://github.com/oscarbc96/parla/commit/9c5711078972563243702310fd67f56065ec0d79))
+
 ## [0.0.30](https://github.com/oscarbc96/parla/compare/android-v0.0.29...android-v0.0.30) (2026-12-16)
 
 
