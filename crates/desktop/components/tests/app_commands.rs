@@ -11,6 +11,7 @@ use domain::{
     AppCommand, AppCommandError, Capabilities, ConversationId, MessageTs, MessageWindow, UserId,
 };
 use gpui::{AppContext as _, Entity, Focusable as _, TestAppContext, VisualTestContext};
+use i18n::Translate as _;
 
 type Ran = Rc<RefCell<Vec<(ConversationId, Option<MessageTs>, String, String)>>>;
 
@@ -125,9 +126,13 @@ fn the_menu_lists_app_commands_after_the_built_ins_with_their_hint(cx: &mut Test
     );
     assert!(rows.iter().all(|(n, ..)| n != "remind"));
     vcx.run_until_parked();
-    assert_eq!(rows.len(), 4, "mute, msg, shrug and the app command");
+    assert_eq!(
+        rows.len(),
+        6,
+        "mute, msg, shrug, collapse, expand and the app command"
+    );
     assert!(
-        vcx.debug_bounds("slash-hint-3").is_some(),
+        vcx.debug_bounds("slash-hint-5").is_some(),
         "the hint is drawn"
     );
 }
