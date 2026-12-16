@@ -675,3 +675,77 @@ async fn gt_opens_the_command_palette(cx: &mut TestAppContext) {
         .expect("palette open");
     assert_eq!(palette.read_with(cx, |p, _| p.query().to_string()), "theme");
 }
+
+/// Hosts the root view and records the history actions that reach it, so a
+/// press can be shown to go through the keymap actions (`workspace::GoBack`
+/// and `workspace::GoForward`) and not around them.
+struct ActionProbe {
+    root: gpui::Entity<RootView>,
+    seen: std::rc::Rc<std::cell::RefCell<Vec<&'static str>>>,
+}
+
+impl gpui::Render for ActionProbe {
+    fn render(
+        &mut self,
+        _: &mut gpui::Window,
+        _: &mut gpui::Context<Self>,
+    ) -> impl gpui::IntoElement {
+        use gpui::{InteractiveElement, ParentElement, Styled};
+        let (back, forward) = (self.seen.clone(), self.seen.clone());
+        gpui::div()
+            .size_full()
+            .capture_action(move |_: &components::GoBack, _, _| back.borrow_mut().push("back"))
+            .capture_action(move |_: &components::GoForward, _, _| {
+                forward.borrow_mut().push("forward")
+            })
+            .child(self.root.clone())
+    }
+}
+
+/// The side buttons run the same commands as the keymap and the menu: each
+/// press dispatches `GoBack` or `GoForward` to the window.
+#[gpui::test]
+async fn mouse_back_and_forward_buttons_dispatch_the_actions(cx: &mut TestAppContext) {
+    use gpui::{Modifiers, MouseButton, NavigationDirection, point};
+    let e = env(cx, "{}");
+    add_channels(&e);
+    let dirs = AppDirs {
+        data: e.data.clone(),
+        cache: e.cache.clone(),
+    };
+    cx.update(|cx| {
+        cx.set_global(dirs);
+        i18n::gpui::set_pref(cx, i18n::LocalePref::Code("en".parse().unwrap()));
+    });
+    let r = e.registry.clone();
+    let st: Arc<dyn Store> = Arc::new(MemoryStore::default());
+    let seen = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let seen_in = seen.clone();
+    let (probe, cx) = cx.add_window_view(move |window, cx| {
+        let root = gpui::AppContext::new(cx, |cx| RootView::new(&r, st, window, cx));
+        ActionProbe {
+            root,
+            seen: seen_in,
+        }
+    });
+    let view = probe.read_with(cx, |p, _| p.root.clone());
+    let ws = cx.update(|_, cx| cx.global::<WorkspacesHandle>().0.clone());
+    settle_visual_until(cx, |cx| ws.read_with(cx, |w, cx| w.ready_to_lock(cx)));
+    wait_channels_loaded(cx);
+    open(&view, "w1", "D1", cx);
+    open(&view, "w1", "C1", cx);
+    let size = cx.update(|window, _| window.viewport_size());
+    let at = point(size.width * 0.6, size.height * 0.5);
+    for (d, name, want) in [
+        (NavigationDirection::Back, "back", "D1"),
+        (NavigationDirection::Forward, "forward", "C1"),
+    ] {
+        let button = MouseButton::Navigate(d);
+        cx.simulate_mouse_down(at, button, Modifiers::none());
+        cx.simulate_mouse_up(at, button, Modifiers::none());
+        settle_visual(cx);
+        assert_eq!(seen.borrow().last().copied(), Some(name));
+        assert_eq!(where_am_i(&view, cx), ("w1".into(), want.into()));
+    }
+    assert_eq!(*seen.borrow(), vec!["back", "forward"]);
+}

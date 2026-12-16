@@ -7221,12 +7221,17 @@ impl Render for RootView {
                 // The mouse's back and forward side buttons walk the history
                 // from anywhere in the window, before any view below sees the
                 // press (macOS sends some mice's side buttons as swipes; GPUI
-                // turns both into this button).
+                // turns both into this button). They dispatch the keymap's
+                // actions, so they run the same commands as the keys and menu.
                 if let gpui::MouseButton::Navigate(direction) = ev.button {
                     cx.stop_propagation();
                     match direction {
-                        gpui::NavigationDirection::Back => this.go_back(window, cx),
-                        gpui::NavigationDirection::Forward => this.go_forward(window, cx),
+                        gpui::NavigationDirection::Back => {
+                            window.dispatch_action(Box::new(GoBack), cx)
+                        }
+                        gpui::NavigationDirection::Forward => {
+                            window.dispatch_action(Box::new(GoForward), cx)
+                        }
                     }
                 }
             }))
