@@ -16,12 +16,23 @@
 //! then tries `ui.copy`, or runs the write when the view is `post-view`;
 //! every other event succeeds.
 //!
+//! `run-slash` is chosen by the command name (with its `/`): `/none`;
+//! `/replace` returns `replace-draft("replaced")`; `/args` returns
+//! `replace-draft("<args>|<conversation>")`; `/edit` reads the composer
+//! draft, replaces it with `<draft>!` and inserts `<>` at the cursor;
+//! `/ephemeral` and `/invalid` return a valid and an invalid tree; `/open`
+//! returns `open("panel-1")`; `/copy` calls `ui.copy`; `/fail` replaces the
+//! draft and then fails; `/big` and `/bigresult` go over 40 KB;
+//! `view-event` with `click(composer)` reads the composer draft.
+//!
 //! `message-action` copies `<id>:<workspace>:<conversation>/<message>`.
 
+use parla_client_plugin_sdk::host::composer;
 use parla_client_plugin_sdk::host::exec;
 use parla_client_plugin_sdk::host::ui::{self, ToastKind, WindowSpec};
 use parla_client_plugin_sdk::host::web::{self, Page};
 use parla_client_plugin_sdk::renderer::Rendered;
+use parla_client_plugin_sdk::slash::SlashResult;
 use parla_client_plugin_sdk::types::{Context, Error, MessageRef, ViewId};
 use parla_client_plugin_sdk::view::{
     self, ButtonBlock, ButtonLook, Event, FieldValue, Node, NodeKind, ViewTree, button, caption,
@@ -83,6 +94,7 @@ fn post(body: &str) -> Result<(), Error> {
 fn click(view: &str, node: &str) -> Result<(), Error> {
     match node {
         "post" => post("from click"),
+        "composer" => composer::draft().map(|_| ()),
         "copy" => ui::copy("copied text"),
         "open" => ui::open_url("https://example.test/opened"),
         "open-http" => ui::open_url("http://example.test/opened"),
@@ -245,6 +257,44 @@ impl Plugin for Views {
         }
     }
 
+    fn run_slash(
+        _view: ViewId,
+        name: String,
+        args: String,
+        context: Context,
+    ) -> Result<SlashResult, Error> {
+        match name.as_str() {
+            "/replace" => Ok(SlashResult::ReplaceDraft("replaced".to_owned())),
+            "/args" => Ok(SlashResult::ReplaceDraft(format!(
+                "{args}|{}",
+                context.conversation.as_deref().unwrap_or("-")
+            ))),
+            "/edit" => {
+                let draft = composer::draft()?;
+                composer::replace_draft(&format!("{draft}!"))?;
+                composer::insert("<>")?;
+                Ok(SlashResult::None)
+            }
+            "/ephemeral" => Ok(SlashResult::Ephemeral(tree("hello"))),
+            "/invalid" => Ok(SlashResult::Ephemeral(invalid_tree())),
+            "/open" => Ok(SlashResult::Open("panel-1".to_owned())),
+            "/copy" => {
+                ui::copy("from slash")?;
+                Ok(SlashResult::None)
+            }
+            "/fail" => {
+                composer::replace_draft("half done")?;
+                Err(Error::Failed("boom".to_owned()))
+            }
+            "/big" => {
+                composer::replace_draft(&"x".repeat(40 * 1024 + 1))?;
+                Ok(SlashResult::None)
+            }
+            "/bigresult" => Ok(SlashResult::ReplaceDraft("x".repeat(40 * 1024 + 1))),
+            _ => Ok(SlashResult::None),
+        }
+    }
+
     fn message_action(id: String, message: MessageRef, context: Context) -> Result<(), Error> {
         if id == "trap" {
             panic!("asked to trap");
@@ -258,4 +308,4 @@ impl Plugin for Views {
     }
 }
 
-export!(Views with [renderer, views, message_actions]);
+export!(Views with [renderer, views, message_actions, slash_commands]);

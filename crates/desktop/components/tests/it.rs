@@ -30,6 +30,7 @@ mod composer_external_editor;
 mod composer_extras;
 mod composer_links;
 mod composer_live_format;
+mod composer_plugin_slash;
 mod composer_presend;
 mod composer_snippet;
 mod composer_staging;

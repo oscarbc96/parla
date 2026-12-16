@@ -121,6 +121,14 @@ enum SlashNotice {
     AppNoAnswer(String),
     /// An app command the provider could not run: the command and the reason.
     AppFailed(String, String),
+    /// A plugin's command ended in an error.
+    PluginFailed {
+        plugin: String,
+        name: String,
+        error: String,
+    },
+    /// The arguments of a plugin's command are longer than it takes.
+    PluginArgsTooLong(String),
 }
 
 /// The open slash menu.
@@ -636,6 +644,26 @@ pub trait ComposerSource {
     ) -> gpui::Task<Result<(), domain::AppCommandError>> {
         gpui::Task::ready(Err(domain::AppCommandError::Unknown))
     }
+    /// Runs the plugin slash command of `run`: `None` when no plugin takes
+    /// it (the composer then says it is unsupported); otherwise a task that
+    /// ends with the draft to put back and an optional note, or why it
+    /// failed.
+    fn run_plugin_slash(
+        &mut self,
+        _run: crate::plugin_slash::PluginSlashRun,
+        _cx: &mut App,
+    ) -> Option<gpui::Task<Result<crate::plugin_slash::PluginSlashDone, String>>> {
+        None
+    }
+    /// What the user did in a plugin's note above the composer; `Closed` when
+    /// the note went away.
+    fn plugin_note_event(
+        &mut self,
+        _view: &client_plugin_view::ViewId,
+        _event: client_plugin_view::ViewEvent,
+        _cx: &mut App,
+    ) {
+    }
     /// Opens `c` in the provider's own client.
     fn open_in_provider(&mut self, _c: &ConversationId, _cx: &mut App) {}
     /// The provider's wire markup for composed text (plain text by default).
@@ -777,6 +805,10 @@ pub struct Composer<S: ComposerSource + 'static> {
     slash_notice: Option<(SlashNotice, String)>,
     /// The app command on its way; one at a time, dropped with the composer.
     app_command_task: Option<gpui::Task<()>>,
+    /// A plugin's slash command that is running: the text as it was at Enter.
+    plugin_slash: Option<PluginSlashRunning>,
+    /// The note a plugin's command left above the composer.
+    plugin_note: Option<PluginNoteState>,
     link: Option<LinkEditor>,
     /// The link under the caret (for the card and the toolbar's active state).
     link_card: Option<LinkCard>,
@@ -847,6 +879,23 @@ pub struct Composer<S: ComposerSource + 'static> {
     _input_changed: Subscription,
     /// Tells the session about the user's own typing (never a restored draft).
     _input_typed: Subscription,
+    /// Forgets the plugin note's view when the composer goes away.
+    _release: Subscription,
+}
+
+/// A plugin's slash command in flight: the composer text at Enter (the
+/// answer applies only while it is still there) and the running task.
+struct PluginSlashRunning {
+    text: String,
+    _task: gpui::Task<()>,
+}
+
+/// The note above the composer: the plugin's tree in host chrome.
+struct PluginNoteState {
+    plugin: SharedString,
+    note: crate::plugin_slash::PluginNote,
+    ui: crate::plugin_view::ViewUi,
+    on_event: crate::plugin_view::OnViewEvent,
 }
 
 /// Pre-send checks of one draft: `text` is the draft as it was checked, so
@@ -980,6 +1029,14 @@ impl<S: ComposerSource + 'static> Composer<S> {
             cx.notify();
         })
         .detach();
+        let release = cx.on_release(|this, cx| {
+            if let Some(n) = this.plugin_note.take() {
+                crate::plugin_slash::PluginNotes::unregister(&n.note.view, cx);
+                this.session.update(cx, |s, cx| {
+                    s.plugin_note_event(&n.note.view, client_plugin_view::ViewEvent::Closed, cx)
+                });
+            }
+        });
         Self {
             session,
             conversation,
@@ -1002,6 +1059,8 @@ impl<S: ComposerSource + 'static> Composer<S> {
             slash_dismissed: false,
             slash_notice: None,
             app_command_task: None,
+            plugin_slash: None,
+            plugin_note: None,
             link: None,
             link_card: None,
             link_card_shown: false,
@@ -1037,6 +1096,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
             external: None,
             _input_changed: sub,
             _input_typed: typed,
+            _release: release,
         }
     }
 
@@ -2759,6 +2819,25 @@ impl<S: ComposerSource + 'static> Composer<S> {
             SlashNotice::AppFailed(name, error) => {
                 t!(l, "slash-app-failed", name = name, error = error).into_owned()
             }
+            SlashNotice::PluginFailed {
+                plugin,
+                name,
+                error,
+            } => t!(
+                l,
+                "slash-plugin-failed",
+                plugin = plugin,
+                name = name,
+                error = error
+            )
+            .into_owned(),
+            SlashNotice::PluginArgsTooLong(name) => t!(
+                l,
+                "slash-plugin-args-too-long",
+                name = name,
+                max = crate::plugin_slash::MAX_ARGS_BYTES
+            )
+            .into_owned(),
         })
     }
 
@@ -2807,6 +2886,11 @@ impl<S: ComposerSource + 'static> Composer<S> {
             .flatten();
         if let Some(cmd) = app {
             self.run_app_command(cmd, body, cx);
+            return false;
+        }
+        // Built-ins win, then the workspace's app commands, then plugins'.
+        if let Some(cmd) = slash_menu::plugin_command(&name, cx) {
+            self.run_plugin_slash(cmd, cx);
             return false;
         }
         let supported = slash_menu::available(self.session.read(cx).capabilities(), &name);
@@ -2907,6 +2991,240 @@ impl<S: ComposerSource + 'static> Composer<S> {
             .ok();
         }));
         cx.notify();
+    }
+
+    /// Runs the plugin command `cmd` typed on the composer's first line,
+    /// over the text below it. One run at a time; the composer keeps its
+    /// text until the plugin answers.
+    fn run_plugin_slash(&mut self, cmd: slash_menu::PluginSlash, cx: &mut Context<Self>) {
+        if self.plugin_slash.is_some() {
+            return;
+        }
+        let (text, head) = {
+            let i = self.input.read(cx);
+            (i.text().to_owned(), i.selection().head)
+        };
+        let Some((_, args, draft, cursor)) = crate::plugin_slash::split_line(&text, head) else {
+            return;
+        };
+        let name = cmd.name.to_string();
+        if args.len() > crate::plugin_slash::MAX_ARGS_BYTES {
+            self.slash_notice = Some((SlashNotice::PluginArgsTooLong(name), text));
+            cx.notify();
+            return;
+        }
+        let run = crate::plugin_slash::PluginSlashRun {
+            command: name.clone(),
+            args,
+            draft,
+            cursor,
+            conversation: self.conversation.clone(),
+            thread: self.thread_ts(),
+        };
+        let Some(task) = self.session.update(cx, |s, cx| s.run_plugin_slash(run, cx)) else {
+            self.slash_notice = Some((SlashNotice::Unsupported(name), text));
+            cx.notify();
+            return;
+        };
+        self.slash_notice = None;
+        let plugin = cmd.plugin.to_string();
+        let running = cx.spawn(async move |this, cx| {
+            let result = task.await;
+            this.update(cx, |this, cx| {
+                this.plugin_slash_done(result, plugin, name, cx)
+            })
+            .ok();
+        });
+        self.plugin_slash = Some(PluginSlashRunning {
+            text,
+            _task: running,
+        });
+        cx.notify();
+    }
+
+    /// The plugin answered: its draft replaces the composer text when that
+    /// is still what it was at Enter; a failure keeps the text and says why.
+    fn plugin_slash_done(
+        &mut self,
+        result: Result<crate::plugin_slash::PluginSlashDone, String>,
+        plugin: String,
+        name: String,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(running) = self.plugin_slash.take() else {
+            return;
+        };
+        let now = self.input.read(cx).text().to_owned();
+        match result {
+            Err(error) => {
+                self.slash_notice = Some((
+                    SlashNotice::PluginFailed {
+                        plugin,
+                        name,
+                        error,
+                    },
+                    now,
+                ));
+            }
+            Ok(done) => {
+                if let Some(note) = done.note {
+                    self.set_plugin_note(SharedString::from(plugin), note, cx);
+                }
+                if now == running.text {
+                    if done.draft.is_empty() {
+                        self.reset(cx);
+                    } else {
+                        self.set_text(done.draft, cx);
+                    }
+                }
+            }
+        }
+        cx.notify();
+    }
+
+    /// Shows `note` above the composer, in place of the one before.
+    fn set_plugin_note(
+        &mut self,
+        plugin: SharedString,
+        note: crate::plugin_slash::PluginNote,
+        cx: &mut Context<Self>,
+    ) {
+        self.forget_plugin_note(cx);
+        let weak = cx.entity().downgrade();
+        let ui = crate::plugin_view::ViewUi::new();
+        let again = weak.clone();
+        ui.set_on_change(move |_, cx| {
+            again.update(cx, |_, cx| cx.notify()).ok();
+        });
+        ui.set_link_gate(note.links.clone());
+        let view = note.view.clone();
+        let on_event: crate::plugin_view::OnViewEvent = Rc::new(move |event, _, cx| {
+            weak.update(cx, |this, cx| {
+                this.session
+                    .update(cx, |s, cx| s.plugin_note_event(&view, event, cx));
+            })
+            .ok();
+        });
+        let handler_view = note.view.clone();
+        let target = cx.entity().downgrade();
+        crate::plugin_slash::PluginNotes::register(
+            handler_view,
+            Rc::new(move |op, cx| {
+                target
+                    .update(cx, |this, cx| this.apply_plugin_note_op(op, cx))
+                    .ok();
+            }),
+            cx,
+        );
+        self.plugin_note = Some(PluginNoteState {
+            plugin,
+            note,
+            ui,
+            on_event,
+        });
+    }
+
+    /// The plugin's `ui.update`, `ui.patch` or `ui.close` on the note's view.
+    fn apply_plugin_note_op(&mut self, op: crate::plugin_slash::NoteOp, cx: &mut Context<Self>) {
+        use crate::plugin_slash::NoteOp;
+        match op {
+            NoteOp::Close => {
+                if let Some(n) = self.plugin_note.take() {
+                    crate::plugin_slash::PluginNotes::unregister(&n.note.view, cx);
+                }
+            }
+            NoteOp::Replace(tree) => {
+                if let Some(n) = self.plugin_note.as_mut() {
+                    n.note.tree = std::sync::Arc::new(tree);
+                }
+            }
+            NoteOp::Patch { node, tree } => {
+                if let Some(n) = self.plugin_note.as_mut() {
+                    let mut merged = (*n.note.tree).clone();
+                    if client_plugin_view::apply_patch(&mut merged, &node, tree).is_ok() {
+                        n.note.tree = std::sync::Arc::new(merged);
+                    }
+                }
+            }
+        }
+        cx.notify();
+    }
+
+    /// Drops the plugin note and tells its plugin the view is closed.
+    fn forget_plugin_note(&mut self, cx: &mut Context<Self>) {
+        if let Some(n) = self.plugin_note.take() {
+            crate::plugin_slash::PluginNotes::unregister(&n.note.view, cx);
+            self.session.update(cx, |s, cx| {
+                s.plugin_note_event(&n.note.view, client_plugin_view::ViewEvent::Closed, cx)
+            });
+            cx.notify();
+        }
+    }
+
+    /// The note above the composer: the plugin's name and that only the
+    /// user sees it, a Dismiss button, and the plugin's tree.
+    fn render_plugin_note(
+        &self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui::AnyElement> {
+        let n = self.plugin_note.as_ref()?;
+        let theme = cx.theme();
+        let colors = *theme.colors();
+        let tokens = themes::parla_tokens(theme);
+        let label = t!(cx, "slash-note-label", plugin = n.plugin.to_string()).into_owned();
+        let dismiss = crate::controls::on_activate(
+            crate::controls::button_small(
+                "composer-plugin-note-dismiss",
+                t!(cx, "slash-note-dismiss").into_owned(),
+                crate::controls::ButtonKind::Secondary,
+                &colors,
+            )
+            .debug_selector(|| "composer-plugin-note-dismiss".into())
+            .flex_none(),
+            cx,
+            |this, _, cx| {
+                this.forget_plugin_note(cx);
+                this.refocus = true;
+            },
+        );
+        let body =
+            crate::plugin_view::render_tree(&n.note.tree, &n.ui, n.on_event.clone(), window, cx);
+        Some(
+            div()
+                .id("composer-plugin-note")
+                .debug_selector(|| "composer-plugin-note".into())
+                .role(gpui::Role::Group)
+                .aria_label(label.clone())
+                .flex()
+                .flex_col()
+                .gap(metrics::SPACE_3)
+                .mb(metrics::SPACE_3)
+                .px(metrics::SPACE_5)
+                .py(metrics::SPACE_4)
+                .rounded(metrics::RADIUS_MD)
+                .border_1()
+                .border_color(tokens.border_subtle)
+                .bg(colors.surface_background)
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(metrics::SPACE_4)
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .text_size(metrics::FONT_SIZE_XS)
+                                .text_color(tokens.text_subtle)
+                                .child(label),
+                        )
+                        .child(dismiss),
+                )
+                .child(body)
+                .into_any_element(),
+        )
     }
 
     /// Opens the draft in the user's editor (the toolbar's "Open in editor"):
@@ -3357,6 +3675,9 @@ impl<S: ComposerSource + 'static> Composer<S> {
             self.slash = None;
             self.slash_dismissed = false;
             self.slash_notice = None;
+            // A running command ends unheard; its note was about the conversation left.
+            self.plugin_slash = None;
+            self.forget_plugin_note(cx);
             self.notice = None;
             self.snippet_offer = None;
             self.oversized = None;
@@ -4111,6 +4432,18 @@ impl<S: ComposerSource + 'static> Composer<S> {
         self.input
             .update(cx, |i, cx| i.replace_range(range, &with, cx));
         self.refocus = true;
+        cx.notify();
+    }
+
+    /// Shows `note` of `plugin` above the composer, as if a slash command
+    /// had just returned it (tests and visual scenarios).
+    pub fn show_plugin_note(
+        &mut self,
+        plugin: SharedString,
+        note: crate::plugin_slash::PluginNote,
+        cx: &mut Context<Self>,
+    ) {
+        self.set_plugin_note(plugin, note, cx);
         cx.notify();
     }
 
@@ -6728,6 +7061,7 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
         self.sync_typing(cx);
         let typing = self.render_typing(cx);
         let presend = self.render_presend(cx);
+        let plugin_note = self.render_plugin_note(window, cx);
         let external_banner = self.render_external(cx);
         let edit_strip = self.render_edit_strip(cx);
         let external_text = self.external.as_ref().map(|e| e.shown.clone());
@@ -6840,6 +7174,7 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
             .children(send_later_menu)
             .children(typing)
             .children(presend)
+            .children(plugin_note)
             .child(
                 div()
                     .debug_selector(|| "composer-frame".into())

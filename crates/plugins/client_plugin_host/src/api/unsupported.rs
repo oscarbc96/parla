@@ -1,9 +1,8 @@
-//! The host interfaces that are not built yet: `storage`, `workspace` and
-//! `composer`. Each function returns `error.unsupported` until its
+//! The host interfaces that are not built yet: `storage` and `workspace`. Each function returns `error.unsupported` until its
 //! plan task lands; linking them now lets any SDK plugin instantiate.
 
 use super::parla::client_plugin::types::*;
-use super::parla::client_plugin::{composer, storage, workspace};
+use super::parla::client_plugin::{storage, workspace};
 use crate::linker::PluginState;
 
 /// Every method returns [`Error::Unsupported`].
@@ -80,14 +79,5 @@ impl workspace::Host for PluginState {
         fn set_saved(ws: WorkspaceId, message: MessageRef, saved: bool) -> ();
         fn set_pinned(ws: WorkspaceId, message: MessageRef, pinned: bool) -> ();
         fn mark_read(ws: WorkspaceId, conversation: ConversationId, upto: MessageId) -> ();
-    }
-}
-
-// Not built yet: the composer the plugin was invoked from.
-impl composer::Host for PluginState {
-    unsupported! {
-        fn draft() -> String;
-        fn replace_draft(text: String) -> ();
-        fn insert(text: String) -> ();
     }
 }

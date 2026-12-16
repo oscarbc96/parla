@@ -38,10 +38,12 @@ the app calls:
 - **`renderer`**: link previews.
 - **`views`**: the plugin's side panels.
 - **`media_provider`**: a GIF provider in the picker.
+- **`slash_commands`**: the plugin's `[[slash]]` commands, run from the
+  composer.
 
 These are declared in the WIT files and the manifest but **not wired yet**; the
 app never calls them, so a plugin that only implements one of them does
-nothing: `commands`, `slash_commands`, `event_hooks`, `notification_filter`,
+nothing: `commands`, `event_hooks`, `notification_filter`,
 `mcp_tools`, `deactivation`, `migration`, `settings_listener`, and the `expand`
 kind of `composer_transforms`.
 
@@ -115,11 +117,12 @@ toast, but the app does not call `commands` yet, so it never runs from Parla.
   below), `windows`, `panel`, `notifications`, `clipboard_write` and `exec`.
 - **`[limits]`**: `memory_mb`, from 1 to 64 (16 by default).
 - **Contributions that run today**: `[[message_actions]]`,
-  `[[composer_transforms]]` with `kind = "check"`, `[[renderers]]` (link
+  `[[composer_transforms]]` with `kind = "check"`, `[[slash]]` (composer
+  commands), `[[renderers]]` (link
   patterns a plugin previews), `[[media_providers]]` (a GIF provider),
   `[[panels]]` and `[[settings]]` (the keys on the plugin's card; a `secret`
   setting goes to the keychain).
-- **Accepted but not wired yet**: `[[commands]]`, `[[slash]]`, `[hooks]` and
+- **Accepted but not wired yet**: `[[commands]]`, `[hooks]` and
   `[[mcp_tools]]`. The manifest also accepts `[themes]`, `[[icon_packs]]` and
   `[dev]` (read only for a plugin loaded from a folder in development mode); this
   page does not document them.
@@ -140,6 +143,32 @@ interfaces.
 - **Message actions.** Each `[[message_actions]]` entry appears under
   **Plugins** in a message's menu with the plugin's name. The message's text and
   links reach the plugin only with `workspace_read = ["messages:read"]`.
+- **Slash commands.** Each `[[slash]]` entry adds a command to the composer's
+  `/` menu, after Parla's built-in commands, labelled with the plugin's name.
+  When names clash, Parla's built-in commands win, then the workspace's own app
+  commands, then plugin commands; between plugins the first by plugin id wins.
+  Typing `/name args` on the composer's first line and pressing Enter runs it
+  locally; it is never sent to the provider. `args` is the rest of that first
+  line (at most 4 KB). The text below that first line is the draft the plugin
+  sees through the `composer` interface: `draft()`, `replace-draft(text)` and
+  `insert(text)` (at the caret if it is in that text, else at its end), each at
+  most 40 KB. These calls work only while a slash command runs; elsewhere they
+  return `unsupported`. The call has 10 s and counts as a user action, so
+  `ui.copy` and `ui.open-url` are allowed. The command answers with a
+  `slash-result`:
+  - `none`: nothing more happens.
+  - `replace-draft(text)`: the composer then holds that text.
+  - `ephemeral(view-tree)`: a note above the composer that only the user sees,
+    labelled with the plugin's name, with a dismiss button. It goes away when
+    dismissed, when the user switches conversation or when the plugin closes it,
+    and the plugin may update it with `ui.update` or `ui.patch` under the view
+    id it was given.
+  - `open(view-id)`: the plugin opened its own panel.
+
+  After a successful run the composer keeps the resulting draft (empty if the
+  plugin left none). If the command fails, the text stays and a line under the
+  composer says which plugin failed and why. One command runs at a time.
+
 - **Web pages.** A plugin that wants to show a web page, such as a whiteboard,
   lists the hosts it may open in `web = ["excalidraw.com", "*.example.org"]`.
   Entries are lowercase host names, with an optional leading `*.` for every

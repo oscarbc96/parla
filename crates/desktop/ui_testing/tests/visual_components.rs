@@ -554,6 +554,7 @@ plain_tests!(
     composer_empty,
     composer_typing,
     composer_presend_check,
+    composer_plugin_slash_note,
     composer_open_in_editor,
     gif_picker_results,
     gif_picker_loading,

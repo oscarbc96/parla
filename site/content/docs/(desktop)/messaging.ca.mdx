@@ -495,6 +495,15 @@ teu text es queda. La resposta privada d'una aplicació es mostra a la conversa
 amb "Només visible per a tu"; no es desa, així que desapareix en tornar a obrir
 la conversa, i mai compta com a no llegida ni envia una notificació. Les ordres
 que obren un formulari o un diàleg encara no són compatibles.
+Les ordres dels connectors apareixen al mateix menú després de les de Parla, amb
+el nom del connector com a etiqueta. Prem Retorn sobre `/nom args` i el
+connector l'executa al teu dispositiu; no s'envia res al servei. El connector pot
+canviar el text sota la primera línia, mostrar una nota sobre el compositor que
+només veus tu (tanca-la amb el seu botó de descartar, o desapareix en canviar de
+conversa) o obrir el seu propi panell. Si falla, el teu text es queda i una línia
+sota el compositor indica quin connector ha fallat i per què.
+Si una ordre d'una aplicació i una d'un connector tenen el mateix nom,
+s'executa la de l'aplicació i la del connector no apareix a la llista.
 
 ## Reaccions i fils
 

@@ -157,3 +157,7 @@ slash-app-failed = /{ $name } failed: { $error }
 slash-remind-repeat-unsupported = This provider cannot keep repeating reminders
 slash-remind-others-unsupported = This provider cannot remind other people or conversations
 composer-send-later-files = Send later is not available while files are attached
+slash-plugin-failed = { $plugin } could not run /{ $name }: { $error }
+slash-plugin-args-too-long = /{ $name } takes at most { $max } bytes of arguments
+slash-note-label = { $plugin }, only you see this
+slash-note-dismiss = Dismiss

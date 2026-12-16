@@ -2898,6 +2898,46 @@ pub struct PluginMessageAction {
     pub title: String,
 }
 
+/// One `[[slash]]` entry of an installed, enabled plugin.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PluginSlashCommand {
+    /// The plugin's id.
+    pub plugin: String,
+    /// The plugin's name, as its card and the composer show it.
+    pub name: String,
+    /// The command without its leading slash.
+    pub command: String,
+    /// The entry's description (a key into the plugin's own strings shows
+    /// the command).
+    pub description: String,
+    pub usage: Option<String>,
+}
+
+/// The slash commands of `plugins` (by plugin id, then manifest order). The
+/// first plugin to declare a command name wins; names compare without regard
+/// to case.
+fn slash_commands_of(plugins: Vec<(String, Arc<Manifest>)>) -> Vec<PluginSlashCommand> {
+    let mut seen = std::collections::BTreeSet::new();
+    let mut out = Vec::new();
+    for (id, m) in plugins {
+        let name = manifest_name(&id, &m);
+        for s in &m.contributions.slash {
+            let command = s.name.strip_prefix('/').unwrap_or(&s.name);
+            if !seen.insert(command.to_ascii_lowercase()) {
+                continue;
+            }
+            out.push(PluginSlashCommand {
+                plugin: id.clone(),
+                name: name.clone(),
+                command: command.to_owned(),
+                description: literal_or(&s.description, command),
+                usage: s.usage.clone(),
+            });
+        }
+    }
+    out
+}
+
 /// The name a plugin's manifest gives it (a key into its own strings shows
 /// the id).
 fn meta_of(e: &super::index::Entry, dropped_pin: Option<String>) -> PackageMeta {
@@ -2977,6 +3017,47 @@ impl PluginManager {
                     .collect::<Vec<_>>()
             })
             .collect()
+    }
+
+    /// The slash commands of the installed, enabled plugins, by plugin id
+    /// and then in manifest order; the first plugin to declare a name keeps
+    /// it.
+    pub fn slash_commands(&self, plugins: &PluginsSettings) -> Vec<PluginSlashCommand> {
+        slash_commands_of(self.enabled_manifests(plugins))
+    }
+
+    /// The user ran plugin `plugin`'s slash command `command` (without its
+    /// slash) with `args` over `draft`: `slash-commands.run-slash` under
+    /// the new view id `view`, which the plugin owns. Returns what the
+    /// command asked for and the composer draft to put back.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn run_slash(
+        &self,
+        plugins: &PluginsSettings,
+        plugin: &str,
+        command: &str,
+        view: String,
+        args: &str,
+        context: client_plugin_host::view::InvokeContext,
+        draft: client_plugin_host::slash::ComposerDraft,
+    ) -> Result<(client_plugin_host::slash::SlashOutcome, String), String> {
+        let name = self
+            .state
+            .installed(plugin)
+            .and_then(|p| {
+                client_plugin_host::slash::slash_for(&p.manifest, command).map(|s| s.name.clone())
+            })
+            .ok_or_else(|| format!("{plugin} has no slash command {command}"))?;
+        let args = args.to_owned();
+        self.with_instance(plugins, plugin, move |engine, instance| {
+            Box::pin(async move {
+                client_plugin_host::slash::run_slash(
+                    engine, instance, &view, &name, &args, &context, draft,
+                )
+                .await
+            })
+        })
+        .await
     }
 
     /// One pre-send check of plugin `plugin` on `draft`.
@@ -3975,6 +4056,47 @@ pub fn install(cx: &mut App, paths: &ConfigPaths, host: InstallHost) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn slash_manifest(id: &str, commands: &[&str]) -> (String, Arc<Manifest>) {
+        let slash: String = commands
+            .iter()
+            .map(|c| format!("[[slash]]\nname = \"{c}\"\ndescription = \"About {c}\"\n\n"))
+            .collect();
+        let toml = format!(
+            "id = \"{id}\"\nname = \"Plugin {id}\"\nversion = \"0.1.0\"\napi = \"0.2\"\n\n{slash}"
+        );
+        let m = client_plugin_host::manifest::parse(
+            &toml,
+            client_plugin_host::manifest::ManifestSource::Package,
+        )
+        .expect("valid manifest");
+        (id.to_owned(), Arc::new(m))
+    }
+
+    /// Slash commands come in plugin and manifest order, without the slash;
+    /// the first plugin to declare a name keeps it.
+    #[test]
+    fn slash_commands_keep_order_and_the_first_duplicate() {
+        let all = slash_commands_of(vec![
+            slash_manifest("plug-aa", &["/shrug", "/todo"]),
+            slash_manifest("plug-bb", &["/todo", "/later"]),
+        ]);
+        let got: Vec<_> = all
+            .iter()
+            .map(|c| (c.plugin.as_str(), c.command.as_str()))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                ("plug-aa", "shrug"),
+                ("plug-aa", "todo"),
+                ("plug-bb", "later")
+            ]
+        );
+        assert_eq!(all[0].name, "Plugin plug-aa");
+        assert_eq!(all[0].description, "About /shrug");
+        assert_eq!(all[0].usage, None);
+    }
 
     /// A failed install names its cause for the settings page instead of
     /// one generic message.
