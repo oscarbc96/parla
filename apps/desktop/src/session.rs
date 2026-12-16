@@ -70,6 +70,8 @@ pub enum SessionEvent {
     ShowDrafts,
     /// The People directory was asked for (sidebar entry).
     ShowPeople,
+    /// The workspace Files page was asked for (sidebar entry).
+    ShowFiles,
     /// The direct message asked for (New message, a person) is open now.
     DirectOpened(UserId),
     /// The direct message asked for could not be opened.
@@ -4451,6 +4453,14 @@ impl SidebarSource for WorkspaceSession {
 
     fn open_people(&mut self, cx: &mut App) {
         self.defer_to(cx, |_, cx| cx.emit(SessionEvent::ShowPeople));
+    }
+
+    fn files_entry(&self) -> bool {
+        self.state().caps.list_files
+    }
+
+    fn open_files(&mut self, cx: &mut App) {
+        self.defer_to(cx, |_, cx| cx.emit(SessionEvent::ShowFiles));
     }
 
     fn open_drafts(&mut self, cx: &mut App) {

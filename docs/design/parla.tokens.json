@@ -137,6 +137,7 @@
     "avatar-thread": { "$value": "20px", "$description": "Side of an avatar in a stack: a thread summary (the board's .av-sm) and the channel header's members." },
     "search-field": { "$value": "44px", "$description": "Height of the search field at the top of Search." },
     "filter-button": { "$value": "30px", "$description": "Height of a filter button under the search field (board `.filter`)." },
+    "filter-button-max": { "$value": "200px", "$description": "Widest a filter menu button grows; a longer label is cut with an ellipsis." },
     "group-header": { "$value": "44px", "$description": "Height of a conversation group header in Activity (board `.grp-h`)." },
     "selection-ring": { "$value": "3px", "$description": "Width of the soft ring around a selected search result and of the bar marking the hit in context." },
     "timeline-min": { "$value": "320px", "$description": "Narrowest the timeline gets for a second right-column pane (search in context)." },

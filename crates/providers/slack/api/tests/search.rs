@@ -164,3 +164,68 @@ async fn numbered_pages_become_the_next_cursor() {
     let r = c.search_messages("back", Some("3"), 20).await.unwrap();
     assert_eq!(r.next_cursor, None, "page 3 of 3 is the last");
 }
+
+#[tokio::test]
+async fn files_page_params_match_capture_and_flat_items_parse() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/search.modules.files"))
+        .and(|r: &Request| {
+            has(r, "module", "files")
+                && has(r, "query", "type:images type:pdfs")
+                && has(r, "count", "50")
+                && has(r, "sort", "timestamp")
+                && has(r, "sort_dir", "desc")
+                && has(r, "search_context", "desktop_files_browser")
+                && lacks(r, "page")
+        })
+        .respond_with(json(fixture("files_flat.json")))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api/search.modules.files"))
+        .and(|r: &Request| has(r, "page", "2"))
+        .respond_with(json(
+            r#"{"ok":true,"items":[],"pagination":{"page":2,"page_count":2}}"#.into(),
+        ))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let c = client(&server);
+    let r = c
+        .list_files("type:images type:pdfs", None, 50)
+        .await
+        .unwrap();
+    assert_eq!(r.items.len(), 2);
+    assert_eq!(r.items[0].file.id, "F01");
+    assert_eq!(r.items[0].file.name.as_deref(), Some("pic.png"));
+    assert_eq!(r.items[0].user.as_deref(), Some("U01"));
+    assert_eq!(r.items[0].created, Some(1794500000));
+    assert_eq!(r.items[0].channel, None);
+    assert_eq!(r.items[0].ts, None);
+    assert_eq!(r.items[1].file.id, "F02");
+    assert_eq!(r.next_cursor.as_deref(), Some("2"));
+    let r2 = c
+        .list_files("type:images type:pdfs", r.next_cursor.as_deref(), 50)
+        .await
+        .unwrap();
+    assert!(r2.items.is_empty());
+    assert_eq!(r2.next_cursor, None);
+}
+
+#[tokio::test]
+async fn file_search_sends_no_sort_and_still_reads_wrapped_items() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/search.modules.files"))
+        .and(|r: &Request| lacks(r, "sort") && lacks(r, "sort_dir"))
+        .respond_with(json(fixture("files.json")))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let r = client(&server).search_files("q", None, 10).await.unwrap();
+    assert_eq!(r.items[0].file.id, "F0000001");
+    assert_eq!(r.items[0].channel.as_deref(), Some("C0000001"));
+    assert_eq!(r.items[0].created, None);
+}

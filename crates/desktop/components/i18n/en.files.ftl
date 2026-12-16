@@ -111,3 +111,26 @@ list-check-on = Checked
 list-check-off = Not checked
 list-link-open = Open { $url }
 file-canvas = Canvas
+
+## Files page
+sidebar-files = Files
+files-page-title = Files
+files-page-close = Close files
+files-filter-type-label = Filter by type: { $kind }
+files-filter-person-label = Filter by person: { $person }
+files-type-all = All types
+files-type-image = Images
+files-type-video = Videos
+files-type-audio = Audio
+files-type-pdf = PDFs
+files-type-snippet = Snippets
+files-type-other = Other
+files-person-anyone = Anyone
+files-person-me = You
+files-person-search = Search people
+files-person-search-label = Search people to filter files by
+files-workspace-empty-title = No files match
+files-workspace-empty-hint = Try another type or person.
+files-workspace-none-title = No files yet
+files-workspace-none-hint = Files shared in this workspace show up here.
+files-load-older = Look further back

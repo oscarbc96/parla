@@ -6,11 +6,11 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 
 use components::media_viewer::Gallery;
-use components::{FilesDone, FilesLoad, FilesSource, FilesTab};
+use components::{FilesDone, FilesLoad, FilesScope, FilesSource, FilesTab};
 use domain::test_support::{cid, member, ts, uid};
 use domain::{
-    ConversationId, FileHit, FileId, FileKind, FileRef, FixedNow, Page, ProviderExt, RemoteUrl,
-    Rendition, WorkspaceState,
+    FileHit, FileId, FileKind, FileRef, FixedNow, Page, ProviderExt, RemoteUrl, Rendition,
+    WorkspaceState,
 };
 use gpui::{App, AppContext as _, Entity, TestAppContext, VisualTestContext};
 use jiff::Timestamp;
@@ -27,6 +27,8 @@ struct Src {
     pages: VecDeque<Result<Page<FileHit>, String>>,
     /// The cursor and limit of each load asked for.
     calls: Vec<(Option<Arc<str>>, usize)>,
+    /// The scope of each load asked for.
+    scopes: Vec<FilesScope>,
     /// Loads not answered yet.
     held: Vec<FilesDone>,
     /// File ids of each gallery opened, and the one shown.
@@ -42,12 +44,13 @@ impl FilesSource for Src {
     }
     fn load_files(
         &mut self,
-        _c: ConversationId,
+        scope: FilesScope,
         cursor: Option<Arc<str>>,
         limit: usize,
         done: FilesDone,
         cx: &mut App,
     ) {
+        self.scopes.push(scope);
         self.calls.push((cursor, limit));
         match self.pages.pop_front() {
             Some(r) => cx.defer(move |cx| done(r, cx)),
@@ -104,6 +107,7 @@ fn hit(f: FileRef, author: &str, t: &str) -> FileHit {
         conversation: Some(cid("C1")),
         author: Some(uid(author)),
         ts: Some(ts(t)),
+        created: None,
     }
 }
 
@@ -169,6 +173,7 @@ fn setup(
         state: state(),
         pages: pages.into(),
         calls: Vec::new(),
+        scopes: Vec::new(),
         held: Vec::new(),
         viewed: Vec::new(),
         downloaded: Vec::new(),
@@ -176,7 +181,8 @@ fn setup(
         forward: false,
     });
     let s = src.clone();
-    let (view, vcx) = cx.add_window_view(move |_w, cx| FilesTab::new(s, cid("C1"), cx));
+    let (view, vcx) =
+        cx.add_window_view(move |_w, cx| FilesTab::new(s, FilesScope::Conversation(cid("C1")), cx));
     draw(vcx);
     (src, view, vcx)
 }
@@ -481,4 +487,187 @@ fn a_forward_button_asks_the_host_for_the_files_message(cx: &mut TestAppContext)
     );
     // The click did not also open the viewer.
     assert!(src.read_with(vcx, |s, _| s.viewed.is_empty()));
+}
+
+#[gpui::test]
+fn a_row_without_a_message_time_shows_its_upload_date(cx: &mut TestAppContext) {
+    let mut h = hit(
+        file(
+            "F9",
+            "upload.bin",
+            "application/octet-stream",
+            FileKind::Other,
+        ),
+        "u2",
+        "1794650400.000100",
+    );
+    h.ts = None;
+    h.created = Some(Timestamp::from_second(NOW - 86_400).unwrap());
+    let (_src, view, vcx) = setup(cx, vec![page(vec![h], None)]);
+    let meta = view.read_with(vcx, |v, _| v.row_meta(0));
+    assert_eq!(
+        meta.as_deref(),
+        Some("50.0 KB \u{b7} Aiko Tanaka \u{b7} Nov 14, 2026")
+    );
+}
+
+#[gpui::test]
+fn another_scope_starts_over_and_the_same_one_does_nothing(cx: &mut TestAppContext) {
+    let (src, view, vcx) = setup(cx, vec![page(sample(), None), page(Vec::new(), None)]);
+    let q = domain::FileListQuery {
+        kind: Some(FileKind::Pdf),
+        author: None,
+    };
+    view.update(vcx, |v, cx| {
+        v.set_scope(FilesScope::Workspace(q.clone()), cx)
+    });
+    draw(vcx);
+    view.update(vcx, |v, cx| {
+        v.set_scope(FilesScope::Workspace(q.clone()), cx)
+    });
+    draw(vcx);
+    src.read_with(vcx, |s, _| {
+        assert_eq!(
+            s.scopes,
+            [
+                FilesScope::Conversation(cid("C1")),
+                FilesScope::Workspace(q.clone())
+            ]
+        );
+    });
+    view.read_with(vcx, |v, _| {
+        assert_eq!(v.scope(), &FilesScope::Workspace(q));
+        assert!(v.file_names().is_empty());
+    });
+    assert!(vcx.debug_bounds("files-empty").is_some());
+}
+
+fn many(prefix: &str, n: usize) -> Vec<FileHit> {
+    (0..n)
+        .map(|i| {
+            hit(
+                file(
+                    &format!("{prefix}{i}"),
+                    &format!("{prefix}{i}.bin"),
+                    "application/octet-stream",
+                    FileKind::Other,
+                ),
+                "u2",
+                "1794391200.000100",
+            )
+        })
+        .collect()
+}
+
+#[gpui::test]
+fn a_page_near_the_cap_still_asks_for_a_whole_page_and_takes_only_what_fits(
+    cx: &mut TestAppContext,
+) {
+    use components::files_tab::{FILES_LOADED_MAX, FILES_PAGE};
+    // The provider's cursor counts whole pages, so a smaller limit would
+    // shift the next offset; the list drops the surplus instead.
+    let (src, view, vcx) = setup(
+        cx,
+        vec![
+            page(many("A", FILES_LOADED_MAX - 5), Some("p2")),
+            page(many("B", FILES_PAGE), Some("p3")),
+        ],
+    );
+    view.update(vcx, |v, cx| v.load_more(cx));
+    draw(vcx);
+    assert_eq!(
+        src.read_with(vcx, |s, _| s.calls.iter().map(|c| c.1).collect::<Vec<_>>()),
+        [FILES_PAGE, FILES_PAGE]
+    );
+    let names = view.read_with(vcx, |v, _| v.file_names());
+    assert_eq!(names.len(), FILES_LOADED_MAX);
+    let unique: std::collections::HashSet<_> = names.iter().collect();
+    assert_eq!(unique.len(), names.len(), "no duplicates");
+}
+
+#[gpui::test]
+fn empty_pages_are_looked_past_a_few_times_then_the_user_decides(cx: &mut TestAppContext) {
+    let empties = (0..6).map(|n| page(Vec::new(), Some(["a", "b", "c", "d", "e", "f"][n])));
+    let (src, view, vcx) = setup(cx, empties.collect());
+    // The first page and five more, then it stops with the empty state.
+    assert_eq!(src.read_with(vcx, |s, _| s.calls.len()), 6);
+    assert_eq!(view.read_with(vcx, |v, _| v.load()), FilesLoad::Ready);
+    assert!(vcx.debug_bounds("files-empty").is_some());
+    assert!(vcx.debug_bounds("files-more-loading").is_none());
+    let more = vcx
+        .debug_bounds("files-look-back")
+        .expect("look further back");
+    src.update(vcx, |s, _| s.pages.push_back(page(sample(), None)));
+    vcx.simulate_click(more.center(), gpui::Modifiers::none());
+    draw(vcx);
+    assert_eq!(src.read_with(vcx, |s, _| s.calls.len()), 7);
+    assert_eq!(view.read_with(vcx, |v, _| v.file_names().len()), 4);
+    assert!(vcx.debug_bounds("files-look-back").is_none());
+}
+
+#[gpui::test]
+fn while_looking_past_an_empty_page_the_loading_row_shows_not_the_empty_state(
+    cx: &mut TestAppContext,
+) {
+    let (src, _view, vcx) = setup(cx, vec![page(Vec::new(), Some("p2"))]);
+    assert!(
+        src.read_with(vcx, |s, _| !s.held.is_empty()),
+        "page two held"
+    );
+    assert!(vcx.debug_bounds("files-more-loading").is_some());
+    assert!(vcx.debug_bounds("files-empty").is_none());
+}
+
+#[gpui::test]
+fn another_scope_starts_at_the_top_of_its_list(cx: &mut TestAppContext) {
+    let (_src, view, vcx) = setup(
+        cx,
+        vec![page(many("S", 60), None), page(many("T", 60), None)],
+    );
+    // One draw after the page arrives lays the list out; the scroll needs it.
+    view.update(vcx, |_, cx| cx.notify());
+    draw(vcx);
+    view.update(vcx, |v, _| v.scroll_to_end());
+    draw(vcx);
+    assert!(
+        view.read_with(vcx, |v, _| v.scrolled_to_end()),
+        "scrolled down"
+    );
+    let q = domain::FileListQuery {
+        kind: Some(FileKind::Other),
+        author: None,
+    };
+    view.update(vcx, |v, cx| v.set_scope(FilesScope::Workspace(q), cx));
+    draw(vcx);
+    assert!(
+        !view.read_with(vcx, |v, _| v.scrolled_to_end()),
+        "back at the top"
+    );
+}
+
+#[gpui::test]
+fn a_late_answer_for_the_previous_scope_is_dropped(cx: &mut TestAppContext) {
+    let (src, view, vcx) = setup(cx, Vec::new());
+    let q = domain::FileListQuery {
+        kind: Some(FileKind::Pdf),
+        author: None,
+    };
+    view.update(vcx, |v, cx| v.set_scope(FilesScope::Workspace(q), cx));
+    draw(vcx);
+    let mut held = src.update(vcx, |s, _| std::mem::take(&mut s.held));
+    assert_eq!(held.len(), 2, "the old scope's load and the new one's");
+    let (old, new) = (held.remove(0), held.remove(0));
+    vcx.update(|_, cx| new(page(sample()[1..2].to_vec(), None), cx));
+    draw(vcx);
+    assert_eq!(
+        view.read_with(vcx, |v, _| v.file_names()),
+        ["report-q3.pdf"]
+    );
+    vcx.update(|_, cx| old(page(sample()[..1].to_vec(), Some("p2")), cx));
+    draw(vcx);
+    assert_eq!(
+        view.read_with(vcx, |v, _| v.file_names()),
+        ["report-q3.pdf"]
+    );
+    assert!(!view.read_with(vcx, |v, _| v.has_more()));
 }

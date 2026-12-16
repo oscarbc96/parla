@@ -287,6 +287,7 @@ fn the_viewer_keeps_only_the_current_and_next_image_decoded(cx: &mut TestAppCont
                 file: f.clone(),
                 message: m.id.clone(),
                 sender: "Bob".into(),
+                created: None,
             });
         }
     }

@@ -41,6 +41,7 @@ mod diff_rows;
 mod drafts_view;
 mod external_editor;
 mod files;
+mod files_page;
 mod files_tab;
 mod format_toolbar;
 mod forward_dialog;

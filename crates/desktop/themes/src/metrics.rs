@@ -267,6 +267,9 @@ pub const LAYOUT_SEARCH_FIELD: Pixels = px(44.0);
 /// Token `layout.filter-button`.
 pub const LAYOUT_FILTER_BUTTON: Pixels = px(30.0);
 
+/// Token `layout.filter-button-max`.
+pub const LAYOUT_FILTER_BUTTON_MAX: Pixels = px(200.0);
+
 /// Token `layout.group-header`.
 pub const LAYOUT_GROUP_HEADER: Pixels = px(44.0);
 

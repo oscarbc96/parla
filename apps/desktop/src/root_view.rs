@@ -395,6 +395,7 @@ enum CollectionKind {
     Reminders(Entity<RemindersView<WorkspaceSession>>),
     Drafts(Entity<components::DraftsView<WorkspaceSession>>),
     People(Entity<components::PeopleDirectory<WorkspaceSession>>),
+    Files(Entity<components::FilesPage<WorkspaceSession>>),
     /// The catch-up and its model requests (dropped with it, which cancels them).
     CatchUp(
         Entity<components::catch_up::CatchUpView>,
@@ -418,6 +419,7 @@ impl CollectionKind {
             CollectionKind::Reminders(_) => Some(V::Reminders),
             CollectionKind::Drafts(_) => Some(V::Drafts),
             CollectionKind::People(_) => Some(V::People),
+            CollectionKind::Files(_) => Some(V::Files),
             CollectionKind::CatchUp(..) | CollectionKind::CatchUpAll(..) => None,
         }
     }
@@ -431,6 +433,7 @@ impl CollectionKind {
             CollectionKind::Reminders(v) => v.focus_handle(cx),
             CollectionKind::Drafts(v) => v.focus_handle(cx),
             CollectionKind::People(v) => v.read(cx).search_focus(cx),
+            CollectionKind::Files(v) => v.read(cx).list_focus(cx),
             CollectionKind::CatchUp(v, _) => v.focus_handle(cx),
             CollectionKind::CatchUpAll(v, _) => v.focus_handle(cx),
         }
@@ -444,6 +447,7 @@ impl CollectionKind {
             CollectionKind::Reminders(v) => v.clone().into_any_element(),
             CollectionKind::Drafts(v) => v.clone().into_any_element(),
             CollectionKind::People(v) => v.clone().into_any_element(),
+            CollectionKind::Files(v) => v.clone().into_any_element(),
             CollectionKind::CatchUp(v, _) => v.clone().into_any_element(),
             CollectionKind::CatchUpAll(v, _) => v.clone().into_any_element(),
         }
@@ -2370,6 +2374,7 @@ impl RootView {
                 SessionEvent::ShowLater => this.open_collection(false, window, cx),
                 SessionEvent::ShowDrafts => this.open_drafts(window, cx),
                 SessionEvent::ShowPeople => this.open_people(window, cx),
+                SessionEvent::ShowFiles => this.open_files(window, cx),
                 SessionEvent::DraftDeleted(key) => this.clear_deleted_draft(key, cx),
                 SessionEvent::LateEditorDraft(late) => this.apply_late_editor_draft(late, cx),
                 SessionEvent::DraftChanged(late) => this.apply_remote_draft_change(late, cx),
@@ -2677,7 +2682,9 @@ impl RootView {
             components::ConversationTab::Files => {
                 let c = chat.conversation.clone();
                 let forward_session = session.clone();
-                let files = cx.new(|cx| components::FilesTab::new(session, c, cx));
+                let files = cx.new(|cx| {
+                    components::FilesTab::new(session, components::FilesScope::Conversation(c), cx)
+                });
                 let sub = cx.subscribe_in(
                     &files,
                     window,
@@ -3347,6 +3354,45 @@ impl RootView {
             CollectionKind::People(v) => Some(v),
             _ => None,
         }
+    }
+
+    /// The open workspace Files page, if any.
+    pub fn files_page(&self) -> Option<&Entity<components::FilesPage<WorkspaceSession>>> {
+        match &self.ready.as_ref()?.collection.as_ref()?.kind {
+            CollectionKind::Files(v) => Some(v),
+            _ => None,
+        }
+    }
+
+    /// Opens the workspace Files page in the centre column, with the keyboard
+    /// on its list.
+    pub fn open_files(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(ready) = self.ready.as_mut() else {
+            return;
+        };
+        ready.prepare_centre_view(cx);
+        if self.files_page().is_none() {
+            let Some(ready) = self.ready.as_mut() else {
+                return;
+            };
+            let view = cx.new(|cx| components::FilesPage::new(ready.session.clone(), cx));
+            let sub = cx.subscribe_in(
+                &view,
+                window,
+                |this, _, ev: &components::FilesPageEvent, window, cx| match ev {
+                    components::FilesPageEvent::Close => this.close_collection(window, cx),
+                },
+            );
+            ready.set_collection(
+                Some(CollectionPane {
+                    kind: CollectionKind::Files(view),
+                    _sub: sub,
+                }),
+                cx,
+            );
+        }
+        self.focus_collection(window, cx);
+        cx.notify();
     }
 
     /// The plugin panel shown in the right column, if any.
@@ -7976,6 +8022,7 @@ fn open_profile_picture(
             ts: domain::MessageTs(std::sync::Arc::from("")),
         },
         sender: name,
+        created: None,
     };
     open_file_in_viewer(
         session,

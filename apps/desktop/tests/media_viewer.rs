@@ -75,6 +75,7 @@ fn open(cx: &mut TestAppContext, host: Host) -> WindowHandle<MediaViewer> {
             file: image(id),
             message: msg("C1", &format!("1000.00000{}", i + 1), "").id,
             sender: "Bob".into(),
+            created: None,
         })
         .collect();
     let gallery = Gallery::new(items, 0);
@@ -226,6 +227,7 @@ fn two_opens_in_one_turn_make_one_viewer_and_close_cancels_a_pending_open(cx: &m
                 file: image("A"),
                 message: msg("C1", "1000.000001", "").id,
                 sender: "Bob".into(),
+                created: None,
             }],
             0,
         )
@@ -271,6 +273,7 @@ fn reopening_from_another_workspace_swaps_its_images_and_host_and_close_shuts_it
                 file: image("A"),
                 message: msg("C1", "1000.000001", "").id,
                 sender: "Bob".into(),
+                created: None,
             }],
             0,
         )
@@ -343,6 +346,7 @@ fn a_pdf_with_a_first_page_picture_shows_the_page(cx: &mut TestAppContext) {
             file: pdf,
             message: msg("C1", "1000.000001", "").id,
             sender: "Bob".into(),
+            created: None,
         }],
         0,
     );
@@ -426,6 +430,7 @@ fn clip_gallery() -> Gallery {
             file: video(),
             message: msg("C1", "1000.000001", "").id,
             sender: "Bob".into(),
+            created: None,
         }],
         0,
     )
@@ -585,4 +590,48 @@ fn open_clip_without_a_viewer_hands_the_clip_back(cx: &mut TestAppContext) {
             .is_none()
     );
     assert!(cx.windows().is_empty(), "no window opened");
+}
+
+fn open_items(cx: &mut TestAppContext, items: Vec<ViewerItem>) -> WindowHandle<MediaViewer> {
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+    });
+    let gallery = Gallery::new(items, 0);
+    let dir = std::env::temp_dir().join(format!("parla-viewer-files-{}", std::process::id()));
+    let w = cx.add_window(move |_, cx| {
+        let host: Rc<dyn ViewerHost> = Rc::new(Host::default());
+        MediaViewer::new(gallery, ViewerCache::new(Arc::new(Pending), dir), host, cx)
+    });
+    cx.run_until_parked();
+    w
+}
+
+/// A file of the workspace Files page has no message: nothing to open in a
+/// channel, and the header shows when it was uploaded.
+#[gpui::test]
+fn a_file_without_a_message_hides_open_in_channel_and_shows_its_upload_time(
+    cx: &mut TestAppContext,
+) {
+    let item = |ts: &str, created| ViewerItem {
+        file: image("A"),
+        message: domain::MessageId {
+            conversation: domain::ConversationId(Arc::from(if ts.is_empty() { "" } else { "C1" })),
+            ts: domain::MessageTs(Arc::from(ts)),
+        },
+        sender: "Bob".into(),
+        created,
+    };
+    let upload = Some(jiff::Timestamp::from_second(1_794_650_400).unwrap());
+    let w = open_items(cx, vec![item("", upload)]);
+    let vcx = gpui::VisualTestContext::from_window(w.into(), cx).into_mut();
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    assert!(vcx.debug_bounds("media-viewer-open-in-channel").is_none());
+    let time = w.read_with(vcx, |v, cx| v.shown_time(cx)).unwrap().unwrap();
+    assert!(!time.is_empty(), "the upload time shows");
+
+    let w = open_items(cx, vec![item("1000.000001", None)]);
+    let vcx = gpui::VisualTestContext::from_window(w.into(), cx).into_mut();
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    assert!(vcx.debug_bounds("media-viewer-open-in-channel").is_some());
 }

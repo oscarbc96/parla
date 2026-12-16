@@ -684,6 +684,7 @@ plain_tests!(
     files_tab,
     files_tab_empty,
     canvas_tab,
+    files_page,
     files_upload_progress,
     files_upload_failed,
     search_results,
@@ -4124,6 +4125,7 @@ fn viewer_gallery() -> components::media_viewer::Gallery {
                 },
                 message: domain::test_support::msg("C1", &format!("1763030640.00000{i}"), "").id,
                 sender: "Aiko Tanaka".into(),
+                created: None,
             }
         })
         .collect();

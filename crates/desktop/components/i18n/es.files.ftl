@@ -111,3 +111,26 @@ list-check-on = Marcado
 list-check-off = Sin marcar
 list-link-open = Abrir { $url }
 file-canvas = Canvas
+
+## Files page
+sidebar-files = Archivos
+files-page-title = Archivos
+files-page-close = Cerrar archivos
+files-filter-type-label = Filtrar por tipo: { $kind }
+files-filter-person-label = Filtrar por persona: { $person }
+files-type-all = Todos los tipos
+files-type-image = Imágenes
+files-type-video = Vídeos
+files-type-audio = Audio
+files-type-pdf = PDF
+files-type-snippet = Fragmentos
+files-type-other = Otros
+files-person-anyone = Cualquiera
+files-person-me = Tú
+files-person-search = Buscar personas
+files-person-search-label = Buscar personas por las que filtrar los archivos
+files-workspace-empty-title = Ningún archivo coincide
+files-workspace-empty-hint = Prueba con otro tipo u otra persona.
+files-workspace-none-title = Aún no hay archivos
+files-workspace-none-hint = Los archivos compartidos en este espacio de trabajo aparecen aquí.
+files-load-older = Buscar más atrás
