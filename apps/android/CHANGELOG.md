@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.0.37](https://github.com/oscarbc96/parla/compare/android-v0.0.36...android-v0.0.37) (2026-12-17)
+
+
+### Features
+
+* **android:** pick a sound for messages, mentions and the call ring from ten new Parla sounds ([#618](https://github.com/oscarbc96/parla/issues/618)) ([d965150](https://github.com/oscarbc96/parla/commit/d9651503e8e5ceb6df659e630948342bfa522515))
+
+
+### Fixes
+
+* **android:** a second workspace that needs SSO or two-factor can sign in from the workspace picker ([#759](https://github.com/oscarbc96/parla/issues/759)) ([850dcac](https://github.com/oscarbc96/parla/commit/850dcac03e8a2007d2570fe5eabd7fdab543c5d9))
+
 ## [0.0.36](https://github.com/oscarbc96/parla/compare/android-v0.0.35...android-v0.0.36) (2026-12-17)
 
 
