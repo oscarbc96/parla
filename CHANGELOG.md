@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.0.23](https://github.com/oscarbc96/parla/compare/desktop-v0.0.22...desktop-v0.0.23) (2026-12-17)
+
+
+### Fixes
+
+* **components:** readable destructive and error text in dark themes ([#766](https://github.com/oscarbc96/parla/issues/766)) ([39bcbce](https://github.com/oscarbc96/parla/commit/39bcbcecb36126674f7706d17f9c3f0ab5059fa3))
+
 ## [0.0.22](https://github.com/oscarbc96/parla/compare/desktop-v0.0.21...desktop-v0.0.22) (2026-12-17)
 
 
