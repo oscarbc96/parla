@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.0.29](https://github.com/oscarbc96/parla/compare/ios-v0.0.28...ios-v0.0.29) (2026-12-17)
+
+
+### Features
+
+* **ios:** choose which workspaces to add after signing in ([#775](https://github.com/oscarbc96/parla/issues/775)) ([ce3e15c](https://github.com/oscarbc96/parla/commit/ce3e15c13753ed27405aadf872f5332ceb198fba))
+
+
+### Fixes
+
+* **components:** show crisp, visible loading skeletons in every theme ([#767](https://github.com/oscarbc96/parla/issues/767)) ([65276f7](https://github.com/oscarbc96/parla/commit/65276f7f1cc92d33d38ccfba5c88bf187404c30d))
+
 ## [0.0.28](https://github.com/oscarbc96/parla/compare/ios-v0.0.27...ios-v0.0.28) (2026-12-17)
 
 
