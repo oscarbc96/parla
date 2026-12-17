@@ -29,4 +29,5 @@ mod search;
 mod sections;
 mod shared;
 mod sign_in;
+mod sign_in_nav;
 mod user_groups;

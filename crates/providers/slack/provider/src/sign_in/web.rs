@@ -213,11 +213,21 @@ impl AdderWebview for WebLoginWebview {
     fn sign_in_done(&self) {
         self.policy.nav.sign_in_done();
     }
+
+    fn sign_in_resumed(&self) {
+        self.policy.nav.sign_in_resumed();
+    }
+
+    fn sign_in_run_ended(&self) {
+        self.policy.nav.sign_in_run_ended();
+    }
 }
 
 impl Drop for WebLoginWebview {
     fn drop(&mut self) {
-        // The last owner closes the view (idempotent).
+        // Sign-in ends first, so no page loads in a closing view; then the last
+        // owner closes it (idempotent).
+        self.policy.nav.sign_in_done();
         self.web.done();
     }
 }
@@ -287,6 +297,9 @@ mod tests {
         jar: RefCell<Vec<WebCookie>>,
         eval: RefCell<Option<EvalOutcome>>,
         done: std::cell::Cell<u32>,
+        /// Watched policy and whether it was still armed when `done` ran.
+        watch: RefCell<Option<Arc<SlackPolicy>>>,
+        armed_at_done: std::cell::Cell<Option<bool>>,
     }
 
     impl WebHandle for FakeWeb {
@@ -306,6 +319,9 @@ mod tests {
         fn set_visible(&self, _visible: bool) {}
         fn done(&self) {
             self.done.set(self.done.get() + 1);
+            if let Some(p) = self.watch.borrow().as_ref() {
+                self.armed_at_done.set(Some(p.nav.is_signing_in()));
+            }
         }
     }
 
@@ -634,5 +650,16 @@ mod tests {
         assert!(!r.policy.nav.is_signing_in());
         drop(view);
         assert_eq!(r.web.done.get(), 1);
+    }
+
+    #[test]
+    fn dropping_the_view_ends_sign_in_before_it_closes_the_web_view() {
+        let r = rig();
+        *r.web.watch.borrow_mut() = Some(r.policy.clone());
+        let view = view(&r);
+        assert!(r.policy.nav.is_signing_in());
+        drop(view);
+        assert_eq!(r.web.done.get(), 1);
+        assert_eq!(r.web.armed_at_done.get(), Some(false));
     }
 }

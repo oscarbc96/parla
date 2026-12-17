@@ -668,6 +668,10 @@ async fn add_queues_behind_a_running_refresh() {
         }
 
         fn sign_in_done(&self) {}
+
+        fn sign_in_resumed(&self) {}
+
+        fn sign_in_run_ended(&self) {}
     }
 
     let local = tokio::task::LocalSet::new();

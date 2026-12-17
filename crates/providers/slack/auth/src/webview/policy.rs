@@ -1,7 +1,7 @@
 //! Navigation allowlist for the login webview.
 
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use slack_api::validate::{is_slack_host, is_team_id};
 use url::Url;
@@ -325,6 +325,8 @@ pub trait NavEffects {
 #[derive(Debug)]
 pub struct NavPolicy {
     during_sign_in: AtomicBool,
+    /// Adds and refreshes running now; the view stays permissive until the last ends.
+    runs: AtomicUsize,
     /// Set to let one handoff page load as is (no web-client URL was found for it).
     show_handoff: AtomicBool,
     /// The workspaces Slack's chooser listed, posted by [`CHOOSER_HOOK_SCRIPT`].
@@ -335,6 +337,7 @@ impl Default for NavPolicy {
     fn default() -> Self {
         Self {
             during_sign_in: AtomicBool::new(true),
+            runs: AtomicUsize::new(0),
             show_handoff: AtomicBool::new(false),
             chooser: Mutex::new(None),
         }
@@ -348,7 +351,28 @@ impl NavPolicy {
 
     /// After capture, other hosts open in the browser instead of the login view.
     pub fn sign_in_done(&self) {
+        self.runs.store(0, Ordering::Relaxed);
         self.during_sign_in.store(false, Ordering::Relaxed);
+    }
+
+    /// An add or a refresh starts: other hosts (SSO, 2FA) may load in the view
+    /// until [`sign_in_run_ended`](Self::sign_in_run_ended) is called for each start.
+    pub fn sign_in_resumed(&self) {
+        self.runs.fetch_add(1, Ordering::Relaxed);
+        self.during_sign_in.store(true, Ordering::Relaxed);
+    }
+
+    /// An add or a refresh ended; the last one to end closes the view to other hosts.
+    pub fn sign_in_run_ended(&self) {
+        let left = self
+            .runs
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |n| {
+                Some(n.saturating_sub(1))
+            })
+            .map_or(0, |n| n.saturating_sub(1));
+        if left == 0 {
+            self.during_sign_in.store(false, Ordering::Relaxed);
+        }
     }
 
     /// Whether the sign-in is still going on.

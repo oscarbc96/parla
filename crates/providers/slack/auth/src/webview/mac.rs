@@ -51,6 +51,14 @@ impl super::capture::AdderWebview for LoginWebview {
     fn sign_in_done(&self) {
         LoginWebview::sign_in_done(self)
     }
+
+    fn sign_in_resumed(&self) {
+        self.policy.sign_in_resumed();
+    }
+
+    fn sign_in_run_ended(&self) {
+        self.policy.sign_in_run_ended();
+    }
 }
 
 impl LoginWebview {
