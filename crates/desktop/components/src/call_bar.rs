@@ -1941,6 +1941,7 @@ impl Render for CallBar {
 /// the error colour when it reads there (contrast >= 4.5), else the strong
 /// sidebar text.
 #[doc(hidden)]
+// design: allow return type, not a colour literal
 pub fn guest_link_failure_color(tokens: &themes::ParlaTokens, error: gpui::Hsla) -> gpui::Hsla {
     if themes::contrast(error, tokens.sidebar_background) >= 4.5 {
         error

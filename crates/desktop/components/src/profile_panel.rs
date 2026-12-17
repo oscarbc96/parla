@@ -1637,6 +1637,7 @@ impl<S: ProfileSource + 'static> Render for ProfilePanel<S> {
 /// normal surface, so the error colour (not `danger_text`, which is for text
 /// on a danger fill).
 #[doc(hidden)]
+// design: allow return type, not a colour literal
 pub fn picture_menu_remove_color(theme: &themes::Theme) -> gpui::Hsla {
     theme.status().error
 }
