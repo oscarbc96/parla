@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.0.39](https://github.com/oscarbc96/parla/compare/android-v0.0.38...android-v0.0.39) (2026-12-17)
+
+
+### Features
+
+* **android:** choose which workspaces to add after signing in ([#775](https://github.com/oscarbc96/parla/issues/775)) ([48e1f1c](https://github.com/oscarbc96/parla/commit/48e1f1c83f44ee78bfa129236244b5d04759c34e))
+
 ## [0.0.38](https://github.com/oscarbc96/parla/compare/android-v0.0.37...android-v0.0.38) (2026-12-17)
 
 
