@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.0.28](https://github.com/oscarbc96/parla/compare/ios-v0.0.27...ios-v0.0.28) (2026-12-17)
+
+
+### Features
+
+* **ios:** pick a sound for messages, mentions and the call ring from ten new Parla sounds ([#618](https://github.com/oscarbc96/parla/issues/618)) ([5053985](https://github.com/oscarbc96/parla/commit/505398556b5631b717c35322b04efbed0e66e2c6))
+
+
+### Fixes
+
+* **ios:** a second workspace that needs SSO or two-factor can sign in from the workspace picker ([#759](https://github.com/oscarbc96/parla/issues/759)) ([a919316](https://github.com/oscarbc96/parla/commit/a919316be4b8ccc3f2d9cd8ab45c41a8ba3fc91e))
+
 ## [0.0.27](https://github.com/oscarbc96/parla/compare/ios-v0.0.26...ios-v0.0.27) (2026-12-16)
 
 
