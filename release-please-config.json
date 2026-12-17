@@ -246,6 +246,30 @@
         }
       ]
     },
+    "plugins/client/notion": {
+      "package-name": "client-plugin-notion",
+      "component": "client-plugin-notion",
+      "include-component-in-tag": true,
+      "changelog-path": "CHANGELOG.md",
+      "make-latest": false,
+      "extra-files": [
+        {
+          "type": "toml",
+          "path": "Cargo.toml",
+          "jsonpath": "$.package.version"
+        },
+        {
+          "type": "toml",
+          "path": "plugin.toml",
+          "jsonpath": "$.version"
+        },
+        {
+          "type": "toml",
+          "path": "/plugins/client/Cargo.lock",
+          "jsonpath": "$.package[?(@.name.value == 'notion')].version"
+        }
+      ]
+    },
     "apps/ios": {
       "package-name": "ios-app",
       "component": "ios",
