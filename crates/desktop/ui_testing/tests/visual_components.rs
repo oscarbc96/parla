@@ -614,6 +614,7 @@ plain_tests!(
     profile_panel_photo_wide_actual,
     profile_panel_photo_tall_actual,
     profile_panel_photo_menu,
+    profile_panel_own_photo_menu,
     profile_load_error,
     people_directory,
     people_directory_empty_search,
