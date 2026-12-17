@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.0.20](https://github.com/oscarbc96/parla/compare/desktop-v0.0.19...desktop-v0.0.20) (2026-12-17)
+
+
+### Features
+
+* **plugins:** preview, open and start Excalidraw whiteboards ([#755](https://github.com/oscarbc96/parla/issues/755)) ([c220670](https://github.com/oscarbc96/parla/commit/c220670a54ac110254f6161018052419f1ed9229))
+
 ## [0.0.19](https://github.com/oscarbc96/parla/compare/desktop-v0.0.18...desktop-v0.0.19) (2026-12-16)
 
 
