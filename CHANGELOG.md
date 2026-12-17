@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.0.24](https://github.com/oscarbc96/parla/compare/desktop-v0.0.23...desktop-v0.0.24) (2026-12-17)
+
+
+### Fixes
+
+* **release:** publish the Linux packages again, built on Ubuntu 24.04 ([#776](https://github.com/oscarbc96/parla/issues/776)) ([24641de](https://github.com/oscarbc96/parla/commit/24641defc4fe028382b484143aaab625b1871ed1))
+
 ## [0.0.23](https://github.com/oscarbc96/parla/compare/desktop-v0.0.22...desktop-v0.0.23) (2026-12-17)
 
 
