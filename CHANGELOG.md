@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.0.21](https://github.com/oscarbc96/parla/compare/desktop-v0.0.20...desktop-v0.0.21) (2026-12-17)
+
+
+### Features
+
+* **plugins:** preview Notion pages and database rows, comment and save messages to Notion ([#721](https://github.com/oscarbc96/parla/issues/721)) ([de41e0d](https://github.com/oscarbc96/parla/commit/de41e0de23daf199370aebe847ee30f9f5c30aa6))
+* **settings:** pick a sound for messages, mentions and the call ring from ten new Parla sounds ([#618](https://github.com/oscarbc96/parla/issues/618)) ([beabf6f](https://github.com/oscarbc96/parla/commit/beabf6f3aa62c76e20ff3fc3cd2c6bbfc8bb1cde))
+
+
+### Fixes
+
+* **slack:** a second workspace that needs SSO or two-factor can sign in from the workspace picker ([#759](https://github.com/oscarbc96/parla/issues/759)) ([f7a8204](https://github.com/oscarbc96/parla/commit/f7a8204663ae4f7f93f8296cf015ab10811a52aa))
+
 ## [0.0.20](https://github.com/oscarbc96/parla/compare/desktop-v0.0.19...desktop-v0.0.20) (2026-12-17)
 
 
