@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.0.26](https://github.com/oscarbc96/parla/compare/web-v0.0.25...web-v0.0.26) (2026-12-17)
+
+
+### Fixes
+
+* **web:** readable destructive and error text in dark themes ([#766](https://github.com/oscarbc96/parla/issues/766)) ([6086c4a](https://github.com/oscarbc96/parla/commit/6086c4ad3cdc015814eace5a674a9f0227d4af1d))
+
 ## [0.0.25](https://github.com/oscarbc96/parla/compare/web-v0.0.24...web-v0.0.25) (2026-12-17)
 
 
