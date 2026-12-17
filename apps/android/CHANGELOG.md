@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.0.38](https://github.com/oscarbc96/parla/compare/android-v0.0.37...android-v0.0.38) (2026-12-17)
+
+
+### Fixes
+
+* **components:** show crisp, visible loading skeletons in every theme ([#767](https://github.com/oscarbc96/parla/issues/767)) ([65276f7](https://github.com/oscarbc96/parla/commit/65276f7f1cc92d33d38ccfba5c88bf187404c30d))
+
 ## [0.0.37](https://github.com/oscarbc96/parla/compare/android-v0.0.36...android-v0.0.37) (2026-12-17)
 
 
