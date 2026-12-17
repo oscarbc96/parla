@@ -11015,7 +11015,7 @@ dependencies = [
 
 [[package]]
 name = "sounds"
-version = "0.0.14"
+version = "0.0.20"
 
 [[package]]
 name = "soup3"
