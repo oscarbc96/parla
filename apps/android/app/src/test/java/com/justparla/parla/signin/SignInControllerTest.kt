@@ -349,7 +349,11 @@ class SignInControllerTest {
         id, "Name $id", "$id.example", "NA", emptyList(), null, false, false, true, state,
     )
 
-    private class FakePicker(var rows: List<WorkspaceRowView> = listOf(), var confirm: String = "Add") :
+    private class FakePicker(
+        var rows: List<WorkspaceRowView> = listOf(),
+        var confirm: String = "Add",
+        var skippable: Boolean = false,
+    ) :
         WorkspacePickerInterface {
         var started: PickerListener? = null
         val calls = mutableListOf<String>()
@@ -358,6 +362,7 @@ class SignInControllerTest {
         override fun confirmLabel(): String = confirm
         override fun cancelLabel(): String = "Cancel"
         override fun skipLabel(): String = "Skip"
+        override fun canSkip(): Boolean = skippable
         override fun refreshed(): List<String> = emptyList()
         override fun start(listener: PickerListener) { calls += "start"; started = listener }
         override fun toggle(id: String) { calls += "toggle:$id" }

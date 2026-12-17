@@ -738,7 +738,7 @@ private fun PickerActions(
                 textAlign = TextAlign.Center,
             )
         }
-        if (state.pickerRows.any { it.addState == AddStateView.NEEDS_USER }) {
+        if (state.canSkip) {
             OutlinedButton(onClick = controller::skipPicker, modifier = height, shape = shape) {
                 Text(
                     text = state.skipLabel,

@@ -138,6 +138,15 @@ class SignInStateTest {
     }
 
     @Test
+    fun canSkipFlowsFromTheCoreThroughPickingAndRows() {
+        var state = running().reduce(SignInEvent.Picking(listOf(row("a")), false, "Add", "Cancel", "Skip", true))
+        assertTrue(state.canSkip)
+        state = state.reduce(SignInEvent.PickerRows(listOf(row("a")), false, null, false))
+        assertFalse(state.canSkip)
+        assertFalse(picking().canSkip)
+    }
+
+    @Test
     fun pickerRowsReplaceTheListAndKeepTheLabelUnlessGiven() {
         var state = picking().reduce(SignInEvent.PickerRows(listOf(row("a", selected = true)), true))
         assertTrue(state.canConfirm)

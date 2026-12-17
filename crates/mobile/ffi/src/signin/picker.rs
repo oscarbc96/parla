@@ -166,6 +166,16 @@ impl PickerShared {
                 .can_confirm()
     }
 
+    fn can_skip(&self) -> bool {
+        !self.closing()
+            && self
+                .model
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .needs_user()
+                .is_some()
+    }
+
     fn refreshed(&self) -> Vec<String> {
         self.refreshed
             .lock()
@@ -271,6 +281,13 @@ impl WorkspacePicker {
     /// The cancel button's text.
     pub fn cancel_label(&self) -> String {
         core_picker::cancel_label(&self.shared.texts())
+    }
+
+    /// Whether `skip()` does something: a row waits for the user (`NeedsUser`).
+    /// Show the skip button only while it is true; read it again after every
+    /// `on_rows`.
+    pub fn can_skip(&self) -> bool {
+        self.shared.can_skip()
     }
 
     /// The skip button's text (shown while a row is `NeedsUser`).

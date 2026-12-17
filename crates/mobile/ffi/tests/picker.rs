@@ -481,6 +481,21 @@ fn skip_leaves_the_row_that_waits_and_the_add_goes_on() {
 }
 
 #[test]
+fn can_skip_is_true_only_while_a_row_needs_the_user() {
+    let o = open(AddMode::NeedsUser);
+    assert!(!o.picker.can_skip());
+    o.picker.toggle("T1".into());
+    assert!(!o.picker.can_skip());
+    o.picker.toggle("T1".into());
+    o.picker.confirm();
+    o.until_rows(|r, _| row(r, "T1").add_state == AddStateView::NeedsUser);
+    assert!(o.picker.can_skip());
+    o.picker.skip();
+    o.until_rows(|r, _| row(r, "T1").add_state == AddStateView::Skipped);
+    assert!(!o.picker.can_skip());
+}
+
+#[test]
 fn cancel_before_confirm_silences_everything_and_is_idempotent() {
     let o = open(AddMode::All);
     o.picker.cancel();

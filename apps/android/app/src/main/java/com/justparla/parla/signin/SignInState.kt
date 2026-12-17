@@ -33,6 +33,8 @@ internal data class SignInState(
     val confirmLabel: String = "",
     val cancelLabel: String = "",
     val skipLabel: String = "",
+    /** The core says `skip()` does something now: the skip button shows only then. */
+    val canSkip: Boolean = false,
     /** Keys of the saved workspaces the picker refreshed (from the terminal callback). */
     val refreshed: List<String> = emptyList(),
 ) {
@@ -69,6 +71,7 @@ internal sealed interface SignInEvent {
         val confirmLabel: String,
         val cancelLabel: String,
         val skipLabel: String,
+        val canSkip: Boolean = false,
     ) : SignInEvent
 
     /** [confirmLabel] is re-read with the rows: it reads "Close" after a partial add. */
@@ -76,6 +79,7 @@ internal sealed interface SignInEvent {
         val rows: List<WorkspaceRowView>,
         val canConfirm: Boolean,
         val confirmLabel: String? = null,
+        val canSkip: Boolean = false,
     ) : SignInEvent
 
     data class PickerDone(val added: List<CandidateView>, val refreshed: List<String>) : SignInEvent
@@ -137,12 +141,14 @@ internal fun SignInState.reduce(event: SignInEvent): SignInState = when (event) 
         confirmLabel = event.confirmLabel,
         cancelLabel = event.cancelLabel,
         skipLabel = event.skipLabel,
+        canSkip = event.canSkip,
         refreshed = emptyList(),
     ) else this
     is SignInEvent.PickerRows -> if (picking) copy(
         pickerRows = event.rows,
         canConfirm = event.canConfirm,
         confirmLabel = event.confirmLabel ?: confirmLabel,
+        canSkip = event.canSkip,
     ) else this
     is SignInEvent.PickerDone -> if (picking) copy(
         phase = Phase.DONE,

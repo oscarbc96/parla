@@ -248,6 +248,7 @@ internal class SignInController(
             val confirm = offered.confirmLabel()
             val cancel = offered.cancelLabel()
             val skip = offered.skipLabel()
+            val canSkip = offered.canSkip()
             post(Runnable {
                 if (mine != generation) {
                     // Superseded while it was offered: end it, never start it.
@@ -255,7 +256,7 @@ internal class SignInController(
                     return@Runnable
                 }
                 picker = offered
-                dispatch(SignInEvent.Picking(rows, canConfirm, confirm, cancel, skip))
+                dispatch(SignInEvent.Picking(rows, canConfirm, confirm, cancel, skip, canSkip))
                 background.execute { offered.start(PickerEvents(mine, offered)) }
             })
         }
@@ -271,7 +272,8 @@ internal class SignInController(
         override fun onRows(rows: List<WorkspaceRowView>, canConfirm: Boolean) {
             // The confirm label changes after a partial add ("Close"): read it with the rows.
             val label = owner.confirmLabel()
-            onMain { dispatch(SignInEvent.PickerRows(rows, canConfirm, label)) }
+            val canSkip = owner.canSkip()
+            onMain { dispatch(SignInEvent.PickerRows(rows, canConfirm, label, canSkip)) }
         }
 
         override fun onDone(added: List<CandidateView>, refreshed: List<String>) = onMain {
