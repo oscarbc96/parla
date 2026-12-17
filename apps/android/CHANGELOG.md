@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.0.36](https://github.com/oscarbc96/parla/compare/android-v0.0.35...android-v0.0.36) (2026-12-17)
+
+
+### Features
+
+* **mobile:** pick which workspaces to add after signing in, shared by the iOS and Android apps ([#751](https://github.com/oscarbc96/parla/issues/751)) ([cc8f871](https://github.com/oscarbc96/parla/commit/cc8f871153e709d9a90b6e0f21493358219d1443))
+
 ## [0.0.35](https://github.com/oscarbc96/parla/compare/android-v0.0.34...android-v0.0.35) (2026-12-16)
 
 
