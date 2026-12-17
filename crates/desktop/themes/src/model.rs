@@ -95,6 +95,7 @@ pub struct ParlaOverrides {
     pub bg_sunken: Option<Hsla>,
     pub bg_overlay: Option<Hsla>,
     pub bg_broadcast: Option<Hsla>,
+    pub bg_skeleton: Option<Hsla>,
     pub code_text: Option<Hsla>,
     pub code_border: Option<Hsla>,
     pub viewer_bg: Option<Hsla>,

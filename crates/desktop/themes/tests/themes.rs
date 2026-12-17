@@ -392,6 +392,7 @@ fn brand_themes_match_design_tokens(cx: &mut TestAppContext) {
             (tt.switch_thumb, "switch.thumb"),
             (tt.bg_overlay, "bg.overlay"),
             (tt.bg_broadcast, "bg.broadcast"),
+            (tt.bg_skeleton, "bg.skeleton"),
             (tt.code_text, "code.text"),
             (tt.code_border, "code.border"),
             (tt.viewer_bg, "viewer.bg"),
@@ -439,6 +440,32 @@ fn brand_themes_match_design_tokens(cx: &mut TestAppContext) {
             t("accent.text"),
             "{name} text on accent"
         );
+    }
+}
+
+/// Loading placeholders (`bg.skeleton`) stay visible on every ground a pane
+/// can have, in every built-in theme (PAR-117: they vanished on the dark
+/// thread panel).
+#[gpui::test]
+fn skeleton_shows_on_every_pane_ground(cx: &mut TestAppContext) {
+    let registry = setup(cx);
+    for name in [
+        "Parla Light",
+        "Parla Dark",
+        "Parla High Contrast Light",
+        "Parla High Contrast Dark",
+    ] {
+        let theme = registry.get(name).unwrap();
+        let c = theme.colors();
+        let sk = parla_tokens(&theme).bg_skeleton;
+        for (ground, bg) in [
+            ("app", c.background),
+            ("surface", c.surface_background),
+            ("editor", c.editor_background),
+        ] {
+            let ratio = themes::contrast(sk, bg);
+            assert!(ratio >= 1.2, "{name}: skeleton on {ground} is {ratio:.2}:1");
+        }
     }
 }
 

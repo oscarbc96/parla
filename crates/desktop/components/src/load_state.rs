@@ -11,30 +11,19 @@ use themes::{ActiveTheme, metrics, parla_tokens};
 
 use crate::controls::{ButtonKind, button, on_activate};
 
-/// The skeleton's shimmer (the board's `.sk`): `bg.sunken` to `bg.active` and
-/// back across the shape. GPUI gradients have two stops, so each shape is two
-/// halves that meet at the brighter middle.
-fn shimmer(shape: Div, radius: gpui::Pixels, sunken: gpui::Hsla, active: gpui::Hsla) -> Div {
-    let half = |from: gpui::Hsla, to: gpui::Hsla| {
-        div().flex_1().h_full().bg(gpui::linear_gradient(
-            90.0,
-            gpui::linear_color_stop(from, 0.0),
-            gpui::linear_color_stop(to, 1.0),
-        ))
-    };
-    shape
-        .flex()
-        .child(half(sunken, active).rounded_l(radius))
-        .child(half(active, sunken).rounded_r(radius))
+/// One placeholder shape: a solid `bg.skeleton` fill with crisp corners. It
+/// does not animate: a shimmer would repaint every frame while the pane
+/// waits, and a still placeholder needs no reduced-motion fallback.
+fn block(shape: Div, radius: gpui::Pixels, fill: gpui::Hsla) -> Div {
+    shape.flex_none().rounded(radius).bg(fill)
 }
 
-/// One placeholder bar, `width` a fraction of the line (percent).
-fn bar(width: f32, height: gpui::Pixels, sunken: gpui::Hsla, active: gpui::Hsla) -> Div {
-    shimmer(
-        div().h(height).w(gpui::relative(width / 100.0)),
+/// One placeholder bar, `width` a fraction of the line (0 to 1).
+pub(crate) fn bar(width: f32, height: gpui::Pixels, fill: gpui::Hsla) -> Div {
+    block(
+        div().h(height).w(gpui::relative(width)),
         metrics::RADIUS_SM,
-        sunken,
-        active,
+        fill,
     )
 }
 
@@ -69,7 +58,7 @@ pub fn skeleton(key: &'static str, rows: usize, label: String, cx: &App) -> Div 
     let theme = cx.theme();
     let colors = theme.colors();
     let tokens = parla_tokens(theme);
-    let (sunken, active) = (tokens.bg_sunken, colors.element_active);
+    let fill = tokens.bg_skeleton;
     // (name width, [line widths], image) of each placeholder row, newest last.
     const SHAPES: [(f32, &[f32], bool); 3] = [
         (30.0, &[85.0, 60.0], false),
@@ -92,30 +81,30 @@ pub fn skeleton(key: &'static str, rows: usize, label: String, cx: &App) -> Div 
             .flex_col()
             .flex_1()
             .gap(metrics::SPACE_4)
-            .child(bar(*name, metrics::SPACE_5, sunken, active));
+            .child(bar(*name / 100.0, metrics::SPACE_5, fill));
         for w in *lines {
-            text = text.child(bar(*w, metrics::SPACE_5, sunken, active));
+            text = text.child(bar(*w / 100.0, metrics::SPACE_5, fill));
         }
         if *image {
-            text = text.child(shimmer(
+            text = text.child(block(
                 div()
                     .debug_selector(|| "skeleton-image".into())
                     .w(metrics::LAYOUT_SKELETON_IMAGE_WIDTH)
                     .h(metrics::LAYOUT_SKELETON_IMAGE_HEIGHT),
                 metrics::RADIUS_MD,
-                sunken,
-                active,
+                fill,
             ));
         }
         col = col.child(
             div()
                 .flex()
                 .gap(metrics::SPACE_5)
-                .child(shimmer(
-                    div().flex_none().size(metrics::LAYOUT_MSG_AVATAR),
+                .child(block(
+                    div()
+                        .debug_selector(|| "skeleton-avatar".into())
+                        .size(metrics::LAYOUT_MSG_AVATAR),
                     metrics::RADIUS_AVATAR,
-                    sunken,
-                    active,
+                    fill,
                 ))
                 .child(text),
         );

@@ -32,6 +32,7 @@ enum ParlaTokens {
     static let bgSelected = dynamic(0xFFE8E7F5, 0xFF252447, 0xFFE8E7F5, 0xFF2E2D5E)
     static let bgOverlay = dynamic(0x6B121027, 0x99000000, 0x33000000, 0xB3000000)
     static let bgBroadcast = dynamic(0x0D211E4C, 0x148F8CC4, 0xFFF2F2F2, 0xFF14141A)
+    static let bgSkeleton = dynamic(0xFFD3CFC8, 0xFF2A2A33, 0xFFCCCCCC, 0xFF3D3D4A)
     static let borderDefault = dynamic(0xFFE5E2DD, 0xFF2A2A33, 0xFF595959, 0xFFFFFFFF)
     static let borderSubtle = dynamic(0xFFEFEDE9, 0xFF212128, 0xFF767676, 0xFFA8A8B6)
     static let borderStrong = dynamic(0xFFD3CFC8, 0xFF3D3D4A, 0xFF000000, 0xFFD0D0DA)
