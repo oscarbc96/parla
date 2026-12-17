@@ -661,6 +661,11 @@ literal = "Excalidraw"
 reason = "official plugin's name, an identifier; the settings card uses the localized title key"
 
 [[allow]]
+path = "crates/desktop/plugin_runtime/src/official.rs"
+literal = "Notion"
+reason = "official plugin's name, an identifier; the plugin's own catalog localizes its text"
+
+[[allow]]
 path = "crates/desktop/settings_window/src/keymap_page.rs"
 literal = "Composer"
 reason = "keymap context expression (keymap.json syntax) matched to its translated label, not shown as written"

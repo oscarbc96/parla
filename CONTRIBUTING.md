@@ -282,7 +282,7 @@ pre-commit hook and CI run it too.
 ## Official plugins
 
 The app carries no plugin code and no plugin packages. The official GIPHY,
-KLIPY, GitHub and Linear plugins are built, packaged and released on their own
+KLIPY, GitHub, Linear and Notion plugins are built, packaged and released on their own
 (`client-plugin-<id>-vX.Y.Z`, see "Plugin releases"). The app embeds only
 their manifests and finds each package in the signed plugin index on the
 `client-plugins-index` release: `index.json` and `index.json.minisig`,
@@ -360,6 +360,7 @@ environment, and it releases only when a commit touches its own files.
 | `client-plugin-linear` | `plugins/client/linear` | `client-plugin-linear-vX.Y.Z` | `plugins/client/linear/CHANGELOG.md` | `release-client-plugin-linear` |
 | `client-plugin-jira` | `plugins/client/jira` | `client-plugin-jira-vX.Y.Z` | `plugins/client/jira/CHANGELOG.md` | `release-client-plugin-jira` |
 | `client-plugin-excalidraw` | `plugins/client/excalidraw` | `client-plugin-excalidraw-vX.Y.Z` | `plugins/client/excalidraw/CHANGELOG.md` | `release-client-plugin-excalidraw` |
+| `client-plugin-notion` | `plugins/client/notion` | `client-plugin-notion-vX.Y.Z` | `plugins/client/notion/CHANGELOG.md` | `release-client-plugin-notion` |
 | `server` | `apps/server` | `server-vX.Y.Z` | `apps/server/CHANGELOG.md` | `release-server` |
 | `web` | `apps/web` | `web-vX.Y.Z` | `apps/web/CHANGELOG.md` | `release-web` |
 
@@ -556,7 +557,7 @@ running one plus the newest.
 
 #### Betas of the other components
 
-The server, the web app, Android and the client plugins (github, giphy, klipy, linear)
+The server, the web app, Android and the client plugins (github, giphy, klipy, linear, jira, notion)
 cut betas the same way, tagged `<component>-vX.Y.Z-beta.N` (plugins:
 `client-plugin-<id>-vX.Y.Z-beta.N`) and published as prereleases, never latest.
 iOS has no tag: see its entry above.

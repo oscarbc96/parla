@@ -135,6 +135,30 @@ fn the_linear_card_matches_its_manifest() {
     assert!(catalog.source("en").is_some_and(|s| s.contains("about =")));
 }
 
+/// The Notion catalog entry matches its manifest: hosts, no key, no program,
+/// one renderer, and a description in the plugin's own catalog.
+#[test]
+fn the_notion_card_matches_its_manifest() {
+    let o = official::get("notion").expect("renderer plugin");
+    assert_eq!(o.kind, official::OfficialKind::Renderer);
+    assert_eq!(o.title, "Notion");
+    assert!(o.key_url.is_none());
+    assert_eq!(o.hosts, ["api.notion.com", "www.notion.so"]);
+    let manifest = plugin_manifest("notion");
+    assert!(manifest.capabilities.exec.is_empty());
+    let hosts: Vec<&str> = manifest
+        .capabilities
+        .network
+        .iter()
+        .map(|host| host.as_str())
+        .collect();
+    assert_eq!(hosts, o.hosts);
+    assert_eq!(manifest.contributions.media_providers.len(), 0);
+    assert_eq!(manifest.contributions.renderers.len(), 1);
+    let catalog = client_plugin_host::i18n::catalog("notion").expect("plugin catalog");
+    assert!(catalog.source("en").is_some_and(|s| s.contains("about =")));
+}
+
 /// The packer's local index (what a debug build reads through
 /// `PARLA_OFFICIAL_CLIENT_PLUGINS_DIR`) lists each official plugin at its
 /// catalog manifest's version, with the file it wrote and that file's digest.
@@ -265,6 +289,10 @@ fn each_official_plugin_has_its_own_glyph() {
         official::get("linear").map(|o| o.glyph),
         Some(IconName::Link)
     );
+    assert_eq!(
+        official::get("notion").map(|o| o.glyph),
+        Some(IconName::File)
+    );
 }
 
 /// The official manifests name their authors and repository, so the store
@@ -272,7 +300,7 @@ fn each_official_plugin_has_its_own_glyph() {
 /// source have something to show.
 #[test]
 fn official_manifests_name_their_authors_and_repository() {
-    for id in ["giphy", "klipy", "github", "linear"] {
+    for id in ["giphy", "klipy", "github", "linear", "notion"] {
         let m = plugin_manifest(id);
         assert_eq!(m.authors, ["Parla contributors"], "{id}");
         assert_eq!(

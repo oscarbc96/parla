@@ -249,6 +249,7 @@ export const en: Ui = {
       web: "Web app",
       android: "Android",
       linear: "Linear plugin",
+      notion: "Notion plugin",
       github: "GitHub plugin",
       giphy: "GIPHY plugin",
       klipy: "KLIPY plugin",

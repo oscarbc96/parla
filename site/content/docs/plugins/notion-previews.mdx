@@ -1,0 +1,124 @@
+---
+title: Notion previews
+description: Preview Notion page and database row links, sign in with an integration token, and comment on a page or save a message as a database row.
+---
+
+The **Notion** plugin turns Notion links in messages into previews. It is
+official, but it is not bundled with Parla: the app carries only its catalog
+entry. It talks to the Notion API over HTTPS with your own internal integration
+token. Parla keeps the token in your system keychain and never runs a local
+program for it.
+
+## Install it
+
+Open **Settings > Plugins**, find **Notion** in the **Link previews** section
+and choose **Install**. As with GIPHY, KLIPY and GitHub, Parla finds the plugin
+in the signed plugin index, downloads its package from the plugin's own GitHub
+release, verifies its SHA-256 checksum and only then installs it. A download
+that does not match installs nothing.
+
+The card shows the same permission block before and after installing:
+
+- **This plugin talks to Notion for you**: `api.notion.com` and `www.notion.so`,
+  over HTTPS only. Nothing else is reachable.
+- **Shows previews for**: Notion page and database row links, one pattern per
+  line.
+- **Opens a side panel**: the sign-in panel, the page panel and the new row
+  panel.
+
+## Sign in
+
+Until a token is set up, a preview card shows an **Add token** button, which
+opens the sign-in panel. Notion has no sign-in with your account here: the
+plugin uses an internal integration token, which lives in the plugin's
+settings.
+
+1. In Notion, open **Settings > Connections** (notion.so/profile/integrations)
+   and create an internal integration. Copy its token. The panel's **Open
+   Notion integrations** button opens that page in your browser.
+2. In Parla, open **Settings > Plugins > Notion** and paste the token into
+   **Integration token**. Settings shows it masked.
+3. Share each page or database you want to preview with the integration: open
+   its menu in Notion, choose **Connections** and add the integration.
+4. Back in the sign-in panel, press **Check token**. Parla asks Notion whether
+   it accepts the token and says so.
+
+The token is a secret setting: it goes to the system keychain (in a debug build,
+to the development credentials file), never to `settings.json`, and Settings
+never shows it again. To remove or replace it, use the same **Integration
+token** setting. A revoked or wrong token makes the sign-in panel say that
+Notion did not accept it, and the card keeps its **Add token** button. The
+integration can only see the pages shared with it.
+
+## Links it previews
+
+- A page, such as `notion.so/<workspace>/<Title>-<id>` or `notion.so/<id>`: its
+  icon, title, when it was last edited and by whom. The name shows only if the
+  integration is allowed to read users; otherwise only the time shows.
+- A database row (a page that lives in a database, also peek links with `?p=`):
+  its title and up to four of its properties as chips, preferring status, select,
+  people and date properties, then the others in alphabetical order.
+
+Public `*.notion.site` links are not previewed. A link to a page that is not
+shared with the integration shows a card that explains how to share it.
+
+When the plugin shows a card for a link, the workspace's own preview of that
+link is hidden, so the same link is not previewed twice. While the card is
+loading, or if it fails, the workspace's preview stays. A link with no matching
+shape shows "Cannot preview this link" without calling Notion.
+
+The plugin reads from Notion whenever a preview or the panel is drawn. It does
+not poll: nothing is fetched while no card or panel is on screen.
+
+## The page panel
+
+**Open panel** on a card opens a side panel with the page in full: its
+properties and its content (paragraphs, headings, lists, to-dos, quotes, code
+and dividers; other blocks show a placeholder; only the first 50 blocks are
+read). **Refresh** loads it again. **Open in Notion** opens the page on
+notion.so. Links opened by the plugin's buttons go only to notion.so.
+
+Turning the plugin off, uninstalling it, changing what it may reach or a crash
+closes its panels at once.
+
+## Writes
+
+The plugin can write to Notion, as your integration and not as you:
+
+- **Comment** on a page, from the page panel.
+- **Save a message as a database row**, from the message's actions menu (**More
+  actions** on the hover bar, or Enter on a selected message), with **Save to
+  Notion**. The new row form opens with the message as the title and details,
+  and a picker of the databases shared with the integration. The entry is shown
+  only while the plugin is installed and on.
+- **`/notion [title]`**, a slash command that opens the same form with the text
+  you typed after it, or else the text you are writing. After saving, the link
+  to the new page goes into the composer when it is still open; otherwise the
+  panel shows the link.
+
+Each write first draws a confirmation step that says what will be sent, with a
+button to continue and one to go back to the form with your text kept. Nothing
+is sent before you confirm. Writes never run while a preview is drawn, when a
+card refreshes itself or in the background. If Notion refuses, the panel shows
+why and keeps your text.
+
+The **Save to Notion** action and `/notion` read the message or draft text you
+hand them, so the plugin asks for the `messages:read` permission when
+you install it. It reads a message only when you choose **Save to Notion**.
+
+## Uninstall
+
+Choose **Uninstall** on the plugin in **Settings > Plugins**. That removes its
+files, its settings and the permission grant. The token is a setting of its own: clear **Integration token** in Settings
+first if you want it removed from the keychain too.
+
+## Limits
+
+- Only page and database row links are previewed.
+- A card is fetched when it is shown and kept for a minute.
+- If Notion answers with too many requests, the panel says how long to wait;
+  nothing retries by itself.
+- The integration sees only what is shared with it; a link to anything else
+  shows as not found.
+
+See [Settings](/parla/docs/settings/) for every plugin key.

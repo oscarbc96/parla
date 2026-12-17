@@ -298,6 +298,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "notion"
+version = "0.0.1"
+dependencies = [
+ "parla_client_plugin_sdk",
+ "serde_json",
+ "toml",
+]
+
+[[package]]
 name = "opaque-debug"
 version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
