@@ -1,0 +1,64 @@
+---
+title: Pizarras de Excalidraw
+description: Vistas previas de enlaces de Excalidraw como tarjetas, pizarras en un panel o una ventana, y una pizarra en directo con /excalidraw.
+---
+
+El complemento **Excalidraw** convierte los enlaces de Excalidraw en los mensajes en
+tarjetas, abre pizarras dentro de Parla e inicia una pizarra en directo nueva
+con `/excalidraw`. Es oficial, pero no viene incluido en Parla: la app solo
+lleva su entrada de catálogo. No necesita cuenta, ni clave de API, ni ningún
+programa local.
+
+Parla no está afiliado a Excalidraw, ni cuenta con su respaldo ni su soporte, y
+el complemento no incluye ningún logotipo de Excalidraw. [Excalidraw](https://github.com/excalidraw/excalidraw)
+tiene licencia MIT; el complemento sigue sus formatos de enlace y su codificación de
+enlaces compartidos.
+
+## Instálalo
+
+Abre **Ajustes > Complementos**, busca **Excalidraw** en la sección **Vistas previas
+de enlaces** y elige **Instalar**. Parla encuentra el complemento en el índice firmado
+de complementos, descarga su paquete, verifica su suma SHA-256 y solo entonces lo
+instala.
+
+La tarjeta muestra el bloque de permisos antes y después de instalar: habla con
+`json.excalidraw.com` (para obtener un dibujo compartido), carga las pizarras de
+`excalidraw.com` en la vista web de la app, y abre un panel lateral y ventanas.
+
+## Enlaces que previsualiza
+
+- `https://excalidraw.com/#json=<id>,<clave>` es un dibujo compartido (una
+  instantánea). La tarjeta muestra una miniatura cuando el dibujo se puede
+  obtener y leer. Si la petición o el descifrado fallan, la tarjeta se queda sin
+  miniatura. Los dibujos cuya escena supera 512 KiB no tienen vista previa.
+- `https://excalidraw.com/#room=<id>,<clave>` es una pizarra en directo. La
+  tarjeta no hace ninguna petición: solo ofrece abrir la sala.
+
+Cada tarjeta tiene **Abrir en el panel**, **Abrir en una ventana** y **Abrir en
+el navegador**.
+
+## El panel y la ventana
+
+La pizarra es la propia página de Excalidraw, mostrada en la vista web
+integrada de la app. **Abrir en el panel** y **Abrir en una ventana** solo
+existen donde la app tiene esa vista web, hoy en macOS. En otros sistemas las
+tarjetas muestran **Abrir en el navegador**, que funciona en todas partes y abre
+el enlace en tu navegador predeterminado.
+
+## Inicia una pizarra en directo
+
+`/excalidraw` pone en el redactor el enlace de una pizarra en directo nueva.
+Pulsas Enviar para compartirlo y el complemento lo abre en el panel donde sea
+posible. El identificador y la clave de la sala se generan en tu equipo con
+bytes aleatorios; no se envía ninguna petición.
+
+## Privacidad
+
+La clave de descifrado de un enlace está en su fragmento (la parte tras la coma
+que sigue a `#json=` o `#room=`). Nunca se envía a ningún servidor ni se
+registra. Con un enlace `#json=`, solo el identificador de la instantánea va a
+`json.excalidraw.com`; el dibujo cifrado vuelve y se descifra en tu equipo. Una
+tarjeta `#room=` no envía nada. Abrir una pizarra carga `excalidraw.com` en la
+vista web, igual que al abrirla en un navegador.
+
+Nada sondea y no corre ningún temporizador. El complemento no guarda caché de dibujos.

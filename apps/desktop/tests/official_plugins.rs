@@ -340,3 +340,25 @@ fn the_jira_card_matches_its_manifest() {
     assert_eq!(manifest.contributions.renderers.len(), 1);
     assert_eq!(manifest.contributions.media_providers.len(), 0);
 }
+
+/// The Excalidraw card names the packaged manifest's hosts (the JSON store it
+/// fetches from and the site its web view loads) and has no key or program.
+#[test]
+fn the_excalidraw_card_matches_its_manifest() {
+    let o = official::get("excalidraw").expect("renderer plugin");
+    assert_eq!(o.kind, official::OfficialKind::Renderer);
+    assert!(o.key_url.is_none());
+    assert_eq!(o.hosts, ["json.excalidraw.com", "excalidraw.com"]);
+    let manifest = plugin_manifest("excalidraw");
+    assert!(manifest.capabilities.exec.is_empty());
+    let mut hosts: Vec<&str> = manifest
+        .capabilities
+        .network
+        .iter()
+        .map(|host| host.as_str())
+        .collect();
+    hosts.extend(manifest.capabilities.web.iter().map(|host| host.as_str()));
+    assert_eq!(hosts, o.hosts);
+    assert_eq!(manifest.contributions.renderers.len(), 1);
+    assert_eq!(manifest.contributions.media_providers.len(), 0);
+}

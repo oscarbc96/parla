@@ -1,0 +1,66 @@
+---
+title: Pissarres d'Excalidraw
+description: Vistes prèvies d'enllaços d'Excalidraw com a targetes, pissarres en un panell o una finestra, i una pissarra en directe amb /excalidraw.
+---
+
+El connector **Excalidraw** converteix els enllaços d'Excalidraw dels missatges en
+targetes, obre pissarres dins de Parla i inicia una pissarra en directe nova amb
+`/excalidraw`. És oficial, però no ve inclòs a Parla: l'aplicació només porta la
+seva entrada de catàleg. No necessita compte, ni clau d'API, ni cap programa
+local.
+
+Parla no està afiliat a Excalidraw, ni compta amb el seu suport ni el seu
+aval, i el connector no inclou cap logotip d'Excalidraw. [Excalidraw](https://github.com/excalidraw/excalidraw)
+té llicència MIT; el connector segueix els seus formats d'enllaç i la seva
+codificació d'enllaços compartits.
+
+## Instal·la'l
+
+Obre **Configuració > Connectors**, cerca **Excalidraw** a la secció **Vistes
+prèvies d'enllaços** i tria **Instal·la**. Parla troba el connector a l'índex
+signat de connectors, en descarrega el paquet, en verifica la suma SHA-256 i només
+llavors l'instal·la.
+
+La targeta mostra el bloc de permisos abans i després d'instal·lar: parla amb
+`json.excalidraw.com` (per obtenir un dibuix compartit), carrega les pissarres
+d'`excalidraw.com` a la vista web de l'aplicació, i obre un panell lateral i
+finestres.
+
+## Enllaços que previsualitza
+
+- `https://excalidraw.com/#json=<id>,<clau>` és un dibuix compartit (una
+  instantània). La targeta mostra una miniatura quan el dibuix es pot obtenir i
+  llegir. Si la petició o el desxifrat fallen, la targeta es queda sense
+  miniatura. Els dibuixos amb una escena de més de 512 KiB no tenen vista prèvia.
+- `https://excalidraw.com/#room=<id>,<clau>` és una pissarra en directe. La
+  targeta no fa cap petició: només ofereix obrir la sala.
+
+Cada targeta té **Obre al panell**, **Obre en una finestra** i **Obre al
+navegador**.
+
+## El panell i la finestra
+
+La pissarra és la pàgina pròpia d'Excalidraw, mostrada a la vista web integrada
+de l'aplicació. **Obre al panell** i **Obre en una finestra** només existeixen
+on l'aplicació té aquesta vista web, avui a macOS. En altres sistemes les
+targetes mostren **Obre al navegador**, que funciona a tot arreu i obre
+l'enllaç al navegador predeterminat.
+
+## Inicia una pissarra en directe
+
+`/excalidraw` posa al redactor l'enllaç d'una pissarra en directe nova. Prems
+Envia per compartir-lo i el connector l'obre al panell on sigui possible.
+L'identificador i la clau de la sala es generen al teu equip amb bytes
+aleatoris; no s'envia cap petició.
+
+## Privadesa
+
+La clau de desxifrat d'un enllaç és al seu fragment (la part després de la coma
+que segueix `#json=` o `#room=`). Mai s'envia a cap servidor ni es registra.
+Amb un enllaç `#json=`, només l'identificador de la instantània va a
+`json.excalidraw.com`; el dibuix xifrat torna i es desxifra al teu equip. Una
+targeta `#room=` no envia res. Obrir una pissarra carrega `excalidraw.com` a la
+vista web, igual que en obrir-la en un navegador.
+
+Res no sondeja i no corre cap temporitzador. El connector no guarda cap memòria cau
+de dibuixos.

@@ -646,6 +646,11 @@ impl Stage {
                 v.open_section_menu(id, None, window, cx);
             }
         });
+        // The pictures plugins set for their cards, drawn before the timeline
+        // measures them.
+        for (view, key) in &s.plugin_pictures {
+            let _ = components::plugin_images::set(cx, view, key, sketch_picture());
+        }
         let timeline = {
             let (ss, o) = (session.clone(), open.clone());
             cx.new(|cx| Timeline::new(ss, o, Clock::H24, cx))
@@ -2527,4 +2532,34 @@ fn stage_external_editor(editor: &'static str, cx: &mut App) {
         var: Arc::new(move |k| (k == "VISUAL").then(|| editor.to_string())),
         dir: std::env::temp_dir().join("parla-visual-editor"),
     });
+}
+
+/// A synthetic whiteboard thumbnail: a white page with a frame and two
+/// strokes, as plain pixels (no plugin decoded it).
+fn sketch_picture() -> components::plugin_images::PluginPicture {
+    const W: u32 = 320;
+    const H: u32 = 180;
+    let mut frame = image::RgbaImage::from_pixel(W, H, image::Rgba([255, 255, 255, 255]));
+    let ink = image::Rgba([30, 30, 30, 255]);
+    for x in 0..W {
+        for y in 0..H {
+            let frame_edge = x < 3 || y < 3 || x >= W - 3 || y >= H - 3;
+            let box_edge = (60..64).contains(&y) && (40..140).contains(&x)
+                || (116..120).contains(&y) && (40..140).contains(&x)
+                || (40..44).contains(&x) && (60..120).contains(&y)
+                || (136..140).contains(&x) && (60..120).contains(&y);
+            let diagonal = (x as i32 - 180 - (y as i32 - 40)).abs() < 2
+                && (180..260).contains(&x)
+                && (40..120).contains(&y);
+            if frame_edge || box_edge || diagonal {
+                frame.put_pixel(x, y, ink);
+            }
+        }
+    }
+    components::plugin_images::PluginPicture {
+        image: Arc::new(gpui::RenderImage::new(vec![image::Frame::new(frame)])),
+        width: W,
+        height: H,
+        bytes: (W * H * 4) as usize,
+    }
 }
