@@ -1,7 +1,7 @@
 id = "excalidraw"
 name = "Whiteboards: Excalidraw"
 namespace = "excalidraw"
-version = "0.0.0"
+version = "0.0.9"
 api = "0.2"
 description = "Previews Excalidraw links as cards, opens whiteboards in a panel or window and starts a live whiteboard with /excalidraw."
 license = "Apache-2.0 OR MIT"
