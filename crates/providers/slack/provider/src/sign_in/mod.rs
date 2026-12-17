@@ -631,6 +631,8 @@ fn open_picker<W: AdderWebview>(
         close_webview(wv, slot);
         return Err(SignInError::Failed(text("signin-error-closed")));
     }
+    // Between adds the view refuses other hosts; each add or refresh re-arms it.
+    wv.sign_in_done();
     let adder = std::rc::Rc::new(picker::SlackAdder::new(
         rt,
         backend,
