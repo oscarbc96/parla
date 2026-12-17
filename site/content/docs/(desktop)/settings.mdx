@@ -163,6 +163,10 @@ into `themes/` and loads it. Theme cards say **Built-in** or **Yours**. Choose
 them in Settings, Appearance, or set `theme.light` and `theme.dark` in
 `settings.json` to the theme's `name`.
 
+While a pane loads (history, a thread's replies, files), it shows still
+placeholder rows in the theme's `parla.bg_skeleton` colour. A theme without that
+key uses its strong border colour. The placeholders do not animate.
+
 The font and avatar controls write `ui_font_family`, `ui_font_size`,
 `buffer_font_family` and `messages.show_avatars` in `settings.json`. Inter (Regular, Italic, Medium, SemiBold and Bold) ships
 with Parla, so the default interface font looks the same on a machine without

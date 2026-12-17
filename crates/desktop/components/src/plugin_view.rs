@@ -762,7 +762,7 @@ impl Renderer<'_> {
             )
             .color(self.colors.text_muted)
             .into_any_element(),
-            NodeKind::Skeleton => block(skeleton(&self.colors)).into_any_element(),
+            NodeKind::Skeleton => block(skeleton(self.tokens.bg_skeleton)).into_any_element(),
         };
         // A control or a pill keeps to its content; blocks and text take the line.
         let hug = !is_block(&node.kind) && !is_text(&node.kind);
@@ -2603,7 +2603,12 @@ pub(crate) fn link_preview_card(
                     )
                     .color(colors.text_muted),
                 )
-                .child(div().flex_1().min_w_0().child(skeleton(colors))),
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .child(skeleton(parla_tokens(theme).bg_skeleton)),
+                ),
         ),
         LinkPreviewState::Failed(why) => body.child(
             div()
@@ -2702,14 +2707,9 @@ fn small(el: Stateful<Div>) -> Stateful<Div> {
 }
 
 /// Placeholder bars for content that is on its way.
-pub(crate) fn skeleton(colors: &ThemeColors) -> Div {
-    let bar = |width: f32| {
-        div()
-            .h(metrics::SPACE_5)
-            .w(relative(width))
-            .rounded(metrics::RADIUS_SM)
-            .bg(colors.element_selected)
-    };
+/// The bars are the loading skeleton's (`load_state`), in `bg.skeleton`.
+pub(crate) fn skeleton(fill: gpui::Hsla) -> Div {
+    let bar = |width: f32| crate::load_state::bar(width, metrics::SPACE_5, fill);
     div()
         .debug_selector(|| "pv-skeleton".into())
         .flex()

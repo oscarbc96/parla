@@ -688,7 +688,7 @@ impl Render for PluginPanel {
                 .debug_selector(|| "plugin-panel-loading".into())
                 .role(gpui::Role::ProgressIndicator)
                 .aria_label(t!(l, "plugin-view-loading").into_owned())
-                .child(skeleton(&colors))
+                .child(skeleton(themes::parla_tokens(cx.theme()).bg_skeleton))
                 .into_any_element(),
         };
         let progress_row = self.progress.clone().map(|step| {
