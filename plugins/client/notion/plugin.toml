@@ -1,6 +1,6 @@
 id = "notion"
 name = "Notion"
-version = "0.0.1"
+version = "0.0.9"
 api = "0.2"
 description = "Previews Notion page and database row links over the Notion API, with your own integration token. Can comment on a page, and save a message or a draft (with /notion) as a row in a database, when you ask."
 license = "Apache-2.0 OR MIT"

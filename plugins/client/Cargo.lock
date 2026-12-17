@@ -299,7 +299,7 @@ dependencies = [
 
 [[package]]
 name = "notion"
-version = "0.0.1"
+version = "0.0.9"
 dependencies = [
  "parla_client_plugin_sdk",
  "serde_json",
