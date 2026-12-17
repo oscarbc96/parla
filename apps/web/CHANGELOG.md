@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.0.25](https://github.com/oscarbc96/parla/compare/web-v0.0.24...web-v0.0.25) (2026-12-17)
+
+
+### Features
+
+* **settings:** pick a sound for messages, mentions and the call ring from ten new Parla sounds ([#618](https://github.com/oscarbc96/parla/issues/618)) ([beabf6f](https://github.com/oscarbc96/parla/commit/beabf6f3aa62c76e20ff3fc3cd2c6bbfc8bb1cde))
+
 ## [0.0.24](https://github.com/oscarbc96/parla/compare/web-v0.0.23...web-v0.0.24) (2026-12-16)
 
 
