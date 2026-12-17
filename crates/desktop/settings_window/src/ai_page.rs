@@ -1209,7 +1209,7 @@ impl SettingsView {
                                 .flex_none()
                                 .text_size(metrics::FONT_SIZE_XS)
                                 .text_color(if matches!(r.state, IndexState::Failed(_)) {
-                                    tokens.danger_text
+                                    cx.theme().status().error
                                 } else {
                                     subtle
                                 })

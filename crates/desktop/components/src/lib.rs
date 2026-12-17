@@ -147,7 +147,7 @@ pub use call_bar::{
     GuestLinkControl, GuestLinkNote, MediaState, MuteControl, VideoButton, VideoButtons,
     VideoControl, VideoControls, VideoSide, call_bar_layout, call_pending_room,
     call_reaction_glyph, call_title, call_title_strip, elapsed_label, pending_label,
-    pending_people,
+    guest_link_failure_color, pending_people,
 };
 pub use call_card::{CallAction, CallNode};
 pub use call_mini::{
@@ -228,7 +228,7 @@ pub use plugin_view::{OnViewEvent, ViewUi, render_tree};
 pub use profile_editor::{EditorField, ProfileEditor, ProfileEditorEvent};
 pub use profile_panel::{
     PictureView, ProfileModel, ProfilePanel, ProfilePanelEvent, ProfileSource, local_time_line,
-    next_presence, profile_model, zone_place,
+    next_presence, picture_menu_remove_color, profile_model, zone_place,
 };
 pub use quick_switcher::{
     GoBack, GoForward, QuickSwitch, QuickSwitcher, RecentKey, SwitchDelegate, SwitchGroup,

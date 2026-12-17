@@ -1893,3 +1893,13 @@ fn menu_rows_are_unavailable_while_a_photo_write_is_busy(cx: &mut TestAppContext
     assert!(vcx.debug_bounds("profile-photo-upload").is_some());
     assert!(vcx.debug_bounds("profile-photo-remove").is_some());
 }
+
+#[gpui::test]
+fn the_remove_photo_row_reads_on_the_menu_ground_in_dark(cx: &mut TestAppContext) {
+    init(cx);
+    let theme = cx.update(|cx| themes::ThemeRegistry::global(cx).get("Parla Dark").unwrap());
+    let text = components::picture_menu_remove_color(&theme);
+    let ground = theme.colors().elevated_surface_background;
+    let ratio = themes::contrast(text, ground);
+    assert!(ratio >= 4.5, "remove row text is {ratio:.2}:1 on the menu");
+}
