@@ -10,7 +10,10 @@ import com.justparla.parla.core.SignInChoice
 import com.justparla.parla.core.SignInServiceInterface
 import com.justparla.parla.core.SignInSessionInterface
 import com.justparla.parla.core.SignInWebView
+import com.justparla.parla.core.PickerListener
 import com.justparla.parla.core.WorkspacePicker
+import com.justparla.parla.core.WorkspacePickerInterface
+import com.justparla.parla.core.WorkspaceRowView
 import java.util.concurrent.Executor
 
 /** What the controller needs of the core's service; a seam so the JVM can fake it. */
@@ -72,6 +75,9 @@ internal class SignInController(
 
     private var session: SignInSessionInterface? = null
 
+    /** The open workspace picker; the session and [web] stay alive until it ends. */
+    private var picker: WorkspacePickerInterface? = null
+
     /** Bumped by every run, cancel and new session; older callbacks are dropped. */
     private var generation = 0
 
@@ -79,12 +85,12 @@ internal class SignInController(
 
     /** Another option of the same provider. */
     fun select(optionId: String) {
-        if (state.loading || state.running || optionId == state.selectedId) return
+        if (state.loading || state.running || state.picking || optionId == state.selectedId) return
         open(optionId, notice = null)
     }
 
     fun edit(fieldId: String, value: String) {
-        if (state.loading || state.running) return
+        if (state.loading || state.running || state.picking) return
         dispatch(SignInEvent.Edited(fieldId, value))
         val current = session ?: return
         background.execute {
@@ -95,7 +101,7 @@ internal class SignInController(
 
     /** The action button; also the retry after a failure. */
     fun run() {
-        if (state.loading || state.running) return
+        if (state.loading || state.running || state.picking) return
         val current = session
         if (current == null) {
             start()
@@ -126,6 +132,36 @@ internal class SignInController(
 
     private fun selectedIsWeb() = state.choices.firstOrNull { it.id == state.selectedId }?.web == true
 
+    fun toggle(id: String) {
+        val current = picker ?: return
+        background.execute { current.toggle(id) }
+    }
+
+    fun confirmPicker() {
+        val current = picker ?: return
+        background.execute { current.confirm() }
+    }
+
+    fun skipPicker() {
+        val current = picker ?: return
+        background.execute { current.skip() }
+    }
+
+    /** Backs out of the picker: no callback follows, the form is shown again. */
+    fun cancelPicker() {
+        if (!state.picking) return
+        generation++
+        dropPicker()
+        dispatch(SignInEvent.PickerCancelled)
+    }
+
+    /** Cancels and forgets an open picker (the core's cancel is idempotent). */
+    private fun dropPicker() {
+        val current = picker ?: return
+        picker = null
+        background.execute { current.cancel() }
+    }
+
     fun cancel() {
         // Only a run can be cancelled; a load is dropped by a newer open or dispose.
         if (!state.running) return
@@ -138,6 +174,7 @@ internal class SignInController(
     /** The screen left: silence the run. */
     fun dispose() {
         generation++
+        dropPicker()
         val current = session
         session = null
         // Destroy the view now (idempotent with the core's own done()).
@@ -148,6 +185,7 @@ internal class SignInController(
 
     private fun open(optionId: String?, notice: String?, autoRun: Boolean = false) {
         val mine = ++generation
+        dropPicker()
         val previous = session
         session = null
         // The old view is over: a retry or switch binds a fresh host (done() is idempotent).
@@ -193,7 +231,7 @@ internal class SignInController(
     }
 
     /** One run's callbacks, on a bridge thread. */
-    private inner class Listener(private val mine: Int) : SignInListener {
+    internal inner class Listener(private val mine: Int) : SignInListener {
         private fun onMain(block: () -> Unit) = post(Runnable { if (mine == generation) block() })
 
         override fun onProgress(text: String) = onMain { dispatch(SignInEvent.Progress(text)) }
@@ -201,11 +239,51 @@ internal class SignInController(
         override fun onFailed(text: String) = onMain { dispatch(SignInEvent.Failed(text)) }
         override fun onSwitch(optionId: String, reason: String) = onMain { open(optionId, reason) }
 
-        // The picker screen lands next: until then a picker ends the run as a failure.
-        override fun onPick(picker: WorkspacePicker) {
-            picker.cancel()
-            val text = service.errorText(java.io.IOException())
-            onMain { dispatch(SignInEvent.Failed(text)) }
+        override fun onPick(picker: WorkspacePicker) = offer(picker)
+
+        /** Reads the picker's state on the bridge thread, then shows it on main. */
+        internal fun offer(offered: WorkspacePickerInterface) {
+            val rows = offered.rows()
+            val canConfirm = offered.canConfirm()
+            val confirm = offered.confirmLabel()
+            val cancel = offered.cancelLabel()
+            val skip = offered.skipLabel()
+            val canSkip = offered.canSkip()
+            post(Runnable {
+                if (mine != generation) {
+                    // Superseded while it was offered: end it, never start it.
+                    background.execute { offered.cancel() }
+                    return@Runnable
+                }
+                picker = offered
+                dispatch(SignInEvent.Picking(rows, canConfirm, confirm, cancel, skip, canSkip))
+                background.execute { offered.start(PickerEvents(mine, offered)) }
+            })
+        }
+    }
+
+    /** One picker's callbacks, on a bridge thread. */
+    private inner class PickerEvents(
+        private val mine: Int,
+        private val owner: WorkspacePickerInterface,
+    ) : PickerListener {
+        private fun onMain(block: () -> Unit) = post(Runnable { if (mine == generation) block() })
+
+        override fun onRows(rows: List<WorkspaceRowView>, canConfirm: Boolean) {
+            // The confirm label changes after a partial add ("Close"): read it with the rows.
+            val label = owner.confirmLabel()
+            val canSkip = owner.canSkip()
+            onMain { dispatch(SignInEvent.PickerRows(rows, canConfirm, label, canSkip)) }
+        }
+
+        override fun onDone(added: List<CandidateView>, refreshed: List<String>) = onMain {
+            picker = null
+            dispatch(SignInEvent.PickerDone(added, refreshed))
+        }
+
+        override fun onFailed(text: String) = onMain {
+            picker = null
+            dispatch(SignInEvent.PickerFailed(text))
         }
     }
 }

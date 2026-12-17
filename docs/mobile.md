@@ -397,8 +397,10 @@ dropped), the picker ends with one `on_failed("Sign-in was interrupted.")`.
 `on_done`: the run is over and the app shows a list. All the logic (selection,
 rules, text) is in the core; the app renders rows and forwards taps.
 
-- `rows()`, `can_confirm()`, `confirm_label()`, `cancel_label()`,
-  `skip_label()`, `refreshed()`: current state, readable from any thread. Text
+- `rows()`, `can_confirm()`, `can_skip()`, `confirm_label()`, `cancel_label()`,
+  `skip_label()`, `refreshed()`: current state, readable from any thread. The
+  app shows the skip button only while `can_skip()` is true (read it again
+  after every `on_rows`); it never derives that from the rows. Text
   comes from core `i18n` ids in the session language at call time.
   `WorkspaceRowView` has `id`, `name`, `domain`, `initials`, `badges` (SSO, 2FA,
   signed out), `status` (nullable line, "Updated", "Signing in", "Already

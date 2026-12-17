@@ -12,6 +12,10 @@ import com.justparla.parla.core.SignInWebView
 import com.justparla.parla.core.CookiesResult
 import com.justparla.parla.core.EvalResult
 import com.justparla.parla.core.WebViewSetup
+import com.justparla.parla.core.AddStateView
+import com.justparla.parla.core.PickerListener
+import com.justparla.parla.core.WorkspacePickerInterface
+import com.justparla.parla.core.WorkspaceRowView
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -339,5 +343,127 @@ class SignInControllerTest {
         assertEquals(0, service.sessions.sumOf { it.spentRuns })
         assertEquals(2, service.sessions.size)
         assertTrue(service.sessions.last().ran != null)
+    }
+
+    private fun row(id: String, state: AddStateView = AddStateView.WAITING) = WorkspaceRowView(
+        id, "Name $id", "$id.example", "NA", emptyList(), null, false, false, true, state,
+    )
+
+    private class FakePicker(
+        var rows: List<WorkspaceRowView> = listOf(),
+        var confirm: String = "Add",
+        var skippable: Boolean = false,
+    ) :
+        WorkspacePickerInterface {
+        var started: PickerListener? = null
+        val calls = mutableListOf<String>()
+        override fun rows(): List<WorkspaceRowView> = rows
+        override fun canConfirm(): Boolean = rows.isNotEmpty()
+        override fun confirmLabel(): String = confirm
+        override fun cancelLabel(): String = "Cancel"
+        override fun skipLabel(): String = "Skip"
+        override fun canSkip(): Boolean = skippable
+        override fun refreshed(): List<String> = emptyList()
+        override fun start(listener: PickerListener) { calls += "start"; started = listener }
+        override fun toggle(id: String) { calls += "toggle:$id" }
+        override fun confirm() { calls += "confirm" }
+        override fun skip() { calls += "skip" }
+        override fun cancel() { calls += "cancel" }
+    }
+
+    private fun offered(picker: FakePicker, rows: List<WorkspaceRowView> = listOf(row("a"))): Triple<Rig, FakeService, FakePicker> {
+        picker.rows = rows
+        val service = FakeService()
+        val rig = Rig(service, direct = true)
+        rig.controller.start()
+        rig.controller.run()
+        (service.sessions[0].listener as SignInController.Listener).offer(picker)
+        return Triple(rig, service, picker)
+    }
+
+    @Test
+    fun aPickerMovesTheRunToPickingWithItsRowsAndStartsIt() {
+        val (rig, _, picker) = offered(FakePicker())
+        val state = rig.controller.state
+        assertEquals(Phase.PICKING, state.phase)
+        assertEquals(listOf(row("a")), state.pickerRows)
+        assertTrue(state.canConfirm)
+        assertEquals("Add", state.confirmLabel)
+        assertEquals("Cancel", state.cancelLabel)
+        assertEquals("Skip", state.skipLabel)
+        assertEquals(listOf("start"), picker.calls)
+    }
+
+    @Test
+    fun pickerRowUpdatesReplaceTheRowsAndRereadTheLabel() {
+        val (rig, _, picker) = offered(FakePicker())
+        picker.confirm = "Close"
+        picker.started!!.onRows(listOf(row("a", AddStateView.DONE)), false)
+        assertEquals(AddStateView.DONE, rig.controller.state.pickerRows[0].addState)
+        assertFalse(rig.controller.state.canConfirm)
+        assertEquals("Close", rig.controller.state.confirmLabel)
+    }
+
+    @Test
+    fun tapsAreForwardedToThePicker() {
+        val (rig, _, picker) = offered(FakePicker())
+        rig.controller.toggle("a")
+        rig.controller.confirmPicker()
+        rig.controller.skipPicker()
+        assertEquals(listOf("start", "toggle:a", "confirm", "skip"), picker.calls)
+    }
+
+    @Test
+    fun pickerDoneShowsTheAddedWorkspacesAndDropsThePicker() {
+        val (rig, _, picker) = offered(FakePicker())
+        picker.started!!.onDone(listOf(CandidateView("p/1", "Acme", true)), listOf("p/2"))
+        assertEquals(Phase.DONE, rig.controller.state.phase)
+        assertEquals("Acme", rig.controller.state.candidates[0].name)
+        rig.controller.toggle("a")
+        rig.controller.cancelPicker()
+        assertEquals(listOf("start"), picker.calls)
+    }
+
+    @Test
+    fun pickerFailedShowsTheText() {
+        val (rig, _, picker) = offered(FakePicker())
+        picker.started!!.onFailed("nothing added")
+        assertEquals(Phase.FAILED, rig.controller.state.phase)
+        assertEquals("nothing added", rig.controller.state.error)
+    }
+
+    @Test
+    fun aStaleRunsPickerIsCancelledAndNeverStarted() {
+        val service = FakeService()
+        val rig = Rig(service, direct = false)
+        rig.controller.start()
+        rig.settle()
+        rig.controller.run()
+        rig.settle()
+        val picker = FakePicker(listOf(row("a")))
+        (service.sessions[0].listener as SignInController.Listener).offer(picker)
+        rig.controller.dispose() // the screen leaves before the offer lands on main
+        rig.settle()
+        assertEquals(listOf("cancel"), picker.calls)
+    }
+
+    @Test
+    fun cancellingThePickerShowsTheFormAndIgnoresLateCallbacks() {
+        val (rig, _, picker) = offered(FakePicker())
+        rig.controller.cancelPicker()
+        assertEquals(Phase.IDLE, rig.controller.state.phase)
+        assertTrue(rig.controller.state.form != null)
+        picker.started!!.onRows(listOf(row("b")), true)
+        picker.started!!.onDone(listOf(CandidateView("p/1", "Acme", true)), emptyList())
+        assertEquals(Phase.IDLE, rig.controller.state.phase)
+        assertTrue(rig.controller.state.candidates.isEmpty())
+        assertEquals(listOf("start", "cancel"), picker.calls)
+    }
+
+    @Test
+    fun disposeAndANewOpenCancelAnOpenPicker() {
+        val (rig, _, picker) = offered(FakePicker())
+        rig.controller.dispose()
+        assertEquals(listOf("start", "cancel"), picker.calls)
     }
 }

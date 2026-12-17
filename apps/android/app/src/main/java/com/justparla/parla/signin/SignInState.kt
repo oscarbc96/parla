@@ -3,8 +3,9 @@ package com.justparla.parla.signin
 import com.justparla.parla.core.CandidateView
 import com.justparla.parla.core.SignInChoice
 import com.justparla.parla.core.SignInForm
+import com.justparla.parla.core.WorkspaceRowView
 
-internal enum class Phase { IDLE, RUNNING, FAILED, DONE }
+internal enum class Phase { IDLE, RUNNING, PICKING, FAILED, DONE }
 
 /**
  * What the sign-in screen shows. Everything in it came from the core (the
@@ -26,8 +27,19 @@ internal data class SignInState(
     val candidates: List<CandidateView> = emptyList(),
     /** True until the first form arrives (or fails to). */
     val loading: Boolean = true,
+    /** The workspace picker's rows and the core's own button state and texts. */
+    val pickerRows: List<WorkspaceRowView> = emptyList(),
+    val canConfirm: Boolean = false,
+    val confirmLabel: String = "",
+    val cancelLabel: String = "",
+    val skipLabel: String = "",
+    /** The core says `skip()` does something now: the skip button shows only then. */
+    val canSkip: Boolean = false,
+    /** Keys of the saved workspaces the picker refreshed (from the terminal callback). */
+    val refreshed: List<String> = emptyList(),
 ) {
     val running: Boolean get() = phase == Phase.RUNNING
+    val picking: Boolean get() = phase == Phase.PICKING
 }
 
 internal sealed interface SignInEvent {
@@ -51,6 +63,30 @@ internal sealed interface SignInEvent {
     data class Done(val candidates: List<CandidateView>) : SignInEvent
     data class Failed(val text: String) : SignInEvent
     data object Cancelled : SignInEvent
+
+    /** The run ended in a workspace picker; the texts are the core's. */
+    data class Picking(
+        val rows: List<WorkspaceRowView>,
+        val canConfirm: Boolean,
+        val confirmLabel: String,
+        val cancelLabel: String,
+        val skipLabel: String,
+        val canSkip: Boolean = false,
+    ) : SignInEvent
+
+    /** [confirmLabel] is re-read with the rows: it reads "Close" after a partial add. */
+    data class PickerRows(
+        val rows: List<WorkspaceRowView>,
+        val canConfirm: Boolean,
+        val confirmLabel: String? = null,
+        val canSkip: Boolean = false,
+    ) : SignInEvent
+
+    data class PickerDone(val added: List<CandidateView>, val refreshed: List<String>) : SignInEvent
+    data class PickerFailed(val text: String) : SignInEvent
+
+    /** The user backed out of the picker: the form is shown again. */
+    data object PickerCancelled : SignInEvent
 }
 
 /**
@@ -96,4 +132,31 @@ internal fun SignInState.reduce(event: SignInEvent): SignInState = when (event) 
     is SignInEvent.Done -> if (running) copy(phase = Phase.DONE, candidates = event.candidates, progress = null, values = emptyMap()) else this
     is SignInEvent.Failed -> if (running) copy(phase = Phase.FAILED, error = event.text, progress = null) else this
     SignInEvent.Cancelled -> if (running) copy(phase = Phase.IDLE, progress = null) else this
+    is SignInEvent.Picking -> if (running) copy(
+        phase = Phase.PICKING,
+        progress = null,
+        error = null,
+        pickerRows = event.rows,
+        canConfirm = event.canConfirm,
+        confirmLabel = event.confirmLabel,
+        cancelLabel = event.cancelLabel,
+        skipLabel = event.skipLabel,
+        canSkip = event.canSkip,
+        refreshed = emptyList(),
+    ) else this
+    is SignInEvent.PickerRows -> if (picking) copy(
+        pickerRows = event.rows,
+        canConfirm = event.canConfirm,
+        confirmLabel = event.confirmLabel ?: confirmLabel,
+        canSkip = event.canSkip,
+    ) else this
+    is SignInEvent.PickerDone -> if (picking) copy(
+        phase = Phase.DONE,
+        candidates = event.added,
+        refreshed = event.refreshed,
+        pickerRows = emptyList(),
+        values = emptyMap(),
+    ) else this
+    is SignInEvent.PickerFailed -> if (picking) copy(phase = Phase.FAILED, error = event.text, pickerRows = emptyList()) else this
+    SignInEvent.PickerCancelled -> if (picking) copy(phase = Phase.IDLE, pickerRows = emptyList(), canConfirm = false) else this
 }
