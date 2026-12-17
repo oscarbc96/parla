@@ -1,0 +1,135 @@
+---
+title: Previsualitzacions de Notion
+description: Previsualitza enllaços de pàgines i files de bases de dades de Notion, inicia sessió amb un token d'integració i comenta una pàgina o desa un missatge com a fila.
+---
+
+El connector **Notion** converteix els enllaços de Notion dels missatges en
+previsualitzacions. És un connector oficial, però no ve inclòs a Parla: l'app
+només porta la seva entrada de catàleg. Es comunica amb l'API de Notion per
+HTTPS amb el teu propi token d'integració interna. Parla desa el token al clauer
+del sistema i no executa cap programa local per a això.
+
+## Instal·lar-lo
+
+Obre **Configuració > Connectors**, troba **Notion** a la secció
+**Previsualitzacions d'enllaços** i tria **Instal·la**. Igual que amb GIPHY,
+KLIPY i GitHub, Parla busca el connector a l'índex signat de connectors, baixa
+el seu paquet de la versió pròpia del connector a GitHub, en comprova la suma de
+verificació SHA-256 i només llavors l'instal·la. Una baixada que no coincideix
+no instal·la res.
+
+La targeta mostra el mateix bloc de permisos abans i després d'instal·lar:
+
+- **Aquest connector parla amb Notion per tu**: `api.notion.com` i
+  `www.notion.so`, només per HTTPS. No es pot arribar a res més.
+- **Mostra previsualitzacions de**: enllaços de pàgines i de files de bases de
+  dades de Notion, un patró per línia.
+- **Obre un panell lateral**: el d'inici de sessió, el de la pàgina i el de
+  nova fila.
+
+## Iniciar sessió
+
+Mentre no hi hagi cap token configurat, la targeta de previsualització mostra un
+botó **Afegeix un token** que obre el panell d'inici de sessió. Aquí Notion no fa
+servir l'inici de sessió amb el teu compte: el connector fa servir un token
+d'integració interna, que viu a la configuració del connector.
+
+1. A Notion, obre **Settings > Connections** (notion.so/profile/integrations) i
+   crea una integració interna. Copia'n el token. El botó **Obre les integracions
+   de Notion** del panell obre aquesta pàgina al navegador.
+2. A Parla, obre **Configuració > Connectors > Notion** i enganxa el token a
+   **Token d'integració**. Configuració el mostra ocult.
+3. Comparteix amb la integració cada pàgina o base de dades que vulguis
+   previsualitzar: obre'n el menú a Notion, tria **Connections** i afegeix la
+   integració.
+4. De tornada al panell d'inici de sessió, prem **Comprova el token**. Parla
+   pregunta a Notion si accepta el token i ho diu.
+
+El token és una opció secreta: va al clauer del sistema (en una compilació de
+depuració, al fitxer de credencials de desenvolupament), mai a `settings.json`, i
+Configuració no el torna a mostrar. Per treure'l o canviar-lo, fes servir la
+mateixa opció **Token d'integració**. Un token revocat o incorrecte fa que el
+panell digui que Notion no l'ha acceptat, i la targeta conserva el botó **Afegeix
+un token**. La integració només veu les pàgines compartides amb ella.
+
+## Enllaços que previsualitza
+
+- Una pàgina, com `notion.so/<espai>/<Títol>-<id>` o `notion.so/<id>`: la seva
+  icona, títol, quan es va editar per última vegada i qui. El nom només apareix
+  si la integració pot llegir usuaris; si no, només es mostra l'hora.
+- Una fila de base de dades (una pàgina que viu en una base de dades, també els
+  enllaços de vista ràpida amb `?p=`): el seu títol i fins a quatre de les seves
+  propietats com a etiquetes.
+
+Els enllaços públics `*.notion.site` no es previsualitzen. Un enllaç a una
+pàgina que no està compartida amb la integració mostra una targeta que explica
+com compartir-la.
+
+Quan el connector mostra una targeta per a un enllaç, la previsualització pròpia
+de l'espai de treball s'amaga, perquè el mateix enllaç no es previsualitzi dues
+vegades. Mentre la targeta carrega, o si falla, es manté la de l'espai de
+treball. Un enllaç sense cap forma reconeguda mostra "Cannot preview this link"
+sense cridar Notion.
+
+El connector llegeix de Notion quan es dibuixa una previsualització o el panell.
+No fa sondeigs: no es baixa res mentre no hi hagi cap targeta ni panell en
+pantalla.
+
+## El panell de la pàgina
+
+**Obre el panell** en una targeta obre un panell lateral amb la pàgina completa:
+les seves propietats i el seu contingut (paràgrafs, títols, llistes, tasques,
+cites, codi i separadors; els altres blocs mostren un marcador; només es llegeixen
+els primers 50 blocs). **Actualitza** la torna a carregar. **Obre a Notion**
+obre la pàgina a notion.so. Els enllaços que obren els botons del connector van
+només a notion.so.
+
+Desactivar el connector, desinstal·lar-lo, canviar a què pot arribar o una fallada
+tanca els seus panells a l'instant.
+
+## Escriptures
+
+El connector pot escriure a Notion, com la teva integració i no com tu:
+
+- **Comentar** en una pàgina, des del panell de la pàgina.
+- **Desar un missatge com a fila d'una base de dades**, des del menú d'accions
+  del missatge (**Més accions** a la barra en passar el ratolí, o Intro en un
+  missatge seleccionat), amb **Save to Notion**. El formulari de nova fila
+  s'obre amb el missatge com a títol i detalls, i un selector de les bases de
+  dades compartides amb la integració. L'entrada només apareix mentre el
+  connector està instal·lat i activat.
+- **`/notion [títol]`**, una ordre amb barra que obre el mateix formulari amb el
+  text que escrius després, o si no amb el text que estàs escrivint. Després de
+  desar, l'enllaç a la nova pàgina va al compositor si encara és obert; si no, el
+  panell mostra l'enllaç.
+
+Cada escriptura dibuixa abans un pas de confirmació que diu què s'enviarà, amb
+un botó per continuar i un altre per tornar al formulari amb el teu text
+conservat. No s'envia res abans que confirmis. Les escriptures mai s'executen
+mentre es dibuixa una previsualització, quan una targeta s'actualitza sola ni en
+segon pla. Si Notion ho rebutja, el panell mostra el motiu i conserva el teu
+text.
+
+L'acció **Save to Notion** i `/notion` llegeixen el text del missatge o de
+l'esborrany que se'ls lliura, així que el connector demana el permís
+`messages:read` en instal·lar-lo. Només llegeix un missatge quan tries **Save to
+Notion**.
+
+## Desinstal·lar
+
+Tria **Desinstal·la** al connector a **Configuració > Connectors**. Això en
+elimina els fitxers, la configuració i la concessió de permisos. El token és
+a part: esborra **Token d'integració** a Configuració primer si també vols
+treure'l del clauer.
+
+## Límits
+
+- Només es previsualitzen enllaços de pàgines i de files de bases de dades.
+- Una targeta es baixa quan es mostra i es conserva un minut.
+- Si Notion respon amb massa peticions, el panell diu quant cal esperar; res es
+  reintenta sol.
+- La integració només veu el que es comparteix amb ella; un enllaç a qualsevol
+  altra cosa apareix com a no trobat.
+
+Consulta [Configuració](/parla/ca/docs/settings/) per veure totes les claus de
+connectors.

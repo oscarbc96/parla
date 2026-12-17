@@ -254,6 +254,7 @@ export const ca: Ui = {
       web: "App web",
       android: "Android",
       linear: "Plugin de Linear",
+      notion: "Plugin de Notion",
       github: "Plugin de GitHub",
       giphy: "Plugin de GIPHY",
       klipy: "Plugin de KLIPY",

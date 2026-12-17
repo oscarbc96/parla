@@ -1,0 +1,10 @@
+{
+  "object": "database",
+  "id": "d4a7e8f9-1234-4abc-9def-0123456789ab",
+  "title": [{ "plain_text": "Tasks" }],
+  "properties": {
+    "Name": { "id": "title", "type": "title", "title": {} },
+    "Status": { "id": "s", "type": "status", "status": {} },
+    "Source": { "id": "u", "type": "url", "url": {} }
+  }
+}

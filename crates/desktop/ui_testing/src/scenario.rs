@@ -2575,6 +2575,240 @@ fn plugin_link_previews() -> Scenario {
     s
 }
 
+/// The Notion page card: kind, title, edit line, then Open in Notion and
+/// Open panel.
+fn notion_card_page() -> Arc<ViewTree> {
+    let mut t = TreeBuilder::new(ViewNodeKind::Column);
+    t.add(0, vcaption("Page"));
+    t.add(0, vheading("Release checklist"));
+    t.add(0, vtext("Edited 3 hours ago by Marta Vidal"));
+    let actions = t.add(0, ViewNodeKind::Row);
+    t.id(
+        actions,
+        "open",
+        vbutton("Open in Notion", ButtonLook::Default),
+    );
+    t.id(actions, "panel", vbutton("Open panel", ButtonLook::Default));
+    t.arc()
+}
+
+/// The Notion database row card: the row's properties as chips.
+fn notion_card_row() -> Arc<ViewTree> {
+    let mut t = TreeBuilder::new(ViewNodeKind::Column);
+    t.add(0, vcaption("Database row"));
+    t.add(0, vheading("Fix focus ring contrast"));
+    t.add(0, vtext("Edited 2 days ago"));
+    let chips = t.add(0, ViewNodeKind::Row);
+    t.add(chips, vchip("Status: In progress"));
+    t.add(chips, vchip("Owner: Aiko Tanaka"));
+    t.add(chips, vchip("Due: 2026-12-21"));
+    let actions = t.add(0, ViewNodeKind::Row);
+    t.id(
+        actions,
+        "open",
+        vbutton("Open in Notion", ButtonLook::Default),
+    );
+    t.id(actions, "panel", vbutton("Open panel", ButtonLook::Default));
+    t.arc()
+}
+
+/// The card shown before the user adds an integration token.
+fn notion_card_sign_in() -> Arc<ViewTree> {
+    let mut t = TreeBuilder::new(ViewNodeKind::Column);
+    t.add(
+        0,
+        ViewNodeKind::Callout(CalloutBlock {
+            tone: Tone::Warning,
+            title: Some("Notion needs an integration token".into()),
+            text: "Add an internal integration token to preview Notion links. Parla keeps it \
+                   in your system keychain."
+                .into(),
+        }),
+    );
+    let actions = t.add(0, ViewNodeKind::Row);
+    t.id(
+        actions,
+        "sign-in",
+        vbutton("Add token", ButtonLook::Primary),
+    );
+    t.id(actions, "retry", vbutton("Retry", ButtonLook::Default));
+    t.arc()
+}
+
+/// Three messages with Notion cards: page, database row and the signed-out
+/// "Add token" card.
+fn plugin_notion_previews() -> Scenario {
+    let day = T0 + DAY;
+    let mut s = general(
+        "plugin_notion_previews",
+        vec![
+            from(
+                "C1",
+                &at(day, 1),
+                "u2",
+                "Checklist: notion.so/northwind/Release-checklist-0a1b2c3d4e5f60718293a4b5c6d7e8f9",
+            ),
+            from(
+                "C1",
+                &at(day + 60, 1),
+                "u4",
+                "Tracked in notion.so/1f2e3d4c5b6a79880a1b2c3d4e5f6071",
+            ),
+            from(
+                "C1",
+                &at(day + 120, 1),
+                "u3",
+                "And notion.so/northwind/Roadmap-9f8e7d6c5b4a39281706f5e4d3c2b1a0",
+            ),
+        ],
+    );
+    let preview = |ts: &str, url, tree| PluginPreview {
+        ts: ts.into(),
+        view: "notion",
+        url,
+        plugin: "Notion",
+        state: PluginPreviewState::Ready(tree),
+    };
+    s.plugin_previews = vec![
+        preview(
+            &at(day, 1),
+            "https://www.notion.so/northwind/Release-checklist-0a1b2c3d4e5f60718293a4b5c6d7e8f9",
+            notion_card_page(),
+        ),
+        preview(
+            &at(day + 60, 1),
+            "https://www.notion.so/1f2e3d4c5b6a79880a1b2c3d4e5f6071",
+            notion_card_row(),
+        ),
+        preview(
+            &at(day + 120, 1),
+            "https://www.notion.so/northwind/Roadmap-9f8e7d6c5b4a39281706f5e4d3c2b1a0",
+            notion_card_sign_in(),
+        ),
+    ];
+    s
+}
+
+/// The Notion page panel as `panel::page_panel` draws it. `confirm` swaps the
+/// comment slot for its confirmation step.
+fn notion_panel_tree(confirm: bool) -> Arc<ViewTree> {
+    let mut t = TreeBuilder::new(ViewNodeKind::Column);
+    t.nodes[0].id = Some("page-panel".into());
+    t.add(0, vcaption("Page"));
+    t.add(0, vheading("Release checklist"));
+    t.add(0, vtext("Edited 3 hours ago by Marta Vidal"));
+    let top = t.add(0, ViewNodeKind::Row);
+    t.id(top, "page-refresh", vbutton("Refresh", ButtonLook::Default));
+    t.id(top, "open", vbutton("Open in Notion", ButtonLook::Default));
+    // The confirm shot leaves the page body out so the confirmation and
+    // its Post / Keep editing row fit in the window.
+    if !confirm {
+        t.add(0, vtext("Owner: Marta Vidal"));
+        t.add(0, vtext("Status: In progress"));
+        t.add(0, ViewNodeKind::Divider);
+        t.add(0, vheading("Before the release"));
+        t.add(0, vtext("\u{2022} Freeze the release branch"));
+        t.add(0, vtext("\u{2022} Run the full test gate"));
+        t.add(0, vtext("\u{25a1} Write the release notes"));
+        t.add(0, vtext("\u{2713} Tag the beta"));
+    }
+    t.add(0, ViewNodeKind::Divider);
+    t.add(0, vlabel("Comment"));
+    let comment = t.id(0, "comment-slot", ViewNodeKind::Column);
+    if confirm {
+        t.add(
+            comment,
+            ViewNodeKind::Callout(CalloutBlock {
+                tone: Tone::Warning,
+                title: Some("Confirm".into()),
+                text: "Post this comment on \"Release checklist\" as your integration?".into(),
+            }),
+        );
+    }
+    let form = t.id(
+        comment,
+        if confirm {
+            "comment-confirm-form"
+        } else {
+            "comment-form"
+        },
+        ViewNodeKind::Form,
+    );
+    t.id(
+        form,
+        "comment-body",
+        ViewNodeKind::Textarea(client_plugin_view::TextInput {
+            label: "Comment".into(),
+            value: if confirm {
+                "Notes are ready, tagging the beta now.".into()
+            } else {
+                String::new()
+            },
+            placeholder: Some("Write a comment".into()),
+        }),
+    );
+    let buttons = t.add(form, ViewNodeKind::Row);
+    if confirm {
+        t.id(buttons, "comment-go", vbutton("Post", ButtonLook::Primary));
+        t.id(
+            buttons,
+            "comment-back",
+            vbutton("Keep editing", ButtonLook::Ghost),
+        );
+    } else {
+        t.id(
+            buttons,
+            "comment-ask",
+            vbutton("Comment", ButtonLook::Primary),
+        );
+        t.add(
+            comment,
+            vcaption("Written by your Notion integration, not by you."),
+        );
+    }
+    t.arc()
+}
+
+fn plugin_notion_panel_named(name: &'static str, confirm: bool) -> Scenario {
+    let mut s = general(
+        name,
+        vec![
+            from(
+                "C1",
+                &at(T0 + DAY, 1),
+                "u2",
+                "Checklist: notion.so/northwind/Release-checklist-0a1b2c3d4e5f60718293a4b5c6d7e8f9",
+            ),
+            from(
+                "C1",
+                &at(T0 + DAY + 60, 1),
+                "u3",
+                "I will write the release notes today.",
+            ),
+        ],
+    );
+    s.plugin_panel = Some(PluginPanel {
+        view: "page",
+        plugin: "Notion",
+        title: "Release checklist",
+        subtitle: "Page",
+        tree: Some(notion_panel_tree(confirm)),
+        tab: 0,
+        phase: PanelPhase::Ready,
+    });
+    s
+}
+
+/// The Notion page in a plugin panel beside the timeline.
+fn plugin_notion_panel() -> Scenario {
+    plugin_notion_panel_named("plugin_notion_panel", false)
+}
+
+/// The same panel on the confirmation step of a comment.
+fn plugin_notion_panel_confirm() -> Scenario {
+    plugin_notion_panel_named("plugin_notion_panel_confirm", true)
+}
+
 /// The Linear plugin's "Open in Linear" row, as `cards::open_button` draws it.
 fn linear_open(t: &mut TreeBuilder) -> u32 {
     let actions = t.add(0, ViewNodeKind::Row);
@@ -7574,6 +7808,9 @@ pub fn all() -> Vec<Scenario> {
         plugin_linear_previews(),
         plugin_linear_panel(),
         plugin_linear_panel_confirm(),
+        plugin_notion_previews(),
+        plugin_notion_panel(),
+        plugin_notion_panel_confirm(),
         jira_preview_cards(),
         excalidraw_preview_cards(),
         gif_picker_loading(),

@@ -1,0 +1,25 @@
+{
+  "object": "page",
+  "id": "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d",
+  "created_time": "2026-12-01T09:00:00.000Z",
+  "last_edited_time": "2026-12-14T12:30:00.000Z",
+  "last_edited_by": { "object": "user", "id": "c0ffee00-1111-4222-8333-444455556666" },
+  "icon": null,
+  "parent": { "type": "database_id", "database_id": "d4a7e8f9-1234-4abc-9def-0123456789ab" },
+  "url": "https://www.notion.so/Fix-sync-a1b2c3d4e5f64a7b8c9d0e1f2a3b4c5d",
+  "properties": {
+    "Name": {
+      "id": "title",
+      "type": "title",
+      "title": [{ "type": "text", "plain_text": "Fix sync", "text": { "content": "Fix sync" } }]
+    },
+    "Status": { "id": "s", "type": "status", "status": { "name": "In progress" } },
+    "Priority": { "id": "p", "type": "select", "select": { "name": "High" } },
+    "Tags": { "id": "t", "type": "multi_select", "multi_select": [{ "name": "backend" }, { "name": "sync" }] },
+    "Owner": { "id": "o", "type": "people", "people": [{ "object": "user", "id": "c0ffee00-1111-4222-8333-444455556666", "name": "Marta Vidal" }] },
+    "Due": { "id": "d", "type": "date", "date": { "start": "2026-12-20", "end": null } },
+    "Done": { "id": "c", "type": "checkbox", "checkbox": false },
+    "Points": { "id": "n", "type": "number", "number": 5 },
+    "Notes": { "id": "r", "type": "rich_text", "rich_text": [{ "plain_text": "see thread" }] }
+  }
+}

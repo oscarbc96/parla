@@ -1,0 +1,8 @@
+{
+  "object": "list",
+  "has_more": false,
+  "results": [
+    { "object": "database", "id": "d4a7e8f9-1234-4abc-9def-0123456789ab", "title": [{ "plain_text": "Tasks" }] },
+    { "object": "database", "id": "e5b8f9a0-2345-4bcd-8e01-123456789abc", "title": [{ "plain_text": "Notes" }] }
+  ]
+}

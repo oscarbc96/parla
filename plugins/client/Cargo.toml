@@ -14,6 +14,7 @@ members = [
   "linear",
   "jira",
   "excalidraw",
+  "notion",
 ]
 
 [workspace.package]

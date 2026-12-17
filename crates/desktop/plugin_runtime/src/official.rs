@@ -90,7 +90,7 @@ struct Definition {
     glyph: IconName,
 }
 
-const DEFS: [Definition; 6] = [
+const DEFS: [Definition; 7] = [
     Definition {
         id: "giphy",
         title: "GIPHY",
@@ -144,6 +144,15 @@ const DEFS: [Definition; 6] = [
         key_url: None,
         kind: OfficialKind::Renderer,
         glyph: IconName::Pencil,
+    },
+    Definition {
+        id: "notion",
+        title: "Notion",
+        description_key: "",
+        hosts: &["api.notion.com", "www.notion.so"],
+        key_url: None,
+        kind: OfficialKind::Renderer,
+        glyph: IconName::File,
     },
 ];
 

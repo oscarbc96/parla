@@ -1,0 +1,63 @@
+id = "notion"
+name = "Notion"
+version = "0.0.1"
+api = "0.2"
+description = "Previews Notion page and database row links over the Notion API, with your own integration token. Can comment on a page, and save a message or a draft (with /notion) as a row in a database, when you ask."
+license = "Apache-2.0 OR MIT"
+authors = ["Parla contributors"]
+repository = "https://github.com/oscarbc96/parla"
+categories = ["renderers", "panels"]
+activation = [
+  "render:notion",
+  "panel:login",
+  "panel:page",
+  "panel:new-row",
+  "message_action:save-message",
+  "slash:/notion",
+]
+
+[capabilities]
+# The REST API (api.notion.com) and the links themselves (www.notion.so).
+network = ["api.notion.com", "www.notion.so"]
+panel = true
+# The message text and link the "Save to Notion" action hands over.
+workspace_read = ["messages:read"]
+
+[[renderers]]
+id = "notion"
+patterns = [
+  "www.notion.so/*",
+  "www.notion.so/*/*",
+  "notion.so/*",
+  "notion.so/*/*",
+]
+
+[[panels]]
+id = "login"
+title = "Notion sign-in"
+icon = "plugin"
+
+[[panels]]
+id = "page"
+title = "Notion page"
+icon = "plugin"
+
+[[panels]]
+id = "new-row"
+title = "New Notion row"
+icon = "plugin"
+
+[[message_actions]]
+id = "save-message"
+title = "Save to Notion"
+
+[[slash]]
+name = "/notion"
+description = "Create a Notion row from this text"
+usage = "/notion [title]"
+
+[[settings]]
+key = "token"
+type = "secret"
+title = "Integration token"
+description = "The token of your internal Notion integration, from notion.so/profile/integrations. It is kept in your system keychain and only sent to Notion."

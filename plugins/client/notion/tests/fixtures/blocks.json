@@ -1,0 +1,19 @@
+{
+  "object": "list",
+  "has_more": true,
+  "next_cursor": "abc",
+  "results": [
+    { "type": "heading_1", "heading_1": { "rich_text": [{ "plain_text": "Goals" }] } },
+    { "type": "heading_2", "heading_2": { "rich_text": [{ "plain_text": "Q1" }] } },
+    { "type": "paragraph", "paragraph": { "rich_text": [{ "plain_text": "Ship the plugin." }] } },
+    { "type": "bulleted_list_item", "bulleted_list_item": { "rich_text": [{ "plain_text": "first" }] } },
+    { "type": "numbered_list_item", "numbered_list_item": { "rich_text": [{ "plain_text": "one" }] } },
+    { "type": "numbered_list_item", "numbered_list_item": { "rich_text": [{ "plain_text": "two" }] } },
+    { "type": "to_do", "to_do": { "rich_text": [{ "plain_text": "write tests" }], "checked": true } },
+    { "type": "to_do", "to_do": { "rich_text": [{ "plain_text": "ship it" }], "checked": false } },
+    { "type": "quote", "quote": { "rich_text": [{ "plain_text": "less is more" }] } },
+    { "type": "code", "code": { "rich_text": [{ "plain_text": "let x = 1;" }], "language": "rust" } },
+    { "type": "divider", "divider": {} },
+    { "type": "image", "image": {} }
+  ]
+}
