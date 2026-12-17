@@ -4,8 +4,8 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use components::{
-    ArrowDir, Handle, MIN_REGION_POINTS, RegionInput as I, RegionOutcome as O, RegionOverlay,
-    RegionOverlayEvent, RegionSelection, ShareRect,
+    ArrowDir, Handle, MIN_REGION_POINTS, RegionCursor, RegionInput as I, RegionOutcome as O,
+    RegionOverlay, RegionOverlayEvent, RegionSelection, ShareRect,
 };
 use gpui::{Modifiers, TestAppContext};
 
@@ -459,4 +459,46 @@ fn the_toolbar_stays_on_the_display_wherever_the_rect_is(cx: &mut TestAppContext
             "{rect:?}: toolbar {l},{t}..{rr},{bb} on {dw}x{dh}"
         );
     }
+}
+
+#[test]
+fn each_handle_gives_its_resize_cursor_at_its_centre() {
+    let s = sel(Some(r(100, 100, 400, 300)));
+    let cases = [
+        ((100.0, 100.0), RegionCursor::ResizeUpLeftDownRight),
+        ((500.0, 400.0), RegionCursor::ResizeUpLeftDownRight),
+        ((500.0, 100.0), RegionCursor::ResizeUpRightDownLeft),
+        ((100.0, 400.0), RegionCursor::ResizeUpRightDownLeft),
+        ((300.0, 100.0), RegionCursor::ResizeUpDown),
+        ((300.0, 400.0), RegionCursor::ResizeUpDown),
+        ((500.0, 250.0), RegionCursor::ResizeLeftRight),
+        ((100.0, 250.0), RegionCursor::ResizeLeftRight),
+    ];
+    for ((x, y), want) in cases {
+        assert_eq!(s.cursor_at(x, y), want, "at {x},{y}");
+    }
+    assert_eq!(Handle::North.cursor(), RegionCursor::ResizeUpDown);
+    assert_eq!(Handle::West.cursor(), RegionCursor::ResizeLeftRight);
+}
+
+#[test]
+fn the_cursor_is_move_inside_and_crosshair_outside_or_without_a_rect() {
+    let s = sel(Some(r(100, 100, 400, 300)));
+    assert_eq!(s.cursor_at(300.0, 250.0), RegionCursor::Move);
+    assert_eq!(s.cursor_at(10.0, 10.0), RegionCursor::Crosshair);
+    assert_eq!(sel(None).cursor_at(10.0, 10.0), RegionCursor::Crosshair);
+}
+
+#[test]
+fn a_drag_holds_its_cursor_wherever_the_pointer_goes() {
+    let mut s = sel(Some(r(100, 100, 400, 300)));
+    s.apply(I::Down(300.0, 250.0));
+    assert_eq!(s.cursor_at(900.0, 500.0), RegionCursor::Moving);
+    s.apply(I::Up);
+    s.apply(I::Down(500.0, 250.0));
+    assert_eq!(s.cursor_at(10.0, 10.0), RegionCursor::ResizeLeftRight);
+    s.apply(I::Up);
+    assert_eq!(s.cursor_at(10.0, 10.0), RegionCursor::Crosshair);
+    s.apply(I::Down(10.0, 10.0));
+    assert_eq!(s.cursor_at(300.0, 250.0), RegionCursor::Crosshair);
 }

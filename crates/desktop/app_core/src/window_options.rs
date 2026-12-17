@@ -222,6 +222,9 @@ pub fn region_border(bounds: Bounds<Pixels>, display: gpui::DisplayId) -> Window
     pop_up(bounds, display, false)
 }
 
+/// On macOS GPUI turns `titlebar: None` into a titled window with rounded
+/// corners and a shadow, so the call manager also strips the frame
+/// (`platform::set_window_frameless`) once the window is open.
 fn pop_up(bounds: Bounds<Pixels>, display: gpui::DisplayId, focus: bool) -> WindowOptions {
     WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),

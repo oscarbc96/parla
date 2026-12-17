@@ -454,6 +454,40 @@ pub fn set_window_click_through(window: &gpui::Window) {
     }
 }
 
+/// Strips the AppKit frame from a GPUI window: style mask Borderless (keeping
+/// only the non-activating panel bit), no shadow, not opaque. Windows
+/// without an AppKit view (tests) are left alone.
+pub fn set_window_frameless(window: &gpui::Window) {
+    use objc2::msg_send;
+    use objc2::runtime::AnyObject;
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    // NSWindowStyleMaskNonactivatingPanel
+    const NONACTIVATING_PANEL: usize = 1 << 7;
+    if MainThreadMarker::new().is_none() {
+        return;
+    }
+    let Ok(handle) = HasWindowHandle::window_handle(window) else {
+        return;
+    };
+    let RawWindowHandle::AppKit(h) = handle.as_raw() else {
+        return;
+    };
+    let view = h.ns_view.as_ptr().cast::<AnyObject>();
+    // SAFETY: the view is the live content view of a GPUI window on the main
+    // thread; `styleMask` is an NSUInteger, `setStyleMask:` takes one, and
+    // `setHasShadow:` and `setOpaque:` take a BOOL.
+    unsafe {
+        let ns_window: *mut AnyObject = msg_send![view, window];
+        if ns_window.is_null() {
+            return;
+        }
+        let mask: usize = msg_send![ns_window, styleMask];
+        let _: () = msg_send![ns_window, setStyleMask: mask & NONACTIVATING_PANEL];
+        let _: () = msg_send![ns_window, setHasShadow: false];
+        let _: () = msg_send![ns_window, setOpaque: false];
+    }
+}
+
 /// Sets the NSWindow level of a GPUI window: `NSFloatingWindowLevel` (above
 /// other apps' normal windows, also on every Space and over full-screen apps)
 /// or `NSNormalWindowLevel`. Windows without an AppKit view (tests) are left

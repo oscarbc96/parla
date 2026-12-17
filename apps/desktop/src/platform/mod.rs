@@ -156,6 +156,19 @@ pub fn set_window_click_through(window: &gpui::Window) {
     let _ = window;
 }
 
+/// Strips the AppKit frame from `window` (macOS only; a no-op elsewhere and
+/// in tests). GPUI opens a window with `titlebar: None` as `Titled |
+/// FullSizeContentView`, so AppKit rounds its corners and gives it a shadow:
+/// the full-display region picker would leave its dim off the display's
+/// corners and the live-share border would get clipped, shadowed corners.
+/// Call it before focusing: a style-mask change resigns key status.
+pub fn set_window_frameless(window: &gpui::Window) {
+    #[cfg(target_os = "macos")]
+    macos::set_window_frameless(window);
+    #[cfg(not(target_os = "macos"))]
+    let _ = window;
+}
+
 /// Keeps `window` above other apps' windows (the floating level) or returns
 /// it to the normal level (macOS only; a no-op elsewhere and in tests).
 pub fn set_window_on_top(window: &gpui::Window, on_top: bool) {

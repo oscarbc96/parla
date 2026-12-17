@@ -2899,6 +2899,7 @@ impl CallManager {
         // The windows are pop-ups, already above the menu bar and the Dock
         // (NSPopUpWindowLevel); a floating level would put them under both.
         let _ = h.update(cx, |view, window, cx| {
+            crate::platform::set_window_frameless(window);
             if border {
                 crate::platform::set_window_click_through(window);
             } else if let Ok(v) = view.downcast::<components::RegionOverlay>() {
