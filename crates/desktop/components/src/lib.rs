@@ -238,7 +238,7 @@ pub use reactions::{
     MAX_TOOLTIP_NAMES, Pill, glyph, pill_image, pill_label, tooltip_text, tooltip_view,
 };
 pub use region_overlay::{
-    ArrowDir, Handle, MIN_REGION_POINTS, RegionInput, RegionOutcome, RegionOverlay,
+    ArrowDir, Handle, MIN_REGION_POINTS, RegionCursor, RegionInput, RegionOutcome, RegionOverlay,
     RegionOverlayEvent, RegionSelection,
 };
 pub use reminders_view::{
