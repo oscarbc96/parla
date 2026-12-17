@@ -5,6 +5,8 @@ import com.justparla.parla.core.SignInChoice
 import com.justparla.parla.core.SignInForm
 import com.justparla.parla.core.SignInFieldKind
 import com.justparla.parla.core.SignInFormField
+import com.justparla.parla.core.AddStateView
+import com.justparla.parla.core.WorkspaceRowView
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -115,5 +117,71 @@ class SignInStateTest {
         assertEquals(Phase.IDLE, switched.phase)
         assertTrue(switched.values.isEmpty())
         assertNull(switched.reduce(SignInEvent.RunStarted).notice)
+    }
+
+    private fun row(id: String, selected: Boolean = false, enabled: Boolean = true) = WorkspaceRowView(
+        id, "Name $id", "$id.example", "NA", listOf("SSO"), null, false, selected, enabled, AddStateView.WAITING,
+    )
+
+    private fun picking(rows: List<WorkspaceRowView> = listOf(row("a"))) =
+        running().reduce(SignInEvent.Picking(rows, false, "Add", "Cancel", "Skip"))
+
+    @Test
+    fun aPickerShowsTheCoresRowsAndTexts() {
+        val state = picking()
+        assertEquals(Phase.PICKING, state.phase)
+        assertEquals(listOf(row("a")), state.pickerRows)
+        assertEquals("Add", state.confirmLabel)
+        assertEquals("Cancel", state.cancelLabel)
+        assertEquals("Skip", state.skipLabel)
+        assertFalse(state.canConfirm)
+    }
+
+    @Test
+    fun pickerRowsReplaceTheListAndKeepTheLabelUnlessGiven() {
+        var state = picking().reduce(SignInEvent.PickerRows(listOf(row("a", selected = true)), true))
+        assertTrue(state.canConfirm)
+        assertTrue(state.pickerRows[0].selected)
+        assertEquals("Add", state.confirmLabel)
+        state = state.reduce(SignInEvent.PickerRows(listOf(row("a")), true, "Close"))
+        assertEquals("Close", state.confirmLabel)
+    }
+
+    @Test
+    fun pickerDoneEndsWithTheAddedWorkspacesAndRefreshedKeys() {
+        val added = listOf(CandidateView("p/1", "Acme", true))
+        val state = picking().reduce(SignInEvent.PickerDone(added, listOf("p/2")))
+        assertEquals(Phase.DONE, state.phase)
+        assertEquals(added, state.candidates)
+        assertEquals(listOf("p/2"), state.refreshed)
+    }
+
+    @Test
+    fun pickerFailedShowsTheText() {
+        val state = picking().reduce(SignInEvent.PickerFailed("nothing added"))
+        assertEquals(Phase.FAILED, state.phase)
+        assertEquals("nothing added", state.error)
+    }
+
+    @Test
+    fun pickerEventsCountOnlyWhilePicking() {
+        val idle = loaded()
+        assertEquals(idle, idle.reduce(SignInEvent.PickerRows(listOf(row("a")), true)))
+        assertEquals(idle, idle.reduce(SignInEvent.PickerDone(emptyList(), emptyList())))
+        assertEquals(idle, idle.reduce(SignInEvent.PickerFailed("late")))
+        assertEquals(idle, idle.reduce(SignInEvent.PickerCancelled))
+        val done = picking().reduce(SignInEvent.PickerDone(emptyList(), emptyList()))
+        assertEquals(done, done.reduce(SignInEvent.PickerRows(listOf(row("b")), true)))
+        assertEquals(done, done.reduce(SignInEvent.PickerFailed("late")))
+        // Picking itself needs a run.
+        assertEquals(idle, idle.reduce(SignInEvent.Picking(listOf(row("a")), false, "Add", "Cancel", "Skip")))
+    }
+
+    @Test
+    fun cancellingThePickerShowsTheFormAgain() {
+        val state = picking().reduce(SignInEvent.PickerCancelled)
+        assertEquals(Phase.IDLE, state.phase)
+        assertTrue(state.pickerRows.isEmpty())
+        assertEquals(form, state.form)
     }
 }

@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -36,6 +37,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -74,9 +77,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import com.justparla.parla.Strings
+import com.justparla.parla.core.AddStateView
 import com.justparla.parla.core.SignInFieldKind
 import com.justparla.parla.core.SignInForm
 import com.justparla.parla.core.SignInFormField
+import com.justparla.parla.core.WorkspaceRowView
 import com.justparla.parla.theme.ParlaThemeTokens
 import com.justparla.parla.theme.ParlaTokens
 
@@ -164,7 +169,7 @@ private fun SignInFormScreen(
         ) {
             if (state.choices.size > 1) OptionChoices(state, controller)
             val form = state.form
-            if (form != null && state.phase != Phase.DONE) {
+            if (form != null && state.phase != Phase.DONE && state.phase != Phase.PICKING) {
                 state.notice?.let { Banner(it, colors.statusInfoSoft, colors.textDefault) }
                 FormBody(strings, form, state, controller, onOpenUrl)
             }
@@ -173,6 +178,7 @@ private fun SignInFormScreen(
                 Phase.FAILED -> state.error?.let {
                     Banner(it, colors.statusDangerSoft, colors.statusDanger, alert = true)
                 }
+                Phase.PICKING -> PickerPanel(state, controller)
                 Phase.DONE -> DonePanel(strings, state)
                 Phase.IDLE -> Unit
             }
@@ -291,6 +297,7 @@ private fun ActionBar(strings: Strings, state: SignInState, controller: SignInCo
                     fontWeight = FontWeight.SemiBold,
                 )
             }
+            Phase.PICKING -> PickerActions(state, controller, height, shape)
             Phase.DONE -> Unit
             else -> Button(
                 onClick = controller::run,
@@ -604,5 +611,150 @@ private fun DonePanel(strings: Strings, state: SignInState) {
             color = colors.textSubtle,
             fontSize = ParlaTokens.fontSizeSm,
         )
+    }
+}
+
+/** The core's workspace list: rows, ticks and texts all come from the picker. */
+@Composable
+private fun PickerPanel(state: SignInState, controller: SignInController) {
+    Column(verticalArrangement = Arrangement.spacedBy(ParlaTokens.space4)) {
+        state.pickerRows.forEach { PickerRow(it, controller::toggle) }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PickerRow(row: WorkspaceRowView, onToggle: (String) -> Unit) {
+    val colors = ParlaThemeTokens.colors
+    val shape = RoundedCornerShape(ParlaTokens.radiusXl)
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(ParlaTokens.space5),
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = ParlaTokens.space11)
+            .background(colors.bgSurface, shape)
+            .toggleable(
+                value = row.selected,
+                enabled = row.enabled,
+                role = Role.Checkbox,
+                onValueChange = { onToggle(row.id) },
+            )
+            .padding(ParlaTokens.mobileCardPadding),
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(ParlaTokens.space11)
+                .background(colors.accentSoft, RoundedCornerShape(ParlaTokens.radiusMd)),
+        ) {
+            Text(
+                text = row.initials,
+                color = colors.accentSoftText,
+                fontSize = ParlaTokens.fontSizeMd,
+                fontWeight = FontWeight.Bold,
+            )
+        }
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(ParlaTokens.space1),
+        ) {
+            Text(
+                text = row.name,
+                color = colors.textDefault,
+                fontSize = ParlaTokens.fontSizeLg,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(text = row.domain, color = colors.textMuted, fontSize = ParlaTokens.fontSizeMd)
+            if (row.badges.isNotEmpty()) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(ParlaTokens.space2)) {
+                    row.badges.forEach { badge ->
+                        Text(
+                            text = badge,
+                            color = colors.textMuted,
+                            fontSize = ParlaTokens.fontSizeXs,
+                            modifier = Modifier
+                                .border(Dp.Hairline, colors.borderControl, RoundedCornerShape(ParlaTokens.radiusFull))
+                                .padding(horizontal = ParlaTokens.space4, vertical = ParlaTokens.space1),
+                        )
+                    }
+                }
+            }
+            row.status?.let {
+                Text(
+                    text = it,
+                    color = if (row.statusIsError) colors.statusDanger else colors.textMuted,
+                    fontSize = ParlaTokens.fontSizeSm,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                )
+            }
+        }
+        if (row.addState == AddStateView.SIGNING_IN) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(ParlaTokens.space8),
+                color = colors.accentDefault,
+                strokeWidth = ParlaTokens.space2,
+            )
+        }
+        // The row is the control; the box only shows the state.
+        Checkbox(
+            checked = row.selected,
+            onCheckedChange = null,
+            enabled = row.enabled,
+            colors = CheckboxDefaults.colors(
+                checkedColor = colors.accentDefault,
+                checkmarkColor = colors.accentText,
+                uncheckedColor = colors.borderControl,
+            ),
+        )
+    }
+}
+
+@Composable
+private fun PickerActions(
+    state: SignInState,
+    controller: SignInController,
+    height: Modifier,
+    shape: RoundedCornerShape,
+) {
+    val colors = ParlaThemeTokens.colors
+    Column(verticalArrangement = Arrangement.spacedBy(ParlaTokens.space4)) {
+        Button(
+            onClick = controller::confirmPicker,
+            enabled = state.canConfirm,
+            modifier = height,
+            shape = shape,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = colors.accentDefault,
+                contentColor = colors.accentText,
+                disabledContainerColor = colors.accentDefault.copy(alpha = ParlaTokens.opacityDimmed),
+                disabledContentColor = colors.accentText.copy(alpha = ParlaTokens.opacityDimmed),
+            ),
+        ) {
+            Text(
+                text = state.confirmLabel,
+                fontSize = ParlaTokens.mobileFontBody,
+                fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.Center,
+            )
+        }
+        if (state.pickerRows.any { it.addState == AddStateView.NEEDS_USER }) {
+            OutlinedButton(onClick = controller::skipPicker, modifier = height, shape = shape) {
+                Text(
+                    text = state.skipLabel,
+                    color = colors.textDefault,
+                    fontSize = ParlaTokens.mobileFontBody,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+        }
+        OutlinedButton(onClick = controller::cancelPicker, modifier = height, shape = shape) {
+            Text(
+                text = state.cancelLabel,
+                color = colors.textDefault,
+                fontSize = ParlaTokens.mobileFontBody,
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
     }
 }
