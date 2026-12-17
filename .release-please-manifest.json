@@ -3,7 +3,7 @@
   "plugins/client/giphy": "0.0.9",
   "plugins/client/klipy": "0.1.2",
   "plugins/client/github": "0.0.9",
-  "plugins/client/linear": "0.0.1",
+  "plugins/client/linear": "0.0.9",
   "plugins/client/jira": "0.0.9",
   "plugins/client/excalidraw": "0.0.0",
   "apps/web": "0.0.24",

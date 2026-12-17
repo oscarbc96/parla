@@ -1,6 +1,6 @@
 id = "linear"
 name = "Linear"
-version = "0.0.1"
+version = "0.0.9"
 api = "0.2"
 description = "Previews linear.app issue, project and cycle links over the Linear API, with your own API key."
 license = "Apache-2.0 OR MIT"
