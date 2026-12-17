@@ -802,7 +802,7 @@ fn trace_row(r: &AskTraceRow, colors: &ThemeColors, cx: &App) -> Div {
         .child(
             div()
                 .flex_none()
-                .when(!r.ok, |d| d.text_color(tokens.danger_text))
+                .when(!r.ok, |d| d.text_color(status.error))
                 .when(waiting, |d| d.text_color(colors.text))
                 .child(r.result.clone()),
         )

@@ -6285,6 +6285,21 @@ fn profile_editor() -> Scenario {
     s
 }
 
+/// The own profile with a photo and the picture menu open: Upload and the
+/// destructive "Remove photo" row (error colour on the menu ground).
+fn profile_panel_own_photo_menu() -> Scenario {
+    let mut s = status_dialog("profile_panel_own_photo_menu", false);
+    if let Some(st) = s.profile.as_mut() {
+        st.profile.image = Some(ImageRef::Web(
+            "https://avatars.example.test/edge-wide-ana.png".into(),
+        ));
+        st.dialog = false;
+        st.edit = true;
+        st.picture_menu = true;
+    }
+    s
+}
+
 /// The status dialog with the "Focusing" preset picked.
 fn status_presets() -> Scenario {
     let mut s = status_dialog("status_presets", false);
@@ -7961,6 +7976,7 @@ pub fn all() -> Vec<Scenario> {
         profile_panel_photo_wide_actual(),
         profile_panel_photo_tall_actual(),
         profile_panel_photo_menu(),
+        profile_panel_own_photo_menu(),
         profile_load_error(),
         people_directory("people_directory", ""),
         people_directory("people_directory_empty_search", "zebra"),

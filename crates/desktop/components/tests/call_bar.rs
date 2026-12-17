@@ -1423,3 +1423,16 @@ fn pending_people_lists_only_who_this_client_rang(cx: &mut TestAppContext) {
     assert!(names(&[]).is_empty());
     assert_eq!(names(&[uid("u4")]), ["u4"]);
 }
+
+#[gpui::test]
+fn the_guest_link_failure_text_reads_on_the_sidebar_ground(cx: &mut TestAppContext) {
+    cx.update(themes::init_default);
+    let registry = cx.read(themes::ThemeRegistry::global);
+    for name in ["Parla Light", "Parla Dark"] {
+        let theme = registry.get(name).unwrap();
+        let tokens = themes::parla_tokens(&theme);
+        let text = components::guest_link_failure_color(&tokens, theme.status().error);
+        let ratio = themes::contrast(text, tokens.sidebar_background);
+        assert!(ratio >= 4.5, "{name}: failure text is {ratio:.2}:1");
+    }
+}

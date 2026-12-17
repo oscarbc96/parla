@@ -656,3 +656,29 @@ fn observe_theme_runs_when_the_active_theme_is_replaced(cx: &mut TestAppContext)
     });
     assert_eq!(*seen.borrow(), ["Parla Dark", "Parla Light"]);
 }
+
+#[gpui::test]
+fn status_error_reads_on_every_ground_in_every_builtin_theme(cx: &mut TestAppContext) {
+    let registry = setup(cx);
+    for name in [
+        "Parla Light",
+        "Parla Dark",
+        "Parla High Contrast Light",
+        "Parla High Contrast Dark",
+    ] {
+        let theme = registry.get(name).unwrap();
+        let error = theme.status().error;
+        let c = theme.colors();
+        for (ground, bg) in [
+            ("background", c.background),
+            ("surface_background", c.surface_background),
+            ("elevated_surface_background", c.elevated_surface_background),
+        ] {
+            let ratio = themes::contrast(error, bg);
+            assert!(
+                ratio >= 4.5,
+                "{name}: status.error on {ground} is {ratio:.2}:1"
+            );
+        }
+    }
+}

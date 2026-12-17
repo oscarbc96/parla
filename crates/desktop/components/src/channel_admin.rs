@@ -2195,7 +2195,7 @@ impl Render for ConfirmDialog {
                 .debug_selector(|| "confirm-status".into())
                 .text_size(metrics::FONT_SIZE_XS)
                 .text_color(if *error {
-                    parla_tokens(&theme).danger_text
+                    theme.status().error
                 } else {
                     colors.text_muted
                 })

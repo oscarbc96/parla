@@ -785,7 +785,7 @@ impl<S: ProfileSource + 'static> ProfilePanel<S> {
                 MenuAction::Remove,
             ));
         }
-        let danger = themes::parla_tokens(&cx.theme().clone()).danger_text;
+        let danger = picture_menu_remove_color(cx.theme());
         let handles: Vec<FocusHandle> = self.menu_focus[..rows.len()].to_vec();
         let mut list = div()
             .id("profile-picture-menu")
@@ -1546,7 +1546,7 @@ impl<S: ProfileSource + 'static> Render for ProfilePanel<S> {
                     Some((
                         "profile-photo-unsupported",
                         t!(l, "profile-photo-unsupported").into_owned(),
-                        tokens.danger_text,
+                        cx.theme().status().error,
                     ))
                 } else {
                     use domain::ProfileWriteKind as K;
@@ -1554,12 +1554,12 @@ impl<S: ProfileSource + 'static> Render for ProfilePanel<S> {
                         Some(K::Photo | K::RemovePhoto) => Some((
                             "profile-photo-failed",
                             t!(l, "profile-photo-failed").into_owned(),
-                            tokens.danger_text,
+                            cx.theme().status().error,
                         )),
                         Some(K::Save) => Some((
                             "profile-save-failed",
                             t!(l, "profile-save-failed").into_owned(),
-                            tokens.danger_text,
+                            cx.theme().status().error,
                         )),
                         None => None,
                     }
@@ -1631,4 +1631,13 @@ impl<S: ProfileSource + 'static> Render for ProfilePanel<S> {
             )
             .child(body)
     }
+}
+
+/// Text colour of the picture menu's "Remove photo" row: the menu ground is a
+/// normal surface, so the error colour (not `danger_text`, which is for text
+/// on a danger fill).
+#[doc(hidden)]
+// design: allow return type, not a colour literal
+pub fn picture_menu_remove_color(theme: &themes::Theme) -> gpui::Hsla {
+    theme.status().error
 }

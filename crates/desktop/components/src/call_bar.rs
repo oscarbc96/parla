@@ -1881,6 +1881,7 @@ impl Render for CallBar {
             .child(controls);
         // What came of the guest link, in a line inside the bar's own box, in
         // the error colour (an alert) when it failed, else a status.
+        let error_colour = cx.theme().status().error;
         let note = self
             .guest_link
             .as_ref()
@@ -1901,7 +1902,7 @@ impl Render for CallBar {
                     .bg(tokens.sidebar_background)
                     .text_size(metrics::FONT_SIZE_XS)
                     .text_color(if n.failed {
-                        tokens.danger_text
+                        guest_link_failure_color(&tokens, error_colour)
                     } else {
                         tokens.sidebar_muted
                     })
@@ -1933,5 +1934,18 @@ impl Render for CallBar {
             .py(metrics::SPACE_3)
             .child(bar)
             .into_any_element()
+    }
+}
+
+/// Text colour of the guest-link failure note, drawn on `sidebar_background`:
+/// the error colour when it reads there (contrast >= 4.5), else the strong
+/// sidebar text.
+#[doc(hidden)]
+// design: allow return type, not a colour literal
+pub fn guest_link_failure_color(tokens: &themes::ParlaTokens, error: gpui::Hsla) -> gpui::Hsla {
+    if themes::contrast(error, tokens.sidebar_background) >= 4.5 {
+        error
+    } else {
+        tokens.sidebar_text_strong
     }
 }

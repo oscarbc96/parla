@@ -500,7 +500,7 @@ impl<S: ProfileSource + 'static> Render for ProfileEditor<S> {
                     .px(themes::metrics::SPACE_7)
                     .pb(themes::metrics::SPACE_4)
                     .text_size(themes::metrics::FONT_SIZE_SM)
-                    .text_color(tokens.danger_text)
+                    .text_color(theme.status().error)
                     .child(self.texts.save_failed.clone())
             }))
             .child(
