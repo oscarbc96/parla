@@ -1,1 +1,7 @@
-{ "versions": [] }
+{
+  "sections": {
+    "plugins": [
+      "0.1"
+    ]
+  }
+}
