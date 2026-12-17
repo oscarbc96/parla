@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.0.29](https://github.com/oscarbc96/parla/compare/ios-v0.0.28...ios-v0.0.29) (2026-12-17)
+
+
+### Fixes
+
+* **components:** show crisp, visible loading skeletons in every theme ([#767](https://github.com/oscarbc96/parla/issues/767)) ([65276f7](https://github.com/oscarbc96/parla/commit/65276f7f1cc92d33d38ccfba5c88bf187404c30d))
+
 ## [0.0.28](https://github.com/oscarbc96/parla/compare/ios-v0.0.27...ios-v0.0.28) (2026-12-17)
 
 
