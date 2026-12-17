@@ -132,9 +132,14 @@ describe("licensing", () => {
       if (!/\.(svg|json|jsonc|md|txt)$/.test(file)) continue;
       expect(read(file).toLowerCase()).not.toContain("slack");
     }
-    // The chime says how it is made and that it is CC0, next to the file.
-    expect(read("assets/sounds/README.md")).toContain("CC0 1.0");
-    expect(existsSync(join(root, "scripts/gen_chime.ts"))).toBe(true);
+    // The sounds say how they are made and that they are CC0, next to the
+    // files, and each one is named there.
+    const sounds = read("assets/sounds/README.md");
+    expect(sounds).toContain("CC0 1.0");
+    expect(existsSync(join(root, "scripts/gen-sounds.ts"))).toBe(true);
+    for (const wav of readdirSync(join(root, "assets/sounds")).filter((f) => f.endsWith(".wav"))) {
+      expect(sounds, wav).toContain(`\`${wav}\``);
+    }
     // Every bundled font has its OFL text next to it.
     for (const dir of ["assets/fonts", "crates/desktop/ui_testing/fonts"]) {
       const files = readdirSync(join(root, dir));

@@ -296,6 +296,6 @@ fn shown(n: &Notification, l: &i18n::Localizer) -> Shown {
         title,
         body,
         conversation: n.conversation.clone(),
-        silent: n.silent,
+        silent: n.sound.is_none(),
     }
 }

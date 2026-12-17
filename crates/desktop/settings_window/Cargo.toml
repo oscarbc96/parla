@@ -4,9 +4,15 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish = false
+autotests = false
 
 [lib]
 path = "src/lib.rs"
+
+# One integration test binary per crate keeps link time down; add new test files to tests/it.rs.
+[[test]]
+name = "it"
+path = "tests/it.rs"
 
 [dependencies]
 ai.path = "../../core/ai"
@@ -14,6 +20,7 @@ app_core.path = "../app_core"
 calls = { path = "../calls" }
 components.path = "../components"
 themes.path = "../themes"
+sounds.path = "../sounds"
 mcp = { path = "../mcp" }
 plugin_runtime.path = "../plugin_runtime"
 settings.path = "../../core/settings"

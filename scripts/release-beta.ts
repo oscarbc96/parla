@@ -271,6 +271,7 @@ export const DESKTOP_CRATES = [
   "crates/desktop/plugin_runtime",
   "crates/desktop/settings_window",
   "crates/desktop/sign_in_api",
+  "crates/desktop/sounds",
   "crates/desktop/themes",
   "crates/desktop/web_view",
   "crates/plugins/client_plugin_host",

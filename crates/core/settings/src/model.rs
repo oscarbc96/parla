@@ -387,7 +387,11 @@ pub struct QuietHours {
 pub struct NotificationSettings {
     pub desktop: DesktopNotifications,
     pub keywords: Vec<String>,
+    /// The sound of a message in a channel (`none` for silence).
     pub sound: String,
+    /// The sound of a message that mentions you or arrives in a direct or
+    /// group conversation (`none` for silence).
+    pub mention_sound: String,
     pub quiet_hours: Option<QuietHours>,
     /// Show the message text in a notification. Off: only the sender and the
     /// channel.
@@ -400,6 +404,7 @@ impl Default for NotificationSettings {
             desktop: DesktopNotifications::Mentions,
             keywords: Vec::new(),
             sound: "subtle".into(),
+            mention_sound: "subtle".into(),
             quiet_hours: None,
             show_preview: true,
         }

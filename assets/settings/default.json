@@ -27,7 +27,8 @@
   "notifications": {
     "desktop": "mentions", // all | mentions | none
     "keywords": [],
-    "sound": "subtle",
+    "sound": "subtle", // a sound id or "none": messages in a channel
+    "mention_sound": "subtle", // a sound id or "none": mentions and direct messages
     "quiet_hours": null, // or { "from": "20:00", "to": "08:00", "days": ["mon", "tue"] } (days optional: empty is every day)
     "show_preview": true // false: a notification shows only the sender and the channel
   },

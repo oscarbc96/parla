@@ -339,18 +339,36 @@ pub fn on_accessibility_display_change(changed: impl Fn() + Send + Sync + 'stati
     };
 }
 
-/// The compiled-in chime (`assets/sounds/parla-chime.wav`).
-const CHIME: &[u8] = include_bytes!("../../../../assets/sounds/parla-chime.wav");
+/// The bytes of ringtone `id`; an unknown id falls back to the default.
+fn ringtone_bytes(id: &str) -> &'static [u8] {
+    sounds::find(id)
+        .filter(|s| s.kind == sounds::Kind::Ringtone)
+        .or_else(|| sounds::find(sounds::DEFAULT_RINGTONE))
+        .map_or(&[], |s| s.bytes)
+}
 
-/// Plays the chime through `NSSound`; the returned closure stops it. `None`
-/// when the sound cannot be made.
-pub fn play_ringtone(looped: bool) -> Option<Box<dyn FnOnce()>> {
+/// The bytes of notification sound `id`; an unknown id falls back to the
+/// default.
+fn notification_bytes(id: &str) -> &'static [u8] {
+    sounds::find(id)
+        .filter(|s| s.kind == sounds::Kind::Notification)
+        .or_else(|| sounds::find(sounds::DEFAULT_NOTIFICATION))
+        .map_or(&[], |s| s.bytes)
+}
+
+/// A new `NSSound` over the catalogue `bytes`.
+fn make_sound(bytes: &[u8]) -> Option<objc2::rc::Retained<objc2_app_kit::NSSound>> {
     use objc2::AnyThread;
-    use objc2::rc::Retained;
     use objc2_app_kit::NSSound;
     use objc2_foundation::NSData;
-    let data = NSData::with_bytes(CHIME);
-    let sound: Retained<NSSound> = NSSound::initWithData(NSSound::alloc(), &data)?;
+    let data = NSData::with_bytes(bytes);
+    NSSound::initWithData(NSSound::alloc(), &data)
+}
+
+/// Plays ringtone `id` through `NSSound`; the returned closure stops it.
+/// `None` when the sound cannot be made.
+pub fn play_ringtone(id: &str, looped: bool) -> Option<Box<dyn FnOnce()>> {
+    let sound = make_sound(ringtone_bytes(id))?;
     sound.setLoops(looped);
     if !sound.play() {
         return None;
@@ -374,17 +392,14 @@ thread_local! {
     > = std::cell::RefCell::default();
 }
 
-/// Plays the macOS "Tink" system sound once; a second call restarts it. Does
-/// nothing when the system has no such sound.
-pub fn play_notification_sound() {
-    use objc2_app_kit::NSSound;
-    use objc2_foundation::ns_string;
-    let sound = NSSound::soundNamed(ns_string!("Tink"));
+/// Plays notification sound `id` once; a second call restarts it (the held
+/// sound is stopped first). Does nothing when the sound cannot be made.
+pub fn play_notification_sound(id: &str) {
+    let sound = make_sound(notification_bytes(id));
     NOTIFICATION_SOUND.with(|slot| {
         // Stop first: `play` on a sound that is already playing does nothing.
         slot.borrow_mut().replace(None);
         if let Some(sound) = sound {
-            sound.stop();
             let started = sound.play();
             slot.borrow_mut().replace(started.then_some(sound));
         }

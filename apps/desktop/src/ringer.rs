@@ -46,22 +46,23 @@ impl Drop for RingtoneHandle {
 
 /// Plays the ringtone: the platform's in the app, a recorder in tests.
 pub trait RingtonePlayer {
-    fn play(&self, looped: bool) -> Option<RingtoneHandle>;
+    /// Plays the ringtone `id` (an unknown id plays the default).
+    fn play(&self, id: &str, looped: bool) -> Option<RingtoneHandle>;
 }
 
 /// The platform player (`NSSound` on macOS, silent elsewhere until M7).
 pub struct SystemPlayer;
 
 impl RingtonePlayer for SystemPlayer {
-    fn play(&self, looped: bool) -> Option<RingtoneHandle> {
-        crate::platform::play_ringtone(looped).map(RingtoneHandle::new)
+    fn play(&self, id: &str, looped: bool) -> Option<RingtoneHandle> {
+        crate::platform::play_ringtone(id, looped).map(RingtoneHandle::new)
     }
 }
 
 /// How the chime plays for a ring.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Play {
-    /// `calls.ringtone` or the sound setting is `none`.
+    /// `calls.ringtone` is `none`.
     Off,
     /// The window is focused on that conversation.
     Once,
@@ -75,6 +76,10 @@ pub struct RingStart {
     pub caller: String,
     pub conversation: String,
     pub play: Play,
+    /// The ringtone id (`calls.ringtone`).
+    pub ringtone: String,
+    /// The sound of a missed-call notice (`notifications.mention_sound`).
+    pub missed_sound: Option<Arc<str>>,
 }
 
 /// What the banner shows; the window observes it.
@@ -91,6 +96,7 @@ struct Active {
     name: String,
     chime: Option<RingtoneHandle>,
     timer: Option<Task<()>>,
+    missed_sound: Option<Arc<str>>,
 }
 
 struct Inner {
@@ -169,9 +175,12 @@ impl Ringer {
                 &hub,
                 &s.workspace,
                 &s.ring.conversation,
-                &s.caller,
-                &s.conversation,
-                &s.ring.live_call,
+                MissedCall {
+                    caller: &s.caller,
+                    conversation: &s.conversation,
+                    live_call: &s.ring.live_call,
+                    sound: s.missed_sound.clone(),
+                },
                 cx,
             );
             let ws = s.workspace.clone();
@@ -182,8 +191,8 @@ impl Ringer {
         hub.ring(&s.workspace, &s.ring, &s.caller, cx);
         let chime = match s.play {
             Play::Off => None,
-            Play::Once => self.0.player.play(false),
-            Play::Loop => self.0.player.play(true),
+            Play::Once => self.0.player.play(&s.ringtone, false),
+            Play::Loop => self.0.player.play(&s.ringtone, true),
         };
         let wait = RING_TIMEOUT.saturating_sub(s.ring.since.elapsed());
         let timer = self.arm(wait, s.workspace.clone(), s.ring.since, cx);
@@ -201,6 +210,7 @@ impl Ringer {
             name: s.conversation,
             chime,
             timer: Some(timer),
+            missed_sound: s.missed_sound,
         });
     }
 
@@ -242,7 +252,18 @@ impl Ringer {
         if let Some(hub) = cx.try_global::<Notifications>().cloned() {
             hub.stop_ring(ws, c, cx);
             if reason == RingEnd::TimedOut {
-                missed(&hub, ws, c, &a.caller, &a.name, &a.live_call, cx);
+                missed(
+                    &hub,
+                    ws,
+                    c,
+                    MissedCall {
+                        caller: &a.caller,
+                        conversation: &a.name,
+                        live_call: &a.live_call,
+                        sound: a.missed_sound.clone(),
+                    },
+                    cx,
+                );
             }
         }
     }
@@ -327,16 +348,33 @@ fn conversation_name(s: &WorkspaceSession, c: &ConversationId) -> String {
         .unwrap_or_default()
 }
 
+/// A missed call sounds like a direct message (`notifications.mention_sound`).
+fn missed_sound(n: &settings::NotificationSettings) -> Option<Arc<str>> {
+    (n.mention_sound != sounds::NONE).then(|| Arc::from(n.mention_sound.as_str()))
+}
+
+/// The call a missed-call notice is about.
+struct MissedCall<'a> {
+    caller: &'a str,
+    conversation: &'a str,
+    live_call: &'a LiveCallId,
+    sound: Option<Arc<str>>,
+}
+
 /// "Missed call from {caller}", no actions; clicking opens the conversation.
 fn missed(
     hub: &Notifications,
     ws: &WorkspaceKey,
     c: &ConversationId,
-    caller: &str,
-    conversation: &str,
-    live_call: &LiveCallId,
+    call: MissedCall<'_>,
     cx: &mut App,
 ) {
+    let MissedCall {
+        caller,
+        conversation,
+        live_call,
+        sound,
+    } = call;
     let l = i18n::gpui::localizer(cx);
     let title = t!(l, "ring-missed-title", caller = caller).into_owned();
     let text = if conversation.is_empty() {
@@ -362,7 +400,7 @@ fn missed(
             text: Arc::from(text),
             file_count: 0,
             file_name: None,
-            silent: false,
+            sound,
         },
         cx,
     );
@@ -400,7 +438,7 @@ impl WorkspaceSession {
             });
         let focused =
             cx.active_window().is_some() && on_screen && self.selected() == Some(&r.conversation);
-        let play = if settings.calls.ringtone == "none" || settings.notifications.sound == "none" {
+        let play = if settings.calls.ringtone == sounds::NONE {
             Play::Off
         } else if focused {
             Play::Once
@@ -421,6 +459,8 @@ impl WorkspaceSession {
                 caller,
                 conversation,
                 play,
+                ringtone: settings.calls.ringtone.clone(),
+                missed_sound: missed_sound(&settings.notifications),
             },
             cx,
         );

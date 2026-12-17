@@ -456,11 +456,6 @@ literal = "send timing: queue_ms={queue} echo_ms={echo} finished_ms={} attempts=
 reason = "diagnostic log line built here and logged by the session, never shown to the user"
 
 [[allow]]
-path = "apps/desktop/src/platform/macos.rs"
-literal = "Tink"
-reason = "name of a macOS system sound, not user-facing text"
-
-[[allow]]
 path = "apps/desktop/src/main.rs"
 literal = "usage: parla {} <wasm> <out>"
 reason = "usage line of the hidden plugin precompile subcommand, printed to stderr for developers"

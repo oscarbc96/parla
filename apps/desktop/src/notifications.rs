@@ -77,15 +77,16 @@ pub trait Notifier {
 /// notifications carry no sound, so the app plays it itself, once per
 /// notification that is not silent.
 pub trait NotificationSound {
-    fn play(&self);
+    /// Plays the sound `id` (an unknown id plays the default).
+    fn play(&self, id: &str);
 }
 
 /// The platform's alert sound (a system sound on macOS, nothing elsewhere).
 pub struct SystemSound;
 
 impl NotificationSound for SystemSound {
-    fn play(&self) {
-        crate::platform::play_notification_sound();
+    fn play(&self, id: &str) {
+        crate::platform::play_notification_sound(id);
     }
 }
 
@@ -93,7 +94,7 @@ impl NotificationSound for SystemSound {
 struct NoSound;
 
 impl NotificationSound for NoSound {
-    fn play(&self) {}
+    fn play(&self, _id: &str) {}
 }
 
 /// The system side of notification permission: the request/grant check and
@@ -454,10 +455,10 @@ impl Notifications {
         self
     }
 
-    /// Plays the notification sound once (the Settings sound tile's preview).
-    pub fn preview_sound(&self) {
+    /// Plays the notification sound `id` once (the Settings preview).
+    pub fn preview_sound(&self, id: &str) {
         let sound = self.0.sound.borrow().clone();
-        sound.play();
+        sound.play(id);
     }
 
     /// Replaces the platform permission checker (tests use a fake).
@@ -502,9 +503,9 @@ impl Notifications {
     /// Shows `n`, replacing the conversation's previous notification.
     pub fn show(&self, n: Notification, cx: &mut App) {
         self.0.notifier.show(&n, cx);
-        if !n.silent {
+        if let Some(id) = &n.sound {
             let sound = self.0.sound.borrow().clone();
-            sound.play();
+            sound.play(id);
         }
         self.0
             .delivered
@@ -951,7 +952,7 @@ mod tests {
             text: "b".into(),
             file_count: 0,
             file_name: None,
-            silent: false,
+            sound: Some("subtle".into()),
         }
     }
 

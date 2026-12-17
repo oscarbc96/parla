@@ -75,6 +75,8 @@ mod keymap_page;
 mod live_readout;
 mod mcp_page;
 mod notify_overrides;
+mod sound_picker;
+pub use sound_picker::effective as effective_sound;
 mod plugin_browser;
 mod plugin_versions;
 pub mod theme_editor;
@@ -458,6 +460,7 @@ pub enum NotificationsChange {
     Desktop(DesktopNotifications),
     Keywords(Vec<String>),
     Sound(String),
+    MentionSound(String),
     /// `None` turns quiet hours off (`null` in the file).
     QuietHours(Option<QuietHours>),
     ShowPreview(bool),
@@ -470,6 +473,7 @@ impl NotificationsChange {
             Self::Desktop(_) => &["notifications", "desktop"],
             Self::Keywords(_) => &["notifications", "keywords"],
             Self::Sound(_) => &["notifications", "sound"],
+            Self::MentionSound(_) => &["notifications", "mention_sound"],
             Self::QuietHours(_) => &["notifications", "quiet_hours"],
             Self::ShowPreview(_) => &["notifications", "show_preview"],
             Self::LiveCallRing(_) => &["calls", "ring"],
@@ -480,7 +484,7 @@ impl NotificationsChange {
         match self {
             Self::Desktop(v) => json_text(v),
             Self::Keywords(v) => json_text(v),
-            Self::Sound(v) => json_text(v),
+            Self::Sound(v) | Self::MentionSound(v) => json_text(v),
             Self::QuietHours(v) => json_text(v),
             Self::ShowPreview(v) => json_text(v),
             Self::LiveCallRing(v) => json_text(v),
@@ -501,9 +505,6 @@ impl SettingChange for NotificationsChange {
     }
 }
 
-/// The sound value for "on" when it was off (`none`): the default sound.
-const SOUND_ON: &str = "subtle";
-const SOUND_OFF: &str = "none";
 /// The weekday tiles of quiet hours: day, element id, letter key and full-name key.
 const QUIET_DAYS: [(Weekday, &str, &str, &str); 7] = [
     (
@@ -569,7 +570,7 @@ impl NotificationsModel {
         Self {
             desktop: s.notifications.desktop,
             keywords: s.notifications.keywords.clone(),
-            sound_on: s.notifications.sound != SOUND_OFF,
+            sound_on: s.notifications.sound != sounds::NONE,
             quiet_hours: s.notifications.quiet_hours.clone(),
             show_preview: s.notifications.show_preview,
             live_call_ring: s.calls.ring,
@@ -686,6 +687,8 @@ pub struct SettingsView {
     pub(crate) device_open: Option<calls_page::DeviceSide>,
     /// The Notifications page's live_call ringtone select is open.
     ringtone_open: bool,
+    /// Stops the ringtone a preview button is playing.
+    ringtone_stop: Option<Box<dyn FnOnce()>>,
     /// The Plugins page's open version select: the plugin's id.
     plugin_version_open: Option<String>,
     /// Plugin whose channel switch found no version to switch to.
@@ -825,6 +828,7 @@ impl SettingsView {
             code_font_open: false,
             device_open: None,
             ringtone_open: false,
+            ringtone_stop: None,
             plugin_version_open: None,
             plugin_version_note: None,
             channel_revert: None,
@@ -976,6 +980,7 @@ impl SettingsView {
     fn select_page(&mut self, page: Page, cx: &mut Context<Self>) {
         if page != Page::Calls {
             self.stop_device_tests(cx);
+            self.stop_ringtone_preview();
         }
         if page != Page::Advanced {
             self.stop_readout();
@@ -3299,11 +3304,14 @@ impl SettingsView {
         );
         // The board's row: the switch, its label, then the ringtone pill.
         let ringtone = self.settings(cx).calls.ringtone;
-        let chime = ringtone != calls_page::RINGTONE_NONE;
-        let shown = if chime {
-            t!(l, "settings-calls-ringtone-chime").into_owned()
-        } else {
+        let shown_id =
+            sound_picker::effective(&ringtone, sounds::ringtones(), sounds::DEFAULT_RINGTONE);
+        let shown = if shown_id == sounds::NONE {
             t!(l, "settings-calls-ringtone-none").into_owned()
+        } else {
+            sounds::find(shown_id)
+                .map(|s| l.format("parla", s.name_key, None).into_owned())
+                .unwrap_or_default()
         };
         let open = self.ringtone_open;
         let trigger = self.wire(
@@ -3315,25 +3323,19 @@ impl SettingsView {
             },
         );
         let options = open.then(|| {
-            let mut options = Vec::with_capacity(2);
-            for (suffix, label, value, selected) in [
-                (
-                    "chime",
-                    t!(l, "settings-calls-ringtone-chime").into_owned(),
-                    calls_page::RINGTONE_CHIME,
-                    chime,
-                ),
-                (
-                    "none",
+            let mut options = Vec::with_capacity(sounds::ringtones().len() + 1);
+            let choices = sounds::ringtones()
+                .iter()
+                .map(|s| (s.id, l.format("parla", s.name_key, None).into_owned()))
+                .chain([(
+                    sounds::NONE,
                     t!(l, "settings-calls-ringtone-none").into_owned(),
-                    calls_page::RINGTONE_NONE,
-                    !chime,
-                ),
-            ] {
+                )]);
+            for (value, label) in choices {
                 let el = select_option(
-                    format!("settings-live-calls-ringtone-{suffix}"),
+                    format!("settings-live-calls-ringtone-{value}"),
                     label,
-                    selected,
+                    shown_id == value,
                     &colors,
                 );
                 options.push(self.wire(el, cx, move |v, _, cx| {
