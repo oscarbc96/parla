@@ -90,7 +90,7 @@ struct Definition {
     glyph: IconName,
 }
 
-const DEFS: [Definition; 3] = [
+const DEFS: [Definition; 6] = [
     Definition {
         id: "giphy",
         title: "GIPHY",
@@ -117,6 +117,33 @@ const DEFS: [Definition; 3] = [
         key_url: None,
         kind: OfficialKind::Renderer,
         glyph: IconName::Code,
+    },
+    Definition {
+        id: "linear",
+        title: "Linear",
+        description_key: "",
+        hosts: &["api.linear.app", "linear.app"],
+        key_url: None,
+        kind: OfficialKind::Renderer,
+        glyph: IconName::Link,
+    },
+    Definition {
+        id: "jira",
+        title: "Jira",
+        description_key: "",
+        hosts: &["*.atlassian.net", "id.atlassian.com"],
+        key_url: None,
+        kind: OfficialKind::Renderer,
+        glyph: IconName::Code,
+    },
+    Definition {
+        id: "excalidraw",
+        title: "Excalidraw",
+        description_key: "",
+        hosts: &["json.excalidraw.com", "excalidraw.com"],
+        key_url: None,
+        kind: OfficialKind::Renderer,
+        glyph: IconName::Pencil,
     },
 ];
 
@@ -194,17 +221,50 @@ mod tests {
         assert_eq!(gh.kind, OfficialKind::Renderer);
         assert_eq!(gh.key_url, None);
         assert!(gh.hosts.contains(&"api.github.com"));
-        let manifest = manifest("github").expect("the catalog's manifest");
-        assert_eq!(manifest.id.as_str(), "github");
-        assert!(manifest.capabilities.exec.is_empty());
+        let gh_manifest = manifest("github").expect("the catalog's manifest");
+        assert_eq!(gh_manifest.id.as_str(), "github");
+        assert!(gh_manifest.capabilities.exec.is_empty());
         assert!(
-            manifest
+            gh_manifest
                 .capabilities
                 .network
                 .iter()
                 .any(|host| host.as_str() == "api.github.com")
         );
-        assert_eq!(manifest.settings.len(), 3);
+        assert_eq!(gh_manifest.settings.len(), 3);
+        let jira = get("jira").expect("renderer plugin");
+        assert_eq!(jira.kind, OfficialKind::Renderer);
+        assert_eq!(jira.hosts, ["*.atlassian.net", "id.atlassian.com"]);
+        let jira_manifest = manifest("jira").expect("the catalog's manifest");
+        assert_eq!(jira_manifest.id.as_str(), "jira");
+        assert!(jira_manifest.capabilities.exec.is_empty());
+        assert!(
+            jira_manifest
+                .capabilities
+                .network
+                .iter()
+                .any(|host| host.as_str() == "*.atlassian.net")
+        );
+        let board = get("excalidraw").expect("renderer plugin");
+        assert_eq!(board.kind, OfficialKind::Renderer);
+        assert_eq!(board.hosts, ["json.excalidraw.com", "excalidraw.com"]);
+        let board_manifest = manifest("excalidraw").expect("the catalog's manifest");
+        assert_eq!(board_manifest.id.as_str(), "excalidraw");
+        assert!(board_manifest.capabilities.exec.is_empty());
+        assert!(
+            board_manifest
+                .capabilities
+                .network
+                .iter()
+                .any(|host| host.as_str() == "json.excalidraw.com")
+        );
+        assert!(
+            board_manifest
+                .capabilities
+                .web
+                .iter()
+                .any(|host| host.as_str() == "excalidraw.com")
+        );
         assert!(get("nope").is_none());
     }
 }

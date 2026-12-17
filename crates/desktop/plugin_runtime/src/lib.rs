@@ -35,10 +35,12 @@ pub mod index;
 pub mod manager;
 pub mod official;
 pub mod pin_notice;
+pub mod plugin_image;
 pub mod previews;
 pub mod safe_mode;
 pub mod secrets;
 pub mod ui;
+pub mod web;
 
 pub use client_plugin_host::lifecycle::FailureReason;
 
@@ -69,6 +71,18 @@ pub struct HostHooks {
     pub open_plugin_settings: fn(&mut gpui::App),
     /// Declines the pending write prompts of a plugin instance that is gone.
     pub decline_plugin: fn(&str, &mut gpui::App),
+    /// The set of installed plugins changed (an install or an uninstall
+    /// finished); the app refreshes what it derives from it.
+    pub plugins_changed: fn(&mut gpui::App),
 }
 
 impl gpui::Global for HostHooks {}
+
+/// Tells the app an install or an uninstall of a plugin finished, so what it
+/// derives from the installed set (the composer's slash commands) follows.
+/// Nothing without the hooks.
+pub fn plugins_changed(cx: &mut gpui::App) {
+    if let Some(host) = cx.try_global::<HostHooks>().copied() {
+        (host.plugins_changed)(cx);
+    }
+}

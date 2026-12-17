@@ -2,6 +2,7 @@
 # l'avís que no és oficial (especificació, secció 12a).
 unofficial-notice = No ha estat creat, ni està afiliat ni avalat per Slack Technologies, LLC.
 error-foreign-host = Aquesta adreça no pertany a cap servidor de fitxers de l'espai de treball, així que no s'ha contactat.
+error-dispatch-failed = Aquesta aplicació no ha respost. Torna-ho a provar més tard.
 error-upload-not-visible = La pujada ha acabat, però el missatge encara no és visible.
 
 # Sign-in screen

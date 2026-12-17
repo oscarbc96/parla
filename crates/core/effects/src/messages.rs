@@ -3,8 +3,8 @@
 use std::sync::Arc;
 
 use domain::{
-    ChatProvider, ClientMsgId, ConversationId, CustomEmoji, EmojiRef, FileId, HistoryPage, Message,
-    MessageId, MessageTs, ProviderError, UserGroup, UserId,
+    AppCommand, AppCommandError, ChatProvider, ClientMsgId, ConversationId, CustomEmoji, EmojiRef,
+    FileId, HistoryPage, Message, MessageId, MessageTs, ProviderError, UserGroup, UserId,
 };
 
 /// One history page of `c`, older than `before` (the newest when `None`).
@@ -86,6 +86,23 @@ pub async fn mark_thread_read(
 /// The workspace's custom emoji.
 pub async fn custom_emoji(p: &dyn ChatProvider) -> Result<Vec<CustomEmoji>, ProviderError> {
     p.custom_emoji().await
+}
+
+/// The workspace's app commands.
+pub async fn app_commands(p: &dyn ChatProvider) -> Result<Vec<AppCommand>, ProviderError> {
+    p.app_commands().await
+}
+
+/// Runs an app command. A direct call: it is never retried, because a second
+/// run would repeat what the app did.
+pub async fn run_app_command(
+    p: &dyn ChatProvider,
+    conversation: &ConversationId,
+    thread: Option<&MessageTs>,
+    cmd: &AppCommand,
+    text: &str,
+) -> Result<(), AppCommandError> {
+    p.run_app_command(conversation, thread, cmd, text).await
 }
 
 /// The workspace's user groups.

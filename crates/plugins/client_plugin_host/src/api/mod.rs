@@ -8,6 +8,7 @@ wasmtime::component::bindgen!({
     imports: { default: async },
 });
 
+mod composer;
 mod exec;
 mod host;
 pub(crate) mod http;

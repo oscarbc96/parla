@@ -10,8 +10,16 @@ pub struct Capabilities {
     pub presence_watch: bool,
     /// A direct message can be opened with anyone (`ChatProvider::open_direct`).
     pub open_direct: bool,
+    /// A group conversation can be opened with several people
+    /// (`ChatProvider::open_group`).
+    pub group_direct: bool,
+    /// A direct or group conversation can be hidden
+    /// (`ChatProvider::close_conversation`).
+    pub close_direct: bool,
     pub scheduled_send: bool,
     pub live_calls: bool,
+    /// People can be rung into a live call (`ChatProvider::invite_to_live_call`).
+    pub live_call_invite: bool,
     /// A call window surface can be built (`ChatProvider::call_surface`).
     pub call_surface: bool,
     /// A native call join can be built (`ChatProvider::native_call_join`).
@@ -60,6 +68,9 @@ pub struct Capabilities {
     pub pins: bool,
     pub bookmarks: bool,
     pub saved: bool,
+    /// The provider has an activity feed (`ChatProvider::activity`,
+    /// `mark_activity_read`).
+    pub activity: bool,
     /// Saved items can be marked done, archived and given a due date
     /// (`ChatProvider::update_saved`).
     pub saved_manage: bool,
@@ -80,12 +91,23 @@ pub struct Capabilities {
     pub channel_admin: bool,
     /// A member can be removed from a channel (`ChatProvider::remove_member`).
     pub remove_member: bool,
+    /// The workspace has app commands that can be listed and run
+    /// (`ChatProvider::app_commands`, `ChatProvider::run_app_command`).
+    pub app_commands: bool,
     /// A me-message ("/me waves", shown as an action line) can be sent
     /// (`ChatProvider::send_me`).
     pub me_messages: bool,
+    /// Controls in app messages can be pressed (`ChatProvider::press_control`)
+    /// and app forms submitted (`ChatProvider::submit_form`).
+    pub interactive_controls: bool,
+    /// Apps offer shortcuts (`ChatProvider::app_shortcuts`, `run_shortcut`).
+    pub app_shortcuts: bool,
     /// A file the user uploaded can be deleted (`ChatProvider::delete_file`);
     /// the message actions offer "Delete file" on their own messages.
     pub delete_files: bool,
+    /// Forwards a message, with an optional note, to another conversation
+    /// (`ChatProvider::forward`).
+    pub forward: bool,
     /// A conversation can be fetched by id (`ChatProvider::conversation`), for
     /// a live change to one the app does not hold yet.
     pub conversation_lookup: bool,
@@ -110,6 +132,9 @@ pub struct Capabilities {
     pub search_messages: bool,
     /// Files can be searched (`ChatProvider::search_files`).
     pub search_files: bool,
+    /// Every file in the workspace can be listed, newest first, by type and
+    /// person (`ChatProvider::list_files`).
+    pub list_files: bool,
     /// The orders of [`crate::SearchQuery::sort`] the provider's server
     /// applies to message search; any other is applied by the app to the
     /// hits it has loaded.

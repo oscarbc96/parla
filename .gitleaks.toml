@@ -29,3 +29,11 @@ targetRules = ["generic-api-key"]
 paths = [
   '''^third_party/gpui/UPSTREAM\.toml$''',
 ]
+
+[[allowlists]]
+description = "Excalidraw plugin: a made-up share key and its encrypted test vector"
+condition = "AND"
+targetRules = ["generic-api-key"]
+paths = [
+  '''plugins/client/excalidraw/tests/fixtures/share-vectors\.json$''',
+]

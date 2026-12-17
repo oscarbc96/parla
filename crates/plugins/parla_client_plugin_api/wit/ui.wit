@@ -9,6 +9,8 @@ interface ui {
   /// `title` at most 100 bytes.
   record window-spec { title: string, width: option<u32>, height: option<u32> }
   variant notify-target { conversation(conversation-target), view(view-id) }
+  /// The encodings `set-image` takes.
+  enum image-format { png, svg }
 
   /// Capability: `panel`. One per plugin per window.
   open-panel: func(panel-id: string, tree: view-tree) -> result<view-id, error>;
@@ -26,6 +28,20 @@ interface ui {
   /// plugin, 5 s minimum, fires only while visible, as the `refresh`
   /// view event.
   refresh-after: func(view: view-id, seconds: u32) -> result<_, error>;
+  /// Capability: owner of the view (also a rendered link by the `view-id`
+  /// it was given), as `update`. Hands the host a picture the plugin made,
+  /// which an `image` node shows when its `src` is `view:<key>`. `key` is 1
+  /// to 32 bytes of `[a-z0-9-]`. `bytes` are at most 256 KiB; a PNG is at
+  /// most 2048 px a side; an SVG is drawn at its own size, capped to 1024 px
+  /// a side, with no fonts loaded and no external file or URL fetched. At
+  /// most 8 images per view (setting an existing key replaces it) and
+  /// pictures in at most 8 of the plugin's views at once. Kept in memory
+  /// only and dropped when the view closes; the host may also drop a view's
+  /// pictures under memory pressure, and the view then shows the placeholder
+  /// until they are set again. Bytes that do not decode, a bad key or a
+  /// view that is not open are `invalid`; going over a size or count limit
+  /// is `limit`.
+  set-image: func(view: view-id, key: string, format: image-format, bytes: list<u8>) -> result<_, error>;
   /// Capability: owner of the view. `step` is plain text, at most 120 bytes
   /// (longer is `invalid`; blank counts as none); `none` clears it. The host
   /// draws it beside its own spinner in the view's chrome (plugins never

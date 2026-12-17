@@ -3,7 +3,9 @@
 //! here as `mod <name>;` or its tests do not run (the exception: a file with
 //! its own `[[test]]` entry in Cargo.toml).
 
+mod activity;
 mod aggregate;
+mod app_commands;
 mod boundaries;
 mod call_surface;
 mod canvas;
@@ -12,9 +14,13 @@ mod channel_admin;
 mod collections;
 mod draft_spans;
 mod fake_provider;
+mod forward;
+mod group_direct;
+mod interact;
 mod jump;
 mod lean;
 mod list_doc;
+mod list_files;
 mod live_calls;
 mod mark_read_queue;
 mod mcp_surface;

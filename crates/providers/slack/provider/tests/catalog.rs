@@ -52,7 +52,11 @@ fn privacy_and_terms_documents_include_unofficial_notice() {
 fn error_texts_exist_in_every_locale() {
     for code in ["en", "es", "ca"] {
         let l = localizer(code);
-        for id in ["error-foreign-host", "error-upload-not-visible"] {
+        for id in [
+            "error-foreign-host",
+            "error-upload-not-visible",
+            "error-dispatch-failed",
+        ] {
             let text = l.format("slack", id, None).into_owned();
             assert!(!text.starts_with("slack."), "{code}/{id}: {text}");
         }

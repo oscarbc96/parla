@@ -1,0 +1,55 @@
+{
+  "method": "POST",
+  "request": {
+    "body": {
+      "form": [
+        [
+          "token",
+          "REDACTED"
+        ],
+        [
+          "command",
+          "/parla-echo"
+        ],
+        [
+          "disp",
+          "/parla-echo"
+        ],
+        [
+          "blocks",
+          "[{\"elements\":[{\"elements\":[{\"text\":\"lorem ipsum\",\"type\":\"text\"}],\"type\":\"rich_text_section\"}],\"type\":\"rich_text\"}]"
+        ],
+        [
+          "channel",
+          "C0000002"
+        ],
+        [
+          "client_token",
+          "REDACTED"
+        ],
+        [
+          "team_id",
+          "T0000001"
+        ],
+        [
+          "app_id",
+          "A0000003"
+        ]
+      ]
+    },
+    "headers": [],
+    "query": []
+  },
+  "response": {
+    "body": {
+      "json": {
+        "error": "dispatch_failed",
+        "ok": false
+      }
+    },
+    "headers": [],
+    "mime": "application/json; charset=utf-8",
+    "status": 200
+  },
+  "url": "https://workspace.slack.com/api/chat.command?slack_route=T0000001"
+}

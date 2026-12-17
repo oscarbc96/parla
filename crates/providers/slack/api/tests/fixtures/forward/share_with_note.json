@@ -1,0 +1,81 @@
+{
+  "method": "POST",
+  "request": {
+    "body": {
+      "form": [
+        [
+          "token",
+          "REDACTED"
+        ],
+        [
+          "timestamp",
+          "1797314304.874279"
+        ],
+        [
+          "channel",
+          "C0000003"
+        ],
+        [
+          "client_msg_id",
+          "588aa4f8-d21d-431f-a793-4ce211b69444"
+        ],
+        [
+          "text",
+          ""
+        ],
+        [
+          "blocks",
+          "[{\"elements\":[{\"elements\":[{\"text\":\"lorem ipsum dolor\",\"type\":\"text\"}],\"type\":\"rich_text_section\"}],\"type\":\"rich_text\"}]"
+        ],
+        [
+          "share_channel",
+          "C0000002"
+        ],
+        [
+          "pending_slug_urls",
+          "[]"
+        ],
+        [
+          "skip_dlp_user_warning",
+          "false"
+        ],
+        [
+          "_x_reason",
+          "sendShareMessage"
+        ],
+        [
+          "_x_mode",
+          "online"
+        ],
+        [
+          "_x_app_name",
+          "client"
+        ],
+        [
+          "_x_sonic",
+          "true"
+        ]
+      ]
+    },
+    "headers": [],
+    "query": []
+  },
+  "response": {
+    "body": {
+      "json": {
+        "channel": "C0000002",
+        "ok": true,
+        "ts": "1797323396.801529"
+      }
+    },
+    "headers": [
+      [
+        "content-type",
+        "application/json"
+      ]
+    ],
+    "mime": "application/json",
+    "status": 200
+  },
+  "url": "https://workspace.slack.com/api/chat.shareMessage"
+}

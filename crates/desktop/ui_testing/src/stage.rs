@@ -49,6 +49,14 @@ pub struct StageOptions {
     pub toasts: Option<ToastsFn>,
     /// Open the quick switcher over the window with these items, typed with the query.
     pub switcher: Option<(Vec<components::SwitchItem>, String)>,
+    /// Open the Forward dialog over the window: the conversations, the quoted
+    /// message, the typed search and the index of the chosen conversation.
+    pub forward: Option<(
+        Vec<components::SwitchItem>,
+        components::ForwardQuote,
+        String,
+        Option<usize>,
+    )>,
     /// Open the command palette over the window with these actions, typed with the query.
     pub command_palette: Option<(Vec<components::CommandItem>, String)>,
     /// Open a notification menu at a point (logical pixels from the top left).
@@ -332,6 +340,8 @@ enum Body {
         files: Option<Entity<components::FilesTab<ScenarioSession>>>,
         /// The open conversation's canvas, shown instead of the messages.
         canvas: Option<Entity<components::CanvasView<ScenarioSession>>>,
+        /// The workspace Files page, in place of the conversation.
+        files_page: Option<Entity<components::FilesPage<ScenarioSession>>>,
         /// Later or Threads in place of the conversation.
         collection: Option<StageCollection>,
         /// The pins popover under the header.
@@ -505,6 +515,7 @@ pub struct Stage {
     /// The conversation pop-out's composition ([`StageOptions::popout_conversation`]).
     popout_conversation: bool,
     switcher: Option<Entity<components::QuickSwitcher>>,
+    forward: Option<Entity<components::ForwardDialog>>,
     command_palette: Option<Entity<components::CommandPalette>>,
     menu: Option<StageMenu>,
     /// `menu` is the header's title menu.
@@ -575,6 +586,7 @@ impl Stage {
                 banner_above_composer: false,
                 popout_conversation: false,
                 switcher: None,
+                forward: None,
                 command_palette: None,
                 menu: None,
                 title_menu: false,
@@ -610,6 +622,7 @@ impl Stage {
                 banner_above_composer: false,
                 popout_conversation: false,
                 switcher: None,
+                forward: None,
                 command_palette: None,
                 menu: None,
                 title_menu: false,
@@ -633,6 +646,11 @@ impl Stage {
                 v.open_section_menu(id, None, window, cx);
             }
         });
+        // The pictures plugins set for their cards, drawn before the timeline
+        // measures them.
+        for (view, key) in &s.plugin_pictures {
+            let _ = components::plugin_images::set(cx, view, key, sketch_picture());
+        }
         let timeline = {
             let (ss, o) = (session.clone(), open.clone());
             cx.new(|cx| Timeline::new(ss, o, Clock::H24, cx))
@@ -767,6 +785,14 @@ impl Stage {
                 stage_external_editor(editor, cx);
                 composer.update(cx, |c, cx| c.open_in_editor(cx));
             }
+            if let Some((plugin, tree)) = d.plugin_note.clone() {
+                let note = components::plugin_slash::PluginNote {
+                    view: format!("{plugin}:1"),
+                    tree,
+                    links: components::plugin_view::LinkGate::default(),
+                };
+                composer.update(cx, |c, cx| c.show_plugin_note(plugin.into(), note, cx));
+            }
             if !d.presend.is_empty() {
                 let findings = d.presend.clone();
                 composer.update(cx, |c, cx| c.show_presend(findings, cx));
@@ -855,13 +881,19 @@ impl Stage {
             Some(components::SidebarView::Drafts)
         } else if people.is_some() {
             Some(components::SidebarView::People)
+        } else if s.files_page {
+            Some(components::SidebarView::Files)
         } else {
             None
         };
         sidebar.update(cx, |v, cx| v.set_open_view(open_view, cx));
         let files = s.files_tab.then(|| {
             let (ss, c) = (session.clone(), open.clone());
-            cx.new(|cx| components::FilesTab::new(ss, c, cx))
+            cx.new(|cx| components::FilesTab::new(ss, components::FilesScope::Conversation(c), cx))
+        });
+        let files_page = s.files_page.then(|| {
+            let ss = session.clone();
+            cx.new(|cx| components::FilesPage::new(ss, cx))
         });
         let canvas = s
             .canvas
@@ -935,6 +967,8 @@ impl Stage {
                         }],
                         cx,
                     );
+                    bar.set_invite(s.call_invite, cx);
+                    bar.set_pending(s.call_pending.clone(), cx);
                     // The chat panel is open: Chat shows pressed.
                     if call_chat {
                         bar.set_chat(Some(true), cx);
@@ -950,7 +984,12 @@ impl Stage {
         let call_title = s.call.as_ref().map(|m| m.title.clone());
         let video = s.video.clone().map(|mut m| {
             m.fill = call_window;
-            StageVideo::new(m, s.gestures.as_ref(), cx)
+            StageVideo::new(
+                m,
+                components::call_pending_room(!s.call_pending.is_empty()),
+                s.gestures.as_ref(),
+                cx,
+            )
         });
         let live_call = (!s.live_calls.is_empty() || s.start_live_call).then(|| {
             let ss = session.clone();
@@ -1039,7 +1078,11 @@ impl Stage {
             })
             .into()
         });
-        let dialog = dialog.or(editor);
+        let app_form: Option<gpui::AnyView> = s.app_form.clone().map(|(form, errors)| {
+            cx.new(|cx| components::AppFormDialog::new(form, errors, false, cx))
+                .into()
+        });
+        let dialog = dialog.or(editor).or(app_form);
         let admin = s.admin.clone().map(|a| admin_dialog(a, cx));
         let aggregate = s.aggregate.as_ref().map(|a| {
             let src = cx.new(|_| crate::source::AggregateFixture { data: a.clone() });
@@ -1076,6 +1119,7 @@ impl Stage {
                 banner_above_composer: opts.banner_above_composer,
                 popout_conversation: false,
                 switcher: None,
+                forward: None,
                 command_palette: None,
                 menu: None,
                 title_menu: false,
@@ -1102,6 +1146,7 @@ impl Stage {
                 command_palette: None,
                 menu: None,
                 title_menu: false,
+                forward: None,
             };
         }
         let search = s.search.as_ref().map(|st| {
@@ -1152,6 +1197,16 @@ impl Stage {
                 );
                 p.set_query(query, cx);
                 p
+            })
+        });
+        let forward = opts.forward.map(|(items, quote, query, chosen)| {
+            cx.new(|cx| {
+                let mut d = components::ForwardDialog::new(items, Some(quote), cx);
+                d.set_query(&query, cx);
+                if let Some(ix) = chosen {
+                    d.choose(ix, cx);
+                }
+                d
             })
         });
         let command_palette = opts.command_palette.map(|(items, query)| {
@@ -1271,6 +1326,7 @@ impl Stage {
                 opts.sidebar_collapsed,
             ),
             switcher,
+            forward,
             command_palette,
             menu,
             title_menu: opts.title_menu,
@@ -1285,6 +1341,7 @@ impl Stage {
                 people,
                 files,
                 canvas,
+                files_page,
                 collection,
                 pins,
                 bookmarks,
@@ -1341,6 +1398,7 @@ impl Render for Stage {
                 people,
                 files,
                 canvas,
+                files_page,
                 collection,
                 pins,
                 bookmarks,
@@ -1661,6 +1719,7 @@ impl Render for Stage {
                     .map(|v| gpui::AnyView::from(v.clone()))
                     .or_else(|| drafts.as_ref().map(|v| gpui::AnyView::from(v.clone())))
                     .or_else(|| people.as_ref().map(|v| gpui::AnyView::from(v.clone())))
+                    .or_else(|| files_page.as_ref().map(|v| gpui::AnyView::from(v.clone())))
                     .or_else(|| reminders.as_ref().map(|v| gpui::AnyView::from(v.clone())));
                 // A host that shows the first-run tour measures the parts it points at.
                 let targets = cx.try_global::<components::tour::TourTargets>().cloned();
@@ -1902,6 +1961,25 @@ impl Render for Stage {
                                 div()
                                     .w_full()
                                     .max_w(themes::metrics::LAYOUT_SWITCHER_WIDTH)
+                                    .child(p.clone()),
+                            ),
+                    );
+                }
+                if let Some(p) = &self.forward {
+                    root = root.relative().child(
+                        div()
+                            .absolute()
+                            .inset_0()
+                            .flex()
+                            .justify_center()
+                            .items_start()
+                            .px(themes::metrics::SPACE_6)
+                            .pt(themes::metrics::LAYOUT_DIALOG_TOP)
+                            .bg(themes::parla_tokens(cx.theme()).bg_overlay)
+                            .child(
+                                div()
+                                    .w_full()
+                                    .max_w(themes::metrics::LAYOUT_DIALOG_MD)
                                     .child(p.clone()),
                             ),
                     );
@@ -2162,10 +2240,18 @@ fn admin_dialog(a: crate::scenario::AdminStage, cx: &mut App) -> (gpui::AnyView,
             title,
             people,
             picked,
+            note,
+            submit,
         } => {
             let ids: Vec<_> = picked.iter().map(|&i| people[i].id.clone()).collect();
             let d = cx.new(|cx| {
                 let mut d = components::InviteDialog::new(title.to_string(), people, cx);
+                if let Some(note) = note {
+                    d = d.with_note(note);
+                }
+                if let Some(submit) = submit {
+                    d = d.with_submit_label(submit);
+                }
                 for id in &ids {
                     d.toggle(id, cx);
                 }
@@ -2223,11 +2309,14 @@ fn admin_dialog(a: crate::scenario::AdminStage, cx: &mut App) -> (gpui::AnyView,
 pub(crate) struct StageVideo {
     content: components::VideoStageContent,
     images: std::collections::HashMap<gpui::SharedString, std::sync::Arc<gpui::RenderImage>>,
+    /// Room under the stage besides the call bar (the pending row).
+    bottom_room: gpui::Pixels,
 }
 
 impl StageVideo {
     fn new(
         model: components::VideoStageModel,
+        bottom_room: gpui::Pixels,
         gestures: Option<&crate::scenario::GestureStage>,
         cx: &App,
     ) -> Self {
@@ -2264,7 +2353,11 @@ impl StageVideo {
                 cx,
             );
         }
-        Self { content, images }
+        Self {
+            content,
+            images,
+            bottom_room,
+        }
     }
 
     fn render(&self, window: &Window, cx: &App) -> gpui::AnyElement {
@@ -2283,7 +2376,8 @@ impl StageVideo {
                 viewport.width,
                 viewport.height
                     - themes::metrics::LAYOUT_MAC_TOP_INSET
-                    - themes::metrics::LAYOUT_CALL_BAR_HEIGHT,
+                    - themes::metrics::LAYOUT_CALL_BAR_HEIGHT
+                    - self.bottom_room,
             )
         } else {
             window.viewport_size()
@@ -2314,6 +2408,7 @@ impl StageVideo {
 /// nothing; it holds each capture's events so none ends on its own.
 #[derive(Default)]
 struct StagedClipBackend {
+    kinds: Vec<components::clip_recorder::RecordKind>,
     held: std::cell::RefCell<Vec<components::clip_recorder::RecorderEvents>>,
 }
 
@@ -2325,12 +2420,15 @@ impl components::clip_recorder::ClipCapture for StagedCapture {
 }
 
 impl components::clip_recorder::ClipBackend for StagedClipBackend {
+    fn kinds(&self) -> &[components::clip_recorder::RecordKind] {
+        &self.kinds
+    }
     fn device_name(&self, _cx: &App) -> Option<String> {
         Some("Studio Display Microphone".into())
     }
     fn start(
         &self,
-        _path: std::path::PathBuf,
+        _request: components::clip_recorder::ClipRequest,
         events: components::clip_recorder::RecorderEvents,
         _cx: &App,
     ) -> Box<dyn components::clip_recorder::ClipCapture> {
@@ -2353,9 +2451,18 @@ fn stage_clip_recorder(
 ) {
     use crate::scenario::ClipStage;
     use components::clip_recorder::{
-        ClipRecorderBackend, Level, RecordedClip, RecorderFailure, RecorderInput,
+        ClipRecorderBackend, Level, RecordKind, RecordedClip, RecorderFailure, RecorderInput,
     };
-    cx.set_global(ClipRecorderBackend(Rc::new(StagedClipBackend::default())));
+    // The video stages show the choice; the others keep the single label.
+    let kinds = if matches!(stage, ClipStage::Kinds | ClipStage::DeniedScreen) {
+        vec![RecordKind::Audio, RecordKind::Camera, RecordKind::Screen]
+    } else {
+        vec![RecordKind::Audio]
+    };
+    cx.set_global(ClipRecorderBackend(Rc::new(StagedClipBackend {
+        kinds,
+        ..Default::default()
+    })));
     if stage == ClipStage::Button {
         return;
     }
@@ -2363,7 +2470,10 @@ fn stage_clip_recorder(
         c.recorder_input(RecorderInput::Open, cx);
         match stage {
             ClipStage::Button => {}
-            ClipStage::Recording => {
+            ClipStage::Recording | ClipStage::Kinds => {
+                if stage == ClipStage::Kinds {
+                    c.choose_record_kind(RecordKind::Camera, cx);
+                }
                 let last = STAGED_WAVE.len() as u64 - 1;
                 for (i, h) in STAGED_WAVE.iter().enumerate() {
                     c.recorder_input(
@@ -2381,12 +2491,20 @@ fn stage_clip_recorder(
                     RecorderInput::Finished(Ok(RecordedClip {
                         path: std::path::PathBuf::from("clip-staged.m4a"),
                         duration_ms: 42_000,
+                        kind: RecordKind::Audio,
                     })),
                     cx,
                 );
             }
             ClipStage::Denied => {
                 c.recorder_input(RecorderInput::Finished(Err(RecorderFailure::Denied)), cx)
+            }
+            ClipStage::DeniedScreen => {
+                c.choose_record_kind(RecordKind::Screen, cx);
+                c.recorder_input(
+                    RecorderInput::Finished(Err(RecorderFailure::ScreenDenied)),
+                    cx,
+                )
             }
         }
     });
@@ -2414,4 +2532,34 @@ fn stage_external_editor(editor: &'static str, cx: &mut App) {
         var: Arc::new(move |k| (k == "VISUAL").then(|| editor.to_string())),
         dir: std::env::temp_dir().join("parla-visual-editor"),
     });
+}
+
+/// A synthetic whiteboard thumbnail: a white page with a frame and two
+/// strokes, as plain pixels (no plugin decoded it).
+fn sketch_picture() -> components::plugin_images::PluginPicture {
+    const W: u32 = 320;
+    const H: u32 = 180;
+    let mut frame = image::RgbaImage::from_pixel(W, H, image::Rgba([255, 255, 255, 255]));
+    let ink = image::Rgba([30, 30, 30, 255]);
+    for x in 0..W {
+        for y in 0..H {
+            let frame_edge = x < 3 || y < 3 || x >= W - 3 || y >= H - 3;
+            let box_edge = (60..64).contains(&y) && (40..140).contains(&x)
+                || (116..120).contains(&y) && (40..140).contains(&x)
+                || (40..44).contains(&x) && (60..120).contains(&y)
+                || (136..140).contains(&x) && (60..120).contains(&y);
+            let diagonal = (x as i32 - 180 - (y as i32 - 40)).abs() < 2
+                && (180..260).contains(&x)
+                && (40..120).contains(&y);
+            if frame_edge || box_edge || diagonal {
+                frame.put_pixel(x, y, ink);
+            }
+        }
+    }
+    components::plugin_images::PluginPicture {
+        image: Arc::new(gpui::RenderImage::new(vec![image::Frame::new(frame)])),
+        width: W,
+        height: H,
+        bytes: (W * H * 4) as usize,
+    }
 }

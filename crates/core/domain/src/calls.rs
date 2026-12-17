@@ -4,6 +4,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use crate::activity::ActivityItem;
 use crate::ids::{ConversationId, MessageId, MessageTs, UserId};
 use crate::live_call::{LiveCall, LiveCallId};
 use crate::model::{Conversation, Member, Message};
@@ -61,6 +62,11 @@ pub enum ProviderCall {
     WatchPresence(Vec<UserId>),
     /// Open (or create) the direct message with a person.
     OpenDirect(UserId),
+    /// Open (or create) the group conversation with these other people
+    /// (sorted, deduplicated, the signed-in user left out).
+    OpenGroup(Vec<UserId>),
+    /// Hide a direct or group conversation.
+    CloseConversation(ConversationId),
     Snooze(u32),
     EndSnooze,
     SetNotifyPrefs {
@@ -70,6 +76,11 @@ pub enum ProviderCall {
     DeclineLiveCall {
         conversation: ConversationId,
         id: LiveCallId,
+    },
+    InviteToLiveCall {
+        conversation: ConversationId,
+        id: LiveCallId,
+        users: Vec<UserId>,
     },
     SetPinned {
         id: MessageId,
@@ -83,6 +94,8 @@ pub enum ProviderCall {
         id: MessageId,
         saved: bool,
     },
+    /// Mark one activity feed item read (`Capabilities::activity`).
+    MarkActivityRead(ActivityItem),
     AddBookmark {
         conversation: ConversationId,
         title: Arc<str>,
@@ -116,6 +129,31 @@ pub enum ProviderCall {
         conversation: ConversationId,
         text: Arc<str>,
     },
+    /// Forward a message to another conversation with an optional note, when
+    /// the provider has `Capabilities::forward`. No answer row: it arrives as
+    /// a live event.
+    Forward {
+        message: crate::ids::MessageId,
+        to: ConversationId,
+        note: Arc<str>,
+    },
+    /// An app's control was pressed or changed (`Capabilities::interactive_controls`).
+    PressControl {
+        message: MessageId,
+        control: Arc<crate::rich::ControlRef>,
+        input: crate::interact::ControlInput,
+    },
+    /// Submit the open form; answers `CallOutput::Form`.
+    SubmitForm {
+        form: crate::interact::FormId,
+        values: Vec<crate::interact::FormValue>,
+    },
+    /// Run an app shortcut (`Capabilities::app_shortcuts`).
+    RunShortcut {
+        shortcut: Arc<crate::interact::AppShortcut>,
+        conversation: ConversationId,
+        message: Option<MessageId>,
+    },
     /// Channel admin; `Create` and `Join` answer `CallOutput::Conversation`.
     Admin(crate::channel_admin::AdminCall),
 }
@@ -128,7 +166,9 @@ pub enum CallOutput {
     Dnd(DndStatus),
     Bookmark(Bookmark),
     Conversation(Conversation),
-    /// A channel invite, person by person.
+    /// The app's answer to a submitted form.
+    Form(crate::interact::FormOutcome),
+    /// A channel invite or a live call invite, person by person.
     Invite(crate::channel_admin::InviteReport),
 }
 
@@ -141,6 +181,8 @@ pub enum Load {
     NotifyPrefs,
     /// The conversations the provider has starred (`Capabilities::conversation_stars`).
     Starred,
+    /// The apps' shortcuts (`Capabilities::app_shortcuts`).
+    AppShortcuts,
     Profile(UserId),
     /// The editable custom profile fields of the workspace.
     ProfileFields,
@@ -152,6 +194,10 @@ pub enum Load {
         cursor: Option<Arc<str>>,
     },
     ThreadInbox {
+        cursor: Option<Arc<str>>,
+    },
+    /// The activity feed, one page (`Capabilities::activity`).
+    Activity {
         cursor: Option<Arc<str>>,
     },
     Message(MessageId),
@@ -173,6 +219,7 @@ pub enum Loaded {
     NotifyPrefs(HashMap<ConversationId, ConversationPrefs>),
     /// The provider's whole starred set.
     Starred(Vec<ConversationId>),
+    AppShortcuts(Vec<crate::interact::AppShortcut>),
     Profile(Profile),
     ProfileFields(Vec<crate::people::ProfileFieldDef>),
     LiveCalls(Vec<LiveCall>),
@@ -181,6 +228,8 @@ pub enum Loaded {
     /// A page of the tab `SavedFilter`.
     Saved(SavedFilter, Page<SavedItem>),
     ThreadInbox(Page<InboxThread>),
+    /// A page of the activity feed, newest first.
+    Activity(Page<ActivityItem>),
     Message(Message),
     /// A conversation by id; `None` fields are unknown, not empty.
     Conversation(Conversation),

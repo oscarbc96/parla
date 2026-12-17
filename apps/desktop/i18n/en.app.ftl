@@ -548,3 +548,7 @@ settings-step-message-window-inc = Keep more messages in memory
 settings-step-lean-dec = Go lean sooner
 settings-step-lean-inc = Go lean later
 action-app-open-settings-file = Open settings.json
+interact-failed-press = That app control did not work. Try again.
+interact-failed-submit = The app did not accept the form. Try again.
+interact-failed-run = The app shortcut did not run. Try again.
+app-shortcut-title = { $name } ({ $app })

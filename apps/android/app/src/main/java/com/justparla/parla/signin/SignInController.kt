@@ -9,12 +9,15 @@ import com.justparla.parla.core.ParlaException
 import com.justparla.parla.core.SignInChoice
 import com.justparla.parla.core.SignInServiceInterface
 import com.justparla.parla.core.SignInSessionInterface
+import com.justparla.parla.core.SignInWebView
+import com.justparla.parla.core.WorkspacePicker
 import java.util.concurrent.Executor
 
 /** What the controller needs of the core's service; a seam so the JVM can fake it. */
 internal interface SignInPort {
     fun options(providerId: String): List<SignInChoice>
     fun start(providerId: String, optionId: String): SignInSessionInterface
+    fun startWeb(providerId: String, optionId: String, web: SignInWebView): SignInSessionInterface
 
     /** The core's localized line for a failed call; never a raw error. */
     fun errorText(error: Exception): String
@@ -25,8 +28,25 @@ internal class ServicePort(private val service: SignInServiceInterface) : SignIn
     override fun start(providerId: String, optionId: String): SignInSessionInterface =
         service.start(providerId, optionId)
 
+    override fun startWeb(providerId: String, optionId: String, web: SignInWebView): SignInSessionInterface =
+        service.startWeb(providerId, optionId, web)
+
     override fun errorText(error: Exception): String =
         if (error is ParlaException) service.errorText(error) else service.errorText(ParlaException.Io(error.message.orEmpty()))
+}
+
+/**
+ * The app's web view for one web sign-in: the core drives it as a [SignInWebView]
+ * and the screen shows [view] while [visible]. [bind] runs on the main thread
+ * once the core returned the session, and builds the view from its setup.
+ */
+internal interface WebRun : SignInWebView {
+    val shown: Boolean
+    val view: android.view.View?
+    fun bind(session: SignInSessionInterface)
+
+    /** Gives the view an Activity context while it is on screen; null takes it back. */
+    fun attach(activity: android.content.Context?)
 }
 
 /**
@@ -40,8 +60,14 @@ internal class SignInController(
     private val providerId: String,
     private val post: (Runnable) -> Unit,
     private val background: Executor,
+    /** Builds the web view of a web run; null when this device cannot host one. */
+    private val webRun: (() -> WebRun)? = null,
 ) {
     var state by mutableStateOf(SignInState())
+        private set
+
+    /** The web view of the open web session, if the selected option is one. */
+    var web by mutableStateOf<WebRun?>(null)
         private set
 
     private var session: SignInSessionInterface? = null
@@ -76,14 +102,29 @@ internal class SignInController(
             return
         }
         val form = state.form ?: return
+        val web = selectedIsWeb()
+        val optionId = state.selectedId
         val values = HashMap<String, String>()
         form.fields.forEach { values[it.id] = state.values[it.id].orEmpty() }
         val mine = ++generation
         dispatch(SignInEvent.RunStarted)
         background.execute {
-            current.run(values, Listener(mine))
+            // The core owns the spent rule; asking here, on the thread that runs,
+            // sees every earlier queued run.
+            if (web && !current.canRun()) {
+                post(Runnable { if (mine == generation) open(optionId, notice = null, autoRun = true) })
+            } else {
+                current.run(values, Listener(mine))
+            }
         }
     }
+
+    /** The user closed the web view: the core ends the run with the provider's text. */
+    fun closeWeb() {
+        if (web != null) session?.webClosed()
+    }
+
+    private fun selectedIsWeb() = state.choices.firstOrNull { it.id == state.selectedId }?.web == true
 
     fun cancel() {
         // Only a run can be cancelled; a load is dropped by a newer open or dispose.
@@ -99,13 +140,19 @@ internal class SignInController(
         generation++
         val current = session
         session = null
+        // Destroy the view now (idempotent with the core's own done()).
+        web?.done()
+        web = null
         if (current != null) background.execute { current.cancel() }
     }
 
-    private fun open(optionId: String?, notice: String?) {
+    private fun open(optionId: String?, notice: String?, autoRun: Boolean = false) {
         val mine = ++generation
         val previous = session
         session = null
+        // The old view is over: a retry or switch binds a fresh host (done() is idempotent).
+        web?.done()
+        web = null
         dispatch(SignInEvent.Loading)
         background.execute {
             previous?.cancel()
@@ -117,16 +164,22 @@ internal class SignInController(
                     post(Runnable { if (mine == generation) dispatch(SignInEvent.LoadFailed(text)) })
                     return@execute
                 }
-                val opened = service.start(providerId, id)
+                val isWeb = choices.first { it.id == id }.web
+                val hosted = if (isWeb) webRun?.invoke() else null
+                val opened = if (hosted != null) service.startWeb(providerId, id, hosted) else service.start(providerId, id)
                 val form = opened.form()
                 post(Runnable {
                     if (mine != generation) {
                         // Superseded or disposed while it opened: do not leave it running.
                         background.execute { opened.cancel() }
+                        hosted?.done()
                         return@Runnable
                     }
                     session = opened
+                    web = hosted
+                    hosted?.bind(opened)
                     dispatch(SignInEvent.Loaded(choices, id, form, notice))
+                    if (autoRun) run()
                 })
             } catch (e: Exception) {
                 val text = service.errorText(e)
@@ -147,5 +200,12 @@ internal class SignInController(
         override fun onDone(candidates: List<CandidateView>) = onMain { dispatch(SignInEvent.Done(candidates)) }
         override fun onFailed(text: String) = onMain { dispatch(SignInEvent.Failed(text)) }
         override fun onSwitch(optionId: String, reason: String) = onMain { open(optionId, reason) }
+
+        // The picker screen lands next: until then a picker ends the run as a failure.
+        override fun onPick(picker: WorkspacePicker) {
+            picker.cancel()
+            val text = service.errorText(java.io.IOException())
+            onMain { dispatch(SignInEvent.Failed(text)) }
+        }
     }
 }

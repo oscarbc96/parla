@@ -518,6 +518,8 @@ plain_tests!(
     rail_org,
     notify_controls,
     timeline_rich,
+    app_controls,
+    app_form,
     timeline_unread_divider,
     timeline_date_menu,
     timeline_markup,
@@ -529,6 +531,11 @@ plain_tests!(
     timeline_selected,
     plugin_link_previews,
     plugin_link_preview_loading,
+    plugin_linear_previews,
+    plugin_linear_panel,
+    plugin_linear_panel_confirm,
+    jira_preview_cards,
+    excalidraw_preview_cards,
     plugin_panel,
     plugin_panel_conversation,
     plugin_panel_markdown,
@@ -550,6 +557,7 @@ plain_tests!(
     composer_empty,
     composer_typing,
     composer_presend_check,
+    composer_plugin_slash_note,
     composer_open_in_editor,
     gif_picker_results,
     gif_picker_loading,
@@ -563,6 +571,8 @@ plain_tests!(
     composer_selection,
     composer_slash_menu,
     composer_slash_plugin,
+    composer_slash_app,
+    message_ephemeral_reply,
     composer_link_editor,
     composer_link_card,
     composer_emoji_button_picker,
@@ -630,6 +640,8 @@ plain_tests!(
     channel_browser,
     channel_edit,
     channel_invite,
+    new_message_group,
+    group_add_people,
     channel_leave_confirm,
     channel_archive_confirm,
     workspace_remove_confirm,
@@ -653,6 +665,7 @@ plain_tests!(
     all_unreads_confirm,
     all_unreads_previews,
     all_unreads_later,
+    all_activity,
     composer_mention_picker,
     composer_mention_groups,
     composer_channel_picker,
@@ -664,6 +677,8 @@ plain_tests!(
     composer_clip_recorder,
     composer_clip_review,
     composer_clip_denied,
+    composer_clip_recorder_kinds,
+    composer_clip_denied_screen,
     composer_snippet_offer,
     composer_snippet_languages,
     snippet_card,
@@ -680,6 +695,7 @@ plain_tests!(
     files_tab,
     files_tab_empty,
     canvas_tab,
+    files_page,
     files_upload_progress,
     files_upload_failed,
     search_results,
@@ -702,6 +718,14 @@ fn call_window_screen() {
 #[test]
 fn call_window_live_call() {
     run("call_window_live_call", || StageOptions {
+        call_window: true,
+        ..Default::default()
+    });
+}
+
+#[test]
+fn call_window_ringing() {
+    run("call_window_ringing", || StageOptions {
         call_window: true,
         ..Default::default()
     });
@@ -957,6 +981,59 @@ fn quick_switcher_open() {
         ]
     };
     switcher_test("quick_switcher_open", items, "e");
+}
+
+/// The Forward dialog open over `rail_multi`: a quoted message, a search and
+/// a chosen conversation.
+#[test]
+fn forward_dialog_open() {
+    use components::{SwitchGroup, SwitchItem, SwitchKind, SwitchTarget};
+    use domain::test_support::cid;
+    let item = |c: &str, label: &str, kind: SwitchKind| SwitchItem {
+        workspace: settings::WorkspaceKey::new("fake", "w1"),
+        target: SwitchTarget::Conversation(cid(c)),
+        label: label.to_string().into(),
+        workspace_name: Default::default(),
+        unread: false,
+        mentions: 0,
+        joined: true,
+        kind,
+        initials: Default::default(),
+        avatar: None,
+        presence: None,
+        context: None,
+        group: SwitchGroup::default(),
+        meta: Default::default(),
+        highlights: Vec::new(),
+    };
+    for v in Variant::defaults() {
+        let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
+        let s = scenario::by_name("rail_multi").unwrap();
+        let img = stage::capture(
+            &mut h,
+            s,
+            StageOptions {
+                forward: Some((
+                    vec![
+                        item("C1", "general", SwitchKind::Channel),
+                        item("C2", "design-reviews", SwitchKind::Channel),
+                        item("D1", "Ana Lopez", SwitchKind::Direct),
+                    ],
+                    components::ForwardQuote {
+                        author: "Ana Lopez".into(),
+                        time: "14:10".into(),
+                        text: "The accent presets are ready for review.".into(),
+                        is_file: false,
+                    },
+                    String::new(),
+                    Some(1),
+                )),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_matches(SUITE, "forward_dialog_open", &v, &img, Tolerance::default());
+    }
 }
 
 /// A matched label longer than the switcher ends in an ellipsis with its
@@ -2050,6 +2127,57 @@ fn plugin_panel_issue() {
         let img = h.capture(w.into()).unwrap();
         assert_matches(SUITE, "plugin_panel_issue", &v, &img, Tolerance::default());
     }
+}
+
+/// A Jira plugin panel at the width of a side panel, drawn from `tree`.
+fn jira_panel_scenario(
+    name: &str,
+    title: &'static str,
+    tree: fn() -> std::sync::Arc<client_plugin_view::ViewTree>,
+) {
+    use gpui::AppContext as _;
+    for v in Variant::defaults() {
+        let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
+        let w = h.open_sized(
+            themes::metrics::LAYOUT_DETAIL_PANEL.into(),
+            themes::metrics::LAYOUT_WINDOW_POPOUT_HEIGHT.into(),
+            move |_, app| {
+                app.new(|cx| {
+                    let mut panel = components::PluginPanel::new(
+                        "jira:1".into(),
+                        "Jira".into(),
+                        title.into(),
+                        cx,
+                    );
+                    panel.set_tree(tree(), cx);
+                    panel
+                })
+            },
+        );
+        let img = h.capture(w.into()).unwrap();
+        assert_matches(SUITE, name, &v, &img, Tolerance::default());
+    }
+}
+
+/// The Jira issue panel: the issue in full, the move picker and the comment
+/// form with a draft.
+#[test]
+fn jira_issue_panel() {
+    jira_panel_scenario(
+        "jira_issue_panel",
+        "PLAT-214",
+        scenario::jira_issue_panel_tree,
+    );
+}
+
+/// The Jira "New Jira issue" panel at its confirmation step.
+#[test]
+fn jira_create_confirm() {
+    jira_panel_scenario(
+        "jira_create_confirm",
+        "New Jira issue",
+        scenario::jira_create_confirm_tree,
+    );
 }
 
 /// Names for the audit log stage.
@@ -4059,6 +4187,7 @@ fn viewer_gallery() -> components::media_viewer::Gallery {
                 },
                 message: domain::test_support::msg("C1", &format!("1763030640.00000{i}"), "").id,
                 sender: "Aiko Tanaka".into(),
+                created: None,
             }
         })
         .collect();

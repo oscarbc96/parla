@@ -64,6 +64,15 @@ pub enum SlackEvent {
         channel: String,
         ts: String,
     },
+    /// `im_open`, `im_close`, `mpim_open`, `mpim_close` and `mpim_joined`: a
+    /// direct or group conversation was opened (`open`) or closed (hidden) for
+    /// the signed-in user. `member` is set by `mpim_joined` (the user was
+    /// added to a group).
+    ConversationOpen {
+        channel: String,
+        open: bool,
+        member: bool,
+    },
     /// A thread's read position moved (`ts` is the last read reply).
     ThreadMarked {
         channel: String,
@@ -93,6 +102,10 @@ pub enum SlackEvent {
         file_id: String,
     },
     EmojiChanged,
+    /// `apps_changed`, `app_actions_updated`, `apps_installed`, `apps_uninstalled`
+    /// (2026-12-15 capture, fixtures/app-commands): an app was added, removed
+    /// or changed what it offers, so the slash command list is stale.
+    AppsChanged,
     /// `subteam_created` / `subteam_updated` (UNVERIFIED, synthetic): a user group
     /// was created, renamed or deleted (`deleted`: `date_delete` is set). `users`
     /// is `None` when the frame leaves the member ids out.
@@ -118,6 +131,15 @@ pub enum SlackEvent {
     UserGroupSelf {
         id: String,
         joined: bool,
+    },
+    /// `activity` with subtype `activity_updated` (captured 2026-12-15): one activity feed
+    /// item, new or changed. Other subtypes stay `Unknown`.
+    ActivityUpdated {
+        entry: Box<slack_api::ActivityRaw>,
+    },
+    /// `activity` with subtype `activity_deleted` and its `key`: the item is gone.
+    ActivityDeleted {
+        key: String,
     },
     /// A message was pinned (`pin_added`).
     PinAdded {
@@ -254,7 +276,17 @@ pub enum SlackEvent {
     },
     /// `sh_room_*`, `ended_huddle_update`, `user_huddle_changed`, `huddle_invite_cancel`.
     Huddle {
-        event: HuddleEvent,
+        event: Box<HuddleEvent>,
+    },
+    /// An app opened a dialog; `view` is the frame's `view` object.
+    ViewOpened {
+        view: Box<RawValue>,
+        /// The `client_token` of the request that opened it, when the frame has one.
+        client_token: Option<String>,
+    },
+    /// An open dialog was replaced; same shape as `ViewOpened`.
+    ViewUpdated {
+        view: Box<RawValue>,
     },
     Pong {
         reply_to: u64,
@@ -427,6 +459,13 @@ pub fn parse_frame(text: &str) -> Result<SlackEvent, FrameError> {
                 ts: str_of(&v, kind, "ts")?,
             }
         }
+        "im_open" | "im_close" | "mpim_open" | "mpim_close" | "mpim_joined" => {
+            SlackEvent::ConversationOpen {
+                channel: channel_of(&v, kind)?,
+                open: !kind.ends_with("_close"),
+                member: kind == "mpim_joined",
+            }
+        }
         "thread_marked" => {
             let sub = v
                 .get("subscription")
@@ -469,6 +508,9 @@ pub fn parse_frame(text: &str) -> Result<SlackEvent, FrameError> {
             file_id: str_of(&v, kind, "file_id")?,
         },
         "emoji_changed" => SlackEvent::EmojiChanged,
+        "apps_changed" | "app_actions_updated" | "apps_installed" | "apps_uninstalled" => {
+            SlackEvent::AppsChanged
+        }
         "subteam_created" | "subteam_updated" => {
             let g = v.get("subteam").ok_or_else(field(kind, "subteam"))?;
             let text = |k: &str| {
@@ -510,6 +552,27 @@ pub fn parse_frame(text: &str) -> Result<SlackEvent, FrameError> {
                 .unwrap_or_default()
                 .to_string(),
             joined: kind == "subteam_self_added",
+        },
+        "activity" => match v.get("subtype").and_then(Value::as_str) {
+            Some("activity_updated") => {
+                match v.get("entry").and_then(slack_api::ActivityRaw::from_json) {
+                    Some(entry) => SlackEvent::ActivityUpdated {
+                        entry: Box::new(entry),
+                    },
+                    None => unknown()?,
+                }
+            }
+            Some("activity_deleted") => match v
+                .get("key")
+                .and_then(Value::as_str)
+                .filter(|k| !k.is_empty())
+            {
+                Some(key) => SlackEvent::ActivityDeleted {
+                    key: key.to_string(),
+                },
+                None => unknown()?,
+            },
+            _ => unknown()?,
         },
         "pin_added" | "pin_removed" => match item_message(&v) {
             Some((channel, ts)) => {
@@ -688,13 +751,34 @@ pub fn parse_frame(text: &str) -> Result<SlackEvent, FrameError> {
                     .map_or_else(|| "null".to_string(), Value::to_string),
             )?,
         },
+        "view_opened" | "view_updated" => {
+            let view = RawValue::from_string(
+                v.get("view")
+                    .filter(|x| x.is_object())
+                    .ok_or_else(field(kind, "view"))?
+                    .to_string(),
+            )?;
+            if kind == "view_opened" {
+                SlackEvent::ViewOpened {
+                    view,
+                    client_token: v
+                        .get("client_token")
+                        .and_then(Value::as_str)
+                        .map(str::to_string),
+                }
+            } else {
+                SlackEvent::ViewUpdated { view }
+            }
+        }
         "sh_room_join"
         | "sh_room_update"
         | "sh_room_leave"
         | "ended_huddle_update"
         | "user_huddle_changed"
         | "huddle_invite_cancel" => match crate::huddle::parse(kind, &v) {
-            Some(event) => SlackEvent::Huddle { event },
+            Some(event) => SlackEvent::Huddle {
+                event: Box::new(event),
+            },
             None => unknown()?,
         },
         _ => SlackEvent::Unknown {

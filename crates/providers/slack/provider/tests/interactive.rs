@@ -1,0 +1,581 @@
+//! Interactive controls, dialogs and app shortcuts through the provider
+//! (fixtures: api and realtime `tests/fixtures/interactive-blocks/`).
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use domain::{
+    ChatProvider, ContentParser, ControlInput, ControlKind, ConversationId, FormFieldKind,
+    FormFieldValue, FormId, FormOutcome, FormValue, MessageId, MessageTs, ProviderError,
+    ProviderEvent, ShortcutScope,
+};
+use settings::{ProviderId, WorkspaceId, WorkspaceKey};
+use slack::{SlackProvider, WsOptions};
+use slack_api::{ClientConfig, SessionCookie, XoxcToken};
+use slack_auth::WorkspaceCredentials;
+use slack_realtime::fake_server::{FakeServer, Script, Step};
+use url::Url;
+use wiremock::matchers::{method, path};
+use wiremock::{Match, Mock, MockServer, Request, ResponseTemplate};
+
+fn json(body: String) -> ResponseTemplate {
+    ResponseTemplate::new(200).set_body_raw(body, "application/json")
+}
+
+struct Field(&'static str, &'static str);
+
+impl Match for Field {
+    fn matches(&self, r: &Request) -> bool {
+        String::from_utf8_lossy(&r.body)
+            .contains(&format!("name=\"{}\"\r\n\r\n{}\r\n", self.0, self.1))
+    }
+}
+
+fn creds(server: &MockServer) -> WorkspaceCredentials {
+    WorkspaceCredentials {
+        workspace: WorkspaceKey {
+            provider: ProviderId("slack".into()),
+            id: WorkspaceId("T0000001".into()),
+        },
+        user_id: "U0000001".into(),
+        url: Url::parse(&server.uri()).unwrap(),
+        token: XoxcToken::parse("xoxc-1-2-3-abcdef").unwrap(),
+        cookie: SessionCookie::parse("xoxd-secretcookie%2Fvalue").unwrap(),
+    }
+}
+
+async fn provider(server: &MockServer) -> (SlackProvider, FakeServer) {
+    for (p, body) in [
+        (
+            "client.shouldReload",
+            r#"{"ok":true,"should_reload":false,"recommended_version":"1794525555.123"}"#,
+        ),
+        (
+            "auth.test",
+            r#"{"ok":true,"url":"https://example.slack.com/","team":"Example","user":"alice","team_id":"T0000001","user_id":"U0000001"}"#,
+        ),
+        (
+            "client.userBoot",
+            r#"{"ok":true,"self":{"id":"U0000001","name":"alice"},"team":{"id":"T0000001","name":"Example","domain":"example","url":"https://app.slack.com/"},"channels":[],"ims":[]}"#,
+        ),
+        (
+            "users.list",
+            r#"{"ok":true,"members":[],"response_metadata":{"next_cursor":""}}"#,
+        ),
+    ] {
+        Mock::given(method("POST"))
+            .and(path(format!("/api/{p}")))
+            .respond_with(json(body.to_string()))
+            .mount(server)
+            .await;
+    }
+    let ws = FakeServer::start(vec![Script {
+        steps: vec![
+            Step::Send(r#"{"type":"hello"}"#.into()),
+            Step::Sleep(Duration::from_millis(500)),
+        ],
+        ..Script::default()
+    }])
+    .await;
+    let mut cfg = ClientConfig::for_workspace(&Url::parse(&server.uri()).unwrap());
+    cfg.timeout = Duration::from_secs(5);
+    cfg.retry_base_delay = Duration::from_millis(10);
+    let p = SlackProvider::start_with(
+        creds(server),
+        cfg,
+        WsOptions {
+            base: Some(ws.url()),
+            conn: None,
+        },
+        &tokio::runtime::Handle::current(),
+    );
+    (p, ws)
+}
+
+fn capture(dir: &str, name: &str) -> serde_json::Value {
+    let raw = std::fs::read_to_string(format!(
+        "{}/../{dir}/tests/fixtures/interactive-blocks/{name}",
+        env!("CARGO_MANIFEST_DIR")
+    ))
+    .unwrap();
+    serde_json::from_str(&raw).unwrap()
+}
+
+fn cid(s: &str) -> ConversationId {
+    ConversationId(Arc::from(s))
+}
+
+fn mid(c: &str, ts: &str) -> MessageId {
+    MessageId {
+        conversation: cid(c),
+        ts: MessageTs(Arc::from(ts)),
+    }
+}
+
+/// The realtime fixture's message through the provider's mapping.
+fn fixture_message() -> domain::Message {
+    let m = capture("realtime", "0001-message-interactive.json")["data"]["json"].clone();
+    let m: slack_api::types::Message = serde_json::from_value(m).unwrap();
+    slack::map_message_as("C0000002", m, None)
+}
+
+fn first_control(m: &domain::Message) -> domain::Control {
+    let rich = slack::SlackParser.parse(m);
+    rich.blocks
+        .iter()
+        .find_map(|b| match b {
+            domain::Block::Actions(c) => c.first().cloned(),
+            _ => None,
+        })
+        .expect("a control")
+}
+
+#[tokio::test]
+async fn the_message_controls_carry_the_sending_app() {
+    let m = fixture_message();
+    let c = first_control(&m);
+    assert_eq!(c.kind, ControlKind::Button);
+    let a = c.action.expect("pressable");
+    let container: serde_json::Value = serde_json::from_str(&a.container).unwrap();
+    assert_eq!(container["bot_id"], "B0000001");
+    assert_eq!(container["attachment_id"], 1);
+}
+
+#[tokio::test]
+async fn pressing_a_button_sends_blocks_actions() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/blocks.actions"))
+        .and(Field("service_id", "B0000001"))
+        .and(Field("service_team_id", "T0000001"))
+        .and(FieldHas("actions", "e3a33d20-7516-4489-a7a7-b1a7b778e5a2"))
+        .and(FieldHas("actions", "B5U6V"))
+        .and(FieldHas("container", "\"channel_id\":\"C0000002\""))
+        .and(FieldHas(
+            "container",
+            "\"message_ts\":\"1797340866.849829\"",
+        ))
+        .and(Field("_x_reason", "dispatch_action_to_developer"))
+        .respond_with(json(r#"{"ok":true}"#.to_string()))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let (p, _ws) = provider(&server).await;
+    assert!(p.capabilities().interactive_controls);
+    let a = first_control(&fixture_message()).action.unwrap();
+    p.press_control(
+        &mid("C0000002", "1797340866.849829"),
+        &a,
+        &ControlInput::Press,
+    )
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn a_control_of_a_message_without_an_app_is_refused_before_any_call() {
+    let server = MockServer::start().await;
+    let (p, _ws) = provider(&server).await;
+    let a = domain::ControlRef {
+        action_id: "a".into(),
+        block_id: "b".into(),
+        payload: r#"{"type":"button"}"#.into(),
+        container: r#"{"type":"message"}"#.into(),
+    };
+    let e = p
+        .press_control(&mid("C1", "1.2"), &a, &ControlInput::Press)
+        .await
+        .unwrap_err();
+    assert!(matches!(e, ProviderError::Other(_)), "{e:?}");
+}
+
+#[test]
+fn view_opened_becomes_a_form() {
+    let frame = capture("realtime", "0002-view_opened.json")["data"]["json"].to_string();
+    let ev = slack_realtime::event::parse_frame(&frame).unwrap();
+    let events = slack::map_events_as(ev, None);
+    let [ProviderEvent::FormOpened(f)] = &events[..] else {
+        panic!("{events:?}")
+    };
+    assert_eq!(&*f.id.0, "V0000001");
+    assert_eq!(&*f.title, "lorem ipsum");
+    assert_eq!(f.submit.as_deref(), Some("lorem"));
+    assert_eq!(f.close.as_deref(), Some("lorem"));
+    assert_eq!(f.fields.len(), 3);
+    assert_eq!(&*f.fields[0].block_id, "iy29");
+    assert_eq!(&*f.fields[0].label, "lorem ipsum");
+    assert!(!f.fields[0].optional);
+    assert!(matches!(
+        &f.fields[0].kind,
+        FormFieldKind::Text {
+            multiline: false,
+            ..
+        }
+    ));
+    let FormFieldKind::Select {
+        options,
+        placeholder,
+        ..
+    } = &f.fields[1].kind
+    else {
+        panic!("{:?}", f.fields[1])
+    };
+    assert_eq!(placeholder.as_deref(), Some("lorem ipsum dolor"));
+    let o: Vec<_> = options.iter().map(|o| (&*o.label, &*o.value)).collect();
+    assert_eq!(o, [("lorem", "Alpha"), ("lorem", "Beta")]);
+    assert_eq!(
+        &*f.fields[1].action_id,
+        "1911aa22-61ef-489b-a134-1c29b1b9e066"
+    );
+    assert!(matches!(
+        &f.fields[2].kind,
+        FormFieldKind::Date { initial: None }
+    ));
+}
+
+#[test]
+fn view_updated_becomes_a_form_update() {
+    let frame = capture("realtime", "0002-view_opened.json")["data"]["json"]
+        .to_string()
+        .replace("view_opened", "view_updated");
+    let ev = slack_realtime::event::parse_frame(&frame).unwrap();
+    assert!(matches!(
+        &slack::map_events_as(ev, None)[..],
+        [ProviderEvent::FormUpdated(_)]
+    ));
+}
+
+fn values() -> Vec<FormValue> {
+    vec![
+        FormValue {
+            block_id: "iy29".into(),
+            action_id: "76b4f556-5e31-4485-8cf0-969fe5fc6e2a".into(),
+            value: FormFieldValue::Text("Recon tester".into()),
+        },
+        FormValue {
+            block_id: "DrJbw".into(),
+            action_id: "1911aa22-61ef-489b-a134-1c29b1b9e066".into(),
+            value: FormFieldValue::Option(domain::ControlOption {
+                label: "lorem".into(),
+                value: "Alpha".into(),
+            }),
+        },
+        FormValue {
+            block_id: "piI0i".into(),
+            action_id: "ddefc12c-6411-413a-8806-3d8d9601352d".into(),
+            value: FormFieldValue::Date("2026-12-18".into()),
+        },
+        FormValue {
+            block_id: "skipped".into(),
+            action_id: "x".into(),
+            value: FormFieldValue::Empty,
+        },
+    ]
+}
+
+#[tokio::test]
+async fn submitting_a_form_sends_the_values_as_view_state() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/views.submit"))
+        .and(Field("view_id", "V0000001"))
+        .and(Field("_x_reason", "submit-view"))
+        .and(FieldJsonHas("state", r#""iy29":{"76b4f556-5e31-4485-8cf0-969fe5fc6e2a":{"type":"plain_text_input","value":"Recon tester"}}"#))
+        .and(FieldJsonHas("state", r#""selected_date":"2026-12-18","type":"datepicker""#))
+        .and(FieldJsonHas(
+            "state",
+            r#""selected_option":{"text":{"text":"lorem","type":"plain_text"},"value":"Alpha"}"#,
+        ))
+        .respond_with(json(r#"{"ok":true,"response_action":"clear","view":null}"#.to_string()))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let (p, _ws) = provider(&server).await;
+    let out = p
+        .submit_form(&FormId("V0000001".into()), &values())
+        .await
+        .unwrap();
+    assert_eq!(out, FormOutcome::Closed);
+}
+
+#[tokio::test]
+async fn a_form_answer_maps_errors_and_a_replacement() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/views.submit"))
+        .and(Field("view_id", "V1"))
+        .respond_with(json(
+            r#"{"ok":true,"response_action":"errors","errors":{"b1":"Too short"}}"#.to_string(),
+        ))
+        .mount(&server)
+        .await;
+    let view = capture("api", "0002-views.get.json")["response"]["body"]["json"]["view"].clone();
+    Mock::given(method("POST"))
+        .and(path("/api/views.submit"))
+        .and(Field("view_id", "V2"))
+        .respond_with(json(
+            serde_json::json!({"ok":true,"response_action":"update","view":view}).to_string(),
+        ))
+        .mount(&server)
+        .await;
+    let (p, _ws) = provider(&server).await;
+    let out = p.submit_form(&FormId("V1".into()), &[]).await.unwrap();
+    assert_eq!(
+        out,
+        FormOutcome::Errors(vec![("b1".into(), "Too short".into())])
+    );
+    let out = p.submit_form(&FormId("V2".into()), &[]).await.unwrap();
+    let FormOutcome::Replaced(f) = out else {
+        panic!("{out:?}")
+    };
+    assert_eq!(&*f.id.0, "V0000001");
+}
+
+#[tokio::test]
+async fn shortcuts_come_from_client_app_commands() {
+    let server = MockServer::start().await;
+    let c = capture("api", "0004-client.appCommands.json");
+    Mock::given(method("POST"))
+        .and(path("/api/client.appCommands"))
+        .respond_with(json(c["response"]["body"]["json"].to_string()))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let (p, _ws) = provider(&server).await;
+    assert!(p.capabilities().app_shortcuts);
+    let s = p.app_shortcuts().await.unwrap();
+    assert_eq!(s.len(), 2);
+    assert_eq!(s[0].scope, ShortcutScope::Message);
+    assert_eq!(&*s[0].id, "12905082270485");
+    assert_eq!(&*s[0].app_id, "A0000004");
+    assert_eq!(&*s[0].app_name, "Recon Shortcuts");
+    assert_eq!(&*s[0].name, "Name 126");
+    assert_eq!(s[0].description.as_deref(), Some("Recon message shortcut"));
+    assert_eq!(s[1].scope, ShortcutScope::Global);
+}
+
+#[tokio::test]
+async fn running_shortcuts_sends_the_captured_fields() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/apps.actions.v2.execute"))
+        .and(Field("action_id", "12905082270485"))
+        .and(Field("app_id", "A0000004"))
+        .and(Field(
+            "context",
+            r#"{"channel_id":"C0000002","message_ts":"1797339582.152649"}"#,
+        ))
+        .and(Field("_x_reason", "message-shortcuts-menu"))
+        .respond_with(json(r#"{"ok":true}"#.to_string()))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api/apps.actions.v2.execute"))
+        .and(Field("action_id", "Aa0000001"))
+        .and(Field("team_id", "T0000001"))
+        .and(Field("context", r#"{"channel_id":"C0000001"}"#))
+        .and(Field("_x_reason", "command-autocomplete-menu"))
+        .respond_with(json(r#"{"ok":true}"#.to_string()))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let c = capture("api", "0004-client.appCommands.json");
+    Mock::given(method("POST"))
+        .and(path("/api/client.appCommands"))
+        .respond_with(json(c["response"]["body"]["json"].to_string()))
+        .mount(&server)
+        .await;
+    let (p, _ws) = provider(&server).await;
+    let s = p.app_shortcuts().await.unwrap();
+    p.run_shortcut(
+        &s[0],
+        &cid("C0000002"),
+        Some(&mid("C0000002", "1797339582.152649")),
+    )
+    .await
+    .unwrap();
+    p.run_shortcut(&s[1], &cid("C0000001"), None).await.unwrap();
+    let e = p
+        .run_shortcut(&s[0], &cid("C0000002"), None)
+        .await
+        .unwrap_err();
+    assert!(matches!(e, ProviderError::Other(_)), "{e:?}");
+}
+
+#[tokio::test]
+async fn a_dispatch_failure_is_a_catalog_error() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/apps.actions.v2.execute"))
+        .respond_with(json(
+            r#"{"ok":false,"error":"dispatch_failed"}"#.to_string(),
+        ))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let (p, _ws) = provider(&server).await;
+    let s = domain::AppShortcut {
+        id: "a".into(),
+        app_id: "A1".into(),
+        app_name: "App".into(),
+        name: "Go".into(),
+        description: None,
+        scope: ShortcutScope::Global,
+    };
+    let e = p.run_shortcut(&s, &cid("C1"), None).await.unwrap_err();
+    let ProviderError::Localized(t) = e else {
+        panic!("{e:?}")
+    };
+    assert_eq!((&*t.ns, &*t.id), ("slack", "error-dispatch-failed"));
+}
+
+/// Multipart field `name` whose value contains `needle`.
+struct FieldHas(&'static str, &'static str);
+
+impl Match for FieldHas {
+    fn matches(&self, r: &Request) -> bool {
+        let body = String::from_utf8_lossy(&r.body);
+        let head = format!("name=\"{}\"\r\n\r\n", self.0);
+        body.find(&head).is_some_and(|i| {
+            let value = &body[i + head.len()..];
+            value[..value.find("\r\n").unwrap_or(value.len())].contains(self.1)
+        })
+    }
+}
+
+/// A form field whose JSON value holds an object with every key of
+/// `{fragment}`, compared as JSON: key order does not matter (serde_json's
+/// `preserve_order` may be on in a workspace build).
+struct FieldJsonHas(&'static str, &'static str);
+
+impl Match for FieldJsonHas {
+    fn matches(&self, r: &Request) -> bool {
+        let body = String::from_utf8_lossy(&r.body);
+        let head = format!("name=\"{}\"\r\n\r\n", self.0);
+        let Some(i) = body.find(&head) else {
+            return false;
+        };
+        let value = &body[i + head.len()..];
+        let value = &value[..value.find("\r\n").unwrap_or(value.len())];
+        let (Ok(actual), Ok(serde_json::Value::Object(want))) = (
+            serde_json::from_str::<serde_json::Value>(value),
+            serde_json::from_str::<serde_json::Value>(&format!("{{{}}}", self.1)),
+        ) else {
+            return false;
+        };
+        holds(&actual, &want)
+    }
+}
+
+/// Whether `v` or any value nested in it is an object with every entry of `want`.
+fn holds(v: &serde_json::Value, want: &serde_json::Map<String, serde_json::Value>) -> bool {
+    match v {
+        serde_json::Value::Object(m) => {
+            want.iter().all(|(k, x)| m.get(k) == Some(x)) || m.values().any(|c| holds(c, want))
+        }
+        serde_json::Value::Array(a) => a.iter().any(|c| holds(c, want)),
+        _ => false,
+    }
+}
+
+fn view_opened_event() -> slack_realtime::event::SlackEvent {
+    let frame = capture("realtime", "0002-view_opened.json")["data"]["json"].to_string();
+    slack_realtime::event::parse_frame(&frame).unwrap()
+}
+
+#[test]
+fn a_view_opened_by_another_app_flow_is_not_shown() {
+    let sent = slack::SentTokens::default();
+    // The fixture's token is `REDACTED`; none was sent by Parla.
+    assert!(!sent.admits(&view_opened_event()));
+    sent.note("some-other-token");
+    assert!(!sent.admits(&view_opened_event()));
+}
+
+#[test]
+fn a_view_opened_by_a_request_parla_sent_is_shown_once() {
+    let sent = slack::SentTokens::default();
+    sent.note("REDACTED");
+    assert!(sent.admits(&view_opened_event()));
+    // The token is consumed.
+    assert!(!sent.admits(&view_opened_event()));
+}
+
+#[test]
+fn only_the_last_sixteen_tokens_are_kept() {
+    let sent = slack::SentTokens::default();
+    sent.note("REDACTED");
+    for i in 0..16 {
+        sent.note(&format!("t{i}"));
+    }
+    assert!(!sent.admits(&view_opened_event()), "the oldest was dropped");
+}
+
+#[test]
+fn updates_and_other_events_pass_the_filter() {
+    let sent = slack::SentTokens::default();
+    let frame = capture("realtime", "0002-view_opened.json")["data"]["json"]
+        .to_string()
+        .replace("view_opened", "view_updated");
+    let ev = slack_realtime::event::parse_frame(&frame).unwrap();
+    assert!(sent.admits(&ev));
+    assert!(sent.admits(&slack_realtime::event::SlackEvent::Hello));
+}
+
+#[tokio::test]
+async fn a_press_names_the_team_of_the_sending_app() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/blocks.actions"))
+        .and(Field("service_id", "B1"))
+        .and(Field("service_team_id", "T9"))
+        .respond_with(json(r#"{"ok":true}"#.to_string()))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let (p, _ws) = provider(&server).await;
+    let a = domain::ControlRef {
+        action_id: "a".into(),
+        block_id: "b".into(),
+        payload: r#"{"type":"button"}"#.into(),
+        container: r#"{"type":"message","bot_id":"B1","bot_team_id":"T9"}"#.into(),
+    };
+    p.press_control(&mid("C1", "1.2"), &a, &ControlInput::Press)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn a_submit_echoes_the_option_as_the_app_sent_it() {
+    let server = MockServer::start().await;
+    let view = capture("realtime", "0002-view_opened.json")["data"]["json"]["view"].clone();
+    // The first answer shows the view (and so remembers it) ...
+    Mock::given(method("POST"))
+        .and(path("/api/views.submit"))
+        .and(Field("view_id", "V1"))
+        .respond_with(json(
+            serde_json::json!({"ok":true,"response_action":"update","view":view}).to_string(),
+        ))
+        .mount(&server)
+        .await;
+    // ... the second must send the option with its original text object.
+    Mock::given(method("POST"))
+        .and(path("/api/views.submit"))
+        .and(Field("view_id", "V0000001"))
+        .and(FieldJsonHas(
+            "state",
+            r#""selected_option":{"text":{"block_id":"53e433e8-80ed-43b2-ab43-3b65e173b260","elements":[{"elements":[{"text":"lorem","type":"text"}],"type":"rich_text_section"}],"type":"rich_text"},"value":"Alpha"}"#,
+        ))
+        .respond_with(json(r#"{"ok":true,"response_action":"clear","view":null}"#.to_string()))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let (p, _ws) = provider(&server).await;
+    p.submit_form(&FormId("V1".into()), &[]).await.unwrap();
+    let out = p
+        .submit_form(&FormId("V0000001".into()), &values())
+        .await
+        .unwrap();
+    assert_eq!(out, FormOutcome::Closed);
+}

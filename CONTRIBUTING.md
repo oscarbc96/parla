@@ -282,7 +282,7 @@ pre-commit hook and CI run it too.
 ## Official plugins
 
 The app carries no plugin code and no plugin packages. The official GIPHY,
-KLIPY and GitHub plugins are built, packaged and released on their own
+KLIPY, GitHub and Linear plugins are built, packaged and released on their own
 (`client-plugin-<id>-vX.Y.Z`, see "Plugin releases"). The app embeds only
 their manifests and finds each package in the signed plugin index on the
 `client-plugins-index` release: `index.json` and `index.json.minisig`,
@@ -357,6 +357,9 @@ environment, and it releases only when a commit touches its own files.
 | `client-plugin-giphy` | `plugins/client/giphy` | `client-plugin-giphy-vX.Y.Z` | `plugins/client/giphy/CHANGELOG.md` | `release-client-plugin-giphy` |
 | `client-plugin-klipy` | `plugins/client/klipy` | `client-plugin-klipy-vX.Y.Z` | `plugins/client/klipy/CHANGELOG.md` | `release-client-plugin-klipy` |
 | `client-plugin-github` | `plugins/client/github` | `client-plugin-github-vX.Y.Z` | `plugins/client/github/CHANGELOG.md` | `release-client-plugin-github` |
+| `client-plugin-linear` | `plugins/client/linear` | `client-plugin-linear-vX.Y.Z` | `plugins/client/linear/CHANGELOG.md` | `release-client-plugin-linear` |
+| `client-plugin-jira` | `plugins/client/jira` | `client-plugin-jira-vX.Y.Z` | `plugins/client/jira/CHANGELOG.md` | `release-client-plugin-jira` |
+| `client-plugin-excalidraw` | `plugins/client/excalidraw` | `client-plugin-excalidraw-vX.Y.Z` | `plugins/client/excalidraw/CHANGELOG.md` | `release-client-plugin-excalidraw` |
 | `server` | `apps/server` | `server-vX.Y.Z` | `apps/server/CHANGELOG.md` | `release-server` |
 | `web` | `apps/web` | `web-vX.Y.Z` | `apps/web/CHANGELOG.md` | `release-web` |
 
@@ -553,7 +556,7 @@ running one plus the newest.
 
 #### Betas of the other components
 
-The server, the web app, Android and the client plugins (github, giphy, klipy)
+The server, the web app, Android and the client plugins (github, giphy, klipy, linear)
 cut betas the same way, tagged `<component>-vX.Y.Z-beta.N` (plugins:
 `client-plugin-<id>-vX.Y.Z-beta.N`) and published as prereleases, never latest.
 iOS has no tag: see its entry above.

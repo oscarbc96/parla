@@ -1,0 +1,283 @@
+//! An app's live controls in a message: a button, a select or overflow menu
+//! and a date picker. A press or a choice goes to the host as a
+//! [`ControlPress`]; a control without an action, or a provider without
+//! interactive controls, is drawn disabled by the rich text renderer instead.
+
+use std::rc::Rc;
+
+use domain::{ControlInput, ControlKind, ControlStyle, MessageId};
+use gpui::{
+    App, InteractiveElement as _, IntoElement, ParentElement as _, RenderOnce, Role, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Window, div, prelude::FluentBuilder as _,
+};
+use gpui_base::{Align, Placement};
+use themes::{ActiveTheme as _, metrics};
+
+use crate::controls::{focus_style, on_activate_app, ring};
+use crate::icon::{Icon, IconName};
+use crate::popover::Popover;
+use crate::rich_text::{ControlNode, ControlPress, OnControl, RichColors};
+use crate::settings_controls::select_option;
+
+/// The element id of one part of the control numbered `uid` (taken from the
+/// rich text's element counter, so two actions blocks of a message differ).
+fn id(uid: usize, part: &'static str) -> gpui::ElementId {
+    gpui::ElementId::NamedInteger(part.into(), uid as u64)
+}
+
+/// A day as a small number (year, month, day), for a picker's element id.
+fn day_code(d: jiff::civil::Date) -> u64 {
+    d.year() as u64 * 512 + d.month() as u64 * 32 + d.day() as u64
+}
+
+#[derive(IntoElement)]
+pub(crate) struct AppControl {
+    pub index: usize,
+    /// Unique among the rich text's elements (its `next_id` counter).
+    pub uid: usize,
+    pub control: ControlNode,
+    pub message: MessageId,
+    pub on_control: OnControl,
+    pub colors: RichColors,
+}
+
+impl AppControl {
+    fn press(&self, input: ControlInput) -> impl Fn(&mut Window, &mut App) + 'static {
+        let on = self.on_control.clone();
+        let press = self.control.action.clone().map(|control| ControlPress {
+            message: self.message.clone(),
+            control,
+            input,
+        });
+        move |window, cx| {
+            if let Some(p) = press.clone() {
+                on(p, window, cx);
+            }
+        }
+    }
+
+    /// The control's frame in the colours of its style.
+    fn frame<E: gpui::Styled>(&self, el: E) -> E {
+        let c = &self.colors;
+        let (fill, border, text) = match self.control.style {
+            ControlStyle::Primary => (c.accent, c.accent, c.on_success),
+            ControlStyle::Danger => (c.danger, c.danger, c.on_danger),
+            ControlStyle::Default => (c.raised, c.border, c.text),
+        };
+        el.flex()
+            .flex_none()
+            .items_center()
+            .justify_center()
+            .gap(metrics::SPACE_3)
+            .min_h(metrics::LAYOUT_TITLEBAR_BUTTON)
+            .h(metrics::LAYOUT_TITLEBAR_BUTTON)
+            .px(metrics::SPACE_5)
+            .rounded(metrics::RADIUS_SM)
+            .border_1()
+            .border_color(border)
+            .bg(fill)
+            .text_color(text)
+            .text_size(metrics::FONT_SIZE_XS)
+            .font_weight(metrics::FONT_WEIGHT_MEDIUM)
+    }
+
+    fn selected_label(&self) -> SharedString {
+        let c = &self.control;
+        c.initial
+            .as_ref()
+            .and_then(|v| c.options.iter().find(|o| &o.value == v))
+            .map_or_else(|| c.label.clone(), |o| o.label.to_string())
+            .into()
+    }
+}
+
+impl RenderOnce for AppControl {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let theme = cx.theme().clone();
+        let colors = *theme.colors();
+        let i = self.index;
+        let l = i18n::gpui::localizer(cx);
+        match self.control.kind {
+            ControlKind::Select | ControlKind::Overflow | ControlKind::DatePicker => {
+                let overflow = self.control.kind == ControlKind::Overflow;
+                let label: SharedString = match self.control.kind {
+                    ControlKind::Select => self.selected_label(),
+                    ControlKind::DatePicker => self
+                        .control
+                        .initial
+                        .as_ref()
+                        .map_or_else(
+                            || self.control.label.clone(),
+                            |d| crate::datetime_picker::date_text(d, &l),
+                        )
+                        .into(),
+                    _ if overflow && self.control.label.is_empty() => {
+                        t!(l, "app-control-more").into_owned().into()
+                    }
+                    _ => self.control.label.clone().into(),
+                };
+                let focus = window
+                    .use_keyed_state(id(self.uid, "app-control-focus"), cx, |_, cx| {
+                        cx.focus_handle().tab_stop(true)
+                    })
+                    .read(cx)
+                    .clone();
+                let focused = focus.is_focused(window);
+                let trigger = self
+                    .frame(div().id(id(self.uid, "app-control-trigger")))
+                    .debug_selector(move || format!("app-control-{i}"))
+                    .role(Role::Button)
+                    .aria_label(label.clone())
+                    .cursor_pointer()
+                    .when(focused, |d| {
+                        d.border_color(gpui::transparent_black())
+                            .shadow(ring(&colors))
+                    })
+                    .when(overflow, |d| {
+                        d.tooltip(crate::reactions::tooltip_shared(label.clone()))
+                    })
+                    .when(!overflow, |d| d.child(label.clone()))
+                    .child(
+                        Icon::new(match self.control.kind {
+                            ControlKind::DatePicker => IconName::Calendar,
+                            _ if overflow => IconName::MoreV,
+                            _ => IconName::ChevDown,
+                        })
+                        .size(metrics::ICON_SIZE_SM)
+                        .color(self.colors.muted),
+                    );
+                let popover = Popover::new(id(self.uid, "app-control-popover"))
+                    .placement(Placement::Bottom)
+                    .align(Align::Start)
+                    .offset(metrics::SPACE_2)
+                    .trigger_focus(focus)
+                    .trigger(trigger);
+                if self.control.kind == ControlKind::DatePicker {
+                    let today = crate::now(cx)
+                        .to_zoned_datetime(jiff::tz::TimeZone::system())
+                        .date();
+                    let selected = self
+                        .control
+                        .initial
+                        .as_deref()
+                        .and_then(crate::datetime_picker::parse_date);
+                    let on = self.on_control.clone();
+                    let (uid, message, action) =
+                        (self.uid, self.message.clone(), self.control.action.clone());
+                    popover
+                        .width(metrics::LAYOUT_POPOVER_SEND_LATER)
+                        .content(move |state, window, cx| {
+                            let _ = state;
+                            let popover = cx.entity();
+                            let view = window.current_view();
+                            let (on, message, action) =
+                                (on.clone(), message.clone(), action.clone());
+                            let pick: crate::month_picker::OnPick =
+                                Rc::new(move |date, window, cx| {
+                                    if let Some(control) = action.clone() {
+                                        on(
+                                            ControlPress {
+                                                message: message.clone(),
+                                                control,
+                                                input: ControlInput::Date(date.to_string().into()),
+                                            },
+                                            window,
+                                            cx,
+                                        );
+                                    }
+                                    popover.update(cx, |s, cx| s.dismiss(window, cx));
+                                    cx.notify(view);
+                                });
+                            // A new value (the app updated the message) starts a
+                            // fresh picker on its month.
+                            let key = gpui::ElementId::NamedInteger(
+                                "app-control-picker".into(),
+                                (uid as u64)
+                                    .wrapping_shl(23)
+                                    .wrapping_add(selected.map_or(0, day_code)),
+                            );
+                            let picker = window.use_keyed_state(key, cx, |_, cx| {
+                                gpui::AppContext::new(cx, |_| {
+                                    crate::month_picker::MonthPicker::new(
+                                        "app-date",
+                                        selected,
+                                        today,
+                                        pick.clone(),
+                                    )
+                                })
+                            });
+                            picker.read(cx).clone()
+                        })
+                        .into_any_element()
+                } else {
+                    let options = self.control.options.clone();
+                    let initial = self.control.initial.clone();
+                    let on = self.on_control.clone();
+                    let (message, action) = (self.message.clone(), self.control.action.clone());
+                    popover
+                        .width(metrics::LAYOUT_POPOVER_SM)
+                        .max_height(metrics::LAYOUT_POPOVER_MAX_HEIGHT)
+                        .content(move |state, window, cx| {
+                            let _ = state;
+                            let theme = cx.theme().clone();
+                            let colors = *theme.colors();
+                            let popover = cx.entity();
+                            let view = window.current_view();
+                            div()
+                                .flex()
+                                .flex_col()
+                                .children(options.iter().enumerate().map(|(k, o)| {
+                                    let selected = initial.as_ref() == Some(&o.value);
+                                    let row = select_option(
+                                        SharedString::from(format!("app-control-option-{k}")),
+                                        o.label.to_string(),
+                                        selected,
+                                        &colors,
+                                    )
+                                    .role(Role::MenuItem)
+                                    .aria_label(o.label.to_string());
+                                    let (on, message, action, option, popover) = (
+                                        on.clone(),
+                                        message.clone(),
+                                        action.clone(),
+                                        o.clone(),
+                                        popover.clone(),
+                                    );
+                                    on_activate_app(row, move |window, cx| {
+                                        if let Some(control) = action.clone() {
+                                            on(
+                                                ControlPress {
+                                                    message: message.clone(),
+                                                    control,
+                                                    input: ControlInput::Option(option.clone()),
+                                                },
+                                                window,
+                                                cx,
+                                            );
+                                        }
+                                        popover.update(cx, |s, cx| s.dismiss(window, cx));
+                                        cx.notify(view);
+                                    })
+                                }))
+                        })
+                        .into_any_element()
+                }
+            }
+            _ => {
+                let label = self.control.label.clone();
+                let press = self.press(ControlInput::Press);
+                let button = self
+                    .frame(div().id(id(self.uid, "app-control-button")))
+                    .debug_selector(move || format!("app-control-{i}"))
+                    .role(Role::Button)
+                    .aria_label(label.clone())
+                    .cursor_pointer()
+                    .tab_stop(true)
+                    .focusable()
+                    .focus_visible(focus_style(&colors))
+                    .child(label);
+                on_activate_app(button, press).into_any_element()
+            }
+        }
+    }
+}

@@ -29,6 +29,9 @@ pub(crate) enum Adopt {
     /// Goes out at once on its own, `text` as the message; the draft's text
     /// and attachments stay (a recorded clip).
     SendAlone { text: Option<String> },
+    /// [`Self::SendAlone`] for a recorded clip: the upload is marked as a clip
+    /// (audio, or video for an `.mp4`) so the provider sends it as one.
+    SendClip { text: Option<String> },
 }
 
 /// The draft a staged file belongs to: a conversation, or one of its threads.
@@ -389,6 +392,10 @@ impl WorkspaceSession {
         upload.name = name.as_str().into();
         if let Adopt::SendAlone { text } = then {
             return self.send_alone(c, thread, upload, text, cx);
+        }
+        if let Adopt::SendClip { text } = then {
+            let kind = domain::ClipKind::of_file_name(&name);
+            return self.send_alone(c, thread, upload.with_clip(kind), text, cx);
         }
         self.files.next_id += 1;
         self.files.staged.push(Staged {
@@ -859,9 +866,9 @@ impl WorkspaceSession {
     }
 }
 
-/// The Files tab reads the files of the messages the store holds for the
-/// conversation (bounded pages, newest first). A provider-backed list is a
-/// follow-up: no provider documents a per-conversation file list yet.
+/// A conversation's Files tab reads the files of the messages the store holds
+/// for it (bounded pages, newest first). The workspace Files page asks the
+/// provider for every file, filtered by type and person.
 impl components::FilesSource for WorkspaceSession {
     fn files_state(&self) -> &domain::WorkspaceState {
         self.state()
@@ -869,7 +876,7 @@ impl components::FilesSource for WorkspaceSession {
 
     fn load_files(
         &mut self,
-        c: ConversationId,
+        scope: components::FilesScope,
         cursor: Option<std::sync::Arc<str>>,
         limit: usize,
         done: components::FilesDone,
@@ -877,6 +884,7 @@ impl components::FilesSource for WorkspaceSession {
     ) {
         let st = self.store_handle();
         let ws = self.state().workspace.clone();
+        let provider = self.provider.clone();
         self.defer_to(cx, move |s, cx| {
             // Exactly one of the two endings answers.
             let done = Rc::new(std::cell::RefCell::new(Some(done)));
@@ -884,9 +892,16 @@ impl components::FilesSource for WorkspaceSession {
             s.run_or(
                 cx,
                 async move {
-                    st.conversation_files(&ws, &c, cursor.map(MessageTs), limit)
-                        .await
-                        .map_err(|e| e.to_string())
+                    match scope {
+                        components::FilesScope::Conversation(c) => st
+                            .conversation_files(&ws, &c, cursor.map(MessageTs), limit)
+                            .await
+                            .map_err(|e| e.to_string()),
+                        components::FilesScope::Workspace(q) => provider
+                            .list_files(&q, cursor, limit as u32)
+                            .await
+                            .map_err(|e| e.to_string()),
+                    }
                 },
                 move |_, r, cx| {
                     if let Some(d) = done.borrow_mut().take() {
@@ -924,6 +939,10 @@ impl components::FilesSource for WorkspaceSession {
 
     fn files_inline_images(&self, cx: &App) -> settings::InlineImages {
         self.settings(cx).messages.inline_images
+    }
+
+    fn files_can_forward(&self) -> bool {
+        self.can_forward()
     }
 }
 
@@ -1119,6 +1138,7 @@ mod tests {
                 components::clip_recorder::RecordedClip {
                     path: path.clone(),
                     duration_ms: 4_000,
+                    kind: components::clip_recorder::RecordKind::Audio,
                 },
                 Some("standup notes".into()),
                 cx,
@@ -1136,8 +1156,46 @@ mod tests {
         };
         assert_eq!(files[0].name.as_ref(), "clip-1a2b3c4d.m4a");
         assert_eq!(files[0].mime.as_ref(), "audio/mp4");
+        assert_eq!(files[0].clip, Some(domain::ClipKind::Audio));
         assert_eq!(text.as_deref(), Some("standup notes"));
         assert!(!path.exists());
+    }
+
+    /// A camera or screen recording is an `.mp4`: it goes out as a video clip.
+    #[gpui::test]
+    async fn a_recorded_mp4_is_sent_as_a_video_clip(cx: &mut TestAppContext) {
+        use components::ComposerSource as _;
+        let (provider, session) = session(cx);
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("clip-5e6f7a8b.mp4");
+        std::fs::write(&path, b"mp4").unwrap();
+        session.update(cx, |s, cx| {
+            s.files.upload_dir = Some(dir.path().to_path_buf());
+            s.send_clip(
+                cid("C1"),
+                None,
+                components::clip_recorder::RecordedClip {
+                    path: path.clone(),
+                    duration_ms: 6_000,
+                    kind: components::clip_recorder::RecordKind::Camera,
+                },
+                None,
+                cx,
+            );
+        });
+        cx.run_until_parked();
+        let uploads: Vec<_> = provider
+            .calls()
+            .into_iter()
+            .filter(|c| matches!(c, domain::test_support::Call::Upload { .. }))
+            .collect();
+        assert_eq!(uploads.len(), 1);
+        let domain::test_support::Call::Upload { files, .. } = &uploads[0] else {
+            unreachable!()
+        };
+        assert_eq!(files[0].name.as_ref(), "clip-5e6f7a8b.mp4");
+        assert_eq!(files[0].mime.as_ref(), "video/mp4");
+        assert_eq!(files[0].clip, Some(domain::ClipKind::Video));
     }
 
     /// Sending a clip sends only the clip: files attached to the draft and
@@ -1167,6 +1225,7 @@ mod tests {
                 components::clip_recorder::RecordedClip {
                     path: clip.clone(),
                     duration_ms: 2_000,
+                    kind: components::clip_recorder::RecordKind::Audio,
                 },
                 Some("listen".into()),
                 cx,

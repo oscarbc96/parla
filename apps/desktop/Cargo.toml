@@ -99,7 +99,7 @@ toml = { workspace = true, optional = true }
 # Renders the App icon setting's artwork for the Windows and Linux window icons
 # (and the packaged icons, mise run assets:icons). gpui-fast uses an older
 # resvg, so this builds a second copy.
-resvg = { version = "0.51.0", default-features = false }
+resvg.workspace = true
 image.workspace = true
 
 [dev-dependencies]

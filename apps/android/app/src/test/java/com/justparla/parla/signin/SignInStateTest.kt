@@ -6,6 +6,7 @@ import com.justparla.parla.core.SignInForm
 import com.justparla.parla.core.SignInFieldKind
 import com.justparla.parla.core.SignInFormField
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -23,6 +24,12 @@ class SignInStateTest {
         SignInState().reduce(SignInEvent.Loaded(choices, "paste", form, notice))
 
     private fun running() = loaded().reduce(SignInEvent.RunStarted)
+
+    @Test
+    fun aChoiceIsNotAWebOptionUnlessSaid() {
+        assertFalse(choices[0].web)
+        assertTrue(SignInChoice("window", "Window", true).web)
+    }
 
     @Test
     fun startsLoadingUntilTheFormArrives() {

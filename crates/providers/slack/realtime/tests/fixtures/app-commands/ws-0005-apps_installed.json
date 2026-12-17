@@ -1,0 +1,34 @@
+{
+  "data": {
+    "json": {
+      "app": {
+        "home_tab_enabled": false,
+        "icons": {
+          "image_1024": "https://files.example.test/image/76",
+          "image_128": "https://files.example.test/image/76",
+          "image_192": "https://files.example.test/image/76",
+          "image_32": "https://files.example.test/image/76",
+          "image_36": "https://files.example.test/image/76",
+          "image_48": "https://files.example.test/image/76",
+          "image_512": "https://files.example.test/image/76",
+          "image_64": "https://files.example.test/image/76",
+          "image_72": "https://files.example.test/image/76",
+          "image_96": "https://files.example.test/image/76"
+        },
+        "id": "A0000004",
+        "is_agent_app": false,
+        "is_agent_response_mode_enabled": false,
+        "is_ai_app": false,
+        "messages_tab_enabled": true,
+        "messages_tab_read_only_enabled": true,
+        "name": "Name 113",
+        "sales_home_workflow_app_type": 0
+      },
+      "event_ts": "1797339572.015600",
+      "type": "apps_installed"
+    }
+  },
+  "direction": "receive",
+  "opcode": 1,
+  "url": "wss://wss-primary.slack.com/"
+}

@@ -6,6 +6,8 @@ i18n::namespace!("components");
 pub mod a11y;
 pub mod aggregate_views;
 pub mod ai_problem;
+pub(crate) mod app_controls;
+pub mod app_form;
 pub mod ask;
 pub mod audit_log;
 pub mod badge;
@@ -16,6 +18,7 @@ pub mod call_card;
 pub mod call_mini;
 pub mod canvas_view;
 pub mod caret;
+pub mod caret_bar;
 pub mod catch_up;
 pub mod catch_up_all;
 pub mod channel_admin;
@@ -40,8 +43,10 @@ pub mod emoji_picker;
 pub mod external;
 pub mod external_editor;
 pub mod files;
+pub mod files_page;
 pub mod files_tab;
 pub mod format_toolbar;
+pub mod forward_dialog;
 pub mod gif_picker;
 pub mod group_panel;
 pub mod header;
@@ -59,6 +64,8 @@ pub mod load_state;
 pub mod logo;
 pub mod media_viewer;
 pub mod menu_toggle;
+pub mod month_picker;
+pub use app_form::{AppFormDialog, AppFormEvent};
 pub mod message_actions;
 pub mod message_row;
 pub mod nav_stack;
@@ -70,9 +77,12 @@ pub mod picker;
 pub mod pins_popover;
 pub mod platform;
 pub mod plugin_header;
+pub mod plugin_images;
 pub mod plugin_install;
 pub mod plugin_panel;
+pub mod plugin_slash;
 pub mod plugin_view;
+pub mod plugin_web;
 pub mod popover;
 pub mod presend;
 pub mod profile_editor;
@@ -123,19 +133,21 @@ pub mod vtt;
 pub mod workspace_picker;
 
 pub use aggregate_views::{
-    ActivityTab, AggregateEntry, AggregateEvent, AggregateKind, AggregateSource, AggregateTarget,
-    AggregateView, AllMentions, AllScheduled, AllUnreads, LaterGroup, LaterItem, LaterRow,
-    MentionItem, MentionLine, PAGE, PREVIEW_FOLD, ScheduledItem, UnreadItem, WorkspaceTag,
-    later_aside_fits, later_groups, mention_spans,
+    ActivityCard, ActivityRow, ActivityTab, AggregateEntry, AggregateEvent, AggregateKind,
+    AggregateSource, AggregateTarget, AggregateView, AllMentions, AllScheduled, AllUnreads,
+    LaterGroup, LaterItem, LaterRow, MentionItem, MentionLine, PAGE, PREVIEW_FOLD, ScheduledItem,
+    UnreadItem, WorkspaceTag, activity_card, later_aside_fits, later_groups, mention_spans,
 };
 pub use audit_log::{AuditError, AuditLogView, AuditNames, ClearAuditLog};
 pub use badge::{workspace_badge, workspace_badge_sized};
 pub use bookmarks_bar::{BookmarksBar, Chip};
 pub use call_bar::{
-    CallAvatar, CallBar, CallBarEvent, CallBarLayout, CallBarModel, CallBarPhase, CallPerson,
-    CallShortcut, CallShortcutKind, DeviceMenu, DeviceMenuView, DeviceRow, GuestLinkControl,
-    GuestLinkNote, MediaState, MuteControl, VideoButton, VideoButtons, VideoControl, VideoControls,
-    VideoSide, call_bar_layout, call_reaction_glyph, call_title, call_title_strip, elapsed_label,
+    CallAvatar, CallBar, CallBarEvent, CallBarLayout, CallBarModel, CallBarPhase, CallPending,
+    CallPerson, CallShortcut, CallShortcutKind, DeviceMenu, DeviceMenuView, DeviceRow,
+    GuestLinkControl, GuestLinkNote, MediaState, MuteControl, VideoButton, VideoButtons,
+    VideoControl, VideoControls, VideoSide, call_bar_layout, call_pending_room,
+    call_reaction_glyph, call_title, call_title_strip, elapsed_label, pending_label,
+    pending_people,
 };
 pub use call_card::{CallAction, CallNode};
 pub use call_mini::{
@@ -177,7 +189,13 @@ pub use emoji_picker::{
     PickerDismissed, PickerTab, SelectLeft, SelectRight, fuzzy_score,
 };
 pub use files::{FileNotice, StagedFile, StagedSnippet, StagedState};
-pub use files_tab::{FileOpen, FilesDone, FilesLoad, FilesSource, FilesTab};
+pub use files_page::{FilesPage, FilesPageEvent};
+pub use files_tab::{
+    FileOpen, FilesDone, FilesLoad, FilesScope, FilesSource, FilesTab, FilesTabEvent,
+};
+pub use forward_dialog::{
+    FORWARD_ROWS_MAX, ForwardDialog, ForwardEvent, ForwardQuote, forward_quote,
+};
 pub use group_panel::{
     GroupBody, GroupMemberRow, GroupModel, GroupPanel, GroupPanelEvent, GroupSource, group_model,
 };
@@ -228,9 +246,9 @@ pub use reminders_view::{
 };
 pub use render_cache::RenderCache;
 pub use rich_text::{
-    CodeHighlights, ImageHook, Node, OpenConversation, OpenGroup, OpenUrl, OpenUser, RichColors,
-    RichTextCx, Role, Span, TextNode, break_long_tokens, build_nodes, code_block_builds,
-    render_rich_text, role_highlight,
+    CodeHighlights, ControlNode, ControlPress, ImageHook, Node, OnControl, OpenConversation,
+    OpenGroup, OpenUrl, OpenUser, RichColors, RichTextCx, Role, Span, TextNode, break_long_tokens,
+    build_nodes, code_block_builds, render_rich_text, role_highlight,
 };
 pub use ring_banner::{RingBannerData, ring_banner};
 pub use saved_view::{

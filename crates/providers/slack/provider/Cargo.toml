@@ -28,6 +28,7 @@ futures.workspace = true
 log.workspace = true
 prost.workspace = true
 serde.workspace = true
+jiff.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
 tokio = { workspace = true, features = ["rt", "sync", "time", "macros", "fs"] }
 url.workspace = true
@@ -36,7 +37,6 @@ zeroize.workspace = true
 
 [dev-dependencies]
 domain = { path = "../../../core/domain", features = ["test-support"] }
-jiff.workspace = true
 raw-window-handle = "0.6"
 slack_api = { path = "../api", features = ["test-support"] }
 slack_auth = { path = "../auth", features = ["test-support"] }

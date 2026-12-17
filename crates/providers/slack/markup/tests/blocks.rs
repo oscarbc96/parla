@@ -1,5 +1,6 @@
 use domain::{
-    Block, Broadcast, ContextItem, ControlKind, ImageRef, Inline, ListStyle, RemoteUrl, Style,
+    Block, Broadcast, ContextItem, ControlKind, ControlStyle, ImageRef, Inline, ListStyle,
+    RemoteUrl, Style,
 };
 use serde_json::value::RawValue;
 use slack_markup::{parse_attachments, parse_blocks, parse_message};
@@ -118,7 +119,8 @@ fn actions_and_inputs_render_disabled_controls() {
     let Block::Actions(c) = &b[0] else { panic!() };
     assert_eq!((&*c[0].label, c[0].kind), ("Go", ControlKind::Button));
     assert_eq!((&*c[1].label, c[1].kind), ("Pick", ControlKind::Select));
-    assert_eq!(c[2].kind, ControlKind::Other);
+    assert_eq!(c[2].kind, ControlKind::DatePicker);
+    assert!(c.iter().all(|c| c.action.is_none()));
     let Block::Actions(c) = &b[1] else { panic!() };
     assert_eq!((&*c[0].label, c[0].kind), ("Name", ControlKind::Other));
 }
@@ -445,4 +447,216 @@ fn rich_text_underline_style_is_read() {
     let Block::Paragraph(i) = &b[0] else { panic!() };
     assert!(matches!(&i[0], Inline::Text{style,..} if style.underline && !style.bold));
     assert!(matches!(&i[1], Inline::Link{style,..} if style.underline && style.bold));
+}
+
+/// The attachment of the 2026-12-15 forward captures (`conversations.history`).
+fn forwarded_attachments(name: &str) -> Box<RawValue> {
+    let p = format!(
+        "{}/../api/tests/fixtures/forward/{name}",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(p).unwrap()).unwrap();
+    raw(&v["response"]["body"]["json"]["messages"][0]["attachments"].to_string())
+}
+
+#[test]
+fn forwarded_message_card_shows_the_original_rich_text() {
+    let b = parse_attachments(&forwarded_attachments("history_shared_text.json"));
+    let Block::Card(c) = &b[0] else {
+        panic!("{:?}", b)
+    };
+    assert!(
+        matches!(c.author.as_deref(), Some([Inline::Link{label,..}]) if label.as_deref()==Some("lorem ipsum"))
+    );
+    assert!(c.footer.is_some());
+    assert_eq!(c.body, vec![Block::Paragraph(vec![txt("lorem ipsum")])]);
+}
+
+#[test]
+fn forwarded_card_prefers_blocks_over_text() {
+    let atts = raw(
+        r#"[{"is_share":true,"author_name":"a","text":"flat","blocks":[{"type":"rich_text","elements":[{"type":"rich_text_section","elements":[{"type":"text","text":"rich","style":{"bold":true}}]}]}]}]"#,
+    );
+    let b = parse_attachments(&atts);
+    let Block::Card(c) = &b[0] else {
+        panic!("{:?}", b)
+    };
+    assert!(
+        matches!(&c.body[0], Block::Paragraph(i) if matches!(&i[0], Inline::Text{text,style} if &**text=="rich" && style.bold))
+    );
+}
+
+fn json(s: &str) -> serde_json::Value {
+    serde_json::from_str(s).unwrap()
+}
+
+fn actions(b: &[Block]) -> Vec<&domain::Control> {
+    b.iter()
+        .filter_map(|b| match b {
+            Block::Actions(c) => Some(c.iter()),
+            Block::Section { accessory, .. } => match accessory.as_deref() {
+                Some(Block::Actions(c)) => Some(c.iter()),
+                _ => None,
+            },
+            _ => None,
+        })
+        .flatten()
+        .collect()
+}
+
+#[test]
+fn attachment_blocks_become_pressable_controls() {
+    let p = format!(
+        "{}/../realtime/tests/fixtures/interactive-blocks/0001-message-interactive.json",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let m = json(&std::fs::read_to_string(p).unwrap())["data"]["json"].clone();
+    let part = |k: &str| raw(&m[k].to_string());
+    let rich = slack_markup::parse_message_from(
+        m["text"].as_str().unwrap(),
+        Some(&part("blocks")),
+        Some(&part("attachments")),
+        None,
+        Some("B0000001"),
+        None,
+    );
+    let c = actions(&rich.blocks);
+    assert_eq!(c.len(), 1, "{:?}", rich.blocks);
+    assert_eq!(
+        (&*c[0].label, c[0].kind, c[0].style),
+        ("lorem", ControlKind::Button, ControlStyle::Primary)
+    );
+    let a = c[0].action.as_ref().expect("actionable");
+    assert_eq!(&*a.action_id, "e3a33d20-7516-4489-a7a7-b1a7b778e5a2");
+    assert_eq!(&*a.block_id, "B5U6V");
+    assert_eq!(
+        json(&a.container),
+        json(r#"{"type":"message_attachment","attachment_id":1,"bot_id":"B0000001"}"#)
+    );
+    assert_eq!(
+        json(&a.payload),
+        m["attachments"][0]["blocks"][0]["elements"][0]
+    );
+    // The attachment's fallback text is not shown next to its blocks.
+    assert!(!rich.plain_text().contains("ipsum dolor lorem"), "{rich:?}");
+}
+
+#[test]
+fn message_level_select_overflow_and_datepicker() {
+    let j = r#"[{"type":"actions","block_id":"b1","elements":[
+      {"type":"static_select","action_id":"s","placeholder":{"type":"plain_text","text":"Pick"},
+       "options":[
+         {"text":{"type":"plain_text","text":"Alpha"},"value":"a"},
+         {"text":{"type":"rich_text","elements":[{"type":"rich_text_section","elements":[{"type":"text","text":"Be"},{"type":"text","text":"ta"}]}]},"value":"b"}],
+       "initial_option":{"text":{"type":"plain_text","text":"Alpha"},"value":"a"}},
+      {"type":"overflow","action_id":"o","options":[{"text":{"type":"plain_text","text":"More"},"value":"m"}]},
+      {"type":"datepicker","action_id":"d","initial_date":"2026-12-18"},
+      {"type":"button","action_id":"x","style":"danger","text":{"type":"plain_text","text":"Del"}},
+      {"type":"users_select","action_id":"u","placeholder":{"type":"plain_text","text":"Who"}},
+      {"type":"button","text":{"type":"plain_text","text":"NoId"}}]}]"#;
+    let b = parse_blocks(&raw(j));
+    let c = actions(&b);
+    assert_eq!(c[0].kind, ControlKind::Select);
+    assert_eq!(&*c[0].label, "Pick");
+    let labels: Vec<_> = c[0]
+        .options
+        .iter()
+        .map(|o| (&*o.label, &*o.value))
+        .collect();
+    assert_eq!(labels, [("Alpha", "a"), ("Beta", "b")]);
+    assert_eq!(c[0].initial.as_deref(), Some("a"));
+    let a = c[0].action.as_ref().unwrap();
+    assert_eq!((&*a.action_id, &*a.block_id), ("s", "b1"));
+    assert_eq!(json(&a.container), json(r#"{"type":"message"}"#));
+    assert_eq!(c[1].kind, ControlKind::Overflow);
+    assert_eq!(c[1].options.len(), 1);
+    assert!(c[1].action.is_some());
+    assert_eq!(c[2].kind, ControlKind::DatePicker);
+    assert_eq!(c[2].initial.as_deref(), Some("2026-12-18"));
+    assert!(c[2].action.is_some());
+    assert_eq!(c[3].style, ControlStyle::Danger);
+    assert!(c[3].action.is_some());
+    // Options not inline, or no action id: inert.
+    assert_eq!(c[4].kind, ControlKind::Select);
+    assert!(c[4].action.is_none());
+    assert!(c[5].action.is_none());
+}
+
+#[test]
+fn input_blocks_in_messages_stay_inert() {
+    let j = r#"[{"type":"input","block_id":"i","label":{"type":"plain_text","text":"N"},
+      "element":{"type":"plain_text_input","action_id":"t"}},
+      {"type":"section","block_id":"s","text":{"type":"mrkdwn","text":"x"},
+       "accessory":{"type":"button","action_id":"a","text":{"type":"plain_text","text":"Go"}}}]"#;
+    let b = parse_blocks(&raw(j));
+    let c = actions(&b);
+    assert!(c[0].action.is_none());
+    assert_eq!(c[1].action.as_ref().unwrap().block_id.as_ref(), "s");
+}
+
+#[test]
+fn the_sending_bot_is_carried_in_the_container() {
+    let blocks = raw(
+        r#"[{"type":"actions","block_id":"b","elements":[{"type":"button","action_id":"a","text":{"type":"plain_text","text":"Go"}}]}]"#,
+    );
+    let rich = slack_markup::parse_message_from("t", Some(&blocks), None, None, Some("B1"), None);
+    let c = actions(&rich.blocks);
+    let a = c[0].action.as_ref().unwrap();
+    assert_eq!(
+        json(&a.container),
+        json(r#"{"type":"message","bot_id":"B1"}"#)
+    );
+}
+
+fn attachment_with_button(bot: &str) -> Box<RawValue> {
+    raw(&format!(
+        r#"[{{{bot}"id":2,"blocks":[{{"type":"actions","block_id":"b","elements":[{{"type":"button","action_id":"a","text":{{"type":"plain_text","text":"Go"}}}}]}}]}}]"#
+    ))
+}
+
+#[test]
+fn an_attachment_uses_its_own_bot_before_the_message_one() {
+    let atts = attachment_with_button(r#""bot_id":"B9","#);
+    let rich =
+        slack_markup::parse_message_from("t", None, Some(&atts), None, Some("B1"), Some("T1"));
+    let c = actions(&rich.blocks);
+    let a = c[0].action.as_ref().unwrap();
+    assert_eq!(
+        json(&a.container),
+        json(r#"{"type":"message_attachment","attachment_id":2,"bot_id":"B9"}"#)
+    );
+}
+
+#[test]
+fn a_forwarded_card_without_blocks_falls_back_to_text() {
+    let atts = raw(r#"[{"is_share":true,"author_name":"a","text":"flat"}]"#);
+    let b = parse_attachments(&atts);
+    let Block::Card(c) = &b[0] else {
+        panic!("{:?}", b)
+    };
+    assert_eq!(c.body, vec![Block::Paragraph(vec![txt("flat")])]);
+}
+
+#[test]
+fn an_attachment_without_any_bot_stays_inert() {
+    let atts = attachment_with_button("");
+    let rich = slack_markup::parse_message_from("t", None, Some(&atts), None, None, None);
+    let c = actions(&rich.blocks);
+    assert_eq!(c.len(), 1, "{:?}", rich.blocks);
+    assert!(c[0].action.is_none());
+}
+
+#[test]
+fn the_bot_team_is_carried_in_the_container() {
+    let blocks = raw(
+        r#"[{"type":"actions","block_id":"b","elements":[{"type":"button","action_id":"a","text":{"type":"plain_text","text":"Go"}}]}]"#,
+    );
+    let rich =
+        slack_markup::parse_message_from("t", Some(&blocks), None, None, Some("B1"), Some("T7"));
+    let c = actions(&rich.blocks);
+    let a = c[0].action.as_ref().unwrap();
+    assert_eq!(
+        json(&a.container),
+        json(r#"{"type":"message","bot_id":"B1","bot_team_id":"T7"}"#)
+    );
 }

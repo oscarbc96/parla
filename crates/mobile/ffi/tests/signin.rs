@@ -81,8 +81,25 @@ impl PlatformHost for RecordingHost {
     }
 }
 
+/// A picker the app was handed (compared by identity).
+#[derive(Clone)]
+struct PickerHandle(Arc<parla_ffi::WorkspacePicker>);
+
+impl std::fmt::Debug for PickerHandle {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("PickerHandle")
+    }
+}
+
+impl PartialEq for PickerHandle {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 enum Event {
+    Pick(PickerHandle),
     Progress(String),
     Done(Vec<CandidateView>),
     Switch(String, String),
@@ -103,6 +120,9 @@ impl SignInListener for Collector {
     }
     fn on_failed(&self, text: String) {
         let _ = self.0.send(Event::Failed(text));
+    }
+    fn on_pick(&self, picker: Arc<parla_ffi::WorkspacePicker>) {
+        let _ = self.0.send(Event::Pick(PickerHandle(picker)));
     }
 }
 
@@ -256,7 +276,9 @@ fn fake_service_seq(b: Vec<Behavior>, host: Arc<dyn PlatformHost>) -> Arc<SignIn
     SignInService::with_providers(
         locale,
         host,
-        Box::new(move |_rt| vec![("fake".to_string(), Rc::new(Fake(queue)) as Rc<dyn SignIn>)]),
+        Box::new(move |_rt| {
+            vec![("fake".to_string(), Rc::new(Fake(queue)) as Rc<dyn SignIn>).into()]
+        }),
     )
     .expect("service")
 }
@@ -346,7 +368,7 @@ fn real_core() -> (tempfile::TempDir, Arc<ParlaCore>, Arc<RecordingHost>) {
 fn the_manual_form_has_fields_steps_warning_and_copy() {
     let (_dir, core, host) = real_core();
     let service = core
-        .sign_in(host, Arc::new(MemoryKeychain::default()))
+        .sign_in(host, Arc::new(MemoryKeychain::default()), false)
         .unwrap();
     let session = service
         .start(MANUAL_FORM.0.into(), MANUAL_FORM.1.into())
@@ -370,7 +392,7 @@ fn the_manual_form_has_fields_steps_warning_and_copy() {
 fn form_strings_follow_set_locale_when_asked_again() {
     let (_dir, core, host) = real_core();
     let service = core
-        .sign_in(host, Arc::new(MemoryKeychain::default()))
+        .sign_in(host, Arc::new(MemoryKeychain::default()), false)
         .unwrap();
     let session = service
         .start(MANUAL_FORM.0.into(), MANUAL_FORM.1.into())
@@ -387,7 +409,7 @@ fn form_strings_follow_set_locale_when_asked_again() {
 fn field_status_confirms_shape_and_ignores_garbage() {
     let (_dir, core, host) = real_core();
     let service = core
-        .sign_in(host, Arc::new(MemoryKeychain::default()))
+        .sign_in(host, Arc::new(MemoryKeychain::default()), false)
         .unwrap();
     let session = service
         .start(MANUAL_FORM.0.into(), MANUAL_FORM.1.into())
@@ -404,7 +426,7 @@ fn field_status_confirms_shape_and_ignores_garbage() {
 fn unknown_provider_or_option_is_invalid_input() {
     let (_dir, core, host) = real_core();
     let service = core
-        .sign_in(host, Arc::new(MemoryKeychain::default()))
+        .sign_in(host, Arc::new(MemoryKeychain::default()), false)
         .unwrap();
     for (p, o) in [("nope", MANUAL_FORM.1), (MANUAL_FORM.0, "nope")] {
         match service.clone().start(p.into(), o.into()) {
@@ -424,7 +446,8 @@ fn options_list_a_providers_choices_in_its_order() {
         svc.options("fake".into()),
         vec![SignInChoice {
             id: "only".into(),
-            label: "Only".into()
+            label: "Only".into(),
+            web: false
         }]
     );
 }
@@ -439,7 +462,7 @@ fn options_of_an_unknown_provider_are_empty() {
 fn options_match_each_forms_label_and_follow_set_locale() {
     let (_dir, core, host) = real_core();
     let service = core
-        .sign_in(host, Arc::new(MemoryKeychain::default()))
+        .sign_in(host, Arc::new(MemoryKeychain::default()), false)
         .unwrap();
     let en = service.options(MANUAL_FORM.0.into());
     assert!(en.iter().any(|c| c.id == MANUAL_FORM.1));
@@ -531,10 +554,9 @@ fn restart_reports_its_saved_workspaces_as_done() {
 }
 
 #[test]
-fn pick_maps_to_the_interrupted_failure_until_the_picker_lands() {
-    // S3 (workspace picker) will handle it; the S2 options never produce it.
+fn pick_hands_the_app_a_picker() {
     let (rx, _session) = run_fake(Behavior::Pick);
-    assert_eq!(next(&rx), Event::Failed("Sign-in was interrupted.".into()));
+    assert!(matches!(next(&rx), Event::Pick(_)));
     no_more(&rx);
 }
 
@@ -609,6 +631,7 @@ impl SignInListener for ReentrantListener {
     fn on_progress(&self, _text: String) {}
     fn on_done(&self, _candidates: Vec<CandidateView>) {}
     fn on_failed(&self, _text: String) {}
+    fn on_pick(&self, _picker: Arc<parla_ffi::WorkspacePicker>) {}
     fn on_switch(&self, option_id: String, reason: String) {
         let service = self.service.upgrade().expect("service");
         let session = service.start("fake".into(), "only".into()).unwrap();
@@ -669,6 +692,9 @@ impl SignInListener for StressListener {
         self.seen()
     }
     fn on_failed(&self, _text: String) {
+        self.seen()
+    }
+    fn on_pick(&self, _picker: Arc<parla_ffi::WorkspacePicker>) {
         self.seen()
     }
 }
@@ -762,6 +788,7 @@ impl SignInListener for PanickingListener {
     fn on_failed(&self, _text: String) {
         self.0.fetch_add(100, Ordering::SeqCst);
     }
+    fn on_pick(&self, _picker: Arc<parla_ffi::WorkspacePicker>) {}
 }
 
 #[test]
@@ -874,7 +901,7 @@ fn the_native_secret_store_maps_keychain_failures_to_text() {
 fn the_native_address_field_is_a_url() {
     let (_dir, core, host) = real_core();
     let service = core
-        .sign_in(host, Arc::new(MemoryKeychain::default()))
+        .sign_in(host, Arc::new(MemoryKeychain::default()), false)
         .unwrap();
     let choices = service.options("native".into());
     assert!(!choices.is_empty());

@@ -49,7 +49,7 @@ method!(USERS_CONVERSATIONS, "users.conversations", T3);
 method!(CONVERSATIONS_HISTORY, "conversations.history", T3);
 method!(CONVERSATIONS_INFO, "conversations.info", T3);
 method!(
-    /// Unverified against a capture (public Web API method).
+    /// Public Web API method; the group form was called on 2026-12-14.
     CONVERSATIONS_OPEN,
     "conversations.open",
     T3
@@ -69,6 +69,30 @@ method!(
     "chat.command",
     PostMessage
 );
+method!(
+    /// Forward a message to another conversation (2026-12-15 capture).
+    CHAT_SHARE_MESSAGE,
+    "chat.shareMessage",
+    PostMessage
+);
+method!(
+    /// The slash commands of the workspace (`commands.list`, 2026-12-15 capture).
+    COMMANDS_LIST,
+    "commands.list",
+    T2
+);
+
+// Interactive blocks, dialogs and app shortcuts (2026-12-15 capture).
+method!(
+    /// A control pressed in a message.
+    BLOCKS_ACTIONS,
+    "blocks.actions",
+    T3
+);
+method!(VIEWS_SUBMIT, "views.submit", T3);
+method!(CLIENT_APP_COMMANDS, "client.appCommands", T3);
+method!(APPS_ACTIONS_EXECUTE, "apps.actions.v2.execute", T3);
+
 method!(CHAT_UPDATE, "chat.update", T3);
 method!(CHAT_DELETE, "chat.delete", T3);
 method!(CONVERSATIONS_MARK, "conversations.mark", T2);
@@ -78,6 +102,12 @@ method!(CONVERSATIONS_MARK, "conversations.mark", T2);
 method!(
     CONVERSATIONS_VALIDATE_NAME,
     "conversations.validateName",
+    T3
+);
+method!(
+    /// Hides a direct or group conversation (captured 2026-12-14).
+    CONVERSATIONS_CLOSE,
+    "conversations.close",
     T3
 );
 method!(CONVERSATIONS_CREATE, "conversations.create", T2);
@@ -138,6 +168,10 @@ method!(FILES_INFO, "files.info", T4);
 // Lists, recorded live on 2026-12-13 (lists.md); a list is a file, its schema comes from `files.info`.
 method!(LISTS_RECORDS_LIST, "lists.records.list", T3);
 method!(FILES_DELETE, "files.delete", T3);
+// The web client's clip upload, captured 2026-12-15 (web-client/files.md, "Clips").
+method!(FILES_GET_UPLOAD_URL, "files.getUploadURL", T4);
+method!(FILES_COMPLETE_UPLOAD, "files.completeUpload", T4);
+method!(FILES_SHARE, "files.share", T3);
 method!(
     FILES_GET_UPLOAD_URL_EXTERNAL,
     "files.getUploadURLExternal",
@@ -210,7 +244,7 @@ method!(DND_SET_SNOOZE, "dnd.setSnooze", T2);
 method!(DND_END_SNOOZE, "dnd.endSnooze", T2);
 
 // Huddles. `huddles.get` and `huddles.history` were seen in the 2026-11-13 capture
-// (`tests/fixtures/spike/`); `huddles.decline` is UNVERIFIED (no capture of a decline).
+// (`tests/fixtures/spike/`).
 method!(HUDDLES_GET, "huddles.get", T3);
 method!(HUDDLES_HISTORY, "huddles.history", T3);
 method!(
@@ -219,9 +253,13 @@ method!(
     "huddles/list",
     T3
 );
-method!(HUDDLES_DECLINE, "huddles.decline", T3);
 // `rooms.join` was seen in the 2026-11-13 capture and re-checked 2026-11-21.
 method!(ROOMS_JOIN, "rooms.join", T3);
+// Rings one user into a huddle: observed live in the web client 2026-12-15, no committed fixture
+// (docs/providers/slack/web-client/huddles.md).
+method!(ROOMS_NOTIFY_MEMBER, "rooms.notifyMember", T3);
+// Answers a ring (accept, decline, joining_soon): from the web client's code, not verified live.
+method!(ROOMS_INVITE_RESPONSE, "rooms.inviteResponse", T3);
 
 // Channel bookmarks, seen in the 2026-12-13 capture (docs/providers/slack/web-client/bookmarks.md).
 method!(BOOKMARKS_LIST, "bookmarks.list", T3);
@@ -239,3 +277,7 @@ method!(SAVED_ADD, "saved.add", T2);
 method!(SAVED_DELETE, "saved.delete", T2);
 // Captured with a due date and a completion (fixtures/reminders-web, later-web).
 method!(SAVED_UPDATE, "saved.update", T2);
+
+// The Activity feed, seen in the 2026-12-15 capture (docs/providers/slack/web-client/activity.md).
+method!(ACTIVITY_FEED, "activity.feed", T2);
+method!(ACTIVITY_MARK_READ, "activity.markRead", T2);

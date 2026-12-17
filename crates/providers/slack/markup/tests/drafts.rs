@@ -26,11 +26,11 @@ fn every_kind_of_composed_text_survives_the_trip() {
         "run `cargo test` first".into(),
         "```\nlet x = 1;\n```".into(),
         format!("an {M}underlined{M} word"),
-        format!("{M}*both*{M}"),
+        format!("*{M}both{M}*"),
         "line one\nline two".into(),
         "a &amp; b &lt;c&gt;".into(),
         "> quoted text".into(),
-        "- one\n- two".into(),
+        "• one\n• two".into(),
     ] {
         assert_eq!(round(&wire).as_deref(), Some(wire.as_str()), "{wire:?}");
     }

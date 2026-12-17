@@ -8,6 +8,10 @@ import com.justparla.parla.core.SignInFieldKind
 import com.justparla.parla.core.SignInFormField
 import com.justparla.parla.core.SignInListener
 import com.justparla.parla.core.SignInSessionInterface
+import com.justparla.parla.core.SignInWebView
+import com.justparla.parla.core.CookiesResult
+import com.justparla.parla.core.EvalResult
+import com.justparla.parla.core.WebViewSetup
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -32,15 +36,47 @@ class SignInControllerTest {
         override fun fieldStatus(fieldId: String, value: String): String? = null
         override fun form(): SignInForm = form
         override fun run(values: Map<String, String>, listener: SignInListener) {
+            if (!runnable) spentRuns++
             ran = values
+            runnable = false
             this.listener = listener
         }
+        override fun webSetup(): WebViewSetup? = null
+        override fun shouldLoad(url: String, isMainFrame: Boolean): Boolean = false
+        override fun newWindow(url: String, userGesture: Boolean): Boolean = false
+        var runnable = true
+        var spentRuns = 0
+        override fun canRun(): Boolean = runnable
+        override fun pageLoaded(url: String) {}
+        override fun scriptMessage(frameUrl: String, body: String) {}
+        var webClosed = 0
+        override fun webClosed() { webClosed++ }
+    }
+
+    private class FakeWeb : WebRun {
+        var bound: SignInSessionInterface? = null
+        var done = 0
+        override val shown: Boolean = false
+        override val view: android.view.View? = null
+        override fun bind(session: SignInSessionInterface) { bound = session }
+        override fun attach(activity: android.content.Context?) {}
+        override fun load(url: String) {}
+        override fun eval(script: String, done: EvalResult) {}
+        override fun cookies(done: CookiesResult) {}
+        override fun setVisible(visible: Boolean) {}
+        override fun done() { done++ }
     }
 
     private inner class FakeService : SignInPort {
         val sessions = mutableListOf<FakeSession>()
         var startFails: Exception? = null
-        override fun options(providerId: String) = choices
+        var offered: List<SignInChoice> = choices
+        val webStarts = mutableListOf<String>()
+        override fun options(providerId: String) = offered
+        override fun startWeb(providerId: String, optionId: String, web: SignInWebView): SignInSessionInterface {
+            webStarts += optionId
+            return FakeSession(formFor(optionId)).also { sessions += it }
+        }
         override fun start(providerId: String, optionId: String): SignInSessionInterface {
             startFails?.let { throw it }
             return FakeSession(formFor(optionId)).also { sessions += it }
@@ -54,13 +90,14 @@ class SignInControllerTest {
         fun drain() { while (tasks.isNotEmpty()) tasks.removeFirst().run() }
     }
 
-    private class Rig(service: SignInPort, direct: Boolean) {
+    private class Rig(service: SignInPort, direct: Boolean, val webs: MutableList<FakeWeb>? = null) {
         val bridge = Queue()
         val main = Queue()
         val controller = SignInController(
             service, "p",
             post = { if (direct) it.run() else main.execute(it) },
             background = if (direct) Executor { it.run() } else bridge,
+            webRun = webs?.let { list -> { FakeWeb().also { list += it } } },
         )
         fun settle() { do { bridge.drain(); main.drain() } while (bridge.tasks.isNotEmpty() || main.tasks.isNotEmpty()) }
     }
@@ -195,5 +232,112 @@ class SignInControllerTest {
         assertFalse(rig.controller.state.loading)
         assertEquals(Phase.FAILED, rig.controller.state.phase)
         assertEquals("core text for InvalidInput", rig.controller.state.error)
+    }
+
+    private val webChoices = listOf(SignInChoice("paste", "Paste"), SignInChoice("inapp", "In app", web = true))
+
+    @Test
+    fun aWebChoiceStartsThroughStartWebAndBindsTheSession() {
+        val service = FakeService().apply { offered = webChoices }
+        val webs = mutableListOf<FakeWeb>()
+        val rig = Rig(service, direct = true, webs = webs)
+        rig.controller.start()
+        rig.controller.select("inapp")
+        assertEquals(listOf("inapp"), service.webStarts)
+        assertEquals(1, webs.size)
+        assertTrue(webs[0].bound === service.sessions.last())
+        assertTrue(rig.controller.web === webs[0])
+    }
+
+    @Test
+    fun aPlainChoiceNeverStartsWeb() {
+        val service = FakeService().apply { offered = webChoices }
+        val rig = Rig(service, direct = true, webs = mutableListOf())
+        rig.controller.start()
+        assertTrue(service.webStarts.isEmpty())
+        assertNull(rig.controller.web)
+    }
+
+    @Test
+    fun aSessionThatCannotRunAgainIsReplacedByANewOneOnRetry() {
+        val service = FakeService().apply { offered = listOf(SignInChoice("inapp", "In app", web = true)) }
+        val rig = Rig(service, direct = true, webs = mutableListOf())
+        rig.controller.start()
+        rig.controller.run()
+        service.sessions[0].listener!!.onFailed("closed")
+        assertEquals(Phase.FAILED, rig.controller.state.phase)
+        rig.controller.run()
+        assertEquals(2, service.sessions.size)
+        assertEquals(1, service.sessions[0].cancelled)
+        assertTrue(service.sessions[1].ran != null)
+        assertTrue(rig.controller.state.running)
+    }
+
+    @Test
+    fun closeWebEndsTheRunThroughWebClosed() {
+        val service = FakeService().apply { offered = listOf(SignInChoice("inapp", "In app", web = true)) }
+        val rig = Rig(service, direct = true, webs = mutableListOf())
+        rig.controller.start()
+        rig.controller.run()
+        rig.controller.closeWeb()
+        assertEquals(1, service.sessions[0].webClosed)
+    }
+
+    @Test
+    fun disposeEndsTheWebViewAndCancelsTheSession() {
+        val service = FakeService().apply { offered = listOf(SignInChoice("inapp", "In app", web = true)) }
+        val webs = mutableListOf<FakeWeb>()
+        val rig = Rig(service, direct = true, webs = webs)
+        rig.controller.start()
+        rig.controller.dispose()
+        assertEquals(1, webs[0].done)
+        assertNull(rig.controller.web)
+        assertEquals(1, service.sessions[0].cancelled)
+    }
+
+    @Test
+    fun aSupersededWebOpenIsCancelledAndItsViewEnded() {
+        val service = FakeService().apply { offered = listOf(SignInChoice("inapp", "In app", web = true)) }
+        val webs = mutableListOf<FakeWeb>()
+        val rig = Rig(service, direct = false, webs = webs)
+        rig.controller.start()
+        rig.bridge.drain() // the first open is now waiting on main
+        rig.controller.start() // supersedes it
+        rig.settle()
+        assertEquals(2, service.sessions.size)
+        assertEquals(1, service.sessions[0].cancelled)
+        assertNull(webs[0].bound)
+        assertEquals(1, webs[0].done)
+        assertTrue(rig.controller.web === webs[1])
+    }
+
+    @Test
+    fun theAutoRunRetryBindsAFreshHostAndEndsTheOldOne() {
+        val service = FakeService().apply { offered = listOf(SignInChoice("inapp", "In app", web = true)) }
+        val webs = mutableListOf<FakeWeb>()
+        val rig = Rig(service, direct = true, webs = webs)
+        rig.controller.start()
+        rig.controller.run()
+        service.sessions[0].listener!!.onFailed("closed")
+        rig.controller.run()
+        assertEquals(2, webs.size)
+        assertTrue(webs[1].bound === service.sessions[1])
+        assertEquals(1, webs[0].done)
+        assertEquals(0, webs[1].done)
+    }
+
+    @Test
+    fun runCancelRunQueuedQuicklyReopensInsteadOfRunningASpentSession() {
+        val service = FakeService().apply { offered = listOf(SignInChoice("inapp", "In app", web = true)) }
+        val rig = Rig(service, direct = false, webs = mutableListOf())
+        rig.controller.start()
+        rig.settle()
+        rig.controller.run()
+        rig.controller.cancel()
+        rig.controller.run()
+        rig.settle()
+        assertEquals(0, service.sessions.sumOf { it.spentRuns })
+        assertEquals(2, service.sessions.size)
+        assertTrue(service.sessions.last().ran != null)
     }
 }

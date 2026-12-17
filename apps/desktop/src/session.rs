@@ -52,6 +52,8 @@ pub enum SessionEvent {
     Session,
     Thread(MessageId),
     Emoji,
+    /// The workspace's app command list changed.
+    AppCommands,
     Lean,
     Scheduled,
     /// Late local schedules need an answer.
@@ -70,11 +72,18 @@ pub enum SessionEvent {
     ShowDrafts,
     /// The People directory was asked for (sidebar entry).
     ShowPeople,
+    /// The workspace Files page was asked for (sidebar entry).
+    ShowFiles,
     /// The direct message asked for (New message, a person) is open now.
     DirectOpened(UserId),
     /// The direct message asked for could not be opened.
     /// The reason is in the active language.
     DirectFailed(UserId, String),
+    /// The group conversation asked for (several people) is open now.
+    GroupOpened(ConversationId),
+    /// The group conversation asked for could not be opened.
+    /// The reason is in the active language.
+    GroupFailed(String),
     /// A channel admin call finished; the error is in the active language.
     AdminFinished {
         call: domain::AdminCall,
@@ -107,6 +116,8 @@ pub enum SessionEvent {
     Typing(ConversationId),
     LiveCalls,
     Ring,
+    /// The open app form, app shortcuts or an interaction failure changed.
+    Interact,
     /// A conversation's pins changed.
     Pins(ConversationId),
     /// A conversation's bookmarks changed.
@@ -115,6 +126,8 @@ pub enum SessionEvent {
     Saved,
     /// The Threads inbox changed.
     ThreadInbox,
+    /// The activity feed changed.
+    Activity,
     /// The store's health changed (unreadable, rebuilt).
     Store,
     /// A viewer showed a file (for the quick switcher's Recent group).
@@ -194,6 +207,7 @@ impl From<Changed> for SessionEvent {
             Changed::Session => SessionEvent::Session,
             Changed::Thread(id) => SessionEvent::Thread(id),
             Changed::Emoji => SessionEvent::Emoji,
+            Changed::AppCommands => SessionEvent::AppCommands,
             Changed::Lean => SessionEvent::Lean,
             Changed::Scheduled => SessionEvent::Scheduled,
             Changed::Jump(id) => SessionEvent::Jump(id),
@@ -204,12 +218,14 @@ impl From<Changed> for SessionEvent {
             Changed::Presence => SessionEvent::Presence,
             Changed::LiveCalls => SessionEvent::LiveCalls,
             Changed::Ring => SessionEvent::Ring,
+            Changed::Interact => SessionEvent::Interact,
             Changed::Typing(id) => SessionEvent::Typing(id),
             Changed::Pins(id) => SessionEvent::Pins(id),
             Changed::Bookmarks(id) => SessionEvent::Bookmarks(id),
             Changed::Saved => SessionEvent::Saved,
             Changed::PreviewsCollapsed(id) => SessionEvent::Timeline(id),
             Changed::ThreadInbox => SessionEvent::ThreadInbox,
+            Changed::Activity => SessionEvent::Activity,
         }
     }
 }
@@ -639,6 +655,8 @@ impl WorkspaceSession {
         let mut state = WorkspaceState::new(provider.workspace().clone(), window);
         // A changed `performance.message_window` applies to the next load and
         // trim; no timer, only the settings store's reload notification.
+        // The `/` menu lists the plugins' commands once their packages are read.
+        crate::plugins::slash::sync_after_load(cx);
         cx.observe_global::<SettingsStore>(|s, cx| {
             s.state.window_capacity = message_window(&s.state.workspace, cx);
         })
@@ -812,6 +830,8 @@ impl WorkspaceSession {
                 // a state that has the bootstrap applied.
                 s.sync(cx);
                 s.apply(Input::Bootstrapped(b), cx);
+                // Once per session; the shortcuts change rarely, no timer.
+                s.apply(Input::LoadAppShortcuts, cx);
                 s.reopen_last(cx);
                 s.load_outbox(cx);
                 s.load_local_schedules(cx);
@@ -2578,6 +2598,28 @@ impl WorkspaceSession {
         }
     }
 
+    /// Opens the group conversation with `users` (the other people): goes to
+    /// the held one with exactly these people, else the provider opens it and
+    /// the answer navigates (`feed_back`). One person is a direct message.
+    pub fn open_group_now(&mut self, users: Vec<UserId>, cx: &mut Context<Self>) {
+        match self.state.group_direct_with(&users).map(|c| c.id.clone()) {
+            Some(id) => {
+                self.apply(Input::OpenGroup(users), cx);
+                self.open(id.clone(), cx);
+                // No provider answer is awaited: tell the window now.
+                cx.emit(SessionEvent::GroupOpened(id));
+            }
+            None => self.apply(Input::OpenGroup(users), cx),
+        }
+    }
+
+    /// Closes a direct or group conversation: hidden at once, shown again by
+    /// a new message; the provider is told. When it is the shown one, the
+    /// next sidebar row opens (`apply`).
+    pub fn close_conversation_now(&mut self, c: ConversationId, cx: &mut Context<Self>) {
+        self.apply(Input::CloseConversation(c), cx);
+    }
+
     /// `/msg`: goes to the conversation (the provider opens a direct message
     /// first when it is not known) and sends `text` there.
     fn message_to(
@@ -2784,6 +2826,37 @@ impl WorkspaceSession {
             Input::Edit {
                 id,
                 text: Arc::from(text),
+            },
+            cx,
+        );
+    }
+
+    /// Whether the service can forward a message to another conversation.
+    pub fn can_forward(&self) -> bool {
+        self.state.caps.forward
+    }
+
+    /// Forwards `id` to `to` with an optional note. The note is typed text:
+    /// it is trimmed and encoded as wire markup like any sent message, so
+    /// `<!channel>` or `<url|x>` stay literal.
+    pub fn forward(
+        &mut self,
+        id: MessageId,
+        to: ConversationId,
+        note: String,
+        cx: &mut Context<Self>,
+    ) {
+        let note = note.trim();
+        let note = if note.is_empty() {
+            String::new()
+        } else {
+            self.encoder.encode(&domain::ComposedText::plain(note))
+        };
+        self.apply(
+            Input::Forward {
+                message: id,
+                to,
+                note: Arc::from(note),
             },
             cx,
         );
@@ -3071,6 +3144,18 @@ impl WorkspaceSession {
                 .iter()
                 .find(|c| self.selected.as_ref() == Some(c))
                 .cloned(),
+            // Closed here: it leaves the sidebar, so the shown one moves on.
+            Input::CloseConversation(c)
+                if self.state.caps.close_direct
+                    && self.state.conversations.get(c).is_some_and(|c| {
+                        matches!(
+                            c.kind,
+                            domain::ConversationKind::Direct | domain::ConversationKind::Group
+                        )
+                    }) =>
+            {
+                Some(c.clone())
+            }
             _ => None,
         }
         .filter(|c| self.selected.as_ref() == Some(c))
@@ -3799,6 +3884,18 @@ impl WorkspaceSession {
                     },
                 );
             }
+            Effect::FetchAppCommands => {
+                let p = self.provider.clone();
+                self.run(
+                    cx,
+                    async move { effects::app_commands(&*p).await },
+                    |s, r, cx| {
+                        if let Ok(all) = r {
+                            s.apply(Input::AppCommandsLoaded(all), cx)
+                        }
+                    },
+                );
+            }
             Effect::FetchUserGroups => {
                 let p = self.provider.clone();
                 self.run(
@@ -4419,6 +4516,14 @@ impl SidebarSource for WorkspaceSession {
         self.defer_to(cx, |_, cx| cx.emit(SessionEvent::ShowPeople));
     }
 
+    fn files_entry(&self) -> bool {
+        self.state().caps.list_files
+    }
+
+    fn open_files(&mut self, cx: &mut App) {
+        self.defer_to(cx, |_, cx| cx.emit(SessionEvent::ShowFiles));
+    }
+
     fn open_drafts(&mut self, cx: &mut App) {
         self.defer_to(cx, |_, cx| cx.emit(SessionEvent::ShowDrafts));
     }
@@ -4976,6 +5081,23 @@ impl TimelineSource for WorkspaceSession {
         });
     }
 
+    fn interact(&mut self, input: Input, cx: &mut App) {
+        self.defer_to(cx, move |s, cx| s.apply(input, cx));
+    }
+
+    fn message_shortcuts(&self, _m: &Message, _cx: &App) -> Vec<domain::AppShortcut> {
+        if !self.state.caps.app_shortcuts {
+            return Vec::new();
+        }
+        self.state
+            .interact
+            .shortcuts
+            .iter()
+            .filter(|s| s.scope == domain::ShortcutScope::Message)
+            .cloned()
+            .collect()
+    }
+
     fn custom_emoji(&self) -> Vec<CustomEmoji> {
         self.state.custom_emoji.values().cloned().collect()
     }
@@ -5285,6 +5407,71 @@ impl ComposerSource for WorkspaceSession {
         }))
     }
 
+    fn run_plugin_slash(
+        &mut self,
+        run: components::plugin_slash::PluginSlashRun,
+        cx: &mut App,
+    ) -> Option<gpui::Task<Result<components::plugin_slash::PluginSlashDone, String>>> {
+        use client_plugin_host::slash::{ComposerDraft, SlashOutcome};
+        let manager = cx.try_global::<crate::plugins::PluginManager>()?.clone();
+        let plugins = self.settings(cx).plugins.clone();
+        let cmd = manager
+            .slash_commands(&plugins)
+            .into_iter()
+            .find(|c| c.command.eq_ignore_ascii_case(&run.command))?;
+        let handle = crate::runtime::handle(cx)?;
+        let view = crate::plugins::ui::next_view_id(&cmd.plugin);
+        let links = crate::plugins::ui::OpenUrlHosts::of_plugin(&cmd.plugin, cx).gate();
+        let context = client_plugin_host::view::InvokeContext {
+            workspace: None,
+            conversation: Some(run.conversation.0.to_string()),
+            thread: run.thread.as_ref().map(|t| t.0.to_string()),
+            message: None,
+        };
+        let draft = ComposerDraft {
+            text: run.draft,
+            cursor: run.cursor,
+        };
+        let args = run.args;
+        let note_view = view.clone();
+        Some(cx.spawn(async move |_| {
+            let out = crate::plugins::manager::on_runtime(Some(handle), async move {
+                manager
+                    .run_slash(
+                        &plugins,
+                        &cmd.plugin,
+                        &cmd.command,
+                        view,
+                        &args,
+                        context,
+                        draft,
+                    )
+                    .await
+            })
+            .await
+            .map_err(|_| "the plugin runtime stopped".to_owned())??;
+            let (outcome, draft) = out;
+            let note = match outcome {
+                SlashOutcome::Ephemeral(tree) => Some(components::plugin_slash::PluginNote {
+                    view: note_view,
+                    tree: Arc::new(tree),
+                    links,
+                }),
+                SlashOutcome::None | SlashOutcome::ReplaceDraft(_) | SlashOutcome::Open(_) => None,
+            };
+            Ok(components::plugin_slash::PluginSlashDone { draft, note })
+        }))
+    }
+
+    fn plugin_note_event(
+        &mut self,
+        view: &client_plugin_view::ViewId,
+        event: client_plugin_view::ViewEvent,
+        cx: &mut App,
+    ) {
+        self.plugin_view_event(view, event, cx);
+    }
+
     fn typed(&mut self, c: ConversationId, thread: Option<domain::MessageTs>, cx: &mut App) {
         // Most keystrokes fall inside the throttle: skip the input for them.
         let now = std::time::Instant::now();
@@ -5533,7 +5720,7 @@ impl ComposerSource for WorkspaceSession {
                 thread,
                 clip.path,
                 name,
-                crate::files::Adopt::SendAlone { text: caption },
+                crate::files::Adopt::SendClip { text: caption },
                 cx,
             )
         });
@@ -5658,6 +5845,35 @@ impl ComposerSource for WorkspaceSession {
 
     fn provider_name(&self) -> &str {
         &self.provider_name
+    }
+
+    fn app_commands(&self) -> &[domain::AppCommand] {
+        &self.state.app_commands
+    }
+
+    fn run_app_command(
+        &mut self,
+        c: ConversationId,
+        thread: Option<domain::MessageTs>,
+        cmd: domain::AppCommand,
+        text: String,
+        cx: &mut App,
+    ) -> gpui::Task<Result<(), domain::AppCommandError>> {
+        // A direct call, never retried: a second run would repeat what the app did.
+        let p = self.provider.clone();
+        let handle = crate::runtime::handle(cx);
+        cx.background_spawn(async move {
+            let run = async move {
+                effects::run_app_command(&*p, &c, thread.as_ref(), &cmd, &text).await
+            };
+            match handle {
+                Some(h) => h
+                    .spawn(run)
+                    .await
+                    .unwrap_or(Err(domain::AppCommandError::NoAnswer)),
+                None => run.await,
+            }
+        })
     }
 
     fn run_slash(
@@ -6209,7 +6425,10 @@ fn gif_url_allowed(url: &str, hosts: &[String]) -> bool {
     let Some(host) = url.host_str() else {
         return false;
     };
-    hosts.iter().any(|h| h.eq_ignore_ascii_case(host))
+    // The plugin host's rule: ignores case and one trailing dot, and honours `*.name`.
+    hosts
+        .iter()
+        .any(|h| client_plugin_host::caps::host_matches(h, host))
 }
 
 /// The hosts of the enabled, bundled providers.
@@ -6349,6 +6568,13 @@ mod gif_upload_tests {
             &hosts
         ));
         assert!(!gif_url_allowed("not a url", &hosts));
+        assert!(gif_url_allowed(
+            "https://media.giphy.com./media/x/giphy.gif",
+            &hosts
+        ));
+        let wild = vec!["*.example.org".to_string()];
+        assert!(gif_url_allowed("https://a.example.org/x.gif", &wild));
+        assert!(!gif_url_allowed("https://example.org/x.gif", &wild));
     }
 
     #[test]

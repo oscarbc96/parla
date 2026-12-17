@@ -1141,6 +1141,23 @@ async fn react_sends_the_slack_name_of_a_picker_emoji() {
     p.react(&id, &shrug, false).await.unwrap();
 }
 
+fn bold_italic_message(user: &str) -> slack_api::Message {
+    serde_json::from_str(&format!(
+        r#"{{"type":"message","user":"{user}","ts":"1700000000.000300","text":"_*bi*_",
+"blocks":[{{"type":"rich_text","elements":[{{"type":"rich_text_section","elements":[
+{{"type":"text","text":"bi","style":{{"bold":true,"italic":true}}}}]}}]}}]}}"#
+    ))
+    .unwrap()
+}
+
+#[test]
+fn own_messages_edit_from_their_blocks_in_the_composers_form() {
+    let mine = slack::map_message_as("C1", bold_italic_message("U3"), Some("U3"));
+    assert_eq!(&*mine.text, "*_bi_*");
+    let theirs = slack::map_message_as("C1", bold_italic_message("U4"), Some("U3"));
+    assert_eq!(&*theirs.text, "_*bi*_");
+}
+
 #[test]
 fn two_slack_names_for_one_emoji_make_one_reaction() {
     let m: slack_api::Message = serde_json::from_str(
@@ -1262,6 +1279,12 @@ fn map_reaction_and_thread_events() {
         ev(r#"{"type":"emoji_changed","subtype":"add","name":"x"}"#).as_slice(),
         [ProviderEvent::CustomEmojiChanged]
     ));
+    for kind in ["apps_changed", "app_actions_updated", "apps_installed"] {
+        assert!(matches!(
+            ev(&format!(r#"{{"type":"{kind}","event_ts":"1.0"}}"#)).as_slice(),
+            [ProviderEvent::AppCommandsChanged]
+        ));
+    }
 }
 
 #[tokio::test]
@@ -1736,4 +1759,55 @@ async fn connect_without_a_warning_reports_no_deadline() {
 async fn a_failed_megaphone_call_is_silent() {
     // Not mounted: the server answers 404; connecting still works, no event, no expiry.
     assert_eq!(connect_with_megaphone(None).await, None);
+}
+
+fn forwarded(name: &str) -> slack_api::Message {
+    let p = format!(
+        "{}/../api/tests/fixtures/forward/{name}",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(p).unwrap()).unwrap();
+    serde_json::from_value(v["response"]["body"]["json"]["messages"][0].clone()).unwrap()
+}
+
+#[test]
+fn a_forward_shows_the_original_files_as_message_files() {
+    let d = slack::map_message("C1", forwarded("history_shared_files.json"));
+    assert_eq!(d.files.len(), 5);
+    assert!(d.files.iter().all(|f| !f.id.0.is_empty()));
+}
+
+#[test]
+fn a_forward_of_text_has_no_files() {
+    let d = slack::map_message("C1", forwarded("history_shared_text.json"));
+    assert!(d.files.is_empty());
+}
+
+#[test]
+fn a_message_with_its_own_files_and_no_forward_keeps_only_those() {
+    let m: slack_api::Message = serde_json::from_str(
+        r#"{"type":"message","ts":"1.2","text":"x","files":[{"id":"F1"}],"attachments":[{"text":"a","files":[{"id":"F2"}]}]}"#,
+    )
+    .unwrap();
+    assert_eq!(slack::map_message("C1", m).files.len(), 1);
+}
+
+#[test]
+fn an_ephemeral_reply_maps_to_an_ephemeral_message() {
+    let private = slack::map_message(
+        "C0000002",
+        serde_json::from_str(
+            r#"{"type":"message","subtype":"bot_message","bot_id":"B0000002","is_ephemeral":true,"ts":"1797339567.000600","text":"lorem ipsum dolor"}"#,
+        )
+        .unwrap(),
+    );
+    assert!(private.ephemeral);
+    let public = slack::map_message(
+        "C0000002",
+        serde_json::from_str(
+            r#"{"type":"message","subtype":"bot_message","bot_id":"B0000002","ts":"1797339582.152649","text":"hi"}"#,
+        )
+        .unwrap(),
+    );
+    assert!(!public.ephemeral);
 }

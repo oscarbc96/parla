@@ -71,6 +71,25 @@ The **+** after Channels opens **Browse channels**, where you can search, join
 or create a channel. A channel you are in is marked **Joined**. The **+** after
 Direct messages lists people.
 
+### Group messages and closing direct messages
+
+When your service has group messages, **New message** at the top of the sidebar
+starts with **Message several people…**. Choose it, tick the people you want and
+choose **Start**. One person opens your direct message with them; two or more
+open a group message, and its composer gets the keyboard. If a group with
+exactly those people already exists, Parla opens it instead of making another.
+
+On a direct or group message's menu, **Add people…** picks more people and then
+starts a new group message with everyone. It does not change the conversation
+you added from: the earlier messages stay there, and the new group begins
+empty. The entry is left out of a direct message with yourself.
+
+**Close conversation** hides a direct or group message from the sidebar. It is
+not deleted: it comes back when someone writes to it, and Search and the quick
+switcher still find it. If it was open, Parla moves to the next row. There is no
+way to leave a group message, because the service does not allow it, so Parla
+does not offer one.
+
 In **Browse channels**, the chips show **All channels**, only those you have
 **Joined**, or those you have **Not joined**, and **Sort** orders them by
 **Recommended** (the service's order), **Name** or **Most members**. The service
@@ -196,6 +215,12 @@ All unreads and All mentions open **Activity**, with the tabs Unreads,
 Threads, Mentions and Later. Unreads and Mentions show a count and cover every
 workspace; Threads and Later open the current workspace's views.
 
+When a service has an activity feed, Activity also starts with an **All** tab.
+It lists, newest first across workspaces, reactions to your messages, mentions,
+invitations, thread replies, direct messages and app items. Unread items have a
+dot and bolder text; opening one shows it in its workspace and marks it read on
+the service too. Services without a feed show no All tab.
+
 Unreads lists unread conversations, mentions first, each with its newest
 messages; a message that mentions you is highlighted. A conversation shows its
 first three messages and **Show N more messages** for the rest. Click the arrow
@@ -215,6 +240,17 @@ message in its own workspace. This panel only lists items: mark them done, archi
 a due date in the workspace's own **Later** view.
 
 Messages from apps and bots carry an **APP** tag after the author's name.
+
+Where the service supports it, an app's buttons, menus and date pickers in a
+message work in place: press a button, choose an option from a menu, or pick a
+day from the calendar, and the choice goes to the app. The primary and danger
+styles show as the filled and red buttons. Without the support, or for a
+control the app did not make pressable, the control is dimmed with an **Open in**
+link to the service. An app can open a dialog with fields (text, choice, date)
+and required marks; **Submit** is off while the app is answering, **Cancel** or
+Escape closes it, and an error the app reports shows under its field. Apps'
+shortcuts appear in the message's actions menu under **App shortcuts**, and
+global ones in the command palette as "name (app)".
 
 A channel has Messages and Files tabs under its header, and a Canvas tab when
 the service gives the channel a canvas (the tab shows it read-only, with **Open
@@ -262,7 +298,8 @@ and the chevron beside it opens **Send later**.
 
 To edit your own message, select it and press `e`, or press `up` in an empty
 message box to edit your last one. The message loads into the message box under
-an **Editing message** strip, and its row in the conversation is marked
+an **Editing message** strip with its formatting (bold, italic, underline,
+strikethrough, code, lists, quotes, links and mentions) kept, and its row in the conversation is marked
 **Editing**: press `enter` or **Save** to save, `escape` or **Cancel** to leave it
 as it was (`shift-enter` adds a line). A draft you had typed comes back in the
 box when the edit ends. In a thread, `up` in the thread's empty message box
@@ -422,6 +459,24 @@ composer says so. If a command fails, a notice says why. A command Parla cannot 
 with a link to open the conversation in the service's own client. The typed
 command name is marked as a token while you write.
 
+Commands that apps in the workspace answer (`/poll`, say) are listed after the
+built-in ones with the **Workspace** badge and their argument hint, and run in
+Parla: type the command and its text, then press Enter. The line clears once the
+app has taken it; if the app does not answer, or the command does not work in a
+thread, a notice says so and your text stays. An app's private reply shows in
+the conversation with "Only visible to you"; it is not saved, so it is gone
+after you reopen the conversation, and it never counts as unread or sends a
+notification. Commands that open a form or dialog are not supported yet.
+Commands from plugins appear in the same menu after Parla's own, labelled with
+the plugin's name. Press Enter on `/name args` and the plugin runs it on your
+device; nothing is sent to the service. The plugin may change the text below
+the first line, show a note above the composer that only you see (close it with
+its dismiss button, or it goes away when you switch conversation), or open its
+own panel. If it fails, your text stays and a line under the composer says which
+plugin failed and why.
+When an app command and a plugin's share a name, the app's runs and the
+plugin's is not listed.
+
 ## Reactions and threads
 
 Reactions appear as pills under a message. Click a pill to add or remove your
@@ -446,6 +501,17 @@ and the composer starts with “Reply…”. When the first message is not from
 today, its time includes the day. **Open in new window** moves the thread to
 its own window, whose header shows the same names, a button back to the main
 window, the notification bell and a menu to close the thread.
+
+## Forward a message
+
+Choose **Forward** in a message's menu (hover it and open **More**, or
+right-click it) to send a copy to another conversation. The entry shows only
+when the service can forward and the message is sent. A dialog quotes the
+message (its author and the start of its text, or the file name for a file),
+searches channels and people the way the quick switcher does, and takes an
+optional note. **Forward** stays off until you pick a conversation. Press Enter
+in the note to send, or Escape to close. The **Files** tab has the same
+**Forward** button on each file. If the service refuses, a toast says so.
 
 ## Search
 

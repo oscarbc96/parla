@@ -1,0 +1,7 @@
+{
+  "errors": [
+    { "message": "Argument Validation Error", "extensions": { "type": "invalid input", "code": "INVALID_INPUT" } },
+    { "message": "second message" }
+  ],
+  "data": null
+}

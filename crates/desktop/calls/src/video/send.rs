@@ -278,6 +278,25 @@ impl FrameTx {
     }
 }
 
+/// Asks a running sender for an IDR; cheap to clone, so a [`SenderOut`] (which
+/// is built before the sender exists) can hold one and ask from the sender
+/// thread. Requests coalesce.
+#[derive(Clone, Default)]
+pub struct KeyframeRequest(Arc<AtomicBool>);
+
+impl KeyframeRequest {
+    /// The next encoded frame is an IDR.
+    pub fn request(&self) {
+        self.0.store(true, Ordering::Release);
+    }
+
+    /// Whether a request is pending; clears it.
+    #[cfg(test)]
+    pub(crate) fn take(&self) -> bool {
+        self.0.swap(false, Ordering::AcqRel)
+    }
+}
+
 /// A running outgoing stream.
 pub struct VideoSender {
     tx: SyncSender<Event>,
@@ -387,6 +406,12 @@ impl VideoSender {
             Some((frames, TileKey::own())),
             out,
         )
+    }
+
+    /// A handle that forces keyframes from anywhere, the sender thread
+    /// included.
+    pub fn keyframe_request(&self) -> KeyframeRequest {
+        KeyframeRequest(self.force_keyframe.clone())
     }
 
     /// The next encoded frame is an IDR; coalesces.

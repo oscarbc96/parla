@@ -51,6 +51,7 @@ menu-expand-previews = Expand previews
 menu-copy-link = Copy link
 menu-edit-channel = Edit channel…
 menu-add-people = Add people…
+menu-close-conversation = Close conversation
 menu-leave-channel = Leave channel
 menu-archive-channel = Archive channel
 shell-pop-out = Open in new window

@@ -51,7 +51,7 @@ use crate::host::exec::ExecOutput;
 use crate::host::http::{Request, Response};
 use crate::host::settings::SettingValue;
 use crate::host::storage::Scope;
-use crate::host::ui::{NotifyTarget, ToastKind, WindowSpec};
+use crate::host::ui::{ImageFormat, NotifyTarget, ToastKind, WindowSpec};
 use crate::host::web::Page;
 use crate::types::*;
 use crate::view::{self, NodeKind, ViewTree};
@@ -67,7 +67,9 @@ const MINUTE_MS: i64 = 60_000;
 pub struct Grants {
     pub workspace_read: BTreeSet<String>,
     pub workspace_write: BTreeSet<String>,
-    /// Exact hosts, lower case.
+    /// Hosts the plugin may reach: exact lower-case names, or `*.name` for
+    /// every subdomain of `name` (not `name` itself). One trailing dot on the
+    /// requested host is ignored, as in the real host.
     pub network: BTreeSet<String>,
     /// Hosts of the web pages the plugin may open: exact lower-case names,
     /// or `*.name` for every subdomain of `name`.
@@ -362,6 +364,13 @@ pub enum UiCall {
         view: ViewId,
         tree: ViewTree,
     },
+    /// `ui.set-image`.
+    SetImage {
+        view: ViewId,
+        key: String,
+        format: ImageFormat,
+        bytes: Vec<u8>,
+    },
     Patch {
         view: ViewId,
         node: NodeId,
@@ -511,6 +520,8 @@ struct OpenView {
     /// Shows a web page: it has no tree, so `update` and `patch` are
     /// `unsupported`.
     web: bool,
+    /// The keys set with `ui.set-image`, at most 8.
+    images: BTreeSet<String>,
 }
 
 type HttpHandler = Box<dyn FnMut(&Request) -> Result<Response, Error>>;
@@ -825,11 +836,30 @@ fn https_host(url: &str) -> Option<String> {
     (!host.is_empty()).then(|| host.to_ascii_lowercase())
 }
 
+/// The host's rule for a `network` entry (a copy of `client_plugin_host`'s
+/// `host_matches`, which this guest crate cannot depend on; a test pins the
+/// cases): exact, or `*.name` for any subdomain of `name` at any depth (not
+/// `name` itself), ignoring one trailing dot on `host`.
+fn network_matches(entry: &str, host: &str) -> bool {
+    let host = host.strip_suffix('.').unwrap_or(host);
+    match entry.strip_prefix("*.") {
+        Some(parent) => host
+            .strip_suffix(parent)
+            .and_then(|head| head.strip_suffix('.'))
+            .is_some_and(|label| !label.is_empty()),
+        None => entry == host,
+    }
+}
+
 fn granted_host(url: &str) -> Result<(), Error> {
     let host =
         https_host(url).ok_or_else(|| Error::Invalid(format!("`{url}` is not an https URL")))?;
     with(|s| {
-        if s.grants.network.contains(&host) {
+        if s.grants
+            .network
+            .iter()
+            .any(|entry| network_matches(entry, &host))
+        {
             Ok(())
         } else {
             Err(Error::Denied(format!("network: {host}")))
@@ -1022,6 +1052,7 @@ impl FakeHost {
                     kind: ViewKind::Host,
                     tree: None,
                     web: false,
+                    images: BTreeSet::new(),
                 },
             );
         });
@@ -1716,6 +1747,7 @@ pub mod imp {
                         kind,
                         tree: None,
                         web: true,
+                        images: BTreeSet::new(),
                     },
                 );
                 id
@@ -1853,6 +1885,7 @@ pub mod imp {
                         kind,
                         tree: Some(tree.clone()),
                         web: false,
+                        images: BTreeSet::new(),
                     },
                 );
                 id
@@ -1946,6 +1979,40 @@ pub mod imp {
                 view: view.into(),
                 node: node.into(),
                 tree: tree.clone(),
+            });
+            Ok(())
+        }
+        /// A key of 1 to 32 bytes of `[a-z0-9-]`, at most 256 KiB, at most 8
+        /// images per view (a set key is replaced). The fake does not
+        /// decode the bytes.
+        pub fn set_image(
+            view: &str,
+            key: &str,
+            format: ImageFormat,
+            bytes: &[u8],
+        ) -> Result<(), Error> {
+            gate("ui.set_image")?;
+            open(view)?;
+            not_web(view)?;
+            if !view::valid_image_key(key) {
+                return Err(Error::Invalid(
+                    "image key: 1 to 32 bytes of a-z, 0-9 and -".into(),
+                ));
+            }
+            too_big("image", bytes.len(), 256 * 1024)?;
+            with(|s| {
+                let images = &mut s.views.get_mut(view).unwrap().images;
+                if !images.contains(key) && images.len() >= 8 {
+                    return Err(Error::Limit("images: at most 8 per view".into()));
+                }
+                images.insert(key.into());
+                Ok(())
+            })?;
+            push(UiCall::SetImage {
+                view: view.into(),
+                key: key.into(),
+                format,
+                bytes: bytes.to_vec(),
             });
             Ok(())
         }

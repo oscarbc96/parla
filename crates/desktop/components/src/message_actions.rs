@@ -19,6 +19,8 @@ pub enum MessageAction {
     Pin,
     Unpin,
     CopyLink,
+    /// Send the message to another conversation.
+    Forward,
     MarkUnread,
     /// Open the conversation in a window of its own, at this message.
     OpenInNewWindow,
@@ -29,6 +31,10 @@ pub enum MessageAction {
     /// A plugin's own message action: the index into the source's
     /// [`PluginMenuAction`] list for the message.
     Plugin(u8),
+    /// An app's message shortcut: the index into the source's
+    /// [`TimelineSource::message_shortcuts`](crate::TimelineSource) for the
+    /// message.
+    AppShortcut(u8),
     Edit,
     /// Delete one file of the message (the user's own upload): the index into
     /// the message's files. The menu names the file when there are several.
@@ -65,12 +71,15 @@ impl MessageAction {
             MessageAction::Pin => t!(l, "message-action-pin"),
             MessageAction::Unpin => t!(l, "message-action-unpin"),
             MessageAction::CopyLink => t!(l, "message-action-copy-link"),
+            MessageAction::Forward => t!(l, "message-action-forward"),
             MessageAction::MarkUnread => t!(l, "message-action-mark-unread"),
             MessageAction::OpenInNewWindow => t!(l, "message-action-open-window"),
             MessageAction::PreviewLinks => t!(l, "message-action-preview-links"),
             MessageAction::CreateIssue => t!(l, "message-action-create-issue"),
             // The menu shows the plugin's own title (see `PluginMenuAction`).
             MessageAction::Plugin(_) => t!(l, "message-actions-plugins"),
+            // The menu shows the shortcut's own name.
+            MessageAction::AppShortcut(_) => t!(l, "message-actions-app-shortcuts"),
             MessageAction::Edit => t!(l, "message-action-edit"),
             MessageAction::Delete => t!(l, "message-action-delete"),
             // The menu names the file (see [`delete_file_label`]).
@@ -88,11 +97,13 @@ impl MessageAction {
             MessageAction::RemindMe => IconName::Bell,
             MessageAction::Pin | MessageAction::Unpin => IconName::Pin,
             MessageAction::CopyLink => IconName::Link,
+            MessageAction::Forward => IconName::Forward,
             MessageAction::MarkUnread => IconName::Inbox,
             MessageAction::OpenInNewWindow => IconName::External,
             MessageAction::PreviewLinks => IconName::Eye,
             MessageAction::CreateIssue => IconName::Plus,
             MessageAction::Plugin(_) => IconName::Plug,
+            MessageAction::AppShortcut(_) => IconName::Zap,
             MessageAction::Edit => IconName::Pencil,
             MessageAction::Delete | MessageAction::DeleteFile(_) => IconName::Trash,
         }
@@ -109,6 +120,7 @@ impl MessageAction {
             | MessageAction::RemoveSaved
             | MessageAction::RemindMe => 0,
             MessageAction::CopyLink
+            | MessageAction::Forward
             | MessageAction::MarkUnread
             | MessageAction::Pin
             | MessageAction::Unpin
@@ -117,6 +129,7 @@ impl MessageAction {
             MessageAction::PreviewLinks | MessageAction::CreateIssue | MessageAction::Plugin(_) => {
                 3
             }
+            MessageAction::AppShortcut(_) => 4,
         }
     }
 
@@ -137,8 +150,12 @@ impl MessageAction {
             MessageAction::CreateIssue => 11,
             MessageAction::Edit => 12,
             MessageAction::Delete => 13,
-            MessageAction::Plugin(ix) => 14 + usize::from(ix),
-            MessageAction::DeleteFile(ix) => 14 + MAX_PLUGIN_ACTIONS + usize::from(ix),
+            MessageAction::Forward => 14,
+            MessageAction::Plugin(ix) => 15 + usize::from(ix),
+            MessageAction::DeleteFile(ix) => 15 + MAX_PLUGIN_ACTIONS + usize::from(ix),
+            MessageAction::AppShortcut(ix) => {
+                15 + MAX_PLUGIN_ACTIONS + MAX_FILE_ACTIONS + usize::from(ix)
+            }
         }
     }
 
@@ -160,6 +177,9 @@ pub struct PluginMenuAction {
 
 /// Most plugin actions one message's menu lists.
 pub const MAX_PLUGIN_ACTIONS: usize = 16;
+
+/// Most app shortcuts one message's menu lists.
+pub const MAX_APP_SHORTCUTS: usize = 16;
 
 /// The actions of `m`, in menu order. `own` is whether the user wrote it and
 /// `has_link` whether the provider can make a link to it.
@@ -186,6 +206,9 @@ pub fn actions_for(
     }
     if has_link {
         out.push(MessageAction::CopyLink);
+    }
+    if caps.forward {
+        out.push(MessageAction::Forward);
     }
     out.push(MessageAction::MarkUnread);
     if caps.pins {

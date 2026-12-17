@@ -46,6 +46,10 @@ pub async fn call(p: &dyn ChatProvider, c: ProviderCall) -> Result<CallOutput, P
             p.watch_presence(&users).await.map(|()| CallOutput::None)
         }
         ProviderCall::OpenDirect(u) => p.open_direct(&u).await.map(CallOutput::Conversation),
+        ProviderCall::OpenGroup(users) => p.open_group(&users).await.map(CallOutput::Conversation),
+        ProviderCall::CloseConversation(c) => {
+            p.close_conversation(&c).await.map(|()| CallOutput::None)
+        }
         ProviderCall::Snooze(m) => p.snooze(m).await.map(CallOutput::Dnd),
         ProviderCall::EndSnooze => p.end_snooze().await.map(CallOutput::Dnd),
         ProviderCall::SetNotifyPrefs {
@@ -59,6 +63,14 @@ pub async fn call(p: &dyn ChatProvider, c: ProviderCall) -> Result<CallOutput, P
             .decline_live_call(&conversation, &id)
             .await
             .map(|()| CallOutput::None),
+        ProviderCall::InviteToLiveCall {
+            conversation,
+            id,
+            users,
+        } => p
+            .invite_to_live_call(&conversation, &id, &users)
+            .await
+            .map(CallOutput::Invite),
         ProviderCall::SetPinned { id, pinned } => {
             p.set_pinned(&id, pinned).await.map(|()| CallOutput::None)
         }
@@ -67,6 +79,9 @@ pub async fn call(p: &dyn ChatProvider, c: ProviderCall) -> Result<CallOutput, P
         }
         ProviderCall::SetSaved { id, saved } => {
             p.set_saved(&id, saved).await.map(|()| CallOutput::None)
+        }
+        ProviderCall::MarkActivityRead(item) => {
+            p.mark_activity_read(&item).await.map(|()| CallOutput::None)
         }
         ProviderCall::SetThreadFollowed {
             root,
@@ -108,6 +123,29 @@ pub async fn call(p: &dyn ChatProvider, c: ProviderCall) -> Result<CallOutput, P
             .send_me(&conversation, &text)
             .await
             .map(|()| CallOutput::None),
+        ProviderCall::Forward { message, to, note } => p
+            .forward(&message, &to, &note)
+            .await
+            .map(|()| CallOutput::None),
+        ProviderCall::PressControl {
+            message,
+            control,
+            input,
+        } => p
+            .press_control(&message, &control, &input)
+            .await
+            .map(|()| CallOutput::None),
+        ProviderCall::SubmitForm { form, values } => {
+            p.submit_form(&form, &values).await.map(CallOutput::Form)
+        }
+        ProviderCall::RunShortcut {
+            shortcut,
+            conversation,
+            message,
+        } => p
+            .run_shortcut(&shortcut, &conversation, message.as_ref())
+            .await
+            .map(|()| CallOutput::None),
         ProviderCall::Admin(a) => admin(p, a).await,
     }
 }
@@ -121,6 +159,7 @@ pub async fn load(p: &dyn ChatProvider, l: Load) -> Result<Loaded, ProviderError
         Load::DndUsers(users) => p.dnd_users(&users).await.map(Loaded::DndUsers),
         Load::NotifyPrefs => p.notify_prefs().await.map(Loaded::NotifyPrefs),
         Load::Starred => p.starred_conversations().await.map(Loaded::Starred),
+        Load::AppShortcuts => p.app_shortcuts().await.map(Loaded::AppShortcuts),
         Load::Profile(u) => p.profile(&u).await.map(Loaded::Profile),
         Load::ProfileFields => p.profile_fields().await.map(Loaded::ProfileFields),
         Load::LiveCalls => p.live_calls().await.map(Loaded::LiveCalls),
@@ -131,6 +170,7 @@ pub async fn load(p: &dyn ChatProvider, l: Load) -> Result<Loaded, ProviderError
             .await
             .map(|page| Loaded::Saved(filter, page)),
         Load::ThreadInbox { cursor } => p.thread_inbox(cursor).await.map(Loaded::ThreadInbox),
+        Load::Activity { cursor } => p.activity(cursor).await.map(Loaded::Activity),
         Load::Message(id) => p.message(&id).await.map(Loaded::Message),
         Load::Conversation(id) => p.conversation(&id).await.map(Loaded::Conversation),
         Load::Members(ids) => p

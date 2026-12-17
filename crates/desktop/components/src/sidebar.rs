@@ -89,6 +89,7 @@ pub enum SidebarView {
     Later,
     Drafts,
     People,
+    Files,
 }
 
 impl SidebarEntry {
@@ -270,6 +271,12 @@ pub trait SidebarSource {
     }
     /// Opens the workspace's People directory.
     fn open_people(&mut self, _cx: &mut App) {}
+    /// The "Files" entry is shown (the provider can list every file).
+    fn files_entry(&self) -> bool {
+        false
+    }
+    /// Opens the workspace's Files page.
+    fn open_files(&mut self, _cx: &mut App) {}
     /// The workspace on screen; shown at the top of the sidebar when present.
     fn workspace_name(&self, _cx: &App) -> Option<SharedString> {
         None
@@ -970,6 +977,8 @@ pub struct Sidebar<S: SidebarSource + 'static> {
     drafts: Option<usize>,
     /// The "People" entry is shown.
     people: bool,
+    /// The "Files" entry is shown.
+    files: bool,
     /// The view open in the centre column: its row is selected and no
     /// conversation row is.
     open_view: Option<SidebarView>,
@@ -1064,6 +1073,54 @@ enum RowTone {
     Normal,
 }
 
+/// A quick-link row of the sidebar (People, Files): its icon and label, a tab
+/// stop with the focus ring; the caller wires the activation.
+#[allow(clippy::too_many_arguments)]
+fn quick_link(
+    id: &'static str,
+    icon: crate::icon::IconName,
+    label: String,
+    selected: bool,
+    row_h: gpui::Pixels,
+    outlined: bool,
+    tokens: &themes::ParlaTokens,
+    colors: &themes::ThemeColors,
+) -> gpui::Stateful<gpui::Div> {
+    div()
+        .id(id)
+        .debug_selector(|| id.to_string())
+        .w_full()
+        .flex_none()
+        .h(row_h)
+        .px(themes::metrics::SPACE_4)
+        .cursor_pointer()
+        .tab_stop(true)
+        .focusable()
+        .rounded(themes::metrics::RADIUS_SM)
+        .focus_visible(crate::controls::focus_style(colors))
+        .child(
+            quick_link_tone(
+                div()
+                    .size_full()
+                    .px(themes::metrics::SPACE_5)
+                    .flex()
+                    .items_center()
+                    .gap(themes::metrics::SPACE_4)
+                    .rounded(themes::metrics::RADIUS_SM)
+                    .text_size(themes::metrics::FONT_SIZE_MD),
+                selected,
+                outlined,
+                tokens,
+            )
+            .child(
+                crate::icon::Icon::new(icon)
+                    .size(themes::metrics::ICON_SIZE_MD)
+                    .color(tokens.sidebar_muted),
+            )
+            .child(label),
+        )
+}
+
 /// The look of a quick-link row's inner box: a selected one (its view is
 /// open) matches a selected conversation row, else it hovers.
 fn quick_link_tone(
@@ -1137,6 +1194,7 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
         let later = session.read(cx).later_entry();
         let drafts = session.read(cx).drafts_entry();
         let people = session.read(cx).people_entry();
+        let files = session.read(cx).files_entry();
         let connection = session.read(cx).connection(cx);
         let paused = session.read(cx).paused_label(cx);
         let options = session.read(cx).sidebar_options(cx);
@@ -1150,6 +1208,7 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
             later,
             drafts,
             people,
+            files,
             open_view: None,
             connection,
             texts: Vec::new(),
@@ -1554,6 +1613,7 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
         let later = self.session.read(cx).later_entry();
         let drafts = self.session.read(cx).drafts_entry();
         let people = self.session.read(cx).people_entry();
+        let files = self.session.read(cx).files_entry();
         let connection = self.session.read(cx).connection(cx);
         let rows = self.session.read(cx).rows(cx);
         let paused = self.session.read(cx).paused_label(cx);
@@ -1570,6 +1630,7 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
             && later == self.later
             && drafts == self.drafts
             && people == self.people
+            && files == self.files
             && connection == self.connection
             && paused == self.paused
         {
@@ -1585,6 +1646,7 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
         self.later = later;
         self.drafts = drafts;
         self.people = people;
+        self.files = files;
         self.connection = connection;
         self.entry = entry;
         // The cursor's row and section before the rows move under it.
@@ -2814,47 +2876,37 @@ impl<S: SidebarSource + 'static> Render for Sidebar<S> {
                     this.session.update(cx, |s, cx| s.open_drafts(cx));
                 }))
         });
-        // "People" with its icon, a tab stop that Enter and Space open.
+        // "People" and "Files" with their icons, tab stops that Enter and Space open.
         let people = self.people.then(|| {
             crate::controls::on_activate(
-                div()
-                    .id("sidebar-people")
-                    .debug_selector(|| "sidebar-people".to_string())
-                    .w_full()
-                    .flex_none()
-                    .h(row_h)
-                    .px(themes::metrics::SPACE_4)
-                    .cursor_pointer()
-                    .tab_stop(true)
-                    .focusable()
-                    .rounded(themes::metrics::RADIUS_SM)
-                    .focus_visible(crate::controls::focus_style(&colors))
-                    .child(
-                        div()
-                            .size_full()
-                            .px(themes::metrics::SPACE_5)
-                            .flex()
-                            .items_center()
-                            .gap(themes::metrics::SPACE_4)
-                            .rounded(themes::metrics::RADIUS_SM)
-                            .text_size(themes::metrics::FONT_SIZE_MD)
-                            .map(|d| {
-                                quick_link_tone(
-                                    d,
-                                    open_view == Some(SidebarView::People),
-                                    outlined,
-                                    &tokens,
-                                )
-                            })
-                            .child(
-                                crate::icon::Icon::new(crate::icon::IconName::Users)
-                                    .size(themes::metrics::ICON_SIZE_MD)
-                                    .color(tokens.sidebar_muted),
-                            )
-                            .child(t!(cx, "sidebar-people").into_owned()),
-                    ),
+                quick_link(
+                    "sidebar-people",
+                    crate::icon::IconName::Users,
+                    t!(cx, "sidebar-people").into_owned(),
+                    open_view == Some(SidebarView::People),
+                    row_h,
+                    outlined,
+                    &tokens,
+                    &colors,
+                ),
                 cx,
                 |this, _, cx| this.session.update(cx, |s, cx| s.open_people(cx)),
+            )
+        });
+        let files = self.files.then(|| {
+            crate::controls::on_activate(
+                quick_link(
+                    "sidebar-files",
+                    crate::icon::IconName::File,
+                    t!(cx, "sidebar-files").into_owned(),
+                    open_view == Some(SidebarView::Files),
+                    row_h,
+                    outlined,
+                    &tokens,
+                    &colors,
+                ),
+                cx,
+                |this, _, cx| this.session.update(cx, |s, cx| s.open_files(cx)),
             )
         });
         let paused = self.paused.clone().map(|label| {
@@ -2944,7 +2996,8 @@ impl<S: SidebarSource + 'static> Render for Sidebar<S> {
                     .children(threads)
                     .children(later)
                     .children(drafts)
-                    .children(people),
+                    .children(people)
+                    .children(files),
             )
             .child({
                 let organising = self.new_section.is_some();

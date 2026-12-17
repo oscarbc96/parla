@@ -26,8 +26,13 @@ captured yet.
 
 ## Rich text `blocks` (`chat.postMessage`, `chat.update`, `chat.scheduleMessage`)
 
-Unverified: the shape follows Slack's public `rich_text` block reference, not a fresh capture of
-the web client's traffic (`crates/providers/slack/markup/src/outgoing.rs`).
+Verified live from the web client in the test workspace on 2026-12-15 (`chat.postMessage` and
+`chat.update`): the web client sends `blocks` only, with no `text` field, and the server writes
+the mrkdwn `text` itself. `chat.update` sends `channel`, `ts`, `blocks`, `client_context_team_id`
+and `skip_dlp_user_warning`; its answer carries `channel`, `ts`, `text` and `message` (`user`,
+`type`, `edited`, `client_msg_id`, `text`, `team`, `blocks`). Parla's builder is
+`crates/providers/slack/markup/src/outgoing.rs`. No fixture is kept: the capture held message
+text only from the private test channel.
 
 All three methods take the optional form field `blocks`, a JSON array with one `rich_text`
 block, next to `text`, which stays the mrkdwn version of the same message (the fallback for
@@ -44,8 +49,13 @@ only. An empty message has no `blocks`.
   number minus one, only when above 0), `border` 0, and one `rich_text_section` per item.
 - `rich_text_quote` and `rich_text_preformatted`: `elements` and `border` 0.
 
-An incoming `style.underline` shows as underline, and editing a message whose blocks hold
-underline rebuilds the edit text from the blocks, since its mrkdwn `text` cannot say underline.
+An incoming `style.underline` shows as underline. The server-written `text` loses formatting
+the composer needs: it drops underline, writes bold italic as `_*x*_` (italic outside), a
+nested bullet as `    ◦ x`, a quote as `&gt; x` and a code block on one line
+(```` ```x``` ````). So editing your own message rebuilds the edit text from its `blocks`
+(`crates/providers/slack/markup/src/edit_text.rs`) in the composer's own marker order, and
+falls back to `text` only when a block or element has no composer form (a date, a colour, a
+non-`rich_text` block).
 
 ## Reactions (`reactions.add`, `reactions.remove`)
 
@@ -206,3 +216,79 @@ the message arrives on the socket, a `message` frame with `subtype=me_message`, 
 UNVERIFIED: the history served in the same capture came from the client cache, so no
 `conversations.history` response holds the message. That history also returns
 `subtype=me_message` is expected, not seen.
+
+## Forward (`chat.shareMessage`)
+
+Captured and verified 2026-12-15 in the test workspace: forwarding a text message and a message
+with files, with and without a note. Fixtures in
+`crates/providers/slack/api/tests/fixtures/forward/`: `share_with_note.json`,
+`share_no_note.json` (the calls) and `history_shared_text.json`, `history_shared_files.json`
+(`conversations.history` of the destination, one message each).
+
+`chat.shareMessage` (form POST, `_x_reason=sendShareMessage`) params:
+
+- `channel` (required): the SOURCE conversation.
+- `timestamp` (required): `ts` of the source message.
+- `share_channel` (required): the DESTINATION conversation.
+- `client_msg_id`: a fresh uuid per call.
+- `text`: always sent, empty.
+- `blocks`: the note as a `rich_text` block array. Not sent at all when there is no note.
+- `pending_slug_urls=[]`, `skip_dlp_user_warning=false`, plus the `_x_*` client tags (ignored).
+
+Response `{ok, channel, ts}`: `channel` is the destination, `ts` the new message. Parla encodes the
+note with the same outgoing rich-text encoder as sends and `/me`, so mentions and links stay
+rich. A forward is never retried blindly (a repeat would post twice).
+
+How it arrives: a normal message in the destination with `text` = the note (empty with no note),
+and one attachment with `is_share: true`, `is_msg_unfurl: true`, `author_name`, `author_subname`,
+`author_icon`, `author_link`, `from_url` (permalink of the original), `channel_id`, `ts` (of the
+original), `footer`, `color`, `fallback`, `text` (mrkdwn) and `blocks` (the original's rich text).
+When the original had files the attachment also carries their full file objects in `files`
+(the forward message has no top-level `files`). Parla shows the card body from the attachment's
+`blocks` when present (else `text`), and maps the attachment's `files` like top-level message
+files so a forwarded file is visible.
+
+## App slash commands (`commands.list`, `chat.command`)
+
+Verified 2026-12-15 with a test app installed in a test workspace. Fixtures in
+`crates/providers/slack/api/tests/fixtures/app-commands/` (`0001-commands.list.json`,
+`0002-chat.command.json`, `0003-chat.command-dispatch_failed.json`,
+`0004-chat.command-restricted_in_threads.json`, `0005-chat.command-unknown_command.json`) and
+`crates/providers/slack/realtime/tests/fixtures/app-commands/` (`ws-0001-ephemeral-reply.json`,
+`ws-0002-in-channel-reply.json`, `ws-0003-apps_changed.json`, `ws-0004-app_actions_updated.json`,
+`ws-0005-apps_installed.json`).
+
+`commands.list` (form POST, `token`) returns `{ok, commands: {<name>: {...}}, cache_ts}`, keyed by
+the name as typed (localized for core commands). Core entries: `canonical_name`, `desc`, `usage`,
+`name_normalized`, `name`, `type` `core`, `is_workspace_agnostic`, `alias_of`,
+`alias_of_normalized`; the names are localized (for example `/yo` has canonical name `/me`).
+App entries: `usage`, `desc`, `name`, `type` `app`, `app` (the app id), `app_name` and `icons`
+(`image_32`, `image_48`, `image_64`, `image_72`). Parla lists only `type != core`: its built-in
+commands are its own.
+
+`chat.command` for an app command (form POST, `_x_reason=executeCommand`) params: `command` (the
+name), `disp` (what the user typed), `blocks` (JSON `rich_text` of the text after the command, styles
+kept; there is no `text` field), `channel`, `client_token` (`web-<ms>`), `team_id`, `app_id` and,
+inside a thread, `thread_ts`. Response `{ok: true, keep_input: false}`. Errors:
+
+- `dispatch_failed`: the app did not answer within about 3 s. The web client shows a local notice and
+  keeps the input.
+- `restricted_in_threads`: the web client refuses app commands in threads locally and keeps the
+  input.
+- `unknown_command`.
+
+Parla never retries `chat.command`.
+
+Replies arrive on the socket, never in the response:
+
+- An ephemeral reply is a `message` frame with `subtype=bot_message`, `is_ephemeral=true`, `bot_id`,
+  `channel`, `text`, `blocks`, `ts` and `event_ts`; it has no `user` and no `team`.
+- An in-channel reply posts the user's command line as a normal user message, then a `bot_message`
+  with `bot_profile`.
+- A silent acknowledgement shows nothing.
+
+Invalidation events: `apps_changed`, `app_actions_updated` (`app_id`, `is_uninstall`) and
+`apps_installed` (also seen with `bot_added` and `subscription_update`). Parla refetches the list at
+connect, on reconnect and on these events; it does not poll.
+
+Out of scope: modals opened from a command, until interactive Block Kit lands (PAR-082).

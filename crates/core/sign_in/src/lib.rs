@@ -7,6 +7,8 @@
 
 pub mod host;
 pub mod keychain;
+pub mod picker;
+pub mod web;
 
 use std::rc::Rc;
 
@@ -22,6 +24,10 @@ pub use host::{
     overlay_top,
 };
 pub use keychain::{ImmediateKeychain, Keychain, KeychainError};
+pub use web::{
+    CookieHeader, CookieSnapshot, EvalOutcome, UrlOpener, WebCookie, WebHandle, WebPolicy,
+    WebSignIn, WebViewSetup, webkit_bridge_script,
+};
 
 /// Extra space the host page keeps free around a provider window, beyond the
 /// browser bar: the first-run header above it, the side panel to its left and

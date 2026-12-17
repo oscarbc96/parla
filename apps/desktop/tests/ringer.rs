@@ -225,6 +225,8 @@ async fn answered_elsewhere_stops_everything(cx: &mut TestAppContext) {
         is_dm: true,
         webinar: None,
         thread: None,
+        invited: Default::default(),
+        declined: Default::default(),
     }));
     cx.run_until_parked();
     assert!(!active(cx));

@@ -3,6 +3,9 @@ package com.justparla.parla.signin
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.view.View
+import android.view.ViewGroup
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -17,6 +20,7 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -46,11 +50,14 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -83,6 +90,22 @@ private const val FIELD_MAX_LINES = 4
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun SignInScreen(
+    strings: Strings,
+    providerName: String,
+    state: SignInState,
+    controller: SignInController,
+    onOpenUrl: (String) -> Unit,
+    onBack: () -> Unit,
+) {
+    Box(Modifier.fillMaxSize()) {
+        SignInFormScreen(strings, providerName, state, controller, onOpenUrl, onBack)
+        controller.web?.let { WebOverlay(strings, providerName, it, controller::closeWeb) }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SignInFormScreen(
     strings: Strings,
     providerName: String,
     state: SignInState,
@@ -159,6 +182,83 @@ internal fun SignInScreen(
                 fontSize = ParlaTokens.fontSizeSm,
             )
         }
+    }
+}
+
+/**
+ * The web sign-in view, full screen with a close bar while the core wants the
+ * user to see it. Hidden, it stays attached at full size, invisible and under
+ * the form (so it takes no taps), for loads to work. An invisible web view
+ * reports a hidden page: animation frames stop and timers are throttled, so
+ * the page may run slower than when shown.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun WebOverlay(strings: Strings, providerName: String, run: WebRun, onClose: () -> Unit) {
+    val web = run.view ?: return
+    val colors = ParlaThemeTokens.colors
+    val visible = run.shown
+    BackHandler(enabled = visible, onBack = onClose)
+    // The view is made with a wrapper context: it gets the Activity while shown and
+    // the application again when this leaves composition, so no Activity is kept.
+    val activity = LocalContext.current
+    DisposableEffect(run, activity) {
+        run.attach(activity)
+        onDispose { run.attach(null) }
+    }
+    Column(
+        modifier = Modifier
+            .zIndex(if (visible) 1f else -1f)
+            .fillMaxSize()
+            .then(
+                if (visible) {
+                    Modifier
+                        .background(colors.bgApp)
+                        .windowInsetsPadding(
+                            WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal),
+                        )
+                        .imePadding()
+                } else {
+                    Modifier
+                },
+            ),
+    ) {
+        if (visible) {
+            TopAppBar(
+                title = {
+                    Text(
+                        text = strings("sign-in-title", mapOf("provider" to providerName)),
+                        color = colors.textDefault,
+                        fontSize = ParlaTokens.fontSize2xl,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.semantics { heading() },
+                    )
+                },
+                navigationIcon = {
+                    IconButton(onClick = onClose) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = strings("sign-in-cancel"),
+                            tint = colors.textDefault,
+                        )
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = colors.bgApp,
+                    scrolledContainerColor = colors.bgApp,
+                    titleContentColor = colors.textDefault,
+                ),
+            )
+        }
+        AndroidView(
+            factory = {
+                (web.parent as? ViewGroup)?.removeView(web)
+                web
+            },
+            update = { it.visibility = if (visible) View.VISIBLE else View.INVISIBLE },
+            modifier = Modifier.fillMaxSize(),
+        )
     }
 }
 

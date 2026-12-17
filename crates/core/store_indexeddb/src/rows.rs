@@ -302,6 +302,7 @@ pub fn decode_schedule(v: &JsValue) -> Result<LocalSchedule, StoreError> {
                         mime: Arc::from(f.str("m")?),
                         size: f.int("s")?.max(0) as u64,
                         filetype: f.opt_str("f").map(Arc::from),
+                        clip: None,
                     })
                 })
                 .collect::<Result<Vec<_>, StoreError>>()

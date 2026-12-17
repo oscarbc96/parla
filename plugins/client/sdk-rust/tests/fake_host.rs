@@ -451,6 +451,42 @@ fn http_follows_its_grant_and_rules() {
     limit(http::fetch(&get("https://api.example.com/x", &[])));
 }
 
+/// The fake host matches `network` entries as the real one does (case, one
+/// trailing dot, `*.name` for subdomains only).
+#[test]
+fn network_matching_follows_the_real_host() {
+    let fake = FakeHost::with_grants(
+        Grants::none()
+            .network("api.example.com")
+            .network("*.atlassian.net"),
+    );
+    fake.on_http(|_| {
+        Ok(http::Response {
+            status: 200,
+            headers: vec![],
+            body: vec![],
+        })
+    });
+    for ok in [
+        "https://api.example.com./x",
+        "https://API.example.com/x",
+        "https://acme.atlassian.net/x",
+        "https://acme.atlassian.net./x",
+        "https://a.b.atlassian.net/x",
+    ] {
+        http::fetch(&get(ok, &[])).unwrap_or_else(|e| panic!("{ok}: {e:?}"));
+    }
+    for bad in [
+        "https://atlassian.net/x",
+        "https://atlassian.net./x",
+        "https://evilatlassian.net/x",
+        "https://acme.atlassian.net.evil.test/x",
+        "https://x.api.example.com/x",
+    ] {
+        denied(http::fetch(&get(bad, &[])));
+    }
+}
+
 #[test]
 fn errors_can_be_injected_per_call() {
     let fake = FakeHost::with_grants(Grants::none().network("api.example.com"));
@@ -757,4 +793,46 @@ fn web_windows_count_toward_two() {
     web::open_window(&win(), &board("https://excalidraw.com/a")).unwrap();
     web::open_window(&win(), &board("https://excalidraw.com/b")).unwrap();
     limit(web::open_window(&win(), &board("https://excalidraw.com/c")));
+}
+
+#[test]
+fn set_image_checks_the_key_the_size_and_the_count() {
+    let fake = FakeHost::with_grants(Grants::none().panel());
+    let v = ui::open_panel(
+        "main",
+        &column().child(image("view:scene", "Scene")).build(),
+    )
+    .unwrap();
+    let png = ui::ImageFormat::Png;
+    not_found(ui::set_image("nope", "scene", png, b"x"));
+    for key in ["", "Scene", "a_b", &"k".repeat(33)] {
+        invalid(ui::set_image(&v, key, png, b"x"));
+    }
+    limit(ui::set_image(&v, "scene", png, &vec![0; 256 * 1024 + 1]));
+    ui::set_image(&v, "scene", png, &vec![0; 256 * 1024]).unwrap();
+    // Setting a key again replaces it; eight different keys fit, a ninth does not.
+    ui::set_image(&v, "scene", ui::ImageFormat::Svg, b"<svg/>").unwrap();
+    for n in 1..8 {
+        ui::set_image(&v, &format!("k{n}"), png, b"x").unwrap();
+    }
+    limit(ui::set_image(&v, "k8", png, b"x"));
+    ui::set_image(&v, "k1", png, b"y").unwrap();
+    assert!(matches!(
+        fake.ui_calls().last(),
+        Some(UiCall::SetImage { key, bytes, .. }) if key == "k1" && bytes == b"y"
+    ));
+}
+
+#[test]
+fn a_view_source_needs_a_valid_key() {
+    let _fake = FakeHost::with_grants(Grants::none().panel());
+    let v = ui::open_panel(
+        "main",
+        &column().child(image("view:scene-1", "Scene")).build(),
+    )
+    .unwrap();
+    invalid(ui::update(
+        &v,
+        &column().child(image("view:Bad", "Scene")).build(),
+    ));
 }

@@ -66,6 +66,10 @@ pub struct RichColors {
     pub border_control: Hsla,
     /// Readable text and icons on an `accent` fill (`text_on_accent`).
     pub on_accent: Hsla,
+    /// The fill of a danger button (`status.error`).
+    pub danger: Hsla,
+    /// Text on a `danger` fill (`danger_text`).
+    pub on_danger: Hsla,
 }
 
 impl RichColors {
@@ -97,6 +101,8 @@ impl RichColors {
             success_soft: t.success_soft,
             border_control: t.border_control,
             on_accent: c.text_on_accent,
+            danger: theme.status().error,
+            on_danger: t.danger_text,
         }
     }
 
@@ -130,6 +136,8 @@ impl RichColors {
             accent: fade(self.accent),
             border_control: fade(self.border_control),
             on_accent: fade(self.on_accent),
+            danger: fade(self.danger),
+            on_danger: fade(self.on_danger),
         }
     }
 }
@@ -140,6 +148,17 @@ pub type OpenUser = Rc<dyn Fn(UserId, &mut Window, &mut App)>;
 /// Called with the id of the user group of a clicked group mention.
 pub type OpenGroup = Rc<dyn Fn(Arc<str>, &mut Window, &mut App)>;
 pub type OpenUrl = Rc<dyn Fn(String, &mut Window, &mut App)>;
+
+/// What the user did to an app's control in a message.
+#[derive(Clone, Debug)]
+pub struct ControlPress {
+    pub message: MessageId,
+    pub control: Arc<domain::ControlRef>,
+    pub input: domain::ControlInput,
+}
+
+/// Called when an app control is pressed or changed.
+pub type OnControl = Rc<dyn Fn(ControlPress, &mut Window, &mut App)>;
 
 /// Opens a vetted external URL through the host's handler, else the app.
 fn open_external(url: String, handler: &Option<OpenUrl>, window: &mut Window, app: &mut App) {
@@ -192,6 +211,12 @@ pub struct RichTextCx<'a> {
     pub emoji: Option<ImageHook<'a>>,
     /// Called with the conversation when a live call card's Join is clicked.
     pub on_join_live_call: Option<OpenConversation>,
+    /// Called when an app control is pressed; without it, or with
+    /// `controls_enabled` off, app controls are drawn disabled.
+    pub on_control: Option<OnControl>,
+    /// The provider lets the user press app controls
+    /// (`Capabilities::interactive_controls`).
+    pub controls_enabled: bool,
     /// Text appended inline to the last text run, in the subtle colour (an
     /// edited message's "(edited)" mark).
     pub suffix: Option<&'a str>,
@@ -229,6 +254,8 @@ impl<'a> RichTextCx<'a> {
             image: None,
             emoji: None,
             on_join_live_call: None,
+            on_control: None,
+            controls_enabled: false,
             suffix: None,
             replaced_cards: &[],
             hide_cards: false,
@@ -332,6 +359,17 @@ impl CodeHighlights {
     }
 }
 
+/// One control of an [`Node::Actions`] row.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ControlNode {
+    pub label: String,
+    pub kind: domain::ControlKind,
+    pub style: domain::ControlStyle,
+    pub options: Vec<domain::ControlOption>,
+    pub initial: Option<Arc<str>>,
+    pub action: Option<Arc<domain::ControlRef>>,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Node {
     Text(TextNode),
@@ -363,11 +401,11 @@ pub enum Node {
         fields: Vec<TextNode>,
         accessory: Option<Box<Node>>,
     },
-    /// Disabled controls plus a link to the same message in the provider.
+    /// An app's controls plus a link to the same message in the provider. A
+    /// control with an action is live when `interactive`, else drawn disabled.
     Actions {
-        labels: Vec<String>,
-        /// One per label: a button or a select (drawn with a chevron).
-        kinds: Vec<domain::ControlKind>,
+        controls: Vec<ControlNode>,
+        interactive: bool,
         open_label: String,
         open_url: Option<String>,
     },
@@ -633,8 +671,18 @@ fn block_node(b: &Block, cx: &RichTextCx) -> Node {
             accessory: accessory.as_ref().map(|a| Box::new(block_node(a, cx))),
         },
         Block::Actions(controls) => Node::Actions {
-            labels: controls.iter().map(|c| c.label.to_string()).collect(),
-            kinds: controls.iter().map(|c| c.kind).collect(),
+            controls: controls
+                .iter()
+                .map(|c| ControlNode {
+                    label: c.label.to_string(),
+                    kind: c.kind,
+                    style: c.style,
+                    options: c.options.clone(),
+                    initial: c.initial.clone(),
+                    action: c.action.clone(),
+                })
+                .collect(),
+            interactive: cx.controls_enabled && cx.on_control.is_some() && cx.message.is_some(),
             open_label: t!(
                 cx.localizer,
                 "rich-open-in",
@@ -1233,8 +1281,8 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement {
             }))
             .into_any_element(),
         Node::Actions {
-            labels,
-            kinds,
+            controls,
+            interactive,
             open_label,
             open_url,
         } => {
@@ -1242,8 +1290,24 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement {
                 .into_owned()
                 .into();
             let mut row = div().flex().flex_wrap().gap_2().items_center();
-            for (i, l) in labels.iter().enumerate() {
-                let kind = kinds.get(i).copied().unwrap_or(domain::ControlKind::Button);
+            let mut disabled = false;
+            for (i, ctl) in controls.iter().enumerate() {
+                let live = (*interactive && ctl.action.is_some())
+                    .then(|| cx.message.clone().zip(cx.on_control.clone()))
+                    .flatten();
+                if let Some((message, on_control)) = live {
+                    row = row.child(crate::app_controls::AppControl {
+                        index: i,
+                        uid: next_id(cx, ids).1,
+                        control: ctl.clone(),
+                        message,
+                        on_control,
+                        colors: c,
+                    });
+                    continue;
+                }
+                disabled = true;
+                let kind = ctl.kind;
                 let primary = i == 0 && kind == domain::ControlKind::Button;
                 let (fill, border, text) = if primary {
                     (c.accent, c.accent, c.on_success)
@@ -1268,13 +1332,13 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement {
                     .text_color(text)
                     .text_size(themes::metrics::FONT_SIZE_XS)
                     .font_weight(themes::metrics::FONT_WEIGHT_MEDIUM)
-                    // The board draws app controls at .55: they open in the
-                    // provider, not here.
+                    // The board draws a control that cannot be pressed here at
+                    // .55: it opens in the provider.
                     .opacity(0.55)
                     .tooltip(crate::reactions::tooltip_shared(hint.clone()))
-                    .child(l.clone());
+                    .child(ctl.label.clone());
                 row = row.child(match kind {
-                    domain::ControlKind::Select => button
+                    domain::ControlKind::Select | domain::ControlKind::DatePicker => button
                         .child(
                             crate::icon::Icon::new(crate::icon::IconName::ChevDown)
                                 .size(themes::metrics::ICON_SIZE_SM)
@@ -1283,6 +1347,9 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement {
                         .into_any_element(),
                     _ => button.into_any_element(),
                 });
+            }
+            if !disabled && !controls.is_empty() {
+                return row.into_any_element();
             }
             // The board's "Open in browser": 13 px, semibold, with the
             // external mark, and never underlined.

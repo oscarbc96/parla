@@ -1039,6 +1039,7 @@ async fn upload_sends_a_file_in_three_steps_and_download_and_fetch_read_it_back(
                 mime: "text/plain".into(),
                 size: 23,
                 filetype: None,
+                clip: None,
             }],
             Some("see the file"),
             cm(),
@@ -1113,6 +1114,7 @@ async fn search_finds_messages_files_and_conversations() {
                 mime: "text/plain".into(),
                 size: 7,
                 filetype: None,
+                clip: None,
             }],
             None,
             cm(),
@@ -2494,4 +2496,30 @@ async fn renewed_tokens_that_cannot_be_saved_keep_the_session_working() {
     assert_ne!(p.tokens().access, t.access);
     assert!(p.tokens_unsaved());
     p.bootstrap().await.unwrap();
+}
+
+#[tokio::test]
+async fn open_group_and_close_conversation() {
+    let Some(srv) = Srv::start().await else {
+        return;
+    };
+    let alice = srv.provider("alice").await;
+    let caps = alice.capabilities();
+    assert!(caps.group_direct && caps.close_direct);
+    let (bob, carol) = (user(&alice, "bob").await, user(&alice, "carol").await);
+    let g = alice
+        .open_group(&[bob.clone(), carol.clone()])
+        .await
+        .unwrap();
+    assert_eq!(g.kind, ConversationKind::Group);
+    let again = alice.open_group(&[carol, bob]).await.unwrap();
+    assert_eq!(g.id, again.id);
+    alice.close_conversation(&g.id).await.unwrap();
+    let b = alice.bootstrap().await.unwrap();
+    assert!(
+        b.conversations
+            .iter()
+            .find(|c| c.id == g.id)
+            .is_none_or(|c| !c.is_open)
+    );
 }

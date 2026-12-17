@@ -93,6 +93,23 @@ impl WorkspaceSession {
         }
     }
 
+    /// Rings `users` into the running live call of `c` (Add people). Nothing
+    /// goes out where the provider cannot ring; a failure shows as a toast.
+    pub fn invite_to_live_call(
+        &mut self,
+        c: ConversationId,
+        users: Vec<UserId>,
+        cx: &mut Context<Self>,
+    ) {
+        self.apply(
+            domain::Input::InviteToLiveCall {
+                conversation: c,
+                users,
+            },
+            cx,
+        );
+    }
+
     /// Shows a call notice as the workspace's toast. "Open this live_call in
     /// {provider}" gets the provider's name.
     pub(crate) fn call_notice(&mut self, text: i18n::LocalizedText, cx: &mut Context<Self>) {

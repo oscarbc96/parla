@@ -1801,6 +1801,9 @@ impl SettingsView {
                 v.gifs.get_or_insert_with(GifUi::new).file_error = result
                     .is_err()
                     .then(|| t!(l, "settings-plugin-uninstall-failed").into_owned());
+                if result.is_ok() {
+                    plugin_runtime::plugins_changed(cx);
+                }
                 cx.notify();
             })
             .ok();
@@ -2953,6 +2956,7 @@ impl SettingsView {
                     if let Some(input) = v.gifs.as_ref().and_then(|u| u.inputs.get(&id).cloned()) {
                         input.update(cx, |t, cx| t.set_text("", cx));
                     }
+                    plugin_runtime::plugins_changed(cx);
                 }
                 cx.notify();
             })
@@ -3110,6 +3114,9 @@ impl SettingsView {
                 if accepted {
                     v.settle_channel(&settle_id, card, result.is_ok(), cx);
                 }
+                if accepted && result.is_ok() {
+                    plugin_runtime::plugins_changed(cx);
+                }
                 if let (true, Err(failure)) = (accepted, &result) {
                     v.install_failed(card, failure.as_ref(), cx);
                 } else {
@@ -3199,6 +3206,7 @@ impl SettingsView {
                     ui.plugin_error = Some(t!(l, "settings-plugin-uninstall-failed").into_owned());
                 } else {
                     ui.plugin_error = None;
+                    plugin_runtime::plugins_changed(cx);
                 }
                 cx.notify();
             })

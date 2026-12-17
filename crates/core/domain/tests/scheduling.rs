@@ -52,6 +52,7 @@ fn upload() -> Upload {
         mime: Arc::from("image/png"),
         size: 1,
         filetype: None,
+        clip: None,
     }
 }
 fn local(id: &str, post_at: i64, state: LocalScheduleState) -> LocalSchedule {

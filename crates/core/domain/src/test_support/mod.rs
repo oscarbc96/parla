@@ -17,9 +17,9 @@ use futures::stream::BoxStream;
 use settings::{ProviderId, WorkspaceKey};
 
 use crate::{
-    AccountInfo, Bookmark, BookmarkId, CallSurface, ContentEncoder, InboxThread, LiveCall,
-    LiveCallId, MediaCapability, NativeCallJoin, Pin, PlainEncoder, RelayCallJoin, RelayTransport,
-    RelayTransportKind, SavedChange, SavedFilter, SavedItem, SecretText,
+    AccountInfo, ActivityItem, Bookmark, BookmarkId, CallSurface, ContentEncoder, InboxThread,
+    LiveCall, LiveCallId, MediaCapability, NativeCallJoin, Pin, PlainEncoder, RelayCallJoin,
+    RelayTransport, RelayTransportKind, SavedChange, SavedFilter, SavedItem, SecretText,
 };
 use crate::{
     Bootstrap, Capabilities, ChatProvider, ClientMsgId, ContentParser, Conversation,
@@ -314,11 +314,14 @@ pub enum Op {
     MarkThreadRead,
     Counts,
     CustomEmoji,
+    AppCommands,
+    RunAppCommand,
     Fetch,
     Download,
     Upload,
     SearchMessages,
     SearchFiles,
+    ListFiles,
     SearchPeople,
     SearchConversations,
     Schedule,
@@ -341,8 +344,15 @@ pub enum Op {
     SetPresence,
     WatchPresence,
     OpenDirect,
+    OpenGroup,
+    CloseConversation,
     SendMe,
+    PressControl,
+    SubmitForm,
+    AppShortcuts,
+    RunShortcut,
     DeleteFile,
+    Forward,
     Dnd,
     DndUsers,
     Snooze,
@@ -352,6 +362,7 @@ pub enum Op {
     Starred,
     LiveCalls,
     DeclineLiveCall,
+    InviteToLiveCall,
     CallSurface,
     NativeCallJoin,
     NativeCallStart,
@@ -372,6 +383,8 @@ pub enum Op {
     Saved,
     SetSaved,
     UpdateSaved,
+    Activity,
+    MarkActivityRead,
     ThreadInbox,
     SetThreadFollowed,
     /// Every channel admin write (`create_channel` ... `invite`).
@@ -480,6 +493,33 @@ pub enum Call {
     SetPresence(PresenceSetting),
     WatchPresence(Vec<UserId>),
     OpenDirect(UserId),
+    /// An app command run (`run_app_command`).
+    AppCommand {
+        conversation: ConversationId,
+        thread: Option<MessageTs>,
+        /// Boxed so the variant does not grow every recorded `Call`.
+        cmd: Box<crate::AppCommand>,
+        text: Arc<str>,
+    },
+    OpenGroup(Vec<UserId>),
+    CloseConversation(ConversationId),
+    /// A control pressed or changed (`press_control`).
+    PressControl {
+        message: MessageId,
+        control: Box<crate::ControlRef>,
+        input: Box<crate::ControlInput>,
+    },
+    /// A form submitted (`submit_form`).
+    SubmitForm {
+        form: crate::FormId,
+        values: Vec<crate::FormValue>,
+    },
+    /// A shortcut run (`run_shortcut`).
+    RunShortcut {
+        shortcut: Box<crate::AppShortcut>,
+        conversation: ConversationId,
+        message: Option<MessageId>,
+    },
     /// A me-message (`send_me`).
     SendMe {
         conversation: ConversationId,
@@ -487,6 +527,12 @@ pub enum Call {
     },
     /// A file deletion (`delete_file`).
     DeleteFile(FileId),
+    /// A forwarded message (`forward`).
+    Forward {
+        message: MessageId,
+        to: ConversationId,
+        note: Arc<str>,
+    },
     /// A channel admin write (`create_channel` ... `invite`).
     Admin(crate::AdminCall),
     /// A channel browser page for this query.
@@ -522,6 +568,11 @@ pub enum Call {
     DeclineLiveCall {
         conversation: ConversationId,
         id: LiveCallId,
+    },
+    InviteToLiveCall {
+        conversation: ConversationId,
+        id: LiveCallId,
+        users: Vec<UserId>,
     },
     CallSurface(ConversationId),
     NativeCallJoin(ConversationId),
@@ -607,6 +658,10 @@ pub enum Call {
         id: MessageId,
         saved: bool,
     },
+    /// `ChatProvider::mark_activity_read`: the feed item's key.
+    MarkActivityRead {
+        key: Arc<str>,
+    },
     SetThreadFollowed {
         root: MessageId,
         follow: bool,
@@ -667,6 +722,10 @@ type SurfaceFactory = Arc<dyn Fn() -> Result<CallSurface, ProviderError> + Send 
 struct Inner {
     /// The provider's drafts (`drafts`).
     remote_drafts: Vec<crate::RemoteDraft>,
+    /// What `app_shortcuts` answers.
+    app_shortcuts: Vec<crate::AppShortcut>,
+    /// What `submit_form` answers (`Closed` when unset).
+    form_outcome: Option<crate::FormOutcome>,
     /// The user's own sections (`sidebar_sections`), in order.
     sections: Vec<crate::RemoteSection>,
     /// How many section calls were attempted, with or without the capability.
@@ -715,6 +774,9 @@ struct Inner {
     emoji: Vec<CustomEmoji>,
     lists: HashMap<FileId, crate::ListDoc>,
     list_too_large: bool,
+    app_commands: Vec<crate::AppCommand>,
+    /// The failure `run_app_command` answers while set (`None`: it succeeds).
+    app_command_error: Option<crate::AppCommandError>,
     user_groups: Vec<crate::UserGroup>,
     user_group_members: HashMap<String, Vec<UserId>>,
     canvases: HashMap<crate::FileId, crate::Canvas>,
@@ -723,6 +785,7 @@ struct Inner {
     files: HashMap<RemoteUrl, Vec<u8>>,
     message_hits: Vec<MessageHit>,
     file_hits: Vec<FileHit>,
+    workspace_files: Vec<FileHit>,
     scheduled: Vec<ScheduledMessage>,
     reminders: Vec<Reminder>,
     profiles: HashMap<UserId, Profile>,
@@ -747,6 +810,7 @@ struct Inner {
     pins: HashMap<ConversationId, Vec<Pin>>,
     bookmarks: HashMap<ConversationId, Vec<Bookmark>>,
     saved: Vec<SavedItem>,
+    activity: Vec<ActivityItem>,
     inbox: Vec<InboxThread>,
     next_id: u64,
     web_origin: Option<String>,
@@ -904,6 +968,21 @@ impl FakeProvider {
         *slot.generate.borrow_mut() = Some(Box::new(generate));
     }
 
+    /// Set what `app_shortcuts` answers.
+    pub fn set_app_shortcuts(&self, list: Vec<crate::AppShortcut>) {
+        self.lock().app_shortcuts = list;
+    }
+
+    /// Set what `submit_form` answers next and after (default `Closed`).
+    pub fn set_form_outcome(&self, outcome: crate::FormOutcome) {
+        self.lock().form_outcome = Some(outcome);
+    }
+
+    /// Open `form` as if an app had (a `FormOpened` event).
+    pub fn open_form(&self, form: crate::Form) {
+        self.push_event(ProviderEvent::FormOpened(form));
+    }
+
     /// Outgoing calls so far, in order.
     pub fn calls(&self) -> Vec<Call> {
         self.lock().calls.clone()
@@ -1048,6 +1127,16 @@ impl FakeProvider {
         self.lock().counts = Some(counts);
     }
 
+    /// Adds an app command to `app_commands()`'s answer.
+    pub fn add_app_command(&self, c: crate::AppCommand) {
+        self.lock().app_commands.push(c);
+    }
+
+    /// Makes `run_app_command` fail with `e` (`None`: succeed again).
+    pub fn set_app_command_error(&self, e: Option<crate::AppCommandError>) {
+        self.lock().app_command_error = e;
+    }
+
     pub fn add_custom_emoji(&self, e: CustomEmoji) {
         self.lock().emoji.push(e);
     }
@@ -1089,6 +1178,12 @@ impl FakeProvider {
     /// Serve `bytes` for `url` from `fetch` and `download`.
     pub fn add_file(&self, url: RemoteUrl, bytes: Vec<u8>) {
         self.lock().files.insert(url, bytes);
+    }
+
+    /// Adds a file to the workspace `list_files` enumerates (needs
+    /// `Capabilities::list_files`). Separate from the `search_files` script.
+    pub fn add_workspace_file(&self, hit: FileHit) {
+        self.lock().workspace_files.push(hit);
     }
 
     /// Script the answer of `search_messages`.
@@ -1141,6 +1236,10 @@ impl FakeProvider {
 
     pub fn set_saved_items(&self, all: Vec<SavedItem>) {
         self.lock().saved = all;
+    }
+
+    pub fn set_activity(&self, all: Vec<ActivityItem>) {
+        self.lock().activity = all;
     }
 
     pub fn set_thread_inbox(&self, all: Vec<InboxThread>) {
@@ -1764,6 +1863,44 @@ impl ChatProvider for FakeProvider {
         Box::pin(ready(Ok(self.lock().conversation_canvases.get(c).cloned())))
     }
 
+    fn app_commands(&self) -> BoxFuture<'_, Result<Vec<crate::AppCommand>, ProviderError>> {
+        let caps = self.caps.app_commands;
+        self.m3(caps, Op::AppCommands, |g| g.app_commands.clone())
+    }
+
+    fn run_app_command(
+        &self,
+        c: &ConversationId,
+        thread: Option<&MessageTs>,
+        cmd: &crate::AppCommand,
+        text: &str,
+    ) -> BoxFuture<'_, Result<(), crate::AppCommandError>> {
+        let (conversation, thread, cmd, text) = (
+            c.clone(),
+            thread.cloned(),
+            Box::new(cmd.clone()),
+            Arc::<str>::from(text),
+        );
+        let r = self.m3(self.caps.app_commands, Op::RunAppCommand, move |g| {
+            if let Some(e) = g.app_command_error.clone() {
+                return Err(e);
+            }
+            g.calls.push(Call::AppCommand {
+                conversation,
+                thread,
+                cmd,
+                text,
+            });
+            Ok(())
+        });
+        Box::pin(async move {
+            match r.await {
+                Ok(done) => done,
+                Err(e) => Err(crate::AppCommandError::Provider(e)),
+            }
+        })
+    }
+
     fn user_groups(&self) -> BoxFuture<'_, Result<Vec<crate::UserGroup>, ProviderError>> {
         Box::pin(ready(Ok(self.lock().user_groups.clone())))
     }
@@ -1875,6 +2012,46 @@ impl ChatProvider for FakeProvider {
         self.m3(self.caps.search, Op::SearchFiles, |g| Page {
             items: g.file_hits.iter().take(limit as usize).cloned().collect(),
             next: None,
+        })
+    }
+
+    fn list_files(
+        &self,
+        q: &crate::FileListQuery,
+        cursor: Option<Arc<str>>,
+        limit: u32,
+    ) -> BoxFuture<'_, Result<Page<FileHit>, ProviderError>> {
+        let q = q.clone();
+        let start = cursor.and_then(|c| c.parse::<usize>().ok()).unwrap_or(0);
+        self.m3(self.caps.list_files, Op::ListFiles, move |g| {
+            // Newest first: `created`, else the message ts.
+            let key = |h: &FileHit| {
+                h.created
+                    .map(|t| t.as_second() as f64)
+                    .or_else(|| h.ts.as_ref().and_then(|t| t.0.parse::<f64>().ok()))
+                    .unwrap_or(0.0)
+            };
+            let mut all: Vec<&FileHit> = g
+                .workspace_files
+                .iter()
+                .filter(|h| q.kind.is_none_or(|k| h.file.kind == k))
+                .filter(|h| {
+                    q.author
+                        .as_ref()
+                        .is_none_or(|a| h.author.as_ref() == Some(a))
+                })
+                .collect();
+            all.sort_by(|a, b| key(b).total_cmp(&key(a)));
+            let end = (start + limit as usize).min(all.len());
+            Page {
+                items: all
+                    .get(start..end)
+                    .unwrap_or_default()
+                    .iter()
+                    .map(|h| (*h).clone())
+                    .collect(),
+                next: (end < all.len()).then(|| Arc::from(end.to_string())),
+            }
         })
     }
 
@@ -2164,6 +2341,41 @@ impl ChatProvider for FakeProvider {
         })
     }
 
+    /// Creates the group conversation (id `grp-<users joined by ->`, members
+    /// the other people and the signed-in user) unless one exists.
+    fn open_group(&self, users: &[UserId]) -> BoxFuture<'_, Result<Conversation, ProviderError>> {
+        let users = users.to_vec();
+        self.m3(self.caps.group_direct, Op::OpenGroup, move |g| {
+            g.calls.push(Call::OpenGroup(users.clone()));
+            let mut sorted = users.clone();
+            sorted.sort();
+            let id = format!(
+                "grp-{}",
+                sorted.iter().map(|u| &*u.0).collect::<Vec<_>>().join("-")
+            );
+            let existing = g.conversations.iter().find(|c| *c.id.0 == *id).cloned();
+            existing.unwrap_or_else(|| {
+                let mut c = conv(&id, "");
+                c.kind = ConversationKind::Group;
+                let mut ids = sorted.clone();
+                ids.extend(g.self_user.clone());
+                c.member_ids = ids.into();
+                g.conversations.push(c.clone());
+                c
+            })
+        })
+    }
+
+    fn close_conversation(&self, c: &ConversationId) -> BoxFuture<'_, Result<(), ProviderError>> {
+        let c = c.clone();
+        self.m3(self.caps.close_direct, Op::CloseConversation, move |g| {
+            g.calls.push(Call::CloseConversation(c.clone()));
+            if let Some(x) = g.conversations.iter_mut().find(|x| x.id == c) {
+                x.is_open = false;
+            }
+        })
+    }
+
     fn create_channel(
         &self,
         name: &str,
@@ -2247,10 +2459,80 @@ impl ChatProvider for FakeProvider {
         })
     }
 
+    fn press_control(
+        &self,
+        msg: &MessageId,
+        control: &crate::ControlRef,
+        input: &crate::ControlInput,
+    ) -> BoxFuture<'_, Result<(), ProviderError>> {
+        let (message, control, input) = (
+            msg.clone(),
+            Box::new(control.clone()),
+            Box::new(input.clone()),
+        );
+        self.m3(self.caps.interactive_controls, Op::PressControl, move |g| {
+            g.calls.push(Call::PressControl {
+                message,
+                control,
+                input,
+            });
+        })
+    }
+
+    fn submit_form(
+        &self,
+        form: &crate::FormId,
+        values: &[crate::FormValue],
+    ) -> BoxFuture<'_, Result<crate::FormOutcome, ProviderError>> {
+        let (form, values) = (form.clone(), values.to_vec());
+        self.m3(self.caps.interactive_controls, Op::SubmitForm, move |g| {
+            g.calls.push(Call::SubmitForm { form, values });
+            g.form_outcome.clone().unwrap_or(crate::FormOutcome::Closed)
+        })
+    }
+
+    fn app_shortcuts(&self) -> BoxFuture<'_, Result<Vec<crate::AppShortcut>, ProviderError>> {
+        self.m3(self.caps.app_shortcuts, Op::AppShortcuts, |g| {
+            g.app_shortcuts.clone()
+        })
+    }
+
+    fn run_shortcut(
+        &self,
+        shortcut: &crate::AppShortcut,
+        conversation: &ConversationId,
+        message: Option<&MessageId>,
+    ) -> BoxFuture<'_, Result<(), ProviderError>> {
+        let (shortcut, conversation, message) = (
+            Box::new(shortcut.clone()),
+            conversation.clone(),
+            message.cloned(),
+        );
+        self.m3(self.caps.app_shortcuts, Op::RunShortcut, move |g| {
+            g.calls.push(Call::RunShortcut {
+                shortcut,
+                conversation,
+                message,
+            });
+        })
+    }
+
     fn delete_file(&self, file: &FileId) -> BoxFuture<'_, Result<(), ProviderError>> {
         let file = file.clone();
         self.m3(self.caps.delete_files, Op::DeleteFile, move |g| {
             g.calls.push(Call::DeleteFile(file));
+        })
+    }
+
+    fn forward(
+        &self,
+        m: &MessageId,
+        to: &ConversationId,
+        note: &str,
+    ) -> BoxFuture<'_, Result<(), ProviderError>> {
+        let (message, to, note) = (m.clone(), to.clone(), Arc::<str>::from(note));
+        self.m3(self.caps.forward, Op::Forward, move |g| {
+            g.calls.push(Call::Forward { message, to, note });
         })
     }
 
@@ -2686,6 +2968,50 @@ impl ChatProvider for FakeProvider {
         let (conversation, id) = (c.clone(), id.clone());
         self.m3(self.caps.live_calls, Op::DeclineLiveCall, move |g| {
             g.calls.push(Call::DeclineLiveCall { conversation, id });
+        })
+    }
+
+    fn invite_to_live_call(
+        &self,
+        c: &ConversationId,
+        id: &LiveCallId,
+        users: &[UserId],
+    ) -> BoxFuture<'_, Result<crate::InviteReport, ProviderError>> {
+        let (conversation, id, users) = (c.clone(), id.clone(), users.to_vec());
+        self.m3(self.caps.live_call_invite, Op::InviteToLiveCall, move |g| {
+            g.calls.push(Call::InviteToLiveCall {
+                conversation: conversation.clone(),
+                id: id.clone(),
+                users: users.clone(),
+            });
+            let mut r = crate::InviteReport::default();
+            let Some(l) = g
+                .live_calls
+                .iter_mut()
+                .find(|l| l.conversation == conversation && l.id == id)
+            else {
+                for u in users {
+                    r.failed
+                        .push((u, ProviderError::NotAllowed("call_not_found".into())));
+                }
+                return r;
+            };
+            for u in users {
+                if l.participants.contains(&u) {
+                    r.failed
+                        .push((u, ProviderError::NotAllowed("already_in_call".into())));
+                } else {
+                    r.added.push(u);
+                }
+            }
+            let mut all = l.invited.to_vec();
+            for u in &r.added {
+                if !all.contains(u) {
+                    all.push(u.clone());
+                }
+            }
+            l.invited = all.into();
+            r
         })
     }
 
@@ -3154,6 +3480,27 @@ impl ChatProvider for FakeProvider {
                 .cloned()
                 .collect(),
             next: None,
+        })
+    }
+
+    fn activity(
+        &self,
+        _cursor: Option<Arc<str>>,
+    ) -> BoxFuture<'_, Result<Page<ActivityItem>, ProviderError>> {
+        self.m3(self.caps.activity, Op::Activity, |g| {
+            let mut items = g.activity.clone();
+            items.sort_by(|a, b| b.at.cmp(&a.at));
+            Page { items, next: None }
+        })
+    }
+
+    fn mark_activity_read(&self, item: &ActivityItem) -> BoxFuture<'_, Result<(), ProviderError>> {
+        let key = item.key.clone();
+        self.m3(self.caps.activity, Op::MarkActivityRead, move |g| {
+            if let Some(i) = g.activity.iter_mut().find(|i| i.key == key) {
+                i.unread = false;
+            }
+            g.calls.push(Call::MarkActivityRead { key });
         })
     }
 

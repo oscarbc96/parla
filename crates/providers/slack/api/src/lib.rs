@@ -1,6 +1,8 @@
 //! Typed client for the Slack web-client API. Provider crate of the
 //! Slack provider.
 
+mod activity;
+mod app_commands;
 mod bookmarks;
 mod boot;
 mod channel_admin;
@@ -12,6 +14,7 @@ mod error;
 mod files;
 mod huddles;
 mod inbox;
+mod interact;
 mod later;
 mod limit;
 mod lists;
@@ -37,14 +40,19 @@ mod usergroups;
 pub mod validate;
 mod writes;
 
+pub use activity::{
+    ActivityLatest, ActivityMessage, ActivityRaw, ActivityReaction, ActivityThread,
+};
+pub use app_commands::{AppCommandFailure, AppCommandRaw, plain_blocks};
 pub use bookmarks::BookmarkRaw;
 pub use client::{ClientConfig, DEFAULT_USER_AGENT, WebClient};
 pub use dnd::DndRaw;
 pub use drafts::{DraftDestination, DraftRaw};
 pub use error::{AUTH_ERRORS, ApiError};
-pub use files::{FileHosts, UploadContent, is_file_host};
+pub use files::{ClipFile, FileHosts, SharedClips, UploadContent, is_file_host};
 pub use huddles::{Capability, HISTORY_LIMIT, Huddles, Room, RoomsJoin};
 pub use inbox::{InboxPage, InboxRaw};
+pub use interact::{AppActionRaw, AppActionsRaw, BlockAction, ViewSubmitted};
 pub use later::{LaterItem, LaterPage, LaterTarget};
 pub use limit::RateLimits;
 pub use lists::{

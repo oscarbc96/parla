@@ -72,6 +72,9 @@ fn chip_label(chip: &Chip, l: &i18n::Localizer) -> String {
         Chip::Network { hosts } => {
             t!(l, "plugin-browser-chip-network", count = *hosts).into_owned()
         }
+        Chip::NetworkWildcard { domains } => {
+            t!(l, "plugin-browser-chip-network-wildcard", count = *domains).into_owned()
+        }
         Chip::Reads(n) => t!(l, "plugin-browser-chip-reads", count = *n).into_owned(),
         Chip::Writes(n) => t!(l, "plugin-browser-chip-writes", count = *n).into_owned(),
         Chip::Exec { program, .. } => {

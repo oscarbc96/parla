@@ -3,6 +3,7 @@
 
 mod channel_admin;
 pub(crate) mod chat_pane;
+mod interact;
 
 use std::rc::Rc;
 use std::sync::Arc;
@@ -250,6 +251,8 @@ struct Chat {
     canvas: Option<domain::FileId>,
     /// The Canvas tab, while it is the one shown.
     canvas_view: Option<Entity<components::CanvasView<WorkspaceSession>>>,
+    /// The Files tab's Forward requests; dropped with the tab.
+    files_sub: Option<Subscription>,
     _subs: Vec<Subscription>,
 }
 
@@ -319,6 +322,22 @@ impl Ready {
             }
             // The member list on the session goes with the panel.
             Some(RightPanel::Group(_)) => self.session.update(cx, |s, cx| s.hide_user_group(cx)),
+            // A plugin's panel replaced by another view is closed the way
+            // the user closing it is: the plugin hears `Closed`, and the
+            // panel leaves the plugin UI (its page's web view and WebKit
+            // processes with it), so nothing hidden is left behind.
+            Some(RightPanel::Plugin(p)) => {
+                let id = p.panel.read(cx).view_id().clone();
+                self.session.update(cx, |s, cx| {
+                    s.plugin_view_event(&id, client_plugin_view::ViewEvent::Closed, cx)
+                });
+                if let Some(handle) = cx
+                    .try_global::<crate::plugins::ui::PluginUiHandle>()
+                    .cloned()
+                {
+                    handle.0.update(cx, |u, cx| u.close(&id, cx));
+                }
+            }
             _ => {}
         }
     }
@@ -377,6 +396,7 @@ enum CollectionKind {
     Reminders(Entity<RemindersView<WorkspaceSession>>),
     Drafts(Entity<components::DraftsView<WorkspaceSession>>),
     People(Entity<components::PeopleDirectory<WorkspaceSession>>),
+    Files(Entity<components::FilesPage<WorkspaceSession>>),
     /// The catch-up and its model requests (dropped with it, which cancels them).
     CatchUp(
         Entity<components::catch_up::CatchUpView>,
@@ -400,6 +420,7 @@ impl CollectionKind {
             CollectionKind::Reminders(_) => Some(V::Reminders),
             CollectionKind::Drafts(_) => Some(V::Drafts),
             CollectionKind::People(_) => Some(V::People),
+            CollectionKind::Files(_) => Some(V::Files),
             CollectionKind::CatchUp(..) | CollectionKind::CatchUpAll(..) => None,
         }
     }
@@ -413,6 +434,7 @@ impl CollectionKind {
             CollectionKind::Reminders(v) => v.focus_handle(cx),
             CollectionKind::Drafts(v) => v.focus_handle(cx),
             CollectionKind::People(v) => v.read(cx).search_focus(cx),
+            CollectionKind::Files(v) => v.read(cx).list_focus(cx),
             CollectionKind::CatchUp(v, _) => v.focus_handle(cx),
             CollectionKind::CatchUpAll(v, _) => v.focus_handle(cx),
         }
@@ -426,6 +448,7 @@ impl CollectionKind {
             CollectionKind::Reminders(v) => v.clone().into_any_element(),
             CollectionKind::Drafts(v) => v.clone().into_any_element(),
             CollectionKind::People(v) => v.clone().into_any_element(),
+            CollectionKind::Files(v) => v.clone().into_any_element(),
             CollectionKind::CatchUp(v, _) => v.clone().into_any_element(),
             CollectionKind::CatchUpAll(v, _) => v.clone().into_any_element(),
         }
@@ -557,6 +580,19 @@ struct SignInWindowState {
     _subs: Vec<Subscription>,
 }
 
+impl crate::forward::ForwardHost for RootView {
+    fn forward_slot(&mut self) -> &mut Option<crate::forward::ForwardPane> {
+        &mut self.forward
+    }
+    fn forward_return_focus(&self, cx: &App) -> Option<gpui::FocusHandle> {
+        let chat = self.ready.as_ref()?.chat.as_ref()?;
+        Some(match &chat.files {
+            Some(files) => files.read(cx).focus_handle(),
+            None => chat.composer.read(cx).focus_handle(cx),
+        })
+    }
+}
+
 impl crate::delete_confirm::DeleteConfirmHost for RootView {
     fn delete_confirm_slot(&mut self) -> &mut Option<crate::delete_confirm::DeleteConfirm> {
         &mut self.delete_confirm
@@ -616,9 +652,11 @@ pub struct RootView {
     nav_target: Option<NavEntry>,
     switcher: Option<SwitcherPane>,
     status: Option<StatusPane>,
+    app_form: Option<interact::AppFormPane>,
     profile_editor: Option<ProfileEditorPane>,
     /// The open delete-message confirmation, if any.
     delete_confirm: Option<crate::delete_confirm::DeleteConfirm>,
+    forward: Option<crate::forward::ForwardPane>,
     /// The open confirmation for a destructive action (remove a workspace,
     /// delete all data), if any.
     app_confirm: Option<ConfirmPane<Self>>,
@@ -657,6 +695,8 @@ pub struct RootView {
     /// New message picked a person without a direct message: waiting for the
     /// provider to open one (workspace, person, name for a failure notice).
     pending_dm: Option<(WorkspaceKey, domain::UserId, String)>,
+    /// A group message was asked for and the provider has not answered.
+    pending_group: bool,
     /// The account being shown (or being signed in again).
     account: Option<WorkspaceKey>,
     /// Sign-in shown in the main window: only when there is no account yet.
@@ -802,8 +842,10 @@ impl RootView {
             nav_target: None,
             switcher: None,
             status: None,
+            app_form: None,
             profile_editor: None,
             delete_confirm: None,
+            forward: None,
             app_confirm: None,
             admin: None,
             aggregate: None,
@@ -823,6 +865,7 @@ impl RootView {
             registry: registry.clone(),
             notice: None,
             pending_dm: None,
+            pending_group: false,
             account: None,
             sign_in: None,
             sign_in_window: None,
@@ -960,6 +1003,39 @@ impl RootView {
             crate::plugin_window::PopOut::Existing(_) => self.finish_pop_out_plugin(view, cx),
             crate::plugin_window::PopOut::Nothing => {}
         }
+    }
+
+    /// Tells the plugin web views which panel is docked in the right column
+    /// and whether an overlay (menu, dialog, switcher) covers the window.
+    fn sync_plugin_web(&self, covered: bool, window: &Window, cx: &App) {
+        let Some(handle) = cx.try_global::<crate::plugins::ui::PluginUiHandle>() else {
+            return;
+        };
+        let Some(ready) = self.ready.as_ref() else {
+            return;
+        };
+        // The aggregate pane takes the right column's place: no page shows.
+        let shown = match &ready.right {
+            Some(RightPanel::Plugin(p)) if self.aggregate.is_none() => {
+                Some(p.panel.read(cx).view_id())
+            }
+            _ => None,
+        };
+        let covered = covered
+            || self.tour.is_some()
+            || self.notice.is_some()
+            || self.switcher.is_some()
+            || self.status.is_some()
+            || self.delete_confirm.is_some()
+            || self.app_confirm.is_some()
+            || self.admin.is_some()
+            || self.menu.is_some()
+            || self.command_palette.is_some()
+            || self.shortcuts_sheet.is_some();
+        handle
+            .0
+            .read(cx)
+            .sync_web(window.window_handle().window_id(), shown, covered, cx);
     }
 
     /// The panel of `view` has its window: the right column lets it go.
@@ -2277,6 +2353,7 @@ impl RootView {
     ) {
         // An admin dialog acts on the workspace it opened in: it goes with it.
         self.admin = None;
+        self.app_form = None;
         let sidebar = cx.new(|cx| Sidebar::new(session.clone(), cx));
         let sub = cx.observe_in(&session, window, |this, _, window, cx| {
             this.refresh_rail_icon(cx);
@@ -2289,6 +2366,7 @@ impl RootView {
             &session,
             window,
             |this, _, ev: &SessionEvent, window, cx| match ev {
+                SessionEvent::Interact => this.sync_interact(window, cx),
                 SessionEvent::ShowScheduled => this.open_scheduled(window, cx),
                 SessionEvent::ShowReminders => this.open_reminders(window, cx),
                 SessionEvent::Picked(_) => {
@@ -2304,11 +2382,14 @@ impl RootView {
                 SessionEvent::ShowLater => this.open_collection(false, window, cx),
                 SessionEvent::ShowDrafts => this.open_drafts(window, cx),
                 SessionEvent::ShowPeople => this.open_people(window, cx),
+                SessionEvent::ShowFiles => this.open_files(window, cx),
                 SessionEvent::DraftDeleted(key) => this.clear_deleted_draft(key, cx),
                 SessionEvent::LateEditorDraft(late) => this.apply_late_editor_draft(late, cx),
                 SessionEvent::DraftChanged(late) => this.apply_remote_draft_change(late, cx),
                 SessionEvent::DirectOpened(u) => this.direct_opened(u, window, cx),
                 SessionEvent::DirectFailed(u, why) => this.direct_failed(u, why, cx),
+                SessionEvent::GroupOpened(_) => this.group_opened(window, cx),
+                SessionEvent::GroupFailed(why) => this.group_failed(why, cx),
                 SessionEvent::ShowProfile => this.open_profile_panel(window, cx),
                 SessionEvent::ShowUserGroup(id) => this.open_group_panel(id.clone(), window, cx),
                 SessionEvent::AdminFinished { call, result } => {
@@ -2384,6 +2465,9 @@ impl RootView {
         if self.ready.as_ref().is_some_and(|r| r.chat.is_none()) {
             window.focus(&self.focus, cx);
         }
+        // The workspace's open form (one a background workspace's app opened
+        // meanwhile) shows now.
+        self.sync_interact(window, cx);
         cx.notify();
     }
 
@@ -2586,6 +2670,7 @@ impl RootView {
                 files: None,
                 canvas: None,
                 canvas_view: None,
+                files_sub: None,
                 _subs: pane.subs,
             });
         }
@@ -2609,9 +2694,28 @@ impl RootView {
         match tab {
             components::ConversationTab::Files => {
                 let c = chat.conversation.clone();
-                let files = cx.new(|cx| components::FilesTab::new(session, c, cx));
+                let forward_session = session.clone();
+                let files = cx.new(|cx| {
+                    components::FilesTab::new(session, components::FilesScope::Conversation(c), cx)
+                });
+                let sub = cx.subscribe_in(
+                    &files,
+                    window,
+                    move |this, _, ev: &components::FilesTabEvent, window, cx| {
+                        let components::FilesTabEvent::ForwardRequested { id, file } = ev;
+                        crate::forward::open(
+                            this,
+                            forward_session.clone(),
+                            id.clone(),
+                            Some(file.to_string()),
+                            window,
+                            cx,
+                        );
+                    },
+                );
                 let focus = files.read(cx).focus_handle();
                 chat.files = Some(files);
+                chat.files_sub = Some(sub);
                 chat.canvas_view = None;
                 window.focus(&focus, cx);
             }
@@ -2632,11 +2736,13 @@ impl RootView {
                 let focus = view.read(cx).focus_handle();
                 chat.canvas_view = Some(view);
                 chat.files = None;
+                chat.files_sub = None;
                 window.focus(&focus, cx);
             }
             components::ConversationTab::Messages => {
                 chat.files = None;
                 chat.canvas_view = None;
+                chat.files_sub = None;
                 let focus = chat.composer.read(cx).focus_handle(cx);
                 window.focus(&focus, cx);
             }
@@ -2743,6 +2849,7 @@ impl RootView {
     fn overlay_open(&self) -> bool {
         self.switcher.is_some()
             || self.status.is_some()
+            || self.app_form.is_some()
             || self.delete_confirm.is_some()
             || self.app_confirm.is_some()
             || self.admin.is_some()
@@ -2832,6 +2939,11 @@ impl RootView {
     /// The open delete confirmation, if any.
     pub fn delete_confirm(&self) -> Option<&crate::delete_confirm::DeleteConfirm> {
         self.delete_confirm.as_ref()
+    }
+
+    /// The open forward dialog, if any.
+    pub fn forward_dialog(&self) -> Option<&Entity<components::ForwardDialog>> {
+        self.forward.as_ref().map(|p| p.dialog())
     }
 
     /// The open app confirmation (remove a workspace, delete all data), if any.
@@ -3155,6 +3267,7 @@ impl RootView {
             AggregateTarget::Message(id) => {
                 self.navigate(ws, id.conversation.clone(), Some(id), window, cx)
             }
+            AggregateTarget::Thread(root) => self.navigate_thread(ws, root, None, window, cx),
             AggregateTarget::Schedule(_) => {
                 self.show_here(&ws, cx);
                 // The window shows the new workspace once the activation has settled.
@@ -3255,6 +3368,45 @@ impl RootView {
             CollectionKind::People(v) => Some(v),
             _ => None,
         }
+    }
+
+    /// The open workspace Files page, if any.
+    pub fn files_page(&self) -> Option<&Entity<components::FilesPage<WorkspaceSession>>> {
+        match &self.ready.as_ref()?.collection.as_ref()?.kind {
+            CollectionKind::Files(v) => Some(v),
+            _ => None,
+        }
+    }
+
+    /// Opens the workspace Files page in the centre column, with the keyboard
+    /// on its list.
+    pub fn open_files(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(ready) = self.ready.as_mut() else {
+            return;
+        };
+        ready.prepare_centre_view(cx);
+        if self.files_page().is_none() {
+            let Some(ready) = self.ready.as_mut() else {
+                return;
+            };
+            let view = cx.new(|cx| components::FilesPage::new(ready.session.clone(), cx));
+            let sub = cx.subscribe_in(
+                &view,
+                window,
+                |this, _, ev: &components::FilesPageEvent, window, cx| match ev {
+                    components::FilesPageEvent::Close => this.close_collection(window, cx),
+                },
+            );
+            ready.set_collection(
+                Some(CollectionPane {
+                    kind: CollectionKind::Files(view),
+                    _sub: sub,
+                }),
+                cx,
+            );
+        }
+        self.focus_collection(window, cx);
+        cx.notify();
     }
 
     /// The plugin panel shown in the right column, if any.
@@ -5037,7 +5189,9 @@ impl RootView {
             return;
         }
         let previous_focus = window.focused(cx);
-        let items = Self::command_palette_items(window, cx);
+        let mut items = Self::command_palette_items(window, cx);
+        items.extend(self.app_shortcut_items(cx));
+        items.sort_by(|a, b| a.title.cmp(&b.title).then(a.name.cmp(&b.name)));
         let picker = cx.new(|cx| CommandPalette::new(CommandDelegate::new(items), cx));
         let sub = cx.subscribe_in(
             &picker,
@@ -5055,6 +5209,9 @@ impl RootView {
                 if let Some(name) = chosen {
                     if let Some(h) = prev {
                         window.focus(&h, cx);
+                    }
+                    if this.run_app_shortcut(&name, cx) {
+                        return;
                     }
                     if let Ok(action) = cx.build_action(&name, None) {
                         window.dispatch_action(action, cx);
@@ -5886,6 +6043,55 @@ impl RootView {
                 .danger(),
             ]);
         }
+        // Direct and group messages: start a group with more people, or hide it.
+        let (can_group, can_close) = {
+            let st = session.read(cx).state();
+            let kind = st.conversations.get(&c).map(|conv| {
+                let own = conv.kind == domain::ConversationKind::Direct
+                    && conv.peer.is_some()
+                    && conv.peer == st.self_user;
+                (
+                    matches!(
+                        conv.kind,
+                        domain::ConversationKind::Direct | domain::ConversationKind::Group
+                    ),
+                    own,
+                )
+            });
+            match kind {
+                Some((true, own)) => (st.caps.group_direct && !own, st.caps.close_direct),
+                _ => (false, false),
+            }
+        };
+        if can_group {
+            let (root, c_add) = (cx.entity().downgrade(), c.clone());
+            extra.push(
+                components::MenuExtra::new(
+                    t!(l, "menu-add-people").into_owned(),
+                    std::rc::Rc::new(move |window, cx| {
+                        root.update(cx, |this, cx| {
+                            this.add_to_conversation(c_add.clone(), window, cx)
+                        })
+                        .ok();
+                    }),
+                )
+                .icon(components::IconName::Users)
+                .after_notifications(),
+            );
+        }
+        if can_close {
+            let (s_close, c_close) = (session.clone(), c.clone());
+            extra.push(
+                components::MenuExtra::new(
+                    t!(l, "menu-close-conversation").into_owned(),
+                    std::rc::Rc::new(move |_, cx| {
+                        s_close.update(cx, |s, cx| s.close_conversation_now(c_close.clone(), cx));
+                    }),
+                )
+                .icon(components::IconName::X)
+                .after_notifications(),
+            );
+        }
         self.open_menu(session, components::MenuKind::Row(c), extra, at, window, cx);
     }
 
@@ -5943,6 +6149,8 @@ impl RootView {
                 self.navigate_thread(item.workspace, root, None, window, cx)
             }
             SwitchTarget::File(_) => self.reopen_file(&item, window, cx),
+            // Only New message offers it, through `pick_scoped`.
+            SwitchTarget::NewGroup => {}
             SwitchTarget::Person(u) => {
                 // The DM, when there is one, else the profile.
                 let Some(session) = self.workspaces.read(cx).session(&item.workspace) else {
@@ -5993,6 +6201,10 @@ impl RootView {
         cx: &mut Context<Self>,
     ) {
         use components::SwitchScope;
+        if item.target == SwitchTarget::NewGroup {
+            self.message_several(window, cx);
+            return;
+        }
         if scope == SwitchScope::All {
             self.pick(item, window, cx);
             return;
@@ -6015,9 +6227,10 @@ impl RootView {
                 }
                 self.pick(item, window, cx);
             }
-            SwitchTarget::Conversation(_) | SwitchTarget::Thread(_) | SwitchTarget::File(_) => {
-                self.pick(item, window, cx)
-            }
+            SwitchTarget::Conversation(_)
+            | SwitchTarget::Thread(_)
+            | SwitchTarget::File(_)
+            | SwitchTarget::NewGroup => self.pick(item, window, cx),
         }
         // The composer of what opens gets the keyboard once it is on screen.
         cx.defer_in(window, |this, window, cx| this.focus_composer(window, cx));
@@ -6041,7 +6254,7 @@ impl RootView {
             return Vec::new();
         };
         let state = session.read(cx).state();
-        items
+        let mut items = items
             .into_iter()
             .filter(|i| i.workspace == active)
             .filter(|i| {
@@ -6053,9 +6266,10 @@ impl RootView {
                                 | domain::ConversationKind::PrivateChannel
                         )
                     }),
-                    SwitchTarget::Person(_) | SwitchTarget::Thread(_) | SwitchTarget::File(_) => {
-                        false
-                    }
+                    SwitchTarget::Person(_)
+                    | SwitchTarget::Thread(_)
+                    | SwitchTarget::File(_)
+                    | SwitchTarget::NewGroup => false,
                 };
                 match scope {
                     SwitchScope::Channels => channel,
@@ -6063,7 +6277,19 @@ impl RootView {
                     SwitchScope::All | SwitchScope::Compose => true,
                 }
             })
-            .collect()
+            .collect::<Vec<_>>();
+        // New message leads with the action to message several people.
+        if scope == SwitchScope::Compose && state.caps.group_direct {
+            let l = i18n::gpui::localizer(cx);
+            items.insert(
+                0,
+                components::quick_switcher::new_group_item(
+                    active,
+                    t!(l, "switcher-new-group").into_owned(),
+                ),
+            );
+        }
+        items
     }
 
     /// What was opened lately (conversations, threads, files), newest first.
@@ -6723,6 +6949,11 @@ impl Render for RootView {
         let theme = cx.theme().clone();
         let colors = theme.colors();
         let tokens = parla_tokens(&theme);
+        // A cover that replaces the workspace (sign in, onboarding) leaves
+        // no room for a native page above it.
+        if self.onboarding.is_some() || self.sign_in.is_some() {
+            self.sync_plugin_web(true, window, cx);
+        }
         if let Some((ob, _)) = &self.onboarding {
             let error = self.error_banner(cx);
             return div()
@@ -7015,6 +7246,9 @@ impl Render for RootView {
                 cx,
             )
         });
+        // A native web view floats above everything GPUI draws, so it is
+        // hidden while the panel is not the one shown or any overlay is up.
+        self.sync_plugin_web(crash_dialog.is_some() || plugin_off.is_some(), window, cx);
         let mut banner_el = None;
         let bar = || {
             div()
@@ -7070,8 +7304,24 @@ impl Render for RootView {
         root.track_focus(&self.focus)
             // Painted before the menu, so this runs before its press-outside:
             // a stale "just closed" never stops a later press on the title.
-            .capture_any_mouse_down(cx.listener(|this, _, _, _| {
+            .capture_any_mouse_down(cx.listener(|this, ev: &gpui::MouseDownEvent, window, cx| {
                 this.menu_just_closed.clear();
+                // The mouse's back and forward side buttons walk the history
+                // from anywhere in the window, before any view below sees the
+                // press (macOS sends some mice's side buttons as swipes; GPUI
+                // turns both into this button). They dispatch the keymap's
+                // actions, so they run the same commands as the keys and menu.
+                if let gpui::MouseButton::Navigate(direction) = ev.button {
+                    cx.stop_propagation();
+                    match direction {
+                        gpui::NavigationDirection::Back => {
+                            window.dispatch_action(Box::new(GoBack), cx)
+                        }
+                        gpui::NavigationDirection::Forward => {
+                            window.dispatch_action(Box::new(GoForward), cx)
+                        }
+                    }
+                }
             }))
             .on_action(cx.listener(|this, _: &RebuildCache, _, cx| this.rebuild_cache(cx)))
             .on_action(cx.listener(|this, _: &ToggleSidebar, _, cx| this.toggle_sidebar(cx)))
@@ -7305,6 +7555,16 @@ impl Render for RootView {
                             .child(s.dialog.clone()),
                     )
             }))
+            .children(self.app_form.as_ref().map(|f| {
+                scrim("app-form-scrim")
+                    .bg(tokens.bg_overlay)
+                    .pt(themes::metrics::LAYOUT_DIALOG_TOP)
+                    .child(
+                        div()
+                            .w(themes::metrics::LAYOUT_DIALOG_STATUS)
+                            .child(f.dialog.clone()),
+                    )
+            }))
             .children(self.profile_editor.as_ref().map(|e| {
                 scrim("profile-editor-scrim")
                     .debug_selector(|| "profile-editor-dialog".into())
@@ -7324,6 +7584,11 @@ impl Render for RootView {
                 self.delete_confirm
                     .as_ref()
                     .map(|p| crate::delete_confirm::render_scrim(p, cx)),
+            )
+            .children(
+                self.forward
+                    .as_ref()
+                    .map(|p| crate::forward::render_scrim(p, cx)),
             )
             .children(
                 self.app_confirm
@@ -7860,6 +8125,7 @@ fn open_profile_picture(
             ts: domain::MessageTs(std::sync::Arc::from("")),
         },
         sender: name,
+        created: None,
     };
     open_file_in_viewer(
         session,

@@ -32,7 +32,7 @@ call's conversation from any workspace.
 
 ## Video
 
-Camera video is sent from macOS only. Screen sharing is sent from macOS,
+Camera video is sent from macOS and Windows. Screen sharing is sent from macOS,
 Windows and Linux, and all of them receive video; on Linux, both need Cisco's OpenH264
 (see Video on Linux). What a platform cannot send is not sent; Parla still joins
 the call.
@@ -98,6 +98,22 @@ they have none) with Mute, the camera and Leave under it. Drag it anywhere. Its
 **Back to the call window** button in the corner closes it and opens the call
 window again. The mini window closes with the call. Both have actions you can
 bind: `call::ToggleKeepOnTop` and `call::ShowMiniWindow`.
+
+### Adding people to a call
+
+Where the workspace can ring people into a call, the call window's row of
+controls has **Add people to the call**. It opens a picker with the people of
+the workspace who are not in the call and not already ringing; pick one or more
+and confirm. Each person is rung, and anyone Parla could not ring is named in a
+message with the reason. Starting a call in a direct message rings the other
+person the same way.
+
+Under the video, a row lists the people you rang from here who are not in the
+call yet, each with a word: **Ringing** until they answer, **Declined** if they
+turned the call down. When someone you rang declines, Parla also shows a short
+message ("Bob declined the call"), once. People someone else rang are not
+listed, and their declines are not announced. You can add a person who declined again. Where the
+workspace cannot ring people, the control and the row are not shown.
 
 ### Sharing your screen
 
@@ -203,7 +219,7 @@ device too), or a call the server ended, refused or closed on purpose.
 
 ### Limits
 
-- Camera video is sent from macOS only. Screen sharing is sent from macOS,
+- Camera video is sent from macOS and Windows. Screen sharing is sent from macOS,
   Windows and Linux; every platform receives video.
 - Sharing a region is available on macOS and Windows only; on Linux the
   system's share dialog picks a display or a window.

@@ -546,6 +546,7 @@ fn aggregate_entries(actions: &RailActions, cx: &App) -> AnyElement {
                         AggregateKind::Unreads => t!(l, "rail-all-unreads"),
                         AggregateKind::Mentions => t!(l, "rail-all-mentions"),
                         AggregateKind::Scheduled => t!(l, "rail-all-scheduled"),
+                        AggregateKind::Activity => t!(l, "aggregate-activity-title"),
                     }
                     .into_owned()
                 }))

@@ -84,6 +84,8 @@ pub struct ConversationMeta {
     pub purpose: Option<Arc<str>>,
     /// Shared with people from another organisation.
     pub external: Option<bool>,
+    /// Shown in the sidebar (a direct or group conversation opened or closed).
+    pub is_open: Option<bool>,
 }
 
 impl ConversationMeta {
@@ -98,6 +100,7 @@ impl ConversationMeta {
             member_count: None,
             purpose: None,
             external: None,
+            is_open: None,
         }
     }
 }
@@ -133,6 +136,9 @@ pub struct Message {
     pub saved: bool,
     /// A provider notice such as 'X started a call': no author header.
     pub notice: bool,
+    /// Only the user sees it (an app's private reply): shown while the
+    /// conversation is open, never stored, never unread or notified.
+    pub ephemeral: bool,
 }
 
 impl Message {
@@ -158,6 +164,7 @@ impl Message {
             pinned: false,
             saved: false,
             notice: false,
+            ephemeral: false,
         }
     }
 }
@@ -291,6 +298,10 @@ pub enum ProviderEvent {
         user: UserId,
         active: bool,
     },
+    /// An app opened a dialog for the user; it replaces any open one.
+    FormOpened(crate::interact::Form),
+    /// The open dialog with the same id changed.
+    FormUpdated(crate::interact::Form),
     /// Full replacement (unfurls, file changes).
     MessageUpdated(Message),
     ReactionChanged {
@@ -314,6 +325,9 @@ pub enum ProviderEvent {
     /// message carrying it and keeps the rest of the message.
     FileChanged(FileRef),
     CustomEmojiChanged,
+    /// Apps were installed, removed or changed what they offer: the app
+    /// command list is stale.
+    AppCommandsChanged,
     /// A user group was created or updated (`is_member` as the provider says).
     UserGroupChanged(crate::user_groups::UserGroup),
     /// A user group's name, handle, description or count changed, where the
@@ -375,6 +389,12 @@ pub enum ProviderEvent {
     },
     BookmarksChanged(ConversationId),
     SavedChanged,
+    /// One activity feed item appeared or changed (new, or read elsewhere).
+    ActivityChanged(crate::activity::ActivityItem),
+    /// One activity feed item is gone (deleted or archived): drop it.
+    ActivityRemoved {
+        key: Arc<str>,
+    },
     ThreadInboxChanged,
     /// Unread thread mentions per conversation, the provider's whole current
     /// state: a conversation missing from the map has none.

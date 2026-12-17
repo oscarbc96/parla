@@ -174,6 +174,78 @@
         }
       ]
     },
+    "plugins/client/linear": {
+      "package-name": "client-plugin-linear",
+      "component": "client-plugin-linear",
+      "include-component-in-tag": true,
+      "changelog-path": "CHANGELOG.md",
+      "make-latest": false,
+      "extra-files": [
+        {
+          "type": "toml",
+          "path": "Cargo.toml",
+          "jsonpath": "$.package.version"
+        },
+        {
+          "type": "toml",
+          "path": "plugin.toml",
+          "jsonpath": "$.version"
+        },
+        {
+          "type": "toml",
+          "path": "/plugins/client/Cargo.lock",
+          "jsonpath": "$.package[?(@.name.value == 'linear')].version"
+        }
+      ]
+    },
+    "plugins/client/jira": {
+      "package-name": "client-plugin-jira",
+      "component": "client-plugin-jira",
+      "include-component-in-tag": true,
+      "changelog-path": "CHANGELOG.md",
+      "make-latest": false,
+      "extra-files": [
+        {
+          "type": "toml",
+          "path": "Cargo.toml",
+          "jsonpath": "$.package.version"
+        },
+        {
+          "type": "toml",
+          "path": "plugin.toml",
+          "jsonpath": "$.version"
+        },
+        {
+          "type": "toml",
+          "path": "/plugins/client/Cargo.lock",
+          "jsonpath": "$.package[?(@.name.value == 'jira')].version"
+        }
+      ]
+    },
+    "plugins/client/excalidraw": {
+      "package-name": "client-plugin-excalidraw",
+      "component": "client-plugin-excalidraw",
+      "include-component-in-tag": true,
+      "changelog-path": "CHANGELOG.md",
+      "make-latest": false,
+      "extra-files": [
+        {
+          "type": "toml",
+          "path": "Cargo.toml",
+          "jsonpath": "$.package.version"
+        },
+        {
+          "type": "toml",
+          "path": "plugin.toml",
+          "jsonpath": "$.version"
+        },
+        {
+          "type": "toml",
+          "path": "/plugins/client/Cargo.lock",
+          "jsonpath": "$.package[?(@.name.value == 'excalidraw')].version"
+        }
+      ]
+    },
     "apps/ios": {
       "package-name": "ios-app",
       "component": "ios",

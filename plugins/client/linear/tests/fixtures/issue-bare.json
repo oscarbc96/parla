@@ -1,0 +1,16 @@
+{
+  "data": {
+    "issue": {
+      "identifier": "ENG-7",
+      "title": "Done thing",
+      "url": "https://linear.app/northwind/issue/ENG-7",
+      "priority": 0,
+      "priorityLabel": "No priority",
+      "updatedAt": "2026-11-01T09:10:00.000Z",
+      "state": { "name": "Done", "type": "completed", "color": "#5e6ad2" },
+      "assignee": null,
+      "labels": { "nodes": [] },
+      "team": { "key": "ENG", "name": "Engineering" }
+    }
+  }
+}

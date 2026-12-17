@@ -43,6 +43,8 @@ pub struct CallVideoView {
     _manager: Option<Subscription>,
     /// Fills the call window instead of sitting under the call bar.
     fill: bool,
+    /// Room under the stage besides the call bar (the pending row).
+    bottom_room: gpui::Pixels,
     /// Where this stage is: it is active while the call's video is shown there.
     place: VideoPlace,
     /// How a shared screen is drawn (the viewer's Fit / Actual size).
@@ -69,6 +71,15 @@ impl CallVideoView {
         Self::build(VideoPlace::Window, false, cx)
     }
 
+    /// Room the call window keeps under the stage besides its bar, so the
+    /// tiles fit above it.
+    pub fn set_bottom_room(&mut self, room: gpui::Pixels, cx: &mut Context<Self>) {
+        if self.bottom_room != room {
+            self.bottom_room = room;
+            cx.notify();
+        }
+    }
+
     /// The mini window's stage: the active speaker's camera alone.
     pub fn new_mini(cx: &mut Context<Self>) -> Self {
         Self::build(VideoPlace::Mini, false, cx)
@@ -90,6 +101,7 @@ impl CallVideoView {
             _expiry: None,
             _manager: manager,
             fill,
+            bottom_room: gpui::px(0.0),
             place,
             fit: ScreenFit::Fit,
             mode: StageLayout::default(),
@@ -365,7 +377,8 @@ impl Render for CallVideoView {
                 viewport.width,
                 viewport.height
                     - themes::metrics::LAYOUT_MAC_TOP_INSET
-                    - themes::metrics::LAYOUT_CALL_BAR_HEIGHT,
+                    - themes::metrics::LAYOUT_CALL_BAR_HEIGHT
+                    - self.bottom_room,
             )
         } else {
             window.viewport_size()

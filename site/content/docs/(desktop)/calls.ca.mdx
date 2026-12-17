@@ -35,7 +35,7 @@ trucada des de qualsevol espai.
 
 ## Vídeo
 
-La càmera s'envia només des de macOS. La pantalla es comparteix des de macOS,
+La càmera s'envia des de macOS i Windows. La pantalla es comparteix des de macOS,
 Windows i Linux, i tots reben vídeo; a Linux ambdós necessiten l'OpenH264 de
 Cisco (vegeu Vídeo a Linux). Allò que una plataforma no pot enviar, no s'envia:
 Parla s'uneix igualment a la trucada.
@@ -107,6 +107,25 @@ botó **Torna a la finestra de la trucada** a la cantonada la tanca i torna a
 obrir la finestra de la trucada. La finestra mini es tanca amb la trucada. Tots
 dos tenen accions que pots assignar: `call::ToggleKeepOnTop` i
 `call::ShowMiniWindow`.
+
+### Afegir persones a una trucada
+
+On l'espai de treball pot fer sonar la trucada a altres persones, la fila de
+controls de la finestra de la trucada té **Afegeix persones a la trucada**.
+Obre un selector amb les persones de l'espai de treball que no són a la trucada
+ni ja hi estan sonant; tria'n una o diverses i confirma. A cada persona li sona
+la trucada, i a qui Parla no pugui trucar se'l nomena en un missatge amb el
+motiu. Iniciar una trucada en un missatge directe fa sonar l'altra persona de la
+mateixa manera.
+
+Sota el vídeo, una fila llista les persones a qui has trucat des d'aquí i que
+encara no són a la trucada, cadascuna amb una paraula: **Sonant** fins que
+responen, **Rebutjada** si han rebutjat la trucada. Quan algú a qui has trucat la
+rebutja, Parla també mostra un missatge breu ("Bob ha rebutjat la trucada"),
+una sola vegada. Les persones a qui ha trucat una altra persona no es llisten i
+els seus rebuigs no s'avisen. Pots
+tornar a afegir qui l'ha rebutjada. On l'espai de treball no pot fer sonar la
+trucada, ni el control ni la fila apareixen.
 
 ### Compartir la pantalla
 
@@ -217,7 +236,7 @@ servidor ha acabat, rebutjat o tancat a propòsit.
 
 ### Límits
 
-- La càmera s'envia només des de macOS. La pantalla es comparteix des de macOS,
+- La càmera s'envia des de macOS i Windows. La pantalla es comparteix des de macOS,
   Windows i Linux; totes les plataformes reben vídeo.
 - Compartir una regió només està disponible a macOS i Windows; a Linux el diàleg
   de compartir del sistema tria una pantalla o una finestra.

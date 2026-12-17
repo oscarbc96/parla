@@ -710,7 +710,8 @@ pub fn avatar(name: impl Into<String>, url: Option<&str>) -> Builder {
         url: url.map(Into::into),
     }))
 }
-/// `src` is a bundled `assets/` path or an https URL on a granted host.
+/// `src` is a bundled `assets/` path, an https URL on a granted host, or
+/// `view:<key>` for bytes set with [`ui::set_image`](crate::host::ui::set_image).
 pub fn image(src: impl Into<String>, alt: impl Into<String>) -> Builder {
     node(NodeKind::Image(ImageBlock {
         src: src.into(),
@@ -959,8 +960,22 @@ fn accessible_label(kind: &NodeKind) -> Option<&str> {
     })
 }
 
-/// Rule 10: a bundled `assets/` path without `..`, or an https URL.
+/// Whether `key` names an image set with `ui::set_image`: 1 to 32 bytes of
+/// `[a-z0-9-]`.
+pub fn valid_image_key(key: &str) -> bool {
+    !key.is_empty()
+        && key.len() <= 32
+        && key
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
+
+/// Rule 10: a bundled `assets/` path without `..`, an https URL, or
+/// `view:<key>` with a valid key.
 fn image_source_ok(src: &str) -> bool {
+    if let Some(key) = src.strip_prefix("view:") {
+        return valid_image_key(key);
+    }
     if let Some(rest) = src.strip_prefix("https://") {
         return !rest.is_empty();
     }
@@ -1249,7 +1264,7 @@ pub fn validate(tree: &ViewTree) -> Result<(), Error> {
             return fail(
                 10,
                 format!(
-                    "node {i} image `{}` is not an assets/ path or https URL",
+                    "node {i} image `{}` is not an assets/ path, https URL or view:<key>",
                     img.src
                 ),
             );

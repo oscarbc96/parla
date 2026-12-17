@@ -6,7 +6,9 @@ use std::sync::{Arc, Mutex};
 /// leaves nothing.
 const SAVED_READS: usize = 5;
 
-use domain::{Bookmark, BookmarkId, InboxThread, Pin, SavedChange, SavedFilter, SavedItem};
+use domain::{
+    ActivityItem, Bookmark, BookmarkId, InboxThread, Pin, SavedChange, SavedFilter, SavedItem,
+};
 use domain::{
     Bootstrap, CallSurface, Capabilities, ChatProvider, ClientMsgId, ContentParser,
     ConversationCounts, ConversationId, ConversationKind, CustomEmoji, EmojiRef, ExtCodec, FileId,
@@ -37,9 +39,9 @@ use crate::ext;
 use crate::files::map_file;
 use crate::huddles::map_room;
 use crate::map::{
-    group_dm_fallback_open, level_value, map_bookmark, map_conversation, map_counts, map_dnd,
-    map_error, map_events_as, map_inbox, map_keywords, map_message_as, map_notify_prefs, map_pin,
-    map_profile, map_saved, thread_mentions_of, ts_opt, user_id,
+    group_dm_fallback_open, level_value, map_activity, map_bookmark, map_conversation, map_counts,
+    map_dnd, map_error, map_events_as, map_inbox, map_keywords, map_message_as, map_notify_prefs,
+    map_pin, map_profile, map_saved, thread_mentions_of, ts_opt, user_id,
 };
 use crate::reminders;
 
@@ -136,9 +138,19 @@ pub(crate) struct Shared {
     home: Mutex<crate::map::Home>,
     /// Names of the organisations of external people (bounded, see `orgs`).
     orgs: Mutex<crate::orgs::Orgs>,
+    /// Tokens and views of Parla's own app interactions (bounded).
+    pub(crate) interactions: crate::interact::SentTokens,
 }
 
 impl Shared {
+    /// A fresh `client_token` for a request that may open a dialog, remembered
+    /// so the dialog's `view_opened` is recognised as ours.
+    fn sent_token(&self) -> String {
+        let t = client_token();
+        self.interactions.note(&t);
+        t
+    }
+
     /// Maps a directory user against the signed-in workspace. An external
     /// person gets the organisation's name when it is known; otherwise the
     /// team is asked once in the background (`team.info` with `team=<id>`, no
@@ -536,11 +548,15 @@ impl SlackProvider {
             presence: true,
             presence_watch: true,
             open_direct: true,
+            group_direct: true,
+            close_direct: true,
             // `users.list` stops at USERS_MAX_PAGES and streams after boot.
             members_partial: true,
             scheduled_send: true,
             // Confirmed by the huddle captures (docs/providers/slack/web-client/huddles.md).
             live_calls: true,
+            // `rooms.notifyMember`, observed live in the web client 2026-12-15 (no fixture).
+            live_call_invite: true,
             call_surface: true,
             native_calls: true,
             custom_emoji: true,
@@ -568,6 +584,9 @@ impl SlackProvider {
             saved_manage: true,
             // The archive call is not captured yet (PAR-076, saved.md).
             saved_archive: false,
+            // `activity.feed` and `activity.markRead` were captured on 2026-12-15
+            // (docs/providers/slack/web-client/activity.md).
+            activity: true,
             // Recorded live on 2026-12-13 (threads.md).
             thread_inbox: true,
             // Recorded live on 2026-12-13 (pins.md).
@@ -581,7 +600,16 @@ impl SlackProvider {
             remove_member: true,
             // `chat.command` with `/yo`, captured 2026-12-13 (messages.md "/me").
             me_messages: true,
+            // Captured 2026-12-15 (interactivity.md): `blocks.actions`, `views.submit`,
+            // `client.appCommands`, `apps.actions.v2.execute`.
+            interactive_controls: true,
+            app_shortcuts: true,
             delete_files: true,
+            // `chat.shareMessage`, captured 2026-12-15 (messages.md "Forward").
+            forward: true,
+            // `commands.list` and `chat.command` with an `app_id`, captured 2026-12-15
+            // (messages.md "App commands").
+            app_commands: true,
             // `conversations.info`, for a live change to a channel not held yet.
             conversation_lookup: true,
             conversation_stars: true,
@@ -595,6 +623,8 @@ impl SlackProvider {
             read_state: true,
             search_messages: true,
             search_files: true,
+            // Recorded live on 2026-12-15 (search.md "Files page").
+            list_files: true,
             // Message search always sends `sort=timestamp`, `sort_dir=desc`
             // (search.md); no other order is documented.
             search_sorts: &[domain::SearchSort::Newest],
@@ -637,6 +667,7 @@ impl SlackProvider {
                 None => crate::map::Home::unknown_enterprise(creds.workspace.id.0.to_string()),
             }),
             orgs: Mutex::new(crate::orgs::Orgs::default()),
+            interactions: crate::interact::SentTokens::default(),
         });
         let provider = SlackProvider {
             ws: creds.workspace.clone(),
@@ -764,6 +795,9 @@ async fn pump(sh: Arc<Shared>, mut rx: mpsc::Receiver<ConnEvent>) {
                     if let Some(ev) = change {
                         sh.emit(ev);
                     }
+                    continue;
+                }
+                if !sh.interactions.admits(&e) {
                     continue;
                 }
                 let section = crate::sections::change_of(&mut sh.section_order.lock().unwrap(), &e);
@@ -982,6 +1016,9 @@ impl SlackProvider {
         text: Option<String>,
         id: ClientMsgId,
     ) -> Result<Message, ProviderError> {
+        if files.iter().any(|u| u.clip.is_some()) {
+            return self.share_clips(c, thread, files, text, id).await;
+        }
         let paths: Vec<(slack_api::UploadContent<'_>, &str, Option<&str>)> = files
             .iter()
             .map(|u| {
@@ -1027,6 +1064,63 @@ impl SlackProvider {
         let raw = slack_api::Message {
             r#type: "message".into(),
             ts,
+            user: Some(self.sh.self_user.clone()),
+            text: text.unwrap_or_default(),
+            thread_ts: thread.map(|t| t.0.to_string()),
+            ..Default::default()
+        };
+        let mut m = map_message_as(&c.0, raw, Some(&self.sh.self_user));
+        m.files = infos.iter().map(map_file).collect();
+        m.client_msg_id = Some(id);
+        self.sh.index_files(&m);
+        Ok(m)
+    }
+
+    /// The web client's clip flow for a batch with a recorded clip: the share reply
+    /// carries the message ts, so only the file details come from `files.info`.
+    async fn share_clips(
+        &self,
+        c: &ConversationId,
+        thread: Option<MessageTs>,
+        files: &[Upload],
+        text: Option<String>,
+        id: ClientMsgId,
+    ) -> Result<Message, ProviderError> {
+        let parts: Vec<slack_api::ClipFile<'_>> = files
+            .iter()
+            .map(|u| slack_api::ClipFile {
+                content: match &u.source {
+                    domain::UploadSource::Path(p) => slack_api::UploadContent::Path(p),
+                    domain::UploadSource::Bytes(b) => slack_api::UploadContent::Bytes(b),
+                },
+                name: &u.name,
+                mime: &u.mime,
+                subtype: u.clip.map(|k| match k {
+                    domain::ClipKind::Audio => "slack_audio",
+                    domain::ClipKind::Video => "slack_video",
+                }),
+            })
+            .collect();
+        // The share carries the caption only as blocks; text `outgoing` cannot map
+        // faithfully goes as one literal text element so it is never dropped.
+        let blocks = text
+            .as_deref()
+            .filter(|t| !t.trim().is_empty())
+            .map(caption_blocks);
+        let blocks = blocks.as_deref();
+        let shared = self
+            .sh
+            .client
+            .upload_clips(&c.0, thread.as_ref().map(|t| &*t.0), &parts, blocks, &id.0)
+            .await
+            .or_fail(&self.sh)?;
+        let mut infos = Vec::new();
+        for f in &shared.file_ids {
+            infos.push(self.sh.client.files_info(f).await.or_fail(&self.sh)?);
+        }
+        let raw = slack_api::Message {
+            r#type: "message".into(),
+            ts: shared.ts,
             user: Some(self.sh.self_user.clone()),
             text: text.unwrap_or_default(),
             thread_ts: thread.map(|t| t.0.to_string()),
@@ -1270,6 +1364,16 @@ mod call_title_tests {
             ""
         );
     }
+}
+
+/// The user id inside a call attendee's external user id: the id itself, or
+/// the part of three ids joined by `-` (the first starts with `T`) that is a
+/// user id (`U` or `W` then letters and digits).
+pub fn user_in_call_external_id(external: &str) -> Option<&str> {
+    let is_user = |p: &str| {
+        p.len() > 1 && p.starts_with(['U', 'W']) && p.bytes().all(|b| b.is_ascii_alphanumeric())
+    };
+    external.split('-').find(|p| is_user(p))
 }
 
 impl ChatProvider for SlackProvider {
@@ -1837,6 +1941,35 @@ impl ChatProvider for SlackProvider {
         })
     }
 
+    fn activity(
+        &self,
+        _cursor: Option<Arc<str>>,
+    ) -> BoxFuture<'_, Result<Page<ActivityItem>, ProviderError>> {
+        // One page: the web client asks for 20 items and was not seen to ask for more, so the
+        // cursor is ignored and there is never a next page.
+        Box::pin(async move {
+            let raw = self.sh.client.activity_feed().await.or_fail(&self.sh)?;
+            Ok(Page {
+                items: raw.into_iter().filter_map(map_activity).collect(),
+                next: None,
+            })
+        })
+    }
+
+    fn mark_activity_read(&self, item: &ActivityItem) -> BoxFuture<'_, Result<(), ProviderError>> {
+        // Keys are `<type>-<channel>-<ts>`; Slack's types use `_`, never `-`.
+        let key = item.key.to_string();
+        let kind = key.split('-').next().unwrap_or_default().to_string();
+        let feed_ts = item.at.0.to_string();
+        Box::pin(async move {
+            self.sh
+                .client
+                .activity_mark_read(&key, &kind, &feed_ts)
+                .await
+                .or_fail(&self.sh)
+        })
+    }
+
     fn update_saved(
         &self,
         id: &MessageId,
@@ -2227,6 +2360,42 @@ impl ChatProvider for SlackProvider {
         })
     }
 
+    /// `conversations.open` with several people: the group conversation,
+    /// created when new (the same people answer the same one).
+    fn open_group(
+        &self,
+        users: &[UserId],
+    ) -> BoxFuture<'_, Result<domain::Conversation, ProviderError>> {
+        let users: Vec<String> = users.iter().map(|u| u.0.to_string()).collect();
+        Box::pin(async move {
+            let ids: Vec<&str> = users.iter().map(String::as_str).collect();
+            let raw = self
+                .sh
+                .client
+                .conversations_open_group(&ids)
+                .await
+                .or_fail(&self.sh)?;
+            let mut c = map_conversation(&raw, None, &|_| None);
+            c.kind = ConversationKind::Group;
+            c.is_open = true;
+            c.is_member = true;
+            self.sh.cache_conversation(&c);
+            Ok(c)
+        })
+    }
+
+    /// `conversations.close`: hides a direct or group conversation.
+    fn close_conversation(&self, c: &ConversationId) -> BoxFuture<'_, Result<(), ProviderError>> {
+        let c = c.0.to_string();
+        Box::pin(async move {
+            self.sh
+                .client
+                .close_conversation(&c)
+                .await
+                .or_fail(&self.sh)
+        })
+    }
+
     fn dnd(&self) -> BoxFuture<'_, Result<DndStatus, ProviderError>> {
         Box::pin(async move {
             let d = self.sh.client.dnd_info().await.or_fail(&self.sh)?;
@@ -2511,6 +2680,16 @@ impl ChatProvider for SlackProvider {
         Box::pin(async move { self.do_search_files(&q, cursor, limit).await })
     }
 
+    fn list_files(
+        &self,
+        q: &domain::FileListQuery,
+        cursor: Option<Arc<str>>,
+        limit: u32,
+    ) -> BoxFuture<'_, Result<domain::Page<domain::FileHit>, ProviderError>> {
+        let q = q.clone();
+        Box::pin(async move { self.do_list_files(&q, cursor, limit).await })
+    }
+
     fn search_people(
         &self,
         text: &str,
@@ -2573,6 +2752,195 @@ impl ChatProvider for SlackProvider {
                     &out.text,
                     out.blocks.as_deref(),
                     &client_token(),
+                )
+                .await
+                .or_fail(&self.sh)
+        })
+    }
+
+    fn forward(
+        &self,
+        m: &MessageId,
+        to: &ConversationId,
+        note: &str,
+    ) -> BoxFuture<'_, Result<(), ProviderError>> {
+        let (m, to) = (m.clone(), to.clone());
+        // An empty note sends no blocks; a note goes out as rich text like a message.
+        // Text the blocks cannot carry faithfully goes as one plain text element.
+        let blocks = (!note.trim().is_empty()).then(|| {
+            let out = slack_markup::outgoing(note);
+            out.blocks.unwrap_or_else(|| {
+                serde_json::json!([{
+                    "type": "rich_text",
+                    "elements": [{
+                        "type": "rich_text_section",
+                        "elements": [{ "type": "text", "text": out.text }],
+                    }],
+                }])
+                .to_string()
+            })
+        });
+        Box::pin(async move {
+            self.sh
+                .client
+                .share_message(
+                    &m.conversation.0,
+                    &m.ts.0,
+                    &to.0,
+                    blocks.as_deref(),
+                    &uuid::Uuid::new_v4().to_string(),
+                )
+                .await
+                .or_fail(&self.sh)
+        })
+    }
+
+    fn app_commands(&self) -> BoxFuture<'_, Result<Vec<domain::AppCommand>, ProviderError>> {
+        Box::pin(async move {
+            let raw = self.sh.client.commands_list().await.or_fail(&self.sh)?;
+            Ok(raw
+                .into_iter()
+                .map(|c| domain::AppCommand {
+                    name: c.name,
+                    description: c.desc,
+                    usage: c.usage,
+                    app: c.app_name,
+                    key: c.app,
+                })
+                .collect())
+        })
+    }
+
+    fn run_app_command(
+        &self,
+        c: &ConversationId,
+        thread: Option<&MessageTs>,
+        cmd: &domain::AppCommand,
+        text: &str,
+    ) -> BoxFuture<'_, Result<(), domain::AppCommandError>> {
+        use domain::AppCommandError as E;
+        use slack_api::AppCommandFailure as F;
+        let (c, thread, cmd) = (c.clone(), thread.map(|t| t.0.to_string()), cmd.clone());
+        let out = slack_markup::outgoing(text);
+        Box::pin(async move {
+            let blocks = out
+                .blocks
+                .unwrap_or_else(|| slack_api::plain_blocks(&out.text));
+            self.sh
+                .client
+                .app_command(
+                    &c.0,
+                    &self.ws.id.0,
+                    &cmd.name,
+                    &cmd.key,
+                    &blocks,
+                    thread.as_deref(),
+                    &self.sh.sent_token(),
+                )
+                .await
+                .map_err(|f| match f {
+                    F::NoAnswer => E::NoAnswer,
+                    F::NotInThreads => E::NotInThreads,
+                    F::Unknown => E::Unknown,
+                    F::Api(e) => E::Provider(self.sh.fail(&e)),
+                })
+        })
+    }
+
+    fn press_control(
+        &self,
+        msg: &MessageId,
+        control: &domain::ControlRef,
+        input: &domain::ControlInput,
+    ) -> BoxFuture<'_, Result<(), ProviderError>> {
+        let (msg, control, input) = (msg.clone(), control.clone(), input.clone());
+        Box::pin(async move {
+            let p = crate::interact::press(&control, &input)?;
+            let token = self.sh.sent_token();
+            self.sh
+                .client
+                .block_actions(&slack_api::BlockAction {
+                    service_id: &p.service_id,
+                    service_team_id: p.service_team_id.as_deref().unwrap_or(&self.ws.id.0),
+                    element: &control.payload,
+                    block_id: &control.block_id,
+                    selected_option: p.selected_option.as_deref(),
+                    selected_date: p.selected_date.as_deref(),
+                    container: &control.container,
+                    channel_id: &msg.conversation.0,
+                    message_ts: &msg.ts.0,
+                    is_ephemeral: false,
+                    client_token: &token,
+                })
+                .await
+                .or_fail(&self.sh)
+        })
+    }
+
+    fn submit_form(
+        &self,
+        form: &domain::FormId,
+        values: &[domain::FormValue],
+    ) -> BoxFuture<'_, Result<domain::FormOutcome, ProviderError>> {
+        let form = form.clone();
+        let view = self.sh.interactions.view(&form.0);
+        let state = crate::interact::state_json(values, view.as_ref());
+        Box::pin(async move {
+            let r = self
+                .sh
+                .client
+                .views_submit(&form.0, &state, &self.sh.sent_token())
+                .await
+                .or_fail(&self.sh)?;
+            if let Some(v) = r.view.as_deref() {
+                self.sh.interactions.remember_view(v.get());
+            }
+            Ok(crate::interact::outcome(r))
+        })
+    }
+
+    fn app_shortcuts(&self) -> BoxFuture<'_, Result<Vec<domain::AppShortcut>, ProviderError>> {
+        Box::pin(async move {
+            let apps = self.sh.client.app_commands().await.or_fail(&self.sh)?;
+            Ok(crate::interact::map_shortcuts(apps))
+        })
+    }
+
+    fn run_shortcut(
+        &self,
+        shortcut: &domain::AppShortcut,
+        conversation: &ConversationId,
+        message: Option<&MessageId>,
+    ) -> BoxFuture<'_, Result<(), ProviderError>> {
+        let (shortcut, conversation, message) =
+            (shortcut.clone(), conversation.clone(), message.cloned());
+        Box::pin(async move {
+            let (context, team, reason) = match (shortcut.scope, &message) {
+                (domain::ShortcutScope::Message, Some(m)) => (
+                    serde_json::json!({ "channel_id": &*conversation.0, "message_ts": &*m.ts.0 }),
+                    None,
+                    "message-shortcuts-menu",
+                ),
+                (domain::ShortcutScope::Message, None) => {
+                    return Err(ProviderError::Other(
+                        "message shortcut without a message".into(),
+                    ));
+                }
+                (domain::ShortcutScope::Global, _) => (
+                    serde_json::json!({ "channel_id": &*conversation.0 }),
+                    Some(&*self.ws.id.0),
+                    "command-autocomplete-menu",
+                ),
+            };
+            self.sh
+                .client
+                .apps_actions_execute(
+                    &shortcut.id,
+                    &shortcut.app_id,
+                    team,
+                    &context.to_string(),
+                    &self.sh.sent_token(),
+                    reason,
                 )
                 .await
                 .or_fail(&self.sh)
@@ -2745,14 +3113,28 @@ impl ChatProvider for SlackProvider {
         Box::pin(async move {
             self.sh
                 .client
-                .huddles_decline(&c.0, &id.0)
+                .rooms_invite_response(&c.0, &id.0, "decline")
                 .await
                 .or_fail(&self.sh)
         })
     }
 
+    fn invite_to_live_call(
+        &self,
+        c: &ConversationId,
+        _id: &LiveCallId,
+        users: &[UserId],
+    ) -> BoxFuture<'_, Result<domain::InviteReport, ProviderError>> {
+        let (c, users) = (c.clone(), users.to_vec());
+        Box::pin(async move { self.do_invite_to_live_call(&c.0, &users).await })
+    }
+
     fn live_call_url(&self, c: &ConversationId) -> Option<String> {
         slack_auth::webview::huddle_url(&self.ws.id.0, &c.0).map(String::from)
+    }
+
+    fn call_attendee_user(&self, external_user_id: &str) -> Option<UserId> {
+        user_in_call_external_id(external_user_id).map(|u| UserId(u.into()))
     }
 
     fn app_url(&self, c: &ConversationId) -> Option<String> {
@@ -2932,6 +3314,23 @@ fn native_join(j: slack_api::RoomsJoin, me: &str) -> NativeCallJoin {
     }
 }
 
+/// The caption of a clip share as `rich_text` blocks. The share carries the caption
+/// only as blocks, so text `outgoing` cannot map faithfully (a date, an unknown
+/// command) goes as one literal text element instead of being dropped.
+fn caption_blocks(text: &str) -> String {
+    let out = slack_markup::outgoing(text);
+    out.blocks.unwrap_or_else(|| {
+        serde_json::json!([{
+            "type": "rich_text",
+            "elements": [{
+                "type": "rich_text_section",
+                "elements": [{ "type": "text", "text": out.text }],
+            }],
+        }])
+        .to_string()
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2948,5 +3347,22 @@ mod tests {
             Some(ProviderEvent::Connected { reconnect: true })
         ));
         assert!(matches!(s.next().await, Some(ProviderEvent::Disconnected)));
+    }
+
+    #[test]
+    fn clip_caption_blocks_keep_text_outgoing_cannot_map() {
+        let b: serde_json::Value =
+            serde_json::from_str(&super::caption_blocks("see <!date^1700000000^{date}|x>"))
+                .unwrap();
+        assert_eq!(b[0]["type"], "rich_text");
+        let text = b[0]["elements"][0]["elements"][0]["text"].as_str().unwrap();
+        assert!(text.contains("<!date^1700000000"));
+    }
+
+    #[test]
+    fn clip_caption_blocks_use_rich_text_for_plain_text() {
+        let b: serde_json::Value =
+            serde_json::from_str(&super::caption_blocks("clip notes")).unwrap();
+        assert_eq!(b[0]["type"], "rich_text");
     }
 }

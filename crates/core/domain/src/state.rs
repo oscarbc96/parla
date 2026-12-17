@@ -58,6 +58,8 @@ pub struct WorkspaceState {
     /// those mentions do not leave twice. Every count clears it, so it holds
     /// at most one entry per mention that count reported.
     pub(crate) thread_reads: HashMap<MessageId, MessageTs>,
+    /// The open app form, app shortcuts and the last interaction failure.
+    pub interact: crate::interact::InteractBook,
     /// Follow state per thread root, as the user or the provider last set it
     /// (at most `MAX_THREAD_FOLLOW`); see `thread_followed`.
     pub(crate) thread_follow: crate::thread_follow::FollowStates,
@@ -72,6 +74,8 @@ pub struct WorkspaceState {
     /// few kept ones cannot starve the rest.
     pub(crate) gone_asked: HashSet<ConversationId>,
     pub custom_emoji: HashMap<Arc<str>, CustomEmoji>,
+    /// The slash commands apps of the workspace answer (empty until loaded).
+    pub app_commands: Arc<[crate::app_commands::AppCommand]>,
     /// The workspace's user groups (at most `MAX_USER_GROUPS`), for `@` completion
     /// and group mentions.
     pub user_groups: crate::user_groups::UserGroups,
@@ -153,6 +157,9 @@ pub struct WorkspaceState {
     pub saved: Option<Page<SavedItem>>,
     /// The Later tab shown; `saved` holds a page of this filter.
     pub saved_filter: crate::saved::SavedFilter,
+    /// The activity feed, newest first, at most `ACTIVITY_KEEP` items; `None`
+    /// until opened.
+    pub activity: Option<Vec<crate::activity::ActivityItem>>,
     /// The aggregate Threads view; `None` until loaded.
     pub thread_inbox: Option<Page<InboxThread>>,
     /// Messages fetched for those lists, at most `MAX_REFERENCED`, oldest
@@ -230,6 +237,31 @@ pub struct WorkspaceState {
 }
 
 impl WorkspaceState {
+    /// The held group conversation whose other members are exactly `users`
+    /// (any order, the signed-in user not counted), when its members are
+    /// listed.
+    pub fn group_direct_with(&self, users: &[UserId]) -> Option<&crate::model::Conversation> {
+        let mut want: Vec<&UserId> = users
+            .iter()
+            .filter(|u| self.self_user.as_ref() != Some(u))
+            .collect();
+        want.sort();
+        want.dedup();
+        self.conversations.values().find(|c| {
+            if c.kind != crate::model::ConversationKind::Group || c.member_ids.is_empty() {
+                return false;
+            }
+            let mut have: Vec<&UserId> = c
+                .member_ids
+                .iter()
+                .filter(|u| self.self_user.as_ref() != Some(u))
+                .collect();
+            have.sort();
+            have.dedup();
+            have == want
+        })
+    }
+
     /// The instant (Unix seconds) the "session ends soon" warning starts
     /// showing: `SESSION_EXPIRY_LEAD_SECS` before the reported end. `None`
     /// when no end is known or the session already expired.
@@ -290,11 +322,13 @@ impl WorkspaceState {
             windows: HashMap::new(),
             threads: HashMap::new(),
             thread_reads: HashMap::new(),
+            interact: Default::default(),
             thread_follow: Default::default(),
             failed_catch_up: Default::default(),
             gone_candidates: HashSet::new(),
             gone_asked: HashSet::new(),
             custom_emoji: HashMap::new(),
+            app_commands: Arc::from(Vec::new()),
             user_groups: HashMap::new(),
             user_groups_fresh: false,
             user_group_members: None,
@@ -328,6 +362,7 @@ impl WorkspaceState {
             bookmarks: HashMap::new(),
             saved: None,
             saved_filter: crate::saved::SavedFilter::default(),
+            activity: None,
             thread_inbox: None,
             referenced: HashMap::new(),
             profiles: HashMap::new(),

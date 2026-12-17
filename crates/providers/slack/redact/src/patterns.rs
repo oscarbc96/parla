@@ -15,15 +15,23 @@ pub fn tokens() -> Vec<Regex> {
         // `frt` is the websocket fast-reconnect token carried in the socket URL and in
         // `reconnect_url` frames. At least 20 characters, so `frt=REDACTED` is left alone.
         re(r"\bfrt=[A-Za-z0-9%._=/-]{20,}"),
+        // Workflow shortcut link code: `shortcuts/<trigger id>/<32 hex>`, also JSON-escaped (`\/`).
+        // The trigger id before it is an ID and is mapped by `ids()`.
+        re(r"shortcuts(?:\\?/)[A-Za-z0-9]{8,14}(?:\\?/)[0-9a-fA-F]{32}\b"),
     ]
 }
 
-/// IDs: a type letter (or `Dr`, a draft) plus 8-10 upper-case alphanumerics.
-/// Synthetic IDs (`T0000001`, `Dr0000001`) have a 7-digit body and never match. No `\b` here: `_` is a word
+/// IDs: a type letter (or `Dr`, a draft) plus 8-10 upper-case alphanumerics; a view id (`V` + digit +
+/// 8-10 upper-case alphanumerics); or a two-letter prefix (capital, lower-case: `Aa`
+/// action, `Ft` trigger, `Wf` workflow, `Fn` function, `Fx` function run, `Tr` trigger
+/// run) + a digit + 7-11 upper-case alphanumerics. The digit keeps words such as
+/// `Frequently` out. Synthetic IDs (`T0000001`, `Ft0000001`) have a 7-digit body and never match. No `\b` here: `_` is a word
 /// character, so `key_U...` and `U..._T...` would slip through; the engine keeps
 /// only matches with no ASCII letter or digit on either side.
 pub fn ids() -> Regex {
-    re(r"(?:Dr|[TUWCGDFBEARLS])[A-Z0-9]{8,10}")
+    re(
+        r"(?:Dr|[TUWCGDFBEARLS])[A-Z0-9]{8,10}|V[0-9][A-Z0-9]{8,10}|(?:Aa|Ft|Wf|Fn|Fx|Tr)[0-9][A-Z0-9]{7,11}",
+    )
 }
 
 /// Hosts that serve user files and avatars (and gravatar), optionally with a scheme and path.

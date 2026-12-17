@@ -8,6 +8,8 @@ use settings::{ProviderId, WorkspaceKey};
 use url::Url;
 
 use crate::accounts::AccountInfo;
+use crate::activity::ActivityItem;
+use crate::app_commands::{AppCommand, AppCommandError};
 use crate::call_surface::{CallMedia, CallMediaAnswer, CallSurface, NativeCallJoin, RelayCallJoin};
 use crate::canvas::Canvas;
 use crate::caps::Capabilities;
@@ -25,7 +27,7 @@ use crate::reminder::{Reminder, ReminderId};
 use crate::rich::EmojiRef;
 use crate::saved::{Bookmark, BookmarkId, InboxThread, Pin, SavedChange, SavedFilter, SavedItem};
 use crate::schedule::ScheduledMessage;
-use crate::search::{AroundPage, FileHit, MessageHit, Page, SearchQuery};
+use crate::search::{AroundPage, FileHit, FileListQuery, MessageHit, Page, SearchQuery};
 use crate::sync_types::ConversationCounts;
 
 /// A provider permalink resolved to a neutral conversation target.
@@ -156,6 +158,17 @@ pub trait ChatProvider: Send + Sync + 'static {
     fn search_files(
         &self,
         _q: &SearchQuery,
+        _cursor: Option<Arc<str>>,
+        _limit: u32,
+    ) -> BoxFuture<'_, Result<Page<FileHit>, ProviderError>> {
+        unsupported()
+    }
+    /// Every file shared in the workspace the user can see, newest first,
+    /// filtered by type and uploader (the Files page). Needs
+    /// `Capabilities::list_files`.
+    fn list_files(
+        &self,
+        _q: &FileListQuery,
         _cursor: Option<Arc<str>>,
         _limit: u32,
     ) -> BoxFuture<'_, Result<Page<FileHit>, ProviderError>> {
@@ -346,6 +359,18 @@ pub trait ChatProvider: Send + Sync + 'static {
     fn open_direct(&self, _user: &UserId) -> BoxFuture<'_, Result<Conversation, ProviderError>> {
         unsupported()
     }
+    /// Opens (or creates) the group conversation with `users`, the other
+    /// people (the signed-in user excluded, two or more), and returns it. The
+    /// existing group answers when there is one. Needs
+    /// `Capabilities::group_direct`.
+    fn open_group(&self, _users: &[UserId]) -> BoxFuture<'_, Result<Conversation, ProviderError>> {
+        unsupported()
+    }
+    /// Hides a direct or group conversation from the list (it comes back
+    /// with a new message). Needs `Capabilities::close_direct`.
+    fn close_conversation(&self, _c: &ConversationId) -> BoxFuture<'_, Result<(), ProviderError>> {
+        unsupported()
+    }
     /// The signed-in user's own do-not-disturb state.
     fn dnd(&self) -> BoxFuture<'_, Result<DndStatus, ProviderError>> {
         unsupported()
@@ -382,6 +407,16 @@ pub trait ChatProvider: Send + Sync + 'static {
         _c: &ConversationId,
         _id: &LiveCallId,
     ) -> BoxFuture<'_, Result<(), ProviderError>> {
+        unsupported()
+    }
+    /// Rings these people into the call (`Capabilities::live_call_invite`). One failed
+    /// person does not stop the rest: the report says who was rung and who not, and why.
+    fn invite_to_live_call(
+        &self,
+        _c: &ConversationId,
+        _id: &LiveCallId,
+        _users: &[UserId],
+    ) -> BoxFuture<'_, Result<crate::InviteReport, ProviderError>> {
         unsupported()
     }
     /// One message by id.
@@ -462,6 +497,17 @@ pub trait ChatProvider: Send + Sync + 'static {
     fn set_saved(&self, _id: &MessageId, _saved: bool) -> BoxFuture<'_, Result<(), ProviderError>> {
         unsupported()
     }
+    /// The activity feed, newest first (`Capabilities::activity`).
+    fn activity(
+        &self,
+        _cursor: Option<Arc<str>>,
+    ) -> BoxFuture<'_, Result<Page<ActivityItem>, ProviderError>> {
+        unsupported()
+    }
+    /// Mark that one feed item read in the provider (`Capabilities::activity`).
+    fn mark_activity_read(&self, _item: &ActivityItem) -> BoxFuture<'_, Result<(), ProviderError>> {
+        unsupported()
+    }
     fn thread_inbox(
         &self,
         _cursor: Option<Arc<str>>,
@@ -512,11 +558,74 @@ pub trait ChatProvider: Send + Sync + 'static {
     ) -> BoxFuture<'_, Result<(), ProviderError>> {
         unsupported()
     }
+    /// An app's control in message `msg` was pressed or changed
+    /// (`Capabilities::interactive_controls`). The app's reaction arrives as
+    /// live events.
+    fn press_control(
+        &self,
+        _msg: &MessageId,
+        _control: &crate::ControlRef,
+        _input: &crate::ControlInput,
+    ) -> BoxFuture<'_, Result<(), ProviderError>> {
+        unsupported()
+    }
+    /// Submits the values of the form `form` an app opened.
+    fn submit_form(
+        &self,
+        _form: &crate::FormId,
+        _values: &[crate::FormValue],
+    ) -> BoxFuture<'_, Result<crate::FormOutcome, ProviderError>> {
+        unsupported()
+    }
+    /// The shortcuts the user's apps offer (`Capabilities::app_shortcuts`).
+    fn app_shortcuts(&self) -> BoxFuture<'_, Result<Vec<crate::AppShortcut>, ProviderError>> {
+        unsupported()
+    }
+    /// Runs `shortcut` in `conversation`, on `message` for a message shortcut.
+    fn run_shortcut(
+        &self,
+        _shortcut: &crate::AppShortcut,
+        _conversation: &ConversationId,
+        _message: Option<&MessageId>,
+    ) -> BoxFuture<'_, Result<(), ProviderError>> {
+        unsupported()
+    }
     /// Deletes the file `file` the user uploaded, wherever it is shared. The
     /// answer is only success or failure: the host marks the file deleted
     /// itself (`Capabilities::delete_files`).
     fn delete_file(&self, _file: &FileId) -> BoxFuture<'_, Result<(), ProviderError>> {
         unsupported()
+    }
+    /// Forwards message `m` to conversation `to` with an optional `note`
+    /// (already trimmed, maybe empty). `note` is wire markup, encoded by the
+    /// caller like the text of `send_me`. No row is answered: it arrives as a
+    /// live event (`Capabilities::forward`).
+    fn forward(
+        &self,
+        _m: &MessageId,
+        _to: &ConversationId,
+        _note: &str,
+    ) -> BoxFuture<'_, Result<(), ProviderError>> {
+        unsupported()
+    }
+    /// The slash commands apps of the workspace answer
+    /// (`Capabilities::app_commands`).
+    fn app_commands(&self) -> BoxFuture<'_, Result<Vec<AppCommand>, ProviderError>> {
+        unsupported()
+    }
+    /// Runs app command `cmd` with the text after it in `c` (in the thread
+    /// under `thread` when given). The app's answer arrives as a live event.
+    /// Never retried: a second run would repeat the app's side effects.
+    fn run_app_command(
+        &self,
+        _c: &ConversationId,
+        _thread: Option<&MessageTs>,
+        _cmd: &AppCommand,
+        _text: &str,
+    ) -> BoxFuture<'_, Result<(), AppCommandError>> {
+        Box::pin(std::future::ready(Err(AppCommandError::Provider(
+            ProviderError::Unsupported,
+        ))))
     }
     // ---- Channel admin (`Capabilities::channel_admin`).
 
@@ -698,6 +807,13 @@ pub trait ChatProvider: Send + Sync + 'static {
     /// Where the provider's live call for `c` can be joined in a browser.
     fn live_call_url(&self, _c: &ConversationId) -> Option<String> {
         None
+    }
+    /// The workspace user a live call's attendee stands for, from the
+    /// external user id the call service reports for it. The default takes
+    /// the id as the user id; a provider whose call ids are composite
+    /// overrides it.
+    fn call_attendee_user(&self, external_user_id: &str) -> Option<crate::ids::UserId> {
+        (!external_user_id.is_empty()).then(|| crate::ids::UserId(external_user_id.into()))
     }
     /// A URL that hands the conversation to the provider's own app.
     fn app_url(&self, _c: &ConversationId) -> Option<String> {

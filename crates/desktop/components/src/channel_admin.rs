@@ -28,7 +28,7 @@ pub type NameCheck = Rc<dyn Fn(&str) -> ChannelName>;
 /// People rows the invite dialog draws at most (a workspace can hold thousands).
 pub const INVITE_ROWS_MAX: usize = 50;
 
-fn single_line(cx: &mut App, placeholder: String) -> Entity<TextInput> {
+pub(crate) fn single_line(cx: &mut App, placeholder: String) -> Entity<TextInput> {
     cx.new(|cx| {
         let mut i = TextInput::new(cx);
         i.set_single_line(true);
@@ -39,7 +39,7 @@ fn single_line(cx: &mut App, placeholder: String) -> Entity<TextInput> {
 
 /// The raised card every dialog sits in, a labelled dialog for assistive
 /// technology.
-fn frame(id: &'static str, label: SharedString, colors: &ThemeColors) -> Stateful<Div> {
+pub(crate) fn frame(id: &'static str, label: SharedString, colors: &ThemeColors) -> Stateful<Div> {
     div()
         .id(id)
         .role(gpui::Role::Dialog)
@@ -57,14 +57,14 @@ fn frame(id: &'static str, label: SharedString, colors: &ThemeColors) -> Statefu
         .text_color(colors.text)
 }
 
-fn title(text: String) -> Div {
+pub(crate) fn title(text: String) -> Div {
     div()
         .font_weight(metrics::FONT_WEIGHT_BOLD)
         .text_size(metrics::FONT_SIZE_2XL)
         .child(text)
 }
 
-fn label(text: String, colors: &ThemeColors) -> Div {
+pub(crate) fn label(text: String, colors: &ThemeColors) -> Div {
     div()
         .text_size(metrics::FONT_SIZE_XS)
         .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
@@ -72,7 +72,7 @@ fn label(text: String, colors: &ThemeColors) -> Div {
         .child(text)
 }
 
-fn field(input: &Entity<TextInput>, sel: &'static str, theme: &themes::Theme) -> Div {
+pub(crate) fn field(input: &Entity<TextInput>, sel: &'static str, theme: &themes::Theme) -> Div {
     field_frame(false, theme.colors(), parla_tokens(theme).border_control)
         .debug_selector(move || sel.to_string())
         .child(input.clone())
@@ -80,7 +80,7 @@ fn field(input: &Entity<TextInput>, sel: &'static str, theme: &themes::Theme) ->
 
 /// A one-line note under a field; an error reads in the danger colour
 /// (`status.error`, the `danger` token).
-fn hint(text: String, error: bool, theme: &themes::Theme) -> Div {
+pub(crate) fn hint(text: String, error: bool, theme: &themes::Theme) -> Div {
     div()
         .text_size(metrics::FONT_SIZE_XS)
         .text_color(if error {
@@ -91,7 +91,7 @@ fn hint(text: String, error: bool, theme: &themes::Theme) -> Div {
         .child(text)
 }
 
-fn button(
+pub(crate) fn button(
     id: &'static str,
     label: String,
     primary: bool,
@@ -127,7 +127,7 @@ fn small(b: Stateful<Div>) -> Stateful<Div> {
         .text_size(metrics::FONT_SIZE_XS)
 }
 
-fn footer() -> Div {
+pub(crate) fn footer() -> Div {
     div().flex().flex_none().gap_2().justify_end()
 }
 
@@ -2342,6 +2342,10 @@ pub struct InviteDialog {
     /// Indices into `all` the filter keeps, at most [`INVITE_ROWS_MAX`].
     shown: Vec<usize>,
     picked: Vec<UserId>,
+    /// The confirm button's text; the channel invite wording when unset.
+    submit_label: Option<SharedString>,
+    /// A line under the title, when set.
+    note: Option<SharedString>,
     _sub: Subscription,
 }
 
@@ -2369,10 +2373,24 @@ impl InviteDialog {
             all: people,
             shown: Vec::new(),
             picked: Vec::new(),
+            submit_label: None,
+            note: None,
             _sub: sub,
         };
         d.filter("");
         d
+    }
+
+    /// Replaces the confirm button's text (it keeps no count).
+    pub fn with_submit_label(mut self, label: impl Into<SharedString>) -> Self {
+        self.submit_label = Some(label.into());
+        self
+    }
+
+    /// Shows a line of explanation under the title.
+    pub fn with_note(mut self, note: impl Into<SharedString>) -> Self {
+        self.note = Some(note.into());
+        self
     }
 
     fn filter(&mut self, q: &str) {
@@ -2440,6 +2458,7 @@ impl Render for InviteDialog {
             .role(gpui::Role::List)
             .flex()
             .flex_col()
+            .min_h_0()
             .max_h(metrics::LAYOUT_POPOVER_MAX_HEIGHT)
             .overflow_y_scroll();
         for (ix, &i) in self.shown.iter().enumerate() {
@@ -2495,6 +2514,8 @@ impl Render for InviteDialog {
         }
         let n = self.picked.len();
         frame("invite-dialog", self.title.clone(), &colors)
+            // In a short parent the list scrolls and the buttons stay.
+            .min_h_0()
             .debug_selector(|| "invite-dialog".into())
             .on_key_down(cx.listener(|this, ev: &KeyDownEvent, _, cx| {
                 let k = &ev.keystroke;
@@ -2515,6 +2536,9 @@ impl Render for InviteDialog {
                 cx.stop_propagation();
             }))
             .child(title(self.title.to_string()))
+            .when_some(self.note.clone(), |d, note| {
+                d.child(hint(note.to_string(), false, &theme))
+            })
             .child(field(&self.query, "invite-query", &theme))
             .when(self.shown.is_empty(), |d| {
                 d.child(hint(
@@ -2540,7 +2564,10 @@ impl Render for InviteDialog {
                     .child(crate::controls::on_activate(
                         button(
                             "invite-submit",
-                            t!(l, "channel-invite-submit", count = n).into_owned(),
+                            match &self.submit_label {
+                                Some(label) => label.to_string(),
+                                None => t!(l, "channel-invite-submit", count = n).into_owned(),
+                            },
                             true,
                             n > 0,
                             &colors,

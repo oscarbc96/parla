@@ -6,13 +6,15 @@
 //! positions its content with [`gpui_base::Positioner`] on the preferred side
 //! and lets it flip and clamp at the window edge.
 
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use gpui::{
-    AnyElement, App, Bounds, Context, ElementId, FocusHandle, Focusable as _,
-    InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Pixels, RenderOnce,
-    Role, StatefulInteractiveElement as _, Styled as _, Window, canvas, deferred, div,
-    prelude::FluentBuilder as _,
+    AnyElement, App, BorrowAppContext as _, Bounds, Context, ElementId, FocusHandle,
+    Focusable as _, InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Pixels,
+    RenderOnce, Role, StatefulInteractiveElement as _, Styled as _, Window, WindowId, canvas,
+    deferred, div, prelude::FluentBuilder as _,
 };
 use gpui_base::{Align, Placement, PopoverState, Positioner};
 use themes::{ActiveTheme as _, metrics};
@@ -24,6 +26,82 @@ type OpenChange = Rc<dyn Fn(&bool, &mut Window, &mut App)>;
 type TriggerBuilder = Box<dyn FnOnce(bool, &Window, &App) -> AnyElement>;
 type ContentBuilder =
     Box<dyn FnOnce(&mut PopoverState, &mut Window, &mut Context<PopoverState>) -> AnyElement>;
+
+/// How many [`Popover`]s are open in each window. A native view (a plugin's
+/// web page) floats above everything GPUI draws, so it asks this to hide while
+/// one is open. Only `Popover` users report into it as they render; overlays
+/// built another way (the timeline and composer pickers, the call bar, the
+/// submenu menus) are not counted. Setting it notifies the observers of this
+/// global, which repaint.
+#[derive(Default)]
+pub struct OpenPopovers(Rc<RefCell<HashMap<WindowId, usize>>>);
+
+impl gpui::Global for OpenPopovers {}
+
+impl OpenPopovers {
+    /// Whether any popover of `window` is open.
+    pub fn any_in(window: WindowId, cx: &App) -> bool {
+        cx.try_global::<Self>()
+            .is_some_and(|g| g.0.borrow().get(&window).is_some_and(|n| *n > 0))
+    }
+}
+
+/// One popover's share of the count; it leaves the count when the popover is
+/// gone (its keyed state dropped) while open.
+#[derive(Default)]
+struct Counted {
+    open: bool,
+    window: Option<WindowId>,
+    counts: Option<Rc<RefCell<HashMap<WindowId, usize>>>>,
+}
+
+impl Counted {
+    fn set(&mut self, open: bool) {
+        let (Some(window), Some(counts)) = (self.window, &self.counts) else {
+            return;
+        };
+        let mut counts = counts.borrow_mut();
+        if open && !self.open {
+            *counts.entry(window).or_insert(0) += 1;
+        } else if !open
+            && self.open
+            && let Some(n) = counts.get_mut(&window)
+        {
+            *n = n.saturating_sub(1);
+            if *n == 0 {
+                counts.remove(&window);
+            }
+        }
+        self.open = open;
+    }
+}
+
+impl Drop for Counted {
+    /// Leaves the count without notifying: a drop has no `App` to notify
+    /// through. It is safe because a popover closes through [`track_open`]
+    /// (which notifies) before it stops rendering, and a drop while open
+    /// means its window or its parent view is gone, which repaints the
+    /// panel's window; every panel paint reads the count afresh.
+    fn drop(&mut self) {
+        self.set(false);
+    }
+}
+
+fn track_open(id: &ElementId, open: bool, window: &mut Window, cx: &mut App) {
+    let counted = window.use_keyed_state((id.clone(), "counted"), cx, |_, _| Counted::default());
+    if counted.read(cx).open == open {
+        return;
+    }
+    let counts = cx.default_global::<OpenPopovers>().0.clone();
+    let id = window.window_handle().window_id();
+    counted.update(cx, |c, _| {
+        c.window = Some(id);
+        c.counts = Some(counts);
+        c.set(open);
+    });
+    // Tell the observers (a panel with a native page) the count moved.
+    cx.update_global::<OpenPopovers, _>(|_, _| {});
+}
 
 #[derive(Default)]
 struct TriggerBounds {
@@ -165,6 +243,7 @@ impl RenderOnce for Popover {
         });
 
         let open = state.read(cx).is_open();
+        track_open(&id, open, window, cx);
         let content_focus = state.read(cx).focus_handle(cx);
         let trigger_focus = match self.trigger_focus.clone() {
             Some(focus) => focus,

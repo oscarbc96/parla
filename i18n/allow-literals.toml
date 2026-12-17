@@ -646,6 +646,21 @@ literal = "GitHub"
 reason = "official plugin's name, an identifier; the settings card uses the localized title key"
 
 [[allow]]
+path = "crates/desktop/plugin_runtime/src/official.rs"
+literal = "Linear"
+reason = "official plugin's name, an identifier; the plugin's own catalog localizes its text"
+
+[[allow]]
+path = "crates/desktop/plugin_runtime/src/official.rs"
+literal = "Jira"
+reason = "official plugin's name, an identifier; the settings card uses the localized title key"
+
+[[allow]]
+path = "crates/desktop/plugin_runtime/src/official.rs"
+literal = "Excalidraw"
+reason = "official plugin's name, an identifier; the settings card uses the localized title key"
+
+[[allow]]
 path = "crates/desktop/settings_window/src/keymap_page.rs"
 literal = "Composer"
 reason = "keymap context expression (keymap.json syntax) matched to its translated label, not shown as written"
@@ -764,3 +779,13 @@ reason = "D-Bus method name of the XDG settings portal, not user-facing"
 path = "apps/desktop/src/platform/mod.rs"
 literal = "Read"
 reason = "D-Bus method name of the XDG settings portal (older portals), not user-facing"
+
+[[allow]]
+path = "crates/desktop/plugin_runtime/src/manager.rs"
+literal = "{plugin} has no slash command {command}"
+reason = "diagnostic detail of a plugin host error, shown only as the detail of the localized slash-plugin-failed notice"
+
+[[allow]]
+path = "apps/desktop/src/session.rs"
+literal = "the plugin runtime stopped"
+reason = "diagnostic detail of a plugin host error, shown only as the detail of the localized slash-plugin-failed notice"

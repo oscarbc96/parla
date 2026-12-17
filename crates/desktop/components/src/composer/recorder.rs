@@ -15,8 +15,9 @@ use themes::{ActiveTheme, metrics};
 use super::{Composer, ComposerSource};
 use crate::clip::{ClipController, ClipState, control_label, format_time};
 use crate::clip_recorder::{
-    ClipCapture, ClipRecorderBackend, Level, MAX_CLIP_MS, RecordedClip, RecorderEffect,
-    RecorderFailure, RecorderInput, RecorderState, WAVE_BARS, recorder_channel, step,
+    ClipCapture, ClipRecorderBackend, ClipRequest, Level, MAX_CLIP_MS, RecordKind, RecordedClip,
+    RecorderEffect, RecorderFailure, RecorderInput, RecorderState, WAVE_BARS, recorder_channel,
+    step,
 };
 use crate::controls::{ButtonKind, button_frame, on_activate};
 use crate::icon::{Icon, IconName};
@@ -26,10 +27,20 @@ use crate::text_input::TextInput;
 #[cfg(target_os = "macos")]
 const MIC_SETTINGS_URL: &str =
     "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone";
+/// The macOS privacy pane for the camera.
+#[cfg(target_os = "macos")]
+const CAMERA_SETTINGS_URL: &str =
+    "x-apple.systempreferences:com.apple.preference.security?Privacy_Camera";
+/// The macOS privacy pane for screen recording.
+#[cfg(target_os = "macos")]
+const SCREEN_SETTINGS_URL: &str =
+    "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture";
 
 /// The recorder's working state, owned by the composer.
 pub(super) struct RecorderUi {
     pub(super) state: RecorderState,
+    /// What the next (or running) capture records; kept between clips.
+    kind: RecordKind,
     capture: Option<Box<dyn ClipCapture>>,
     /// The level and end listeners of the running capture; dropping them
     /// stops listening.
@@ -50,6 +61,7 @@ impl Default for RecorderUi {
     fn default() -> Self {
         Self {
             state: RecorderState::Idle,
+            kind: RecordKind::Audio,
             capture: None,
             tasks: Vec::new(),
             generation: 0,
@@ -65,10 +77,10 @@ impl Default for RecorderUi {
 }
 
 /// A file name for a new recording, unique in the upload folder.
-fn clip_path(dir: &std::path::Path) -> PathBuf {
+fn clip_path(dir: &std::path::Path, kind: RecordKind) -> PathBuf {
     let id = uuid::Uuid::new_v4().simple().to_string();
     let short = id.get(..8).unwrap_or_default();
-    dir.join(format!("clip-{short}.m4a"))
+    dir.join(format!("clip-{short}.{}", kind.extension()))
 }
 
 impl<S: ComposerSource + 'static> Composer<S> {
@@ -98,6 +110,19 @@ impl<S: ComposerSource + 'static> Composer<S> {
         }
         self.close_gif_picker(cx);
         self.recorder_input(RecorderInput::Open, cx);
+    }
+
+    /// The segmented choice: record as `kind` instead. A running capture is
+    /// dropped and a new one starts.
+    pub fn choose_record_kind(&mut self, kind: RecordKind, cx: &mut Context<Self>) {
+        let offered = cx
+            .try_global::<ClipRecorderBackend>()
+            .is_some_and(|b| b.0.kinds().contains(&kind));
+        if !offered || kind == self.recorder.kind {
+            return;
+        }
+        self.recorder.kind = kind;
+        self.recorder_input(RecorderInput::Restart, cx);
     }
 
     /// Closes the recorder, dropping a recording or a clip in review.
@@ -171,6 +196,10 @@ impl<S: ComposerSource + 'static> Composer<S> {
             self.recorder.state = RecorderState::Failed(RecorderFailure::Write);
             return;
         }
+        // The remembered kind may not exist here (another backend).
+        if !backend.0.kinds().contains(&self.recorder.kind) {
+            self.recorder.kind = backend.0.kinds().first().copied().unwrap_or_default();
+        }
         self.recorder.device = match backend.0.device_name(cx) {
             Some(name) => name.into(),
             None => t!(cx, "clip-recorder-default-device").into_owned().into(),
@@ -181,7 +210,11 @@ impl<S: ComposerSource + 'static> Composer<S> {
         self.recorder.generation += 1;
         let generation = self.recorder.generation;
         let (events, rx) = recorder_channel();
-        self.recorder.capture = Some(backend.0.start(clip_path(&dir), events, cx));
+        let request = ClipRequest {
+            path: clip_path(&dir, self.recorder.kind),
+            kind: self.recorder.kind,
+        };
+        self.recorder.capture = Some(backend.0.start(request, events, cx));
         let mut levels = rx.level;
         let done = rx.done;
         self.recorder.tasks = vec![
@@ -292,8 +325,8 @@ impl<S: ComposerSource + 'static> Composer<S> {
         let card = match &self.recorder.state {
             RecorderState::Idle => return None,
             RecorderState::Review(clip) => {
-                let duration = clip.duration_ms;
-                self.render_review(duration, window, cx)
+                let (duration, kind) = (clip.duration_ms, clip.kind);
+                self.render_review(duration, kind, window, cx)
             }
             RecorderState::Failed(why) => {
                 let why = *why;
@@ -405,29 +438,77 @@ impl<S: ComposerSource + 'static> Composer<S> {
                     .text_color(tokens.text_subtle)
                     .child(self.recorder.max.clone()),
             );
-        let segment = div()
-            .flex()
-            .flex_none()
-            .p(metrics::SPACE_1)
-            .rounded(metrics::RADIUS_MD)
-            .bg(tokens.bg_sunken)
-            .child(
-                div()
-                    .debug_selector(|| "clip-recorder-audio".into())
-                    .flex()
-                    .items_center()
-                    .gap(metrics::SPACE_2)
-                    .px(metrics::SPACE_4)
-                    .py(metrics::SPACE_1)
-                    .rounded(metrics::RADIUS_SM)
-                    .bg(colors.surface_background)
-                    .shadow_sm()
-                    .text_xs()
-                    .font_weight(metrics::FONT_WEIGHT_MEDIUM)
-                    .text_color(colors.text)
-                    .child(Icon::new(IconName::Mic).size(metrics::ICON_SIZE_SM))
-                    .child(t!(cx, "clip-recorder-audio").into_owned()),
-            );
+        let kinds: Vec<RecordKind> = cx
+            .try_global::<ClipRecorderBackend>()
+            .map(|b| b.0.kinds().to_vec())
+            .unwrap_or_default();
+        let current = self.recorder.kind;
+        let choice = kinds.len() > 1;
+        // One kind is a plain label of what records; several are a choice.
+        let segment = (!kinds.is_empty()).then(|| {
+            div()
+                .id("clip-recorder-kinds")
+                .when(choice, |d| {
+                    d.role(gpui::Role::RadioGroup)
+                        .aria_label(t!(cx, "clip-recorder-kind").into_owned())
+                })
+                .flex()
+                .flex_none()
+                .p(metrics::SPACE_1)
+                .rounded(metrics::RADIUS_MD)
+                .bg(tokens.bg_sunken)
+                .children(kinds.into_iter().map(|kind| {
+                    let on = kind == current;
+                    let label = kind_label(kind, cx);
+                    let chip = div()
+                        .id(kind_id(kind))
+                        .debug_selector(move || {
+                            if choice {
+                                kind_id(kind)
+                            } else {
+                                "clip-recorder-audio"
+                            }
+                            .into()
+                        })
+                        .when(choice, |d| {
+                            d.role(gpui::Role::RadioButton)
+                                .aria_label(label.clone())
+                                .aria_selected(on)
+                        })
+                        .flex()
+                        .items_center()
+                        .gap(metrics::SPACE_2)
+                        .px(metrics::SPACE_4)
+                        .py(metrics::SPACE_1)
+                        .rounded(metrics::RADIUS_SM)
+                        .text_xs()
+                        .font_weight(metrics::FONT_WEIGHT_MEDIUM)
+                        .when(choice, |d| {
+                            d.cursor_pointer()
+                                .tab_stop(true)
+                                .focusable()
+                                .focus_visible(crate::controls::focus_style(&colors))
+                        })
+                        .child(Icon::new(kind_icon(kind)).size(metrics::ICON_SIZE_SM))
+                        .child(label);
+                    let chip = if on {
+                        chip.bg(colors.surface_background)
+                            .shadow_sm()
+                            .text_color(colors.text)
+                    } else {
+                        chip.text_color(tokens.text_subtle)
+                            .hover(move |d| d.bg(colors.element_hover))
+                    };
+                    if choice {
+                        on_activate(chip, cx, move |this, _, cx| {
+                            this.choose_record_kind(kind, cx)
+                        })
+                        .into_any_element()
+                    } else {
+                        chip.into_any_element()
+                    }
+                }))
+        });
         let device = div()
             .debug_selector(|| "clip-recorder-device".into())
             .flex()
@@ -502,7 +583,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                     .pt(metrics::SPACE_5)
                     .border_t_1()
                     .border_color(tokens.border_subtle)
-                    .child(segment)
+                    .children(segment)
                     .child(device)
                     .child(div().flex_1())
                     .child(discard)
@@ -516,13 +597,23 @@ impl<S: ComposerSource + 'static> Composer<S> {
         let colors = *theme.colors();
         let text = match why {
             RecorderFailure::Denied => t!(cx, "clip-recorder-error-denied"),
+            RecorderFailure::CameraDenied => t!(cx, "clip-recorder-error-denied-camera"),
+            RecorderFailure::ScreenDenied => t!(cx, "clip-recorder-error-denied-screen"),
+            // The recorder closes on this; never drawn.
+            RecorderFailure::Cancelled => t!(cx, "clip-recorder-error-write"),
             RecorderFailure::Device => t!(cx, "clip-recorder-error-device"),
             RecorderFailure::Write => t!(cx, "clip-recorder-error-write"),
             RecorderFailure::Unsupported => t!(cx, "clip-recorder-error-unsupported"),
         }
         .into_owned();
         #[cfg(target_os = "macos")]
-        let settings = (why == RecorderFailure::Denied).then(|| {
+        let settings = match why {
+            RecorderFailure::Denied => Some(MIC_SETTINGS_URL),
+            RecorderFailure::CameraDenied => Some(CAMERA_SETTINGS_URL),
+            RecorderFailure::ScreenDenied => Some(SCREEN_SETTINGS_URL),
+            _ => None,
+        }
+        .map(|url| {
             small(
                 "clip-recorder-settings",
                 ButtonKind::Secondary,
@@ -530,7 +621,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                 &colors,
             )
             .child(t!(cx, "clip-recorder-open-settings").into_owned())
-            .on_click(|_, _, cx| cx.open_url(MIC_SETTINGS_URL))
+            .on_click(move |_, _, cx| cx.open_url(url))
         });
         #[cfg(not(target_os = "macos"))]
         let settings: Option<gpui::Stateful<gpui::Div>> = None;
@@ -560,9 +651,13 @@ impl<S: ComposerSource + 'static> Composer<S> {
                             .text_sm()
                             .text_color(colors.text)
                             .child(
-                                Icon::new(IconName::MicOff)
-                                    .size(metrics::ICON_SIZE_MD)
-                                    .color(theme.status().error),
+                                Icon::new(match why {
+                                    RecorderFailure::CameraDenied
+                                    | RecorderFailure::ScreenDenied => IconName::VideoOff,
+                                    _ => IconName::MicOff,
+                                })
+                                .size(metrics::ICON_SIZE_MD)
+                                .color(theme.status().error),
                             )
                             .child(div().flex_1().min_w_0().child(text)),
                     )
@@ -574,6 +669,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
     fn render_review(
         &mut self,
         duration_ms: u64,
+        kind: RecordKind,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> gpui::Div {
@@ -683,11 +779,11 @@ impl<S: ComposerSource + 'static> Composer<S> {
                     .text_xs()
                     .text_color(colors.text_muted)
                     .child(
-                        Icon::new(IconName::Mic)
+                        Icon::new(kind_icon(kind))
                             .size(metrics::ICON_SIZE_SM)
                             .color(colors.text_muted),
                     )
-                    .child(t!(cx, "clip-recorder-audio").into_owned()),
+                    .child(kind_label(kind, cx)),
             );
         let caption = self.recorder.caption.clone().map(|input| {
             div()
@@ -779,4 +875,29 @@ fn small(
         .py(metrics::SPACE_0)
         .rounded(metrics::RADIUS_SM)
         .text_size(metrics::FONT_SIZE_XS)
+}
+
+fn kind_icon(kind: RecordKind) -> IconName {
+    match kind {
+        RecordKind::Audio => IconName::Mic,
+        RecordKind::Camera => IconName::Video,
+        RecordKind::Screen => IconName::Screen,
+    }
+}
+
+fn kind_id(kind: RecordKind) -> &'static str {
+    match kind {
+        RecordKind::Audio => "clip-recorder-kind-audio",
+        RecordKind::Camera => "clip-recorder-kind-camera",
+        RecordKind::Screen => "clip-recorder-kind-screen",
+    }
+}
+
+fn kind_label(kind: RecordKind, cx: &App) -> String {
+    match kind {
+        RecordKind::Audio => t!(cx, "clip-recorder-audio"),
+        RecordKind::Camera => t!(cx, "clip-recorder-camera"),
+        RecordKind::Screen => t!(cx, "clip-recorder-screen"),
+    }
+    .into_owned()
 }

@@ -7,10 +7,12 @@ mod support {
     pub mod fake_server;
 }
 
+mod app_commands;
 mod channel_events;
 mod conn;
 mod drafts;
 mod event;
+mod group_dms;
 mod huddle;
 mod pins;
 mod record;

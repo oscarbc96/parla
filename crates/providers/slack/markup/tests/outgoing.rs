@@ -209,23 +209,132 @@ fn round_trip(wire: &str) {
 }
 
 #[test]
-fn edit_text_rebuilds_underline_from_blocks() {
+fn edit_text_rebuilds_the_composers_canonical_form_from_blocks() {
     round_trip(&format!("a {M}b{M} c"));
-    round_trip(&format!("{M}*bold under*{M} and _it_ and ~st~"));
+    round_trip(&format!("*{M}bold under{M}*"));
+    round_trip(&format!("*{M}bold under{M}* and _it_ and ~st~"));
     round_trip(&format!("Hi <@U1> {M}x{M} <#C1> <!here> :tada:"));
-    round_trip(&format!("- one\n- {M}two{M}"));
+    round_trip(&format!("• one\n• {M}two{M}"));
     round_trip(&format!("3. {M}c{M}\n4. d"));
     round_trip(&format!("> {M}q{M}\nplain"));
     round_trip(&format!(
         "{M}a &amp; b &lt;c&gt;{M} `code` <https://x.test|site>"
     ));
     round_trip(&format!("```\nlet a = 1;\n```\n{M}after{M}"));
+    round_trip("*_bi_*");
+    round_trip(&format!("*_{M}~x~{M}_*"));
+    round_trip("*<https://x.test|lab>* after");
+    round_trip("• a\n    • nested\n1. first\n2. second");
+    round_trip("> quoted *q*\nplain");
+    round_trip("```\nline one\nline two\n```");
+    round_trip("*a* `x` *b*");
+}
+
+fn from_blocks(json: &str) -> Option<String> {
+    let raw = serde_json::value::RawValue::from_string(json.to_string()).unwrap();
+    edit_text(Some(&raw))
 }
 
 #[test]
-fn edit_text_leaves_messages_without_underline_alone() {
-    let o = outgoing("a *b* c");
-    let raw = serde_json::value::RawValue::from_string(o.blocks.unwrap()).unwrap();
-    assert_eq!(edit_text(Some(&raw)), None);
+fn edit_text_renders_bold_italic_from_blocks_whose_fallback_is_not_canonical() {
+    let blocks = r#"[{"type":"rich_text","elements":[{"type":"rich_text_section","elements":[
+{"type":"text","text":"bi","style":{"bold":true,"italic":true}}]}]}]"#;
+    assert_eq!(from_blocks(blocks).as_deref(), Some("*_bi_*"));
+}
+
+#[test]
+fn edit_text_reads_the_shapes_the_web_client_sends() {
+    let section = |els: &str| {
+        format!(
+            r#"[{{"type":"rich_text","elements":[{{"type":"rich_text_section","elements":[{els}]}}]}}]"#
+        )
+    };
+    // Bold link.
+    assert_eq!(
+        from_blocks(&section(
+            r#"{"type":"link","url":"https://x.test","text":"lab","style":{"bold":true}}"#
+        ))
+        .as_deref(),
+        Some("*<https://x.test|lab>*")
+    );
+    // Underline survives, and nests inside bold.
+    assert_eq!(
+        from_blocks(&section(
+            r#"{"type":"text","text":"u","style":{"underline":true,"bold":true}}"#
+        ))
+        .as_deref(),
+        Some(format!("*{M}u{M}*").as_str())
+    );
+    // Quote with a bold run.
+    let quote = r#"[{"type":"rich_text","elements":[{"type":"rich_text_quote","elements":[
+{"type":"text","text":"quoted "},{"type":"text","text":"q","style":{"bold":true}}]}]}]"#;
+    assert_eq!(from_blocks(quote).as_deref(), Some("> quoted *q*"));
+    // A nested bullet list and an ordered list.
+    let lists = r#"[{"type":"rich_text","elements":[
+{"type":"rich_text_list","style":"bullet","indent":0,"elements":[{"type":"rich_text_section","elements":[{"type":"text","text":"a"}]}]},
+{"type":"rich_text_list","style":"bullet","indent":1,"elements":[{"type":"rich_text_section","elements":[{"type":"text","text":"nested"}]}]},
+{"type":"rich_text_list","style":"ordered","indent":0,"elements":[
+{"type":"rich_text_section","elements":[{"type":"text","text":"first"}]},
+{"type":"rich_text_section","elements":[{"type":"text","text":"second"}]}]}]}]"#;
+    assert_eq!(
+        from_blocks(lists).as_deref(),
+        Some("• a\n    • nested\n1. first\n2. second")
+    );
+    // A code block on its own lines.
+    let code = r#"[{"type":"rich_text","elements":[{"type":"rich_text_preformatted","elements":[
+{"type":"text","text":"let x = 1;\nlet y = 2;"}]}]}]"#;
+    assert_eq!(
+        from_blocks(code).as_deref(),
+        Some("```\nlet x = 1;\nlet y = 2;\n```")
+    );
+    // Inline code between bold words.
+    assert_eq!(
+        from_blocks(&section(
+            r#"{"type":"text","text":"a ","style":{"bold":true}},{"type":"text","text":"x","style":{"code":true}},{"type":"text","text":" b","style":{"bold":true}}"#
+        ))
+        .as_deref(),
+        Some("*a* `x` *b*")
+    );
+}
+
+#[test]
+fn edit_text_gives_way_to_the_fallback_text_for_what_it_cannot_write() {
+    let section = |els: &str| {
+        format!(
+            r#"[{{"type":"rich_text","elements":[{{"type":"rich_text_section","elements":[{els}]}}]}}]"#
+        )
+    };
+    assert_eq!(
+        from_blocks(&section(
+            r#"{"type":"date","timestamp":1700000000,"fallback":"today"}"#
+        )),
+        None
+    );
+    assert_eq!(
+        from_blocks(&section(r##"{"type":"color","value":"#fff"}"##)),
+        None
+    );
+    assert_eq!(
+        from_blocks(r#"[{"type":"section","text":{"type":"mrkdwn","text":"x"}}]"#),
+        None
+    );
     assert_eq!(edit_text(None), None);
+}
+
+#[test]
+fn edit_text_keeps_every_style_through_an_outgoing_round_trip() {
+    for wire in [
+        format!("*_{M}~all~{M}_*"),
+        format!("*bold {M}and under{M}* tail"),
+        "_it *both* it_".to_string(),
+        "• *b*\n• _i_".to_string(),
+    ] {
+        let first = outgoing(&wire).blocks.unwrap();
+        let raw = serde_json::value::RawValue::from_string(first.clone()).unwrap();
+        let text = edit_text(Some(&raw)).unwrap();
+        let again = outgoing(&text).blocks.unwrap();
+        let a: serde_json::Value = serde_json::from_str(&first).unwrap();
+        let b: serde_json::Value = serde_json::from_str(&again).unwrap();
+        assert_eq!(a, b, "{wire:?} -> {text:?}");
+    }
 }

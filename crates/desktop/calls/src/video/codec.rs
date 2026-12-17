@@ -215,7 +215,8 @@ impl VideoEncoder for FakeEncoder {
         let mut data = Vec::with_capacity(96);
         if keyframe {
             for nal in [
-                &[super::h264::NAL_SPS, 0x80, 0x80][..],
+                // profile, constraints, level: what an AVC config record copies.
+                &[super::h264::NAL_SPS, 0x42, 0x00, 0x1f][..],
                 &[super::h264::NAL_PPS, 0x80][..],
             ] {
                 data.extend_from_slice(&[0, 0, 0, 1]);

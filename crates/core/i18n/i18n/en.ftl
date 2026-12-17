@@ -1,4 +1,4 @@
-# unused-ok: time-just-now time-minutes-ago time-hours-ago time-days-ago signin-capability-messages signin-capability-threads signin-capability-live-calls signin-capability-calls signin-capability-files signin-planned-teams-description signin-planned-google-chat-description signin-planned-mattermost-description signin-planned-matrix-description signin-planned-discord-description
+# unused-ok: time-just-now time-minutes-ago time-hours-ago time-days-ago signin-capability-messages signin-capability-threads signin-capability-live-calls signin-capability-calls signin-capability-files signin-planned-teams-description signin-planned-google-chat-description signin-planned-mattermost-description signin-planned-matrix-description signin-planned-discord-description signin-picker-2fa signin-picker-added signin-picker-cancel signin-picker-close signin-picker-nothing-added signin-picker-signed-out signin-picker-skip signin-picker-sso signin-picker-state-done signin-picker-state-failed signin-picker-state-needs-user signin-picker-state-signing-in signin-picker-state-skipped signin-picker-state-waiting signin-picker-updated signin-picker-updating
 # (the relative-time ids are chosen at run time in src/format.rs; the sign-in capability ids are chosen at run time in the sign_in crate)
 time-just-now = just now
 time-minutes-ago =
@@ -51,3 +51,26 @@ sign-in-cancel = Cancel
 sign-in-copy = Copy
 sign-in-submit = Sign in
 sign-in-guide = Step-by-step guide
+
+# Workspace picker (several workspaces found after a sign-in), shared by the desktop and the phone apps.
+signin-picker-add =
+    { $count ->
+        [one] Add one workspace
+       *[other] Add { $count } workspaces
+    }
+signin-picker-cancel = Cancel
+signin-picker-added = Already added
+signin-picker-sso = SSO
+signin-picker-2fa = 2FA
+signin-picker-signed-out = signed out
+signin-picker-state-waiting = Waiting
+signin-picker-state-signing-in = Signing in
+signin-picker-state-done = Added
+signin-picker-state-needs-user = Needs you
+signin-picker-state-failed = Failed
+signin-picker-skip = Skip
+signin-picker-close = Close
+signin-picker-state-skipped = Skipped
+signin-picker-updated = Updated
+signin-picker-updating = Updating...
+signin-picker-nothing-added = No workspace could be added.

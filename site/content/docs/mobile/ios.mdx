@@ -31,10 +31,23 @@ identifier `com.justparla.parla`. The Xcode project is generated from
 
 ## Sign in
 
-Not available yet. After the splash the app shows a Welcome screen and a
-"Choose where you chat" screen that lists the services Parla supports, with
-the ones that are not ready dimmed. Continuing leads to a placeholder: the app
-cannot connect to a workspace yet.
+After the splash the app shows a Welcome screen and a "Choose where you chat"
+screen that lists the services Parla supports, with the ones that are not ready
+dimmed. Continuing opens the Sign in screen for the service you picked. It shows
+the numbered steps, the fields to fill in and, when a service offers more than
+one way to sign in, a switch between them. Fields are checked as you type, and
+the Sign in button starts the sign-in and shows the latest progress line under
+it. The keyboard fits the field: a web address, an email address, or a masked
+field for a secret. For a Parla server, the app
+opens the server's page in a sheet and waits for it to hand back; closing the
+sheet cancels. If something fails, a message appears above the fields and you
+can try again. When it works, the app lists the workspaces it found. The
+credentials are kept in the iOS Keychain, on this device only.
+
+Some services also offer to sign in inside the app, in a browser window of its
+own. Pick that method and Sign in opens the window: sign in there as you would
+in a browser, and it closes by itself when the app has what it needs. Closing
+it yourself cancels. Nothing from that window is kept once the sign-in ends.
 
 ## What works
 
@@ -48,12 +61,12 @@ cannot connect to a workspace yet.
 - The Choose where you chat screen lists the services: Slack and Parla Server
   are available, with chips for what each does, and the planned ones (Microsoft
   Teams, Google Chat, Mattermost, Matrix, Discord) are dimmed and cannot be
-  picked. Continue with the selected service leads to a placeholder that says
-  signing in comes next, with a Back button.
+  picked. Continue with the selected service opens the Sign in screen, which shows the
+  workspaces found once the sign-in works.
 
 ## Limits
 
-- No sign-in, no workspaces, no messages, no calls and no notifications.
+- No workspace list beyond the names a sign-in finds, no messages, no calls and no notifications.
 - No plugins; see [Plugins](/parla/docs/plugins/) for the desktop app.
 - No App Store listing. A maintainer can upload a build to TestFlight by
   dispatching the **iOS release** workflow with the store option on an `ios-v*`

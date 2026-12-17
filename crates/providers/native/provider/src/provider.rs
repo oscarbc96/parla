@@ -651,6 +651,29 @@ impl ChatProvider for NativeProvider {
         }))
     }
 
+    fn open_group(&self, users: &[UserId]) -> BoxFuture<'_, Result<Conversation, ProviderError>> {
+        let body = p::OpenDirect {
+            user_ids: users.iter().map(|u| u.0.to_string()).collect(),
+        };
+        Box::pin(crate::send::sendable(async move {
+            let c: p::Conversation = self.api.post(&p::paths::direct(self.w()), &body).await?;
+            Ok(map::conversation(c))
+        }))
+    }
+
+    fn close_conversation(&self, c: &ConversationId) -> BoxFuture<'_, Result<(), ProviderError>> {
+        let c = c.clone();
+        Box::pin(crate::send::sendable(async move {
+            let body = p::ConversationPrefs {
+                is_open: Some(false),
+                ..Default::default()
+            };
+            self.api
+                .put_json(&p::paths::conversation_prefs(self.w(), &c.0), &body)
+                .await
+        }))
+    }
+
     fn events(&self) -> BoxStream<'static, ProviderEvent> {
         realtime::stream(realtime::Cfg {
             transport: self.transport.clone(),
@@ -874,6 +897,7 @@ impl ChatProvider for NativeProvider {
                         conversation: Some(ConversationId(h.conversation.as_str().into())),
                         author: h.author.as_deref().map(map::uid),
                         ts: Some(map::ts_from_micros(h.ts)),
+                        created: None,
                     })
                     .collect(),
                 next: page.next_cursor.map(|c| c.as_str().into()),

@@ -12,7 +12,7 @@ use std::sync::Arc;
 use sign_in::SignIn;
 use slack_auth::KeychainStore;
 
-use crate::signin::{KeychainAdapter, PlatformKeychain};
+use crate::signin::{KeychainAdapter, PlatformKeychain, ProviderEntry};
 
 /// One service on the "Choose where you chat" screen, ready to show.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -164,7 +164,7 @@ pub(crate) fn wired(
     rt: tokio::runtime::Handle,
     data_dir: &Path,
     keychain: Arc<dyn PlatformKeychain>,
-) -> Vec<(String, Rc<dyn SignIn>)> {
+) -> Vec<ProviderEntry> {
     let adapter = KeychainAdapter::new(keychain);
     let slack_in = slack::SlackSignIn::new(
         rt.clone(),
@@ -176,9 +176,11 @@ pub(crate) fn wired(
         data_dir.join("native_accounts.json"),
         Arc::new(native::KeychainSecrets::new(adapter)),
     );
+    let slack_in = Rc::new(slack_in);
+    let slack_web = slack::sign_in::web_sign_in(slack_in.clone());
     vec![
-        ("slack".to_string(), Rc::new(slack_in) as Rc<dyn SignIn>),
-        ("native".to_string(), Rc::new(native_in)),
+        ProviderEntry::new("slack", slack_in as Rc<dyn SignIn>).with_web(slack_web),
+        ProviderEntry::new("native", Rc::new(native_in)),
     ]
 }
 
@@ -197,6 +199,13 @@ pub fn wired_secret_store(keychain: Arc<dyn PlatformKeychain>) -> Arc<dyn native
 #[cfg(test)]
 mod tests {
     use super::*;
+    use futures::channel::mpsc;
+    use sign_in::{
+        CookieSnapshot, EvalOutcome, SignInError, SignInResult, UrlOpener, WebHandle, WebPolicy,
+        WebSignIn,
+    };
+    use std::any::Any;
+    use std::cell::RefCell;
 
     fn english() -> i18n::Localizer {
         let mut catalogs = catalogs();
@@ -238,5 +247,135 @@ mod tests {
             .unwrap();
         let meta = rt.block_on(async { provider_meta() });
         assert!(meta.iter().any(|m| m.id == "slack"));
+    }
+
+    #[derive(Default)]
+    struct FakeWeb {
+        loads: RefCell<Vec<String>>,
+    }
+
+    impl WebHandle for FakeWeb {
+        fn load(&self, url: &str) {
+            self.loads.borrow_mut().push(url.into());
+        }
+        fn eval(
+            &self,
+            _script: &str,
+        ) -> std::pin::Pin<Box<dyn std::future::Future<Output = EvalOutcome>>> {
+            Box::pin(std::future::ready(Ok(None)))
+        }
+        fn cookies(&self) -> Rc<CookieSnapshot> {
+            Rc::new(CookieSnapshot::new(Vec::new()))
+        }
+        fn set_visible(&self, _visible: bool) {}
+        fn done(&self) {}
+    }
+
+    fn opener() -> UrlOpener {
+        Arc::new(|_: &str| {})
+    }
+
+    fn slack_web(rt: &tokio::runtime::Runtime) -> Rc<dyn WebSignIn> {
+        slack::sign_in::web_sign_in(Rc::new(slack::SlackSignIn::new(
+            rt.handle().clone(),
+            std::path::PathBuf::new(),
+            Arc::new(slack_auth::MemoryStore::default()),
+        )))
+    }
+
+    /// Runs `web.run` with `policy` over `urls` until the URL queue closes.
+    fn run_to_end(
+        rt: &tokio::runtime::Runtime,
+        web: &Rc<dyn WebSignIn>,
+        policy: Arc<dyn WebPolicy>,
+        fake: Rc<FakeWeb>,
+        urls: Vec<&str>,
+    ) -> Result<SignInResult, SignInError> {
+        let (tx, rx) = mpsc::unbounded();
+        for u in urls {
+            tx.unbounded_send(u.to_string()).unwrap();
+        }
+        drop(tx);
+        let (progress, _progress_rx) = mpsc::unbounded();
+        let host = crate::signin::test_host(Arc::new(english()));
+        let task = web.run("window", policy, fake, rx, progress, &host);
+        rt.block_on(task)
+    }
+
+    #[test]
+    fn two_sessions_keep_their_own_policy_and_a_foreign_one_is_refused() {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let web = slack_web(&rt);
+        let (tx_a, mut rx_a) = mpsc::unbounded();
+        let (tx_b, mut rx_b) = mpsc::unbounded();
+        let a = web.policy(tx_a, opener());
+        let b = web.policy(tx_b, opener());
+        assert!(!Arc::ptr_eq(&a, &b));
+        assert!(a.should_load("https://app.slack.com/signin"));
+        assert!(rx_a.try_recv().is_ok());
+        assert!(rx_b.try_recv().is_err());
+        // A policy of another provider is not one this run can drive.
+        struct Foreign;
+        impl WebPolicy for Foreign {
+            fn as_any(self: Arc<Self>) -> Arc<dyn Any + Send + Sync> {
+                self
+            }
+            fn should_load(&self, _: &str) -> bool {
+                false
+            }
+            fn new_window(&self, _: &str) -> bool {
+                false
+            }
+            fn page_loaded(&self, _: &str) {}
+            fn script_message(&self, _: &str, _: &str) {}
+        }
+        let out = run_to_end(
+            &rt,
+            &web,
+            Arc::new(Foreign),
+            Rc::new(FakeWeb::default()),
+            vec![],
+        );
+        assert!(matches!(out, Err(SignInError::Failed(_))));
+    }
+
+    #[test]
+    fn the_forward_future_drops_unparsable_urls_and_the_run_goes_on_alone() {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let web = slack_web(&rt);
+        let fake = Rc::new(FakeWeb::default());
+        let policy = web.policy(mpsc::unbounded().0, opener());
+        // The queue holds an unparsable URL and a harmless page, then closes:
+        // the forward future ends first and the run is still awaited to its
+        // own end (the capture ends with its URL stream), never cut short.
+        let out = run_to_end(
+            &rt,
+            &web,
+            policy,
+            fake.clone(),
+            vec!["not a url", "https://app.slack.com/signin"],
+        );
+        assert!(matches!(out, Err(SignInError::Failed(_))), "the run ended");
+        // Only the start page: nothing was loaded for the unparsable URL.
+        assert_eq!(*fake.loads.borrow(), ["https://app.slack.com/signin"]);
+    }
+
+    #[test]
+    fn the_setup_mirrors_the_desktop_webview() {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        let web = slack_web(&rt);
+        let s = web.setup();
+        assert_eq!(s.init_scripts.len(), 2);
+        assert!(s.ephemeral);
+        assert_eq!(s.message_handler, "ipc");
+        assert_eq!(web.options()[0].id, "window");
     }
 }

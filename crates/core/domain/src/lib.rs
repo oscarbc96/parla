@@ -3,7 +3,9 @@
 //! Nothing provider-specific may appear here (see the boundary tests).
 
 mod accounts;
+mod activity;
 mod aggregate;
+mod app_commands;
 mod call_keys;
 mod call_surface;
 mod calls;
@@ -19,6 +21,7 @@ mod ext;
 mod files;
 mod flight;
 mod ids;
+mod interact;
 mod jump;
 mod lean;
 mod list_doc;
@@ -66,10 +69,12 @@ mod when_parse;
 mod window;
 
 pub use accounts::{AccountInfo, OrgInfo};
+pub use activity::{ACTIVITY_KEEP, ActivityItem, ActivityKind};
 pub use aggregate::{
     AggregateRow, AggregateScheduled, WorkspaceRef, all_mentions, all_scheduled, all_unreads,
     unread_previews,
 };
+pub use app_commands::{AppCommand, AppCommandError, MAX_APP_COMMANDS};
 pub use call_keys::{
     CallE2eeJoin, CallKeyDelivery, CallKeyEvent, CallKeyPin, CallRosterDevice, CommitAnswer,
     CommitsAfter, GroupClaim, KeyFailure, OutgoingCommit,
@@ -95,9 +100,14 @@ pub use dnd_logic::{DndDay, DndEnds, dnd_ends, dnd_starts};
 pub use dnd_logic::{NotifyOverride, next_mute_deadline, notify_overrides};
 pub use ext::ProviderExt;
 pub use files::{
-    FileKind, FileRef, Rendition, Upload, UploadSource, VideoInfo, tombstone as tombstone_file,
+    ClipKind, FileKind, FileRef, Rendition, Upload, UploadSource, VideoInfo,
+    tombstone as tombstone_file,
 };
 pub use ids::{ClientMsgId, ConversationId, FileId, MessageId, MessageTs, RemoteUrl, UserId};
+pub use interact::{
+    AppShortcut, ControlInput, Form, FormField, FormFieldKind, FormFieldValue, FormId, FormOutcome,
+    FormValue, InteractBook, InteractFailure, ShortcutScope,
+};
 pub use list_doc::{ColumnKind, ListCell, ListColumn, ListDoc, ListRow, MAX_LIST_ROWS, SortDir};
 pub use live_call::{LiveCall, LiveCallId, LiveCallWebinar};
 pub use live_calls_logic::{RING_TIMEOUT, Ring, RingEnd};
@@ -127,8 +137,8 @@ pub use reminder::{
 };
 pub use reminders_logic::next_reminder_due;
 pub use rich::{
-    Block, Broadcast, CallCard, CallKind, Card, ContextItem, Control, ControlKind, EmojiRef,
-    ImageRef, Inline, ListStyle, Mention, RichText, Style,
+    Block, Broadcast, CallCard, CallKind, Card, ContextItem, Control, ControlKind, ControlOption,
+    ControlRef, ControlStyle, EmojiRef, ImageRef, Inline, ListStyle, Mention, RichText, Style,
 };
 pub use saved::{Bookmark, BookmarkId, InboxThread, Pin, SavedChange, SavedFilter, SavedItem};
 pub use schedule::{LocalSchedule, LocalScheduleState, ScheduleId, ScheduledMessage};
@@ -137,7 +147,9 @@ pub use scheduling::LATE_AFTER_SECS;
 pub use scheduling::{
     MAX_AHEAD_DAYS, ScheduleError, parse_preset, schedule_zone, state_schedule_zone, validate,
 };
-pub use search::{AroundPage, FileHit, Has, HitSource, MessageHit, Page, SearchQuery, SearchSort};
+pub use search::{
+    AroundPage, FileHit, FileListQuery, Has, HitSource, MessageHit, Page, SearchQuery, SearchSort,
+};
 pub use search_query::{
     ParsedQuery, fold_diacritics, local_query, merge_hits, parse_query, resolve_query,
 };

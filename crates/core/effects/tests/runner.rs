@@ -531,6 +531,73 @@ fn custom_emoji_ok_and_error() {
 }
 
 #[test]
+fn app_commands_ok_and_error() {
+    let r = rig_with(
+        50,
+        domain::Capabilities {
+            app_commands: true,
+            ..Default::default()
+        },
+    );
+    r.fake.add_app_command(domain::AppCommand {
+        name: "echo".into(),
+        description: String::new(),
+        usage: String::new(),
+        app: "Echo".into(),
+        key: "A1".into(),
+    });
+    let Settled::Input(Input::AppCommandsLoaded(all)) = r.run(Effect::FetchAppCommands) else {
+        panic!("not loaded");
+    };
+    assert_eq!(all.len(), 1);
+    r.fake.fail_next(Op::AppCommands, err());
+    let Settled::Failed { effect, error } = r.run(Effect::FetchAppCommands) else {
+        panic!("not failed");
+    };
+    assert!(matches!(effect, Effect::FetchAppCommands));
+    assert_eq!(error, Some(err()));
+}
+
+#[test]
+fn running_an_app_command_is_a_direct_call_that_is_not_retried() {
+    let r = rig_with(
+        50,
+        domain::Capabilities {
+            app_commands: true,
+            ..Default::default()
+        },
+    );
+    let cmd = domain::AppCommand {
+        name: "echo".into(),
+        description: String::new(),
+        usage: String::new(),
+        app: "Echo".into(),
+        key: "A1".into(),
+    };
+    r.fake
+        .set_app_command_error(Some(domain::AppCommandError::NoAnswer));
+    let failed = futures::executor::block_on(effects::run_app_command(
+        &*r.fake,
+        &cid("c1"),
+        None,
+        &cmd,
+        "hi",
+    ));
+    assert_eq!(failed, Err(domain::AppCommandError::NoAnswer));
+    assert!(r.fake.calls().is_empty());
+    r.fake.set_app_command_error(None);
+    futures::executor::block_on(effects::run_app_command(
+        &*r.fake,
+        &cid("c1"),
+        None,
+        &cmd,
+        "hi",
+    ))
+    .unwrap();
+    assert_eq!(r.fake.calls().len(), 1);
+}
+
+#[test]
 fn user_groups_ok() {
     // The fake cannot fail this call (no `Op`), so only the answer is checked.
     let r = rig(50);
@@ -555,6 +622,7 @@ fn open() -> Rig {
             open_direct: true,
             dnd: true,
             live_calls: true,
+            live_call_invite: true,
             pins: true,
             saved: true,
             saved_manage: true,
@@ -673,6 +741,18 @@ fn every_call_reaches_the_provider_as_that_call() {
             Call::DeclineLiveCall {
                 conversation: cid("c1"),
                 id: domain::LiveCallId("h1".into()),
+            },
+        ),
+        (
+            ProviderCall::InviteToLiveCall {
+                conversation: cid("c1"),
+                id: domain::LiveCallId("h1".into()),
+                users: vec![uid("u2")],
+            },
+            Call::InviteToLiveCall {
+                conversation: cid("c1"),
+                id: domain::LiveCallId("h1".into()),
+                users: vec![uid("u2")],
             },
         ),
         (
@@ -898,4 +978,46 @@ fn every_load_asks_the_provider_once_and_answers_as_that_load() {
         assert!(shown.starts_with(prefix), "{label}: {shown}");
         assert!(r.fake.request_count() > before, "{label}");
     }
+}
+
+#[test]
+fn activity_load_and_mark_read_reach_the_provider() {
+    let r = rig_with(
+        50,
+        domain::Capabilities {
+            activity: true,
+            ..Default::default()
+        },
+    );
+    let item = domain::ActivityItem {
+        key: Arc::from("a"),
+        kind: domain::ActivityKind::Mention,
+        at: ts("1.1"),
+        unread: true,
+        conversation: cid("c1"),
+        message: None,
+        thread: None,
+        actor: None,
+        reaction: None,
+        count: 0,
+    };
+    r.fake.set_activity(vec![item.clone()]);
+    let Settled::Input(Input::Loaded(Ok(Loaded::Activity(page)))) =
+        r.run(Effect::Load(Load::Activity { cursor: None }))
+    else {
+        panic!("not a loaded feed");
+    };
+    assert_eq!(page.items, vec![item.clone()]);
+    let Settled::Input(Input::CallFinished { result, .. }) =
+        r.run(Effect::Call(ProviderCall::MarkActivityRead(item)))
+    else {
+        panic!("not a finished call");
+    };
+    assert!(result.is_ok());
+    assert_eq!(
+        r.fake.calls(),
+        vec![Call::MarkActivityRead {
+            key: Arc::from("a")
+        }]
+    );
 }

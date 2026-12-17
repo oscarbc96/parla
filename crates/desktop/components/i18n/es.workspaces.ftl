@@ -1,11 +1,6 @@
 ## Workspace picker (several workspaces found after a sign-in)
 workspace-picker-title = Elige espacios de trabajo
 workspace-picker-subtitle = Esta sesión puede abrir { $total } espacios de trabajo. Cada uno se sincroniza por separado y puedes añadirlos o quitarlos más tarde en Ajustes.
-workspace-picker-add =
-    { $count ->
-        [one] Añadir un espacio de trabajo
-       *[other] Añadir { $count } espacios de trabajo
-    }
 workspace-picker-back = Atrás
 workspace-picker-another-account = Usar otra cuenta
 workspace-picker-selected =
@@ -13,23 +8,7 @@ workspace-picker-selected =
         [one] Uno seleccionado
        *[other] { $count } seleccionados
     }
-workspace-picker-cancel = Cancelar
-workspace-picker-added = Ya añadido
-workspace-picker-sso = SSO
-workspace-picker-2fa = 2FA
-workspace-picker-signed-out = sesión cerrada
-workspace-picker-state-waiting = En espera
-workspace-picker-state-signing-in = Iniciando sesión
-workspace-picker-state-done = Añadido
-workspace-picker-state-needs-user = Te necesita
-workspace-picker-state-failed = Falló
 workspace-picker-needs-you = Inicia sesión en { $name } para continuar
-workspace-picker-skip = Omitir
-workspace-picker-close = Cerrar
-workspace-picker-state-skipped = Omitido
-workspace-picker-updated = Actualizado
-workspace-picker-updating = Actualizando...
-workspace-picker-nothing-added = No se pudo añadir ningún espacio de trabajo.
 
 # The label of an icon-only close button.
 close-label = Cerrar

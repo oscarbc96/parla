@@ -90,6 +90,7 @@ pub fn plan(paths: &[PathBuf]) -> Planned {
                 mime: Arc::from(mime_for(p)),
                 size: m.len(),
                 filetype: None,
+                clip: None,
             }),
             Err(e) => out.refused.push(Refusal::Unreadable {
                 name,

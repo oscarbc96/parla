@@ -177,6 +177,36 @@ aggregate-show-more-messages =
 aggregate-scheduled-title = Tots els programats
 aggregate-unreads-empty = No hi ha res per llegir en cap espai de treball.
 aggregate-mentions-empty = No hi ha mencions en cap espai de treball.
+aggregate-tab-all = Tot
+aggregate-activity-empty = Res de nou. Aquí apareixen les reaccions, mencions i invitacions.
+aggregate-activity-reaction = Ha reaccionat { $emoji } al teu missatge
+aggregate-activity-reaction-plain = Ha reaccionat al teu missatge
+aggregate-activity-mention = T'ha mencionat
+aggregate-activity-invite = T'ha afegit a { $conversation }
+aggregate-activity-thread =
+    { $count ->
+        [0] Respostes noves
+        [one] 1 resposta nova
+       *[other] { $count } respostes noves
+    }
+aggregate-activity-direct =
+    { $count ->
+        [0] Missatge nou
+        [one] 1 missatge nou
+       *[other] { $count } missatges nous
+    }
+aggregate-activity-channel =
+    { $count ->
+        [0] Missatges nous
+        [one] 1 missatge nou
+       *[other] { $count } missatges nous
+    }
+aggregate-activity-app = Notificació d'una aplicació
+aggregate-activity-reminder = Recordatori
+aggregate-activity-other = Activitat
+aggregate-activity-place = { $conversation } · { $date } { $time }
+aggregate-activity-label = { $heading }. { $summary }. { $place }. { $workspace }
+aggregate-activity-label-unread = No llegit. { $heading }. { $summary }. { $place }. { $workspace }
 aggregate-open-to-load = obre per carregar
 aggregate-mark-all-read = Marca-ho tot com a llegit
 aggregate-mark-read = Marca com a llegit

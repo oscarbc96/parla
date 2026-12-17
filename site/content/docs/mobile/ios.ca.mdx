@@ -32,11 +32,25 @@ de paquet `com.justparla.parla`. El projecte d'Xcode es genera a partir de
 
 ## Iniciar sessió
 
-Encara no està disponible. Després de la presentació, l'app mostra una
-pantalla de benvinguda i una altra, "Tria on xateges", amb els serveis que
-Parla admet; els que encara no estan llestos apareixen atenuats. Continuar porta
-a una pantalla provisional: l'app encara no es pot connectar a un espai de
-treball.
+Després de la presentació, l'app mostra una pantalla de benvinguda i una altra,
+"Tria on xateges", amb els serveis que Parla admet; els que encara no estan
+llestos apareixen atenuats. Continuar obre la pantalla d'inici de sessió del
+servei triat. Mostra els passos numerats, els camps que cal omplir i, quan un
+servei ofereix més d'una manera d'entrar, un selector entre elles. Els camps es
+comproven mentre escrius i el botó Inicia la sessió inicia el procés i mostra
+l'última línia de progrés a sota. El teclat s'adapta al camp: una adreça web,
+un correu o un camp ocult per a un secret.
+Amb un servidor Parla, l'app obre la pàgina del servidor en un full i espera que
+torni el control; tancar el full cancel·la. Si alguna cosa falla, apareix un
+missatge sobre els camps i pots tornar-ho a provar. Si tot va bé, l'app llista
+els espais de treball trobats. Les credencials es guarden al clauer d'iOS,
+només en aquest dispositiu.
+
+Alguns serveis també ofereixen iniciar la sessió dins de l'app, en una finestra
+de navegador pròpia. Tria aquest mètode i Inicia la sessió obre la finestra:
+inicia la sessió allà com en un navegador i es tanca sola quan l'app té el que
+necessita. Si la tanques tu, es cancel·la. Res d'aquesta finestra es conserva
+quan acaba l'inici de sessió.
 
 ## Què funciona
 
@@ -53,12 +67,12 @@ treball.
 - La pantalla "Tria on xateges" llista els serveis: Slack i Parla Server estan
   disponibles, amb etiquetes del que fa cada un, i els previstos (Microsoft
   Teams, Google Chat, Mattermost, Matrix, Discord) apareixen atenuats i no es
-  poden triar. Continuar amb el servei triat porta a una pantalla provisional que
-  diu que l'inici de sessió arribarà aviat, amb un botó Enrere.
+  poden triar. Continuar amb el servei triat obre la pantalla d'inici de sessió,
+  que mostra els espais de treball trobats quan funciona.
 
 ## Límits
 
-- Sense inici de sessió, espais de treball, missatges, trucades ni notificacions.
+- Sense llista d'espais de treball més enllà dels noms que troba l'inici de sessió, sense missatges, trucades ni notificacions.
 - Sense connectors; consulta [Connectors](/parla/ca/docs/plugins/) per a l'app
   d'escriptori.
 - Sense fitxa a l'App Store. Un mantenidor pot pujar una compilació a TestFlight

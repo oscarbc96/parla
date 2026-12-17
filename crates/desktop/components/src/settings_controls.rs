@@ -482,6 +482,60 @@ pub fn pill_trigger(
         )
 }
 
+/// The closed button of a filter menu under a page title or search field
+/// (Files filters, Search sort): `text` and a chevron, 30 pt tall, at most
+/// [`metrics::LAYOUT_FILTER_BUTTON_MAX`] wide (a longer label is cut with an
+/// ellipsis; `aria` keeps the full text). A keyboard tab stop with the focus
+/// ring; `open` rings the border and sets the expanded state.
+pub fn filter_trigger(
+    id: impl Into<SharedString>,
+    text: impl Into<SharedString>,
+    aria: impl Into<SharedString>,
+    open: bool,
+    colors: &ThemeColors,
+) -> Stateful<Div> {
+    let id = id.into();
+    let hover = colors.element_hover;
+    focusable(&id, colors)
+        .role(gpui::Role::Button)
+        .aria_label(aria.into())
+        .aria_expanded(open)
+        .flex()
+        .items_center()
+        .gap(metrics::SPACE_3)
+        .h(metrics::LAYOUT_FILTER_BUTTON)
+        .max_w(metrics::LAYOUT_FILTER_BUTTON_MAX)
+        .overflow_hidden()
+        .px(metrics::SPACE_5)
+        .rounded(metrics::RADIUS_MD)
+        .border_1()
+        .border_color(if open {
+            colors.border_focused
+        } else {
+            colors.border_strong
+        })
+        .bg(colors.surface_background)
+        .text_color(colors.text_muted)
+        .text_size(metrics::FONT_SIZE_SM)
+        .font_weight(metrics::FONT_WEIGHT_MEDIUM)
+        .hover(move |d| d.bg(hover))
+        .child(
+            div()
+                .min_w_0()
+                .overflow_hidden()
+                .whitespace_nowrap()
+                .text_ellipsis()
+                .child(text.into()),
+        )
+        .child(
+            div().flex_none().child(
+                crate::icon::Icon::new(crate::icon::IconName::ChevDown)
+                    .size(metrics::ICON_SIZE_SM)
+                    .color(colors.text_muted),
+            ),
+        )
+}
+
 /// Height of a [`pill_trigger`].
 pub const PILL_HEIGHT: Pixels = metrics::SPACE_8;
 
@@ -666,7 +720,7 @@ struct SelectState {
 }
 
 /// A pick run from a key press (Enter in a select's search field).
-type PickFn = Rc<dyn Fn(&mut Window, &mut App)>;
+pub type PickFn = Rc<dyn Fn(&mut Window, &mut App)>;
 
 /// The search field on top of a select's list (see [`searchable_select`]).
 struct SelectSearch {
@@ -956,6 +1010,46 @@ fn select_core(
                 .priority(1),
             ),
         )
+}
+
+/// A select whose list has a search field on top that the caller owns: the
+/// caller filters `rows` itself (so a very long list never builds every row)
+/// and `first` is what Enter in the field picks (`None` when no row matches).
+/// `empty` is the "No matches" text. The field is `<id>-search`. Like
+/// [`select_below`] otherwise: `height` is the trigger's, a press outside or
+/// Escape calls `on_dismiss`, and the caller closes the list after a pick.
+#[allow(clippy::too_many_arguments)]
+pub fn select_with_field(
+    id: impl Into<SharedString>,
+    trigger: Stateful<Div>,
+    height: Pixels,
+    rows: Option<Vec<Stateful<Div>>>,
+    input: &Entity<TextInput>,
+    first: Option<PickFn>,
+    empty: SharedString,
+    colors: &ThemeColors,
+    on_dismiss: impl Fn(&mut Window, &mut App) + 'static,
+    window: &mut Window,
+    cx: &mut App,
+) -> Div {
+    let search = SelectSearch {
+        input: input.clone(),
+        first,
+        empty,
+        border: themes::parla_tokens(cx.theme()).border_control,
+        focused: input.focus_handle(cx).is_focused(window),
+    };
+    select_core(
+        id,
+        trigger,
+        height,
+        rows,
+        Some(search),
+        colors,
+        on_dismiss,
+        window,
+        cx,
+    )
 }
 
 /// A select with more items than this shows a search field at the top of its

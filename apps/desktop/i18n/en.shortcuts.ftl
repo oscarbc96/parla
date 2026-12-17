@@ -229,6 +229,10 @@ plugin-browser-chip-network = { $count ->
     [one] network · 1 host
    *[other] network · { $count } hosts
 }
+plugin-browser-chip-network-wildcard = { $count ->
+    [one] network · any site under 1 domain
+   *[other] network · any site under { $count } domains
+}
 plugin-browser-chip-reads = { $count ->
     [one] reads · 1 area
    *[other] reads · { $count } areas
@@ -298,6 +302,10 @@ plugin-cap-writes-detail = Writes act as you. Parla asks before the first write.
 plugin-cap-network = { $count ->
     [one] Connect to one host
    *[other] Connect to { $count } hosts
+}
+plugin-cap-network-wildcard = { $count ->
+    [one] Connect to any site under { $name }
+   *[other] Connect to any site under { $count } domains
 }
 plugin-cap-web = { $count ->
     [one] Show web pages from one site in its own panel or window

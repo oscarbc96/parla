@@ -3,6 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
+use std::sync::Arc;
 
 use domain::{ConversationId, ConversationKind, LocalScheduleState, MessageId, ScheduleId};
 use gpui::{
@@ -17,7 +18,9 @@ use crate::message_row::PreviewLine;
 use crate::saved_view::list_note;
 use crate::send_later::SendLaterConfig;
 
+mod activity;
 mod later;
+pub use activity::{ActivityCard, ActivityRow, activity_card};
 pub use later::{LaterGroup, LaterItem, LaterRow, later_aside_fits, later_groups};
 
 gpui::actions!(workspace, [AllUnreads, AllMentions, AllScheduled]);
@@ -30,14 +33,25 @@ pub enum AggregateKind {
     Unreads,
     Mentions,
     Scheduled,
+    /// The provider's activity feed (the All tab).
+    Activity,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AggregateTarget {
     Conversation(ConversationId),
     Message(MessageId),
+    /// The thread under this root message.
+    Thread(MessageId),
     Schedule(ScheduleId),
 }
+
+/// The rows as filtered, the workspaces before filtering and the tab counts.
+type ViewRead = (
+    Vec<AggregateEntry>,
+    Vec<WorkspaceTag>,
+    (usize, usize, Option<usize>),
+);
 
 /// The workspace a row belongs to.
 #[derive(Clone, Debug, PartialEq)]
@@ -125,6 +139,23 @@ pub trait AggregateSource {
     }
     /// Asks every workspace to load its saved list (All unreads opened).
     fn load_later(&mut self, _cx: &mut App) {}
+    /// Some workspace's provider has an activity feed (shows the All tab).
+    fn has_activity(&self, _cx: &App) -> bool {
+        false
+    }
+    /// Every workspace's feed items, in workspace order.
+    fn activity(&self, _cx: &App) -> Vec<ActivityRow> {
+        Vec::new()
+    }
+    /// How many feed items are unread, without building the rows (the All tab
+    /// count the other views show).
+    fn activity_unread(&self, cx: &App) -> usize {
+        self.activity(cx).iter().filter(|r| r.unread).count()
+    }
+    /// Asks every workspace with a feed to load it (the All tab opened).
+    fn load_activity(&mut self, _cx: &mut App) {}
+    /// Marks one feed item read in its workspace.
+    fn mark_activity_read(&mut self, _workspace: &WorkspaceKey, _key: &Arc<str>, _cx: &mut App) {}
     /// Zone and clock for the times shown.
     fn config(&self, cx: &App) -> SendLaterConfig;
 }
@@ -150,6 +181,8 @@ pub struct AggregateEntry {
     /// Newest message and read marker of the row's conversation.
     pub latest: Option<domain::MessageTs>,
     pub last_read: Option<domain::MessageTs>,
+    /// A feed item's display strings (the All tab only).
+    pub activity: Option<ActivityCard>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -176,10 +209,14 @@ pub enum ActivityTab {
     Threads,
     Mentions,
     Later,
+    /// The provider's activity feed. Declared last so the other tabs keep
+    /// their numbers (selectors); drawn first.
+    All,
 }
 
 impl ActivityTab {
-    const ALL: [ActivityTab; 4] = [
+    const ALL: [ActivityTab; 5] = [
+        ActivityTab::All,
         ActivityTab::Unreads,
         ActivityTab::Threads,
         ActivityTab::Mentions,
@@ -192,6 +229,7 @@ impl ActivityTab {
             ActivityTab::Threads => t!(l, "aggregate-tab-threads").into_owned(),
             ActivityTab::Mentions => t!(l, "aggregate-tab-mentions").into_owned(),
             ActivityTab::Later => t!(l, "aggregate-tab-later").into_owned(),
+            ActivityTab::All => t!(l, "aggregate-tab-all").into_owned(),
         }
     }
 }
@@ -234,7 +272,9 @@ type GroupKey = (WorkspaceKey, ConversationId);
 fn group_key(e: &AggregateEntry) -> Option<GroupKey> {
     match &e.target {
         AggregateTarget::Conversation(c) => Some((e.workspace.key.clone(), c.clone())),
-        AggregateTarget::Message(id) => Some((e.workspace.key.clone(), id.conversation.clone())),
+        AggregateTarget::Message(id) | AggregateTarget::Thread(id) => {
+            Some((e.workspace.key.clone(), id.conversation.clone()))
+        }
         AggregateTarget::Schedule(_) => None,
     }
 }
@@ -261,7 +301,8 @@ pub struct AggregateView<S: AggregateSource + 'static> {
     previews: HashMap<PreviewKey, Vec<PreviewLine>>,
     confirming: bool,
     /// Unread and mention counts shown on the Activity tabs (unfiltered).
-    counts: (usize, usize),
+    /// The third is the unread feed rows; `None` without an activity feed.
+    counts: (usize, usize, Option<usize>),
     /// The workspaces the rows come from, before filtering, for the menu.
     workspaces: Vec<WorkspaceTag>,
     /// "Mentions only" (Unreads tab).
@@ -298,7 +339,7 @@ impl<S: AggregateSource + 'static> AggregateView<S> {
             rows,
             previews: HashMap::new(),
             confirming: false,
-            counts: (0, 0),
+            counts: (0, 0, None),
             workspaces: Vec::new(),
             mentions_only: false,
             workspace_filter: None,
@@ -314,6 +355,9 @@ impl<S: AggregateSource + 'static> AggregateView<S> {
         };
         if kind == AggregateKind::Unreads {
             this.session.update(cx, |s, cx| s.load_later(cx));
+        }
+        if kind == AggregateKind::Activity {
+            this.session.update(cx, |s, cx| s.load_activity(cx));
         }
         let (mut rows, tags, counts) = this.read(cx);
         this.fill_previews(&mut rows, cx);
@@ -333,7 +377,7 @@ impl<S: AggregateSource + 'static> AggregateView<S> {
     }
 
     /// The rows as filtered, the workspaces before filtering and the tab counts.
-    fn read(&self, cx: &App) -> (Vec<AggregateEntry>, Vec<WorkspaceTag>, (usize, usize)) {
+    fn read(&self, cx: &App) -> ViewRead {
         let all = self.all_entries(cx);
         let mut tags: Vec<WorkspaceTag> = Vec::new();
         for e in &all {
@@ -341,11 +385,27 @@ impl<S: AggregateSource + 'static> AggregateView<S> {
                 tags.push(e.workspace.clone());
             }
         }
+        let s = self.session.read(cx);
+        let feed = s.has_activity(cx);
+        let feed_unread =
+            |all: &[AggregateEntry]| feed.then(|| all.iter().filter(|e| e.unread).count());
         let counts = match self.kind {
-            AggregateKind::Unreads => (all.len(), all.iter().filter(|e| e.mentions > 0).count()),
+            AggregateKind::Unreads => (
+                all.len(),
+                all.iter().filter(|e| e.mentions > 0).count(),
+                // The extra read: the All tab's count.
+                feed.then(|| s.activity_unread(cx)),
+            ),
             // The one extra read: the Unreads tab's count.
-            AggregateKind::Mentions => (self.session.read(cx).unreads(cx).len(), all.len()),
-            AggregateKind::Scheduled => (0, 0),
+            AggregateKind::Mentions => (
+                s.unreads(cx).len(),
+                all.len(),
+                feed.then(|| s.activity_unread(cx)),
+            ),
+            AggregateKind::Activity => {
+                (s.unreads(cx).len(), s.mentions(cx).len(), feed_unread(&all))
+            }
+            AggregateKind::Scheduled => (0, 0, None),
         };
         let rows = all.into_iter().filter(|e| self.keeps(e)).collect();
         (rows, tags, counts)
@@ -416,7 +476,13 @@ impl<S: AggregateSource + 'static> AggregateView<S> {
 
     /// The Unreads and Mentions counts of the tabs.
     pub fn tab_counts(&self) -> (usize, usize) {
-        self.counts
+        (self.counts.0, self.counts.1)
+    }
+
+    /// The unread feed rows (the All tab's count); `None` when no workspace
+    /// has an activity feed, which hides the tab.
+    pub fn activity_count(&self) -> Option<usize> {
+        self.counts.2
     }
 
     /// Chooses an Activity tab: another kind asks the host to switch.
@@ -427,6 +493,9 @@ impl<S: AggregateSource + 'static> AggregateView<S> {
             }
             ActivityTab::Mentions if self.kind != AggregateKind::Mentions => {
                 AggregateEvent::Switch(AggregateKind::Mentions)
+            }
+            ActivityTab::All if self.kind != AggregateKind::Activity => {
+                AggregateEvent::Switch(AggregateKind::Activity)
             }
             ActivityTab::Threads => AggregateEvent::OpenCollection { threads: true },
             ActivityTab::Later => AggregateEvent::OpenCollection { threads: false },
@@ -559,6 +628,7 @@ impl<S: AggregateSource + 'static> AggregateView<S> {
                     previews: Vec::new(),
                     latest: r.latest,
                     last_read: r.last_read,
+                    activity: None,
                 })
                 .collect(),
             AggregateKind::Mentions => s
@@ -589,6 +659,7 @@ impl<S: AggregateSource + 'static> AggregateView<S> {
                         previews: Vec::new(),
                         latest: m.row.latest,
                         last_read: m.row.last_read,
+                        activity: None,
                     }
                 })
                 .collect(),
@@ -633,6 +704,34 @@ impl<S: AggregateSource + 'static> AggregateView<S> {
                             previews: Vec::new(),
                             latest: None,
                             last_read: None,
+                            activity: None,
+                        }
+                    })
+                    .collect()
+            }
+            AggregateKind::Activity => {
+                let cfg = s.config(cx);
+                let mut rows = s.activity(cx);
+                // Newest first across workspaces (stable: a feed keeps its order).
+                rows.sort_by_key(|r| std::cmp::Reverse(r.at));
+                rows.into_iter()
+                    .map(|r| {
+                        let card = activity_card(&r, l, &cfg);
+                        AggregateEntry {
+                            workspace: r.workspace,
+                            target: r.target,
+                            title: card.heading.to_string(),
+                            kind: None,
+                            muted: false,
+                            unread: r.unread,
+                            mentions: 0,
+                            lines: Vec::new(),
+                            tag: None,
+                            failed: false,
+                            previews: Vec::new(),
+                            latest: None,
+                            last_read: None,
+                            activity: Some(card),
                         }
                     })
                     .collect()
@@ -643,8 +742,29 @@ impl<S: AggregateSource + 'static> AggregateView<S> {
     /// Asks the host to show row `index` in its workspace.
     pub fn open(&mut self, index: usize, cx: &mut Context<Self>) {
         if let Some(e) = self.rows.get(index).cloned() {
-            self.open_target(e.workspace.key, e.target, cx);
+            match &e.activity {
+                Some(a) => {
+                    self.open_activity(e.workspace.key, e.target, a.key.clone(), e.unread, cx)
+                }
+                None => self.open_target(e.workspace.key, e.target, cx),
+            }
         }
+    }
+
+    /// Opens a feed row; an unread one is marked read in its workspace too.
+    fn open_activity(
+        &mut self,
+        workspace: WorkspaceKey,
+        target: AggregateTarget,
+        key: Arc<str>,
+        unread: bool,
+        cx: &mut Context<Self>,
+    ) {
+        if unread {
+            self.session
+                .update(cx, |s, cx| s.mark_activity_read(&workspace, &key, cx));
+        }
+        cx.emit(AggregateEvent::Open { workspace, target });
     }
 
     /// Opens a row by what it points at, so a refresh between paint and
@@ -822,7 +942,15 @@ impl<S: AggregateSource + 'static> AggregateView<S> {
             .border_color(tokens.border_subtle)
             .text_size(m::FONT_SIZE_SM);
         for tab in ActivityTab::ALL {
+            // The All tab needs a provider with an activity feed.
+            if tab == ActivityTab::All && self.counts.2.is_none() {
+                continue;
+            }
             let (active, count) = match tab {
+                ActivityTab::All => (
+                    self.kind == AggregateKind::Activity,
+                    self.counts.2.unwrap_or(0),
+                ),
                 ActivityTab::Unreads => (self.kind == AggregateKind::Unreads, self.counts.0),
                 ActivityTab::Mentions => (self.kind == AggregateKind::Mentions, self.counts.1),
                 ActivityTab::Threads | ActivityTab::Later => (false, 0),
@@ -1014,6 +1142,7 @@ impl<S: AggregateSource + 'static> Render for AggregateView<S> {
             AggregateKind::Unreads => t!(cx, "aggregate-unreads-empty").into_owned(),
             AggregateKind::Mentions => t!(cx, "aggregate-mentions-empty").into_owned(),
             AggregateKind::Scheduled => t!(cx, "scheduled-empty").into_owned(),
+            AggregateKind::Activity => t!(cx, "aggregate-activity-empty").into_owned(),
         };
         let title = if activity {
             t!(cx, "aggregate-activity-title").into_owned()
@@ -1049,6 +1178,10 @@ impl<S: AggregateSource + 'static> Render for AggregateView<S> {
         // The previews' text column starts past the card padding, avatar and gap.
         let text_column = m::SPACE_6 + m::LAYOUT_AVATAR_MD + m::SPACE_5;
         for (i, (e, folded, all)) in entries.into_iter().enumerate() {
+            if let Some(card) = e.activity.clone() {
+                body = body.child(self.activity_row(i, &e, card, &theme, cx));
+                continue;
+            }
             let v = this.clone();
             let (open_ws, open_target) = (e.workspace.key.clone(), e.target.clone());
             let accent = e.workspace.accent.unwrap_or(colors.text_accent);

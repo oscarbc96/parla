@@ -58,10 +58,7 @@ fn plain_text_custom_emoji_keeps_shortcode() {
 fn plain_text_skips_controls() {
     let r = RichText {
         blocks: vec![
-            Block::Actions(vec![Control {
-                label: "Go".into(),
-                kind: ControlKind::Button,
-            }]),
+            Block::Actions(vec![Control::inert("Go", ControlKind::Button)]),
             Block::Paragraph(vec![t("a")]),
         ]
         .into(),

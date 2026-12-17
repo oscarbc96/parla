@@ -90,6 +90,11 @@ pub enum Chip {
     Network {
         hosts: usize,
     },
+    /// `*.name` entries: every site under that many domains. Drawn in the
+    /// danger colours, like the consent card's own row for them.
+    NetworkWildcard {
+        domains: usize,
+    },
     /// Workspace areas it may read.
     Reads(usize),
     /// Workspace areas it may change (shown in the danger colours).
@@ -108,10 +113,11 @@ pub enum Chip {
 }
 
 impl Chip {
-    /// Whether the chip names something that acts as the user.
+    /// Whether the chip names something that acts as the user, or reaches
+    /// every site under a domain (drawn in the danger colours).
     pub fn writes(&self) -> bool {
         match self {
-            Chip::Writes(_) => true,
+            Chip::Writes(_) | Chip::NetworkWildcard { .. } => true,
             Chip::Exec { writes, .. } => *writes,
             _ => false,
         }
@@ -123,10 +129,13 @@ impl Chip {
 pub fn chips(manifest: &Manifest) -> Vec<Chip> {
     let caps = &manifest.capabilities;
     let mut out = Vec::new();
-    if !caps.network.is_empty() {
-        out.push(Chip::Network {
-            hosts: caps.network.len(),
-        });
+    let wild = caps.network.iter().filter(|h| h.is_wildcard()).count();
+    let exact = caps.network.len() - wild;
+    if exact > 0 {
+        out.push(Chip::Network { hosts: exact });
+    }
+    if wild > 0 {
+        out.push(Chip::NetworkWildcard { domains: wild });
     }
     if !caps.workspace_read.is_empty() {
         out.push(Chip::Reads(caps.workspace_read.len()));

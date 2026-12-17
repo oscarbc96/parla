@@ -134,13 +134,15 @@ struct PreviewRow {
 }
 
 /// Hash of what the height of a message's previews depends on: which views
-/// there are and the state (and tree) of each.
-fn previews_signature(previews: &[LinkPreview]) -> u64 {
+/// there are, the state (and tree) of each and the pictures set for it.
+fn previews_signature(previews: &[LinkPreview], cx: &App) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
     previews.len().hash(&mut h);
     for p in previews {
         p.view.hash(&mut h);
+        // A picture landing after the card was laid out changes its height.
+        crate::plugin_images::revision(cx, &p.view).hash(&mut h);
         match &p.state {
             LinkPreviewState::Loading => 0u8.hash(&mut h),
             LinkPreviewState::Ready(tree) => (1u8, Arc::as_ptr(tree) as usize).hash(&mut h),
@@ -206,6 +208,15 @@ pub trait TimelineSource {
     /// The user picked plugin action `ix` (an index into
     /// [`Self::plugin_actions`]) on `m`.
     fn run_plugin_action(&mut self, _m: &Message, _ix: usize, _cx: &mut App) {}
+    /// Sends `input` to the workspace (a pressed app control, a shortcut run
+    /// from a message).
+    fn interact(&mut self, _input: domain::Input, _cx: &mut App) {}
+    /// The shortcuts apps offer on message `m`
+    /// ([`Capabilities::app_shortcuts`](domain::Capabilities)), in order; the
+    /// menu lists the first [`MAX_APP_SHORTCUTS`](crate::message_actions::MAX_APP_SHORTCUTS).
+    fn message_shortcuts(&self, _m: &Message, _cx: &App) -> Vec<domain::AppShortcut> {
+        Vec::new()
+    }
     fn window(&self, c: &ConversationId) -> Option<&MessageWindow>;
     /// The user collapsed the previews of `c` (kept by Parla only): images show
     /// as click-to-show cards and link previews wait behind "Show previews".
@@ -448,6 +459,8 @@ pub enum TimelineEvent {
         file: domain::FileId,
         name: String,
     },
+    /// The menu's Forward: the host opens the forward dialog for the message.
+    ForwardRequested { id: MessageId },
     /// The pending delete went away without an answer (the conversation or
     /// the selection changed); the host closes its confirmation dialog.
     DeleteCancelled,
@@ -760,6 +773,7 @@ pub struct Timeline<S: TimelineSource + 'static> {
         OpenUser,
         OpenConversation,
         crate::rich_text::OpenGroup,
+        crate::rich_text::OnControl,
     )>,
     /// Row density, refreshed from the settings global (never read per row).
     density: settings::Density,
@@ -1682,6 +1696,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             file: f,
             message: msg,
             sender,
+            created: None,
         };
         self.placed(crate::media_viewer::Gallery::new(vec![item], 0), cx)
     }
@@ -1724,6 +1739,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             file,
             message: msg,
             sender,
+            created: None,
         };
         let mut g = self.placed(crate::media_viewer::Gallery::new(vec![item], 0), cx);
         g.first_line = code.first_line;
@@ -2314,6 +2330,11 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 out.insert(at, MessageAction::Plugin(ix as u8));
                 at += 1;
             }
+            let shortcuts = s.message_shortcuts(&m, cx).len();
+            for ix in 0..shortcuts.min(crate::message_actions::MAX_APP_SHORTCUTS) {
+                out.insert(at, MessageAction::AppShortcut(ix as u8));
+                at += 1;
+            }
         }
         out
     }
@@ -2500,6 +2521,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 self.remeasure_all();
                 window.focus(&self.remind_first, cx);
             }
+            MessageAction::Forward => cx.emit(TimelineEvent::ForwardRequested { id }),
             MessageAction::MarkUnread => self.mark_unread(id, cx),
             MessageAction::OpenInNewWindow => cx.emit(TimelineEvent::OpenInNewWindow(id)),
             MessageAction::PreviewLinks => {
@@ -2516,6 +2538,23 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 if let Some(m) = self.find(&id, cx) {
                     self.session
                         .update(cx, |s, cx| s.run_plugin_action(&m, usize::from(ix), cx));
+                }
+            }
+            MessageAction::AppShortcut(ix) => {
+                if let Some(m) = self.find(&id, cx) {
+                    self.session.update(cx, |s, cx| {
+                        let shortcut = s.message_shortcuts(&m, cx).into_iter().nth(usize::from(ix));
+                        if let Some(shortcut) = shortcut {
+                            s.interact(
+                                domain::Input::RunShortcut {
+                                    shortcut: shortcut.into(),
+                                    conversation: m.id.conversation.clone(),
+                                    message: Some(m.id.clone()),
+                                },
+                                cx,
+                            );
+                        }
+                    });
                 }
             }
             MessageAction::Edit => {
@@ -2957,11 +2996,13 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 preview: s.preview_offer(&m, cx),
                 issue: s.issue_offer(&m, cx),
                 actions: s.plugin_actions(&m, cx),
+                shortcuts: s.message_shortcuts(&m, cx),
             },
             None => PluginEntries {
                 preview: None,
                 issue: None,
                 actions: Vec::new(),
+                shortcuts: Vec::new(),
             },
         }
     }
@@ -2998,15 +3039,16 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             }
             // The plugin that adds an entry of the plugins' group, and the
             // entry's own title for a plugin's message action.
-            let (plugin, title) = if g == 3 {
+            let (plugin, title) = if g >= 3 {
                 plugin_entries
                     .get_or_insert_with(|| self.plugin_entries(id, cx))
                     .entry(a)
             } else {
                 (None, None)
             };
-            if g == 3 && group != Some(3) {
-                // The board's "Plugins" heading; each entry names its plugin.
+            if g >= 3 && group != Some(g) {
+                // The board's "Plugins" heading (and "App shortcuts"); each
+                // entry names its plugin or app.
                 rows.push(
                     div()
                         .debug_selector(|| "message-actions-plugin".into())
@@ -3015,7 +3057,14 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                         .text_size(themes::metrics::FONT_SIZE_2XS)
                         .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
                         .text_color(parla_tokens(&theme).text_subtle)
-                        .child(t!(l, "message-actions-plugins").to_uppercase())
+                        .child(
+                            if g == 3 {
+                                t!(l, "message-actions-plugins")
+                            } else {
+                                t!(l, "message-actions-app-shortcuts")
+                            }
+                            .to_uppercase(),
+                        )
                         .into_any_element(),
                 );
             }
@@ -3176,7 +3225,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             }
             return None;
         }
-        let sig = previews_signature(&previews);
+        let sig = previews_signature(&previews, cx);
         let row = self.previews.entry(id.clone()).or_default();
         if row.sig != sig {
             row.sig = sig;
@@ -3198,6 +3247,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 Some((_, ui)) => ui.clone(),
                 None => {
                     let ui = ViewUi::new();
+                    ui.set_view(&p.view);
                     let this = cx.entity().downgrade();
                     ui.set_on_change(move |_, cx| {
                         this.update(cx, |t, cx| {
@@ -3465,7 +3515,8 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         };
         let for_author = session_entity.clone();
         let for_group = session_entity.clone();
-        let (open_c, open_u, join, open_g) = self
+        let for_control = session_entity.clone();
+        let (open_c, open_u, join, open_g, on_control) = self
             .row_fns
             .get_or_insert_with(|| {
                 let for_live_call = session_entity.clone();
@@ -3480,6 +3531,18 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                         for_live_call.update(cx, |s, cx| s.join_live_call(c, cx))
                     }),
                     Rc::new(move |g, _, cx| for_group.update(cx, |s, cx| s.open_user_group(g, cx))),
+                    Rc::new(move |p: crate::rich_text::ControlPress, _, cx| {
+                        for_control.update(cx, |s, cx| {
+                            s.interact(
+                                domain::Input::PressControl {
+                                    message: p.message,
+                                    control: p.control,
+                                    input: p.input,
+                                },
+                                cx,
+                            )
+                        })
+                    }),
                 )
             })
             .clone();
@@ -3487,6 +3550,8 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         rcx.on_open_user = Some(open_u);
         rcx.on_open_group = Some(open_g);
         rcx.on_join_live_call = Some(join);
+        rcx.on_control = Some(on_control);
+        rcx.controls_enabled = session.capabilities().interactive_controls;
         let author_id = m.author.clone();
         let avatar = author_member.and_then(|mem| {
             mem.avatar_for(themes::metrics::LAYOUT_MSG_AVATAR.as_f32())
@@ -3641,6 +3706,18 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             .when(editing, |d| d.bg(colors.accent_soft))
             .children(broadcast_line)
             .child(row)
+            // A private reply says so under its text.
+            .when(m.ephemeral, |d| {
+                d.child(
+                    div()
+                        .debug_selector(|| "message-ephemeral".into())
+                        .pl(crate::message_row::body_indent())
+                        .pb(themes::metrics::SPACE_2)
+                        .text_size(themes::metrics::FONT_SIZE_XS)
+                        .text_color(colors.text_muted)
+                        .child(t!(l, "message-ephemeral").into_owned()),
+                )
+            })
             .children(hover_bar)
             .children(enter_hint)
             .children(actions_menu)
@@ -4176,6 +4253,7 @@ struct PluginEntries {
     preview: Option<SharedString>,
     issue: Option<SharedString>,
     actions: Vec<crate::message_actions::PluginMenuAction>,
+    shortcuts: Vec<domain::AppShortcut>,
 }
 
 impl PluginEntries {
@@ -4188,6 +4266,16 @@ impl PluginEntries {
                 self.actions.get(usize::from(ix)).map_or((None, None), |p| {
                     (Some(p.plugin.clone()), Some(p.label.clone()))
                 })
+            }
+            MessageAction::AppShortcut(ix) => {
+                self.shortcuts
+                    .get(usize::from(ix))
+                    .map_or((None, None), |p| {
+                        (
+                            Some(SharedString::from(p.app_name.to_string())),
+                            Some(SharedString::from(p.name.to_string())),
+                        )
+                    })
             }
             _ => (None, None),
         }
@@ -4216,10 +4304,12 @@ fn action_shortcut(
         MessageAction::Edit => window.bindings_for_action_in(&EditMessage, focus),
         MessageAction::Delete => window.bindings_for_action_in(&DeleteMessage, focus),
         MessageAction::RemindMe
+        | MessageAction::Forward
         | MessageAction::OpenInNewWindow
         | MessageAction::PreviewLinks
         | MessageAction::CreateIssue
         | MessageAction::Plugin(_)
+        | MessageAction::AppShortcut(_)
         | MessageAction::DeleteFile(_) => {
             return None;
         }

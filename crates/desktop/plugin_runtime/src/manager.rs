@@ -380,6 +380,16 @@ struct InstalledPlugin {
     version: String,
     manifest: Arc<Manifest>,
     grant: Arc<Grant>,
+    /// Whose data it keeps: the install row's source and authors.
+    owner: super::web::PluginOwner,
+}
+
+/// Whose data a plugin keeps: its install row's source and authors.
+fn owner_of_row(source: &str, authors: Option<&str>) -> super::web::PluginOwner {
+    super::web::PluginOwner {
+        source: source.to_owned(),
+        authors: authors.unwrap_or_default().to_owned(),
+    }
 }
 
 /// One precompile job: nothing waits for it.
@@ -683,12 +693,17 @@ impl State {
             let Some(grant) = installer.grant(&manifest.id) else {
                 continue;
             };
+            let owner = installer
+                .row(&manifest.id)
+                .map(|row| owner_of_row(&row.source, row.authors.as_deref()))
+                .unwrap_or_default();
             map.insert(
                 manifest.id.as_str().to_owned(),
                 InstalledPlugin {
                     version: manifest.version.to_string(),
                     manifest: manifest.clone(),
                     grant: Arc::new(grant.clone()),
+                    owner,
                 },
             );
         }
@@ -928,7 +943,24 @@ impl PluginManager {
             self.notify_blocked(id, entry);
         }
         let first = !self.state.loaded.swap(true, Ordering::Relaxed);
+        // Every install row, loaded or not, owns its web data store.
+        let stores = if first {
+            installer.rows().await.ok().map(|rows| {
+                rows.iter()
+                    .map(|row| {
+                        let owner = owner_of_row(&row.source, row.authors.as_deref());
+                        super::web::data_store_id(&row.id, &owner)
+                    })
+                    .collect::<Vec<_>>()
+            })
+        } else {
+            None
+        };
         drop(guard);
+        if let Some(stores) = stores {
+            // The retry of a removal that failed: once, at start.
+            self.state.config.ui.installed_stores(stores);
+        }
         if first {
             self.migrate_renamed(plugins).await;
             // The cached index right away. A plugin built for an old plugin
@@ -1884,6 +1916,11 @@ impl PluginManager {
         let Some(installer) = guard.as_mut() else {
             return Err(GifError::Failed("the installer is unavailable".to_owned()));
         };
+        // Its web data store, named before the install row is gone.
+        let store = self
+            .state
+            .installed(id)
+            .map(|p| super::web::data_store_id(id, &p.owner));
         let removed = installer
             .uninstall(plugin, false)
             .await
@@ -1899,6 +1936,8 @@ impl PluginManager {
         self.drop_slot(id);
         // Its open panels and pending write prompts go with it.
         self.stop(id);
+        // The web data it kept goes too, once its views are closed.
+        self.state.config.ui.uninstalled(id, store);
         self.state
             .keys
             .lock()
@@ -2859,6 +2898,46 @@ pub struct PluginMessageAction {
     pub title: String,
 }
 
+/// One `[[slash]]` entry of an installed, enabled plugin.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PluginSlashCommand {
+    /// The plugin's id.
+    pub plugin: String,
+    /// The plugin's name, as its card and the composer show it.
+    pub name: String,
+    /// The command without its leading slash.
+    pub command: String,
+    /// The entry's description (a key into the plugin's own strings shows
+    /// the command).
+    pub description: String,
+    pub usage: Option<String>,
+}
+
+/// The slash commands of `plugins` (by plugin id, then manifest order). The
+/// first plugin to declare a command name wins; names compare without regard
+/// to case.
+fn slash_commands_of(plugins: Vec<(String, Arc<Manifest>)>) -> Vec<PluginSlashCommand> {
+    let mut seen = std::collections::BTreeSet::new();
+    let mut out = Vec::new();
+    for (id, m) in plugins {
+        let name = manifest_name(&id, &m);
+        for s in &m.contributions.slash {
+            let command = s.name.strip_prefix('/').unwrap_or(&s.name);
+            if !seen.insert(command.to_ascii_lowercase()) {
+                continue;
+            }
+            out.push(PluginSlashCommand {
+                plugin: id.clone(),
+                name: name.clone(),
+                command: command.to_owned(),
+                description: literal_or(&s.description, command),
+                usage: s.usage.clone(),
+            });
+        }
+    }
+    out
+}
+
 /// The name a plugin's manifest gives it (a key into its own strings shows
 /// the id).
 fn meta_of(e: &super::index::Entry, dropped_pin: Option<String>) -> PackageMeta {
@@ -2938,6 +3017,47 @@ impl PluginManager {
                     .collect::<Vec<_>>()
             })
             .collect()
+    }
+
+    /// The slash commands of the installed, enabled plugins, by plugin id
+    /// and then in manifest order; the first plugin to declare a name keeps
+    /// it.
+    pub fn slash_commands(&self, plugins: &PluginsSettings) -> Vec<PluginSlashCommand> {
+        slash_commands_of(self.enabled_manifests(plugins))
+    }
+
+    /// The user ran plugin `plugin`'s slash command `command` (without its
+    /// slash) with `args` over `draft`: `slash-commands.run-slash` under
+    /// the new view id `view`, which the plugin owns. Returns what the
+    /// command asked for and the composer draft to put back.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn run_slash(
+        &self,
+        plugins: &PluginsSettings,
+        plugin: &str,
+        command: &str,
+        view: String,
+        args: &str,
+        context: client_plugin_host::view::InvokeContext,
+        draft: client_plugin_host::slash::ComposerDraft,
+    ) -> Result<(client_plugin_host::slash::SlashOutcome, String), String> {
+        let name = self
+            .state
+            .installed(plugin)
+            .and_then(|p| {
+                client_plugin_host::slash::slash_for(&p.manifest, command).map(|s| s.name.clone())
+            })
+            .ok_or_else(|| format!("{plugin} has no slash command {command}"))?;
+        let args = args.to_owned();
+        self.with_instance(plugins, plugin, move |engine, instance| {
+            Box::pin(async move {
+                client_plugin_host::slash::run_slash(
+                    engine, instance, &view, &name, &args, &context, draft,
+                )
+                .await
+            })
+        })
+        .await
     }
 
     /// One pre-send check of plugin `plugin` on `draft`.
@@ -3301,6 +3421,17 @@ impl PluginManager {
     /// Settings card reads its capabilities and declared settings from here.
     pub fn installed_manifest(&self, id: &str) -> Option<Arc<Manifest>> {
         self.state.installed(id).map(|p| p.manifest)
+    }
+
+    /// The grant the user accepted for installed `id`, as the host checks
+    /// its calls against (a web page's navigation policy is built from it).
+    pub fn installed_grant(&self, id: &str) -> Option<Arc<Grant>> {
+        self.state.installed(id).map(|p| p.grant)
+    }
+
+    /// Whose data installed `id` keeps (install source and authors).
+    pub fn installed_owner(&self, id: &str) -> Option<super::web::PluginOwner> {
+        self.state.installed(id).map(|p| p.owner)
     }
 
     /// `renderer.render` for `url` in the first matching renderer plugin.
@@ -3925,6 +4056,47 @@ pub fn install(cx: &mut App, paths: &ConfigPaths, host: InstallHost) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn slash_manifest(id: &str, commands: &[&str]) -> (String, Arc<Manifest>) {
+        let slash: String = commands
+            .iter()
+            .map(|c| format!("[[slash]]\nname = \"{c}\"\ndescription = \"About {c}\"\n\n"))
+            .collect();
+        let toml = format!(
+            "id = \"{id}\"\nname = \"Plugin {id}\"\nversion = \"0.1.0\"\napi = \"0.2\"\n\n{slash}"
+        );
+        let m = client_plugin_host::manifest::parse(
+            &toml,
+            client_plugin_host::manifest::ManifestSource::Package,
+        )
+        .expect("valid manifest");
+        (id.to_owned(), Arc::new(m))
+    }
+
+    /// Slash commands come in plugin and manifest order, without the slash;
+    /// the first plugin to declare a name keeps it.
+    #[test]
+    fn slash_commands_keep_order_and_the_first_duplicate() {
+        let all = slash_commands_of(vec![
+            slash_manifest("plug-aa", &["/shrug", "/todo"]),
+            slash_manifest("plug-bb", &["/todo", "/later"]),
+        ]);
+        let got: Vec<_> = all
+            .iter()
+            .map(|c| (c.plugin.as_str(), c.command.as_str()))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                ("plug-aa", "shrug"),
+                ("plug-aa", "todo"),
+                ("plug-bb", "later")
+            ]
+        );
+        assert_eq!(all[0].name, "Plugin plug-aa");
+        assert_eq!(all[0].description, "About /shrug");
+        assert_eq!(all[0].usage, None);
+    }
 
     /// A failed install names its cause for the settings page instead of
     /// one generic message.

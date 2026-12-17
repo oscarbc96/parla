@@ -61,6 +61,8 @@ pub struct SlashEntry {
     /// The row's description when the command brings its own (a plugin's);
     /// `None` for a built-in, described by [`description`].
     pub description: Option<SharedString>,
+    /// An argument hint shown beside the name (an app command's `usage`).
+    pub hint: Option<SharedString>,
 }
 
 impl SlashEntry {
@@ -69,6 +71,7 @@ impl SlashEntry {
             name: name.into(),
             source: SlashSource::Builtin,
             description: None,
+            hint: None,
         }
     }
 }
@@ -158,8 +161,46 @@ pub fn available(caps: &Capabilities, name: &str) -> bool {
         .any(|(n, on)| n.eq_ignore_ascii_case(name) && on(caps))
 }
 
+/// Whether `name` is a command of Parla or the provider (any case), `/gif`
+/// included, whatever the provider supports: those win over a plugin's.
+pub fn is_builtin(name: &str) -> bool {
+    name.eq_ignore_ascii_case(GIF) || COMMANDS.iter().any(|(b, _)| name.eq_ignore_ascii_case(b))
+}
+
+/// The usage line of an app command: `/name usage`, or `/name` without a hint.
+pub fn app_usage(c: &domain::AppCommand) -> String {
+    if c.usage.is_empty() {
+        format!("/{}", c.name)
+    } else {
+        format!("/{} {}", c.name, c.usage)
+    }
+}
+
+/// The plugin command named `name` (any case), unless a built-in has the name.
+pub fn plugin_command(name: &str, cx: &App) -> Option<PluginSlash> {
+    if is_builtin(name) {
+        return None;
+    }
+    let PluginSlashCommands(list) = cx.try_global::<PluginSlashCommands>()?;
+    list.iter()
+        .find(|c| c.name.eq_ignore_ascii_case(name))
+        .cloned()
+}
+
 /// The commands offered for the typed `prefix` (the name so far, without the slash).
 pub fn entries(caps: &Capabilities, prefix: &str, cx: &App) -> Vec<SlashEntry> {
+    entries_with(caps, &[], prefix, cx)
+}
+
+/// [`entries`] with the workspace's `app` commands, listed after the built-ins
+/// and `/gif` and before the plugins' commands; one named like a built-in or
+/// like an earlier app command is left out.
+pub fn entries_with(
+    caps: &Capabilities,
+    app: &[domain::AppCommand],
+    prefix: &str,
+    cx: &App,
+) -> Vec<SlashEntry> {
     let p = prefix.to_ascii_lowercase();
     let mut out: Vec<SlashEntry> = COMMANDS
         .iter()
@@ -170,23 +211,35 @@ pub fn entries(caps: &Capabilities, prefix: &str, cx: &App) -> Vec<SlashEntry> {
     if GIF.starts_with(&p) && crate::gif_picker::enabled(cx) {
         out.push(SlashEntry::builtin(GIF));
     }
-    // Then the plugins' commands; one named like a built-in is left out.
+    for c in app {
+        let taken = |out: &[SlashEntry]| out.iter().any(|e| e.name.eq_ignore_ascii_case(&c.name));
+        if c.name.starts_with(&p) && !is_builtin(&c.name) && !taken(&out) {
+            out.push(SlashEntry {
+                name: c.name.clone().into(),
+                source: SlashSource::Workspace,
+                description: Some(c.description.clone().into()),
+                hint: (!c.usage.is_empty()).then(|| c.usage.clone().into()),
+            });
+        }
+    }
+    // Then the plugins' commands; one named like a built-in or an app
+    // command is left out (those run instead).
     if let Some(PluginSlashCommands(list)) = cx.try_global::<PluginSlashCommands>() {
-        let builtin = |n: &str| {
-            n.eq_ignore_ascii_case(GIF) || COMMANDS.iter().any(|(b, _)| n.eq_ignore_ascii_case(b))
-        };
+        let app_named = |n: &str| app.iter().any(|a| a.name.eq_ignore_ascii_case(n));
         out.extend(
             list.iter()
                 .filter(|c| {
                     c.name
                         .get(..p.len())
                         .is_some_and(|head| head.eq_ignore_ascii_case(&p))
-                        && !builtin(&c.name)
+                        && !is_builtin(&c.name)
+                        && !app_named(&c.name)
                 })
                 .map(|c| SlashEntry {
                     name: c.name.clone(),
                     source: SlashSource::Plugin(c.plugin.clone()),
                     description: Some(c.description.clone()),
+                    hint: None,
                 }),
         );
     }

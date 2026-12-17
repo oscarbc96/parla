@@ -82,6 +82,27 @@ El **+** junto a Canales abre **Explorar canales**, donde puedes buscar, unirte 
 crear un canal. Un canal en el que estás lleva la marca **Te has unido**. El **+**
 junto a Mensajes directos enumera personas.
 
+### Mensajes de grupo y cerrar mensajes directos
+
+Cuando tu servicio tiene mensajes de grupo, **Mensaje nuevo** en la parte
+superior de la barra lateral empieza con **Escribir a varias personas…**. Elígelo,
+marca a las personas que quieras y pulsa **Empezar**. Con una persona se abre tu
+mensaje directo con ella; con dos o más se abre un mensaje de grupo y su
+compositor recibe el teclado. Si ya existe un grupo con exactamente esas
+personas, Parla abre ese en lugar de crear otro.
+
+En el menú de un mensaje directo o de grupo, **Añadir personas…** elige más
+personas y empieza un mensaje de grupo nuevo con todas. No cambia la
+conversación desde la que lo hiciste: los mensajes anteriores se quedan ahí y el
+grupo nuevo empieza vacío. La opción no aparece en un mensaje directo contigo
+mismo.
+
+**Cerrar conversación** oculta un mensaje directo o de grupo de la barra
+lateral. No se borra: vuelve cuando alguien le escribe, y la búsqueda y el
+selector rápido lo siguen encontrando. Si estaba abierto, Parla pasa a la fila
+siguiente. No se puede salir de un mensaje de grupo porque el servicio no lo
+permite, así que Parla no lo ofrece.
+
 En **Explorar canales**, las etiquetas muestran **Todos los canales**, solo
 aquellos a los que **Te has unido** o aquellos a los que **No te has unido**, y
 **Ordenar** los ordena por **Recomendados** (el orden del servicio), **Nombre** o
@@ -222,6 +243,14 @@ No leídos, Hilos, Menciones y Más tarde. No leídos y Menciones muestran un
 contador y cubren todos los espacios; Hilos y Más tarde abren las vistas del
 espacio actual.
 
+Cuando un servicio tiene un feed de actividad, Actividad empieza además con una
+pestaña **Todo**. Lista, de más reciente a más antiguo en todos los espacios,
+las reacciones a tus mensajes, las menciones, las invitaciones, las respuestas
+en hilos, los mensajes directos y los elementos de aplicaciones. Los elementos
+no leídos llevan un punto y texto más grueso; al abrir uno se muestra en su
+espacio y también se marca como leído en el servicio. Los servicios sin feed no
+muestran la pestaña Todo.
+
 No leídos enumera las conversaciones no leídas, primero las menciones, cada una
 con sus mensajes más recientes; un mensaje que te menciona aparece resaltado. Una
 conversación muestra sus tres primeros mensajes y **Mostrar N mensajes más** para
@@ -244,6 +273,18 @@ fija una fecha de vencimiento en la vista **Más tarde** del propio espacio.
 
 Los mensajes de aplicaciones y bots llevan una etiqueta **APP** después del
 nombre del autor.
+
+Donde el servicio lo admite, los botones, menús y selectores de fecha de una
+app en un mensaje funcionan en el sitio: pulsa un botón, elige una opción de un
+menú o un día del calendario, y la elección llega a la app. Los estilos
+principal y de peligro se ven como botón relleno y rojo. Sin esa compatibilidad,
+o en un control que la app no hizo pulsable, el control se ve atenuado con un
+enlace **Abrir en** el servicio. Una app puede abrir un diálogo con campos
+(texto, opción, fecha) y marcas de obligatorio; **Enviar** se desactiva mientras
+la app responde, **Cancelar** o Escape lo cierra, y un error de la app aparece
+bajo su campo. Los atajos de las apps salen en el menú de acciones del mensaje
+bajo **Atajos de apps**, y los globales en la paleta de comandos como
+"nombre (app)".
 
 Un canal tiene pestañas Mensajes y Archivos bajo la cabecera, y una pestaña
 Canvas cuando el servicio le da un canvas (la pestaña lo muestra de solo
@@ -294,7 +335,8 @@ más tarde**.
 
 Para editar un mensaje tuyo, selecciónalo y pulsa `e`, o pulsa `up` con el
 cuadro de mensaje vacío para editar el último. El mensaje se carga en el cuadro
-de mensaje, bajo una franja **Editando el mensaje**, y su fila en la conversación
+de mensaje, bajo una franja **Editando el mensaje**, con su formato (negrita,
+cursiva, subrayado, tachado, código, listas, citas, enlaces y menciones), y su fila en la conversación
 queda marcada como **Editando**: pulsa `enter` o **Guardar** para guardar, y
 `escape` o **Cancelar** para dejarlo como estaba (`shift-enter` añade una línea).
 Un borrador que hubieras escrito vuelve al cuadro cuando termina la edición. En
@@ -467,6 +509,27 @@ no es compatible con Parla" con un enlace para abrir la conversación en el
 cliente del servicio. El nombre del comando escrito se marca como una etiqueta
 mientras escribes.
 
+Los comandos que responden las aplicaciones del espacio de trabajo (`/poll`,
+por ejemplo) aparecen tras los integrados con la etiqueta **Espacio de
+trabajo** y su pista de argumentos, y se ejecutan en Parla: escribe el comando
+y su texto y pulsa Intro. La línea se vacía cuando la aplicación la ha
+recibido; si la aplicación no responde, o el comando no funciona en un hilo, un
+aviso lo indica y tu texto se queda. La respuesta privada de una aplicación se
+muestra en la conversación con "Solo visible para ti"; no se guarda, así que
+desaparece al volver a abrir la conversación, y nunca cuenta como no leída ni
+envía una notificación. Los comandos que abren un formulario o un diálogo aún
+no son compatibles.
+Los comandos de los complementos aparecen en el mismo menú después de los de
+Parla, con el nombre del complemento como etiqueta. Pulsa Intro sobre
+`/nombre args` y el complemento lo ejecuta en tu dispositivo; no se envía nada
+al servicio. El complemento puede cambiar el texto bajo la primera línea,
+mostrar una nota sobre el compositor que solo ves tú (ciérrala con su botón de
+descartar, o desaparece al cambiar de conversación) o abrir su propio panel. Si
+falla, tu texto se queda y una línea bajo el compositor indica qué complemento
+falló y por qué.
+Si un comando de una aplicación y uno de un complemento tienen el mismo nombre,
+se ejecuta el de la aplicación y el del complemento no aparece en la lista.
+
 ## Reacciones e hilos
 
 Las reacciones aparecen como pastillas bajo un mensaje. Haz clic en una pastilla
@@ -493,6 +556,18 @@ el compositor empieza con «Responder…». Cuando el primer mensaje no es de ho
 su hora incluye el día. **Abrir en una ventana nueva** mueve el hilo a su propia
 ventana, cuya cabecera muestra los mismos nombres, un botón para volver a la
 ventana principal, la campana de notificaciones y un menú para cerrar el hilo.
+
+## Reenviar un mensaje
+
+Elige **Reenviar** en el menú de un mensaje (pasa el ratón y abre **Más**, o haz
+clic derecho) para enviar una copia a otra conversación. La entrada aparece solo
+si el servicio puede reenviar y el mensaje ya está enviado. Un diálogo cita el
+mensaje (su autor y el inicio del texto, o el nombre del archivo si es un
+archivo), busca canales y personas como el selector rápido y admite una nota
+opcional. **Reenviar** queda desactivado hasta que eliges una conversación.
+Pulsa Intro en la nota para enviar, o Escape para cerrar. La pestaña
+**Archivos** tiene el mismo botón **Reenviar** en cada archivo. Si el servicio
+lo rechaza, un aviso lo indica.
 
 ## Búsqueda
 

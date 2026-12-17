@@ -41,10 +41,12 @@ d'escriptori. Avui l'app crida:
 - **`renderer`**: vistes prèvies d'enllaços.
 - **`views`**: els panells laterals del connector.
 - **`media_provider`**: un proveïdor de GIF al selector.
+- **`slash_commands`**: les ordres `[[slash]]` del connector, que s'executen des
+  del compositor.
 
 Aquests estan declarats als fitxers WIT i al manifest, però **encara no estan
 connectats**; l'app mai els crida, de manera que un connector que només en
-implementi un no fa res: `commands`, `slash_commands`, `event_hooks`,
+implementi un no fa res: `commands`, `event_hooks`,
 `notification_filter`, `mcp_tools`, `deactivation`, `migration`,
 `settings_listener` i el tipus `expand` de `composer_transforms`.
 
@@ -115,16 +117,17 @@ Parla.
 - **`activation`**: què carrega el connector, com `transform:todo`,
   `render:github` o `media:giphy`.
 - **`[capabilities]`**: els permisos que mostra el diàleg d'instal·lació. Les
-  claus són `network` (servidors exactes, només HTTPS), `workspace_read` i
+  claus són `network` (servidors, només HTTPS; un `*.` inicial permet tots els subdominis, mai un sobre un sufix públic com `*.co.uk`), `workspace_read` i
   `workspace_write` (àrees com `messages:read` o `reactions:write`), `storage`,
   `web` (més avall), `windows`, `panel`, `notifications`, `clipboard_write` i `exec`.
 - **`[limits]`**: `memory_mb`, d'1 a 64 (16 per defecte).
 - **Contribucions que s'executen avui**: `[[message_actions]]`,
-  `[[composer_transforms]]` amb `kind = "check"`, `[[renderers]]` (patrons
+  `[[composer_transforms]]` amb `kind = "check"`, `[[slash]]` (ordres del
+  compositor), `[[renderers]]` (patrons
   d'enllaços que el connector previsualitza), `[[media_providers]]` (un proveïdor
   de GIF), `[[panels]]` i `[[settings]]` (les claus de la targeta del connector;
   un paràmetre `secret` va a la clau del sistema).
-- **Acceptades però encara no connectades**: `[[commands]]`, `[[slash]]`,
+- **Acceptades però encara no connectades**: `[[commands]]`,
   `[hooks]` i `[[mcp_tools]]`. El manifest també accepta `[themes]`,
   `[[icon_packs]]` i `[dev]` (només es llegeix per a un connector carregat des
   d'una carpeta en mode de desenvolupament); aquesta pàgina no els documenta.
@@ -146,6 +149,34 @@ interfícies WASI permeses.
   **Connectors** al menú d'un missatge amb el nom del connector. El text i els
   enllaços del missatge només arriben al connector amb
   `workspace_read = ["messages:read"]`.
+- **Ordres amb barra.** Cada entrada `[[slash]]` afegeix una ordre al menú `/`
+  del compositor, després de les ordres integrades de Parla, amb el nom del
+  connector com a etiqueta. Si els noms coincideixen, guanyen primer les ordres
+  integrades de Parla, després les ordres pròpies de l'espai de treball i després
+  les de connectors; entre connectors guanya el primer per id. Quan escrius
+  `/nom args` a la primera línia del compositor i prems Retorn, s'executa en
+  local; mai s'envia al proveïdor. `args` és la resta d'aquella primera línia
+  (com a màxim 4 KB). El text sota aquella primera línia és l'esborrany que el
+  connector veu mitjançant la interfície `composer`: `draft()`,
+  `replace-draft(text)` i `insert(text)` (al cursor si és en aquell text, i si no
+  al final), cadascun de 40 KB com a màxim. Aquestes crides només funcionen
+  mentre s'executa una ordre amb barra; en un altre cas retornen `unsupported`.
+  La crida té 10 s i compta com a acció de l'usuari, així que `ui.copy` i
+  `ui.open-url` estan permesos. L'ordre respon amb un `slash-result`:
+  - `none`: no passa res més.
+  - `replace-draft(text)`: el compositor passa a contenir aquest text.
+  - `ephemeral(view-tree)`: una nota sobre el compositor que només veu l'usuari,
+    amb el nom del connector com a etiqueta i un botó per descartar-la.
+    Desapareix en descartar-la, en canviar de conversa o quan el connector la
+    tanca, i el connector pot actualitzar-la amb `ui.update` o `ui.patch` amb
+    l'id de vista que va rebre.
+  - `open(view-id)`: el connector ha obert el seu propi panell.
+
+  Després d'una execució correcta, el compositor conserva l'esborrany resultant
+  (buit si el connector no n'ha deixat cap). Si l'ordre falla, el text es queda i
+  una línia sota el compositor indica quin connector ha fallat i per què. Només
+  s'executa una ordre alhora.
+
 - **Pàgines web.** Un connector que vol mostrar una pàgina web, com una pissarra,
   llista els servidors que pot obrir a `web = ["excalidraw.com", "*.example.org"]`.
   Les entrades són noms de servidor en minúscules, amb un `*.` inicial opcional
@@ -165,6 +196,36 @@ interfícies WASI permeses.
   tancament de la pàgina arriben per `view-event`. L'SDK de Rust té
   `web::available`, `open_panel`, `open_window` i `navigate`, amb un simulat a
   `FakeHost`.
+  La vista web integrada existeix només a macOS per ara. Una pàgina només pot
+  anar als servidors de la llista per `https`, amb coincidència exacta:
+  `excalidraw.com` no cobreix `www.excalidraw.com`, i `*.example.org` cobreix
+  els subdominis però no `example.org`. Qualsevol altre enllaç no s'obre a la
+  pàgina. Una finestra nova que demani la pàgina sempre s'obre al teu navegador,
+  després de la mateixa comprovació que `ui.open-url` (un enllaç a un servidor
+  de la llista la passa). Les baixades, la càmera i el micròfon es deneguen. Cada
+  connector guarda les seves pròpies galetes i el seu emmagatzematge (a macOS 14
+  o posterior; les versions anteriors no guarden res entre execucions), i Parla
+  els esborra en desinstal·lar el connector: a l'instant si s'ha obert una
+  pàgina de connector en aquesta execució, i si no, la propera vegada que
+  s'obri una.
+- **Imatges que crea un connector.** Un node `image` el `src` del qual és
+  `view:<clau>` mostra una imatge que el connector ha fixat amb
+  `ui.set-image(view, key, format, bytes)`. Qui crida ha de ser el propietari de
+  la vista, com a `ui.update`; un renderitzador d'enllaços rep el seu `view-id`
+  amb la crida de render. `format` és `png` o `svg`. Una `key` té d'1 a 32 bytes
+  d'`a-z`, `0-9` i `-`. Els bytes són com a màxim 256 KiB; un PNG fa com a màxim
+  2048 píxels per costat, i una imatge es guarda amb no més de 1024 píxels per
+  costat. Un SVG es dibuixa a la seua mida: no té tipus de lletra (el text no es
+  dibuixa) i mai carrega fitxers ni URL, així que un `<image>` a dins queda
+  buit. Una vista guarda com a màxim 8 imatges, un connector té imatges en com
+  a màxim 8 vistes alhora, i fixar de nou una clau la substitueix. Bytes no
+  vàlids, una clau no vàlida o una vista que no està oberta retornen `invalid`;
+  passar-se d'un límit retorna `limit`. Les imatges viuen només en memòria i
+  se'n van en tancar la vista. Parla també pot deixar anar les imatges d'una
+  vista si falta memòria: la vista mostra llavors el seu marcador, així que
+  torna a fixar-les. Mentre no es fixe la clau, i per a orígens `assets/` i `https`, el node
+  mostra el seu text alternatiu en un requadre. El SDK de Rust té
+  `ui::set_image`, amb un de fals a `FakeHost`.
 
 ## Compilar i provar
 

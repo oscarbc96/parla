@@ -1,0 +1,395 @@
+{
+  "method": "POST",
+  "request": {
+    "body": {
+      "form": [
+        [
+          "token",
+          "REDACTED"
+        ],
+        [
+          "_x_reason",
+          "recon-client-app-commands"
+        ]
+      ]
+    },
+    "headers": [],
+    "query": [
+      [
+        "slack_route",
+        "T0000001"
+      ],
+      [
+        "_x_gantry",
+        "true"
+      ]
+    ]
+  },
+  "response": {
+    "body": {
+      "json": {
+        "app_actions": [
+          {
+            "actions": [
+              {
+                "action_id": "12905082270485",
+                "app_id": "A0000004",
+                "callback_id": "recon_message",
+                "desc": "Recon message shortcut",
+                "description": "lorem ipsum dolor",
+                "name": "Name 126",
+                "payload": null,
+                "type": "message_action"
+              },
+              {
+                "action_id": "Aa0000001",
+                "app_id": "A0000004",
+                "callback_id": "recon_global",
+                "desc": "Recon global shortcut",
+                "description": "lorem ipsum dolor",
+                "name": "Name 127",
+                "payload": null,
+                "type": "global_action"
+              }
+            ],
+            "app_id": "A0000004",
+            "app_name": "Recon Shortcuts",
+            "icons": {
+              "image_32": "https://files.example.test/image/76",
+              "image_48": "https://files.example.test/image/76",
+              "image_64": "https://files.example.test/image/76",
+              "image_72": "https://files.example.test/image/76"
+            },
+            "team_id": "T0000001",
+            "teams": [
+              "T0000001"
+            ]
+          }
+        ],
+        "cache_ts": "1797339571.014200",
+        "commands": [
+          {
+            "canonical_name": "/shrug",
+            "desc": "Añade ¯\\_(ツ)_/¯ a tu mensaje",
+            "is_workspace_agnostic": true,
+            "name": "Name 96",
+            "name_normalized": "Name 96",
+            "teams": [
+              "T0000001"
+            ],
+            "type": "core",
+            "usage": "texto"
+          },
+          {
+            "canonical_name": "/me",
+            "desc": "Muestra texto de acción",
+            "is_workspace_agnostic": true,
+            "name": "Name 112",
+            "name_normalized": "Name 112",
+            "teams": [
+              "T0000001"
+            ],
+            "type": "core",
+            "usage": "tu mensaje"
+          },
+          {
+            "canonical_name": "/topic",
+            "desc": "Define el tema de un canal",
+            "is_workspace_agnostic": true,
+            "name": "Name 110",
+            "name_normalized": "Name 110",
+            "teams": [
+              "T0000001"
+            ],
+            "type": "core",
+            "usage": "nuevo tema"
+          },
+          {
+            "canonical_name": "/away",
+            "desc": "Cambia tu estado a \"ausente\"",
+            "is_workspace_agnostic": true,
+            "name": "Name 92",
+            "name_normalized": "Name 92",
+            "teams": [
+              "T0000001"
+            ],
+            "type": "core",
+            "usage": ""
+          },
+          {
+            "canonical_name": "/msg",
+            "desc": "Enviar un MD a otro usuario",
+            "is_workspace_agnostic": true,
+            "name": "Name 102",
+            "name_normalized": "Name 102",
+            "teams": [
+              "T0000001"
+            ],
+            "type": "core",
+            "usage": "@usuario [tu mensaje]"
+          },
+          {
+            "canonical_name": "/open",
+            "desc": "Abre un canal",
+            "is_workspace_agnostic": true,
+            "name": "Name 89",
+            "name_normalized": "Name 89",
+            "teams": [
+              "T0000001"
+            ],
+            "type": "core",
+            "usage": "[canal]"
+          },
+          {
+            "canonical_name": "/leave",
+            "desc": "Permite abandonar un canal",
+            "is_workspace_agnostic": true,
+            "name": "Name 108",
+            "name_normalized": "Name 108",
+            "teams": [
+              "T0000001"
+            ],
+            "type": "core",
+            "usage": ""
+          },
+          {
+            "canonical_name": "/who",
+            "desc": "Para obtener una lista de los usuarios de un canal",
+            "is_workspace_agnostic": true,
+            "name": "Name 105",
+            "name_normalized": "Name 106",
+            "teams": [
+              "T0000001"
+            ],
+            "type": "core",
+            "usage": ""
+          },
+          {
+            "canonical_name": "/archive",
+            "desc": "Permite archivar este canal",
+            "is_workspace_agnostic": true,
+            "name": "Name 91",
+            "name_normalized": "Name 91",
+            "teams": [
+              "T0000001"
+            ],
+            "type": "core",
+            "usage": ""
+          },
+          {
+            "canonical_name": "/feedback",
+            "desc": "Envía tus comentarios al equipo de Slack",
+            "is_workspace_agnostic": true,
+            "name": "Name 100",
+            "name_normalized": "Name 100",
+            "teams": [
+              "T0000001"
+            ],
+            "type": "core",
+            "usage": "tus sugerencias"
+          },
+          {
+            "canonical_name": "/invite",
+            "desc": "Invita a un miembro a un canal",
+            "is_workspace_agnostic": true,
+            "name": "Name 101",
+            "name_normalized": "Name 101",
+            "teams": [
+              "T0000001"
+            ],
+            "type": "core",
+            "usage": "@usuario [canal]"
+          },
+          {
+            "canonical_name": "/mute",
+            "desc": "Silencia [nombre de un canal] o el canal actual. Deja de seguir el hilo actual",
+            "is_workspace_agnostic": true,
+            "name": "Name 109",
+            "name_normalized": "Name 109",
+            "teams": [
+              "T0000001"
+            ],
+            "type": "core",
+            "usage": "[canal]"
+          },
+          {
+            "canonical_name": "/remind",
+            "desc": "Programa un recordatorio",
+            "is_workspace_agnostic": true,
+            "name": "Name 107",
+            "name_normalized": "Name 107",
+            "teams": [
+              "T0000001"
+            ],
+            "type": "core",
+            "usage": "[#canal] [qué] [cuándo]"
+          },
+          {
+            "canonical_name": "/feed",
+            "desc": "Gestiona tus suscripciones RSS",
+            "is_workspace_agnostic": true,
+            "name": "Name 99",
+            "name_normalized": "Name 99",
+            "teams": [
+              "T0000001"
+            ],
+            "type": "core",
+            "usage": "ayuda [o suscribirse, lista, eliminar…]"
+          },
+          {
+            "canonical_name": "/status",
+            "desc": "Fija o borrar tu estado personalizado",
+            "is_workspace_agnostic": true,
+            "name": "Name 98",
+            "name_normalized": "Name 98",
+            "teams": [
+              "T0000001"
+            ],
+            "type": "core",
+            "usage": "[borrar] o [:tu_nuevo_emoji_de_estado:] [tu nuevo mensaje de estado]"
+          },
+          {
+            "alias_of": "/msj",
+            "alias_of_normalized": "/msj",
+            "canonical_name": "/dm",
+            "is_workspace_agnostic": true,
+            "name": "Name 97",
+            "name_normalized": "Name 97",
+            "teams": [
+              "T0000001"
+            ],
+            "type": "core",
+            "usage": "@usuario [tu mensaje]"
+          },
+          {
+            "alias_of": "/abrir",
+            "alias_of_normalized": "/abrir",
+            "canonical_name": "/join",
+            "is_workspace_agnostic": true,
+            "name": "Name 111",
+            "name_normalized": "Name 111",
+            "teams": [
+              "T0000001"
+            ],
+            "type": "core"
+          },
+          {
+            "alias_of": "/salir",
+            "alias_of_normalized": "/salir",
+            "canonical_name": "/close",
+            "is_workspace_agnostic": true,
+            "name": "Name 93",
+            "name_normalized": "Name 93",
+            "teams": [
+              "T0000001"
+            ],
+            "type": "core"
+          },
+          {
+            "alias_of": "/salir",
+            "alias_of_normalized": "/salir",
+            "canonical_name": "/part",
+            "is_workspace_agnostic": true,
+            "name": "Name 88",
+            "name_normalized": "Name 88",
+            "teams": [
+              "T0000001"
+            ],
+            "type": "core"
+          },
+          {
+            "canonical_name": "/remove",
+            "desc": "Elimina a una persona del canal",
+            "is_workspace_agnostic": true,
+            "name": "Name 95",
+            "name_normalized": "Name 95",
+            "teams": [
+              "T0000001"
+            ],
+            "type": "core",
+            "usage": "(o eliminar-a) @usuario"
+          },
+          {
+            "alias_of": "/eliminar",
+            "alias_of_normalized": "/eliminar",
+            "canonical_name": "/kick",
+            "is_workspace_agnostic": true,
+            "name": "Name 104",
+            "name_normalized": "Name 104",
+            "teams": [
+              "T0000001"
+            ],
+            "type": "core"
+          },
+          {
+            "canonical_name": "/dnd",
+            "desc": "Starts or ends a Do Not Disturb session",
+            "is_workspace_agnostic": true,
+            "name": "Name 128",
+            "name_normalized": "Name 128",
+            "teams": [
+              "T0000001"
+            ],
+            "type": "core",
+            "usage": "[some description of time]"
+          },
+          {
+            "canonical_name": "/apps",
+            "desc": "Busca aplicaciones de Slack en el Directorio",
+            "is_workspace_agnostic": true,
+            "name": "Name 90",
+            "name_normalized": "Name 90",
+            "teams": [
+              "T0000001"
+            ],
+            "type": "core",
+            "usage": "[término de búsqueda]"
+          },
+          {
+            "canonical_name": "/active",
+            "desc": "Indica que estás disponible",
+            "is_workspace_agnostic": true,
+            "name": "Name 94",
+            "name_normalized": "Name 94",
+            "teams": [
+              "T0000001"
+            ],
+            "type": "core",
+            "usage": ""
+          },
+          {
+            "app": "A0000003",
+            "app_name": "parla-recon",
+            "desc": "Echoes the text back",
+            "icons": {
+              "image_32": "https://files.example.test/image/75",
+              "image_48": "https://files.example.test/image/75",
+              "image_64": "https://files.example.test/image/75",
+              "image_72": "https://files.example.test/image/75"
+            },
+            "name": "Name 103",
+            "teams": [
+              "T0000001"
+            ],
+            "type": "app",
+            "usage": "[text]"
+          }
+        ],
+        "ok": true
+      }
+    },
+    "headers": [
+      [
+        "content-type",
+        "application/json; charset=utf-8"
+      ],
+      [
+        "x-slack-req-id",
+        "0835abec43028dabf74eb01a7424f095"
+      ]
+    ],
+    "mime": "application/json; charset=utf-8",
+    "status": 200
+  },
+  "url": "https://workspace.slack.com/api/client.appCommands?slack_route=T0000001&_x_gantry=true"
+}

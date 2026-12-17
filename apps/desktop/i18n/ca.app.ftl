@@ -547,3 +547,7 @@ settings-step-message-window-inc = Desa més missatges en memòria
 settings-step-lean-dec = Passa abans al mode lleuger
 settings-step-lean-inc = Passa més tard al mode lleuger
 action-app-open-settings-file = Obre settings.json
+interact-failed-press = Aquest control de l'aplicació no ha funcionat. Torna-ho a provar.
+interact-failed-submit = L'aplicació no ha acceptat el formulari. Torna-ho a provar.
+interact-failed-run = La drecera de l'aplicació no s'ha executat. Torna-ho a provar.
+app-shortcut-title = { $name } ({ $app })
