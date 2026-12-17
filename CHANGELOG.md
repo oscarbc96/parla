@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.0.22](https://github.com/oscarbc96/parla/compare/desktop-v0.0.21...desktop-v0.0.22) (2026-12-17)
+
+
+### Fixes
+
+* **calls:** square region share corners and move and resize cursors ([#765](https://github.com/oscarbc96/parla/issues/765)) ([dd2fc2b](https://github.com/oscarbc96/parla/commit/dd2fc2be423db2b16c74781aca289b2221aa2949))
+* **components:** show crisp, visible loading skeletons in every theme ([#767](https://github.com/oscarbc96/parla/issues/767)) ([65276f7](https://github.com/oscarbc96/parla/commit/65276f7f1cc92d33d38ccfba5c88bf187404c30d))
+
 ## [0.0.21](https://github.com/oscarbc96/parla/compare/desktop-v0.0.20...desktop-v0.0.21) (2026-12-17)
 
 
