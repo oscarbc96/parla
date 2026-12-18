@@ -192,11 +192,23 @@ struct Shared {
     locale: Arc<Mutex<String>>,
     name: Mutex<String>,
     progress: Mutex<fs::SyncProgress>,
+    /// The localizer of the current locale: one entry, rebuilt only when the
+    /// locale changes (building one parses every catalog).
+    localizer: Mutex<Option<(String, Arc<i18n::Localizer>)>>,
 }
 
 impl Shared {
-    fn localizer(&self) -> i18n::Localizer {
-        localizer_for(&locked(&self.locale))
+    fn localizer(&self) -> Arc<i18n::Localizer> {
+        let code = locked(&self.locale).clone();
+        let mut cached = locked(&self.localizer);
+        match &*cached {
+            Some((c, l)) if *c == code => l.clone(),
+            _ => {
+                let l = Arc::new(localizer_for(&code));
+                *cached = Some((code, l.clone()));
+                l
+            }
+        }
     }
 
     fn view(&self) -> FirstSyncView {
@@ -391,6 +403,7 @@ impl Workspaces {
             locale: self.locale.clone(),
             name: Mutex::new(name),
             progress: Mutex::new(fs::SyncProgress::default()),
+            localizer: Mutex::new(None),
         });
         let run = Box::new(Run {
             factory,
@@ -599,8 +612,7 @@ impl Run {
 /// What the app is told for one view change of the reducer, when it shows
 /// any. The listener gets no data, so a timeline change is a conversations
 /// change.
-#[doc(hidden)]
-pub fn change_kind(c: &Changed) -> Option<ChangeKind> {
+fn change_kind(c: &Changed) -> Option<ChangeKind> {
     match c {
         Changed::Conversations | Changed::Timeline(_) => Some(ChangeKind::Conversations),
         Changed::Members => Some(ChangeKind::Members),
@@ -608,7 +620,8 @@ pub fn change_kind(c: &Changed) -> Option<ChangeKind> {
         Changed::Session => Some(ChangeKind::Session),
         // Both feed `sidebar` (muted, level, live-call badge). Stars arrive as
         // `Conversations`; names as `Members`; the sidebar settings are not
-        // held by the session yet.
+        // held by the session yet. `LiveCalls` also fires when only
+        // `in_live_call` changes: the extra sidebar pull is accepted.
         Changed::NotifyPrefs | Changed::LiveCalls => Some(ChangeKind::Sidebar),
         Changed::Presence => Some(ChangeKind::Presence),
         _ => None,
@@ -758,5 +771,21 @@ async fn run_session(mut r: Run) {
                 }
             },
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn presence_notify_and_live_call_changes_have_their_own_kinds() {
+        assert_eq!(change_kind(&Changed::Presence), Some(ChangeKind::Presence));
+        assert_eq!(
+            change_kind(&Changed::NotifyPrefs),
+            Some(ChangeKind::Sidebar)
+        );
+        assert_eq!(change_kind(&Changed::LiveCalls), Some(ChangeKind::Sidebar));
+        assert_eq!(change_kind(&Changed::Dnd), None);
     }
 }

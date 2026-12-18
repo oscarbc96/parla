@@ -578,13 +578,9 @@ pub fn sections(
 // The words the sections carry, from the core catalog (`i18n/*.ftl`), so the
 // desktop and the phone apps read the same ones.
 
-fn text(l: &i18n::Localizer, id: &str, args: Option<&i18n::FluentArgs>) -> String {
-    l.format("i18n", id, args).into_owned()
-}
-
 /// The localised name of a row nobody could name ("Unknown").
 pub fn unknown_name(l: &i18n::Localizer) -> String {
-    text(l, "sidebar-unknown-name", None)
+    l.format("i18n", "sidebar-unknown-name", None).into_owned()
 }
 
 /// A section's header text: the catalog string, or the user's own name.
@@ -592,20 +588,22 @@ pub fn title_text(title: &SectionTitle, l: &i18n::Localizer) -> String {
     match title {
         SectionTitle::Custom(name) => name.to_string(),
         SectionTitle::Id(id) => match *id {
-            "sidebar-starred" => text(l, "sidebar-starred", None),
-            "sidebar-unreads" => text(l, "sidebar-unreads", None),
-            "sidebar-channels" => text(l, "sidebar-channels", None),
-            "sidebar-direct-messages" => text(l, "sidebar-direct-messages", None),
+            "sidebar-starred" => l.format("i18n", "sidebar-starred", None).into_owned(),
+            "sidebar-unreads" => l.format("i18n", "sidebar-unreads", None).into_owned(),
+            "sidebar-channels" => l.format("i18n", "sidebar-channels", None).into_owned(),
+            "sidebar-direct-messages" => l
+                .format("i18n", "sidebar-direct-messages", None)
+                .into_owned(),
             other => other.to_string(),
         },
     }
 }
 
-/// A row's label, with "Unknown" in the user's language.
-pub fn label_text(label: &RowLabel, l: &i18n::Localizer) -> Arc<str> {
+/// A row's label; `unknown` is [`unknown_name`], computed once by the caller.
+pub fn label_text(label: &RowLabel, unknown: &str) -> Arc<str> {
     match label {
         RowLabel::Name(n) => n.clone(),
-        RowLabel::Unknown => Arc::from(unknown_name(l)),
+        RowLabel::Unknown => Arc::from(unknown),
     }
 }
 
@@ -613,9 +611,10 @@ pub fn label_text(label: &RowLabel, l: &i18n::Localizer) -> Arc<str> {
 /// fewer" once expanded.
 pub fn show_more_text(more: &ShowMore, l: &i18n::Localizer) -> String {
     if more.expanded {
-        return text(l, "sidebar-show-fewer", None);
+        return l.format("i18n", "sidebar-show-fewer", None).into_owned();
     }
     let mut args = i18n::FluentArgs::new();
     args.set("count", more.hidden);
-    text(l, "sidebar-show-more", Some(&args))
+    l.format("i18n", "sidebar-show-more", Some(&args))
+        .into_owned()
 }

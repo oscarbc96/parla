@@ -26,12 +26,12 @@ mod welcome;
 pub use providers::{
     MANUAL_FORM, SignInOption, SignInSections, sign_in_selection, wired_secret_store,
 };
-pub use session::change_kind;
 pub use session::{
     ChangeKind, FirstSyncView, Session, SessionFailure, SessionListener, SessionProviders,
     SessionSource, SyncStepKind, SyncStepState, SyncStepView, WorkspaceEntry, WorkspaceStatus,
     Workspaces,
 };
+#[cfg(feature = "test-support")]
 pub use sidebar::sidebar_view_for;
 pub use sidebar::{
     SidebarKind, SidebarLevel, SidebarPresence, SidebarRequest, SidebarRowView, SidebarSectionKey,
