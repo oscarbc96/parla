@@ -2,7 +2,13 @@
 //! shows for it. No UI toolkit here, so desktop (GPUI) and mobile (UniFFI)
 //! render the same steps in the same words (core `i18n` catalog).
 
+use std::time::Duration;
+
 use i18n::{FluentArgs, Localizer};
+
+/// How long one start-and-bootstrap attempt may take before it fails (one
+/// timer per attempt, not an idle timer). Every app uses this one.
+pub const BOOTSTRAP_TIMEOUT: Duration = Duration::from_secs(20);
 
 /// How far one workspace's first sync got, from its session's own events: the
 /// local store opened, the bootstrap answered, and the catch-up jobs ran.

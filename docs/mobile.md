@@ -449,9 +449,11 @@ encrypted store and the sidebar snapshot come later.
   for a malformed, unknown or unsaved key. Opening a key again silences the
   session that was open for it. `error_text(e)` is the line for a failed call.
 - `Session`: `key()`, `first_sync()` (the screen as it stands), `retry()` (a
-  failed start), `pause()` (background: realtime dropped, state kept, no
-  callback until `resume()`), `resume()` (foreground: reconnect and catch up,
-  or retry a failed start) and `close()` (idempotent; no callback arrives once
+  failed start), `pause()` (background: the provider is suspended, which
+  drops its realtime connection where it has one, and its state is kept; no
+  callback until `resume()`), `resume()` (foreground: the provider reconnects
+  and the state catches up through the reconnect path, with no new bootstrap;
+  a failed start is retried from scratch) and `close()` (idempotent; no callback arrives once
   it returns; dropping the session closes it).
 - `SessionListener` callbacks always run on the bridge thread, never inline in
   a call, so a call made from a callback does not deadlock. `on_first_sync`

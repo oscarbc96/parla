@@ -45,6 +45,7 @@ mod provider_keywords;
 mod prune;
 mod reactions;
 mod reduce;
+mod registry;
 mod remind_when;
 mod reminders;
 mod reminders_local;

@@ -23,6 +23,7 @@ mod files;
 pub mod first_sync;
 mod flight;
 mod ids;
+mod initials;
 mod interact;
 mod jump;
 mod lean;
@@ -43,6 +44,7 @@ mod provider;
 mod reactions;
 mod reactions_logic;
 mod reduce;
+mod registry;
 mod remind_when;
 mod reminder;
 mod reminders_logic;
@@ -107,6 +109,7 @@ pub use files::{
     tombstone as tombstone_file,
 };
 pub use ids::{ClientMsgId, ConversationId, FileId, MessageId, MessageTs, RemoteUrl, UserId};
+pub use initials::initials;
 pub use interact::{
     AppShortcut, ControlInput, Form, FormField, FormFieldKind, FormFieldValue, FormId, FormOutcome,
     FormValue, InteractBook, InteractFailure, ShortcutScope,
@@ -134,6 +137,7 @@ pub use profiles::{local_time, status_visible};
 pub use provider::{AROUND_MAX_PAGES, ChatProvider, ParsedPermalink, ProviderFactory};
 pub use reactions::{CustomEmoji, Reaction};
 pub use reduce::{Changed, Effect, Input, reduce};
+pub use registry::ProviderRegistry;
 pub use remind_when::{Due, RemindPreset, is_repeating_when, is_when, parse_when, split_when};
 pub use reminder::{
     LinkText, REMINDER_EXCERPT_CHARS, Reminder, ReminderId, ReminderLink, ReminderRepeat, excerpt,

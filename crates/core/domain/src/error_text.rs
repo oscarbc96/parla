@@ -26,3 +26,9 @@ pub fn provider_error(e: &ProviderError) -> LocalizedText {
         }
     }
 }
+
+/// The message of a bootstrap that did not answer within
+/// [`BOOTSTRAP_TIMEOUT`](crate::first_sync::BOOTSTRAP_TIMEOUT).
+pub fn bootstrap_timeout() -> LocalizedText {
+    LocalizedText::new("i18n", "provider-error-bootstrap-timeout")
+}
