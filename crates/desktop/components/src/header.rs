@@ -842,6 +842,7 @@ pub fn conversation_header(
                         colors,
                     )
                     .debug_selector(|| "header-live-call".into())
+                    .aria_label(label.clone())
                     .flex_none()
                     .items_center()
                     .gap(themes::metrics::SPACE_3)
