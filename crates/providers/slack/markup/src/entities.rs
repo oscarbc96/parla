@@ -165,3 +165,53 @@ pub(crate) fn parse_angle(inner: &str) -> Option<Angle> {
     .parse(inner)
     .ok()
 }
+
+/// Text Slack does not format (attachment fields outside `mrkdwn_in`, the
+/// fallback): `<...>` links and mentions and the three entities still decode,
+/// everything else stays literal.
+pub(crate) fn literal(s: &str) -> Vec<Inline> {
+    let mut out = Vec::new();
+    let mut buf = String::new();
+    let mut rest = s;
+    while let Some(p) = rest.find('<') {
+        let after = &rest[p + 1..];
+        // As in mrkdwn: the first `<` or `>` after this one decides.
+        let token = after
+            .find(['<', '>'])
+            .filter(|j| after.as_bytes()[*j] == b'>')
+            .and_then(|j| parse_angle(&after[..j]).map(|a| (a, j)));
+        let Some((angle, j)) = token else {
+            buf.push_str(&rest[..=p]);
+            rest = after;
+            continue;
+        };
+        buf.push_str(&rest[..p]);
+        match angle {
+            Angle::Inline(i) => {
+                if !buf.is_empty() {
+                    out.push(text(&decode(&std::mem::take(&mut buf))));
+                }
+                out.push(i);
+            }
+            Angle::Label(l) => {
+                // Already decoded; keep it out of the pending decode.
+                out.push(text(&decode(&std::mem::take(&mut buf))));
+                out.push(text(&l));
+            }
+        }
+        rest = &after[j + 1..];
+    }
+    buf.push_str(rest);
+    if !buf.is_empty() {
+        out.push(text(&decode(&buf)));
+    }
+    out.retain(|i| !matches!(i, Inline::Text { text, .. } if text.is_empty()));
+    out
+}
+
+fn text(t: &str) -> Inline {
+    Inline::Text {
+        text: t.into(),
+        style: Style::default(),
+    }
+}
