@@ -139,6 +139,11 @@ struct Fixture {
 }
 
 fn fixture_with(timeout: Option<Duration>) -> Fixture {
+    fixture_in(timeout, None)
+}
+
+/// A fixture whose "last opened" record lives in `dir` (in memory when none).
+fn fixture_in(timeout: Option<Duration>, dir: Option<&std::path::Path>) -> Fixture {
     let acme = fake("acme");
     let globex = fake("globex");
     let factory = FakeFactory::default()
@@ -168,9 +173,10 @@ fn fixture_with(timeout: Option<Duration>) -> Fixture {
     if let Some(t) = timeout {
         providers = providers.with_bootstrap_timeout(t);
     }
-    let ws = Workspaces::with_providers(
+    let ws = Workspaces::with_providers_at(
         Arc::new(Mutex::new("en".to_string())),
         Box::new(move |_rt| providers),
+        dir.map(std::path::Path::to_path_buf),
     )
     .expect("the session thread starts");
     Fixture { ws, acme, globex }
@@ -652,4 +658,82 @@ fn list_skip_and_sign_in_again() {
     let v = list.view();
     assert!(v.finished);
     assert_eq!(v.ready_names, vec!["Globex".to_string()]);
+}
+
+#[test]
+fn launch_key_is_the_first_saved_before_anything_opened() {
+    let f = fixture();
+    assert_eq!(f.ws.launch_key().as_deref(), Some("fake/acme"));
+}
+
+#[test]
+fn launch_key_follows_the_last_ready_session() {
+    let f = fixture();
+    let (_s, _rec) = ready(&f, "fake/globex");
+    assert_eq!(f.ws.launch_key().as_deref(), Some("fake/globex"));
+}
+
+#[test]
+fn a_failed_open_is_not_recorded() {
+    let f = fixture();
+    let (_a, _) = ready(&f, "fake/acme");
+    f.globex
+        .fail_next(Op::Bootstrap, ProviderError::Network("down".into()));
+    let (_g, rec) = open(&f, "fake/globex");
+    rec.wait(is_failed);
+    assert_eq!(f.ws.launch_key().as_deref(), Some("fake/acme"));
+}
+
+#[test]
+fn a_session_records_only_its_first_ready() {
+    let f = fixture();
+    let (_g, _) = ready(&f, "fake/globex");
+    let (_a, _) = ready(&f, "fake/acme");
+    assert_eq!(f.ws.launch_key().as_deref(), Some("fake/acme"));
+}
+
+#[test]
+fn launch_key_survives_a_new_workspaces() {
+    let dir = tempfile::tempdir().unwrap();
+    let f = fixture_in(None, Some(dir.path()));
+    let (_g, _) = ready(&f, "fake/globex");
+    drop(f);
+    let again = fixture_in(None, Some(dir.path()));
+    assert_eq!(again.ws.launch_key().as_deref(), Some("fake/globex"));
+    // A record of a workspace no longer saved is ignored.
+    std::fs::write(dir.path().join("last_workspace"), "fake/gone").unwrap();
+    let again = fixture_in(None, Some(dir.path()));
+    assert_eq!(again.ws.launch_key().as_deref(), Some("fake/acme"));
+}
+
+#[test]
+fn list_sign_in_again_adds_the_saved_workspace_and_awaits() {
+    let f = fixture();
+    let list = f.ws.first_sync_list();
+    assert!(list.sign_in_again("fake/globex".to_string()));
+    let v = list.view();
+    assert_eq!(v.current.as_deref(), Some("fake/globex"));
+    assert!(!v.finished);
+    assert!(list.add(vec![], vec!["fake/globex".to_string()]));
+    let (g, rec) = open(&f, "fake/globex");
+    list.track(g.clone());
+    rec.wait(is_ready);
+    let v = list.view();
+    assert!(v.finished);
+    assert_eq!(v.ready_names, vec!["Globex".to_string()]);
+    assert!(!list.sign_in_again("fake/unknown".to_string()));
+    assert!(!list.sign_in_again("bad".to_string()));
+}
+
+#[test]
+fn list_sign_in_again_skips_when_another_account_signed_in() {
+    let f = fixture();
+    let list = f.ws.first_sync_list();
+    assert!(list.sign_in_again("fake/globex".to_string()));
+    assert!(list.add(vec![cand("fake/acme", "Acme Inc", true)], vec![]));
+    let v = list.view();
+    assert_eq!(v.current.as_deref(), Some("fake/acme"));
+    assert_eq!(v.others[0].key, "fake/globex");
+    assert!(v.others[0].done);
+    assert!(v.ready_names.is_empty());
 }

@@ -367,9 +367,7 @@ impl Workspaces {
         let keys: Vec<WorkspaceKey> = self.accounts.iter().map(|a| a.key.clone()).collect();
         if self.active.is_none() {
             let saved = self.read_active();
-            self.active = saved
-                .filter(|k| keys.contains(k))
-                .or_else(|| keys.first().cloned());
+            self.active = domain::launch_key(&keys, saved.as_ref());
         }
         self.fill_unset();
         if keys.is_empty() {

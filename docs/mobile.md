@@ -445,6 +445,14 @@ encrypted store and the sidebar snapshot come later.
   initials, status }`. `status` is `Expired` when the credential is missing or
   the session expired in this process, else `Ready`. It reads account files:
   call it off the main thread.
+- `Workspaces.launch_key()` is the workspace to open at launch: the one whose
+  session was ready last while it is still saved, else the first saved one
+  (`domain::launch_key`, the rule desktop uses; no "first ready"), or `None`
+  without saved workspaces. The core records the key itself, in
+  `last_workspace` in the data directory, the first time a `Session` reaches
+  `on_ready`; a failed open is never recorded and apps call nothing to
+  record. It survives restarts. It reads account files: call it off the main
+  thread.
 - `Workspaces.open(key, listener)` returns a `Session` at once. `InvalidInput`
   for a malformed, unknown or unsaved key. Opening a key again silences the
   session that was open for it. `error_text(e)` is the line for a failed call.
@@ -525,7 +533,12 @@ encrypted store and the sidebar snapshot come later.
   anything to set up (a new workspace, or the one `await_sign_in` waited for,
   which starts over). `track(session)` follows a session's progress, `skip(key)`
   counts a workspace as done but not ready and `await_sign_in(key)` keeps the
-  list while the user signs in again. `view()` gives `FirstSyncListView {
+  list while the user signs in again. `sign_in_again(key)` does the same for
+  a saved workspace that is not a row yet (an expired one at launch): it adds
+  the row, named as `Workspaces.list()` names it, then awaits it; it returns
+  false for a key that is malformed or not saved. When the sign-in finishes
+  without refreshing the awaited key (another account signed in), `add` skips
+  that row (done, not ready) instead of leaving it at no progress. `view()` gives `FirstSyncListView {
   current, others, next_text, ready_names, finished }`: `current` is the key of
   the first workspace not done, `others` are `{ key, name, status_text, done }`
   rows, `ready_names` are the workspaces that finished without a failure and

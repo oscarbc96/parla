@@ -74,7 +74,7 @@ mod webinar;
 mod when_parse;
 mod window;
 
-pub use accounts::{AccountInfo, OrgInfo};
+pub use accounts::{AccountInfo, OrgInfo, launch_key};
 pub use activity::{ACTIVITY_KEEP, ActivityItem, ActivityKind};
 pub use aggregate::{
     AggregateRow, AggregateScheduled, WorkspaceRef, all_mentions, all_scheduled, all_unreads,
