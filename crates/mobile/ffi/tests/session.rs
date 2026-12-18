@@ -6,11 +6,12 @@ use std::thread::ThreadId;
 use std::time::{Duration, Instant};
 
 use domain::test_support::{Call, FakeFactory, FakeProvider, Op, member, uid};
-use domain::{AccountInfo, ProviderError, ProviderEvent, WorkspaceKey};
+use domain::{AccountInfo, ProviderError, ProviderEvent};
 use parla_ffi::{
     ChangeKind, FirstSyncView, ParlaError, Session, SessionFailure, SessionListener,
     SessionProviders, SyncStepKind, SyncStepState, WorkspaceStatus, Workspaces,
 };
+use settings::WorkspaceKey;
 
 const WAIT: Duration = Duration::from_secs(5);
 const QUIET: Duration = Duration::from_millis(150);
@@ -407,12 +408,12 @@ fn resume_retries_a_failed_start() {
 }
 
 #[test]
-fn close_is_idempotent_and_nothing_arrives_after_it() {
+fn end_is_idempotent_and_nothing_arrives_after_it() {
     let f = fixture();
     let (s, rec) = ready(&f, "fake/acme");
     std::thread::sleep(QUIET);
-    s.close();
-    s.close();
+    s.end();
+    s.end();
     let at = rec.len();
     f.acme
         .push_event(ProviderEvent::MemberUpdated(member("U2", "Bo")));
@@ -497,8 +498,8 @@ fn a_session_call_from_a_callback_does_not_deadlock() {
         {
             s.pause();
             s.resume();
-            s.close();
-            s.close();
+            s.end();
+            s.end();
         }
     }));
     let s =
@@ -506,8 +507,8 @@ fn a_session_call_from_a_callback_does_not_deadlock() {
             .unwrap();
     *slot.lock().unwrap() = Some(s.clone());
     rec.wait(is_ready);
-    // close() ran inside on_ready; it is idempotent from here too.
-    s.close();
+    // end() ran inside on_ready; it is idempotent from here too.
+    s.end();
     let at = rec.len();
     f.acme
         .push_event(ProviderEvent::MemberUpdated(member("U2", "Bo")));

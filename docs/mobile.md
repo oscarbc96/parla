@@ -453,7 +453,7 @@ encrypted store and the sidebar snapshot come later.
   drops its realtime connection where it has one, and its state is kept; no
   callback until `resume()`), `resume()` (foreground: the provider reconnects
   and the state catches up through the reconnect path, with no new bootstrap;
-  a failed start is retried from scratch) and `close()` (idempotent; no callback arrives once
+  a failed start is retried from scratch) and `end()` (idempotent; named `end` because the Kotlin bindings already give every object `close()`; no callback arrives once
   it returns; dropping the session closes it).
 - `SessionListener` callbacks always run on the bridge thread, never inline in
   a call, so a call made from a callback does not deadlock. `on_first_sync`
