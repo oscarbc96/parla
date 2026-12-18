@@ -6,6 +6,8 @@ import com.justparla.parla.core.ParlaException
 import com.justparla.parla.core.SessionFailure
 import com.justparla.parla.core.SessionInterface
 import com.justparla.parla.core.SessionListener
+import com.justparla.parla.core.SidebarRequest
+import com.justparla.parla.core.SidebarView
 import com.justparla.parla.core.ChangeKind
 import com.justparla.parla.core.SyncStepKind
 import com.justparla.parla.core.SyncStepState
@@ -38,6 +40,8 @@ class FirstSyncControllerTest {
         override fun resume() { resumes++ }
         override fun end() { ends++; if (throwing) error("boom") }
         override fun close() { closes++ }
+        override fun sidebar(request: SidebarRequest): SidebarView = error("unused")
+        override fun select(request: SidebarRequest, id: String): SidebarRequest = error("unused")
     }
 
     private class FakePort(
