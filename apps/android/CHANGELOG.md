@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.0.42](https://github.com/oscarbc96/parla/compare/android-v0.0.41...android-v0.0.42) (2026-12-18)
+
+
+### Fixes
+
+* **android:** keep drafts, sends and read state changed while a workspace is lean ([#787](https://github.com/oscarbc96/parla/issues/787)) ([3041b02](https://github.com/oscarbc96/parla/commit/3041b02c6dd49775fabdfa11b7f0a8b9268a8522))
+
 ## [0.0.41](https://github.com/oscarbc96/parla/compare/android-v0.0.40...android-v0.0.41) (2026-12-18)
 
 
