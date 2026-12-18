@@ -66,31 +66,6 @@ onboarding-footer-privacy = Privacitat
 onboarding-footer-licence = Llicència MPL-2.0
 onboarding-provider-move = moure
 onboarding-provider-continue = continuar
-onboarding-sync-title = Preparant { $workspace }
-onboarding-sync-body = Només es baixa el que cal per començar. L'historial es carrega en desplaçar-te.
-onboarding-sync-percent = { $percent } %
-onboarding-sync-store = Xifra el magatzem local
-onboarding-sync-store-opening = Obrint
-onboarding-sync-channels = Canals i seccions
-onboarding-sync-channels-count =
-    { $count ->
-        [one] 1 canal
-       *[other] { $count } canals
-    }
-onboarding-sync-people = Persones i emoji personalitzat
-onboarding-sync-people-count =
-    { $count ->
-        [one] 1 persona
-       *[other] { $count } persones
-    }
-onboarding-sync-encrypt-detail = SQLCipher, clau al clauer
-onboarding-sync-messages = Missatges recents
-onboarding-sync-messages-count = { $done } de { $total } converses
-onboarding-sync-waiting = En espera
-onboarding-sync-next = A CONTINUACIÓ
-onboarding-sync-done = Fet
-onboarding-sync-failed = { $workspace } no ha acabat de preparar-se. Obre Parla per tornar-ho a provar des de la finestra principal.
-onboarding-sync-note = La memòria cau té un límit per espai de treball. Canvia'n la mida a Paràmetres, Privadesa i emmagatzematge.
 onboarding-open = Obre Parla
 # The word the tour passes when a shortcut is not bound; the [cap] variants below match it.
 tour-keys-unbound = cap

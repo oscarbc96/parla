@@ -72,3 +72,37 @@ signin-picker-state-skipped = Omitido
 signin-picker-updated = Actualizado
 signin-picker-updating = Actualizando...
 signin-picker-nothing-added = No se pudo añadir ningún espacio de trabajo.
+
+first-sync-title = Preparando { $workspace }
+first-sync-body = Solo se descarga lo necesario para empezar. El historial se carga al desplazarte.
+first-sync-percent = { $percent } %
+first-sync-store = Cifrar el almacén local
+first-sync-store-opening = Abriendo
+first-sync-channels = Canales y secciones
+first-sync-channels-count =
+    { $count ->
+        [one] 1 canal
+       *[other] { $count } canales
+    }
+first-sync-people = Personas y emoji personalizado
+first-sync-people-count =
+    { $count ->
+        [one] 1 persona
+       *[other] { $count } personas
+    }
+first-sync-encrypt-detail = SQLCipher, clave en el llavero
+first-sync-messages = Mensajes recientes
+first-sync-messages-count = { $done } de { $total } conversaciones
+first-sync-waiting = En espera
+first-sync-next = A CONTINUACIÓN
+first-sync-done = Hecho
+first-sync-failed = { $workspace } no terminó de prepararse. Abre Parla para reintentarlo desde la ventana principal.
+first-sync-note = La caché tiene un límite por espacio de trabajo. Cambia su tamaño en Ajustes, Privacidad y almacenamiento.
+
+provider-error-session-expired = la sesión ha caducado
+provider-error-not-allowed = no permitido: { $detail }
+provider-error-rate-limited = demasiadas peticiones
+provider-error-network = error de red: { $detail }
+provider-error-detail = { $detail }
+provider-error-unsupported = no disponible aquí
+provider-error-too-large = demasiado grande

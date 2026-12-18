@@ -72,3 +72,37 @@ signin-picker-state-skipped = Omès
 signin-picker-updated = Actualitzat
 signin-picker-updating = Actualitzant...
 signin-picker-nothing-added = No s'ha pogut afegir cap espai de treball.
+
+first-sync-title = Preparant { $workspace }
+first-sync-body = Només es baixa el que cal per començar. L'historial es carrega en desplaçar-te.
+first-sync-percent = { $percent } %
+first-sync-store = Xifra el magatzem local
+first-sync-store-opening = Obrint
+first-sync-channels = Canals i seccions
+first-sync-channels-count =
+    { $count ->
+        [one] 1 canal
+       *[other] { $count } canals
+    }
+first-sync-people = Persones i emoji personalitzat
+first-sync-people-count =
+    { $count ->
+        [one] 1 persona
+       *[other] { $count } persones
+    }
+first-sync-encrypt-detail = SQLCipher, clau al clauer
+first-sync-messages = Missatges recents
+first-sync-messages-count = { $done } de { $total } converses
+first-sync-waiting = En espera
+first-sync-next = A CONTINUACIÓ
+first-sync-done = Fet
+first-sync-failed = { $workspace } no ha acabat de preparar-se. Obre Parla per tornar-ho a provar des de la finestra principal.
+first-sync-note = La memòria cau té un límit per espai de treball. Canvia'n la mida a Paràmetres, Privadesa i emmagatzematge.
+
+provider-error-session-expired = la sessió ha caducat
+provider-error-not-allowed = no permès: { $detail }
+provider-error-rate-limited = massa peticions
+provider-error-network = error de xarxa: { $detail }
+provider-error-detail = { $detail }
+provider-error-unsupported = no disponible aquí
+provider-error-too-large = massa gran
