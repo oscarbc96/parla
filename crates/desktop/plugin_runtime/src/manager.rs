@@ -3999,8 +3999,9 @@ pub struct InstallHost {
     pub sqlite: Option<store_sqlite::SqliteStore>,
 }
 
-/// Installs the manager and the picker's source. No work happens here: the
-/// installer, the engine and the secrets are created on the first call.
+/// Installs the manager and the picker's source, and starts the launch's
+/// background load of the installed plugins ([`load_at_launch`]). The engine
+/// and the secrets are created on the first call that needs them.
 pub fn install(cx: &mut App, paths: &ConfigPaths, host: InstallHost) {
     cx.set_global(host.hooks);
     super::ui::install(cx);
@@ -4050,7 +4051,22 @@ pub fn install(cx: &mut App, paths: &ConfigPaths, host: InstallHost) {
         Arc::new(HttpTransport::new()),
     );
     cx.set_global(manager.clone());
-    cx.set_global(GifSources(Arc::new(GifSourceHandle::new(manager))));
+    cx.set_global(GifSources(Arc::new(GifSourceHandle::new(manager.clone()))));
+    load_at_launch(cx, manager).detach();
+}
+
+/// The launch's one load of the installed plugins, in the background and on
+/// the app's runtime. Without it the first load, and with it the launch's
+/// index refresh and automatic updates, waited for a link preview, the picker
+/// or Settings, which a session may never open. The load starts no engine and
+/// no plugin; the network is used only when an official plugin is installed.
+pub fn load_at_launch(cx: &mut App, manager: PluginManager) -> Task<()> {
+    let settings = current_settings(cx);
+    let handle = app_core::runtime::handle(cx);
+    cx.spawn(async move |_cx| {
+        let future = async move { manager.refresh(&settings.plugins).await };
+        let _ = on_runtime(handle, future).await;
+    })
 }
 
 #[cfg(test)]

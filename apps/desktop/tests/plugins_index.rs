@@ -466,3 +466,41 @@ fn write_local(dir: &Path, pkg: &[u8]) {
     }]);
     std::fs::write(dir.join("index.json"), rows.to_string()).unwrap();
 }
+
+/// The app's launch loads the plugins by itself, so a cached older index is
+/// replaced by the newer signed one fetched once at launch, even when no link
+/// preview, picker or Settings page asks for the plugins (PAR-124).
+#[gpui::test]
+async fn launch_replaces_an_older_cached_index(cx: &mut gpui::TestAppContext) {
+    let h = Harness::new();
+    let k = keys();
+    let pkg = package(&manifest("0.2.0"));
+    h.net.serve_index(&k, index(1, &pkg, "0.2.0"), 1);
+    h.net.serve(PACKAGE_URL, Ok(pkg.clone()));
+    let first = h.manager(&[&k]);
+    let rt = runtime();
+    rt.block_on(first.prepare_install("giphy", None)).unwrap();
+    rt.block_on(first.commit_install("giphy", true)).unwrap();
+    drop(first);
+    drop(rt);
+    // A newer index is published after the cache was written.
+    h.net.serve_index(&k, index(2, &pkg, "0.2.0"), 2);
+    let relaunched = h.manager(&[&k]);
+    let before = h.net.requests().len();
+    cx.executor().allow_parking();
+    let launch = cx.update(|cx| {
+        parla::runtime::init_runtime(cx);
+        parla::plugins::manager::load_at_launch(cx, relaunched.clone())
+    });
+    launch.await;
+    relaunched.wait_launch_tasks().await;
+    let index = index_url(INDEX_FILE);
+    let fetched = h.net.requests()[before..]
+        .iter()
+        .filter(|u| **u == index)
+        .count();
+    assert_eq!(fetched, 1, "{:?}", h.net.requests());
+    let cached: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(h.data.join(INDEX_FILE)).unwrap()).unwrap();
+    assert_eq!(cached["sequence"], 2);
+}
