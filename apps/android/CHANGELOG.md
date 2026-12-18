@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.0.44](https://github.com/oscarbc96/parla/compare/android-v0.0.43...android-v0.0.44) (2026-12-18)
+
+
+### Features
+
+* **android:** open saved workspaces and follow their first sync in the mobile bridge ([#796](https://github.com/oscarbc96/parla/issues/796)) ([36cb34d](https://github.com/oscarbc96/parla/commit/36cb34db9e15820f663854fd697a87c985690f1d))
+
 ## [0.0.43](https://github.com/oscarbc96/parla/compare/android-v0.0.42...android-v0.0.43) (2026-12-18)
 
 
