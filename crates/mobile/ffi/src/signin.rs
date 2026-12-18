@@ -301,13 +301,13 @@ pub type ProviderFactory = Box<dyn FnOnce(tokio::runtime::Handle) -> Providers +
 /// Silences one run's callbacks. Delivery holds `lock` while it calls the
 /// listener; a `cancel()` from another thread takes the same lock, so once it
 /// returns no callback is running or can start.
-struct RunGate {
+pub(crate) struct RunGate {
     lock: Mutex<()>,
     cancelled: AtomicBool,
 }
 
 impl RunGate {
-    fn new() -> Arc<Self> {
+    pub(crate) fn new() -> Arc<Self> {
         Arc::new(Self {
             lock: Mutex::new(()),
             cancelled: AtomicBool::new(false),
@@ -316,7 +316,7 @@ impl RunGate {
 
     /// Calls `f` unless cancelled, with the lock held. A panic in `f` is
     /// contained.
-    fn deliver(&self, f: impl FnOnce()) {
+    pub(crate) fn deliver(&self, f: impl FnOnce()) {
         let _held = self.lock.lock().unwrap_or_else(|p| p.into_inner());
         if !self.cancelled.load(Ordering::SeqCst) {
             let _ = catch_unwind(AssertUnwindSafe(f));
@@ -326,7 +326,7 @@ impl RunGate {
     /// Cancels. On the bridge thread (`on_bridge`, maybe inside a callback that
     /// holds the lock) it only sets the flag: deliveries happen on that thread
     /// alone, so none can be running elsewhere.
-    fn cancel(&self, on_bridge: bool) {
+    pub(crate) fn cancel(&self, on_bridge: bool) {
         if on_bridge {
             self.cancelled.store(true, Ordering::SeqCst);
         } else {
