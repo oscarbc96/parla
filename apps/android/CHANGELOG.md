@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.0.40](https://github.com/oscarbc96/parla/compare/android-v0.0.39...android-v0.0.40) (2026-12-18)
+
+
+### Fixes
+
+* **android:** keep workspaces added just as you back out of the picker ([#790](https://github.com/oscarbc96/parla/issues/790)) ([f716c30](https://github.com/oscarbc96/parla/commit/f716c3083e49c71446e9161393aec71ae0642700))
+* **android:** load sidebar sections when the last one has no next section ([#781](https://github.com/oscarbc96/parla/issues/781)) ([dbe23ff](https://github.com/oscarbc96/parla/commit/dbe23ffa62b6ef4c8a7e5a8ba335d83e0f1a76f4))
+
 ## [0.0.39](https://github.com/oscarbc96/parla/compare/android-v0.0.38...android-v0.0.39) (2026-12-17)
 
 
