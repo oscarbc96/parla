@@ -436,11 +436,6 @@ fn launch_with_a_wanted_plugin_replaces_a_stale_cached_index() {
     rt.block_on(h.manager(&[&k]).refresh_index());
     let new = package(&manifest("0.2.0"));
     h.net.serve_index(&k, index(5, &new, "0.2.0"), 5);
-    std::fs::write(
-        &h.paths.settings,
-        r#"{"plugins":{"giphy":{"enabled":true}}}"#,
-    )
-    .unwrap();
     let plugins: settings::PluginsSettings =
         serde_json::from_str(r#"{"giphy":{"enabled":true}}"#).unwrap();
     let relaunched = h.manager(&[&k]);

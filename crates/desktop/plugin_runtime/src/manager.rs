@@ -965,9 +965,9 @@ impl PluginManager {
             self.migrate_renamed(plugins).await;
             // The cached index right away. A plugin built for an old plugin
             // API cannot run until it is reinstalled, so that waits (the
-            // install fetches the index first). Otherwise the network only
-            // when an official plugin is installed, and in the background: a
-            // slow or stuck fetch must not hold the plugins back.
+            // install fetches the index first). Otherwise the network when an
+            // official plugin is installed, in the background (a slow or
+            // stuck fetch must not hold the plugins back), or inline below.
             self.read_index_cache();
             // A plugin the user turned on that is not installed (its install
             // record lost) and that the held index offers no package for
@@ -979,7 +979,7 @@ impl PluginManager {
                 self.refresh_index().await;
             }
             if self.official_incompatible() {
-                self.reinstall_incompatible(plugins).await;
+                self.reinstall_incompatible(plugins, !fetched).await;
             } else {
                 if self.official_installed() {
                     let this = self.clone();
@@ -1006,7 +1006,7 @@ impl PluginManager {
                     }
                 }
                 // Only third-party ones, which are logged, not reinstalled.
-                self.reinstall_incompatible(plugins).await;
+                self.reinstall_incompatible(plugins, !fetched).await;
             }
         }
         Ok(())
@@ -1170,7 +1170,8 @@ impl PluginManager {
     /// user's `plugins.<id>` entry (on or off, settings, program paths). A
     /// local one is only logged: the user installs a new build. A failed
     /// reinstall (offline, no package) is logged and tried at the next launch.
-    async fn reinstall_incompatible(&self, plugins: &PluginsSettings) {
+    /// `refresh: false` when the caller just fetched the index.
+    async fn reinstall_incompatible(&self, plugins: &PluginsSettings, refresh: bool) {
         let found: Vec<(String, String)> = self
             .state
             .incompatible
@@ -1184,7 +1185,7 @@ impl PluginManager {
                 app_core::log::warn(&format!("plugin {id}: not loaded: {reason}"));
                 continue;
             }
-            match self.reinstall(&id, plugins).await {
+            match self.reinstall(&id, plugins, refresh).await {
                 Ok(()) => {
                     self.state
                         .incompatible
@@ -1198,10 +1199,15 @@ impl PluginManager {
         }
     }
 
-    async fn reinstall(&self, id: &str, plugins: &PluginsSettings) -> Result<(), String> {
+    async fn reinstall(
+        &self,
+        id: &str,
+        plugins: &PluginsSettings,
+        refresh: bool,
+    ) -> Result<(), String> {
         let mut entry = plugins.entry(id).cloned().unwrap_or_default();
         let package = self
-            .prepare_pick(id, &entry, None, true)
+            .prepare_pick_with(id, &entry, None, true, refresh)
             .await
             .map_err(|e| format!("{e:?}"))?
             .1;
