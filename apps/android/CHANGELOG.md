@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.0.46](https://github.com/oscarbc96/parla/compare/android-v0.0.45...android-v0.0.46) (2026-12-18)
+
+
+### Features
+
+* **android:** show setup progress for each workspace you add ([#815](https://github.com/oscarbc96/parla/issues/815)) ([05311de](https://github.com/oscarbc96/parla/commit/05311de21e77a579fbb05afc5b07291f9eebdfe7))
+
 ## [0.0.45](https://github.com/oscarbc96/parla/compare/android-v0.0.44...android-v0.0.45) (2026-12-18)
 
 
