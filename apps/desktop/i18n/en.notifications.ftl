@@ -2,7 +2,6 @@
 notification-action-reply = Reply
 notification-action-mark-read = Mark as read
 notification-title-channel = { $author } in #{ $channel }
-notification-unknown-author = Unknown
 notification-body-file = Sent a file: { $name }
 notification-body-files = Sent { $count } files
 notification-reminder-title = Reminder

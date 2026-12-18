@@ -430,7 +430,7 @@ pub(crate) fn mention_name(cx: &RichTextCx, id: &domain::UserId, label: Option<&
         .and_then(crate::sidebar::best_name)
         .map(|n| n.to_string())
         .or_else(|| label.filter(|l| !l.is_empty()).map(str::to_string))
-        .unwrap_or_else(|| t!(cx.localizer, "author-unknown").into_owned())
+        .unwrap_or_else(|| domain::sidebar::unknown_name(&cx.localizer))
 }
 
 fn format_date(unix: i64, fallback: &str, cx: &RichTextCx) -> String {

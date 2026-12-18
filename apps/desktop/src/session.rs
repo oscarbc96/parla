@@ -2688,7 +2688,12 @@ impl WorkspaceSession {
     /// Makes `c` the shown conversation (with its unread marker) and returns
     /// whether the selection moved.
     fn mark_opened(&mut self, c: &ConversationId) -> bool {
-        if self.selected.as_ref() == Some(c) {
+        let prev = domain::sidebar::Selection {
+            selected: self.selected.clone(),
+            pinned: self.pinned_unread.clone(),
+        };
+        let next = domain::sidebar::select(&prev, c, &self.state);
+        if next == prev {
             return false;
         }
         self.opened_marker = Some((
@@ -2698,13 +2703,8 @@ impl WorkspaceSession {
                 .get(c)
                 .and_then(|conv| conv.unread.then(|| conv.last_read.clone()).flatten()),
         ));
-        self.pinned_unread = self
-            .state
-            .conversations
-            .get(c)
-            .filter(|conv| conv.unread && !self.state.is_muted(conv))
-            .map(|conv| conv.id.clone());
-        self.selected = Some(c.clone());
+        self.pinned_unread = next.pinned;
+        self.selected = next.selected;
         self.sidebar_cache.borrow_mut().rows = None;
         true
     }
@@ -3405,7 +3405,7 @@ impl WorkspaceSession {
         // The app always installs the localizer; a bare test harness may not.
         let unknown = cx
             .try_global::<i18n::gpui::I18n>()
-            .map(|l| t!(l, "notification-unknown-author").into_owned())
+            .map(|_| domain::sidebar::unknown_name(&i18n::gpui::localizer(cx)))
             .unwrap_or_default();
         // Named like the timeline names people: never a raw id.
         let author = m

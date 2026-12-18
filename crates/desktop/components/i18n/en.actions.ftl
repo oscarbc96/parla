@@ -158,7 +158,6 @@ header-members =
     }
 
 ## Messages
-author-unknown = Unknown
 message-edited = (edited)
 message-ephemeral = Only visible to you
 message-editing = Editing

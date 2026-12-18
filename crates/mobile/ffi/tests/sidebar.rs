@@ -14,7 +14,8 @@ use domain::{
 use parla_ffi::{
     ChangeKind, FirstSyncView, SessionFailure, SessionListener, SessionProviders, SidebarKind,
     SidebarLevel, SidebarPresence, SidebarRequest, SidebarRowView, SidebarSectionKey,
-    SidebarSectionView, SidebarShowMore, Workspaces, sidebar_view_for,
+    SidebarSectionView, SidebarShowMore, Workspaces, sidebar_affected, sidebar_select_for,
+    sidebar_view_for,
 };
 use settings::{SidebarSettings, WorkspaceKey};
 
@@ -136,6 +137,16 @@ fn expected_row(r: &core::SidebarRow, section: &str, unknown: &str) -> SidebarRo
         live_call: r.live_call.map(|n| n as i32),
         external: r.external,
         peer: r.peer.as_ref().map(|p| p.0.to_string()),
+        status: None,
+        accessibility_label: core::accessibility_label(
+            r,
+            &match &r.label {
+                core::RowLabel::Name(n) => n.to_string(),
+                core::RowLabel::Unknown => unknown.to_string(),
+            },
+            None,
+            &i18n::Localizer::new(vec!["en".parse().unwrap()], &[]).unwrap(),
+        ),
     }
 }
 
@@ -175,16 +186,7 @@ fn expected_sections(
             rows: w
                 .rows
                 .iter()
-                .map(|r| {
-                    let prefix = match w.key {
-                        core::SectionKey::Starred => "starred".to_string(),
-                        core::SectionKey::Unreads => "unreads".to_string(),
-                        core::SectionKey::Custom(id) => format!("custom-{id}"),
-                        core::SectionKey::Channels => "channels".to_string(),
-                        core::SectionKey::DirectMessages => "direct-messages".to_string(),
-                    };
-                    expected_row(r, &prefix, unknown)
-                })
+                .map(|r| expected_row(r, &w.key.key(), unknown))
                 .collect(),
             more: w.more.map(|m| SidebarShowMore {
                 hidden: m.hidden as i32,
@@ -473,4 +475,166 @@ fn request_defaults_and_counts_are_signed() {
         .unwrap();
     let _: i32 = g1.members;
     assert_eq!(g1.members, 3);
+}
+
+#[test]
+fn a_direct_message_carries_its_peers_status_resolved_against_now() {
+    use domain::{EmojiRef, Status};
+    use parla_ffi::SidebarStatus;
+    const NOW: i64 = 1_794_736_800;
+    let mut s = state();
+    let status = |glyph: Option<&str>, text: &str, expires: Option<i64>| Status {
+        emoji: Some(EmojiRef {
+            shortcode: "x".into(),
+            unicode: glyph.map(Into::into),
+            skin_tone: None,
+        }),
+        text: Arc::from(text),
+        expires,
+    };
+    s.members.get_mut(&uid("U2")).unwrap().status =
+        Some(status(Some("🎧"), " Focus ", Some(NOW + 60)));
+    let at = |now: i64| SidebarRequest {
+        now: Some(now),
+        ..req()
+    };
+    let dm = |v: &parla_ffi::SidebarView| {
+        v.sections
+            .last()
+            .unwrap()
+            .rows
+            .iter()
+            .find(|r| r.id == "D1")
+            .unwrap()
+            .status
+            .clone()
+    };
+    assert_eq!(
+        dm(&sidebar_view_for(&s, &at(NOW), "en")),
+        Some(SidebarStatus {
+            glyph: "🎧".into(),
+            text: Some("Focus".into()),
+            label: "Focus".into(),
+            expires: Some(NOW + 60),
+        })
+    );
+    assert_eq!(
+        dm(&sidebar_view_for(&s, &at(NOW + 60), "en")),
+        None,
+        "expired"
+    );
+    s.members.get_mut(&uid("U2")).unwrap().status = Some(status(None, "No glyph", None));
+    assert_eq!(
+        dm(&sidebar_view_for(&s, &at(NOW), "en")),
+        None,
+        "no unicode glyph"
+    );
+    // Channels never carry one.
+    let v = sidebar_view_for(&s, &at(NOW), "en");
+    assert!(
+        v.sections
+            .iter()
+            .flat_map(|x| &x.rows)
+            .filter(|r| r.peer.is_none())
+            .all(|r| r.status.is_none())
+    );
+}
+
+#[test]
+fn selecting_pins_an_unread_row_and_keeps_the_pin_on_a_reselect() {
+    let mut s = state();
+    put(
+        &mut s,
+        Conversation {
+            unread: true,
+            is_muted: true,
+            ..conv("C8", "quiet")
+        },
+    );
+    let a = sidebar_select_for(&s, &req(), "C2");
+    assert_eq!(
+        (a.selected.as_deref(), a.pinned.as_deref()),
+        (Some("C2"), Some("C2"))
+    );
+    // Re-selecting the same conversation keeps the pin, even once it is read.
+    s.conversations
+        .get_mut(&ConversationId(Arc::from("C2")))
+        .unwrap()
+        .unread = false;
+    assert_eq!(sidebar_select_for(&s, &a, "C2"), a);
+    // Another read row moves the selection and drops the pin; other fields stay.
+    let keep = SidebarRequest {
+        dms_expanded: true,
+        collapsed: vec![SidebarSectionKey::Channels],
+        ..a.clone()
+    };
+    let b = sidebar_select_for(&s, &keep, "C1");
+    assert_eq!(
+        (b.selected.as_deref(), b.pinned.as_deref()),
+        (Some("C1"), None)
+    );
+    assert!(b.dms_expanded && b.collapsed == [SidebarSectionKey::Channels]);
+    // A muted unread row is not pinned.
+    let m = sidebar_select_for(&s, &req(), "C8");
+    assert_eq!(
+        (m.selected.as_deref(), m.pinned.as_deref()),
+        (Some("C8"), None)
+    );
+}
+
+#[test]
+fn only_sidebar_kinds_affect_the_sidebar() {
+    for k in [
+        ChangeKind::Conversations,
+        ChangeKind::Members,
+        ChangeKind::Sidebar,
+        ChangeKind::Presence,
+    ] {
+        assert!(sidebar_affected(vec![k]), "{k:?}");
+    }
+    assert!(!sidebar_affected(vec![
+        ChangeKind::Connection,
+        ChangeKind::Session
+    ]));
+    assert!(!sidebar_affected(vec![]));
+    assert!(sidebar_affected(vec![
+        ChangeKind::Connection,
+        ChangeKind::Presence
+    ]));
+}
+
+#[test]
+fn rows_carry_a_localised_accessibility_label() {
+    let mut s = state();
+    s.members.get_mut(&uid("U2")).unwrap().status = Some(domain::Status {
+        emoji: Some(domain::EmojiRef {
+            shortcode: "x".into(),
+            unicode: Some("🎧".into()),
+            skin_tone: None,
+        }),
+        text: Arc::from("Focus"),
+        expires: None,
+    });
+    let label = |locale: &str, id: &str| {
+        sidebar_view_for(&s, &req(), locale)
+            .sections
+            .iter()
+            .flat_map(|x| x.rows.clone())
+            .find(|r| r.id == id)
+            .unwrap()
+            .accessibility_label
+    };
+    assert_eq!(label("en", "C2"), "alpha, channel, unread, 2 mentions");
+    assert_eq!(label("es", "C2"), "alpha, canal, sin leer, 2 menciones");
+    assert_eq!(label("ca", "C2"), "alpha, canal, sense llegir, 2 mencions");
+    assert_eq!(
+        label("en", "C3"),
+        "shared, channel, shared with other organisations"
+    );
+    assert_eq!(
+        label("en", "D1"),
+        "Bo, direct message, active, status: Focus"
+    );
+    assert_eq!(label("en", "D2"), "Unknown, direct message");
+    assert_eq!(label("en", "G1"), "Bo, Cy, Di, group, 3 members");
 }

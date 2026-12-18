@@ -156,7 +156,6 @@ header-members =
     }
 
 ## Missatges
-author-unknown = Desconegut
 message-edited = (editat)
 message-ephemeral = Només visible per a tu
 message-editing = Editant

@@ -29,14 +29,14 @@ pub use providers::{
 pub use session::{
     ChangeKind, FirstSyncView, Session, SessionFailure, SessionListener, SessionProviders,
     SessionSource, SyncStepKind, SyncStepState, SyncStepView, WorkspaceEntry, WorkspaceStatus,
-    Workspaces,
+    Workspaces, sidebar_affected,
 };
-#[cfg(feature = "test-support")]
-pub use sidebar::sidebar_view_for;
 pub use sidebar::{
     SidebarKind, SidebarLevel, SidebarPresence, SidebarRequest, SidebarRowView, SidebarSectionKey,
-    SidebarSectionView, SidebarShowMore, SidebarView,
+    SidebarSectionView, SidebarShowMore, SidebarStatus, SidebarView,
 };
+#[cfg(feature = "test-support")]
+pub use sidebar::{sidebar_select_for, sidebar_view_for};
 pub use sign_in::{
     CookieHeader, CookieSnapshot, EvalOutcome, UrlOpener, WebCookie, WebHandle, WebPolicy,
     WebSignIn, WebViewSetup,

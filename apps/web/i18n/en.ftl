@@ -90,7 +90,6 @@ settings-notify-state-granted = Notifications are allowed in this browser.
 settings-notify-state-denied = Notifications are blocked. Allow them in your browser's site settings.
 settings-notify-state-unsupported = This browser does not support notifications.
 notification-title-channel = { $author } in #{ $channel }
-notification-unknown-author = Unknown
 notification-body-file = Sent a file: { $name }
 notification-body-files = Sent { $count } files
 search = Search

@@ -109,7 +109,7 @@ pub fn author_name(member: Option<&Member>, l: &Localizer) -> SharedString {
     // Shares the member's name instead of copying it: rows render every frame.
     match member.and_then(crate::sidebar::best_name) {
         Some(n) => n.into(),
-        None => t!(l, "author-unknown").into_owned().into(),
+        None => domain::sidebar::unknown_name(l).into(),
     }
 }
 
@@ -119,7 +119,7 @@ pub fn user_name(member: Option<&Member>, l: &Localizer) -> String {
     member
         .and_then(crate::sidebar::best_name)
         .map(|n| n.to_string())
-        .unwrap_or_else(|| t!(l, "author-unknown").into_owned())
+        .unwrap_or_else(|| domain::sidebar::unknown_name(l))
 }
 
 /// What a click on the author's name does.

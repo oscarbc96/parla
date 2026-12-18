@@ -116,4 +116,27 @@ sidebar-channels = Canals
 sidebar-direct-messages = Missatges directes
 sidebar-show-more = Mostra'n més ({ $count })
 sidebar-show-fewer = Mostra'n menys
-sidebar-unknown-name = Desconegut
+name-unknown = Desconegut
+
+# El que llegeix un lector de pantalla d'una fila de la barra lateral, unit amb comes.
+sidebar-a11y-channel = canal
+sidebar-a11y-private-channel = canal privat
+sidebar-a11y-direct = missatge directe
+sidebar-a11y-group = { $count ->
+    [one] grup, 1 membre
+   *[other] grup, { $count } membres
+}
+sidebar-a11y-unread = sense llegir
+sidebar-a11y-mentions = { $count ->
+    [one] 1 menció
+   *[other] { $count } mencions
+}
+sidebar-a11y-muted = silenciat
+sidebar-a11y-active = actiu
+sidebar-a11y-away = absent
+sidebar-a11y-live-call = { $count ->
+    [one] trucada en curs, 1 persona
+   *[other] trucada en curs, { $count } persones
+}
+sidebar-a11y-external = compartit amb altres organitzacions
+sidebar-a11y-status = estat: { $status }

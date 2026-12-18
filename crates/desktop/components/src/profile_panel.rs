@@ -244,7 +244,7 @@ pub fn profile_model<S: ProfileSource + ?Sized>(
     let name = [&p.display_name, &p.real_name]
         .into_iter()
         .find(|n| !n.is_empty())
-        .map_or_else(|| t!(l, "author-unknown").into_owned(), |n| n.to_string());
+        .map_or_else(|| domain::sidebar::unknown_name(l), |n| n.to_string());
     let own = src.is_own(user);
     let text = |s: &Option<Arc<str>>| s.as_ref().filter(|s| !s.is_empty()).map(|s| s.to_string());
     let status = p
