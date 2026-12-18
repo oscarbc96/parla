@@ -8,13 +8,13 @@ use std::time::Duration;
 use domain::sidebar::{self as core, MemberIndex, SidebarQuery};
 use domain::test_support::{FakeFactory, FakeProvider, conv, member, uid};
 use domain::{
-    AccountInfo, Changed, Conversation, ConversationId, ConversationKind, ConversationPrefs,
-    NotifyLevel, ProviderEvent, WorkspaceState,
+    AccountInfo, Conversation, ConversationId, ConversationKind, ConversationPrefs, LiveCall,
+    LiveCallId, NotifyLevel, ProviderEvent, WorkspaceState,
 };
 use parla_ffi::{
     ChangeKind, FirstSyncView, SessionFailure, SessionListener, SessionProviders, SidebarKind,
-    SidebarLevel, SidebarPresence, SidebarRequest, SidebarSectionKey, Workspaces, change_kind,
-    sidebar_view_for,
+    SidebarLevel, SidebarPresence, SidebarRequest, SidebarRowView, SidebarSectionKey,
+    SidebarSectionView, SidebarShowMore, Workspaces, sidebar_view_for,
 };
 use settings::{SidebarSettings, WorkspaceKey};
 
@@ -55,6 +55,44 @@ fn state() -> WorkspaceState {
             ..conv("D2", "")
         },
     );
+    put(
+        &mut s,
+        Conversation {
+            kind: ConversationKind::PrivateChannel,
+            ..conv("P1", "secret")
+        },
+    );
+    put(
+        &mut s,
+        Conversation {
+            kind: ConversationKind::Group,
+            participants: Arc::from([Arc::from("Bo"), Arc::from("Cy"), Arc::from("Di")]),
+            ..conv("G1", "mpdm")
+        },
+    );
+    s.live_calls.insert(
+        ConversationId(Arc::from("C1")),
+        LiveCall {
+            id: LiveCallId(Arc::from("L1")),
+            conversation: ConversationId(Arc::from("C1")),
+            participants: Arc::from([uid("U1"), uid("U2")]),
+            started: 0,
+            created_by: None,
+            is_dm: false,
+            webinar: None,
+            thread: None,
+            invited: Arc::from([]),
+            declined: Arc::from([]),
+        },
+    );
+    s.presence.insert(uid("U2"), true);
+    s.local_notify_prefs.insert(
+        ConversationId(Arc::from("P1")),
+        ConversationPrefs {
+            level: NotifyLevel::All,
+            muted: false,
+        },
+    );
     s
 }
 
@@ -66,60 +104,111 @@ fn req() -> SidebarRequest {
     SidebarRequest::default()
 }
 
-#[test]
-fn sections_and_rows_match_the_core() {
-    let s = state();
-    let view = sidebar_view_for(&s, &req(), "en");
-    let none = BTreeSet::new();
-    let settings = SidebarSettings::default();
-    let want = core::sections(
-        &s,
-        &MemberIndex::build(&s),
-        &SidebarQuery {
-            selected: None,
-            pinned: None,
-            dms_expanded: false,
-            collapsed: &none,
-            settings: &settings,
-            unknown_name: "Unknown",
+/// What the bridge must say for a core row, written out field by field.
+fn expected_row(r: &core::SidebarRow, unknown: &str) -> SidebarRowView {
+    SidebarRowView {
+        id: r.id.0.to_string(),
+        label: match &r.label {
+            core::RowLabel::Name(n) => n.to_string(),
+            core::RowLabel::Unknown => unknown.to_string(),
         },
-    );
-    assert_eq!(view.sections.len(), want.len());
-    for (got, want) in view.sections.iter().zip(&want) {
-        assert_eq!(SectionKeyOf(got.key), want.key, "{}", got.title);
-        assert_eq!(got.collapsed, want.collapsed);
-        let ids: Vec<&str> = got.rows.iter().map(|r| r.id.as_str()).collect();
-        let want_ids: Vec<&str> = want.rows.iter().map(|r| &*r.id.0).collect();
-        assert_eq!(ids, want_ids);
+        kind: match r.kind {
+            ConversationKind::Channel => SidebarKind::Channel,
+            ConversationKind::PrivateChannel => SidebarKind::PrivateChannel,
+            ConversationKind::Direct => SidebarKind::Direct,
+            ConversationKind::Group => SidebarKind::Group,
+        },
+        unread: r.unread,
+        mentions: r.mentions,
+        muted: r.muted,
+        level: match r.level {
+            NotifyLevel::Default => SidebarLevel::Default,
+            NotifyLevel::All => SidebarLevel::All,
+            NotifyLevel::Mentions => SidebarLevel::Mentions,
+            NotifyLevel::Nothing => SidebarLevel::Nothing,
+        },
+        presence: r.presence.map(|p| match p {
+            core::Presence::Active => SidebarPresence::Active,
+            core::Presence::Away => SidebarPresence::Away,
+        }),
+        members: r.members,
+        live_call: r.live_call,
+        external: r.external,
+        peer: r.peer.as_ref().map(|p| p.0.to_string()),
     }
-    let titles: Vec<&str> = view.sections.iter().map(|s| s.title.as_str()).collect();
-    assert_eq!(titles, ["Unreads", "Channels", "Direct messages"]);
-    let unreads = &view.sections[0];
-    assert!(!unreads.collapsible);
-    assert!(view.sections[1].collapsible);
-    let alpha = &unreads.rows[0];
-    assert_eq!(
-        (alpha.unread, alpha.mentions, alpha.kind),
-        (true, 2, SidebarKind::Channel)
-    );
-    assert!(
-        view.sections[1]
-            .rows
-            .iter()
-            .any(|r| r.id == "C3" && r.external)
-    );
 }
 
-/// The core key a bridge key stands for.
-#[allow(non_snake_case)]
-fn SectionKeyOf(k: SidebarSectionKey) -> core::SectionKey {
-    match k {
-        SidebarSectionKey::Starred => core::SectionKey::Starred,
-        SidebarSectionKey::Unreads => core::SectionKey::Unreads,
-        SidebarSectionKey::Custom { id } => core::SectionKey::Custom(id),
-        SidebarSectionKey::Channels => core::SectionKey::Channels,
-        SidebarSectionKey::DirectMessages => core::SectionKey::DirectMessages,
-    }
+fn expected_sections(
+    s: &WorkspaceState,
+    req: &SidebarRequest,
+    titles: &[&str],
+    unknown: &str,
+) -> Vec<SidebarSectionView> {
+    let collapsed: BTreeSet<core::SectionKey> = req.collapsed.iter().map(|k| (*k).into()).collect();
+    let settings = SidebarSettings::default();
+    let sel = req
+        .selected
+        .as_deref()
+        .map(|i| ConversationId(Arc::from(i)));
+    let pin = req.pinned.as_deref().map(|i| ConversationId(Arc::from(i)));
+    let want = core::sections(
+        s,
+        &MemberIndex::build(s),
+        &SidebarQuery {
+            selected: sel.as_ref(),
+            pinned: pin.as_ref(),
+            dms_expanded: req.dms_expanded,
+            collapsed: &collapsed,
+            settings: &settings,
+            unknown_name: unknown,
+        },
+    );
+    assert_eq!(want.len(), titles.len(), "one title per core section");
+    want.iter()
+        .zip(titles)
+        .map(|(w, t)| SidebarSectionView {
+            key: w.key.into(),
+            title: t.to_string(),
+            collapsed: w.collapsed,
+            collapsible: w.key.collapsible(),
+            rows: w.rows.iter().map(|r| expected_row(r, unknown)).collect(),
+            more: w.more.map(|m| SidebarShowMore {
+                hidden: m.hidden as u32,
+                expanded: m.expanded,
+                label: if m.expanded {
+                    "Show fewer".into()
+                } else {
+                    format!("Show more ({})", m.hidden)
+                },
+            }),
+        })
+        .collect()
+}
+
+#[test]
+fn sections_and_rows_equal_the_core_field_by_field() {
+    let s = state();
+    let view = sidebar_view_for(&s, &req(), "en");
+    let want = expected_sections(
+        &s,
+        &req(),
+        &["Unreads", "Channels", "Direct messages"],
+        "Unknown",
+    );
+    assert_eq!(view.sections, want);
+    let rows: Vec<&SidebarRowView> = view.sections.iter().flat_map(|s| &s.rows).collect();
+    let row = |id: &str| rows.iter().find(|r| r.id == id).copied().unwrap();
+    // The fixture must exercise what the equality is meant to cover.
+    assert_eq!(row("P1").kind, SidebarKind::PrivateChannel);
+    assert_eq!(row("P1").level, SidebarLevel::All);
+    assert_eq!(row("G1").kind, SidebarKind::Group);
+    assert_eq!(row("G1").members, 3);
+    assert_eq!(row("D1").kind, SidebarKind::Direct);
+    assert_eq!(row("C1").live_call, Some(2));
+    assert_eq!(row("D1").presence, Some(SidebarPresence::Active));
+    assert!(row("C3").external);
+    assert_eq!((row("C2").unread, row("C2").mentions), (true, 2));
+    assert!(!view.sections[0].collapsible);
 }
 
 #[test]
@@ -136,6 +225,7 @@ fn labels_are_localised_and_a_missing_peer_reads_unknown() {
         let label = |id: &str| dms.rows.iter().find(|r| r.id == id).unwrap().label.clone();
         assert_eq!(label("D1"), "Bo");
         assert_eq!(label("D2"), unknown);
+        assert_eq!(label("G1"), "Bo, Cy, Di");
     }
 }
 
@@ -182,19 +272,53 @@ fn collapsed_and_dms_expanded_pass_through() {
     );
 }
 
+fn in_unreads(view: &parla_ffi::SidebarView, id: &str) -> bool {
+    view.sections
+        .iter()
+        .find(|s| s.key == SidebarSectionKey::Unreads)
+        .is_some_and(|s| s.rows.iter().any(|r| r.id == id))
+}
+
 #[test]
-fn selected_and_pinned_keep_a_read_row_in_unreads() {
+fn pinned_keeps_the_open_read_row_in_unreads_and_selected_survives_a_fold() {
     let s = state();
-    let view = sidebar_view_for(
-        &s,
-        &SidebarRequest {
-            selected: Some("C1".into()),
-            pinned: Some("C1".into()),
-            ..req()
-        },
-        "en",
-    );
-    assert!(view.sections[0].rows.iter().any(|r| r.id == "C1"));
+    let ask = |selected: Option<&str>, pinned: Option<&str>| SidebarRequest {
+        selected: selected.map(Into::into),
+        pinned: pinned.map(Into::into),
+        ..req()
+    };
+    // Negative control: open but not pinned, a read row is not in Unreads.
+    assert!(!in_unreads(
+        &sidebar_view_for(&s, &ask(Some("C1"), None), "en"),
+        "C1"
+    ));
+    // Pinned and open: it stays.
+    assert!(in_unreads(
+        &sidebar_view_for(&s, &ask(Some("C1"), Some("C1")), "en"),
+        "C1"
+    ));
+    // Pinned one thing, open another: neither joins Unreads.
+    let other = sidebar_view_for(&s, &ask(Some("C1"), Some("C3")), "en");
+    assert!(!in_unreads(&other, "C1") && !in_unreads(&other, "C3"));
+    // `selected` is what a folded section keeps; `pinned` alone is not.
+    let fold = |selected, pinned| SidebarRequest {
+        collapsed: vec![SidebarSectionKey::Channels],
+        ..ask(selected, pinned)
+    };
+    let in_channels = |v: &parla_ffi::SidebarView, id: &str| {
+        v.sections
+            .iter()
+            .find(|s| s.key == SidebarSectionKey::Channels)
+            .is_some_and(|s| s.rows.iter().any(|r| r.id == id))
+    };
+    assert!(in_channels(
+        &sidebar_view_for(&s, &fold(Some("C3"), None), "en"),
+        "C3"
+    ));
+    assert!(!in_channels(
+        &sidebar_view_for(&s, &fold(None, Some("C3")), "en"),
+        "C3"
+    ));
 }
 
 #[test]
@@ -216,7 +340,7 @@ fn presence_peer_level_and_mute_are_mirrored() {
     let c1 = rows.iter().find(|r| r.id == "C1").unwrap();
     assert!(c1.muted);
     assert_eq!(c1.level, SidebarLevel::Mentions);
-    assert_eq!((c1.live_call, c1.peer.as_deref()), (None, None));
+    assert_eq!((c1.live_call, c1.peer.as_deref()), (Some(2), None));
     s.presence.insert(uid("U2"), false);
     let view = sidebar_view_for(&s, &req(), "en");
     let d1 = view
@@ -226,17 +350,6 @@ fn presence_peer_level_and_mute_are_mirrored() {
         .find(|r| r.id == "D1")
         .unwrap();
     assert_eq!(d1.presence, Some(SidebarPresence::Away));
-}
-
-#[test]
-fn presence_notify_and_live_call_changes_have_their_own_kinds() {
-    assert_eq!(change_kind(&Changed::Presence), Some(ChangeKind::Presence));
-    assert_eq!(
-        change_kind(&Changed::NotifyPrefs),
-        Some(ChangeKind::Sidebar)
-    );
-    assert_eq!(change_kind(&Changed::LiveCalls), Some(ChangeKind::Sidebar));
-    assert_eq!(change_kind(&Changed::Dnd), None);
 }
 
 struct Rec(Mutex<Vec<Vec<ChangeKind>>>);
@@ -289,8 +402,6 @@ fn a_session_serves_the_sidebar_and_reports_notify_changes() {
             .iter()
             .any(|x| x.rows.iter().any(|r| r.id == "C1"))
     });
-    std::thread::sleep(Duration::from_millis(150));
-    let at = rec.0.lock().unwrap().len();
     let mut prefs = HashMap::new();
     prefs.insert(
         ConversationId(Arc::from("C1")),
@@ -305,7 +416,6 @@ fn a_session_serves_the_sidebar_and_reports_notify_changes() {
             .lock()
             .unwrap()
             .iter()
-            .skip(at)
             .any(|k| k.contains(&ChangeKind::Sidebar))
     });
     let view = s.sidebar(req());

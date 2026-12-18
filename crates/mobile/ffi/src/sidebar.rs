@@ -168,17 +168,20 @@ pub(crate) fn view(
         },
     );
     SidebarView {
-        sections: sections.into_iter().map(|s| section(s, l)).collect(),
+        sections: sections
+            .into_iter()
+            .map(|s| section(s, l, &unknown))
+            .collect(),
     }
 }
 
-fn section(s: SidebarSection, l: &i18n::Localizer) -> SidebarSectionView {
+fn section(s: SidebarSection, l: &i18n::Localizer, unknown: &str) -> SidebarSectionView {
     SidebarSectionView {
         key: s.key.into(),
         title: core::title_text(&s.title, l),
         collapsed: s.collapsed,
         collapsible: s.key.collapsible(),
-        rows: s.rows.into_iter().map(|r| row(r, l)).collect(),
+        rows: s.rows.into_iter().map(|r| row(r, unknown)).collect(),
         more: s.more.map(|m| SidebarShowMore {
             hidden: u32::try_from(m.hidden).unwrap_or(u32::MAX),
             expanded: m.expanded,
@@ -187,10 +190,10 @@ fn section(s: SidebarSection, l: &i18n::Localizer) -> SidebarSectionView {
     }
 }
 
-fn row(r: core::SidebarRow, l: &i18n::Localizer) -> SidebarRowView {
+fn row(r: core::SidebarRow, unknown: &str) -> SidebarRowView {
     SidebarRowView {
         id: r.id.0.to_string(),
-        label: core::label_text(&r.label, l).to_string(),
+        label: core::label_text(&r.label, unknown).to_string(),
         kind: match r.kind {
             ConversationKind::Channel => SidebarKind::Channel,
             ConversationKind::PrivateChannel => SidebarKind::PrivateChannel,
@@ -218,7 +221,7 @@ fn row(r: core::SidebarRow, l: &i18n::Localizer) -> SidebarRowView {
 }
 
 /// `view` for a state a test built, in the language `locale` names.
-#[doc(hidden)]
+#[cfg(feature = "test-support")]
 pub fn sidebar_view_for(
     state: &WorkspaceState,
     request: &SidebarRequest,

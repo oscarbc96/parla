@@ -315,7 +315,10 @@ pub fn conversation_label(
 
 /// The text of a row label; `Unknown` is localised here.
 fn row_label(label: RowLabel, l: &Localizer) -> Arc<str> {
-    domain::sidebar::label_text(&label, l)
+    match &label {
+        RowLabel::Name(n) => n.clone(),
+        RowLabel::Unknown => Arc::from(domain::sidebar::unknown_name(l)),
+    }
 }
 
 /// The text of a section title (a core catalog id, or the user's own name).
