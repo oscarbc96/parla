@@ -59,15 +59,16 @@ pub fn authors_of<'a>(
     member: impl Fn(&UserId) -> Option<&'a Member>,
     l: &Localizer,
 ) -> Vec<SummaryAuthor> {
-    domain::threads::summary_author_names(m, &member, l)
-        .into_iter()
-        .zip(m.reply_users.iter())
-        .map(|(name, u)| {
-            let name = SharedString::from(name);
+    m.reply_users
+        .iter()
+        .take(MAX_AUTHORS)
+        .map(|u| {
+            let member = member(u);
+            let name = SharedString::from(domain::timeline::author_name(member, l));
             SummaryAuthor {
                 initials: crate::badge::initials_shared(&name),
                 name,
-                image: stack_image(member(u)).cloned(),
+                image: stack_image(member).cloned(),
             }
         })
         .collect()

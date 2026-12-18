@@ -73,8 +73,14 @@ fn a_notice_row_is_named_by_its_text() {
     notice.author = None;
     notice.notice = true;
     notice.plain = "Ana started a call".into();
-    assert_eq!(row_name(&notice, "Ana"), "Ana started a call");
-    assert_eq!(row_name(&msg("C1", "1000.000001", "x"), "Ana"), "Ana");
+    assert_eq!(
+        &*row_name(&notice, &Arc::<str>::from("Ana")),
+        "Ana started a call"
+    );
+    assert_eq!(
+        &*row_name(&msg("C1", "1000.000001", "x"), &Arc::<str>::from("Ana")),
+        "Ana"
+    );
 }
 
 #[test]

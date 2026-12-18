@@ -476,7 +476,10 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> ThreadPanel<S>
         let parser = s.content();
         let (rich, code) = self.cache.get_or_parse_with_code(m, parser.as_ref());
         // The "(edited)" mark is appended inline to the body's last text run.
-        let edited_mark = m.edited.is_some().then(|| domain::timeline::edited_text(l));
+        let edited_mark = m
+            .edited
+            .is_some()
+            .then(|| domain::timeline::edited_text(l).into_owned());
         // The root of the thread carries the day before an older time, like the
         // board ("Yesterday 17:05").
         let time = if is_root {
@@ -649,7 +652,7 @@ fn replies_divider(count: usize, theme: &Theme, l: &i18n::Localizer, popout: boo
         .text_size(themes::metrics::FONT_SIZE_XS)
         .font_weight(weight)
         .text_color(parla_tokens(theme).text_subtle)
-        .child(domain::timeline::replies_text(count as u32, l))
+        .child(domain::timeline::replies_text(count as u32, l).into_owned())
         .child(div().flex_1().h(gpui::px(1.0)).bg(theme.colors().border))
         .into_any_element()
 }

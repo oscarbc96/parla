@@ -2,6 +2,8 @@
 //! times and the day and "New" dividers. Pure functions over loaded messages,
 //! shared by every client.
 
+use std::borrow::Cow;
+
 use i18n::{HourCycle, Localizer};
 use jiff::{Timestamp, civil::Date, tz::TimeZone};
 use settings::Clock;
@@ -290,65 +292,61 @@ pub fn day_text(day: DayLabel, tz: &TimeZone, l: &Localizer) -> String {
 }
 
 /// The label of the "New" divider.
-pub fn new_divider_text(l: &Localizer) -> String {
-    l.format("i18n", "timeline-new-divider", None).into_owned()
+pub fn new_divider_text(l: &Localizer) -> Cow<'_, str> {
+    l.format("i18n", "timeline-new-divider", None)
 }
 
 /// The marker after a message that was edited.
-pub fn edited_text(l: &Localizer) -> String {
-    l.format("i18n", "message-edited", None).into_owned()
+pub fn edited_text(l: &Localizer) -> Cow<'_, str> {
+    l.format("i18n", "message-edited", None)
 }
 
 /// The line of a conversation with no messages.
-pub fn empty_text(l: &Localizer) -> String {
-    l.format("i18n", "timeline-empty", None).into_owned()
+pub fn empty_text(l: &Localizer) -> Cow<'_, str> {
+    l.format("i18n", "timeline-empty", None)
 }
 
 /// The line shown while the first page loads.
-pub fn loading_text(l: &Localizer) -> String {
-    l.format("i18n", "timeline-loading", None).into_owned()
+pub fn loading_text(l: &Localizer) -> Cow<'_, str> {
+    l.format("i18n", "timeline-loading", None)
 }
 
 /// The heading of a channel's intro; `name` is the channel written as `#name`.
-pub fn channel_intro_heading(name: &str, l: &Localizer) -> String {
+pub fn channel_intro_heading<'a>(name: &str, l: &'a Localizer) -> Cow<'a, str> {
     let mut args = i18n::FluentArgs::new();
     args.set("name", name.to_string());
     l.format("i18n", "timeline-channel-intro", Some(&args))
-        .into_owned()
 }
 
 /// The line under a channel's intro heading.
-pub fn channel_intro_detail(l: &Localizer) -> String {
+pub fn channel_intro_detail(l: &Localizer) -> Cow<'_, str> {
     l.format("i18n", "timeline-channel-intro-detail", None)
-        .into_owned()
 }
 
 /// The line under the intro of a conversation with one person.
-pub fn direct_intro_line(name: &str, l: &Localizer) -> String {
+pub fn direct_intro_line<'a>(name: &str, l: &'a Localizer) -> Cow<'a, str> {
     let mut args = i18n::FluentArgs::new();
     args.set("name", name.to_string());
-    l.format("i18n", "timeline-intro", Some(&args)).into_owned()
+    l.format("i18n", "timeline-intro", Some(&args))
 }
 
 /// The line under the intro of a group conversation.
-pub fn group_intro_line(name: &str, l: &Localizer) -> String {
+pub fn group_intro_line<'a>(name: &str, l: &'a Localizer) -> Cow<'a, str> {
     let mut args = i18n::FluentArgs::new();
     args.set("name", name.to_string());
     l.format("i18n", "timeline-intro-group", Some(&args))
-        .into_owned()
 }
 
 /// The line under the intro of a conversation with yourself.
-pub fn self_intro_line(l: &Localizer) -> String {
-    l.format("i18n", "timeline-intro-self", None).into_owned()
+pub fn self_intro_line(l: &Localizer) -> Cow<'_, str> {
+    l.format("i18n", "timeline-intro-self", None)
 }
 
 /// "N people and you", under the name of a group's intro.
-pub fn group_intro_count(others: usize, l: &Localizer) -> String {
+pub fn group_intro_count(others: usize, l: &Localizer) -> Cow<'_, str> {
     let mut args = i18n::FluentArgs::new();
     args.set("count", others);
     l.format("i18n", "timeline-intro-group-count", Some(&args))
-        .into_owned()
 }
 
 /// A button of a conversation's intro.
@@ -362,29 +360,28 @@ pub enum IntroAction {
 
 impl IntroAction {
     /// The button's label.
-    pub fn label(self, l: &Localizer) -> String {
+    pub fn label(self, l: &Localizer) -> Cow<'_, str> {
         match self {
             Self::AddPeople => l.format("i18n", "timeline-intro-add-people", None),
             Self::SetTopic => l.format("i18n", "timeline-intro-set-topic", None),
             Self::Profile => l.format("i18n", "timeline-intro-profile", None),
             Self::Share => l.format("i18n", "timeline-intro-share", None),
         }
-        .into_owned()
     }
 }
 
 /// "1 reply" or "N replies".
-pub fn replies_text(count: u32, l: &Localizer) -> String {
+pub fn replies_text(count: u32, l: &Localizer) -> Cow<'_, str> {
     let mut args = i18n::FluentArgs::new();
     args.set("count", count);
-    l.format("i18n", "thread-replies", Some(&args)).into_owned()
+    l.format("i18n", "thread-replies", Some(&args))
 }
 
 /// The offline banner's line for `queued` messages waiting to send.
-pub fn offline_queued_text(queued: usize, l: &Localizer) -> String {
+pub fn offline_queued_text(queued: usize, l: &Localizer) -> Cow<'_, str> {
     let mut args = i18n::FluentArgs::new();
     args.set("count", queued as i64);
-    l.format("i18n", "offline-queued", Some(&args)).into_owned()
+    l.format("i18n", "offline-queued", Some(&args))
 }
 
 /// Best available display name for an author. An id the directory has not
@@ -408,12 +405,14 @@ pub fn user_name(member: Option<&Member>, l: &Localizer) -> String {
 }
 
 /// The accessible name of a message row: its author, or for a notice (which
-/// shows no author) its text.
-pub fn row_name(m: &Message, author: &str) -> String {
+/// shows no author) its text. Generic over the string type so a caller that
+/// holds the author shared (a GPUI `SharedString`, an `Arc<str>`) gets a
+/// refcount clone, not a copy.
+pub fn row_name<T: Clone + From<std::sync::Arc<str>>>(m: &Message, author: &T) -> T {
     if m.notice {
-        m.plain.to_string()
+        T::from(m.plain.clone())
     } else {
-        author.to_string()
+        author.clone()
     }
 }
 

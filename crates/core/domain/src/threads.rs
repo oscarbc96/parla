@@ -39,7 +39,7 @@ pub fn summary_for(m: &Message, now: i64, l: &i18n::Localizer) -> Option<ThreadS
         .map(|t| crate::timeline::relative_time(t, now, l))
         .unwrap_or_default();
     Some(ThreadSummary {
-        label: crate::timeline::replies_text(m.reply_count, l),
+        label: crate::timeline::replies_text(m.reply_count, l).into_owned(),
         latest,
     })
 }

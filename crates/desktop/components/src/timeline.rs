@@ -601,11 +601,11 @@ pub fn intro_copy(
     let own =
         c.kind == domain::ConversationKind::Direct && c.peer.is_some() && c.peer == state.self_user;
     let line = if own {
-        domain::timeline::self_intro_line(l)
+        domain::timeline::self_intro_line(l).into_owned()
     } else if c.kind == domain::ConversationKind::Group {
-        domain::timeline::group_intro_line(&name, l)
+        domain::timeline::group_intro_line(&name, l).into_owned()
     } else {
-        domain::timeline::direct_intro_line(&name, l)
+        domain::timeline::direct_intro_line(&name, l).into_owned()
     };
     (name, line)
 }
@@ -3444,7 +3444,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         let edited_mark = m
             .edited
             .is_some()
-            .then(|| domain::timeline::edited_text(&l));
+            .then(|| domain::timeline::edited_text(&l).into_owned());
         // A pending row dims through the inherited text colour, which does not
         // reach the colours the rich text sets itself; fade them over the row's
         // ground instead (main's group opacity, one paint each).
@@ -4329,8 +4329,8 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             // The board writes the channel as "#brand-assets"; the header's
             // title keeps a space after the hash.
             let title = format!("#{}", c.name);
-            let heading = domain::timeline::channel_intro_heading(&title, &l);
-            let line = domain::timeline::channel_intro_detail(&l);
+            let heading = domain::timeline::channel_intro_heading(&title, &l).into_owned();
+            let line = domain::timeline::channel_intro_detail(&l).into_owned();
             return Some(IntroSubject {
                 name: heading,
                 line,
@@ -4342,7 +4342,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             Some(state) => intro_copy(state, c, &l),
             None => {
                 let name = c.name.to_string();
-                let line = domain::timeline::direct_intro_line(&name, &l);
+                let line = domain::timeline::direct_intro_line(&name, &l).into_owned();
                 (name, line)
             }
         };
@@ -4622,7 +4622,9 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             buttons = buttons.child(crate::controls::on_activate(
                 button(
                     "timeline-intro-profile",
-                    domain::timeline::IntroAction::Profile.label(&l),
+                    domain::timeline::IntroAction::Profile
+                        .label(&l)
+                        .into_owned(),
                 ),
                 cx,
                 move |this, _, cx| {
@@ -4635,7 +4637,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             buttons = buttons.child(crate::controls::on_activate(
                 button(
                     "timeline-intro-share",
-                    domain::timeline::IntroAction::Share.label(&l),
+                    domain::timeline::IntroAction::Share.label(&l).into_owned(),
                 ),
                 cx,
                 |this, _, cx| this.attach(cx),
@@ -4694,7 +4696,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                         .mt(themes::metrics::SPACE_1)
                         .text_size(themes::metrics::FONT_SIZE_SM)
                         .text_color(colors.text_muted)
-                        .child(domain::timeline::group_intro_count(others.len(), &l))
+                        .child(domain::timeline::group_intro_count(others.len(), &l).into_owned())
                 }))
                 .child(
                     div()
@@ -4781,7 +4783,9 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                         crate::icon::IconName::Users,
                         tokens.signal_soft,
                         tokens.signal_text,
-                        domain::timeline::IntroAction::AddPeople.label(&l),
+                        domain::timeline::IntroAction::AddPeople
+                            .label(&l)
+                            .into_owned(),
                     ),
                     move |window, cx| action(window, cx),
                 ));
@@ -4793,7 +4797,9 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                         crate::icon::IconName::Pencil,
                         tokens.info_soft,
                         tokens.info,
-                        domain::timeline::IntroAction::SetTopic.label(&l),
+                        domain::timeline::IntroAction::SetTopic
+                            .label(&l)
+                            .into_owned(),
                     ),
                     move |window, cx| action(window, cx),
                 ));
@@ -4805,7 +4811,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                     crate::icon::IconName::Upload,
                     tokens.success_soft,
                     theme.status().success,
-                    domain::timeline::IntroAction::Share.label(&l),
+                    domain::timeline::IntroAction::Share.label(&l).into_owned(),
                 ),
                 cx,
                 |this, _, cx| this.attach(cx),
@@ -4994,7 +5000,7 @@ impl<S: TimelineSource + 'static> Render for Timeline<S> {
         .then(|| {
             let l = i18n::gpui::localizer(cx);
             (
-                domain::timeline::empty_text(&l),
+                domain::timeline::empty_text(&l).into_owned(),
                 cx.theme().colors().text_muted,
             )
         });
@@ -5026,7 +5032,7 @@ impl<S: TimelineSource + 'static> Render for Timeline<S> {
                 crate::load_state::skeleton(
                     "timeline-loading",
                     3,
-                    domain::timeline::loading_text(&l),
+                    domain::timeline::loading_text(&l).into_owned(),
                     cx,
                 )
                 .into_any_element()

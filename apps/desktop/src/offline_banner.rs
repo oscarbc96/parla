@@ -35,13 +35,10 @@ pub fn offline_banner(
                 .color(warning),
         )
         .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .child(domain::timeline::offline_queued_text(
-                    queued,
-                    i18n::Translate::localizer(cx),
-                )),
+            div().flex_1().min_w_0().child(
+                domain::timeline::offline_queued_text(queued, i18n::Translate::localizer(cx))
+                    .into_owned(),
+            ),
         )
         .child(components::controls::on_activate_app(
             components::controls::compact(components::controls::button(

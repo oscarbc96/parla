@@ -11,11 +11,9 @@ use crate::rich_text::RichColors;
 
 pub use domain::timeline::{GROUP_WINDOW_SECS, continues, headerless, secs};
 
-/// The accessible name of a message row: its author, or for a notice (which
-/// shows no author) its text.
-pub fn row_name(m: &Message, author: &SharedString) -> SharedString {
-    domain::timeline::row_name(m, author).into()
-}
+/// The accessible name of a message row (see [`domain::timeline::row_name`]): the
+/// author or the notice text, shared, not copied.
+pub use domain::timeline::row_name;
 
 pub use domain::timeline::{format_date_time, format_time, group_flags, hour_cycle};
 
