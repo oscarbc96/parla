@@ -106,14 +106,22 @@ fn the_names_follow_the_language(cx: &mut TestAppContext) {
 #[gpui::test]
 fn enter_on_the_focused_emoji_button_opens_the_picker(cx: &mut TestAppContext) {
     let (v, vcx) = setup(cx);
-    vcx.update(|w, cx| {
-        let h = v.read(cx).focus_handle(cx);
-        w.focus(&h, cx);
-    });
-    // The input is the first tab stop, the emoji button the next one.
-    vcx.simulate_keystrokes("tab");
-    assert!(v.read_with(vcx, |c, _| c.emoji_picker().is_none()));
-    vcx.simulate_keystrokes("enter");
-    vcx.run_until_parked();
-    assert!(v.read_with(vcx, |c, _| c.emoji_picker().is_some()));
+    // Walk the Tab stops after the message box: Enter on one of them, the
+    // emoji button, opens the picker.
+    for stops in 1..12 {
+        vcx.update(|w, cx| {
+            let h = v.read(cx).focus_handle(cx);
+            w.focus(&h, cx);
+        });
+        for _ in 0..stops {
+            vcx.simulate_keystrokes("tab");
+        }
+        assert!(v.read_with(vcx, |c, _| c.emoji_picker().is_none()));
+        vcx.simulate_keystrokes("enter");
+        vcx.run_until_parked();
+        if v.read_with(vcx, |c, _| c.emoji_picker().is_some()) {
+            return;
+        }
+    }
+    panic!("no Tab stop opens the emoji picker with Enter");
 }

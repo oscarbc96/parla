@@ -7334,6 +7334,9 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                                         .on_mouse_down(
                                             gpui::MouseButton::Left,
                                             cx.listener(|this, _, w, cx| {
+                                                // Keep the focus where it is: the
+                                                // picker takes it, not this button.
+                                                w.prevent_default();
                                                 if !this.picker_just_closed.take(&PickerKind::Emoji)
                                                 {
                                                     this.toggle_emoji_picker(w, cx);
@@ -7398,6 +7401,9 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                                             .on_mouse_down(
                                                 gpui::MouseButton::Left,
                                                 cx.listener(|this, _, w, cx| {
+                                                    // Keep the focus where it is: the
+                                                    // picker takes it, not this button.
+                                                    w.prevent_default();
                                                     if !this
                                                         .picker_just_closed
                                                         .take(&PickerKind::Gif)
