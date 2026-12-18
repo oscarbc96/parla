@@ -474,13 +474,22 @@ encrypted store and the sidebar snapshot come later.
   has its title already localised (or the user's own name for a custom
   section) and `more: Option<SidebarShowMore { hidden, expanded, label }>`
   for the capped direct-messages section (`label` is "Show more (3)" or
-  "Show fewer"). Each `SidebarRowView { id, label, kind, unread, mentions,
+  "Show fewer"). Each `SidebarRowView { key, id, label, kind, unread, mentions,
   muted, level, presence, members, live_call, external, peer }` is ready to
   draw: `label` is localised (a person nobody could name reads as
   "Unknown", never an id), `kind` is `Channel | PrivateChannel | Direct |
   Group`, `level` is `Default | All | Mentions | Nothing`, `presence` is
   `Active | Away` for a direct message whose peer is watched, `live_call` is
-  the people in a live call and `peer` is the direct message's user id. The
+  the people in a live call and `peer` is the direct message's user id.
+  List identity uses `key` ("unreads/C2", "custom-3/C2": the section plus
+  the conversation), never `id`: a conversation can sit in two sections, so
+  `id` repeats in one view. Counts (`mentions`, `members`, `live_call`,
+  `hidden`) are signed 32-bit and saturate. `SidebarRequest` fields have
+  defaults (none, false, empty), so a call may name only what it sets.
+  `sidebar` holds the session's state lock while it builds the member index
+  and sorts: call it off the main thread, as `list()` is called.
+  Open item: presence and `ChangeKind::Presence` stay empty until the bridge
+  serves `WatchPresence` and the provider calls (it serves neither yet). The
   sidebar settings are the defaults for now. The words come from the core
   catalog (`sidebar-*` ids), shared with the desktop.
 - `FirstSyncView { title, body, percent, percent_text, steps, done,

@@ -105,8 +105,9 @@ fn req() -> SidebarRequest {
 }
 
 /// What the bridge must say for a core row, written out field by field.
-fn expected_row(r: &core::SidebarRow, unknown: &str) -> SidebarRowView {
+fn expected_row(r: &core::SidebarRow, section: &str, unknown: &str) -> SidebarRowView {
     SidebarRowView {
+        key: format!("{section}/{}", r.id.0),
         id: r.id.0.to_string(),
         label: match &r.label {
             core::RowLabel::Name(n) => n.to_string(),
@@ -119,7 +120,7 @@ fn expected_row(r: &core::SidebarRow, unknown: &str) -> SidebarRowView {
             ConversationKind::Group => SidebarKind::Group,
         },
         unread: r.unread,
-        mentions: r.mentions,
+        mentions: r.mentions as i32,
         muted: r.muted,
         level: match r.level {
             NotifyLevel::Default => SidebarLevel::Default,
@@ -131,8 +132,8 @@ fn expected_row(r: &core::SidebarRow, unknown: &str) -> SidebarRowView {
             core::Presence::Active => SidebarPresence::Active,
             core::Presence::Away => SidebarPresence::Away,
         }),
-        members: r.members,
-        live_call: r.live_call,
+        members: r.members as i32,
+        live_call: r.live_call.map(|n| n as i32),
         external: r.external,
         peer: r.peer.as_ref().map(|p| p.0.to_string()),
     }
@@ -171,9 +172,22 @@ fn expected_sections(
             title: t.to_string(),
             collapsed: w.collapsed,
             collapsible: w.key.collapsible(),
-            rows: w.rows.iter().map(|r| expected_row(r, unknown)).collect(),
+            rows: w
+                .rows
+                .iter()
+                .map(|r| {
+                    let prefix = match w.key {
+                        core::SectionKey::Starred => "starred".to_string(),
+                        core::SectionKey::Unreads => "unreads".to_string(),
+                        core::SectionKey::Custom(id) => format!("custom-{id}"),
+                        core::SectionKey::Channels => "channels".to_string(),
+                        core::SectionKey::DirectMessages => "direct-messages".to_string(),
+                    };
+                    expected_row(r, &prefix, unknown)
+                })
+                .collect(),
             more: w.more.map(|m| SidebarShowMore {
-                hidden: m.hidden as u32,
+                hidden: m.hidden as i32,
                 expanded: m.expanded,
                 label: if m.expanded {
                     "Show fewer".into()
@@ -427,4 +441,36 @@ fn a_session_serves_the_sidebar_and_reports_notify_changes() {
         .unwrap();
     assert!(row.muted);
     assert_eq!(row.level, SidebarLevel::Nothing);
+}
+
+#[test]
+fn row_keys_are_unique_though_a_conversation_sits_in_two_sections() {
+    let s = state();
+    let view = sidebar_view_for(&s, &req(), "en");
+    let rows: Vec<&SidebarRowView> = view.sections.iter().flat_map(|s| &s.rows).collect();
+    // C2 is unread: it is listed in Unreads and in Channels.
+    let c2: Vec<&str> = rows
+        .iter()
+        .filter(|r| r.id == "C2")
+        .map(|r| r.key.as_str())
+        .collect();
+    assert_eq!(c2, ["unreads/C2", "channels/C2"]);
+    let keys: BTreeSet<&str> = rows.iter().map(|r| r.key.as_str()).collect();
+    assert_eq!(keys.len(), rows.len(), "every key is unique");
+}
+
+#[test]
+fn request_defaults_and_counts_are_signed() {
+    let r = SidebarRequest::default();
+    assert_eq!((r.selected, r.pinned, r.dms_expanded), (None, None, false));
+    assert!(r.collapsed.is_empty());
+    let view = sidebar_view_for(&state(), &req(), "en");
+    let g1 = view
+        .sections
+        .iter()
+        .flat_map(|s| &s.rows)
+        .find(|r| r.id == "G1")
+        .unwrap();
+    let _: i32 = g1.members;
+    assert_eq!(g1.members, 3);
 }

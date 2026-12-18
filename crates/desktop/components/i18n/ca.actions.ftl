@@ -128,7 +128,7 @@ action-workspace-toggle-sidebar = Mostra o amaga la barra lateral
 action-workspace-focus-next-pane = Enfoca el tauler següent
 action-workspace-focus-previous-pane = Enfoca el tauler anterior
 
-## Barra lateral
+## Cronologia: primeres línies
 timeline-empty = Encara no hi ha missatges
 timeline-channel-intro = Aquest és el començament de { $name }
 timeline-channel-intro-detail = Aquí tens unes quantes maneres de començar.

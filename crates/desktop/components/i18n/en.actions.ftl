@@ -130,7 +130,7 @@ action-workspace-toggle-sidebar = Show or hide the sidebar
 action-workspace-focus-next-pane = Focus next pane
 action-workspace-focus-previous-pane = Focus previous pane
 
-## Sidebar
+## Timeline: first lines
 timeline-empty = No messages yet
 timeline-channel-intro = This is the start of { $name }
 timeline-channel-intro-detail = Here are a few ways to get going.

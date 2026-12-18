@@ -53,13 +53,17 @@ impl From<SectionKey> for SidebarSectionKey {
 #[derive(Debug, Clone, Default, PartialEq, Eq, uniffi::Record)]
 pub struct SidebarRequest {
     /// The conversation on screen.
+    #[uniffi(default = None)]
     pub selected: Option<String>,
     /// The conversation that was unread when opened: it stays in "Unreads"
     /// while it stays open.
+    #[uniffi(default = None)]
     pub pinned: Option<String>,
     /// "Direct messages" lists every row instead of the most recent ones.
+    #[uniffi(default = false)]
     pub dms_expanded: bool,
     /// The sections the user folded.
+    #[uniffi(default = [])]
     pub collapsed: Vec<SidebarSectionKey>,
 }
 
@@ -89,22 +93,27 @@ pub enum SidebarPresence {
 /// One conversation row, ready to draw.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct SidebarRowView {
+    /// Unique within one `SidebarView`: the section plus the conversation
+    /// ("unreads/C2", "custom-3/C2"). Use it as the list identity; the same
+    /// conversation can sit in two sections, so `id` repeats.
+    pub key: String,
+    /// The conversation id, what the app opens.
     pub id: String,
     /// Localised; a person nobody could name reads as "Unknown".
     pub label: String,
     pub kind: SidebarKind,
     pub unread: bool,
     /// Mentions badge the row; they never make it unread.
-    pub mentions: u32,
+    pub mentions: i32,
     pub muted: bool,
     /// The notification level, `Default` when not set.
     pub level: SidebarLevel,
     /// A direct message's peer; `None` for other kinds and while unknown.
     pub presence: Option<SidebarPresence>,
     /// A group's other members; 0 for others.
-    pub members: u32,
+    pub members: i32,
     /// A live call is on here: the number of people in it.
-    pub live_call: Option<u32>,
+    pub live_call: Option<i32>,
     /// The channel is shared with other organisations.
     pub external: bool,
     /// A direct message's peer (a user id), for their status.
@@ -115,7 +124,7 @@ pub struct SidebarRowView {
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct SidebarShowMore {
     /// Rows the folded section leaves out.
-    pub hidden: u32,
+    pub hidden: i32,
     /// The section lists every row and offers to fold the rest away.
     pub expanded: bool,
     /// Localised: "Show more (3)" or "Show fewer".
@@ -137,6 +146,11 @@ pub struct SidebarSectionView {
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct SidebarView {
     pub sections: Vec<SidebarSectionView>,
+}
+
+/// A count as the apps get it: signed, saturating.
+fn count(n: impl TryInto<i32>) -> i32 {
+    n.try_into().unwrap_or(i32::MAX)
 }
 
 fn conv(id: &str) -> ConversationId {
@@ -176,22 +190,34 @@ pub(crate) fn view(
 }
 
 fn section(s: SidebarSection, l: &i18n::Localizer, unknown: &str) -> SidebarSectionView {
+    let prefix = match s.key {
+        SectionKey::Starred => "starred".to_string(),
+        SectionKey::Unreads => "unreads".to_string(),
+        SectionKey::Custom(id) => format!("custom-{id}"),
+        SectionKey::Channels => "channels".to_string(),
+        SectionKey::DirectMessages => "direct-messages".to_string(),
+    };
     SidebarSectionView {
         key: s.key.into(),
         title: core::title_text(&s.title, l),
         collapsed: s.collapsed,
         collapsible: s.key.collapsible(),
-        rows: s.rows.into_iter().map(|r| row(r, unknown)).collect(),
+        rows: s
+            .rows
+            .into_iter()
+            .map(|r| row(r, &prefix, unknown))
+            .collect(),
         more: s.more.map(|m| SidebarShowMore {
-            hidden: u32::try_from(m.hidden).unwrap_or(u32::MAX),
+            hidden: count(m.hidden),
             expanded: m.expanded,
             label: core::show_more_text(&m, l),
         }),
     }
 }
 
-fn row(r: core::SidebarRow, unknown: &str) -> SidebarRowView {
+fn row(r: core::SidebarRow, section: &str, unknown: &str) -> SidebarRowView {
     SidebarRowView {
+        key: format!("{section}/{}", r.id.0),
         id: r.id.0.to_string(),
         label: core::label_text(&r.label, unknown).to_string(),
         kind: match r.kind {
@@ -201,7 +227,7 @@ fn row(r: core::SidebarRow, unknown: &str) -> SidebarRowView {
             ConversationKind::Group => SidebarKind::Group,
         },
         unread: r.unread,
-        mentions: r.mentions,
+        mentions: count(r.mentions),
         muted: r.muted,
         level: match r.level {
             NotifyLevel::Default => SidebarLevel::Default,
@@ -213,8 +239,8 @@ fn row(r: core::SidebarRow, unknown: &str) -> SidebarRowView {
             Presence::Active => SidebarPresence::Active,
             Presence::Away => SidebarPresence::Away,
         }),
-        members: r.members,
-        live_call: r.live_call,
+        members: count(r.members),
+        live_call: r.live_call.map(count),
         external: r.external,
         peer: r.peer.map(|p| p.0.to_string()),
     }

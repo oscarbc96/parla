@@ -482,7 +482,10 @@ impl Session {
 
     /// The sidebar as it stands now: sections, rows and their text, all from
     /// the core's rules. Pull it when `on_changed` reports `Conversations`,
-    /// `Members`, `Sidebar` or `Presence`; the app keeps only `request`.
+    /// `Members`, `Sidebar` or `Presence`; the app keeps only `request`. Call
+    /// it off the main thread, as `list` is called: it holds the session's
+    /// state lock while it builds the member index and sorts every section
+    /// (the lock covers only that build, never a callback).
     pub fn sidebar(&self, request: SidebarRequest) -> SidebarView {
         let l = self.shared.localizer();
         sidebar::view(&locked(&self.state), &request, &l)
