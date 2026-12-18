@@ -650,7 +650,10 @@ impl Render for WorkspacePicker {
                         div()
                             .text_size(metrics::FONT_SIZE_3XL)
                             .font_weight(metrics::FONT_WEIGHT_BOLD)
-                            .child(t!(cx, "workspace-picker-title").into_owned()),
+                            .child(sign_in_api::picker::text(
+                                &i18n::gpui::localizer(cx),
+                                "signin-picker-title",
+                            )),
                     )
                     .child(
                         div()

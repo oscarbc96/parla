@@ -1,5 +1,4 @@
 ## Workspace picker (several workspaces found after a sign-in)
-workspace-picker-title = Choose workspaces
 workspace-picker-subtitle = This session can open { $total } workspaces. Each one syncs separately and you can add or remove them later in Settings.
 workspace-picker-back = Back
 workspace-picker-another-account = Use another account

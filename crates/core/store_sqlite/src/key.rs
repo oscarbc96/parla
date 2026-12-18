@@ -17,6 +17,15 @@ pub enum DbId {
     Workspace(WorkspaceKey),
 }
 
+/// Keychain entry URL for a database's store key: `parla://store/app` for
+/// `app.db`, `parla://store/<provider>/<id>` for a workspace.
+pub fn entry_url(db: &DbId) -> String {
+    match db {
+        DbId::App => "parla://store/app".to_string(),
+        DbId::Workspace(ws) => format!("parla://store/{}/{}", ws.provider.0, ws.id.0),
+    }
+}
+
 /// A raw 256-bit database key. Wiped on drop, never printed.
 #[derive(Clone)]
 pub struct Key(Zeroizing<[u8; 32]>);

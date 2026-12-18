@@ -100,3 +100,26 @@ fn ext_identity_is_shared_by_clones_only() {
     assert!(ProviderExt::none().ptr_eq(&ProviderExt::none()));
     assert_eq!(ProviderExt::none().identity(), 0);
 }
+
+#[test]
+fn persist_op_kind_is_a_stable_name_without_content() {
+    use domain::PersistOp;
+    use domain::test_support::{cid, msg, ts};
+    assert_eq!(PersistOp::Conversations(Vec::new()).kind(), "conversations");
+    assert_eq!(PersistOp::Members(Vec::new()).kind(), "members");
+    assert_eq!(
+        PersistOp::ReadMarker {
+            conversation: cid("C1"),
+            ts: ts("1.000000"),
+        }
+        .kind(),
+        "read_marker"
+    );
+    let m = msg("C1", "1.000000", "secret text");
+    let op = PersistOp::Messages {
+        conversation: cid("C1"),
+        messages: vec![m],
+    };
+    assert_eq!(op.kind(), "messages");
+    assert!(!op.kind().contains("secret"));
+}

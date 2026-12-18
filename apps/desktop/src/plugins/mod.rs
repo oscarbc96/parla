@@ -23,8 +23,8 @@ fn hooks() -> HostHooks {
     }
 }
 
-/// Installs the manager and the picker's source. Does no work until the first
-/// picker or Settings call; the catalog is the only thing this build knows.
+/// Installs the manager and the picker's source, and starts the launch's
+/// background load of the installed plugins (no engine, no plugin runs).
 pub fn install(cx: &mut App, paths: &ConfigPaths) {
     let sqlite = cx
         .try_global::<crate::root_view::SqliteHandle>()

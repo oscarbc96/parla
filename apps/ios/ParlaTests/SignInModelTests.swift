@@ -418,6 +418,24 @@ final class SignInModelWebTests: XCTestCase {
         XCTAssertEqual(model.phase, .running(progress: nil))
     }
 
+    func testAWebPickKeepsTheSessionAndBridgeAlive() async {
+        let model = model()
+        model.submit()
+        await flush()
+        let picker = FakePicker()
+        model.picking(picker, generation: model.generation)
+        XCTAssertEqual(model.phase, .picking)
+        XCTAssertNotNil(bridge.configured)
+        XCTAssertEqual(service.session.cancels, 0)
+        XCTAssertEqual(service.session.closes, 0)
+        // The screen going away or the sheet closing leaves the picker alone.
+        model.cancelRun()
+        browser.onUserClosed?()
+        XCTAssertEqual(service.session.cancels, 0)
+        XCTAssertEqual(model.phase, .picking)
+        XCTAssertEqual(picker.cancels, 0)
+    }
+
     func testAWebRunStillCancelsWhenTheScreenGoesAway() async {
         let model = model()
         model.submit()

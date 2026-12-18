@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.0.25](https://github.com/oscarbc96/parla/compare/desktop-v0.0.24...desktop-v0.0.25) (2026-12-18)
+
+
+### Fixes
+
+* **markup:** show links and symbols in app message cards instead of raw markup ([#788](https://github.com/oscarbc96/parla/issues/788)) ([22dfe59](https://github.com/oscarbc96/parla/commit/22dfe59a0ec6f8c3ef073ab7aeacf6355696de96))
+* **plugins:** check for plugin updates at every launch ([#782](https://github.com/oscarbc96/parla/issues/782)) ([38ad637](https://github.com/oscarbc96/parla/commit/38ad637056e91321cbd5899be91fb4d039ce7fa5))
+* **plugins:** offer to reinstall an enabled plugin instead of showing it unavailable ([#785](https://github.com/oscarbc96/parla/issues/785)) ([54611f1](https://github.com/oscarbc96/parla/commit/54611f1dcdcbefa427b72508621e9419259655ba))
+* **slack:** load sidebar sections when the last one has no next section ([#781](https://github.com/oscarbc96/parla/issues/781)) ([ed82828](https://github.com/oscarbc96/parla/commit/ed82828de7bb226c9bfb4bfb46fd24821cde31df))
+
 ## [0.0.24](https://github.com/oscarbc96/parla/compare/desktop-v0.0.23...desktop-v0.0.24) (2026-12-17)
 
 

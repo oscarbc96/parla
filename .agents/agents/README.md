@@ -34,5 +34,7 @@ Rules:
 
 Subagents here:
 
+- `app-qa`: one QA sweep or bug reproduction in the real desktop window
+  (skill `app-qa`); returns a compact report and the tickets it filed.
 - `design-reviewer`: read-only design-system check of a UI diff.
 - `implementer`: one scoped task or review fix round, test first, never commits.

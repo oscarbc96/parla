@@ -290,3 +290,23 @@ async fn a_list_page_with_no_more_to_come_reads() {
         assert_eq!(list[0].channel_ids, ["C0000001"], "{page}");
     }
 }
+
+#[tokio::test]
+async fn a_null_next_ends_the_list() {
+    // Real lists (0.0.20, PAR-120) end with `"next_channel_section_id": null`,
+    // not "": the tail is the last section and the list still reads.
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/users.channelSections.list"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_raw(text("hand-built-list-null-tail.json"), "application/json"),
+        )
+        .mount(&server)
+        .await;
+    let list = client(&server).channel_sections().await.unwrap();
+    let ids: Vec<_> = list.iter().map(|s| s.id.as_str()).collect();
+    assert_eq!(ids, ["L0000001", "L0000002"]);
+    assert_eq!(list[0].next.as_deref(), Some("L0000002"));
+    assert_eq!(list[1].next, None);
+}

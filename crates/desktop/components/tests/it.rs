@@ -28,6 +28,7 @@ mod collections_ui;
 mod command_palette;
 mod completion;
 mod composer;
+mod composer_a11y;
 mod composer_external_editor;
 mod composer_extras;
 mod composer_links;

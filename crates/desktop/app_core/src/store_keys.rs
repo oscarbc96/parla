@@ -12,18 +12,9 @@ use futures::channel::{mpsc, oneshot};
 use futures::future::BoxFuture;
 use gpui::App;
 use store::StoreError;
-use store_sqlite::{DbId, Key, KeySource};
+use store_sqlite::{DbId, Key, KeySource, entry_url};
 
 const USER: &str = "parla";
-
-/// Keychain entry URL for a database's store key: `parla://store/app` for
-/// `app.db`, `parla://store/<provider>/<id>` for a workspace.
-pub fn entry_url(db: &DbId) -> String {
-    match db {
-        DbId::App => "parla://store/app".to_string(),
-        DbId::Workspace(ws) => format!("parla://store/{}/{}", ws.provider.0, ws.id.0),
-    }
-}
 
 type Reply<T> = oneshot::Sender<Result<T, StoreError>>;
 

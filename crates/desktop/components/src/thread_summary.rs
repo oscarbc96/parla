@@ -4,10 +4,10 @@ use std::num::NonZeroUsize;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use domain::timeline::secs;
 use domain::{ImageRef, Member, Message, MessageId, MessageTs, UserId};
 use gpui::SharedString;
 use i18n::{LanguageIdentifier, Localizer};
-use jiff::Timestamp;
 use lru::LruCache;
 
 /// At most this many reply authors are listed.
@@ -33,42 +33,7 @@ pub struct ThreadSummary {
     pub latest: SharedString,
 }
 
-fn secs(ts: &MessageTs) -> Option<i64> {
-    ts.0.split('.').next()?.parse().ok()
-}
-
-/// "just now", "5 minutes ago", ... for `then` as seen at `now` (Unix seconds).
-pub fn relative_time(then: i64, now: i64, l: &Localizer) -> String {
-    match (Timestamp::from_second(then), Timestamp::from_second(now)) {
-        (Ok(then), Ok(now)) => l.relative(then, now),
-        _ => String::new(),
-    }
-}
-
-/// Which relative time the latest reply of `m` reads as at `now`: its text
-/// changes only when this does. `None` without a readable latest reply.
-pub fn latest_step(m: &Message, now: i64) -> Option<(&'static str, i64)> {
-    let then = m.latest_reply.as_ref().and_then(secs)?;
-    match (Timestamp::from_second(then), Timestamp::from_second(now)) {
-        (Ok(then), Ok(now)) => Some(Localizer::relative_step(then, now)),
-        _ => None,
-    }
-}
-
-/// The Unix second at which the relative time of the latest reply of `m`
-/// next reads differently (the next minute, hour or day step after `now`).
-/// `None` without a readable latest reply.
-pub fn next_latest_change(m: &Message, now: i64) -> Option<i64> {
-    let then = m.latest_reply.as_ref().and_then(secs)?;
-    let elapsed = now.saturating_sub(then).max(0);
-    let step = match elapsed {
-        ..60 => 60,
-        60..3600 => 3600.min((elapsed / 60 + 1) * 60),
-        3600..86400 => 86400.min((elapsed / 3600 + 1) * 3600),
-        _ => (elapsed / 86400 + 1) * 86400,
-    };
-    Some(then.saturating_add(step))
-}
+pub use domain::timeline::{latest_step, next_latest_change, relative_time};
 
 /// Whether `m` shows a summary row: a thread root with replies.
 pub fn has_summary(m: &Message) -> bool {

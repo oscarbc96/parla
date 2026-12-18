@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.0.31](https://github.com/oscarbc96/parla/compare/ios-v0.0.30...ios-v0.0.31) (2026-12-18)
+
+
+### Features
+
+* **ios:** show the workspace picker after signing in ([#797](https://github.com/oscarbc96/parla/issues/797)) ([9811448](https://github.com/oscarbc96/parla/commit/98114488d340b8dcd71d75b10af3ece97ac9063f))
+
+
+### Fixes
+
+* **ios:** keep drafts, sends and read state changed while a workspace is lean ([#787](https://github.com/oscarbc96/parla/issues/787)) ([6834bdd](https://github.com/oscarbc96/parla/commit/6834bdd321444b8661f68cd3992fec180450b508))
+
+## [0.0.30](https://github.com/oscarbc96/parla/compare/ios-v0.0.29...ios-v0.0.30) (2026-12-18)
+
+
+### Fixes
+
+* **ios:** check for plugin updates at every launch ([#782](https://github.com/oscarbc96/parla/issues/782)) ([7ea7403](https://github.com/oscarbc96/parla/commit/7ea7403914b841be9e0842fd18425898994460c7))
+* **ios:** keep workspaces added just as you back out of the picker ([#790](https://github.com/oscarbc96/parla/issues/790)) ([f1d3ad5](https://github.com/oscarbc96/parla/commit/f1d3ad5fb4ecf8989c7e380d26b06a137ebdf9f3))
+* **ios:** load sidebar sections when the last one has no next section ([#781](https://github.com/oscarbc96/parla/issues/781)) ([332733f](https://github.com/oscarbc96/parla/commit/332733ff763b9d9c8a034f8ae3e7e959847c821d))
+* **ios:** show links and symbols in app message cards instead of raw markup ([#788](https://github.com/oscarbc96/parla/issues/788)) ([0fe7c44](https://github.com/oscarbc96/parla/commit/0fe7c440634c51dd1eb3226f33edd354decf80a8))
+
 ## [0.0.29](https://github.com/oscarbc96/parla/compare/ios-v0.0.28...ios-v0.0.29) (2026-12-17)
 
 

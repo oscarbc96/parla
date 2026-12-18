@@ -1815,3 +1815,146 @@ async fn a_scroll_while_the_reducer_asks_again_adds_no_second_page(cx: &mut Test
     settle(cx);
     assert_eq!(window_len(cx, &s), 99, "exactly one page was added");
 }
+
+fn draft_key() -> DraftKey {
+    DraftKey {
+        conversation: cid("C1"),
+        thread: None,
+    }
+}
+
+/// A started session whose bootstrap landed and whose conversations are stored.
+fn started_and_stored(
+    cx: &mut TestAppContext,
+    e: &Env,
+    db: &SqliteStore,
+) -> Entity<WorkspaceSession> {
+    let s = start(cx, e, db);
+    settle_until(cx, |cx| {
+        s.read_with(cx, |s, _| s.state().conversations.len() == 2)
+    });
+    settle_until(cx, |_| {
+        store_read(block(db.conversations(&ws()))).is_some_and(|c| c.len() == 2)
+    });
+    s
+}
+
+/// A draft typed while the store is closed for lean mode is rewritten from
+/// memory when the store reopens.
+#[gpui::test]
+async fn a_draft_changed_while_lean_is_stored_after_wake(cx: &mut TestAppContext) {
+    let e = env();
+    let db = sqlite(&e);
+    let s = started_and_stored(cx, &e, &db);
+    s.update(cx, |s, cx| s.set_lean(true, cx));
+    settle(cx);
+    s.update(cx, |s, cx| s.set_draft(draft_key(), "typed while lean", cx));
+    settle(cx);
+    s.update(cx, |s, cx| s.set_lean(false, cx));
+    settle_until(cx, |_| {
+        store_read(block(db.drafts(&ws()))).is_some_and(|d| d.len() == 1)
+    });
+}
+
+/// An unsent message queued while lean reaches the disk on wake.
+#[gpui::test]
+async fn an_outbox_item_queued_while_lean_is_stored_after_wake(cx: &mut TestAppContext) {
+    let e = env();
+    let db = sqlite(&e);
+    let s = started_and_stored(cx, &e, &db);
+    s.update(cx, |s, cx| s.set_lean(true, cx));
+    settle(cx);
+    e.provider
+        .fail_next(Op::Send, ProviderError::Network("offline".into()));
+    s.update(cx, |s, cx| s.send(cid("C2"), "unsent".to_string(), cx));
+    settle(cx);
+    s.update(cx, |s, cx| s.set_lean(false, cx));
+    settle_until(cx, |_| {
+        store_read(block(db.outbox(&ws()))).is_some_and(|o| o.len() == 1)
+    });
+}
+
+/// An unsent message sent for good while lean is gone from the disk on wake.
+#[gpui::test]
+async fn an_outbox_item_removed_while_lean_is_gone_after_wake(cx: &mut TestAppContext) {
+    let e = env();
+    let db = sqlite(&e);
+    let s = started_and_stored(cx, &e, &db);
+    e.provider
+        .push(ProviderEvent::Connected { reconnect: false });
+    settle(cx);
+    e.provider.hold(Op::Send);
+    s.update(cx, |s, cx| {
+        s.open(cid("C1"), cx);
+        s.send(cid("C1"), "once".to_string(), cx);
+    });
+    settle_until(cx, |_| {
+        store_read(block(db.outbox(&ws()))).is_some_and(|o| o.len() == 1)
+    });
+    s.update(cx, |s, cx| s.set_lean(true, cx));
+    settle(cx);
+    // The send completes while the store is closed.
+    e.provider.release();
+    settle_until(cx, |cx| {
+        s.read_with(cx, |s, _| s.state().outbox().is_empty())
+    });
+    s.update(cx, |s, cx| s.set_lean(false, cx));
+    settle_until(cx, |cx| s.read_with(cx, |s, _| !s.is_lean()));
+    settle_until(cx, |_| {
+        store_read(block(db.outbox(&ws()))).is_some_and(|o| o.is_empty())
+    });
+    assert_eq!(send_calls(&e), 1, "no second send");
+}
+
+/// A read marker applied while lean is stored on wake.
+#[gpui::test]
+async fn a_read_marker_applied_while_lean_is_stored_after_wake(cx: &mut TestAppContext) {
+    let e = env();
+    let db = sqlite(&e);
+    let s = started_and_stored(cx, &e, &db);
+    s.update(cx, |s, cx| s.set_lean(true, cx));
+    settle(cx);
+    e.provider.push(ProviderEvent::ReadMarker {
+        conversation: cid("C1"),
+        ts: ts("1.000000"),
+    });
+    settle(cx);
+    s.update(cx, |s, cx| s.set_lean(false, cx));
+    settle_until(cx, |_| {
+        store_read(block(db.conversations(&ws()))).is_some_and(|c| {
+            c.iter()
+                .any(|c| c.id == cid("C1") && c.last_read == Some(ts("1.000000")))
+        })
+    });
+}
+
+/// While lean no write reaches the closed store, so none fails.
+#[gpui::test]
+async fn no_store_write_is_attempted_while_lean(cx: &mut TestAppContext) {
+    let logs = tempfile::tempdir().unwrap();
+    parla::log::init(logs.path());
+    parla::log::warn("probe");
+    let lines = || parla::log::tail(logs.path(), 200).join("\n");
+    assert!(
+        lines().contains("probe"),
+        "the log sink is not this test's (another test set it first)"
+    );
+    let e = env();
+    let db = sqlite(&e);
+    let s = started_and_stored(cx, &e, &db);
+    s.update(cx, |s, cx| s.set_lean(true, cx));
+    settle(cx);
+    s.update(cx, |s, cx| s.set_draft(draft_key(), "typed while lean", cx));
+    e.provider.push(ProviderEvent::ReadMarker {
+        conversation: cid("C1"),
+        ts: ts("1.000000"),
+    });
+    e.provider
+        .fail_next(Op::Send, ProviderError::Network("offline".into()));
+    s.update(cx, |s, cx| s.send(cid("C2"), "unsent".to_string(), cx));
+    settle(cx);
+    let log = lines();
+    assert!(!log.contains("store persist failed"), "{log}");
+    assert!(!log.contains("draft save failed"), "{log}");
+    assert!(!log.contains("outbox write failed"), "{log}");
+}

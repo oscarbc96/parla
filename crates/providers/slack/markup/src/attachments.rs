@@ -43,11 +43,9 @@ fn color(v: &Value) -> Option<u32> {
     }
 }
 
+/// Unformatted text: links, mentions and entities still decode.
 fn plain(t: &str) -> Vec<Inline> {
-    vec![Inline::Text {
-        text: t.into(),
-        style: Style::default(),
-    }]
+    crate::entities::literal(t)
 }
 
 fn rich(t: &str, md: bool) -> Vec<Inline> {
@@ -59,14 +57,15 @@ fn rich(t: &str, md: bool) -> Vec<Inline> {
 }
 
 fn linked(label: &str, url: Option<&str>) -> Inline {
+    let label = crate::entities::decode(label);
     match url {
         Some(u) => Inline::Link {
             url: u.into(),
-            label: Some(label.into()),
+            label: Some(label.as_str().into()),
             style: Style::default(),
         },
         None => Inline::Text {
-            text: label.into(),
+            text: label.as_str().into(),
             style: Style::default(),
         },
     }

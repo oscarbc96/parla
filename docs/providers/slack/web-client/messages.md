@@ -248,6 +248,12 @@ When the original had files the attachment also carries their full file objects 
 `blocks` when present (else `text`), and maps the attachment's `files` like top-level message
 files so a forwarded file is visible.
 
+Legacy attachments (bots, app notifications): `text`, `pretext` and `fields` are mrkdwn unless
+`mrkdwn_in` is present and leaves them out. A field left out, and `fallback`, get no formatting
+but still decode `<url|label>` links, mentions and `&amp;` `&lt;` `&gt;`; `title` and
+`author_name` decode the entities. Standard markdown (`[text](url)`, tables) is not mrkdwn and
+stays literal: mrkdwn has neither (not verified against a capture).
+
 ## App slash commands (`commands.list`, `chat.command`)
 
 Verified 2026-12-15 with a test app installed in a test workspace. Fixtures in

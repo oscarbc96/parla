@@ -633,3 +633,23 @@ ephemeral store the page created. A web option has no form: `SignInModel`
 calls `start_web` off the main thread when the user continues, and while a
 web run is live closing the in-app browser (an outside link the core opened
 over the sheet) does not cancel it.
+
+The workspace picker (board IosPickWorkspaces) is `WorkspacePickerModel` plus
+`WorkspacePickerView`, with no rules in Swift. `SignInModel` gets
+`on_pick(picker)` on the bridge thread, hops to main, and moves to the
+`picking` phase: it pushes the picker route and starts the picker. The
+`PickerRelay` listener holds the model weakly and hops every callback to
+main. The model seeds rows, labels, `can_confirm` and `can_skip` from the
+picker before the first `on_rows`, reads the labels and `can_skip()` again
+after every `on_rows`, and re-reads everything after a language change. Taps
+forward to `toggle`, `confirm`, `skip` and `cancel`; leaving the screen
+(Cancel or back) cancels. The sign-in session and, in a web run, its bridge
+stay alive while the picker runs, and the screen going away does not cancel
+the session. A terminal callback that was already queued on main when the user
+cancelled still reaches the app: the added workspaces are recorded, but
+nothing navigates (the picker route is gone). A failure after a cancel is
+dropped. `on_done` goes where a finished run goes (the result screen);
+`on_failed` shows the banner on the sign-in form. The `refreshed` keys are
+unused until iOS has a workspace store to restart them in. Debug builds
+accept `-ParlaStartRoute picker`, which opens the picker over a fixed fake
+for screenshots.

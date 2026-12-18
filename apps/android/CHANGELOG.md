@@ -1,5 +1,35 @@
 # Changelog
 
+## [0.0.43](https://github.com/oscarbc96/parla/compare/android-v0.0.42...android-v0.0.43) (2026-12-18)
+
+
+### Features
+
+* **android:** show the workspace picker after signing in ([#797](https://github.com/oscarbc96/parla/issues/797)) ([20117d4](https://github.com/oscarbc96/parla/commit/20117d4f81d18003d794655b246a2a820fcd0ba3))
+
+## [0.0.42](https://github.com/oscarbc96/parla/compare/android-v0.0.41...android-v0.0.42) (2026-12-18)
+
+
+### Fixes
+
+* **android:** keep drafts, sends and read state changed while a workspace is lean ([#787](https://github.com/oscarbc96/parla/issues/787)) ([3041b02](https://github.com/oscarbc96/parla/commit/3041b02c6dd49775fabdfa11b7f0a8b9268a8522))
+
+## [0.0.41](https://github.com/oscarbc96/parla/compare/android-v0.0.40...android-v0.0.41) (2026-12-18)
+
+
+### Fixes
+
+* **android:** check for plugin updates at every launch ([#782](https://github.com/oscarbc96/parla/issues/782)) ([b9e6367](https://github.com/oscarbc96/parla/commit/b9e6367471f1781b0a6355b0692a2595c45a0606))
+* **android:** show links and symbols in app message cards instead of raw markup ([#788](https://github.com/oscarbc96/parla/issues/788)) ([c56732b](https://github.com/oscarbc96/parla/commit/c56732bd1f3093221e922f2549e69b7e0b904828))
+
+## [0.0.40](https://github.com/oscarbc96/parla/compare/android-v0.0.39...android-v0.0.40) (2026-12-18)
+
+
+### Fixes
+
+* **android:** keep workspaces added just as you back out of the picker ([#790](https://github.com/oscarbc96/parla/issues/790)) ([f716c30](https://github.com/oscarbc96/parla/commit/f716c3083e49c71446e9161393aec71ae0642700))
+* **android:** load sidebar sections when the last one has no next section ([#781](https://github.com/oscarbc96/parla/issues/781)) ([dbe23ff](https://github.com/oscarbc96/parla/commit/dbe23ffa62b6ef4c8a7e5a8ba335d83e0f1a76f4))
+
 ## [0.0.39](https://github.com/oscarbc96/parla/compare/android-v0.0.38...android-v0.0.39) (2026-12-17)
 
 
