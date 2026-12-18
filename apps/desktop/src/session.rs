@@ -313,6 +313,11 @@ pub struct WorkspaceSession {
     pub(crate) disk: DiskLoaded,
     /// Stay lean when the reopen in flight lands.
     lean_again: bool,
+    /// The sqlite store was closed for lean mode and is not yet reopened:
+    /// writes do not call it (they would only fail with `Closed`).
+    lean_closed: bool,
+    /// A write was skipped while `lean_closed`; the wake rewrites memory.
+    dirty_while_lean: bool,
     pub(crate) content: Arc<dyn ContentParser>,
     /// Turns composed text into the provider's markup before it is sent.
     pub(crate) encoder: Arc<dyn domain::ContentEncoder>,
@@ -702,6 +707,8 @@ impl WorkspaceSession {
             reopening: false,
             disk: DiskLoaded::default(),
             lean_again: false,
+            lean_closed: false,
+            dirty_while_lean: false,
             content: Arc::new(PlainParser),
             encoder: Arc::new(domain::PlainEncoder),
             recent_emoji: Vec::new(),
@@ -901,6 +908,8 @@ impl WorkspaceSession {
         if lean {
             self.apply(Input::SetLean(true), cx);
             cx.notify();
+            // No write reaches the store from here until it reopens.
+            self.lean_closed = true;
             self.run(cx, async move { sqlite.close(&ws).await }, |_, _, _| {});
         } else {
             if self.reopening {
@@ -913,10 +922,23 @@ impl WorkspaceSession {
                 .clone()
                 .unwrap_or_else(|| Arc::new(domain::NoExtCodec));
             let (again_db, again_ws) = (sqlite.clone(), ws.clone());
+            // Writes skipped while closed are reconciled from memory once the
+            // store is open: read what the disk still holds of them first.
+            let loaded = self.disk;
+            let local_reminders = !self.provider.capabilities().reminders;
+            let reconcile = self.dirty_while_lean;
             self.run(
                 cx,
-                async move { sqlite.open(&ws, codec).await },
-                move |s, r, cx| {
+                async move {
+                    let r = sqlite.open(&ws, codec).await;
+                    let disk = if r.is_ok() && reconcile {
+                        read_disk_rows(&sqlite, &ws, loaded, local_reminders).await
+                    } else {
+                        DiskRows::default()
+                    };
+                    (r, disk)
+                },
+                move |s, (r, disk), cx| {
                     s.reopening = false;
                     if std::mem::take(&mut s.lean_again) {
                         // Asked to stay lean meanwhile: close what just opened.
@@ -930,16 +952,25 @@ impl WorkspaceSession {
                         cx.notify();
                         return;
                     }
+                    // Open or not, the store is no longer closed for lean: a
+                    // failed open falls back to memory, which takes writes.
+                    s.lean_closed = false;
+                    let reopened = r.is_ok();
                     if let Err(e) = r {
                         crate::log::error(&format!("cache store reopen failed: {e}"));
                         s.store = Arc::new(MemoryStore::default());
                         s.health = StoreHealth::after_open_error(&e);
                         cx.emit(SessionEvent::Store);
                     }
+                    let reconciled = std::mem::take(&mut s.dirty_while_lean) && reopened;
+                    if reconciled {
+                        s.reconcile_after_lean(disk, cx);
+                    }
                     s.apply(Input::SetLean(false), cx);
                     // Starts kept while lean (a reconnect or the socket going
-                    // down) are caught up now that the store is open.
-                    if s.bootstrapped && !s.catch_up_from.is_empty() {
+                    // down) are caught up now that the store is open. After a
+                    // reconcile, also what arrived while writes were skipped.
+                    if s.bootstrapped && (reconciled || !s.catch_up_from.is_empty()) {
                         s.sync(cx);
                     }
                     cx.notify();
@@ -1452,6 +1483,18 @@ impl WorkspaceSession {
         }
     }
 
+    /// The store reopened after lean mode with writes skipped while it was
+    /// closed: rewrites from memory what only memory holds (as after a
+    /// rebuild), drops disk rows memory removed, and stores the conversations
+    /// so read state and counts land. The caller then syncs the provider.
+    fn reconcile_after_lean(&mut self, disk: DiskRows, cx: &mut Context<Self>) {
+        let stale = self.stale_rows(disk);
+        let store = self.store.clone();
+        self.adopt_store(store, stale, cx);
+        let conversations = self.state.conversations.values().cloned().collect();
+        self.persist(domain::PersistOp::Conversations(conversations), cx);
+    }
+
     /// The rows of `disk` that memory has dropped since it loaded them.
     fn stale_rows(&self, disk: DiskRows) -> Stale {
         Stale {
@@ -1519,25 +1562,7 @@ impl WorkspaceSession {
                 // A kind whose first read failed, or that fails now, is merged
                 // instead: an unread kind is never treated as empty.
                 let disk = if r.is_ok() {
-                    let st: Arc<dyn Store> = Arc::new(sqlite.clone());
-                    DiskRows {
-                        outbox: match loaded.outbox {
-                            true => st.outbox(&ws).await.ok(),
-                            false => None,
-                        },
-                        schedules: match loaded.schedules {
-                            true => st.local_schedules(&ws).await.ok(),
-                            false => None,
-                        },
-                        reminders: match loaded.reminders && local_reminders {
-                            true => st.local_reminders(&ws).await.ok(),
-                            false => None,
-                        },
-                        drafts: match loaded.drafts {
-                            true => st.drafts(&ws).await.ok(),
-                            false => None,
-                        },
-                    }
+                    read_disk_rows(&sqlite, &ws, loaded, local_reminders).await
                 } else {
                     DiskRows::default()
                 };
@@ -1674,6 +1699,12 @@ impl WorkspaceSession {
     /// order, for the reason `persist` does: as separate tasks a cleared
     /// draft or an older fold could reach the writer after the newer one.
     pub(crate) fn queue_write(&mut self, w: StoreWrite, cx: &mut Context<Self>) {
+        if self.lean_closed {
+            // As in `persist`. A draft's waiter is released (its sender
+            // drops), so a quit does not wait on a store that is closed.
+            self.dirty_while_lean = true;
+            return;
+        }
         if self.writes_tx.is_none() {
             let (tx, rx) = futures::channel::mpsc::unbounded::<StoreWrite>();
             let store = self.store.clone();
@@ -3482,6 +3513,11 @@ impl WorkspaceSession {
     /// separate tasks two writes could reach the store's writer in either
     /// order (a delete before its insert, an older edit over a newer one).
     fn persist(&mut self, op: domain::PersistOp, cx: &mut Context<Self>) {
+        if self.lean_closed {
+            // The store is closed for lean mode: the wake rewrites memory.
+            self.dirty_while_lean = true;
+            return;
+        }
         let ws = self.state.workspace.clone();
         if let Some(tx) = self.persist_queue(cx) {
             let _ = tx.unbounded_send(PersistItem::Op(ws, Box::new(op)));
@@ -3522,11 +3558,13 @@ impl WorkspaceSession {
                 use futures::{FutureExt as _, StreamExt as _};
                 let mut rx = rx.fuse();
                 let mut inflight: futures::stream::FuturesUnordered<
-                    futures::future::BoxFuture<'_, Result<(), store::StoreError>>,
+                    futures::future::BoxFuture<'_, Result<(), String>>,
                 > = futures::stream::FuturesUnordered::new();
-                let failed = |r: Result<(), store::StoreError>| {
-                    if r.is_err() {
-                        crate::log::warn("store persist failed");
+                // The error is the log line: the op kind and the store error
+                // only, never ids, names or text.
+                let failed = |r: Result<(), String>| {
+                    if let Err(line) = r {
+                        crate::log::warn(&line);
                     }
                 };
                 // `apply` queues the write when called, so calling it here in
@@ -3548,6 +3586,7 @@ impl WorkspaceSession {
                                     .as_ref()
                                     .filter(|w| texts && w.is_on())
                                     .map(|w| (w.clone(), ws.clone()));
+                                let kind = op.kind();
                                 let applied = store.apply(&ws, *op);
                                 inflight.push(
                                     async move {
@@ -3555,7 +3594,7 @@ impl WorkspaceSession {
                                         if let (Ok(()), Some((w, ws))) = (&r, wake) {
                                             w.messages(&ws);
                                         }
-                                        r
+                                        r.map_err(|e| persist_failed_line(kind, &e))
                                     }
                                     .boxed(),
                                 );
@@ -6619,6 +6658,15 @@ mod conversations_digest_tests {
 }
 
 #[cfg(test)]
+mod persist_log_tests {
+    #[test]
+    fn the_line_names_the_op_kind_and_the_store_error() {
+        let line = super::persist_failed_line("read_marker", &store::StoreError::Closed);
+        assert_eq!(line, "store persist failed: read_marker: store closed");
+    }
+}
+
+#[cfg(test)]
 mod client_id_tests {
     #[test]
     fn client_ids_are_lowercase_uuid_v4_and_distinct() {
@@ -6628,6 +6676,36 @@ mod client_id_tests {
         assert_eq!(p.get_version_num(), 4);
         assert_eq!(a, a.to_lowercase());
         assert_eq!(a.len(), 36);
+    }
+}
+
+/// Reads what `sqlite` holds of the kinds in `loaded`. A kind that was not
+/// loaded, or fails to read, is `None`: an unread kind is never treated as
+/// empty.
+async fn read_disk_rows(
+    sqlite: &SqliteStore,
+    ws: &settings::WorkspaceKey,
+    loaded: DiskLoaded,
+    local_reminders: bool,
+) -> DiskRows {
+    let st: Arc<dyn Store> = Arc::new(sqlite.clone());
+    DiskRows {
+        outbox: match loaded.outbox {
+            true => st.outbox(ws).await.ok(),
+            false => None,
+        },
+        schedules: match loaded.schedules {
+            true => st.local_schedules(ws).await.ok(),
+            false => None,
+        },
+        reminders: match loaded.reminders && local_reminders {
+            true => st.local_reminders(ws).await.ok(),
+            false => None,
+        },
+        drafts: match loaded.drafts {
+            true => st.drafts(ws).await.ok(),
+            false => None,
+        },
     }
 }
 
@@ -6666,6 +6744,11 @@ struct Stale {
     schedules: Vec<domain::ScheduleId>,
     reminders: Vec<domain::ReminderId>,
     drafts: Vec<DraftKey>,
+}
+
+/// The log line of a failed store write: the op kind and the store error.
+fn persist_failed_line(kind: &str, e: &store::StoreError) -> String {
+    format!("store persist failed: {kind}: {e}")
 }
 
 /// A draft, sidebar fold or outbox write for `WorkspaceSession::queue_write`.
@@ -6708,8 +6791,8 @@ impl StoreWrite {
             } => {
                 let r = st.draft_put(&ws, key, body, edited);
                 async move {
-                    if r.await.is_err() {
-                        crate::log::warn("draft save failed");
+                    if let Err(e) = r.await {
+                        crate::log::warn(&format!("draft save failed: {e}"));
                     }
                     let _ = done.send(());
                 }
@@ -6736,13 +6819,17 @@ impl StoreWrite {
                 .boxed()
             }
             StoreWrite::Outbox { ws, op } => {
+                let kind = match &op {
+                    OutboxOp::Put(_) => "put",
+                    OutboxOp::Remove(_) => "remove",
+                };
                 let r = match op {
                     OutboxOp::Put(i) => st.outbox_put(&ws, i),
                     OutboxOp::Remove(id) => st.outbox_remove(&ws, &id),
                 };
                 async move {
-                    if r.await.is_err() {
-                        crate::log::warn("outbox write failed");
+                    if let Err(e) = r.await {
+                        crate::log::warn(&format!("outbox write failed: {kind}: {e}"));
                     }
                 }
                 .boxed()
