@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.0.33](https://github.com/oscarbc96/parla/compare/ios-v0.0.32...ios-v0.0.33) (2026-12-18)
+
+
+### Features
+
+* **ios:** serve the workspace sidebar to the phone apps ([#810](https://github.com/oscarbc96/parla/issues/810)) ([7298dff](https://github.com/oscarbc96/parla/commit/7298dff5102fa4a77a642ec422369b0327d6155f))
+
 ## [0.0.32](https://github.com/oscarbc96/parla/compare/ios-v0.0.31...ios-v0.0.32) (2026-12-18)
 
 
