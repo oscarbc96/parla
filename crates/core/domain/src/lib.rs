@@ -41,7 +41,7 @@ mod people;
 mod presence_logic;
 mod profiles;
 mod provider;
-mod reactions;
+pub mod reactions;
 mod reactions_logic;
 mod reduce;
 mod registry;
@@ -65,7 +65,7 @@ mod sync_types;
 #[cfg(feature = "test-support")]
 pub mod test_support;
 mod thread_follow;
-mod threads;
+pub mod threads;
 pub mod timeline;
 mod typing;
 pub mod unread;

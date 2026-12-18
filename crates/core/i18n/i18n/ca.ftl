@@ -140,3 +140,39 @@ sidebar-a11y-live-call = { $count ->
 }
 sidebar-a11y-external = compartit amb altres organitzacions
 sidebar-a11y-status = estat: { $status }
+
+## Timeline
+timeline-empty = Encara no hi ha missatges
+timeline-channel-intro = Aquest és el començament de { $name }
+timeline-channel-intro-detail = Aquí tens unes quantes maneres de començar.
+timeline-intro-add-people = Afegeix persones
+timeline-intro-set-topic = Defineix un tema
+timeline-intro = Aquest és el començament de la teva conversa amb { $name }. Els missatges d'aquí són només entre vosaltres dos.
+timeline-intro-group = Aquest és el començament de la teva conversa amb { $name }.
+timeline-intro-group-count = { $count ->
+    [one] 1 persona i tu
+   *[other] { $count } persones i tu
+}
+timeline-intro-self = Aquest és el teu espai. Desa-hi notes, esborranys i enllaços; només tu els pots veure.
+timeline-intro-profile = Mostra el perfil
+timeline-intro-share = Comparteix un fitxer
+timeline-loading = Carregant l'historial de la memòria cau i després del servidor
+message-edited = (editat)
+reactions-and-others =
+    { $names } i { $count ->
+        [one] 1 més
+       *[other] { $count } més
+    }
+timeline-day-today = Avui
+timeline-day-yesterday = Ahir
+timeline-new-divider = Nou
+thread-replies =
+    { $count ->
+        [one] 1 resposta
+       *[other] { $count } respostes
+    }
+offline-queued = { $count ->
+    [0] Estàs sense connexió. Els missatges que enviïs sortiran quan tornis a estar en línia.
+    [one] Estàs sense connexió. 1 missatge s'enviarà quan tornis a estar en línia.
+   *[other] Estàs sense connexió. { $count } missatges s'enviaran quan tornis a estar en línia.
+}
