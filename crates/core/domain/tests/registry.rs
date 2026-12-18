@@ -57,7 +57,7 @@ fn bootstrap_timeout_has_text_and_one_duration() {
     assert_eq!(domain::first_sync::BOOTSTRAP_TIMEOUT.as_secs(), 20);
     let l = i18n::Localizer::new(vec!["en".parse().unwrap()], &[]).unwrap();
     assert_eq!(
-        domain::error_text::bootstrap_timeout().resolve(&l),
+        l.text(&domain::error_text::bootstrap_timeout()),
         "the server did not answer in time"
     );
 }
