@@ -2965,6 +2965,13 @@ impl<S: SidebarSource + 'static> Render for Sidebar<S> {
                 )
                 .child(label.into_owned())
         });
+        let pinned_rows = entry.is_some()
+            || reminders.is_some()
+            || threads.is_some()
+            || later.is_some()
+            || drafts.is_some()
+            || people.is_some()
+            || files.is_some();
         div()
             .key_context(KEY_CONTEXT)
             .track_focus(&self.focus)
@@ -2985,12 +2992,21 @@ impl<S: SidebarSource + 'static> Render for Sidebar<S> {
             .child(search)
             .children(paused)
             .child(
+                // The pinned rows end in a hairline, as the footer starts
+                // with one: the list scrolls between the two, and a row cut
+                // at its top edge does not read as tucked under Files (PAR-127).
                 div()
+                    .debug_selector(|| "sidebar-pinned".to_string())
                     .flex()
                     .flex_col()
                     .w_full()
                     .flex_none()
                     .pt(themes::metrics::SPACE_3)
+                    .when(pinned_rows, |d| {
+                        d.pb(themes::metrics::SPACE_3)
+                            .border_b_1()
+                            .border_color(tokens.sidebar_border)
+                    })
                     .children(entry)
                     .children(reminders)
                     .children(threads)
