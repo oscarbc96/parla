@@ -5,11 +5,11 @@ import XCTest
 @testable import Parla
 
 private func sidebarRow(
-    _ id: String, unread: Bool = false, mentions: UInt32 = 0, muted: Bool = false,
-    presence: SidebarPresence? = nil, liveCall: UInt32? = nil, external: Bool = false
+    _ id: String, unread: Bool = false, mentions: Int32 = 0, muted: Bool = false,
+    presence: SidebarPresence? = nil, liveCall: Int32? = nil, external: Bool = false
 ) -> SidebarRowView {
     SidebarRowView(
-        id: id, label: "Row \(id)", kind: .channel, unread: unread, mentions: mentions, muted: muted,
+        key: id, id: id, label: "Row \(id)", kind: .channel, unread: unread, mentions: mentions, muted: muted,
         level: .default, presence: presence, members: 0, liveCall: liveCall, external: external,
         peer: nil)
 }
@@ -23,7 +23,11 @@ private func section(
 }
 
 final class FakeWorkspaceSession: SessionProtocol, @unchecked Sendable {
-    var requests: [SidebarRequest] = []
+    private let lock = NSLock()
+    private var recorded: [SidebarRequest] = []
+    /// Where `sidebar` ran, for the off-main check.
+    private(set) var ranOnMain: [Bool] = []
+    var requests: [SidebarRequest] { lock.withLock { recorded } }
     var ends = 0
     var retries = 0
     func key() -> String { "fake/a" }
@@ -33,7 +37,10 @@ final class FakeWorkspaceSession: SessionProtocol, @unchecked Sendable {
             failedText: nil)
     }
     func sidebar(request: SidebarRequest) -> SidebarView {
-        requests.append(request)
+        lock.withLock {
+            recorded.append(request)
+            ranOnMain.append(Thread.isMainThread)
+        }
         return SidebarView(sections: [])
     }
     func retry() { retries += 1 }
@@ -62,6 +69,7 @@ final class SessionModelTests: XCTestCase {
         let model = model()
         listener?.onReady()
         await drain()
+        await model.idle()
         return model
     }
 
@@ -81,6 +89,7 @@ final class SessionModelTests: XCTestCase {
             DispatchQueue.main.async { seen.fulfill() }
         }
         await fulfillment(of: [seen], timeout: 2)
+        await model.idle()
         guard case .ready = model.phase else { return XCTFail("phase") }
         XCTAssertEqual(session.requests.count, 1)
     }
@@ -102,6 +111,7 @@ final class SessionModelTests: XCTestCase {
         for kind in [ChangeKind.sidebar, .presence, .conversations, .members] {
             listener?.onChanged(kinds: [.connection, kind])
             await drain()
+            await model.idle()
         }
         XCTAssertEqual(session.requests.count, 5)
         withExtendedLifetime(model) {}
@@ -117,10 +127,13 @@ final class SessionModelTests: XCTestCase {
     func testCollapseTogglesOnlyCollapsibleSections() async {
         let model = await readyModel()
         model.toggle(section(.channels))
+        await model.idle()
         XCTAssertEqual(session.requests.last?.collapsed, [.channels])
         model.toggle(section(.unreads, collapsible: false))
+        await model.idle()
         XCTAssertEqual(session.requests.count, 2)
         model.toggle(section(.channels))
+        await model.idle()
         XCTAssertEqual(session.requests.last?.collapsed, [])
     }
 
@@ -128,17 +141,21 @@ final class SessionModelTests: XCTestCase {
         let model = await readyModel()
         let more = SidebarShowMore(hidden: 2, expanded: false, label: "Show more (2)")
         model.showMore(section(.directMessages, more: more))
+        await model.idle()
         XCTAssertEqual(session.requests.last?.dmsExpanded, true)
         model.showMore(section(.directMessages, more: more))
+        await model.idle()
         XCTAssertEqual(session.requests.last?.dmsExpanded, false)
     }
 
     func testSelectSetsSelectedAndPinsAnUnreadRow() async {
         let model = await readyModel()
         model.select(sidebarRow("a", unread: true))
+        await model.idle()
         XCTAssertEqual(session.requests.last?.selected, "a")
         XCTAssertEqual(session.requests.last?.pinned, "a")
         model.select(sidebarRow("b"))
+        await model.idle()
         XCTAssertEqual(session.requests.last?.selected, "b")
         XCTAssertNil(session.requests.last?.pinned)
     }
@@ -150,7 +167,21 @@ final class SessionModelTests: XCTestCase {
         XCTAssertEqual(session.ends, 1)
         listener?.onChanged(kinds: [.sidebar])
         await drain()
+        await model.idle()
         XCTAssertEqual(session.requests.count, 1)
+    }
+
+    func testSidebarIsPulledOffTheMainThread() async {
+        _ = await readyModel()
+        XCTAssertEqual(session.ranOnMain, [false])
+    }
+
+    func testPullsPublishInOrder() async {
+        let model = await readyModel()
+        model.select(sidebarRow("a"))
+        model.select(sidebarRow("b"))
+        await model.idle()
+        XCTAssertEqual(session.requests.map(\.selected), [nil, "a", "b"])
     }
 
     func testFailureFromTheSessionShowsAndRetryForwards() async {
@@ -181,9 +212,19 @@ final class SessionModelTests: XCTestCase {
                 + "mobile-sidebar-presence-away, mobile-sidebar-live-call:3, mobile-sidebar-external")
     }
 
+    func testFixtureHasOneConversationInTwoSectionsWithUniqueKeys() async throws {
+        let model = SidebarFixture.model(strings: Strings { id, _ in id })
+        await model.idle()
+        let rows = try XCTUnwrap(model.sidebar).sections.flatMap(\.rows)
+        let twice = Dictionary(grouping: rows, by: \.id).filter { $0.value.count > 1 }
+        XCTAssertEqual(twice.keys.sorted(), ["general"])
+        XCTAssertEqual(Set(rows.map(\.key)).count, rows.count)
+    }
+
     func testFixtureRendersEveryRowVariant() async throws {
         let strings = Strings { id, _ in id }
         let model = SidebarFixture.model(strings: strings)
+        await model.idle()
         let view = try XCTUnwrap(model.sidebar)
         let rows = view.sections.flatMap(\.rows)
         XCTAssertTrue(rows.contains { $0.unread } && rows.contains { $0.mentions > 0 })

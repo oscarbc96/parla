@@ -58,7 +58,7 @@ struct SidebarScreen: View {
         List {
             ForEach(model.sidebar?.sections ?? [], id: \.key) { section in
                 Section {
-                    ForEach(section.rows, id: \.id) { row in
+                    ForEach(section.rows, id: \.key) { row in
                         SidebarRow(
                             row: row, strings: strings, selected: model.request.selected == row.id
                         ) { model.select(row) }

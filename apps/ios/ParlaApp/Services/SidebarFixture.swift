@@ -32,12 +32,12 @@
         func end() { ended += 1 }
 
         private func row(
-            _ id: String, _ label: String, _ kind: SidebarKind, unread: Bool = false,
-            mentions: UInt32 = 0, muted: Bool = false, presence: SidebarPresence? = nil,
-            liveCall: UInt32? = nil, external: Bool = false
+            _ id: String, _ label: String, _ kind: SidebarKind, key: String? = nil, unread: Bool = false,
+            mentions: Int32 = 0, muted: Bool = false, presence: SidebarPresence? = nil,
+            liveCall: Int32? = nil, external: Bool = false
         ) -> SidebarRowView {
             SidebarRowView(
-                id: id, label: label, kind: kind, unread: unread, mentions: mentions, muted: muted,
+                key: key ?? id, id: id, label: label, kind: kind, unread: unread, mentions: mentions, muted: muted,
                 level: .default, presence: presence, members: 0, liveCall: liveCall,
                 external: external, peer: nil)
         }
@@ -45,10 +45,11 @@
         func sidebar(request: SidebarRequest) -> SidebarView {
             let rows = (
                 unread: [
-                    row("general", "general", .channel, unread: true, mentions: 3),
+                    row("general", "general", .channel, key: "unreads/general", unread: true, mentions: 3),
                     row("ada", "Ada Lovelace", .direct, unread: true, presence: .active),
                 ],
                 channels: [
+                    row("general", "general", .channel, key: "channels/general", unread: true, mentions: 3),
                     row("design", "design", .channel, liveCall: 4),
                     row("partners", "partners", .channel, external: true),
                     row("random", "random", .channel, muted: true),

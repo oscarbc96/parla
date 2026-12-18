@@ -23,6 +23,7 @@ final class SessionModel: ObservableObject, Hashable {
 
     private var session: SessionProtocol?
     private(set) var ended = false
+    private var pending: Task<Void, Never>?
 
     /// `open` is `Workspaces.open(key:listener:)`; `failureText` is
     /// `Workspaces.errorText(error:)`. A failed open shows as a failure.
@@ -91,10 +92,24 @@ final class SessionModel: ObservableObject, Hashable {
         session?.end()
     }
 
+    /// Pulls the sidebar again. `sidebar()` locks the workspace state, so it runs
+    /// off the main thread; pulls queue behind each other so a result never
+    /// overtakes a newer request, and nothing runs when nothing changed.
     private func pull() {
         guard let session, case .ready = phase else { return }
-        sidebar = session.sidebar(request: request)
+        let request = self.request
+        let previous = pending
+        pending = Task { [weak self] in
+            await previous?.value
+            guard let self, !self.ended else { return }
+            let view = await Task.detached { session.sidebar(request: request) }.value
+            guard !self.ended else { return }
+            self.sidebar = view
+        }
     }
+
+    /// Resolves once every pull asked for so far has published (tests).
+    func idle() async { await pending?.value }
 
     // MARK: Listener callbacks (already on the main actor)
 
