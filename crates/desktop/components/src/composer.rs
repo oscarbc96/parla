@@ -866,6 +866,9 @@ pub struct Composer<S: ComposerSource + 'static> {
     join_shown: bool,
     /// The Join strip's words, built when the language changes.
     join_text: JoinText,
+    /// The action row's keyboard-reachable buttons, kept across frames so one
+    /// key handler on the row serves them all.
+    tool_focus: ToolFocus,
     /// The clip recorder and its review, in place of the message box while open.
     recorder: recorder::RecorderUi,
     /// Pre-send checks running on the draft, or their findings on show.
@@ -920,6 +923,29 @@ impl Presend {
 }
 
 /// The optional buttons of the action row.
+/// The focus handles of the action row's buttons that Enter and Space press.
+#[derive(Clone)]
+struct ToolFocus {
+    emoji: FocusHandle,
+    gif: FocusHandle,
+    mention: FocusHandle,
+    record: FocusHandle,
+    commands: FocusHandle,
+}
+
+impl ToolFocus {
+    fn new(cx: &mut App) -> Self {
+        let mut h = || cx.focus_handle().tab_stop(true);
+        Self {
+            emoji: h(),
+            gif: h(),
+            mention: h(),
+            record: h(),
+            commands: h(),
+        }
+    }
+}
+
 struct ToolSet {
     attach: bool,
     gif: bool,
@@ -1122,6 +1148,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
             join_focus: cx.focus_handle(),
             join_shown: false,
             join_text: JoinText::new(cx),
+            tool_focus: ToolFocus::new(cx),
             recorder: recorder::RecorderUi::default(),
             presend: None,
             late: None,
@@ -1183,6 +1210,37 @@ impl<S: ComposerSource + 'static> Composer<S> {
 
     /// Whether the attach button shows: files can be staged from paths, or the
     /// session has its own chooser (the browser app).
+    /// Enter or Space on a focused tool of the action row presses it.
+    fn press_focused_tool(
+        &mut self,
+        ev: &gpui::KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let f = &self.tool_focus;
+        let tool = [
+            (&f.emoji, 0),
+            (&f.gif, 1),
+            (&f.mention, 2),
+            (&f.record, 3),
+            (&f.commands, 4),
+        ]
+        .into_iter()
+        .find(|(h, _)| h.is_focused(window))
+        .map(|(_, i)| i);
+        let Some(tool) = tool else { return };
+        if !activation_key(ev, cx) {
+            return;
+        }
+        match tool {
+            0 => self.toggle_emoji_picker(window, cx),
+            1 => self.toggle_gif_picker(window, cx),
+            2 => self.insert_trigger("@", cx),
+            3 => self.open_recorder(cx),
+            _ => self.insert_trigger("/", cx),
+        }
+    }
+
     fn can_attach(&self, cx: &App) -> bool {
         let s = self.session.read(cx);
         self.files_supported() || (s.picks_files() && !s.read_only())
@@ -7136,6 +7194,8 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
         let tools = self.tool_set(cx);
         let (gif_button, record_button) = (tools.gif, tools.record);
         let tool_text = self.join_text.clone();
+        let a11y = window.is_a11y_active();
+        let focus = self.tool_focus.clone();
         let send_later_menu = self.render_send_later(cx).map(float_above);
         let slash_notice = self.slash_notice(cx.localizer());
         let slash_open = self.slash_open_label(cx);
@@ -7293,6 +7353,13 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                             .pb_2()
                             .text_xs()
                             .text_color(colors.text_muted)
+                            // Enter on a focused tool reaches the row's handler, not Send.
+                            .key_context(BUTTON_CONTEXT)
+                            // One handler for the tools' Enter and Space: a listener
+                            // per button would be boxed on every redraw.
+                            .on_key_down(cx.listener(|this, ev: &gpui::KeyDownEvent, w, cx| {
+                                this.press_focused_tool(ev, w, cx)
+                            }))
                             // The board's tools: a round, sunken "+" for attach,
                             // then the pickers, a rule and the commands.
                             .when(tools.attach, |d| {
@@ -7302,6 +7369,8 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                                     themes::metrics::ICON_SIZE_MD,
                                     |cx| t!(cx, "composer-attach").into_owned(),
                                     tool_text.attach.clone(),
+                                    a11y,
+                                    None,
                                     colors,
                                 )
                                 .rounded(themes::metrics::RADIUS_FULL)
@@ -7320,15 +7389,10 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                                             themes::metrics::ICON_SIZE_LG,
                                             |cx| t!(cx, "composer-emoji").into_owned(),
                                             tool_text.emoji.clone(),
+                                            a11y,
+                                            Some(&focus.emoji),
                                             colors,
                                         )
-                                        .on_key_down(cx.listener(
-                                            |this, ev: &gpui::KeyDownEvent, w, cx| {
-                                                if activation_key(ev, cx) {
-                                                    this.toggle_emoji_picker(w, cx);
-                                                }
-                                            },
-                                        ))
                                         // On press, not click: an outside press has just closed
                                         // the open picker, and this one must not reopen it.
                                         .on_mouse_down(
@@ -7386,15 +7450,10 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                                                 themes::metrics::ICON_SIZE_LG,
                                                 |cx| t!(cx, "composer-gif").into_owned(),
                                                 tool_text.gif.clone(),
+                                                a11y,
+                                                Some(&focus.gif),
                                                 colors,
                                             )
-                                            .on_key_down(cx.listener(
-                                                |this, ev: &gpui::KeyDownEvent, w, cx| {
-                                                    if activation_key(ev, cx) {
-                                                        this.toggle_gif_picker(w, cx);
-                                                    }
-                                                },
-                                            ))
                                             // On press, not click: an outside press has
                                             // just closed the picker, and this one must
                                             // not reopen it.
@@ -7447,18 +7506,21 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                                         }),
                                 )
                             })
-                            .child(crate::controls::on_activate(
+                            .child(
                                 action_button(
                                     "composer-mention",
                                     IconName::At,
                                     themes::metrics::ICON_SIZE_LG,
                                     |cx| t!(cx, "composer-mention").into_owned(),
                                     tool_text.mention.clone(),
+                                    a11y,
+                                    Some(&focus.mention),
                                     colors,
+                                )
+                                .on_click(
+                                    cx.listener(|this, _, _, cx| this.insert_trigger("@", cx)),
                                 ),
-                                cx,
-                                |this, _, cx| this.insert_trigger("@", cx),
-                            ))
+                            )
                             .child(
                                 div()
                                     .debug_selector(|| "composer-tools-sep".into())
@@ -7468,31 +7530,35 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                                     .bg(colors.border),
                             )
                             .when(record_button, |d| {
-                                d.child(crate::controls::on_activate(
+                                d.child(
                                     action_button(
                                         "composer-record",
                                         IconName::Mic,
                                         themes::metrics::ICON_SIZE_LG,
                                         |cx| t!(cx, "composer-record").into_owned(),
                                         tool_text.record.clone(),
+                                        a11y,
+                                        Some(&focus.record),
                                         colors,
-                                    ),
-                                    cx,
-                                    |this, _, cx| this.open_recorder(cx),
-                                ))
+                                    )
+                                    .on_click(cx.listener(|this, _, _, cx| this.open_recorder(cx))),
+                                )
                             })
-                            .child(crate::controls::on_activate(
+                            .child(
                                 action_button(
                                     "composer-commands",
                                     IconName::Zap,
                                     themes::metrics::ICON_SIZE_LG,
                                     |cx| t!(cx, "composer-commands").into_owned(),
                                     tool_text.commands.clone(),
+                                    a11y,
+                                    Some(&focus.commands),
                                     colors,
+                                )
+                                .on_click(
+                                    cx.listener(|this, _, _, cx| this.insert_trigger("/", cx)),
                                 ),
-                                cx,
-                                |this, _, cx| this.insert_trigger("/", cx),
-                            ))
+                            )
                             .child(
                                 div()
                                     .debug_selector(|| "composer-staged-hint".into())
@@ -7820,29 +7886,33 @@ fn action_button(
     icon_size: Pixels,
     tip: fn(&App) -> String,
     label: SharedString,
+    a11y: bool,
+    focus: Option<&FocusHandle>,
     colors: &themes::ThemeColors,
 ) -> gpui::Stateful<gpui::Div> {
     let hover = colors.element_selected;
-    div()
-        .id(id)
-        .role(gpui::Role::Button)
-        .aria_label(label)
-        .key_context(BUTTON_CONTEXT)
-        .tab_stop(true)
-        .focusable()
-        .focus_visible(crate::controls::focus_style(colors))
-        .debug_selector(|| id.into())
-        .flex()
-        .flex_none()
-        .items_center()
-        .justify_center()
-        .w(themes::metrics::LAYOUT_ROW_COMPACT)
-        .h(themes::metrics::LAYOUT_ROW_COMPACT)
-        .rounded_sm()
-        .cursor_pointer()
-        .hover(move |d| d.bg(hover))
-        .tooltip(crate::reactions::tooltip_lazy(tip))
-        .child(crate::icon::Icon::new(icon).size(icon_size))
+    let d = div().id(id).role(gpui::Role::Button);
+    // The name only while assistive technology listens: it boxes the element's
+    // properties every redraw, and gpui redraws when it connects.
+    let d = if a11y { d.aria_label(label) } else { d };
+    match focus {
+        Some(f) => d.track_focus(f),
+        None => d.focusable(),
+    }
+    .tab_stop(true)
+    .focus_visible(crate::controls::focus_style(colors))
+    .debug_selector(|| id.into())
+    .flex()
+    .flex_none()
+    .items_center()
+    .justify_center()
+    .w(themes::metrics::LAYOUT_ROW_COMPACT)
+    .h(themes::metrics::LAYOUT_ROW_COMPACT)
+    .rounded_sm()
+    .cursor_pointer()
+    .hover(move |d| d.bg(hover))
+    .tooltip(crate::reactions::tooltip_lazy(tip))
+    .child(crate::icon::Icon::new(icon).size(icon_size))
 }
 
 #[cfg(test)]
