@@ -123,19 +123,34 @@ fn a_numeric_argument_selects_the_plural_form() {
 }
 
 #[test]
-fn sidebar_row_texts_follow_the_language_and_count() {
+fn the_sign_in_again_action_follows_the_language() {
     let (_dir, core) = core();
-    let with = |core: &ParlaCore, id: &str, n: &str| {
-        core.localize(
-            id.into(),
-            HashMap::from([("count".to_string(), n.to_string())]),
-        )
-    };
-    assert_eq!(with(&core, "mobile-sidebar-mentions", "1"), "1 mention");
-    assert_eq!(with(&core, "mobile-sidebar-mentions", "3"), "3 mentions");
-    assert_eq!(text(&core, "mobile-sidebar-presence-away"), "Away");
+    assert_eq!(text(&core, "mobile-session-sign-in-again"), "Sign in again");
     core.set_locale("es".into());
-    assert_eq!(with(&core, "mobile-sidebar-mentions", "3"), "3 menciones");
+    assert_eq!(
+        text(&core, "mobile-session-sign-in-again"),
+        "Iniciar sesión de nuevo"
+    );
     core.set_locale("ca".into());
-    assert_eq!(text(&core, "mobile-sidebar-presence-active"), "Actiu");
+    assert_eq!(
+        text(&core, "mobile-session-sign-in-again"),
+        "Torna a iniciar sessió"
+    );
+}
+
+#[test]
+fn the_row_a11y_phrases_are_the_cores_not_the_apps() {
+    let (_dir, core) = core();
+    for id in [
+        "mobile-sidebar-unread",
+        "mobile-sidebar-mentions",
+        "mobile-sidebar-muted",
+        "mobile-sidebar-presence-active",
+        "mobile-sidebar-presence-away",
+        "mobile-sidebar-live-call",
+        "mobile-sidebar-external",
+        "mobile-sidebar-selected",
+    ] {
+        assert_eq!(text(&core, id), id, "{id} is gone from the app catalog");
+    }
 }

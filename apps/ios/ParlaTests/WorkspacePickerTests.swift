@@ -35,7 +35,7 @@ final class FakePicker: WorkspacePicking {
 @MainActor
 final class WorkspacePickerModelTests: XCTestCase {
     private let picker = FakePicker()
-    private var done: [([String], [String])] = []
+    private var done: [([AddedWorkspace], [String])] = []
     private var afterCancel: [Bool] = []
     private var failures: [String] = []
     private var cancelled = 0
@@ -83,7 +83,7 @@ final class WorkspacePickerModelTests: XCTestCase {
         model.cancel()
         await drain()
         XCTAssertEqual(done.count, 1)
-        XCTAssertEqual(done[0].0, ["Acme"])
+        XCTAssertEqual(done[0].0, [AddedWorkspace(key: "p/1", name: "Acme")])
         XCTAssertEqual(afterCancel, [true])
         XCTAssertEqual(cancelled, 1)
     }
@@ -152,7 +152,7 @@ final class WorkspacePickerModelTests: XCTestCase {
             added: [CandidateView(key: "p/1", name: "Acme", ready: true)], refreshed: ["p/2"])
         await drain()
         XCTAssertEqual(done.count, 1)
-        XCTAssertEqual(done[0].0, ["Acme"])
+        XCTAssertEqual(done[0].0, [AddedWorkspace(key: "p/1", name: "Acme")])
         XCTAssertEqual(done[0].1, ["p/2"])
         XCTAssertTrue(model.ended)
     }
@@ -241,7 +241,7 @@ final class SignInPickerFlowTests: XCTestCase {
     private var pushed: [WorkspacePickerModel] = []
     private var cancelledSession: Int { service.session.cancels }
     private var ended = 0
-    private var done: [[String]] = []
+    private var done: [[AddedWorkspace]] = []
 
     private func model() -> SignInModel {
         let model = SignInModel(
@@ -291,7 +291,7 @@ final class SignInPickerFlowTests: XCTestCase {
             added: [CandidateView(key: "p/1", name: "Acme", ready: true)], refreshed: [])
         await withCheckedContinuation { c in DispatchQueue.main.async { c.resume() } }
         XCTAssertEqual(model.phase, .done(["Acme"]))
-        XCTAssertEqual(done, [["Acme"]])
+        XCTAssertEqual(done, [[AddedWorkspace(key: "p/1", name: "Acme")]])
         XCTAssertEqual(ended, 1)
     }
 

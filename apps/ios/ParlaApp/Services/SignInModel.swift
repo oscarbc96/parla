@@ -61,6 +61,12 @@ enum SignInPhase: Equatable {
     }
 }
 
+/// A workspace a sign-in or the picker saved: its key opens it, its name is shown.
+struct AddedWorkspace: Equatable {
+    let key: String
+    let name: String
+}
+
 /// The Sign in screen's state. The core owns every rule (what a field looks
 /// like, what a url is, when to retry); this only holds what is on screen and
 /// forwards input.
@@ -82,7 +88,7 @@ final class SignInModel: ObservableObject {
     private let browser: BrowserPresenting
     /// Shown when the service cannot be created at all (no service to ask).
     private let startFailure: String
-    private let onDone: ([String]) -> Void
+    private let onDone: ([AddedWorkspace]) -> Void
     private let onPick: (WorkspacePickerModel) -> Void
     private let onPickEnded: () -> Void
     private let makeWeb: (() -> WebSignInBridging)?
@@ -98,7 +104,7 @@ final class SignInModel: ObservableObject {
         service: @escaping () throws -> SignInStarting,
         browser: BrowserPresenting,
         startFailure: String,
-        onDone: @escaping ([String]) -> Void = { _ in },
+        onDone: @escaping ([AddedWorkspace]) -> Void = { _ in },
         onPick: @escaping (WorkspacePickerModel) -> Void = { _ in },
         onPickEnded: @escaping () -> Void = {},
         makeWeb: (() -> WebSignInBridging)? = nil,
@@ -257,9 +263,9 @@ final class SignInModel: ObservableObject {
         guard generation == self.generation, isRunning else { return }
         browser.dismiss()
         switch outcome {
-        case .done(let names):
-            phase = .done(names)
-            onDone(names)
+        case .done(let added):
+            phase = .done(added.map(\.name))
+            onDone(added)
         case .failed(let text):
             phase = .idle
             banner = text
@@ -299,15 +305,15 @@ final class SignInModel: ObservableObject {
     /// The picker ended with workspaces added. `refreshed` (keys of workspaces
     /// already in the app) is not used yet: iOS has no workspace store to
     /// restart them in.
-    private func pickerDone(_ names: [String], refreshed: [String], afterCancel: Bool) {
+    private func pickerDone(_ workspaces: [AddedWorkspace], refreshed: [String], afterCancel: Bool) {
         pickerModel = nil
         // The workspaces are saved either way; record them.
-        added.append(contentsOf: names)
+        added.append(contentsOf: workspaces.map(\.name))
         guard !afterCancel else { return }
         generation += 1
-        phase = .done(names)
+        phase = .done(workspaces.map(\.name))
         onPickEnded()
-        onDone(names)
+        onDone(workspaces)
     }
 
     private func pickerFailed(_ text: String) {
@@ -327,7 +333,7 @@ final class SignInModel: ObservableObject {
     }
 
     fileprivate enum Outcome {
-        case done([String])
+        case done([AddedWorkspace])
         case failed(String)
         case switched(String, String)
     }
@@ -380,8 +386,8 @@ private final class RunListener: SignInListener, @unchecked Sendable {
 
     func onDone(candidates: [CandidateView]) {
         let generation = generation
-        let names = candidates.map(\.name)
-        main { $0.finished(.done(names), generation: generation) }
+        let added = candidates.map { AddedWorkspace(key: $0.key, name: $0.name) }
+        main { $0.finished(.done(added), generation: generation) }
     }
 
     func onSwitch(optionId: String, reason: String) {

@@ -63,6 +63,9 @@ struct RootView: View {
     @State private var failure: String?
     @State private var signIn = SignInEnvironment()
     @State private var sessions: SessionEnvironment?
+    /// The sessions on the route stack, to end the ones that left it.
+    @State private var shown: [SessionModel] = []
+    @Environment(\.scenePhase) private var scenePhase
     @State private var path: [Route] = RootView.startPath(StartRoute.parse(ProcessInfo.processInfo.arguments))
 
     /// The route stack once a picker ended: its screen goes, whatever else
@@ -96,6 +99,31 @@ struct RootView: View {
             }
         }
         .task { await start() }
+        .onChange(of: path) { path in
+            let live = RootView.sessions(in: path)
+            for model in RootView.removed(shown, from: path) { model.leave() }
+            shown = live
+        }
+        .onChange(of: scenePhase) { phase in
+            for model in shown {
+                if phase == .background {
+                    model.pause()
+                } else if phase == .active {
+                    model.resume()
+                }
+            }
+        }
+    }
+
+    /// The sessions on a route stack.
+    static func sessions(in path: [Route]) -> [SessionModel] {
+        path.compactMap { if case .session(let model) = $0 { model } else { nil } }
+    }
+
+    /// The sessions of `shown` that `path` no longer holds: they end.
+    static func removed(_ shown: [SessionModel], from path: [Route]) -> [SessionModel] {
+        let live = sessions(in: path)
+        return shown.filter { model in !live.contains(model) }
     }
 
     private func flow(_ core: ParlaCore) -> some View {
@@ -127,12 +155,13 @@ struct RootView: View {
                                 },
                                 browser: environment.host,
                                 startFailure: interrupted,
-                                onDone: { names in
+                                onDone: { added in
                                     Task {
-                                        if let session = await openFirstReady() {
+                                        // The workspace the user just added, not the first one saved.
+                                        if let session = await openAdded(added.map(\.key)) {
                                             path = [session]
                                         } else {
-                                            path.append(.signedIn(names))
+                                            path.append(.signedIn(added.map(\.name)))
                                         }
                                     }
                                 },
@@ -146,7 +175,7 @@ struct RootView: View {
                             strings: strings, model: picker,
                             applyLocale: { core.followSystemLanguage() })
                     case .session(let model):
-                        SidebarScreen(strings: strings, model: model)
+                        SidebarScreen(strings: strings, model: model) { path = [.service] }
                     case .signedIn(let names):
                         SignInResultView(strings: strings, names: names)
                     }
@@ -160,9 +189,15 @@ struct RootView: View {
         return .session(sessions.model(for: entry))
     }
 
+    /// Opens the workspace a sign-in just added.
+    private func openAdded(_ keys: [String]) async -> Route? {
+        guard let sessions, let entry = await sessions.added(keys) else { return nil }
+        return .session(sessions.model(for: entry))
+    }
+
     private func start() async {
         let launched = ContinuousClock.now
-        let result = await Task.detached(priority: .userInitiated) { () -> Result<(ParlaCore, SignInSections, WorkspacesProtocol), Error> in
+        let result = await Task.detached(priority: .userInitiated) { () -> Result<(ParlaCore, SignInSections, WorkspacesProtocol?), Error> in
             Result {
                 let support = FileManager.default.urls(
                     for: .applicationSupportDirectory,
@@ -172,15 +207,19 @@ struct RootView: View {
                     dataDir: support.appendingPathComponent("Parla", isDirectory: true).path
                 )
                 core.followSystemLanguage()
-                return (core, core.signInSections(), try core.workspaces(keychain: KeychainStore()))
+                // Saved workspaces are optional: without them the user can still sign in.
+                return (core, core.signInSections(), try? core.workspaces(keychain: KeychainStore()))
             }
         }.value
         switch result {
         case .success(let (opened, loaded, workspaces)):
             sections = loaded
             core = opened
-            sessions = SessionEnvironment(workspaces: workspaces)
-            if StartRoute.parse(ProcessInfo.processInfo.arguments) == nil, let route = await openFirstReady() {
+            sessions = workspaces.map { SessionEnvironment(workspaces: $0) }
+            // A route the user already took while this loaded stays.
+            if StartRoute.parse(ProcessInfo.processInfo.arguments) == nil, path.isEmpty,
+                let route = await openFirstReady(), path.isEmpty
+            {
                 path = [route]
             }
             #if DEBUG

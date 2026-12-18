@@ -39,14 +39,14 @@ final class WorkspacePickerModel: ObservableObject, Hashable {
 
     private let picker: WorkspacePicking
     /// `afterCancel` is true when the user had already left the screen.
-    private let onDone: (_ added: [String], _ refreshed: [String], _ afterCancel: Bool) -> Void
+    private let onDone: (_ added: [AddedWorkspace], _ refreshed: [String], _ afterCancel: Bool) -> Void
     private let onFailed: (String) -> Void
     private let onCancelled: () -> Void
     private var started = false
 
     init(
         picker: WorkspacePicking,
-        onDone: @escaping ([String], [String], Bool) -> Void,
+        onDone: @escaping ([AddedWorkspace], [String], Bool) -> Void,
         onFailed: @escaping (String) -> Void,
         onCancelled: @escaping () -> Void
     ) {
@@ -118,7 +118,7 @@ final class WorkspacePickerModel: ObservableObject, Hashable {
         readLabels()
     }
 
-    fileprivate func finished(added: [String], refreshed: [String]) {
+    fileprivate func finished(added: [AddedWorkspace], refreshed: [String]) {
         guard !ended else { return }
         ended = true
         onDone(added, refreshed, cancelled)
@@ -152,8 +152,8 @@ final class PickerRelay: PickerListener, @unchecked Sendable {
     }
 
     func onDone(added: [CandidateView], refreshed: [String]) {
-        let names = added.map(\.name)
-        main { $0.finished(added: names, refreshed: refreshed) }
+        let workspaces = added.map { AddedWorkspace(key: $0.key, name: $0.name) }
+        main { $0.finished(added: workspaces, refreshed: refreshed) }
     }
 
     func onFailed(text: String) {

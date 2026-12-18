@@ -739,18 +739,38 @@ unused until iOS has a workspace store to restart them in. Debug builds
 accept `-ParlaStartRoute picker`, which opens the picker over a fixed fake
 for screenshots.
 
-The sidebar screen is `SessionModel` over the generated `SessionProtocol`: it
-opens the first Ready entry of `Workspaces.list()` (at launch and after the
-picker's `on_done`) through `Workspaces.open`, and `SessionRelay` hops every
-callback to the main actor (weak model, dropped after `end()`). State is
-`firstSync(FirstSyncView) | ready | failed(SessionFailure)`. On ready, and on
-`on_changed` carrying `Sidebar`, `Presence`, `Conversations` or `Members`, it
-pulls `session.sidebar(request)` again; `Connection` and `Session` do not. The
-only view state is the request (selected row, pinned unread row, folded keys,
-`dms_expanded`), and a fold (only `collapsible` sections), a "show more" tap or a
-row selection changes it and pulls again. `end()` runs when the screen is left.
-`SidebarScreen` draws the sections as given; row facts VoiceOver reads (unread,
-mentions, muted, presence, live call, external) are `mobile-sidebar-*` ids in the
-mobile catalog (en, es, ca), never Swift literals. Presence is a filled dot
-(active) or a ring (away). `-ParlaStartRoute sidebar` (debug) shows a fake
-`SessionProtocol` with every row variant for screenshots.
+The sidebar screen is `SessionModel` over the generated `SessionProtocol`. Which
+workspace opens: after a sign-in or the picker's `on_done`, the one just added
+(`CandidateView.key`, matched against `Workspaces.list()`, the first of them
+that is Ready); at launch, the first Ready entry, and only when the user has not
+already navigated (`path.isEmpty`). `Workspaces.open` reads account files, so
+the model runs it in `Task.detached` and binds the `SessionRelay` listener
+afterwards (a `ready` that comes first is kept: binding pulls). The relay hops
+every callback to the main actor (weak model, dropped after `end()`). Phase is
+`opening | firstSync(FirstSyncView) | ready | failed(SessionFailure)`. A
+failure after `ready` never replaces the sidebar: it is `banner`, with "Try
+again" (`canRetry`) or, when `expired`, "Sign in again" (`mobile-session-sign-in-again`),
+which routes back to the service screen; before `ready` the same failure fills
+the screen. The sidebar keeps pulling meanwhile. On ready, and when
+`sidebar_affected(kinds)` says an `on_changed` batch matters, it pulls
+`session.sidebar(request)` again. Pulls coalesce: one in flight at most, and a
+request that changes meanwhile (a fold, a tap, a change) pulls again with the
+latest request when it ends; an older result is never shown. `sidebar()` and
+`select()` lock the workspace state, so both run off the main thread. The only
+view state is the request (selected row, pinned unread row, folded keys,
+`dms_expanded`): a fold (only `collapsible` sections), a "show more" row (any
+section's `more` toggles `dms_expanded`) or a row tap (`Session.select`, the
+core's pin rule) changes it and pulls. The session ends when its route leaves
+the stack (`RootView` compares the stack's sessions) or the model goes away (the
+session's Drop ends it); `pause()` and `resume()` follow `scenePhase`
+(background and active). `SidebarScreen` draws the sections as given: each row
+reads `accessibility_label` as is (no Swift composition, and the `mobile-sidebar-*`
+a11y ids are gone from the mobile catalog), shows `status` (emoji and text) beside the
+label, and a muted row uses the `text.muted` colour for its label (4.5:1 or better on
+both themes), never opacity. Sizes come from tokens: `mobile.tap-target` is the
+smallest height of a row, section header and button; `mobile.sidebar.glyph-column`,
+`badge-min` and `presence-dot` (the `layout.indicator-dot` size) scale with
+Dynamic Type; the away ring is `mobile.border-width`; glyph and label share
+`font.size.xl`. Presence is a filled dot (active) or a ring (away).
+`-ParlaStartRoute sidebar` (debug) shows a fake `SessionProtocol` with every row
+variant for screenshots.

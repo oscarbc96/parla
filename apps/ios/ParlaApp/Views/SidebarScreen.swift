@@ -1,26 +1,12 @@
 import ParlaKit
 import SwiftUI
 
-/// What VoiceOver reads for a row: the core's label, then each extra fact as a
-/// core-localised phrase. No wording lives here.
+/// The glyph of a conversation kind. What VoiceOver reads, the core's
+/// `accessibility_label`, is used as it comes.
 enum SidebarRowText {
-    static func accessibility(_ row: SidebarRowView, strings: Strings) -> String {
-        var parts = [row.label]
-        if row.unread { parts.append(strings("mobile-sidebar-unread")) }
-        if row.mentions > 0 {
-            parts.append(strings("mobile-sidebar-mentions", ["count": String(row.mentions)]))
-        }
-        if row.muted { parts.append(strings("mobile-sidebar-muted")) }
-        switch row.presence {
-        case .active: parts.append(strings("mobile-sidebar-presence-active"))
-        case .away: parts.append(strings("mobile-sidebar-presence-away"))
-        case nil: break
-        }
-        if let call = row.liveCall {
-            parts.append(strings("mobile-sidebar-live-call", ["count": String(call)]))
-        }
-        if row.external { parts.append(strings("mobile-sidebar-external")) }
-        return parts.joined(separator: ", ")
+    /// A person's status as one line: the emoji, then the text when it has one.
+    static func status(_ status: SidebarStatus) -> String {
+        status.text.map { "\(status.glyph) \($0)" } ?? status.glyph
     }
 
     static func glyph(_ kind: SidebarKind) -> String {
@@ -37,21 +23,31 @@ enum SidebarRowText {
 struct SidebarScreen: View {
     let strings: Strings
     @ObservedObject var model: SessionModel
-    /// Applies the system language to the core before the view is pulled again.
-    var applyLocale: () -> Void = {}
+    /// The expired session's way out: back to choosing a service to sign in.
+    var signInAgain: () -> Void = {}
 
     var body: some View {
         Group {
             switch model.phase {
+            case .opening: ProgressView().tint(ParlaTokens.accentDefault)
             case .firstSync(let view): FirstSyncScreen(view: view)
-            case .failed(let failure): FailureScreen(strings: strings, failure: failure, retry: model.retry)
-            case .ready: list
+            case .failed(let failure):
+                FailureScreen(
+                    strings: strings, failure: failure, retry: model.retry, signInAgain: signInAgain)
+            case .ready:
+                VStack(spacing: 0) {
+                    if let banner = model.banner {
+                        FailureBanner(
+                            strings: strings, failure: banner, retry: model.retry,
+                            signInAgain: signInAgain)
+                    }
+                    list
+                }
             }
         }
         .navigationTitle(model.title)
         .navigationBarTitleDisplayMode(.inline)
         .background(ParlaTokens.bgApp.ignoresSafeArea())
-        .onDisappear { model.leave() }
     }
 
     private var list: some View {
@@ -59,14 +55,15 @@ struct SidebarScreen: View {
             ForEach(model.sidebar?.sections ?? [], id: \.key) { section in
                 Section {
                     ForEach(section.rows, id: \.key) { row in
-                        SidebarRow(
-                            row: row, strings: strings, selected: model.request.selected == row.id
-                        ) { model.select(row) }
+                        SidebarRow(row: row, selected: model.request.selected == row.id) {
+                            model.select(row)
+                        }
                     }
                     if let more = section.more {
                         Button(more.label) { model.showMore(section) }
                             .parlaFont(ParlaTokens.fontSizeMd, .medium)
                             .foregroundStyle(ParlaTokens.textLink)
+                            .frame(minHeight: ParlaTokens.mobileTapTarget)
                             .listRowBackground(ParlaTokens.bgSurface)
                     }
                 } header: {
@@ -94,6 +91,7 @@ private struct SectionHeader: View {
                     Text(section.title)
                     Spacer(minLength: 0)
                 }
+                .frame(maxWidth: .infinity, minHeight: ParlaTokens.mobileTapTarget, alignment: .leading)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -113,23 +111,38 @@ private struct SectionHeader: View {
 
 struct SidebarRow: View {
     let row: SidebarRowView
-    let strings: Strings
     let selected: Bool
     let tap: () -> Void
+    @ScaledMetric private var glyphColumn = ParlaTokens.mobileSidebarGlyphColumn
+    @ScaledMetric private var badgeMin = ParlaTokens.mobileSidebarBadgeMin
+
+    /// A muted row reads in the muted text colour (4.5:1 or better on both
+    /// themes), never faded.
+    private var labelColor: Color { row.muted ? ParlaTokens.textMuted : ParlaTokens.textDefault }
 
     var body: some View {
         Button(action: tap) {
             HStack(spacing: ParlaTokens.space5) {
                 Image(systemName: SidebarRowText.glyph(row.kind))
-                    .parlaFont(ParlaTokens.fontSizeMd)
+                    .parlaFont(ParlaTokens.fontSizeXl)
                     .foregroundStyle(ParlaTokens.textMuted)
-                    .frame(width: ParlaTokens.space7)
+                    .frame(width: glyphColumn)
                     .accessibilityHidden(true)
-                Text(row.label)
-                    .parlaFont(ParlaTokens.fontSizeXl, row.unread ? .bold : .regular)
-                    .foregroundStyle(ParlaTokens.textDefault)
-                    .lineLimit(1)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                HStack(spacing: ParlaTokens.space3) {
+                    Text(row.label)
+                        .parlaFont(ParlaTokens.fontSizeXl, row.unread ? .bold : .regular)
+                        .foregroundStyle(labelColor)
+                        .lineLimit(1)
+                    if let status = row.status {
+                        Text(SidebarRowText.status(status))
+                            .parlaFont(ParlaTokens.fontSizeSm, relativeTo: .footnote)
+                            .foregroundStyle(ParlaTokens.textMuted)
+                            .lineLimit(1)
+                            .layoutPriority(-1)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 if row.liveCall != nil {
                     Image(systemName: "phone.fill")
                         .parlaFont(ParlaTokens.fontSizeSm)
@@ -147,7 +160,7 @@ struct SidebarRow: View {
                         .parlaFont(ParlaTokens.fontSizeXs, .semibold, relativeTo: .caption)
                         .foregroundStyle(ParlaTokens.badgeText)
                         .padding(.horizontal, ParlaTokens.space3)
-                        .frame(minWidth: ParlaTokens.space7, minHeight: ParlaTokens.space7)
+                        .frame(minWidth: badgeMin, minHeight: badgeMin)
                         .background(ParlaTokens.badgeBg, in: Capsule())
                         .accessibilityHidden(true)
                 }
@@ -155,13 +168,13 @@ struct SidebarRow: View {
                     PresenceMark(presence: presence)
                 }
             }
-            .opacity(row.muted ? ParlaTokens.opacityDimmed : 1)
+            .frame(minHeight: ParlaTokens.mobileTapTarget)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .listRowBackground(selected ? ParlaTokens.bgSelected : ParlaTokens.bgSurface)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(SidebarRowText.accessibility(row, strings: strings))
+        .accessibilityLabel(row.accessibilityLabel)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
@@ -169,6 +182,7 @@ struct SidebarRow: View {
 /// Active is a filled dot, away a ring: the shape says it, not only the colour.
 struct PresenceMark: View {
     let presence: SidebarPresence
+    @ScaledMetric private var side = ParlaTokens.mobileSidebarPresenceDot
 
     var body: some View {
         Group {
@@ -176,11 +190,56 @@ struct PresenceMark: View {
             case .active:
                 Circle().fill(ParlaTokens.presenceActive)
             case .away:
-                Circle().strokeBorder(ParlaTokens.presenceAway, lineWidth: ParlaTokens.space1)
+                Circle().strokeBorder(ParlaTokens.presenceAway, lineWidth: ParlaTokens.mobileBorderWidth)
             }
         }
-        .frame(width: ParlaTokens.space4, height: ParlaTokens.space4)
+        .frame(width: side, height: side)
         .accessibilityHidden(true)
+    }
+}
+
+/// A failure over the sidebar: the data on screen stays, the banner says what
+/// went wrong and what to do (try again, or sign in again once expired).
+struct FailureBanner: View {
+    let strings: Strings
+    let failure: SessionFailure
+    let retry: () -> Void
+    let signInAgain: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: ParlaTokens.space4) {
+            Text(failure.text)
+                .parlaFont(ParlaTokens.mobileFontBody)
+                .foregroundStyle(ParlaTokens.statusDanger)
+            FailureActions(strings: strings, failure: failure, retry: retry, signInAgain: signInAgain)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(ParlaTokens.mobileCardMargin)
+        .background(ParlaTokens.bgRaised)
+        .accessibilityElement(children: .contain)
+    }
+}
+
+/// The one action a failure offers: sign in again when the session expired,
+/// else try again when the core says it can.
+struct FailureActions: View {
+    let strings: Strings
+    let failure: SessionFailure
+    let retry: () -> Void
+    let signInAgain: () -> Void
+
+    var body: some View {
+        if failure.expired {
+            Button(strings("mobile-session-sign-in-again"), action: signInAgain)
+                .parlaFont(ParlaTokens.mobileFontBody, .medium)
+                .foregroundStyle(ParlaTokens.textLink)
+                .frame(minHeight: ParlaTokens.mobileTapTarget)
+        } else if failure.canRetry {
+            Button(strings("mobile-signin-retry"), action: retry)
+                .parlaFont(ParlaTokens.mobileFontBody, .medium)
+                .foregroundStyle(ParlaTokens.textLink)
+                .frame(minHeight: ParlaTokens.mobileTapTarget)
+        }
     }
 }
 
@@ -221,7 +280,9 @@ struct FirstSyncScreen: View {
                     .accessibilityElement(children: .combine)
                 }
                 if let failed = view.failedText {
-                    Text(failed).foregroundStyle(ParlaTokens.statusDanger)
+                    Text(failed)
+                        .parlaFont(ParlaTokens.mobileFontBody)
+                        .foregroundStyle(ParlaTokens.statusDanger)
                 }
             }
             .padding(ParlaTokens.mobileCardMargin)
@@ -241,6 +302,7 @@ struct FailureScreen: View {
     let strings: Strings
     let failure: SessionFailure
     let retry: () -> Void
+    var signInAgain: () -> Void = {}
 
     var body: some View {
         VStack(spacing: ParlaTokens.space6) {
@@ -248,12 +310,7 @@ struct FailureScreen: View {
                 .parlaFont(ParlaTokens.mobileFontBody)
                 .foregroundStyle(ParlaTokens.statusDanger)
                 .multilineTextAlignment(.center)
-            if failure.canRetry {
-                Button(strings("mobile-signin-retry"), action: retry)
-                    .parlaFont(ParlaTokens.mobileFontBody, .medium)
-                    .foregroundStyle(ParlaTokens.textLink)
-                    .frame(minHeight: ParlaTokens.space11)
-            }
+            FailureActions(strings: strings, failure: failure, retry: retry, signInAgain: signInAgain)
         }
         .padding(ParlaTokens.mobileCardMargin)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
