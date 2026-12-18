@@ -64,7 +64,7 @@ final class FakeWorkspaceSession: SessionProtocol, @unchecked Sendable {
     func key() -> String { "fake/a" }
     func firstSync() -> FirstSyncView {
         FirstSyncView(
-            title: "Setting up", body: "", percent: 10, percentText: "10%", steps: [], done: false,
+            title: "Setting up", body: "", percent: 10, percentText: "10%", steps: [], phase: .syncing, done: false,
             failedText: nil)
     }
 
