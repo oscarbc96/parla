@@ -16,7 +16,7 @@ use client_plugin_host::package::pack;
 use futures::future::BoxFuture;
 use parla::plugins::download::{DownloadError, Downloader};
 use parla::plugins::index::{INDEX_FILE, SIG_FILE, index_url, trusted_comment};
-use parla::plugins::manager::{InstallFailure, ManagerConfig, PluginManager};
+use parla::plugins::manager::{InstallFailure, ManagerConfig, PluginManager, ProviderState};
 use parla::plugins::secrets::MemorySecrets;
 use settings::ConfigPaths;
 use sha2::{Digest, Sha256};
@@ -34,11 +34,15 @@ fn runtime() -> Runtime {
 }
 
 fn manifest(version: &str) -> String {
+    manifest_for_api(version, "0.2")
+}
+
+fn manifest_for_api(version: &str, api: &str) -> String {
     format!(
         r#"id = "giphy"
 name = "GIPHY"
 version = "{version}"
-api = "0.2"
+api = "{api}"
 license = "MIT"
 authors = ["Parla"]
 activation = ["command:giphy::open"]
@@ -90,6 +94,11 @@ fn sign(k: &Keys, data: &[u8], comment: &str) -> String {
 
 /// An index of one giphy 0.2.0 entry whose checksum is `package`'s.
 fn index(sequence: u64, package: &[u8], version: &str) -> Vec<u8> {
+    index_for_api(sequence, package, version, "0.2")
+}
+
+/// [`index`] for a package built for plugin API `api`.
+fn index_for_api(sequence: u64, package: &[u8], version: &str, api: &str) -> Vec<u8> {
     let sha: [u8; 32] = Sha256::digest(package).into();
     serde_json::to_vec_pretty(&serde_json::json!({
         "schema": 1,
@@ -102,9 +111,9 @@ fn index(sequence: u64, package: &[u8], version: &str) -> Vec<u8> {
                 "file": format!("giphy-{version}.parlaclientplugin"),
                 "sha256": hex(&sha),
                 "size": package.len(),
-                "api": "0.2",
+                "api": api,
                 "min_app": null,
-                "manifest": manifest(version),
+                "manifest": manifest_for_api(version, api),
             }],
         },
         "blocked": [],
@@ -409,6 +418,34 @@ fn launch_with_an_official_plugin_does_not_wait_for_the_index() {
         h.net.requests()
     );
     // The cached index is there right away.
+    assert_eq!(version_of(&relaunched).as_deref(), Some("0.2.0"));
+}
+
+/// A cached index from before this build's plugin API offers nothing it can
+/// run. With an official plugin turned on but not installed (its install
+/// record lost), launch fetches the newer index so the plugin can be
+/// installed again instead of showing as missing from this build.
+#[test]
+fn launch_with_a_wanted_plugin_replaces_a_stale_cached_index() {
+    let h = Harness::new();
+    let k = keys();
+    let old = package(&manifest_for_api("0.1.1", "0.1"));
+    h.net
+        .serve_index(&k, index_for_api(2, &old, "0.1.1", "0.1"), 2);
+    let rt = runtime();
+    rt.block_on(h.manager(&[&k]).refresh_index());
+    let new = package(&manifest("0.2.0"));
+    h.net.serve_index(&k, index(5, &new, "0.2.0"), 5);
+    let plugins: settings::PluginsSettings =
+        serde_json::from_str(r#"{"giphy":{"enabled":true}}"#).unwrap();
+    let relaunched = h.manager(&[&k]);
+    rt.block_on(relaunched.refresh(&plugins));
+    let gifs = settings::GifSettings {
+        providers: vec!["giphy".into()],
+        ..Default::default()
+    };
+    let state = relaunched.providers_cached(&gifs, &plugins)[0].state;
+    assert_eq!(state, ProviderState::NotInstalled);
     assert_eq!(version_of(&relaunched).as_deref(), Some("0.2.0"));
 }
 
