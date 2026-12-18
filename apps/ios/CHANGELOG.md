@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.0.31](https://github.com/oscarbc96/parla/compare/ios-v0.0.30...ios-v0.0.31) (2026-12-18)
+
+
+### Features
+
+* **ios:** show the workspace picker after signing in ([#797](https://github.com/oscarbc96/parla/issues/797)) ([9811448](https://github.com/oscarbc96/parla/commit/98114488d340b8dcd71d75b10af3ece97ac9063f))
+
+
+### Fixes
+
+* **ios:** keep drafts, sends and read state changed while a workspace is lean ([#787](https://github.com/oscarbc96/parla/issues/787)) ([6834bdd](https://github.com/oscarbc96/parla/commit/6834bdd321444b8661f68cd3992fec180450b508))
+
 ## [0.0.30](https://github.com/oscarbc96/parla/compare/ios-v0.0.29...ios-v0.0.30) (2026-12-18)
 
 
