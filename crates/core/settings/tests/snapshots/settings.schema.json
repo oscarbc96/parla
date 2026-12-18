@@ -1025,7 +1025,7 @@
       "type": "object",
       "properties": {
         "auto_update": {
-          "description": "Apply official plugin updates that ask for no new permissions, once\nper launch, when Parla first loads its plugins.",
+          "description": "Apply official plugin updates that ask for no new permissions, once\nper launch, in the background.",
           "type": "boolean",
           "default": true
         },
