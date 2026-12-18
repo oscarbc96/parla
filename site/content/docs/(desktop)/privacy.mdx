@@ -24,7 +24,9 @@ Parla makes network requests only for features you use:
   matches the key built into Parla.
 - **Plugin index.** When an official plugin is installed, Parla fetches the
   signed plugin index from GitHub in the background at launch, and again when
-  you install a plugin. It is a plain download with no cookies and no
+  you install a plugin. It also fetches it at launch when an official plugin
+  you turned on is not installed and the copy on your device has no version
+  for this Parla. It is a plain download with no cookies and no
   account data, refused unless its signature matches the key built into
   Parla; the last good copy is kept on your device for offline use.
 - **Features you enable.** Plugins or features that use the network, such as a

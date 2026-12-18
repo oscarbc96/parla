@@ -969,6 +969,15 @@ impl PluginManager {
             // when an official plugin is installed, and in the background: a
             // slow or stuck fetch must not hold the plugins back.
             self.read_index_cache();
+            // A plugin the user turned on that is not installed (its install
+            // record lost) and that the held index offers no package for
+            // (a cached index from before this build's plugin API): fetch
+            // the index now, so it shows as installable, not as missing
+            // from this build. Bounded by the downloader's timeout.
+            let fetched = self.wanted_but_not_offered(plugins);
+            if fetched {
+                self.refresh_index().await;
+            }
             if self.official_incompatible() {
                 self.reinstall_incompatible(plugins).await;
             } else {
@@ -977,7 +986,9 @@ impl PluginManager {
                     let auto = plugins.auto_update;
                     let settings = plugins.clone();
                     let run = async move {
-                        this.refresh_index().await;
+                        if !fetched {
+                            this.refresh_index().await;
+                        }
                         // Launch only: never on a timer.
                         if auto {
                             this.auto_update(&settings).await;
@@ -2049,6 +2060,21 @@ impl PluginManager {
         }
     }
 
+    /// Whether an official plugin turned on in `plugins` is not installed and
+    /// the held index (if any) offers no package of it this build can run.
+    /// Only with a signed index to fetch.
+    fn wanted_but_not_offered(&self, plugins: &PluginsSettings) -> bool {
+        let config = &self.state.config;
+        if !config.packages || config.local_packages.is_some() || config.index_keys.is_empty() {
+            return false;
+        }
+        official::all().any(|o| {
+            plugins.entry(o.id).is_some_and(|e| e.enabled)
+                && !self.state.is_installed(o.id)
+                && self.package(o.id, plugins).is_none()
+        })
+    }
+
     /// Whether an official plugin is installed.
     fn official_installed(&self) -> bool {
         official::all().any(|o| self.state.is_installed(o.id))
@@ -2100,8 +2126,9 @@ impl PluginManager {
 
     /// Fetches the signed plugin index once, verifies it and keeps it (in
     /// memory and in the cache folder) unless it is older than the one held.
-    /// Called in the background at launch with an official plugin installed
-    /// and when an install starts; never on a timer. Offline or
+    /// Called at launch with an official plugin installed (in the
+    /// background) or turned on with no package held for it, and when an
+    /// install starts; never on a timer. Offline or
     /// on a bad index the last good one stays. Without a key nothing is
     /// fetched.
     pub async fn refresh_index(&self) {
