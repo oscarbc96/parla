@@ -184,6 +184,45 @@ pub(crate) fn wired(
     ]
 }
 
+/// The wired providers' factories over the app's keychain, with their account
+/// files under `data_dir`, for the workspace sessions. A workspace whose
+/// credential is not in the keychain is listed as expired.
+pub(crate) fn session_providers(
+    rt: tokio::runtime::Handle,
+    data_dir: &Path,
+    keychain: Arc<dyn PlatformKeychain>,
+) -> crate::session::SessionProviders {
+    use futures::FutureExt;
+    let adapter = KeychainAdapter::new(keychain);
+    let slack_creds = Arc::new(KeychainStore::new(adapter.clone()));
+    let secrets: Arc<dyn native::SecretStore> = Arc::new(native::KeychainSecrets::new(adapter));
+    let factories: Vec<Arc<dyn domain::ProviderFactory>> = vec![
+        Arc::new(slack::SlackFactory::new(
+            rt.clone(),
+            data_dir.join("accounts.json"),
+            slack_creds.clone(),
+        )),
+        Arc::new(native::NativeFactory::stored(
+            rt,
+            data_dir.join("native_accounts.json"),
+            secrets.clone(),
+        )),
+    ];
+    let has_credentials = move |ws: &settings::WorkspaceKey| {
+        // The keychain answers on the calling thread; a locked or unreadable
+        // one does not make the workspace expired.
+        match ws.provider.0.as_str() {
+            "slack" => !matches!(
+                slack::CredentialSource::load(&*slack_creds, ws).now_or_never(),
+                Some(Ok(None))
+            ),
+            "native" => !matches!(secrets.load(ws).now_or_never(), Some(Ok(None))),
+            _ => true,
+        }
+    };
+    crate::session::SessionProviders::new(factories).with_credentials(Arc::new(has_credentials))
+}
+
 /// The wired provider and option whose form is a manual entry with fields,
 /// steps, a warning and a copy snippet, so tests outside this file need not
 /// name a provider.
