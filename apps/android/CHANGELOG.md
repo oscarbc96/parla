@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.0.41](https://github.com/oscarbc96/parla/compare/android-v0.0.40...android-v0.0.41) (2026-12-18)
+
+
+### Fixes
+
+* **android:** check for plugin updates at every launch ([#782](https://github.com/oscarbc96/parla/issues/782)) ([b9e6367](https://github.com/oscarbc96/parla/commit/b9e6367471f1781b0a6355b0692a2595c45a0606))
+* **android:** show links and symbols in app message cards instead of raw markup ([#788](https://github.com/oscarbc96/parla/issues/788)) ([c56732b](https://github.com/oscarbc96/parla/commit/c56732bd1f3093221e922f2549e69b7e0b904828))
+
 ## [0.0.40](https://github.com/oscarbc96/parla/compare/android-v0.0.39...android-v0.0.40) (2026-12-18)
 
 
