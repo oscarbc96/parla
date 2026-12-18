@@ -14,7 +14,7 @@ use gpui::{
     TestAppContext, TouchPhase, point, px,
 };
 use settings::{SidebarSettings, WorkspaceKey};
-use themes::parla_tokens;
+use themes::{ActiveTheme as _, parla_tokens};
 
 struct Src {
     rows: Vec<SidebarRow>,
