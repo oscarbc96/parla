@@ -526,21 +526,27 @@ fn alphabetical_sorts_place_an_unknown_person_by_the_unknown_name() {
     let mut s = state(vec![conv("C1", "xxx"), dm("D1", "U1", true)]);
     s.starred.insert(cid("C1"));
     s.starred.insert(cid("D1"));
-    let order = |st: &SidebarSettings, key: SectionKey, unknown: &str| {
-        let secs = run_named(&s, st, None, None, false, &BTreeSet::new(), unknown);
+    let order = |s: &WorkspaceState, st: &SidebarSettings, key: SectionKey, unknown: &str| {
+        let secs = run_named(s, st, None, None, false, &BTreeSet::new(), unknown);
         ids(find(&secs, key).unwrap())
             .into_iter()
             .map(str::to_string)
             .collect::<Vec<_>>()
     };
     let plain = SidebarSettings::default();
-    assert_eq!(order(&plain, SectionKey::Starred, "Unknown"), ["D1", "C1"]);
-    assert_eq!(order(&plain, SectionKey::Starred, "zzz"), ["C1", "D1"]);
+    assert_eq!(
+        order(&s, &plain, SectionKey::Starred, "Unknown"),
+        ["D1", "C1"]
+    );
+    assert_eq!(order(&s, &plain, SectionKey::Starred, "zzz"), ["C1", "D1"]);
     // The same in a custom section (the conversations are not starred there).
     s.starred.clear();
     let st = settings(vec![custom(1, "Work", &["C1", "D1"])]);
-    assert_eq!(order(&st, SectionKey::Custom(1), "Unknown"), ["D1", "C1"]);
-    assert_eq!(order(&st, SectionKey::Custom(1), "zzz"), ["C1", "D1"]);
+    assert_eq!(
+        order(&s, &st, SectionKey::Custom(1), "Unknown"),
+        ["D1", "C1"]
+    );
+    assert_eq!(order(&s, &st, SectionKey::Custom(1), "zzz"), ["C1", "D1"]);
 }
 
 #[test]
