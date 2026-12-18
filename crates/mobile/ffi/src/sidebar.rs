@@ -139,9 +139,6 @@ pub struct SidebarStatus {
     pub text: Option<String>,
     /// The accessibility label: the text, or the glyph without one.
     pub label: String,
-    /// Unix seconds the status ends at, `None` when it does not. Re-pull the
-    /// sidebar then; there is no timer on this side.
-    pub expires: Option<i64>,
 }
 
 /// The row ending a capped section.
@@ -170,6 +167,10 @@ pub struct SidebarSectionView {
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct SidebarView {
     pub sections: Vec<SidebarSectionView>,
+    /// Unix seconds the earliest status on show ends at, `None` when none
+    /// ends. Pull the sidebar again then (one deadline, no timer to repeat):
+    /// the status is gone by that time.
+    pub next_expiry: Option<i64>,
 }
 
 /// A count as the apps get it: signed, saturating.
@@ -206,11 +207,19 @@ pub(crate) fn view(
             unknown_name: &unknown,
         },
     );
+    let marks: Vec<core::StatusMark> = sections
+        .iter()
+        .flat_map(|s| &s.rows)
+        .filter_map(|r| r.peer.as_ref())
+        .filter_map(|p| core::StatusMark::of_user(state, p))
+        .collect();
+    let next_expiry = core::earliest_expiry(marks.iter(), now);
     SidebarView {
         sections: sections
             .into_iter()
             .map(|s| section(state, s, l, &unknown, now))
             .collect(),
+        next_expiry,
     }
 }
 
@@ -285,7 +294,6 @@ fn row(
             label: m.label().to_string(),
             glyph: m.glyph.to_string(),
             text: m.text.as_deref().map(str::to_string),
-            expires: m.expires,
         }),
         accessibility_label,
         peer: r.peer.map(|p| p.0.to_string()),

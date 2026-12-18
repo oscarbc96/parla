@@ -469,7 +469,7 @@ encrypted store and the sidebar snapshot come later.
   keeps five view choices in `SidebarRequest { selected, pinned,
   dms_expanded, collapsed, now }` (`collapsed` is a list of `SidebarSectionKey`:
   `Starred`, `Unreads`, `Custom { id }`, `Channels`, `DirectMessages`; the
-  core ignores `Unreads` there). The answer is `SidebarView { sections }`;
+  core ignores `Unreads` there). The answer is `SidebarView { sections, next_expiry }`;
   each `SidebarSectionView { key, title, collapsed, collapsible, rows, more }`
   has its title already localised (or the user's own name for a custom
   section) and `more: Option<SidebarShowMore { hidden, expanded, label }>`
@@ -482,11 +482,15 @@ encrypted store and the sidebar snapshot come later.
   `Active | Away` for a direct message whose peer is watched, `live_call` is
   the people in a live call and `peer` is the direct message's user id.
   `status` is the peer's custom status as `Option<SidebarStatus { glyph,
-  text, label, expires }>`, from `domain::sidebar::StatusMark`: it is
+  text, label }>`, from `domain::sidebar::StatusMark`: it is
   `None` without a unicode emoji or once the status ended at `now` (unix
   seconds, the request's `now`, or the system clock when it is `None`), so
   Swift and Kotlin never redo the emoji or expiry rule. `label` is the
-  accessibility text; `expires` says when to pull again (no timer here).
+  accessibility text. `SidebarView.next_expiry` is the earliest end (unix
+  seconds, `domain::sidebar::earliest_expiry` against the same `now`) among
+  the statuses on show, `None` when none ends: the app waits once until then
+  and pulls again, replacing that wait on every pull and dropping it while
+  paused (iOS `SessionModel`); no repeating timer.
   `accessibility_label` is one localised phrase from the core (name, kind,
   then only what is true: unread, mentions, muted, presence, live call,
   shared, the status, a group's members): Swift and Kotlin read it as is.
@@ -510,6 +514,19 @@ encrypted store and the sidebar snapshot come later.
   sidebar settings are the defaults for now (the stored settings are PAR-133).
   The words come from the core
   catalog (`sidebar-*` ids, `sidebar-a11y-*` and `name-unknown`), shared with the desktop.
+- Demo workspace for screenshots: with the cargo feature `fixture`,
+  `ParlaCore.fixture_workspaces()` returns a `Workspaces` whose one saved
+  workspace, "Northwind" (`fake/northwind`), runs on the domain's
+  `FakeProvider` with synthetic people and channels (unread, mentions, muted,
+  shared, private, a group, a live call, a star, a status that ends
+  in 3 hours, 25 direct messages so "Show more" appears). It goes through the
+  real `open`, first sync, `sidebar` and `select`, so nothing is re-implemented
+  in the apps. `mise run mobile:ios` enables the feature for every profile but
+  `mobile-release` (the App Store build, `ios-store`), and the Swift side is
+  under `#if DEBUG` (`-ParlaStartRoute sidebar`, `SidebarFixture`). The UniFFI
+  bindings are generated from the same library the app links, so a library
+  without the feature has no such function and nothing refers to it. Android
+  can enable the feature the same way for its debug build.
 - `FirstSyncView { title, body, percent, percent_text, steps, done,
   failed_text }` is built from `domain::first_sync`, the same steps and words as
   the desktop. Failure text comes from `domain::error_text::provider_error`.

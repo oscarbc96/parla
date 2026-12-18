@@ -4,11 +4,6 @@ import SwiftUI
 /// The glyph of a conversation kind. What VoiceOver reads, the core's
 /// `accessibility_label`, is used as it comes.
 enum SidebarRowText {
-    /// A person's status as one line: the emoji, then the text when it has one.
-    static func status(_ status: SidebarStatus) -> String {
-        status.text.map { "\(status.glyph) \($0)" } ?? status.glyph
-    }
-
     static func glyph(_ kind: SidebarKind) -> String {
         switch kind {
         case .channel: "number"
@@ -134,11 +129,18 @@ struct SidebarRow: View {
                         .foregroundStyle(labelColor)
                         .lineLimit(1)
                     if let status = row.status {
-                        Text(SidebarRowText.status(status))
-                            .parlaFont(ParlaTokens.fontSizeSm, relativeTo: .footnote)
-                            .foregroundStyle(ParlaTokens.textMuted)
-                            .lineLimit(1)
-                            .layoutPriority(-1)
+                        // The emoji and its text are two views, as on the desktop.
+                        HStack(spacing: ParlaTokens.space2) {
+                            Text(status.glyph)
+                                .parlaFont(ParlaTokens.fontSizeMd, relativeTo: .footnote)
+                            if let text = status.text {
+                                Text(text)
+                                    .parlaFont(ParlaTokens.fontSizeSm, relativeTo: .footnote)
+                                    .foregroundStyle(ParlaTokens.textMuted)
+                                    .lineLimit(1)
+                            }
+                        }
+                        .layoutPriority(-1)
                     }
                     Spacer(minLength: 0)
                 }

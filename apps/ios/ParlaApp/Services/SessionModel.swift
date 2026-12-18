@@ -37,16 +37,25 @@ final class SessionModel: ObservableObject, Hashable {
     private var pulling = false
     private var dirty = false
     private var wantedSelection: String?
+    /// The one pending re-pull, for the earliest status that ends on screen.
+    private let expiry = ExpiryTimer()
+    private let now: @Sendable () -> Date
+    private let sleep: @Sendable (Duration) async throws -> Void
 
     /// `open` is `Workspaces.open(key:listener:)`; it runs off the main thread
     /// (it reads account files). `failureText` is `Workspaces.errorText(error:)`.
-    /// A failed open shows as a failure.
+    /// A failed open shows as a failure. `now` and `sleep` are the clock and the
+    /// wait the status expiry uses (tests replace them).
     init(
         title: String,
         open: @escaping @Sendable (SessionListener) throws -> SessionProtocol,
-        failureText: @escaping (Error) -> String
+        failureText: @escaping (Error) -> String,
+        now: @escaping @Sendable () -> Date = Date.init,
+        sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     ) {
         self.title = title
+        self.now = now
+        self.sleep = sleep
         let relay = SessionRelay(model: self)
         opening = Task { [weak self] in
             let result = await Task.detached { Result { try open(relay) } }.value
@@ -117,6 +126,7 @@ final class SessionModel: ObservableObject, Hashable {
     func pause() {
         guard !ended else { return }
         paused = true
+        expiry.cancel()
         session?.pause()
     }
 
@@ -125,6 +135,8 @@ final class SessionModel: ObservableObject, Hashable {
         guard !ended else { return }
         paused = false
         session?.resume()
+        // A status may have ended while in the background.
+        pull()
     }
 
     /// The screen left the route stack: end the session. A later callback is
@@ -132,6 +144,7 @@ final class SessionModel: ObservableObject, Hashable {
     func leave() {
         guard !ended else { return }
         ended = true
+        expiry.cancel()
         session?.end()
     }
 
@@ -166,8 +179,26 @@ final class SessionModel: ObservableObject, Hashable {
             let current = request
             let view = await Task.detached { session.sidebar(request: current) }.value
             guard !ended else { return }
-            if !dirty { sidebar = view }
+            if !dirty {
+                sidebar = view
+                scheduleExpiry(view.nextExpiry)
+            }
         } while dirty && !ended
+    }
+
+    /// One wait until the core's earliest status end, then one pull. Each pull
+    /// replaces the wait; none while paused. No repeating timer: the next
+    /// deadline comes with the view that pull returns.
+    private func scheduleExpiry(_ deadline: Int64?) {
+        expiry.cancel()
+        guard let deadline, !paused, !ended else { return }
+        let wait = max(0, Double(deadline) - now().timeIntervalSince1970)
+        let sleep = sleep
+        expiry.task = Task { [weak self] in
+            do { try await sleep(.seconds(wait)) } catch { return }
+            guard !Task.isCancelled else { return }
+            self?.pull()
+        }
     }
 
     /// Resolves once every pull asked for so far has published (tests).
@@ -207,6 +238,16 @@ final class SessionModel: ObservableObject, Hashable {
         guard !ended, sidebarAffected(kinds: kinds) else { return }
         pull()
     }
+}
+
+/// Holds the pending expiry wait and cancels it when the model goes away.
+private final class ExpiryTimer: @unchecked Sendable {
+    var task: Task<Void, Never>?
+    func cancel() {
+        task?.cancel()
+        task = nil
+    }
+    deinit { task?.cancel() }
 }
 
 /// Receives the session's callbacks on a bridge thread and hands them to the

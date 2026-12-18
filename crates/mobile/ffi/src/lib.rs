@@ -17,6 +17,8 @@ use std::sync::{Arc, Mutex};
 
 use settings::{ConfigPaths, Settings, SettingsStore, WorkspaceKey};
 
+#[cfg(feature = "fixture")]
+mod fixture;
 mod providers;
 mod session;
 mod sidebar;

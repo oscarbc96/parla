@@ -53,6 +53,8 @@ final class FakeWorkspaceSession: SessionProtocol, @unchecked Sendable {
     let entered = DispatchSemaphore(value: 0)
     let gate = DispatchSemaphore(value: 0)
     var requests: [SidebarRequest] { lock.withLock { recorded } }
+    /// The `nextExpiry` the nth view carries (1-based call number); none otherwise.
+    var expiries: [Int: Int64] = [:]
     private(set) var ends = 0
     private(set) var retries = 0
     private(set) var pauses = 0
@@ -83,7 +85,9 @@ final class FakeWorkspaceSession: SessionProtocol, @unchecked Sendable {
         lock.withLock { inFlight -= 1 }
         let title =
             "\(request.selected ?? "-")|\(request.pinned ?? "-")|\(request.collapsed.count)|\(request.dmsExpanded)|\(n)"
-        return SidebarView(sections: [section(.channels, rows: [], more: nil).with(title: title)])
+        return SidebarView(
+            sections: [section(.channels, rows: [], more: nil).with(title: title)],
+            nextExpiry: expiries[n])
     }
 
     /// The core's rule: what is shown changes nothing; an unread row is pinned.
@@ -112,6 +116,52 @@ final class FakeWorkspaceSession: SessionProtocol, @unchecked Sendable {
     func end() { lock.withLock { ends += 1 } }
 }
 
+/// A wait the test releases by hand: records each requested duration, and
+/// whether it was cancelled before it ended.
+final class FakeSleeper: @unchecked Sendable {
+    private let lock = NSLock()
+    private var pending: [Int: CheckedContinuation<Void, Error>] = [:]
+    private var next = 0
+    private(set) var waits: [Duration] = []
+    private(set) var cancelled = 0
+
+    func sleep(_ duration: Duration) async throws {
+        let id = lock.withLock { () -> Int in
+            next += 1
+            waits.append(duration)
+            return next
+        }
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { c in
+                // Cancelled before it got here: end at once (the handler already ran).
+                let gone = lock.withLock { () -> Bool in
+                    if Task.isCancelled { return true }
+                    pending[id] = c
+                    return false
+                }
+                if gone { c.resume(throwing: CancellationError()) }
+            }
+        } onCancel: {
+            let c = lock.withLock { () -> CheckedContinuation<Void, Error>? in
+                cancelled += 1
+                return pending.removeValue(forKey: id)
+            }
+            c?.resume(throwing: CancellationError())
+        }
+    }
+
+    /// Ends the oldest wait still pending, as if its time came.
+    func fire() {
+        let c = lock.withLock { () -> CheckedContinuation<Void, Error>? in
+            guard let id = pending.keys.min() else { return nil }
+            return pending.removeValue(forKey: id)
+        }
+        c?.resume()
+    }
+
+    var stillPending: Int { lock.withLock { pending.count } }
+}
+
 extension SidebarSectionView {
     fileprivate func with(title: String) -> SidebarSectionView {
         SidebarSectionView(
@@ -124,13 +174,28 @@ final class SessionModelTests: XCTestCase {
     private let session = FakeWorkspaceSession()
     private let box = ListenerBox()
 
+    private let sleeper = FakeSleeper()
+    private var fixtureEnvironment: SessionEnvironment?
+    /// The clock the expiry reads: unix second 1,000,000.
+    private let clock: @Sendable () -> Date = { Date(timeIntervalSince1970: 1_000_000) }
+
     private func model(open: (@Sendable (SessionListener) throws -> SessionProtocol)? = nil) -> SessionModel {
         let session = session
         let box = box
+        let sleeper = sleeper
         return SessionModel(
             title: "Northwind",
             open: open ?? { box.record($0); return session },
-            failureText: { _ in "failed" })
+            failureText: { _ in "failed" },
+            now: clock,
+            sleep: { try await sleeper.sleep($0) })
+    }
+
+    /// Waits (main actor yields) until `condition` holds.
+    private func until(_ what: String, _ condition: () -> Bool) async {
+        let deadline = ContinuousClock.now + .seconds(5)
+        while !condition() && ContinuousClock.now < deadline { await Task.yield() }
+        XCTAssertTrue(condition(), what)
     }
 
     private func drain() async {
@@ -418,6 +483,60 @@ final class SessionModelTests: XCTestCase {
         XCTAssertEqual(session.resumes, 1)
     }
 
+    // MARK: Status expiry
+
+    func testTheEarliestExpiryRePullsOnceAtItsDeadline() async {
+        session.expiries = [1: 1_000_060]
+        let model = await readyModel()
+        await until("the wait started") { self.sleeper.waits.count == 1 }
+        XCTAssertEqual(sleeper.waits, [.seconds(60)])
+        XCTAssertEqual(session.requests.count, 1)
+        sleeper.fire()
+        await until("the re-pull ran") { self.session.requests.count == 2 }
+        await model.idle()
+        // That view ends nothing: no second wait, no loop.
+        await drain()
+        XCTAssertEqual(sleeper.waits.count, 1)
+        XCTAssertEqual(session.requests.count, 2)
+    }
+
+    func testAPullReplacesThePendingExpiry() async {
+        session.expiries = [1: 1_000_060, 2: 1_000_120]
+        let model = await readyModel()
+        await until("the first wait") { self.sleeper.waits.count == 1 }
+        model.showMore(SidebarSectionView(
+            key: .directMessages, title: "", collapsed: false, collapsible: true, rows: [],
+            more: SidebarShowMore(hidden: 1, expanded: false, label: "")))
+        await model.idle()
+        await until("the second wait") { self.sleeper.waits.count == 2 }
+        XCTAssertEqual(sleeper.waits, [.seconds(60), .seconds(120)])
+        XCTAssertEqual(sleeper.cancelled, 1, "the first wait was replaced")
+        XCTAssertEqual(sleeper.stillPending, 1)
+        sleeper.fire()
+        await until("one re-pull") { self.session.requests.count == 3 }
+        XCTAssertEqual(sleeper.waits.count, 2)
+    }
+
+    func testPauseDropsTheWaitAndResumePullsAgain() async {
+        session.expiries = [1: 1_000_060]
+        let model = await readyModel()
+        await until("the wait started") { self.sleeper.waits.count == 1 }
+        model.pause()
+        await until("the wait was cancelled") { self.sleeper.cancelled == 1 }
+        XCTAssertEqual(session.requests.count, 1)
+        model.resume()
+        await model.idle()
+        await until("pulled on resume") { self.session.requests.count == 2 }
+    }
+
+    func testLeaveDropsTheWait() async {
+        session.expiries = [1: 1_000_060]
+        let model = await readyModel()
+        await until("the wait started") { self.sleeper.waits.count == 1 }
+        model.leave()
+        await until("the wait was cancelled") { self.sleeper.cancelled == 1 }
+    }
+
     // MARK: Routing
 
     private func entry(_ key: String, _ status: WorkspaceStatus) -> WorkspaceEntry {
@@ -455,49 +574,69 @@ final class SessionModelTests: XCTestCase {
 
     // MARK: Rows
 
-    func testStatusReadsAsEmojiThenText() {
-        XCTAssertEqual(
-            SidebarRowText.status(SidebarStatus(glyph: "X", text: "Out", label: "Out", expires: nil)), "X Out")
-        XCTAssertEqual(
-            SidebarRowText.status(SidebarStatus(glyph: "X", text: nil, label: "X", expires: nil)), "X")
-    }
-
     // MARK: The fixture, through the model
 
-    private func fixtureModel() async -> SessionModel {
-        let model = SidebarFixture.model(strings: Strings { id, _ in id })
+    /// The demo workspace of the core, opened as the app opens a saved one.
+    private func fixtureModel() async throws -> SessionModel {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let core = try ParlaCore(dataDir: dir.path)
+        let (environment, entry) = try SidebarFixture.environment(core: core)
+        // The environment keeps the core's session thread alive, as the app's does.
+        fixtureEnvironment = environment
+        let model = environment.model(for: entry)
         await model.opened()
-        await drain()
-        await model.idle()
+        // The demo's realtime events (stars, presence, a call) arrive after ready.
+        let deadline = ContinuousClock.now + .seconds(20)
+        while ContinuousClock.now < deadline {
+            await drain()
+            await model.idle()
+            let sections = model.sidebar?.sections ?? []
+            if sections.contains(where: { $0.key == .starred })
+                && sections.flatMap(\.rows).contains(where: { $0.liveCall != nil })
+            {
+                return model
+            }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTFail("the demo never settled: \(String(describing: model.phase)) \(model.sidebar?.sections.map { "\($0.key):\($0.rows.count)" } ?? []) live=\(model.sidebar?.sections.flatMap(\.rows).filter { $0.liveCall != nil }.count ?? -1) banner=\(String(describing: model.banner))")
         return model
     }
 
     func testFixtureFoldsAndShowsMoreThroughTheModel() async throws {
-        let model = await fixtureModel()
-        func rows(_ key: SidebarSectionKey) throws -> [SidebarRowView] {
-            try XCTUnwrap(model.sidebar?.sections.first { $0.key == key }).rows
+        let model = try await fixtureModel()
+        func section(_ key: SidebarSectionKey) throws -> SidebarSectionView {
+            try XCTUnwrap(model.sidebar?.sections.first { $0.key == key })
         }
-        let starred = try XCTUnwrap(model.sidebar?.sections.first { $0.key == .starred })
-        XCTAssertEqual(try rows(.starred).count, 1)
+        let starred = try section(.starred)
+        XCTAssertFalse(starred.rows.isEmpty)
         model.toggle(starred)
         await model.idle()
-        XCTAssertEqual(try rows(.starred).count, 0)
-        let more = try XCTUnwrap(model.sidebar?.sections.first { $0.key == .directMessages })
-        let before = try rows(.directMessages).count
-        model.showMore(more)
+        XCTAssertTrue(try section(.starred).collapsed)
+        let dms = try section(.directMessages)
+        let hidden = try XCTUnwrap(dms.more).hidden
+        XCTAssertGreaterThan(hidden, 0)
+        model.showMore(dms)
         await model.idle()
-        XCTAssertEqual(try rows(.directMessages).count, before + 1)
-        let label = try XCTUnwrap(model.sidebar?.sections.first { $0.key == .directMessages }?.more?.label)
-        XCTAssertEqual(label, "sidebar-show-fewer")
+        let expanded = try section(.directMessages)
+        XCTAssertEqual(expanded.rows.count, dms.rows.count + Int(hidden))
+        XCTAssertTrue(try XCTUnwrap(expanded.more).expanded)
     }
 
-    func testFixturePinsTheUnreadRowItOpens() async throws {
-        let model = await fixtureModel()
-        let unread = try XCTUnwrap(model.sidebar?.sections.first?.rows.first)
+    func testFixtureSelectionRunsTheCoresPinRule() async throws {
+        let model = try await fixtureModel()
+        let unread = try XCTUnwrap(
+            model.sidebar?.sections.first { $0.key == .unreads }?.rows.first)
         model.select(unread)
         await model.idle()
         XCTAssertEqual(model.request.selected, unread.id)
         XCTAssertEqual(model.request.pinned, unread.id)
+    }
+
+    func testFixtureCarriesAStatusAndItsExpiry() async throws {
+        let model = try await fixtureModel()
+        let rows = try XCTUnwrap(model.sidebar).sections.flatMap(\.rows)
+        XCTAssertNotNil(rows.first { $0.status != nil })
+        XCTAssertNotNil(model.sidebar?.nextExpiry)
     }
 
     /// Pixels of a view drawn at a fixed width, off screen.
@@ -516,7 +655,7 @@ final class SessionModelTests: XCTestCase {
     }
 
     func testRowsWithStatusAndBannerDraw() async throws {
-        let model = await fixtureModel()
+        let model = try await fixtureModel()
         let rows = try XCTUnwrap(model.sidebar).sections.flatMap(\.rows)
         let withStatus = try XCTUnwrap(rows.first { $0.status != nil })
         let row = try pixels(SidebarRow(row: withStatus, selected: false) {})
@@ -531,7 +670,7 @@ final class SessionModelTests: XCTestCase {
     }
 
     func testSidebarScreenBuildsOverTheFixture() async throws {
-        let model = await fixtureModel()
+        let model = try await fixtureModel()
         let host = UIHostingController(
             rootView: NavigationStack { SidebarScreen(strings: Strings { id, _ in id }, model: model) })
         host.view.frame = CGRect(x: 0, y: 0, width: 390, height: 844)

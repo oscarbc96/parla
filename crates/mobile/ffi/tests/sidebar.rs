@@ -515,7 +515,6 @@ fn a_direct_message_carries_its_peers_status_resolved_against_now() {
             glyph: "🎧".into(),
             text: Some("Focus".into()),
             label: "Focus".into(),
-            expires: Some(NOW + 60),
         })
     );
     assert_eq!(
@@ -538,6 +537,39 @@ fn a_direct_message_carries_its_peers_status_resolved_against_now() {
             .filter(|r| r.peer.is_none())
             .all(|r| r.status.is_none())
     );
+}
+
+#[test]
+fn next_expiry_is_the_earliest_status_end_still_in_the_future() {
+    use domain::{EmojiRef, Status};
+    const NOW: i64 = 1_794_736_800;
+    let mut s = state();
+    let status = |expires: Option<i64>| Status {
+        emoji: Some(EmojiRef {
+            shortcode: "x".into(),
+            unicode: Some("🎧".into()),
+            skin_tone: None,
+        }),
+        text: Arc::from("Focus"),
+        expires,
+    };
+    let at = |now: i64| SidebarRequest {
+        now: Some(now),
+        ..req()
+    };
+    // No status: nothing to re-pull for.
+    assert_eq!(sidebar_view_for(&s, &at(NOW), "en").next_expiry, None);
+    // A status that does not end: still nothing.
+    s.members.get_mut(&uid("U2")).unwrap().status = Some(status(None));
+    assert_eq!(sidebar_view_for(&s, &at(NOW), "en").next_expiry, None);
+    // The earliest end of the statuses on show.
+    s.members.get_mut(&uid("U2")).unwrap().status = Some(status(Some(NOW + 60)));
+    assert_eq!(
+        sidebar_view_for(&s, &at(NOW), "en").next_expiry,
+        Some(NOW + 60)
+    );
+    // Once it ended there is nothing left to wait for.
+    assert_eq!(sidebar_view_for(&s, &at(NOW + 60), "en").next_expiry, None);
 }
 
 #[test]

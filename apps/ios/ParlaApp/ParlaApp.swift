@@ -227,7 +227,10 @@ struct RootView: View {
                     path = [.pick(PickerFixture.model(strings: Strings(core: opened)))]
                 }
                 if StartRoute.parse(ProcessInfo.processInfo.arguments) == .sidebar {
-                    path = [.session(SidebarFixture.model(strings: Strings(core: opened)))]
+                    if let (demo, entry) = try? SidebarFixture.environment(core: opened) {
+                        sessions = demo
+                        path = [.session(demo.model(for: entry))]
+                    }
                 }
             #endif
         case .failure(let error): failure = "\(error)"
