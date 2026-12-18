@@ -4,14 +4,13 @@ use std::num::NonZeroUsize;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use domain::timeline::secs;
 use domain::{ImageRef, Member, Message, MessageId, MessageTs, UserId};
 use gpui::SharedString;
 use i18n::{LanguageIdentifier, Localizer};
 use lru::LruCache;
 
 /// At most this many reply authors are listed.
-pub const MAX_AUTHORS: usize = 3;
+pub const MAX_AUTHORS: usize = domain::threads::MAX_SUMMARY_AUTHORS;
 
 /// One reply author in a thread summary's avatar stack.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -35,10 +34,7 @@ pub struct ThreadSummary {
 
 pub use domain::timeline::{latest_step, next_latest_change, relative_time};
 
-/// Whether `m` shows a summary row: a thread root with replies.
-pub fn has_summary(m: &Message) -> bool {
-    m.thread_root.is_none() && m.reply_count > 0
-}
+pub use domain::threads::has_summary;
 
 /// Summary of the thread rooted at `m`, if it has replies. `authors` are the
 /// reply authors of `m.reply_users` in order.
@@ -48,23 +44,11 @@ pub fn summary_for(
     now: i64,
     l: &Localizer,
 ) -> Option<ThreadSummary> {
-    if !has_summary(m) {
-        return None;
-    }
-    let label = t!(l, "thread-replies", count = m.reply_count)
-        .into_owned()
-        .into();
-    let latest = m
-        .latest_reply
-        .as_ref()
-        .and_then(secs)
-        .map(|t| relative_time(t, now, l))
-        .unwrap_or_default()
-        .into();
+    let text = domain::threads::summary_for(m, now, l)?;
     Some(ThreadSummary {
-        label,
+        label: text.label.into(),
         authors: authors.into_iter().take(MAX_AUTHORS).collect(),
-        latest,
+        latest: text.latest.into(),
     })
 }
 
@@ -75,16 +59,15 @@ pub fn authors_of<'a>(
     member: impl Fn(&UserId) -> Option<&'a Member>,
     l: &Localizer,
 ) -> Vec<SummaryAuthor> {
-    m.reply_users
-        .iter()
-        .take(MAX_AUTHORS)
-        .map(|u| {
-            let member = member(u);
-            let name = crate::message_row::author_name(member, l);
+    domain::threads::summary_author_names(m, &member, l)
+        .into_iter()
+        .zip(m.reply_users.iter())
+        .map(|(name, u)| {
+            let name = SharedString::from(name);
             SummaryAuthor {
                 initials: crate::badge::initials_shared(&name),
                 name,
-                image: stack_image(member).cloned(),
+                image: stack_image(member(u)).cloned(),
             }
         })
         .collect()

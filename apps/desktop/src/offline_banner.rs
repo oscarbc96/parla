@@ -38,7 +38,10 @@ pub fn offline_banner(
             div()
                 .flex_1()
                 .min_w_0()
-                .child(t!(cx, "offline-queued", count = queued as i64).to_string()),
+                .child(domain::timeline::offline_queued_text(
+                    queued,
+                    i18n::Translate::localizer(cx),
+                )),
         )
         .child(components::controls::on_activate_app(
             components::controls::compact(components::controls::button(

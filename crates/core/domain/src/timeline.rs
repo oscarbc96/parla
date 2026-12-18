@@ -6,7 +6,7 @@ use i18n::{HourCycle, Localizer};
 use jiff::{Timestamp, civil::Date, tz::TimeZone};
 use settings::Clock;
 
-use crate::{DeliveryState, Message, MessageTs, UserId};
+use crate::{ClientMsgId, DeliveryState, Member, Message, MessageId, MessageTs, UserId};
 
 /// Consecutive messages from one author within this many seconds share a header.
 pub const GROUP_WINDOW_SECS: i64 = 5 * 60;
@@ -251,6 +251,170 @@ pub fn quick_dates(today: Date) -> [Date; 3] {
             .checked_sub(jiff::Span::new().months(1))
             .unwrap_or(today),
     ]
+}
+
+// ---------- row identity and text ----------
+//
+// The words and names a timeline row carries, from the core catalog
+// (`i18n/*.ftl`), so the desktop and the phone apps read the same ones.
+
+/// What a row is, across its life: the client id while it has one (a sent
+/// message keeps it when the server confirms it under its own ts), else the
+/// message id. The list edits follow keys, so a confirmation updates the row
+/// in place instead of removing one row and inserting another.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum RowKey {
+    Client(ClientMsgId),
+    Id(MessageId),
+}
+
+/// The [`RowKey`] of `m`.
+pub fn row_key(m: &Message) -> RowKey {
+    match &m.client_msg_id {
+        Some(c) => RowKey::Client(c.clone()),
+        None => RowKey::Id(m.id.clone()),
+    }
+}
+
+/// The text of a day divider.
+pub fn day_text(day: DayLabel, tz: &TimeZone, l: &Localizer) -> String {
+    match day {
+        DayLabel::Today => l.format("i18n", "timeline-day-today", None).into_owned(),
+        DayLabel::Yesterday => l
+            .format("i18n", "timeline-day-yesterday", None)
+            .into_owned(),
+        DayLabel::On(s) => Timestamp::from_second(s)
+            .map(|t| l.date(t, tz))
+            .unwrap_or_default(),
+    }
+}
+
+/// The label of the "New" divider.
+pub fn new_divider_text(l: &Localizer) -> String {
+    l.format("i18n", "timeline-new-divider", None).into_owned()
+}
+
+/// The marker after a message that was edited.
+pub fn edited_text(l: &Localizer) -> String {
+    l.format("i18n", "message-edited", None).into_owned()
+}
+
+/// The line of a conversation with no messages.
+pub fn empty_text(l: &Localizer) -> String {
+    l.format("i18n", "timeline-empty", None).into_owned()
+}
+
+/// The line shown while the first page loads.
+pub fn loading_text(l: &Localizer) -> String {
+    l.format("i18n", "timeline-loading", None).into_owned()
+}
+
+/// The heading of a channel's intro; `name` is the channel written as `#name`.
+pub fn channel_intro_heading(name: &str, l: &Localizer) -> String {
+    let mut args = i18n::FluentArgs::new();
+    args.set("name", name.to_string());
+    l.format("i18n", "timeline-channel-intro", Some(&args))
+        .into_owned()
+}
+
+/// The line under a channel's intro heading.
+pub fn channel_intro_detail(l: &Localizer) -> String {
+    l.format("i18n", "timeline-channel-intro-detail", None)
+        .into_owned()
+}
+
+/// The line under the intro of a conversation with one person.
+pub fn direct_intro_line(name: &str, l: &Localizer) -> String {
+    let mut args = i18n::FluentArgs::new();
+    args.set("name", name.to_string());
+    l.format("i18n", "timeline-intro", Some(&args)).into_owned()
+}
+
+/// The line under the intro of a group conversation.
+pub fn group_intro_line(name: &str, l: &Localizer) -> String {
+    let mut args = i18n::FluentArgs::new();
+    args.set("name", name.to_string());
+    l.format("i18n", "timeline-intro-group", Some(&args))
+        .into_owned()
+}
+
+/// The line under the intro of a conversation with yourself.
+pub fn self_intro_line(l: &Localizer) -> String {
+    l.format("i18n", "timeline-intro-self", None).into_owned()
+}
+
+/// "N people and you", under the name of a group's intro.
+pub fn group_intro_count(others: usize, l: &Localizer) -> String {
+    let mut args = i18n::FluentArgs::new();
+    args.set("count", others);
+    l.format("i18n", "timeline-intro-group-count", Some(&args))
+        .into_owned()
+}
+
+/// A button of a conversation's intro.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum IntroAction {
+    AddPeople,
+    SetTopic,
+    Profile,
+    Share,
+}
+
+impl IntroAction {
+    /// The button's label.
+    pub fn label(self, l: &Localizer) -> String {
+        match self {
+            Self::AddPeople => l.format("i18n", "timeline-intro-add-people", None),
+            Self::SetTopic => l.format("i18n", "timeline-intro-set-topic", None),
+            Self::Profile => l.format("i18n", "timeline-intro-profile", None),
+            Self::Share => l.format("i18n", "timeline-intro-share", None),
+        }
+        .into_owned()
+    }
+}
+
+/// "1 reply" or "N replies".
+pub fn replies_text(count: u32, l: &Localizer) -> String {
+    let mut args = i18n::FluentArgs::new();
+    args.set("count", count);
+    l.format("i18n", "thread-replies", Some(&args)).into_owned()
+}
+
+/// The offline banner's line for `queued` messages waiting to send.
+pub fn offline_queued_text(queued: usize, l: &Localizer) -> String {
+    let mut args = i18n::FluentArgs::new();
+    args.set("count", queued as i64);
+    l.format("i18n", "offline-queued", Some(&args)).into_owned()
+}
+
+/// Best available display name for an author. An id the directory has not
+/// resolved yet is never shown raw: it reads as the neutral placeholder. The
+/// member's name is shared, not copied: rows ask for it every frame.
+pub fn author_name(member: Option<&Member>, l: &Localizer) -> std::sync::Arc<str> {
+    match member.and_then(crate::sidebar::best_name) {
+        Some(n) => n,
+        None => crate::sidebar::unknown_name(l).into(),
+    }
+}
+
+/// Display name of a user (reply and reaction lists), or the neutral
+/// placeholder while the member is unresolved. Uses
+/// [`best_name`](crate::sidebar::best_name).
+pub fn user_name(member: Option<&Member>, l: &Localizer) -> String {
+    member
+        .and_then(crate::sidebar::best_name)
+        .map(|n| n.to_string())
+        .unwrap_or_else(|| crate::sidebar::unknown_name(l))
+}
+
+/// The accessible name of a message row: its author, or for a notice (which
+/// shows no author) its text.
+pub fn row_name(m: &Message, author: &str) -> String {
+    if m.notice {
+        m.plain.to_string()
+    } else {
+        author.to_string()
+    }
 }
 
 #[cfg(test)]

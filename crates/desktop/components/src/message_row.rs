@@ -14,11 +14,7 @@ pub use domain::timeline::{GROUP_WINDOW_SECS, continues, headerless, secs};
 /// The accessible name of a message row: its author, or for a notice (which
 /// shows no author) its text.
 pub fn row_name(m: &Message, author: &SharedString) -> SharedString {
-    if m.notice {
-        SharedString::from(m.plain.clone())
-    } else {
-        author.clone()
-    }
+    domain::timeline::row_name(m, author).into()
 }
 
 pub use domain::timeline::{format_date_time, format_time, group_flags, hour_cycle};
@@ -103,24 +99,12 @@ pub fn preview_line(
     }
 }
 
-/// Best available display name for an author. An id the directory has not
-/// resolved yet is never shown raw: it reads as the neutral placeholder.
+/// Best available display name for an author (see [`domain::timeline::author_name`]).
 pub fn author_name(member: Option<&Member>, l: &Localizer) -> SharedString {
-    // Shares the member's name instead of copying it: rows render every frame.
-    match member.and_then(crate::sidebar::best_name) {
-        Some(n) => n.into(),
-        None => domain::sidebar::unknown_name(l).into(),
-    }
+    domain::timeline::author_name(member, l).into()
 }
 
-/// Display name of a user (reply and reaction lists), or the neutral
-/// placeholder while the member is unresolved. Uses [`best_name`].
-pub fn user_name(member: Option<&Member>, l: &Localizer) -> String {
-    member
-        .and_then(crate::sidebar::best_name)
-        .map(|n| n.to_string())
-        .unwrap_or_else(|| domain::sidebar::unknown_name(l))
-}
+pub use domain::timeline::user_name;
 
 /// What a click on the author's name does.
 pub type AuthorClick = std::rc::Rc<dyn Fn(&mut gpui::Window, &mut gpui::App)>;

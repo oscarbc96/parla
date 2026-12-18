@@ -131,21 +131,6 @@ action-workspace-focus-next-pane = Focus next pane
 action-workspace-focus-previous-pane = Focus previous pane
 
 ## Timeline: first lines
-timeline-empty = No messages yet
-timeline-channel-intro = This is the start of { $name }
-timeline-channel-intro-detail = Here are a few ways to get going.
-timeline-intro-add-people = Add people
-timeline-intro-set-topic = Set a topic
-timeline-intro = This is the start of your conversation with { $name }. Messages here are only between the two of you.
-timeline-intro-group = This is the start of your conversation with { $name }.
-timeline-intro-group-count = { $count ->
-    [one] 1 person and you
-   *[other] { $count } people and you
-}
-timeline-intro-self = This is your space. Keep notes, drafts and links here; only you can see them.
-timeline-intro-profile = View profile
-timeline-intro-share = Share a file
-timeline-loading = Loading history from cache, then the server
 timeline-load-error-title = Couldn't load messages
 timeline-load-error-hint = Check your connection, then try again.
 thread-loading = Loading replies
@@ -158,7 +143,6 @@ header-members =
     }
 
 ## Messages
-message-edited = (edited)
 message-ephemeral = Only visible to you
 message-editing = Editing
 timeline-show-previews = Show previews
@@ -170,25 +154,12 @@ message-failed-maybe-sent = May have been sent. Check before retrying.
 message-retry = Retry
 message-delete = Delete
 message-copy-text = Copy text
-reactions-and-others =
-    { $names } and { $count ->
-        [one] 1 other
-       *[other] { $count } others
-    }
 
 ## Timeline
-timeline-day-today = Today
-timeline-day-yesterday = Yesterday
-timeline-new-divider = New
 thread-title = Thread
 thread-pop-out = Open in new window
 thread-follow = Get notified about new replies
 thread-unfollow = Turn off notifications for this thread
-thread-replies =
-    { $count ->
-        [one] 1 reply
-       *[other] { $count } replies
-    }
 thread-summary-last-reply = Last reply { $time }
 thread-summary-open = Open in panel
 # Muted line above a thread reply that was also sent to the channel; it opens the thread.

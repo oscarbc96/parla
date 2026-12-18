@@ -68,11 +68,6 @@ expiry-detail = Aún puedes leer los mensajes en caché.
 expiry-sign-in-again = Iniciar sesión de nuevo
 expiring-message = Tu sesión de { $workspace } termina pronto.
 expiring-detail = Inicia sesión de nuevo ahora para no perder tu sitio.
-offline-queued = { $count ->
-    [0] Estás sin conexión. Los mensajes que envíes saldrán cuando vuelvas a estar en línea.
-    [one] Estás sin conexión. 1 mensaje se enviará cuando vuelvas a estar en línea.
-   *[other] Estás sin conexión. { $count } mensajes se enviarán cuando vuelvas a estar en línea.
-}
 offline-retry-now = Reintentar ahora
 store-banner-unreadable = No se puede abrir la caché local de este espacio de trabajo. Los mensajes volverán a cargarse desde { $provider }. Los mensajes en cola y los borradores guardados en este dispositivo no se pueden recuperar.
 store-banner-rebuild = Reconstruir la caché

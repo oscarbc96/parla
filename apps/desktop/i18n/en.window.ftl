@@ -68,11 +68,6 @@ expiry-detail = You can still read cached messages.
 expiry-sign-in-again = Sign in again
 expiring-message = Your { $workspace } session ends soon.
 expiring-detail = Sign in again now to avoid losing your place.
-offline-queued = { $count ->
-    [0] You are offline. Messages you send will go out when you are back online.
-    [one] You are offline. 1 message will send when you are back online.
-   *[other] You are offline. { $count } messages will send when you are back online.
-}
 offline-retry-now = Retry now
 store-banner-unreadable = The local cache for this workspace cannot be opened. Messages will load again from { $provider }. Queued messages and drafts saved on this device cannot be recovered.
 store-banner-rebuild = Rebuild cache

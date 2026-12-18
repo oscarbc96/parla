@@ -129,21 +129,6 @@ action-workspace-focus-next-pane = Enfocar el panel siguiente
 action-workspace-focus-previous-pane = Enfocar el panel anterior
 
 ## Cronología: primeras líneas
-timeline-empty = Aún no hay mensajes
-timeline-channel-intro = Este es el principio de { $name }
-timeline-channel-intro-detail = Aquí tienes algunas formas de empezar.
-timeline-intro-add-people = Añadir personas
-timeline-intro-set-topic = Definir un tema
-timeline-intro = Este es el principio de tu conversación con { $name }. Los mensajes de aquí son solo entre vosotros dos.
-timeline-intro-group = Este es el principio de tu conversación con { $name }.
-timeline-intro-group-count = { $count ->
-    [one] 1 persona y tú
-   *[other] { $count } personas y tú
-}
-timeline-intro-self = Este es tu espacio. Guarda notas, borradores y enlaces; solo tú puedes verlos.
-timeline-intro-profile = Ver perfil
-timeline-intro-share = Compartir un archivo
-timeline-loading = Cargando el historial de la caché y luego del servidor
 timeline-load-error-title = No se pudieron cargar los mensajes
 timeline-load-error-hint = Comprueba tu conexión e inténtalo de nuevo.
 thread-loading = Cargando las respuestas
@@ -156,7 +141,6 @@ header-members =
     }
 
 ## Mensajes
-message-edited = (editado)
 message-ephemeral = Solo visible para ti
 message-editing = Editando
 timeline-show-previews = Mostrar vistas previas
@@ -168,25 +152,12 @@ message-failed-maybe-sent = Puede que se haya enviado. Compruébalo antes de rei
 message-retry = Reintentar
 message-delete = Eliminar
 message-copy-text = Copiar texto
-reactions-and-others =
-    { $names } y { $count ->
-        [one] 1 más
-       *[other] { $count } más
-    }
 
 ## Cronología
-timeline-day-today = Hoy
-timeline-day-yesterday = Ayer
-timeline-new-divider = Nuevo
 thread-title = Hilo
 thread-pop-out = Abrir en una ventana nueva
 thread-follow = Recibir avisos de respuestas nuevas
 thread-unfollow = Desactivar los avisos de este hilo
-thread-replies =
-    { $count ->
-        [one] 1 respuesta
-       *[other] { $count } respuestas
-    }
 thread-summary-last-reply = Última respuesta { $time }
 thread-summary-open = Abrir en el panel
 # Línea tenue sobre una respuesta de hilo enviada también al canal; abre el hilo.
