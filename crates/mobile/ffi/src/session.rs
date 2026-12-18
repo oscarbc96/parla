@@ -15,7 +15,7 @@
 //! (a persistent store and the catch-up jobs come later). Realtime events only
 //! tell the app what kind of data changed; it pulls what it shows.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap};
 use std::future::Future;
 use std::pin::Pin;
 use std::str::FromStr;
@@ -25,7 +25,10 @@ use std::thread::ThreadId;
 use std::time::Duration;
 
 use domain::first_sync as fs;
-use domain::{Bootstrap, ChatProvider, ProviderError, ProviderEvent, ProviderFactory};
+use domain::{
+    Bootstrap, Capabilities, Changed, ChatProvider, Effect, Input, ProviderError, ProviderEvent,
+    ProviderFactory, ProviderRegistry, Session as SessionState, WorkspaceState, reduce,
+};
 use futures::stream::BoxStream;
 use futures::{FutureExt, StreamExt};
 use settings::WorkspaceKey;
@@ -35,38 +38,32 @@ use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use crate::signin::RunGate;
 use crate::{ParlaError, localizer_for};
 
-/// How long one start-and-bootstrap attempt may take before it fails (one
-/// timer per attempt, not an idle timer).
-const BOOTSTRAP_TIMEOUT: Duration = Duration::from_secs(20);
-
 // ---------- what the registry hands over ----------
 
-/// The providers' factories and what the bridge asks of them besides starting
-/// a workspace.
+/// The providers' registry and what the bridge asks of it besides starting a
+/// workspace.
 pub struct SessionProviders {
-    factories: Vec<Arc<dyn ProviderFactory>>,
-    has_credentials: Arc<dyn Fn(&WorkspaceKey) -> bool + Send + Sync>,
+    registry: ProviderRegistry,
     bootstrap_timeout: Duration,
 }
 
 impl SessionProviders {
-    /// Every account is taken to have its credential.
+    /// Every account is taken to have its credential unless its factory says
+    /// otherwise (`ProviderFactory::has_credential`).
     pub fn new(factories: Vec<Arc<dyn ProviderFactory>>) -> Self {
-        Self {
-            factories,
-            has_credentials: Arc::new(|_| true),
-            bootstrap_timeout: BOOTSTRAP_TIMEOUT,
+        let mut registry = ProviderRegistry::new();
+        for f in factories {
+            registry.add_shared(f);
         }
+        Self::from_registry(registry)
     }
 
-    /// Says whether the credential of an account is stored (`list` shows the
-    /// ones without as expired).
-    pub fn with_credentials(
-        mut self,
-        has: Arc<dyn Fn(&WorkspaceKey) -> bool + Send + Sync>,
-    ) -> Self {
-        self.has_credentials = has;
-        self
+    /// The core registry the desktop app shares.
+    pub fn from_registry(registry: ProviderRegistry) -> Self {
+        Self {
+            registry,
+            bootstrap_timeout: fs::BOOTSTRAP_TIMEOUT,
+        }
     }
 
     /// A shorter bootstrap timeout, for tests.
@@ -176,7 +173,8 @@ pub trait SessionListener: Send + Sync {
 
 // ---------- shared state ----------
 
-type Expired = Arc<Mutex<HashSet<String>>>;
+/// The reducer state of a session, read by `list` for its expiry.
+type SharedState = Arc<Mutex<WorkspaceState>>;
 
 fn locked<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|p| p.into_inner())
@@ -259,7 +257,7 @@ struct Run {
     gate: Arc<RunGate>,
     shared: Arc<Shared>,
     cmds: UnboundedReceiver<SessionCmd>,
-    expired: Expired,
+    state: SharedState,
     timeout: Duration,
 }
 
@@ -269,7 +267,9 @@ struct Run {
 pub struct Workspaces {
     providers: Arc<SessionProviders>,
     locale: Arc<Mutex<String>>,
-    expired: Expired,
+    /// The state of the latest session of each key (its `session` says whether
+    /// the session expired in this run).
+    states: Mutex<HashMap<String, SharedState>>,
     tx: UnboundedSender<Box<Run>>,
     thread: ThreadId,
     /// The latest session of each key: reopening silences the one before.
@@ -306,7 +306,7 @@ impl Workspaces {
         Ok(Arc::new(Self {
             providers,
             locale,
-            expired: Arc::default(),
+            states: Mutex::new(HashMap::new()),
             tx,
             thread: thread.thread().id(),
             current: Mutex::new(HashMap::new()),
@@ -316,20 +316,6 @@ impl Workspaces {
     fn on_bridge_thread(&self) -> bool {
         std::thread::current().id() == self.thread
     }
-
-    fn find(&self, key: &WorkspaceKey) -> Option<(Arc<dyn ProviderFactory>, String)> {
-        let factory = self
-            .providers
-            .factories
-            .iter()
-            .find(|f| f.id().0 == key.provider.0)?;
-        let name = factory
-            .account_info()
-            .into_iter()
-            .find(|a| a.key == *key)
-            .map(|a| a.name.to_string())?;
-        Some((factory.clone(), name))
-    }
 }
 
 #[uniffi::export]
@@ -337,20 +323,21 @@ impl Workspaces {
     /// The saved workspaces, in the providers' order. Reads account files: call
     /// it off the main thread.
     pub fn list(&self) -> Vec<WorkspaceEntry> {
-        let expired = locked(&self.expired).clone();
         let mut out = Vec::new();
-        for factory in &self.providers.factories {
+        for factory in self.providers.registry.factories() {
             for info in factory.account_info() {
                 let key = info.key.to_string();
-                let status =
-                    if expired.contains(&key) || !(self.providers.has_credentials)(&info.key) {
-                        WorkspaceStatus::Expired
-                    } else {
-                        WorkspaceStatus::Ready
-                    };
+                let expired = locked(&self.states)
+                    .get(&key)
+                    .is_some_and(|s| locked(s).session == SessionState::Expired);
+                let status = if expired || !factory.has_credential(&info.key) {
+                    WorkspaceStatus::Expired
+                } else {
+                    WorkspaceStatus::Ready
+                };
                 out.push(WorkspaceEntry {
                     provider: info.key.provider.0.clone(),
-                    initials: sign_in::provider_initials(&info.name),
+                    initials: domain::initials(&info.name),
                     name: info.name.to_string(),
                     org: info.org.map(|o| o.name.to_string()),
                     key,
@@ -372,12 +359,23 @@ impl Workspaces {
     ) -> Result<Arc<Session>, ParlaError> {
         let parsed =
             WorkspaceKey::from_str(&key).map_err(|detail| ParlaError::InvalidInput { detail })?;
-        let Some((factory, name)) = self.find(&parsed) else {
+        let Some((factory, info)) = self.providers.registry.find_account(&parsed) else {
             return Err(ParlaError::InvalidInput {
                 detail: format!("{key} is not a saved workspace"),
             });
         };
+        let name = info.name.to_string();
         let key = parsed.to_string();
+        // A session starts from what the one before it knew of the expiry.
+        let mut state = WorkspaceState::new(
+            parsed.clone(),
+            (settings::Settings::default().performance.message_window as usize).max(1),
+        );
+        if let Some(old) = locked(&self.states).get(&key) {
+            state.session = locked(old).session;
+        }
+        let state = Arc::new(Mutex::new(state));
+        locked(&self.states).insert(key.clone(), state.clone());
         let gate = RunGate::new();
         let (cmd_tx, cmds) = unbounded_channel();
         let shared = Arc::new(Shared {
@@ -392,7 +390,7 @@ impl Workspaces {
             gate: gate.clone(),
             shared: shared.clone(),
             cmds,
-            expired: self.expired.clone(),
+            state,
             timeout: self.providers.bootstrap_timeout,
         });
         // The old entry is released before it is cancelled: cancelling waits
@@ -515,9 +513,11 @@ fn session_thread(
 /// What a successful attempt brings.
 struct Started {
     boot: Bootstrap,
+    caps: Capabilities,
     events: BoxStream<'static, ProviderEvent>,
-    // Held so the connection lives as long as the events are read.
-    _provider: Arc<dyn ChatProvider>,
+    /// Kept for the whole session: `pause` suspends it and `resume`
+    /// reconnects it, with its state.
+    provider: Arc<dyn ChatProvider>,
 }
 
 type Attempt = Pin<Box<dyn Future<Output = Result<Started, ProviderError>>>>;
@@ -532,13 +532,16 @@ fn attempt(factory: Arc<dyn ProviderFactory>, key: WorkspaceKey, timeout: Durati
             let boot = provider.bootstrap().await?;
             Ok(Started {
                 boot,
+                caps: provider.capabilities().clone(),
                 events,
-                _provider: provider,
+                provider,
             })
         };
         match tokio::time::timeout(timeout, work).await {
             Ok(done) => done,
-            Err(_) => Err(ProviderError::Network("timeout".into())),
+            Err(_) => Err(ProviderError::Localized(
+                domain::error_text::bootstrap_timeout(),
+            )),
         }
     })
 }
@@ -552,7 +555,11 @@ impl Run {
     fn failed_callback(&self, e: &ProviderError) {
         let expired = matches!(e, ProviderError::SessionExpired);
         if expired {
-            locked(&self.expired).insert(self.key.to_string());
+            // The reducer holds the expiry; `list` reads it from there.
+            reduce(
+                &mut locked(&self.state),
+                Input::Provider(ProviderEvent::SessionExpired),
+            );
         }
         let l = self.shared.localizer();
         let failure = SessionFailure {
@@ -570,22 +577,28 @@ impl Run {
     }
 }
 
-/// The kind of data a realtime event changes, when the app shows any.
-fn change_of(ev: &ProviderEvent) -> Option<ChangeKind> {
-    use ProviderEvent as E;
-    match ev {
-        E::Connected { .. } | E::Disconnected => Some(ChangeKind::Connection),
-        E::SessionExpired => Some(ChangeKind::Session),
-        E::MemberUpdated(_) => Some(ChangeKind::Members),
-        E::MessagePosted(_)
-        | E::MessageEdited { .. }
-        | E::MessageDeleted(_)
-        | E::MessageUpdated(_)
-        | E::ReadMarker { .. }
-        | E::ConversationMetaChanged(_)
-        | E::ConversationMemberChanged { .. } => Some(ChangeKind::Conversations),
+/// What the app is told for one view change of the reducer, when it shows
+/// any. The listener gets no data, so a timeline change is a conversations
+/// change.
+fn change_kind(c: &Changed) -> Option<ChangeKind> {
+    match c {
+        Changed::Conversations | Changed::Timeline(_) => Some(ChangeKind::Conversations),
+        Changed::Members => Some(ChangeKind::Members),
+        Changed::Connection => Some(ChangeKind::Connection),
+        Changed::Session => Some(ChangeKind::Session),
         _ => None,
     }
+}
+
+/// Runs `input` through the core reducer and returns the kinds of data it
+/// changed. Persistence and loads are not served in this slice (the state
+/// stays in memory), so only the view changes are read.
+fn apply(state: &SharedState, input: Input, kinds: &mut BTreeSet<ChangeKind>) {
+    let effects = reduce(&mut locked(state), input);
+    kinds.extend(effects.iter().filter_map(|e| match e {
+        Effect::Changed(c) => change_kind(c),
+        _ => None,
+    }));
 }
 
 async fn run_session(mut r: Run) {
@@ -593,6 +606,8 @@ async fn run_session(mut r: Run) {
     let mut ready = false;
     let mut failed = false;
     let mut events: Option<BoxStream<'static, ProviderEvent>> = None;
+    // The started provider, kept while paused (suspended, not torn down).
+    let mut provider: Option<Arc<dyn ChatProvider>> = None;
 
     r.shared.note(|p| p.store_ready = true);
     r.first_sync_callback();
@@ -611,17 +626,40 @@ async fn run_session(mut r: Run) {
                     }
                 }
                 Some(SessionCmd::Pause) => {
-                    paused = true;
-                    // An attempt cut short is made again on resume.
-                    current = None;
-                    events = None;
+                    if !paused {
+                        paused = true;
+                        match &provider {
+                            // Started: drop the realtime connection, keep the
+                            // provider, its events and the state.
+                            Some(p) => p.suspend(),
+                            // No provider yet or the start failed: an attempt
+                            // cut short is made again on resume.
+                            None => current = None,
+                        }
+                    }
                 }
                 Some(SessionCmd::Resume) => {
                     if paused {
                         paused = false;
-                        failed = false;
-                        r.shared.note(|p| p.failed = false);
-                        current = Some(attempt(r.factory.clone(), r.key.clone(), r.timeout));
+                        if let Some(p) = &provider {
+                            // Reconnect and catch up as after a wake from
+                            // sleep: no bootstrap.
+                            p.reconnect_now();
+                            let mut kinds = BTreeSet::new();
+                            apply(
+                                &r.state,
+                                Input::Provider(ProviderEvent::Connected { reconnect: true }),
+                                &mut kinds,
+                            );
+                            if ready {
+                                r.changed_callback(kinds.into_iter().collect());
+                            }
+                        } else {
+                            // Failed or not yet started: full restart.
+                            failed = false;
+                            r.shared.note(|p| p.failed = false);
+                            current = Some(attempt(r.factory.clone(), r.key.clone(), r.timeout));
+                        }
                     }
                 }
             },
@@ -631,16 +669,21 @@ async fn run_session(mut r: Run) {
                     Ok(started) => {
                         let (conversations, members) =
                             (started.boot.conversations.len(), started.boot.members.len());
-                        locked(&r.expired).remove(&r.key.to_string());
+                        let name = started.boot.workspace_name.to_string();
                         events = Some(started.events);
+                        provider = Some(started.provider);
+                        let mut kinds = BTreeSet::new();
+                        {
+                            let mut st = locked(&r.state);
+                            st.caps = started.caps;
+                            // A bootstrap that answers is a session that works.
+                            st.session = SessionState::Valid;
+                        }
+                        apply(&r.state, Input::Bootstrapped(started.boot), &mut kinds);
                         if ready {
-                            r.changed_callback(vec![
-                                ChangeKind::Conversations,
-                                ChangeKind::Members,
-                                ChangeKind::Connection,
-                            ]);
+                            r.changed_callback(kinds.into_iter().collect());
                         } else {
-                            *locked(&r.shared.name) = started.boot.workspace_name.to_string();
+                            *locked(&r.shared.name) = name;
                             // The catch-up jobs come with the persistent store.
                             r.shared.note(|p| {
                                 p.directory = Some((conversations, members));
@@ -655,6 +698,7 @@ async fn run_session(mut r: Run) {
                     Err(e) => {
                         failed = true;
                         events = None;
+                        provider = None;
                         if !ready {
                             r.shared.note(|p| p.failed = true);
                             r.first_sync_callback();
@@ -675,12 +719,16 @@ async fn run_session(mut r: Run) {
                         batch.push(more);
                     }
                 }
-                if batch.iter().any(|e| matches!(e, ProviderEvent::SessionExpired)) {
+                let was_expired = locked(&r.state).session == SessionState::Expired;
+                let mut kinds = BTreeSet::new();
+                for ev in batch {
+                    apply(&r.state, Input::Provider(ev), &mut kinds);
+                }
+                if !was_expired && locked(&r.state).session == SessionState::Expired {
                     r.failed_callback(&ProviderError::SessionExpired);
                 }
                 // Before the first sync is done the bootstrap says it all.
                 if ready {
-                    let kinds: BTreeSet<ChangeKind> = batch.iter().filter_map(change_of).collect();
                     r.changed_callback(kinds.into_iter().collect());
                 }
             },

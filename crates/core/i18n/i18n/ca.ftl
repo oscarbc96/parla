@@ -103,6 +103,7 @@ first-sync-note = La memòria cau té un límit per espai de treball. Canvia'n l
 provider-error-session-expired = la sessió ha caducat
 provider-error-not-allowed = no permès: { $detail }
 provider-error-rate-limited = massa peticions
+provider-error-bootstrap-timeout = el servidor no ha respost a temps
 provider-error-network = error de xarxa: { $detail }
 provider-error-detail = { $detail }
 provider-error-unsupported = no disponible aquí

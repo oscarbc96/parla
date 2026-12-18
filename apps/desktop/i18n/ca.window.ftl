@@ -7,7 +7,6 @@ shell-start-failed = No s'ha pogut iniciar l'espai de treball.
 shell-load-failed = No s'ha pogut carregar l'espai de treball: { $reason }
 shell-unknown-provider = Aquest compte pertany a un proveïdor desconegut ({ $provider }).
 shell-unknown-sign-in-option = Aquesta opció d'inici de sessió no està disponible.
-shell-bootstrap-timeout = el servidor no ha respost a temps
 shell-remove-title = Vols treure { $name } de Parla?
 shell-remove-detail = Tanca la teva sessió en aquest espai de treball només en aquest dispositiu. No s'esborra res del servidor.
 shell-remove-confirm = Treu l'espai de treball

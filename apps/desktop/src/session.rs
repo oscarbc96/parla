@@ -234,9 +234,6 @@ impl From<Changed> for SessionEvent {
 /// told (scrolling or opening a profile in quick succession is one batch).
 const PRESENCE_DEBOUNCE: std::time::Duration = std::time::Duration::from_millis(300);
 
-/// How long the first bootstrap may take before the window says so.
-const BOOTSTRAP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(20);
-
 /// What a queued catch-up job remembers: the store generation of the sync
 /// that planned it (a stale one still fills the open window but leaves the
 /// progress alone) and how many planned jobs it stands for (jobs of one
@@ -797,7 +794,9 @@ impl WorkspaceSession {
         // One timer per attempt (not polling): a stalled bootstrap shows an
         // error with a retry instead of an empty window forever.
         cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(BOOTSTRAP_TIMEOUT).await;
+            cx.background_executor()
+                .timer(domain::first_sync::BOOTSTRAP_TIMEOUT)
+                .await;
             this.update(cx, |s, cx| {
                 if s.bootstrap_seq == seq
                     && !s.bootstrapped
@@ -805,8 +804,7 @@ impl WorkspaceSession {
                     && s.state.session != Session::Expired
                 {
                     crate::log::error("bootstrap timed out");
-                    s.bootstrap_error =
-                        Some(i18n::LocalizedText::new("parla", "shell-bootstrap-timeout"));
+                    s.bootstrap_error = Some(domain::error_text::bootstrap_timeout());
                     s.note_sync(|p| p.failed = true, cx);
                     cx.notify();
                 }

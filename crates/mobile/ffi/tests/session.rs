@@ -5,7 +5,7 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::thread::ThreadId;
 use std::time::{Duration, Instant};
 
-use domain::test_support::{FakeFactory, FakeProvider, Op, member, uid};
+use domain::test_support::{Call, FakeFactory, FakeProvider, Op, member, uid};
 use domain::{AccountInfo, ProviderError, ProviderEvent, WorkspaceKey};
 use parla_ffi::{
     ChangeKind, FirstSyncView, ParlaError, Session, SessionFailure, SessionListener,
@@ -138,7 +138,9 @@ fn fixture_with(timeout: Option<Duration>) -> Fixture {
     let globex = fake("globex");
     let factory = FakeFactory::default()
         .with_provider(acme.clone())
-        .with_provider(globex.clone());
+        .with_provider(globex.clone())
+        // globex has no credential.
+        .with_missing_credential(WorkspaceKey::new("fake", "globex"));
     factory.set_accounts(vec![
         AccountInfo {
             key: WorkspaceKey::new("fake", "acme"),
@@ -157,9 +159,7 @@ fn fixture_with(timeout: Option<Duration>) -> Fixture {
         },
     ]);
     let factory = Arc::new(factory);
-    let mut providers = SessionProviders::new(vec![factory as Arc<dyn domain::ProviderFactory>])
-        // globex has no credential.
-        .with_credentials(Arc::new(|k: &WorkspaceKey| k.id.0 != "globex"));
+    let mut providers = SessionProviders::new(vec![factory as Arc<dyn domain::ProviderFactory>]);
     if let Some(t) = timeout {
         providers = providers.with_bootstrap_timeout(t);
     }
@@ -303,6 +303,7 @@ fn a_bootstrap_that_never_answers_fails_after_the_timeout_and_can_retry() {
         unreachable!()
     };
     assert!(fail.can_retry && !fail.expired);
+    assert_eq!(fail.text, "the server did not answer in time");
     f.acme.release_bootstrap();
     let at = rec.len();
     s.retry();
@@ -328,6 +329,38 @@ fn realtime_changes_arrive_coalesced_without_data() {
 }
 
 #[test]
+fn the_reducer_decides_what_a_realtime_event_changes() {
+    let f = fixture();
+    let (_s, rec) = ready(&f, "fake/acme");
+    std::thread::sleep(QUIET);
+    let at = rec.len();
+    f.acme
+        .push_event(ProviderEvent::Connected { reconnect: false });
+    let Ev::Changed(kinds) = rec.wait_after(at, is_changed) else {
+        unreachable!()
+    };
+    assert_eq!(kinds, vec![ChangeKind::Connection]);
+}
+
+#[test]
+fn a_session_expired_event_fails_the_session_and_marks_the_workspace_expired() {
+    let f = fixture();
+    let (_s, rec) = ready(&f, "fake/acme");
+    std::thread::sleep(QUIET);
+    let at = rec.len();
+    f.acme.push_event(ProviderEvent::SessionExpired);
+    let Ev::Failed(fail) = rec.wait_after(at, is_failed) else {
+        unreachable!()
+    };
+    assert!(fail.expired && !fail.can_retry);
+    let Ev::Changed(kinds) = rec.wait_after(at, is_changed) else {
+        unreachable!()
+    };
+    assert!(kinds.contains(&ChangeKind::Session));
+    assert_eq!(f.ws.list()[0].status, WorkspaceStatus::Expired);
+}
+
+#[test]
 fn pause_silences_callbacks_and_resume_catches_up() {
     let f = fixture();
     let (s, rec) = ready(&f, "fake/acme");
@@ -340,11 +373,24 @@ fn pause_silences_callbacks_and_resume_catches_up() {
     std::thread::sleep(QUIET);
     assert_eq!(rec.len(), at, "nothing while paused");
     s.resume();
-    let Ev::Changed(kinds) = rec.wait_after(at, is_changed) else {
+    // The reconnect catch-up, then what was held while paused.
+    let Ev::Changed(first) = rec.wait_after(at, is_changed) else {
         unreachable!()
     };
-    assert!(kinds.contains(&ChangeKind::Members));
+    assert!(first.contains(&ChangeKind::Connection));
+    rec.wait_after(
+        at,
+        |e| matches!(e, Ev::Changed(k) if k.contains(&ChangeKind::Members)),
+    );
     assert_eq!(rec.count(is_ready), 1, "resume does not repeat on_ready");
+    let calls = f.acme.calls();
+    let count = |want: fn(&Call) -> bool| calls.iter().filter(|c| want(c)).count();
+    assert_eq!(count(|c| matches!(c, Call::Suspend)), 1, "pause suspends");
+    assert_eq!(
+        count(|c| matches!(c, Call::ReconnectNow)),
+        1,
+        "resume reconnects"
+    );
 }
 
 #[test]

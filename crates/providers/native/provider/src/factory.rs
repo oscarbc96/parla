@@ -362,6 +362,18 @@ impl ProviderFactory for NativeFactory {
         }
     }
 
+    fn has_credential(&self, ws: &WorkspaceKey) -> bool {
+        #[cfg(feature = "desktop")]
+        if let Source::Stored { secrets, .. } = &self.source {
+            use futures::FutureExt;
+            // The store answers on the calling thread; a locked or unreadable
+            // one does not make the workspace expired.
+            return !matches!(secrets.load(ws).now_or_never(), Some(Ok(None)));
+        }
+        let _ = ws;
+        true
+    }
+
     fn account_info(&self) -> Vec<domain::AccountInfo> {
         #[cfg(feature = "desktop")]
         if let Source::Stored { index, .. } = &self.source {
