@@ -39,10 +39,22 @@ import com.airbnb.lottie.compose.LottieAnimation
 import com.airbnb.lottie.compose.LottieClipSpec
 import com.airbnb.lottie.compose.LottieCompositionSpec
 import com.airbnb.lottie.compose.rememberLottieComposition
+import com.justparla.parla.core.CandidateView
 import com.justparla.parla.core.MobilePlatform
+import com.justparla.parla.core.Workspaces
 import com.justparla.parla.core.ParlaCore
 import com.justparla.parla.core.SignInSections
 import com.justparla.parla.core.SignInService
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.mutableIntStateOf
+import com.justparla.parla.firstsync.FirstSyncController
+import com.justparla.parla.firstsync.FirstSyncScreen
+import com.justparla.parla.firstsync.HomePlaceholder
+import com.justparla.parla.firstsync.SyncPhase
+import com.justparla.parla.firstsync.WorkspacesPort
 import com.justparla.parla.signin.AesGcmCipher
 import com.justparla.parla.signin.CustomTabHost
 import com.justparla.parla.signin.KeystoreKeychain
@@ -96,6 +108,17 @@ internal class AppModel(app: Application) : AndroidViewModel(app) {
 
     private var loaded = false
     private var webSupported = false
+    private var core: ParlaCore? = null
+    private var keychain: KeystoreKeychain? = null
+    private var firstSync: FirstSyncController? = null
+    private val syncThread: ExecutorService by lazy {
+        Executors.newSingleThreadExecutor { Thread(it, "parla-first-sync").apply { isDaemon = true } }
+    }
+
+    /** Opened on first use, on [syncThread]: it starts the session bridge thread. */
+    private val workspaces: Workspaces by lazy {
+        checkNotNull(core).workspaces(checkNotNull(keychain))
+    }
     private var controller: SignInController? = null
     private var controllerProvider: String? = null
     private val main = Handler(Looper.getMainLooper())
@@ -110,13 +133,16 @@ internal class AppModel(app: Application) : AndroidViewModel(app) {
             webSupported = WebSignInHost.supported()
             val core = ParlaCore(context.filesDir.resolve("parla").apply { mkdirs() }.absolutePath)
             core.setLocale(Locale.getDefault().toLanguageTag())
+            val keychain = KeystoreKeychain(context.filesDir.resolve("keychain"), AesGcmCipher.androidKeystore())
+            this.core = core
+            this.keychain = keychain
             start = StartData(
                 Strings(core),
                 core.welcomeFeatures(MobilePlatform.ANDROID),
                 core.signInSections(),
                 core.signIn(
                     CustomTabHost(context) { main.post(it) },
-                    KeystoreKeychain(context.filesDir.resolve("keychain"), AesGcmCipher.androidKeystore()),
+                    keychain,
                     webSupported,
                 ),
                 Executors.newSingleThreadExecutor { Thread(it, "parla-signin").apply { isDaemon = true } },
@@ -144,6 +170,22 @@ internal class AppModel(app: Application) : AndroidViewModel(app) {
         return created
     }
 
+    /** The live first-sync controller for [key]; a different key ends the one before. */
+    fun firstSyncController(key: String): FirstSyncController {
+        firstSync?.let { if (it.key == key) return it }
+        firstSync?.end()
+        val created = FirstSyncController(WorkspacesPort { workspaces }, key, { main.post(it) }, syncThread)
+        firstSync = created
+        created.start()
+        return created
+    }
+
+    /** The first-sync screen is over: end its session. */
+    fun leaveFirstSync() {
+        firstSync?.end()
+        firstSync = null
+    }
+
     /** The user left sign-in: drop the session and what was typed. */
     fun leaveSignIn() {
         controller?.cancel()
@@ -153,6 +195,11 @@ internal class AppModel(app: Application) : AndroidViewModel(app) {
     }
 
     override fun onCleared() {
+        firstSync?.end()
+        firstSync = null
+        // The queued end runs before the thread stops; then the bridge closes.
+        syncThread.execute { if (core != null) workspaces.close() }
+        syncThread.shutdown()
         controller?.dispose()
         controller = null
         start?.let {
@@ -163,7 +210,7 @@ internal class AppModel(app: Application) : AndroidViewModel(app) {
     }
 }
 
-private enum class Screen { WELCOME, SERVICE, SIGN_IN }
+private enum class Screen { WELCOME, SERVICE, SIGN_IN, FIRST_SYNC }
 
 @Composable
 private fun ParlaApp(model: AppModel) {
@@ -205,6 +252,8 @@ private fun FirstScreens(data: StartData, model: AppModel) {
     var screen by rememberSaveable { mutableStateOf(Screen.WELCOME) }
     var selectedId by rememberSaveable { mutableStateOf(data.sections.defaultId) }
     val selection = ServiceSelection(data.sections, selectedId)
+    // The workspaces the sign-in just added; kept in memory only (a restart starts at the welcome screen).
+    var added by remember { mutableStateOf<List<CandidateView>>(emptyList()) }
     when (screen) {
         Screen.WELCOME -> WelcomeScreen(data.strings, data.features) { screen = Screen.SERVICE }
         Screen.SERVICE -> {
@@ -222,14 +271,30 @@ private fun FirstScreens(data: StartData, model: AppModel) {
             if (provider == null) {
                 LaunchedEffect(Unit) { screen = Screen.SERVICE }
             } else {
-                SignInRoute(data, model, provider.id, provider.name, onBack = { screen = Screen.SERVICE })
+                SignInRoute(
+                    data, model, provider.id, provider.name,
+                    onBack = { screen = Screen.SERVICE },
+                    onAdded = { added = it; screen = Screen.FIRST_SYNC },
+                )
+            }
+        }
+        Screen.FIRST_SYNC -> {
+            val provider = selection.selected
+            if (provider == null || added.isEmpty()) {
+                LaunchedEffect(Unit) { screen = Screen.SERVICE }
+            } else {
+                FirstSyncRoute(
+                    data, model, provider.name, added,
+                    onLeave = { screen = Screen.SERVICE },
+                    onSignInAgain = { screen = Screen.SIGN_IN },
+                )
             }
         }
     }
 }
 
 @Composable
-private fun SignInRoute(data: StartData, model: AppModel, providerId: String, providerName: String, onBack: () -> Unit) {
+private fun SignInRoute(data: StartData, model: AppModel, providerId: String, providerName: String, onBack: () -> Unit, onAdded: (List<CandidateView>) -> Unit) {
     val context = LocalContext.current
     val controller = remember(providerId) { model.signInController(providerId) }
     val leave = {
@@ -237,6 +302,14 @@ private fun SignInRoute(data: StartData, model: AppModel, providerId: String, pr
         onBack()
     }
     BackHandler(onBack = leave)
+    // The picker added workspaces: each one gets its first sync.
+    val ready = controller.state.candidates.filter { it.ready }
+    if (controller.state.phase == com.justparla.parla.signin.Phase.DONE && ready.isNotEmpty()) {
+        LaunchedEffect(ready) {
+            model.leaveSignIn()
+            onAdded(ready)
+        }
+    }
     SignInScreen(
         strings = data.strings,
         providerName = providerName,
@@ -245,6 +318,57 @@ private fun SignInRoute(data: StartData, model: AppModel, providerId: String, pr
         onOpenUrl = { url -> CustomTabHost(context) { it.run() }.openUrl(url) },
         onBack = leave,
     )
+}
+
+/** The first sync of each added workspace in turn, then the placeholder home. */
+@Composable
+private fun FirstSyncRoute(
+    data: StartData,
+    model: AppModel,
+    providerName: String,
+    added: List<CandidateView>,
+    onLeave: () -> Unit,
+    onSignInAgain: () -> Unit,
+) {
+    var index by remember(added) { mutableIntStateOf(0) }
+    val current = added[index.coerceIn(0, added.lastIndex)]
+    val controller = remember(current.key) { model.firstSyncController(current.key) }
+    val leave = {
+        model.leaveFirstSync()
+        onLeave()
+    }
+    BackHandler(onBack = leave)
+    val owner = LocalLifecycleOwner.current
+    DisposableEffect(owner, controller) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_STOP -> controller.pause()
+                Lifecycle.Event.ON_START -> controller.resume()
+                else -> Unit
+            }
+        }
+        owner.lifecycle.addObserver(observer)
+        onDispose { owner.lifecycle.removeObserver(observer) }
+    }
+    val state = controller.state
+    val more = index < added.lastIndex
+    if (state.phase == SyncPhase.READY && more) {
+        LaunchedEffect(current.key) { index++ }
+    }
+    if (state.phase == SyncPhase.READY && !more) {
+        HomePlaceholder(data.strings, added.map { it.name })
+    } else {
+        FirstSyncScreen(
+            strings = data.strings,
+            providerName = providerName,
+            state = state,
+            onRetry = controller::retry,
+            onSignInAgain = {
+                model.leaveFirstSync()
+                onSignInAgain()
+            },
+        )
+    }
 }
 
 private const val SPLASH_MILLIS = 2_200L
