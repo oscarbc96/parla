@@ -479,6 +479,7 @@ pub fn build_rows_sections(
     dms_expanded: bool,
     collapsed: &BTreeSet<SidebarSection>,
 ) -> Vec<SidebarRow> {
+    let unknown = t!(l, "author-unknown");
     let secs = domain::sidebar::sections(
         state,
         index,
@@ -488,8 +489,8 @@ pub fn build_rows_sections(
             dms_expanded,
             collapsed,
             settings,
+            unknown_name: &unknown,
         },
-        l,
     );
     let total: usize = secs
         .iter()

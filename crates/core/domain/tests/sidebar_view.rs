@@ -13,12 +13,7 @@ use domain::{
     Conversation, ConversationKind, DIRECT_MESSAGES_SHOWN, Member, MessageTs, NotifyExtras,
     WorkspaceState,
 };
-use i18n::Localizer;
 use settings::{CustomSection, SidebarSettings, SidebarSort, WorkspaceKey};
-
-fn l() -> Localizer {
-    Localizer::new(vec!["en".parse().unwrap()], &[]).expect("catalogs build")
-}
 
 fn state(cs: Vec<Conversation>) -> WorkspaceState {
     let mut s = WorkspaceState::new(WorkspaceKey::new("fake", "w1"), 200);
@@ -108,8 +103,8 @@ fn run(
             dms_expanded,
             collapsed,
             settings,
+            unknown_name: "Unknown",
         },
-        &l(),
     )
 }
 
@@ -508,9 +503,7 @@ fn custom_sections_follow_the_sort_setting() {
 
 #[test]
 fn alphabetical_sorts_place_an_unknown_person_by_the_unknown_name() {
-    // The sort name of a nameless DM is the localised "Unknown" (here the
-    // catalog has no such message, so the id stands in for it, the same
-    // way every time).
+    // The sort name of a nameless DM is the caller's "Unknown".
     let mut s = state(vec![conv("C1", "zzz"), dm("D1", "U1", true)]);
     s.starred.insert(cid("C1"));
     s.starred.insert(cid("D1"));

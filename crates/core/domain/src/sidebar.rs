@@ -8,7 +8,6 @@ use std::borrow::Cow;
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
-use i18n::Localizer;
 use settings::{SidebarSettings, SidebarSort};
 
 use crate::{
@@ -310,6 +309,9 @@ pub struct SidebarQuery<'a> {
     pub dms_expanded: bool,
     pub collapsed: &'a BTreeSet<SectionKey>,
     pub settings: &'a SidebarSettings,
+    /// The localised "Unknown" name, which only places an unresolved person
+    /// in the alphabetical sorts (it is lowercased here).
+    pub unknown_name: &'a str,
 }
 
 fn row(state: &WorkspaceState, index: &MemberIndex, c: &Conversation) -> SidebarRow {
@@ -357,13 +359,12 @@ fn row(state: &WorkspaceState, index: &MemberIndex, c: &Conversation) -> Sidebar
 /// several of the user's sections stays in the first. A collapsed section
 /// keeps its unread, badged and open rows.
 ///
-/// `l` only gives the localised "Unknown" name the alphabetical sorts place
-/// unresolved people by; the output carries ids and names, not text.
+/// `q.unknown_name` only places unresolved people in the alphabetical sorts;
+/// the output carries ids and names, not text.
 pub fn sections(
     state: &WorkspaceState,
     index: &MemberIndex,
     q: &SidebarQuery<'_>,
-    l: &Localizer,
 ) -> Vec<SidebarSection> {
     let SidebarQuery {
         selected,
@@ -371,10 +372,9 @@ pub fn sections(
         dms_expanded,
         collapsed,
         settings,
+        unknown_name,
     } = *q;
-    let unknown = l
-        .format("components", "author-unknown", None)
-        .to_lowercase();
+    let unknown = unknown_name.to_lowercase();
     let sort_name = |c: &Conversation| match conversation_label(state, index, c) {
         RowLabel::Name(n) => n.to_lowercase(),
         RowLabel::Unknown => unknown.clone(),
