@@ -1,5 +1,5 @@
 # unused-ok: time-just-now time-minutes-ago time-hours-ago time-days-ago signin-capability-messages signin-capability-threads signin-capability-live-calls signin-capability-calls signin-capability-files signin-planned-teams-description signin-planned-google-chat-description signin-planned-mattermost-description signin-planned-matrix-description signin-planned-discord-description signin-picker-2fa signin-picker-added signin-picker-cancel signin-picker-close signin-picker-nothing-added signin-picker-signed-out signin-picker-skip signin-picker-sso signin-picker-state-done signin-picker-state-failed signin-picker-state-needs-user signin-picker-state-signing-in signin-picker-state-skipped signin-picker-state-waiting signin-picker-updated signin-picker-updating signin-picker-title
-# unused-ok: first-sync-body first-sync-channels-count first-sync-channels first-sync-done first-sync-encrypt-detail first-sync-failed first-sync-messages-count first-sync-messages first-sync-next first-sync-note first-sync-people-count first-sync-people first-sync-percent first-sync-store-opening first-sync-store first-sync-title first-sync-waiting
+# unused-ok: first-sync-body first-sync-channels-count first-sync-channels first-sync-done first-sync-encrypt-detail first-sync-failed first-sync-messages-count first-sync-messages first-sync-next first-sync-note first-sync-people-count first-sync-people first-sync-percent first-sync-store-opening first-sync-store first-sync-title first-sync-waiting first-sync-now
 # (the first-sync ids are read through the helpers in the domain crate, src/first_sync.rs)
 # (the relative-time ids are chosen at run time in src/format.rs; the sign-in capability ids are chosen at run time in the sign_in crate)
 time-just-now = just now
@@ -99,6 +99,7 @@ first-sync-encrypt-detail = SQLCipher, key in keychain
 first-sync-messages = Recent messages
 first-sync-messages-count = { $done } of { $total } conversations
 first-sync-waiting = Waiting
+first-sync-now = In progress
 first-sync-next = NEXT IN LINE
 first-sync-done = Done
 first-sync-failed = { $workspace } did not finish setting up. Open Parla to retry from the main window.
@@ -144,3 +145,39 @@ sidebar-a11y-live-call = { $count ->
 }
 sidebar-a11y-external = shared with other organisations
 sidebar-a11y-status = status: { $status }
+
+## Timeline
+timeline-empty = No messages yet
+timeline-channel-intro = This is the start of { $name }
+timeline-channel-intro-detail = Here are a few ways to get going.
+timeline-intro-add-people = Add people
+timeline-intro-set-topic = Set a topic
+timeline-intro = This is the start of your conversation with { $name }. Messages here are only between the two of you.
+timeline-intro-group = This is the start of your conversation with { $name }.
+timeline-intro-group-count = { $count ->
+    [one] 1 person and you
+   *[other] { $count } people and you
+}
+timeline-intro-self = This is your space. Keep notes, drafts and links here; only you can see them.
+timeline-intro-profile = View profile
+timeline-intro-share = Share a file
+timeline-loading = Loading history from cache, then the server
+message-edited = (edited)
+reactions-and-others =
+    { $names } and { $count ->
+        [one] 1 other
+       *[other] { $count } others
+    }
+timeline-day-today = Today
+timeline-day-yesterday = Yesterday
+timeline-new-divider = New
+thread-replies =
+    { $count ->
+        [one] 1 reply
+       *[other] { $count } replies
+    }
+offline-queued = { $count ->
+    [0] You are offline. Messages you send will go out when you are back online.
+    [one] You are offline. 1 message will send when you are back online.
+   *[other] You are offline. { $count } messages will send when you are back online.
+}

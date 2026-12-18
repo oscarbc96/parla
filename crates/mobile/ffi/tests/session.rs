@@ -8,8 +8,9 @@ use std::time::{Duration, Instant};
 use domain::test_support::{Call, FakeFactory, FakeProvider, Op, member, uid};
 use domain::{AccountInfo, ProviderError, ProviderEvent};
 use parla_ffi::{
-    ChangeKind, FirstSyncView, ParlaError, Session, SessionFailure, SessionListener,
-    SessionProviders, SyncStepKind, SyncStepState, WorkspaceStatus, Workspaces,
+    CandidateView, ChangeKind, FirstSyncList, FirstSyncPhase, FirstSyncView, ParlaError, Session,
+    SessionFailure, SessionListener, SessionProviders, SyncStepKind, SyncStepState,
+    WorkspaceStatus, Workspaces,
 };
 use settings::WorkspaceKey;
 
@@ -517,4 +518,138 @@ fn a_session_call_from_a_callback_does_not_deadlock() {
         .push_event(ProviderEvent::MemberUpdated(member("U2", "Bo")));
     std::thread::sleep(QUIET);
     assert_eq!(rec.len(), at);
+}
+
+fn cand(key: &str, name: &str, ready: bool) -> CandidateView {
+    CandidateView {
+        key: key.into(),
+        name: name.into(),
+        ready,
+    }
+}
+
+fn two_workspaces(f: &Fixture) -> Arc<FirstSyncList> {
+    let list = f.ws.first_sync_list();
+    assert!(list.add(
+        vec![
+            cand("fake/acme", "Acme Inc", true),
+            cand("fake/globex", "Globex", true)
+        ],
+        vec![]
+    ));
+    list
+}
+
+#[test]
+fn view_has_phase_and_state_text() {
+    let f = fixture();
+    let (s, rec) = open(&f, "fake/acme");
+    rec.wait(is_ready);
+    let first = rec
+        .all()
+        .into_iter()
+        .find_map(|e| match e {
+            Ev::FirstSync(v) => Some(v),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(first.phase, FirstSyncPhase::Syncing);
+    assert_eq!(first.steps[0].state_text, "In progress");
+    assert_eq!(first.steps[2].state_text, "Waiting");
+    let last = s.first_sync();
+    assert_eq!(last.phase, FirstSyncPhase::Ready);
+    assert!(last.steps.iter().all(|s| s.state_text == "Done"));
+
+    f.globex
+        .fail_next(Op::Bootstrap, ProviderError::Network("down".into()));
+    let (g, rec) = open(&f, "fake/globex");
+    rec.wait(is_failed);
+    assert_eq!(g.first_sync().phase, FirstSyncPhase::Failed);
+}
+
+#[test]
+fn list_tracks_session_and_moves_on() {
+    let f = fixture();
+    let list = two_workspaces(&f);
+    let v = list.view();
+    assert_eq!(v.current.as_deref(), Some("fake/acme"));
+    assert_eq!(v.others.len(), 1);
+    assert_eq!(v.others[0].key, "fake/globex");
+    assert_eq!(v.others[0].status_text, "Waiting");
+    assert!(!v.others[0].done);
+    assert!(!v.next_text.is_empty());
+    assert!(!v.finished);
+    assert!(v.ready_names.is_empty());
+
+    let (acme, rec) = open(&f, "fake/acme");
+    list.track(acme.clone());
+    rec.wait(is_ready);
+    let v = list.view();
+    assert_eq!(v.current.as_deref(), Some("fake/globex"));
+    assert_eq!(v.others[0].key, "fake/acme");
+    assert_eq!(v.others[0].status_text, "Done");
+    assert!(v.others[0].done);
+    assert_eq!(v.ready_names, vec!["Acme Inc".to_string()]);
+    assert!(!v.finished);
+
+    let (globex, rec) = open(&f, "fake/globex");
+    list.track(globex.clone());
+    rec.wait(is_ready);
+    let v = list.view();
+    assert!(v.finished);
+    assert_eq!(
+        v.ready_names,
+        vec!["Acme Inc".to_string(), "Globex".to_string()]
+    );
+}
+
+#[test]
+fn list_add_keeps_only_ready() {
+    let f = fixture();
+    let list = f.ws.first_sync_list();
+    assert!(!list.add(vec![cand("fake/globex", "Globex", false)], vec![]));
+    assert!(list.view().current.is_none());
+    assert!(list.add(
+        vec![
+            cand("fake/acme", "Acme Inc", true),
+            cand("fake/globex", "Globex", false)
+        ],
+        vec![]
+    ));
+    let v = list.view();
+    assert_eq!(v.current.as_deref(), Some("fake/acme"));
+    assert!(v.others.is_empty());
+    // The same workspace again brings nothing.
+    assert!(!list.add(vec![cand("fake/acme", "Acme Inc", true)], vec![]));
+}
+
+#[test]
+fn list_skip_and_sign_in_again() {
+    let f = fixture();
+    let list = two_workspaces(&f);
+    list.skip("fake/acme".to_string());
+    let v = list.view();
+    assert_eq!(v.current.as_deref(), Some("fake/globex"));
+    assert!(v.ready_names.is_empty());
+    assert!(v.others[0].done);
+
+    f.globex
+        .fail_next(Op::Bootstrap, ProviderError::SessionExpired);
+    let (g, rec) = open(&f, "fake/globex");
+    list.track(g.clone());
+    rec.wait(is_failed);
+    assert!(list.view().finished);
+
+    list.await_sign_in("fake/globex".to_string());
+    assert!(list.add(vec![], vec!["fake/globex".to_string()]));
+    let v = list.view();
+    assert!(!v.finished);
+    assert_eq!(v.current.as_deref(), Some("fake/globex"));
+
+    let (g, rec) = open(&f, "fake/globex");
+    list.track(g.clone());
+    rec.wait(is_ready);
+    let v = list.view();
+    assert!(v.finished);
+    assert_eq!(v.ready_names, vec!["Globex".to_string()]);
 }

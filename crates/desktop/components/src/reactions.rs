@@ -4,33 +4,12 @@ use domain::{EmojiRef, MessageId, Reaction};
 use gpui::{
     AnyView, App, Context, Div, IntoElement, Render, SharedString, Window, div, prelude::*,
 };
-use i18n::Localizer;
 use themes::ActiveTheme;
 use themes::parla_tokens;
 
-/// A tooltip lists at most this many names; the rest collapse into "and N others".
-pub const MAX_TOOLTIP_NAMES: usize = 10;
-
-/// What one pill shows.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Pill {
-    pub emoji: EmojiRef,
-    pub label: String,
-    pub me: bool,
-    /// Who reacted; their names are resolved when the tooltip opens.
-    pub users: std::sync::Arc<[domain::UserId]>,
-    /// Image of a custom emoji, when known.
-    pub image: Option<domain::ImageRef>,
-    pub count: u32,
-}
-
-/// Glyph (or `:shortcode:` for custom emoji) of a reaction.
-pub fn glyph(e: &EmojiRef) -> String {
-    match &e.unicode {
-        Some(u) => u.to_string(),
-        None => format!(":{}:", e.shortcode),
-    }
-}
+pub use domain::reactions::{
+    MAX_TOOLTIP_NAMES, Pill, glyph, pill_label, pills_of, tooltip_for, tooltip_text,
+};
 
 /// Image of `r` when it is a custom emoji present in `custom`.
 pub fn pill_image(custom: &[domain::CustomEmoji], r: &Reaction) -> Option<domain::ImageRef> {
@@ -41,60 +20,6 @@ pub fn pill_image(custom: &[domain::CustomEmoji], r: &Reaction) -> Option<domain
         .iter()
         .find(|c| c.shortcode == r.emoji.shortcode)
         .map(|c| c.image.clone())
-}
-
-/// Pills of `m` in provider order. `image` looks up the image of a custom
-/// emoji by shortcode. Names of the reacting users are not resolved here: a
-/// pill keeps the cheap `users` handle and [`tooltip_for`] builds the text
-/// when the tooltip opens.
-pub(crate) fn pills_of(
-    m: &domain::Message,
-    image: impl Fn(&str) -> Option<domain::ImageRef>,
-) -> Vec<Pill> {
-    m.reactions
-        .iter()
-        .map(|r| Pill {
-            emoji: r.emoji.clone(),
-            label: pill_label(r),
-            me: r.me,
-            users: r.users.clone(),
-            image: if r.emoji.unicode.is_some() {
-                None
-            } else {
-                image(&r.emoji.shortcode)
-            },
-            count: r.count,
-        })
-        .collect()
-}
-
-/// Tooltip text of a pill: the names of `users` (`member` resolves them),
-/// capped by [`tooltip_text`].
-pub(crate) fn tooltip_for<'a>(
-    users: &[domain::UserId],
-    member: impl Fn(&domain::UserId) -> Option<&'a domain::Member>,
-    l: &Localizer,
-) -> String {
-    let names: Vec<String> = users
-        .iter()
-        .map(|u| crate::message_row::user_name(member(u), l))
-        .collect();
-    tooltip_text(&names, l)
-}
-
-/// `"<glyph> <count>"`.
-pub fn pill_label(r: &Reaction) -> String {
-    format!("{} {}", glyph(&r.emoji), r.count)
-}
-
-/// Up to [`MAX_TOOLTIP_NAMES`] names, then "and N others".
-pub fn tooltip_text(names: &[String], l: &Localizer) -> String {
-    if names.len() <= MAX_TOOLTIP_NAMES {
-        return names.join(", ");
-    }
-    let rest = names.len() - MAX_TOOLTIP_NAMES;
-    let shown = names[..MAX_TOOLTIP_NAMES].join(", ");
-    t!(l, "reactions-and-others", names = shown, count = rest).into_owned()
 }
 
 pub(crate) struct TextTooltip(pub SharedString);
@@ -260,6 +185,7 @@ pub(crate) fn pills_row<V: 'static>(
 mod tests {
     use super::*;
     use domain::test_support::{member, msg, uid};
+    use i18n::Localizer;
 
     fn localizer() -> Localizer {
         let pref = i18n::LocalePref::Code("en".parse().expect("tag"));

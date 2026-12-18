@@ -68,11 +68,6 @@ expiry-detail = Encara pots llegir els missatges de la memòria cau.
 expiry-sign-in-again = Torna a iniciar la sessió
 expiring-message = La sessió ({ $workspace }) acabarà aviat.
 expiring-detail = Torna a iniciar la sessió ara per no perdre el teu lloc.
-offline-queued = { $count ->
-    [0] Estàs sense connexió. Els missatges que enviïs sortiran quan tornis a estar en línia.
-    [one] Estàs sense connexió. 1 missatge s'enviarà quan tornis a estar en línia.
-   *[other] Estàs sense connexió. { $count } missatges s'enviaran quan tornis a estar en línia.
-}
 offline-retry-now = Reintenta ara
 store-banner-unreadable = No es pot obrir la memòria cau local d'aquest espai de treball. Els missatges tornaran a carregar-se des de { $provider }. Els missatges en cua i els esborranys desats en aquest dispositiu no es poden recuperar.
 store-banner-rebuild = Reconstrueix la memòria cau

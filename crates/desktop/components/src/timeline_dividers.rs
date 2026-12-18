@@ -3,23 +3,12 @@
 
 use gpui::{AnyElement, Div, Stateful, div, prelude::*};
 use i18n::Localizer;
-use jiff::{Timestamp, tz::TimeZone};
 use themes::{Theme, metrics, parla_tokens};
 
 pub use domain::timeline::{
-    DayLabel, Lead, compute, day_label, local_day, next_midnight, quick_dates, start_of_day_ts,
+    DayLabel, Lead, compute, day_label, day_text, local_day, next_midnight, quick_dates,
+    start_of_day_ts,
 };
-
-/// The text of a day divider.
-pub fn day_text(day: DayLabel, tz: &TimeZone, l: &Localizer) -> String {
-    match day {
-        DayLabel::Today => t!(l, "timeline-day-today").into_owned(),
-        DayLabel::Yesterday => t!(l, "timeline-day-yesterday").into_owned(),
-        DayLabel::On(s) => Timestamp::from_second(s)
-            .map(|t| l.date(t, tz))
-            .unwrap_or_default(),
-    }
-}
 
 /// The day divider element: a pill centred on a hairline. `press` adds the
 /// press behaviour to the pill (the hairlines are not clickable); `menu` is
@@ -105,6 +94,6 @@ pub fn render_new(l: &Localizer, theme: &Theme) -> AnyElement {
         .font_weight(gpui::FontWeight::BOLD)
         .text_color(tk.signal_text)
         .child(div().h(gpui::px(1.0)).flex_1().bg(tk.signal))
-        .child(t!(l, "timeline-new-divider").to_uppercase())
+        .child(domain::timeline::new_divider_text(l).to_uppercase())
         .into_any_element()
 }

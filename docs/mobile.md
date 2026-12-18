@@ -527,9 +527,27 @@ encrypted store and the sidebar snapshot come later.
   bindings are generated from the same library the app links, so a library
   without the feature has no such function and nothing refers to it. Android
   can enable the feature the same way for its debug build.
-- `FirstSyncView { title, body, percent, percent_text, steps, done,
+- `FirstSyncView { title, body, percent, percent_text, steps, phase, done,
   failed_text }` is built from `domain::first_sync`, the same steps and words as
-  the desktop. Failure text comes from `domain::error_text::provider_error`.
+  the desktop. `phase` is `Syncing`, `Failed` or `Ready` (an app assigns it, it
+  derives nothing from `done` and `failed_text`), and each of `steps` is
+  `{ kind, label, detail, state, state_text }` where `state_text` is "Waiting",
+  "In progress" or "Done" in the current language. Failure text comes from
+  `domain::error_text::provider_error`.
+- `Workspaces.first_sync_list()` returns a `FirstSyncList`, the list of
+  workspaces being set up (`domain::first_sync::FirstSyncList`, the one the
+  desktop first-sync screen uses; sessions may run one after another or all at
+  once). `add(candidates, refreshed_keys)` takes what a sign-in brought, keeps
+  only the verified candidates, appends the new ones and returns whether it gave
+  anything to set up (a new workspace, or the one `await_sign_in` waited for,
+  which starts over). `track(session)` follows a session's progress, `skip(key)`
+  counts a workspace as done but not ready and `await_sign_in(key)` keeps the
+  list while the user signs in again. `view()` gives `FirstSyncListView {
+  current, others, next_text, ready_names, finished }`: `current` is the key of
+  the first workspace not done, `others` are `{ key, name, status_text, done }`
+  rows, `ready_names` are the workspaces that finished without a failure and
+  `finished` is true once every row is done. No callbacks: read `view()` when a
+  tracked session's callback arrives.
 - Threads: one "parla-session" thread (a current-thread runtime and a
   `LocalSet`) plus a two-worker network runtime. Each start attempt has a 20 s
   one-shot bootstrap timeout; there is no polling and no idle timer.
