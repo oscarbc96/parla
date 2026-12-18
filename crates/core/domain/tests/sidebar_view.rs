@@ -47,9 +47,9 @@ fn dm(id: &str, peer: &str, open: bool) -> Conversation {
 fn group(id: &str, handles: &[&str]) -> Conversation {
     Conversation {
         kind: ConversationKind::Group,
-        name: Arc::from("mpdm-raw-name-1"),
+        name: Arc::from("group-raw-name-1"),
         participants: handles.iter().map(|h| Arc::<str>::from(*h)).collect(),
-        ..conv(id, "mpdm-raw-name-1")
+        ..conv(id, "group-raw-name-1")
     }
 }
 
@@ -92,6 +92,26 @@ fn run(
     dms_expanded: bool,
     collapsed: &BTreeSet<SectionKey>,
 ) -> Vec<SidebarSection> {
+    run_named(
+        s,
+        settings,
+        selected,
+        pinned,
+        dms_expanded,
+        collapsed,
+        "Unknown",
+    )
+}
+
+fn run_named(
+    s: &WorkspaceState,
+    settings: &SidebarSettings,
+    selected: Option<&str>,
+    pinned: Option<&str>,
+    dms_expanded: bool,
+    collapsed: &BTreeSet<SectionKey>,
+    unknown_name: &str,
+) -> Vec<SidebarSection> {
     let selected = selected.map(cid);
     let pinned = pinned.map(cid);
     sections(
@@ -103,7 +123,7 @@ fn run(
             dms_expanded,
             collapsed,
             settings,
-            unknown_name: "Unknown",
+            unknown_name,
         },
     )
 }
@@ -233,8 +253,8 @@ fn member_index_patches_one_member_without_a_rebuild() {
 #[test]
 fn unresolved_direct_message_peer_reads_unknown_never_the_raw_id() {
     // The conversation name carries the raw id (an older cache did).
-    let mut c = dm("D1", "U0111Q6G5B4", true);
-    c.name = Arc::from("U0111Q6G5B4");
+    let mut c = dm("D1", "user-raw-id-1", true);
+    c.name = Arc::from("user-raw-id-1");
     let s = state(vec![c]);
     assert_eq!(label_of(&s, "D1"), RowLabel::Unknown);
     let dms = list(&s);
@@ -503,15 +523,65 @@ fn custom_sections_follow_the_sort_setting() {
 
 #[test]
 fn alphabetical_sorts_place_an_unknown_person_by_the_unknown_name() {
-    // The sort name of a nameless DM is the caller's "Unknown".
-    let mut s = state(vec![conv("C1", "zzz"), dm("D1", "U1", true)]);
+    let mut s = state(vec![conv("C1", "mmm"), dm("D1", "U1", true)]);
     s.starred.insert(cid("C1"));
     s.starred.insert(cid("D1"));
+    let order = |st: &SidebarSettings, key: SectionKey, unknown: &str| {
+        let secs = run_named(&s, st, None, None, false, &BTreeSet::new(), unknown);
+        ids(find(&secs, key).unwrap())
+            .into_iter()
+            .map(str::to_string)
+            .collect::<Vec<_>>()
+    };
+    let plain = SidebarSettings::default();
+    assert_eq!(order(&plain, SectionKey::Starred, "Unknown"), ["D1", "C1"]);
+    assert_eq!(order(&plain, SectionKey::Starred, "zzz"), ["C1", "D1"]);
+    // The same in a custom section (the conversations are not starred there).
+    s.starred.clear();
+    let st = settings(vec![custom(1, "Work", &["C1", "D1"])]);
+    assert_eq!(order(&st, SectionKey::Custom(1), "Unknown"), ["D1", "C1"]);
+    assert_eq!(order(&st, SectionKey::Custom(1), "zzz"), ["C1", "D1"]);
+}
+
+#[test]
+fn a_closed_direct_message_stays_out_of_a_custom_section_unless_on_screen() {
+    let s = state(vec![dm("D1", "U1", false)]);
+    let st = settings(vec![custom(1, "Work", &["D1"])]);
+    let secs = run(&s, &st, None, None, false, &BTreeSet::new());
+    assert!(find(&secs, SectionKey::Custom(1)).unwrap().rows.is_empty());
+    let secs = run(&s, &st, Some("D1"), None, false, &BTreeSet::new());
+    assert_eq!(ids(find(&secs, SectionKey::Custom(1)).unwrap()), ["D1"]);
+}
+
+#[test]
+fn recent_channels_with_equal_activity_tie_break_by_name_then_id() {
+    let s = state(vec![
+        conv("C3", "same"),
+        conv("C1", "Same"),
+        conv("C2", "alpha"),
+        conv("C4", "same"),
+    ]);
+    let recent = SidebarSettings {
+        sort: SidebarSort::Recent,
+        ..SidebarSettings::default()
+    };
+    let secs = run(&s, &recent, None, None, false, &BTreeSet::new());
+    assert_eq!(
+        ids(find(&secs, SectionKey::Channels).unwrap()),
+        ["C2", "C1", "C3", "C4"]
+    );
+}
+
+#[test]
+fn thread_mentions_do_not_rank_an_unread_conversation_among_the_mentions() {
+    let mut threaded = unread(conv("C1", "threaded"), 0, "9.000001");
+    threaded.thread_mentions = 5;
+    let s = state(vec![
+        threaded,
+        unread(conv("C2", "mentioned"), 1, "1.000001"),
+    ]);
     let secs = list(&s);
-    let a = ids(&secs[0]).join(",");
-    let secs = list(&s);
-    assert_eq!(ids(&secs[0]).join(","), a);
-    assert_eq!(secs[0].rows.len(), 2);
+    assert_eq!(ids(find(&secs, SectionKey::Unreads).unwrap()), ["C2", "C1"]);
 }
 
 // ---- unreads ----
