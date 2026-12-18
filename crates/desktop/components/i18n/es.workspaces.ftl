@@ -1,5 +1,4 @@
 ## Workspace picker (several workspaces found after a sign-in)
-workspace-picker-title = Elige espacios de trabajo
 workspace-picker-subtitle = Esta sesión puede abrir { $total } espacios de trabajo. Cada uno se sincroniza por separado y puedes añadirlos o quitarlos más tarde en Ajustes.
 workspace-picker-back = Atrás
 workspace-picker-another-account = Usar otra cuenta

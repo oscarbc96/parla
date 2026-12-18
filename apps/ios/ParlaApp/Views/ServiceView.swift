@@ -135,7 +135,7 @@ private struct ServiceCardView: View {
     }
 }
 
-private struct Chip: View {
+struct Chip: View {
     let text: String
     let background: Color
     let foreground: Color

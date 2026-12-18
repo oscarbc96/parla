@@ -1,11 +1,14 @@
 import Foundation
 
 /// A debug-only way to start the first-run flow deeper than Welcome, for
-/// screenshots: `-ParlaStartRoute service` or `-ParlaStartRoute signin:<providerId>`.
+/// screenshots: `-ParlaStartRoute service`, `-ParlaStartRoute signin:<providerId>` or
+/// `-ParlaStartRoute picker`.
 /// Release builds never read it.
 enum StartRoute: Equatable {
     case service
     case signIn(String)
+    /// The workspace picker over a fixed fake, for screenshots.
+    case picker
 
     static func parse(_ arguments: [String]) -> StartRoute? {
         #if DEBUG
@@ -14,6 +17,7 @@ enum StartRoute: Equatable {
             else { return nil }
             let value = arguments[flag + 1]
             if value == "service" { return .service }
+            if value == "picker" { return .picker }
             if value.hasPrefix("signin:"), value.count > "signin:".count {
                 return .signIn(String(value.dropFirst("signin:".count)))
             }
