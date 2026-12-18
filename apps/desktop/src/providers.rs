@@ -8,7 +8,6 @@ use std::sync::Arc;
 
 use components::sign_in::SignIn;
 
-use domain::ProviderFactory;
 use futures::StreamExt as _;
 use futures::channel::{mpsc, oneshot};
 use futures::future::BoxFuture;
