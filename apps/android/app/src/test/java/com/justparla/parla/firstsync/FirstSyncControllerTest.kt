@@ -18,10 +18,10 @@ import java.util.concurrent.Executor
 
 // Listener events to screen state, without the native library.
 class FirstSyncControllerTest {
-    private fun view(percent: Int, failedText: String? = null, phase: FirstSyncPhase = FirstFirstSyncPhase.SYNCING) = FirstSyncView(
+    private fun view(percent: Int, failedText: String? = null, phase: FirstSyncPhase = FirstSyncPhase.SYNCING) = FirstSyncView(
         "Setting up Acme", "body", percent.toUByte(), "$percent%",
         listOf(SyncStepView(SyncStepKind.CHANNELS, "Channels", "", SyncStepState.NOW, "In progress")),
-        phase, phase == FirstFirstSyncPhase.READY, failedText,
+        phase, phase == FirstSyncPhase.READY, failedText,
     )
 
     private class FakeSession : SessionInterface, AutoCloseable {
