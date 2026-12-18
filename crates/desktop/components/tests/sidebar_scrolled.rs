@@ -1,6 +1,7 @@
 //! A scrolled sidebar list stays under its pinned rows (PAR-127): the rows
 //! scrolled past the top of the list are clipped at the list's edge and never
-//! drawn over People or Files.
+//! drawn over People or Files, and a hairline under the pinned rows marks that
+//! edge, so a half-cut row does not read as tucked under Files.
 
 use crate::common;
 
@@ -68,8 +69,8 @@ fn shown(q: &gpui::Quad, scale: f32) -> Bounds<gpui::Pixels> {
     }
 }
 
-#[gpui::test]
-fn scrolled_rows_never_draw_over_the_pinned_rows(cx: &mut TestAppContext) {
+/// A sidebar of 200 channels with People and Files pinned, C00010 selected.
+fn open(cx: &mut TestAppContext) -> &mut gpui::VisualTestContext {
     cx.update(|cx| {
         themes::init_default(cx);
         components::init(cx);
@@ -92,6 +93,38 @@ fn scrolled_rows_never_draw_over_the_pinned_rows(cx: &mut TestAppContext) {
     let (_view, vcx) = cx.add_window_view(move |_w, cx| Sidebar::new(src, cx));
     vcx.run_until_parked();
     vcx.update(|w, cx| w.draw(cx).clear(cx));
+    vcx
+}
+
+#[gpui::test]
+fn the_pinned_rows_end_in_a_hairline_above_the_list(cx: &mut TestAppContext) {
+    let vcx = open(cx);
+    let pinned = vcx
+        .debug_bounds("sidebar-pinned")
+        .expect("pinned rows painted");
+    let files = vcx.debug_bounds("sidebar-files").expect("Files painted");
+    assert!(
+        pinned.bottom() >= files.bottom(),
+        "Files {files:?} sits in {pinned:?}"
+    );
+    let border = vcx.update(|_, cx| parla_tokens(cx.theme()).sidebar_border);
+    let (scale, quads) = vcx.update(|w, _| (w.scale_factor(), w.painted_quads()));
+    let hairline = quads.iter().any(|q| {
+        let b = shown(q, scale);
+        q.border_color == border
+            && q.border_widths.bottom.0 > 0.0
+            && (b.bottom() - pinned.bottom()).abs() < px(1.0)
+            && b.size.width >= pinned.size.width - px(1.0)
+    });
+    assert!(
+        hairline,
+        "no sidebar_border hairline under the pinned rows {pinned:?}"
+    );
+}
+
+#[gpui::test]
+fn scrolled_rows_never_draw_over_the_pinned_rows(cx: &mut TestAppContext) {
+    let vcx = open(cx);
     let active = vcx.update(|_, cx| Background::from(parla_tokens(cx.theme()).sidebar_active));
     let files = vcx.debug_bounds("sidebar-files").expect("Files painted");
     let people = vcx.debug_bounds("sidebar-people").expect("People painted");
