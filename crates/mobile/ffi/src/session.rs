@@ -6,9 +6,9 @@
 //! One thread, "parla-session", runs a current-thread tokio runtime with a
 //! `LocalSet`; every open session is a task on it. Network work runs on a
 //! 2-worker runtime the thread owns. App calls (`retry`, `pause`, `resume`,
-//! `close`) are messages to the session's task, and every listener callback is
+//! `end`) are messages to the session's task, and every listener callback is
 //! made by that task, so none ever runs inline in an app call. A callback may
-//! call back into the session (`close` from `on_ready`): that only queues a
+//! call back into the session (`end` from `on_ready`): that only queues a
 //! message or sets a flag.
 //!
 //! This slice keeps the workspace in memory: the first sync is the bootstrap
@@ -261,6 +261,8 @@ struct Run {
     timeout: Duration,
 }
 
+/// An open session's callback gate and command channel, by key.
+type OpenSession = (Arc<RunGate>, UnboundedSender<SessionCmd>);
 /// The saved workspaces of the wired providers and their sessions. Keep one
 /// for the app's lifetime.
 #[derive(uniffi::Object)]
@@ -273,7 +275,7 @@ pub struct Workspaces {
     tx: UnboundedSender<Box<Run>>,
     thread: ThreadId,
     /// The latest session of each key: reopening silences the one before.
-    current: Mutex<HashMap<String, (Arc<RunGate>, UnboundedSender<SessionCmd>)>>,
+    current: Mutex<HashMap<String, OpenSession>>,
 }
 
 impl Workspaces {
@@ -476,7 +478,7 @@ impl Session {
     /// Ends the session. No callback arrives once it returns (called from a
     /// callback, none after that callback returns); calling it again does
     /// nothing.
-    pub fn close(&self) {
+    pub fn end(&self) {
         if self.closed.swap(true, Ordering::SeqCst) {
             return;
         }
@@ -487,7 +489,7 @@ impl Session {
 
 impl Drop for Session {
     fn drop(&mut self) {
-        self.close();
+        self.end();
     }
 }
 
