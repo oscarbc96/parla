@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.0.28](https://github.com/oscarbc96/parla/compare/desktop-v0.0.27...desktop-v0.0.28) (2026-12-18)
+
+
+### Features
+
+* **mobile:** open saved workspaces and follow their first sync in the mobile bridge ([#796](https://github.com/oscarbc96/parla/issues/796)) ([120d213](https://github.com/oscarbc96/parla/commit/120d2136cd6551ecc6527030c30912c23d3f92d6))
+* **mobile:** serve the workspace sidebar to the phone apps ([#810](https://github.com/oscarbc96/parla/issues/810)) ([cefcf85](https://github.com/oscarbc96/parla/commit/cefcf85a35e3551098fefb4508afa748fe8afbe5))
+
+
+### Performance
+
+* **desktop:** start Parla and its MCP helper with about 6 MB less memory on macOS ([#812](https://github.com/oscarbc96/parla/issues/812)) ([c7ecfd9](https://github.com/oscarbc96/parla/commit/c7ecfd9dea983428bcab56243fa2024045fe2376))
+
 ## [0.0.27](https://github.com/oscarbc96/parla/compare/desktop-v0.0.26...desktop-v0.0.27) (2026-12-18)
 
 
