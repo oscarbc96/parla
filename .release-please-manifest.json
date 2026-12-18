@@ -10,5 +10,5 @@
   "apps/web": "0.0.28",
   "apps/server": "0.0.10",
   "apps/ios": "0.0.31",
-  "apps/android": "0.0.43"
+  "apps/android": "0.0.44"
 }
