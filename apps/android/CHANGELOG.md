@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.0.45](https://github.com/oscarbc96/parla/compare/android-v0.0.44...android-v0.0.45) (2026-12-18)
+
+
+### Features
+
+* **android:** serve the workspace sidebar to the phone apps ([#810](https://github.com/oscarbc96/parla/issues/810)) ([84079b1](https://github.com/oscarbc96/parla/commit/84079b124adc45d8dc482be43e5f9173d456ab90))
+
 ## [0.0.44](https://github.com/oscarbc96/parla/compare/android-v0.0.43...android-v0.0.44) (2026-12-18)
 
 
