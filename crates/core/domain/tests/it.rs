@@ -53,6 +53,7 @@ mod rich;
 mod scheduling;
 mod search_query;
 mod sidebar_sections;
+mod sidebar_view;
 mod slash;
 mod starred;
 mod sync;

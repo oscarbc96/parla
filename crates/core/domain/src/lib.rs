@@ -54,6 +54,7 @@ mod search;
 mod search_query;
 mod secret;
 mod sections;
+pub mod sidebar;
 mod slash;
 mod stars_logic;
 mod state;
