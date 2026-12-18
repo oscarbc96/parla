@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.justparla.parla.core.ChangeKind
+import com.justparla.parla.core.FirstSyncPhase
 import com.justparla.parla.core.FirstSyncView
 import com.justparla.parla.core.ParlaException
 import com.justparla.parla.core.SessionFailure
@@ -12,33 +13,32 @@ import com.justparla.parla.core.SessionListener
 import com.justparla.parla.core.WorkspacesInterface
 import java.util.concurrent.Executor
 
-internal enum class SyncPhase { SYNCING, FAILED, READY }
-
 /** What the first-sync screen shows. Every text in it came from the core. */
 internal data class FirstSyncState(
-    val phase: SyncPhase = SyncPhase.SYNCING,
+    val phase: FirstSyncPhase = FirstSyncPhase.SYNCING,
     val view: FirstSyncView? = null,
     val failure: SessionFailure? = null,
 )
 
 internal sealed interface FirstSyncEvent {
     data class Progress(val view: FirstSyncView) : FirstSyncEvent
-    data object Ready : FirstSyncEvent
     data class Failed(val failure: SessionFailure) : FirstSyncEvent
     data object Retried : FirstSyncEvent
 }
 
-/** The only transitions; ready is terminal. */
+/** The only transitions; ready is terminal and comes only with a view. */
 internal fun FirstSyncState.reduce(event: FirstSyncEvent): FirstSyncState = when (event) {
     is FirstSyncEvent.Progress -> when {
-        phase == SyncPhase.READY -> this
+        phase == FirstSyncPhase.READY -> this
         // The failed view of a stopped sync keeps the failure on screen.
-        phase == SyncPhase.FAILED && event.view.failedText != null -> copy(view = event.view)
-        else -> copy(phase = SyncPhase.SYNCING, view = event.view, failure = null)
+        else -> copy(
+            phase = event.view.phase,
+            view = event.view,
+            failure = if (event.view.phase == FirstSyncPhase.FAILED) failure else null,
+        )
     }
-    FirstSyncEvent.Ready -> copy(phase = SyncPhase.READY, failure = null)
-    is FirstSyncEvent.Failed -> if (phase == SyncPhase.READY) this else copy(phase = SyncPhase.FAILED, failure = event.failure)
-    FirstSyncEvent.Retried -> if (phase == SyncPhase.FAILED) copy(phase = SyncPhase.SYNCING, failure = null) else this
+    is FirstSyncEvent.Failed -> if (phase == FirstSyncPhase.READY) this else copy(phase = FirstSyncPhase.FAILED, failure = event.failure)
+    FirstSyncEvent.Retried -> if (phase == FirstSyncPhase.FAILED) copy(phase = FirstSyncPhase.SYNCING, failure = null) else this
 }
 
 /** What the controller needs of the core's workspaces; a seam so the JVM can fake it. */
@@ -69,7 +69,8 @@ internal class WorkspacesPort(
 }
 
 /**
- * One workspace's session and its first-sync state. Listener callbacks arrive
+ * One workspace's session and its first-sync state. It holds the session until
+ * it ends it (the shared list does not keep it alive). Listener callbacks arrive
  * on the bridge thread and are posted to the main thread with [post]; bridge
  * calls run on [background]. Progress comes only from callbacks. After [end]
  * nothing changes the state.
@@ -79,6 +80,8 @@ internal class FirstSyncController(
     val key: String,
     private val post: (Runnable) -> Unit,
     private val background: Executor,
+    /** Called on [background] with each opened session, so the shared list follows it. */
+    private val track: (SessionInterface) -> Unit = {},
 ) {
     var state by mutableStateOf(FirstSyncState())
         private set
@@ -103,6 +106,7 @@ internal class FirstSyncController(
                         background.execute { finish(opened) }
                     } else {
                         session = opened
+                        background.execute { guarded { track(opened) } }
                         // A pause before the session was bound applies now.
                         if (paused) background.execute { guarded { opened.pause() } }
                     }
@@ -172,13 +176,9 @@ internal class FirstSyncController(
         private fun onMain(event: FirstSyncEvent) = post(Runnable { if (!ended) dispatch(event) })
 
         override fun onFirstSync(view: FirstSyncView) = onMain(FirstSyncEvent.Progress(view))
-        // Ready is terminal: the session is not needed after it.
-        override fun onReady() = post(Runnable {
-            if (!ended) {
-                dispatch(FirstSyncEvent.Ready)
-                end()
-            }
-        })
+        // Ready is terminal: the session is not needed after it. The ready
+        // view came before, with its phase.
+        override fun onReady() = post(Runnable { if (!ended) end() })
         override fun onFailed(failure: SessionFailure) = onMain(FirstSyncEvent.Failed(failure))
         override fun onChanged(kinds: List<ChangeKind>) {}
     }

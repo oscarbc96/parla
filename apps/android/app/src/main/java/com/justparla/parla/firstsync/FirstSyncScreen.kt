@@ -33,6 +33,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import com.justparla.parla.Strings
+import com.justparla.parla.core.FirstSyncListView
 import com.justparla.parla.core.FirstSyncView
 import com.justparla.parla.core.SessionFailure
 import com.justparla.parla.core.SyncStepState
@@ -50,6 +51,7 @@ internal fun FirstSyncScreen(
     strings: Strings,
     providerName: String,
     state: FirstSyncState,
+    list: FirstSyncListView?,
     onRetry: () -> Unit,
     onSignInAgain: () -> Unit,
 ) {
@@ -63,13 +65,13 @@ internal fun FirstSyncScreen(
             .padding(ParlaTokens.mobileCardMargin),
         verticalArrangement = Arrangement.spacedBy(ParlaTokens.space6),
     ) {
-        state.view?.let { SyncBody(strings, it) }
+        state.view?.let { SyncBody(it, list) }
         state.failure?.let { Failure(strings, providerName, it, onRetry, onSignInAgain) }
     }
 }
 
 @Composable
-private fun SyncBody(strings: Strings, view: FirstSyncView) {
+private fun SyncBody(view: FirstSyncView, list: FirstSyncListView?) {
     val colors = ParlaThemeTokens.colors
     Column(verticalArrangement = Arrangement.spacedBy(ParlaTokens.space6)) {
         Column(verticalArrangement = Arrangement.spacedBy(ParlaTokens.space4)) {
@@ -96,21 +98,40 @@ private fun SyncBody(strings: Strings, view: FirstSyncView) {
             Text(text = view.percentText, color = colors.textMuted, fontSize = ParlaTokens.fontSizeMd)
         }
         Column(verticalArrangement = Arrangement.spacedBy(ParlaTokens.space5)) {
-            view.steps.forEach { StepRow(strings, it) }
+            view.steps.forEach { StepRow(it) }
+        }
+        if (list != null && list.others.isNotEmpty()) OtherWorkspaces(list)
+    }
+}
+
+/** The other workspaces of the list, each waiting, in progress or done, as the core words it. */
+@Composable
+private fun OtherWorkspaces(list: FirstSyncListView) {
+    val colors = ParlaThemeTokens.colors
+    Column(verticalArrangement = Arrangement.spacedBy(ParlaTokens.space4)) {
+        Text(text = list.nextText, color = colors.textMuted, fontSize = ParlaTokens.fontSizeMd)
+        list.others.forEach { row ->
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(ParlaTokens.space5),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) { stateDescription = row.statusText },
+            ) {
+                Text(
+                    text = row.name,
+                    color = if (row.done) colors.textDefault else colors.textMuted,
+                    fontSize = ParlaTokens.mobileFontBody,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(text = row.statusText, color = colors.textSubtle, fontSize = ParlaTokens.fontSizeSm)
+            }
         }
     }
 }
 
 @Composable
-private fun StepRow(strings: Strings, step: SyncStepView) {
+private fun StepRow(step: SyncStepView) {
     val colors = ParlaThemeTokens.colors
-    val stateText = strings(
-        when (step.state) {
-            SyncStepState.TODO -> "first-sync-waiting"
-            SyncStepState.NOW -> "mobile-sync-step-now"
-            SyncStepState.DONE -> "first-sync-done"
-        },
-    )
+    val stateText = step.stateText
     Row(
         horizontalArrangement = Arrangement.spacedBy(ParlaTokens.space5),
         verticalAlignment = Alignment.CenterVertically,
