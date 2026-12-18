@@ -60,13 +60,21 @@ internal class FakePort(var entries: List<WorkspaceEntry> = emptyList()) : HomeP
     val opened = mutableListOf<String>()
     var listener: SessionListener? = null
     var failOpen = false
+    var failList = false
+    /** Runs inside `open`, before it returns: callbacks that beat the bind. */
+    var duringOpen: ((SessionListener) -> Unit)? = null
     var affected: (List<ChangeKind>) -> Boolean = { k -> k.any { it == ChangeKind.SIDEBAR || it == ChangeKind.CONVERSATIONS } }
-    override fun list() = entries
+    override fun list(): List<WorkspaceEntry> {
+        if (failList) throw ParlaException.Io("down")
+        return entries
+    }
     override fun open(key: String, listener: SessionListener): SessionInterface {
         if (failOpen) throw ParlaException.Io("down")
         opened += key
         this.listener = listener
-        return sessions.getOrPut(key) { FakeSession(key) }
+        val session = sessions.getOrPut(key) { FakeSession(key) }
+        duringOpen?.invoke(listener)
+        return session
     }
     override fun errorText(error: Exception) = "failed"
     override fun sidebarAffected(kinds: List<ChangeKind>) = affected(kinds)
@@ -82,4 +90,15 @@ internal class FakeScheduler : Scheduler {
         return { t.cancelled = true }
     }
     fun fire() { val t = live.single(); t.fired = true; t.run.run() }
+}
+
+/** Work waits until the test runs it, in order: a real bridge thread or main looper. */
+internal class QueueExecutor : java.util.concurrent.Executor {
+    val queue = ArrayDeque<Runnable>()
+    var rejecting = false
+    override fun execute(command: Runnable) {
+        if (rejecting) throw java.util.concurrent.RejectedExecutionException("shut down")
+        queue.addLast(command)
+    }
+    fun runAll() { while (queue.isNotEmpty()) queue.removeFirst().run() }
 }

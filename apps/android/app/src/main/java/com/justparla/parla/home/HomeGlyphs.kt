@@ -1,19 +1,20 @@
 package com.justparla.parla.home
 
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
-import androidx.compose.ui.unit.dp
+import com.justparla.parla.theme.ParlaLight
+import com.justparla.parla.theme.ParlaTokens
 
+/** Drawn in the theme's text colour; every use tints it (`Icon(tint = ...)`). */
 private fun glyph(name: String, path: String): ImageVector =
     ImageVector.Builder(
         name = name,
-        defaultWidth = 24.dp,
-        defaultHeight = 24.dp,
+        defaultWidth = ParlaTokens.space8,
+        defaultHeight = ParlaTokens.space8,
         viewportWidth = 24f,
         viewportHeight = 24f,
-    ).addPath(pathData = addPathNodes(path), fill = SolidColor(Color.Black)).build()
+    ).addPath(pathData = addPathNodes(path), fill = SolidColor(ParlaLight.textDefault)).build()
 
 internal val LockGlyph = glyph(
     "lock",

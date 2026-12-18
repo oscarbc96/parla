@@ -3,6 +3,9 @@ package com.justparla.parla.home
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Size
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,6 +21,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -32,7 +36,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -81,6 +85,7 @@ internal fun HomeScreen(
     coordinator: HomeCoordinator,
     onOpenSwitcher: () -> Unit,
     onSignInAgain: (WorkspaceEntry) -> Unit,
+    onRetryList: () -> Unit,
 ) {
     val colors = ParlaThemeTokens.colors
     val current = coordinator.current
@@ -93,40 +98,73 @@ internal fun HomeScreen(
     ) {
         if (current != null) WorkspaceHeader(strings, current, onOpenSwitcher)
         val state = controller?.state
-        val expired = current?.status == WorkspaceStatus.EXPIRED || state?.failure?.expired == true
-        when {
-            current != null && expired -> Notice(
+        if (current == null) {
+            if (coordinator.listFailed) {
+                Notice(
+                    text = strings("signin-error-interrupted"),
+                    action = strings("mobile-signin-retry"),
+                    onAction = onRetryList,
+                )
+            } else {
+                Loading(strings("mobile-home-loading"))
+            }
+            return@Column
+        }
+        when (homeBody(state, current.status == WorkspaceStatus.EXPIRED)) {
+            HomeBody.EXPIRED -> Notice(
                 text = state?.failure?.text ?: strings("signin-error-expired"),
-                action = strings("sign-in-title", mapOf("provider" to current.name)),
+                action = strings("mobile-session-sign-in-again"),
                 onAction = { onSignInAgain(current) },
             )
-            state?.sidebar != null -> {
-                val sidebar = state.sidebar
+            HomeBody.SIDEBAR -> {
+                val sidebar = state!!.sidebar!!
+                val banner = state.banner()
+                if (banner != null) {
+                    Notice(
+                        text = banner.text,
+                        action = if (banner.canRetry) strings("mobile-signin-retry") else null,
+                        onAction = { controller?.retry() },
+                    )
+                }
                 val items = lines(sidebar.sections)
-                LazyColumn(modifier = Modifier.fillMaxSize()) {
+                LazyColumn(modifier = Modifier.fillMaxWidth().weight(1f)) {
                     items(items, key = { it.key }) { line ->
                         when (line) {
-                            is Line.Header -> SectionHeader(line.section) { controller.toggleSection(line.section.key) }
-                            is Line.Row -> SidebarRow(line.row, line.row.id == state.request.selected) { controller.select(line.row.id) }
-                            is Line.More -> ShowMore(line.section.more!!.label) { controller.toggleDms() }
+                            is Line.Header -> SectionHeader(strings, line.section) { controller?.toggleSection(line.section.key) }
+                            is Line.Row -> SidebarRow(line.row, line.row.id == state.request.selected) { controller?.select(line.row.id) }
+                            is Line.More -> ShowMore(line.section.more!!.label) { controller?.toggleDms() }
                         }
                     }
                 }
             }
-            state?.failure != null -> Notice(
-                text = state.failure.text,
+            HomeBody.FAILURE -> Notice(
+                text = state!!.failure!!.text,
                 action = if (state.failure.canRetry) strings("mobile-signin-retry") else null,
-                onAction = { controller.retry() },
+                onAction = { controller?.retry() },
             )
-            state?.syncing != null -> Text(
-                text = "${state.syncing.title} ${state.syncing.percentText}",
+            HomeBody.SYNCING -> Text(
+                text = "${state!!.syncing!!.title} ${state.syncing.percentText}",
                 color = colors.textMuted,
                 fontSize = ParlaTokens.mobileFontBody,
                 modifier = Modifier
                     .padding(ParlaTokens.mobileCardMargin)
                     .semantics { liveRegion = LiveRegionMode.Polite },
             )
+            HomeBody.LOADING -> Loading(strings("mobile-home-loading"))
         }
+    }
+}
+
+@Composable
+private fun Loading(label: String) {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        CircularProgressIndicator(
+            color = ParlaThemeTokens.colors.accentDefault,
+            modifier = Modifier.semantics {
+                contentDescription = label
+                liveRegion = LiveRegionMode.Polite
+            },
+        )
     }
 }
 
@@ -154,7 +192,7 @@ private fun WorkspaceHeader(strings: Strings, current: WorkspaceEntry, onOpen: (
             .clickable(role = Role.Button, onClick = onOpen)
             .padding(horizontal = ParlaTokens.mobileCardMargin, vertical = ParlaTokens.space4)
             .semantics(mergeDescendants = true) {
-                contentDescription = "${current.name}. ${strings("onboarding-value-workspaces-title")}"
+                contentDescription = "${current.name}. ${strings("mobile-home-workspaces")}"
             },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(ParlaTokens.space5),
@@ -174,7 +212,7 @@ private fun WorkspaceHeader(strings: Strings, current: WorkspaceEntry, onOpen: (
 }
 
 @Composable
-private fun SectionHeader(section: SidebarSectionView, onToggle: () -> Unit) {
+private fun SectionHeader(strings: Strings, section: SidebarSectionView, onToggle: () -> Unit) {
     val colors = ParlaThemeTokens.colors
     val base = Modifier
         .fillMaxWidth()
@@ -185,6 +223,9 @@ private fun SectionHeader(section: SidebarSectionView, onToggle: () -> Unit) {
             .semantics(mergeDescendants = true) {
                 contentDescription = section.title
                 heading()
+                if (section.collapsible) {
+                    stateDescription = strings(if (section.collapsed) "mobile-sidebar-collapsed" else "mobile-sidebar-expanded")
+                }
             },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(ParlaTokens.space3),
@@ -226,17 +267,21 @@ private fun ShowMore(label: String, onClick: () -> Unit) {
 @Composable
 private fun SidebarRow(row: SidebarRowView, selected: Boolean, onClick: () -> Unit) {
     val colors = ParlaThemeTokens.colors
+    val bar = ParlaTokens.space2
     // The core's phrase is the whole description; the parts below are decoration.
+    // The selected row is shown by a leading bar as well as the background.
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = ParlaTokens.space11)
             .background(if (selected) colors.bgSelected else colors.bgApp)
-            .clickable(role = Role.Button, onClick = onClick)
+            .drawBehind {
+                if (selected) drawRect(colors.accentDefault, size = Size(bar.toPx(), size.height))
+            }
+            .selectable(selected = selected, role = Role.Button, onClick = onClick)
             .padding(horizontal = ParlaTokens.mobileCardMargin)
             .semantics(mergeDescendants = true) {
                 contentDescription = row.accessibilityLabel
-                this.selected = selected
             },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(ParlaTokens.space5),

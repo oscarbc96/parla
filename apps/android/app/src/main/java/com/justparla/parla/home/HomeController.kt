@@ -18,6 +18,7 @@ import com.justparla.parla.core.WorkspacesInterface
 import com.justparla.parla.firstsync.SessionPort
 import com.justparla.parla.firstsync.WorkspacesPort
 import java.util.concurrent.Executor
+import java.util.concurrent.RejectedExecutionException
 
 /** What Home needs of the core: the first-sync seam plus the list and the free function. */
 internal interface HomePort : SessionPort {
@@ -53,6 +54,21 @@ internal data class HomeState(
     val failure: SessionFailure? = null,
 )
 
+/** What the Home body shows for a state; decided here so it is testable. */
+internal enum class HomeBody { EXPIRED, SIDEBAR, FAILURE, SYNCING, LOADING }
+
+internal fun homeBody(state: HomeState?, entryExpired: Boolean): HomeBody = when {
+    entryExpired || state?.failure?.expired == true -> HomeBody.EXPIRED
+    state?.sidebar != null -> HomeBody.SIDEBAR
+    state?.failure != null -> HomeBody.FAILURE
+    state?.syncing != null -> HomeBody.SYNCING
+    else -> HomeBody.LOADING
+}
+
+/** A failure that is not an expiry, shown above a sidebar already loaded (with Try again). */
+internal fun HomeState.banner(): SessionFailure? =
+    if (sidebar != null && failure?.expired == false) failure else null
+
 /**
  * The open session of one workspace and its sidebar. Callbacks arrive on the
  * bridge thread and are posted to the main thread with [post]; bridge calls run
@@ -73,6 +89,7 @@ internal class HomeController(
 
     private var session: SessionInterface? = null
     private var started = false
+    private var opening = false
     private var ended = false
     private var paused = false
     private var pullWhenBound = false
@@ -86,21 +103,24 @@ internal class HomeController(
     }
 
     private fun open() {
-        background.execute {
+        opening = true
+        submit {
             try {
                 val opened = port.open(key, Listener())
                 post(Runnable {
+                    opening = false
                     if (ended) {
-                        background.execute { finish(opened) }
+                        submit { finish(opened) }
                     } else {
                         session = opened
-                        if (paused) background.execute { guarded { opened.pause() } }
+                        if (paused) submit { guarded { opened.pause() } }
                         if (pullWhenBound) { pullWhenBound = false; pull() }
                     }
                 })
             } catch (e: Throwable) {
                 val text = try { port.errorText(e as? Exception ?: ParlaException.Io("")) } catch (_: Throwable) { "" }
                 post(Runnable {
+                    opening = false
                     if (!ended) state = state.copy(failure = SessionFailure(text, expired = false, canRetry = true))
                 })
             }
@@ -117,8 +137,8 @@ internal class HomeController(
         cancelTimer()
         val mine = ++generation
         val request = state.request
-        background.execute {
-            val view = try { s.sidebar(request) } catch (_: Throwable) { null } ?: return@execute
+        submit {
+            val view = try { s.sidebar(request) } catch (_: Throwable) { null } ?: return@submit
             post(Runnable {
                 if (ended || mine != generation) return@Runnable
                 state = state.copy(sidebar = view)
@@ -148,11 +168,13 @@ internal class HomeController(
         val s = session
         if (ended || s == null) return
         val request = state.request
-        background.execute {
-            val next = try { s.select(request, id) } catch (_: Throwable) { null } ?: return@execute
+        submit {
+            val next = try { s.select(request, id) } catch (_: Throwable) { null } ?: return@submit
             post(Runnable {
                 if (ended) return@Runnable
-                state = state.copy(request = next)
+                // The core's answer is the selection; the folds are whatever the user holds now.
+                val now = state.request
+                state = state.copy(request = next.copy(collapsed = now.collapsed, dmsExpanded = now.dmsExpanded))
                 pull()
             })
         }
@@ -179,9 +201,10 @@ internal class HomeController(
 
     fun retry() {
         if (ended) return
-        state = state.copy(failure = null)
         val current = session
-        if (current == null) open() else background.execute { guarded { current.retry() } }
+        if (current == null && opening) return
+        state = state.copy(failure = null)
+        if (current == null) open() else submit { guarded { current.retry() } }
     }
 
     fun pause() {
@@ -189,7 +212,7 @@ internal class HomeController(
         paused = true
         cancelTimer()
         val current = session ?: return
-        background.execute { guarded { current.pause() } }
+        submit { guarded { current.pause() } }
     }
 
     /** Foreground again: the state may have moved while the timer was off, so it pulls once. */
@@ -198,7 +221,7 @@ internal class HomeController(
         paused = false
         val current = session
         if (current != null) {
-            background.execute { guarded { current.resume() } }
+            submit { guarded { current.resume() } }
             pull()
         }
     }
@@ -210,7 +233,18 @@ internal class HomeController(
         cancelTimer()
         val current = session
         session = null
-        if (current != null) background.execute { finish(current) }
+        if (current != null) submit { finish(current) }
+    }
+
+    /**
+     * Runs [block] on the bridge thread. When that thread is already shut down
+     * (the ViewModel is gone) the work has nothing left to do, so it is dropped.
+     */
+    private fun submit(block: () -> Unit) {
+        try {
+            background.execute(block)
+        } catch (_: RejectedExecutionException) {
+        }
     }
 
     private fun finish(s: SessionInterface) {

@@ -85,5 +85,70 @@ class HomeCoordinatorTest {
         c.end()
         assertEquals(1, port.sessions.getValue("demo/1").ends)
         assertNull(c.controller)
+        // A launch still in flight when the app ends it delivers nothing.
+        val bg = QueueExecutor()
+        val posts = QueueExecutor()
+        val q = HomeCoordinator(port, { posts.execute(it) }, bg, FakeScheduler()) { 0L }
+        var got: Launch? = null
+        q.launch { got = it }
+        assertTrue(q.loading)
+        q.end()
+        bg.runAll()
+        posts.runAll()
+        assertNull(got)
+        assertNull(q.current)
+        assertNull(q.controller)
+        assertEquals(1, port.opened.size)
+    }
+
+    @Test
+    fun homeIsLoadingBetweenLaunchAndTheAnswer() {
+        port.entries = listOf(entry("demo/1"))
+        val bg = QueueExecutor()
+        val posts = QueueExecutor()
+        val c = HomeCoordinator(port, { posts.execute(it) }, bg, FakeScheduler()) { 0L }
+        c.launch { }
+        // Neither a blank Home nor a failure: the screen shows loading.
+        assertTrue(c.loading)
+        assertNull(c.current)
+        assertEquals(false, c.listFailed)
+        bg.runAll()
+        posts.runAll()
+        assertEquals(false, c.loading)
+        assertEquals("demo/1", c.current?.key)
+    }
+
+    @Test
+    fun aFailedListIsAnErrorNotNoWorkspaces() {
+        port.failList = true
+        val c = coordinator()
+        var got: Launch? = null
+        c.launch { got = it }
+        assertEquals(Launch.Failed, got)
+        assertTrue(c.listFailed)
+        assertEquals(false, c.loading)
+        assertNull(c.current)
+        assertTrue(Launch.Failed.opensHome)
+        // Try again.
+        port.failList = false
+        port.entries = listOf(entry("demo/1"))
+        c.launch { got = it }
+        assertEquals(Launch.Home("demo/1"), got)
+        assertEquals(false, c.listFailed)
+    }
+
+    @Test
+    fun backFromSignInReopensHomeOnTheSavedWorkspaces() {
+        port.entries = listOf(entry("demo/1", WorkspaceStatus.EXPIRED), entry("demo/2"))
+        val c = coordinator()
+        c.launch { }
+        // "Sign in again" ends Home's session; Back launches again.
+        c.end()
+        assertNull(c.current)
+        var got: Launch? = null
+        c.launch { got = it }
+        assertEquals(Launch.Home("demo/2"), got)
+        assertEquals("demo/2", c.current?.key)
+        assertEquals(2, c.entries.size)
     }
 }

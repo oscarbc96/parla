@@ -1,6 +1,9 @@
 package com.justparla.parla
 
+import android.app.Activity
 import android.app.Application
+import android.content.Context
+import android.content.ContextWrapper
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -59,6 +62,7 @@ import com.justparla.parla.core.FirstSyncPhase
 import com.justparla.parla.home.HomeCoordinator
 import com.justparla.parla.home.HomeScreen
 import com.justparla.parla.home.Launch
+import com.justparla.parla.home.opensHome
 import com.justparla.parla.home.Scheduler
 import com.justparla.parla.home.WorkspacesHomePort
 import com.justparla.parla.home.WorkspacesScreen
@@ -159,15 +163,18 @@ internal class AppModel(app: Application) : AndroidViewModel(app) {
         )
     }
 
-    /** Reads the saved workspaces and opens Home on one, or lands on Welcome. */
-    fun resolveRoute() {
-        home.launch { route = it }
+    /** Reads the saved workspaces and opens Home on one, or lands on Welcome ([onEmpty] when none are saved). */
+    fun resolveRoute(onEmpty: () -> Unit = {}) {
+        home.launch {
+            route = it
+            if (it is Launch.Welcome) onEmpty()
+        }
     }
 
-    /** The first sync is over: Home opens on the workspaces now saved. */
-    fun enterHome(done: () -> Unit) {
+    /** The first sync is over: Home (already showing, loading) opens on the workspaces now saved. */
+    fun enterHome(onEmpty: () -> Unit) {
         leaveFirstSync()
-        home.launch { route = it; done() }
+        resolveRoute(onEmpty)
     }
 
     /** An expired workspace signs in again: end Home's session and wait for the sign-in. */
@@ -371,7 +378,9 @@ private fun ParlaApp(model: AppModel) {
 
 @Composable
 private fun FirstScreens(data: StartData, model: AppModel) {
-    var screen by rememberSaveable { mutableStateOf(if (model.route is Launch.Home) Screen.HOME else Screen.WELCOME) }
+    var screen by rememberSaveable { mutableStateOf(if (model.route?.opensHome == true) Screen.HOME else Screen.WELCOME) }
+    // Sign-in opened from Home for an expired workspace: Back returns to Home.
+    var signInFromHome by rememberSaveable { mutableStateOf(false) }
     var selectedId by rememberSaveable { mutableStateOf(data.sections.defaultId) }
     val selection = ServiceSelection(data.sections, selectedId)
     if (screen == Screen.HOME || screen == Screen.WORKSPACES) HomeLifecycle(model)
@@ -381,9 +390,11 @@ private fun FirstScreens(data: StartData, model: AppModel) {
             onSwitcher = { model.home.reload(); screen = Screen.WORKSPACES },
             onSignInAgain = { entry ->
                 selectedId = entry.provider
+                signInFromHome = true
                 model.signInAgainFromHome(entry)
                 screen = Screen.SIGN_IN
             },
+            onRetryList = { model.resolveRoute(onEmpty = { screen = Screen.WELCOME }) },
         )
         Screen.WORKSPACES -> {
             BackHandler { screen = Screen.HOME }
@@ -413,8 +424,20 @@ private fun FirstScreens(data: StartData, model: AppModel) {
             } else {
                 SignInRoute(
                     data, model, provider.id, provider.name,
-                    onBack = { screen = Screen.SERVICE },
-                    onAdded = { screen = Screen.FIRST_SYNC },
+                    onBack = {
+                        if (signInFromHome) {
+                            // Nothing was signed in: Home opens again on the saved workspaces.
+                            signInFromHome = false
+                            screen = Screen.HOME
+                            model.resolveRoute(onEmpty = { screen = Screen.WELCOME })
+                        } else {
+                            screen = Screen.SERVICE
+                        }
+                    },
+                    onAdded = {
+                        signInFromHome = false
+                        screen = Screen.FIRST_SYNC
+                    },
                 )
             }
         }
@@ -431,6 +454,7 @@ private fun FirstScreens(data: StartData, model: AppModel) {
                 FirstSyncRoute(
                     data, model, provider.name, listView,
                     onHome = { screen = Screen.HOME },
+                    onNoWorkspaces = { screen = Screen.WELCOME },
                     onSignInAgain = { screen = Screen.SIGN_IN },
                 )
             }
@@ -479,25 +503,32 @@ private fun FirstSyncRoute(
     providerName: String,
     list: FirstSyncListView,
     onHome: () -> Unit,
+    onNoWorkspaces: () -> Unit,
     onSignInAgain: () -> Unit,
 ) {
     val current = list.current
     if (current == null || list.finished) {
         // Nothing left to set up and at least one is ready: Home opens its own session.
-        LaunchedEffect(Unit) { model.enterHome(onHome) }
+        // Home shows (loading) first; the queue is dropped after, so no other screen flashes.
+        LaunchedEffect(Unit) {
+            onHome()
+            model.enterHome(onNoWorkspaces)
+        }
         return
     }
     val controller = remember(current) { model.firstSyncController(current) }
     // Back moves on to the next workspace; with none left the route exits.
     BackHandler(onBack = model::skipFirstSync)
     val owner = LocalLifecycleOwner.current
+    val activity = LocalContext.current.findActivity()
     val state = controller.state
     val syncing = state.phase != FirstSyncPhase.READY
     DisposableEffect(owner, controller, syncing) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_STOP -> controller.pause()
-                Lifecycle.Event.ON_START -> controller.resume()
+                // A rotation recreates the activity; the session keeps going.
+                Lifecycle.Event.ON_STOP -> if (activity?.isChangingConfigurations != true) controller.pause()
+                Lifecycle.Event.ON_START -> if (activity?.isChangingConfigurations != true) controller.resume()
                 else -> Unit
             }
         }
@@ -526,9 +557,10 @@ private fun HomeRoute(
     model: AppModel,
     onSwitcher: () -> Unit,
     onSignInAgain: (WorkspaceEntry) -> Unit,
+    onRetryList: () -> Unit,
 ) {
     val coordinator = model.home
-    HomeScreen(data.strings, coordinator, onSwitcher, onSignInAgain)
+    HomeScreen(data.strings, coordinator, onSwitcher, onSignInAgain, onRetryList)
 }
 
 /** The app going to the background pauses Home's session; coming back resumes it. */
@@ -536,17 +568,28 @@ private fun HomeRoute(
 private fun HomeLifecycle(model: AppModel) {
     val controller = model.home.controller
     val owner = LocalLifecycleOwner.current
+    val activity = LocalContext.current.findActivity()
     DisposableEffect(owner, controller) {
         val observer = LifecycleEventObserver { _, event ->
+            // A rotation recreates the activity; the session keeps going.
+            val rotating = activity?.isChangingConfigurations == true
             when (event) {
-                Lifecycle.Event.ON_STOP -> controller?.pause()
-                Lifecycle.Event.ON_START -> controller?.resume()
+                Lifecycle.Event.ON_STOP -> if (!rotating) controller?.pause()
+                Lifecycle.Event.ON_START -> if (!rotating) controller?.resume()
                 else -> Unit
             }
         }
+        // A controller bound while the app is stopped starts paused.
+        if (!owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) controller?.pause()
         owner.lifecycle.addObserver(observer)
         onDispose { owner.lifecycle.removeObserver(observer) }
     }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }
 
 private const val SPLASH_MILLIS = 2_200L

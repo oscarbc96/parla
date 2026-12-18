@@ -11,7 +11,12 @@ import java.util.concurrent.Executor
 internal sealed interface Launch {
     data object Welcome : Launch
     data class Home(val key: String) : Launch
+    /** The saved workspaces could not be read: that is not "none saved". Home shows the error. */
+    data object Failed : Launch
 }
+
+/** Home opens for these routes; [Launch.Failed] shows its error and Try again there. */
+internal val Launch.opensHome: Boolean get() = this is Launch.Home || this is Launch.Failed
 
 /** Saved workspaces open Home on a ready one, else on the first (it offers sign-in); none opens Welcome. */
 internal fun launchRoute(entries: List<WorkspaceEntry>): Launch {
@@ -38,15 +43,31 @@ internal class HomeCoordinator(
     var controller by mutableStateOf<HomeController?>(null)
         private set
 
+    /** True from [launch] until the saved workspaces are read; Home shows its loading state. */
+    var loading by mutableStateOf(false)
+        private set
+
+    /** The last [launch] could not read the saved workspaces. */
+    var listFailed by mutableStateOf(false)
+        private set
+
     private var epoch = 0
 
     /** Reads the saved workspaces off the main thread, opens Home on one, then tells [done]. */
     fun launch(done: (Launch) -> Unit) {
         val mine = ++epoch
+        loading = true
+        listFailed = false
         background.execute {
-            val list = try { port.list() } catch (_: Throwable) { emptyList() }
+            val list = try { port.list() } catch (_: Throwable) { null }
             post(Runnable {
                 if (mine != epoch) return@Runnable
+                loading = false
+                if (list == null) {
+                    listFailed = true
+                    done(Launch.Failed)
+                    return@Runnable
+                }
                 val route = launchRoute(list)
                 if (route is Launch.Home) {
                     entries = list
@@ -85,6 +106,7 @@ internal class HomeCoordinator(
     /** Ends the open session; a later [launch] starts over. */
     fun end() {
         epoch++
+        loading = false
         controller?.end()
         controller = null
         current = null
