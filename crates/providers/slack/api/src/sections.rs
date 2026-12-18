@@ -52,7 +52,8 @@ struct RawSection {
     channel_section_type: String,
     name: String,
     emoji: String,
-    next_channel_section_id: String,
+    /// Empty, null or missing on the last section.
+    next_channel_section_id: Option<String>,
     channel_ids: Vec<String>,
     channel_ids_page: Option<Page>,
 }
@@ -99,7 +100,7 @@ fn linked_order(raw: Vec<RawSection>) -> Vec<ChannelSection> {
             name: r.name,
             emoji: r.emoji,
             kind: r.channel_section_type,
-            next: Some(r.next_channel_section_id).filter(|n| !n.is_empty()),
+            next: r.next_channel_section_id.filter(|n| !n.is_empty()),
             channel_ids: r
                 .channel_ids_page
                 .map(|p| p.channel_ids)
