@@ -179,7 +179,11 @@ fn runs_cover_the_text_without_byte_ranges() {
             text("!"),
         ],
     );
-    let runs: Vec<_> = t.runs().into_iter().map(|(s, _, r)| (s, r.cloned())).collect();
+    let runs: Vec<_> = t
+        .runs()
+        .into_iter()
+        .map(|(s, _, r)| (s, r.cloned()))
+        .collect();
     assert_eq!(
         runs,
         [

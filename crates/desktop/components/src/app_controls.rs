@@ -5,7 +5,7 @@
 
 use std::rc::Rc;
 
-use domain::{ControlInput, ControlKind, ControlStyle, MessageId};
+use domain::{Control, ControlInput, ControlKind, ControlStyle, MessageId};
 use gpui::{
     App, InteractiveElement as _, IntoElement, ParentElement as _, RenderOnce, Role, SharedString,
     StatefulInteractiveElement as _, Styled as _, Window, div, prelude::FluentBuilder as _,
@@ -16,7 +16,7 @@ use themes::{ActiveTheme as _, metrics};
 use crate::controls::{focus_style, on_activate_app, ring};
 use crate::icon::{Icon, IconName};
 use crate::popover::Popover;
-use crate::rich_text::{ControlNode, ControlPress, OnControl, RichColors};
+use crate::rich_text::{ControlPress, OnControl, RichColors};
 use crate::settings_controls::select_option;
 
 /// The element id of one part of the control numbered `uid` (taken from the
@@ -35,7 +35,7 @@ pub(crate) struct AppControl {
     pub index: usize,
     /// Unique among the rich text's elements (its `next_id` counter).
     pub uid: usize,
-    pub control: ControlNode,
+    pub control: Control,
     pub message: MessageId,
     pub on_control: OnControl,
     pub colors: RichColors,
@@ -86,7 +86,7 @@ impl AppControl {
         c.initial
             .as_ref()
             .and_then(|v| c.options.iter().find(|o| &o.value == v))
-            .map_or_else(|| c.label.clone(), |o| o.label.to_string())
+            .map_or_else(|| c.label.to_string(), |o| o.label.to_string())
             .into()
     }
 }
@@ -107,7 +107,7 @@ impl RenderOnce for AppControl {
                         .initial
                         .as_ref()
                         .map_or_else(
-                            || self.control.label.clone(),
+                            || self.control.label.to_string(),
                             |d| crate::datetime_picker::date_text(d, &l),
                         )
                         .into(),
@@ -264,7 +264,7 @@ impl RenderOnce for AppControl {
                 }
             }
             _ => {
-                let label = self.control.label.clone();
+                let label: SharedString = self.control.label.clone().into();
                 let press = self.press(ControlInput::Press);
                 let button = self
                     .frame(div().id(id(self.uid, "app-control-button")))

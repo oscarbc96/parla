@@ -246,9 +246,10 @@ pub use reminders_view::{
 };
 pub use render_cache::RenderCache;
 pub use rich_text::{
-    ActionsContext, CodeHighlights, ControlNode, ControlPress, ImageHook, Node, OnControl, OpenConversation,
-    OpenGroup, OpenUrl, OpenUser, RichColors, RichTextCx, Role, Span, TextNode, break_long_tokens,
-    actions_context, build_nodes, code_block, code_block_builds, render_rich_text, role_highlight,
+    ActionsContext, CodeHighlights, ControlPress, ImageHook, Node, OnControl, OpenConversation,
+    OpenGroup, OpenUrl, OpenUser, RichColors, RichTextCx, Role, Span, TextNode, actions_context,
+    break_long_tokens, build_nodes, code_block, code_block_builds, render_rich_text,
+    role_highlight,
 };
 pub use ring_banner::{RingBannerData, ring_banner};
 pub use saved_view::{

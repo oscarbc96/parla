@@ -251,6 +251,40 @@ fn underlined_text_draws_one_underline_and_a_link_keeps_its_own() {
     );
 }
 
+#[gpui::test]
+fn mentions_carry_the_mention_chip_in_both_themes(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        themes::init_default(cx);
+        let reg = themes::ThemeRegistry::global(cx);
+        for name in [themes::DEFAULT_LIGHT, themes::DEFAULT_DARK] {
+            let theme = reg.get(name).unwrap();
+            let colors = RichColors::from_theme(&theme);
+            for me in [true, false] {
+                let style = role_highlight(Some(&Role::Mention { me, user: None }), &colors);
+                assert_eq!(
+                    style.color,
+                    Some(colors.mention_text),
+                    "{name}: a mention reads in mention.text"
+                );
+                assert_eq!(
+                    style.background_color,
+                    Some(colors.mention_bg),
+                    "{name}: every mention, mine or not, sits on the mention chip"
+                );
+                assert_eq!(
+                    style.font_weight,
+                    Some(gpui::FontWeight::SEMIBOLD),
+                    "{name}: a mention is semibold"
+                );
+            }
+            // A link keeps its own colour and never takes the chip ground.
+            let link = role_highlight(Some(&Role::Link(Arc::from("https://example.com"))), &colors);
+            assert_eq!(link.color, Some(colors.link), "{name}: link colour");
+            assert_eq!(link.background_color, None, "{name}: a link has no chip");
+        }
+    });
+}
+
 #[test]
 fn actions_render_disabled_with_open_link() {
     let s = src();
@@ -1255,6 +1289,55 @@ fn inline_code_chip_is_visible_in_both_appearances(cx: &mut TestAppContext) {
                 assert!(
                     r >= 1.08,
                     "{name}: code chip invisible on message ground ({r:.2}:1)"
+                );
+            }
+        }
+    });
+}
+
+#[gpui::test]
+fn a_faded_palette_dims_every_colour_the_rich_text_draws_with(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        themes::init_default(cx);
+        let reg = themes::ThemeRegistry::global(cx);
+        for name in [themes::DEFAULT_LIGHT, themes::DEFAULT_DARK] {
+            let theme = reg.get(name).unwrap();
+            let base = RichColors::from_theme(&theme);
+            // The timeline paints messages on the editor ground.
+            let ground = theme.colors().editor_background;
+            let faded = base.faded(0.5, ground);
+            for (label, before, after) in [
+                ("text", base.text, faded.text),
+                ("muted", base.muted, faded.muted),
+                ("link", base.link, faded.link),
+                ("code_bg", base.code_bg, faded.code_bg),
+                ("border", base.border, faded.border),
+                ("mention_bg", base.mention_bg, faded.mention_bg),
+                ("mention_text", base.mention_text, faded.mention_text),
+                ("raised", base.raised, faded.raised),
+                ("success", base.success, faded.success),
+                ("on_success", base.on_success, faded.on_success),
+                ("subtle", base.subtle, faded.subtle),
+                ("code_keyword", base.code_keyword, faded.code_keyword),
+                ("code_string", base.code_string, faded.code_string),
+                ("code_function", base.code_function, faded.code_function),
+                ("code_comment", base.code_comment, faded.code_comment),
+                ("code_number", base.code_number, faded.code_number),
+                ("code_type", base.code_type, faded.code_type),
+                ("accent", base.accent, faded.accent),
+            ] {
+                if before != ground {
+                    assert_ne!(before, after, "{name}: {label} kept its full strength");
+                }
+                assert_eq!(
+                    after,
+                    themes::color::faded(before, ground, 0.5),
+                    "{name}: {label} is not faded over the row ground"
+                );
+                let rgba = themes::color::hsla_to_rgba(after);
+                assert!(
+                    (rgba.a - 1.0).abs() < 0.001,
+                    "{name}: {label} is not opaque after fading: {rgba:?}"
                 );
             }
         }

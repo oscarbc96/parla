@@ -11,8 +11,8 @@ use jiff::{Timestamp, tz::TimeZone};
 use settings::Clock;
 
 use crate::{
-    Block, Broadcast, CallCard, Card, ContextItem, Control, Conversation, ConversationId,
-    ImageRef, Inline, ListStyle, Member, Style, UserGroup, UserId, WorkspaceState,
+    Block, Broadcast, CallCard, Card, ContextItem, Control, Conversation, ConversationId, ImageRef,
+    Inline, ListStyle, Member, Style, UserGroup, UserId, WorkspaceState,
 };
 
 /// Hair spaces inside an inline code span. A text highlight paints only the

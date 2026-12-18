@@ -8,8 +8,8 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
 
-use domain::rich_view::{SpanCx, SpanSource, block_node};
 pub use domain::rich_view::{Node, Role, Span, TextNode};
+use domain::rich_view::{SpanCx, SpanSource, block_node};
 use domain::{Block, ConversationId, ImageRef, Inline, MessageId, RichText, Style, UserId};
 use gpui::{
     AnyElement, App, FontStyle, FontWeight, HighlightStyle, Hsla, InteractiveText, IntoElement,
@@ -183,7 +183,6 @@ pub type ImageHook<'a> = &'a dyn Fn(&ImageRef, &str) -> AnyElement;
 /// Code font family until the code font setting sets another ([`RichTextCx::code_font`]).
 pub const DEFAULT_CODE_FONT: &str = "JetBrains Mono";
 
-
 pub struct RichTextCx<'a> {
     pub source: &'a dyn TimelineSource,
     /// The message being rendered, for provider links.
@@ -304,17 +303,6 @@ impl CodeHighlights {
         });
         block
     }
-}
-
-/// One control of an [`Node::Actions`] row.
-#[derive(Clone, Debug, PartialEq)]
-pub struct ControlNode {
-    pub label: String,
-    pub kind: domain::ControlKind,
-    pub style: domain::ControlStyle,
-    pub options: Vec<domain::ControlOption>,
-    pub initial: Option<Arc<str>>,
-    pub action: Option<Arc<domain::ControlRef>>,
 }
 
 /// Runs `f` with the span context of `cx`: its source bridged to the
@@ -863,24 +851,24 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement {
                 None => code_block(lang.as_deref(), text),
             };
             div()
-            .w_full()
-            .py(themes::metrics::SPACE_4)
-            .px(themes::metrics::SPACE_5)
-            .my_1()
-            .rounded(themes::metrics::RADIUS_MD)
-            .border_1()
-            .border_color(c.code_border)
-            .bg(c.code_bg)
-            .text_color(c.text)
-            .font_family(cx.code_font.clone())
-            .text_sm()
-            .line_height(relative(1.6))
-            .children(
-                t.lines
-                    .iter()
-                    .map(|(line, spans)| div().child(syntax_line(line, spans, &c))),
-            )
-            .into_any_element()
+                .w_full()
+                .py(themes::metrics::SPACE_4)
+                .px(themes::metrics::SPACE_5)
+                .my_1()
+                .rounded(themes::metrics::RADIUS_MD)
+                .border_1()
+                .border_color(c.code_border)
+                .bg(c.code_bg)
+                .text_color(c.text)
+                .font_family(cx.code_font.clone())
+                .text_sm()
+                .line_height(relative(1.6))
+                .children(
+                    t.lines
+                        .iter()
+                        .map(|(line, spans)| div().child(syntax_line(line, spans, &c))),
+                )
+                .into_any_element()
         }
         Node::Quote(children) => div()
             .flex()
@@ -1002,17 +990,6 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement {
                 open_label,
                 open_url,
             } = actions_context(cx);
-            let controls: Vec<ControlNode> = controls
-                .iter()
-                .map(|c| ControlNode {
-                    label: c.label.to_string(),
-                    kind: c.kind,
-                    style: c.style,
-                    options: c.options.clone(),
-                    initial: c.initial.clone(),
-                    action: c.action.clone(),
-                })
-                .collect();
             let hint: SharedString = t!(cx.localizer, "rich-actions-disabled")
                 .into_owned()
                 .into();
@@ -1063,7 +1040,7 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement {
                     // .55: it opens in the provider.
                     .opacity(0.55)
                     .tooltip(crate::reactions::tooltip_shared(hint.clone()))
-                    .child(ctl.label.clone());
+                    .child(SharedString::from(ctl.label.clone()));
                 row = row.child(match kind {
                     domain::ControlKind::Select | domain::ControlKind::DatePicker => button
                         .child(
