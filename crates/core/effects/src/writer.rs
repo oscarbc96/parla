@@ -141,22 +141,27 @@ fn start(st: &dyn Store, w: Write) -> BoxFuture<'_, ()> {
     use futures::FutureExt as _;
     match w {
         Write::Persist(ws, op) => {
+            let kind = op.kind();
             let r = st.apply(&ws, *op);
             async move {
-                if r.await.is_err() {
-                    log::warn!("store persist failed");
+                if let Err(e) = r.await {
+                    log::warn!("store persist failed: {kind}: {e}");
                 }
             }
             .boxed()
         }
         Write::Outbox(ws, op) => {
+            let kind = match &op {
+                OutboxOp::Put(_) => "put",
+                OutboxOp::Remove(_) => "remove",
+            };
             let r = match op {
                 OutboxOp::Put(i) => st.outbox_put(&ws, i),
                 OutboxOp::Remove(id) => st.outbox_remove(&ws, &id),
             };
             async move {
-                if r.await.is_err() {
-                    log::warn!("outbox write failed");
+                if let Err(e) = r.await {
+                    log::warn!("outbox write failed: {kind}: {e}");
                 }
             }
             .boxed()
@@ -169,8 +174,8 @@ fn start(st: &dyn Store, w: Write) -> BoxFuture<'_, ()> {
         } => {
             let r = st.draft_put(&ws, key, body, edited);
             async move {
-                if r.await.is_err() {
-                    log::warn!("draft save failed");
+                if let Err(e) = r.await {
+                    log::warn!("draft save failed: {e}");
                 }
             }
             .boxed()

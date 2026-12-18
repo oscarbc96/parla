@@ -538,3 +538,38 @@ pub enum PersistOp {
     /// Removes one user group by id.
     UserGroupRemove(Arc<str>),
 }
+
+impl PersistOp {
+    /// A stable snake_case name of the operation, for logs. It carries no
+    /// ids, names or text.
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Self::Conversations(..) => "conversations",
+            Self::Members(..) => "members",
+            Self::DeleteConversation(..) => "delete_conversation",
+            Self::Messages { .. } => "messages",
+            Self::EditMessage { .. } => "edit_message",
+            Self::DeleteMessage(..) => "delete_message",
+            Self::ReadMarker { .. } => "read_marker",
+            Self::ReplaceMessage(..) => "replace_message",
+            Self::Reactions { .. } => "reactions",
+            Self::ThreadSummary { .. } => "thread_summary",
+            Self::Page { .. } => "page",
+            Self::AddGap(..) => "add_gap",
+            Self::CloseGap(..) => "close_gap",
+            Self::Opened { .. } => "opened",
+            Self::FileDeleted(..) => "file_deleted",
+            Self::LocalSchedulePut(..) => "local_schedule_put",
+            Self::LocalScheduleRemove(..) => "local_schedule_remove",
+            Self::LocalNotifyPrefsPut { .. } => "local_notify_prefs_put",
+            Self::LocalNotifyExtrasPut { .. } => "local_notify_extras_put",
+            Self::LocalStarredPut { .. } => "local_starred_put",
+            Self::LocalPreviewsCollapsedPut { .. } => "local_previews_collapsed_put",
+            Self::LocalReminderPut(..) => "local_reminder_put",
+            Self::LocalReminderRemove(..) => "local_reminder_remove",
+            Self::UserGroups(..) => "user_groups",
+            Self::UserGroupUpsert(..) => "user_group_upsert",
+            Self::UserGroupRemove(..) => "user_group_remove",
+        }
+    }
+}
