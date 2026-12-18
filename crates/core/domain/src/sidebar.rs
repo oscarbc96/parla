@@ -241,6 +241,83 @@ pub fn user_status<'a>(state: &'a WorkspaceState, u: &UserId) -> Option<&'a Stat
         .or_else(|| state.profiles.get(u).and_then(|p| p.status.as_ref()))
 }
 
+/// A person's custom status emoji beside their name (sidebar direct
+/// messages, People cards, `@` suggestions), as plain data: the clients draw
+/// it, none of them redoes the emoji or the expiry rule. Unicode glyphs only;
+/// a status without one has no mark.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StatusMark {
+    pub glyph: Arc<str>,
+    /// The status text, `None` when blank (no tooltip then).
+    pub text: Option<Arc<str>>,
+    /// Unix seconds the status ends at.
+    pub expires: Option<i64>,
+}
+
+impl StatusMark {
+    /// The mark of `s`; `None` when it has no unicode glyph.
+    pub fn new(s: Option<&Status>) -> Option<Self> {
+        let s = s?;
+        let glyph = s.emoji.as_ref()?.unicode.clone()?;
+        let text = s.text.trim();
+        Some(Self {
+            glyph: Arc::from(&*glyph),
+            text: (!text.is_empty()).then(|| Arc::from(text)),
+            expires: s.expires,
+        })
+    }
+
+    /// The mark of `u`'s current status in `state`: member first, then profile.
+    pub fn of_user(state: &WorkspaceState, u: &UserId) -> Option<Self> {
+        Self::new(user_status(state, u))
+    }
+
+    /// Not expired at `now` (unix seconds); the caller passes the clock.
+    pub fn visible(&self, now: i64) -> bool {
+        self.expires.is_none_or(|e| e > now)
+    }
+
+    /// The accessible label: the status text, or the glyph without one.
+    pub fn label(&self) -> Arc<str> {
+        self.text.clone().unwrap_or_else(|| self.glyph.clone())
+    }
+}
+
+/// The earliest expiry among the marks still visible at `now`, in unix seconds.
+pub fn earliest_expiry<'a>(marks: impl Iterator<Item = &'a StatusMark>, now: i64) -> Option<i64> {
+    marks
+        .filter(|m| m.visible(now))
+        .filter_map(|m| m.expires)
+        .min()
+}
+
+/// Which conversation is on screen and which one the sidebar keeps listed
+/// under "Unreads" while it stays open.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Selection {
+    pub selected: Option<ConversationId>,
+    /// The selected conversation, when it was unread and not muted as it was
+    /// opened: it stays in "Unreads" so the list does not jump under the cursor.
+    pub pinned: Option<ConversationId>,
+}
+
+/// The selection after opening `id`. Opening the conversation already shown
+/// changes nothing (its pin stays); opening another pins it when it is unread
+/// and not muted.
+pub fn select(prev: &Selection, id: &ConversationId, state: &WorkspaceState) -> Selection {
+    if prev.selected.as_ref() == Some(id) {
+        return prev.clone();
+    }
+    Selection {
+        selected: Some(id.clone()),
+        pinned: state
+            .conversations
+            .get(id)
+            .filter(|c| c.unread && !state.is_muted(c))
+            .map(|c| c.id.clone()),
+    }
+}
+
 /// A section's title: a catalog id of the client's own strings, or the name
 /// the user gave their own section.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -571,4 +648,117 @@ pub fn sections(
         }
     }
     out
+}
+
+// ---------- text ----------
+//
+// The words the sections carry, from the core catalog (`i18n/*.ftl`), so the
+// desktop and the phone apps read the same ones.
+
+/// The localised name of a row nobody could name ("Unknown").
+pub fn unknown_name(l: &i18n::Localizer) -> String {
+    l.format("i18n", "name-unknown", None).into_owned()
+}
+
+/// A section's header text: the catalog string, or the user's own name.
+pub fn title_text(title: &SectionTitle, l: &i18n::Localizer) -> String {
+    match title {
+        SectionTitle::Custom(name) => name.to_string(),
+        SectionTitle::Id(id) => match *id {
+            "sidebar-starred" => l.format("i18n", "sidebar-starred", None).into_owned(),
+            "sidebar-unreads" => l.format("i18n", "sidebar-unreads", None).into_owned(),
+            "sidebar-channels" => l.format("i18n", "sidebar-channels", None).into_owned(),
+            "sidebar-direct-messages" => l
+                .format("i18n", "sidebar-direct-messages", None)
+                .into_owned(),
+            other => other.to_string(),
+        },
+    }
+}
+
+/// A row's label; `unknown` is [`unknown_name`], computed once by the caller.
+pub fn label_text(label: &RowLabel, unknown: &str) -> Arc<str> {
+    match label {
+        RowLabel::Name(n) => n.clone(),
+        RowLabel::Unknown => Arc::from(unknown),
+    }
+}
+
+/// What a screen reader says for a row, in one phrase: the name, the kind and
+/// then only what is true of it (unread, mentions, muted, presence, live
+/// call, shared, the status, a group's size). `name` is the row's text
+/// ([`label_text`]); `status` is a mark still visible.
+pub fn accessibility_label(
+    row: &SidebarRow,
+    name: &str,
+    status: Option<&StatusMark>,
+    l: &i18n::Localizer,
+) -> String {
+    let count = |n: u32| {
+        let mut args = i18n::FluentArgs::new();
+        args.set("count", n);
+        args
+    };
+    let mut parts = vec![name.to_string()];
+    parts.push(match row.kind {
+        ConversationKind::Channel => l.format("i18n", "sidebar-a11y-channel", None).into_owned(),
+        ConversationKind::PrivateChannel => l
+            .format("i18n", "sidebar-a11y-private-channel", None)
+            .into_owned(),
+        ConversationKind::Direct => l.format("i18n", "sidebar-a11y-direct", None).into_owned(),
+        ConversationKind::Group => l
+            .format("i18n", "sidebar-a11y-group", Some(&count(row.members)))
+            .into_owned(),
+    });
+    if row.unread {
+        parts.push(l.format("i18n", "sidebar-a11y-unread", None).into_owned());
+    }
+    if row.mentions > 0 {
+        parts.push(
+            l.format("i18n", "sidebar-a11y-mentions", Some(&count(row.mentions)))
+                .into_owned(),
+        );
+    }
+    if row.muted {
+        parts.push(l.format("i18n", "sidebar-a11y-muted", None).into_owned());
+    }
+    match row.presence {
+        Some(Presence::Active) => {
+            parts.push(l.format("i18n", "sidebar-a11y-active", None).into_owned())
+        }
+        Some(Presence::Away) => {
+            parts.push(l.format("i18n", "sidebar-a11y-away", None).into_owned())
+        }
+        None => {}
+    }
+    if let Some(n) = row.live_call {
+        parts.push(
+            l.format("i18n", "sidebar-a11y-live-call", Some(&count(n)))
+                .into_owned(),
+        );
+    }
+    if row.external {
+        parts.push(l.format("i18n", "sidebar-a11y-external", None).into_owned());
+    }
+    if let Some(m) = status {
+        let mut args = i18n::FluentArgs::new();
+        args.set("status", m.label().to_string());
+        parts.push(
+            l.format("i18n", "sidebar-a11y-status", Some(&args))
+                .into_owned(),
+        );
+    }
+    parts.join(", ")
+}
+
+/// The text of the "show more" row: "Show more (N)" while folded, "Show
+/// fewer" once expanded.
+pub fn show_more_text(more: &ShowMore, l: &i18n::Localizer) -> String {
+    if more.expanded {
+        return l.format("i18n", "sidebar-show-fewer", None).into_owned();
+    }
+    let mut args = i18n::FluentArgs::new();
+    args.set("count", more.hidden);
+    l.format("i18n", "sidebar-show-more", Some(&args))
+        .into_owned()
 }

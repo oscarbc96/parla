@@ -2,7 +2,6 @@
 notification-action-reply = Responder
 notification-action-mark-read = Marcar como leído
 notification-title-channel = { $author } en #{ $channel }
-notification-unknown-author = Desconocido
 notification-body-file = Envió un archivo: { $name }
 notification-body-files = Envió { $count } archivos
 notification-reminder-title = Recordatorio

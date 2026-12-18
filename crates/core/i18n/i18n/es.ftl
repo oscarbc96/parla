@@ -108,3 +108,35 @@ provider-error-network = error de red: { $detail }
 provider-error-detail = { $detail }
 provider-error-unsupported = no disponible aquí
 provider-error-too-large = demasiado grande
+
+# Secciones de la barra lateral, compartidas por el escritorio y las apps móviles.
+sidebar-unreads = Sin leer
+sidebar-starred = Destacados
+sidebar-channels = Canales
+sidebar-direct-messages = Mensajes directos
+sidebar-show-more = Mostrar más ({ $count })
+sidebar-show-fewer = Mostrar menos
+name-unknown = Desconocido
+
+# Lo que lee un lector de pantalla de una fila de la barra lateral, unido con comas.
+sidebar-a11y-channel = canal
+sidebar-a11y-private-channel = canal privado
+sidebar-a11y-direct = mensaje directo
+sidebar-a11y-group = { $count ->
+    [one] grupo, 1 miembro
+   *[other] grupo, { $count } miembros
+}
+sidebar-a11y-unread = sin leer
+sidebar-a11y-mentions = { $count ->
+    [one] 1 mención
+   *[other] { $count } menciones
+}
+sidebar-a11y-muted = silenciado
+sidebar-a11y-active = activo
+sidebar-a11y-away = ausente
+sidebar-a11y-live-call = { $count ->
+    [one] llamada en curso, 1 persona
+   *[other] llamada en curso, { $count } personas
+}
+sidebar-a11y-external = compartido con otras organizaciones
+sidebar-a11y-status = estado: { $status }

@@ -460,8 +460,56 @@ encrypted store and the sidebar snapshot come later.
   while syncing, `on_ready` exactly once, `on_failed(SessionFailure { text,
   expired, can_retry })` (not terminal; `expired` means sign in again),
   `on_changed(kinds)` once per batch of realtime events with each
-  `ChangeKind` (`Conversations`, `Members`, `Connection`, `Session`) once and
-  no data: pull what the screen shows.
+  `ChangeKind` (`Conversations`, `Members`, `Connection`, `Session`, `Sidebar`,
+  `Presence`) once and no data: pull what the screen shows. `Sidebar` is a
+  notification level or mute, or a live call, changing; `Presence` is someone
+  becoming active or away. Stars arrive as `Conversations`, names as `Members`.
+- `Session.sidebar(request)` returns the sidebar, built only from
+  `domain::sidebar::sections`, so Swift and Kotlin apply no rules. The app
+  keeps five view choices in `SidebarRequest { selected, pinned,
+  dms_expanded, collapsed, now }` (`collapsed` is a list of `SidebarSectionKey`:
+  `Starred`, `Unreads`, `Custom { id }`, `Channels`, `DirectMessages`; the
+  core ignores `Unreads` there). The answer is `SidebarView { sections }`;
+  each `SidebarSectionView { key, title, collapsed, collapsible, rows, more }`
+  has its title already localised (or the user's own name for a custom
+  section) and `more: Option<SidebarShowMore { hidden, expanded, label }>`
+  for the capped direct-messages section (`label` is "Show more (3)" or
+  "Show fewer"). Each `SidebarRowView { key, id, label, kind, unread, mentions,
+  muted, level, presence, members, live_call, external, peer, status, accessibility_label }` is ready to
+  draw: `label` is localised (a person nobody could name reads as
+  "Unknown", never an id), `kind` is `Channel | PrivateChannel | Direct |
+  Group`, `level` is `Default | All | Mentions | Nothing`, `presence` is
+  `Active | Away` for a direct message whose peer is watched, `live_call` is
+  the people in a live call and `peer` is the direct message's user id.
+  `status` is the peer's custom status as `Option<SidebarStatus { glyph,
+  text, label, expires }>`, from `domain::sidebar::StatusMark`: it is
+  `None` without a unicode emoji or once the status ended at `now` (unix
+  seconds, the request's `now`, or the system clock when it is `None`), so
+  Swift and Kotlin never redo the emoji or expiry rule. `label` is the
+  accessibility text; `expires` says when to pull again (no timer here).
+  `accessibility_label` is one localised phrase from the core (name, kind,
+  then only what is true: unread, mentions, muted, presence, live call,
+  shared, the status, a group's members): Swift and Kotlin read it as is.
+  `Session.select(request, id)` returns the request after the user opens a
+  conversation: `selected` is `id` and `pinned` is `id` when it was unread
+  and not muted (so it stays in "Unreads" while open); opening the one
+  already shown changes nothing. Keep the answer as the app's request (the
+  rule is `domain::sidebar::select`, the desktop's too). The free function
+  `sidebar_affected(kinds)` says whether an `on_changed` batch can change the
+  sidebar (`Conversations`, `Members`, `Sidebar`, `Presence`): call it
+  instead of copying the list.
+  List identity uses `key` ("unreads/C2", "section:3/C2": the section plus
+  the conversation), never `id`: a conversation can sit in two sections, so
+  `id` repeats in one view. Counts (`mentions`, `members`, `live_call`,
+  `hidden`) are signed 32-bit and saturate. `SidebarRequest` fields have
+  defaults (none, false, empty), so a call may name only what it sets.
+  `sidebar` holds the session's state lock while it builds the member index
+  and sorts: call it off the main thread, as `list()` is called.
+  Open item: presence and `ChangeKind::Presence` stay empty until the bridge
+  serves `WatchPresence` and the provider calls (it serves neither yet). The
+  sidebar settings are the defaults for now (the stored settings are PAR-133).
+  The words come from the core
+  catalog (`sidebar-*` ids, `sidebar-a11y-*` and `name-unknown`), shared with the desktop.
 - `FirstSyncView { title, body, percent, percent_text, steps, done,
   failed_text }` is built from `domain::first_sync`, the same steps and words as
   the desktop. Failure text comes from `domain::error_text::provider_error`.

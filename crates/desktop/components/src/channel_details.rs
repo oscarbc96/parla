@@ -224,7 +224,7 @@ pub fn member_rows(state: &WorkspaceState, c: &Conversation, l: &Localizer) -> M
             }
             let base = crate::sidebar::best_name(m)
                 .map(|n| n.to_string())
-                .unwrap_or_else(|| t!(l, "author-unknown").into_owned());
+                .unwrap_or_else(|| domain::sidebar::unknown_name(l));
             let you = state.self_user.as_ref() == Some(&id);
             let name = if you {
                 t!(l, "details-you", name = base).into_owned()

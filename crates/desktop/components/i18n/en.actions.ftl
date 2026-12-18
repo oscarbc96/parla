@@ -130,13 +130,7 @@ action-workspace-toggle-sidebar = Show or hide the sidebar
 action-workspace-focus-next-pane = Focus next pane
 action-workspace-focus-previous-pane = Focus previous pane
 
-## Sidebar
-sidebar-unreads = Unreads
-sidebar-starred = Starred
-sidebar-channels = Channels
-sidebar-direct-messages = Direct messages
-sidebar-show-more = Show more ({ $count })
-sidebar-show-fewer = Show fewer
+## Timeline: first lines
 timeline-empty = No messages yet
 timeline-channel-intro = This is the start of { $name }
 timeline-channel-intro-detail = Here are a few ways to get going.
@@ -164,7 +158,6 @@ header-members =
     }
 
 ## Messages
-author-unknown = Unknown
 message-edited = (edited)
 message-ephemeral = Only visible to you
 message-editing = Editing

@@ -112,3 +112,35 @@ provider-error-network = network error: { $detail }
 provider-error-detail = { $detail }
 provider-error-unsupported = not supported here
 provider-error-too-large = too large
+
+# Sidebar sections, shared by the desktop and the phone apps (read through domain::sidebar).
+sidebar-unreads = Unreads
+sidebar-starred = Starred
+sidebar-channels = Channels
+sidebar-direct-messages = Direct messages
+sidebar-show-more = Show more ({ $count })
+sidebar-show-fewer = Show fewer
+name-unknown = Unknown
+
+# What a screen reader says for a sidebar row, joined with commas.
+sidebar-a11y-channel = channel
+sidebar-a11y-private-channel = private channel
+sidebar-a11y-direct = direct message
+sidebar-a11y-group = { $count ->
+    [one] group, 1 member
+   *[other] group, { $count } members
+}
+sidebar-a11y-unread = unread
+sidebar-a11y-mentions = { $count ->
+    [one] 1 mention
+   *[other] { $count } mentions
+}
+sidebar-a11y-muted = muted
+sidebar-a11y-active = active
+sidebar-a11y-away = away
+sidebar-a11y-live-call = { $count ->
+    [one] live call, 1 person
+   *[other] live call, { $count } people
+}
+sidebar-a11y-external = shared with other organisations
+sidebar-a11y-status = status: { $status }

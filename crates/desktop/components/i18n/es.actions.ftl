@@ -128,13 +128,7 @@ action-workspace-toggle-sidebar = Mostrar u ocultar la barra lateral
 action-workspace-focus-next-pane = Enfocar el panel siguiente
 action-workspace-focus-previous-pane = Enfocar el panel anterior
 
-## Barra lateral
-sidebar-unreads = Sin leer
-sidebar-starred = Destacados
-sidebar-channels = Canales
-sidebar-direct-messages = Mensajes directos
-sidebar-show-more = Mostrar más ({ $count })
-sidebar-show-fewer = Mostrar menos
+## Cronología: primeras líneas
 timeline-empty = Aún no hay mensajes
 timeline-channel-intro = Este es el principio de { $name }
 timeline-channel-intro-detail = Aquí tienes algunas formas de empezar.
@@ -162,7 +156,6 @@ header-members =
     }
 
 ## Mensajes
-author-unknown = Desconocido
 message-edited = (editado)
 message-ephemeral = Solo visible para ti
 message-editing = Editando

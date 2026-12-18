@@ -35,6 +35,7 @@ use settings::WorkspaceKey;
 use sign_in::SignInText;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
+use crate::sidebar::{self, SidebarRequest, SidebarView};
 use crate::signin::RunGate;
 use crate::{ParlaError, localizer_for};
 
@@ -156,6 +157,27 @@ pub enum ChangeKind {
     Members,
     Connection,
     Session,
+    /// Something the sidebar shows changed without the conversations
+    /// changing: notification levels or mutes, a live call.
+    Sidebar,
+    /// Someone on screen became active or away.
+    Presence,
+}
+
+/// Whether `kinds` (one `on_changed` batch) can change what `sidebar` returns:
+/// true for `Conversations`, `Members`, `Sidebar` and `Presence`. Apps call
+/// it instead of copying the rule.
+#[uniffi::export]
+pub fn sidebar_affected(kinds: Vec<ChangeKind>) -> bool {
+    kinds.iter().any(|k| {
+        matches!(
+            k,
+            ChangeKind::Conversations
+                | ChangeKind::Members
+                | ChangeKind::Sidebar
+                | ChangeKind::Presence
+        )
+    })
 }
 
 /// Receives a session's events. Every callback runs on the bridge thread,
@@ -186,11 +208,23 @@ struct Shared {
     locale: Arc<Mutex<String>>,
     name: Mutex<String>,
     progress: Mutex<fs::SyncProgress>,
+    /// The localizer of the current locale: one entry, rebuilt only when the
+    /// locale changes (building one parses every catalog).
+    localizer: Mutex<Option<(String, Arc<i18n::Localizer>)>>,
 }
 
 impl Shared {
-    fn localizer(&self) -> i18n::Localizer {
-        localizer_for(&locked(&self.locale))
+    fn localizer(&self) -> Arc<i18n::Localizer> {
+        let code = locked(&self.locale).clone();
+        let mut cached = locked(&self.localizer);
+        match &*cached {
+            Some((c, l)) if *c == code => l.clone(),
+            _ => {
+                let l = Arc::new(localizer_for(&code));
+                *cached = Some((code, l.clone()));
+                l
+            }
+        }
     }
 
     fn view(&self) -> FirstSyncView {
@@ -377,6 +411,7 @@ impl Workspaces {
             state.session = locked(old).session;
         }
         let state = Arc::new(Mutex::new(state));
+        let shared_state = state.clone();
         locked(&self.states).insert(key.clone(), state.clone());
         let gate = RunGate::new();
         let (cmd_tx, cmds) = unbounded_channel();
@@ -384,6 +419,7 @@ impl Workspaces {
             locale: self.locale.clone(),
             name: Mutex::new(name),
             progress: Mutex::new(fs::SyncProgress::default()),
+            localizer: Mutex::new(None),
         });
         let run = Box::new(Run {
             factory,
@@ -410,6 +446,7 @@ impl Workspaces {
         Ok(Arc::new(Session {
             key,
             shared,
+            state: shared_state,
             gate,
             cmds: cmd_tx,
             bridge: self.thread,
@@ -434,6 +471,7 @@ impl Workspaces {
 pub struct Session {
     key: String,
     shared: Arc<Shared>,
+    state: SharedState,
     gate: Arc<RunGate>,
     cmds: UnboundedSender<SessionCmd>,
     bridge: ThreadId,
@@ -456,6 +494,25 @@ impl Session {
     /// The first-sync screen as it stands now.
     pub fn first_sync(&self) -> FirstSyncView {
         self.shared.view()
+    }
+
+    /// The sidebar as it stands now: sections, rows and their text, all from
+    /// the core's rules. Pull it when `on_changed` reports `Conversations`,
+    /// `Members`, `Sidebar` or `Presence`; the app keeps only `request`. Call
+    /// it off the main thread, as `list` is called: it holds the session's
+    /// state lock while it builds the member index and sorts every section
+    /// (the lock covers only that build, never a callback).
+    pub fn sidebar(&self, request: SidebarRequest) -> SidebarView {
+        let l = self.shared.localizer();
+        sidebar::view(&locked(&self.state), &request, &l)
+    }
+
+    /// `request` after the user opened conversation `id`: the new selection,
+    /// pinned in "Unreads" while it stays open when it was unread and not
+    /// muted; opening the one already shown changes nothing. Keep the answer
+    /// as the app's request. Call it off the main thread, like `sidebar`.
+    pub fn select(&self, request: SidebarRequest, id: String) -> SidebarRequest {
+        sidebar::select(&locked(&self.state), &request, &id)
     }
 
     /// Tries a failed start again. Ignored while paused or when nothing failed.
@@ -588,6 +645,12 @@ fn change_kind(c: &Changed) -> Option<ChangeKind> {
         Changed::Members => Some(ChangeKind::Members),
         Changed::Connection => Some(ChangeKind::Connection),
         Changed::Session => Some(ChangeKind::Session),
+        // Both feed `sidebar` (muted, level, live-call badge). Stars arrive as
+        // `Conversations`; names as `Members`; the sidebar settings are not
+        // held by the session yet. `LiveCalls` also fires when only
+        // `in_live_call` changes: the extra sidebar pull is accepted.
+        Changed::NotifyPrefs | Changed::LiveCalls => Some(ChangeKind::Sidebar),
+        Changed::Presence => Some(ChangeKind::Presence),
         _ => None,
     }
 }
@@ -735,5 +798,21 @@ async fn run_session(mut r: Run) {
                 }
             },
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn presence_notify_and_live_call_changes_have_their_own_kinds() {
+        assert_eq!(change_kind(&Changed::Presence), Some(ChangeKind::Presence));
+        assert_eq!(
+            change_kind(&Changed::NotifyPrefs),
+            Some(ChangeKind::Sidebar)
+        );
+        assert_eq!(change_kind(&Changed::LiveCalls), Some(ChangeKind::Sidebar));
+        assert_eq!(change_kind(&Changed::Dnd), None);
     }
 }

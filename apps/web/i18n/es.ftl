@@ -89,7 +89,6 @@ settings-notify-state-granted = Las notificaciones están permitidas en este nav
 settings-notify-state-denied = Las notificaciones están bloqueadas. Permítelas en los ajustes del sitio de tu navegador.
 settings-notify-state-unsupported = Este navegador no admite notificaciones.
 notification-title-channel = { $author } en #{ $channel }
-notification-unknown-author = Desconocido
 notification-body-file = Envió un archivo: { $name }
 notification-body-files = Envió { $count } archivos
 search = Buscar

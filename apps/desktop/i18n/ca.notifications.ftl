@@ -2,7 +2,6 @@
 notification-action-reply = Respon
 notification-action-mark-read = Marca com a llegit
 notification-title-channel = { $author } a #{ $channel }
-notification-unknown-author = Desconegut
 notification-body-file = Ha enviat un fitxer: { $name }
 notification-body-files = Ha enviat { $count } fitxers
 notification-reminder-title = Recordatori

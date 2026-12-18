@@ -891,3 +891,129 @@ fn rows_carry_members_notification_level_and_shared_mark() {
     assert_eq!(chan.members, 0);
     assert_eq!(chan.live_call, None);
 }
+
+// ---------- status marks ----------
+
+mod status_marks {
+    use std::sync::Arc;
+
+    use domain::sidebar::{StatusMark, earliest_expiry};
+    use domain::{EmojiRef, Status};
+
+    /// 2026-11-15 10:00:00 UTC.
+    const NOW: i64 = 1_794_736_800;
+
+    fn status(glyph: Option<&str>, text: &str, expires: Option<i64>) -> Status {
+        Status {
+            emoji: Some(EmojiRef {
+                shortcode: "x".into(),
+                unicode: glyph.map(Into::into),
+                skin_tone: None,
+            }),
+            text: Arc::from(text),
+            expires,
+        }
+    }
+
+    #[test]
+    fn a_mark_needs_a_unicode_glyph_and_keeps_the_text_for_the_tooltip() {
+        let m = StatusMark::new(Some(&status(Some("🎧"), " Focus ", None))).expect("a mark");
+        assert_eq!(&*m.glyph, "🎧");
+        assert_eq!(m.text.as_deref(), Some("Focus"), "the text is the tooltip");
+        assert_eq!(&*m.label(), "Focus", "the accessible label is the text");
+        let blank = StatusMark::new(Some(&status(Some("🎧"), "  ", None))).unwrap();
+        assert!(blank.text.is_none(), "no tooltip for a blank text");
+        assert_eq!(
+            &*blank.label(),
+            "🎧",
+            "the glyph labels a mark without text"
+        );
+        assert!(StatusMark::new(Some(&status(None, "Focus", None))).is_none());
+        let text_only = Status {
+            emoji: None,
+            text: Arc::from("Out"),
+            expires: None,
+        };
+        assert!(StatusMark::new(Some(&text_only)).is_none());
+        assert!(StatusMark::new(None).is_none());
+    }
+
+    #[test]
+    fn a_mark_expires_and_the_earliest_expiry_ignores_gone_ones() {
+        let soon = StatusMark::new(Some(&status(Some("a"), "", Some(NOW + 10)))).unwrap();
+        let late = StatusMark::new(Some(&status(Some("b"), "", Some(NOW + 100)))).unwrap();
+        let gone = StatusMark::new(Some(&status(Some("c"), "", Some(NOW - 1)))).unwrap();
+        let never = StatusMark::new(Some(&status(Some("d"), "", None))).unwrap();
+        assert!(soon.visible(NOW) && never.visible(NOW) && !gone.visible(NOW));
+        assert!(!soon.visible(NOW + 10), "ends at its expiry");
+        let all = [late.clone(), gone, never, soon];
+        assert_eq!(earliest_expiry(all.iter(), NOW), Some(NOW + 10));
+        assert_eq!(earliest_expiry([late].iter(), NOW + 100), None);
+    }
+}
+
+#[test]
+fn the_unknown_name_is_one_core_text_in_every_language() {
+    for (locale, want) in [
+        ("en", "Unknown"),
+        ("es", "Desconocido"),
+        ("ca", "Desconegut"),
+    ] {
+        let l = i18n::Localizer::new(vec![locale.parse().unwrap(), "en".parse().unwrap()], &[])
+            .unwrap();
+        assert_eq!(l.format("i18n", "name-unknown", None), want);
+        assert_eq!(domain::sidebar::unknown_name(&l), want);
+    }
+}
+
+// ---------- selecting a row ----------
+
+mod selecting {
+    use domain::sidebar::{Selection, select};
+    use domain::test_support::{cid, conv};
+    use domain::{Conversation, WorkspaceState};
+    use settings::WorkspaceKey;
+
+    fn state(cs: Vec<Conversation>) -> WorkspaceState {
+        let mut s = WorkspaceState::new(WorkspaceKey::new("fake", "w1"), 200);
+        for c in cs {
+            s.conversations.insert(c.id.clone(), c);
+        }
+        s
+    }
+
+    #[test]
+    fn an_unread_row_is_pinned_a_muted_one_is_not() {
+        let mut muted = conv("C2", "quiet");
+        muted.unread = true;
+        muted.is_muted = true;
+        let mut unread = conv("C1", "loud");
+        unread.unread = true;
+        let s = state(vec![unread, muted, conv("C3", "read")]);
+        let none = Selection::default();
+        let a = select(&none, &cid("C1"), &s);
+        assert_eq!((a.selected, a.pinned), (Some(cid("C1")), Some(cid("C1"))));
+        let b = select(&none, &cid("C2"), &s);
+        assert_eq!((b.selected, b.pinned), (Some(cid("C2")), None));
+        let c = select(
+            &Selection {
+                selected: Some(cid("C1")),
+                pinned: Some(cid("C1")),
+            },
+            &cid("C3"),
+            &s,
+        );
+        assert_eq!((c.selected, c.pinned), (Some(cid("C3")), None));
+    }
+
+    #[test]
+    fn reselecting_the_same_conversation_keeps_the_pin() {
+        let mut s = state(vec![conv("C1", "a")]);
+        let prev = Selection {
+            selected: Some(cid("C1")),
+            pinned: Some(cid("C1")),
+        };
+        s.conversations.get_mut(&cid("C1")).unwrap().unread = false;
+        assert_eq!(select(&prev, &cid("C1"), &s), prev);
+    }
+}

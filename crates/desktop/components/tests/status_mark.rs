@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
 
-use components::status_mark::{StatusMark, earliest_expiry, user_status};
+use components::status_mark::user_status;
 use components::{Sidebar, SidebarRow, SidebarSource, build_rows};
 use domain::test_support::{member, uid};
 use domain::{
@@ -29,42 +29,6 @@ fn status(glyph: Option<&str>, text: &str, expires: Option<i64>) -> Status {
         text: Arc::from(text),
         expires,
     }
-}
-
-#[test]
-fn a_mark_needs_a_unicode_glyph_and_keeps_the_text_for_the_tooltip() {
-    let m = StatusMark::new(Some(&status(Some("🎧"), " Focus ", None))).expect("a mark");
-    assert_eq!(&*m.glyph, "🎧");
-    assert_eq!(m.text.as_deref(), Some("Focus"), "the text is the tooltip");
-    assert_eq!(&*m.label(), "Focus", "the accessible label is the text");
-    let blank = StatusMark::new(Some(&status(Some("🎧"), "  ", None))).unwrap();
-    assert!(blank.text.is_none(), "no tooltip for a blank text");
-    assert_eq!(
-        &*blank.label(),
-        "🎧",
-        "the glyph labels a mark without text"
-    );
-    assert!(StatusMark::new(Some(&status(None, "Focus", None))).is_none());
-    let text_only = Status {
-        emoji: None,
-        text: Arc::from("Out"),
-        expires: None,
-    };
-    assert!(StatusMark::new(Some(&text_only)).is_none());
-    assert!(StatusMark::new(None).is_none());
-}
-
-#[test]
-fn a_mark_expires_and_the_earliest_expiry_ignores_gone_ones() {
-    let soon = StatusMark::new(Some(&status(Some("a"), "", Some(NOW + 10)))).unwrap();
-    let late = StatusMark::new(Some(&status(Some("b"), "", Some(NOW + 100)))).unwrap();
-    let gone = StatusMark::new(Some(&status(Some("c"), "", Some(NOW - 1)))).unwrap();
-    let never = StatusMark::new(Some(&status(Some("d"), "", None))).unwrap();
-    assert!(soon.visible(NOW) && never.visible(NOW) && !gone.visible(NOW));
-    assert!(!soon.visible(NOW + 10), "ends at its expiry");
-    let all = [late.clone(), gone, never, soon];
-    assert_eq!(earliest_expiry(all.iter(), NOW), Some(NOW + 10));
-    assert_eq!(earliest_expiry([late].iter(), NOW + 100), None);
 }
 
 #[test]

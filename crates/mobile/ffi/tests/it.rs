@@ -5,6 +5,7 @@ mod localize;
 mod picker;
 mod providers;
 mod session;
+mod sidebar;
 mod signin;
 mod web;
 mod welcome;
