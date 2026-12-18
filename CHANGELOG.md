@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.0.26](https://github.com/oscarbc96/parla/compare/desktop-v0.0.25...desktop-v0.0.26) (2026-12-18)
+
+
+### Features
+
+* **ios:** show the workspace picker after signing in ([#797](https://github.com/oscarbc96/parla/issues/797)) ([9811448](https://github.com/oscarbc96/parla/commit/98114488d340b8dcd71d75b10af3ece97ac9063f))
+
+
+### Fixes
+
+* **composer:** name the composer tools and the call button for screen readers ([#789](https://github.com/oscarbc96/parla/issues/789)) ([c6c656f](https://github.com/oscarbc96/parla/commit/c6c656fa9344fbd2408a7d3ca2060a26907ec918))
+* **plugins:** run plugins on wasmtime 48.0.12 with three security fixes ([#807](https://github.com/oscarbc96/parla/issues/807)) ([1b0bbda](https://github.com/oscarbc96/parla/commit/1b0bbda7b4e80e5152acb628125353533f759680))
+* **store:** keep drafts, sends and read state changed while a workspace is lean ([#787](https://github.com/oscarbc96/parla/issues/787)) ([2cb5929](https://github.com/oscarbc96/parla/commit/2cb5929e0098300112991cdc8d2d3b149a5783e9))
+
 ## [0.0.25](https://github.com/oscarbc96/parla/compare/desktop-v0.0.24...desktop-v0.0.25) (2026-12-18)
 
 
