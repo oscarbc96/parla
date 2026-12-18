@@ -1,6 +1,6 @@
 //! One message row of the timeline: pure view-model plus its element.
 
-use domain::{ImageRef, Member, Message};
+use domain::{DeliveryState, ImageRef, Member, Message, MessageTs};
 use gpui::{AnyElement, Hsla, IntoElement, Pixels, SharedString, div, prelude::*, relative};
 use i18n::Localizer;
 use jiff::{Timestamp, tz::TimeZone};

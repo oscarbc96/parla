@@ -4,10 +4,10 @@ use std::num::NonZeroUsize;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use domain::timeline::secs;
 use domain::{ImageRef, Member, Message, MessageId, MessageTs, UserId};
 use gpui::SharedString;
 use i18n::{LanguageIdentifier, Localizer};
-use jiff::Timestamp;
 use lru::LruCache;
 
 /// At most this many reply authors are listed.
