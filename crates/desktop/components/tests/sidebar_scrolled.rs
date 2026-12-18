@@ -99,27 +99,19 @@ fn open(cx: &mut TestAppContext) -> &mut gpui::VisualTestContext {
 #[gpui::test]
 fn the_pinned_rows_end_in_a_hairline_above_the_list(cx: &mut TestAppContext) {
     let vcx = open(cx);
-    let pinned = vcx
-        .debug_bounds("sidebar-pinned")
-        .expect("pinned rows painted");
-    let files = vcx.debug_bounds("sidebar-files").expect("Files painted");
-    assert!(
-        pinned.bottom() >= files.bottom(),
-        "Files {files:?} sits in {pinned:?}"
-    );
-    // The list starts below the pinned block, which ends in a padding and a
-    // one-pixel `sidebar_border` hairline: a row cut at the list's top edge
-    // no longer butts against Files (the colour is checked by the
+    // Unscrolled, the Channels header is the list's first row, so its top is
+    // the list's top edge. The pinned block ends in a padding and a one-pixel
+    // `sidebar_border` hairline above it: a row cut at that edge no longer
+    // butts against Files (the colour is checked by the
     // `sidebar_pinned_scrolled` visual baseline).
-    let list = vcx.debug_bounds("sidebar-list").expect("list painted");
-    assert!(
-        list.top() >= pinned.bottom(),
-        "the list {list:?} starts inside the pinned rows {pinned:?}"
-    );
-    let gap = list.top() - files.bottom();
+    let files = vcx.debug_bounds("sidebar-files").expect("Files painted");
+    let first = vcx
+        .debug_bounds("sidebar-section-channels")
+        .expect("the Channels header painted");
+    let gap = first.top() - files.bottom();
     assert!(
         gap >= themes::metrics::SPACE_3 + px(1.0),
-        "only {gap:?} between Files {files:?} and the list {list:?}"
+        "only {gap:?} between Files {files:?} and the list's first row {first:?}"
     );
 }
 

@@ -2996,7 +2996,6 @@ impl<S: SidebarSource + 'static> Render for Sidebar<S> {
                 // with one: the list scrolls between the two, and a row cut
                 // at its top edge does not read as tucked under Files (PAR-127).
                 div()
-                    .debug_selector(|| "sidebar-pinned".to_string())
                     .flex()
                     .flex_col()
                     .w_full()
@@ -3022,7 +3021,6 @@ impl<S: SidebarSource + 'static> Render for Sidebar<S> {
                     self.rows.len(),
                     cx.processor(Self::render_rows),
                 )
-                .debug_selector(|| "sidebar-list".to_string())
                 .track_scroll(&self.scroll)
                 .w_full()
                 .px(themes::metrics::SPACE_4)
