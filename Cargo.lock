@@ -2981,6 +2981,7 @@ name = "ffi"
 version = "0.0.26"
 dependencies = [
  "domain",
+ "ffi",
  "futures",
  "i18n",
  "native",
