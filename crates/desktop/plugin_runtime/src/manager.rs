@@ -929,6 +929,11 @@ impl PluginManager {
         // network (an offline start keeps a blocked plugin off).
         self.read_index_cache();
         let mut guard = self.state.installer.lock().await;
+        // The launch load and a picker or preview can race: the loser finds
+        // the set loaded once it holds the lock (`loaded` turns true under it).
+        if self.state.loaded.load(Ordering::Relaxed) {
+            return Ok(());
+        }
         let Some(installer) = guard.as_mut() else {
             return Err(GifError::Failed("the installer is unavailable".to_owned()));
         };
