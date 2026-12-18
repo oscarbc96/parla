@@ -935,7 +935,7 @@ struct ToolFocus {
 
 impl ToolFocus {
     fn new(cx: &mut App) -> Self {
-        let mut h = || cx.focus_handle().tab_stop(true);
+        let h = || cx.focus_handle().tab_stop(true);
         Self {
             emoji: h(),
             gif: h(),
@@ -7368,8 +7368,7 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                                     IconName::Plus,
                                     themes::metrics::ICON_SIZE_MD,
                                     |cx| t!(cx, "composer-attach").into_owned(),
-                                    tool_text.attach.clone(),
-                                    a11y,
+                                    a11y.then(|| tool_text.attach.clone()),
                                     None,
                                     colors,
                                 )
@@ -7388,8 +7387,7 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                                             IconName::Smile,
                                             themes::metrics::ICON_SIZE_LG,
                                             |cx| t!(cx, "composer-emoji").into_owned(),
-                                            tool_text.emoji.clone(),
-                                            a11y,
+                                            a11y.then(|| tool_text.emoji.clone()),
                                             Some(&focus.emoji),
                                             colors,
                                         )
@@ -7449,8 +7447,7 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                                                 IconName::Gif,
                                                 themes::metrics::ICON_SIZE_LG,
                                                 |cx| t!(cx, "composer-gif").into_owned(),
-                                                tool_text.gif.clone(),
-                                                a11y,
+                                                a11y.then(|| tool_text.gif.clone()),
                                                 Some(&focus.gif),
                                                 colors,
                                             )
@@ -7512,8 +7509,7 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                                     IconName::At,
                                     themes::metrics::ICON_SIZE_LG,
                                     |cx| t!(cx, "composer-mention").into_owned(),
-                                    tool_text.mention.clone(),
-                                    a11y,
+                                    a11y.then(|| tool_text.mention.clone()),
                                     Some(&focus.mention),
                                     colors,
                                 )
@@ -7536,8 +7532,7 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                                         IconName::Mic,
                                         themes::metrics::ICON_SIZE_LG,
                                         |cx| t!(cx, "composer-record").into_owned(),
-                                        tool_text.record.clone(),
-                                        a11y,
+                                        a11y.then(|| tool_text.record.clone()),
                                         Some(&focus.record),
                                         colors,
                                     )
@@ -7550,8 +7545,7 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                                     IconName::Zap,
                                     themes::metrics::ICON_SIZE_LG,
                                     |cx| t!(cx, "composer-commands").into_owned(),
-                                    tool_text.commands.clone(),
-                                    a11y,
+                                    a11y.then(|| tool_text.commands.clone()),
                                     Some(&focus.commands),
                                     colors,
                                 )
@@ -7885,16 +7879,18 @@ fn action_button(
     icon: crate::icon::IconName,
     icon_size: Pixels,
     tip: fn(&App) -> String,
-    label: SharedString,
-    a11y: bool,
+    name: Option<SharedString>,
     focus: Option<&FocusHandle>,
     colors: &themes::ThemeColors,
 ) -> gpui::Stateful<gpui::Div> {
     let hover = colors.element_selected;
     let d = div().id(id).role(gpui::Role::Button);
-    // The name only while assistive technology listens: it boxes the element's
-    // properties every redraw, and gpui redraws when it connects.
-    let d = if a11y { d.aria_label(label) } else { d };
+    // `name` is given only while assistive technology listens: it boxes the
+    // element's properties every redraw, and gpui redraws when it connects.
+    let d = match name {
+        Some(n) => d.aria_label(n),
+        None => d,
+    };
     match focus {
         Some(f) => d.track_focus(f),
         None => d.focusable(),
