@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.0.34](https://github.com/oscarbc96/parla/compare/ios-v0.0.33...ios-v0.0.34) (2026-12-18)
+
+
+### Features
+
+* **ios:** show setup progress for each workspace you add ([#815](https://github.com/oscarbc96/parla/issues/815)) ([144832a](https://github.com/oscarbc96/parla/commit/144832aef0e45368f82de4b454f43494c55c662f))
+
 ## [0.0.33](https://github.com/oscarbc96/parla/compare/ios-v0.0.32...ios-v0.0.33) (2026-12-18)
 
 
