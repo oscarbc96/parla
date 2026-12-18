@@ -606,11 +606,6 @@ private fun DonePanel(strings: Strings, state: SignInState) {
         state.candidates.forEach {
             Text(text = it.name, color = colors.textMuted, fontSize = ParlaTokens.fontSizeMd)
         }
-        Text(
-            text = strings("mobile-signin-done-next"),
-            color = colors.textSubtle,
-            fontSize = ParlaTokens.fontSizeSm,
-        )
     }
 }
 
