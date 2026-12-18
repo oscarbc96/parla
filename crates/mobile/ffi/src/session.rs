@@ -563,7 +563,7 @@ impl Run {
         }
         let l = self.shared.localizer();
         let failure = SessionFailure {
-            text: domain::error_text::provider_error(e).resolve(&l),
+            text: l.text(&domain::error_text::provider_error(e)).into_owned(),
             expired,
             can_retry: !expired,
         };
