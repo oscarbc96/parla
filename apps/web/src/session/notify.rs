@@ -200,7 +200,6 @@ impl WebSession {
         let l = cx
             .try_global::<i18n::gpui::I18n>()
             .map(|_| i18n::gpui::localizer(cx));
-        let say = |t: LocalizedText| l.as_ref().map(|l| l.text(&t).into_owned());
         let unknown = l
             .as_ref()
             .map(|l| domain::sidebar::unknown_name(l))

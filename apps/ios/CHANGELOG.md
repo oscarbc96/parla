@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.0.33](https://github.com/oscarbc96/parla/compare/ios-v0.0.32...ios-v0.0.33) (2026-12-18)
+
+
+### Features
+
+* **ios:** serve the workspace sidebar to the phone apps ([#810](https://github.com/oscarbc96/parla/issues/810)) ([7298dff](https://github.com/oscarbc96/parla/commit/7298dff5102fa4a77a642ec422369b0327d6155f))
+
+## [0.0.32](https://github.com/oscarbc96/parla/compare/ios-v0.0.31...ios-v0.0.32) (2026-12-18)
+
+
+### Features
+
+* **ios:** open saved workspaces and follow their first sync in the mobile bridge ([#796](https://github.com/oscarbc96/parla/issues/796)) ([6ec8447](https://github.com/oscarbc96/parla/commit/6ec8447202d19074b595fb080e3a470a294d2c29))
+
 ## [0.0.31](https://github.com/oscarbc96/parla/compare/ios-v0.0.30...ios-v0.0.31) (2026-12-18)
 
 

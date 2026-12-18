@@ -62,6 +62,11 @@ ANDROID_BUILD_TOOLS = "37.0.0"
 # platforms in apps/ios/ParlaCore/Package.swift; a lower value links C objects
 # built for a newer iOS and fails on ___chkstk_darwin.
 IPHONEOS_DEPLOYMENT_TARGET = "16.0"
+# macOS minimum for every Rust macOS build: Parla supports macOS 14 or later
+# (LSMinimumSystemVersion in scripts/dev-bundle.sh, the install docs). rustc's
+# default, 11.0, makes the linker write classic rebase info, and dyld then
+# dirties all of `__DATA_CONST` at launch (about 6 MB in the `parla mcp` shim).
+MACOSX_DEPLOYMENT_TARGET = "14.0"
 # Opt-in compile cache: PARLA_SCCACHE=1 uses sccache when it is installed (scripts/sccache-env.sh).
 _.source = "scripts/sccache-env.sh"
 
