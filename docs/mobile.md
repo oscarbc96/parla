@@ -505,8 +505,18 @@ encrypted store and the sidebar snapshot come later.
   defaults (none, false, empty), so a call may name only what it sets.
   `sidebar` holds the session's state lock while it builds the member index
   and sorts: call it off the main thread, as `list()` is called.
-  Open item: presence and `ChangeKind::Presence` stay empty until the bridge
-  serves `WatchPresence` and the provider calls (it serves neither yet). The
+  `Session.watch_visible(conversation_ids)` is how the dots go live: pass the
+  ids of every row on screen (the whole set each time; empty stops watching).
+  The core turns them into people (`domain::direct_peers`: the peer of each
+  direct message, never you; the desktop and web use the same function), runs
+  `Input::WatchPresence` and tells the provider (`watch_presence`) only when
+  the set changed and the provider has `presence_watch`; `on_changed(Presence)`
+  follows as people go active or away. It is a command to the session
+  thread, so it never blocks: while paused or not yet started the latest set is
+  held and applied on `resume()` or once the start succeeds; ids the core does
+  not know yet are picked up when the conversation list changes. Only
+  `WatchPresence` is served from the reducer's provider calls for now; the
+  other calls are still dropped. The
   sidebar settings are the defaults for now (the stored settings are PAR-133).
   The words come from the core
   catalog (`sidebar-*` ids, `sidebar-a11y-*` and `name-unknown`), shared with the desktop.

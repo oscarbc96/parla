@@ -26,8 +26,9 @@ use std::time::Duration;
 
 use domain::first_sync as fs;
 use domain::{
-    Bootstrap, Capabilities, Changed, ChatProvider, Effect, Input, ProviderError, ProviderEvent,
-    ProviderFactory, ProviderRegistry, Session as SessionState, WorkspaceState, reduce,
+    Bootstrap, Capabilities, Changed, ChatProvider, ConversationId, Effect, Input, ProviderCall,
+    ProviderError, ProviderEvent, ProviderFactory, ProviderRegistry, Session as SessionState,
+    UserId, WorkspaceState, reduce,
 };
 use futures::stream::BoxStream;
 use futures::{FutureExt, StreamExt};
@@ -280,6 +281,8 @@ enum SessionCmd {
     Retry,
     Pause,
     Resume,
+    /// The conversations whose rows are on screen.
+    Watch(Vec<ConversationId>),
     Close,
 }
 
@@ -532,6 +535,21 @@ impl Session {
         self.send(SessionCmd::Resume);
     }
 
+    /// The rows on screen: the ids of the conversations the app shows. The
+    /// core turns them into the people to watch (the peers of the direct
+    /// messages among them, never you) and tells the provider, once per
+    /// change; `on_changed(Presence)` follows as they come and go. Send the
+    /// whole visible set each time (an empty one stops watching). Cheap and
+    /// safe to call on every scroll step: an unchanged set sends nothing. Held
+    /// while the session is paused or starting, and applied when it can.
+    pub fn watch_visible(&self, conversation_ids: Vec<String>) {
+        let ids = conversation_ids
+            .into_iter()
+            .map(|id| ConversationId(Arc::from(id)))
+            .collect();
+        self.send(SessionCmd::Watch(ids));
+    }
+
     /// Ends the session. No callback arrives once it returns (called from a
     /// callback, none after that callback returns); calling it again does
     /// nothing.
@@ -658,12 +676,47 @@ fn change_kind(c: &Changed) -> Option<ChangeKind> {
 /// Runs `input` through the core reducer and returns the kinds of data it
 /// changed. Persistence and loads are not served in this slice (the state
 /// stays in memory), so only the view changes are read.
-fn apply(state: &SharedState, input: Input, kinds: &mut BTreeSet<ChangeKind>) {
+///
+/// Returns the provider calls it asked for. Only `WatchPresence` is served
+/// (`watch_people`); every other call is dropped by the caller for now.
+fn apply(state: &SharedState, input: Input, kinds: &mut BTreeSet<ChangeKind>) -> Vec<ProviderCall> {
     let effects = reduce(&mut locked(state), input);
     kinds.extend(effects.iter().filter_map(|e| match e {
         Effect::Changed(c) => change_kind(c),
         _ => None,
     }));
+    effects
+        .into_iter()
+        .filter_map(|e| match e {
+            Effect::Call(c) => Some(c),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Hands the reducer the people behind the rows on screen; it keeps the set
+/// and answers with a call only when it differs from the one it holds (and
+/// the provider can watch). The call is sent without waiting for its answer.
+fn watch_people(
+    state: &SharedState,
+    provider: &Option<Arc<dyn ChatProvider>>,
+    ids: &[ConversationId],
+    kinds: &mut BTreeSet<ChangeKind>,
+) {
+    let Some(provider) = provider else { return };
+    let users: Vec<UserId> = domain::direct_peers(&locked(state), ids)
+        .into_iter()
+        .collect();
+    for call in apply(state, Input::WatchPresence(users), kinds) {
+        if let ProviderCall::WatchPresence(users) = call {
+            let p = provider.clone();
+            tokio::task::spawn_local(async move {
+                // A failed watch only leaves the dots stale; the next change
+                // of the set asks again.
+                let _ = p.watch_presence(&users).await;
+            });
+        }
+    }
 }
 
 async fn run_session(mut r: Run) {
@@ -673,6 +726,8 @@ async fn run_session(mut r: Run) {
     let mut events: Option<BoxStream<'static, ProviderEvent>> = None;
     // The started provider, kept while paused (suspended, not torn down).
     let mut provider: Option<Arc<dyn ChatProvider>> = None;
+    // The rows on screen, as the app last said; applied whenever it can be.
+    let mut visible: Vec<ConversationId> = Vec::new();
 
     r.shared.note(|p| p.store_ready = true);
     r.first_sync_callback();
@@ -688,6 +743,14 @@ async fn run_session(mut r: Run) {
                         failed = false;
                         r.shared.note(|p| p.failed = false);
                         current = Some(attempt(r.factory.clone(), r.key.clone(), r.timeout));
+                    }
+                }
+                Some(SessionCmd::Watch(ids)) => {
+                    visible = ids;
+                    if !paused && ready {
+                        let mut kinds = BTreeSet::new();
+                        watch_people(&r.state, &provider, &visible, &mut kinds);
+                        r.changed_callback(kinds.into_iter().collect());
                     }
                 }
                 Some(SessionCmd::Pause) => {
@@ -716,6 +779,7 @@ async fn run_session(mut r: Run) {
                                 Input::Provider(ProviderEvent::Connected { reconnect: true }),
                                 &mut kinds,
                             );
+                            watch_people(&r.state, &provider, &visible, &mut kinds);
                             if ready {
                                 r.changed_callback(kinds.into_iter().collect());
                             }
@@ -745,6 +809,7 @@ async fn run_session(mut r: Run) {
                             st.session = SessionState::Valid;
                         }
                         apply(&r.state, Input::Bootstrapped(started.boot), &mut kinds);
+                        watch_people(&r.state, &provider, &visible, &mut kinds);
                         if ready {
                             r.changed_callback(kinds.into_iter().collect());
                         } else {
@@ -788,6 +853,10 @@ async fn run_session(mut r: Run) {
                 let mut kinds = BTreeSet::new();
                 for ev in batch {
                     apply(&r.state, Input::Provider(ev), &mut kinds);
+                }
+                // New or changed conversations can name new peers.
+                if kinds.contains(&ChangeKind::Conversations) {
+                    watch_people(&r.state, &provider, &visible, &mut kinds);
                 }
                 if !was_expired && locked(&r.state).session == SessionState::Expired {
                     r.failed_callback(&ProviderError::SessionExpired);
