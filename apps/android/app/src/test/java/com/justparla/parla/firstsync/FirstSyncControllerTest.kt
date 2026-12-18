@@ -42,6 +42,7 @@ class FirstSyncControllerTest {
         override fun close() { closes++ }
         override fun sidebar(request: SidebarRequest): SidebarView = error("unused")
         override fun select(request: SidebarRequest, id: String): SidebarRequest = error("unused")
+        override fun watchVisible(conversationIds: List<String>) {}
     }
 
     private class FakePort(
