@@ -720,3 +720,19 @@ dropped. `on_done` goes where a finished run goes (the result screen);
 unused until iOS has a workspace store to restart them in. Debug builds
 accept `-ParlaStartRoute picker`, which opens the picker over a fixed fake
 for screenshots.
+
+The sidebar screen is `SessionModel` over the generated `SessionProtocol`: it
+opens the first Ready entry of `Workspaces.list()` (at launch and after the
+picker's `on_done`) through `Workspaces.open`, and `SessionRelay` hops every
+callback to the main actor (weak model, dropped after `end()`). State is
+`firstSync(FirstSyncView) | ready | failed(SessionFailure)`. On ready, and on
+`on_changed` carrying `Sidebar`, `Presence`, `Conversations` or `Members`, it
+pulls `session.sidebar(request)` again; `Connection` and `Session` do not. The
+only view state is the request (selected row, pinned unread row, folded keys,
+`dms_expanded`), and a fold (only `collapsible` sections), a "show more" tap or a
+row selection changes it and pulls again. `end()` runs when the screen is left.
+`SidebarScreen` draws the sections as given; row facts VoiceOver reads (unread,
+mentions, muted, presence, live call, external) are `mobile-sidebar-*` ids in the
+mobile catalog (en, es, ca), never Swift literals. Presence is a filled dot
+(active) or a ring (away). `-ParlaStartRoute sidebar` (debug) shows a fake
+`SessionProtocol` with every row variant for screenshots.

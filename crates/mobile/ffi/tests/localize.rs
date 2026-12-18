@@ -121,3 +121,21 @@ fn a_numeric_argument_selects_the_plural_form() {
     assert_eq!(ago("1"), "1 minute ago");
     assert_eq!(ago("5"), "5 minutes ago");
 }
+
+#[test]
+fn sidebar_row_texts_follow_the_language_and_count() {
+    let (_dir, core) = core();
+    let with = |core: &ParlaCore, id: &str, n: &str| {
+        core.localize(
+            id.into(),
+            HashMap::from([("count".to_string(), n.to_string())]),
+        )
+    };
+    assert_eq!(with(&core, "mobile-sidebar-mentions", "1"), "1 mention");
+    assert_eq!(with(&core, "mobile-sidebar-mentions", "3"), "3 mentions");
+    assert_eq!(text(&core, "mobile-sidebar-presence-away"), "Away");
+    core.set_locale("es".into());
+    assert_eq!(with(&core, "mobile-sidebar-mentions", "3"), "3 menciones");
+    core.set_locale("ca".into());
+    assert_eq!(text(&core, "mobile-sidebar-presence-active"), "Actiu");
+}
