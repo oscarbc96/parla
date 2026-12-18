@@ -506,69 +506,6 @@ fn sidebar_sections_in_catalan() {
     assert_eq!(headers, ["#Sense llegir", "#Canals", "#Missatges directes"]);
 }
 
-fn member_with_handle(id: &str, name: &str, handle: &str) -> Member {
-    let uid = UserId(Arc::from(id));
-    Member {
-        id: uid,
-        display_name: Arc::from(name),
-        real_name: Arc::from(name),
-        handle: Arc::from(handle),
-        is_bot: false,
-        deleted: false,
-        status: None,
-        title: None,
-        tz: None,
-        avatar: None,
-        ext: ProviderExt::none(),
-        external: false,
-        org: None,
-    }
-}
-
-fn group(id: &str, handles: &[&str]) -> Conversation {
-    let mut g = conv(id, ConversationKind::Group, "mpdm-raw-name-1");
-    g.participants = handles.iter().map(|h| Arc::<str>::from(*h)).collect();
-    g
-}
-
-fn group_label(s: &WorkspaceState) -> String {
-    let rows = rows_for(s, None);
-    labels(&rows)
-        .into_iter()
-        .find(|l| !l.starts_with('#'))
-        .unwrap()
-}
-
-#[test]
-fn group_shows_member_display_names_without_self() {
-    let mut s = state(vec![group("G1", &["amy", "bob", "me"])]);
-    for (id, name, handle) in [
-        ("U1", "Amy A", "amy"),
-        ("U2", "Bob B", "bob"),
-        ("U3", "Me", "me"),
-    ] {
-        let m = member_with_handle(id, name, handle);
-        s.members.insert(m.id.clone(), m);
-    }
-    s.self_user = Some(UserId(Arc::from("U3")));
-    assert_eq!(group_label(&s), "Amy A, Bob B");
-}
-
-#[test]
-fn group_falls_back_to_handles_until_members_arrive() {
-    let mut s = state(vec![group("G1", &["amy", "bob"])]);
-    assert_eq!(group_label(&s), "amy, bob");
-    let m = member_with_handle("U1", "Amy A", "amy");
-    s.members.insert(m.id.clone(), m);
-    assert_eq!(group_label(&s), "Amy A, bob");
-}
-
-#[test]
-fn group_without_participants_keeps_its_name() {
-    let s = state(vec![conv("G1", ConversationKind::Group, "team chat")]);
-    assert_eq!(group_label(&s), "team chat");
-}
-
 fn big_source(cx: &mut TestAppContext, selected: Option<&str>) -> Entity<Src> {
     let s = state(
         (0..2000)
@@ -775,57 +712,6 @@ fn build_rows_with_a_member_index_is_fast_on_a_large_account() {
 }
 
 #[test]
-fn group_labels_use_the_member_index() {
-    let s = big_account();
-    let rows = rows_for(&s, None);
-    let group = rows
-        .iter()
-        .find_map(|r| match r {
-            SidebarRow::Conversation {
-                kind: ConversationKind::Group,
-                label,
-                ..
-            } => Some(label),
-            _ => None,
-        })
-        .expect("a group row");
-    assert!(group.starts_with("Member "), "{group}");
-}
-
-#[test]
-fn member_index_patches_one_member_without_a_rebuild() {
-    let s = big_account();
-    let mut index = components::MemberIndex::build(&s);
-    let old = s
-        .members
-        .values()
-        .find(|m| &*m.handle == "member.5")
-        .unwrap();
-    // Same name and handle (a presence or profile update): nothing to redo.
-    assert!(!index.update(Some(old), &old.clone(), false));
-    let mut renamed = old.clone();
-    renamed.display_name = Arc::from("Renamed");
-    assert!(index.update(Some(old), &renamed, false));
-    let mut g = conv("CG", ConversationKind::Group, "g");
-    g.participants = Arc::from([Arc::<str>::from("member.5")]);
-    g.latest = Some(MessageTs(Arc::from("9999999999.000001")));
-    let mut s2 = s.clone();
-    s2.conversations.insert(g.id.clone(), g);
-    let rows = components::build_rows_indexed(
-        &s2,
-        &index,
-        None,
-        &SidebarSettings::default(),
-        &HashSet::new(),
-        &common::en(),
-    );
-    assert!(
-        rows.iter()
-            .any(|r| matches!(r, SidebarRow::Conversation { label, .. } if &**label == "Renamed"))
-    );
-}
-
-#[test]
 fn pinned_unread_stays_in_unreads_while_selected() {
     let mut a = unread(conv("C1", ConversationKind::Channel, "a"), 0, "1.000001");
     let b = unread(conv("C2", ConversationKind::Channel, "b"), 0, "1.000002");
@@ -915,61 +801,6 @@ fn closed_direct_messages_are_hidden_unless_on_screen() {
     );
     let sel = ConversationId(Arc::from("D2"));
     assert!(labels(&rows_for(&s, Some(&sel))).contains(&"Closed Person".to_string()));
-}
-
-#[test]
-fn unresolved_direct_message_peer_reads_unknown_never_the_raw_id() {
-    // The conversation name carries the raw id (an older cache did).
-    let s = state(vec![dm_with("D1", "U0111Q6G5B4", "U0111Q6G5B4", true)]);
-    assert_eq!(labels(&rows_for(&s, None)), ["#Direct messages", "Unknown"]);
-}
-
-#[test]
-fn people_are_named_display_then_real_then_handle_in_dms_and_groups() {
-    let mut g = conv("G1", ConversationKind::Group, "mpdm-a--b--c--me-1");
-    g.participants = Arc::from([
-        Arc::<str>::from("a.display"),
-        Arc::from("b.real"),
-        Arc::from("c.only"),
-        Arc::from("me.self"),
-    ]);
-    let mut s = state(vec![g, dm_with("D1", "U2", "", true)]);
-    for m in [
-        person("U1", "a.display", "Ann Display", "Ann Real"),
-        person("U2", "b.real", "", "Bea Real"),
-        person("U3", "c.only", "", ""),
-        person("U9", "me.self", "Me", "Me"),
-    ] {
-        s.members.insert(m.id.clone(), m);
-    }
-    s.self_user = Some(UserId(Arc::from("U9")));
-    let l = labels(&rows_for(&s, None));
-    assert!(l.contains(&"Bea Real".to_string()), "{l:?}");
-    assert!(
-        l.contains(&"Ann Display, Bea Real, c.only".to_string()),
-        "{l:?}"
-    );
-}
-
-#[test]
-fn group_members_are_named_by_id_even_without_a_handle() {
-    let mut g = group("G1", &["amy", "bob", "me"]);
-    g.member_ids = ["U1", "U2", "U3"]
-        .iter()
-        .map(|u| UserId(Arc::from(*u)))
-        .collect();
-    let mut s = state(vec![g]);
-    // Bob's handle is empty and Amy's differs from the one in the group name.
-    for (id, name, handle) in [
-        ("U1", "Amy A", "amy.a"),
-        ("U2", "Bob B", ""),
-        ("U3", "Me", ""),
-    ] {
-        let m = member_with_handle(id, name, handle);
-        s.members.insert(m.id.clone(), m);
-    }
-    s.self_user = Some(UserId(Arc::from("U3")));
-    assert_eq!(group_label(&s), "Amy A, Bob B");
 }
 
 /// `n` DMs "dm00".."dm{n-1}", the higher the number the newer.

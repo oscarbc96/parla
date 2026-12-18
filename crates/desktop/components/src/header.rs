@@ -50,10 +50,7 @@ pub struct HeaderInfo {
 
 /// The peer's presence for a direct message (`None` for other kinds or unknown).
 pub fn dm_presence(state: &WorkspaceState, c: &Conversation) -> Option<bool> {
-    match (&c.kind, &c.peer) {
-        (ConversationKind::Direct, Some(p)) => state.presence.get(p).copied(),
-        _ => None,
-    }
+    domain::sidebar::peer_presence(state, c).map(|p| p == domain::sidebar::Presence::Active)
 }
 
 /// The line under a direct message's name: the peer's presence, their local

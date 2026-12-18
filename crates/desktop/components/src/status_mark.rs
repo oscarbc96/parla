@@ -48,14 +48,7 @@ impl StatusMark {
     }
 }
 
-/// `u`'s status: the member's, else the loaded profile's.
-pub fn user_status<'a>(state: &'a WorkspaceState, u: &UserId) -> Option<&'a Status> {
-    state
-        .members
-        .get(u)
-        .and_then(|m| m.status.as_ref())
-        .or_else(|| state.profiles.get(u).and_then(|p| p.status.as_ref()))
-}
+pub use domain::sidebar::user_status;
 
 /// The earliest expiry among `marks`, in unix seconds.
 pub fn earliest_expiry<'a>(marks: impl Iterator<Item = &'a StatusMark>, now: i64) -> Option<i64> {
