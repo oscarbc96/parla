@@ -552,6 +552,7 @@ plain_tests!(
     thread_load_error,
     dm_section_collapsed,
     dm_section_expanded,
+    sidebar_pinned_scrolled,
     reactions,
     thread_open,
     thread_broadcast_channel,

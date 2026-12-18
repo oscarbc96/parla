@@ -7207,6 +7207,15 @@ fn dm_section(name: &'static str, expanded: bool) -> Scenario {
     s
 }
 
+/// The expanded DM list scrolled to its last row under a pinned Scheduled
+/// row: the list is cut under the hairline that ends the pinned rows, never
+/// drawn over them (PAR-127).
+fn sidebar_pinned_scrolled() -> Scenario {
+    let mut s = dm_section("sidebar_pinned_scrolled", true);
+    s.scheduled = Some(Scheduled::default());
+    s
+}
+
 fn long_names() -> Scenario {
     let p = base();
     let long = "a-very-long-channel-name-that-must-be-cut-with-an-ellipsis-at-the-column-edge";
@@ -8221,6 +8230,7 @@ pub fn all() -> Vec<Scenario> {
         thread_load_error(),
         dm_section("dm_section_collapsed", false),
         dm_section("dm_section_expanded", true),
+        sidebar_pinned_scrolled(),
         long_names(),
         unresolved_names(),
         rail_and_header(),
