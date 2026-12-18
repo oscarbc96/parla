@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.0.27](https://github.com/oscarbc96/parla/compare/web-v0.0.26...web-v0.0.27) (2026-12-18)
+
+
+### Fixes
+
+* **web:** check for plugin updates at every launch ([#782](https://github.com/oscarbc96/parla/issues/782)) ([f51eff1](https://github.com/oscarbc96/parla/commit/f51eff1bf294324c1f484c4ab67942b6f8fe9413))
+
 ## [0.0.26](https://github.com/oscarbc96/parla/compare/web-v0.0.25...web-v0.0.26) (2026-12-17)
 
 
