@@ -198,6 +198,8 @@ Not created by, affiliated with, or supported by Slack Technologies, LLC.
   real files in vendor paths; an hk check enforces this.
 - Use the `design-system` skill before any UI change.
 - Use the `app-screenshot` skill to see the running Parla window (macOS).
+- Use the `app-qa` skill (and the `app-qa` subagent for long sweeps) to drive
+  the real window: reproduce a bug or sweep features, plugins and resources.
 - Use the `web-client-recon` skill to learn or change anything about Slack's web
   client endpoints or events.
 - Use the `ship-pr` skill to land a change (gates, PR body, signed commit, merge).
