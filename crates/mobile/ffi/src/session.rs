@@ -164,6 +164,22 @@ pub enum ChangeKind {
     Presence,
 }
 
+/// Whether `kinds` (one `on_changed` batch) can change what `sidebar` returns:
+/// true for `Conversations`, `Members`, `Sidebar` and `Presence`. Apps call
+/// it instead of copying the rule.
+#[uniffi::export]
+pub fn sidebar_affected(kinds: Vec<ChangeKind>) -> bool {
+    kinds.iter().any(|k| {
+        matches!(
+            k,
+            ChangeKind::Conversations
+                | ChangeKind::Members
+                | ChangeKind::Sidebar
+                | ChangeKind::Presence
+        )
+    })
+}
+
 /// Receives a session's events. Every callback runs on the bridge thread,
 /// never inline in a call of the app; a panic in one is contained.
 #[uniffi::export(with_foreign)]
@@ -489,6 +505,14 @@ impl Session {
     pub fn sidebar(&self, request: SidebarRequest) -> SidebarView {
         let l = self.shared.localizer();
         sidebar::view(&locked(&self.state), &request, &l)
+    }
+
+    /// `request` after the user opened conversation `id`: the new selection,
+    /// pinned in "Unreads" while it stays open when it was unread and not
+    /// muted; opening the one already shown changes nothing. Keep the answer
+    /// as the app's request. Call it off the main thread, like `sidebar`.
+    pub fn select(&self, request: SidebarRequest, id: String) -> SidebarRequest {
+        sidebar::select(&locked(&self.state), &request, &id)
     }
 
     /// Tries a failed start again. Ignored while paused or when nothing failed.

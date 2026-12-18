@@ -65,6 +65,9 @@ pub struct SidebarRequest {
     /// The sections the user folded.
     #[uniffi(default = [])]
     pub collapsed: Vec<SidebarSectionKey>,
+    /// Unix seconds "now" for status expiry. `None` reads the system clock.
+    #[uniffi(default = None)]
+    pub now: Option<i64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
@@ -94,7 +97,7 @@ pub enum SidebarPresence {
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct SidebarRowView {
     /// Unique within one `SidebarView`: the section plus the conversation
-    /// ("unreads/C2", "custom-3/C2"). Use it as the list identity; the same
+    /// ("unreads/C2", "section:3/C2"). Use it as the list identity; the same
     /// conversation can sit in two sections, so `id` repeats.
     pub key: String,
     /// The conversation id, what the app opens.
@@ -118,6 +121,27 @@ pub struct SidebarRowView {
     pub external: bool,
     /// A direct message's peer (a user id), for their status.
     pub peer: Option<String>,
+    /// A direct message's peer's custom status emoji, only while it has a
+    /// unicode glyph and has not ended at the request's `now`.
+    pub status: Option<SidebarStatus>,
+    /// Localised, one phrase for a screen reader: name, kind, then what is
+    /// true of the row (unread, mentions, muted, presence, live call, shared,
+    /// status, members). Read it as is.
+    pub accessibility_label: String,
+}
+
+/// A person's status emoji, resolved by the core: the apps draw it as is.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct SidebarStatus {
+    /// The emoji, as text.
+    pub glyph: String,
+    /// The status text (the tooltip), `None` when blank.
+    pub text: Option<String>,
+    /// The accessibility label: the text, or the glyph without one.
+    pub label: String,
+    /// Unix seconds the status ends at, `None` when it does not. Re-pull the
+    /// sidebar then; there is no timer on this side.
+    pub expires: Option<i64>,
 }
 
 /// The row ending a capped section.
@@ -168,6 +192,7 @@ pub(crate) fn view(
     let collapsed: BTreeSet<SectionKey> =
         request.collapsed.iter().copied().map(Into::into).collect();
     let unknown = core::unknown_name(l);
+    let now = request.now.unwrap_or_else(unix_now);
     let settings = SidebarSettings::default();
     let sections = core::sections(
         state,
@@ -184,19 +209,19 @@ pub(crate) fn view(
     SidebarView {
         sections: sections
             .into_iter()
-            .map(|s| section(s, l, &unknown))
+            .map(|s| section(state, s, l, &unknown, now))
             .collect(),
     }
 }
 
-fn section(s: SidebarSection, l: &i18n::Localizer, unknown: &str) -> SidebarSectionView {
-    let prefix = match s.key {
-        SectionKey::Starred => "starred".to_string(),
-        SectionKey::Unreads => "unreads".to_string(),
-        SectionKey::Custom(id) => format!("custom-{id}"),
-        SectionKey::Channels => "channels".to_string(),
-        SectionKey::DirectMessages => "direct-messages".to_string(),
-    };
+fn section(
+    state: &WorkspaceState,
+    s: SidebarSection,
+    l: &i18n::Localizer,
+    unknown: &str,
+    now: i64,
+) -> SidebarSectionView {
+    let prefix = s.key.key();
     SidebarSectionView {
         key: s.key.into(),
         title: core::title_text(&s.title, l),
@@ -205,7 +230,7 @@ fn section(s: SidebarSection, l: &i18n::Localizer, unknown: &str) -> SidebarSect
         rows: s
             .rows
             .into_iter()
-            .map(|r| row(r, &prefix, unknown))
+            .map(|r| row(state, r, &prefix, unknown, now, l))
             .collect(),
         more: s.more.map(|m| SidebarShowMore {
             hidden: count(m.hidden),
@@ -215,11 +240,25 @@ fn section(s: SidebarSection, l: &i18n::Localizer, unknown: &str) -> SidebarSect
     }
 }
 
-fn row(r: core::SidebarRow, section: &str, unknown: &str) -> SidebarRowView {
+fn row(
+    state: &WorkspaceState,
+    r: core::SidebarRow,
+    section: &str,
+    unknown: &str,
+    now: i64,
+    l: &i18n::Localizer,
+) -> SidebarRowView {
+    let label = core::label_text(&r.label, unknown);
+    let mark = r
+        .peer
+        .as_ref()
+        .and_then(|p| core::StatusMark::of_user(state, p))
+        .filter(|m| m.visible(now));
+    let accessibility_label = core::accessibility_label(&r, &label, mark.as_ref(), l);
     SidebarRowView {
         key: format!("{section}/{}", r.id.0),
         id: r.id.0.to_string(),
-        label: core::label_text(&r.label, unknown).to_string(),
+        label: label.to_string(),
         kind: match r.kind {
             ConversationKind::Channel => SidebarKind::Channel,
             ConversationKind::PrivateChannel => SidebarKind::PrivateChannel,
@@ -242,8 +281,48 @@ fn row(r: core::SidebarRow, section: &str, unknown: &str) -> SidebarRowView {
         members: count(r.members),
         live_call: r.live_call.map(count),
         external: r.external,
+        status: mark.map(|m| SidebarStatus {
+            label: m.label().to_string(),
+            glyph: m.glyph.to_string(),
+            text: m.text.as_deref().map(str::to_string),
+            expires: m.expires,
+        }),
+        accessibility_label,
         peer: r.peer.map(|p| p.0.to_string()),
     }
+}
+
+/// `request` after the user opened `id`: it is the selection, and it is
+/// pinned in "Unreads" when it was unread and not muted. Opening the
+/// conversation already shown changes nothing. The other fields stay.
+pub(crate) fn select(state: &WorkspaceState, request: &SidebarRequest, id: &str) -> SidebarRequest {
+    let prev = core::Selection {
+        selected: request.selected.as_deref().map(conv),
+        pinned: request.pinned.as_deref().map(conv),
+    };
+    let next = core::select(&prev, &conv(id), state);
+    SidebarRequest {
+        selected: next.selected.map(|c| c.0.to_string()),
+        pinned: next.pinned.map(|c| c.0.to_string()),
+        ..request.clone()
+    }
+}
+
+/// The system clock in unix seconds, for a request that names none.
+fn unix_now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
+}
+
+/// `select` for a state a test built.
+#[cfg(feature = "test-support")]
+pub fn sidebar_select_for(
+    state: &WorkspaceState,
+    request: &SidebarRequest,
+    id: &str,
+) -> SidebarRequest {
+    select(state, request, id)
 }
 
 /// `view` for a state a test built, in the language `locale` names.

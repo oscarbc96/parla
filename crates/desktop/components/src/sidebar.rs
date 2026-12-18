@@ -3,7 +3,7 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use crate::conversation_menu::level_mark;
-use domain::sidebar::{Presence, RowLabel, SectionTitle, SidebarQuery};
+use domain::sidebar::{Presence, SectionTitle, SidebarQuery};
 use domain::{Conversation, ConversationId, ConversationKind, NotifyLevel, WorkspaceState};
 use gpui::{
     App, Context, Entity, FocusHandle, Focusable, IntoElement, KeyBinding, MouseButton,
@@ -310,15 +310,10 @@ pub fn conversation_label(
     c: &Conversation,
     l: &Localizer,
 ) -> Arc<str> {
-    row_label(domain::sidebar::conversation_label(state, index, c), l)
-}
-
-/// The text of a row label; `Unknown` is localised here.
-fn row_label(label: RowLabel, l: &Localizer) -> Arc<str> {
-    match &label {
-        RowLabel::Name(n) => n.clone(),
-        RowLabel::Unknown => Arc::from(domain::sidebar::unknown_name(l)),
-    }
+    domain::sidebar::label_text(
+        &domain::sidebar::conversation_label(state, index, c),
+        &domain::sidebar::unknown_name(l),
+    )
 }
 
 /// The text of a section title (a core catalog id, or the user's own name).
@@ -355,12 +350,12 @@ fn row(
     r: domain::sidebar::SidebarRow,
     selected: Option<&ConversationId>,
     drafts: &HashSet<ConversationId>,
-    l: &Localizer,
+    unknown: &str,
 ) -> SidebarRow {
     SidebarRow::Conversation {
         selected: selected == Some(&r.id),
         draft: drafts.contains(&r.id),
-        label: row_label(r.label, l).into(),
+        label: domain::sidebar::label_text(&r.label, unknown).into(),
         status: r
             .peer
             .as_ref()
@@ -497,20 +492,14 @@ pub fn build_rows_sections(
         rows.extend(
             sec.rows
                 .into_iter()
-                .map(|r| row(state, r, selected, drafts, l)),
+                .map(|r| row(state, r, selected, drafts, &unknown)),
         );
-        match sec.more {
-            Some(m) if !m.expanded => rows.push(SidebarRow::ShowMore {
+        if let Some(m) = sec.more {
+            rows.push(SidebarRow::ShowMore {
                 label: domain::sidebar::show_more_text(&m, l).into(),
-                hidden: m.hidden,
-                expanded: false,
-            }),
-            Some(m) => rows.push(SidebarRow::ShowMore {
-                label: domain::sidebar::show_more_text(&m, l).into(),
-                hidden: 0,
-                expanded: true,
-            }),
-            None => {}
+                hidden: if m.expanded { 0 } else { m.hidden },
+                expanded: m.expanded,
+            });
         }
     }
     rows

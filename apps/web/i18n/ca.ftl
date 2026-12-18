@@ -89,7 +89,6 @@ settings-notify-state-granted = Les notificacions estan permeses en aquest naveg
 settings-notify-state-denied = Les notificacions estan bloquejades. Permet-les a la configuració del lloc del navegador.
 settings-notify-state-unsupported = Aquest navegador no admet notificacions.
 notification-title-channel = { $author } a #{ $channel }
-notification-unknown-author = Desconegut
 notification-body-file = Ha enviat un fitxer: { $name }
 notification-body-files = Ha enviat { $count } fitxers
 search = Cerca
