@@ -40,7 +40,26 @@ pub enum SyncStepState {
     Done,
 }
 
+/// The coarse outcome of one workspace's first sync.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SyncPhase {
+    Syncing,
+    Failed,
+    Ready,
+}
+
 impl SyncProgress {
+    /// Where the whole sync stands: failed wins over finished.
+    pub fn phase(&self) -> SyncPhase {
+        if self.failed {
+            SyncPhase::Failed
+        } else if self.done() {
+            SyncPhase::Ready
+        } else {
+            SyncPhase::Syncing
+        }
+    }
+
     /// Whole percent: the store is a tenth, the bootstrap half, catch-up the rest.
     pub fn percent(&self) -> u8 {
         let mut p = 0usize;
@@ -103,6 +122,16 @@ pub fn step_label(l: &Localizer, kind: SyncStepKind) -> String {
         SyncStepKind::People => "first-sync-people",
         SyncStepKind::Messages => "first-sync-messages",
         SyncStepKind::Store => "first-sync-store",
+    };
+    text(l, id, None)
+}
+
+/// The words for a step's state: "Waiting", "In progress" or "Done".
+pub fn state_text(l: &Localizer, state: SyncStepState) -> String {
+    let id = match state {
+        SyncStepState::Todo => "first-sync-waiting",
+        SyncStepState::Now => "first-sync-now",
+        SyncStepState::Done => "first-sync-done",
     };
     text(l, id, None)
 }
@@ -175,6 +204,141 @@ pub fn waiting_text(l: &Localizer) -> String {
 /// The cache note under the list.
 pub fn note_text(l: &Localizer) -> String {
     text(l, "first-sync-note", None)
+}
+
+/// One workspace in the first sync.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct WorkspaceSync {
+    /// `<provider>/<id>`, what the host knows the workspace by.
+    pub key: String,
+    pub name: String,
+    pub progress: SyncProgress,
+}
+
+/// The workspaces of a first sync, in order, and which one the screen shows.
+/// Neutral: desktop and the mobile bridge keep one and read the same answers.
+/// It holds no localized text; rows are worded on read.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct FirstSyncList {
+    rows: Vec<WorkspaceSync>,
+    /// The key of a workspace whose sign-in expired: the user is signing in
+    /// again and the list waits for it.
+    awaiting: Option<String>,
+}
+
+impl FirstSyncList {
+    pub fn new(rows: Vec<WorkspaceSync>) -> Self {
+        Self {
+            rows,
+            awaiting: None,
+        }
+    }
+
+    pub fn rows(&self) -> &[WorkspaceSync] {
+        &self.rows
+    }
+
+    /// Index of the row the screen shows: the first not done, else the first.
+    pub fn current(&self) -> usize {
+        self.rows
+            .iter()
+            .position(|w| !w.progress.done())
+            .unwrap_or(0)
+    }
+
+    /// Every row is done (a failure counts), or there are none.
+    pub fn can_finish(&self) -> bool {
+        self.rows.iter().all(|w| w.progress.done())
+    }
+
+    /// There are rows and every one is done.
+    pub fn finished(&self) -> bool {
+        !self.rows.is_empty() && self.can_finish()
+    }
+
+    /// Sets the progress of `key`; true when the row exists and changed.
+    pub fn set_progress(&mut self, key: &str, progress: SyncProgress) -> bool {
+        match self.rows.iter_mut().find(|w| w.key == key) {
+            Some(w) if w.progress != progress => {
+                w.progress = progress;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// The user moved on from `key`: done, but not ready.
+    pub fn skip(&mut self, key: &str) {
+        if let Some(w) = self.rows.iter_mut().find(|w| w.key == key) {
+            w.progress.failed = true;
+        }
+    }
+
+    /// The key the list waits to be signed in again, if any.
+    pub fn awaiting(&self) -> Option<&str> {
+        self.awaiting.as_deref()
+    }
+
+    /// `key`'s sign-in expired: the user signs in again and the list waits.
+    pub fn await_sign_in(&mut self, key: &str) {
+        self.awaiting = Some(key.to_string());
+    }
+
+    /// A sign-in finished with `added` (key, name) and `refreshed` keys. New
+    /// workspaces go to the end (a key already listed is kept as it is); the
+    /// awaited one, when refreshed, starts over. False when it brought nothing
+    /// to set up.
+    pub fn after_sign_in(&mut self, added: Vec<(String, String)>, refreshed: &[String]) -> bool {
+        let resumed = self
+            .awaiting
+            .as_ref()
+            .is_some_and(|k| refreshed.iter().any(|r| r == k));
+        let before = self.rows.len();
+        for (key, name) in added {
+            if self.rows.iter().all(|w| w.key != key) {
+                self.rows.push(WorkspaceSync {
+                    key,
+                    name,
+                    progress: SyncProgress::default(),
+                });
+            }
+        }
+        let fresh = self.rows.len() > before;
+        if !resumed && !fresh {
+            return false;
+        }
+        if resumed
+            && let Some(k) = self.awaiting.take()
+            && let Some(w) = self.rows.iter_mut().find(|w| w.key == k)
+        {
+            w.progress = SyncProgress::default();
+        }
+        self.awaiting = None;
+        true
+    }
+
+    /// Names of the workspaces that finished without a failure, in order.
+    pub fn ready_names(&self) -> Vec<String> {
+        self.rows
+            .iter()
+            .filter(|w| w.progress.phase() == SyncPhase::Ready)
+            .map(|w| w.name.clone())
+            .collect()
+    }
+
+    /// The status under row `i`: "Done", "Waiting" or its percent.
+    pub fn row_status(&self, l: &Localizer, i: usize) -> String {
+        let Some(w) = self.rows.get(i) else {
+            return String::new();
+        };
+        if w.progress.done() {
+            done_text(l)
+        } else if w.progress.percent() == 0 {
+            waiting_text(l)
+        } else {
+            percent_text(l, w.progress.percent())
+        }
+    }
 }
 
 #[cfg(test)]
@@ -253,5 +417,150 @@ mod tests {
             failed: false,
         };
         assert_eq!(p.steps()[2], (Messages, Done));
+    }
+
+    fn ws(key: &str, p: SyncProgress) -> WorkspaceSync {
+        WorkspaceSync {
+            key: key.into(),
+            name: key.to_uppercase(),
+            progress: p,
+        }
+    }
+
+    fn finished_p() -> SyncProgress {
+        SyncProgress {
+            store_ready: true,
+            directory: Some((1, 1)),
+            catch_up: Some((1, 1)),
+            failed: false,
+        }
+    }
+
+    fn failed_p() -> SyncProgress {
+        SyncProgress {
+            failed: true,
+            ..Default::default()
+        }
+    }
+
+    fn loc() -> Localizer {
+        i18n::Localizer::new(vec!["en".parse().unwrap()], &[]).unwrap()
+    }
+
+    #[test]
+    fn phase_follows_progress() {
+        assert_eq!(SyncProgress::default().phase(), SyncPhase::Syncing);
+        assert_eq!(finished_p().phase(), SyncPhase::Ready);
+        assert_eq!(failed_p().phase(), SyncPhase::Failed);
+        let both = SyncProgress {
+            failed: true,
+            ..finished_p()
+        };
+        assert_eq!(both.phase(), SyncPhase::Failed);
+    }
+
+    #[test]
+    fn state_text_maps_each_state() {
+        let l = loc();
+        assert_eq!(state_text(&l, SyncStepState::Todo), "Waiting");
+        assert_eq!(state_text(&l, SyncStepState::Now), "In progress");
+        assert_eq!(state_text(&l, SyncStepState::Done), "Done");
+    }
+
+    #[test]
+    fn current_is_first_not_done() {
+        let mut list = FirstSyncList::new(vec![
+            ws("a", finished_p()),
+            ws("b", SyncProgress::default()),
+            ws("c", SyncProgress::default()),
+        ]);
+        assert_eq!(list.current(), 1);
+        assert!(list.set_progress("b", finished_p()));
+        assert!(!list.set_progress("b", finished_p()));
+        assert!(!list.set_progress("zzz", finished_p()));
+        assert_eq!(list.current(), 2);
+        list.set_progress("c", finished_p());
+        assert_eq!(list.current(), 0);
+    }
+
+    #[test]
+    fn row_status_done_waiting_percent() {
+        let l = loc();
+        let list = FirstSyncList::new(vec![
+            ws("a", finished_p()),
+            ws("b", SyncProgress::default()),
+            ws(
+                "c",
+                SyncProgress {
+                    store_ready: true,
+                    ..Default::default()
+                },
+            ),
+        ]);
+        assert_eq!(list.row_status(&l, 0), "Done");
+        assert_eq!(list.row_status(&l, 1), "Waiting");
+        assert_eq!(list.row_status(&l, 2), "10%");
+        assert_eq!(list.row_status(&l, 9), "");
+    }
+
+    #[test]
+    fn skip_counts_done_not_ready() {
+        let mut list = FirstSyncList::new(vec![
+            ws("a", finished_p()),
+            ws("b", SyncProgress::default()),
+        ]);
+        list.skip("b");
+        assert!(list.can_finish());
+        assert!(list.finished());
+        assert_eq!(list.ready_names(), vec!["A".to_string()]);
+        assert_eq!(list.rows()[1].progress.phase(), SyncPhase::Failed);
+    }
+
+    #[test]
+    fn after_sign_in_appends_and_dedupes() {
+        let mut list = FirstSyncList::new(vec![ws("a", finished_p())]);
+        let added = vec![
+            ("a".to_string(), "A".to_string()),
+            ("b".to_string(), "B".to_string()),
+            ("b".to_string(), "B".to_string()),
+        ];
+        assert!(list.after_sign_in(added, &[]));
+        let keys: Vec<_> = list.rows().iter().map(|w| w.key.as_str()).collect();
+        assert_eq!(keys, ["a", "b"]);
+        assert_eq!(list.current(), 1);
+    }
+
+    #[test]
+    fn after_sign_in_resumes_awaited_and_resets() {
+        let mut list = FirstSyncList::new(vec![ws("a", failed_p()), ws("b", finished_p())]);
+        list.await_sign_in("a");
+        assert!(list.after_sign_in(Vec::new(), &["a".to_string()]));
+        assert_eq!(list.rows()[0].progress, SyncProgress::default());
+        assert_eq!(list.current(), 0);
+        // Awaiting is cleared: a second refresh brings nothing.
+        assert!(!list.after_sign_in(Vec::new(), &["a".to_string()]));
+    }
+
+    #[test]
+    fn after_sign_in_without_news_is_false() {
+        let mut list = FirstSyncList::new(vec![ws("a", failed_p())]);
+        assert!(!list.after_sign_in(Vec::new(), &["a".to_string()]));
+        list.await_sign_in("a");
+        assert!(!list.after_sign_in(vec![("a".into(), "A".into())], &["other".to_string()]));
+        assert_eq!(list.rows()[0].progress, failed_p());
+    }
+
+    #[test]
+    fn can_finish_empty_and_all_done() {
+        let mut list = FirstSyncList::default();
+        assert!(list.can_finish());
+        assert!(!list.finished());
+        list = FirstSyncList::new(vec![
+            ws("a", finished_p()),
+            ws("b", SyncProgress::default()),
+        ]);
+        assert!(!list.can_finish());
+        list.set_progress("b", failed_p());
+        assert!(list.can_finish());
     }
 }

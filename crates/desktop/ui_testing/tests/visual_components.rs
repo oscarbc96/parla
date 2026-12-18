@@ -4498,10 +4498,19 @@ fn onboarding_language_open() {
 fn onboarding_first_sync() {
     use components::onboarding::{SyncProgress, WorkspaceSync};
     onboarding_capture("onboarding_first_sync", |ob, _, cx| {
-        ob.start_first_sync(vec!["Example Workspace".into(), "Fieldwork".into()], cx);
+        let row = |key: &str, name: &str| WorkspaceSync {
+            key: key.into(),
+            name: name.into(),
+            progress: SyncProgress::default(),
+        };
+        ob.start_first_sync(
+            vec![row("a/1", "Example Workspace"), row("a/2", "Fieldwork")],
+            cx,
+        );
         ob.set_sync(
             vec![
                 WorkspaceSync {
+                    key: "a/1".into(),
                     name: "Example Workspace".into(),
                     progress: SyncProgress {
                         store_ready: true,
@@ -4511,6 +4520,7 @@ fn onboarding_first_sync() {
                     },
                 },
                 WorkspaceSync {
+                    key: "a/2".into(),
                     name: "Fieldwork".into(),
                     progress: SyncProgress {
                         store_ready: true,

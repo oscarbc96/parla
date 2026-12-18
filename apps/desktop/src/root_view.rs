@@ -1769,8 +1769,15 @@ impl RootView {
         let Some((ob, _)) = &self.onboarding else {
             return;
         };
-        let names = keys.iter().map(|k| self.workspace_name(k, cx)).collect();
-        ob.update(cx, |o, cx| o.start_first_sync(names, cx));
+        let rows = keys
+            .iter()
+            .map(|k| WorkspaceSync {
+                key: k.to_string(),
+                name: self.workspace_name(k, cx),
+                progress: SyncProgress::default(),
+            })
+            .collect();
+        ob.update(cx, |o, cx| o.start_first_sync(rows, cx));
         self.first_sync = keys;
         self.first_sync_failed.clear();
         self.watch_first_sync(cx);
@@ -1832,6 +1839,7 @@ impl RootView {
                     },
                 };
                 WorkspaceSync {
+                    key: k.to_string(),
                     name: self.workspace_name(k, cx),
                     progress,
                 }

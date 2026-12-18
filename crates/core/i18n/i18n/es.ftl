@@ -95,6 +95,7 @@ first-sync-encrypt-detail = SQLCipher, clave en el llavero
 first-sync-messages = Mensajes recientes
 first-sync-messages-count = { $done } de { $total } conversaciones
 first-sync-waiting = En espera
+first-sync-now = En curso
 first-sync-next = A CONTINUACIÓN
 first-sync-done = Hecho
 first-sync-failed = { $workspace } no terminó de prepararse. Abre Parla para reintentarlo desde la ventana principal.

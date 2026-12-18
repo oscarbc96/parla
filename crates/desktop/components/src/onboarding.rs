@@ -57,15 +57,8 @@ pub struct ProviderCard {
     pub capabilities: &'static [Capability],
 }
 
-pub use domain::first_sync::SyncProgress;
-use domain::first_sync::{self, SyncStepKind};
-
-/// One workspace in the first sync.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct WorkspaceSync {
-    pub name: String,
-    pub progress: SyncProgress,
-}
+use domain::first_sync::{self, FirstSyncList, SyncStepKind};
+pub use domain::first_sync::{SyncProgress, WorkspaceSync};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum OnboardingEvent {
@@ -94,7 +87,7 @@ pub struct Onboarding {
     sign_in: Entity<SignInScreen>,
     _sign_in_changed: Subscription,
     _nav_changed: Subscription,
-    sync: Vec<WorkspaceSync>,
+    sync: FirstSyncList,
     focus: FocusHandle,
     /// The interface language the select shows (the `locale` setting).
     language_setting: settings::LocaleSetting,
@@ -144,7 +137,7 @@ impl Onboarding {
             sign_in,
             _sign_in_changed: sub,
             _nav_changed: nav_sub,
-            sync: Vec::new(),
+            sync: FirstSyncList::default(),
             focus: cx.focus_handle(),
             language_setting: settings::LocaleSetting::System,
             added: false,
@@ -325,15 +318,9 @@ impl Onboarding {
     }
 
     /// The sign-in added these workspaces: show their first sync.
-    pub fn start_first_sync(&mut self, names: Vec<String>, cx: &mut Context<Self>) {
+    pub fn start_first_sync(&mut self, rows: Vec<WorkspaceSync>, cx: &mut Context<Self>) {
         self.step = OnboardingStep::FirstSync;
-        self.sync = names
-            .into_iter()
-            .map(|name| WorkspaceSync {
-                name,
-                progress: SyncProgress::default(),
-            })
-            .collect();
+        self.sync = FirstSyncList::new(rows);
         crate::nav_stack::push(&self.nav, self.first_sync.clone(), cx);
         self.first_sync.update(cx, |_, cx| cx.notify());
         self.focus_next_page = true;
@@ -342,20 +329,20 @@ impl Onboarding {
 
     /// The latest progress of every workspace being synced.
     pub fn set_sync(&mut self, sync: Vec<WorkspaceSync>, cx: &mut Context<Self>) {
-        if self.sync != sync {
-            self.sync = sync;
+        if self.sync.rows() != sync.as_slice() {
+            self.sync = FirstSyncList::new(sync);
             self.first_sync.update(cx, |_, cx| cx.notify());
             cx.notify();
         }
     }
 
     pub fn workspaces(&self) -> &[WorkspaceSync] {
-        &self.sync
+        self.sync.rows()
     }
 
     /// Every workspace finished (or failed, which the main window shows).
     pub fn can_finish(&self) -> bool {
-        self.step == OnboardingStep::FirstSync && self.sync.iter().all(|w| w.progress.done())
+        self.step == OnboardingStep::FirstSync && self.sync.can_finish()
     }
 
     /// "Open Parla": ends the flow once the first sync is done.
@@ -1653,8 +1640,8 @@ impl Render for FirstSyncPage {
         let tokens = parla_tokens(cx.theme());
         let error = cx.theme().status().error;
         let success = cx.theme().status().success;
-        let current = sync.iter().position(|w| !w.progress.done()).unwrap_or(0);
-        let ws = sync.get(current).cloned().unwrap_or_default();
+        let current = sync.current();
+        let ws = sync.rows().get(current).cloned().unwrap_or_default();
         let p = &ws.progress;
         let pct = p.percent();
         use domain::first_sync::SyncStepState as State;
@@ -1746,7 +1733,6 @@ impl Render for FirstSyncPage {
                 i == last,
             ));
         }
-        let waiting = first_sync::waiting_text(l);
         let bar = |fraction: f32, tall: bool| {
             div()
                 .flex_1()
@@ -1825,11 +1811,11 @@ impl Render for FirstSyncPage {
             ));
         }
         col = col.child(steps);
-        let others: Vec<&WorkspaceSync> = sync
+        let others: Vec<(usize, &WorkspaceSync)> = sync
+            .rows()
             .iter()
             .enumerate()
             .filter(|(i, _)| *i != current)
-            .map(|(_, w)| w)
             .collect();
         if !others.is_empty() {
             let mut list = div().flex().flex_col().gap(metrics::SPACE_5).child(
@@ -1839,14 +1825,8 @@ impl Render for FirstSyncPage {
                     .text_color(tokens.text_subtle)
                     .child(first_sync::next_text(cx.localizer())),
             );
-            for w in others {
-                let status = if w.progress.done() {
-                    first_sync::done_text(cx.localizer())
-                } else if w.progress.percent() == 0 {
-                    waiting.clone()
-                } else {
-                    first_sync::percent_text(cx.localizer(), w.progress.percent())
-                };
+            for (i, w) in others {
+                let status = sync.row_status(cx.localizer(), i);
                 list = list.child(
                     div()
                         .flex()
