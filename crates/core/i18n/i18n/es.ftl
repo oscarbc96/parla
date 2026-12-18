@@ -51,6 +51,7 @@ sign-in-submit = Iniciar sesión
 sign-in-guide = Guía paso a paso
 
 # Workspace picker (several workspaces found after a sign-in), shared by the desktop and the phone apps.
+signin-picker-title = Elige espacios de trabajo
 signin-picker-add =
     { $count ->
         [one] Añadir un espacio de trabajo

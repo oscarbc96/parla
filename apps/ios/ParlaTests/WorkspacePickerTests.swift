@@ -110,14 +110,14 @@ final class WorkspacePickerModelTests: XCTestCase {
         let model = model()
         picker.listener?.onRows(rows: picker.rowsValue, canConfirm: false)
         await drain()
-        model.confirm()
-        XCTAssertEqual(picker.confirms, 0)
         XCTAssertFalse(model.canConfirm)
+        model.confirm()
+        XCTAssertEqual(picker.confirms, 1, "the FFI enforces canConfirm; the model forwards")
         picker.listener?.onRows(rows: picker.rowsValue, canConfirm: true)
         await drain()
         XCTAssertTrue(model.canConfirm)
         model.confirm()
-        XCTAssertEqual(picker.confirms, 1)
+        XCTAssertEqual(picker.confirms, 2)
     }
 
     func testToggleForwardsTheRowId() {
@@ -132,14 +132,14 @@ final class WorkspacePickerModelTests: XCTestCase {
         await drain()
         XCTAssertFalse(model.canSkip)
         model.skip()
-        XCTAssertEqual(picker.skips, 0)
+        XCTAssertEqual(picker.skips, 1, "the FFI enforces canSkip; the model forwards")
         picker.skippable = true
         picker.listener?.onRows(rows: picker.rowsValue, canConfirm: false)
         await drain()
         XCTAssertTrue(model.canSkip)
         XCTAssertEqual(model.skipLabel, "Skip")
         model.skip()
-        XCTAssertEqual(picker.skips, 1)
+        XCTAssertEqual(picker.skips, 2)
         picker.skippable = false
         picker.listener?.onRows(rows: picker.rowsValue, canConfirm: false)
         await drain()

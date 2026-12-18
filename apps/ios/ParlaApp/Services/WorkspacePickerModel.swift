@@ -90,12 +90,12 @@ final class WorkspacePickerModel: ObservableObject, Hashable {
     }
 
     func confirm() {
-        guard !ended, !cancelled, canConfirm else { return }
+        guard !ended, !cancelled else { return }
         picker.confirm()
     }
 
     func skip() {
-        guard !ended, !cancelled, canSkip else { return }
+        guard !ended, !cancelled else { return }
         picker.skip()
     }
 

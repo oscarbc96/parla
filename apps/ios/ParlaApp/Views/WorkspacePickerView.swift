@@ -23,7 +23,7 @@ struct WorkspacePickerView: View {
         }
         .parlaNoTopScrollEdge()
         .parlaBounceOnOverflow()
-        .navigationTitle(strings("mobile-picker-title"))
+        .navigationTitle(strings("signin-picker-title"))
         .navigationBarTitleDisplayMode(.large)
         .background(ParlaTokens.bgApp.ignoresSafeArea())
         .safeAreaInset(edge: .bottom, spacing: 0) { bar }

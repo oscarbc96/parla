@@ -51,6 +51,7 @@ sign-in-submit = Inicia la sessió
 sign-in-guide = Guia pas a pas
 
 # Workspace picker (several workspaces found after a sign-in), shared by the desktop and the phone apps.
+signin-picker-title = Tria espais de treball
 signin-picker-add =
     { $count ->
         [one] Afegir un espai de treball
