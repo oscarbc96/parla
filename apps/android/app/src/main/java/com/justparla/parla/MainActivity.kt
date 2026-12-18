@@ -43,6 +43,7 @@ import com.justparla.parla.core.CandidateView
 import com.justparla.parla.core.FirstSyncList
 import com.justparla.parla.core.FirstSyncListView
 import com.justparla.parla.core.Session
+import com.justparla.parla.core.WorkspaceEntry
 import com.justparla.parla.core.MobilePlatform
 import com.justparla.parla.core.Workspaces
 import com.justparla.parla.core.ParlaCore
@@ -55,7 +56,12 @@ import androidx.compose.runtime.DisposableEffect
 import com.justparla.parla.firstsync.FirstSyncController
 import com.justparla.parla.firstsync.FirstSyncScreen
 import com.justparla.parla.core.FirstSyncPhase
-import com.justparla.parla.firstsync.HomePlaceholder
+import com.justparla.parla.home.HomeCoordinator
+import com.justparla.parla.home.HomeScreen
+import com.justparla.parla.home.Launch
+import com.justparla.parla.home.Scheduler
+import com.justparla.parla.home.WorkspacesHomePort
+import com.justparla.parla.home.WorkspacesScreen
 import com.justparla.parla.firstsync.OnceOrFail
 import com.justparla.parla.firstsync.WorkspacesPort
 import com.justparla.parla.signin.AesGcmCipher
@@ -131,6 +137,55 @@ internal class AppModel(app: Application) : AndroidViewModel(app) {
     private var controller: SignInController? = null
     private var controllerProvider: String? = null
     private val main = Handler(Looper.getMainLooper())
+
+    /** Where the app opens, once the saved workspaces are read; null until then. */
+    var route by mutableStateOf<Launch?>(null)
+        private set
+
+    /** Home's one open session; its request and sidebar survive a rotation here. */
+    val home: HomeCoordinator by lazy {
+        val strings = checkNotNull(start).strings
+        HomeCoordinator(
+            WorkspacesHomePort({ workspacesOnce.get() }, { strings("signin-error-interrupted") }),
+            { main.post(it) },
+            syncThread,
+            object : Scheduler {
+                override fun schedule(delayMillis: Long, task: Runnable): () -> Unit {
+                    main.postDelayed(task, delayMillis)
+                    return { main.removeCallbacks(task) }
+                }
+            },
+            System::currentTimeMillis,
+        )
+    }
+
+    /** Reads the saved workspaces and opens Home on one, or lands on Welcome. */
+    fun resolveRoute() {
+        home.launch { route = it }
+    }
+
+    /** The first sync is over: Home opens on the workspaces now saved. */
+    fun enterHome(done: () -> Unit) {
+        leaveFirstSync()
+        home.launch { route = it; done() }
+    }
+
+    /** An expired workspace signs in again: end Home's session and wait for the sign-in. */
+    fun signInAgainFromHome(entry: WorkspaceEntry) {
+        home.end()
+        syncThread.execute {
+            val l = list ?: workspacesOnce.get()?.firstSyncList()?.also { list = it }
+            if (l != null) {
+                try {
+                    // The row must exist for a refresh to start over.
+                    l.add(listOf(CandidateView(entry.key, entry.name, true)), emptyList())
+                    l.awaitSignIn(entry.key)
+                } catch (_: Throwable) {
+                }
+                publish(l)
+            }
+        }
+    }
 
     /** Blocking and idempotent: call it off the main thread. */
     @Synchronized
@@ -260,6 +315,7 @@ internal class AppModel(app: Application) : AndroidViewModel(app) {
     }
 
     override fun onCleared() {
+        if (start != null) home.end()
         firstSync?.end()
         firstSync = null
         // The queued end runs before the thread stops; then the bridge closes.
@@ -275,7 +331,7 @@ internal class AppModel(app: Application) : AndroidViewModel(app) {
     }
 }
 
-private enum class Screen { WELCOME, SERVICE, SIGN_IN, FIRST_SYNC }
+private enum class Screen { WELCOME, SERVICE, SIGN_IN, FIRST_SYNC, HOME, WORKSPACES }
 
 @Composable
 private fun ParlaApp(model: AppModel) {
@@ -285,7 +341,8 @@ private fun ParlaApp(model: AppModel) {
         if (elapsed < SPLASH_MILLIS) delay(SPLASH_MILLIS - elapsed)
         model.splashDone = true
     }
-    val showSplash = !model.splashDone
+    LaunchedEffect(model.start) { if (model.start != null && model.route == null) model.resolveRoute() }
+    val showSplash = !model.splashDone || (model.start != null && model.route == null)
     val start = model.start
     val failure = model.failure
 
@@ -314,10 +371,30 @@ private fun ParlaApp(model: AppModel) {
 
 @Composable
 private fun FirstScreens(data: StartData, model: AppModel) {
-    var screen by rememberSaveable { mutableStateOf(Screen.WELCOME) }
+    var screen by rememberSaveable { mutableStateOf(if (model.route is Launch.Home) Screen.HOME else Screen.WELCOME) }
     var selectedId by rememberSaveable { mutableStateOf(data.sections.defaultId) }
     val selection = ServiceSelection(data.sections, selectedId)
+    if (screen == Screen.HOME || screen == Screen.WORKSPACES) HomeLifecycle(model)
     when (screen) {
+        Screen.HOME -> HomeRoute(
+            data, model,
+            onSwitcher = { model.home.reload(); screen = Screen.WORKSPACES },
+            onSignInAgain = { entry ->
+                selectedId = entry.provider
+                model.signInAgainFromHome(entry)
+                screen = Screen.SIGN_IN
+            },
+        )
+        Screen.WORKSPACES -> {
+            BackHandler { screen = Screen.HOME }
+            WorkspacesScreen(
+                strings = data.strings,
+                entries = model.home.entries,
+                currentKey = model.home.current?.key,
+                onBack = { screen = Screen.HOME },
+                onChoose = { model.home.switchTo(it.key); screen = Screen.HOME },
+            )
+        }
         Screen.WELCOME -> WelcomeScreen(data.strings, data.features) { screen = Screen.SERVICE }
         Screen.SERVICE -> {
             BackHandler { screen = Screen.WELCOME }
@@ -353,7 +430,7 @@ private fun FirstScreens(data: StartData, model: AppModel) {
             } else {
                 FirstSyncRoute(
                     data, model, provider.name, listView,
-                    onLeave = { screen = Screen.SERVICE },
+                    onHome = { screen = Screen.HOME },
                     onSignInAgain = { screen = Screen.SIGN_IN },
                 )
             }
@@ -394,24 +471,20 @@ private fun SignInRoute(data: StartData, model: AppModel, providerId: String, pr
     )
 }
 
-/** The first sync of each queued workspace in turn, then the placeholder home. */
+/** The first sync of each queued workspace in turn, then Home. */
 @Composable
 private fun FirstSyncRoute(
     data: StartData,
     model: AppModel,
     providerName: String,
     list: FirstSyncListView,
-    onLeave: () -> Unit,
+    onHome: () -> Unit,
     onSignInAgain: () -> Unit,
 ) {
     val current = list.current
     if (current == null || list.finished) {
-        // Nothing left to set up and at least one is ready: no session is held here.
-        BackHandler {
-            model.leaveFirstSync()
-            onLeave()
-        }
-        HomePlaceholder(data.strings, list.readyNames)
+        // Nothing left to set up and at least one is ready: Home opens its own session.
+        LaunchedEffect(Unit) { model.enterHome(onHome) }
         return
     }
     val controller = remember(current) { model.firstSyncController(current) }
@@ -444,6 +517,36 @@ private fun FirstSyncRoute(
             onSignInAgain()
         },
     )
+}
+
+/** Home (the session is paused and resumed with the app by [HomeLifecycle]). */
+@Composable
+private fun HomeRoute(
+    data: StartData,
+    model: AppModel,
+    onSwitcher: () -> Unit,
+    onSignInAgain: (WorkspaceEntry) -> Unit,
+) {
+    val coordinator = model.home
+    HomeScreen(data.strings, coordinator, onSwitcher, onSignInAgain)
+}
+
+/** The app going to the background pauses Home's session; coming back resumes it. */
+@Composable
+private fun HomeLifecycle(model: AppModel) {
+    val controller = model.home.controller
+    val owner = LocalLifecycleOwner.current
+    DisposableEffect(owner, controller) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_STOP -> controller?.pause()
+                Lifecycle.Event.ON_START -> controller?.resume()
+                else -> Unit
+            }
+        }
+        owner.lifecycle.addObserver(observer)
+        onDispose { owner.lifecycle.removeObserver(observer) }
+    }
 }
 
 private const val SPLASH_MILLIS = 2_200L

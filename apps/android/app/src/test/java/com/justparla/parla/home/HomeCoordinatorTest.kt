@@ -1,0 +1,89 @@
+package com.justparla.parla.home
+
+import com.justparla.parla.core.WorkspaceStatus
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.util.concurrent.Executor
+
+class HomeCoordinatorTest {
+    private val port = FakePort()
+    private val inline = Executor { it.run() }
+    private fun coordinator() = HomeCoordinator(port, { it.run() }, inline, FakeScheduler()) { 0L }
+
+    @Test
+    fun noSavedWorkspaceGoesToWelcome() {
+        val route = launchRoute(emptyList())
+        assertEquals(Launch.Welcome, route)
+        var got: Launch? = null
+        coordinator().launch { got = it }
+        assertEquals(Launch.Welcome, got)
+        assertTrue(port.opened.isEmpty())
+    }
+
+    @Test
+    fun aReadyWorkspaceOpensHomeAndItsSession() {
+        port.entries = listOf(entry("demo/1"), entry("demo/2"))
+        val c = coordinator()
+        var got: Launch? = null
+        c.launch { got = it }
+        assertEquals(Launch.Home("demo/1"), got)
+        assertEquals(listOf("demo/1"), port.opened)
+        assertEquals("demo/1", c.current?.key)
+    }
+
+    @Test
+    fun aReadyWorkspaceBeatsAnExpiredOneAndAllExpiredStillOpensHome() {
+        val expired = entry("demo/1", WorkspaceStatus.EXPIRED)
+        assertEquals(Launch.Home("demo/2"), launchRoute(listOf(expired, entry("demo/2"))))
+        assertEquals(Launch.Home("demo/1"), launchRoute(listOf(expired)))
+    }
+
+    @Test
+    fun anExpiredCurrentWorkspaceOpensNoSession() {
+        port.entries = listOf(entry("demo/1", WorkspaceStatus.EXPIRED))
+        val c = coordinator()
+        c.launch { }
+        assertEquals("demo/1", c.current?.key)
+        assertNull(c.controller)
+        assertTrue(port.opened.isEmpty())
+    }
+
+    @Test
+    fun switchingEndsTheOldSessionAndOpensTheOther() {
+        port.entries = listOf(entry("demo/1"), entry("demo/2"))
+        val c = coordinator()
+        c.launch { }
+        val first = port.sessions.getValue("demo/1")
+        c.switchTo("demo/2")
+        assertEquals(1, first.ends)
+        assertEquals(1, first.closes)
+        assertEquals(listOf("demo/1", "demo/2"), port.opened)
+        assertEquals("demo/2", c.current?.key)
+        // Choosing the open one again changes nothing.
+        c.switchTo("demo/2")
+        assertEquals(2, port.opened.size)
+    }
+
+    @Test
+    fun switchingToAnExpiredWorkspaceEndsTheOldOneOnly() {
+        port.entries = listOf(entry("demo/1"), entry("demo/2", WorkspaceStatus.EXPIRED))
+        val c = coordinator()
+        c.launch { }
+        c.switchTo("demo/2")
+        assertEquals(1, port.sessions.getValue("demo/1").ends)
+        assertNull(c.controller)
+        assertEquals(1, port.opened.size)
+    }
+
+    @Test
+    fun endEndsTheSessionAndIgnoresALaterLaunchResult() {
+        port.entries = listOf(entry("demo/1"))
+        val c = coordinator()
+        c.launch { }
+        c.end()
+        assertEquals(1, port.sessions.getValue("demo/1").ends)
+        assertNull(c.controller)
+    }
+}
