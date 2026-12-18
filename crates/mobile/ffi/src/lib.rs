@@ -19,16 +19,23 @@ use settings::{ConfigPaths, Settings, SettingsStore, WorkspaceKey};
 
 mod providers;
 mod session;
+mod sidebar;
 mod signin;
 mod web;
 mod welcome;
 pub use providers::{
     MANUAL_FORM, SignInOption, SignInSections, sign_in_selection, wired_secret_store,
 };
+pub use session::change_kind;
 pub use session::{
     ChangeKind, FirstSyncView, Session, SessionFailure, SessionListener, SessionProviders,
     SessionSource, SyncStepKind, SyncStepState, SyncStepView, WorkspaceEntry, WorkspaceStatus,
     Workspaces,
+};
+pub use sidebar::sidebar_view_for;
+pub use sidebar::{
+    SidebarKind, SidebarLevel, SidebarPresence, SidebarRequest, SidebarRowView, SidebarSectionKey,
+    SidebarSectionView, SidebarShowMore, SidebarView,
 };
 pub use sign_in::{
     CookieHeader, CookieSnapshot, EvalOutcome, UrlOpener, WebCookie, WebHandle, WebPolicy,

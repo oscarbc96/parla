@@ -108,3 +108,12 @@ provider-error-network = error de xarxa: { $detail }
 provider-error-detail = { $detail }
 provider-error-unsupported = no disponible aquí
 provider-error-too-large = massa gran
+
+# Seccions de la barra lateral, compartides per l'escriptori i les apps mòbils.
+sidebar-unreads = Sense llegir
+sidebar-starred = Destacats
+sidebar-channels = Canals
+sidebar-direct-messages = Missatges directes
+sidebar-show-more = Mostra'n més ({ $count })
+sidebar-show-fewer = Mostra'n menys
+sidebar-unknown-name = Desconegut

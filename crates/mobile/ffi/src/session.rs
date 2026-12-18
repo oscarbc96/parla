@@ -35,6 +35,7 @@ use settings::WorkspaceKey;
 use sign_in::SignInText;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
+use crate::sidebar::{self, SidebarRequest, SidebarView};
 use crate::signin::RunGate;
 use crate::{ParlaError, localizer_for};
 
@@ -156,6 +157,11 @@ pub enum ChangeKind {
     Members,
     Connection,
     Session,
+    /// Something the sidebar shows changed without the conversations
+    /// changing: notification levels or mutes, a live call.
+    Sidebar,
+    /// Someone on screen became active or away.
+    Presence,
 }
 
 /// Receives a session's events. Every callback runs on the bridge thread,
@@ -377,6 +383,7 @@ impl Workspaces {
             state.session = locked(old).session;
         }
         let state = Arc::new(Mutex::new(state));
+        let shared_state = state.clone();
         locked(&self.states).insert(key.clone(), state.clone());
         let gate = RunGate::new();
         let (cmd_tx, cmds) = unbounded_channel();
@@ -410,6 +417,7 @@ impl Workspaces {
         Ok(Arc::new(Session {
             key,
             shared,
+            state: shared_state,
             gate,
             cmds: cmd_tx,
             bridge: self.thread,
@@ -434,6 +442,7 @@ impl Workspaces {
 pub struct Session {
     key: String,
     shared: Arc<Shared>,
+    state: SharedState,
     gate: Arc<RunGate>,
     cmds: UnboundedSender<SessionCmd>,
     bridge: ThreadId,
@@ -456,6 +465,14 @@ impl Session {
     /// The first-sync screen as it stands now.
     pub fn first_sync(&self) -> FirstSyncView {
         self.shared.view()
+    }
+
+    /// The sidebar as it stands now: sections, rows and their text, all from
+    /// the core's rules. Pull it when `on_changed` reports `Conversations`,
+    /// `Members`, `Sidebar` or `Presence`; the app keeps only `request`.
+    pub fn sidebar(&self, request: SidebarRequest) -> SidebarView {
+        let l = self.shared.localizer();
+        sidebar::view(&locked(&self.state), &request, &l)
     }
 
     /// Tries a failed start again. Ignored while paused or when nothing failed.
@@ -582,12 +599,18 @@ impl Run {
 /// What the app is told for one view change of the reducer, when it shows
 /// any. The listener gets no data, so a timeline change is a conversations
 /// change.
-fn change_kind(c: &Changed) -> Option<ChangeKind> {
+#[doc(hidden)]
+pub fn change_kind(c: &Changed) -> Option<ChangeKind> {
     match c {
         Changed::Conversations | Changed::Timeline(_) => Some(ChangeKind::Conversations),
         Changed::Members => Some(ChangeKind::Members),
         Changed::Connection => Some(ChangeKind::Connection),
         Changed::Session => Some(ChangeKind::Session),
+        // Both feed `sidebar` (muted, level, live-call badge). Stars arrive as
+        // `Conversations`; names as `Members`; the sidebar settings are not
+        // held by the session yet.
+        Changed::NotifyPrefs | Changed::LiveCalls => Some(ChangeKind::Sidebar),
+        Changed::Presence => Some(ChangeKind::Presence),
         _ => None,
     }
 }

@@ -315,24 +315,12 @@ pub fn conversation_label(
 
 /// The text of a row label; `Unknown` is localised here.
 fn row_label(label: RowLabel, l: &Localizer) -> Arc<str> {
-    match label {
-        RowLabel::Name(n) => n,
-        RowLabel::Unknown => Arc::from(t!(l, "author-unknown").into_owned()),
-    }
+    domain::sidebar::label_text(&label, l)
 }
 
-/// The text of a section title (a catalog id of this crate, or the user's own name).
+/// The text of a section title (a core catalog id, or the user's own name).
 fn title_text(title: SectionTitle, l: &Localizer) -> SharedString {
-    match title {
-        SectionTitle::Custom(name) => name.into(),
-        SectionTitle::Id("sidebar-starred") => t!(l, "sidebar-starred").into_owned().into(),
-        SectionTitle::Id("sidebar-unreads") => t!(l, "sidebar-unreads").into_owned().into(),
-        SectionTitle::Id("sidebar-channels") => t!(l, "sidebar-channels").into_owned().into(),
-        SectionTitle::Id("sidebar-direct-messages") => {
-            t!(l, "sidebar-direct-messages").into_owned().into()
-        }
-        SectionTitle::Id(id) => id.into(),
-    }
+    domain::sidebar::title_text(&title, l).into()
 }
 
 /// The small presence mark: a filled dot when active, a hollow ring when away
@@ -479,7 +467,7 @@ pub fn build_rows_sections(
     dms_expanded: bool,
     collapsed: &BTreeSet<SidebarSection>,
 ) -> Vec<SidebarRow> {
-    let unknown = t!(l, "author-unknown");
+    let unknown = domain::sidebar::unknown_name(l);
     let secs = domain::sidebar::sections(
         state,
         index,
@@ -510,14 +498,12 @@ pub fn build_rows_sections(
         );
         match sec.more {
             Some(m) if !m.expanded => rows.push(SidebarRow::ShowMore {
-                label: t!(l, "sidebar-show-more", count = m.hidden)
-                    .into_owned()
-                    .into(),
+                label: domain::sidebar::show_more_text(&m, l).into(),
                 hidden: m.hidden,
                 expanded: false,
             }),
-            Some(_) => rows.push(SidebarRow::ShowMore {
-                label: t!(l, "sidebar-show-fewer").into_owned().into(),
+            Some(m) => rows.push(SidebarRow::ShowMore {
+                label: domain::sidebar::show_more_text(&m, l).into(),
                 hidden: 0,
                 expanded: true,
             }),
