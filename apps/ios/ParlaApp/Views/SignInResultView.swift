@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// Minimal result of a finished sign-in: the workspaces it found. The
-/// workspace picker (the next slice) replaces it.
+/// The result of a finished sign-in: the workspaces that were added, shown after
+/// the workspace picker ends.
 struct SignInResultView: View {
     let strings: Strings
     let names: [String]

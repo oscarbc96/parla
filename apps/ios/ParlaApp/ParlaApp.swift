@@ -21,9 +21,10 @@ struct ParlaApp: App {
 }
 
 /// Where the first-run flow can go from Welcome.
-private enum Route: Hashable {
+enum Route: Hashable {
     case service
     case signIn(String)
+    case pick(WorkspacePickerModel)
     case signedIn([String])
 }
 
@@ -62,10 +63,18 @@ struct RootView: View {
     @State private var signIn = SignInEnvironment()
     @State private var path: [Route] = RootView.startPath(StartRoute.parse(ProcessInfo.processInfo.arguments))
 
+    /// The route stack once a picker ended: its screen goes, whatever else
+    /// is on top (a screen the user already left leaves the stack alone).
+    static func removingPick(_ path: [Route]) -> [Route] {
+        if case .pick = path.last { return Array(path.dropLast()) }
+        return path
+    }
+
     private static func startPath(_ start: StartRoute?) -> [Route] {
         switch start {
         case .service: [.service]
         case .signIn(let id): [.service, .signIn(id)]
+        case .picker: []  // set once the core is up, see `start()`
         case nil: []
         }
     }
@@ -117,9 +126,15 @@ struct RootView: View {
                                 browser: environment.host,
                                 startFailure: interrupted,
                                 onDone: { path.append(.signedIn($0)) },
+                                onPick: { path.append(.pick($0)) },
+                                onPickEnded: { path = RootView.removingPick(path) },
                                 makeWeb: { environment.makeWebBridge() }),
                             applyLocale: { core.followSystemLanguage() }
                         )
+                    case .pick(let picker):
+                        WorkspacePickerView(
+                            strings: strings, model: picker,
+                            applyLocale: { core.followSystemLanguage() })
                     case .signedIn(let names):
                         SignInResultView(strings: strings, names: names)
                     }
@@ -146,6 +161,11 @@ struct RootView: View {
         case .success(let (opened, loaded)):
             sections = loaded
             core = opened
+            #if DEBUG
+                if StartRoute.parse(ProcessInfo.processInfo.arguments) == .picker {
+                    path = [.pick(PickerFixture.model(strings: Strings(core: opened)))]
+                }
+            #endif
         case .failure(let error): failure = "\(error)"
         }
         let minimum = Duration.milliseconds(2200)

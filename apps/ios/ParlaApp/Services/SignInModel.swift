@@ -51,6 +51,8 @@ struct BridgeSignIn: SignInStarting {
 enum SignInPhase: Equatable {
     case idle
     case running(progress: String?)
+    /// The run found several workspaces; the picker screen is up.
+    case picking
     case done([String])
 
     var isRunning: Bool {
@@ -79,13 +81,15 @@ final class SignInModel: ObservableObject {
     private let makeService: () throws -> SignInStarting
     private let browser: BrowserPresenting
     /// Shown when the service cannot be created at all (no service to ask).
-    fileprivate let startFailure: String
+    private let startFailure: String
     private let onDone: ([String]) -> Void
+    private let onPick: (WorkspacePickerModel) -> Void
+    private let onPickEnded: () -> Void
     private let makeWeb: (() -> WebSignInBridging)?
     private let background: (@escaping @Sendable () -> Void) -> Void
     private var service: SignInStarting?
     private var session: SignInSessioning?
-    private var generation = 0
+    private(set) var generation = 0
     /// A web sign-in is starting or running.
     private var webRun = false
 
@@ -95,6 +99,8 @@ final class SignInModel: ObservableObject {
         browser: BrowserPresenting,
         startFailure: String,
         onDone: @escaping ([String]) -> Void = { _ in },
+        onPick: @escaping (WorkspacePickerModel) -> Void = { _ in },
+        onPickEnded: @escaping () -> Void = {},
         makeWeb: (() -> WebSignInBridging)? = nil,
         background: @escaping (@escaping @Sendable () -> Void) -> Void = {
             DispatchQueue.global(qos: .userInitiated).async(execute: $0)
@@ -107,6 +113,8 @@ final class SignInModel: ObservableObject {
         self.browser = browser
         self.startFailure = startFailure
         self.onDone = onDone
+        self.onPick = onPick
+        self.onPickEnded = onPickEnded
     }
 
     var isRunning: Bool { phase.isRunning }
@@ -262,6 +270,62 @@ final class SignInModel: ObservableObject {
         }
     }
 
+    /// The run found workspaces to choose from. The session (and, in a web
+    /// run, its view and bridge) stays alive until the picker ends.
+    func picking(_ picker: WorkspacePicking, generation: Int) {
+        guard generation == self.generation, isRunning else {
+            picker.cancel()
+            return
+        }
+        browser.dismiss()
+        let model = WorkspacePickerModel(
+            picker: picker,
+            onDone: { [weak self] added, refreshed, afterCancel in
+                self?.pickerDone(added, refreshed: refreshed, afterCancel: afterCancel)
+            },
+            onFailed: { [weak self] text in self?.pickerFailed(text) },
+            onCancelled: { [weak self] in self?.pickerCancelled() })
+        phase = .picking
+        pickerModel = model
+        onPick(model)
+        model.start()
+    }
+
+    private var pickerModel: WorkspacePickerModel?
+    /// Names added by a picker whose screen was already left (a terminal that
+    /// raced the cancel): recorded, never navigated to.
+    private(set) var added: [String] = []
+
+    /// The picker ended with workspaces added. `refreshed` (keys of workspaces
+    /// already in the app) is not used yet: iOS has no workspace store to
+    /// restart them in.
+    private func pickerDone(_ names: [String], refreshed: [String], afterCancel: Bool) {
+        pickerModel = nil
+        // The workspaces are saved either way; record them.
+        added.append(contentsOf: names)
+        guard !afterCancel else { return }
+        generation += 1
+        phase = .done(names)
+        onPickEnded()
+        onDone(names)
+    }
+
+    private func pickerFailed(_ text: String) {
+        pickerModel = nil
+        generation += 1
+        phase = .idle
+        banner = text
+        onPickEnded()
+    }
+
+    private func pickerCancelled() {
+        // `pickerModel` stays: a terminal already queued on main still has to
+        // reach it. The picker's own cancel released the core's view.
+        generation += 1
+        phase = .idle
+        onPickEnded()
+    }
+
     fileprivate enum Outcome {
         case done([String])
         case failed(String)
@@ -330,11 +394,9 @@ private final class RunListener: SignInListener, @unchecked Sendable {
         main { $0.finished(.failed(text), generation: generation) }
     }
 
-    // The picker screen lands next: until then a picker ends the run as a failure.
     func onPick(picker: WorkspacePicker) {
-        picker.cancel()
         let generation = generation
-        main { $0.finished(.failed($0.startFailure), generation: generation) }
+        main { $0.picking(picker, generation: generation) }
     }
 }
 
