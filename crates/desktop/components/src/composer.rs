@@ -869,6 +869,8 @@ pub struct Composer<S: ComposerSource + 'static> {
     /// The action row's keyboard-reachable buttons, kept across frames so one
     /// key handler on the row serves them all.
     tool_focus: ToolFocus,
+    /// Repaints when a tool gains or loses the focus; set on the first render.
+    tool_focus_subs: Vec<Subscription>,
     /// The clip recorder and its review, in place of the message box while open.
     recorder: recorder::RecorderUi,
     /// Pre-send checks running on the draft, or their findings on show.
@@ -1149,6 +1151,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
             join_shown: false,
             join_text: JoinText::new(cx),
             tool_focus: ToolFocus::new(cx),
+            tool_focus_subs: Vec::new(),
             recorder: recorder::RecorderUi::default(),
             presend: None,
             late: None,
@@ -1210,6 +1213,34 @@ impl<S: ComposerSource + 'static> Composer<S> {
 
     /// Whether the attach button shows: files can be staged from paths, or the
     /// session has its own chooser (the browser app).
+    /// The tools of the action row in focus order, as `focused_tool` counts them.
+    fn tool_handles(&self) -> [&FocusHandle; 5] {
+        let f = &self.tool_focus;
+        [&f.emoji, &f.gif, &f.mention, &f.record, &f.commands]
+    }
+
+    /// Which tool of the action row holds the focus, if one does.
+    fn focused_tool(&self, window: &Window) -> Option<usize> {
+        self.tool_handles()
+            .iter()
+            .position(|h| h.is_focused(window))
+    }
+
+    /// Repaint when a tool gains or loses the focus: only the focused tool
+    /// draws its ring and takes Enter. Set once, on the first render.
+    fn watch_tool_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.tool_focus_subs.is_empty() {
+            return;
+        }
+        let handles: Vec<FocusHandle> = self.tool_handles().into_iter().cloned().collect();
+        for h in &handles {
+            self.tool_focus_subs
+                .push(cx.on_focus(h, window, |_, _, cx| cx.notify()));
+            self.tool_focus_subs
+                .push(cx.on_blur(h, window, |_, _, cx| cx.notify()));
+        }
+    }
+
     /// Enter or Space on a focused tool of the action row presses it.
     fn press_focused_tool(
         &mut self,
@@ -1217,17 +1248,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let f = &self.tool_focus;
-        let tool = [
-            (&f.emoji, 0),
-            (&f.gif, 1),
-            (&f.mention, 2),
-            (&f.record, 3),
-            (&f.commands, 4),
-        ]
-        .into_iter()
-        .find(|(h, _)| h.is_focused(window))
-        .map(|(_, i)| i);
+        let tool = self.focused_tool(window);
         let Some(tool) = tool else { return };
         if !activation_key(ev, cx) {
             return;
@@ -7195,7 +7216,9 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
         let (gif_button, record_button) = (tools.gif, tools.record);
         let tool_text = self.join_text.clone();
         let a11y = window.is_a11y_active();
+        self.watch_tool_focus(window, cx);
         let focus = self.tool_focus.clone();
+        let focused_tool = self.focused_tool(window);
         let send_later_menu = self.render_send_later(cx).map(float_above);
         let slash_notice = self.slash_notice(cx.localizer());
         let slash_open = self.slash_open_label(cx);
@@ -7353,13 +7376,16 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                             .pb_2()
                             .text_xs()
                             .text_color(colors.text_muted)
-                            // Enter on a focused tool reaches the row's handler, not Send.
-                            .key_context(BUTTON_CONTEXT)
-                            // One handler for the tools' Enter and Space: a listener
-                            // per button would be boxed on every redraw.
-                            .on_key_down(cx.listener(|this, ev: &gpui::KeyDownEvent, w, cx| {
-                                this.press_focused_tool(ev, w, cx)
-                            }))
+                            // One handler for the tools' Enter and Space, and only
+                            // while one of them holds the focus: listeners are
+                            // boxed on every redraw.
+                            .when(focused_tool.is_some(), |d| {
+                                d.on_key_down(cx.listener(
+                                    |this, ev: &gpui::KeyDownEvent, w, cx| {
+                                        this.press_focused_tool(ev, w, cx)
+                                    },
+                                ))
+                            })
                             // The board's tools: a round, sunken "+" for attach,
                             // then the pickers, a rule and the commands.
                             .when(tools.attach, |d| {
@@ -7388,7 +7414,7 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                                             themes::metrics::ICON_SIZE_LG,
                                             |cx| t!(cx, "composer-emoji").into_owned(),
                                             a11y.then(|| tool_text.emoji.clone()),
-                                            Some(&focus.emoji),
+                                            Some((&focus.emoji, focused_tool == Some(0))),
                                             colors,
                                         )
                                         // On press, not click: an outside press has just closed
@@ -7448,7 +7474,7 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                                                 themes::metrics::ICON_SIZE_LG,
                                                 |cx| t!(cx, "composer-gif").into_owned(),
                                                 a11y.then(|| tool_text.gif.clone()),
-                                                Some(&focus.gif),
+                                                Some((&focus.gif, focused_tool == Some(1))),
                                                 colors,
                                             )
                                             // On press, not click: an outside press has
@@ -7510,7 +7536,7 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                                     themes::metrics::ICON_SIZE_LG,
                                     |cx| t!(cx, "composer-mention").into_owned(),
                                     a11y.then(|| tool_text.mention.clone()),
-                                    Some(&focus.mention),
+                                    Some((&focus.mention, focused_tool == Some(2))),
                                     colors,
                                 )
                                 .on_click(
@@ -7533,7 +7559,7 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                                         themes::metrics::ICON_SIZE_LG,
                                         |cx| t!(cx, "composer-record").into_owned(),
                                         a11y.then(|| tool_text.record.clone()),
-                                        Some(&focus.record),
+                                        Some((&focus.record, focused_tool == Some(3))),
                                         colors,
                                     )
                                     .on_click(cx.listener(|this, _, _, cx| this.open_recorder(cx))),
@@ -7546,7 +7572,7 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                                     themes::metrics::ICON_SIZE_LG,
                                     |cx| t!(cx, "composer-commands").into_owned(),
                                     a11y.then(|| tool_text.commands.clone()),
-                                    Some(&focus.commands),
+                                    Some((&focus.commands, focused_tool == Some(4))),
                                     colors,
                                 )
                                 .on_click(
@@ -7880,7 +7906,7 @@ fn action_button(
     icon_size: Pixels,
     tip: fn(&App) -> String,
     name: Option<SharedString>,
-    focus: Option<&FocusHandle>,
+    focus: Option<(&FocusHandle, bool)>,
     colors: &themes::ThemeColors,
 ) -> gpui::Stateful<gpui::Div> {
     let hover = colors.element_selected;
@@ -7891,24 +7917,29 @@ fn action_button(
         Some(n) => d.aria_label(n),
         None => d,
     };
-    match focus {
-        Some(f) => d.track_focus(f),
-        None => d.focusable(),
-    }
-    .tab_stop(true)
-    .focus_visible(crate::controls::focus_style(colors))
-    .debug_selector(|| id.into())
-    .flex()
-    .flex_none()
-    .items_center()
-    .justify_center()
-    .w(themes::metrics::LAYOUT_ROW_COMPACT)
-    .h(themes::metrics::LAYOUT_ROW_COMPACT)
-    .rounded_sm()
-    .cursor_pointer()
-    .hover(move |d| d.bg(hover))
-    .tooltip(crate::reactions::tooltip_lazy(tip))
-    .child(crate::icon::Icon::new(icon).size(icon_size))
+    // A tracked tool draws its ring and takes Enter only while it holds the
+    // focus (the composer repaints when it moves): each is boxed every redraw.
+    let (d, ring) = match focus {
+        Some((f, focused)) => (d.track_focus(f), focused),
+        None => (d.focusable(), true),
+    };
+    d.tab_stop(true)
+        .when(ring, |d| {
+            d.key_context(BUTTON_CONTEXT)
+                .focus_visible(crate::controls::focus_style(colors))
+        })
+        .debug_selector(|| id.into())
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .w(themes::metrics::LAYOUT_ROW_COMPACT)
+        .h(themes::metrics::LAYOUT_ROW_COMPACT)
+        .rounded_sm()
+        .cursor_pointer()
+        .hover(move |d| d.bg(hover))
+        .tooltip(crate::reactions::tooltip_lazy(tip))
+        .child(crate::icon::Icon::new(icon).size(icon_size))
 }
 
 #[cfg(test)]
