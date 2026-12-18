@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.0.43](https://github.com/oscarbc96/parla/compare/android-v0.0.42...android-v0.0.43) (2026-12-18)
+
+
+### Features
+
+* **android:** show the workspace picker after signing in ([#797](https://github.com/oscarbc96/parla/issues/797)) ([20117d4](https://github.com/oscarbc96/parla/commit/20117d4f81d18003d794655b246a2a820fcd0ba3))
+
 ## [0.0.42](https://github.com/oscarbc96/parla/compare/android-v0.0.41...android-v0.0.42) (2026-12-18)
 
 
