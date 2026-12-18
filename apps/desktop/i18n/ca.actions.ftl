@@ -19,12 +19,5 @@ action-auth-sign-out = Tanca la sessió
 action-workspace-remove-workspace = Treu aquest espai de treball de Parla
 action-app-delete-all-data = Esborra totes les dades de Parla
 
-## Errors del proveïdor que no porten text propi
-error-session-expired = la sessió ha caducat
-error-not-allowed = no permès: { $detail }
-error-rate-limited = massa peticions
-error-network = error de xarxa: { $detail }
-error-detail = { $detail }
-error-unsupported = no disponible aquí
-error-too-large = massa gran
+## Errors en treure un espai de treball
 error-removal-running = l'espai de treball continua actiu

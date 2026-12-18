@@ -20,10 +20,8 @@ use std::sync::{Arc, Mutex};
 use futures::future::BoxFuture;
 use serde::{Deserialize, Serialize};
 use store::StoreError;
-use store_sqlite::{DbId, Key, KeySource};
+use store_sqlite::{DbId, Key, KeySource, entry_url as key_url};
 use zeroize::{Zeroize, Zeroizing};
-
-use crate::store_keys::entry_url as key_url;
 
 /// Environment variable that forces the real keychain in a debug build.
 pub const USE_KEYCHAIN_VAR: &str = "PARLA_DEV_USE_KEYCHAIN";

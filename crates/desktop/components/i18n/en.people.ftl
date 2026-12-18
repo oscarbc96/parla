@@ -66,31 +66,6 @@ onboarding-footer-privacy = Privacy
 onboarding-footer-licence = Licence MPL-2.0
 onboarding-provider-move = move
 onboarding-provider-continue = continue
-onboarding-sync-title = Setting up { $workspace }
-onboarding-sync-body = Fetching only what you need to start. History loads as you scroll.
-onboarding-sync-percent = { $percent }%
-onboarding-sync-store = Encrypt local store
-onboarding-sync-store-opening = Opening
-onboarding-sync-channels = Channels and sections
-onboarding-sync-channels-count =
-    { $count ->
-        [one] 1 channel
-       *[other] { $count } channels
-    }
-onboarding-sync-people = People and custom emoji
-onboarding-sync-people-count =
-    { $count ->
-        [one] 1 person
-       *[other] { $count } people
-    }
-onboarding-sync-encrypt-detail = SQLCipher, key in keychain
-onboarding-sync-messages = Recent messages
-onboarding-sync-messages-count = { $done } of { $total } conversations
-onboarding-sync-waiting = Waiting
-onboarding-sync-next = NEXT IN LINE
-onboarding-sync-done = Done
-onboarding-sync-failed = { $workspace } did not finish setting up. Open Parla to retry from the main window.
-onboarding-sync-note = Cache is capped per workspace. Change its size in Settings, Privacy and storage.
 onboarding-open = Open Parla
 # The word the tour passes when a shortcut is not bound; the [none] variants below match it.
 tour-keys-unbound = none
