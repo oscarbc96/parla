@@ -448,16 +448,63 @@ class SignInControllerTest {
     }
 
     @Test
-    fun cancellingThePickerShowsTheFormAndIgnoresLateCallbacks() {
+    fun cancellingThePickerShowsTheFormAndIgnoresLateRows() {
         val (rig, _, picker) = offered(FakePicker())
         rig.controller.cancelPicker()
         assertEquals(Phase.IDLE, rig.controller.state.phase)
         assertTrue(rig.controller.state.form != null)
         picker.started!!.onRows(listOf(row("b")), true)
+        assertEquals(Phase.IDLE, rig.controller.state.phase)
+        assertEquals(listOf("start", "cancel"), picker.calls)
+    }
+
+    @Test
+    fun aTerminalPostedBeforeTheCancelStillShowsTheAddedWorkspaces() {
+        val (rig, _, picker) = offered(FakePicker())
+        rig.controller.cancelPicker()
+        picker.started!!.onDone(listOf(CandidateView("p/1", "Acme", true)), listOf("p/2"))
+        assertEquals(Phase.DONE, rig.controller.state.phase)
+        assertEquals("Acme", rig.controller.state.candidates[0].name)
+        assertEquals(listOf("p/2"), rig.controller.state.refreshed)
+    }
+
+    @Test
+    fun aFailureAfterTheCancelStillShowsItsText() {
+        val (rig, _, picker) = offered(FakePicker())
+        rig.controller.cancelPicker()
+        picker.started!!.onFailed("nothing added")
+        assertEquals(Phase.FAILED, rig.controller.state.phase)
+        assertEquals("nothing added", rig.controller.state.error)
+    }
+
+    @Test
+    fun aTerminalAfterCancelIsDeliveredOnlyOnce() {
+        val (rig, _, picker) = offered(FakePicker())
+        rig.controller.cancelPicker()
+        picker.started!!.onDone(listOf(CandidateView("p/1", "Acme", true)), emptyList())
+        picker.started!!.onDone(listOf(CandidateView("p/2", "Other", true)), emptyList())
+        assertEquals("Acme", rig.controller.state.candidates[0].name)
+        assertEquals(1, rig.controller.state.candidates.size)
+    }
+
+    @Test
+    fun aTerminalAfterANewOpenIsIgnored() {
+        val (rig, _, picker) = offered(FakePicker())
+        rig.controller.cancelPicker()
+        rig.controller.start()
         picker.started!!.onDone(listOf(CandidateView("p/1", "Acme", true)), emptyList())
         assertEquals(Phase.IDLE, rig.controller.state.phase)
         assertTrue(rig.controller.state.candidates.isEmpty())
-        assertEquals(listOf("start", "cancel"), picker.calls)
+    }
+
+    @Test
+    fun aTerminalAfterDisposeIsIgnored() {
+        val (rig, _, picker) = offered(FakePicker())
+        rig.controller.cancelPicker()
+        rig.controller.dispose()
+        picker.started!!.onDone(listOf(CandidateView("p/1", "Acme", true)), emptyList())
+        assertTrue(rig.controller.state.candidates.isEmpty())
+        assertTrue(rig.controller.state.phase != Phase.DONE)
     }
 
     @Test
