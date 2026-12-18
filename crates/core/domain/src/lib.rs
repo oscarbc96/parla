@@ -61,6 +61,7 @@ mod sync_types;
 pub mod test_support;
 mod thread_follow;
 mod threads;
+pub mod timeline;
 mod typing;
 pub mod unread;
 mod user_groups;

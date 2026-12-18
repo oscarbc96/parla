@@ -187,6 +187,19 @@ class SignInStateTest {
     }
 
     @Test
+    fun lateTerminalsApplyOnlyOnTheIdleForm() {
+        val idle = loaded()
+        val done = idle.reduce(SignInEvent.PickerLateDone(emptyList(), listOf("p/2")))
+        assertEquals(Phase.DONE, done.phase)
+        assertEquals(listOf("p/2"), done.refreshed)
+        assertEquals(Phase.FAILED, idle.reduce(SignInEvent.PickerLateFailed("x")).phase)
+        val running = idle.reduce(SignInEvent.RunStarted)
+        assertEquals(running, running.reduce(SignInEvent.PickerLateDone(emptyList(), emptyList())))
+        val loading = idle.reduce(SignInEvent.Loading)
+        assertEquals(loading, loading.reduce(SignInEvent.PickerLateFailed("x")))
+    }
+
+    @Test
     fun cancellingThePickerShowsTheFormAgain() {
         val state = picking().reduce(SignInEvent.PickerCancelled)
         assertEquals(Phase.IDLE, state.phase)

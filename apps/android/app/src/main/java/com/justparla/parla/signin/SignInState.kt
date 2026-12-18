@@ -85,6 +85,10 @@ internal sealed interface SignInEvent {
     data class PickerDone(val added: List<CandidateView>, val refreshed: List<String>) : SignInEvent
     data class PickerFailed(val text: String) : SignInEvent
 
+    /** A terminal from a picker the user already backed out of: it still counts, once, on the form. */
+    data class PickerLateDone(val added: List<CandidateView>, val refreshed: List<String>) : SignInEvent
+    data class PickerLateFailed(val text: String) : SignInEvent
+
     /** The user backed out of the picker: the form is shown again. */
     data object PickerCancelled : SignInEvent
 }
@@ -158,5 +162,13 @@ internal fun SignInState.reduce(event: SignInEvent): SignInState = when (event) 
         values = emptyMap(),
     ) else this
     is SignInEvent.PickerFailed -> if (picking) copy(phase = Phase.FAILED, error = event.text, pickerRows = emptyList()) else this
+    is SignInEvent.PickerLateDone -> if (phase == Phase.IDLE && !loading) copy(
+        phase = Phase.DONE,
+        candidates = event.added,
+        refreshed = event.refreshed,
+        pickerRows = emptyList(),
+        values = emptyMap(),
+    ) else this
+    is SignInEvent.PickerLateFailed -> if (phase == Phase.IDLE && !loading) copy(phase = Phase.FAILED, error = event.text, pickerRows = emptyList()) else this
     SignInEvent.PickerCancelled -> if (picking) copy(phase = Phase.IDLE, pickerRows = emptyList(), canConfirm = false) else this
 }

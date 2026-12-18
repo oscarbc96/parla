@@ -78,6 +78,9 @@ internal class SignInController(
     /** The open workspace picker; the session and [web] stay alive until it ends. */
     private var picker: WorkspacePickerInterface? = null
 
+    /** The picker the user backed out of; its terminal callback is still delivered once. */
+    private var cancelledPicker: WorkspacePickerInterface? = null
+
     /** Bumped by every run, cancel and new session; older callbacks are dropped. */
     private var generation = 0
 
@@ -151,6 +154,7 @@ internal class SignInController(
     fun cancelPicker() {
         if (!state.picking) return
         generation++
+        cancelledPicker = picker
         dropPicker()
         dispatch(SignInEvent.PickerCancelled)
     }
@@ -174,6 +178,7 @@ internal class SignInController(
     /** The screen left: silence the run. */
     fun dispose() {
         generation++
+        cancelledPicker = null
         dropPicker()
         val current = session
         session = null
@@ -185,6 +190,7 @@ internal class SignInController(
 
     private fun open(optionId: String?, notice: String?, autoRun: Boolean = false) {
         val mine = ++generation
+        cancelledPicker = null
         dropPicker()
         val previous = session
         session = null
@@ -276,14 +282,24 @@ internal class SignInController(
             onMain { dispatch(SignInEvent.PickerRows(rows, canConfirm, label, canSkip)) }
         }
 
-        override fun onDone(added: List<CandidateView>, refreshed: List<String>) = onMain {
+        /** Terminals also arrive from a picker the user cancelled; open() and dispose() end that. */
+        private fun terminal(block: (late: Boolean) -> Unit) = post(Runnable {
+            if (mine == generation) {
+                block(false)
+            } else if (owner === cancelledPicker) {
+                cancelledPicker = null
+                block(true)
+            }
+        })
+
+        override fun onDone(added: List<CandidateView>, refreshed: List<String>) = terminal { late ->
             picker = null
-            dispatch(SignInEvent.PickerDone(added, refreshed))
+            dispatch(if (late) SignInEvent.PickerLateDone(added, refreshed) else SignInEvent.PickerDone(added, refreshed))
         }
 
-        override fun onFailed(text: String) = onMain {
+        override fun onFailed(text: String) = terminal { late ->
             picker = null
-            dispatch(SignInEvent.PickerFailed(text))
+            dispatch(if (late) SignInEvent.PickerLateFailed(text) else SignInEvent.PickerFailed(text))
         }
     }
 }

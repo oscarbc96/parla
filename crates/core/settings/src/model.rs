@@ -939,7 +939,7 @@ pub struct LinkSettings {
 #[serde(default)]
 pub struct PluginsSettings {
     /// Apply official plugin updates that ask for no new permissions, once
-    /// per launch, when Parla first loads its plugins.
+    /// per launch, in the background.
     pub auto_update: bool,
     /// Folders loaded as dev plugins (dev mode).
     pub dev_paths: Vec<String>,
