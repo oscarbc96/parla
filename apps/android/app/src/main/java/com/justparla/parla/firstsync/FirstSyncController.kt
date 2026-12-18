@@ -104,7 +104,7 @@ internal class FirstSyncController(
                     } else {
                         session = opened
                         // A pause before the session was bound applies now.
-                        if (paused) guarded { opened.pause() }
+                        if (paused) background.execute { guarded { opened.pause() } }
                     }
                 })
             } catch (e: Throwable) {
