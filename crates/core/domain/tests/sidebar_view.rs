@@ -523,7 +523,7 @@ fn custom_sections_follow_the_sort_setting() {
 
 #[test]
 fn alphabetical_sorts_place_an_unknown_person_by_the_unknown_name() {
-    let mut s = state(vec![conv("C1", "mmm"), dm("D1", "U1", true)]);
+    let mut s = state(vec![conv("C1", "xxx"), dm("D1", "U1", true)]);
     s.starred.insert(cid("C1"));
     s.starred.insert(cid("D1"));
     let order = |st: &SidebarSettings, key: SectionKey, unknown: &str| {
