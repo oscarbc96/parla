@@ -230,9 +230,7 @@ impl From<Changed> for SessionEvent {
     }
 }
 
-/// How long a change of who is on screen settles before the provider is
-/// told (scrolling or opening a profile in quick succession is one batch).
-const PRESENCE_DEBOUNCE: std::time::Duration = std::time::Duration::from_millis(300);
+use domain::PRESENCE_DEBOUNCE;
 
 /// What a queued catch-up job remembers: the store generation of the sync
 /// that planned it (a stale one still fills the open window but leaves the

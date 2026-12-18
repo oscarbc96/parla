@@ -9,6 +9,11 @@ use crate::model::{ConversationKind, PersistOp, ProviderError};
 use crate::reduce::{Changed, Effect};
 use crate::state::WorkspaceState;
 
+/// How long a change of who is on screen settles before the provider is told
+/// (scrolling or opening a profile in quick succession is one batch). Shared by
+/// every client that debounces the watch.
+pub const PRESENCE_DEBOUNCE: std::time::Duration = std::time::Duration::from_millis(300);
+
 /// The people to watch for the conversations `ids` on screen: the peer of each
 /// direct message among them, never the signed-in user. Pure: the host (desktop,
 /// web, phone) names what is on screen and the core decides who that means.

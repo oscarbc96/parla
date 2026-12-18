@@ -47,6 +47,7 @@ use crate::{ParlaError, localizer_for};
 pub struct SessionProviders {
     registry: ProviderRegistry,
     bootstrap_timeout: Duration,
+    presence_debounce: Duration,
 }
 
 impl SessionProviders {
@@ -65,7 +66,15 @@ impl SessionProviders {
         Self {
             registry,
             bootstrap_timeout: fs::BOOTSTRAP_TIMEOUT,
+            presence_debounce: domain::PRESENCE_DEBOUNCE,
         }
+    }
+
+    /// A longer or shorter settle time for the visible set, for tests.
+    #[doc(hidden)]
+    pub fn with_presence_debounce(mut self, debounce: Duration) -> Self {
+        self.presence_debounce = debounce;
+        self
     }
 
     /// A shorter bootstrap timeout, for tests.
@@ -296,6 +305,7 @@ struct Run {
     cmds: UnboundedReceiver<SessionCmd>,
     state: SharedState,
     timeout: Duration,
+    debounce: Duration,
 }
 
 /// An open session's callback gate and command channel, by key.
@@ -433,6 +443,7 @@ impl Workspaces {
             cmds,
             state,
             timeout: self.providers.bootstrap_timeout,
+            debounce: self.providers.presence_debounce,
         });
         // The old entry is released before it is cancelled: cancelling waits
         // for a callback in flight, which may call back into `open`.
@@ -539,9 +550,11 @@ impl Session {
     /// core turns them into the people to watch (the peers of the direct
     /// messages among them, never you) and tells the provider, once per
     /// change; `on_changed(Presence)` follows as they come and go. Send the
-    /// whole visible set each time (an empty one stops watching). Cheap and
-    /// safe to call on every scroll step: an unchanged set sends nothing. Held
-    /// while the session is paused or starting, and applied when it can.
+    /// whole visible set each time (an empty one stops watching). Calls are
+    /// debounced like the desktop's (`domain::PRESENCE_DEBOUNCE`, 300 ms): the
+    /// provider hears the set once it has stopped changing, so a scroll is one
+    /// watch, and an unchanged set sends nothing. Held while the session is
+    /// paused or starting, and applied when it can.
     pub fn watch_visible(&self, conversation_ids: Vec<String>) {
         let ids = conversation_ids
             .into_iter()
@@ -728,6 +741,9 @@ async fn run_session(mut r: Run) {
     let mut provider: Option<Arc<dyn ChatProvider>> = None;
     // The rows on screen, as the app last said; applied whenever it can be.
     let mut visible: Vec<ConversationId> = Vec::new();
+    // One-shot settle timer, armed by a change of `visible` and reset by the
+    // next one; not a repeating timer, and `None` while nothing is pending.
+    let mut settle: Option<Pin<Box<tokio::time::Sleep>>> = None;
 
     r.shared.note(|p| p.store_ready = true);
     r.first_sync_callback();
@@ -746,16 +762,19 @@ async fn run_session(mut r: Run) {
                     }
                 }
                 Some(SessionCmd::Watch(ids)) => {
-                    visible = ids;
-                    if !paused && ready {
-                        let mut kinds = BTreeSet::new();
-                        watch_people(&r.state, &provider, &visible, &mut kinds);
-                        r.changed_callback(kinds.into_iter().collect());
+                    if ids != visible {
+                        visible = ids;
+                        // Before the start finishes or while paused the set is
+                        // only held; the start and resume apply it.
+                        if !paused && ready {
+                            settle = Some(Box::pin(tokio::time::sleep(r.debounce)));
+                        }
                     }
                 }
                 Some(SessionCmd::Pause) => {
                     if !paused {
                         paused = true;
+                        settle = None;
                         match &provider {
                             // Started: drop the realtime connection, keep the
                             // provider, its events and the state.
@@ -836,6 +855,12 @@ async fn run_session(mut r: Run) {
                         r.failed_callback(&e);
                     }
                 }
+            },
+            () = async { settle.as_mut().expect("guarded").as_mut().await }, if settle.is_some() => {
+                settle = None;
+                let mut kinds = BTreeSet::new();
+                watch_people(&r.state, &provider, &visible, &mut kinds);
+                r.changed_callback(kinds.into_iter().collect());
             },
             first = async { events.as_mut().expect("guarded").next().await }, if events.is_some() && !paused => {
                 let Some(first) = first else {

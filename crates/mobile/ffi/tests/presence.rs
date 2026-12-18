@@ -58,7 +58,19 @@ fn dm(id: &str, peer: &str) -> Conversation {
     }
 }
 
-fn start(watch_cap: bool) -> (Arc<FakeProvider>, Arc<Session>, Arc<Rec>) {
+struct Up {
+    p: Arc<FakeProvider>,
+    s: Arc<Session>,
+    rec: Arc<Rec>,
+    /// Kept so the session thread outlives the test body.
+    _ws: Arc<Workspaces>,
+}
+
+fn start(watch_cap: bool) -> Up {
+    start_with(watch_cap, Duration::from_millis(20), true)
+}
+
+fn start_with(watch_cap: bool, debounce: Duration, wait_ready: bool) -> Up {
     let p = Arc::new(
         FakeProvider::new("acme", uid("U1")).with_capabilities(Capabilities {
             presence_watch: watch_cap,
@@ -79,7 +91,8 @@ fn start(watch_cap: bool) -> (Arc<FakeProvider>, Arc<Session>, Arc<Rec>) {
         icon: None,
     }]);
     let providers =
-        SessionProviders::new(vec![Arc::new(factory) as Arc<dyn domain::ProviderFactory>]);
+        SessionProviders::new(vec![Arc::new(factory) as Arc<dyn domain::ProviderFactory>])
+            .with_presence_debounce(debounce);
     let ws = Workspaces::with_providers(
         Arc::new(Mutex::new("en".to_string())),
         Box::new(move |_| providers),
@@ -89,10 +102,10 @@ fn start(watch_cap: bool) -> (Arc<FakeProvider>, Arc<Session>, Arc<Rec>) {
     let s = ws
         .open("fake/acme".into(), Arc::new(L(rec.clone())))
         .unwrap();
-    rec.wait("ready", |_, ready| ready);
-    // Keep the runtime alive with the session.
-    std::mem::forget(ws);
-    (p, s, rec)
+    if wait_ready {
+        rec.wait("ready", |_, ready| ready);
+    }
+    Up { p, s, rec, _ws: ws }
 }
 
 fn watches(p: &FakeProvider) -> Vec<Vec<domain::UserId>> {
@@ -119,7 +132,7 @@ fn wait_watches(p: &FakeProvider, n: usize) {
 
 #[test]
 fn watch_visible_sends_the_people_of_the_direct_message_rows() {
-    let (p, s, _rec) = start(true);
+    let Up { p, s, _ws, .. } = start(true);
     s.watch_visible(vec!["C1".into(), "D2".into(), "gone".into()]);
     wait_watches(&p, 1);
     assert_eq!(watches(&p), vec![vec![uid("U2")]]);
@@ -127,7 +140,7 @@ fn watch_visible_sends_the_people_of_the_direct_message_rows() {
 
 #[test]
 fn an_unchanged_set_sends_nothing() {
-    let (p, s, _rec) = start(true);
+    let Up { p, s, _ws, .. } = start(true);
     s.watch_visible(vec!["D2".into()]);
     wait_watches(&p, 1);
     s.watch_visible(vec!["D2".into()]);
@@ -141,7 +154,7 @@ fn an_unchanged_set_sends_nothing() {
 
 #[test]
 fn a_presence_event_for_a_watched_person_fires_presence() {
-    let (p, s, rec) = start(true);
+    let Up { p, s, rec, _ws } = start(true);
     s.watch_visible(vec!["D2".into()]);
     wait_watches(&p, 1);
     p.push_event(ProviderEvent::Presence {
@@ -153,7 +166,7 @@ fn a_presence_event_for_a_watched_person_fires_presence() {
 
 #[test]
 fn without_the_capability_nothing_is_watched() {
-    let (p, s, _rec) = start(false);
+    let Up { p, s, _ws, .. } = start(false);
     s.watch_visible(vec!["D2".into()]);
     std::thread::sleep(QUIET);
     assert!(watches(&p).is_empty());
@@ -161,7 +174,7 @@ fn without_the_capability_nothing_is_watched() {
 
 #[test]
 fn paused_sessions_hold_the_set_until_resume() {
-    let (p, s, _rec) = start(true);
+    let Up { p, s, _ws, .. } = start(true);
     s.pause();
     s.watch_visible(vec!["D2".into()]);
     std::thread::sleep(QUIET);
@@ -169,4 +182,45 @@ fn paused_sessions_hold_the_set_until_resume() {
     s.resume();
     wait_watches(&p, 1);
     assert_eq!(watches(&p), vec![vec![uid("U2")]]);
+}
+
+#[test]
+fn quick_changes_are_one_watch_with_the_last_set() {
+    let Up { p, s, _ws, .. } = start_with(true, Duration::from_millis(300), true);
+    s.watch_visible(vec!["D2".into()]);
+    s.watch_visible(vec!["D2".into(), "D3".into()]);
+    s.watch_visible(vec!["D3".into()]);
+    std::thread::sleep(Duration::from_millis(100));
+    assert!(watches(&p).is_empty(), "still settling");
+    wait_watches(&p, 1);
+    std::thread::sleep(Duration::from_millis(400));
+    assert_eq!(watches(&p), vec![vec![uid("U3")]]);
+}
+
+#[test]
+fn a_set_sent_before_ready_is_applied_at_bootstrap() {
+    let Up { p, s, rec, _ws } = start_with(true, Duration::from_secs(60), false);
+    s.watch_visible(vec!["D3".into()]);
+    rec.wait("ready", |_, ready| ready);
+    // The 60 s settle timer is never armed: the start applied it.
+    wait_watches(&p, 1);
+    assert_eq!(watches(&p), vec![vec![uid("U3")]]);
+}
+
+#[test]
+fn a_conversation_change_leaves_a_settled_set_alone() {
+    let Up { p, s, rec, _ws } = start(true);
+    s.watch_visible(vec!["D2".into(), "D9".into()]);
+    wait_watches(&p, 1);
+    // A new message in a watched direct message changes conversations; the
+    // set is the same, so nothing more is sent. (D9 is unknown to the core:
+    // the phone bridge does not load unknown conversations yet.)
+    p.push_event(ProviderEvent::MessagePosted(domain::test_support::msg(
+        "D2", "1.1", "hi",
+    )));
+    rec.wait("conversations", |k, _| {
+        k.contains(&ChangeKind::Conversations)
+    });
+    std::thread::sleep(QUIET);
+    assert_eq!(watches(&p).len(), 1);
 }

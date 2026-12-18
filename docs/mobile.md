@@ -511,11 +511,17 @@ encrypted store and the sidebar snapshot come later.
   direct message, never you; the desktop and web use the same function), runs
   `Input::WatchPresence` and tells the provider (`watch_presence`) only when
   the set changed and the provider has `presence_watch`; `on_changed(Presence)`
-  follows as people go active or away. It is a command to the session
-  thread, so it never blocks: while paused or not yet started the latest set is
-  held and applied on `resume()` or once the start succeeds; ids the core does
-  not know yet are picked up when the conversation list changes. Only
-  `WatchPresence` is served from the reducer's provider calls for now; the
+  follows as people go active or away. Calls are debounced like the desktop's
+  (`domain::PRESENCE_DEBOUNCE`, 300 ms): each change of the set resets one
+  one-shot timer on the session thread and the provider hears the set once it
+  stops changing, so a scroll is one watch. No timer runs while nothing
+  changes. It is a command to the session thread, so it never blocks: before
+  the start finishes or while paused the latest set is held and applied (with
+  no wait) once the start succeeds or on `resume()`; a pause drops a pending
+  timer. Rows the core does not know yet are picked up when a batch of events
+  changes conversations (the bridge does not load unknown conversations
+  yet). Only `WatchPresence` is served from the reducer's provider calls for
+  now; the
   other calls are still dropped. The
   sidebar settings are the defaults for now (the stored settings are PAR-133).
   The words come from the core
