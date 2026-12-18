@@ -107,18 +107,19 @@ fn the_pinned_rows_end_in_a_hairline_above_the_list(cx: &mut TestAppContext) {
         pinned.bottom() >= files.bottom(),
         "Files {files:?} sits in {pinned:?}"
     );
-    let border = vcx.update(|_, cx| parla_tokens(cx.theme()).sidebar_border);
-    let (scale, quads) = vcx.update(|w, _| (w.scale_factor(), w.painted_quads()));
-    let hairline = quads.iter().any(|q| {
-        let b = shown(q, scale);
-        q.border_color == border
-            && q.border_widths.bottom.0 > 0.0
-            && (b.bottom() - pinned.bottom()).abs() < px(1.0)
-            && b.size.width >= pinned.size.width - px(1.0)
-    });
+    // The list starts below the pinned block, which ends in a padding and a
+    // one-pixel `sidebar_border` hairline: a row cut at the list's top edge
+    // no longer butts against Files (the colour is checked by the
+    // `sidebar_pinned_scrolled` visual baseline).
+    let list = vcx.debug_bounds("sidebar-list").expect("list painted");
     assert!(
-        hairline,
-        "no sidebar_border hairline under the pinned rows {pinned:?}"
+        list.top() >= pinned.bottom(),
+        "the list {list:?} starts inside the pinned rows {pinned:?}"
+    );
+    let gap = list.top() - files.bottom();
+    assert!(
+        gap >= themes::metrics::SPACE_3 + px(1.0),
+        "only {gap:?} between Files {files:?} and the list {list:?}"
     );
 }
 

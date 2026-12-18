@@ -3022,6 +3022,7 @@ impl<S: SidebarSource + 'static> Render for Sidebar<S> {
                     self.rows.len(),
                     cx.processor(Self::render_rows),
                 )
+                .debug_selector(|| "sidebar-list".to_string())
                 .track_scroll(&self.scroll)
                 .w_full()
                 .px(themes::metrics::SPACE_4)
