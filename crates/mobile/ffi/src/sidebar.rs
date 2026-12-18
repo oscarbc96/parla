@@ -1,0 +1,228 @@
+//! The sidebar for the phone apps: the core's `domain::sidebar::sections`
+//! turned into records the apps draw as they are. Every rule (sections, order,
+//! collapse, the direct-messages cap, labels, mute, presence) is the core's;
+//! the text is localised here, so Swift and Kotlin keep none of it.
+
+use std::collections::BTreeSet;
+
+use domain::sidebar::{
+    self as core, MemberIndex, Presence, SectionKey, SidebarQuery, SidebarSection,
+};
+use domain::{ConversationId, ConversationKind, NotifyLevel, WorkspaceState};
+use settings::SidebarSettings;
+
+/// A section the user can fold, by its key.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum SidebarSectionKey {
+    Starred,
+    Unreads,
+    /// One of the user's own sections, by its id.
+    Custom {
+        id: u32,
+    },
+    Channels,
+    DirectMessages,
+}
+
+impl From<SidebarSectionKey> for SectionKey {
+    fn from(k: SidebarSectionKey) -> Self {
+        match k {
+            SidebarSectionKey::Starred => SectionKey::Starred,
+            SidebarSectionKey::Unreads => SectionKey::Unreads,
+            SidebarSectionKey::Custom { id } => SectionKey::Custom(id),
+            SidebarSectionKey::Channels => SectionKey::Channels,
+            SidebarSectionKey::DirectMessages => SectionKey::DirectMessages,
+        }
+    }
+}
+
+impl From<SectionKey> for SidebarSectionKey {
+    fn from(k: SectionKey) -> Self {
+        match k {
+            SectionKey::Starred => SidebarSectionKey::Starred,
+            SectionKey::Unreads => SidebarSectionKey::Unreads,
+            SectionKey::Custom(id) => SidebarSectionKey::Custom { id },
+            SectionKey::Channels => SidebarSectionKey::Channels,
+            SectionKey::DirectMessages => SidebarSectionKey::DirectMessages,
+        }
+    }
+}
+
+/// What the app asks the sidebar to list. The app keeps these few view
+/// choices; the core decides everything else.
+#[derive(Debug, Clone, Default, PartialEq, Eq, uniffi::Record)]
+pub struct SidebarRequest {
+    /// The conversation on screen.
+    pub selected: Option<String>,
+    /// The conversation that was unread when opened: it stays in "Unreads"
+    /// while it stays open.
+    pub pinned: Option<String>,
+    /// "Direct messages" lists every row instead of the most recent ones.
+    pub dms_expanded: bool,
+    /// The sections the user folded.
+    pub collapsed: Vec<SidebarSectionKey>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum SidebarKind {
+    Channel,
+    PrivateChannel,
+    Direct,
+    Group,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum SidebarLevel {
+    Default,
+    All,
+    Mentions,
+    Nothing,
+}
+
+/// A person's presence as far as it is known.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum SidebarPresence {
+    Active,
+    Away,
+}
+
+/// One conversation row, ready to draw.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct SidebarRowView {
+    pub id: String,
+    /// Localised; a person nobody could name reads as "Unknown".
+    pub label: String,
+    pub kind: SidebarKind,
+    pub unread: bool,
+    /// Mentions badge the row; they never make it unread.
+    pub mentions: u32,
+    pub muted: bool,
+    /// The notification level, `Default` when not set.
+    pub level: SidebarLevel,
+    /// A direct message's peer; `None` for other kinds and while unknown.
+    pub presence: Option<SidebarPresence>,
+    /// A group's other members; 0 for others.
+    pub members: u32,
+    /// A live call is on here: the number of people in it.
+    pub live_call: Option<u32>,
+    /// The channel is shared with other organisations.
+    pub external: bool,
+    /// A direct message's peer (a user id), for their status.
+    pub peer: Option<String>,
+}
+
+/// The row ending a capped section.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct SidebarShowMore {
+    /// Rows the folded section leaves out.
+    pub hidden: u32,
+    /// The section lists every row and offers to fold the rest away.
+    pub expanded: bool,
+    /// Localised: "Show more (3)" or "Show fewer".
+    pub label: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct SidebarSectionView {
+    pub key: SidebarSectionKey,
+    /// Localised, or the name the user gave their own section.
+    pub title: String,
+    pub collapsed: bool,
+    /// Whether the user can fold it (never "Unreads").
+    pub collapsible: bool,
+    pub rows: Vec<SidebarRowView>,
+    pub more: Option<SidebarShowMore>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct SidebarView {
+    pub sections: Vec<SidebarSectionView>,
+}
+
+fn conv(id: &str) -> ConversationId {
+    ConversationId(std::sync::Arc::from(id))
+}
+
+/// The sidebar of `state` for `request`, in the language of `l`.
+pub(crate) fn view(
+    state: &WorkspaceState,
+    request: &SidebarRequest,
+    l: &i18n::Localizer,
+) -> SidebarView {
+    let selected = request.selected.as_deref().map(conv);
+    let pinned = request.pinned.as_deref().map(conv);
+    let collapsed: BTreeSet<SectionKey> =
+        request.collapsed.iter().copied().map(Into::into).collect();
+    let unknown = core::unknown_name(l);
+    let settings = SidebarSettings::default();
+    let sections = core::sections(
+        state,
+        &MemberIndex::build(state),
+        &SidebarQuery {
+            selected: selected.as_ref(),
+            pinned: pinned.as_ref(),
+            dms_expanded: request.dms_expanded,
+            collapsed: &collapsed,
+            settings: &settings,
+            unknown_name: &unknown,
+        },
+    );
+    SidebarView {
+        sections: sections.into_iter().map(|s| section(s, l)).collect(),
+    }
+}
+
+fn section(s: SidebarSection, l: &i18n::Localizer) -> SidebarSectionView {
+    SidebarSectionView {
+        key: s.key.into(),
+        title: core::title_text(&s.title, l),
+        collapsed: s.collapsed,
+        collapsible: s.key.collapsible(),
+        rows: s.rows.into_iter().map(|r| row(r, l)).collect(),
+        more: s.more.map(|m| SidebarShowMore {
+            hidden: u32::try_from(m.hidden).unwrap_or(u32::MAX),
+            expanded: m.expanded,
+            label: core::show_more_text(&m, l),
+        }),
+    }
+}
+
+fn row(r: core::SidebarRow, l: &i18n::Localizer) -> SidebarRowView {
+    SidebarRowView {
+        id: r.id.0.to_string(),
+        label: core::label_text(&r.label, l).to_string(),
+        kind: match r.kind {
+            ConversationKind::Channel => SidebarKind::Channel,
+            ConversationKind::PrivateChannel => SidebarKind::PrivateChannel,
+            ConversationKind::Direct => SidebarKind::Direct,
+            ConversationKind::Group => SidebarKind::Group,
+        },
+        unread: r.unread,
+        mentions: r.mentions,
+        muted: r.muted,
+        level: match r.level {
+            NotifyLevel::Default => SidebarLevel::Default,
+            NotifyLevel::All => SidebarLevel::All,
+            NotifyLevel::Mentions => SidebarLevel::Mentions,
+            NotifyLevel::Nothing => SidebarLevel::Nothing,
+        },
+        presence: r.presence.map(|p| match p {
+            Presence::Active => SidebarPresence::Active,
+            Presence::Away => SidebarPresence::Away,
+        }),
+        members: r.members,
+        live_call: r.live_call,
+        external: r.external,
+        peer: r.peer.map(|p| p.0.to_string()),
+    }
+}
+
+/// `view` for a state a test built, in the language `locale` names.
+#[doc(hidden)]
+pub fn sidebar_view_for(
+    state: &WorkspaceState,
+    request: &SidebarRequest,
+    locale: &str,
+) -> SidebarView {
+    view(state, request, &crate::localizer_for(locale))
+}

@@ -1,3 +1,4 @@
+# unused-ok: sidebar-unreads sidebar-starred sidebar-channels sidebar-direct-messages sidebar-show-more sidebar-show-fewer sidebar-unknown-name
 # unused-ok: time-just-now time-minutes-ago time-hours-ago time-days-ago signin-capability-messages signin-capability-threads signin-capability-live-calls signin-capability-calls signin-capability-files signin-planned-teams-description signin-planned-google-chat-description signin-planned-mattermost-description signin-planned-matrix-description signin-planned-discord-description signin-picker-2fa signin-picker-added signin-picker-cancel signin-picker-close signin-picker-nothing-added signin-picker-signed-out signin-picker-skip signin-picker-sso signin-picker-state-done signin-picker-state-failed signin-picker-state-needs-user signin-picker-state-signing-in signin-picker-state-skipped signin-picker-state-waiting signin-picker-updated signin-picker-updating signin-picker-title
 # unused-ok: first-sync-body first-sync-channels-count first-sync-channels first-sync-done first-sync-encrypt-detail first-sync-failed first-sync-messages-count first-sync-messages first-sync-next first-sync-note first-sync-people-count first-sync-people first-sync-percent first-sync-store-opening first-sync-store first-sync-title first-sync-waiting
 # (the first-sync ids are read through the helpers in the domain crate, src/first_sync.rs)
@@ -112,3 +113,12 @@ provider-error-network = network error: { $detail }
 provider-error-detail = { $detail }
 provider-error-unsupported = not supported here
 provider-error-too-large = too large
+
+# Sidebar sections, shared by the desktop and the phone apps (read through domain::sidebar).
+sidebar-unreads = Unreads
+sidebar-starred = Starred
+sidebar-channels = Channels
+sidebar-direct-messages = Direct messages
+sidebar-show-more = Show more ({ $count })
+sidebar-show-fewer = Show fewer
+sidebar-unknown-name = Unknown

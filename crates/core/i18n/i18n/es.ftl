@@ -108,3 +108,12 @@ provider-error-network = error de red: { $detail }
 provider-error-detail = { $detail }
 provider-error-unsupported = no disponible aquí
 provider-error-too-large = demasiado grande
+
+# Secciones de la barra lateral, compartidas por el escritorio y las apps móviles.
+sidebar-unreads = Sin leer
+sidebar-starred = Destacados
+sidebar-channels = Canales
+sidebar-direct-messages = Mensajes directos
+sidebar-show-more = Mostrar más ({ $count })
+sidebar-show-fewer = Mostrar menos
+sidebar-unknown-name = Desconocido

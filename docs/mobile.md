@@ -460,8 +460,29 @@ encrypted store and the sidebar snapshot come later.
   while syncing, `on_ready` exactly once, `on_failed(SessionFailure { text,
   expired, can_retry })` (not terminal; `expired` means sign in again),
   `on_changed(kinds)` once per batch of realtime events with each
-  `ChangeKind` (`Conversations`, `Members`, `Connection`, `Session`) once and
-  no data: pull what the screen shows.
+  `ChangeKind` (`Conversations`, `Members`, `Connection`, `Session`, `Sidebar`,
+  `Presence`) once and no data: pull what the screen shows. `Sidebar` is a
+  notification level or mute, or a live call, changing; `Presence` is someone
+  becoming active or away. Stars arrive as `Conversations`, names as `Members`.
+- `Session.sidebar(request)` returns the sidebar, built only from
+  `domain::sidebar::sections`, so Swift and Kotlin apply no rules. The app
+  keeps four view choices in `SidebarRequest { selected, pinned,
+  dms_expanded, collapsed }` (`collapsed` is a list of `SidebarSectionKey`:
+  `Starred`, `Unreads`, `Custom { id }`, `Channels`, `DirectMessages`; the
+  core ignores `Unreads` there). The answer is `SidebarView { sections }`;
+  each `SidebarSectionView { key, title, collapsed, collapsible, rows, more }`
+  has its title already localised (or the user's own name for a custom
+  section) and `more: Option<SidebarShowMore { hidden, expanded, label }>`
+  for the capped direct-messages section (`label` is "Show more (3)" or
+  "Show fewer"). Each `SidebarRowView { id, label, kind, unread, mentions,
+  muted, level, presence, members, live_call, external, peer }` is ready to
+  draw: `label` is localised (a person nobody could name reads as
+  "Unknown", never an id), `kind` is `Channel | PrivateChannel | Direct |
+  Group`, `level` is `Default | All | Mentions | Nothing`, `presence` is
+  `Active | Away` for a direct message whose peer is watched, `live_call` is
+  the people in a live call and `peer` is the direct message's user id. The
+  sidebar settings are the defaults for now. The words come from the core
+  catalog (`sidebar-*` ids), shared with the desktop.
 - `FirstSyncView { title, body, percent, percent_text, steps, done,
   failed_text }` is built from `domain::first_sync`, the same steps and words as
   the desktop. Failure text comes from `domain::error_text::provider_error`.

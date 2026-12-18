@@ -129,12 +129,6 @@ action-workspace-focus-next-pane = Enfoca el tauler següent
 action-workspace-focus-previous-pane = Enfoca el tauler anterior
 
 ## Barra lateral
-sidebar-unreads = Sense llegir
-sidebar-starred = Destacats
-sidebar-channels = Canals
-sidebar-direct-messages = Missatges directes
-sidebar-show-more = Mostra'n més ({ $count })
-sidebar-show-fewer = Mostra'n menys
 timeline-empty = Encara no hi ha missatges
 timeline-channel-intro = Aquest és el començament de { $name }
 timeline-channel-intro-detail = Aquí tens unes quantes maneres de començar.
