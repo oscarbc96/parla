@@ -25,11 +25,14 @@ enum Ev {
 }
 
 #[derive(Default)]
+/// A test's extra step on the callback thread.
+type Hook = Box<dyn Fn(&Ev) + Send>;
+
 struct Recorder {
     events: Mutex<Vec<(Ev, ThreadId)>>,
     cv: Condvar,
     /// Run on the callback thread after each event is recorded.
-    hook: Mutex<Option<Box<dyn Fn(&Ev) + Send>>>,
+    hook: Mutex<Option<Hook>>,
 }
 
 impl Recorder {
