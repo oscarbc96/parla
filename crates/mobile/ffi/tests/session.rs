@@ -24,10 +24,10 @@ enum Ev {
     Changed(Vec<ChangeKind>),
 }
 
-#[derive(Default)]
 /// A test's extra step on the callback thread.
 type Hook = Box<dyn Fn(&Ev) + Send>;
 
+#[derive(Default)]
 struct Recorder {
     events: Mutex<Vec<(Ev, ThreadId)>>,
     cv: Condvar,
