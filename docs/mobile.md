@@ -536,9 +536,10 @@ encrypted store and the sidebar snapshot come later.
   list while the user signs in again. `sign_in_again(key)` does the same for
   a saved workspace that is not a row yet (an expired one at launch): it adds
   the row, named as `Workspaces.list()` names it, then awaits it; it returns
-  false for a key that is malformed or not saved. When the sign-in finishes
-  without refreshing the awaited key (another account signed in), `add` skips
-  that row (done, not ready) instead of leaving it at no progress. `view()` gives `FirstSyncListView {
+  false for a key that is malformed or not saved. When the sign-in adds another
+  account without refreshing the awaited key, `add` skips that row (done, not
+  ready) instead of leaving it at no progress. When `add` (or the domain's
+  `after_sign_in`) returns false, nothing changes and the list keeps awaiting. `view()` gives `FirstSyncListView {
   current, others, next_text, ready_names, finished }`: `current` is the key of
   the first workspace not done, `others` are `{ key, name, status_text, done }`
   rows, `ready_names` are the workspaces that finished without a failure and

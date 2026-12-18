@@ -686,8 +686,9 @@ impl FirstSyncList {
         let Some((_, info)) = self.providers.registry.find_account(&parsed) else {
             return false;
         };
-        locked(&self.tracked).remove(&key);
-        locked(&self.inner).sign_in_again(&parsed.to_string(), &info.name);
+        let canonical = parsed.to_string();
+        locked(&self.tracked).remove(&canonical);
+        locked(&self.inner).sign_in_again(&canonical, &info.name);
         true
     }
 
@@ -1009,9 +1010,12 @@ async fn run_session(mut r: Run) {
                             });
                             r.first_sync_callback();
                             ready = true;
-                            // Only a bootstrap that answered is remembered.
-                            r.last.set(&r.key.to_string());
-                            r.gate.deliver(|| r.listener.on_ready());
+                            // Only a bootstrap whose ready is delivered is
+                            // remembered.
+                            r.gate.deliver(|| {
+                                r.last.set(&r.key.to_string());
+                                r.listener.on_ready();
+                            });
                         }
                     }
                     Err(e) => {

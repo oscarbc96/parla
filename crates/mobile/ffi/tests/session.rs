@@ -707,6 +707,39 @@ fn launch_key_survives_a_new_workspaces() {
 }
 
 #[test]
+fn an_ended_session_does_not_record_its_ready() {
+    let f = fixture();
+    let (_a, _) = ready(&f, "fake/acme");
+    f.globex.hold(Op::Bootstrap);
+    let (g, rec) = open(&f, "fake/globex");
+    g.end();
+    f.globex.release();
+    std::thread::sleep(QUIET);
+    assert_eq!(rec.count(is_ready), 0);
+    assert_eq!(f.ws.launch_key().as_deref(), Some("fake/acme"));
+}
+
+#[test]
+fn a_blank_last_workspace_file_falls_back_to_the_first_saved() {
+    let dir = tempfile::tempdir().unwrap();
+    for text in ["", "  \n\t "] {
+        std::fs::write(dir.path().join("last_workspace"), text).unwrap();
+        let f = fixture_in(None, Some(dir.path()));
+        assert_eq!(f.ws.launch_key().as_deref(), Some("fake/acme"));
+    }
+}
+
+#[test]
+fn an_unwritable_state_dir_keeps_the_record_in_memory() {
+    let dir = tempfile::tempdir().unwrap();
+    let missing = dir.path().join("not").join("there");
+    let f = fixture_in(None, Some(&missing));
+    let (_g, _) = ready(&f, "fake/globex");
+    assert_eq!(f.ws.launch_key().as_deref(), Some("fake/globex"));
+    assert!(!missing.join("last_workspace").exists());
+}
+
+#[test]
 fn list_sign_in_again_adds_the_saved_workspace_and_awaits() {
     let f = fixture();
     let list = f.ws.first_sync_list();
