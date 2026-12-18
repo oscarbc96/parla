@@ -181,6 +181,13 @@ impl ProviderFactory for SlackFactory {
         })
     }
 
+    fn has_credential(&self, ws: &WorkspaceKey) -> bool {
+        use futures::FutureExt;
+        // The store answers on the calling thread; a locked or unreadable one
+        // does not make the workspace expired.
+        !matches!(self.creds.load(ws).now_or_never(), Some(Ok(None)))
+    }
+
     fn account_info(&self) -> Vec<AccountInfo> {
         let Ok(index) = AccountIndex::load(&self.accounts_path) else {
             return Vec::new();

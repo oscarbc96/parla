@@ -18,11 +18,17 @@ use std::sync::{Arc, Mutex};
 use settings::{ConfigPaths, Settings, SettingsStore, WorkspaceKey};
 
 mod providers;
+mod session;
 mod signin;
 mod web;
 mod welcome;
 pub use providers::{
     MANUAL_FORM, SignInOption, SignInSections, sign_in_selection, wired_secret_store,
+};
+pub use session::{
+    ChangeKind, FirstSyncView, Session, SessionFailure, SessionListener, SessionProviders,
+    SessionSource, SyncStepKind, SyncStepState, SyncStepView, WorkspaceEntry, WorkspaceStatus,
+    Workspaces,
 };
 pub use sign_in::{
     CookieHeader, CookieSnapshot, EvalOutcome, UrlOpener, WebCookie, WebHandle, WebPolicy,
@@ -223,6 +229,21 @@ impl ParlaCore {
             host,
             Box::new(move |rt| providers::wired(rt, &data_dir, keychain)),
             web_view,
+        )
+    }
+
+    /// The saved workspaces of the wired providers, with their accounts under
+    /// the data directory and their secrets in `keychain`. Each call makes a
+    /// service with its own session thread; keep one for the app's lifetime.
+    /// `Io` when the thread cannot start.
+    pub fn workspaces(
+        &self,
+        keychain: Arc<dyn PlatformKeychain>,
+    ) -> Result<Arc<Workspaces>, ParlaError> {
+        let data_dir = self.paths.root.clone();
+        Workspaces::with_providers(
+            self.locale.clone(),
+            Box::new(move |rt| providers::session_providers(rt, &data_dir, keychain)),
         )
     }
 

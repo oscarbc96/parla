@@ -184,6 +184,35 @@ pub(crate) fn wired(
     ]
 }
 
+/// The wired providers' factories over the app's keychain, with their account
+/// files under `data_dir`, for the workspace sessions. A workspace whose
+/// credential is not in the keychain is listed as expired
+/// (`ProviderFactory::has_credential`). Same providers and account files as the
+/// desktop `registry_in`; unlike it, no Slack credential backend is given:
+/// that is only what `remove` (sign out) deletes through, and the mobile
+/// sessions never remove a workspace.
+pub(crate) fn session_providers(
+    rt: tokio::runtime::Handle,
+    data_dir: &Path,
+    keychain: Arc<dyn PlatformKeychain>,
+) -> crate::session::SessionProviders {
+    let adapter = KeychainAdapter::new(keychain);
+    let slack_creds = Arc::new(KeychainStore::new(adapter.clone()));
+    let secrets: Arc<dyn native::SecretStore> = Arc::new(native::KeychainSecrets::new(adapter));
+    let mut registry = domain::ProviderRegistry::new();
+    registry.add(slack::SlackFactory::new(
+        rt.clone(),
+        data_dir.join("accounts.json"),
+        slack_creds,
+    ));
+    registry.add(native::NativeFactory::stored(
+        rt,
+        data_dir.join("native_accounts.json"),
+        secrets,
+    ));
+    crate::session::SessionProviders::from_registry(registry)
+}
+
 /// The wired provider and option whose form is a manual entry with fields,
 /// steps, a warning and a copy snippet, so tests outside this file need not
 /// name a provider.

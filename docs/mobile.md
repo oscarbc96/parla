@@ -432,6 +432,43 @@ rules, text) is in the core; the app renders rows and forwards taps.
   listener that owns the picker is no cycle. A panic in the provider's add ends
   the picker with `on_failed` (the interrupted text).
 
+## Workspace sessions
+
+`ParlaCore.workspaces(keychain)` returns `Workspaces`, the saved workspaces of
+the wired providers and their sessions (`Io` if its thread cannot start). Keep
+one for the app's lifetime. The Rust side is `crates/mobile/ffi/src/session.rs`;
+it names no provider (the registry in `src/providers.rs` hands over neutral
+`ProviderFactory` objects). This slice keeps the workspace in memory; the
+encrypted store and the sidebar snapshot come later.
+
+- `Workspaces.list()` gives `WorkspaceEntry { key, provider, name, org,
+  initials, status }`. `status` is `Expired` when the credential is missing or
+  the session expired in this process, else `Ready`. It reads account files:
+  call it off the main thread.
+- `Workspaces.open(key, listener)` returns a `Session` at once. `InvalidInput`
+  for a malformed, unknown or unsaved key. Opening a key again silences the
+  session that was open for it. `error_text(e)` is the line for a failed call.
+- `Session`: `key()`, `first_sync()` (the screen as it stands), `retry()` (a
+  failed start), `pause()` (background: the provider is suspended, which
+  drops its realtime connection where it has one, and its state is kept; no
+  callback until `resume()`), `resume()` (foreground: the provider reconnects
+  and the state catches up through the reconnect path, with no new bootstrap;
+  a failed start is retried from scratch) and `end()` (idempotent; named `end` because the Kotlin bindings already give every object `close()`; no callback arrives once
+  it returns; dropping the session closes it).
+- `SessionListener` callbacks always run on the bridge thread, never inline in
+  a call, so a call made from a callback does not deadlock. `on_first_sync`
+  while syncing, `on_ready` exactly once, `on_failed(SessionFailure { text,
+  expired, can_retry })` (not terminal; `expired` means sign in again),
+  `on_changed(kinds)` once per batch of realtime events with each
+  `ChangeKind` (`Conversations`, `Members`, `Connection`, `Session`) once and
+  no data: pull what the screen shows.
+- `FirstSyncView { title, body, percent, percent_text, steps, done,
+  failed_text }` is built from `domain::first_sync`, the same steps and words as
+  the desktop. Failure text comes from `domain::error_text::provider_error`.
+- Threads: one "parla-session" thread (a current-thread runtime and a
+  `LocalSet`) plus a two-worker network runtime. Each start attempt has a 20 s
+  one-shot bootstrap timeout; there is no polling and no idle timer.
+
 ## Tasks
 
 ```sh

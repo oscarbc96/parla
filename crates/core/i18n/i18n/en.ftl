@@ -107,6 +107,7 @@ first-sync-note = Cache is capped per workspace. Change its size in Settings, Pr
 provider-error-session-expired = session expired
 provider-error-not-allowed = not allowed: { $detail }
 provider-error-rate-limited = rate limited
+provider-error-bootstrap-timeout = the server did not answer in time
 provider-error-network = network error: { $detail }
 provider-error-detail = { $detail }
 provider-error-unsupported = not supported here

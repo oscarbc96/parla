@@ -401,6 +401,7 @@ pub enum Op {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Call {
     ReconnectNow,
+    Suspend,
     /// `ChatProvider::drafts` (the provider's drafts were listed).
     ListDrafts,
     /// `ChatProvider::put_draft`.
@@ -3607,6 +3608,10 @@ impl ChatProvider for FakeProvider {
         self.lock().calls.push(Call::ReconnectNow);
     }
 
+    fn suspend(&self) {
+        self.lock().calls.push(Call::Suspend);
+    }
+
     fn typing(&self, conversation: &ConversationId, thread: Option<&MessageTs>) {
         if self.caps.typing {
             self.lock().calls.push(Call::Typing {
@@ -3641,6 +3646,8 @@ pub struct FakeFactory {
     removed: Mutex<Vec<WorkspaceKey>>,
     permalink: Option<PermalinkParser>,
     link_schemes: &'static [&'static str],
+    /// Accounts whose credential is reported missing.
+    missing_credentials: Vec<WorkspaceKey>,
 }
 
 type PermalinkParser = Arc<dyn Fn(&url::Url) -> Option<crate::ParsedPermalink> + Send + Sync>;
@@ -3655,11 +3662,18 @@ impl Default for FakeFactory {
             removed: Mutex::new(Vec::new()),
             permalink: None,
             link_schemes: &[],
+            missing_credentials: Vec::new(),
         }
     }
 }
 
 impl FakeFactory {
+    /// Reports the stored credential of `ws` as missing (`has_credential`).
+    pub fn with_missing_credential(mut self, ws: WorkspaceKey) -> Self {
+        self.missing_credentials.push(ws);
+        self
+    }
+
     pub fn with_provider(mut self, p: Arc<FakeProvider>) -> Self {
         self.providers.push(p);
         self
@@ -3774,5 +3788,9 @@ impl ProviderFactory for FakeFactory {
 
     fn link_schemes(&self) -> &'static [&'static str] {
         self.link_schemes
+    }
+
+    fn has_credential(&self, ws: &WorkspaceKey) -> bool {
+        !self.missing_credentials.contains(ws)
     }
 }

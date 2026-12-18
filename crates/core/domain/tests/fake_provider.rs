@@ -217,6 +217,14 @@ fn reconnect_now_is_recorded() {
 }
 
 #[test]
+fn suspend_is_recorded() {
+    use domain::test_support::Call;
+    let f = fake();
+    f.suspend();
+    assert!(f.calls().iter().any(|c| matches!(c, Call::Suspend)));
+}
+
+#[test]
 fn an_upload_from_bytes_reports_its_size_and_hides_its_contents() {
     let u = domain::Upload::from_bytes(b"secret-body".to_vec(), "a.txt", "text/plain");
     assert_eq!(u.size, 11);

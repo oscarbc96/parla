@@ -103,6 +103,7 @@ first-sync-note = La caché tiene un límite por espacio de trabajo. Cambia su t
 provider-error-session-expired = la sesión ha caducado
 provider-error-not-allowed = no permitido: { $detail }
 provider-error-rate-limited = demasiadas peticiones
+provider-error-bootstrap-timeout = el servidor no ha respondido a tiempo
 provider-error-network = error de red: { $detail }
 provider-error-detail = { $detail }
 provider-error-unsupported = no disponible aquí

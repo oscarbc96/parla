@@ -211,3 +211,19 @@ async fn an_address_that_is_not_a_parla_server_is_an_error() {
     .unwrap_err();
     assert!(matches!(e, FlowError::Other(_)), "{e:?}");
 }
+
+#[tokio::test]
+async fn has_credential_follows_the_secret_store() {
+    let dir = tempfile::tempdir().unwrap();
+    let key = WorkspaceKey::new("native", "w1");
+    let secrets = Arc::new(MemorySecrets::default());
+    let store: Arc<dyn SecretStore> = secrets.clone();
+    let f = NativeFactory::stored(
+        tokio::runtime::Handle::current(),
+        dir.path().join("native_accounts.json"),
+        store,
+    );
+    assert!(!f.has_credential(&key));
+    secrets.save(&key, b"secret").await.unwrap();
+    assert!(f.has_credential(&key));
+}

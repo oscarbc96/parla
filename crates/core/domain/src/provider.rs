@@ -139,6 +139,11 @@ pub trait ChatProvider: Send + Sync + 'static {
     /// when connected, or for a provider that has no connection to retry.
     fn reconnect_now(&self) {}
 
+    /// Drops the realtime connection while the app is in the background and
+    /// keeps the session's data; `reconnect_now` brings it back. A no-op for a
+    /// provider that has no connection to drop (the default).
+    fn suspend(&self) {}
+
     /// Tells the others in `conversation` (its thread `thread` when set) that
     /// the user is typing. Fire and forget, already throttled by the caller;
     /// needs `Capabilities::typing`, a no-op otherwise.
@@ -1057,5 +1062,11 @@ pub trait ProviderFactory: Send + Sync {
     /// understands. The shell can ask the OS to send them to Parla.
     fn link_schemes(&self) -> &'static [&'static str] {
         &[]
+    }
+    /// Whether the stored credential of `ws` is present (a locked or
+    /// unreadable store counts as present: it does not mean the account
+    /// expired). Default: every account has its credential.
+    fn has_credential(&self, _ws: &WorkspaceKey) -> bool {
+        true
     }
 }
