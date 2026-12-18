@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.0.27](https://github.com/oscarbc96/parla/compare/desktop-v0.0.26...desktop-v0.0.27) (2026-12-18)
+
+
+### Fixes
+
+* **sidebar:** separate the pinned rows from the scrolled channel list ([#783](https://github.com/oscarbc96/parla/issues/783)) ([d84b755](https://github.com/oscarbc96/parla/commit/d84b755959ac8a00e83de9b529ff3597feca7eb6))
+
 ## [0.0.26](https://github.com/oscarbc96/parla/compare/desktop-v0.0.25...desktop-v0.0.26) (2026-12-18)
 
 
