@@ -232,7 +232,16 @@ async fn enter_goes_on_and_escape_goes_back(cx: &mut TestAppContext) {
 #[gpui::test]
 async fn first_sync_finishes_only_when_every_workspace_is_done(cx: &mut TestAppContext) {
     let (view, events, cx) = setup(cx);
-    view.update(cx, |o, cx| o.start_first_sync(vec!["One".into()], cx));
+    view.update(cx, |o, cx| {
+        o.start_first_sync(
+            vec![WorkspaceSync {
+                key: "a/1".into(),
+                name: "One".into(),
+                progress: SyncProgress::default(),
+            }],
+            cx,
+        )
+    });
     assert_eq!(step(&view, cx), OnboardingStep::FirstSync);
     let started = view.read_with(cx, |o, _| o.workspaces()[0].progress.percent());
     assert_eq!(started, 0);
@@ -242,6 +251,7 @@ async fn first_sync_finishes_only_when_every_workspace_is_done(cx: &mut TestAppC
 
     let ws = |progress: SyncProgress| {
         vec![WorkspaceSync {
+            key: "a/1".into(),
             name: "One".into(),
             progress,
         }]

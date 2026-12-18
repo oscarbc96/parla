@@ -27,9 +27,9 @@ pub use providers::{
     MANUAL_FORM, SignInOption, SignInSections, sign_in_selection, wired_secret_store,
 };
 pub use session::{
-    ChangeKind, FirstSyncView, Session, SessionFailure, SessionListener, SessionProviders,
-    SessionSource, SyncStepKind, SyncStepState, SyncStepView, WorkspaceEntry, WorkspaceStatus,
-    Workspaces, sidebar_affected,
+    ChangeKind, FirstSyncList, FirstSyncListView, FirstSyncPhase, FirstSyncRowView, FirstSyncView,
+    Session, SessionFailure, SessionListener, SessionProviders, SessionSource, SyncStepKind,
+    SyncStepState, SyncStepView, WorkspaceEntry, WorkspaceStatus, Workspaces, sidebar_affected,
 };
 pub use sidebar::{
     SidebarKind, SidebarLevel, SidebarPresence, SidebarRequest, SidebarRowView, SidebarSectionKey,

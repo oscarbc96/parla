@@ -95,6 +95,7 @@ first-sync-encrypt-detail = SQLCipher, clau al clauer
 first-sync-messages = Missatges recents
 first-sync-messages-count = { $done } de { $total } converses
 first-sync-waiting = En espera
+first-sync-now = En curs
 first-sync-next = A CONTINUACIÓ
 first-sync-done = Fet
 first-sync-failed = { $workspace } no ha acabat de preparar-se. Obre Parla per tornar-ho a provar des de la finestra principal.
