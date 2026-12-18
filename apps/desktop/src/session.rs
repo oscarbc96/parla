@@ -3558,13 +3558,12 @@ impl WorkspaceSession {
                 use futures::{FutureExt as _, StreamExt as _};
                 let mut rx = rx.fuse();
                 let mut inflight: futures::stream::FuturesUnordered<
-                    futures::future::BoxFuture<'_, Result<(), String>>,
+                    futures::future::BoxFuture<'_, Result<(), (&'static str, store::StoreError)>>,
                 > = futures::stream::FuturesUnordered::new();
-                // The error is the log line: the op kind and the store error
-                // only, never ids, names or text.
-                let failed = |r: Result<(), String>| {
-                    if let Err(line) = r {
-                        crate::log::warn(&line);
+                // The op kind and the store error only, never ids, names or text.
+                let failed = |r: Result<(), (&'static str, store::StoreError)>| {
+                    if let Err((kind, e)) = r {
+                        crate::log::warn(&format!("store persist failed: {kind}: {e}"));
                     }
                 };
                 // `apply` queues the write when called, so calling it here in
@@ -3594,7 +3593,7 @@ impl WorkspaceSession {
                                         if let (Ok(()), Some((w, ws))) = (&r, wake) {
                                             w.messages(&ws);
                                         }
-                                        r.map_err(|e| persist_failed_line(kind, &e))
+                                        r.map_err(|e| (kind, e))
                                     }
                                     .boxed(),
                                 );
@@ -6658,15 +6657,6 @@ mod conversations_digest_tests {
 }
 
 #[cfg(test)]
-mod persist_log_tests {
-    #[test]
-    fn the_line_names_the_op_kind_and_the_store_error() {
-        let line = super::persist_failed_line("read_marker", &store::StoreError::Closed);
-        assert_eq!(line, "store persist failed: read_marker: store closed");
-    }
-}
-
-#[cfg(test)]
 mod client_id_tests {
     #[test]
     fn client_ids_are_lowercase_uuid_v4_and_distinct() {
@@ -6744,11 +6734,6 @@ struct Stale {
     schedules: Vec<domain::ScheduleId>,
     reminders: Vec<domain::ReminderId>,
     drafts: Vec<DraftKey>,
-}
-
-/// The log line of a failed store write: the op kind and the store error.
-fn persist_failed_line(kind: &str, e: &store::StoreError) -> String {
-    format!("store persist failed: {kind}: {e}")
 }
 
 /// A draft, sidebar fold or outbox write for `WorkspaceSession::queue_write`.
