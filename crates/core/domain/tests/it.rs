@@ -60,6 +60,7 @@ mod starred;
 mod sync;
 mod thread_follow;
 mod threads;
+mod timeline_text;
 mod typing;
 mod unread;
 mod user_groups;

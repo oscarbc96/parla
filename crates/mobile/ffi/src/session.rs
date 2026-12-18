@@ -37,7 +37,7 @@ use sign_in::SignInText;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
 use crate::sidebar::{self, SidebarRequest, SidebarView};
-use crate::signin::RunGate;
+use crate::signin::{CandidateView, RunGate};
 use crate::{ParlaError, localizer_for};
 
 // ---------- what the registry hands over ----------
@@ -134,6 +134,16 @@ pub struct SyncStepView {
     pub label: String,
     pub detail: String,
     pub state: SyncStepState,
+    /// The state in words: "Waiting", "In progress" or "Done".
+    pub state_text: String,
+}
+
+/// How one workspace's first sync stands as a whole.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum FirstSyncPhase {
+    Syncing,
+    Failed,
+    Ready,
 }
 
 /// The first-sync screen, in the current language.
@@ -144,6 +154,7 @@ pub struct FirstSyncView {
     pub percent: u8,
     pub percent_text: String,
     pub steps: Vec<SyncStepView>,
+    pub phase: FirstSyncPhase,
     pub done: bool,
     /// Set when the first sync stopped on a failure.
     pub failed_text: Option<String>,
@@ -255,11 +266,21 @@ impl Shared {
                     label: fs::step_label(&l, kind),
                     detail: fs::step_detail(&l, kind, &p),
                     state: step_state(state),
+                    state_text: fs::state_text(&l, state),
                 })
                 .collect(),
+            phase: match p.phase() {
+                fs::SyncPhase::Syncing => FirstSyncPhase::Syncing,
+                fs::SyncPhase::Failed => FirstSyncPhase::Failed,
+                fs::SyncPhase::Ready => FirstSyncPhase::Ready,
+            },
             done: p.done() && !p.failed,
             failed_text: p.failed.then(|| fs::failed_text(&l, &name)),
         }
+    }
+
+    fn progress(&self) -> fs::SyncProgress {
+        locked(&self.progress).clone()
     }
 
     fn note(&self, f: impl FnOnce(&mut fs::SyncProgress)) {
@@ -468,6 +489,15 @@ impl Workspaces {
         }))
     }
 
+    /// A new, empty first-sync list that follows sessions the app tracks.
+    pub fn first_sync_list(&self) -> Arc<FirstSyncList> {
+        Arc::new(FirstSyncList {
+            locale: self.locale.clone(),
+            inner: Mutex::new(fs::FirstSyncList::default()),
+            tracked: Mutex::new(HashMap::new()),
+        })
+    }
+
     /// The line to show for a failed call, in the core's current language.
     pub fn error_text(&self, error: ParlaError) -> String {
         let l = localizer_for(&locked(&self.locale));
@@ -476,6 +506,127 @@ impl Workspaces {
             _ => SignInText::interrupted(),
         };
         text.resolve(&l)
+    }
+}
+
+// ---------- the first-sync list ----------
+
+/// One workspace of the first-sync list, besides the one shown.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct FirstSyncRowView {
+    pub key: String,
+    pub name: String,
+    /// "Done", "Waiting" or its percent.
+    pub status_text: String,
+    pub done: bool,
+}
+
+/// The first-sync list as it stands now, in the current language.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct FirstSyncListView {
+    /// The key of the workspace being set up (its session's `first_sync` has
+    /// the screen); none when the list is empty.
+    pub current: Option<String>,
+    /// The other workspaces, in order.
+    pub others: Vec<FirstSyncRowView>,
+    /// The label over `others`.
+    pub next_text: String,
+    /// The names of the workspaces that finished without a failure.
+    pub ready_names: Vec<String>,
+    /// Every workspace is done (a failure or a skip counts).
+    pub finished: bool,
+}
+
+/// The workspaces of a first sync, one after another or all at once, as the
+/// same neutral list the desktop app uses. Add the workspaces a sign-in
+/// brought, `track` each one's session, and read `view`: it follows the
+/// tracked sessions without callbacks.
+#[derive(uniffi::Object)]
+pub struct FirstSyncList {
+    locale: Arc<Mutex<String>>,
+    inner: Mutex<fs::FirstSyncList>,
+    /// The session of each key being followed.
+    tracked: Mutex<HashMap<String, Arc<Shared>>>,
+}
+
+impl FirstSyncList {
+    /// Copies what the tracked sessions know into the list.
+    fn pull(&self) {
+        let tracked: Vec<(String, Arc<Shared>)> = locked(&self.tracked)
+            .iter()
+            .map(|(k, s)| (k.clone(), s.clone()))
+            .collect();
+        let mut inner = locked(&self.inner);
+        for (key, shared) in tracked {
+            inner.set_progress(&key, shared.progress());
+        }
+    }
+}
+
+#[uniffi::export]
+impl FirstSyncList {
+    /// A sign-in finished with these candidates and refreshed workspace keys.
+    /// Only the verified candidates count; the new ones go to the end. True
+    /// when it brought something to set up (a new workspace, or the one the
+    /// list waited for).
+    pub fn add(&self, added: Vec<CandidateView>, refreshed: Vec<String>) -> bool {
+        let added: Vec<(String, String)> = added
+            .into_iter()
+            .filter(|c| c.ready)
+            .map(|c| (c.key, c.name))
+            .collect();
+        let mut inner = locked(&self.inner);
+        let waited = inner.awaiting().map(str::to_string);
+        let took = inner.after_sign_in(added, &refreshed);
+        drop(inner);
+        if took && let Some(k) = waited.filter(|k| refreshed.contains(k)) {
+            // The old session of a workspace that signed in again is stale.
+            locked(&self.tracked).remove(&k);
+        }
+        took
+    }
+
+    /// Follows `session`: its progress moves its row. Tracking a key again
+    /// replaces the session before.
+    pub fn track(&self, session: Arc<Session>) {
+        locked(&self.tracked).insert(session.key.clone(), session.shared.clone());
+        self.pull();
+    }
+
+    /// The user moved on from `key`: it counts as done, not ready.
+    pub fn skip(&self, key: String) {
+        locked(&self.tracked).remove(&key);
+        locked(&self.inner).skip(&key);
+    }
+
+    /// `key`'s sign-in expired: the list waits for a sign-in (`add`).
+    pub fn await_sign_in(&self, key: String) {
+        locked(&self.inner).await_sign_in(&key);
+    }
+
+    pub fn view(&self) -> FirstSyncListView {
+        self.pull();
+        let l = localizer_for(&locked(&self.locale));
+        let inner = locked(&self.inner);
+        let current = inner.current();
+        let rows = inner.rows();
+        FirstSyncListView {
+            current: rows.get(current).map(|w| w.key.clone()),
+            others: rows
+                .iter()
+                .enumerate()
+                .filter(|(i, _)| *i != current)
+                .map(|(i, w)| FirstSyncRowView {
+                    key: w.key.clone(),
+                    name: w.name.clone(),
+                    status_text: inner.row_status(&l, i),
+                    done: w.progress.done(),
+                })
+                .collect(),
+            next_text: fs::next_text(&l),
+            ready_names: inner.ready_names(),
+            finished: inner.finished(),
+        }
     }
 }
 
