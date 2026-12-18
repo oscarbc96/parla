@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.0.28](https://github.com/oscarbc96/parla/compare/web-v0.0.27...web-v0.0.28) (2026-12-18)
+
+
+### Features
+
+* **web:** show the workspace picker after signing in ([#797](https://github.com/oscarbc96/parla/issues/797)) ([d35f132](https://github.com/oscarbc96/parla/commit/d35f132c3bf9e470834042cd37a9e23ef67454f3))
+
+
+### Fixes
+
+* **web:** keep drafts, sends and read state changed while a workspace is lean ([#787](https://github.com/oscarbc96/parla/issues/787)) ([8405554](https://github.com/oscarbc96/parla/commit/84055547be2a48d368aa4b04838dcd1819120dee))
+* **web:** name the composer tools and the call button for screen readers ([#789](https://github.com/oscarbc96/parla/issues/789)) ([0d3f2eb](https://github.com/oscarbc96/parla/commit/0d3f2eb478d0b7bf708cd94f9097e1445efc89c4))
+
 ## [0.0.27](https://github.com/oscarbc96/parla/compare/web-v0.0.26...web-v0.0.27) (2026-12-18)
 
 
