@@ -99,15 +99,15 @@ fn open(cx: &mut TestAppContext) -> &mut gpui::VisualTestContext {
 #[gpui::test]
 fn the_pinned_rows_end_in_a_hairline_above_the_list(cx: &mut TestAppContext) {
     let vcx = open(cx);
-    // Unscrolled, the Channels header is the list's first row, so its top is
-    // the list's top edge. The pinned block ends in a padding and a one-pixel
-    // `sidebar_border` hairline above it: a row cut at that edge no longer
-    // butts against Files (the colour is checked by the
+    // The selected row opens at the list's top (`scroll_to_item_strict`,
+    // `Top`), so its top is the list's top edge. The pinned block ends in a
+    // padding and a one-pixel `sidebar_border` hairline above it: a row cut at
+    // that edge no longer butts against Files (the colour is checked by the
     // `sidebar_pinned_scrolled` visual baseline).
     let files = vcx.debug_bounds("sidebar-files").expect("Files painted");
     let first = vcx
-        .debug_bounds("sidebar-section-channels")
-        .expect("the Channels header painted");
+        .debug_bounds("sidebar-row-C00010")
+        .expect("the selected row painted");
     let gap = first.top() - files.bottom();
     assert!(
         gap >= themes::metrics::SPACE_3 + px(1.0),
