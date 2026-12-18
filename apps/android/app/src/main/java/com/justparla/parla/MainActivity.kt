@@ -49,11 +49,12 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.mutableIntStateOf
 import com.justparla.parla.firstsync.FirstSyncController
 import com.justparla.parla.firstsync.FirstSyncScreen
 import com.justparla.parla.firstsync.HomePlaceholder
+import com.justparla.parla.firstsync.OnceOrFail
 import com.justparla.parla.firstsync.SyncPhase
+import com.justparla.parla.firstsync.SyncQueue
 import com.justparla.parla.firstsync.WorkspacesPort
 import com.justparla.parla.signin.AesGcmCipher
 import com.justparla.parla.signin.CustomTabHost
@@ -115,10 +116,12 @@ internal class AppModel(app: Application) : AndroidViewModel(app) {
         Executors.newSingleThreadExecutor { Thread(it, "parla-first-sync").apply { isDaemon = true } }
     }
 
-    /** Opened on first use, on [syncThread]: it starts the session bridge thread. */
-    private val workspaces: Workspaces by lazy {
-        checkNotNull(core).workspaces(checkNotNull(keychain))
-    }
+    /** Opened on first use, on [syncThread]: it starts the session bridge thread. A failure is final. */
+    private val workspacesOnce = OnceOrFail { checkNotNull(core).workspaces(checkNotNull(keychain)) }
+
+    /** The workspaces still to set up and the ones done; here so a rotation keeps them. */
+    var queue by mutableStateOf<SyncQueue?>(null)
+        private set
     private var controller: SignInController? = null
     private var controllerProvider: String? = null
     private val main = Handler(Looper.getMainLooper())
@@ -174,14 +177,51 @@ internal class AppModel(app: Application) : AndroidViewModel(app) {
     fun firstSyncController(key: String): FirstSyncController {
         firstSync?.let { if (it.key == key) return it }
         firstSync?.end()
-        val created = FirstSyncController(WorkspacesPort { workspaces }, key, { main.post(it) }, syncThread)
+        val strings = checkNotNull(start).strings
+        val port = WorkspacesPort({ workspacesOnce.get() }, { strings("signin-error-interrupted") })
+        val created = FirstSyncController(port, key, { main.post(it) }, syncThread)
         firstSync = created
         created.start()
         return created
     }
 
-    /** The first-sync screen is over: end its session. */
+    /** A sign-in finished: continue the queue with it. False when it gives nothing to set up. */
+    fun signedIn(added: List<CandidateView>, refreshed: List<String>): Boolean {
+        val next = (queue ?: SyncQueue()).afterSignIn(added, refreshed) ?: return false
+        queue = next
+        return true
+    }
+
+    /** The workspace [key] finished its first sync. */
+    fun firstSyncReady(key: String) {
+        val q = queue ?: return
+        if (q.head?.key == key) queue = q.ready()
+    }
+
+    /** Back on a failed or blocked workspace: end it and move to the next. */
+    fun skipFirstSync() {
+        endFirstSync()
+        queue = queue?.skip()
+    }
+
+    /** The head's sign-in expired: end it, keep the queue and wait for a new sign-in. */
+    fun signInAgain() {
+        endFirstSync()
+        queue = queue?.awaitSignIn()
+    }
+
+    /** The user backed out of sign-in: nothing waits for it any more. */
+    fun dropQueue() {
+        queue = null
+    }
+
+    /** The first-sync screen is over: end its session and forget the queue. */
     fun leaveFirstSync() {
+        endFirstSync()
+        queue = null
+    }
+
+    private fun endFirstSync() {
         firstSync?.end()
         firstSync = null
     }
@@ -198,7 +238,7 @@ internal class AppModel(app: Application) : AndroidViewModel(app) {
         firstSync?.end()
         firstSync = null
         // The queued end runs before the thread stops; then the bridge closes.
-        syncThread.execute { if (core != null) workspaces.close() }
+        syncThread.execute { workspacesOnce.created?.close() }
         syncThread.shutdown()
         controller?.dispose()
         controller = null
@@ -252,8 +292,6 @@ private fun FirstScreens(data: StartData, model: AppModel) {
     var screen by rememberSaveable { mutableStateOf(Screen.WELCOME) }
     var selectedId by rememberSaveable { mutableStateOf(data.sections.defaultId) }
     val selection = ServiceSelection(data.sections, selectedId)
-    // The workspaces the sign-in just added; kept in memory only (a restart starts at the welcome screen).
-    var added by remember { mutableStateOf<List<CandidateView>>(emptyList()) }
     when (screen) {
         Screen.WELCOME -> WelcomeScreen(data.strings, data.features) { screen = Screen.SERVICE }
         Screen.SERVICE -> {
@@ -274,17 +312,22 @@ private fun FirstScreens(data: StartData, model: AppModel) {
                 SignInRoute(
                     data, model, provider.id, provider.name,
                     onBack = { screen = Screen.SERVICE },
-                    onAdded = { added = it; screen = Screen.FIRST_SYNC },
+                    onAdded = { screen = Screen.FIRST_SYNC },
                 )
             }
         }
         Screen.FIRST_SYNC -> {
             val provider = selection.selected
-            if (provider == null || added.isEmpty()) {
-                LaunchedEffect(Unit) { screen = Screen.SERVICE }
+            val queue = model.queue
+            if (provider == null || queue == null || (queue.finished && queue.readyNames.isEmpty())) {
+                // Every way out ends the session.
+                LaunchedEffect(Unit) {
+                    model.leaveFirstSync()
+                    screen = Screen.SERVICE
+                }
             } else {
                 FirstSyncRoute(
-                    data, model, provider.name, added,
+                    data, model, provider.name, queue,
                     onLeave = { screen = Screen.SERVICE },
                     onSignInAgain = { screen = Screen.SIGN_IN },
                 )
@@ -294,20 +337,24 @@ private fun FirstScreens(data: StartData, model: AppModel) {
 }
 
 @Composable
-private fun SignInRoute(data: StartData, model: AppModel, providerId: String, providerName: String, onBack: () -> Unit, onAdded: (List<CandidateView>) -> Unit) {
+private fun SignInRoute(data: StartData, model: AppModel, providerId: String, providerName: String, onBack: () -> Unit, onAdded: () -> Unit) {
     val context = LocalContext.current
     val controller = remember(providerId) { model.signInController(providerId) }
     val leave = {
         model.leaveSignIn()
+        model.dropQueue()
         onBack()
     }
     BackHandler(onBack = leave)
-    // The picker added workspaces: each one gets its first sync.
+    // The picker added or refreshed workspaces: each one gets its first sync.
     val ready = controller.state.candidates.filter { it.ready }
-    if (controller.state.phase == com.justparla.parla.signin.Phase.DONE && ready.isNotEmpty()) {
-        LaunchedEffect(ready) {
-            model.leaveSignIn()
-            onAdded(ready)
+    val refreshed = controller.state.refreshed
+    if (controller.state.phase == com.justparla.parla.signin.Phase.DONE) {
+        LaunchedEffect(ready, refreshed) {
+            if (model.signedIn(ready, refreshed)) {
+                model.leaveSignIn()
+                onAdded()
+            }
         }
     }
     SignInScreen(
@@ -320,26 +367,33 @@ private fun SignInRoute(data: StartData, model: AppModel, providerId: String, pr
     )
 }
 
-/** The first sync of each added workspace in turn, then the placeholder home. */
+/** The first sync of each queued workspace in turn, then the placeholder home. */
 @Composable
 private fun FirstSyncRoute(
     data: StartData,
     model: AppModel,
     providerName: String,
-    added: List<CandidateView>,
+    queue: SyncQueue,
     onLeave: () -> Unit,
     onSignInAgain: () -> Unit,
 ) {
-    var index by remember(added) { mutableIntStateOf(0) }
-    val current = added[index.coerceIn(0, added.lastIndex)]
-    val controller = remember(current.key) { model.firstSyncController(current.key) }
-    val leave = {
-        model.leaveFirstSync()
-        onLeave()
+    val current = queue.head
+    if (current == null) {
+        // Nothing left to set up and at least one is ready: no session is held here.
+        BackHandler {
+            model.leaveFirstSync()
+            onLeave()
+        }
+        HomePlaceholder(data.strings, queue.readyNames)
+        return
     }
-    BackHandler(onBack = leave)
+    val controller = remember(current.key) { model.firstSyncController(current.key) }
+    // Back moves on to the next workspace; with none left the route exits.
+    BackHandler(onBack = model::skipFirstSync)
     val owner = LocalLifecycleOwner.current
-    DisposableEffect(owner, controller) {
+    val state = controller.state
+    val syncing = state.phase != SyncPhase.READY
+    DisposableEffect(owner, controller, syncing) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_STOP -> controller.pause()
@@ -347,28 +401,22 @@ private fun FirstSyncRoute(
                 else -> Unit
             }
         }
-        owner.lifecycle.addObserver(observer)
+        if (syncing) owner.lifecycle.addObserver(observer)
         onDispose { owner.lifecycle.removeObserver(observer) }
     }
-    val state = controller.state
-    val more = index < added.lastIndex
-    if (state.phase == SyncPhase.READY && more) {
-        LaunchedEffect(current.key) { index++ }
+    if (!syncing) {
+        LaunchedEffect(current.key) { model.firstSyncReady(current.key) }
     }
-    if (state.phase == SyncPhase.READY && !more) {
-        HomePlaceholder(data.strings, added.map { it.name })
-    } else {
-        FirstSyncScreen(
-            strings = data.strings,
-            providerName = providerName,
-            state = state,
-            onRetry = controller::retry,
-            onSignInAgain = {
-                model.leaveFirstSync()
-                onSignInAgain()
-            },
-        )
-    }
+    FirstSyncScreen(
+        strings = data.strings,
+        providerName = providerName,
+        state = state,
+        onRetry = controller::retry,
+        onSignInAgain = {
+            model.signInAgain()
+            onSignInAgain()
+        },
+    )
 }
 
 private const val SPLASH_MILLIS = 2_200L

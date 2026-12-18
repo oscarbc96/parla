@@ -50,12 +50,21 @@ internal interface SessionPort {
     fun errorText(error: Exception): String
 }
 
-internal class WorkspacesPort(private val workspaces: () -> WorkspacesInterface) : SessionPort {
-    override fun open(key: String, listener: SessionListener): SessionInterface = workspaces().open(key, listener)
+internal class WorkspacesPort(
+    private val workspaces: () -> WorkspacesInterface?,
+    /** The generic failure line, used when the bridge itself could not start. */
+    private val fallback: () -> String,
+) : SessionPort {
+    override fun open(key: String, listener: SessionListener): SessionInterface {
+        val w = workspaces() ?: throw ParlaException.Io("the session bridge did not start")
+        return w.open(key, listener)
+    }
 
-    override fun errorText(error: Exception): String {
-        val e = error as? ParlaException ?: ParlaException.Io(error.message.orEmpty())
-        return workspaces().errorText(e)
+    override fun errorText(error: Exception): String = try {
+        val w = workspaces()
+        if (w == null) fallback() else w.errorText(error as? ParlaException ?: ParlaException.Io(error.message.orEmpty()))
+    } catch (_: Throwable) {
+        fallback()
     }
 }
 
@@ -90,14 +99,34 @@ internal class FirstSyncController(
             try {
                 val opened = port.open(key, Listener())
                 post(Runnable {
-                    if (ended) background.execute { opened.end() } else session = opened
+                    if (ended) {
+                        background.execute { finish(opened) }
+                    } else {
+                        session = opened
+                        // A pause before the session was bound applies now.
+                        if (paused) guarded { opened.pause() }
+                    }
                 })
-            } catch (e: Exception) {
-                val text = port.errorText(e)
+            } catch (e: Throwable) {
+                val text = try { port.errorText(e as? Exception ?: ParlaException.Io("")) } catch (_: Throwable) { "" }
                 post(Runnable {
                     if (!ended) dispatch(FirstSyncEvent.Failed(SessionFailure(text, expired = false, canRetry = true)))
                 })
             }
+        }
+    }
+
+    /** Ends the session and frees its handle. */
+    private fun finish(s: SessionInterface) {
+        guarded { s.end() }
+        guarded { (s as? AutoCloseable)?.close() }
+    }
+
+    private inline fun guarded(block: () -> Unit) {
+        try {
+            block()
+        } catch (_: Throwable) {
+            // A bridge call never takes the worker thread down.
         }
     }
 
@@ -106,23 +135,23 @@ internal class FirstSyncController(
         if (ended) return
         dispatch(FirstSyncEvent.Retried)
         val current = session
-        if (current == null) open() else background.execute { current.retry() }
+        if (current == null) open() else background.execute { guarded { current.retry() } }
     }
 
-    /** The app went to the background. */
+    /** The app went to the background; remembered if the session is not bound yet. */
     fun pause() {
-        val current = session
-        if (ended || paused || current == null) return
+        if (ended || paused) return
         paused = true
-        background.execute { current.pause() }
+        val current = session ?: return
+        background.execute { guarded { current.pause() } }
     }
 
     /** Back in the foreground; only after a pause. */
     fun resume() {
-        val current = session
-        if (ended || !paused || current == null) return
+        if (ended || !paused) return
         paused = false
-        background.execute { current.resume() }
+        val current = session ?: return
+        background.execute { guarded { current.resume() } }
     }
 
     /** The screen is over: end the session and ignore what is still in flight. */
@@ -131,7 +160,7 @@ internal class FirstSyncController(
         ended = true
         val current = session
         session = null
-        if (current != null) background.execute { current.end() }
+        if (current != null) background.execute { finish(current) }
     }
 
     private fun dispatch(event: FirstSyncEvent) {
@@ -143,7 +172,13 @@ internal class FirstSyncController(
         private fun onMain(event: FirstSyncEvent) = post(Runnable { if (!ended) dispatch(event) })
 
         override fun onFirstSync(view: FirstSyncView) = onMain(FirstSyncEvent.Progress(view))
-        override fun onReady() = onMain(FirstSyncEvent.Ready)
+        // Ready is terminal: the session is not needed after it.
+        override fun onReady() = post(Runnable {
+            if (!ended) {
+                dispatch(FirstSyncEvent.Ready)
+                end()
+            }
+        })
         override fun onFailed(failure: SessionFailure) = onMain(FirstSyncEvent.Failed(failure))
         override fun onChanged(kinds: List<ChangeKind>) {}
     }

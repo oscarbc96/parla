@@ -23,26 +23,34 @@ class FirstSyncControllerTest {
         false, failedText,
     )
 
-    private class FakeSession : SessionInterface {
+    private class FakeSession : SessionInterface, AutoCloseable {
+        var closes = 0
+        var throwing = false
         var retries = 0
         var pauses = 0
         var resumes = 0
         var ends = 0
         override fun key() = "demo/1"
         override fun firstSync(): FirstSyncView = error("unused")
-        override fun retry() { retries++ }
+        override fun retry() { retries++; if (throwing) error("boom") }
         override fun pause() { pauses++ }
         override fun resume() { resumes++ }
-        override fun end() { ends++ }
+        override fun end() { ends++; if (throwing) error("boom") }
+        override fun close() { closes++ }
     }
 
-    private class FakePort(val session: FakeSession = FakeSession(), val fail: Boolean = false) : SessionPort {
+    private class FakePort(
+        val session: FakeSession = FakeSession(),
+        val fail: Boolean = false,
+        val readyDuringOpen: Boolean = false,
+    ) : SessionPort {
         var opened = 0
         var listener: SessionListener? = null
         override fun open(key: String, listener: SessionListener): SessionInterface {
             opened++
             if (fail) throw ParlaException.Io("down")
             this.listener = listener
+            if (readyDuringOpen) listener.onReady()
             return session
         }
         override fun errorText(error: Exception) = "Could not open"
@@ -90,7 +98,7 @@ class FirstSyncControllerTest {
     }
 
     @Test
-    fun readyIsTerminal() {
+    fun readyIsTerminalAndEndsAndClosesTheSession() {
         val port = FakePort()
         val c = controller(port)
         port.listener!!.onReady()
@@ -98,6 +106,84 @@ class FirstSyncControllerTest {
         drain()
         assertEquals(SyncPhase.READY, c.state.phase)
         assertNull(c.state.view?.takeIf { it.percent == 10.toUByte() })
+        assertEquals(1, port.session.ends)
+        assertEquals(1, port.session.closes)
+    }
+
+    @Test
+    fun readyBeforeTheSessionIsBoundStillEndsItOnce() {
+        val port = FakePort(readyDuringOpen = true)
+        val held = ArrayDeque<Runnable>()
+        val c = FirstSyncController(port, "demo/1", { queue.addLast(it) }, { held.addLast(it) })
+        c.start()
+        while (held.isNotEmpty()) held.removeFirst().run()
+        drain() // ready is handled first, then the bind
+        while (held.isNotEmpty()) held.removeFirst().run()
+        assertEquals(SyncPhase.READY, c.state.phase)
+        assertEquals(1, port.session.ends)
+        assertEquals(1, port.session.closes)
+    }
+
+    @Test
+    fun pauseBeforeTheSessionIsBoundIsAppliedAfterBinding() {
+        val port = FakePort()
+        val held = ArrayDeque<Runnable>()
+        val c = FirstSyncController(port, "demo/1", { queue.addLast(it) }, { held.addLast(it) })
+        c.start()
+        c.pause()
+        while (held.isNotEmpty()) held.removeFirst().run()
+        drain()
+        while (held.isNotEmpty()) held.removeFirst().run()
+        assertEquals(1, port.session.pauses)
+        c.resume()
+        while (held.isNotEmpty()) held.removeFirst().run()
+        assertEquals(1, port.session.resumes)
+    }
+
+    @Test
+    fun aThrowingSessionCallNeverEscapes() {
+        val port = FakePort()
+        val c = controller(port)
+        port.session.throwing = true
+        c.retry()
+        c.end()
+        assertEquals(1, port.session.retries)
+        assertEquals(1, port.session.ends)
+    }
+
+    @Test
+    fun endClosesTheSession() {
+        val port = FakePort()
+        val c = controller(port)
+        c.end()
+        c.end()
+        assertEquals(1, port.session.ends)
+        assertEquals(1, port.session.closes)
+    }
+
+    @Test
+    fun failedViewKeepsTheFailureOnScreen() {
+        val failed = FirstSyncState().reduce(FirstSyncEvent.Failed(SessionFailure("Offline", false, true)))
+        val next = failed.reduce(FirstSyncEvent.Progress(view(30, failedText = "Did not finish")))
+        assertEquals(SyncPhase.FAILED, next.phase)
+        assertEquals("Offline", next.failure!!.text)
+        assertEquals("Did not finish", next.view!!.failedText)
+    }
+
+    @Test
+    fun progressAfterAResumeClearsTheFailure() {
+        val failed = FirstSyncState().reduce(FirstSyncEvent.Failed(SessionFailure("Offline", false, true)))
+        val next = failed.reduce(FirstSyncEvent.Progress(view(35)))
+        assertEquals(SyncPhase.SYNCING, next.phase)
+        assertNull(next.failure)
+    }
+
+    @Test
+    fun retriedOutsideFailedChangesNothing() {
+        val syncing = FirstSyncState()
+        assertEquals(syncing, syncing.reduce(FirstSyncEvent.Retried))
+        val ready = syncing.reduce(FirstSyncEvent.Ready)
+        assertEquals(ready, ready.reduce(FirstSyncEvent.Retried))
     }
 
     @Test
@@ -148,7 +234,7 @@ class FirstSyncControllerTest {
     }
 
     @Test
-    fun endBeforeOpenFinishesEndsTheLateSession() {
+    fun startAfterEndNeverOpens() {
         val port = FakePort()
         val c = FirstSyncController(port, "demo/1", { queue.addLast(it) }, inline)
         c.end()
