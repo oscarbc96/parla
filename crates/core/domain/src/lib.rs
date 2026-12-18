@@ -13,6 +13,8 @@ mod canvas;
 mod caps;
 mod channel_admin;
 pub mod clock;
+pub mod error_text;
+pub mod first_sync;
 mod collections;
 mod compose;
 mod content;

@@ -1,4 +1,6 @@
 # unused-ok: time-just-now time-minutes-ago time-hours-ago time-days-ago signin-capability-messages signin-capability-threads signin-capability-live-calls signin-capability-calls signin-capability-files signin-planned-teams-description signin-planned-google-chat-description signin-planned-mattermost-description signin-planned-matrix-description signin-planned-discord-description signin-picker-2fa signin-picker-added signin-picker-cancel signin-picker-close signin-picker-nothing-added signin-picker-signed-out signin-picker-skip signin-picker-sso signin-picker-state-done signin-picker-state-failed signin-picker-state-needs-user signin-picker-state-signing-in signin-picker-state-skipped signin-picker-state-waiting signin-picker-updated signin-picker-updating
+# unused-ok: first-sync-body first-sync-channels-count first-sync-channels first-sync-done first-sync-encrypt-detail first-sync-failed first-sync-messages-count first-sync-messages first-sync-next first-sync-note first-sync-people-count first-sync-people first-sync-percent first-sync-store-opening first-sync-store first-sync-title first-sync-waiting
+# (the first-sync ids are read through the helpers in the domain crate, src/first_sync.rs)
 # (the relative-time ids are chosen at run time in src/format.rs; the sign-in capability ids are chosen at run time in the sign_in crate)
 time-just-now = just now
 time-minutes-ago =
@@ -74,3 +76,37 @@ signin-picker-state-skipped = Skipped
 signin-picker-updated = Updated
 signin-picker-updating = Updating...
 signin-picker-nothing-added = No workspace could be added.
+
+first-sync-title = Setting up { $workspace }
+first-sync-body = Fetching only what you need to start. History loads as you scroll.
+first-sync-percent = { $percent }%
+first-sync-store = Encrypt local store
+first-sync-store-opening = Opening
+first-sync-channels = Channels and sections
+first-sync-channels-count =
+    { $count ->
+        [one] 1 channel
+       *[other] { $count } channels
+    }
+first-sync-people = People and custom emoji
+first-sync-people-count =
+    { $count ->
+        [one] 1 person
+       *[other] { $count } people
+    }
+first-sync-encrypt-detail = SQLCipher, key in keychain
+first-sync-messages = Recent messages
+first-sync-messages-count = { $done } of { $total } conversations
+first-sync-waiting = Waiting
+first-sync-next = NEXT IN LINE
+first-sync-done = Done
+first-sync-failed = { $workspace } did not finish setting up. Open Parla to retry from the main window.
+first-sync-note = Cache is capped per workspace. Change its size in Settings, Privacy and storage.
+
+provider-error-session-expired = session expired
+provider-error-not-allowed = not allowed: { $detail }
+provider-error-rate-limited = rate limited
+provider-error-network = network error: { $detail }
+provider-error-detail = { $detail }
+provider-error-unsupported = not supported here
+provider-error-too-large = too large

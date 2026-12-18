@@ -57,42 +57,8 @@ pub struct ProviderCard {
     pub capabilities: &'static [Capability],
 }
 
-/// How far one workspace's first sync got, from its session's own events: the
-/// local store opened, the bootstrap answered, and the catch-up jobs ran.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct SyncProgress {
-    pub store_ready: bool,
-    /// Conversations and people the bootstrap brought.
-    pub directory: Option<(usize, usize)>,
-    /// Catch-up jobs done and planned, once the counts answered.
-    pub catch_up: Option<(usize, usize)>,
-    /// The bootstrap failed or the session could not start.
-    pub failed: bool,
-}
-
-impl SyncProgress {
-    /// Whole percent: the store is a tenth, the bootstrap half, catch-up the rest.
-    pub fn percent(&self) -> u8 {
-        let mut p = 0usize;
-        if self.store_ready {
-            p += 10;
-        }
-        if self.directory.is_some() {
-            p += 50;
-        }
-        if let Some((done, total)) = self.catch_up {
-            p += (40 * done.min(total)).checked_div(total).unwrap_or(40);
-        }
-        p.min(100) as u8
-    }
-
-    /// Finished, or stopped by a failure the main window shows.
-    pub fn done(&self) -> bool {
-        self.failed
-            || (self.directory.is_some()
-                && matches!(self.catch_up, Some((done, total)) if done >= total))
-    }
-}
+pub use domain::first_sync::SyncProgress;
+use domain::first_sync::{self, SyncStepKind};
 
 /// One workspace in the first sync.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -1691,12 +1657,7 @@ impl Render for FirstSyncPage {
         let ws = sync.get(current).cloned().unwrap_or_default();
         let p = &ws.progress;
         let pct = p.percent();
-        #[derive(Clone, Copy, PartialEq)]
-        enum State {
-            Done,
-            Now,
-            Todo,
-        }
+        use domain::first_sync::SyncStepState as State;
         let row = |state: State, icon: IconName, label: String, detail: String, last: bool| {
             let (ground, fg) = match state {
                 State::Done => (tokens.success_soft, success),
@@ -1757,46 +1718,16 @@ impl Render for FirstSyncPage {
                         .child(detail),
                 )
         };
-        let store = if p.store_ready {
-            State::Done
-        } else {
-            State::Now
+        let l = cx.localizer();
+        let steps_list = p.steps();
+        let icon_of = |kind: SyncStepKind| match kind {
+            SyncStepKind::Channels => IconName::Hash,
+            SyncStepKind::People => IconName::Users,
+            SyncStepKind::Messages => IconName::Refresh,
+            SyncStepKind::Store => IconName::Lock,
         };
-        let directory = match (p.directory, p.store_ready && !p.failed) {
-            (Some(_), _) => State::Done,
-            (None, true) => State::Now,
-            (None, false) => State::Todo,
-        };
-        let messages = match (p.catch_up, p.directory.is_some() && !p.failed) {
-            (Some((d, t)), _) if d >= t => State::Done,
-            (_, true) => State::Now,
-            _ => State::Todo,
-        };
-        let waiting = t!(cx, "onboarding-sync-waiting").into_owned();
-        let encrypt_detail = if p.store_ready {
-            t!(cx, "onboarding-sync-encrypt-detail").into_owned()
-        } else {
-            t!(cx, "onboarding-sync-store-opening").into_owned()
-        };
-        let channels_detail = match p.directory {
-            Some((c, _)) => t!(cx, "onboarding-sync-channels-count", count = c).into_owned(),
-            None => waiting.clone(),
-        };
-        let people_detail = match p.directory {
-            Some((_, m)) => t!(cx, "onboarding-sync-people-count", count = m).into_owned(),
-            None => waiting.clone(),
-        };
-        let messages_detail = match p.catch_up {
-            Some((d, t)) => t!(
-                cx,
-                "onboarding-sync-messages-count",
-                done = d.min(t),
-                total = t
-            )
-            .into_owned(),
-            None => waiting.clone(),
-        };
-        let steps = div()
+        let last = steps_list.len() - 1;
+        let mut steps = div()
             .flex()
             .flex_col()
             .px(metrics::SPACE_6)
@@ -1805,35 +1736,17 @@ impl Render for FirstSyncPage {
             .border_1()
             .border_color(colors.border)
             .bg(colors.surface_background)
-            .text_size(metrics::FONT_SIZE_MD)
-            .child(row(
-                directory,
-                IconName::Hash,
-                t!(cx, "onboarding-sync-channels").into_owned(),
-                channels_detail,
-                false,
-            ))
-            .child(row(
-                directory,
-                IconName::Users,
-                t!(cx, "onboarding-sync-people").into_owned(),
-                people_detail,
-                false,
-            ))
-            .child(row(
-                messages,
-                IconName::Refresh,
-                t!(cx, "onboarding-sync-messages").into_owned(),
-                messages_detail,
-                false,
-            ))
-            .child(row(
-                store,
-                IconName::Lock,
-                t!(cx, "onboarding-sync-store").into_owned(),
-                encrypt_detail,
-                true,
+            .text_size(metrics::FONT_SIZE_MD);
+        for (i, (kind, state)) in steps_list.into_iter().enumerate() {
+            steps = steps.child(row(
+                state,
+                icon_of(kind),
+                first_sync::step_label(l, kind),
+                first_sync::step_detail(l, kind, p),
+                i == last,
             ));
+        }
+        let waiting = first_sync::waiting_text(l);
         let bar = |fraction: f32, tall: bool| {
             div()
                 .flex_1()
@@ -1879,20 +1792,13 @@ impl Render for FirstSyncPage {
                                     .text_size(metrics::FONT_SIZE_3XL)
                                     .font_weight(metrics::FONT_WEIGHT_BOLD)
                                     .truncate()
-                                    .child(
-                                        t!(
-                                            cx,
-                                            "onboarding-sync-title",
-                                            workspace = ws.name.clone()
-                                        )
-                                        .into_owned(),
-                                    ),
+                                    .child(first_sync::title(cx.localizer(), &ws.name)),
                             )
                             .child(
                                 div()
                                     .text_size(metrics::FONT_SIZE_SM)
                                     .text_color(colors.text_muted)
-                                    .child(t!(cx, "onboarding-sync-body").into_owned()),
+                                    .child(first_sync::body(cx.localizer())),
                             ),
                     ),
             )
@@ -1907,13 +1813,13 @@ impl Render for FirstSyncPage {
                             .text_size(metrics::FONT_SIZE_3XL)
                             .line_height(relative(1.2))
                             .font_weight(metrics::FONT_WEIGHT_BOLD)
-                            .child(t!(cx, "onboarding-sync-percent", percent = pct).into_owned()),
+                            .child(first_sync::percent_text(cx.localizer(), pct)),
                     )
                     .child(div().flex().child(bar(f32::from(pct) / 100.0, true))),
             );
         if p.failed {
             col = col.child(error_banner(
-                t!(cx, "onboarding-sync-failed", workspace = ws.name.clone()).into_owned(),
+                first_sync::failed_text(cx.localizer(), &ws.name),
                 error,
                 &colors,
             ));
@@ -1931,20 +1837,15 @@ impl Render for FirstSyncPage {
                     .text_size(metrics::FONT_SIZE_2XS)
                     .font_weight(metrics::FONT_WEIGHT_BOLD)
                     .text_color(tokens.text_subtle)
-                    .child(t!(cx, "onboarding-sync-next").into_owned()),
+                    .child(first_sync::next_text(cx.localizer())),
             );
             for w in others {
                 let status = if w.progress.done() {
-                    t!(cx, "onboarding-sync-done").into_owned()
+                    first_sync::done_text(cx.localizer())
                 } else if w.progress.percent() == 0 {
                     waiting.clone()
                 } else {
-                    t!(
-                        cx,
-                        "onboarding-sync-percent",
-                        percent = w.progress.percent()
-                    )
-                    .into_owned()
+                    first_sync::percent_text(cx.localizer(), w.progress.percent())
                 };
                 list = list.child(
                     div()
@@ -2016,7 +1917,7 @@ impl Render for FirstSyncPage {
                             div()
                                 .flex_1()
                                 .min_w_0()
-                                .child(t!(cx, "onboarding-sync-note").into_owned()),
+                                .child(first_sync::note_text(cx.localizer())),
                         ),
                 )
                 .child(open),
@@ -2330,32 +2231,4 @@ pub fn welcome_pane(workspace: &str, channels: usize, direct: usize, cx: &App) -
                 .text_color(tokens.text_subtle)
                 .child(t!(l, "welcome-pick").into_owned()),
         )
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn percent_weights_each_stage() {
-        let mut p = SyncProgress::default();
-        assert_eq!(p.percent(), 0);
-        p.store_ready = true;
-        assert_eq!(p.percent(), 10);
-        p.directory = Some((1, 1));
-        assert_eq!(p.percent(), 60);
-        p.catch_up = Some((1, 2));
-        assert_eq!(p.percent(), 80);
-        assert!(!p.done());
-        p.catch_up = Some((2, 2));
-        assert_eq!(p.percent(), 100);
-        assert!(p.done());
-        assert!(
-            SyncProgress {
-                failed: true,
-                ..Default::default()
-            }
-            .done()
-        );
-    }
 }

@@ -18,7 +18,7 @@ mod thread;
 mod vectors;
 
 pub use free_space::{FREE_SPACE_CHECK_MS, FreeSpace, SystemFreeSpace};
-pub use key::{CachingKeySource, DbId, Key, KeySource, MemoryKeySource};
+pub use key::{CachingKeySource, DbId, Key, KeySource, MemoryKeySource, entry_url};
 #[cfg(feature = "test-support")]
 pub use search::fts_query;
 pub use thread::{SqliteConfig, SqliteStore};

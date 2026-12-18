@@ -66,31 +66,6 @@ onboarding-footer-privacy = Privacidad
 onboarding-footer-licence = Licencia MPL-2.0
 onboarding-provider-move = mover
 onboarding-provider-continue = continuar
-onboarding-sync-title = Preparando { $workspace }
-onboarding-sync-body = Solo se descarga lo necesario para empezar. El historial se carga al desplazarte.
-onboarding-sync-percent = { $percent } %
-onboarding-sync-store = Cifrar el almacén local
-onboarding-sync-store-opening = Abriendo
-onboarding-sync-channels = Canales y secciones
-onboarding-sync-channels-count =
-    { $count ->
-        [one] 1 canal
-       *[other] { $count } canales
-    }
-onboarding-sync-people = Personas y emoji personalizado
-onboarding-sync-people-count =
-    { $count ->
-        [one] 1 persona
-       *[other] { $count } personas
-    }
-onboarding-sync-encrypt-detail = SQLCipher, clave en el llavero
-onboarding-sync-messages = Mensajes recientes
-onboarding-sync-messages-count = { $done } de { $total } conversaciones
-onboarding-sync-waiting = En espera
-onboarding-sync-next = A CONTINUACIÓN
-onboarding-sync-done = Hecho
-onboarding-sync-failed = { $workspace } no terminó de prepararse. Abre Parla para reintentarlo desde la ventana principal.
-onboarding-sync-note = La caché tiene un límite por espacio de trabajo. Cambia su tamaño en Ajustes, Privacidad y almacenamiento.
 onboarding-open = Abrir Parla
 # The word the tour passes when a shortcut is not bound; the [ninguno] variants below match it.
 tour-keys-unbound = ninguno

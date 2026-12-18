@@ -2309,7 +2309,7 @@ impl RootView {
                 }
                 Err(e) => {
                     this.phase = Phase::Failed(
-                        i18n::LocalizedText::new("parla", "error-detail").with("detail", e),
+                        i18n::LocalizedText::new("i18n", "provider-error-detail").with("detail", e),
                     );
                     cx.notify();
                 }
