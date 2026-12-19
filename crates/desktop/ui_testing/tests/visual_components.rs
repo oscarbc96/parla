@@ -3366,7 +3366,7 @@ fn settings_theme_editor() {
 /// The MCP page with the server on and one workspace shared with writes.
 #[test]
 fn settings_mcp() {
-    for v in Variant::defaults(name) {
+    for v in Variant::defaults("settings_mcp") {
         settings_capture_rows(
             &v,
             "settings_mcp",
