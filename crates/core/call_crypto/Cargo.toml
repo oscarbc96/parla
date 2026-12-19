@@ -11,9 +11,9 @@ description = "End-to-end encryption of Parla call media: SFrame frames keyed fr
 # 0.10.0-rc.2 / 0.7.0-rc.2 release candidates because openmls_basic_credential 0.6 needs
 # ed25519-dalek 2 and only the 0.7 line takes ed25519-dalek 3; move to the stable releases
 # when they ship.
-openmls = "=0.10.0-rc.2"
-openmls_rust_crypto = "=0.7.0-rc.2"
-openmls_basic_credential = "=0.7.0-rc.2"
+openmls = "=0.10.0-rc.3"
+openmls_rust_crypto = "=0.7.0-rc.3"
+openmls_basic_credential = "=0.7.0-rc.3"
 # SFrame (RFC 9605) on RustCrypto, the versions openmls_rust_crypto already uses.
 aes-gcm = { version = "0.11.0", default-features = false, features = ["aes", "alloc", "zeroize"] }
 aes = { version = "0.9", features = ["zeroize"] }
@@ -28,7 +28,7 @@ thiserror.workspace = true
 # switched on, and so does getrandom 0.2, which openmls_rust_crypto no longer uses but the
 # browser page still links through rand_core 0.6 (rand 0.8) and nanorand, videocall-codecs.
 [target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
-openmls = { version = "=0.10.0-rc.2", features = ["js"] }
+openmls = { version = "=0.10.0-rc.3", features = ["js"] }
 getrandom_02 = { package = "getrandom", version = "0.2", features = ["js"] }
 getrandom_04 = { package = "getrandom", version = "0.4", features = ["wasm_js"] }
 
