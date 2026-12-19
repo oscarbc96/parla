@@ -4,6 +4,7 @@
 //! message sound, the mention and direct message sound (Notifications) and
 //! the call ringtone (Calls).
 
+use components::a11y::Named as _;
 use components::settings_controls::{focus_target, play_button, sound_tile};
 use gpui::{Context, SharedString, div, prelude::*};
 use sounds::Sound;
@@ -68,7 +69,11 @@ impl SettingsView {
                 },
             );
             let select = self.wire(
-                focus_target(format!("{}-{id}", picker.select), &colors),
+                focus_target(format!("{}-{id}", picker.select), &colors).a11y_radio(
+                    self.a11y,
+                    || name.clone(),
+                    picked == id,
+                ),
                 cx,
                 {
                     let pick = pick.clone();
@@ -85,7 +90,11 @@ impl SettingsView {
             ));
         }
         let select = self.wire(
-            focus_target(format!("{}-none", picker.select), &colors),
+            focus_target(format!("{}-none", picker.select), &colors).a11y_radio(
+                self.a11y,
+                || picker.none_label.clone(),
+                picked == sounds::NONE,
+            ),
             cx,
             {
                 let pick = pick.clone();

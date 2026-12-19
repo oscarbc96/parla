@@ -10,6 +10,7 @@
 //! Install and Update run the page's install consent flow, Install from
 //! file… the page's own file flow.
 
+use components::a11y::Named as _;
 use components::controls::{ButtonKind, button, button_frame, compact};
 use components::icon::{Icon, IconName};
 use components::settings_controls::tag;
@@ -338,6 +339,7 @@ impl SettingsView {
 
         // The store column: the heading with the way back, the three tabs,
         // the categories, then the source line at the bottom.
+        let a11y = self.a11y;
         let row = |id: String, icon: IconName, label: String, count: usize, on: bool| {
             let selector = id.clone();
             let ink = if on {
@@ -365,6 +367,7 @@ impl SettingsView {
                 })
                 .role(gpui::Role::Tab)
                 .aria_selected(on)
+                .when(a11y, |el| el.aria_label(label.clone()))
                 .text_color(ink)
                 .when(on, |d| {
                     d.bg(colors.accent_soft)
@@ -531,6 +534,9 @@ impl SettingsView {
             &colors,
         )
         .debug_selector(|| "plugin-browser-install-file".into())
+        .when(self.a11y, |el| {
+            el.a11y_button(true, || t!(l, "settings-plugins-install-file").into_owned())
+        })
         .flex_none()
         .gap(metrics::SPACE_3)
         .text_size(metrics::FONT_SIZE_SM)
@@ -710,6 +716,9 @@ impl SettingsView {
                 false,
                 &colors,
             ))
+            .when(self.a11y, |el| {
+                el.a11y_button(true, || t!(l, "plugin-browser-installed").into_owned())
+            })
             .debug_selector(move || format!("plugin-browser-{id}-installed"))
             .gap(metrics::SPACE_2)
             .child(

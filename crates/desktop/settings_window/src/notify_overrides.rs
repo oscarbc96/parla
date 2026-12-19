@@ -5,6 +5,7 @@
 //! the two views always agree. Nothing here polls: the page redraws on a
 //! session's `NotifyPrefs` event.
 
+use components::a11y::Named as _;
 use std::rc::Rc;
 
 use components::controls::{IconButtonSize, icon_button_sized};
@@ -382,7 +383,10 @@ impl SettingsView {
         let open = self.override_menu.as_ref() == Some(&menu);
         let current = NotifyChoice::of(&row.prefs);
         let trigger = self.wire(
-            pill_trigger(id.clone(), current.label(l), open, &colors),
+            pill_trigger(id.clone(), current.label(l), open, &colors).when(self.a11y, |el| {
+                let name = format!("{}: {}", t!(l, "settings-overrides-notify"), row.name);
+                el.a11y_select(true, || name, || current.label(l), open)
+            }),
             cx,
             move |v, _, cx| v.toggle_override_menu(menu.clone(), cx),
         );
@@ -395,7 +399,10 @@ impl SettingsView {
                         choice.label(l),
                         choice == current,
                         &colors,
-                    );
+                    )
+                    .when(self.a11y, |el| {
+                        el.a11y_option(true, || choice.label(l), choice == current)
+                    });
                     let (source, row) = (source.clone(), row.clone());
                     self.wire(el, cx, move |v, _, cx| {
                         source.set(&row, choice.apply(row.prefs), row.extras, cx);
@@ -451,7 +458,10 @@ impl SettingsView {
         let off = row.extras.sound_off;
         let shown = if off { none.clone() } else { on.clone() };
         let trigger = self.wire(
-            pill_trigger(id.clone(), shown, open, &colors),
+            pill_trigger(id.clone(), shown.clone(), open, &colors).when(self.a11y, |el| {
+                let name = format!("{}: {}", t!(l, "settings-overrides-sound"), row.name);
+                el.a11y_select(true, || name, || shown, open)
+            }),
             cx,
             move |v, _, cx| v.toggle_override_menu(menu.clone(), cx),
         );
@@ -459,8 +469,10 @@ impl SettingsView {
             [("on", on, false), ("none", none, true)]
                 .into_iter()
                 .map(|(suffix, label, sound_off)| {
+                    let chosen = off == sound_off;
                     let el =
-                        select_option(format!("{id}-{suffix}"), label, off == sound_off, &colors);
+                        select_option(format!("{id}-{suffix}"), label.clone(), chosen, &colors)
+                            .when(self.a11y, |el| el.a11y_option(true, || label, chosen));
                     let (source, row) = (source.clone(), row.clone());
                     self.wire(el, cx, move |v, _, cx| {
                         let extras = NotifyExtras {

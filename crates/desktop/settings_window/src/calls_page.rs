@@ -6,6 +6,7 @@
 //! change when the camera next starts. Beside the page, the camera preview;
 //! under the microphone, its input level test (`device_tests`).
 
+use components::a11y::Named as _;
 use components::icon::IconName;
 use components::settings_controls::{
     searchable_select, segment_icon, segmented, select_trigger_with, settings_row, switch,
@@ -111,6 +112,11 @@ impl SettingsView {
                 calls.ring,
                 &colors,
                 themes::parla_tokens(cx.theme()).switch_thumb,
+            )
+            .a11y_switch(
+                self.a11y,
+                || t!(l, "settings-calls-ring").into_owned(),
+                calls.ring,
             ),
             cx,
             |v, _, cx| {
@@ -164,7 +170,9 @@ impl SettingsView {
                     icon: IconName,
                     label: String,
                     value: JoinWith| {
-            let el = segment_icon(id, icon, label, calls.join_with == value, &colors);
+            let on = calls.join_with == value;
+            let el = segment_icon(id, icon, label.clone(), on, &colors)
+                .when(this.a11y, |el| el.a11y_radio(true, || label, on));
             this.wire(el, cx, move |v, _, cx| {
                 v.apply(CallsChange::JoinWith(value), cx)
             })
@@ -213,6 +221,11 @@ impl SettingsView {
                 calls.mute_on_join,
                 &colors,
                 themes::parla_tokens(cx.theme()).switch_thumb,
+            )
+            .a11y_switch(
+                self.a11y,
+                || t!(l, "settings-calls-mute").into_owned(),
+                calls.mute_on_join,
             ),
             cx,
             |v, _, cx| {
@@ -260,6 +273,11 @@ impl SettingsView {
                     calls.openh264,
                     &colors,
                     themes::parla_tokens(cx.theme()).switch_thumb,
+                )
+                .a11y_switch(
+                    self.a11y,
+                    || t!(l, "settings-calls-openh264").into_owned(),
+                    calls.openh264,
                 ),
                 cx,
                 |v, _, cx| {
@@ -322,6 +340,11 @@ impl SettingsView {
                         &colors,
                     )
                     .flex_none()
+                    .when(self.a11y, |el| {
+                        el.a11y_button(true, || {
+                            t!(l, "settings-calls-test-sound-play").into_owned()
+                        })
+                    })
                     .debug_selector(|| "settings-calls-test-sound".into()),
                     cx,
                     // The chosen ringtone, once: it ends by itself.
@@ -427,7 +450,13 @@ impl SettingsView {
         let open = self.device_open == Some(side);
         let shown = chosen.clone().unwrap_or_else(|| default.clone());
         let trigger = self.wire(
-            select_trigger_with(id, Some(icon), shown, open, &colors),
+            select_trigger_with(id, Some(icon), shown.clone(), open, &colors).when(
+                self.a11y,
+                |el| {
+                    let name = l.format("parla", id, None).into_owned();
+                    el.a11y_select(true, || name, || shown.clone(), open)
+                },
+            ),
             cx,
             move |v, _, cx| v.toggle_device_select(side, cx),
         );

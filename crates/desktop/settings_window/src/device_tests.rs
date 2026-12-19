@@ -9,6 +9,7 @@
 //! holds the device is dropped off the main thread (stopping may wait for a
 //! thread).
 
+use components::a11y::Named as _;
 use std::sync::Arc;
 
 use calls::frames::{TileKey, VideoFrames};
@@ -77,11 +78,19 @@ fn open_settings_button(
     url: &'static str,
     label: String,
     colors: &themes::ThemeColors,
+    a11y: bool,
 ) -> gpui::Stateful<gpui::Div> {
     on_activate_app(
-        small_button_with_icon(id, IconName::External, label, ButtonKind::Secondary, colors)
-            .flex_none()
-            .debug_selector(move || id.into()),
+        small_button_with_icon(
+            id,
+            IconName::External,
+            label.clone(),
+            ButtonKind::Secondary,
+            colors,
+        )
+        .a11y_button(a11y, || label)
+        .flex_none()
+        .debug_selector(move || id.into()),
         move |_, cx| cx.open_url(url),
     )
 }
@@ -213,6 +222,7 @@ impl Render for CameraPreview {
         for old in self.retired.drain(..) {
             let _ = window.drop_image(old);
         }
+        let a11y = window.is_a11y_active();
         let l = i18n::gpui::localizer(cx);
         let colors = *cx.theme().colors();
         let tokens = themes::parla_tokens(cx.theme());
@@ -279,6 +289,14 @@ impl Render for CameraPreview {
                 ButtonKind::Secondary,
                 &colors,
             )
+            .when(a11y, |el| {
+                let key = if running {
+                    "settings-calls-preview-stop"
+                } else {
+                    "settings-calls-preview-start"
+                };
+                el.a11y_button(true, || l.format("parla", key, None).into_owned())
+            })
             .flex_none()
             .debug_selector(|| "settings-calls-preview".into()),
             move |_, cx| this.update(cx, |p, cx| p.toggle(cx)),
@@ -289,6 +307,7 @@ impl Render for CameraPreview {
                 CAMERA_SETTINGS_URL,
                 t!(l, "settings-calls-open-system-settings").into_owned(),
                 &colors,
+                a11y,
             )
         });
         div()
@@ -435,7 +454,8 @@ pub fn lit_bars(level: f32) -> usize {
 }
 
 impl Render for MicMeter {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let a11y = window.is_a11y_active();
         let l = i18n::gpui::localizer(cx);
         let colors = *cx.theme().colors();
         let tokens = themes::parla_tokens(cx.theme());
@@ -459,6 +479,14 @@ impl Render for MicMeter {
                 ButtonKind::Secondary,
                 &colors,
             )
+            .when(a11y, |el| {
+                let key = if running {
+                    "settings-calls-mic-test-stop"
+                } else {
+                    "settings-calls-mic-test-start"
+                };
+                el.a11y_button(true, || l.format("parla", key, None).into_owned())
+            })
             .flex_none()
             .debug_selector(|| "settings-calls-mic-test".into()),
             move |_, cx| this.update(cx, |m, cx| m.toggle(cx)),
@@ -512,6 +540,7 @@ impl Render for MicMeter {
                 MIC_SETTINGS_URL,
                 t!(l, "settings-calls-open-system-settings").into_owned(),
                 &colors,
+                a11y,
             )
         });
         if status_shown {

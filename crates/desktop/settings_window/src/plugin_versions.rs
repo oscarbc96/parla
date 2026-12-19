@@ -5,6 +5,7 @@
 //! install. Unpin only clears the pin. The plugin browser and the local
 //! file cards show the version without these controls.
 
+use components::a11y::Named as _;
 use components::a11y::disabled_label;
 use components::controls::{ButtonKind, button, compact};
 use components::settings_controls::{
@@ -124,7 +125,10 @@ impl SettingsView {
                 selected,
                 idle,
                 &colors,
-            );
+            )
+            .when(this.a11y, |el| {
+                el.a11y_radio(true, || text.clone(), selected)
+            });
             if !idle {
                 el.aria_label(disabled_label(text, true, l))
             } else if !selected {
@@ -209,7 +213,10 @@ impl SettingsView {
                         label(l, &version, marks),
                         marks.installed,
                         &colors,
-                    );
+                    )
+                    .when(self.a11y, |el| {
+                        el.a11y_option(true, || label(l, &version, marks), marks.installed)
+                    });
                     self.wire(el, cx, move |v, window, cx| {
                         v.choose_version(id, card, version.clone(), window, cx)
                     })
