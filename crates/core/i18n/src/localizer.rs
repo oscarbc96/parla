@@ -124,9 +124,9 @@ impl Localizer {
     /// Bundles of namespace `ns` parsed so far (the first entry, plus each
     /// fallback a missing message reached).
     pub fn parsed_bundles(&self, ns: &str) -> usize {
-        self.bundles
-            .get(ns)
-            .map_or(0, |es| es.iter().filter(|e| e.bundle.get().is_some()).count())
+        self.bundles.get(ns).map_or(0, |es| {
+            es.iter().filter(|e| e.bundle.get().is_some()).count()
+        })
     }
 
     /// The active (first) locale of the chain.
@@ -160,9 +160,11 @@ impl Localizer {
 
     /// Whether some chain entry of namespace `ns` has message `id`.
     pub fn has(&self, ns: &str, id: &str) -> bool {
-        self.bundles
-            .get(ns)
-            .is_some_and(|es| es.iter().filter_map(Entry::bundle).any(|b| b.has_message(id)))
+        self.bundles.get(ns).is_some_and(|es| {
+            es.iter()
+                .filter_map(Entry::bundle)
+                .any(|b| b.has_message(id))
+        })
     }
 
     pub fn text(&self, t: &LocalizedText) -> Cow<'_, str> {

@@ -152,12 +152,20 @@ fn fallback_locales_are_parsed_on_their_first_miss() {
     let ca_es_en = loc(&["ca", "es", "en"]);
     assert_eq!(ca_es_en.parsed_bundles("demo"), 1, "only the active locale");
     assert_eq!(t!(ca_es_en, "sidebar-unreads"), "No llegits");
-    assert_eq!(ca_es_en.parsed_bundles("demo"), 1, "a hit parses nothing more");
+    assert_eq!(
+        ca_es_en.parsed_bundles("demo"),
+        1,
+        "a hit parses nothing more"
+    );
     assert_eq!(
         t!(ca_es_en, "sidebar-only-en"),
         "Solo en el origen y en español"
     );
-    assert_eq!(ca_es_en.parsed_bundles("demo"), 2, "a miss parses the next locale");
+    assert_eq!(
+        ca_es_en.parsed_bundles("demo"),
+        2,
+        "a miss parses the next locale"
+    );
     assert_eq!(t!(ca_es_en, "sidebar-only-en-es"), "Only in the source");
     assert_eq!(ca_es_en.parsed_bundles("demo"), 3);
     assert!(ca_es_en.has("demo", "sidebar-only-en-es"));
@@ -168,5 +176,9 @@ fn a_missing_message_parses_every_locale() {
     let l = loc(&["es", "en"]);
     assert_eq!(l.parsed_bundles("demo"), 1);
     assert_eq!(l.format("demo", "nope", None), "demo.nope");
-    assert_eq!(l.parsed_bundles("demo"), 2, "a missing message tries every locale");
+    assert_eq!(
+        l.parsed_bundles("demo"),
+        2,
+        "a missing message tries every locale"
+    );
 }
