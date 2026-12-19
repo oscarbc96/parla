@@ -29,6 +29,7 @@ mod crash;
 mod delete_all;
 mod delete_confirm;
 mod drafts;
+mod drawables;
 mod files;
 mod files_page_wiring;
 mod files_tab;

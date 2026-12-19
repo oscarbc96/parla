@@ -169,6 +169,33 @@ pub fn set_window_frameless(window: &gpui::Window) {
     let _ = window;
 }
 
+/// Metal drawables a window keeps (macOS). CAMetalLayer's default pool is
+/// three window-sized surfaces (12 MB each for a 1100 x 700 pt window on a 2x
+/// display) and an idle window holds all of them; two still let one frame
+/// render while the other is on screen (PAR-122).
+pub const MAX_DRAWABLES: usize = 2;
+
+/// Caps the drawable pool of `layer` and the Metal layers under it at
+/// [`MAX_DRAWABLES`] (macOS).
+#[cfg(target_os = "macos")]
+pub fn limit_layer_drawables(layer: &objc2::runtime::AnyObject) {
+    macos::limit_layer_drawables(layer, MAX_DRAWABLES);
+}
+
+/// Caps the drawable pool of every open window at [`MAX_DRAWABLES`] (macOS;
+/// a no-op elsewhere and in tests). Runs when a window opens; a window that
+/// already has the cap is unchanged.
+pub fn limit_window_drawables(cx: &mut gpui::App) {
+    #[cfg(target_os = "macos")]
+    for handle in cx.windows() {
+        let _ = handle.update(cx, |_, window, _| {
+            macos::limit_window_drawables(window, MAX_DRAWABLES)
+        });
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = cx;
+}
+
 /// Keeps `window` above other apps' windows (the floating level) or returns
 /// it to the normal level (macOS only; a no-op elsewhere and in tests).
 pub fn set_window_on_top(window: &gpui::Window, on_top: bool) {

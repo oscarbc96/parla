@@ -1,5 +1,6 @@
 use std::borrow::Cow;
 use std::collections::HashMap;
+use std::sync::OnceLock;
 
 use fluent_bundle::concurrent::FluentBundle;
 use fluent_bundle::{FluentArgs, FluentResource};
@@ -11,18 +12,66 @@ use crate::text::LocalizedText;
 
 type Bundle = FluentBundle<FluentResource>;
 
+/// One chain entry of one namespace: its FTL source and, once parsed, its
+/// bundle. Only a namespace's first entry is parsed up front; the fallbacks
+/// are parsed on the first message the entries before them lack (PAR-122:
+/// every shipped catalog is complete, so the fallbacks were megabytes of
+/// Fluent that idle never read).
+struct Entry {
+    ns: &'static str,
+    lang: LanguageIdentifier,
+    /// The locale whose file `src` is (the source for `en-XA`).
+    file: LanguageIdentifier,
+    pseudo: bool,
+    src: Cow<'static, str>,
+    bundle: OnceLock<Option<Bundle>>,
+}
+
+impl Entry {
+    fn parse(&self) -> Result<Bundle, CatalogError> {
+        let parse_err = |message: String| CatalogError::Parse {
+            ns: self.ns.into(),
+            code: self.file.to_string(),
+            message,
+        };
+        let res = FluentResource::try_new(self.src.to_string())
+            .map_err(|(_, errs)| parse_err(format!("{errs:?}")))?;
+        let mut bundle = FluentBundle::new_concurrent(vec![self.lang.clone()]);
+        bundle.set_use_isolating(false);
+        // Registers NUMBER(); without it every NUMBER() placeable fails.
+        bundle
+            .add_builtins()
+            .map_err(|e| parse_err(format!("{e:?}")))?;
+        bundle.set_formatter(Some(crate::format::fluent_number));
+        if self.pseudo {
+            bundle.set_transform(Some(pseudo));
+        }
+        bundle
+            .add_resource(res)
+            .map_err(|errs| parse_err(format!("{errs:?}")))?;
+        Ok(bundle)
+    }
+
+    /// The bundle, parsed now if it was not yet; `None` when a fallback
+    /// file does not parse (the catalog tests and `i18n:check` catch that).
+    fn bundle(&self) -> Option<&Bundle> {
+        self.bundle.get_or_init(|| self.parse().ok()).as_ref()
+    }
+}
+
 /// Formats messages for the active fallback chain: per namespace, one
 /// bundle per chain entry, tried in order.
 pub struct Localizer {
     chain: Vec<LanguageIdentifier>,
     /// The active locale parsed once for the ICU formatters.
     pub(crate) icu: icu_locale::Locale,
-    bundles: HashMap<&'static str, Vec<Bundle>>,
+    bundles: HashMap<&'static str, Vec<Entry>>,
 }
 
 impl Localizer {
     /// `chain` ends in the source locale. `en-XA` builds its bundle from the
-    /// source catalog and pseudo-transforms it.
+    /// source catalog and pseudo-transforms it. Each namespace's first entry
+    /// is parsed here (a parse error fails); the rest on their first use.
     pub fn new(
         chain: Vec<LanguageIdentifier>,
         catalogs: &[&Catalog],
@@ -35,7 +84,7 @@ impl Localizer {
             .copied()
             .chain((!catalogs.iter().any(|c| c.namespace() == own.namespace())).then_some(own));
         for cat in all {
-            let mut per_chain = Vec::with_capacity(chain.len());
+            let mut per_chain: Vec<Entry> = Vec::with_capacity(chain.len());
             for lang in &chain {
                 let is_pseudo = *lang == PSEUDO;
                 let file = if is_pseudo { &source } else { lang };
@@ -48,27 +97,19 @@ impl Localizer {
                     }
                     continue;
                 };
-                let parse_err = |message: String| CatalogError::Parse {
-                    ns: cat.namespace().into(),
-                    code: file.to_string(),
-                    message,
+                let entry = Entry {
+                    ns: cat.namespace(),
+                    lang: lang.clone(),
+                    file: file.clone(),
+                    pseudo: is_pseudo,
+                    src,
+                    bundle: OnceLock::new(),
                 };
-                let res = FluentResource::try_new(src.into_owned())
-                    .map_err(|(_, errs)| parse_err(format!("{errs:?}")))?;
-                let mut bundle = FluentBundle::new_concurrent(vec![lang.clone()]);
-                bundle.set_use_isolating(false);
-                // Registers NUMBER(); without it every NUMBER() placeable fails.
-                bundle
-                    .add_builtins()
-                    .map_err(|e| parse_err(format!("{e:?}")))?;
-                bundle.set_formatter(Some(crate::format::fluent_number));
-                if is_pseudo {
-                    bundle.set_transform(Some(pseudo));
+                if per_chain.is_empty() {
+                    let bundle = entry.parse()?;
+                    let _ = entry.bundle.set(Some(bundle));
                 }
-                bundle
-                    .add_resource(res)
-                    .map_err(|errs| parse_err(format!("{errs:?}")))?;
-                per_chain.push(bundle);
+                per_chain.push(entry);
             }
             bundles.insert(cat.namespace(), per_chain);
         }
@@ -77,6 +118,14 @@ impl Localizer {
             chain,
             icu,
             bundles,
+        })
+    }
+
+    /// Bundles of namespace `ns` parsed so far (the first entry, plus each
+    /// fallback a missing message reached).
+    pub fn parsed_bundles(&self, ns: &str) -> usize {
+        self.bundles.get(ns).map_or(0, |es| {
+            es.iter().filter(|e| e.bundle.get().is_some()).count()
         })
     }
 
@@ -93,7 +142,7 @@ impl Localizer {
     /// when none does (logged once in debug builds).
     pub fn format(&self, ns: &str, id: &str, args: Option<&FluentArgs>) -> Cow<'_, str> {
         if let Some(bundles) = self.bundles.get(ns) {
-            for bundle in bundles {
+            for bundle in bundles.iter().filter_map(Entry::bundle) {
                 let Some(pattern) = bundle.get_message(id).and_then(|m| m.value()) else {
                     continue;
                 };
@@ -111,9 +160,11 @@ impl Localizer {
 
     /// Whether some chain entry of namespace `ns` has message `id`.
     pub fn has(&self, ns: &str, id: &str) -> bool {
-        self.bundles
-            .get(ns)
-            .is_some_and(|bs| bs.iter().any(|b| b.has_message(id)))
+        self.bundles.get(ns).is_some_and(|es| {
+            es.iter()
+                .filter_map(Entry::bundle)
+                .any(|b| b.has_message(id))
+        })
     }
 
     pub fn text(&self, t: &LocalizedText) -> Cow<'_, str> {

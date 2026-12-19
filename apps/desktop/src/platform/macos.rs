@@ -531,6 +531,62 @@ pub fn set_window_on_top(window: &gpui::Window, on_top: bool) {
     }
 }
 
+/// Caps the Metal drawable pool of `layer` and of every Metal layer under it
+/// at `count`. Other layers are left alone.
+pub fn limit_layer_drawables(layer: &objc2::runtime::AnyObject, count: usize) {
+    use objc2::runtime::AnyObject;
+    use objc2::{msg_send, sel};
+    // SAFETY: `respondsToSelector:` is NSObject's; `setMaximumDrawableCount:`
+    // takes an NSUInteger and is only sent to a layer that answers it
+    // (CAMetalLayer); `sublayers` is a CALayer's NSArray, possibly nil.
+    unsafe {
+        let metal: bool = msg_send![layer, respondsToSelector: sel!(setMaximumDrawableCount:)];
+        if metal {
+            let _: () = msg_send![layer, setMaximumDrawableCount: count];
+        }
+        let responds: bool = msg_send![layer, respondsToSelector: sel!(sublayers)];
+        if !responds {
+            return;
+        }
+        let subs: *mut AnyObject = msg_send![layer, sublayers];
+        if subs.is_null() {
+            return;
+        }
+        let n: usize = msg_send![subs, count];
+        for i in 0..n {
+            let sub: *mut AnyObject = msg_send![subs, objectAtIndex: i];
+            if let Some(sub) = sub.as_ref() {
+                limit_layer_drawables(sub, count);
+            }
+        }
+    }
+}
+
+/// Caps the Metal drawable pool of a GPUI window's layers at `count`.
+/// Windows without an AppKit view (tests) are left alone.
+pub fn limit_window_drawables(window: &gpui::Window, count: usize) {
+    use objc2::msg_send;
+    use objc2::runtime::AnyObject;
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    if MainThreadMarker::new().is_none() {
+        return;
+    }
+    let Ok(handle) = HasWindowHandle::window_handle(window) else {
+        return;
+    };
+    let RawWindowHandle::AppKit(h) = handle.as_raw() else {
+        return;
+    };
+    let view = h.ns_view.as_ptr().cast::<AnyObject>();
+    // SAFETY: the view is the live content view of a GPUI window on the main
+    // thread; `layer` returns its backing CALayer or nil.
+    let layer: *mut AnyObject = unsafe { msg_send![view, layer] };
+    // SAFETY: a non-null `layer` is a live CALayer the view retains.
+    if let Some(layer) = unsafe { layer.as_ref() } {
+        limit_layer_drawables(layer, count);
+    }
+}
+
 #[link(name = "CoreGraphics", kind = "framework")]
 unsafe extern "C" {
     fn CGEventSourceSecondsSinceLastEventType(state: i32, event_type: u32) -> f64;
