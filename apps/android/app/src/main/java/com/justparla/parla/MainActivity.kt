@@ -76,6 +76,7 @@ import com.justparla.parla.signin.WebSignInHost
 import com.justparla.parla.signin.SignInController
 import com.justparla.parla.signin.SignInScreen
 import java.util.concurrent.ExecutorService
+import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.Executors
 import com.justparla.parla.core.WelcomeFeature
 import com.justparla.parla.theme.ParlaTokens
@@ -142,6 +143,27 @@ internal class AppModel(app: Application) : AndroidViewModel(app) {
     private var controllerProvider: String? = null
     private val main = Handler(Looper.getMainLooper())
 
+    /** Bumped by every "sign in again" from Home and by [dropQueue]: a queued task of an older one does nothing. */
+    @Volatile
+    private var signInToken = 0
+
+    /** Runs [block] on [syncThread]; once it is shut down (the ViewModel is gone) the work is dropped. */
+    private fun submit(block: () -> Unit) {
+        try {
+            syncThread.execute(block)
+        } catch (_: RejectedExecutionException) {
+        }
+    }
+
+    /** False while the app is stopped; the coordinator starts a controller made then paused. */
+    private var foreground = true
+
+    /** The activity went to the background or came back (not for a rotation). */
+    fun setForeground(value: Boolean) {
+        foreground = value
+        if (start != null) home.foreground = value
+    }
+
     /** Where the app opens, once the saved workspaces are read; null until then. */
     var route by mutableStateOf<Launch?>(null)
         private set
@@ -160,7 +182,7 @@ internal class AppModel(app: Application) : AndroidViewModel(app) {
                 }
             },
             System::currentTimeMillis,
-        )
+        ).also { it.foreground = foreground }
     }
 
     /** Reads the saved workspaces and opens Home on one, or lands on Welcome ([onEmpty] when none are saved). */
@@ -180,8 +202,12 @@ internal class AppModel(app: Application) : AndroidViewModel(app) {
     /** An expired workspace signs in again: end Home's session and wait for the sign-in. */
     fun signInAgainFromHome(entry: WorkspaceEntry, onRefused: () -> Unit) {
         home.end()
-        syncThread.execute {
-            val l = list ?: workspacesOnce.get()?.firstSyncList()?.also { list = it }
+        val mine = ++signInToken
+        submit {
+            // Back (dropQueue) ran before this task: nothing waits for it any more.
+            if (mine != signInToken) return@submit
+            val l = list ?: workspacesOnce.get()?.firstSyncList()?.also { if (mine == signInToken) list = it }
+            if (mine != signInToken) return@submit
             // The core adds the row (named as the list names it) and waits for the sign-in.
             val taken = l != null && try { l.signInAgain(entry.key) } catch (_: Throwable) { false }
             if (l != null) publish(l)
@@ -293,6 +319,7 @@ internal class AppModel(app: Application) : AndroidViewModel(app) {
 
     /** The user backed out of sign-in: nothing waits for it any more. */
     fun dropQueue() {
+        signInToken++
         list = null
         listView = null
     }
@@ -337,6 +364,22 @@ private enum class Screen { WELCOME, SERVICE, SIGN_IN, FIRST_SYNC, HOME, WORKSPA
 
 @Composable
 private fun ParlaApp(model: AppModel) {
+    // Whether the app is in the foreground, for a Home that opens while it is stopped.
+    val owner = LocalLifecycleOwner.current
+    val activity = LocalContext.current.findActivity()
+    DisposableEffect(owner) {
+        model.setForeground(owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
+        val observer = LifecycleEventObserver { _, event ->
+            // A rotation recreates the activity; the app stays in the foreground.
+            if (activity?.isChangingConfigurations != true) when (event) {
+                Lifecycle.Event.ON_START -> model.setForeground(true)
+                Lifecycle.Event.ON_STOP -> model.setForeground(false)
+                else -> Unit
+            }
+        }
+        owner.lifecycle.addObserver(observer)
+        onDispose { owner.lifecycle.removeObserver(observer) }
+    }
     LaunchedEffect(Unit) {
         withContext(Dispatchers.IO) { model.load() }
         val elapsed = SystemClock.elapsedRealtime() - model.began

@@ -169,6 +169,7 @@ class HomeCoordinatorTest {
     @Test
     fun backFromSignInReopensHomeOnTheSavedWorkspaces() {
         port.entries = listOf(entry("demo/1", WorkspaceStatus.EXPIRED), entry("demo/2"))
+        port.launch = "demo/2"
         val c = coordinator()
         c.launch { }
         // "Sign in again" ends Home's session; Back launches again.
@@ -179,5 +180,29 @@ class HomeCoordinatorTest {
         assertEquals(Launch.Home("demo/2"), got)
         assertEquals("demo/2", c.current?.key)
         assertEquals(2, c.entries.size)
+    }
+
+    @Test
+    fun aLaunchThatCompletesWhileStoppedPausesTheController() {
+        port.entries = listOf(entry("demo/1"))
+        val c = coordinator()
+        c.foreground = false
+        c.launch { }
+        assertEquals(1, port.sessions.getValue("demo/1").pauses)
+        c.foreground = true
+        c.controller!!.resume()
+        assertEquals(1, port.sessions.getValue("demo/1").resumes)
+    }
+
+    @Test
+    fun aShutDownExecutorDropsLaunchAndReloadQuietly() {
+        port.entries = listOf(entry("demo/1"))
+        val bg = QueueExecutor().also { it.rejecting = true }
+        val c = HomeCoordinator(port, { it.run() }, bg, FakeScheduler()) { 0L }
+        var got: Launch? = null
+        c.launch { got = it }
+        c.reload()
+        assertNull(got)
+        assertTrue(port.opened.isEmpty())
     }
 }

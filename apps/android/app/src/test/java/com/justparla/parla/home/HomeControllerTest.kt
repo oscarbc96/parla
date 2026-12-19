@@ -73,18 +73,28 @@ class HomeControllerTest {
     fun expiryRepullIsScheduledAtTheNearestEndAndCancelledByARepull() {
         val c = controller()
         val s = ready(c)
-        s.view = sidebar(row("C1", expires = 1_030), row("C2", expires = 1_010), row("C3"))
+        s.view = sidebar(row("C1", withStatus = true), row("C2", withStatus = true), row("C3"), nextExpiry = 1_010)
         port.listener!!.onChanged(listOf(ChangeKind.SIDEBAR))
         // 1_010 s is 10 s after now (1_000 s).
         assertEquals(10_000L, scheduler.live.single().delayMillis)
         val before = s.pulls.size
-        s.view = sidebar(row("C1", expires = 1_030))
+        s.view = sidebar(row("C1", withStatus = true), nextExpiry = 1_030)
         port.listener!!.onChanged(listOf(ChangeKind.SIDEBAR))
         assertEquals(1, scheduler.live.size)
         assertEquals(1, scheduler.tasks.count { it.cancelled })
         assertEquals(30_000L, scheduler.live.single().delayMillis)
         scheduler.fire()
         assertEquals(before + 2, s.pulls.size)
+    }
+
+    @Test
+    fun anExpiryAlreadyPastRepullsAtOnce() {
+        val c = controller()
+        val s = ready(c)
+        // 990 s is before now (1_000 s): the status is gone, so the next pull is due now.
+        s.view = sidebar(row("C1", withStatus = true), nextExpiry = 990)
+        port.listener!!.onChanged(listOf(ChangeKind.SIDEBAR))
+        assertEquals(0L, scheduler.live.single().delayMillis)
     }
 
     @Test
@@ -98,7 +108,7 @@ class HomeControllerTest {
     fun pauseCancelsTheTimerAndResumeRepulls() {
         val c = controller()
         val s = ready(c)
-        s.view = sidebar(row("C1", expires = 1_010))
+        s.view = sidebar(row("C1", withStatus = true), nextExpiry = 1_010)
         port.listener!!.onChanged(listOf(ChangeKind.SIDEBAR))
         assertEquals(1, scheduler.live.size)
         c.pause()
@@ -115,7 +125,7 @@ class HomeControllerTest {
     fun nothingHappensAfterEnd() {
         val c = controller()
         val s = ready(c)
-        s.view = sidebar(row("C1", expires = 1_010))
+        s.view = sidebar(row("C1", withStatus = true), nextExpiry = 1_010)
         port.listener!!.onChanged(listOf(ChangeKind.SIDEBAR))
         val before = c.state
         val pulls = s.pulls.size

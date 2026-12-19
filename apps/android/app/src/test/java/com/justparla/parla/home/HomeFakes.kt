@@ -19,18 +19,18 @@ import com.justparla.parla.core.WorkspaceStatus
 internal fun entry(key: String, status: WorkspaceStatus = WorkspaceStatus.READY) =
     WorkspaceEntry(key, key.substringBefore('/'), "Name $key", null, "N", status)
 
-internal fun row(id: String, section: String = "channels", expires: Long? = null) = SidebarRowView(
+internal fun row(id: String, section: String = "channels", withStatus: Boolean = false) = SidebarRowView(
     key = "$section/$id", id = id, label = id, kind = SidebarKind.CHANNEL, unread = false,
     mentions = 0, muted = false, level = SidebarLevel.DEFAULT, presence = null, members = 0,
     liveCall = null, external = false, peer = null,
-    status = expires?.let { SidebarStatus("x", null, "x", it) },
+    status = if (withStatus) SidebarStatus("x", null, "x") else null,
     accessibilityLabel = id,
 )
 
-/** [nextExpiry] is the core's answer; by default the earliest status end among [rows], as the core gives it. */
+/** [nextExpiry] is the core's answer: unix seconds the earliest status ends at, none by default. */
 internal fun sidebar(
     vararg rows: SidebarRowView,
-    nextExpiry: Long? = rows.mapNotNull { it.status?.expires }.minOrNull(),
+    nextExpiry: Long? = null,
 ) = SidebarView(
     listOf(SidebarSectionView(SidebarSectionKey.Channels, "Channels", false, true, rows.toList(), null)),
     nextExpiry,

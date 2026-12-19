@@ -157,9 +157,10 @@ internal class HomeController(
         if (paused) return
         val now = nowMillis()
         // The core's earliest end (unix seconds); one wait, replaced on every pull.
-        val next = view.nextExpiry?.times(1000)?.takeIf { it > now } ?: return
+        // A deadline already past is due now: the core still reports it until the pull that drops it.
+        val next = view.nextExpiry?.times(1000) ?: return
         cancelTimer()
-        cancelExpiry = scheduler.schedule(next - now, Runnable {
+        cancelExpiry = scheduler.schedule((next - now).coerceAtLeast(0), Runnable {
             cancelExpiry = null
             if (!ended && !paused) pull()
         })

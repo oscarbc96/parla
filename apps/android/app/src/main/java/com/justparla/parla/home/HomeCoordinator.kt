@@ -6,6 +6,7 @@ import androidx.compose.runtime.setValue
 import com.justparla.parla.core.WorkspaceEntry
 import com.justparla.parla.core.WorkspaceStatus
 import java.util.concurrent.Executor
+import java.util.concurrent.RejectedExecutionException
 
 /** Where the app opens. */
 internal sealed interface Launch {
@@ -45,14 +46,28 @@ internal class HomeCoordinator(
     var listFailed by mutableStateOf(false)
         private set
 
+    /**
+     * False while the app is stopped. A controller made then starts paused, so
+     * a launch that finishes in the background keeps no timer and no live session.
+     */
+    var foreground = true
+
     private var epoch = 0
+
+    /** Runs [block] on the bridge thread; once that thread is shut down (the ViewModel is gone) there is nothing left to do. */
+    private fun submit(block: () -> Unit) {
+        try {
+            background.execute(block)
+        } catch (_: RejectedExecutionException) {
+        }
+    }
 
     /** Reads the saved workspaces off the main thread, opens Home on one, then tells [done]. */
     fun launch(done: (Launch) -> Unit) {
         val mine = ++epoch
         loading = true
         listFailed = false
-        background.execute {
+        submit {
             // The core picks the workspace: the one used last, else the first saved.
             val list = try { port.list() } catch (_: Throwable) { null }
             val key = if (list == null) null else try { port.launchKey() } catch (_: Throwable) { FAILED }
@@ -78,8 +93,8 @@ internal class HomeCoordinator(
     /** Reads the list again (for the switcher), off the main thread. */
     fun reload() {
         val mine = epoch
-        background.execute {
-            val list = try { port.list() } catch (_: Throwable) { return@execute }
+        submit {
+            val list = try { port.list() } catch (_: Throwable) { return@submit }
             post(Runnable { if (mine == epoch) entries = list })
         }
     }
@@ -96,7 +111,10 @@ internal class HomeCoordinator(
         controller = null
         current = target
         if (target.status == WorkspaceStatus.READY) {
-            controller = HomeController(port, target.key, post, background, scheduler, nowMillis).also { it.start() }
+            controller = HomeController(port, target.key, post, background, scheduler, nowMillis).also {
+                it.start()
+                if (!foreground) it.pause()
+            }
         }
     }
 

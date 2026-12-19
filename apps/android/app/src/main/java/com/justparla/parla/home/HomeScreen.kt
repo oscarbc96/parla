@@ -101,7 +101,7 @@ internal fun HomeScreen(
         if (current == null) {
             if (coordinator.listFailed) {
                 Notice(
-                    text = strings("signin-error-interrupted"),
+                    text = strings("mobile-home-load-failed"),
                     action = strings("mobile-signin-retry"),
                     onAction = onRetryList,
                 )
