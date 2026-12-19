@@ -10,5 +10,6 @@ mod providers;
 mod session;
 mod sidebar;
 mod signin;
+mod timeline;
 mod web;
 mod welcome;

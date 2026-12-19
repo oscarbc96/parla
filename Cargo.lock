@@ -2982,6 +2982,7 @@ name = "ffi"
 version = "0.0.30"
 dependencies = [
  "domain",
+ "effects",
  "ffi",
  "futures",
  "i18n",
@@ -2992,6 +2993,7 @@ dependencies = [
  "sign_in",
  "slack",
  "slack_auth",
+ "store",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
