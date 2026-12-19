@@ -92,7 +92,6 @@ pub(crate) fn jump_to_date(
 }
 
 pub(crate) fn jump_to(state: &mut WorkspaceState, id: MessageId, fx: &mut Vec<Effect>) {
-    crate::unread::capture_open_marker(state, &id.conversation);
     state.date_jump = None;
     match held(state, &id) {
         Some((m, in_channel)) => match m.thread_root.clone() {

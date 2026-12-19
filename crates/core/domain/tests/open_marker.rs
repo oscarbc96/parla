@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use domain::test_support::{cid, conv, mid, msg, ts, uid};
-use domain::{Bootstrap, HistoryPage, Input, OpenMarker, WorkspaceState, reduce};
+use domain::{Bootstrap, HistoryPage, Input, WorkspaceState, reduce};
 use settings::WorkspaceKey;
 
 fn state() -> WorkspaceState {
@@ -83,32 +83,41 @@ fn another_conversation_replaces_the_slot() {
 }
 
 #[test]
-fn a_pop_out_open_replaces_the_slot() {
-    // `open_unfocused` of a pop-out is the same `Input::Open`: the main
-    // timeline cached its marker already, so only the slot moves.
+fn a_pop_out_open_leaves_the_main_marker() {
+    // Main opens unread c1 (no rows yet, and it is read at once); a pop-out
+    // of c3 opens before c1's rows land. The timeline of c1 still asks for
+    // its marker later.
     let mut s = state();
     reduce(&mut s, Input::Open(cid("c1")));
-    assert_eq!(
-        s.open_marker,
-        Some(OpenMarker {
-            conversation: cid("c1"),
-            marker: Some(ts("2.000000")),
-        })
-    );
-    reduce(&mut s, Input::Open(cid("c3")));
-    assert_eq!(
-        s.open_marker,
-        Some(OpenMarker {
-            conversation: cid("c3"),
-            marker: None,
-        })
-    );
+    reduce(&mut s, Input::OpenUnfocused(cid("c3")));
+    assert_eq!(s.opened_marker(&cid("c1")), Some(Some(ts("2.000000"))));
+    assert_eq!(s.opened_marker(&cid("c3")), None);
+    // The pop-out is still opened: its window is asked for.
+    assert_eq!(s.opened, Some(cid("c3")));
 }
 
 #[test]
-fn jumping_into_an_unread_conversation_captures_it_too() {
+fn a_jump_in_the_open_conversation_while_loading_keeps_its_marker() {
     let mut s = state();
-    reduce(&mut s, Input::JumpTo(mid("c1", "3.000000")));
+    reduce(&mut s, Input::Open(cid("c1")));
+    reduce(&mut s, Input::OpenUnfocused(cid("c3")));
+    reduce(&mut s, Input::OpenAt(mid("c1", "3.000000")));
+    assert_eq!(s.opened_marker(&cid("c1")), Some(Some(ts("2.000000"))));
+}
+
+#[test]
+fn a_plain_jump_elsewhere_leaves_the_slot() {
+    let mut s = state();
+    reduce(&mut s, Input::Open(cid("c1")));
+    reduce(&mut s, Input::JumpTo(mid("c3", "1.000000")));
+    assert_eq!(s.opened_marker(&cid("c1")), Some(Some(ts("2.000000"))));
+    assert_eq!(s.opened_marker(&cid("c3")), None);
+}
+
+#[test]
+fn opening_at_a_message_of_an_unread_conversation_captures_it() {
+    let mut s = state();
+    reduce(&mut s, Input::OpenAt(mid("c1", "3.000000")));
     assert_eq!(s.opened_marker(&cid("c1")), Some(Some(ts("2.000000"))));
 }
 

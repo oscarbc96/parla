@@ -80,7 +80,15 @@ pub enum Input {
     OlderFailed {
         conversation: ConversationId,
     },
+    /// The host shows this conversation in its main view: loads it, reads it
+    /// and keeps its new-messages marker (`WorkspaceState::opened_marker`).
     Open(ConversationId),
+    /// As `Open` for a conversation shown beside the main view (a pop-out):
+    /// the main view's new-messages marker stays.
+    OpenUnfocused(ConversationId),
+    /// `JumpTo` for a message of the conversation the host just showed in its
+    /// main view: keeps that conversation's new-messages marker first.
+    OpenAt(MessageId),
     /// Fetches the newest page of a conversation whose window was painted from
     /// a cache, so edits, reactions and deletes that happened while the host
     /// was away land as after a reconnect (`Provider(Connected { reconnect })`
@@ -838,6 +846,10 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
         }
         Input::SetLean(on) => crate::lean::set_lean(state, on, &mut fx),
         Input::JumpTo(id) => crate::jump::jump_to(state, id, &mut fx),
+        Input::OpenAt(id) => {
+            unread::capture_open_marker(state, &id.conversation);
+            crate::jump::jump_to(state, id, &mut fx)
+        }
         Input::JumpToDate { conversation, at } => {
             crate::jump::jump_to_date(state, conversation, at, &mut fx)
         }
@@ -962,7 +974,11 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
                 fx.push(Effect::Changed(Changed::NotifyPrefs));
             }
         }
-        Input::Open(c) => open(state, c, &mut fx),
+        Input::Open(c) => {
+            unread::capture_open_marker(state, &c);
+            open(state, c, &mut fx)
+        }
+        Input::OpenUnfocused(c) => open(state, c, &mut fx),
         Input::Refetch(c) => refetch(state, &c, &mut fx),
         Input::Preview(c) => preview(state, c, &mut fx),
         Input::CatchUpFailed {
@@ -1565,7 +1581,9 @@ fn keep_nominated(state: &mut WorkspaceState, input: &Input) {
                 touched.push(&c.id);
             }
         }
-        Input::Send { conversation, .. } | Input::Open(conversation) => touched.push(conversation),
+        Input::Send { conversation, .. }
+        | Input::Open(conversation)
+        | Input::OpenUnfocused(conversation) => touched.push(conversation),
         _ => {}
     }
     for c in touched {
@@ -1878,8 +1896,6 @@ fn hole_below(w: &crate::MessageWindow, page: &[Message]) -> Option<(MessageTs, 
 
 fn open(state: &mut WorkspaceState, c: ConversationId, fx: &mut Vec<Effect>) {
     state.opened = Some(c.clone());
-    // Before reading moves `last_read`.
-    unread::capture_open_marker(state, &c);
     collections::on_open(state, &c, fx);
     profiles::on_open_direct(state, &c, fx);
     let latest = state.conversations.get(&c).and_then(|x| x.latest.clone());

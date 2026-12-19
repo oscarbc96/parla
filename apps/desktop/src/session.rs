@@ -2452,7 +2452,7 @@ impl WorkspaceSession {
     /// selection (used by pop-out windows).
     pub fn open_unfocused(&mut self, c: ConversationId, cx: &mut Context<Self>) {
         self.persist_opened(&c, cx);
-        self.apply(Input::Open(c), cx);
+        self.apply(Input::OpenUnfocused(c), cx);
         self.touch_timeline(cx);
     }
 
@@ -2666,7 +2666,7 @@ impl WorkspaceSession {
             self.save_last_open(Some(id.conversation.clone()), cx);
             self.persist_opened(&id.conversation, cx);
         }
-        self.apply(Input::JumpTo(id), cx);
+        self.apply(Input::OpenAt(id), cx);
         self.touch_timeline(cx);
     }
 

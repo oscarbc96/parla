@@ -48,7 +48,11 @@ pub struct Runner {
 }
 
 impl Runner {
-    /// Starts `e` when it is a pure provider round trip. `Err(e)` hands any
+    /// Starts `e` when it is a pure provider round trip (history, older
+    /// pages, hole fills, sends, reactions and the like). `FetchOlder` reads the
+    /// store first; across a recorded hole it settles as `Settled::Inputs`
+    /// (the filled page, then `OlderFailed` to let load more ask again), the
+    /// order the web host uses. `Err(e)` hands any
     /// other effect back, unchanged: the host runs it. That is `Persist`,
     /// `Outbox`, `ConfirmGone` (it reads the store and the host's drafts),
     /// `MarkRead` (the host coalesces it), `Reload`, `SendLocal` (the host
