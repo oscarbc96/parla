@@ -2986,6 +2986,7 @@ dependencies = [
  "ffi",
  "futures",
  "i18n",
+ "log",
  "native",
  "raw-window-handle",
  "serde_json",

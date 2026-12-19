@@ -4,8 +4,8 @@
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
-use domain::test_support::{Call, FakeFactory, FakeProvider, Op, conv, member, msg, uid};
-use domain::{AccountInfo, ProviderError};
+use domain::test_support::{Call, FakeFactory, FakeProvider, Op, conv, member, msg, ts, uid};
+use domain::{AccountInfo, Conversation, ProviderError};
 use parla_ffi::{
     ChangeKind, FirstSyncView, Session, SessionFailure, SessionListener, SessionProviders,
     Workspaces, timeline_affected,
@@ -79,8 +79,22 @@ struct Up {
 
 /// `count` messages in C1, ascending; C2 has one.
 fn start(count: usize) -> Up {
+    start_with(count, false)
+}
+
+/// As `start`; with `latest` the bootstrap says C1's newest message and that
+/// it is unread, as a real provider's does.
+fn start_with(count: usize, latest: bool) -> Up {
     let p = Arc::new(FakeProvider::new("acme", uid("U1")));
-    p.add_conversation(conv("C1", "general"));
+    p.add_conversation(if latest {
+        Conversation {
+            latest: Some(ts(&format!("{count:010}.000000"))),
+            unread: true,
+            ..conv("C1", "general")
+        }
+    } else {
+        conv("C1", "general")
+    });
     p.add_conversation(conv("C2", "random"));
     p.add_member(member("U1", "Ann"));
     p.add_member(member("U2", "Bo"));
@@ -218,4 +232,58 @@ fn retry_history_without_a_failure_does_nothing() {
     s.retry_history("C1".into());
     std::thread::sleep(QUIET);
     assert_eq!(marks(&p), 1);
+}
+
+#[test]
+fn open_reads_up_to_the_latest_message_whatever_the_focus() {
+    let Up { p, s, _ws, .. } = start_with(3, true);
+    s.open("C1".into());
+    wait_marks(&p, 1);
+    let Some(Call::MarkRead { ts: t, .. }) = p
+        .calls()
+        .into_iter()
+        .find(|c| matches!(c, Call::MarkRead { .. }))
+    else {
+        unreachable!()
+    };
+    assert_eq!(t, ts("0000000003.000000"));
+}
+
+#[test]
+fn open_while_paused_sends_its_read_marker_on_resume() {
+    let Up { p, s, _ws, .. } = start_with(3, true);
+    s.pause();
+    s.open("C1".into());
+    std::thread::sleep(QUIET);
+    assert_eq!(marks(&p), 0);
+    s.resume();
+    wait_marks(&p, 1);
+}
+
+#[test]
+fn load_older_reports_when_it_starts_and_when_the_page_arrives() {
+    let Up { s, rec, .. } = start(60);
+    s.open("C1".into());
+    rec.wait_timeline("C1", 2);
+    let before = rec.timeline_batches("C1");
+    s.load_older("C1".into());
+    // The loading state, then the page.
+    rec.wait_timeline("C1", before + 2);
+}
+
+#[test]
+fn paging_past_the_window_returns_it_live_so_the_bottom_reads() {
+    // Five pages of 50: the fourth older page pushes the newest rows out of
+    // the 200-row window, which the core brings back with a newer fetch once
+    // the focus is at the bottom.
+    let Up { p, s, rec, .. } = start(260);
+    s.open("C1".into());
+    rec.wait_timeline("C1", 2);
+    for _ in 0..4 {
+        let n = rec.timeline_batches("C1");
+        s.load_older("C1".into());
+        rec.wait_timeline("C1", n + 2);
+    }
+    s.focus("C1".into(), true);
+    wait_marks(&p, 1);
 }

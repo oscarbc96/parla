@@ -46,6 +46,7 @@ slack = { path = "../../providers/slack/provider" }
 slack_auth = { path = "../../providers/slack/auth" }
 tokio = { workspace = true, features = ["rt", "sync", "time", "macros"] }
 futures.workspace = true
+log.workspace = true
 zeroize.workspace = true
 raw-window-handle = "0.6"
 settings = { path = "../../core/settings", default-features = false, features = ["fs"] }

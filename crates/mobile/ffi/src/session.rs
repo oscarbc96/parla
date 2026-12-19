@@ -928,18 +928,21 @@ impl Session {
     }
 
     /// The app shows `conversation` in its main view: the core loads its
-    /// first page, keeps its New marker and reads it as the focus allows;
-    /// `on_changed(Timeline)` follows as pages arrive. Call it after
-    /// `on_ready`; calls before it are ignored. The core keeps nothing on
-    /// disk for it.
+    /// first page and keeps its New marker; `on_changed(Timeline)` follows as
+    /// pages arrive. Opening also marks the conversation read up to its latest
+    /// known message (`Input::Open`), whatever the focus; while paused the
+    /// request goes out on `resume`. Later pages are read as the focus allows
+    /// (see `focus`). Call it after `on_ready`; calls before it are ignored.
+    /// The core keeps nothing on disk for it.
     pub fn open(&self, conversation: String) {
         self.send(SessionCmd::Open(ConversationId(Arc::from(conversation))));
     }
 
     /// The app's focus is `conversation`, scrolled to the bottom or not. While
     /// the session is resumed and the conversation is at the bottom, the core
-    /// marks it read (once per newest message). Paused sessions never mark
-    /// read: `pause` and `resume` re-apply the focus as inactive and active.
+    /// marks it read (once per newest message), including a newest page that
+    /// arrives later. A paused session marks nothing read through the focus:
+    /// `pause` and `resume` re-apply it as inactive and active.
     pub fn focus(&self, conversation: String, at_bottom: bool) {
         self.send(SessionCmd::Focus(Some((
             ConversationId(Arc::from(conversation)),
@@ -1150,8 +1153,20 @@ impl Driver {
         self.inflight.clear();
     }
 
-    /// Serves the effects this bridge serves (history pages, older pages, gap
-    /// fills and read markers); the rest are dropped, as before this slice.
+    /// Whether this bridge runs `e`: history pages, older and newer pages,
+    /// gap fills and read markers. The rest are dropped, as before this slice.
+    fn serves(&self, e: &Effect) -> bool {
+        self.runner.is_some()
+            && matches!(
+                e,
+                Effect::MarkRead { .. }
+                    | Effect::FetchHistory { .. }
+                    | Effect::FetchOlder { .. }
+                    | Effect::FetchBetween { .. }
+                    | Effect::FetchNewer { .. }
+            )
+    }
+
     fn start(&mut self, e: Effect) {
         let Some(runner) = &self.runner else { return };
         match e {
@@ -1162,7 +1177,8 @@ impl Driver {
             }
             e @ (Effect::FetchHistory { .. }
             | Effect::FetchOlder { .. }
-            | Effect::FetchBetween { .. }) => {
+            | Effect::FetchBetween { .. }
+            | Effect::FetchNewer { .. }) => {
                 if let Ok(f) = runner.start(e) {
                     self.inflight
                         .push(async move { Done::Settled(f.await) }.boxed());
@@ -1215,14 +1231,61 @@ fn settle_done(
                 apply(state, i, kinds, drv);
             }
         }
-        Done::Settled(Settled::InputFailed { input, .. }) => {
+        Done::Settled(Settled::InputFailed { input, error }) => {
+            if let Some(e) = &error {
+                log::warn!("round trip failed: {}", error_kind(e));
+            }
             // The failure state is part of what the timeline shows.
             if let Input::HistoryFailed(c) | Input::OlderFailed { conversation: c } = &input {
                 kinds.insert(timeline(c));
             }
+            // What follows the window cannot be reached: back to the newest
+            // messages instead of a bottom that never loads (the desktop's rule).
+            let stuck = match (&input, &error) {
+                (
+                    Input::NewerFailed {
+                        conversation,
+                        after,
+                    },
+                    None,
+                ) if effects::newer_stuck(&locked(state), conversation, after) => {
+                    Some(conversation.clone())
+                }
+                _ => None,
+            };
             apply(state, input, kinds, drv);
+            if let Some(c) = stuck {
+                kinds.insert(timeline(&c));
+                apply(state, Input::JumpToLatest(c), kinds, drv);
+            }
         }
-        Done::Settled(Settled::Done | Settled::Failed { .. }) => {}
+        Done::Settled(Settled::Failed { effect, error }) => {
+            if let Some(e) = &error {
+                log::warn!("round trip failed: {}", error_kind(e));
+            }
+            // A failed older page lets load more ask again.
+            if let Some(input) = WorkspaceState::older_failed_input(&effect) {
+                if let Input::OlderFailed { conversation } = &input {
+                    kinds.insert(timeline(conversation));
+                }
+                apply(state, input, kinds, drv);
+            }
+        }
+        Done::Settled(Settled::Done) => {}
+    }
+}
+
+/// What a failed round trip is logged as: a kind, never the provider's text
+/// (it may hold a token or a name).
+fn error_kind(e: &ProviderError) -> &'static str {
+    match e {
+        ProviderError::SessionExpired => "session_expired",
+        ProviderError::NotAllowed(_) => "not_allowed",
+        ProviderError::RateLimited => "rate_limited",
+        ProviderError::Network(_) => "network",
+        ProviderError::Unsupported => "unsupported",
+        ProviderError::TooLarge => "too_large",
+        ProviderError::Other(_) | ProviderError::Localized(_) => "provider_error",
     }
 }
 
@@ -1245,6 +1308,10 @@ fn apply(
             Effect::Changed(c) => kinds.extend(change_kind(&c)),
             Effect::Call(c) => calls.push(c),
             e => {
+                // A first page already in flight is not asked twice.
+                if drv.serves(&e) && !locked(state).begin_effect(&e) {
+                    continue;
+                }
                 // A read marker is a change of what the timeline shows.
                 if let Effect::MarkRead { conversation, .. } = &e {
                     kinds.insert(ChangeKind::Timeline {
@@ -1378,8 +1445,8 @@ async fn run_session(mut r: Run) {
                     }
                 }
                 Some(SessionCmd::Open(c)) => {
-                    focus = Some((c.clone(), false));
                     if ready && drv.runner.is_some() {
+                        focus = Some((c.clone(), false));
                         let mut kinds = BTreeSet::new();
                         kinds.insert(ChangeKind::Timeline { conversation: c.0.to_string() });
                         apply(&r.state, Input::Open(c), &mut kinds, &mut drv);
@@ -1398,7 +1465,12 @@ async fn run_session(mut r: Run) {
                 Some(SessionCmd::LoadOlder(c)) => {
                     if ready && drv.runner.is_some() {
                         let mut kinds = BTreeSet::new();
-                        apply(&r.state, Input::LoadOlder { conversation: c }, &mut kinds, &mut drv);
+                        let was = locked(&r.state).is_loading_older(&c);
+                        apply(&r.state, Input::LoadOlder { conversation: c.clone() }, &mut kinds, &mut drv);
+                        // The loading state is part of what the timeline shows.
+                        if !was && locked(&r.state).is_loading_older(&c) {
+                            kinds.insert(ChangeKind::Timeline { conversation: c.0.to_string() });
+                        }
                         r.report_cmd(paused, &mut held, kinds);
                     }
                 }
@@ -1519,13 +1591,7 @@ async fn run_session(mut r: Run) {
             },
             done = async { drv.inflight.next().await.expect("guarded") }, if !drv.inflight.is_empty() && !paused => {
                 let mut kinds = BTreeSet::new();
-                let page = matches!(done, Done::Settled(_));
                 settle_done(&r.state, done, &mut kinds, &mut drv);
-                if page {
-                    // A page that arrived under the focus may be the newest
-                    // one: the core reads it as the focus allows.
-                    apply_focus(&r.state, focus.as_ref(), true, &mut kinds, &mut drv);
-                }
                 if ready {
                     r.changed_callback(kinds.into_iter().collect());
                 }

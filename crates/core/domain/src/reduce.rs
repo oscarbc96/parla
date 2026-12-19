@@ -1844,7 +1844,11 @@ fn history_loaded(
         conversation: conversation.clone(),
         messages: page.messages,
     }));
-    fx.push(Effect::Changed(Changed::Timeline(conversation)));
+    fx.push(Effect::Changed(Changed::Timeline(conversation.clone())));
+    // The newest page under the focus is read, as after a jump to the latest.
+    if !older {
+        unread::maybe_mark_read(state, &conversation, fx);
+    }
 }
 
 /// After a reconnect: fetches the newest page of the conversation opened

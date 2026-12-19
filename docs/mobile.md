@@ -581,16 +581,22 @@ encrypted store and the sidebar snapshot come later.
   store that is never written (`Persist` is not served, so it stays empty),
   a `MarkReadQueue` that coalesces read markers per conversation, and an
   in-flight set polled by one more arm of the session loop (a `FuturesUnordered`,
-  so there is no polling and no timer). Only history pages, older pages, gap
-  fills and read markers are run; every other effect is still dropped. The
+  so there is no polling and no timer). Only history pages, older and newer
+  pages, gap fills and read markers are run (a window pushed past its capacity
+  comes back live through a newer fetch; `begin_effect` marks the fetches
+  pending so a first page is never asked twice, and a failed older page lets
+  load more ask again); every other effect is still dropped. The
   conversation calls are commands to the session thread and are ignored until
   `on_ready`:
   - `Session.open(conversation)` is `Input::Open`: it loads the first page,
-    captures the New marker and reads as the focus allows.
+    captures the New marker and marks the conversation read up to its latest
+    known message whatever the focus (while paused, the request goes out on
+    `resume`).
   - `Session.focus(conversation, at_bottom)` is `Input::Focus` with
     `window_active` true while resumed. Whether that marks the conversation
-    read stays the core's rule (`unread::is_attentive`); a page that arrives
-    under the focus is read too, so the app need not focus again.
+    read stays the core's rule (`unread::is_attentive`); a newest page that
+    arrives under the focus is read too (`history_loaded` calls
+    `maybe_mark_read`), so the app need not focus again.
     `Session.blur()` clears the focus.
   - `Session.load_older(conversation)` is `Input::LoadOlder`;
     `Session.retry_history(conversation)` is `Input::RetryHistory` after a
@@ -599,7 +605,7 @@ encrypted store and the sidebar snapshot come later.
     and round trips wait) and `resume()` as active; what changed meanwhile is
     reported on resume.
   - `on_changed` carries `Timeline { conversation }` for a first or older
-    page, a read marker, and a failed first or older page (it also carries
+    page, load more starting, a read marker, and a failed first or older page (it also carries
     `Conversations`, which the sidebar already pulls on). The
   sidebar settings are the defaults for now (the stored settings are PAR-133).
   The words come from the core

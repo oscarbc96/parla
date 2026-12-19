@@ -289,6 +289,43 @@ impl WorkspaceState {
         self.loading_older.insert(c.clone());
     }
 
+    /// A host is about to run `e`: marks the history fetches it starts
+    /// (`begin_history` for a first page, `begin_older` for an older one).
+    /// False when `e` is a first page already in flight: do not run it.
+    /// Every other effect is `true` and changes nothing.
+    pub fn begin_effect(&mut self, e: &crate::Effect) -> bool {
+        match e {
+            crate::Effect::FetchHistory {
+                conversation,
+                before: None,
+            } => self.begin_history(conversation),
+            crate::Effect::FetchHistory {
+                conversation,
+                before: Some(_),
+            }
+            | crate::Effect::FetchOlder { conversation, .. } => {
+                self.begin_older(conversation);
+                true
+            }
+            _ => true,
+        }
+    }
+
+    /// The input a failed older-page fetch owes the reducer, so load more may
+    /// ask again (`None` for any other effect: a failed first page settles as
+    /// `HistoryFailed`, see `effects::Settled`).
+    pub fn older_failed_input(e: &crate::Effect) -> Option<crate::Input> {
+        match e {
+            crate::Effect::FetchHistory {
+                conversation,
+                before: Some(_),
+            } => Some(crate::Input::OlderFailed {
+                conversation: conversation.clone(),
+            }),
+            _ => None,
+        }
+    }
+
     /// The held group conversation whose other members are exactly `users`
     /// (any order, the signed-in user not counted), when its members are
     /// listed.
