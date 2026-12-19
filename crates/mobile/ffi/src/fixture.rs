@@ -154,6 +154,6 @@ impl ParlaCore {
         }
         let providers =
             SessionProviders::new(vec![Arc::new(factory) as Arc<dyn domain::ProviderFactory>]);
-        Workspaces::with_providers(self.locale.clone(), Box::new(move |_rt| providers))
+        self.workspaces_with(Box::new(move |_rt| providers), None)
     }
 }
