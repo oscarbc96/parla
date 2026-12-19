@@ -16,6 +16,7 @@ mod draft_spans;
 mod fake_provider;
 mod forward;
 mod group_direct;
+mod history_state;
 mod interact;
 mod jump;
 mod lean;

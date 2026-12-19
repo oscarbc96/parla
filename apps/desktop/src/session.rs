@@ -269,7 +269,6 @@ pub struct WorkspaceSession {
     /// Read marker of the conversation as it was when last opened (before the
     /// open marked it read): `None` inside when nothing was unread.
     opened_marker: Option<(ConversationId, Option<domain::MessageTs>)>,
-    loading_older: HashSet<ConversationId>,
     /// Feeds the one task that applies persists in emit order (see
     /// `persist`); created on the first persist.
     persist_tx: Option<futures::channel::mpsc::UnboundedSender<PersistItem>>,
@@ -295,13 +294,8 @@ pub struct WorkspaceSession {
     disconnect_read: bool,
     /// The same for draft and sidebar fold writes (see `queue_write`).
     writes_tx: Option<futures::channel::mpsc::UnboundedSender<StoreWrite>>,
-    /// Conversations whose first history page failed to load (cleared by a
-    /// retry or a page arriving); the timeline offers Retry for them.
-    history_failed: HashSet<ConversationId>,
     /// Threads whose replies failed to load, the same for the thread panel.
     replies_failed: HashSet<MessageId>,
-    /// First history pages and thread reply fetches in flight (one at a time).
-    history_pending: HashSet<ConversationId>,
     replies_pending: HashSet<MessageId>,
     /// A store reopen (leaving lean mode) is in flight.
     reopening: bool,
@@ -689,7 +683,6 @@ impl WorkspaceSession {
             selected: None,
             pinned_unread: None,
             opened_marker: None,
-            loading_older: HashSet::new(),
             persist_tx: None,
             sections_sync: Default::default(),
             catch_up_from: HashMap::new(),
@@ -697,9 +690,7 @@ impl WorkspaceSession {
             store_gen: 0,
             disconnect_read: false,
             writes_tx: None,
-            history_failed: HashSet::new(),
             replies_failed: HashSet::new(),
-            history_pending: HashSet::new(),
             replies_pending: HashSet::new(),
             reopening: false,
             disk: DiskLoaded::default(),
@@ -2949,18 +2940,14 @@ impl WorkspaceSession {
 
     /// Fetches the page before the oldest loaded message, once at a time.
     pub fn load_older(&mut self, c: ConversationId, cx: &mut Context<Self>) {
-        let Some(w) = self.state.windows.get(&c) else {
-            return;
-        };
-        if !w.has_more_before() || self.loading_older.contains(&c) {
-            return;
-        }
-        let Some(before) = w.older_anchor().cloned() else {
-            return;
-        };
-        self.loading_older.insert(c.clone());
+        self.apply(Input::LoadOlder { conversation: c }, cx);
+    }
+
+    /// Runs `Effect::FetchOlder`: the page before `oldest` from the store,
+    /// else the provider.
+    fn fetch_older(&mut self, c: ConversationId, oldest: MessageTs, cx: &mut Context<Self>) {
         let (st, ws) = (self.store.clone(), self.state.workspace.clone());
-        let (conv, oldest) = (c.clone(), before);
+        let conv = c.clone();
         let lost_c = c.clone();
         self.run_or(
             cx,
@@ -2972,7 +2959,6 @@ impl WorkspaceSession {
             },
             move |s, older, cx| match older {
                 ::effects::Older::Store(messages) => {
-                    s.loading_older.remove(&c);
                     s.apply(
                         Input::OlderLoaded {
                             conversation: c,
@@ -2991,7 +2977,12 @@ impl WorkspaceSession {
                     before,
                 } => s.fetch_history(c, Some(before), cx),
                 ::effects::Older::Remote { after, before } => {
-                    s.loading_older.remove(&c);
+                    s.apply(
+                        Input::OlderFailed {
+                            conversation: c.clone(),
+                        },
+                        cx,
+                    );
                     s.run_effect(
                         Effect::FetchBetween {
                             conversation: c,
@@ -3002,8 +2993,13 @@ impl WorkspaceSession {
                     );
                 }
             },
-            move |s, _| {
-                s.loading_older.remove(&lost_c);
+            move |s, cx| {
+                s.apply(
+                    Input::OlderFailed {
+                        conversation: lost_c,
+                    },
+                    cx,
+                );
             },
         );
     }
@@ -3020,52 +3016,44 @@ impl WorkspaceSession {
         let asked_below = before.clone();
         if first_page {
             // One first page at a time; asking again shows the loading state.
-            if !self.history_pending.insert(c.clone()) {
+            if !self.state.begin_history(&c) {
                 return;
             }
-            self.history_failed.remove(&c);
             self.touch_timeline(cx);
-        }
-        if !first_page {
+        } else {
             // An older fetch (load more's, or the reducer asking again for a
             // page that did not join) holds load more until it answers.
-            self.loading_older.insert(c.clone());
+            self.state.begin_older(&c);
         }
         self.run(
             cx,
             async move { effects::history(&*p, &conv, before, HISTORY_PAGE).await },
-            move |s, r, cx| {
-                s.loading_older.remove(&c);
-                if first_page {
-                    s.history_pending.remove(&c);
+            move |s, r, cx| match r {
+                Ok(page) => {
+                    s.bump_timeline();
+                    // A page below a row is an older one, never the newest.
+                    let input = match asked_below {
+                        Some(before) => Input::OlderLoaded {
+                            conversation: c,
+                            before,
+                            page,
+                        },
+                        None => Input::HistoryLoaded {
+                            conversation: c,
+                            page,
+                        },
+                    };
+                    s.apply(input, cx)
                 }
-                match r {
-                    Ok(page) => {
-                        s.history_failed.remove(&c);
-                        s.bump_timeline();
-                        // A page below a row is an older one, never the newest.
-                        let input = match asked_below {
-                            Some(before) => Input::OlderLoaded {
-                                conversation: c,
-                                before,
-                                page,
-                            },
-                            None => Input::HistoryLoaded {
-                                conversation: c,
-                                page,
-                            },
-                        };
-                        s.apply(input, cx)
-                    }
-                    // One scrubbed line (no ids, no content) says why; a failed
-                    // first page also shows the timeline's Retry state.
-                    Err(e) => {
-                        crate::log::warn(&format!("history load failed: {}", error_kind(&e)));
-                        if first_page {
-                            s.history_failed.insert(c.clone());
-                            s.apply(Input::HistoryFailed(c), cx);
-                            s.touch_timeline(cx);
-                        }
+                // One scrubbed line (no ids, no content) says why; a failed
+                // first page also shows the timeline's Retry state.
+                Err(e) => {
+                    crate::log::warn(&format!("history load failed: {}", error_kind(&e)));
+                    if first_page {
+                        s.apply(Input::HistoryFailed(c), cx);
+                        s.touch_timeline(cx);
+                    } else {
+                        s.apply(Input::OlderFailed { conversation: c }, cx);
                     }
                 }
             },
@@ -3074,14 +3062,12 @@ impl WorkspaceSession {
 
     /// The first history page of `c` failed to load and has not been retried.
     pub fn history_failed(&self, c: &ConversationId) -> bool {
-        self.history_failed.contains(c)
+        self.state.history_failed(c)
     }
 
     /// Asks the provider for the first history page of `c` again.
     pub fn retry_history(&mut self, c: ConversationId, cx: &mut Context<Self>) {
-        if self.history_failed.contains(&c) {
-            self.fetch_history(c, None, cx);
-        }
+        self.apply(Input::RetryHistory { conversation: c }, cx);
     }
 
     /// The replies of the thread under `root` failed to load and have not been retried.
@@ -3695,6 +3681,10 @@ impl WorkspaceSession {
                 conversation,
                 before,
             } => self.fetch_history(conversation, before, cx),
+            Effect::FetchOlder {
+                conversation,
+                before,
+            } => self.fetch_older(conversation, before, cx),
             Effect::FetchAround { target } => {
                 let p = self.provider.clone();
                 let (st, ws) = (self.store.clone(), self.state.workspace.clone());

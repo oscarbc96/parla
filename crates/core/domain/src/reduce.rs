@@ -61,6 +61,25 @@ pub enum Input {
         before: MessageTs,
         page: HistoryPage,
     },
+    /// Load the page before the oldest held row of a conversation (load more).
+    /// Does nothing without a window, without history before it, while an
+    /// older page is already in flight or without a row to ask below;
+    /// otherwise marks it loading and asks `Effect::FetchOlder`.
+    LoadOlder {
+        conversation: ConversationId,
+    },
+    /// Try the first page of a conversation again. Only after
+    /// `HistoryFailed`, and not while that page is being fetched: asks
+    /// `Effect::FetchHistory { before: None }` and clears the failed mark.
+    RetryHistory {
+        conversation: ConversationId,
+    },
+    /// The older page `Effect::FetchOlder` (or the older `FetchHistory`)
+    /// asked for will not arrive (lost, failed, or answered by a gap fill):
+    /// load more may ask again.
+    OlderFailed {
+        conversation: ConversationId,
+    },
     Open(ConversationId),
     /// Fetches the newest page of a conversation whose window was painted from
     /// a cache, so edits, reactions and deletes that happened while the host
@@ -600,6 +619,14 @@ pub enum Effect {
         conversation: ConversationId,
         before: Option<MessageTs>,
     },
+    /// Load more: the host fetches the page before `before` (the window's
+    /// `older_anchor`), from its store first and the provider otherwise, and
+    /// answers `OlderLoaded`, a gap fill or `OlderFailed`. The conversation is
+    /// already marked loading.
+    FetchOlder {
+        conversation: ConversationId,
+        before: MessageTs,
+    },
     /// Gap filling: messages strictly between `after` and `before`.
     FetchBetween {
         conversation: ConversationId,
@@ -766,15 +793,37 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
             fx.push(Effect::Changed(Changed::Members));
         }
         Input::Provider(e) => provider(state, e, &mut fx),
+        Input::LoadOlder { conversation } => load_older(state, conversation, &mut fx),
+        Input::RetryHistory { conversation } => {
+            if state.history_failed.contains(&conversation)
+                && !state.history_pending.contains(&conversation)
+            {
+                state.history_failed.remove(&conversation);
+                fx.push(Effect::FetchHistory {
+                    conversation,
+                    before: None,
+                });
+            }
+        }
+        Input::OlderFailed { conversation } => {
+            state.loading_older.remove(&conversation);
+        }
         Input::HistoryLoaded { conversation, page } => {
+            state.history_pending.remove(&conversation);
+            state.history_failed.remove(&conversation);
             history_loaded(state, conversation, page, false, &mut fx)
         }
         Input::OlderLoaded {
             conversation,
             before,
             page,
-        } => older_loaded(state, conversation, before, page, &mut fx),
+        } => {
+            state.loading_older.remove(&conversation);
+            older_loaded(state, conversation, before, page, &mut fx)
+        }
         Input::HistoryFailed(c) => {
+            state.history_pending.remove(&c);
+            state.history_failed.insert(c.clone());
             if state.refetching.as_ref() == Some(&c) {
                 state.refetching = None;
             }
@@ -1592,6 +1641,23 @@ fn preview(state: &mut WorkspaceState, mut c: crate::model::Conversation, fx: &m
 /// the page below the window's current oldest row is asked once, if there is
 /// history before it. One ask per answer: the answer to that ask joins, or asks
 /// again in turn; nothing asks without an answer.
+fn load_older(state: &mut WorkspaceState, conversation: ConversationId, fx: &mut Vec<Effect>) {
+    let Some(w) = state.windows.get(&conversation) else {
+        return;
+    };
+    if !w.has_more_before() || state.loading_older.contains(&conversation) {
+        return;
+    }
+    let Some(before) = w.older_anchor().cloned() else {
+        return;
+    };
+    state.loading_older.insert(conversation.clone());
+    fx.push(Effect::FetchOlder {
+        conversation,
+        before,
+    });
+}
+
 fn older_loaded(
     state: &mut WorkspaceState,
     conversation: ConversationId,
