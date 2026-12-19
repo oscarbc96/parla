@@ -129,8 +129,6 @@ action-workspace-focus-next-pane = Enfoca el tauler següent
 action-workspace-focus-previous-pane = Enfoca el tauler anterior
 
 ## Cronologia: primeres línies
-timeline-load-error-title = No s'han pogut carregar els missatges
-timeline-load-error-hint = Comprova la connexió i torna-ho a provar.
 thread-loading = Carregant les respostes
 thread-load-error-title = No s'han pogut carregar les respostes
 load-retry = Torna-ho a provar

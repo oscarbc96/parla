@@ -1101,36 +1101,14 @@ impl<S: TimelineSource + 'static> Timeline<S> {
     /// step or the next local midnight.
     fn next_status_expiry(&self, cx: &App) -> Option<i64> {
         let s = self.src(cx);
-        let now = crate::now_secs(cx);
         let w = s.window(&self.conversation)?;
-        let status = w
-            .messages()
-            .iter()
-            .filter_map(|m| m.author.as_ref())
-            .filter_map(|u| s.member(u))
-            .filter_map(|mem| mem.status.as_ref()?.expires)
-            .filter(|e| *e > now)
-            .min();
-        // "Last reply 5 minutes ago" moves on at the next minute, hour or
-        // day step of the summaries shown.
-        let summary = if s.capabilities().threads {
-            w.messages()
-                .iter()
-                .filter(|m| crate::thread_summary::has_summary(m))
-                .filter_map(|m| crate::thread_summary::next_latest_change(m, now))
-                .filter(|at| *at > now)
-                .min()
-        } else {
-            None
-        };
-        // The day dividers say "Today" and "Yesterday": they move at the next
-        // local midnight (only with messages, so an empty pane sets no timer).
-        let midnight = if w.messages().is_empty() {
-            None
-        } else {
-            timeline_dividers::next_midnight(now, &self.tz)
-        };
-        status.into_iter().chain(summary).chain(midnight).min()
+        domain::timeline::next_change(
+            w,
+            |u| s.member(u),
+            s.capabilities().threads,
+            crate::now_secs(cx),
+            &self.tz,
+        )
     }
 
     /// Keeps one timer on the earliest status expiry: when it fires the rows
@@ -5022,9 +5000,9 @@ impl<S: TimelineSource + 'static> Render for Timeline<S> {
                 crate::load_state::load_error(
                     "timeline-load-error",
                     "timeline-retry",
-                    t!(l, "timeline-load-error-title").into_owned(),
-                    t!(l, "timeline-load-error-hint").into_owned(),
-                    t!(l, "load-retry").into_owned(),
+                    domain::timeline::load_error_title(&l).into_owned(),
+                    domain::timeline::load_error_hint(&l).into_owned(),
+                    domain::timeline::retry_text(&l).into_owned(),
                     cx,
                     move |this: &mut Self, _, cx| {
                         let c = conv.clone();

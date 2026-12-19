@@ -386,6 +386,129 @@ pub fn row_key(m: &Message) -> RowKey {
     }
 }
 
+/// One entry of the flat timeline a host draws: the dividers and the message
+/// rows, in drawing order.
+#[derive(Clone, Copy, Debug)]
+pub enum Item<'a> {
+    /// A day divider; `date` is the local civil day it names.
+    Day { date: Date, label: DayLabel },
+    /// The "New" divider.
+    New,
+    /// A message row.
+    Message { m: &'a Message, layout: RowLayout },
+}
+
+impl Item<'_> {
+    /// The identity of this entry across window changes.
+    pub fn key(&self) -> ItemKey {
+        match self {
+            Item::Day { date, .. } => ItemKey::Day(*date),
+            Item::New => ItemKey::New,
+            Item::Message { m, .. } => ItemKey::Row(row_key(m)),
+        }
+    }
+}
+
+/// What an [`Item`] is, across its life. A day keeps its key when its label
+/// moves on (Today to Yesterday); a sent row keeps its client key when the
+/// server confirms it.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum ItemKey {
+    Day(Date),
+    New,
+    Row(RowKey),
+}
+
+impl std::fmt::Display for ItemKey {
+    /// `d/2023-11-14`, `new`, `c/<client_msg_id>` or `m/<ts>`: never a raw ts.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            ItemKey::Day(d) => write!(f, "d/{d}"),
+            ItemKey::New => f.write_str("new"),
+            ItemKey::Row(RowKey::Client(c)) => write!(f, "c/{}", c.0),
+            ItemKey::Row(RowKey::Id(id)) => write!(f, "m/{}", id.ts.0),
+        }
+    }
+}
+
+/// The flat timeline of `msgs` from their `rows` (see [`layout`]): above each
+/// message its day divider, then its "New" divider, then the row itself.
+/// Borrows the messages.
+pub fn items<'a>(msgs: &'a [Message], rows: &[RowLayout], tz: &TimeZone) -> Vec<Item<'a>> {
+    let dividers = rows
+        .iter()
+        .filter(|r| r.lead.day.is_some() || r.lead.new)
+        .count();
+    let mut out = Vec::with_capacity(msgs.len().min(rows.len()) + dividers);
+    for (m, row) in msgs.iter().zip(rows) {
+        if let Some(label) = row.lead.day
+            && let Some(date) = secs(&m.id.ts).and_then(|s| local_day(s, tz))
+        {
+            out.push(Item::Day { date, label });
+        }
+        if row.lead.new {
+            out.push(Item::New);
+        }
+        out.push(Item::Message { m, layout: *row });
+    }
+    out
+}
+
+/// The earliest future moment a clock-derived text of `w` changes: a status
+/// expiry among its authors (`member` resolves one), a thread summary's next
+/// relative time step (with `threads`) or the next local midnight.
+pub fn next_change<'a>(
+    w: &MessageWindow,
+    member: impl Fn(&UserId) -> Option<&'a Member>,
+    threads: bool,
+    now: i64,
+    tz: &TimeZone,
+) -> Option<i64> {
+    let status = w
+        .messages()
+        .iter()
+        .filter_map(|m| m.author.as_ref())
+        .filter_map(&member)
+        .filter_map(|mem| mem.status.as_ref()?.expires)
+        .filter(|e| *e > now)
+        .min();
+    // "Last reply 5 minutes ago" moves on at the next minute, hour or day
+    // step of the summaries shown.
+    let summary = if threads {
+        w.messages()
+            .iter()
+            .filter(|m| crate::threads::has_summary(m))
+            .filter_map(|m| next_latest_change(m, now))
+            .filter(|at| *at > now)
+            .min()
+    } else {
+        None
+    };
+    // The day dividers say "Today" and "Yesterday": they move at the next
+    // local midnight (only with messages, so an empty pane sets no timer).
+    let midnight = if w.messages().is_empty() {
+        None
+    } else {
+        next_midnight(now, tz)
+    };
+    status.into_iter().chain(summary).chain(midnight).min()
+}
+
+/// The title of the error shown when the first page fails to load.
+pub fn load_error_title(l: &Localizer) -> Cow<'_, str> {
+    l.format("i18n", "timeline-load-error-title", None)
+}
+
+/// The hint under [`load_error_title`].
+pub fn load_error_hint(l: &Localizer) -> Cow<'_, str> {
+    l.format("i18n", "timeline-load-error-hint", None)
+}
+
+/// The label of the retry button of that error.
+pub fn retry_text(l: &Localizer) -> Cow<'_, str> {
+    l.format("i18n", "timeline-retry", None)
+}
+
 /// The text of a day divider.
 pub fn day_text(day: DayLabel, tz: &TimeZone, l: &Localizer) -> String {
     match day {

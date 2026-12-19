@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 pub use domain::rich_view::{Node, Role, Span, TextNode};
 use domain::rich_view::{SpanCx, SpanSource, block_node};
-use domain::{Block, ConversationId, ImageRef, Inline, MessageId, RichText, Style, UserId};
+use domain::{Block, ConversationId, ImageRef, Inline, MessageId, RichText, UserId};
 use gpui::{
     AnyElement, App, FontStyle, FontWeight, HighlightStyle, Hsla, InteractiveText, IntoElement,
     SharedString, StrikethroughStyle, StyledText, UnderlineStyle, Window, div, prelude::*, px,
@@ -443,7 +443,7 @@ fn card_is_replaced(block: &Block, urls: &[SharedString]) -> bool {
 pub fn render_rich_text(rt: &RichText, cx: &RichTextCx) -> AnyElement {
     let mut nodes = build_nodes(rt, cx);
     if let Some(suffix) = cx.suffix {
-        append_inline_suffix(&mut nodes, suffix);
+        domain::rich_view::append_suffix(&mut nodes, suffix);
     }
     let ids = Cell::new(0usize);
     div()
@@ -453,23 +453,6 @@ pub fn render_rich_text(rt: &RichText, cx: &RichTextCx) -> AnyElement {
         .min_w_0()
         .children(nodes.iter().map(|n| render_node(n, cx, &ids)))
         .into_any_element()
-}
-
-/// Appends `suffix` to the last text run inline, in [`RichTextCx::colors`]'
-/// subtle colour; when the last node is not text it gets a line of its own.
-/// Edited messages are rare, so the copy is not on the row hot path.
-pub(crate) fn append_inline_suffix(nodes: &mut Vec<Node>, suffix: &str) {
-    if let Some(Node::Text(t) | Node::CardTitle(t)) = nodes.last_mut() {
-        // Keep the mark off the last word: "Done (edited)".
-        if t.text.chars().last().is_some_and(|c| !c.is_whitespace()) {
-            t.push(" ", Style::default(), None);
-        }
-        t.push(suffix, Style::default(), Some(Role::Subtle));
-        return;
-    }
-    let mut t = TextNode::default();
-    t.push(suffix, Style::default(), Some(Role::Subtle));
-    nodes.push(Node::Text(t));
 }
 
 #[derive(Clone)]
@@ -1170,44 +1153,5 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement {
             .text_color(c.muted)
             .child(t.clone())
             .into_any_element(),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn text_node_of(text: &str) -> TextNode {
-        let mut t = TextNode::default();
-        t.push(text, Style::default(), None);
-        t
-    }
-
-    #[test]
-    fn an_inline_suffix_follows_the_last_text_run() {
-        let mut nodes = vec![Node::Text(text_node_of("Done"))];
-        append_inline_suffix(&mut nodes, "(edited)");
-        let Node::Text(t) = &nodes[0] else {
-            panic!("still one text node");
-        };
-        assert_eq!(t.text, "Done (edited)");
-        let last = t.spans.last().expect("the suffix is a span");
-        assert_eq!(&t.text[last.range.clone()], "(edited)");
-        assert_eq!(last.role, Some(Role::Subtle));
-    }
-
-    #[test]
-    fn a_suffix_after_a_block_gets_its_own_line() {
-        let mut nodes = vec![Node::Code {
-            lang: None,
-            text: "let x = 1;".into(),
-        }];
-        append_inline_suffix(&mut nodes, "(edited)");
-        assert_eq!(nodes.len(), 2);
-        let Node::Text(t) = &nodes[1] else {
-            panic!("a text node holds the mark");
-        };
-        assert_eq!(t.text, "(edited)");
-        assert_eq!(t.spans[0].role, Some(Role::Subtle));
     }
 }

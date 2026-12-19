@@ -415,3 +415,198 @@ pub fn block_node(b: &Block, cx: &SpanCx) -> Node {
         Block::Unsupported { fallback } => Node::Fallback(fallback.to_string()),
     }
 }
+
+/// Appends `suffix` to the last text run inline, in the subtle role; when the
+/// last node is not text it gets a line of its own. Edited messages are rare,
+/// so the copy is not on the row hot path.
+pub fn append_suffix(nodes: &mut Vec<Node>, suffix: &str) {
+    if let Some(Node::Text(t) | Node::CardTitle(t)) = nodes.last_mut() {
+        // Keep the mark off the last word: "Done (edited)".
+        if t.text.chars().last().is_some_and(|c| !c.is_whitespace()) {
+            t.push(" ", Style::default(), None);
+        }
+        t.push(suffix, Style::default(), Some(Role::Subtle));
+        return;
+    }
+    let mut t = TextNode::default();
+    t.push(suffix, Style::default(), Some(Role::Subtle));
+    nodes.push(Node::Text(t));
+}
+
+/// One line or block of a flattened [`Node`] tree, for surfaces whose
+/// bridge has no recursive types.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Flat {
+    /// How many quotes and cards enclose it.
+    pub depth: u8,
+    /// The colour of the innermost enclosing card.
+    pub color: Option<u32>,
+    pub kind: FlatKind,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum FlatKind {
+    Text(TextNode),
+    Heading(TextNode),
+    CardTitle(TextNode),
+    /// All the items of a context line, merged into one run of text.
+    Context(TextNode),
+    ListItem {
+        marker: String,
+        indent: u8,
+        text: TextNode,
+    },
+    CheckItem {
+        indent: u8,
+        checked: bool,
+        text: TextNode,
+    },
+    Code {
+        lang: Option<Arc<str>>,
+        text: Arc<str>,
+    },
+    Divider,
+    Field {
+        label: TextNode,
+        value: TextNode,
+    },
+    TableRow {
+        header: bool,
+        cells: Vec<TextNode>,
+    },
+    Image {
+        alt: String,
+    },
+    Call(CallCard),
+    Fallback(String),
+}
+
+/// The tree as a flat list in reading order. A quote or card raises the depth
+/// of what it holds (a card also sets the colour); a section is its text then
+/// its fields; a context becomes one line. App controls are dropped. Moves the
+/// text nodes, nothing is copied.
+pub fn flatten(nodes: Vec<Node>) -> Vec<Flat> {
+    let mut out = Vec::with_capacity(nodes.len());
+    flatten_into(nodes, 0, None, &mut out);
+    out
+}
+
+fn emit(out: &mut Vec<Flat>, depth: u8, color: Option<u32>, kind: FlatKind) {
+    out.push(Flat { depth, color, kind });
+}
+
+fn flatten_into(nodes: Vec<Node>, depth: u8, color: Option<u32>, out: &mut Vec<Flat>) {
+    for node in nodes {
+        match node {
+            Node::Text(t) => emit(out, depth, color, FlatKind::Text(t)),
+            Node::CardTitle(t) => emit(out, depth, color, FlatKind::CardTitle(t)),
+            Node::Heading(t) => emit(out, depth, color, FlatKind::Heading(t)),
+            Node::Code { lang, text } => emit(out, depth, color, FlatKind::Code { lang, text }),
+            Node::Quote(children) => {
+                flatten_into(children, depth.saturating_add(1), color, out);
+                continue;
+            }
+            Node::List { indent, items } => {
+                for (marker, text) in items {
+                    emit(
+                        out,
+                        depth,
+                        color,
+                        FlatKind::ListItem {
+                            marker,
+                            indent,
+                            text,
+                        },
+                    );
+                }
+            }
+            Node::Check {
+                indent,
+                checked,
+                items,
+            } => {
+                for text in items {
+                    emit(
+                        out,
+                        depth,
+                        color,
+                        FlatKind::CheckItem {
+                            indent,
+                            checked,
+                            text,
+                        },
+                    );
+                }
+            }
+            Node::Divider => emit(out, depth, color, FlatKind::Divider),
+            Node::Image { alt, .. } => emit(out, depth, color, FlatKind::Image { alt }),
+            Node::Context(items) => {
+                let mut line = TextNode::default();
+                for item in items {
+                    let part = match item {
+                        Node::Text(t) | Node::CardTitle(t) | Node::Heading(t) => t,
+                        Node::Image { alt, .. } => {
+                            let mut t = TextNode::default();
+                            t.push(&alt, Style::default(), None);
+                            t
+                        }
+                        _ => continue,
+                    };
+                    if !line.text.is_empty() {
+                        line.push(" ", Style::default(), None);
+                    }
+                    let shift = line.text.len();
+                    line.text.push_str(&part.text);
+                    line.spans.extend(part.spans.into_iter().map(|mut s| {
+                        s.range = s.range.start + shift..s.range.end + shift;
+                        s
+                    }));
+                }
+                emit(out, depth, color, FlatKind::Context(line));
+            }
+            Node::Section {
+                text,
+                fields,
+                accessory,
+            } => {
+                flatten_into(text, depth, color, out);
+                for f in fields {
+                    out.push(Flat {
+                        depth,
+                        color,
+                        kind: FlatKind::Text(f),
+                    });
+                }
+                if let Some(a) = accessory {
+                    flatten_into(vec![*a], depth, color, out);
+                }
+                continue;
+            }
+            Node::Actions(_) => {}
+            Node::Fields(pairs) => {
+                for (label, value) in pairs {
+                    emit(out, depth, color, FlatKind::Field { label, value });
+                }
+            }
+            Node::Table { header, rows } => {
+                for (i, cells) in rows.into_iter().enumerate() {
+                    emit(
+                        out,
+                        depth,
+                        color,
+                        FlatKind::TableRow {
+                            header: header && i == 0,
+                            cells,
+                        },
+                    );
+                }
+            }
+            Node::Card { color: c, children } => {
+                flatten_into(children, depth.saturating_add(1), c.or(color), out);
+                continue;
+            }
+            Node::Call(c) => emit(out, depth, color, FlatKind::Call(c)),
+            Node::Fallback(s) => emit(out, depth, color, FlatKind::Fallback(s)),
+        }
+    }
+}

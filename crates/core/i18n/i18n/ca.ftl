@@ -158,6 +158,9 @@ timeline-intro-self = Aquest és el teu espai. Desa-hi notes, esborranys i enlla
 timeline-intro-profile = Mostra el perfil
 timeline-intro-share = Comparteix un fitxer
 timeline-loading = Carregant l'historial de la memòria cau i després del servidor
+timeline-load-error-title = No s'han pogut carregar els missatges
+timeline-load-error-hint = Comprova la connexió i torna-ho a provar.
+timeline-retry = Torna-ho a provar
 message-edited = (editat)
 reactions-and-others =
     { $names } i { $count ->
