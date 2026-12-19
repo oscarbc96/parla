@@ -15,12 +15,11 @@
 //! repaints at most once a second during a call and never outside one (a
 //! hidden window does not paint, so it does not re-arm either).
 
-use std::sync::Arc;
 use std::time::Duration;
 
 use gpui::{
-    App, Context, EventEmitter, FocusHandle, FontFeatures, IntoElement, KeyDownEvent, Render,
-    SharedString, Stateful, Task, Window, div, prelude::*,
+    App, Context, EventEmitter, FocusHandle, FontFeatureTag, FontFeatures, IntoElement,
+    KeyDownEvent, Render, SharedString, Stateful, Task, Window, div, prelude::*,
 };
 use themes::{ActiveTheme, metrics, parla_tokens};
 
@@ -706,7 +705,7 @@ impl CallBar {
             first_row: cx.focus_handle().tab_stop(true),
             focus_picker: false,
             tick: None,
-            tabular: FontFeatures(Arc::new(vec![("tnum".into(), 1)])),
+            tabular: FontFeatures::new([(FontFeatureTag::expect_valid(*b"tnum"), 1)]),
             renders: 0,
             shortcuts: Vec::new(),
             guest_link: None,

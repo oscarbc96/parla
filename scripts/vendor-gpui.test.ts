@@ -122,6 +122,30 @@ describe("vendored GPUI Fast crates (third_party/gpui)", () => {
     }
   });
 
+  test("vendoring applies the patches when the vendor dir is inside a git repository", async () => {
+    const tmp = mkdtempSync(join(tmpdir(), "vendor-gpui-test-"));
+    try {
+      expect(Bun.spawnSync(["git", "init", "-q", tmp]).exitCode).toBe(0);
+      const fake = join(tmp, "third_party", "gpui");
+      mkdirSync(join(fake, "patches", "gpui-fast"), { recursive: true });
+      writeFileSync(
+        join(fake, "patches", "gpui-fast", "0001-edit.patch"),
+        "diff --git a/a.rs b/a.rs\n--- a/a.rs\n+++ b/a.rs\n@@ -1 +1 @@\n-new\n+patched\n",
+      );
+      const dl = async (name: string, _v: string, into: string) => {
+        const dir = join(into, name);
+        mkdirSync(dir, { recursive: true });
+        writeFileSync(join(dir, "a.rs"), "new\n");
+        return { sha256: "x", dir };
+      };
+      mkdirSync(join(tmp, "work"));
+      await vendorAll(tmp, "9.9.9", join(tmp, "work"), dl);
+      expect(readFileSync(join(fake, "gpui-fast", "a.rs"), "utf8")).toBe("patched\n");
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
   test("the version argument must be a plain x.y.z", () => {
     for (const ok of ["0.1.20", "1.0.0"]) expect(isVersion(ok)).toBe(true);
     for (const bad of ["", "0.1", "v0.1.20", "0.1.20-rc1", "../0.1.20", "0.1.x"]) expect(isVersion(bad)).toBe(false);

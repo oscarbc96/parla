@@ -16,9 +16,9 @@
  * that the pins, the lockfile and UPSTREAM.toml agree. Tested offline there.
  */
 import { createHash } from "node:crypto";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, relative } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { repoRoot, run } from "./lib";
 
 export const CRATES = ["gpui-fast", "gpui-fast-web"] as const;
@@ -65,8 +65,15 @@ export function patchesFor(crate: string, root = repoRoot()): string[] {
     .map((f) => join(dir, f));
 }
 
+/**
+ * `git apply` inside a repository silently skips `diff --git` paths outside the
+ * current subdirectory, so stop git from discovering the one around `dir`.
+ */
 function applyPatch(dir: string, patch: string, reverse: boolean) {
-  run(["git", "apply", ...(reverse ? ["-R"] : []), "-p1", patch], { cwd: dir });
+  run(["git", "apply", ...(reverse ? ["-R"] : []), "-p1", patch], {
+    cwd: dir,
+    env: { GIT_CEILING_DIRECTORIES: dirname(realpathSync(dir)) },
+  });
 }
 
 /** Copies the vendored crate to a temp dir and reverse-applies its patches: the upstream tree. */
