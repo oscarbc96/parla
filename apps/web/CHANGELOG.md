@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.0.30](https://github.com/oscarbc96/parla/compare/web-v0.0.29...web-v0.0.30) (2026-12-19)
+
+
+### Features
+
+* **web:** reopen the last workspace and sign in again to an expired one ([#828](https://github.com/oscarbc96/parla/issues/828)) ([a98e238](https://github.com/oscarbc96/parla/commit/a98e238be3531953bdb8e50fd68094680f3c78f7))
+* **web:** show setup progress for each workspace you add ([#815](https://github.com/oscarbc96/parla/issues/815)) ([bb06b04](https://github.com/oscarbc96/parla/commit/bb06b044d51fb74812bd89ed4e347ef7c2d61056))
+
 ## [0.0.29](https://github.com/oscarbc96/parla/compare/web-v0.0.28...web-v0.0.29) (2026-12-18)
 
 
