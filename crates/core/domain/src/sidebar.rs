@@ -650,6 +650,115 @@ pub fn sections(
     out
 }
 
+// ---------- navigation ----------
+//
+// Moving between conversations over the rows as shown, top to bottom. A
+// conversation listed twice counts where it comes first.
+
+/// One conversation row as navigation sees it.
+#[derive(Clone, Copy, Debug)]
+pub struct NavRow<'a> {
+    pub id: &'a ConversationId,
+    pub unread: bool,
+    pub muted: bool,
+}
+
+/// The rows of `sections`, in the order the sidebar lists them.
+pub fn nav_rows(sections: &[SidebarSection]) -> Vec<NavRow<'_>> {
+    sections
+        .iter()
+        .flat_map(|s| &s.rows)
+        .map(|r| NavRow {
+            id: &r.id,
+            unread: r.unread,
+            muted: r.muted,
+        })
+        .collect()
+}
+
+fn unread_order<'a>(rows: &[NavRow<'a>]) -> Vec<&'a ConversationId> {
+    let mut order: Vec<&ConversationId> = Vec::new();
+    for r in rows {
+        if r.unread && !r.muted && !order.contains(&r.id) {
+            order.push(r.id);
+        }
+    }
+    order
+}
+
+/// The unread, non-muted conversation to open after `selected` (in row order,
+/// wrapping). `None` when nothing is unread or only `selected` is.
+pub fn next_unread(
+    rows: &[NavRow<'_>],
+    selected: Option<&ConversationId>,
+) -> Option<ConversationId> {
+    let order = unread_order(rows);
+    let next = match selected.and_then(|s| order.iter().position(|id| *id == s)) {
+        Some(i) => order.get((i + 1) % order.len().max(1)).copied(),
+        None => {
+            // Not itself unread: the first unread row below it, else the first.
+            let at = selected.and_then(|s| rows.iter().position(|r| r.id == s));
+            let after = at.and_then(|a| {
+                rows[a + 1..]
+                    .iter()
+                    .find(|r| r.unread && !r.muted)
+                    .map(|r| r.id)
+            });
+            after.or_else(|| order.first().copied())
+        }
+    };
+    next.filter(|id| Some(*id) != selected).cloned()
+}
+
+/// The unread, non-muted conversation to open before `selected` (in row
+/// order, wrapping). `None` when nothing is unread or only `selected` is.
+pub fn prev_unread(
+    rows: &[NavRow<'_>],
+    selected: Option<&ConversationId>,
+) -> Option<ConversationId> {
+    let order = unread_order(rows);
+    let prev = match selected.and_then(|s| order.iter().position(|id| *id == s)) {
+        Some(i) => order.get((i + order.len() - 1) % order.len()).copied(),
+        None => {
+            // Not itself unread: the last unread row above it, else the last.
+            let at = selected.and_then(|s| rows.iter().position(|r| r.id == s));
+            let before = at.and_then(|a| {
+                rows[..a]
+                    .iter()
+                    .rev()
+                    .find(|r| r.unread && !r.muted)
+                    .map(|r| r.id)
+            });
+            before.or_else(|| order.last().copied())
+        }
+    };
+    prev.filter(|id| Some(*id) != selected).cloned()
+}
+
+/// The conversation after (`forward`) or before `selected` in sidebar order,
+/// wrapping; muted ones count. Nothing selected: the first (or the last).
+/// `None` when there is no other conversation.
+pub fn adjacent_conversation(
+    rows: &[NavRow<'_>],
+    selected: Option<&ConversationId>,
+    forward: bool,
+) -> Option<ConversationId> {
+    let mut order: Vec<&ConversationId> = Vec::new();
+    for r in rows {
+        if !order.contains(&r.id) {
+            order.push(r.id);
+        }
+    }
+    let n = order.len();
+    let next = match selected.and_then(|s| order.iter().position(|id| *id == s)) {
+        Some(i) if forward => order[(i + 1) % n],
+        Some(i) => order[(i + n - 1) % n],
+        None if forward => *order.first()?,
+        None => *order.last()?,
+    };
+    Some(next).filter(|id| Some(*id) != selected).cloned()
+}
+
 // ---------- text ----------
 //
 // The words the sections carry, from the core catalog (`i18n/*.ftl`), so the
