@@ -2172,7 +2172,9 @@ impl SettingsView {
             &colors,
             themes::parla_tokens(cx.theme()).switch_thumb,
         )
-        .when(self.a11y, |el| el.a11y_switch(true, || "GitHub", enabled));
+        .when(self.a11y, |el| {
+            el.a11y_switch(true, || gh_text(l, "settings-title"), enabled)
+        });
         let enabled_control = if installed {
             self.wire(toggle, cx, move |v, _, cx| {
                 let now = v
