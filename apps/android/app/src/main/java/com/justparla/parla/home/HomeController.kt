@@ -1,0 +1,284 @@
+package com.justparla.parla.home
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.justparla.parla.core.ChangeKind
+import com.justparla.parla.core.FirstSyncView
+import com.justparla.parla.core.ParlaException
+import com.justparla.parla.core.SessionFailure
+import com.justparla.parla.core.SessionInterface
+import com.justparla.parla.core.SessionListener
+import com.justparla.parla.core.SidebarRequest
+import com.justparla.parla.core.SidebarSectionKey
+import com.justparla.parla.core.SidebarView
+import com.justparla.parla.core.sidebarAffected as coreSidebarAffected
+import com.justparla.parla.core.WorkspaceEntry
+import com.justparla.parla.core.WorkspacesInterface
+import com.justparla.parla.firstsync.SessionPort
+import com.justparla.parla.firstsync.WorkspacesPort
+import java.util.concurrent.Executor
+import java.util.concurrent.RejectedExecutionException
+
+/** What Home needs of the core: the first-sync seam plus the list and the free function. */
+internal interface HomePort : SessionPort {
+    /** Blocking (reads account files): call it off the main thread. */
+    fun list(): List<WorkspaceEntry>
+
+    /** The workspace to open at launch, or null without saved ones. Blocking (reads account files). */
+    fun launchKey(): String?
+
+    /** The core's rule for which change kinds can alter the sidebar. */
+    fun sidebarAffected(kinds: List<ChangeKind>): Boolean
+}
+
+internal class WorkspacesHomePort(
+    private val workspaces: () -> WorkspacesInterface?,
+    fallback: () -> String,
+) : HomePort, SessionPort by WorkspacesPort(workspaces, fallback) {
+    override fun list(): List<WorkspaceEntry> =
+        (workspaces() ?: throw ParlaException.Io("the session bridge did not start")).list()
+
+    override fun launchKey(): String? =
+        (workspaces() ?: throw ParlaException.Io("the session bridge did not start")).launchKey()
+
+    override fun sidebarAffected(kinds: List<ChangeKind>): Boolean = coreSidebarAffected(kinds)
+}
+
+/** One delayed task on the main thread; the result cancels it. */
+internal interface Scheduler {
+    fun schedule(delayMillis: Long, task: Runnable): () -> Unit
+}
+
+/** What Home shows. The sidebar and every text in it came from the core. */
+internal data class HomeState(
+    /** The five view choices; the core's `select` rewrites them. */
+    val request: SidebarRequest = SidebarRequest(),
+    val sidebar: SidebarView? = null,
+    /** The session's setup progress until it is ready. */
+    val syncing: FirstSyncView? = null,
+    val failure: SessionFailure? = null,
+)
+
+/** What the Home body shows for a state; decided here so it is testable. */
+internal enum class HomeBody { EXPIRED, SIDEBAR, FAILURE, SYNCING, LOADING }
+
+internal fun homeBody(state: HomeState?, entryExpired: Boolean): HomeBody = when {
+    entryExpired || state?.failure?.expired == true -> HomeBody.EXPIRED
+    state?.sidebar != null -> HomeBody.SIDEBAR
+    state?.failure != null -> HomeBody.FAILURE
+    state?.syncing != null -> HomeBody.SYNCING
+    else -> HomeBody.LOADING
+}
+
+/** A failure that is not an expiry, shown above a sidebar already loaded (with Try again). */
+internal fun HomeState.banner(): SessionFailure? =
+    if (sidebar != null && failure?.expired == false) failure else null
+
+/**
+ * The open session of one workspace and its sidebar. Callbacks arrive on the
+ * bridge thread and are posted to the main thread with [post]; bridge calls run
+ * on [background], one at a time. The only timer is one re-pull at the nearest
+ * status end; it is cancelled by a pause and by every re-pull. After [end]
+ * nothing changes the state.
+ */
+internal class HomeController(
+    private val port: HomePort,
+    val key: String,
+    private val post: (Runnable) -> Unit,
+    private val background: Executor,
+    private val scheduler: Scheduler,
+    private val nowMillis: () -> Long,
+) {
+    var state by mutableStateOf(HomeState())
+        private set
+
+    private var session: SessionInterface? = null
+    private var started = false
+    private var opening = false
+    private var ended = false
+    private var paused = false
+    private var pullWhenBound = false
+    private var generation = 0
+    private var cancelExpiry: (() -> Unit)? = null
+
+    fun start() {
+        if (ended || started) return
+        started = true
+        open()
+    }
+
+    private fun open() {
+        opening = true
+        submit {
+            try {
+                val opened = port.open(key, Listener())
+                post(Runnable {
+                    opening = false
+                    if (ended) {
+                        submit { finish(opened) }
+                    } else {
+                        session = opened
+                        if (paused) submit { guarded { opened.pause() } }
+                        if (pullWhenBound) { pullWhenBound = false; pull() }
+                    }
+                })
+            } catch (e: Throwable) {
+                val text = try { port.errorText(e as? Exception ?: ParlaException.Io("")) } catch (_: Throwable) { "" }
+                post(Runnable {
+                    opening = false
+                    if (!ended) state = state.copy(failure = SessionFailure(text, expired = false, canRetry = true))
+                })
+            }
+        }
+    }
+
+    /** Asks the core for the sidebar again, off the main thread; a newer ask wins. */
+    private fun pull() {
+        val s = session
+        if (s == null) {
+            pullWhenBound = true
+            return
+        }
+        cancelTimer()
+        val mine = ++generation
+        val request = state.request
+        submit {
+            val view = try { s.sidebar(request) } catch (_: Throwable) { null } ?: return@submit
+            post(Runnable {
+                if (ended || mine != generation) return@Runnable
+                state = state.copy(sidebar = view)
+                scheduleExpiry(view)
+            })
+        }
+    }
+
+    private fun scheduleExpiry(view: SidebarView) {
+        if (paused) return
+        val now = nowMillis()
+        // The core's earliest end (unix seconds); one wait, replaced on every pull.
+        // A deadline already past is due now: the core still reports it until the pull that drops it.
+        val next = view.nextExpiry?.times(1000) ?: return
+        cancelTimer()
+        cancelExpiry = scheduler.schedule((next - now).coerceAtLeast(0), Runnable {
+            cancelExpiry = null
+            if (!ended && !paused) pull()
+        })
+    }
+
+    private fun cancelTimer() {
+        cancelExpiry?.invoke()
+        cancelExpiry = null
+    }
+
+    /** The user opened [id]: the core says what the request becomes. */
+    fun select(id: String) {
+        val s = session
+        if (ended || s == null) return
+        val request = state.request
+        submit {
+            val next = try { s.select(request, id) } catch (_: Throwable) { null } ?: return@submit
+            post(Runnable {
+                if (ended) return@Runnable
+                // The core's answer is the selection; the folds are whatever the user holds now.
+                val now = state.request
+                state = state.copy(request = next.copy(collapsed = now.collapsed, dmsExpanded = now.dmsExpanded))
+                pull()
+            })
+        }
+    }
+
+    /** Folds or unfolds a section: a view choice the app keeps. */
+    fun toggleSection(section: SidebarSectionKey) {
+        if (ended) return
+        val folded = state.request.collapsed
+        val next = if (section in folded) folded - section else folded + section
+        change(state.request.copy(collapsed = next))
+    }
+
+    /** "Show more" or "Show fewer" in the direct messages. */
+    fun toggleDms() {
+        if (ended) return
+        change(state.request.copy(dmsExpanded = !state.request.dmsExpanded))
+    }
+
+    private fun change(request: SidebarRequest) {
+        state = state.copy(request = request)
+        pull()
+    }
+
+    fun retry() {
+        if (ended) return
+        val current = session
+        if (current == null && opening) return
+        state = state.copy(failure = null)
+        if (current == null) open() else submit { guarded { current.retry() } }
+    }
+
+    fun pause() {
+        if (ended || paused) return
+        paused = true
+        cancelTimer()
+        val current = session ?: return
+        submit { guarded { current.pause() } }
+    }
+
+    /** Foreground again: the state may have moved while the timer was off, so it pulls once. */
+    fun resume() {
+        if (ended || !paused) return
+        paused = false
+        val current = session
+        if (current != null) {
+            submit { guarded { current.resume() } }
+            pull()
+        }
+    }
+
+    /** Leaving: ends the session, then closes its handle. */
+    fun end() {
+        if (ended) return
+        ended = true
+        cancelTimer()
+        val current = session
+        session = null
+        if (current != null) submit { finish(current) }
+    }
+
+    /**
+     * Runs [block] on the bridge thread. When that thread is already shut down
+     * (the ViewModel is gone) the work has nothing left to do, so it is dropped.
+     */
+    private fun submit(block: () -> Unit) {
+        try {
+            background.execute(block)
+        } catch (_: RejectedExecutionException) {
+        }
+    }
+
+    private fun finish(s: SessionInterface) {
+        guarded { s.end() }
+        guarded { (s as? AutoCloseable)?.close() }
+    }
+
+    private inline fun guarded(block: () -> Unit) {
+        try {
+            block()
+        } catch (_: Throwable) {
+            // A bridge call never takes the worker thread down.
+        }
+    }
+
+    private inner class Listener : SessionListener {
+        private fun onMain(change: () -> Unit) = post(Runnable { if (!ended) change() })
+
+        override fun onFirstSync(view: FirstSyncView) = onMain { state = state.copy(syncing = view) }
+        override fun onReady() = onMain {
+            state = state.copy(syncing = null, failure = null)
+            pull()
+        }
+        override fun onFailed(failure: SessionFailure) = onMain { state = state.copy(failure = failure) }
+        override fun onChanged(kinds: List<ChangeKind>) {
+            if (port.sidebarAffected(kinds)) onMain { pull() }
+        }
+    }
+}

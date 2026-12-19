@@ -89,6 +89,32 @@ The Welcome and Choose service screens are thin SwiftUI views over the bridge:
   `mise run mobile:logo` (`-- --check` fails on drift).
 - `ParlaTests` holds the Swift unit tests (selection state).
 
+## Home (Android)
+
+Home is a thin Compose view over the session bridge (`apps/android/.../home/`):
+
+- `HomeCoordinator` (kept in the `AppModel`, so a rotation keeps the sidebar) reads
+  `Workspaces.list()` and `Workspaces.launch_key()` off the main thread and opens Home
+  on the key the core names (the workspace used last, else the first saved; no Kotlin
+  picking rule; an expired one offers "Sign in again"; `None` goes to Welcome). It
+  owns the one open `HomeController`.
+  A failed `list()` is `Launch.Failed` (an error with Try again), never "no
+  workspaces"; until the answer Home shows a loading state.
+- `HomeController` holds a `SidebarRequest` (selection, pinned, folds, show more) and
+  the `SidebarView` the core returns. Bridge calls run one at a time on the bridge
+  thread; callbacks are posted to the main thread. Selecting asks the core's `select`
+  and keeps the folds the user holds when the answer arrives. A change the core marks
+  with `sidebar_affected` pulls again; the only timer is one one-shot re-pull at
+  `SidebarView.next_expiry`, replaced on every pull and cancelled by a pause. After `end` or a shut-down thread nothing runs.
+- The activity pauses the session on stop and resumes it on start, except during a
+  rotation; a controller bound while the app is stopped starts paused.
+- A failure after the sidebar loaded shows a banner with Try again above it; an
+  expired session shows "Sign in again", which calls `FirstSyncList.sign_in_again(key)`
+  (false shows Home's error with Try again). Back from that sign-in reopens Home.
+- Accessibility: section headers announce expanded or collapsed, the selected row has
+  a leading bar and selected semantics, each row reads as the core's one phrase.
+- The ids are `mobile-home-*`, `mobile-sidebar-expanded`, `mobile-sidebar-collapsed` and `mobile-session-sign-in-again` in the mobile catalog.
+
 ## Sign-in bridge
 
 `ParlaCore::sign_in(host, keychain, web_view = false)` returns a `SignInService` that drives the

@@ -60,8 +60,7 @@ added show below as waiting or done. If setup stops, the screen
 says why and Try again resumes it; when the sign-in expired it offers to sign
 in again. If the app goes to the background before setup finishes, setup starts again
 when you come back. Back skips to the next workspace you added; a skipped workspace
-stays added. When it finishes you see a short confirmation until the home screens
-arrive.
+stays added. When it finishes, Home opens.
 
 ## What works
 
@@ -78,6 +77,14 @@ arrive.
   Teams, Google Chat, Mattermost, Matrix, Discord) are dimmed and cannot be
   picked. Continue with the selected service opens the sign-in screen; the back
   arrow returns to the previous screen.
+- Home lists the current workspace's conversations as the core gives them:
+  sections you can fold, unread and mention badges, muted, presence, live call
+  and status marks, each row read aloud as one phrase. Tapping a conversation
+  only highlights it for now. The app opens on Home when a workspace is saved,
+  on the workspace you used last, and the workspace name opens the switcher; an expired workspace offers to
+  sign in again. The list updates when the core says it changed, with one
+  timer for a status that ends and no polling. Presence updates are not wired
+  yet.
 
 ## Limits
 
