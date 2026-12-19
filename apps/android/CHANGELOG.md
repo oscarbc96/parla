@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.0.47](https://github.com/oscarbc96/parla/compare/android-v0.0.46...android-v0.0.47) (2026-12-19)
+
+
+### Features
+
+* **android:** open your last workspace on its sidebar ([#833](https://github.com/oscarbc96/parla/issues/833)) ([27dab41](https://github.com/oscarbc96/parla/commit/27dab41ffc9b9da0ce6fb6cb004b2a2be56b57a1))
+* **android:** reopen the last workspace and sign in again to an expired one ([#828](https://github.com/oscarbc96/parla/issues/828)) ([afb4795](https://github.com/oscarbc96/parla/commit/afb4795adaf047de6779d0d3633d935569273b03))
+* **android:** show live presence on visible direct messages ([#846](https://github.com/oscarbc96/parla/issues/846)) ([066ec87](https://github.com/oscarbc96/parla/commit/066ec871e8cbbcb999eb85cb5c1041030173cc4d))
+* **ios:** show the workspace sidebar after sign-in ([#819](https://github.com/oscarbc96/parla/issues/819)) ([e7cf4c3](https://github.com/oscarbc96/parla/commit/e7cf4c37db0102ea0839ddaa862f84db2e9e4e43))
+* **mobile:** keep phone presence dots live ([#823](https://github.com/oscarbc96/parla/issues/823)) ([a777389](https://github.com/oscarbc96/parla/commit/a777389f79ad9dbaa494b034525218f52473c1e8))
+* **mobile:** phone apps open conversations, mark them read and load older history ([#850](https://github.com/oscarbc96/parla/issues/850)) ([3d6d769](https://github.com/oscarbc96/parla/commit/3d6d7691d1c5a6c3487a4bb0c9eb8285c0eb8c79))
+
+
+### Fixes
+
+* **android:** the phone sidebar follows your stored sidebar settings ([#837](https://github.com/oscarbc96/parla/issues/837)) ([8a32538](https://github.com/oscarbc96/parla/commit/8a325385a6d2550aaa4fa867ceff281b04d1802c))
+
+
+### Performance
+
+* **android:** use about 19 MB less memory at idle on macOS ([#841](https://github.com/oscarbc96/parla/issues/841)) ([1210f34](https://github.com/oscarbc96/parla/commit/1210f34265375c34740e7a56ceee1eff682d4221))
+
 ## [0.0.46](https://github.com/oscarbc96/parla/compare/android-v0.0.45...android-v0.0.46) (2026-12-19)
 
 
