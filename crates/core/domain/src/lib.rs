@@ -132,6 +132,7 @@ pub use people::{
     ConversationPrefs, DndStatus, MAX_PROFILE_FIELD_DEFS, NotifyExtras, NotifyLevel,
     PresenceSetting, Profile, ProfileEdit, ProfileField, ProfileFieldDef, ProfileWriteKind, Status,
 };
+pub use presence_logic::{PRESENCE_DEBOUNCE, direct_peers};
 #[cfg(feature = "test-support")]
 pub use profiles::PROFILE_CACHE;
 pub use profiles::{local_time, status_visible};

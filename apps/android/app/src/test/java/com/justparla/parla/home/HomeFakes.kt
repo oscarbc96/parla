@@ -52,6 +52,7 @@ internal class FakeSession(val key: String = "demo/1") : SessionInterface, AutoC
     override fun pause() { pauses++ }
     override fun resume() { resumes++ }
     override fun end() { ends++ }
+    override fun watchVisible(conversationIds: List<String>) {}
     override fun close() { closes++ }
     override fun sidebar(request: SidebarRequest): SidebarView { pulls += request; return view }
     override fun nextUnread(request: SidebarRequest): String? = error("unused")

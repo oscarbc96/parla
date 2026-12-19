@@ -118,6 +118,7 @@ final class FakeWorkspaceSession: SessionProtocol, @unchecked Sendable {
     func pause() { lock.withLock { pauses += 1 } }
     func resume() { lock.withLock { resumes += 1 } }
     func end() { lock.withLock { ends += 1 } }
+    func watchVisible(conversationIds: [String]) {}
 }
 
 /// A wait the test releases by hand: records each requested duration, and

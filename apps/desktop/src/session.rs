@@ -230,9 +230,7 @@ impl From<Changed> for SessionEvent {
     }
 }
 
-/// How long a change of who is on screen settles before the provider is
-/// told (scrolling or opening a profile in quick succession is one batch).
-const PRESENCE_DEBOUNCE: std::time::Duration = std::time::Duration::from_millis(300);
+use domain::PRESENCE_DEBOUNCE;
 
 /// What a queued catch-up job remembers: the store generation of the sync
 /// that planned it (a stale one still fills the open window but leaves the
@@ -3305,21 +3303,15 @@ impl WorkspaceSession {
     /// The people on screen: the peers of the direct-message rows shown, the
     /// open conversation's peer and the open profile (never ourselves).
     fn visible_people(&self, cx: &App) -> Vec<UserId> {
-        let mut set = std::collections::BTreeSet::new();
-        let peer = |id: &ConversationId| {
-            self.state
-                .conversations
-                .get(id)
-                .filter(|c| c.kind == domain::ConversationKind::Direct)
-                .and_then(|c| c.peer.clone())
-        };
         self.ensure_rows(cx);
-        if let Some((_, _, ids)) = &self.sidebar_cache.borrow().rows {
-            for id in ids {
-                set.extend(peer(id));
-            }
+        let mut ids: Vec<&ConversationId> = Vec::new();
+        let cache = self.sidebar_cache.borrow();
+        if let Some((_, _, rows)) = &cache.rows {
+            ids.extend(rows.iter());
         }
-        set.extend(self.selected.as_ref().and_then(peer));
+        ids.extend(self.selected.as_ref());
+        let mut set = domain::direct_peers(&self.state, ids);
+        drop(cache);
         set.extend(self.state.open_profile.clone());
         set.extend(self.directory_people.iter().cloned());
         set.retain(|u| self.state.self_user.as_ref() != Some(u));

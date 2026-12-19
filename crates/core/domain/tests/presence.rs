@@ -123,3 +123,29 @@ fn opened_direct_message_joins_the_conversations() {
             .any(|e| matches!(e, Effect::Changed(Changed::Conversations)))
     );
 }
+
+#[test]
+fn direct_peers_names_the_peers_of_the_direct_messages_on_screen() {
+    let mut st = state();
+    let dm = |id: &str, peer: &str| domain::Conversation {
+        kind: ConversationKind::Direct,
+        peer: Some(uid(peer)),
+        ..conv(id, "")
+    };
+    for c in [
+        conv("c1", "general"),
+        dm("d2", "u2"),
+        dm("d3", "u3"),
+        dm("d1", "u1"),
+    ] {
+        st.conversations.insert(c.id.clone(), c);
+    }
+    let ids: Vec<_> = ["c1", "d2", "d1", "nope"]
+        .iter()
+        .map(|i| domain::test_support::cid(i))
+        .collect();
+    let peers: Vec<_> = domain::direct_peers(&st, &ids).into_iter().collect();
+    // The channel, our own direct message and the unknown id name no one;
+    // d3 is not on screen.
+    assert_eq!(peers, vec![uid("u2")]);
+}

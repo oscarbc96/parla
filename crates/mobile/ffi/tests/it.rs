@@ -5,6 +5,7 @@ mod bridge;
 mod fixture;
 mod localize;
 mod picker;
+mod presence;
 mod providers;
 mod session;
 mod sidebar;

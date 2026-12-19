@@ -9,6 +9,26 @@ use crate::model::{ConversationKind, PersistOp, ProviderError};
 use crate::reduce::{Changed, Effect};
 use crate::state::WorkspaceState;
 
+/// How long a change of who is on screen settles before the provider is told
+/// (scrolling or opening a profile in quick succession is one batch). Shared by
+/// every client that debounces the watch.
+pub const PRESENCE_DEBOUNCE: std::time::Duration = std::time::Duration::from_millis(300);
+
+/// The people to watch for the conversations `ids` on screen: the peer of each
+/// direct message among them, never the signed-in user. Pure: the host (desktop,
+/// web, phone) names what is on screen and the core decides who that means.
+pub fn direct_peers<'a>(
+    state: &WorkspaceState,
+    ids: impl IntoIterator<Item = &'a ConversationId>,
+) -> BTreeSet<UserId> {
+    ids.into_iter()
+        .filter_map(|id| state.conversations.get(id))
+        .filter(|c| c.kind == ConversationKind::Direct)
+        .filter_map(|c| c.peer.clone())
+        .filter(|u| state.self_user.as_ref() != Some(u))
+        .collect()
+}
+
 /// The people on screen changed: remember the set, drop what is no longer
 /// watched (the map stays bounded by what is on screen) and tell the provider
 /// once. Without `caps.presence_watch` nothing is kept or sent.
