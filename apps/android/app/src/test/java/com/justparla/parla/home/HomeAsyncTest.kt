@@ -87,6 +87,42 @@ class HomeAsyncTest {
     }
 
     @Test
+    fun visibleForwardsTheWholeSetOnTheExecutor() {
+        val c = controller()
+        c.start()
+        drain()
+        val s = port.sessions.getValue("demo/1")
+        c.visible(listOf("D1", "D2"))
+        assertTrue(s.watched.isEmpty())
+        bg.runAll()
+        c.visible(emptyList())
+        bg.runAll()
+        assertEquals(listOf(listOf("D1", "D2"), emptyList<String>()), s.watched)
+    }
+
+    @Test
+    fun nothingIsForwardedAfterEnd() {
+        val c = controller()
+        c.start()
+        drain()
+        val s = port.sessions.getValue("demo/1")
+        c.end()
+        c.visible(listOf("D1"))
+        drain()
+        assertTrue(s.watched.isEmpty())
+    }
+
+    @Test
+    fun visibleOnAShutDownThreadIsSafe() {
+        val c = controller()
+        c.start()
+        drain()
+        bg.rejecting = true
+        c.visible(listOf("D1"))
+        assertTrue(port.sessions.getValue("demo/1").watched.isEmpty())
+    }
+
+    @Test
     fun aShutDownThreadNeverThrowsOutOfTheController() {
         val c = controller()
         c.start()

@@ -234,6 +234,16 @@ internal class HomeController(
         }
     }
 
+    /**
+     * The conversation ids of the rows on screen, the whole set each time: the core debounces,
+     * dedupes and turns them into the people whose presence to watch. Nothing after [end].
+     */
+    fun visible(ids: List<String>) {
+        val s = session
+        if (ended || s == null) return
+        submit { guarded { s.watchVisible(ids) } }
+    }
+
     /** Leaving: ends the session, then closes its handle. */
     fun end() {
         if (ended) return

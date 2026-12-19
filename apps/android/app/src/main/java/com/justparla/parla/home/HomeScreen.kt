@@ -18,6 +18,12 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -127,7 +133,14 @@ internal fun HomeScreen(
                     )
                 }
                 val items = lines(sidebar.sections)
-                LazyColumn(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                val listState = rememberLazyListState()
+                val shown by rememberUpdatedState(items)
+                LaunchedEffect(listState, controller) {
+                    snapshotFlow {
+                        listState.layoutInfo.visibleItemsInfo.mapNotNull { (shown.getOrNull(it.index) as? Line.Row)?.row?.id }.distinct()
+                    }.distinctUntilChanged().collect { controller?.visible(it) }
+                }
+                LazyColumn(state = listState, modifier = Modifier.fillMaxWidth().weight(1f)) {
                     items(items, key = { it.key }) { line ->
                         when (line) {
                             is Line.Header -> SectionHeader(strings, line.section) { controller?.toggleSection(line.section.key) }
