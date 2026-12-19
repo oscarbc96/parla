@@ -327,7 +327,11 @@ internal class HomeController(
             state = state.copy(syncing = null, failure = null)
             pull()
         }
-        override fun onFailed(failure: SessionFailure) = onMain { state = state.copy(failure = failure) }
+        override fun onFailed(failure: SessionFailure) = onMain {
+            state = state.copy(failure = failure)
+            // The notice and sign-in again live on the sidebar screen.
+            closeTimeline()
+        }
         override fun onChanged(kinds: List<ChangeKind>) {
             if (port.sidebarAffected(kinds)) onMain { pull() }
             val open = openConversation

@@ -1,6 +1,9 @@
 package com.justparla.parla.home
 
 import com.justparla.parla.core.ChangeKind
+import com.justparla.parla.core.SessionFailure
+import com.justparla.parla.core.TimelineView
+import com.justparla.parla.core.TopEdgeView
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -101,5 +104,74 @@ class HomeTimelineTest {
         c.start()
         c.openTimeline("C1", "general")
         assertNull(c.timeline)
+    }
+
+    private fun refreshing(at: Long = 1_005L) {
+        port.sessions.getOrPut("demo/1") { FakeSession("demo/1") }.timelineView =
+            TimelineView("C1", TopEdgeView.None, emptyList(), true, at)
+    }
+
+    @Test
+    fun switchingConversationsBlursTheFirstBeforeOpeningTheSecond() {
+        val (c, s) = opened()
+        c.openTimeline("C1", "general")
+        c.openTimeline("C2", "random")
+        drain()
+        assertEquals(
+            listOf("open:C1", "focus:C1:true", "blur", "open:C2", "focus:C2:true"),
+            s.events,
+        )
+        assertEquals("C2", c.timeline?.conversation)
+    }
+
+    @Test
+    fun openingWhilePausedHasNoTimerAndPullsOnResume() {
+        val (c, s) = opened()
+        refreshing()
+        c.pause()
+        c.openTimeline("C1", "general")
+        drain()
+        assertTrue(scheduler.live.isEmpty())
+        val base = s.timelineRequests.size
+        c.resume()
+        drain()
+        assertEquals(base + 1, s.timelineRequests.size)
+        assertEquals(1, scheduler.live.size)
+    }
+
+    @Test
+    fun homePauseDropsTheTimelineTimer() {
+        val (c, _) = opened()
+        refreshing()
+        c.openTimeline("C1", "general")
+        drain()
+        assertEquals(1, scheduler.live.size)
+        c.pause()
+        assertTrue(scheduler.live.isEmpty())
+    }
+
+    @Test
+    fun aMembersChangeFansOutToTheOpenTimeline() {
+        val (c, s) = opened()
+        c.openTimeline("C1", "general")
+        drain()
+        val base = s.timelineRequests.size
+        port.listener!!.onChanged(listOf(ChangeKind.Members))
+        drain()
+        assertEquals(base + 1, s.timelineRequests.size)
+    }
+
+    @Test
+    fun aFailureClosesTheOpenTimeline() {
+        for (expired in listOf(true, false)) {
+            val (c, s) = opened()
+            c.openTimeline("C1", "general")
+            drain()
+            port.listener!!.onFailed(SessionFailure("down", expired = expired, canRetry = !expired))
+            drain()
+            assertNull(c.timeline)
+            assertEquals("down", c.state.failure?.text)
+            assertTrue(s.events.last() == "blur")
+        }
     }
 }

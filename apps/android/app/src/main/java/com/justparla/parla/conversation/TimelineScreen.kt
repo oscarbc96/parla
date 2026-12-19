@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
@@ -138,7 +139,7 @@ private fun Header(strings: Strings, title: String, onBack: () -> Unit) {
 private fun Body(strings: Strings, controller: TimelineController, view: TimelineView) {
     if (view.items.isEmpty()) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            TopEdge(strings, view.top, title = controller.title, controller = controller, auto = false)
+            TopEdge(strings, view.top, controller = controller, auto = false)
         }
         return
     }
@@ -147,19 +148,27 @@ private fun Body(strings: Strings, controller: TimelineController, view: Timelin
     }
     val listState = rememberLazyListState()
     val shownController = rememberUpdatedState(controller)
+    val tracker = remember { BottomTracker() }
+    // Read while composing, before the insert shifts the list: was the user at the bottom?
+    val follow = remember(view) { tracker.onView() }
     // Index 0 is the newest message (reverse layout): the bottom is where it is fully in view.
     LaunchedEffect(listState) {
         snapshotFlow { listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0 }
             .distinctUntilChanged()
-            .collect { shownController.value.atBottom(it) }
+            .collect { at -> tracker.report(at)?.let { shownController.value.atBottom(it) } }
+    }
+    // A new message lands at index 0: keep it in view when the user was at the bottom.
+    LaunchedEffect(view) {
+        if (follow) listState.scrollToItem(0)
+        tracker.settled()
     }
     // The automatic load asks once per page of rows, so a failing page is not asked again in a loop.
     var requestedAt by remember { mutableIntStateOf(-1) }
     LazyColumn(state = listState, reverseLayout = true, modifier = Modifier.fillMaxSize()) {
-        items(entries, key = { it.key }) { entry ->
+        items(entries, key = { it.key }, contentType = { it::class }) { entry ->
             when (entry) {
                 is Entry.Top -> TopEdge(
-                    strings, entry.edge, controller.title, controller,
+                    strings, entry.edge, controller,
                     auto = requestedAt != view.items.size,
                     onAuto = { requestedAt = view.items.size },
                 )
@@ -189,7 +198,6 @@ private fun Spinner(label: String) {
 private fun TopEdge(
     strings: Strings,
     edge: TopEdgeView,
-    title: String,
     controller: TimelineController,
     auto: Boolean,
     onAuto: () -> Unit = {},
@@ -202,8 +210,14 @@ private fun TopEdge(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(ParlaTokens.space4),
         ) {
-            Spinner(edge.text)
-            Text(edge.text, color = colors.textMuted, fontSize = ParlaTokens.fontSizeMd)
+            // The spinner is decoration; the text below is the one announcement.
+            CircularProgressIndicator(color = colors.accentDefault)
+            Text(
+                edge.text,
+                color = colors.textMuted,
+                fontSize = ParlaTokens.fontSizeMd,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            )
         }
         is TopEdgeView.Failed -> Column(
             modifier = Modifier
@@ -248,18 +262,8 @@ private fun TopEdge(
             Modifier.fillMaxWidth().heightIn(min = ParlaTokens.mobileTapTarget),
             contentAlignment = Alignment.Center,
         ) { Spinner(strings("mobile-home-loading")) }
-        TopEdgeView.Intro -> Column(
-            modifier = Modifier.fillMaxWidth().padding(ParlaTokens.mobileCardMargin),
-            verticalArrangement = Arrangement.spacedBy(ParlaTokens.space2),
-        ) {
-            Text(
-                strings("timeline-channel-intro", mapOf("name" to title)),
-                color = colors.textDefault,
-                fontSize = ParlaTokens.fontSize2xl,
-                fontWeight = FontWeight.SemiBold,
-            )
-            Text(strings("mobile-timeline-intro-line"), color = colors.textMuted, fontSize = ParlaTokens.mobileFontBody)
-        }
+        // TODO(7a): render TopEdgeView.Intro title and line once the core gives them.
+        TopEdgeView.Intro -> Spacer(Modifier.fillMaxWidth().height(ParlaTokens.mobileCardMargin))
     }
 }
 
@@ -287,7 +291,7 @@ private fun NewMarker(text: String) {
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = ParlaTokens.mobileCardMargin, vertical = ParlaTokens.space4)
-            .semantics(mergeDescendants = true) { contentDescription = text },
+            .clearAndSetSemantics { contentDescription = text },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(ParlaTokens.space4),
     ) {
@@ -331,6 +335,7 @@ private fun MessageItem(strings: Strings, row: MessageRow) {
                     horizontalArrangement = Arrangement.spacedBy(ParlaTokens.space3),
                     verticalArrangement = Arrangement.spacedBy(ParlaTokens.space3),
                 ) {
+                    // TODO(7a): use FilePart.a11y_label / ReactionView.a11y_label
                     row.files.forEach { f -> Chip(if (f.removed) f.kindLabel else "${f.kindLabel}: ${f.name}") }
                     row.reactions.forEach { r -> Chip("${r.emoji} ${r.count}", selected = r.mine) }
                 }

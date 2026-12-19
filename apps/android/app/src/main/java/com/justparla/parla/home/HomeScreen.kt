@@ -98,6 +98,8 @@ internal fun HomeScreen(
     val colors = ParlaThemeTokens.colors
     val current = coordinator.current
     val controller = coordinator.controller
+    // Hoisted above the early return so Back finds the sidebar where it was left.
+    val listState = rememberLazyListState()
     // An open conversation takes the screen; Back (system or header) returns to the sidebar and blurs.
     val timeline = controller?.timeline
     if (controller != null && timeline != null) {
@@ -142,7 +144,6 @@ internal fun HomeScreen(
                     )
                 }
                 val items = lines(sidebar.sections)
-                val listState = rememberLazyListState()
                 val shown by rememberUpdatedState(items)
                 LaunchedEffect(listState, controller) {
                     snapshotFlow {

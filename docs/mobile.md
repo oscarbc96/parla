@@ -146,8 +146,12 @@ Tapping a Home row opens the conversation over Home's one session
   page of rows, so a failing page is not asked again in a loop) and keeps a button
   for TalkBack. Rows read as `a11y_name`; blocks are `AnnotatedString`s from the
   `TextRun` flags, and every colour and size is a `ParlaTokens` or theme value.
-- New ids: `mobile-timeline-load-older` and `mobile-timeline-intro-line`; Back is
-  `onboarding-back` and the intro title `timeline-channel-intro`.
+- New id: `mobile-timeline-load-older`; Back is `onboarding-back`. The `Intro` edge
+  is an empty spacer until the core gives its title and line (`TODO(7a)`).
+- A new view keeps the newest message in view when the list was at the bottom
+  before it (`BottomTracker`: the insert shift is not reported as scrolled away),
+  and a failed pull keeps the refresh timer; a session failure closes the open
+  conversation so Home shows the notice.
 
 ## Sign-in bridge
 

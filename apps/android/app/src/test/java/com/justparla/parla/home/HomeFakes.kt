@@ -64,13 +64,17 @@ internal class FakeSession(val key: String = "demo/1") : SessionInterface, AutoC
     val historyRetries = mutableListOf<String>()
     val timelineRequests = mutableListOf<TimelineRequest>()
     var timelineView: TimelineView? = null
-    override fun open(conversation: String) { opens += conversation }
-    override fun focus(conversation: String, atBottom: Boolean) { focuses += conversation to atBottom }
-    override fun blur() { blurs++ }
+    /** Open, focus and blur in the order the bridge got them. */
+    val events = mutableListOf<String>()
+    var failTimeline = false
+    override fun open(conversation: String) { opens += conversation; events += "open:$conversation" }
+    override fun focus(conversation: String, atBottom: Boolean) { focuses += conversation to atBottom; events += "focus:$conversation:$atBottom" }
+    override fun blur() { blurs++; events += "blur" }
     override fun loadOlder(conversation: String) { olders += conversation }
     override fun retryHistory(conversation: String) { historyRetries += conversation }
     override fun timeline(request: TimelineRequest): TimelineView {
         timelineRequests += request
+        if (failTimeline) throw ParlaException.Io("down")
         return timelineView ?: TimelineView(request.conversation, TopEdgeView.None, emptyList(), true, null)
     }
     override fun close() { closes++ }
@@ -120,7 +124,7 @@ internal class FakePort(var entries: List<WorkspaceEntry> = emptyList()) : HomeP
     override fun errorText(error: Exception) = "failed"
     override fun sidebarAffected(kinds: List<ChangeKind>) = affected(kinds)
     override fun timelineAffected(kinds: List<ChangeKind>, conversation: String) =
-        kinds.any { it is ChangeKind.Timeline && it.conversation == conversation }
+        kinds.any { (it is ChangeKind.Timeline && it.conversation == conversation) || it == ChangeKind.Members }
 }
 
 internal class FakeScheduler : Scheduler {

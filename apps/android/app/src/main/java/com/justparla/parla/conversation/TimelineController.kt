@@ -14,7 +14,7 @@ import java.util.concurrent.RejectedExecutionException
  * One open conversation over Home's session (it never opens another). Bridge calls
  * run on [background] one at a time; results are posted to the main thread with
  * [post]. The only timer is one one-shot re-pull at `TimelineView.refreshAt`,
- * replaced on every pull and dropped by a pause. After [leave] nothing happens.
+ * replaced when a new view arrives (a failed pull keeps it) and dropped by a pause. After [leave] nothing happens.
  */
 internal class TimelineController(
     private val session: SessionInterface,
@@ -49,7 +49,6 @@ internal class TimelineController(
     /** Asks the core for the timeline again, off the main thread; a newer ask wins. */
     fun pull() {
         if (left) return
-        cancelTimer()
         val mine = ++generation
         val request = TimelineRequest(conversation, nowMillis() / 1000, timeZone())
         submit {
@@ -57,6 +56,7 @@ internal class TimelineController(
             post(Runnable {
                 if (left || mine != generation) return@Runnable
                 view = next
+                cancelTimer()
                 scheduleRefresh(next)
             })
         }
@@ -65,7 +65,6 @@ internal class TimelineController(
     private fun scheduleRefresh(next: TimelineView) {
         if (paused) return
         val at = next.refreshAt ?: return
-        cancelTimer()
         cancelRefresh = scheduler.schedule((at * 1000 - nowMillis()).coerceAtLeast(0), Runnable {
             cancelRefresh = null
             if (!left && !paused) pull()

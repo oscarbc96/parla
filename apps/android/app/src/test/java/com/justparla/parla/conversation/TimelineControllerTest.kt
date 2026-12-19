@@ -74,6 +74,34 @@ class TimelineControllerTest {
     }
 
     @Test
+    fun aFailedPullKeepsTheOldTimer() {
+        session.timelineView = view(refreshAt = 1_005L)
+        val c = controller()
+        c.start()
+        drain()
+        val timer = scheduler.live.single()
+        session.failTimeline = true
+        c.pull()
+        drain()
+        assertEquals(listOf(timer), scheduler.live)
+        assertEquals(false, timer.cancelled)
+    }
+
+    @Test
+    fun aNewViewReplacesTheTimerAndOneWithoutRefreshDropsIt() {
+        session.timelineView = view(refreshAt = 1_005L)
+        val c = controller()
+        c.start()
+        drain()
+        val first = scheduler.live.single()
+        session.timelineView = view(refreshAt = null)
+        c.pull()
+        drain()
+        assertTrue(first.cancelled)
+        assertTrue(scheduler.live.isEmpty())
+    }
+
+    @Test
     fun noRefreshAtMeansNoTimer() {
         val c = controller()
         c.start()
