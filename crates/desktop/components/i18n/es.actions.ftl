@@ -129,8 +129,6 @@ action-workspace-focus-next-pane = Enfocar el panel siguiente
 action-workspace-focus-previous-pane = Enfocar el panel anterior
 
 ## Cronología: primeras líneas
-timeline-load-error-title = No se pudieron cargar los mensajes
-timeline-load-error-hint = Comprueba tu conexión e inténtalo de nuevo.
 thread-loading = Cargando las respuestas
 thread-load-error-title = No se pudieron cargar las respuestas
 load-retry = Reintentar

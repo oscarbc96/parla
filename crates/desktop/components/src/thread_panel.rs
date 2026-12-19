@@ -709,8 +709,8 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> Render for Thr
                     "thread-load-error",
                     "thread-retry",
                     t!(l, "thread-load-error-title").into_owned(),
-                    t!(l, "timeline-load-error-hint").into_owned(),
-                    t!(l, "load-retry").into_owned(),
+                    domain::timeline::load_error_hint(&l).into_owned(),
+                    domain::timeline::retry_text(&l).into_owned(),
                     cx,
                     move |this: &mut Self, _, cx| {
                         let r = root.clone();

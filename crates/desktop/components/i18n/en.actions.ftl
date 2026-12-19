@@ -131,8 +131,6 @@ action-workspace-focus-next-pane = Focus next pane
 action-workspace-focus-previous-pane = Focus previous pane
 
 ## Timeline: first lines
-timeline-load-error-title = Couldn't load messages
-timeline-load-error-hint = Check your connection, then try again.
 thread-loading = Loading replies
 thread-load-error-title = Couldn't load replies
 load-retry = Retry
