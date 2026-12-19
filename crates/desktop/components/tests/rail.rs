@@ -1,5 +1,7 @@
 //! The workspace rail: grouping, initials, accents, switching targets, badges.
 
+use crate::common;
+
 use std::sync::Arc;
 
 use components::rail::{
@@ -196,12 +198,13 @@ struct RailHost {
 impl gpui::Render for RailHost {
     fn render(
         &mut self,
-        _: &mut gpui::Window,
+        window: &mut gpui::Window,
         cx: &mut gpui::Context<Self>,
     ) -> impl gpui::IntoElement {
         use gpui::{InteractiveElement as _, ParentElement as _, Styled as _};
         let actions = components::rail::RailActions {
             scroll: Default::default(),
+            a11y: window.is_a11y_active(),
             activate: std::rc::Rc::new(|_, _, _| {}),
             context: std::rc::Rc::new(|_, _, _, _| {}),
             add: std::rc::Rc::new(|_, _| {}),
@@ -301,12 +304,13 @@ struct ShortRail {
 impl gpui::Render for ShortRail {
     fn render(
         &mut self,
-        _: &mut gpui::Window,
+        window: &mut gpui::Window,
         cx: &mut gpui::Context<Self>,
     ) -> impl gpui::IntoElement {
         use gpui::{ParentElement as _, Styled as _};
         let actions = components::rail::RailActions {
             scroll: self.scroll.clone(),
+            a11y: window.is_a11y_active(),
             activate: std::rc::Rc::new(|_, _, _| {}),
             context: std::rc::Rc::new(|_, _, _, _| {}),
             add: std::rc::Rc::new(|_, _| {}),
@@ -368,13 +372,14 @@ struct SelfRail {
 impl gpui::Render for SelfRail {
     fn render(
         &mut self,
-        _: &mut gpui::Window,
+        window: &mut gpui::Window,
         cx: &mut gpui::Context<Self>,
     ) -> impl gpui::IntoElement {
         use gpui::{ParentElement as _, Styled as _};
         let (a, b, c) = (self.log.clone(), self.log.clone(), self.log.clone());
         let actions = components::rail::RailActions {
             scroll: Default::default(),
+            a11y: window.is_a11y_active(),
             activate: std::rc::Rc::new(|_, _, _| {}),
             context: std::rc::Rc::new(|_, _, _, _| {}),
             add: std::rc::Rc::new(|_, _| {}),
@@ -643,4 +648,34 @@ fn mark_windows_dims_others_and_pins_the_own() {
     let mut one = rail_items(&three(), &[], Some(&key("b")), &no_accent, 0);
     mark_windows(&mut one, &|_| false, false);
     assert!(flatten(&one).iter().all(|w| !w.elsewhere && !w.pinned));
+}
+
+/// The workspace tiles and every rail button are named buttons for
+/// assistive technology, not only tooltips.
+#[gpui::test]
+fn rail_buttons_are_named_in_the_accessibility_tree(cx: &mut gpui::TestAppContext) {
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+    });
+    let log = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let (_v, vcx) = cx.add_window_view(move |_, _| SelfRail { log });
+    vcx.simulate_resize(gpui::size(gpui::px(68.0), gpui::px(600.0)));
+    let nodes = common::a11y_nodes(vcx);
+    let w0 = match &many(2)[0] {
+        RailItem::Workspace(w) => w.name.to_string(),
+        RailItem::Org { .. } => unreachable!(),
+    };
+    for label in [
+        w0.as_str(),
+        "Add workspace",
+        "Settings",
+        "Your profile: Marta Vidal",
+        "Call in progress in #design-crit",
+    ] {
+        assert!(
+            common::has_node(&nodes, "Button", label),
+            "no button {label:?} in {nodes:?}"
+        );
+    }
 }

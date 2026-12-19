@@ -1577,6 +1577,7 @@ impl Render for Stage {
                     });
                     let actions = components::rail::RailActions {
                         scroll: self.rail_scroll.clone(),
+                        a11y: window.is_a11y_active(),
                         activate: std::rc::Rc::new(|_, _, _| {}),
                         context: std::rc::Rc::new(|_, _, _, _| {}),
                         add: std::rc::Rc::new(|_, _| {}),
