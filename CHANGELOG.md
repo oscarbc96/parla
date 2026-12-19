@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.0.29](https://github.com/oscarbc96/parla/compare/desktop-v0.0.28...desktop-v0.0.29) (2026-12-18)
+
+
+### Features
+
+* **android:** show setup progress for each workspace you add ([#815](https://github.com/oscarbc96/parla/issues/815)) ([05311de](https://github.com/oscarbc96/parla/commit/05311de21e77a579fbb05afc5b07291f9eebdfe7))
+
 ## [0.0.28](https://github.com/oscarbc96/parla/compare/desktop-v0.0.27...desktop-v0.0.28) (2026-12-18)
 
 
