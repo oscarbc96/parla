@@ -44,8 +44,7 @@ use futures::{FutureExt as _, StreamExt as _};
 
 use crate::call::{CallId, CallReport, CallReporter, CallState, SharedPort, StageRect, VideoTile};
 
-/// Messages asked for at a time.
-const HISTORY_PAGE: u32 = 50;
+use domain::HISTORY_PAGE;
 /// Messages the timeline holds.
 const EVENT_BATCH: usize = 64;
 const WINDOW: usize = 200;

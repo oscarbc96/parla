@@ -80,7 +80,15 @@ pub enum Input {
     OlderFailed {
         conversation: ConversationId,
     },
+    /// The host shows this conversation in its main view: loads it, reads it
+    /// and keeps its new-messages marker (`WorkspaceState::opened_marker`).
     Open(ConversationId),
+    /// As `Open` for a conversation shown beside the main view (a pop-out):
+    /// the main view's new-messages marker stays.
+    OpenUnfocused(ConversationId),
+    /// `JumpTo` for a message of the conversation the host just showed in its
+    /// main view: keeps that conversation's new-messages marker first.
+    OpenAt(MessageId),
     /// Fetches the newest page of a conversation whose window was painted from
     /// a cache, so edits, reactions and deletes that happened while the host
     /// was away land as after a reconnect (`Provider(Connected { reconnect })`
@@ -838,6 +846,10 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
         }
         Input::SetLean(on) => crate::lean::set_lean(state, on, &mut fx),
         Input::JumpTo(id) => crate::jump::jump_to(state, id, &mut fx),
+        Input::OpenAt(id) => {
+            unread::capture_open_marker(state, &id.conversation);
+            crate::jump::jump_to(state, id, &mut fx)
+        }
         Input::JumpToDate { conversation, at } => {
             crate::jump::jump_to_date(state, conversation, at, &mut fx)
         }
@@ -962,7 +974,11 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
                 fx.push(Effect::Changed(Changed::NotifyPrefs));
             }
         }
-        Input::Open(c) => open(state, c, &mut fx),
+        Input::Open(c) => {
+            unread::capture_open_marker(state, &c);
+            open(state, c, &mut fx)
+        }
+        Input::OpenUnfocused(c) => open(state, c, &mut fx),
         Input::Refetch(c) => refetch(state, &c, &mut fx),
         Input::Preview(c) => preview(state, c, &mut fx),
         Input::CatchUpFailed {
@@ -1565,7 +1581,9 @@ fn keep_nominated(state: &mut WorkspaceState, input: &Input) {
                 touched.push(&c.id);
             }
         }
-        Input::Send { conversation, .. } | Input::Open(conversation) => touched.push(conversation),
+        Input::Send { conversation, .. }
+        | Input::Open(conversation)
+        | Input::OpenUnfocused(conversation) => touched.push(conversation),
         _ => {}
     }
     for c in touched {
@@ -1591,6 +1609,13 @@ fn conversations_gone(state: &mut WorkspaceState, ids: Vec<ConversationId>, fx: 
         any = true;
         state.gone_asked.remove(&id);
         state.conversations.remove(&id);
+        if state
+            .open_marker
+            .as_ref()
+            .is_some_and(|m| m.conversation == id)
+        {
+            state.open_marker = None;
+        }
         state.windows.remove(&id);
         state.threads.retain(|k, _| k.conversation != id);
         state.thread_reads.retain(|k, _| k.conversation != id);
