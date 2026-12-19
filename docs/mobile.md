@@ -648,7 +648,10 @@ encrypted store and the sidebar snapshot come later.
     identity, and a kind `Day { label }`, `New { text }` or `Message { row }`.
     `top` is `TopEdgeView`: `None`, `Loading { text }`, `Failed { title, hint,
     retry }` (the retry button calls `Session.retry_history`), `Empty { text }`,
-    `LoadOlder` and `LoadingOlder` (`Session.load_older`) and `Intro`. A
+    `LoadOlder` and `LoadingOlder` (`Session.load_older`) and `Intro { title,
+    line }` (the heading and the line under it: the channel's "start of
+    #name", or the name and line of a direct message, group or self
+    conversation; the avatar and buttons are the app's). A
     `MessageRow` carries `ts`, `author`, `author_id`, `initials`, `time_text`,
     `grouped` (draw it without a header), `notice`, `broadcast`, `ephemeral`,
     `ephemeral_text` (the muted line under a private reply), `broadcast_context`
@@ -665,9 +668,10 @@ encrypted store and the sidebar snapshot come later.
     `Call`, `Fallback`); text kinds hold `TextRun`s with style flags (`bold`,
     `italic`, `strike`, `underline`, `code`, `subtle`) and a `target` (`Link`,
     `User`, `Broadcast`, `Group`, `Conversation`) for a tap. An `Image` block
-    and a `FilePart { name, kind, kind_label, removed }` are placeholders:
+    and a `FilePart { name, kind, kind_label, a11y_label, removed }` are placeholders:
     nothing is fetched until the media bridge exists. `ReactionView { emoji,
-    count, mine }` and `ThreadSummaryView { root_ts, reply_count, text, latest,
+    count, mine, a11y_label }` (`a11y_label` is the line a screen reader says, also
+    joined into `a11y_name`) and `ThreadSummaryView { root_ts, reply_count, text, latest,
     authors }` (only when the provider has threads) need no logic in the apps. The
     rules are `domain::timeline` and `domain::rich_view`, the desktop's too;
     the words come from the core catalog (`timeline-*`, `thread-replies`,
@@ -695,7 +699,12 @@ encrypted store and the sidebar snapshot come later.
   workspace, "Northwind" (`fake/northwind`), runs on the domain's
   `FakeProvider` with synthetic people and channels (unread, mentions, muted,
   shared, private, a group, a live call, a star, a status that ends
-  in 3 hours, 25 direct messages so "Show more" appears). It goes through the
+  in 3 hours, 25 direct messages so "Show more" appears). It also has
+  timeline history, fixed in time: `C1` (general) holds 60 messages over two
+  days (day dividers, "Load older", a "New" divider, a mention of you, an edit,
+  reactions, a thread, files with one removed, a code block, a link, a quote,
+  a notice), `C6` (roadmap) is empty, and `D0` (a direct message) is short, so
+  its intro shows. It goes through the
   real `open`, first sync, `sidebar` and `select`, so nothing is re-implemented
   in the apps. `mise run mobile:ios` enables the feature for every profile but
   `mobile-release` (the App Store build, `ios-store`), and the Swift side is

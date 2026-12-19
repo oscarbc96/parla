@@ -449,7 +449,13 @@ fn the_top_edge_follows_the_history() {
         TopEdgeView::Loading { .. }
     ));
     opened(&u, "C1");
-    assert_eq!(u.s.timeline(req("C1", "UTC")).top, TopEdgeView::Intro);
+    assert_eq!(
+        u.s.timeline(req("C1", "UTC")).top,
+        TopEdgeView::Intro {
+            title: "This is the start of #general".into(),
+            line: "Here are a few ways to get going.".into(),
+        }
+    );
     // A conversation with no messages.
     opened(&u, "C3");
     assert!(matches!(
@@ -505,6 +511,7 @@ fn reactions_threads_and_files_are_ready_to_draw() {
     assert_eq!(r.reactions[0].emoji, "\u{1f389}");
     assert_eq!(r.reactions[0].count, 2);
     assert!(r.reactions[0].mine);
+    assert_eq!(r.reactions[0].a11y_label, "\u{1f389} 2");
     let t = r.thread.as_ref().expect("a thread summary");
     assert_eq!(t.root_ts, "1700000000.000000");
     assert_eq!(t.reply_count, 3);
@@ -581,6 +588,8 @@ fn files_are_placeholders_with_a_name_and_a_kind() {
     assert!(!r.files[0].removed);
     assert_eq!(r.files[1].kind_label, "Removed file");
     assert!(r.files[1].removed);
+    assert_eq!(r.files[0].a11y_label, "PDF: plan.pdf");
+    assert_eq!(r.files[1].a11y_label, "Removed file: old.png");
     assert!(r.a11y_name.contains("PDF: plan.pdf"), "{}", r.a11y_name);
 }
 

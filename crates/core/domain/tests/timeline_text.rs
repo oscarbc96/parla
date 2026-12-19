@@ -11,8 +11,8 @@ use domain::threads::{MAX_SUMMARY_AUTHORS, has_summary, summary_author_names, su
 use domain::timeline::{
     DayLabel, IntroAction, RowKey, author_name, channel_intro_detail, channel_intro_heading,
     day_text, direct_intro_line, edited_text, empty_text, group_intro_count, group_intro_line,
-    loading_text, new_divider_text, offline_queued_text, replies_text, row_key, row_name,
-    self_intro_line, user_name,
+    intro_text, loading_text, new_divider_text, offline_queued_text, replies_text, row_key,
+    row_name, self_intro_line, user_name,
 };
 use domain::{EmojiRef, MessageTs, Reaction};
 use i18n::Localizer;
@@ -216,4 +216,70 @@ fn a_long_tooltip_collapses_into_and_others() {
     assert!(t.starts_with("user0, user1"), "{t}");
     assert!(t.ends_with("3 others"), "{t}");
     assert_eq!(tooltip_text(&names[..2], &loc("en")), "user0, user1");
+}
+
+fn intro_state() -> domain::WorkspaceState {
+    let mut st = domain::WorkspaceState::new(settings::WorkspaceKey::new("fake", "w1"), 10);
+    st.self_user = Some(uid("u1"));
+    st.members.insert(uid("u1"), member("u1", "Me"));
+    st.members.insert(uid("u2"), member("u2", "Bob"));
+    st
+}
+
+#[test]
+fn a_channel_intro_names_the_channel_and_hints() {
+    let l = loc("en");
+    let st = intro_state();
+    let mut c = domain::test_support::conv("C1", "general");
+    c.kind = domain::ConversationKind::Channel;
+    let i = intro_text(Some(&st), &c, &l);
+    assert_eq!(i.title, "This is the start of #general");
+    assert_eq!(i.line, "Here are a few ways to get going.");
+    c.kind = domain::ConversationKind::PrivateChannel;
+    assert_eq!(intro_text(Some(&st), &c, &l), i);
+}
+
+#[test]
+fn a_direct_intro_names_the_peer() {
+    let l = loc("en");
+    let st = intro_state();
+    let mut c = domain::test_support::conv("D1", "bob");
+    c.kind = domain::ConversationKind::Direct;
+    c.peer = Some(uid("u2"));
+    let i = intro_text(Some(&st), &c, &l);
+    assert_eq!(i.title, "Bob");
+    assert_eq!(
+        i.line,
+        "This is the start of your conversation with Bob. Messages here are only between the two of you."
+    );
+    // No workspace state: the conversation's own name.
+    let i = intro_text(None, &c, &l);
+    assert_eq!(i.title, "bob");
+}
+
+#[test]
+fn a_group_intro_lists_the_others() {
+    let l = loc("en");
+    let st = intro_state();
+    let mut c = domain::test_support::conv("G1", "mpdm-bob--carla-1");
+    c.kind = domain::ConversationKind::Group;
+    c.participants = Arc::from([Arc::<str>::from("bob"), Arc::from("carla")]);
+    let i = intro_text(Some(&st), &c, &l);
+    assert!(!i.title.is_empty());
+    assert_eq!(
+        i.line,
+        format!("This is the start of your conversation with {}.", i.title)
+    );
+}
+
+#[test]
+fn a_self_intro_has_its_own_line() {
+    let l = loc("en");
+    let st = intro_state();
+    let mut c = domain::test_support::conv("D9", "me");
+    c.kind = domain::ConversationKind::Direct;
+    c.peer = Some(uid("u1"));
+    let i = intro_text(Some(&st), &c, &l);
+    assert_eq!(i.line, self_intro_line(&l));
+    assert!(i.line.starts_with("This is your space"));
 }

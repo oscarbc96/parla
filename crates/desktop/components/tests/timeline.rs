@@ -1409,15 +1409,17 @@ fn intro_copy_follows_the_header() {
     let mut g = domain::test_support::conv("G1", "mpdm-bob--carla-1");
     g.kind = domain::ConversationKind::Group;
     g.participants = Arc::from([Arc::<str>::from("bob"), Arc::from("carla")]);
-    let (name, line) = components::timeline::intro_copy(&st, &g, &l);
+    let domain::timeline::Intro { title: name, line } =
+        domain::timeline::intro_text(Some(&st), &g, &l);
     assert_eq!(name, components::header_info(&st, &g, &l).title);
     assert!(line.contains(&name), "{line}");
     let mut own = domain::test_support::conv("D9", "me");
     own.kind = domain::ConversationKind::Direct;
     own.peer = Some(uid("u1"));
-    let (_, line) = components::timeline::intro_copy(&st, &own, &l);
+    let line = domain::timeline::intro_text(Some(&st), &own, &l).line;
     assert!(line.starts_with("This is your space"), "{line}");
-    let (name, line) = components::timeline::intro_copy(&st, &direct_c1(), &l);
+    let domain::timeline::Intro { title: name, line } =
+        domain::timeline::intro_text(Some(&st), &direct_c1(), &l);
     assert_eq!(name, "Bob");
     assert_eq!(
         line,

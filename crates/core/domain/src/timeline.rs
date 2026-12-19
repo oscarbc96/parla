@@ -590,6 +590,53 @@ pub fn group_intro_count(others: usize, l: &Localizer) -> Cow<'_, str> {
     l.format("i18n", "timeline-intro-group-count", Some(&args))
 }
 
+/// The words of a conversation's intro: a heading and the line under it.
+/// Buttons and avatars are the client's.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Intro {
+    pub title: String,
+    pub line: String,
+}
+
+/// The intro of conversation `c`. A channel reads "This is the start of
+/// #name" and a hint; a direct message, group or self conversation shows its
+/// name as the header does and its own line. Without the workspace state the
+/// name falls back to the conversation's own.
+pub fn intro_text(state: Option<&WorkspaceState>, c: &crate::Conversation, l: &Localizer) -> Intro {
+    use crate::ConversationKind as K;
+    if matches!(c.kind, K::Channel | K::PrivateChannel) {
+        let hashed = format!("#{}", c.name);
+        return Intro {
+            title: channel_intro_heading(&hashed, l).into_owned(),
+            line: channel_intro_detail(l).into_owned(),
+        };
+    }
+    let Some(state) = state else {
+        let title = c.name.to_string();
+        let line = direct_intro_line(&title, l).into_owned();
+        return Intro { title, line };
+    };
+    let index = if c.kind == K::Group && crate::sidebar::group_member_names(state, c).is_none() {
+        crate::sidebar::MemberIndex::build(state)
+    } else {
+        crate::sidebar::MemberIndex::default()
+    };
+    let title = crate::sidebar::label_text(
+        &crate::sidebar::conversation_label(state, &index, c),
+        &crate::sidebar::unknown_name(l),
+    )
+    .to_string();
+    let own = c.kind == K::Direct && c.peer.is_some() && c.peer == state.self_user;
+    let line = if own {
+        self_intro_line(l).into_owned()
+    } else if c.kind == K::Group {
+        group_intro_line(&title, l).into_owned()
+    } else {
+        direct_intro_line(&title, l).into_owned()
+    };
+    Intro { title, line }
+}
+
 /// A button of a conversation's intro.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum IntroAction {
