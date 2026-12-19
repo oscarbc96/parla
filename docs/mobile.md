@@ -120,6 +120,39 @@ Home is a thin Compose view over the session bridge (`apps/android/.../home/`):
   a leading bar and selected semantics, each row reads as the core's one phrase.
 - The ids are `mobile-home-*`, `mobile-sidebar-expanded`, `mobile-sidebar-collapsed` and `mobile-session-sign-in-again` in the mobile catalog.
 
+## Conversation (Android)
+
+Tapping a Home row opens the conversation over Home's one session
+(`apps/android/.../conversation/`); Home's `select` still runs. It is read only.
+
+- `HomeController.openTimeline(id, title)` makes a `TimelineController` over the
+  same `Session` (no second session, no second listener) and `closeTimeline()`
+  (Back, system or header) drops it. It lives in the `HomeController`, so a rotation
+  keeps it, and `end()` closes it first.
+- On enter it calls `Session.open(conversation)`, `focus(conversation, at_bottom)`
+  and pulls `Session.timeline(TimelineRequest { conversation, now, tz })` with the
+  device zone. Home's `on_changed` fans out: when `timeline_affected(kinds,
+  conversation)` is true it pulls again. The only timer is one one-shot re-pull at
+  `TimelineView.refresh_at`, replaced on every pull and dropped by a pause; resume
+  pulls once. No polling.
+- `atBottom(Boolean)` calls `focus` again only when the value changes (the list
+  reports `firstVisibleItemIndex == 0` and offset 0 of the reversed list).
+  `loadOlder()` and `retry()` forward to `load_older` and `retry_history`; leaving
+  calls `blur`. Bridge calls run on the bridge thread and results are posted to
+  main; nothing runs after leave and a shut-down executor is swallowed.
+- `TimelineScreen` is a `LazyColumn` keyed by `TimelineItem.key`, drawn with
+  `reverseLayout` so the newest row is at the bottom. The top edge is one composable
+  per `TopEdgeView` case. `LoadOlder` asks for the page when it is composed (once per
+  page of rows, so a failing page is not asked again in a loop) and keeps a button
+  for TalkBack. Rows read as `a11y_name`; blocks are `AnnotatedString`s from the
+  `TextRun` flags, and every colour and size is a `ParlaTokens` or theme value.
+- New id: `mobile-timeline-load-older`; Back is `onboarding-back`. The `Intro` edge
+  is an empty spacer until the core gives its title and line (`TODO(7a)`).
+- A new view keeps the newest message in view when the list was at the bottom
+  before it (`BottomTracker`: the insert shift is not reported as scrolled away),
+  and a failed pull keeps the refresh timer; a session failure closes the open
+  conversation so Home shows the notice.
+
 ## Sign-in bridge
 
 `ParlaCore::sign_in(host, keychain, web_view = false)` returns a `SignInService` that drives the

@@ -46,7 +46,9 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.activity.compose.BackHandler
 import com.justparla.parla.Strings
+import com.justparla.parla.conversation.TimelineScreen
 import com.justparla.parla.core.SidebarKind
 import com.justparla.parla.core.SidebarPresence
 import com.justparla.parla.core.SidebarRowView
@@ -96,6 +98,15 @@ internal fun HomeScreen(
     val colors = ParlaThemeTokens.colors
     val current = coordinator.current
     val controller = coordinator.controller
+    // Hoisted above the early return so Back finds the sidebar where it was left.
+    val listState = rememberLazyListState()
+    // An open conversation takes the screen; Back (system or header) returns to the sidebar and blurs.
+    val timeline = controller?.timeline
+    if (controller != null && timeline != null) {
+        BackHandler { controller.closeTimeline() }
+        TimelineScreen(strings, timeline) { controller.closeTimeline() }
+        return
+    }
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -133,7 +144,6 @@ internal fun HomeScreen(
                     )
                 }
                 val items = lines(sidebar.sections)
-                val listState = rememberLazyListState()
                 val shown by rememberUpdatedState(items)
                 LaunchedEffect(listState, controller) {
                     snapshotFlow {
@@ -144,7 +154,10 @@ internal fun HomeScreen(
                     items(items, key = { it.key }) { line ->
                         when (line) {
                             is Line.Header -> SectionHeader(strings, line.section) { controller?.toggleSection(line.section.key) }
-                            is Line.Row -> SidebarRow(line.row, line.row.id == state.request.selected) { controller?.select(line.row.id) }
+                            is Line.Row -> SidebarRow(line.row, line.row.id == state.request.selected) {
+                                controller?.select(line.row.id)
+                                controller?.openTimeline(line.row.id, line.row.label)
+                            }
                             is Line.More -> ShowMore(line.section.more!!.label) { controller?.toggleDms() }
                         }
                     }
