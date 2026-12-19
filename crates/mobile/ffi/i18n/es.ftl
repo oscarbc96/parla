@@ -1,6 +1,6 @@
 # Shared strings of the native mobile apps (apps/ios, apps/android); each app looks ids up through ParlaCore::localize.
 # mobile-welcome-* ids are deliberate platform variants of the desktop onboarding wording (keystore, native rendering); the shared wording lives in the core i18n catalog.
-# unused-ok: mobile-welcome-title mobile-welcome-subtitle mobile-welcome-battery-title mobile-welcome-battery-text mobile-welcome-encrypted-text mobile-welcome-workspaces-text mobile-service-planned mobile-service-planned-hint mobile-keystore-ios mobile-keystore-android mobile-continue mobile-signin-placeholder mobile-signin-retry mobile-signin-done mobile-signin-copy-label mobile-signin-method mobile-signin-result-body mobile-sidebar-expanded mobile-sidebar-collapsed mobile-session-sign-in-again mobile-home-workspaces mobile-home-loading mobile-home-load-failed
+# unused-ok: mobile-welcome-title mobile-welcome-subtitle mobile-welcome-battery-title mobile-welcome-battery-text mobile-welcome-encrypted-text mobile-welcome-workspaces-text mobile-service-planned mobile-service-planned-hint mobile-keystore-ios mobile-keystore-android mobile-continue mobile-signin-placeholder mobile-signin-retry mobile-signin-done mobile-signin-copy-label mobile-signin-method mobile-signin-result-body mobile-sidebar-expanded mobile-sidebar-collapsed mobile-session-sign-in-again mobile-home-workspaces mobile-home-loading mobile-home-load-failed mobile-timeline-a11y-head mobile-timeline-a11y-file mobile-timeline-a11y-reaction mobile-timeline-sending mobile-timeline-image mobile-timeline-call mobile-timeline-call-titled mobile-timeline-file-image mobile-timeline-file-video mobile-timeline-file-audio mobile-timeline-file-pdf mobile-timeline-file-snippet mobile-timeline-file-list mobile-timeline-file-canvas mobile-timeline-file-other mobile-timeline-file-removed
 mobile-welcome-title = Tu chat de equipo, ligero en el móvil.
 mobile-welcome-subtitle = Una aplicación independiente y de código abierto para los servicios de chat que ya usas.
 mobile-welcome-battery-title = Ligera con la batería
@@ -24,3 +24,19 @@ mobile-session-sign-in-again = Iniciar sesión de nuevo
 mobile-home-workspaces = Espacios de trabajo
 mobile-home-loading = Cargando tus espacios de trabajo
 mobile-home-load-failed = No se pudieron cargar tus espacios de trabajo.
+mobile-timeline-a11y-head = { $author }, { $time }
+mobile-timeline-a11y-file = { $kind }: { $name }
+mobile-timeline-a11y-reaction = { $emoji } { $count }
+mobile-timeline-sending = Enviando
+mobile-timeline-image = Imagen
+mobile-timeline-call = Llamada
+mobile-timeline-call-titled = Llamada: { $title }
+mobile-timeline-file-image = Imagen
+mobile-timeline-file-video = Vídeo
+mobile-timeline-file-audio = Audio
+mobile-timeline-file-pdf = PDF
+mobile-timeline-file-snippet = Fragmento
+mobile-timeline-file-list = Lista
+mobile-timeline-file-canvas = Lienzo
+mobile-timeline-file-other = Archivo
+mobile-timeline-file-removed = Archivo eliminado

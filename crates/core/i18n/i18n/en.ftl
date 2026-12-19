@@ -166,6 +166,12 @@ timeline-load-error-title = Couldn't load messages
 timeline-load-error-hint = Check your connection, then try again.
 timeline-retry = Retry
 message-edited = (edited)
+message-ephemeral = Only visible to you
+message-not-sent = Not sent.
+message-failed-maybe-sent = May have been sent. Check before retrying.
+# Muted line above a thread reply that was also sent to the channel; it opens the thread.
+timeline-broadcast-context = Replied to a thread: { $snippet }
+timeline-broadcast-context-bare = Replied to a thread
 reactions-and-others =
     { $names } and { $count ->
         [one] 1 other

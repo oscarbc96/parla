@@ -93,10 +93,7 @@ impl BroadcastCache {
             kept.rev = rev;
             return Some(kept.line.clone());
         }
-        let label = match loaded.map(snippet).filter(|t| !t.is_empty()) {
-            Some(snippet) => t!(l, "timeline-broadcast-context", snippet = snippet).into_owned(),
-            None => t!(l, "timeline-broadcast-context-bare").into_owned(),
-        };
+        let label = domain::timeline::broadcast_context_text(loaded.map(snippet).as_deref(), l);
         let line = Rc::new(ContextLine {
             root,
             label: label.into(),

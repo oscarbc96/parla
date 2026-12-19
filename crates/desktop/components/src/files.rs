@@ -73,11 +73,7 @@ pub fn collapsed_clip(f: &FileRef) -> Card {
 }
 
 fn display_name(f: &FileRef) -> String {
-    f.title
-        .as_deref()
-        .filter(|t| !t.is_empty())
-        .unwrap_or(&f.name)
-        .to_string()
+    f.display_name().to_string()
 }
 
 /// What an image file shows inline. An animated image (a GIF) shows a source

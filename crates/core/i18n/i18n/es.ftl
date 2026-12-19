@@ -162,6 +162,12 @@ timeline-load-error-title = No se pudieron cargar los mensajes
 timeline-load-error-hint = Comprueba tu conexión e inténtalo de nuevo.
 timeline-retry = Reintentar
 message-edited = (editado)
+message-ephemeral = Solo visible para ti
+message-not-sent = No enviado.
+message-failed-maybe-sent = Puede que se haya enviado. Compruébalo antes de reintentar.
+# Línea tenue sobre una respuesta de hilo enviada también al canal; abre el hilo.
+timeline-broadcast-context = Respondió en un hilo: { $snippet }
+timeline-broadcast-context-bare = Respondió en un hilo
 reactions-and-others =
     { $names } y { $count ->
         [one] 1 más

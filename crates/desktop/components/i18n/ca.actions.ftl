@@ -139,14 +139,11 @@ header-members =
     }
 
 ## Missatges
-message-ephemeral = Només visible per a tu
 message-editing = Editant
 timeline-show-previews = Mostra les previsualitzacions
 timeline-enter-actions = Prem Retorn per veure les accions
 inline-edit-save = Desa
 message-app-tag = APP
-message-not-sent = No enviat.
-message-failed-maybe-sent = Pot ser que s'hagi enviat. Comprova-ho abans de tornar-ho a provar.
 message-retry = Torna-ho a provar
 message-delete = Elimina
 message-copy-text = Copia el text
@@ -158,9 +155,6 @@ thread-follow = Rep avisos de respostes noves
 thread-unfollow = Desactiva els avisos d'aquest fil
 thread-summary-last-reply = Última resposta { $time }
 thread-summary-open = Obre al tauler
-# Línia tènue sobre una resposta de fil enviada també al canal; obre el fil.
-timeline-broadcast-context = Ha respost en un fil: { $snippet }
-timeline-broadcast-context-bare = Ha respost en un fil
 # Etiqueta tènue en aquesta resposta dins del tauler del fil; $name és la conversa, p. ex. "#general".
 thread-broadcast-label = També enviat a { $name }
 

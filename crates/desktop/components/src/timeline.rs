@@ -3541,11 +3541,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 for_author.update(cx, |s, cx| s.open_profile(u.clone(), cx))
             }),
         });
-        let mention = session.self_user().is_some_and(|me| {
-            m.mentions
-                .iter()
-                .any(|x| matches!(x, domain::Mention::User(u) if u == me))
-        });
+        let mention = domain::timeline::mentions_user(m, session.self_user());
         let time: SharedString = format_time(&m.id.ts, self.clock, &self.tz, &l).into();
         // The accessible name and description share the row's strings (no copy).
         let (a11y_name, a11y_time) = (crate::message_row::row_name(m, &author), time.clone());
@@ -3686,7 +3682,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                         .pb(themes::metrics::SPACE_2)
                         .text_size(themes::metrics::FONT_SIZE_XS)
                         .text_color(colors.text_muted)
-                        .child(t!(l, "message-ephemeral").into_owned()),
+                        .child(domain::timeline::ephemeral_text(&l).into_owned()),
                 )
             })
             .children(hover_bar)

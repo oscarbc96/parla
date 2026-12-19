@@ -78,6 +78,15 @@ pub fn tombstone(files: &mut Arc<[FileRef]>, file: &FileId) -> bool {
 }
 
 impl FileRef {
+    /// The name a row shows: the title, or the file name when the title is
+    /// missing or empty.
+    pub fn display_name(&self) -> &str {
+        self.title
+            .as_deref()
+            .filter(|t| !t.is_empty())
+            .unwrap_or(&self.name)
+    }
+
     /// Smallest rendition at least `max_w` wide, else the largest.
     pub fn best_thumb(&self, max_w: u32) -> Option<&Rendition> {
         self.thumbs

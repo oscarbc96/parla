@@ -657,12 +657,102 @@ pub fn row_name<T: Clone + From<std::sync::Arc<str>>>(m: &Message, author: &T) -
     }
 }
 
+/// The line under a message that could not be sent.
+pub fn not_sent_text(l: &Localizer) -> Cow<'_, str> {
+    l.format("i18n", "message-not-sent", None)
+}
+
+/// The warning after [`not_sent_text`] when a send was cut short by quitting
+/// ([`crate::RESTART_REASON`]) and may have gone through; `None` for any
+/// other state.
+pub fn failed_note<'a>(state: &DeliveryState, l: &'a Localizer) -> Option<Cow<'a, str>> {
+    matches!(state, DeliveryState::Failed(r) if r == crate::RESTART_REASON)
+        .then(|| l.format("i18n", "message-failed-maybe-sent", None))
+}
+
+/// The line under a private reply.
+pub fn ephemeral_text(l: &Localizer) -> Cow<'_, str> {
+    l.format("i18n", "message-ephemeral", None)
+}
+
+/// The context line above a thread reply also sent to the channel; `snippet`
+/// is the start of the thread's root, when it is known and not empty.
+pub fn broadcast_context_text(snippet: Option<&str>, l: &Localizer) -> String {
+    match snippet.filter(|s| !s.is_empty()) {
+        Some(s) => {
+            let mut args = i18n::FluentArgs::new();
+            args.set("snippet", s.to_string());
+            l.format("i18n", "timeline-broadcast-context", Some(&args))
+                .into_owned()
+        }
+        None => l
+            .format("i18n", "timeline-broadcast-context-bare", None)
+            .into_owned(),
+    }
+}
+
+/// Whether `m` mentions `me` by name.
+pub fn mentions_user(m: &Message, me: Option<&UserId>) -> bool {
+    me.is_some_and(|me| {
+        m.mentions
+            .iter()
+            .any(|x| matches!(x, crate::Mention::User(u) if u == me))
+    })
+}
+
+/// Longest preview text, in characters, before it is cut with an ellipsis.
+pub const PREVIEW_CHARS: usize = 160;
+
+/// The plain text of `m` on one line, at most [`PREVIEW_CHARS`] characters:
+/// an "All unreads" preview, a search hit in context or a broadcast reply's
+/// root snippet.
+pub fn preview_text(
+    parser: &dyn crate::ContentParser,
+    m: &Message,
+    groups: &crate::UserGroups,
+) -> String {
+    let plain = parser.parse_text(&m.text).plain_text();
+    // A label-less group token reads as its id; show the handle.
+    let plain = crate::resolve_group_text(&plain, &m.mentions, groups);
+    let flat = plain.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut text: String = flat.chars().take(PREVIEW_CHARS).collect();
+    if flat.chars().count() > PREVIEW_CHARS {
+        text.push('\u{2026}');
+    }
+    text
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn date(y: i16, m: i8, d: i8) -> Date {
         Date::new(y, m, d).unwrap()
+    }
+
+    fn en() -> Localizer {
+        Localizer::new(vec!["en".parse().unwrap()], &[]).unwrap()
+    }
+
+    #[test]
+    fn only_a_send_cut_short_by_quitting_adds_the_maybe_sent_note() {
+        let l = en();
+        assert_eq!(not_sent_text(&l), "Not sent.");
+        assert!(failed_note(&DeliveryState::Delivered, &l).is_none());
+        assert!(failed_note(&DeliveryState::Failed("HTTP 500".into()), &l).is_none());
+        let note = failed_note(&DeliveryState::Failed(crate::RESTART_REASON.into()), &l);
+        assert!(note.is_some_and(|n| !n.contains("may have been sent; check")));
+    }
+
+    #[test]
+    fn the_broadcast_line_quotes_the_root_or_stays_bare() {
+        let l = en();
+        assert_eq!(
+            broadcast_context_text(Some("the root"), &l),
+            "Replied to a thread: the root"
+        );
+        assert_eq!(broadcast_context_text(Some(""), &l), "Replied to a thread");
+        assert_eq!(broadcast_context_text(None, &l), "Replied to a thread");
     }
 
     #[test]
