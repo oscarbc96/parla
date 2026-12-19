@@ -1115,7 +1115,7 @@ fn change_kind(c: &Changed) -> Vec<ChangeKind> {
 
 /// How a round trip the session started ended.
 enum Done {
-    Settled(Settled),
+    Settled(Box<Settled>),
     /// A read-marker request ended.
     MarkRead {
         conversation: ConversationId,
@@ -1181,7 +1181,7 @@ impl Driver {
             | Effect::FetchNewer { .. }) => {
                 if let Ok(f) = runner.start(e) {
                     self.inflight
-                        .push(async move { Done::Settled(f.await) }.boxed());
+                        .push(async move { Done::Settled(Box::new(f.await)) }.boxed());
                 }
             }
             _ => {}
@@ -1223,69 +1223,57 @@ fn settle_done(
                 );
             }
         },
-        Done::Settled(Settled::Input(i)) => {
-            apply(state, i, kinds, drv);
-        }
-        Done::Settled(Settled::Inputs(v)) => {
-            for i in v {
+        Done::Settled(settled) => match *settled {
+            Settled::Input(i) => {
                 apply(state, i, kinds, drv);
             }
-        }
-        Done::Settled(Settled::InputFailed { input, error }) => {
-            if let Some(e) = &error {
-                log::warn!("round trip failed: {}", error_kind(e));
-            }
-            // The failure state is part of what the timeline shows.
-            if let Input::HistoryFailed(c) | Input::OlderFailed { conversation: c } = &input {
-                kinds.insert(timeline(c));
-            }
-            // What follows the window cannot be reached: back to the newest
-            // messages instead of a bottom that never loads (the desktop's rule).
-            let stuck = match (&input, &error) {
-                (
-                    Input::NewerFailed {
-                        conversation,
-                        after,
-                    },
-                    None,
-                ) if effects::newer_stuck(&locked(state), conversation, after) => {
-                    Some(conversation.clone())
+            Settled::Inputs(v) => {
+                for i in v {
+                    apply(state, i, kinds, drv);
                 }
-                _ => None,
-            };
-            apply(state, input, kinds, drv);
-            if let Some(c) = stuck {
-                kinds.insert(timeline(&c));
-                apply(state, Input::JumpToLatest(c), kinds, drv);
             }
-        }
-        Done::Settled(Settled::Failed { effect, error }) => {
-            if let Some(e) = &error {
-                log::warn!("round trip failed: {}", error_kind(e));
-            }
-            // A failed older page lets load more ask again.
-            if let Some(input) = WorkspaceState::older_failed_input(&effect) {
-                if let Input::OlderFailed { conversation } = &input {
-                    kinds.insert(timeline(conversation));
+            Settled::InputFailed { input, error } => {
+                if let Some(e) = &error {
+                    log::warn!("round trip failed: {}", e.kind());
                 }
+                // The failure state is part of what the timeline shows.
+                if let Input::HistoryFailed(c) | Input::OlderFailed { conversation: c } = &input {
+                    kinds.insert(timeline(c));
+                }
+                // What follows the window cannot be reached: back to the newest
+                // messages instead of a bottom that never loads (the desktop's rule).
+                let stuck = match (&input, &error) {
+                    (
+                        Input::NewerFailed {
+                            conversation,
+                            after,
+                        },
+                        None,
+                    ) if effects::newer_stuck(&locked(state), conversation, after) => {
+                        Some(conversation.clone())
+                    }
+                    _ => None,
+                };
                 apply(state, input, kinds, drv);
+                if let Some(c) = stuck {
+                    kinds.insert(timeline(&c));
+                    apply(state, Input::JumpToLatest(c), kinds, drv);
+                }
             }
-        }
-        Done::Settled(Settled::Done) => {}
-    }
-}
-
-/// What a failed round trip is logged as: a kind, never the provider's text
-/// (it may hold a token or a name).
-fn error_kind(e: &ProviderError) -> &'static str {
-    match e {
-        ProviderError::SessionExpired => "session_expired",
-        ProviderError::NotAllowed(_) => "not_allowed",
-        ProviderError::RateLimited => "rate_limited",
-        ProviderError::Network(_) => "network",
-        ProviderError::Unsupported => "unsupported",
-        ProviderError::TooLarge => "too_large",
-        ProviderError::Other(_) | ProviderError::Localized(_) => "provider_error",
+            Settled::Failed { effect, error } => {
+                if let Some(e) = &error {
+                    log::warn!("round trip failed: {}", e.kind());
+                }
+                // A failed older page lets load more ask again.
+                if let Some(input) = WorkspaceState::older_failed_input(&effect) {
+                    if let Input::OlderFailed { conversation } = &input {
+                        kinds.insert(timeline(conversation));
+                    }
+                    apply(state, input, kinds, drv);
+                }
+            }
+            Settled::Done => {}
+        },
     }
 }
 

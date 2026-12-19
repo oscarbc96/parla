@@ -622,7 +622,7 @@ fn only_sidebar_kinds_affect_the_sidebar() {
         ChangeKind::Sidebar,
         ChangeKind::Presence,
     ] {
-        assert!(sidebar_affected(vec![k]), "{k:?}");
+        assert!(sidebar_affected(vec![k.clone()]), "{k:?}");
     }
     assert!(!sidebar_affected(vec![
         ChangeKind::Connection,

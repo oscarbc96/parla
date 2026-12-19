@@ -447,6 +447,22 @@ pub enum ProviderError {
     Localized(i18n::LocalizedText),
 }
 
+impl ProviderError {
+    /// What a failure is logged as: a kind, never the provider's text (it may
+    /// hold a token or a name).
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Self::SessionExpired => "session_expired",
+            Self::NotAllowed(_) => "not_allowed",
+            Self::RateLimited => "rate_limited",
+            Self::Network(_) => "network",
+            Self::Unsupported => "unsupported",
+            Self::TooLarge => "too_large",
+            Self::Other(_) | Self::Localized(_) => "provider_error",
+        }
+    }
+}
+
 /// What the reducer asks the store to do (`store` depends on `domain`, never
 /// the reverse).
 #[derive(Clone, Debug)]

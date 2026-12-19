@@ -3035,7 +3035,7 @@ impl WorkspaceSession {
                 // One scrubbed line (no ids, no content) says why; a failed
                 // first page also shows the timeline's Retry state.
                 Err(e) => {
-                    crate::log::warn(&format!("history load failed: {}", error_kind(&e)));
+                    crate::log::warn(&format!("history load failed: {}", e.kind()));
                     if first_page {
                         s.apply(Input::HistoryFailed(c), cx);
                         s.touch_timeline(cx);
@@ -3828,10 +3828,7 @@ impl WorkspaceSession {
                             s.apply(Input::RepliesLoaded { root, page }, cx)
                         }
                         Err(e) => {
-                            crate::log::warn(&format!(
-                                "thread replies load failed: {}",
-                                error_kind(&e)
-                            ));
+                            crate::log::warn(&format!("thread replies load failed: {}", e.kind()));
                             s.replies_pending.remove(&root);
                             // A thread closed meanwhile has no pane to show it.
                             if s.state.threads.contains_key(&root) {
@@ -3871,10 +3868,7 @@ impl WorkspaceSession {
                     async move { effects::mark_thread_read(&*p, &root, &ts).await },
                     |_, r, _| {
                         if let Err(e) = r {
-                            crate::log::warn(&format!(
-                                "mark thread read failed: {}",
-                                error_kind(&e)
-                            ));
+                            crate::log::warn(&format!("mark thread read failed: {}", e.kind()));
                         }
                     },
                 );
@@ -3910,10 +3904,9 @@ impl WorkspaceSession {
                     async move { effects::user_groups(&*p).await },
                     |s, r, cx| match r {
                         Ok(all) => s.apply(Input::UserGroupsLoaded(all), cx),
-                        Err(e) => crate::log::warn(&format!(
-                            "user groups load failed: {}",
-                            error_kind(&e)
-                        )),
+                        Err(e) => {
+                            crate::log::warn(&format!("user groups load failed: {}", e.kind()))
+                        }
                     },
                 );
             }
@@ -3928,7 +3921,7 @@ impl WorkspaceSession {
                         Err(e) => {
                             crate::log::warn(&format!(
                                 "user group members load failed: {}",
-                                error_kind(&e)
+                                e.kind()
                             ));
                             s.apply(Input::UserGroupMembersFailed(id), cx)
                         }
@@ -3948,7 +3941,7 @@ impl WorkspaceSession {
                     async move { effects::edit(&*p, &id, &text).await },
                     |s, r, cx| {
                         if let Err(e) = r {
-                            crate::log::warn(&format!("message edit failed: {}", error_kind(&e)));
+                            crate::log::warn(&format!("message edit failed: {}", e.kind()));
                             // Nothing was changed locally: the message stays as it was.
                             s.call_notice(
                                 i18n::LocalizedText::new("parla", "message-edit-failed"),
@@ -3965,7 +3958,7 @@ impl WorkspaceSession {
                     async move { effects::delete(&*p, &id).await },
                     |s, r, cx| {
                         if let Err(e) = r {
-                            crate::log::warn(&format!("message delete failed: {}", error_kind(&e)));
+                            crate::log::warn(&format!("message delete failed: {}", e.kind()));
                             s.call_notice(
                                 i18n::LocalizedText::new("parla", "message-delete-failed"),
                                 cx,
@@ -3983,7 +3976,7 @@ impl WorkspaceSession {
                         // The file shows as deleted the way a live deletion does.
                         Ok(file) => s.apply(Input::Provider(ProviderEvent::FileDeleted(file)), cx),
                         Err(e) => {
-                            crate::log::warn(&format!("file delete failed: {}", error_kind(&e)));
+                            crate::log::warn(&format!("file delete failed: {}", e.kind()));
                             // Nothing was changed locally: the file stays as it was.
                             s.call_notice(
                                 i18n::LocalizedText::new("parla", "file-delete-failed"),
@@ -4135,7 +4128,7 @@ impl WorkspaceSession {
             async move { p.mark_read(&c, &ts).await },
             move |s, r, cx| {
                 if let Err(e) = &r {
-                    crate::log::warn(&format!("mark read failed: {}", error_kind(e)));
+                    crate::log::warn(&format!("mark read failed: {}", e.kind()));
                 }
                 if let Some(f) = next.borrow_mut().take() {
                     f(s, r.is_ok(), cx);
@@ -6492,19 +6485,6 @@ fn gif_extension(url: &str) -> &'static str {
         Some("png") => "png",
         Some("jpg" | "jpeg") => "jpg",
         _ => "gif",
-    }
-}
-
-/// A short, content-free name for a failed provider call (no ids, no text).
-fn error_kind(e: &ProviderError) -> &'static str {
-    match e {
-        ProviderError::SessionExpired => "session_expired",
-        ProviderError::NotAllowed(_) => "not_allowed",
-        ProviderError::RateLimited => "rate_limited",
-        ProviderError::Network(_) => "network",
-        ProviderError::Unsupported => "unsupported",
-        ProviderError::TooLarge => "too_large",
-        ProviderError::Other(_) | ProviderError::Localized(_) => "provider_error",
     }
 }
 
