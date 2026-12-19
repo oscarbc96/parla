@@ -6,6 +6,7 @@
 //! lean delay and the log level apply at once; the image cache the next time
 //! Parla starts.
 
+use components::a11y::Named as _;
 use components::controls::{ButtonKind, button_small, on_activate_app, small_button_with_icon};
 use components::settings_controls::{segment, segmented, settings_row};
 use gpui::{Context, div, prelude::*};
@@ -141,7 +142,8 @@ impl SettingsView {
         let level = self.settings(cx).log.level;
         let level_seg =
             |this: &Self, cx: &mut Context<Self>, id: &'static str, label: String, v: LogLevel| {
-                let el = segment(id, label, level == v, &colors);
+                let el = segment(id, label.clone(), level == v, &colors)
+                    .when(this.a11y, |el| el.a11y_radio(true, || label, level == v));
                 this.wire(el, cx, move |view, _, cx| {
                     view.apply(AdvancedChange::LogLevel(v), cx)
                 })
@@ -180,6 +182,9 @@ impl SettingsView {
                 ButtonKind::Secondary,
                 &colors,
             )
+            .when(self.a11y, |el| {
+                el.a11y_button(true, || t!(l, "settings-open-logs").into_owned())
+            })
             .debug_selector(|| "settings-open-logs".into()),
             |_, cx| cx.reveal_path(&crate::log::path_in(&settings::paths::data_dir())),
         );
@@ -191,6 +196,9 @@ impl SettingsView {
                 ButtonKind::Secondary,
                 &colors,
             )
+            .when(self.a11y, |el| {
+                el.a11y_button(true, || t!(l, "settings-export-diagnostics").into_owned())
+            })
             .debug_selector(|| "settings-export-diagnostics".into()),
             cx,
             |v, _, cx| v.export_diagnostics(cx),

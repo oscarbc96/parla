@@ -3,6 +3,7 @@
 //! token groups, the selected group's tokens with a hex field and a contrast
 //! pill each, and a live preview or the JSON that Save writes.
 
+use components::a11y::Named as _;
 use std::collections::{HashMap, HashSet};
 
 use components::controls::{ButtonKind, icon_button, small_button_with_icon};
@@ -119,20 +120,24 @@ impl SettingsView {
 
     /// The hex field of `key`, made on first use with the drafted value.
     fn hex_input(&mut self, key: &str, cx: &mut Context<Self>) -> Option<Entity<TextInput>> {
-        let key = GROUPS
+        let token = GROUPS
             .iter()
             .flat_map(|g| g.tokens)
-            .find(|t| t.key == key)?
-            .key;
+            .find(|t| t.key == key)?;
+        let key = token.key;
         let ui = self.theme_editor.as_mut()?;
         if let Some(input) = ui.inputs.get(key) {
             return Some(input.clone());
         }
         let text = hex_text(ui.draft.value(key));
+        let name = i18n::gpui::localizer(cx)
+            .format("parla", token.label, None)
+            .into_owned();
         let input = cx.new(|cx| {
             let mut t = TextInput::new(cx);
             t.set_single_line(true);
             t.set_tab_stop(true);
+            t.set_aria_label(name);
             t.set_text(&text, cx);
             t
         });
@@ -293,6 +298,9 @@ impl SettingsView {
                 &colors,
             )
             .debug_selector(|| "theme-editor-reset".into())
+            .when(self.a11y, |el| {
+                el.a11y_button(true, || t!(l, "theme-editor-reset").into_owned())
+            })
             .bg(gpui::transparent_black())
             .border_color(gpui::transparent_black())
             .hover(|s| s.bg(colors.element_hover)),
@@ -307,6 +315,9 @@ impl SettingsView {
                 ButtonKind::Primary,
                 &colors,
             )
+            .when(self.a11y, |el| {
+                el.a11y_button(true, || t!(l, "theme-editor-save").into_owned())
+            })
             .debug_selector(|| "theme-editor-save".into()),
             cx,
             |v, _, cx| v.save_theme(cx),
@@ -684,9 +695,10 @@ impl SettingsView {
                    label: String,
                    on: bool,
                    to_json: bool| {
-            let el = segment_icon(id, icon, label, on, &colors)
+            let el = segment_icon(id, icon, label.clone(), on, &colors)
                 .role(gpui::Role::Tab)
-                .aria_selected(on);
+                .aria_selected(on)
+                .when(this.a11y, |el| el.aria_label(label));
             this.wire(el, cx, move |v, _, cx| {
                 if let Some(ui) = v.theme_editor.as_mut() {
                     ui.json = to_json;
@@ -943,6 +955,9 @@ pub(super) fn edit_button(
         ButtonKind::Secondary,
         &colors,
     )
+    .when(view.a11y, |el| {
+        el.a11y_button(true, || t!(l, "settings-theme-edit").into_owned())
+    })
     .debug_selector(|| "settings-theme-edit".into());
     view.wire(el, cx, |v, _, cx| v.open_theme_editor(cx))
 }

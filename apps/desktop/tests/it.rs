@@ -103,6 +103,7 @@ mod semantic_index;
 mod send_burst;
 mod send_shows;
 mod session;
+mod settings_a11y;
 mod settings_ai;
 mod settings_devices;
 mod settings_gif_texts;

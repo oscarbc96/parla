@@ -32,6 +32,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
+use components::a11y::Named as _;
 use components::controls::{ButtonKind, button_frame, compact, on_activate_app};
 use components::icon::{Icon, IconName};
 use components::keycap::Glyphs;
@@ -711,6 +712,9 @@ pub struct SettingsView {
     pub(crate) mic_meter: Option<Entity<device_tests::MicMeter>>,
     focus: Option<FocusHandle>,
     focused: bool,
+    /// An assistive technology listens (`Window::is_a11y_active`), read once
+    /// a render: only then do the controls carry their roles and names.
+    pub(crate) a11y: bool,
     /// The MCP page's newest audit entries, read when the page opens.
     pub(crate) mcp_recent: Option<Vec<store::AuditRow>>,
     pub(crate) _mcp_recent_task: Option<gpui::Task<()>>,
@@ -840,6 +844,7 @@ impl SettingsView {
             mic_meter: None,
             focus: None,
             focused: false,
+            a11y: false,
             mcp_recent: None,
             _mcp_recent_task: None,
             pending: Vec::new(),
@@ -1155,11 +1160,10 @@ impl SettingsView {
         } else {
             metrics::SPACE_6
         };
-        let open = self.open_file_button(
-            "settings-open-file",
-            t!(l, "settings-open-file").into_owned(),
-            cx,
-        );
+        let open_label = t!(l, "settings-open-file").into_owned();
+        let open = self
+            .open_file_button("settings-open-file", open_label.clone(), cx)
+            .a11y_button(self.a11y, || open_label);
         let search = self.search_field(window, l, cx);
         crate::titlebar::draggable(
             div()
@@ -1206,15 +1210,17 @@ impl SettingsView {
             if !query.is_empty() && !label.to_lowercase().contains(&query) {
                 continue;
             }
+            let label = SharedString::from(label);
             let el = nav_item(
                 format!("settings-nav-{}", page.id()),
                 page.icon(),
-                label,
+                label.clone(),
                 self.page == page,
                 &colors,
                 tokens.text_subtle,
                 tokens.accent_soft_text,
-            );
+            )
+            .a11y_tab_button(self.a11y, || label, self.page == page);
             items = items.child(self.wire(el, cx, move |v, _, cx| v.select_page(page, cx)));
         }
         div()
@@ -1330,8 +1336,20 @@ impl SettingsView {
                 .map(|i| i.name.clone())
                 .unwrap_or_else(|| c.clone()),
         };
+        let current = SharedString::from(current);
         let trigger = self.wire(
-            select_trigger("settings-language", current, self.language_open, &colors),
+            select_trigger(
+                "settings-language",
+                current.clone(),
+                self.language_open,
+                &colors,
+            )
+            .a11y_select(
+                self.a11y,
+                || t!(l, "settings-language-label").into_owned(),
+                || current,
+                self.language_open,
+            ),
             cx,
             |v, _, cx| {
                 v.language_open = !v.language_open;
@@ -1396,6 +1414,11 @@ impl SettingsView {
                 m.launch_at_login,
                 &colors,
                 themes::parla_tokens(cx.theme()).switch_thumb,
+            )
+            .a11y_switch(
+                self.a11y,
+                || t!(l, "settings-login-label").into_owned(),
+                m.launch_at_login,
             ),
             cx,
             |v, _, cx| {
@@ -1409,6 +1432,11 @@ impl SettingsView {
                 m.restore_windows,
                 &colors,
                 themes::parla_tokens(cx.theme()).switch_thumb,
+            )
+            .a11y_switch(
+                self.a11y,
+                || t!(l, "settings-restore-label").into_owned(),
+                m.restore_windows,
             ),
             cx,
             |v, _, cx| {
@@ -1422,6 +1450,11 @@ impl SettingsView {
                 m.tray,
                 &colors,
                 themes::parla_tokens(cx.theme()).switch_thumb,
+            )
+            .a11y_switch(
+                self.a11y,
+                || t!(l, "settings-tray-label").into_owned(),
+                m.tray,
             ),
             cx,
             |v, _, cx| {
@@ -1474,7 +1507,11 @@ impl SettingsView {
                 t!(l, "settings-links-label").into_owned(),
                 Some(t!(l, "settings-links-help").into_owned().into()),
                 self.wire(
-                    switch("settings-open-links", m.open_links, &colors, thumb),
+                    switch("settings-open-links", m.open_links, &colors, thumb).a11y_switch(
+                        self.a11y,
+                        || t!(l, "settings-links-label").into_owned(),
+                        m.open_links,
+                    ),
                     cx,
                     |v, _, cx| {
                         let on = !v.settings(cx).links.open_in_parla;
@@ -1505,6 +1542,11 @@ impl SettingsView {
                         &colors,
                         thumb,
                         l,
+                    )
+                    .a11y_switch(
+                        self.a11y,
+                        || t!(l, "settings-links-label").into_owned(),
+                        false,
                     ),
                     &colors,
                     subtle,
@@ -1547,16 +1589,18 @@ impl SettingsView {
                          desc: String,
                          art: gpui::AnyElement,
                          value: DockIcon| {
+            let title = SharedString::from(title);
             let el = choice_card_with_art(
                 id,
-                title,
+                title.clone(),
                 desc,
                 Some(art),
                 m.dock_icon == value,
                 &colors,
                 subtle,
             )
-            .min_w_0();
+            .min_w_0()
+            .a11y_radio(this.a11y, || title, m.dock_icon == value);
             this.wire(el, cx, move |v, _, cx| {
                 v.apply(GeneralChange::DockIcon(value), cx)
             })
@@ -1597,7 +1641,12 @@ impl SettingsView {
 
         let clock_seg =
             |this: &Self, cx: &mut Context<Self>, id: &'static str, label: String, value: Clock| {
-                let el = segment(id, label, m.clock == value, &colors);
+                let label = SharedString::from(label);
+                let el = segment(id, label.clone(), m.clock == value, &colors).a11y_radio(
+                    this.a11y,
+                    || label,
+                    m.clock == value,
+                );
                 this.wire(el, cx, move |v, _, cx| {
                     v.apply(GeneralChange::Clock(value), cx)
                 })
@@ -1626,7 +1675,12 @@ impl SettingsView {
                          id: &'static str,
                          label: String,
                          value: InlineImages| {
-            let el = segment(id, label, m.inline_images == value, &colors);
+            let label = SharedString::from(label);
+            let el = segment(id, label.clone(), m.inline_images == value, &colors).a11y_radio(
+                this.a11y,
+                || label,
+                m.inline_images == value,
+            );
             this.wire(el, cx, move |v, _, cx| {
                 v.apply(GeneralChange::InlineImages(value), cx)
             })
@@ -1682,6 +1736,11 @@ impl SettingsView {
                 m.updates_check,
                 &colors,
                 themes::parla_tokens(cx.theme()).switch_thumb,
+            )
+            .a11y_switch(
+                self.a11y,
+                || t!(l, "settings-updates-auto").into_owned(),
+                m.updates_check,
             ),
             cx,
             |v, _, cx| {
@@ -1689,16 +1748,19 @@ impl SettingsView {
                 v.apply(GeneralChange::UpdatesCheck(on), cx)
             },
         );
-        let channel_seg = |this: &Self,
-                           cx: &mut Context<Self>,
-                           id: &'static str,
-                           label: String,
-                           value: UpdateChannel| {
-            let el = segment(id, label, m.updates_channel == value, &colors);
-            this.wire(el, cx, move |v, _, cx| {
-                v.apply(GeneralChange::UpdatesChannel(value), cx)
-            })
-        };
+        let channel_seg =
+            |this: &Self,
+             cx: &mut Context<Self>,
+             id: &'static str,
+             label: String,
+             value: UpdateChannel| {
+                let label = SharedString::from(label);
+                let el = segment(id, label.clone(), m.updates_channel == value, &colors)
+                    .a11y_radio(this.a11y, || label, m.updates_channel == value);
+                this.wire(el, cx, move |v, _, cx| {
+                    v.apply(GeneralChange::UpdatesChannel(value), cx)
+                })
+            };
         let channel = components::settings_controls::segmented_group(
             "settings-updates-channel",
             t!(l, "settings-updates-channel").into_owned(),
@@ -1720,14 +1782,16 @@ impl SettingsView {
             ],
             &colors,
         );
+        let check_label = t!(l, "settings-updates-check-now").into_owned();
         let check_now = Self::action_button(
             "settings-check-now",
             IconName::Refresh,
-            t!(l, "settings-updates-check-now").into_owned(),
+            check_label.clone(),
             ButtonKind::Secondary,
             &colors,
             crate::actions::CheckForUpdates,
-        );
+        )
+        .a11y_button(self.a11y, || check_label);
         // "Latest" only while no newer release is on offer.
         let offered = host(cx).update_offered(cx);
         let version = self.version.to_string();
@@ -1937,7 +2001,12 @@ impl SettingsView {
                         icon: IconName,
                         label: String,
                         v: ThemeMode| {
-            let el = segment_icon(id, icon, label, m.mode == v, &colors);
+            let label = SharedString::from(label);
+            let el = segment_icon(id, icon, label.clone(), m.mode == v, &colors).a11y_radio(
+                this.a11y,
+                || label,
+                m.mode == v,
+            );
             this.wire(el, cx, move |v_, _, cx| {
                 v_.apply(AppearanceChange::ThemeMode(v), cx)
             })
@@ -2005,17 +2074,16 @@ impl SettingsView {
                 preview,
                 &colors,
                 subtle,
-            );
+            )
+            .a11y_radio(self.a11y, || name.clone(), selected);
             cards = cards.child(self.wire(el, cx, move |v, _, cx| {
                 v.pick_theme(&name, light, cx);
             }));
         }
+        let import_label = t!(l, "settings-theme-import").into_owned();
         let import = self.wire(
-            import_theme_card(
-                "settings-theme-import",
-                t!(l, "settings-theme-import").into_owned(),
-                &colors,
-            ),
+            import_theme_card("settings-theme-import", import_label.clone(), &colors)
+                .a11y_button(self.a11y, || import_label),
             cx,
             |v, window, cx| v.import_theme(window, cx),
         );
@@ -2042,14 +2110,16 @@ impl SettingsView {
                     title: String,
                     rows: usize,
                     value: Density| {
+            let title = SharedString::from(title);
             let el = density_card(
                 id,
-                title,
+                title.clone(),
                 rows,
                 value == Density::Cozy,
                 m.density == value,
                 &colors,
-            );
+            )
+            .a11y_radio(this.a11y, || title, m.density == value);
             this.wire(el, cx, move |v, _, cx| {
                 v.apply(AppearanceChange::Density(value), cx)
             })
@@ -2079,7 +2149,12 @@ impl SettingsView {
                           id: &'static str,
                           label: String,
                           v: ReduceMotion| {
-            let el = segment(id, label, m.reduce_motion == v, &colors);
+            let label = SharedString::from(label);
+            let el = segment(id, label.clone(), m.reduce_motion == v, &colors).a11y_radio(
+                this.a11y,
+                || label,
+                m.reduce_motion == v,
+            );
             this.wire(el, cx, move |v_, _, cx| {
                 v_.apply(AppearanceChange::ReduceMotion(v), cx)
             })
@@ -2130,6 +2205,12 @@ impl SettingsView {
                 ui_family.clone(),
                 self.ui_font_open,
                 &colors,
+            )
+            .a11y_select(
+                self.a11y,
+                || t!(l, "settings-font-interface").into_owned(),
+                || ui_family.clone(),
+                self.ui_font_open,
             ),
             cx,
             |v, _, cx| {
@@ -2173,7 +2254,13 @@ impl SettingsView {
                 self.code_font_open,
                 &colors,
             )
-            .font_family(code_family.clone()),
+            .font_family(code_family.clone())
+            .a11y_select(
+                self.a11y,
+                || t!(l, "settings-font-code").into_owned(),
+                || code_family.clone(),
+                self.code_font_open,
+            ),
             cx,
             |v, _, cx| {
                 v.code_font_open = !v.code_font_open;
@@ -2297,14 +2384,16 @@ impl SettingsView {
                 AccentPreset::Ink => t!(l, "settings-accent-ink"),
             }
             .into_owned();
+            let name = SharedString::from(name);
             let el = components::settings_controls::accent_swatch(
                 format!("settings-accent-{}", p.as_str()),
-                name,
+                name.clone(),
                 themes::accent_swatch(cx, &current, p),
                 m.accent == p,
                 presets_on,
                 &colors,
-            );
+            )
+            .a11y_radio(self.a11y, || name, m.accent == p);
             swatches = if presets_on {
                 swatches.child(self.wire(el, cx, move |v, _, cx| {
                     v.apply(AppearanceChange::Accent(p), cx)
@@ -2339,7 +2428,12 @@ impl SettingsView {
             }
             .into_owned();
             let id = format!("settings-app-icon-{}", v.as_str());
-            let el = segment(id, label, m.app_icon == v, &colors);
+            let label = SharedString::from(label);
+            let el = segment(id, label.clone(), m.app_icon == v, &colors).a11y_radio(
+                this.a11y,
+                || label,
+                m.app_icon == v,
+            );
             this.wire(el, cx, move |v_, _, cx| {
                 v_.apply(AppearanceChange::AppIcon(v), cx)
             })
@@ -2353,6 +2447,11 @@ impl SettingsView {
                 m.show_unreads,
                 &colors,
                 themes::parla_tokens(cx.theme()).switch_thumb,
+            )
+            .a11y_switch(
+                self.a11y,
+                || t!(l, "settings-sidebar-unreads").into_owned(),
+                m.show_unreads,
             ),
             cx,
             |v, _, cx| {
@@ -2366,6 +2465,11 @@ impl SettingsView {
                 m.show_avatars,
                 &colors,
                 themes::parla_tokens(cx.theme()).switch_thumb,
+            )
+            .a11y_switch(
+                self.a11y,
+                || t!(l, "settings-messages-avatars").into_owned(),
+                m.show_avatars,
             ),
             cx,
             |v, _, cx| {
@@ -2378,7 +2482,12 @@ impl SettingsView {
                         id: &'static str,
                         label: String,
                         v: SidebarSort| {
-            let el = segment(id, label, m.sort == v, &colors);
+            let label = SharedString::from(label);
+            let el = segment(id, label.clone(), m.sort == v, &colors).a11y_radio(
+                this.a11y,
+                || label,
+                m.sort == v,
+            );
             this.wire(el, cx, move |v_, _, cx| {
                 v_.apply(AppearanceChange::SidebarSort(v), cx)
             })
@@ -2404,7 +2513,18 @@ impl SettingsView {
         );
         let key_seg =
             |this: &Self, cx: &mut Context<Self>, id: &'static str, label: &Glyphs, v: SendKey| {
-                let el = segment_keys(id, label, m.send_key == v, &colors);
+                let name = match v {
+                    SendKey::Enter => "settings-send-key-enter",
+                    SendKey::CmdEnter if cfg!(target_os = "macos") => {
+                        "settings-send-key-cmd-enter-mac"
+                    }
+                    SendKey::CmdEnter => "settings-send-key-cmd-enter",
+                };
+                let el = segment_keys(id, label, m.send_key == v, &colors).a11y_radio(
+                    this.a11y,
+                    || l.format("parla", name, None).into_owned(),
+                    m.send_key == v,
+                );
                 this.wire(el, cx, move |v_, _, cx| {
                     v_.apply(AppearanceChange::SendKey(v), cx)
                 })
@@ -2552,13 +2672,15 @@ impl SettingsView {
     fn appearance_footer(&mut self, l: &i18n::Localizer, cx: &mut Context<Self>) -> gpui::Div {
         let colors = *cx.theme().colors();
         let tokens = themes::parla_tokens(cx.theme());
+        let reset_label = t!(l, "settings-appearance-reset").into_owned();
         let reset = self.wire(
             Self::ghost_button(
                 "settings-appearance-reset",
                 None,
-                t!(l, "settings-appearance-reset").into_owned(),
+                reset_label.clone(),
                 &colors,
-            ),
+            )
+            .a11y_button(self.a11y, || reset_label),
             cx,
             |v, window, cx| v.reset_appearance(window, cx),
         );
@@ -2999,6 +3121,10 @@ impl SettingsView {
             let from = cx.new(TextInput::new);
             let to = cx.new(TextInput::new);
             let add = t!(l, "settings-keywords-add").into_owned();
+            let from_name = t!(l, "settings-quiet-from-name").into_owned();
+            let to_name = t!(l, "settings-quiet-to-name").into_owned();
+            from.update(cx, |t, _| t.set_aria_label(from_name));
+            to.update(cx, |t, _| t.set_aria_label(to_name));
             keyword.update(cx, |t, _| {
                 t.set_single_line(true);
                 t.set_placeholder(add);
@@ -3074,7 +3200,9 @@ impl SettingsView {
                             title: String,
                             desc: String,
                             value: DesktopNotifications| {
-            let el = radio_card(id, title, desc, m.desktop == value, &colors, subtle);
+            let title = SharedString::from(title);
+            let el = radio_card(id, title.clone(), desc, m.desktop == value, &colors, subtle)
+                .a11y_radio(this.a11y, || title, m.desktop == value);
             this.wire(el, cx, move |v, _, cx| {
                 v.apply(NotificationsChange::Desktop(value), cx)
             })
@@ -3113,6 +3241,11 @@ impl SettingsView {
                 m.show_preview,
                 &colors,
                 themes::parla_tokens(cx.theme()).switch_thumb,
+            )
+            .a11y_switch(
+                self.a11y,
+                || t!(l, "settings-preview-label").into_owned(),
+                m.show_preview,
             ),
             cx,
             |v, _, cx| {
@@ -3140,7 +3273,11 @@ impl SettingsView {
                 word,
                 &colors,
                 tokens.accent_soft_text,
-            );
+            )
+            .when(self.a11y, |el| {
+                let name = t!(l, "settings-keywords-remove", word = word.clone());
+                el.a11y_button(true, || name.into_owned())
+            });
             chips.push(self.wire(el, cx, move |v, _, cx| {
                 let mut words = v.settings(cx).notifications.keywords;
                 if i < words.len() {
@@ -3173,6 +3310,11 @@ impl SettingsView {
                 m.quiet_hours.is_some(),
                 &colors,
                 themes::parla_tokens(cx.theme()).switch_thumb,
+            )
+            .a11y_switch(
+                self.a11y,
+                || t!(l, "settings-quiet-title").into_owned(),
+                m.quiet_hours.is_some(),
             ),
             cx,
             |v, _, cx| {
@@ -3295,7 +3437,11 @@ impl SettingsView {
                 &colors,
                 themes::parla_tokens(cx.theme()).switch_thumb,
             )
-            .aria_label(t!(l, "settings-live-calls-ring").into_owned()),
+            .a11y_switch(
+                self.a11y,
+                || t!(l, "settings-live-calls-ring").into_owned(),
+                m.live_call_ring,
+            ),
             cx,
             |v, _, cx| {
                 let on = !v.settings(cx).calls.ring;
@@ -3315,7 +3461,13 @@ impl SettingsView {
         };
         let open = self.ringtone_open;
         let trigger = self.wire(
-            select_trigger("settings-live-calls-ringtone", shown, open, &colors),
+            select_trigger("settings-live-calls-ringtone", shown.clone(), open, &colors)
+                .a11y_select(
+                    self.a11y,
+                    || t!(l, "settings-calls-ringtone").into_owned(),
+                    || shown,
+                    open,
+                ),
             cx,
             |v, _, cx| {
                 v.ringtone_open = !v.ringtone_open;
@@ -3334,10 +3486,13 @@ impl SettingsView {
             for (value, label) in choices {
                 let el = select_option(
                     format!("settings-live-calls-ringtone-{value}"),
-                    label,
+                    label.clone(),
                     shown_id == value,
                     &colors,
-                );
+                )
+                .when(self.a11y, |el| {
+                    el.a11y_option(true, || label.clone(), shown_id == value)
+                });
                 options.push(self.wire(el, cx, move |v, _, cx| {
                     v.apply(CallsChange::Ringtone(value.into()), cx)
                 }));
@@ -3626,6 +3781,7 @@ impl Render for SettingsView {
                 .clone();
             self.lock_sub = host(cx).observe_idle_lock(cx, on);
         }
+        self.a11y = window.is_a11y_active();
         // The Advanced page's readout runs only while that page is on screen.
         self.sync_readout(window, cx);
         if host(cx).idle_locked(cx) {

@@ -5,6 +5,7 @@
 //! another action in the same context, and writes `keymap.json` through
 //! [`settings::edit_keymap_file`]; the keymap is rebound at once.
 
+use components::a11y::Named as _;
 use components::controls::{ButtonKind, button_small};
 use components::icon::{Icon, IconName};
 use components::settings_controls::{segment, segmented};
@@ -402,7 +403,10 @@ impl SettingsView {
             ButtonKind::Secondary,
             &colors,
             crate::actions::OpenKeymap,
-        );
+        )
+        .when(self.a11y, |el| {
+            el.a11y_button(true, || t!(l, "settings-keymap-open-file").into_owned())
+        });
         let code_font = components::live_settings::code_font(cx);
         let subtitle = div()
             .flex()
@@ -503,8 +507,9 @@ impl SettingsView {
                 ),
             ]
             .map(|(f, id, label)| {
-                let el =
-                    segment(id, label, filter == f, &colors).debug_selector(move || id.to_string());
+                let el = segment(id, label.clone(), filter == f, &colors)
+                    .debug_selector(move || id.to_string())
+                    .when(self.a11y, |el| el.a11y_radio(true, || label, filter == f));
                 self.wire(el, cx, move |v, _, cx| {
                     if let Some(k) = v.keymap.as_mut() {
                         k.filter = f;
@@ -520,12 +525,14 @@ impl SettingsView {
             } else {
                 t!(l, "settings-keymap-search-by-keys")
             };
+            let label = label.into_owned();
             let el = Self::ghost_button(
                 "settings-keymap-search-by-keys",
                 Some(IconName::Keyboard),
-                label.into_owned(),
+                label.clone(),
                 &colors,
             )
+            .when(self.a11y, |el| el.a11y_button(true, || label))
             .track_focus(&key_focus)
             .when(key_search_active, |d| d.bg(colors.accent_soft));
             self.wire(el, cx, |v, window, cx| v.start_key_search(window, cx))
@@ -604,6 +611,9 @@ impl SettingsView {
                     .debug_selector(move || sel.clone())
                     .track_focus(&record_focus)
                     .tab_stop(true)
+                    .when(self.a11y, |el| {
+                        el.a11y_button(true, || t!(l, "settings-keymap-press-keys").into_owned())
+                    })
                     .flex()
                     .flex_none()
                     .items_center()
@@ -669,6 +679,13 @@ impl SettingsView {
                     .focusable()
                     .focus_visible(move |s| s.shadow(components::controls::ring(&colors)))
                     .hover(move |s| s.bg(hover))
+                    .when(self.a11y, |el| {
+                        let keys = match r.keystrokes.as_deref() {
+                            Some(k) => shortcuts::key_caps(k, mac).join(" "),
+                            None => t!(l, "settings-keymap-unbound").into_owned(),
+                        };
+                        el.a11y_button(true, || label.clone()).aria_value(keys)
+                    })
                     .tooltip(components::reactions::tooltip_shared(label.into()))
                     .child(inner);
                 let row = r.clone();

@@ -4,6 +4,7 @@
 //! write), the tool list and a link to the audit log. The policy keys are read by the MCP host on every
 //! reload, so a change applies at once.
 
+use components::a11y::Named as _;
 use std::path::Path;
 
 use components::controls::{ButtonKind, button, compact, on_activate_app};
@@ -148,7 +149,11 @@ impl SettingsView {
                 &colors,
                 themes::parla_tokens(cx.theme()).switch_thumb,
             )
-            .aria_label(t!(l, "settings-mcp-enabled").into_owned()),
+            .a11y_switch(
+                self.a11y,
+                || t!(l, "settings-mcp-enabled").into_owned(),
+                s.mcp.enabled,
+            ),
             cx,
             |v, _, cx| {
                 let on = !v.settings(cx).mcp.enabled;
@@ -197,6 +202,9 @@ impl SettingsView {
                 cx.theme(),
                 cx,
             )
+            .when(self.a11y, |el| {
+                el.a11y_button(true, || t!(l, "settings-mcp-copy-config").into_owned())
+            })
             .debug_selector(|| "settings-mcp-copy-config".into()),
             cx,
             |_, _, cx| {
@@ -271,7 +279,9 @@ impl SettingsView {
                         &colors,
                         themes::parla_tokens(cx.theme()).switch_thumb,
                     )
-                    .aria_label(l.format("parla", label, None).into_owned()),
+                    .when(self.a11y, |el| {
+                        el.a11y_switch(true, || l.format("parla", label, None).into_owned(), on)
+                    }),
                     cx,
                     move |v, _, cx| {
                         let now = v
