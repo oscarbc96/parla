@@ -96,6 +96,11 @@
       "groupName": "gpui"
     },
     {
+      "description": "notify is vendored with a patch (third_party/notify/README.md): a bump means unpacking the new version there and reapplying the patch, so Renovate leaves it alone.",
+      "matchPackageNames": ["notify"],
+      "enabled": false
+    },
+    {
       "description": "ui_testing's font stack shares types across these crates.",
       "matchPackageNames": ["parley", "fontique", "swash", "skrifa"],
       "groupName": "fonts"

@@ -167,6 +167,14 @@ Commit the pristine import apart from the patches where the history allows it.
 Repo linters skip `third_party/`; the licence is the upstream Apache-2.0
 (`docs/licensing.md`).
 
+## Vendored notify
+
+`notify` 9.0.0 lives in `third_party/notify` with one patch (its FSEvents
+thread waits without a timeout, so an idle watcher never wakes the app); the
+root `Cargo.toml` pins `=9.0.0` and points `[patch.crates-io]` at it, and
+Renovate leaves it alone. Bump it by hand as `third_party/notify/README.md`
+describes.
+
 ## Browser app (preview)
 
 `apps/web` is the browser app (GPUI on wasm32), served by Parla Server at

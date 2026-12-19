@@ -97,13 +97,13 @@ describe("release-please config", () => {
   });
 });
 
-const VENDORED = new Set(["gpui-fast", "gpui-fast-web"]);
+const VENDORED = new Set(["gpui-fast", "gpui-fast-web", "notify"]);
 
 describe("versions", () => {
   test("manifest version equals the workspace version and every Cargo.lock workspace member", () => {
     const v = cargo.workspace.package.version;
     expect(manifest["."]).toBe(v);
-    // The vendored GPUI Fast crates (third_party/gpui) are sourceless but keep upstream versions.
+    // The vendored crates (third_party/gpui, third_party/notify) are sourceless but keep upstream versions.
     const members = lock.package.filter((p: any) => !p.source && !VENDORED.has(p.name));
     expect(members.length).toBeGreaterThan(0);
     // Crates shared with other workspaces are unversioned (0.0.0); the rest follow the workspace.

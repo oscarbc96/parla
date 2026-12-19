@@ -6,3 +6,4 @@
 third_party/** linguist-vendored
 third_party/gpui/gpui-fast/** -text
 third_party/gpui/gpui-fast-web/** -text
+third_party/notify/notify/** -text
