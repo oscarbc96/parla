@@ -17,6 +17,8 @@ use std::sync::{Arc, Mutex};
 
 use settings::{ConfigPaths, Settings, SettingsStore, WorkspaceKey};
 
+#[cfg(feature = "fixture")]
+mod fixture;
 mod providers;
 mod session;
 mod sidebar;
@@ -248,9 +250,11 @@ impl ParlaCore {
         keychain: Arc<dyn PlatformKeychain>,
     ) -> Result<Arc<Workspaces>, ParlaError> {
         let data_dir = self.paths.root.clone();
-        Workspaces::with_providers(
+        let state_dir = data_dir.clone();
+        Workspaces::with_providers_at(
             self.locale.clone(),
             Box::new(move |rt| providers::session_providers(rt, &data_dir, keychain)),
+            Some(state_dir),
         )
     }
 

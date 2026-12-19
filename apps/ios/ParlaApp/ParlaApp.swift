@@ -25,6 +25,7 @@ enum Route: Hashable {
     case service
     case signIn(String)
     case pick(WorkspacePickerModel)
+    case session(SessionModel)
     case signedIn([String])
 }
 
@@ -61,6 +62,10 @@ struct RootView: View {
     @State private var sections: SignInSections?
     @State private var failure: String?
     @State private var signIn = SignInEnvironment()
+    @State private var sessions: SessionEnvironment?
+    /// The sessions on the route stack, to end the ones that left it.
+    @State private var shown: [SessionModel] = []
+    @Environment(\.scenePhase) private var scenePhase
     @State private var path: [Route] = RootView.startPath(StartRoute.parse(ProcessInfo.processInfo.arguments))
 
     /// The route stack once a picker ended: its screen goes, whatever else
@@ -74,7 +79,7 @@ struct RootView: View {
         switch start {
         case .service: [.service]
         case .signIn(let id): [.service, .signIn(id)]
-        case .picker: []  // set once the core is up, see `start()`
+        case .picker, .sidebar: []  // set once the core is up, see `start()`
         case nil: []
         }
     }
@@ -94,6 +99,31 @@ struct RootView: View {
             }
         }
         .task { await start() }
+        .onChange(of: path) { path in
+            let live = RootView.sessions(in: path)
+            for model in RootView.removed(shown, from: path) { model.leave() }
+            shown = live
+        }
+        .onChange(of: scenePhase) { phase in
+            for model in shown {
+                if phase == .background {
+                    model.pause()
+                } else if phase == .active {
+                    model.resume()
+                }
+            }
+        }
+    }
+
+    /// The sessions on a route stack.
+    static func sessions(in path: [Route]) -> [SessionModel] {
+        path.compactMap { if case .session(let model) = $0 { model } else { nil } }
+    }
+
+    /// The sessions of `shown` that `path` no longer holds: they end.
+    static func removed(_ shown: [SessionModel], from path: [Route]) -> [SessionModel] {
+        let live = sessions(in: path)
+        return shown.filter { model in !live.contains(model) }
     }
 
     private func flow(_ core: ParlaCore) -> some View {
@@ -125,7 +155,16 @@ struct RootView: View {
                                 },
                                 browser: environment.host,
                                 startFailure: interrupted,
-                                onDone: { path.append(.signedIn($0)) },
+                                onDone: { added in
+                                    Task {
+                                        // The workspace the user just added, not the first one saved.
+                                        if let session = await openAdded(added.map(\.key)) {
+                                            path = [session]
+                                        } else {
+                                            path.append(.signedIn(added.map(\.name)))
+                                        }
+                                    }
+                                },
                                 onPick: { path.append(.pick($0)) },
                                 onPickEnded: { path = RootView.removingPick(path) },
                                 makeWeb: { environment.makeWebBridge() }),
@@ -135,6 +174,8 @@ struct RootView: View {
                         WorkspacePickerView(
                             strings: strings, model: picker,
                             applyLocale: { core.followSystemLanguage() })
+                    case .session(let model):
+                        SidebarScreen(strings: strings, model: model) { path = [.service] }
                     case .signedIn(let names):
                         SignInResultView(strings: strings, names: names)
                     }
@@ -142,9 +183,21 @@ struct RootView: View {
         }
     }
 
+    /// Opens the first saved workspace that is still signed in.
+    private func openFirstReady() async -> Route? {
+        guard let sessions, let entry = await sessions.firstReady() else { return nil }
+        return .session(sessions.model(for: entry))
+    }
+
+    /// Opens the workspace a sign-in just added.
+    private func openAdded(_ keys: [String]) async -> Route? {
+        guard let sessions, let entry = await sessions.added(keys) else { return nil }
+        return .session(sessions.model(for: entry))
+    }
+
     private func start() async {
         let launched = ContinuousClock.now
-        let result = await Task.detached(priority: .userInitiated) { () -> Result<(ParlaCore, SignInSections), Error> in
+        let result = await Task.detached(priority: .userInitiated) { () -> Result<(ParlaCore, SignInSections, WorkspacesProtocol?), Error> in
             Result {
                 let support = FileManager.default.urls(
                     for: .applicationSupportDirectory,
@@ -154,16 +207,30 @@ struct RootView: View {
                     dataDir: support.appendingPathComponent("Parla", isDirectory: true).path
                 )
                 core.followSystemLanguage()
-                return (core, core.signInSections())
+                // Saved workspaces are optional: without them the user can still sign in.
+                return (core, core.signInSections(), try? core.workspaces(keychain: KeychainStore()))
             }
         }.value
         switch result {
-        case .success(let (opened, loaded)):
+        case .success(let (opened, loaded, workspaces)):
             sections = loaded
             core = opened
+            sessions = workspaces.map { SessionEnvironment(workspaces: $0) }
+            // A route the user already took while this loaded stays.
+            if StartRoute.parse(ProcessInfo.processInfo.arguments) == nil, path.isEmpty,
+                let route = await openFirstReady(), path.isEmpty
+            {
+                path = [route]
+            }
             #if DEBUG
                 if StartRoute.parse(ProcessInfo.processInfo.arguments) == .picker {
                     path = [.pick(PickerFixture.model(strings: Strings(core: opened)))]
+                }
+                if StartRoute.parse(ProcessInfo.processInfo.arguments) == .sidebar {
+                    if let (demo, entry) = try? SidebarFixture.environment(core: opened) {
+                        sessions = demo
+                        path = [.session(demo.model(for: entry))]
+                    }
                 }
             #endif
         case .failure(let error): failure = "\(error)"

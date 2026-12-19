@@ -51,6 +51,27 @@ own. Pick that method and Sign in opens the window: sign in there as you would
 in a browser, and it closes by itself when the app has what it needs. Closing
 it yourself cancels. Nothing from that window is kept once the sign-in ends.
 
+## Your workspaces
+
+After signing in, the app opens the workspace you just added. When you open the
+app later it opens the first workspace that is still signed in. A plain progress
+screen shows the first sync, then the sidebar: Unreads, Starred, your own
+sections, Channels and Direct messages, in the order and with the names the
+desktop app uses. Sections can be folded, and a section that has more rows than
+it shows ends with a "Show more" row (and "Show fewer" once open). Unread rows
+are bold, a badge counts mentions, muted rows use the quieter text colour, and a
+row shows a marker for a live call or a channel shared with other organisations.
+A person's status shows beside their name, as the emoji and its text, until it
+ends. Presence is a filled dot for active and a ring for away. VoiceOver reads
+each row as the core words it. Tapping a row selects it; there is no message
+view yet. When the app goes to the background the connection is suspended, and
+it catches up when you come back.
+
+If something goes wrong after the sidebar is showing, a banner appears above it
+with the reason and a "Try again" button, and the sidebar keeps updating. If
+the sign-in has expired, the banner (or, before the first sync ends, the whole
+screen) offers "Sign in again", which takes you back to choosing a service.
+
 ## What works
 
 - The animated Parla splash plays once, in light and dark, while the Rust core

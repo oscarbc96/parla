@@ -284,18 +284,34 @@ impl FirstSyncList {
         self.awaiting = Some(key.to_string());
     }
 
+    /// A saved workspace whose sign-in expired before it was ever listed: it
+    /// becomes a row (`name` is its saved name; a key already listed is kept
+    /// as it is) and the list waits for the sign-in.
+    pub fn sign_in_again(&mut self, key: &str, name: &str) {
+        if self.rows.iter().all(|w| w.key != key) {
+            self.rows.push(WorkspaceSync {
+                key: key.to_string(),
+                name: name.to_string(),
+                progress: SyncProgress::default(),
+            });
+        }
+        self.await_sign_in(key);
+    }
+
     /// A sign-in finished with `added` (key, name) and `refreshed` keys. New
     /// workspaces go to the end (a key already listed is kept as it is); the
-    /// awaited one, when refreshed, starts over. False when it brought nothing
-    /// to set up.
+    /// awaited one, when refreshed, starts over, and when not (another account
+    /// signed in) it is skipped: done, not ready. False, and nothing
+    /// changes (the list keeps awaiting), when it brought nothing to set up.
     pub fn after_sign_in(&mut self, added: Vec<(String, String)>, refreshed: &[String]) -> bool {
         let resumed = self
             .awaiting
             .as_ref()
             .is_some_and(|k| refreshed.iter().any(|r| r == k));
-        let before = self.rows.len();
+        let mut fresh = Vec::new();
         for (key, name) in added {
             if self.rows.iter().all(|w| w.key != key) {
+                fresh.push(key.clone());
                 self.rows.push(WorkspaceSync {
                     key,
                     name,
@@ -303,9 +319,14 @@ impl FirstSyncList {
                 });
             }
         }
-        let fresh = self.rows.len() > before;
-        if !resumed && !fresh {
+        if !resumed && fresh.is_empty() {
             return false;
+        }
+        if !resumed
+            && let Some(k) = self.awaiting.take()
+            && !fresh.contains(&k)
+        {
+            self.skip(&k);
         }
         if resumed
             && let Some(k) = self.awaiting.take()
@@ -548,6 +569,23 @@ mod tests {
         list.await_sign_in("a");
         assert!(!list.after_sign_in(vec![("a".into(), "A".into())], &["other".to_string()]));
         assert_eq!(list.rows()[0].progress, failed_p());
+        assert_eq!(list.awaiting(), Some("a"));
+    }
+
+    #[test]
+    fn after_sign_in_with_nothing_new_keeps_awaiting() {
+        let mut list = FirstSyncList::new(vec![ws("a", failed_p()), ws("b", failed_p())]);
+        list.await_sign_in("a");
+        // An empty sign-in.
+        assert!(!list.after_sign_in(Vec::new(), &[]));
+        assert_eq!(list.awaiting(), Some("a"));
+        assert_eq!(list.rows()[0].progress, failed_p());
+        // Only an account already listed.
+        assert!(!list.after_sign_in(vec![("b".into(), "B".into())], &[]));
+        assert_eq!(list.awaiting(), Some("a"));
+        assert_eq!(list.rows().len(), 2);
+        assert_eq!(list.rows()[0].progress, failed_p());
+        assert_eq!(list.rows()[1].progress, failed_p());
     }
 
     #[test]
@@ -562,5 +600,45 @@ mod tests {
         assert!(!list.can_finish());
         list.set_progress("b", failed_p());
         assert!(list.can_finish());
+    }
+
+    #[test]
+    fn sign_in_again_adds_the_row_and_awaits() {
+        let mut list = FirstSyncList::default();
+        list.sign_in_again("a", "A");
+        assert_eq!(list.rows().len(), 1);
+        assert_eq!(list.rows()[0].name, "A");
+        assert_eq!(list.rows()[0].progress, SyncProgress::default());
+        assert_eq!(list.awaiting(), Some("a"));
+        // A row already listed is kept as it is.
+        let mut list = FirstSyncList::new(vec![ws("a", failed_p())]);
+        list.sign_in_again("a", "Other");
+        assert_eq!(list.rows().len(), 1);
+        assert_eq!(list.rows()[0].name, "A");
+        assert_eq!(list.awaiting(), Some("a"));
+    }
+
+    #[test]
+    fn sign_in_again_resumes_when_refreshed() {
+        let mut list = FirstSyncList::default();
+        list.sign_in_again("a", "A");
+        assert!(list.after_sign_in(Vec::new(), &["a".to_string()]));
+        assert!(list.awaiting().is_none());
+        assert_eq!(list.rows()[0].progress, SyncProgress::default());
+        assert!(!list.can_finish());
+    }
+
+    #[test]
+    fn sign_in_again_skips_the_row_when_another_account_signed_in() {
+        let mut list = FirstSyncList::default();
+        list.sign_in_again("a", "A");
+        let took = list.after_sign_in(vec![("b".into(), "B".into())], &[]);
+        assert!(took);
+        assert!(list.awaiting().is_none());
+        assert!(list.rows()[0].progress.failed);
+        assert!(list.rows()[0].progress.done());
+        assert_eq!(list.rows()[1].key, "b");
+        assert!(list.ready_names().is_empty());
+        assert_eq!(list.current(), 1);
     }
 }

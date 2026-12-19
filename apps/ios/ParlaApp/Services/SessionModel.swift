@@ -1,0 +1,271 @@
+import Foundation
+import ParlaKit
+
+/// The opened workspace's screen state. The core owns every rule: the first
+/// sync steps, the sidebar's sections, order, labels and counts, the pin rule
+/// of a selection. This holds the few view choices the sidebar request carries
+/// (selected row, folded sections, direct messages shown in full) and pulls the
+/// view again when one of them, or the data behind it, changes.
+@MainActor
+final class SessionModel: ObservableObject, Hashable {
+    enum Phase {
+        /// The session is being opened (off the main thread).
+        case opening
+        case firstSync(FirstSyncView)
+        case ready
+        /// Failed before the sidebar was ever shown.
+        case failed(SessionFailure)
+    }
+
+    @Published private(set) var phase: Phase = .opening
+    @Published private(set) var sidebar: SidebarView?
+    @Published private(set) var request = SidebarRequest(
+        selected: nil, pinned: nil, dmsExpanded: false, collapsed: [], now: nil)
+    /// A failure after the sidebar was shown: a banner over it, which keeps
+    /// pulling (the data is still good, just maybe stale).
+    @Published private(set) var banner: SessionFailure?
+    /// The workspace's name, for the screen title.
+    let title: String
+
+    private var session: SessionProtocol?
+    private(set) var ended = false
+    private var paused = false
+    private var opening: Task<Void, Never>?
+    private var pending: Task<Void, Never>?
+    /// A pull is in flight; a request that changes meanwhile sets `dirty`
+    /// and the same pull runs again with the latest request.
+    private var pulling = false
+    private var dirty = false
+    private var wantedSelection: String?
+    /// The one pending re-pull, for the earliest status that ends on screen.
+    private let expiry = ExpiryTimer()
+    private let now: @Sendable () -> Date
+    private let sleep: @Sendable (Duration) async throws -> Void
+
+    /// `open` is `Workspaces.open(key:listener:)`; it runs off the main thread
+    /// (it reads account files). `failureText` is `Workspaces.errorText(error:)`.
+    /// A failed open shows as a failure. `now` and `sleep` are the clock and the
+    /// wait the status expiry uses (tests replace them).
+    init(
+        title: String,
+        open: @escaping @Sendable (SessionListener) throws -> SessionProtocol,
+        failureText: @escaping (Error) -> String,
+        now: @escaping @Sendable () -> Date = Date.init,
+        sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+    ) {
+        self.title = title
+        self.now = now
+        self.sleep = sleep
+        let relay = SessionRelay(model: self)
+        opening = Task { [weak self] in
+            let result = await Task.detached { Result { try open(relay) } }.value
+            guard let self else { return }
+            switch result {
+            case .success(let opened): self.attach(opened)
+            case .failure(let error):
+                self.phase = .failed(
+                    SessionFailure(text: failureText(error), expired: false, canRetry: false))
+            }
+        }
+    }
+
+    nonisolated static func == (a: SessionModel, b: SessionModel) -> Bool { a === b }
+    nonisolated func hash(into hasher: inout Hasher) { hasher.combine(ObjectIdentifier(self)) }
+
+    /// Resolves once the session is open (tests).
+    func opened() async { await opening?.value }
+
+    private func attach(_ opened: SessionProtocol) {
+        guard !ended else {
+            opened.end()
+            return
+        }
+        session = opened
+        if paused { opened.pause() }
+        // A callback may have come first: keep what it said.
+        if case .opening = phase { phase = .firstSync(opened.firstSync()) }
+        // `ready` may have been called before the session was bound.
+        pull()
+    }
+
+    // MARK: User actions
+
+    /// Folds or unfolds a section; only ones the core says can fold.
+    func toggle(_ section: SidebarSectionView) {
+        guard !ended, section.collapsible else { return }
+        if let index = request.collapsed.firstIndex(of: section.key) {
+            request.collapsed.remove(at: index)
+        } else {
+            request.collapsed.append(section.key)
+        }
+        pull()
+    }
+
+    /// The "Show more" or "Show fewer" row of a section that has one.
+    func showMore(_ section: SidebarSectionView) {
+        guard !ended, section.more != nil else { return }
+        request.dmsExpanded.toggle()
+        pull()
+    }
+
+    /// Opens a row: the core says what the request becomes (the selection and
+    /// the pin), and it is asked off the main thread with the next pull.
+    func select(_ row: SidebarRowView) {
+        guard !ended else { return }
+        wantedSelection = row.id
+        pull()
+    }
+
+    func retry() {
+        guard !ended else { return }
+        banner = nil
+        session?.retry()
+    }
+
+    /// The app went to the background: the provider is suspended.
+    func pause() {
+        guard !ended else { return }
+        paused = true
+        expiry.cancel()
+        session?.pause()
+    }
+
+    /// The app is in the foreground again.
+    func resume() {
+        guard !ended else { return }
+        paused = false
+        session?.resume()
+        // A status may have ended while in the background.
+        pull()
+    }
+
+    /// The screen left the route stack: end the session. A later callback is
+    /// dropped. (Dropping the model ends it as well: the session closes itself.)
+    func leave() {
+        guard !ended else { return }
+        ended = true
+        expiry.cancel()
+        session?.end()
+    }
+
+    /// Pulls the sidebar. `sidebar()` and `select()` lock the workspace state,
+    /// so they run off the main thread. One pull is in flight at most; a
+    /// request that changes meanwhile pulls again with the latest request when
+    /// it finishes, and a result for an older request is never shown.
+    private func pull() {
+        guard let session, case .ready = phase else { return }
+        if pulling {
+            dirty = true
+            return
+        }
+        pulling = true
+        pending = Task { [weak self] in
+            await self?.drain(session)
+        }
+    }
+
+    private func drain(_ session: SessionProtocol) async {
+        defer { pulling = false }
+        repeat {
+            dirty = false
+            if let id = wantedSelection {
+                wantedSelection = nil
+                let current = request
+                let next = await Task.detached { session.select(request: current, id: id) }.value
+                guard !ended else { return }
+                request.selected = next.selected
+                request.pinned = next.pinned
+            }
+            let current = request
+            let view = await Task.detached { session.sidebar(request: current) }.value
+            guard !ended else { return }
+            if !dirty {
+                sidebar = view
+                scheduleExpiry(view.nextExpiry)
+            }
+        } while dirty && !ended
+    }
+
+    /// One wait until the core's earliest status end, then one pull. Each pull
+    /// replaces the wait; none while paused. No repeating timer: the next
+    /// deadline comes with the view that pull returns.
+    private func scheduleExpiry(_ deadline: Int64?) {
+        expiry.cancel()
+        guard let deadline, !paused, !ended else { return }
+        let wait = max(0, Double(deadline) - now().timeIntervalSince1970)
+        let sleep = sleep
+        expiry.task = Task { [weak self] in
+            do { try await sleep(.seconds(wait)) } catch { return }
+            guard !Task.isCancelled else { return }
+            self?.pull()
+        }
+    }
+
+    /// Resolves once every pull asked for so far has published (tests).
+    func idle() async {
+        while let task = pending {
+            await task.value
+            if !pulling { return }
+        }
+    }
+
+    // MARK: Listener callbacks (already on the main actor)
+
+    fileprivate func firstSync(_ view: FirstSyncView) {
+        guard !ended else { return }
+        // The sidebar stays once shown.
+        if case .ready = phase { return }
+        phase = .firstSync(view)
+    }
+
+    func markReady() {
+        guard !ended else { return }
+        banner = nil
+        phase = .ready
+        pull()
+    }
+
+    fileprivate func failed(_ failure: SessionFailure) {
+        guard !ended else { return }
+        if case .ready = phase {
+            banner = failure
+        } else {
+            phase = .failed(failure)
+        }
+    }
+
+    fileprivate func changed(_ kinds: [ChangeKind]) {
+        guard !ended, sidebarAffected(kinds: kinds) else { return }
+        pull()
+    }
+}
+
+/// Holds the pending expiry wait and cancels it when the model goes away.
+private final class ExpiryTimer: @unchecked Sendable {
+    var task: Task<Void, Never>?
+    func cancel() {
+        task?.cancel()
+        task = nil
+    }
+    deinit { task?.cancel() }
+}
+
+/// Receives the session's callbacks on a bridge thread and hands them to the
+/// main actor in order, holding the model weakly (the session holds this).
+final class SessionRelay: SessionListener, @unchecked Sendable {
+    private weak var model: SessionModel?
+
+    init(model: SessionModel) { self.model = model }
+
+    private func main(_ work: @escaping @MainActor (SessionModel) -> Void) {
+        DispatchQueue.main.async { [weak model] in
+            guard let model else { return }
+            MainActor.assumeIsolated { work(model) }
+        }
+    }
+
+    func onFirstSync(view: FirstSyncView) { main { $0.firstSync(view) } }
+    func onReady() { main { $0.markReady() } }
+    func onFailed(failure: SessionFailure) { main { $0.failed(failure) } }
+    func onChanged(kinds: [ChangeKind]) { main { $0.changed(kinds) } }
+}
