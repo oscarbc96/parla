@@ -1,4 +1,5 @@
-//! Fallbacks for the accessibility gaps in gpui-fast 0.1.22:
+//! Fallbacks written for the accessibility gaps of gpui-fast 0.1.22 (0.1.23
+//! adds `aria_disabled`; moving to it is not done yet):
 //! there is no `aria_disabled`, so a disabled control says "unavailable" in
 //! its accessible name or description instead, and no `aria_live`, so a live
 //! region sets AccessKit's `live` on its node through the synthetic-children

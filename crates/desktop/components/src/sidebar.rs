@@ -664,7 +664,7 @@ enum RowTone {
 fn quick_link(
     id: &'static str,
     icon: crate::icon::IconName,
-    label: String,
+    label: SharedString,
     selected: bool,
     row_h: gpui::Pixels,
     outlined: bool,
@@ -2247,9 +2247,9 @@ impl<S: SidebarSource + 'static> Render for Sidebar<S> {
                     )
                 })
         });
-        let jump: SharedString = t!(cx, "sidebar-jump").into_owned().into();
+        let jump = SharedString::new(&*t!(cx, "sidebar-jump"));
         // Keys are drawn as glyphs, never as text: the UI font has no ⌘.
-        let search_key: SharedString = format!("{}K", crate::keycap::COMMAND).into();
+        let search_key = SharedString::new_static(crate::keycap::COMMAND_K);
         let search = div()
             .w_full()
             .flex_none()
@@ -2316,7 +2316,7 @@ impl<S: SidebarSource + 'static> Render for Sidebar<S> {
         let entry_row = |id: &'static str,
                          entry: SidebarEntry,
                          icon: crate::icon::IconName,
-                         label: String,
+                         label: SharedString,
                          badge: Option<u32>,
                          count: Option<usize>|
          -> gpui::Stateful<gpui::Div> {
@@ -2407,7 +2407,7 @@ impl<S: SidebarSource + 'static> Render for Sidebar<S> {
                 "sidebar-scheduled",
                 SidebarEntry::Scheduled,
                 crate::icon::IconName::Clock,
-                t!(cx, "sidebar-scheduled").into_owned(),
+                SharedString::new(&*t!(cx, "sidebar-scheduled")),
                 None,
                 (n > 0).then_some(n),
             );
@@ -2420,7 +2420,7 @@ impl<S: SidebarSource + 'static> Render for Sidebar<S> {
                 "sidebar-reminders",
                 SidebarEntry::Reminders,
                 crate::icon::IconName::Bell,
-                t!(cx, "sidebar-reminders").into_owned(),
+                SharedString::new(&*t!(cx, "sidebar-reminders")),
                 None,
                 (n > 0).then_some(n),
             );
@@ -2433,7 +2433,7 @@ impl<S: SidebarSource + 'static> Render for Sidebar<S> {
                 "sidebar-threads",
                 SidebarEntry::Threads,
                 crate::icon::IconName::Threads,
-                t!(cx, "sidebar-threads").into_owned(),
+                SharedString::new(&*t!(cx, "sidebar-threads")),
                 (n > 0).then(|| u32::try_from(n).unwrap_or(u32::MAX)),
                 None,
             );
@@ -2446,7 +2446,7 @@ impl<S: SidebarSource + 'static> Render for Sidebar<S> {
                 "sidebar-later",
                 SidebarEntry::Later,
                 crate::icon::IconName::Bookmark,
-                t!(cx, "sidebar-later").into_owned(),
+                SharedString::new(&*t!(cx, "sidebar-later")),
                 None,
                 (n > 0).then_some(n),
             );
@@ -2516,7 +2516,7 @@ impl<S: SidebarSource + 'static> Render for Sidebar<S> {
                 quick_link(
                     "sidebar-people",
                     crate::icon::IconName::Users,
-                    t!(cx, "sidebar-people").into_owned(),
+                    SharedString::new(&*t!(cx, "sidebar-people")),
                     open_view == Some(SidebarView::People),
                     row_h,
                     outlined,
@@ -2533,7 +2533,7 @@ impl<S: SidebarSource + 'static> Render for Sidebar<S> {
                 quick_link(
                     "sidebar-files",
                     crate::icon::IconName::File,
-                    t!(cx, "sidebar-files").into_owned(),
+                    SharedString::new(&*t!(cx, "sidebar-files")),
                     open_view == Some(SidebarView::Files),
                     row_h,
                     outlined,

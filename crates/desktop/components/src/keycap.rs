@@ -20,6 +20,8 @@ use std::hash::{Hash as _, Hasher as _};
 use crate::icon::{Icon, IconName};
 
 pub const COMMAND: &str = "\u{2318}";
+/// The quick switcher's shortcut, a constant so the sidebar allocates none.
+pub const COMMAND_K: &str = "\u{2318}K";
 pub const SHIFT: &str = "\u{21E7}";
 pub const OPTION: &str = "\u{2325}";
 pub const CONTROL: &str = "\u{2303}";

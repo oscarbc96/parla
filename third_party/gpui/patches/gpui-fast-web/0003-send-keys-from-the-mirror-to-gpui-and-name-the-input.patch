@@ -1,14 +1,14 @@
 diff --git a/src/events.rs b/src/events.rs
-index 6ec02e5..5a4fb86 100644
+index 306feb5..90ff2fd 100644
 --- a/src/events.rs
 +++ b/src/events.rs
 @@ -1,4 +1,5 @@
  // Modified by Longbridge for gpui-fast.
 +// Modified by the Parla contributors: key events from the accessibility mirror reach GPUI.
  use gpui_util::collections::FxHashMap;
- use std::rc::Rc;
+ use std::{rc::Rc, time::Duration};
  
-@@ -212,6 +213,27 @@ impl WebWindowInner {
+@@ -213,6 +214,27 @@ impl WebWindowInner {
          EventListenerHandle::add(self.ime_mirror.event_target(), event_name, handler)
      }
  
@@ -36,7 +36,7 @@ index 6ec02e5..5a4fb86 100644
      fn listen_non_passive(
          self: &Rc<Self>,
          event_name: &'static str,
-@@ -703,7 +725,7 @@ impl WebWindowInner {
+@@ -717,7 +739,7 @@ impl WebWindowInner {
  
      fn register_key_down(self: &Rc<Self>) -> EventListenerHandle {
          let this = Rc::clone(self);
@@ -45,7 +45,7 @@ index 6ec02e5..5a4fb86 100644
              let event: web_sys::KeyboardEvent = event.unchecked_into();
  
              let modifiers = modifiers_from_keyboard_event(&event, this.is_mac);
-@@ -781,7 +803,7 @@ impl WebWindowInner {
+@@ -795,7 +817,7 @@ impl WebWindowInner {
  
      fn register_key_up(self: &Rc<Self>) -> EventListenerHandle {
          let this = Rc::clone(self);
@@ -78,7 +78,7 @@ index e8ee02e..a00217d 100644
  
      pub(crate) fn value(&self) -> String {
 diff --git a/src/window.rs b/src/window.rs
-index ab65de8..5ccee92 100644
+index 5f85ef0..014c854 100644
 --- a/src/window.rs
 +++ b/src/window.rs
 @@ -1,5 +1,5 @@
@@ -88,7 +88,7 @@ index ab65de8..5ccee92 100644
  use crate::display::WebDisplay;
  use crate::events::{
      ClickState, EventListenerHandle, TouchIds, WebEventListeners, is_mac_platform,
-@@ -794,6 +794,11 @@ impl PlatformWindow for WebWindow {
+@@ -797,6 +797,11 @@ impl PlatformWindow for WebWindow {
                  if let Some(inner) = inner.upgrade()
                      && !inner.ime_mirror.virtual_keyboard_enabled()
                      && inner.state.borrow().is_active
@@ -100,7 +100,7 @@ index ab65de8..5ccee92 100644
                  {
                      inner.suppress_focus_status_events.set(true);
                      inner.ime_mirror.focus();
-@@ -1058,6 +1063,8 @@ impl PlatformWindow for WebWindow {
+@@ -1067,6 +1072,8 @@ impl PlatformWindow for WebWindow {
          let bridge = a11y_dom::WebA11y::new(
              &document,
              &body,
@@ -109,7 +109,7 @@ index ab65de8..5ccee92 100644
              a11y_dom::Callbacks {
                  // The first tree arrives with the frame the activation forces.
                  activate: Box::new(move || {
-@@ -1067,7 +1074,10 @@ impl PlatformWindow for WebWindow {
+@@ -1076,7 +1083,10 @@ impl PlatformWindow for WebWindow {
              },
              Box::new(move || {
                  if let Some(inner) = inner.upgrade() {

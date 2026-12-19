@@ -397,9 +397,14 @@ impl RegionSelection {
                     })
                 }
             },
+            // Ending a drag brings the toolbar back, so it has to redraw: a
+            // release does not repaint by itself.
             RegionInput::Up => {
-                self.drag = Drag::Idle;
-                RegionOutcome::None
+                if std::mem::replace(&mut self.drag, Drag::Idle) == Drag::Idle {
+                    RegionOutcome::None
+                } else {
+                    RegionOutcome::Changed
+                }
             }
             RegionInput::Arrow { dir, shift } => {
                 let Some(r) = self.rect else {

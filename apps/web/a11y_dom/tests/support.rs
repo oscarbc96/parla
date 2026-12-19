@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, HashMap};
 
 use a11y_dom::{Backend, Id, Rect, Table, Tag};
-use accesskit::{Node, NodeId, Role, Tree, TreeId, TreeUpdate};
+use accesskit::{Node, NodeId, Role, TreeId, TreeInfo, TreeUpdate};
 
 /// A node under construction.
 pub struct N {
@@ -48,7 +48,7 @@ impl N {
 pub fn tree(root: u64, nodes: Vec<N>) -> TreeUpdate {
     TreeUpdate {
         nodes: nodes.into_iter().map(|n| (NodeId(n.id), n.node)).collect(),
-        tree: Some(Tree::new(NodeId(root))),
+        tree: Some(TreeInfo::new(NodeId(root))),
         tree_id: TreeId::ROOT,
         focus: NodeId(root),
     }
