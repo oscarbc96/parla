@@ -23,7 +23,7 @@ use crate::clip::{self, ClipAction, ClipControl, ClipController, ClipKey, ClipSt
 use crate::emoji_picker::{EmojiPicked, EmojiPicker, PickerDismissed};
 use crate::files::{self, FileNotice};
 use crate::message_actions::{MessageAction, actions_for};
-use crate::message_row::{AuthorLink, MessageRow, author_name, continues, format_time};
+use crate::message_row::{AuthorLink, MessageRow, author_name, format_time};
 use crate::plugin_view::ViewUi;
 use crate::reactions::{Pill, pills_row};
 use crate::render_cache::RenderCache;
@@ -32,7 +32,7 @@ use crate::rich_text::{
 };
 use crate::snippet;
 use crate::thread_summary::{SummaryCache, ThreadSummary, authors_of, summary_for};
-use crate::timeline_dividers::{self, Lead};
+use crate::timeline_dividers::{self, Lead, RowLayout, TopEdge};
 use crate::vtt as clip_vtt;
 
 actions!(
@@ -575,6 +575,8 @@ fn window_signature(msgs: &[Message]) -> u64 {
     let mut h = std::collections::hash_map::DefaultHasher::new();
     for m in msgs {
         m.id.ts.0.hash(&mut h);
+        // Grouping reads both, and they change no content identity.
+        (m.notice, m.broadcast).hash(&mut h);
         m.edited.as_ref().map(|e| &e.0).hash(&mut h);
         crate::render_cache::hash_content_identity(m, &mut h);
         std::mem::discriminant(&m.state).hash(&mut h);
@@ -635,15 +637,18 @@ pub struct Timeline<S: TimelineSource + 'static> {
     synced: Option<(ConversationId, Option<u64>, bool)>,
     /// The window and members revisions the status wake was armed for.
     status_seen: Option<(Option<u64>, u64)>,
-    /// Dividers above each row, computed when the window changes.
-    leads: Vec<Lead>,
+    /// Dividers and grouping of each row, computed when the window changes.
+    layout: Vec<RowLayout>,
+    /// What sits above the first row. Only [`TopEdge::Intro`] is meaningful
+    /// here: the timeline passes `pending: false` and `loading_older: false`,
+    /// and `history_failed` changes outside the sync gate, so the loading,
+    /// failed and empty panes keep their per-render checks.
+    top: TopEdge,
     /// The read marker when the conversation was opened (`None` inside: nothing
     /// unread then). It stays put while reading; `None` outside: not captured yet.
     open_marker: Option<Option<MessageTs>>,
     /// The local date the day labels were computed for.
     leads_day: Option<jiff::civil::Date>,
-    /// `has_more_before` of the window the leads were computed for.
-    more_before: bool,
     selected: Option<MessageId>,
     pending_delete: Option<MessageId>,
     /// With `pending_delete`: the file of that message the question is about
@@ -885,10 +890,10 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             sig: 0,
             synced: None,
             status_seen: None,
-            leads: Vec::new(),
+            layout: Vec::new(),
+            top: TopEdge::Loading,
             open_marker: None,
             leads_day: None,
-            more_before: false,
             selected: None,
             pending_delete: None,
             pending_delete_file: None,
@@ -1256,7 +1261,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             self.open_marker = Some(before);
         }
         self.session.update(cx, |s, cx| s.mark_unread(id, cx));
-        self.recompute_leads(cx);
+        self.recompute_layout(cx);
         self.remeasure_all();
         cx.notify();
     }
@@ -1909,7 +1914,8 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         self.requested_older = None;
         self.ids.clear();
         self.keys.clear();
-        self.leads.clear();
+        self.layout.clear();
+        self.top = TopEdge::Loading;
         self.open_marker = None;
         self.list.reset(0);
         self.list.set_follow_mode(gpui::FollowMode::Tail);
@@ -1951,8 +1957,13 @@ impl<S: TimelineSource + 'static> Timeline<S> {
     }
 
     /// The dividers above each row (a test hook).
-    pub fn leads(&self) -> &[Lead] {
-        &self.leads
+    pub fn leads(&self) -> Vec<Lead> {
+        self.layout.iter().map(|r| r.lead).collect()
+    }
+
+    /// Whether each row renders grouped under the one above (a test hook).
+    pub fn grouped(&self) -> Vec<bool> {
+        self.layout.iter().map(|r| r.grouped).collect()
     }
 
     /// Number of rows built by the virtualised list since the last render.
@@ -2731,20 +2742,12 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 true
             }
         };
-        let more_before = self
-            .src(cx)
-            .window(&self.conversation)
-            .is_some_and(|w| w.has_more_before());
-        // The start of history shows or hides the intro above the first row.
-        let flipped = more_before != self.more_before;
-        let changed = remeasure || sig != self.sig || self.leads.len() != self.ids.len() || flipped;
-        self.more_before = more_before;
         self.sig = sig;
         self.capture_marker(cx);
         let marker_new = marker_was_none && self.open_marker.is_some();
-        if changed || marker_new || day_rolled {
-            self.recompute_leads(cx);
-        }
+        // Once per window change (the gate above), never per frame. The start
+        // of history shows or hides the intro above the first row.
+        let flipped = self.recompute_layout(cx);
         // Rows are laid out again only when the window changed or something a
         // row shows did (an edit, a reaction, a delivery state), not on every
         // session notify.
@@ -2845,29 +2848,35 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         );
     }
 
-    /// Day and "New" dividers for the loaded window (once per window change).
-    fn recompute_leads(&mut self, cx: &App) {
+    /// Dividers, grouping and the top edge for the loaded window (once per
+    /// window change). Whether the top edge or the "New" divider moved.
+    fn recompute_layout(&mut self, cx: &App) -> bool {
         let now = crate::now_secs(cx);
         // Also without a window, so an empty pane is not mirrored on every
         // notification for a day that never matches.
         self.leads_day = timeline_dividers::local_day(now, &self.tz);
         let s = self.src(cx);
-        let Some(w) = s.window(&self.conversation) else {
-            self.leads.clear();
-            return;
+        let history = domain::timeline::HistoryStatus {
+            pending: false,
+            failed: s.history_failed(&self.conversation),
+            loading_older: false,
         };
         let marker = self.open_marker.as_ref().and_then(|m| m.as_ref());
-        // With older history unloaded the first unread message is not known
-        // until the window reaches the marker.
-        let reached = !w.has_more_before()
-            || marker.is_some_and(|r| w.messages().first().is_some_and(|m| m.id.ts <= *r));
-        self.leads = timeline_dividers::compute(
-            w.messages(),
+        let (layout, top) = domain::timeline::layout(
+            s.window(&self.conversation),
+            history,
+            marker,
+            s.self_user(),
             &self.tz,
             now,
-            marker.filter(|_| reached),
-            s.self_user(),
         );
+        // The top edge (it follows `has_more_before`) or the "New" divider
+        // (it appears once the window reaches the marker) moved: rows measured
+        // before are stale.
+        let new_at = |rows: &[RowLayout]| rows.iter().position(|r| r.lead.new);
+        let moved = new_at(&self.layout) != new_at(&layout);
+        self.layout = layout;
+        std::mem::replace(&mut self.top, top) != top || moved
     }
 
     /// The floating bar at the row's top right: React, Reply in thread, Save
@@ -3354,7 +3363,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             });
         // The date menu of this row's day divider (the one row whose divider
         // has it open builds it; the others only clone the timestamp).
-        let day_ts = if self.leads.get(ix).is_some_and(|ld| ld.day.is_some()) {
+        let day_ts = if self.layout.get(ix).is_some_and(|r| r.lead.day.is_some()) {
             self.src(cx)
                 .window(&self.conversation)
                 .and_then(|w| w.messages().get(ix))
@@ -3423,7 +3432,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         let Some(m) = msgs.get(ix) else {
             return div().into_any_element();
         };
-        let grouped = crate::message_row::headerless(m) || (ix > 0 && continues(&msgs[ix - 1], m));
+        let grouped = self.layout.get(ix).is_some_and(|r| r.grouped);
         let total = msgs.len();
         let author_member = m.author.as_ref().and_then(|u| session.member(u));
         let author = author_name(author_member, &l);
@@ -4145,16 +4154,10 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                     )),
             );
         }
-        let lead = self.leads.get(ix).copied().unwrap_or_default();
+        let lead = self.layout.get(ix).map(|r| r.lead).unwrap_or_default();
         // The intro needs the first page in: a live message that arrives
         // before it is not the start of history.
-        let intro = if ix == 0
-            && !self.more_before
-            && self
-                .src(cx)
-                .window(&self.conversation)
-                .is_some_and(|w| w.is_loaded())
-        {
+        let intro = if ix == 0 && self.top == TopEdge::Intro {
             self.render_intro(false, cx)
         } else {
             None

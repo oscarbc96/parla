@@ -6,8 +6,8 @@ use i18n::Localizer;
 use themes::{Theme, metrics, parla_tokens};
 
 pub use domain::timeline::{
-    DayLabel, Lead, compute, day_label, day_text, local_day, next_midnight, quick_dates,
-    start_of_day_ts,
+    DayLabel, Lead, RowLayout, TopEdge, compute, day_label, day_text, local_day, next_midnight,
+    quick_dates, start_of_day_ts,
 };
 
 /// The day divider element: a pill centred on a hairline. `press` adds the

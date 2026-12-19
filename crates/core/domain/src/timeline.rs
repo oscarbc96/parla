@@ -8,7 +8,10 @@ use i18n::{HourCycle, Localizer};
 use jiff::{Timestamp, civil::Date, tz::TimeZone};
 use settings::Clock;
 
-use crate::{ClientMsgId, DeliveryState, Member, Message, MessageId, MessageTs, UserId};
+use crate::{
+    ClientMsgId, ConversationId, DeliveryState, Member, Message, MessageId, MessageTs,
+    MessageWindow, UserId, WorkspaceState,
+};
 
 /// Consecutive messages from one author within this many seconds share a header.
 pub const GROUP_WINDOW_SECS: i64 = 5 * 60;
@@ -125,6 +128,111 @@ pub enum DayLabel {
 pub struct Lead {
     pub day: Option<DayLabel>,
     pub new: bool,
+}
+
+/// What a host lays out for one message row: the dividers above it and
+/// whether it renders without a header.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct RowLayout {
+    pub lead: Lead,
+    /// Grouped under the row above, or a system line (see [`group_flags`]).
+    pub grouped: bool,
+}
+
+/// What sits above the first row (or in its place when there are none).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum TopEdge {
+    /// Nothing: the first page has not landed yet but rows are held.
+    None,
+    /// The first page is in flight.
+    Loading,
+    /// The first page failed (offer a retry).
+    Failed,
+    /// History arrived and holds nothing.
+    Empty,
+    /// Older history exists above the window.
+    LoadOlder,
+    /// An older page is being fetched.
+    LoadingOlder,
+    /// The start of history: the conversation intro.
+    Intro,
+}
+
+/// The history requests of one conversation, as the reducer tracks them.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct HistoryStatus {
+    /// The first page is being fetched.
+    pub pending: bool,
+    /// The first page failed and has not been retried.
+    pub failed: bool,
+    /// An older page is in flight.
+    pub loading_older: bool,
+}
+
+/// The history requests of `c` in `s`.
+pub fn history_status(s: &WorkspaceState, c: &ConversationId) -> HistoryStatus {
+    HistoryStatus {
+        pending: s.is_history_pending(c),
+        failed: s.history_failed(c),
+        loading_older: s.is_loading_older(c),
+    }
+}
+
+/// The layout of a window: one [`RowLayout`] per message and the top edge.
+///
+/// `marker` is the read marker the conversation was opened with. With older
+/// history unloaded the first unread message is not known until the window
+/// reaches the marker, so no "New" divider is drawn before that. Pure, so a
+/// host runs it when the window, the marker or the local day changes, not per
+/// frame.
+pub fn layout(
+    w: Option<&MessageWindow>,
+    h: HistoryStatus,
+    marker: Option<&MessageTs>,
+    me: Option<&UserId>,
+    tz: &TimeZone,
+    now: i64,
+) -> (Vec<RowLayout>, TopEdge) {
+    let Some(w) = w else {
+        return (Vec::new(), first_page_edge(h));
+    };
+    let msgs = w.messages();
+    let reached =
+        !w.has_more_before() || marker.is_some_and(|r| msgs.first().is_some_and(|m| m.id.ts <= *r));
+    let leads = compute(msgs, tz, now, marker.filter(|_| reached), me);
+    let rows = leads
+        .into_iter()
+        .enumerate()
+        .map(|(i, lead)| RowLayout {
+            lead,
+            grouped: headerless(&msgs[i]) || (i > 0 && continues(&msgs[i - 1], &msgs[i])),
+        })
+        .collect();
+    let top = if !w.is_loaded() {
+        if msgs.is_empty() {
+            first_page_edge(h)
+        } else {
+            // A live message before the first page is not the start of history.
+            TopEdge::None
+        }
+    } else if msgs.is_empty() {
+        TopEdge::Empty
+    } else if !w.has_more_before() {
+        TopEdge::Intro
+    } else if h.loading_older {
+        TopEdge::LoadingOlder
+    } else {
+        TopEdge::LoadOlder
+    };
+    (rows, top)
+}
+
+fn first_page_edge(h: HistoryStatus) -> TopEdge {
+    if h.failed && !h.pending {
+        TopEdge::Failed
+    } else {
+        TopEdge::Loading
+    }
 }
 
 /// The local civil date of `secs` in `tz` (changes at local midnight).
