@@ -650,7 +650,11 @@ impl domain::ContentParser for Script {
 }
 
 fn start_script(msgs: Vec<Message>) -> Up {
-    let p = FakeProvider::new("acme", uid("U1"));
+    start_script_caps(msgs, Capabilities::default())
+}
+
+fn start_script_caps(msgs: Vec<Message>, caps: Capabilities) -> Up {
+    let p = FakeProvider::new("acme", uid("U1")).with_capabilities(caps);
     p.add_conversation(Conversation {
         latest: msgs.last().map(|m| m.id.ts.clone()),
         ..conv("C1", "general")
@@ -793,7 +797,14 @@ fn a_broadcast_reply_names_its_thread_by_the_roots_start() {
     let mut orphan = bo("C1", T0 + 9, "lost");
     orphan.thread_root = Some(ts("1600000000.000000"));
     orphan.broadcast = true;
-    let u = start_script(vec![root, reply, orphan]);
+    // The context line needs threads, as on the desktop.
+    let u = start_script_caps(
+        vec![root, reply, orphan],
+        Capabilities {
+            threads: true,
+            ..Capabilities::default()
+        },
+    );
     opened(&u, "C1");
     let v = u.s.timeline(req("C1", "UTC"));
     let r = rows(&v);

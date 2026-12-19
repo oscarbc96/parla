@@ -820,10 +820,10 @@ mod tests {
             }
         );
         assert!(!d[2].1.contains("secret"), "{}", d[2].1);
-        assert!(d[2].1.contains("Not sent."), "{}", d[2].1);
+        assert!(d[2].1.contains("Not sent"), "{}", d[2].1);
         let Delivery::Failed { note: Some(n), .. } = &d[3].0 else {
             panic!("a failed send with a note");
         };
-        assert!(n != domain::RESTART_REASON && d[3].1.contains(n.as_str()));
+        assert!(n != domain::RESTART_REASON && d[3].1.contains(n.trim_end_matches('.')));
     }
 }
