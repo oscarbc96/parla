@@ -5,7 +5,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use a11y_dom::{Callbacks, Config, WebA11y};
-use accesskit::{Action, ActionRequest, Node, NodeId, Role, Tree, TreeId, TreeUpdate};
+use accesskit::{Action, ActionRequest, Node, NodeId, Role, TreeId, TreeInfo, TreeUpdate};
 use wasm_bindgen::JsCast;
 use wasm_bindgen_test::{wasm_bindgen_test, wasm_bindgen_test_configure};
 use web_sys::{Document, HtmlElement};
@@ -182,7 +182,7 @@ fn window(focus: u64) -> TreeUpdate {
             (NodeId(4), field),
             (NodeId(5), search),
         ],
-        tree: Some(Tree::new(NodeId(1))),
+        tree: Some(TreeInfo::new(NodeId(1))),
         tree_id: TreeId::ROOT,
         focus: NodeId(focus),
     }
@@ -431,7 +431,7 @@ fn removing_the_focused_element_gives_focus_back_without_telling_gpui() {
     bridge.update(
         TreeUpdate {
             nodes: vec![(NodeId(1), root), (NodeId(3), other)],
-            tree: Some(Tree::new(NodeId(1))),
+            tree: Some(TreeInfo::new(NodeId(1))),
             tree_id: TreeId::ROOT,
             focus: NodeId(1),
         },
@@ -531,7 +531,7 @@ fn two_buttons(order: [u64; 2], focus: u64) -> TreeUpdate {
     }
     TreeUpdate {
         nodes,
-        tree: Some(Tree::new(NodeId(1))),
+        tree: Some(TreeInfo::new(NodeId(1))),
         tree_id: TreeId::ROOT,
         focus: NodeId(focus),
     }
