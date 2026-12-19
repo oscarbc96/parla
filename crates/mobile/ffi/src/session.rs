@@ -17,6 +17,7 @@
 
 use std::collections::{BTreeSet, HashMap};
 use std::future::Future;
+use std::path::PathBuf;
 use std::pin::Pin;
 use std::str::FromStr;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -295,6 +296,53 @@ fn step_state(s: fs::SyncStepState) -> SyncStepState {
     }
 }
 
+// ---------- the last opened workspace ----------
+
+/// The file next to the app's data that holds the key of the workspace opened
+/// last, as plain `<provider>/<id>` text (non-secret).
+const LAST_FILE: &str = "last_workspace";
+
+/// The key of the workspace whose session was ready last. Kept in memory and,
+/// when the app has a data directory, in `LAST_FILE`, so it survives restarts.
+struct LastOpened {
+    path: Option<PathBuf>,
+    key: Mutex<Option<String>>,
+}
+
+impl LastOpened {
+    fn new(dir: Option<PathBuf>) -> Self {
+        let path = dir.map(|d| d.join(LAST_FILE));
+        let key = path
+            .as_ref()
+            .and_then(|p| std::fs::read_to_string(p).ok())
+            .map(|t| t.trim().to_string())
+            .filter(|t| !t.is_empty());
+        Self {
+            path,
+            key: Mutex::new(key),
+        }
+    }
+
+    fn get(&self) -> Option<String> {
+        locked(&self.key).clone()
+    }
+
+    /// Remembers `key`; a write that fails keeps it for this run only.
+    fn set(&self, key: &str) {
+        let mut cur = locked(&self.key);
+        if cur.as_deref() == Some(key) {
+            return;
+        }
+        *cur = Some(key.to_string());
+        if let Some(path) = &self.path {
+            let tmp = path.with_extension("tmp");
+            if std::fs::write(&tmp, key).is_ok() {
+                let _ = std::fs::rename(&tmp, path);
+            }
+        }
+    }
+}
+
 // ---------- the service ----------
 
 enum SessionCmd {
@@ -314,6 +362,7 @@ struct Run {
     cmds: UnboundedReceiver<SessionCmd>,
     state: SharedState,
     timeout: Duration,
+    last: Arc<LastOpened>,
 }
 
 /// An open session's callback gate and command channel, by key.
@@ -331,6 +380,8 @@ pub struct Workspaces {
     thread: ThreadId,
     /// The latest session of each key: reopening silences the one before.
     current: Mutex<HashMap<String, OpenSession>>,
+    /// The workspace opened last, for `launch_key`.
+    last: Arc<LastOpened>,
 }
 
 impl Workspaces {
@@ -340,6 +391,17 @@ impl Workspaces {
     pub fn with_providers(
         locale: Arc<Mutex<String>>,
         source: SessionSource,
+    ) -> Result<Arc<Self>, ParlaError> {
+        Self::with_providers_at(locale, source, None)
+    }
+
+    /// As `with_providers`, keeping the last opened workspace in `state_dir`
+    /// (in memory only when none).
+    #[doc(hidden)]
+    pub fn with_providers_at(
+        locale: Arc<Mutex<String>>,
+        source: SessionSource,
+        state_dir: Option<PathBuf>,
     ) -> Result<Arc<Self>, ParlaError> {
         let io = |what: &str, e: std::io::Error| ParlaError::Io {
             detail: format!("{what}: {e}"),
@@ -367,6 +429,7 @@ impl Workspaces {
             tx,
             thread: thread.thread().id(),
             current: Mutex::new(HashMap::new()),
+            last: Arc::new(LastOpened::new(state_dir)),
         }))
     }
 
@@ -403,6 +466,23 @@ impl Workspaces {
             }
         }
         out
+    }
+
+    /// The workspace to open at launch: the one whose session was ready last
+    /// while it is still saved, else the first saved one (the desktop rule,
+    /// `domain::launch_key`); none without saved workspaces. A failed open
+    /// never counts. It survives restarts. Reads account files: call it off
+    /// the main thread.
+    pub fn launch_key(&self) -> Option<String> {
+        let saved: Vec<String> = self
+            .providers
+            .registry
+            .factories()
+            .iter()
+            .flat_map(|f| f.account_info())
+            .map(|a| a.key.to_string())
+            .collect();
+        domain::launch_key(&saved, self.last.get().as_ref())
     }
 
     /// Starts the workspace `key` (`<provider>/<id>`) and returns at once; the
@@ -451,6 +531,7 @@ impl Workspaces {
             cmds,
             state,
             timeout: self.providers.bootstrap_timeout,
+            last: self.last.clone(),
         });
         // The old entry is released before it is cancelled: cancelling waits
         // for a callback in flight, which may call back into `open`.
@@ -479,6 +560,7 @@ impl Workspaces {
     pub fn first_sync_list(&self) -> Arc<FirstSyncList> {
         Arc::new(FirstSyncList {
             locale: self.locale.clone(),
+            providers: self.providers.clone(),
             inner: Mutex::new(fs::FirstSyncList::default()),
             tracked: Mutex::new(HashMap::new()),
         })
@@ -530,6 +612,8 @@ pub struct FirstSyncListView {
 #[derive(uniffi::Object)]
 pub struct FirstSyncList {
     locale: Arc<Mutex<String>>,
+    /// Where `sign_in_again` finds the saved workspace's name.
+    providers: Arc<SessionProviders>,
     inner: Mutex<fs::FirstSyncList>,
     /// The session of each key being followed.
     tracked: Mutex<HashMap<String, Arc<Shared>>>,
@@ -588,6 +672,24 @@ impl FirstSyncList {
     /// `key`'s sign-in expired: the list waits for a sign-in (`add`).
     pub fn await_sign_in(&self, key: String) {
         locked(&self.inner).await_sign_in(&key);
+    }
+
+    /// A saved workspace whose sign-in expired and is not a row yet: it is
+    /// added (named as `Workspaces.list()` names it) and the list waits for a
+    /// sign-in (`add`). If the sign-in brings another account, the row is
+    /// skipped. False, and nothing changes, for a key that is malformed or not
+    /// saved.
+    pub fn sign_in_again(&self, key: String) -> bool {
+        let Ok(parsed) = WorkspaceKey::from_str(&key) else {
+            return false;
+        };
+        let Some((_, info)) = self.providers.registry.find_account(&parsed) else {
+            return false;
+        };
+        let canonical = parsed.to_string();
+        locked(&self.tracked).remove(&canonical);
+        locked(&self.inner).sign_in_again(&canonical, &info.name);
+        true
     }
 
     pub fn view(&self) -> FirstSyncListView {
@@ -908,7 +1010,12 @@ async fn run_session(mut r: Run) {
                             });
                             r.first_sync_callback();
                             ready = true;
-                            r.gate.deliver(|| r.listener.on_ready());
+                            // Only a bootstrap whose ready is delivered is
+                            // remembered.
+                            r.gate.deliver(|| {
+                                r.last.set(&r.key.to_string());
+                                r.listener.on_ready();
+                            });
                         }
                     }
                     Err(e) => {
