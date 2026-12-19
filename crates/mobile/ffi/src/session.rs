@@ -33,7 +33,7 @@ use domain::{
 };
 use futures::stream::BoxStream;
 use futures::{FutureExt, StreamExt};
-use settings::WorkspaceKey;
+use settings::{SettingsStore, SidebarSettings, WorkspaceKey};
 use sign_in::SignInText;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
@@ -184,10 +184,14 @@ pub enum ChangeKind {
     Sidebar,
     /// Someone on screen became active or away.
     Presence,
+    /// The stored sidebar settings changed (custom sections, sort, "Unreads"),
+    /// by `set_setting` or found by `reload`.
+    SidebarSettings,
 }
 
 /// Whether `kinds` (one `on_changed` batch) can change what `sidebar` returns:
-/// true for `Conversations`, `Members`, `Sidebar` and `Presence`. Apps call
+/// true for `Conversations`, `Members`, `Sidebar`, `Presence` and
+/// `SidebarSettings`. Apps call
 /// it instead of copying the rule.
 #[uniffi::export]
 pub fn sidebar_affected(kinds: Vec<ChangeKind>) -> bool {
@@ -198,6 +202,7 @@ pub fn sidebar_affected(kinds: Vec<ChangeKind>) -> bool {
                 | ChangeKind::Members
                 | ChangeKind::Sidebar
                 | ChangeKind::Presence
+                | ChangeKind::SidebarSettings
         )
     })
 }
@@ -219,6 +224,16 @@ pub trait SessionListener: Send + Sync {
 
 /// The reducer state of a session, read by `list` for its expiry.
 type SharedState = Arc<Mutex<WorkspaceState>>;
+
+/// The core's settings, shared with the sessions that read them.
+pub(crate) type SharedSettings = Arc<Mutex<SettingsStore>>;
+
+/// The stored sidebar settings of `key`, the defaults without a settings store.
+fn sidebar_settings(settings: Option<&SharedSettings>, key: &WorkspaceKey) -> SidebarSettings {
+    settings.map_or_else(SidebarSettings::default, |s| {
+        locked(s).for_workspace(key).sidebar
+    })
+}
 
 fn locked<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|p| p.into_inner())
@@ -362,6 +377,8 @@ enum SessionCmd {
     /// The conversations whose rows are on screen.
     Watch(Vec<ConversationId>),
     Close,
+    /// The settings were loaded again.
+    Settings,
 }
 
 /// Everything one session's task needs.
@@ -376,6 +393,9 @@ struct Run {
     timeout: Duration,
     debounce: Duration,
     last: Arc<LastOpened>,
+    settings: Option<SharedSettings>,
+    /// The sidebar settings the app was last told of.
+    seen: SidebarSettings,
 }
 
 /// An open session's callback gate and command channel, by key.
@@ -395,6 +415,8 @@ pub struct Workspaces {
     current: Mutex<HashMap<String, OpenSession>>,
     /// The workspace opened last, for `launch_key`.
     last: Arc<LastOpened>,
+    /// None for a service without a core (sidebar defaults).
+    settings: Option<SharedSettings>,
 }
 
 impl Workspaces {
@@ -415,6 +437,15 @@ impl Workspaces {
         locale: Arc<Mutex<String>>,
         source: SessionSource,
         state_dir: Option<PathBuf>,
+    ) -> Result<Arc<Self>, ParlaError> {
+        Self::build(locale, source, state_dir, None)
+    }
+
+    pub(crate) fn build(
+        locale: Arc<Mutex<String>>,
+        source: SessionSource,
+        state_dir: Option<PathBuf>,
+        settings: Option<SharedSettings>,
     ) -> Result<Arc<Self>, ParlaError> {
         let io = |what: &str, e: std::io::Error| ParlaError::Io {
             detail: format!("{what}: {e}"),
@@ -443,7 +474,15 @@ impl Workspaces {
             thread: thread.thread().id(),
             current: Mutex::new(HashMap::new()),
             last: Arc::new(LastOpened::new(state_dir)),
+            settings,
         }))
+    }
+
+    /// Tells every session to look at its settings again.
+    pub(crate) fn settings_changed(&self) {
+        for (_, tx) in locked(&self.current).values() {
+            let _ = tx.send(SessionCmd::Settings);
+        }
     }
 
     fn on_bridge_thread(&self) -> bool {
@@ -535,9 +574,12 @@ impl Workspaces {
             progress: Mutex::new(fs::SyncProgress::default()),
             localizer: Mutex::new(None),
         });
+        let seen = sidebar_settings(self.settings.as_ref(), &parsed);
         let run = Box::new(Run {
+            settings: self.settings.clone(),
+            seen,
             factory,
-            key: parsed,
+            key: parsed.clone(),
             listener,
             gate: gate.clone(),
             shared: shared.clone(),
@@ -560,6 +602,8 @@ impl Workspaces {
             });
         }
         Ok(Arc::new(Session {
+            settings: self.settings.clone(),
+            workspace: parsed,
             key,
             shared,
             state: shared_state,
@@ -737,6 +781,8 @@ impl FirstSyncList {
 #[derive(uniffi::Object)]
 pub struct Session {
     key: String,
+    workspace: WorkspaceKey,
+    settings: Option<SharedSettings>,
     shared: Arc<Shared>,
     state: SharedState,
     gate: Arc<RunGate>,
@@ -748,6 +794,21 @@ pub struct Session {
 impl Session {
     fn send(&self, cmd: SessionCmd) {
         let _ = self.cmds.send(cmd);
+    }
+}
+
+impl Session {
+    fn navigate(
+        &self,
+        request: &SidebarRequest,
+        step: impl FnOnce(
+            &[domain::sidebar::NavRow<'_>],
+            Option<&domain::ConversationId>,
+        ) -> Option<domain::ConversationId>,
+    ) -> Option<String> {
+        let l = self.shared.localizer();
+        let settings = sidebar_settings(self.settings.as_ref(), &self.workspace);
+        sidebar::navigate(&locked(&self.state), request, &settings, &l, step)
     }
 }
 
@@ -765,13 +826,16 @@ impl Session {
 
     /// The sidebar as it stands now: sections, rows and their text, all from
     /// the core's rules. Pull it when `on_changed` reports `Conversations`,
-    /// `Members`, `Sidebar` or `Presence`; the app keeps only `request`. Call
+    /// `Members`, `Sidebar`, `Presence` or `SidebarSettings`; the app keeps
+    /// only `request`. Custom sections, the sort and "Unreads" follow the
+    /// stored sidebar settings of the workspace. Call
     /// it off the main thread, as `list` is called: it holds the session's
     /// state lock while it builds the member index and sorts every section
     /// (the lock covers only that build, never a callback).
     pub fn sidebar(&self, request: SidebarRequest) -> SidebarView {
         let l = self.shared.localizer();
-        sidebar::view(&locked(&self.state), &request, &l)
+        let settings = sidebar_settings(self.settings.as_ref(), &self.workspace);
+        sidebar::view(&locked(&self.state), &request, &settings, &l)
     }
 
     /// `request` after the user opened conversation `id`: the new selection,
@@ -780,6 +844,27 @@ impl Session {
     /// as the app's request. Call it off the main thread, like `sidebar`.
     pub fn select(&self, request: SidebarRequest, id: String) -> SidebarRequest {
         sidebar::select(&locked(&self.state), &request, &id)
+    }
+
+    /// The unread, non-muted conversation to open after `request.selected`,
+    /// in the order `sidebar` lists them, wrapping; `None` when there is no
+    /// other. Call it off the main thread, like `sidebar`.
+    pub fn next_unread(&self, request: SidebarRequest) -> Option<String> {
+        self.navigate(&request, domain::sidebar::next_unread)
+    }
+
+    /// Like `next_unread`, going up.
+    pub fn prev_unread(&self, request: SidebarRequest) -> Option<String> {
+        self.navigate(&request, domain::sidebar::prev_unread)
+    }
+
+    /// The conversation below (`forward`) or above `request.selected`, read or
+    /// not, muted ones too, wrapping; with nothing selected the first (or the
+    /// last). `None` when there is no other. Call it off the main thread.
+    pub fn adjacent_conversation(&self, request: SidebarRequest, forward: bool) -> Option<String> {
+        self.navigate(&request, |rows, selected| {
+            domain::sidebar::adjacent_conversation(rows, selected, forward)
+        })
     }
 
     /// Tries a failed start again. Ignored while paused or when nothing failed.
@@ -913,6 +998,18 @@ impl Run {
         self.gate.deliver(|| self.listener.on_failed(failure));
     }
 
+    /// Reports sidebar settings that differ from the last ones seen. Before
+    /// the first sync is done there is nothing to report: the app pulls then.
+    fn check_settings(&mut self, ready: bool) {
+        let now = sidebar_settings(self.settings.as_ref(), &self.key);
+        if now != self.seen {
+            self.seen = now;
+            if ready {
+                self.changed_callback(vec![ChangeKind::SidebarSettings]);
+            }
+        }
+    }
+
     fn changed_callback(&self, kinds: Vec<ChangeKind>) {
         if !kinds.is_empty() {
             self.gate.deliver(|| self.listener.on_changed(kinds));
@@ -931,7 +1028,7 @@ fn change_kind(c: &Changed) -> Option<ChangeKind> {
         Changed::Session => Some(ChangeKind::Session),
         // Both feed `sidebar` (muted, level, live-call badge). Stars arrive as
         // `Conversations`; names as `Members`; the sidebar settings are not
-        // held by the session yet. `LiveCalls` also fires when only
+        // reducer state (see `Run::check_settings`). `LiveCalls` also fires when only
         // `in_live_call` changes: the extra sidebar pull is accepted.
         Changed::NotifyPrefs | Changed::LiveCalls => Some(ChangeKind::Sidebar),
         Changed::Presence => Some(ChangeKind::Presence),
@@ -1007,6 +1104,12 @@ async fn run_session(mut r: Run) {
             biased;
             cmd = r.cmds.recv() => match cmd {
                 None | Some(SessionCmd::Close) => break,
+                // Paused: `Resume` looks then.
+                Some(SessionCmd::Settings) => {
+                    if !paused {
+                        r.check_settings(ready);
+                    }
+                }
                 Some(SessionCmd::Retry) => {
                     if failed && !paused && current.is_none() {
                         failed = false;
@@ -1061,6 +1164,7 @@ async fn run_session(mut r: Run) {
                             r.shared.note(|p| p.failed = false);
                             current = Some(attempt(r.factory.clone(), r.key.clone(), r.timeout));
                         }
+                        r.check_settings(ready);
                     }
                 }
             },

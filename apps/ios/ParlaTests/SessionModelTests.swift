@@ -90,6 +90,10 @@ final class FakeWorkspaceSession: SessionProtocol, @unchecked Sendable {
             nextExpiry: expiries[n])
     }
 
+    func nextUnread(request: SidebarRequest) -> String? { fatalError("unused") }
+    func prevUnread(request: SidebarRequest) -> String? { fatalError("unused") }
+    func adjacentConversation(request: SidebarRequest, forward: Bool) -> String? { fatalError("unused") }
+
     /// The core's rule: what is shown changes nothing; an unread row is pinned.
     func select(request: SidebarRequest, id: String) -> SidebarRequest {
         lock.withLock { selects.append(id) }

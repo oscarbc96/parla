@@ -13,7 +13,7 @@
 
 use std::path::PathBuf;
 use std::str::FromStr;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
 
 use settings::{ConfigPaths, Settings, SettingsStore, WorkspaceKey};
 
@@ -92,7 +92,9 @@ pub struct WorkspaceSummary {
 #[derive(uniffi::Object)]
 pub struct ParlaCore {
     paths: ConfigPaths,
-    settings: Mutex<SettingsStore>,
+    settings: session::SharedSettings,
+    /// The services made here, told when the settings are loaded again.
+    services: Mutex<Vec<Weak<Workspaces>>>,
     localizer: Mutex<i18n::Localizer>,
     /// The code `localizer` was built for, shared with sign-in services so
     /// their strings follow `set_locale`.
@@ -126,6 +128,26 @@ impl ParlaCore {
         WorkspaceKey::from_str(key).map_err(|detail| ParlaError::InvalidInput { detail })
     }
 
+    /// A `Workspaces` over the providers `source` builds, reading this core's
+    /// settings.
+    #[doc(hidden)]
+    pub fn workspaces_with(
+        &self,
+        source: SessionSource,
+        state_dir: Option<PathBuf>,
+    ) -> Result<Arc<Workspaces>, ParlaError> {
+        let service = Workspaces::build(
+            self.locale.clone(),
+            source,
+            state_dir,
+            Some(self.settings.clone()),
+        )?;
+        let mut services = self.services.lock().unwrap_or_else(|p| p.into_inner());
+        services.retain(|s| s.strong_count() > 0);
+        services.push(Arc::downgrade(&service));
+        Ok(service)
+    }
+
     fn settings(&self) -> std::sync::MutexGuard<'_, SettingsStore> {
         self.settings
             .lock()
@@ -151,7 +173,8 @@ impl ParlaCore {
         let settings = SettingsStore::load(paths.clone());
         Ok(Arc::new(Self {
             paths,
-            settings: Mutex::new(settings),
+            settings: Arc::new(Mutex::new(settings)),
+            services: Mutex::new(Vec::new()),
             localizer: Mutex::new(localizer_for("en")),
             locale: Arc::new(Mutex::new("en".to_string())),
             providers: std::sync::OnceLock::new(),
@@ -251,8 +274,7 @@ impl ParlaCore {
     ) -> Result<Arc<Workspaces>, ParlaError> {
         let data_dir = self.paths.root.clone();
         let state_dir = data_dir.clone();
-        Workspaces::with_providers_at(
-            self.locale.clone(),
+        self.workspaces_with(
             Box::new(move |rt| providers::session_providers(rt, &data_dir, keychain)),
             Some(state_dir),
         )
@@ -312,11 +334,29 @@ impl ParlaCore {
         self.reload()
     }
 
-    /// Re-reads `settings.json` after an external edit (an app coming back to
-    /// the foreground, a file synced by the user).
+    /// Re-reads `settings.json` and the workspace files after an external edit
+    /// (an app coming back to the foreground, a file synced by the user). An
+    /// open session whose sidebar settings changed reports
+    /// `ChangeKind::SidebarSettings`.
     pub fn reload(&self) -> Result<(), ParlaError> {
-        let mut settings = self.settings();
-        match settings.reload() {
+        let outcome = {
+            let mut settings = self.settings();
+            let outcome = settings.reload();
+            // Drops the cached workspace layers, which `reload` does not read.
+            settings.note_workspace_changed();
+            outcome
+        };
+        let services: Vec<_> = self
+            .services
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .iter()
+            .filter_map(Weak::upgrade)
+            .collect();
+        for service in services {
+            service.settings_changed();
+        }
+        match outcome {
             settings::ReloadOutcome::Rejected(error) => Err(ParlaError::Settings {
                 detail: error.to_string(),
             }),
