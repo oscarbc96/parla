@@ -64,7 +64,7 @@ final class SignInModelTests: XCTestCase {
         SignInChoice(id: "browser", label: "Browser"), SignInChoice(id: "paste", label: "Paste"),
     ])
     private let browser = FakeBrowser()
-    private var done: [[String]] = []
+    private var done: [[AddedWorkspace]] = []
 
     private func model() -> SignInModel {
         let model = SignInModel(
@@ -140,7 +140,7 @@ final class SignInModelTests: XCTestCase {
             candidates: [CandidateView(key: "p/1", name: "Acme", ready: true)])
         await drain()
         XCTAssertEqual(model.phase, .done(["Acme"]))
-        XCTAssertEqual(done, [["Acme"]])
+        XCTAssertEqual(done, [[AddedWorkspace(key: "p/1", name: "Acme")]])
         XCTAssertEqual(browser.dismissals, 1)
     }
 

@@ -461,6 +461,10 @@ object ParlaTokens {
     val mobileProviderTile = 44.dp
     val mobileChipHeight = 24.dp
     val mobileBorderWidth = 1.dp
+    val mobileTapTarget = 48.dp
+    val mobileSidebarGlyphColumn = 20.dp
+    val mobileSidebarBadgeMin = 20.dp
+    val mobileSidebarPresenceDot = 10.dp
     val mobileStepCircle = 26.dp
     val mobileAndroidWelcomeTopPadding = 88.dp
     val mobileAndroidPlannedPaddingY = 10.dp

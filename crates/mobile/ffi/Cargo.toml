@@ -20,6 +20,9 @@ default = []
 cli = ["uniffi/cli"]
 # Test-only helpers (a sidebar view of a hand-built state).
 test-support = []
+# A demo workspace (`ParlaCore::fixture_workspaces`) on the domain's fake
+# provider, for the debug apps' screenshots. Never enabled for a release build.
+fixture = ["domain/test-support"]
 
 [[bin]]
 name = "uniffi-bindgen"
@@ -50,6 +53,6 @@ thiserror.workspace = true
 uniffi.workspace = true
 
 [dev-dependencies]
-ffi = { path = ".", features = ["test-support"] }
+ffi = { path = ".", features = ["test-support", "fixture"] }
 tempfile.workspace = true
 domain = { path = "../../core/domain", features = ["test-support"] }

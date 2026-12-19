@@ -408,6 +408,12 @@
     "provider-tile": { "$value": "44px", "$description": "Side of a service's initials tile (radius.lg)." },
     "chip-height": { "$value": "{space.8}", "$description": "Height of a capability or status chip." },
     "border-width": { "$value": "1px", "$description": "Width of a hairline border on a native mobile control (a text field, the glass fallback)." },
+    "tap-target": { "$value": "{space.11}", "$description": "Smallest height of a tappable row or header on a native mobile screen." },
+    "sidebar": {
+      "glyph-column": { "$value": "{space.7}", "$description": "Width of the conversation glyph column on a sidebar row (it scales with the text size)." },
+      "badge-min": { "$value": "{space.7}", "$description": "Smallest side of a mentions badge on a sidebar row." },
+      "presence-dot": { "$value": "{layout.indicator-dot}", "$description": "Side of a sidebar row's presence mark." }
+    },
     "step-circle": { "$value": "26px", "$description": "Diameter of a numbered step's circle on the iOS Sign in screen (board IosSignIn)." },
     "android": {
       "welcome-top-padding": { "$value": "88px", "$description": "Space above the logo on the Android Welcome screen (board AndroidWelcome)." },

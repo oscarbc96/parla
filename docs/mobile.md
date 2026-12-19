@@ -477,7 +477,7 @@ encrypted store and the sidebar snapshot come later.
   keeps five view choices in `SidebarRequest { selected, pinned,
   dms_expanded, collapsed, now }` (`collapsed` is a list of `SidebarSectionKey`:
   `Starred`, `Unreads`, `Custom { id }`, `Channels`, `DirectMessages`; the
-  core ignores `Unreads` there). The answer is `SidebarView { sections }`;
+  core ignores `Unreads` there). The answer is `SidebarView { sections, next_expiry }`;
   each `SidebarSectionView { key, title, collapsed, collapsible, rows, more }`
   has its title already localised (or the user's own name for a custom
   section) and `more: Option<SidebarShowMore { hidden, expanded, label }>`
@@ -490,11 +490,15 @@ encrypted store and the sidebar snapshot come later.
   `Active | Away` for a direct message whose peer is watched, `live_call` is
   the people in a live call and `peer` is the direct message's user id.
   `status` is the peer's custom status as `Option<SidebarStatus { glyph,
-  text, label, expires }>`, from `domain::sidebar::StatusMark`: it is
+  text, label }>`, from `domain::sidebar::StatusMark`: it is
   `None` without a unicode emoji or once the status ended at `now` (unix
   seconds, the request's `now`, or the system clock when it is `None`), so
   Swift and Kotlin never redo the emoji or expiry rule. `label` is the
-  accessibility text; `expires` says when to pull again (no timer here).
+  accessibility text. `SidebarView.next_expiry` is the earliest end (unix
+  seconds, `domain::sidebar::earliest_expiry` against the same `now`) among
+  the statuses on show, `None` when none ends: the app waits once until then
+  and pulls again, replacing that wait on every pull and dropping it while
+  paused (iOS `SessionModel`); no repeating timer.
   `accessibility_label` is one localised phrase from the core (name, kind,
   then only what is true: unread, mentions, muted, presence, live call,
   shared, the status, a group's members): Swift and Kotlin read it as is.
@@ -518,6 +522,19 @@ encrypted store and the sidebar snapshot come later.
   sidebar settings are the defaults for now (the stored settings are PAR-133).
   The words come from the core
   catalog (`sidebar-*` ids, `sidebar-a11y-*` and `name-unknown`), shared with the desktop.
+- Demo workspace for screenshots: with the cargo feature `fixture`,
+  `ParlaCore.fixture_workspaces()` returns a `Workspaces` whose one saved
+  workspace, "Northwind" (`fake/northwind`), runs on the domain's
+  `FakeProvider` with synthetic people and channels (unread, mentions, muted,
+  shared, private, a group, a live call, a star, a status that ends
+  in 3 hours, 25 direct messages so "Show more" appears). It goes through the
+  real `open`, first sync, `sidebar` and `select`, so nothing is re-implemented
+  in the apps. `mise run mobile:ios` enables the feature for every profile but
+  `mobile-release` (the App Store build, `ios-store`), and the Swift side is
+  under `#if DEBUG` (`-ParlaStartRoute sidebar`, `SidebarFixture`). The UniFFI
+  bindings are generated from the same library the app links, so a library
+  without the feature has no such function and nothing refers to it. Android
+  can enable the feature the same way for its debug build.
 - `FirstSyncView { title, body, percent, percent_text, steps, phase, done,
   failed_text }` is built from `domain::first_sync`, the same steps and words as
   the desktop. `phase` is `Syncing`, `Failed` or `Ready` (an app assigns it, it
@@ -770,3 +787,39 @@ dropped. `on_done` goes where a finished run goes (the result screen);
 unused until iOS has a workspace store to restart them in. Debug builds
 accept `-ParlaStartRoute picker`, which opens the picker over a fixed fake
 for screenshots.
+
+The sidebar screen is `SessionModel` over the generated `SessionProtocol`. Which
+workspace opens: after a sign-in or the picker's `on_done`, the one just added
+(`CandidateView.key`, matched against `Workspaces.list()`, the first of them
+that is Ready); at launch, the first Ready entry, and only when the user has not
+already navigated (`path.isEmpty`). `Workspaces.open` reads account files, so
+the model runs it in `Task.detached` and binds the `SessionRelay` listener
+afterwards (a `ready` that comes first is kept: binding pulls). The relay hops
+every callback to the main actor (weak model, dropped after `end()`). Phase is
+`opening | firstSync(FirstSyncView) | ready | failed(SessionFailure)`. A
+failure after `ready` never replaces the sidebar: it is `banner`, with "Try
+again" (`canRetry`) or, when `expired`, "Sign in again" (`mobile-session-sign-in-again`),
+which routes back to the service screen; before `ready` the same failure fills
+the screen. The sidebar keeps pulling meanwhile. On ready, and when
+`sidebar_affected(kinds)` says an `on_changed` batch matters, it pulls
+`session.sidebar(request)` again. Pulls coalesce: one in flight at most, and a
+request that changes meanwhile (a fold, a tap, a change) pulls again with the
+latest request when it ends; an older result is never shown. `sidebar()` and
+`select()` lock the workspace state, so both run off the main thread. The only
+view state is the request (selected row, pinned unread row, folded keys,
+`dms_expanded`): a fold (only `collapsible` sections), a "show more" row (any
+section's `more` toggles `dms_expanded`) or a row tap (`Session.select`, the
+core's pin rule) changes it and pulls. The session ends when its route leaves
+the stack (`RootView` compares the stack's sessions) or the model goes away (the
+session's Drop ends it); `pause()` and `resume()` follow `scenePhase`
+(background and active). `SidebarScreen` draws the sections as given: each row
+reads `accessibility_label` as is (no Swift composition, and the `mobile-sidebar-*`
+a11y ids are gone from the mobile catalog), shows `status` (emoji and text) beside the
+label, and a muted row uses the `text.muted` colour for its label (4.5:1 or better on
+both themes), never opacity. Sizes come from tokens: `mobile.tap-target` is the
+smallest height of a row, section header and button; `mobile.sidebar.glyph-column`,
+`badge-min` and `presence-dot` (the `layout.indicator-dot` size) scale with
+Dynamic Type; the away ring is `mobile.border-width`; glyph and label share
+`font.size.xl`. Presence is a filled dot (active) or a ring (away).
+`-ParlaStartRoute sidebar` (debug) shows a fake `SessionProtocol` with every row
+variant for screenshots.

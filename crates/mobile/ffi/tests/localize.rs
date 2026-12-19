@@ -121,3 +121,36 @@ fn a_numeric_argument_selects_the_plural_form() {
     assert_eq!(ago("1"), "1 minute ago");
     assert_eq!(ago("5"), "5 minutes ago");
 }
+
+#[test]
+fn the_sign_in_again_action_follows_the_language() {
+    let (_dir, core) = core();
+    assert_eq!(text(&core, "mobile-session-sign-in-again"), "Sign in again");
+    core.set_locale("es".into());
+    assert_eq!(
+        text(&core, "mobile-session-sign-in-again"),
+        "Iniciar sesión de nuevo"
+    );
+    core.set_locale("ca".into());
+    assert_eq!(
+        text(&core, "mobile-session-sign-in-again"),
+        "Torna a iniciar sessió"
+    );
+}
+
+#[test]
+fn the_row_a11y_phrases_are_the_cores_not_the_apps() {
+    let (_dir, core) = core();
+    for id in [
+        "mobile-sidebar-unread",
+        "mobile-sidebar-mentions",
+        "mobile-sidebar-muted",
+        "mobile-sidebar-presence-active",
+        "mobile-sidebar-presence-away",
+        "mobile-sidebar-live-call",
+        "mobile-sidebar-external",
+        "mobile-sidebar-selected",
+    ] {
+        assert_eq!(text(&core, id), id, "{id} is gone from the app catalog");
+    }
+}
