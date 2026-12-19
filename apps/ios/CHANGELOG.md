@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.0.36](https://github.com/oscarbc96/parla/compare/ios-v0.0.35...ios-v0.0.36) (2026-12-19)
+
+
+### Features
+
+* **ios:** open your last workspace on its sidebar ([#833](https://github.com/oscarbc96/parla/issues/833)) ([0e20e08](https://github.com/oscarbc96/parla/commit/0e20e08da77ecc4d7018b440e1f7fc435e356d28))
+
 ## [0.0.35](https://github.com/oscarbc96/parla/compare/ios-v0.0.34...ios-v0.0.35) (2026-12-19)
 
 
