@@ -104,14 +104,14 @@ image.workspace = true
 
 [dev-dependencies]
 wiremock.workspace = true
-minisign = "0.10"
+minisign = "0.11"
 domain = { path = "../../crates/core/domain", features = ["test-support"] }
 mcp = { path = "../../crates/desktop/mcp", features = ["test-support"] }
 gpui = { workspace = true, features = ["test-support"] }
 store = { path = "../../crates/core/store", features = ["test-support"] }
 store_sqlite = { path = "../../crates/core/store_sqlite", features = ["test-support"] }
 toml.workspace = true
-rmcp = { version = "=3.12.1", default-features = false, features = ["client", "transport-async-rw"] }
+rmcp = { version = "=3.15.0", default-features = false, features = ["client", "transport-async-rw"] }
 parla = { path = ".", features = ["fixture"] }
 redact = { path = "../../crates/core/redact" }
 slack_api = { path = "../../crates/providers/slack/api" }
@@ -139,7 +139,7 @@ png = "0.18"
 gpui = { workspace = true, features = ["windows-manifest-provided-by-host"] }
 # Keeps the share border window out of captures and clicks (the HWND behind a GPUI window).
 raw-window-handle = "0.6"
-windows = { version = "0.62", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }
+windows = { version = "0.101", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # The tray icon as a StatusNotifierItem over D-Bus, in pure Rust. `async-io`
