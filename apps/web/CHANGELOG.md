@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.0.31](https://github.com/oscarbc96/parla/compare/web-v0.0.30...web-v0.0.31) (2026-12-19)
+
+
+### Features
+
+* **mobile:** keep phone presence dots live ([#823](https://github.com/oscarbc96/parla/issues/823)) ([a777389](https://github.com/oscarbc96/parla/commit/a777389f79ad9dbaa494b034525218f52473c1e8))
+* **mobile:** phone apps open conversations, mark them read and load older history ([#850](https://github.com/oscarbc96/parla/issues/850)) ([3d6d769](https://github.com/oscarbc96/parla/commit/3d6d7691d1c5a6c3487a4bb0c9eb8285c0eb8c79))
+
+
+### Fixes
+
+* **web:** screen readers can use every control in Settings ([#849](https://github.com/oscarbc96/parla/issues/849)) ([6bb8a65](https://github.com/oscarbc96/parla/commit/6bb8a65a8f42e19a663ef1466c8648895941b921))
+* **web:** screen readers find the sidebar, workspace rail and search field ([#842](https://github.com/oscarbc96/parla/issues/842)) ([93c3cb1](https://github.com/oscarbc96/parla/commit/93c3cb131c9aa370dfea272e6439dd9b6280359c))
+
+
+### Performance
+
+* **web:** use about 19 MB less memory at idle on macOS ([#841](https://github.com/oscarbc96/parla/issues/841)) ([f75a634](https://github.com/oscarbc96/parla/commit/f75a6346b25f3caadf2f48436b018a3e08df7b65))
+
 ## [0.0.30](https://github.com/oscarbc96/parla/compare/web-v0.0.29...web-v0.0.30) (2026-12-19)
 
 
