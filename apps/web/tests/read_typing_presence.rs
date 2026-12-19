@@ -259,8 +259,10 @@ fn an_inactive_window_or_a_scrolled_up_view_reads_nothing(cx: &mut TestAppContex
 fn a_failed_mark_is_settled_as_failed(cx: &mut TestAppContext) {
     let p = provider(true);
     let s = session(cx, &p);
-    p.fail_next(Op::MarkRead, ProviderError::Network("down".into()));
+    // Focus first: the loaded page is marked read once it lands (core's
+    // `history_loaded`), so the failure is injected for the next mark.
     focus(&s, cx, "c1");
+    p.fail_next(Op::MarkRead, ProviderError::Network("down".into()));
     p.push_event(ProviderEvent::MessagePosted(msg("c1", "2.000001", "x")));
     cx.run_until_parked();
     s.read_with(cx, |s, _| assert_eq!(s.state().read_mark(&cid("c1")), None));
