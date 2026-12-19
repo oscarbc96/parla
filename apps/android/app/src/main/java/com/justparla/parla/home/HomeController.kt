@@ -25,6 +25,9 @@ internal interface HomePort : SessionPort {
     /** Blocking (reads account files): call it off the main thread. */
     fun list(): List<WorkspaceEntry>
 
+    /** The workspace to open at launch, or null without saved ones. Blocking (reads account files). */
+    fun launchKey(): String?
+
     /** The core's rule for which change kinds can alter the sidebar. */
     fun sidebarAffected(kinds: List<ChangeKind>): Boolean
 }
@@ -35,6 +38,9 @@ internal class WorkspacesHomePort(
 ) : HomePort, SessionPort by WorkspacesPort(workspaces, fallback) {
     override fun list(): List<WorkspaceEntry> =
         (workspaces() ?: throw ParlaException.Io("the session bridge did not start")).list()
+
+    override fun launchKey(): String? =
+        (workspaces() ?: throw ParlaException.Io("the session bridge did not start")).launchKey()
 
     override fun sidebarAffected(kinds: List<ChangeKind>): Boolean = coreSidebarAffected(kinds)
 }
@@ -150,7 +156,8 @@ internal class HomeController(
     private fun scheduleExpiry(view: SidebarView) {
         if (paused) return
         val now = nowMillis()
-        val next = nextExpiryMillis(view, now) ?: return
+        // The core's earliest end (unix seconds); one wait, replaced on every pull.
+        val next = view.nextExpiry?.times(1000)?.takeIf { it > now } ?: return
         cancelTimer()
         cancelExpiry = scheduler.schedule(next - now, Runnable {
             cancelExpiry = null
@@ -274,15 +281,3 @@ internal class HomeController(
         }
     }
 }
-
-/**
- * The nearest instant (in millis) a row's status ends after [now], from the
- * `expires` the core put on each status, or null when none is due. The core
- * has already dropped a status that ended, so this is only a wake-up time.
- */
-internal fun nextExpiryMillis(view: SidebarView, now: Long): Long? =
-    view.sections.asSequence()
-        .flatMap { it.rows.asSequence() }
-        .mapNotNull { it.status?.expires?.times(1000) }
-        .filter { it > now }
-        .minOrNull()

@@ -14,8 +14,6 @@ class HomeCoordinatorTest {
 
     @Test
     fun noSavedWorkspaceGoesToWelcome() {
-        val route = launchRoute(emptyList())
-        assertEquals(Launch.Welcome, route)
         var got: Launch? = null
         coordinator().launch { got = it }
         assertEquals(Launch.Welcome, got)
@@ -34,10 +32,41 @@ class HomeCoordinatorTest {
     }
 
     @Test
-    fun aReadyWorkspaceBeatsAnExpiredOneAndAllExpiredStillOpensHome() {
-        val expired = entry("demo/1", WorkspaceStatus.EXPIRED)
-        assertEquals(Launch.Home("demo/2"), launchRoute(listOf(expired, entry("demo/2"))))
-        assertEquals(Launch.Home("demo/1"), launchRoute(listOf(expired)))
+    fun theCoordinatorOpensWhateverKeyTheCoreLaunchKeyReturns() {
+        port.entries = listOf(entry("demo/1"), entry("demo/2", WorkspaceStatus.EXPIRED), entry("demo/3"))
+        port.launch = "demo/2"
+        val c = coordinator()
+        var got: Launch? = null
+        c.launch { got = it }
+        assertEquals(Launch.Home("demo/2"), got)
+        assertEquals("demo/2", c.current?.key)
+        // The expired one opens no session: Home offers sign-in.
+        assertTrue(port.opened.isEmpty())
+        port.launch = "demo/3"
+        c.launch { got = it }
+        assertEquals(Launch.Home("demo/3"), got)
+        assertEquals(listOf("demo/3"), port.opened)
+    }
+
+    @Test
+    fun aLaunchKeyOfNullGoesToWelcomeEvenWithEntries() {
+        port.entries = listOf(entry("demo/1"))
+        port.launch = null
+        var got: Launch? = null
+        coordinator().launch { got = it }
+        assertEquals(Launch.Welcome, got)
+        assertTrue(port.opened.isEmpty())
+    }
+
+    @Test
+    fun aFailedLaunchKeyShowsTheErrorState() {
+        port.entries = listOf(entry("demo/1"))
+        port.failLaunch = true
+        val c = coordinator()
+        var got: Launch? = null
+        c.launch { got = it }
+        assertEquals(Launch.Failed, got)
+        assertTrue(c.listFailed)
     }
 
     @Test

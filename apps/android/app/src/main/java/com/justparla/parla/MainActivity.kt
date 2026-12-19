@@ -178,19 +178,14 @@ internal class AppModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** An expired workspace signs in again: end Home's session and wait for the sign-in. */
-    fun signInAgainFromHome(entry: WorkspaceEntry) {
+    fun signInAgainFromHome(entry: WorkspaceEntry, onRefused: () -> Unit) {
         home.end()
         syncThread.execute {
             val l = list ?: workspacesOnce.get()?.firstSyncList()?.also { list = it }
-            if (l != null) {
-                try {
-                    // The row must exist for a refresh to start over.
-                    l.add(listOf(CandidateView(entry.key, entry.name, true)), emptyList())
-                    l.awaitSignIn(entry.key)
-                } catch (_: Throwable) {
-                }
-                publish(l)
-            }
+            // The core adds the row (named as the list names it) and waits for the sign-in.
+            val taken = l != null && try { l.signInAgain(entry.key) } catch (_: Throwable) { false }
+            if (l != null) publish(l)
+            if (!taken) main.post { home.fail(); onRefused() }
         }
     }
 
@@ -391,7 +386,11 @@ private fun FirstScreens(data: StartData, model: AppModel) {
             onSignInAgain = { entry ->
                 selectedId = entry.provider
                 signInFromHome = true
-                model.signInAgainFromHome(entry)
+                model.signInAgainFromHome(entry) {
+                    // The core refused the key: back on Home, which shows its error and Try again.
+                    signInFromHome = false
+                    screen = Screen.HOME
+                }
                 screen = Screen.SIGN_IN
             },
             onRetryList = { model.resolveRoute(onEmpty = { screen = Screen.WELCOME }) },

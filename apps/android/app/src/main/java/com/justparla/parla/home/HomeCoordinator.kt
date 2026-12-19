@@ -18,12 +18,6 @@ internal sealed interface Launch {
 /** Home opens for these routes; [Launch.Failed] shows its error and Try again there. */
 internal val Launch.opensHome: Boolean get() = this is Launch.Home || this is Launch.Failed
 
-/** Saved workspaces open Home on a ready one, else on the first (it offers sign-in); none opens Welcome. */
-internal fun launchRoute(entries: List<WorkspaceEntry>): Launch {
-    val pick = entries.firstOrNull { it.status == WorkspaceStatus.READY } ?: entries.firstOrNull()
-    return if (pick == null) Launch.Welcome else Launch.Home(pick.key)
-}
-
 /**
  * Owns Home's one open session: the saved workspaces, the current one and its
  * [HomeController]. Switching ends the session before the other opens. Lives in
@@ -59,21 +53,24 @@ internal class HomeCoordinator(
         loading = true
         listFailed = false
         background.execute {
+            // The core picks the workspace: the one used last, else the first saved.
             val list = try { port.list() } catch (_: Throwable) { null }
+            val key = if (list == null) null else try { port.launchKey() } catch (_: Throwable) { FAILED }
             post(Runnable {
                 if (mine != epoch) return@Runnable
                 loading = false
-                if (list == null) {
+                if (list == null || key == FAILED || (key != null && list.none { it.key == key })) {
                     listFailed = true
                     done(Launch.Failed)
                     return@Runnable
                 }
-                val route = launchRoute(list)
-                if (route is Launch.Home) {
-                    entries = list
-                    enter(list.first { it.key == route.key })
+                if (key == null) {
+                    done(Launch.Welcome)
+                    return@Runnable
                 }
-                done(route)
+                entries = list
+                enter(list.first { it.key == key })
+                done(Launch.Home(key))
             })
         }
     }
@@ -103,6 +100,12 @@ internal class HomeCoordinator(
         }
     }
 
+    /** Home shows its error and Try again, as when the saved workspaces cannot be read. */
+    fun fail() {
+        loading = false
+        listFailed = true
+    }
+
     /** Ends the open session; a later [launch] starts over. */
     fun end() {
         epoch++
@@ -112,3 +115,6 @@ internal class HomeCoordinator(
         current = null
     }
 }
+
+/** Marks a launch key the core could not give; no real key looks like this. */
+private const val FAILED = "\u0000failed"

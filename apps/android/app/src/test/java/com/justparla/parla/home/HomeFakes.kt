@@ -27,8 +27,13 @@ internal fun row(id: String, section: String = "channels", expires: Long? = null
     accessibilityLabel = id,
 )
 
-internal fun sidebar(vararg rows: SidebarRowView) = SidebarView(
+/** [nextExpiry] is the core's answer; by default the earliest status end among [rows], as the core gives it. */
+internal fun sidebar(
+    vararg rows: SidebarRowView,
+    nextExpiry: Long? = rows.mapNotNull { it.status?.expires }.minOrNull(),
+) = SidebarView(
     listOf(SidebarSectionView(SidebarSectionKey.Channels, "Channels", false, true, rows.toList(), null)),
+    nextExpiry,
 )
 
 internal class FakeSession(val key: String = "demo/1") : SessionInterface, AutoCloseable {
@@ -61,12 +66,24 @@ internal class FakePort(var entries: List<WorkspaceEntry> = emptyList()) : HomeP
     var listener: SessionListener? = null
     var failOpen = false
     var failList = false
+    /** What the core's `launchKey` answers (null: no saved workspace); the first entry until a test sets it. */
+    var launch: String? = null
+        set(value) { field = value; launchSet = true }
+        get() = if (launchSet) field else entries.firstOrNull()?.key
+    private var launchSet = false
+    var failLaunch = false
+    var launchCalls = 0
     /** Runs inside `open`, before it returns: callbacks that beat the bind. */
     var duringOpen: ((SessionListener) -> Unit)? = null
     var affected: (List<ChangeKind>) -> Boolean = { k -> k.any { it == ChangeKind.SIDEBAR || it == ChangeKind.CONVERSATIONS } }
     override fun list(): List<WorkspaceEntry> {
         if (failList) throw ParlaException.Io("down")
         return entries
+    }
+    override fun launchKey(): String? {
+        launchCalls++
+        if (failLaunch) throw ParlaException.Io("down")
+        return launch
     }
     override fun open(key: String, listener: SessionListener): SessionInterface {
         if (failOpen) throw ParlaException.Io("down")
