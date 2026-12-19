@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.0.37](https://github.com/oscarbc96/parla/compare/ios-v0.0.36...ios-v0.0.37) (2026-12-19)
+
+
+### Features
+
+* **mobile:** keep phone presence dots live ([#823](https://github.com/oscarbc96/parla/issues/823)) ([a777389](https://github.com/oscarbc96/parla/commit/a777389f79ad9dbaa494b034525218f52473c1e8))
+* **mobile:** phone apps open conversations, mark them read and load older history ([#850](https://github.com/oscarbc96/parla/issues/850)) ([3d6d769](https://github.com/oscarbc96/parla/commit/3d6d7691d1c5a6c3487a4bb0c9eb8285c0eb8c79))
+
+
+### Fixes
+
+* **ios:** the phone sidebar follows your stored sidebar settings ([#837](https://github.com/oscarbc96/parla/issues/837)) ([26dcf11](https://github.com/oscarbc96/parla/commit/26dcf11b39e5d15f24ffdd975e16cfad5e2c8c1a))
+
+
+### Performance
+
+* **ios:** use about 19 MB less memory at idle on macOS ([#841](https://github.com/oscarbc96/parla/issues/841)) ([646570e](https://github.com/oscarbc96/parla/commit/646570e114ea9af37363b36b0a159d50529d84ec))
+
 ## [0.0.36](https://github.com/oscarbc96/parla/compare/ios-v0.0.35...ios-v0.0.36) (2026-12-19)
 
 
