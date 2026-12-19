@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.0.36](https://github.com/oscarbc96/parla/compare/ios-v0.0.35...ios-v0.0.36) (2026-12-19)
+
+
+### Features
+
+* **ios:** open your last workspace on its sidebar ([#833](https://github.com/oscarbc96/parla/issues/833)) ([0e20e08](https://github.com/oscarbc96/parla/commit/0e20e08da77ecc4d7018b440e1f7fc435e356d28))
+
+## [0.0.35](https://github.com/oscarbc96/parla/compare/ios-v0.0.34...ios-v0.0.35) (2026-12-19)
+
+
+### Features
+
+* **ios:** reopen the last workspace and sign in again to an expired one ([#828](https://github.com/oscarbc96/parla/issues/828)) ([b33866c](https://github.com/oscarbc96/parla/commit/b33866c692beffd321b4f8888ed39b028421c917))
+* **ios:** show the workspace sidebar after sign-in ([#819](https://github.com/oscarbc96/parla/issues/819)) ([e7cf4c3](https://github.com/oscarbc96/parla/commit/e7cf4c37db0102ea0839ddaa862f84db2e9e4e43))
+
+## [0.0.34](https://github.com/oscarbc96/parla/compare/ios-v0.0.33...ios-v0.0.34) (2026-12-18)
+
+
+### Features
+
+* **ios:** show setup progress for each workspace you add ([#815](https://github.com/oscarbc96/parla/issues/815)) ([144832a](https://github.com/oscarbc96/parla/commit/144832aef0e45368f82de4b454f43494c55c662f))
+
 ## [0.0.33](https://github.com/oscarbc96/parla/compare/ios-v0.0.32...ios-v0.0.33) (2026-12-18)
 
 

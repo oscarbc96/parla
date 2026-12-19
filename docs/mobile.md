@@ -89,6 +89,32 @@ The Welcome and Choose service screens are thin SwiftUI views over the bridge:
   `mise run mobile:logo` (`-- --check` fails on drift).
 - `ParlaTests` holds the Swift unit tests (selection state).
 
+## Home (Android)
+
+Home is a thin Compose view over the session bridge (`apps/android/.../home/`):
+
+- `HomeCoordinator` (kept in the `AppModel`, so a rotation keeps the sidebar) reads
+  `Workspaces.list()` and `Workspaces.launch_key()` off the main thread and opens Home
+  on the key the core names (the workspace used last, else the first saved; no Kotlin
+  picking rule; an expired one offers "Sign in again"; `None` goes to Welcome). It
+  owns the one open `HomeController`.
+  A failed `list()` is `Launch.Failed` (an error with Try again), never "no
+  workspaces"; until the answer Home shows a loading state.
+- `HomeController` holds a `SidebarRequest` (selection, pinned, folds, show more) and
+  the `SidebarView` the core returns. Bridge calls run one at a time on the bridge
+  thread; callbacks are posted to the main thread. Selecting asks the core's `select`
+  and keeps the folds the user holds when the answer arrives. A change the core marks
+  with `sidebar_affected` pulls again; the only timer is one one-shot re-pull at
+  `SidebarView.next_expiry`, replaced on every pull and cancelled by a pause. After `end` or a shut-down thread nothing runs.
+- The activity pauses the session on stop and resumes it on start, except during a
+  rotation; a controller bound while the app is stopped starts paused.
+- A failure after the sidebar loaded shows a banner with Try again above it; an
+  expired session shows "Sign in again", which calls `FirstSyncList.sign_in_again(key)`
+  (false shows Home's error with Try again). Back from that sign-in reopens Home.
+- Accessibility: section headers announce expanded or collapsed, the selected row has
+  a leading bar and selected semantics, each row reads as the core's one phrase.
+- The ids are `mobile-home-*`, `mobile-sidebar-expanded`, `mobile-sidebar-collapsed` and `mobile-session-sign-in-again` in the mobile catalog.
+
 ## Sign-in bridge
 
 `ParlaCore::sign_in(host, keychain, web_view = false)` returns a `SignInService` that drives the
@@ -445,6 +471,14 @@ encrypted store and the sidebar snapshot come later.
   initials, status }`. `status` is `Expired` when the credential is missing or
   the session expired in this process, else `Ready`. It reads account files:
   call it off the main thread.
+- `Workspaces.launch_key()` is the workspace to open at launch: the one whose
+  session was ready last while it is still saved, else the first saved one
+  (`domain::launch_key`, the rule desktop uses; no "first ready"), or `None`
+  without saved workspaces. The core records the key itself, in
+  `last_workspace` in the data directory, the first time a `Session` reaches
+  `on_ready`; a failed open is never recorded and apps call nothing to
+  record. It survives restarts. It reads account files: call it off the main
+  thread.
 - `Workspaces.open(key, listener)` returns a `Session` at once. `InvalidInput`
   for a malformed, unknown or unsaved key. Opening a key again silences the
   session that was open for it. `error_text(e)` is the line for a failed call.
@@ -469,7 +503,7 @@ encrypted store and the sidebar snapshot come later.
   keeps five view choices in `SidebarRequest { selected, pinned,
   dms_expanded, collapsed, now }` (`collapsed` is a list of `SidebarSectionKey`:
   `Starred`, `Unreads`, `Custom { id }`, `Channels`, `DirectMessages`; the
-  core ignores `Unreads` there). The answer is `SidebarView { sections }`;
+  core ignores `Unreads` there). The answer is `SidebarView { sections, next_expiry }`;
   each `SidebarSectionView { key, title, collapsed, collapsible, rows, more }`
   has its title already localised (or the user's own name for a custom
   section) and `more: Option<SidebarShowMore { hidden, expanded, label }>`
@@ -482,11 +516,15 @@ encrypted store and the sidebar snapshot come later.
   `Active | Away` for a direct message whose peer is watched, `live_call` is
   the people in a live call and `peer` is the direct message's user id.
   `status` is the peer's custom status as `Option<SidebarStatus { glyph,
-  text, label, expires }>`, from `domain::sidebar::StatusMark`: it is
+  text, label }>`, from `domain::sidebar::StatusMark`: it is
   `None` without a unicode emoji or once the status ended at `now` (unix
   seconds, the request's `now`, or the system clock when it is `None`), so
   Swift and Kotlin never redo the emoji or expiry rule. `label` is the
-  accessibility text; `expires` says when to pull again (no timer here).
+  accessibility text. `SidebarView.next_expiry` is the earliest end (unix
+  seconds, `domain::sidebar::earliest_expiry` against the same `now`) among
+  the statuses on show, `None` when none ends: the app waits once until then
+  and pulls again, replacing that wait on every pull and dropping it while
+  paused (iOS `SessionModel`); no repeating timer.
   `accessibility_label` is one localised phrase from the core (name, kind,
   then only what is true: unread, mentions, muted, presence, live call,
   shared, the status, a group's members): Swift and Kotlin read it as is.
@@ -494,7 +532,11 @@ encrypted store and the sidebar snapshot come later.
   conversation: `selected` is `id` and `pinned` is `id` when it was unread
   and not muted (so it stays in "Unreads" while open); opening the one
   already shown changes nothing. Keep the answer as the app's request (the
-  rule is `domain::sidebar::select`, the desktop's too). The free function
+  rule is `domain::sidebar::select`, the desktop's too). `Session.next_unread(request)`, `Session.prev_unread(request)` and
+  `Session.adjacent_conversation(request, forward)` return the id of the
+  conversation to open from `request.selected`, over the rows `sidebar(request)`
+  lists, or `None` when there is none to move to (the order is
+  `domain::sidebar`'s, the desktop's too); call them off the main thread. The free function
   `sidebar_affected(kinds)` says whether an `on_changed` batch can change the
   sidebar (`Conversations`, `Members`, `Sidebar`, `Presence`): call it
   instead of copying the list.
@@ -510,9 +552,46 @@ encrypted store and the sidebar snapshot come later.
   sidebar settings are the defaults for now (the stored settings are PAR-133).
   The words come from the core
   catalog (`sidebar-*` ids, `sidebar-a11y-*` and `name-unknown`), shared with the desktop.
-- `FirstSyncView { title, body, percent, percent_text, steps, done,
+- Demo workspace for screenshots: with the cargo feature `fixture`,
+  `ParlaCore.fixture_workspaces()` returns a `Workspaces` whose one saved
+  workspace, "Northwind" (`fake/northwind`), runs on the domain's
+  `FakeProvider` with synthetic people and channels (unread, mentions, muted,
+  shared, private, a group, a live call, a star, a status that ends
+  in 3 hours, 25 direct messages so "Show more" appears). It goes through the
+  real `open`, first sync, `sidebar` and `select`, so nothing is re-implemented
+  in the apps. `mise run mobile:ios` enables the feature for every profile but
+  `mobile-release` (the App Store build, `ios-store`), and the Swift side is
+  under `#if DEBUG` (`-ParlaStartRoute sidebar`, `SidebarFixture`). The UniFFI
+  bindings are generated from the same library the app links, so a library
+  without the feature has no such function and nothing refers to it. Android
+  can enable the feature the same way for its debug build.
+- `FirstSyncView { title, body, percent, percent_text, steps, phase, done,
   failed_text }` is built from `domain::first_sync`, the same steps and words as
-  the desktop. Failure text comes from `domain::error_text::provider_error`.
+  the desktop. `phase` is `Syncing`, `Failed` or `Ready` (an app assigns it, it
+  derives nothing from `done` and `failed_text`), and each of `steps` is
+  `{ kind, label, detail, state, state_text }` where `state_text` is "Waiting",
+  "In progress" or "Done" in the current language. Failure text comes from
+  `domain::error_text::provider_error`.
+- `Workspaces.first_sync_list()` returns a `FirstSyncList`, the list of
+  workspaces being set up (`domain::first_sync::FirstSyncList`, the one the
+  desktop first-sync screen uses; sessions may run one after another or all at
+  once). `add(candidates, refreshed_keys)` takes what a sign-in brought, keeps
+  only the verified candidates, appends the new ones and returns whether it gave
+  anything to set up (a new workspace, or the one `await_sign_in` waited for,
+  which starts over). `track(session)` follows a session's progress, `skip(key)`
+  counts a workspace as done but not ready and `await_sign_in(key)` keeps the
+  list while the user signs in again. `sign_in_again(key)` does the same for
+  a saved workspace that is not a row yet (an expired one at launch): it adds
+  the row, named as `Workspaces.list()` names it, then awaits it; it returns
+  false for a key that is malformed or not saved. When the sign-in adds another
+  account without refreshing the awaited key, `add` skips that row (done, not
+  ready) instead of leaving it at no progress. When `add` (or the domain's
+  `after_sign_in`) returns false, nothing changes and the list keeps awaiting. `view()` gives `FirstSyncListView {
+  current, others, next_text, ready_names, finished }`: `current` is the key of
+  the first workspace not done, `others` are `{ key, name, status_text, done }`
+  rows, `ready_names` are the workspaces that finished without a failure and
+  `finished` is true once every row is done. No callbacks: read `view()` when a
+  tracked session's callback arrives.
 - Threads: one "parla-session" thread (a current-thread runtime and a
   `LocalSet`) plus a two-worker network runtime. Each start attempt has a 20 s
   one-shot bootstrap timeout; there is no polling and no idle timer.
@@ -738,3 +817,39 @@ dropped. `on_done` goes where a finished run goes (the result screen);
 unused until iOS has a workspace store to restart them in. Debug builds
 accept `-ParlaStartRoute picker`, which opens the picker over a fixed fake
 for screenshots.
+
+The sidebar screen is `SessionModel` over the generated `SessionProtocol`. Which
+workspace opens: after a sign-in or the picker's `on_done`, the one just added
+(`CandidateView.key`, matched against `Workspaces.list()`, the first of them
+that is Ready); at launch, the first Ready entry, and only when the user has not
+already navigated (`path.isEmpty`). `Workspaces.open` reads account files, so
+the model runs it in `Task.detached` and binds the `SessionRelay` listener
+afterwards (a `ready` that comes first is kept: binding pulls). The relay hops
+every callback to the main actor (weak model, dropped after `end()`). Phase is
+`opening | firstSync(FirstSyncView) | ready | failed(SessionFailure)`. A
+failure after `ready` never replaces the sidebar: it is `banner`, with "Try
+again" (`canRetry`) or, when `expired`, "Sign in again" (`mobile-session-sign-in-again`),
+which routes back to the service screen; before `ready` the same failure fills
+the screen. The sidebar keeps pulling meanwhile. On ready, and when
+`sidebar_affected(kinds)` says an `on_changed` batch matters, it pulls
+`session.sidebar(request)` again. Pulls coalesce: one in flight at most, and a
+request that changes meanwhile (a fold, a tap, a change) pulls again with the
+latest request when it ends; an older result is never shown. `sidebar()` and
+`select()` lock the workspace state, so both run off the main thread. The only
+view state is the request (selected row, pinned unread row, folded keys,
+`dms_expanded`): a fold (only `collapsible` sections), a "show more" row (any
+section's `more` toggles `dms_expanded`) or a row tap (`Session.select`, the
+core's pin rule) changes it and pulls. The session ends when its route leaves
+the stack (`RootView` compares the stack's sessions) or the model goes away (the
+session's Drop ends it); `pause()` and `resume()` follow `scenePhase`
+(background and active). `SidebarScreen` draws the sections as given: each row
+reads `accessibility_label` as is (no Swift composition, and the `mobile-sidebar-*`
+a11y ids are gone from the mobile catalog), shows `status` (emoji and text) beside the
+label, and a muted row uses the `text.muted` colour for its label (4.5:1 or better on
+both themes), never opacity. Sizes come from tokens: `mobile.tap-target` is the
+smallest height of a row, section header and button; `mobile.sidebar.glyph-column`,
+`badge-min` and `presence-dot` (the `layout.indicator-dot` size) scale with
+Dynamic Type; the away ring is `mobile.border-width`; glyph and label share
+`font.size.xl`. Presence is a filled dot (active) or a ring (away).
+`-ParlaStartRoute sidebar` (debug) shows a fake `SessionProtocol` with every row
+variant for screenshots.

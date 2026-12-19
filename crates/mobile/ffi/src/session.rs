@@ -17,6 +17,7 @@
 
 use std::collections::{BTreeSet, HashMap};
 use std::future::Future;
+use std::path::PathBuf;
 use std::pin::Pin;
 use std::str::FromStr;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -31,12 +32,12 @@ use domain::{
 };
 use futures::stream::BoxStream;
 use futures::{FutureExt, StreamExt};
-use settings::WorkspaceKey;
+use settings::{SettingsStore, SidebarSettings, WorkspaceKey};
 use sign_in::SignInText;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
 use crate::sidebar::{self, SidebarRequest, SidebarView};
-use crate::signin::RunGate;
+use crate::signin::{CandidateView, RunGate};
 use crate::{ParlaError, localizer_for};
 
 // ---------- what the registry hands over ----------
@@ -124,6 +125,16 @@ pub struct SyncStepView {
     pub label: String,
     pub detail: String,
     pub state: SyncStepState,
+    /// The state in words: "Waiting", "In progress" or "Done".
+    pub state_text: String,
+}
+
+/// How one workspace's first sync stands as a whole.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum FirstSyncPhase {
+    Syncing,
+    Failed,
+    Ready,
 }
 
 /// The first-sync screen, in the current language.
@@ -134,6 +145,7 @@ pub struct FirstSyncView {
     pub percent: u8,
     pub percent_text: String,
     pub steps: Vec<SyncStepView>,
+    pub phase: FirstSyncPhase,
     pub done: bool,
     /// Set when the first sync stopped on a failure.
     pub failed_text: Option<String>,
@@ -162,10 +174,14 @@ pub enum ChangeKind {
     Sidebar,
     /// Someone on screen became active or away.
     Presence,
+    /// The stored sidebar settings changed (custom sections, sort, "Unreads"),
+    /// by `set_setting` or found by `reload`.
+    SidebarSettings,
 }
 
 /// Whether `kinds` (one `on_changed` batch) can change what `sidebar` returns:
-/// true for `Conversations`, `Members`, `Sidebar` and `Presence`. Apps call
+/// true for `Conversations`, `Members`, `Sidebar`, `Presence` and
+/// `SidebarSettings`. Apps call
 /// it instead of copying the rule.
 #[uniffi::export]
 pub fn sidebar_affected(kinds: Vec<ChangeKind>) -> bool {
@@ -176,6 +192,7 @@ pub fn sidebar_affected(kinds: Vec<ChangeKind>) -> bool {
                 | ChangeKind::Members
                 | ChangeKind::Sidebar
                 | ChangeKind::Presence
+                | ChangeKind::SidebarSettings
         )
     })
 }
@@ -197,6 +214,16 @@ pub trait SessionListener: Send + Sync {
 
 /// The reducer state of a session, read by `list` for its expiry.
 type SharedState = Arc<Mutex<WorkspaceState>>;
+
+/// The core's settings, shared with the sessions that read them.
+pub(crate) type SharedSettings = Arc<Mutex<SettingsStore>>;
+
+/// The stored sidebar settings of `key`, the defaults without a settings store.
+fn sidebar_settings(settings: Option<&SharedSettings>, key: &WorkspaceKey) -> SidebarSettings {
+    settings.map_or_else(SidebarSettings::default, |s| {
+        locked(s).for_workspace(key).sidebar
+    })
+}
 
 fn locked<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|p| p.into_inner())
@@ -245,11 +272,21 @@ impl Shared {
                     label: fs::step_label(&l, kind),
                     detail: fs::step_detail(&l, kind, &p),
                     state: step_state(state),
+                    state_text: fs::state_text(&l, state),
                 })
                 .collect(),
+            phase: match p.phase() {
+                fs::SyncPhase::Syncing => FirstSyncPhase::Syncing,
+                fs::SyncPhase::Failed => FirstSyncPhase::Failed,
+                fs::SyncPhase::Ready => FirstSyncPhase::Ready,
+            },
             done: p.done() && !p.failed,
             failed_text: p.failed.then(|| fs::failed_text(&l, &name)),
         }
+    }
+
+    fn progress(&self) -> fs::SyncProgress {
+        locked(&self.progress).clone()
     }
 
     fn note(&self, f: impl FnOnce(&mut fs::SyncProgress)) {
@@ -274,6 +311,53 @@ fn step_state(s: fs::SyncStepState) -> SyncStepState {
     }
 }
 
+// ---------- the last opened workspace ----------
+
+/// The file next to the app's data that holds the key of the workspace opened
+/// last, as plain `<provider>/<id>` text (non-secret).
+const LAST_FILE: &str = "last_workspace";
+
+/// The key of the workspace whose session was ready last. Kept in memory and,
+/// when the app has a data directory, in `LAST_FILE`, so it survives restarts.
+struct LastOpened {
+    path: Option<PathBuf>,
+    key: Mutex<Option<String>>,
+}
+
+impl LastOpened {
+    fn new(dir: Option<PathBuf>) -> Self {
+        let path = dir.map(|d| d.join(LAST_FILE));
+        let key = path
+            .as_ref()
+            .and_then(|p| std::fs::read_to_string(p).ok())
+            .map(|t| t.trim().to_string())
+            .filter(|t| !t.is_empty());
+        Self {
+            path,
+            key: Mutex::new(key),
+        }
+    }
+
+    fn get(&self) -> Option<String> {
+        locked(&self.key).clone()
+    }
+
+    /// Remembers `key`; a write that fails keeps it for this run only.
+    fn set(&self, key: &str) {
+        let mut cur = locked(&self.key);
+        if cur.as_deref() == Some(key) {
+            return;
+        }
+        *cur = Some(key.to_string());
+        if let Some(path) = &self.path {
+            let tmp = path.with_extension("tmp");
+            if std::fs::write(&tmp, key).is_ok() {
+                let _ = std::fs::rename(&tmp, path);
+            }
+        }
+    }
+}
+
 // ---------- the service ----------
 
 enum SessionCmd {
@@ -281,6 +365,8 @@ enum SessionCmd {
     Pause,
     Resume,
     Close,
+    /// The settings were loaded again.
+    Settings,
 }
 
 /// Everything one session's task needs.
@@ -293,6 +379,10 @@ struct Run {
     cmds: UnboundedReceiver<SessionCmd>,
     state: SharedState,
     timeout: Duration,
+    last: Arc<LastOpened>,
+    settings: Option<SharedSettings>,
+    /// The sidebar settings the app was last told of.
+    seen: SidebarSettings,
 }
 
 /// An open session's callback gate and command channel, by key.
@@ -310,6 +400,10 @@ pub struct Workspaces {
     thread: ThreadId,
     /// The latest session of each key: reopening silences the one before.
     current: Mutex<HashMap<String, OpenSession>>,
+    /// The workspace opened last, for `launch_key`.
+    last: Arc<LastOpened>,
+    /// None for a service without a core (sidebar defaults).
+    settings: Option<SharedSettings>,
 }
 
 impl Workspaces {
@@ -319,6 +413,26 @@ impl Workspaces {
     pub fn with_providers(
         locale: Arc<Mutex<String>>,
         source: SessionSource,
+    ) -> Result<Arc<Self>, ParlaError> {
+        Self::with_providers_at(locale, source, None)
+    }
+
+    /// As `with_providers`, keeping the last opened workspace in `state_dir`
+    /// (in memory only when none).
+    #[doc(hidden)]
+    pub fn with_providers_at(
+        locale: Arc<Mutex<String>>,
+        source: SessionSource,
+        state_dir: Option<PathBuf>,
+    ) -> Result<Arc<Self>, ParlaError> {
+        Self::build(locale, source, state_dir, None)
+    }
+
+    pub(crate) fn build(
+        locale: Arc<Mutex<String>>,
+        source: SessionSource,
+        state_dir: Option<PathBuf>,
+        settings: Option<SharedSettings>,
     ) -> Result<Arc<Self>, ParlaError> {
         let io = |what: &str, e: std::io::Error| ParlaError::Io {
             detail: format!("{what}: {e}"),
@@ -346,7 +460,16 @@ impl Workspaces {
             tx,
             thread: thread.thread().id(),
             current: Mutex::new(HashMap::new()),
+            last: Arc::new(LastOpened::new(state_dir)),
+            settings,
         }))
+    }
+
+    /// Tells every session to look at its settings again.
+    pub(crate) fn settings_changed(&self) {
+        for (_, tx) in locked(&self.current).values() {
+            let _ = tx.send(SessionCmd::Settings);
+        }
     }
 
     fn on_bridge_thread(&self) -> bool {
@@ -382,6 +505,23 @@ impl Workspaces {
             }
         }
         out
+    }
+
+    /// The workspace to open at launch: the one whose session was ready last
+    /// while it is still saved, else the first saved one (the desktop rule,
+    /// `domain::launch_key`); none without saved workspaces. A failed open
+    /// never counts. It survives restarts. Reads account files: call it off
+    /// the main thread.
+    pub fn launch_key(&self) -> Option<String> {
+        let saved: Vec<String> = self
+            .providers
+            .registry
+            .factories()
+            .iter()
+            .flat_map(|f| f.account_info())
+            .map(|a| a.key.to_string())
+            .collect();
+        domain::launch_key(&saved, self.last.get().as_ref())
     }
 
     /// Starts the workspace `key` (`<provider>/<id>`) and returns at once; the
@@ -421,15 +561,19 @@ impl Workspaces {
             progress: Mutex::new(fs::SyncProgress::default()),
             localizer: Mutex::new(None),
         });
+        let seen = sidebar_settings(self.settings.as_ref(), &parsed);
         let run = Box::new(Run {
+            settings: self.settings.clone(),
+            seen,
             factory,
-            key: parsed,
+            key: parsed.clone(),
             listener,
             gate: gate.clone(),
             shared: shared.clone(),
             cmds,
             state,
             timeout: self.providers.bootstrap_timeout,
+            last: self.last.clone(),
         });
         // The old entry is released before it is cancelled: cancelling waits
         // for a callback in flight, which may call back into `open`.
@@ -444,6 +588,8 @@ impl Workspaces {
             });
         }
         Ok(Arc::new(Session {
+            settings: self.settings.clone(),
+            workspace: parsed,
             key,
             shared,
             state: shared_state,
@@ -452,6 +598,16 @@ impl Workspaces {
             bridge: self.thread,
             closed: AtomicBool::new(false),
         }))
+    }
+
+    /// A new, empty first-sync list that follows sessions the app tracks.
+    pub fn first_sync_list(&self) -> Arc<FirstSyncList> {
+        Arc::new(FirstSyncList {
+            locale: self.locale.clone(),
+            providers: self.providers.clone(),
+            inner: Mutex::new(fs::FirstSyncList::default()),
+            tracked: Mutex::new(HashMap::new()),
+        })
     }
 
     /// The line to show for a failed call, in the core's current language.
@@ -465,11 +621,154 @@ impl Workspaces {
     }
 }
 
+// ---------- the first-sync list ----------
+
+/// One workspace of the first-sync list, besides the one shown.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct FirstSyncRowView {
+    pub key: String,
+    pub name: String,
+    /// "Done", "Waiting" or its percent.
+    pub status_text: String,
+    pub done: bool,
+}
+
+/// The first-sync list as it stands now, in the current language.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct FirstSyncListView {
+    /// The key of the workspace being set up (its session's `first_sync` has
+    /// the screen); none when the list is empty.
+    pub current: Option<String>,
+    /// The other workspaces, in order.
+    pub others: Vec<FirstSyncRowView>,
+    /// The label over `others`.
+    pub next_text: String,
+    /// The names of the workspaces that finished without a failure.
+    pub ready_names: Vec<String>,
+    /// Every workspace is done (a failure or a skip counts).
+    pub finished: bool,
+}
+
+/// The workspaces of a first sync, one after another or all at once, as the
+/// same neutral list the desktop app uses. Add the workspaces a sign-in
+/// brought, `track` each one's session, and read `view`: it follows the
+/// tracked sessions without callbacks.
+#[derive(uniffi::Object)]
+pub struct FirstSyncList {
+    locale: Arc<Mutex<String>>,
+    /// Where `sign_in_again` finds the saved workspace's name.
+    providers: Arc<SessionProviders>,
+    inner: Mutex<fs::FirstSyncList>,
+    /// The session of each key being followed.
+    tracked: Mutex<HashMap<String, Arc<Shared>>>,
+}
+
+impl FirstSyncList {
+    /// Copies what the tracked sessions know into the list.
+    fn pull(&self) {
+        let tracked: Vec<(String, Arc<Shared>)> = locked(&self.tracked)
+            .iter()
+            .map(|(k, s)| (k.clone(), s.clone()))
+            .collect();
+        let mut inner = locked(&self.inner);
+        for (key, shared) in tracked {
+            inner.set_progress(&key, shared.progress());
+        }
+    }
+}
+
+#[uniffi::export]
+impl FirstSyncList {
+    /// A sign-in finished with these candidates and refreshed workspace keys.
+    /// Only the verified candidates count; the new ones go to the end. True
+    /// when it brought something to set up (a new workspace, or the one the
+    /// list waited for).
+    pub fn add(&self, added: Vec<CandidateView>, refreshed: Vec<String>) -> bool {
+        let added: Vec<(String, String)> = added
+            .into_iter()
+            .filter(|c| c.ready)
+            .map(|c| (c.key, c.name))
+            .collect();
+        let mut inner = locked(&self.inner);
+        let waited = inner.awaiting().map(str::to_string);
+        let took = inner.after_sign_in(added, &refreshed);
+        drop(inner);
+        if took && let Some(k) = waited.filter(|k| refreshed.contains(k)) {
+            // The old session of a workspace that signed in again is stale.
+            locked(&self.tracked).remove(&k);
+        }
+        took
+    }
+
+    /// Follows `session`: its progress moves its row. Tracking a key again
+    /// replaces the session before.
+    pub fn track(&self, session: Arc<Session>) {
+        locked(&self.tracked).insert(session.key.clone(), session.shared.clone());
+        self.pull();
+    }
+
+    /// The user moved on from `key`: it counts as done, not ready.
+    pub fn skip(&self, key: String) {
+        locked(&self.tracked).remove(&key);
+        locked(&self.inner).skip(&key);
+    }
+
+    /// `key`'s sign-in expired: the list waits for a sign-in (`add`).
+    pub fn await_sign_in(&self, key: String) {
+        locked(&self.inner).await_sign_in(&key);
+    }
+
+    /// A saved workspace whose sign-in expired and is not a row yet: it is
+    /// added (named as `Workspaces.list()` names it) and the list waits for a
+    /// sign-in (`add`). If the sign-in brings another account, the row is
+    /// skipped. False, and nothing changes, for a key that is malformed or not
+    /// saved.
+    pub fn sign_in_again(&self, key: String) -> bool {
+        let Ok(parsed) = WorkspaceKey::from_str(&key) else {
+            return false;
+        };
+        let Some((_, info)) = self.providers.registry.find_account(&parsed) else {
+            return false;
+        };
+        let canonical = parsed.to_string();
+        locked(&self.tracked).remove(&canonical);
+        locked(&self.inner).sign_in_again(&canonical, &info.name);
+        true
+    }
+
+    pub fn view(&self) -> FirstSyncListView {
+        self.pull();
+        let l = localizer_for(&locked(&self.locale));
+        let inner = locked(&self.inner);
+        let current = inner.current();
+        let rows = inner.rows();
+        FirstSyncListView {
+            current: rows.get(current).map(|w| w.key.clone()),
+            others: rows
+                .iter()
+                .enumerate()
+                .filter(|(i, _)| *i != current)
+                .map(|(i, w)| FirstSyncRowView {
+                    key: w.key.clone(),
+                    name: w.name.clone(),
+                    status_text: inner.row_status(&l, i),
+                    done: w.progress.done(),
+                })
+                .collect(),
+            next_text: fs::next_text(&l),
+            ready_names: inner.ready_names(),
+            finished: inner.finished(),
+        }
+    }
+}
+
 /// One open workspace. Keep it for as long as the workspace is shown; dropping
 /// it closes it.
 #[derive(uniffi::Object)]
 pub struct Session {
     key: String,
+    workspace: WorkspaceKey,
+    settings: Option<SharedSettings>,
     shared: Arc<Shared>,
     state: SharedState,
     gate: Arc<RunGate>,
@@ -481,6 +780,21 @@ pub struct Session {
 impl Session {
     fn send(&self, cmd: SessionCmd) {
         let _ = self.cmds.send(cmd);
+    }
+}
+
+impl Session {
+    fn navigate(
+        &self,
+        request: &SidebarRequest,
+        step: impl FnOnce(
+            &[domain::sidebar::NavRow<'_>],
+            Option<&domain::ConversationId>,
+        ) -> Option<domain::ConversationId>,
+    ) -> Option<String> {
+        let l = self.shared.localizer();
+        let settings = sidebar_settings(self.settings.as_ref(), &self.workspace);
+        sidebar::navigate(&locked(&self.state), request, &settings, &l, step)
     }
 }
 
@@ -498,13 +812,16 @@ impl Session {
 
     /// The sidebar as it stands now: sections, rows and their text, all from
     /// the core's rules. Pull it when `on_changed` reports `Conversations`,
-    /// `Members`, `Sidebar` or `Presence`; the app keeps only `request`. Call
+    /// `Members`, `Sidebar`, `Presence` or `SidebarSettings`; the app keeps
+    /// only `request`. Custom sections, the sort and "Unreads" follow the
+    /// stored sidebar settings of the workspace. Call
     /// it off the main thread, as `list` is called: it holds the session's
     /// state lock while it builds the member index and sorts every section
     /// (the lock covers only that build, never a callback).
     pub fn sidebar(&self, request: SidebarRequest) -> SidebarView {
         let l = self.shared.localizer();
-        sidebar::view(&locked(&self.state), &request, &l)
+        let settings = sidebar_settings(self.settings.as_ref(), &self.workspace);
+        sidebar::view(&locked(&self.state), &request, &settings, &l)
     }
 
     /// `request` after the user opened conversation `id`: the new selection,
@@ -513,6 +830,27 @@ impl Session {
     /// as the app's request. Call it off the main thread, like `sidebar`.
     pub fn select(&self, request: SidebarRequest, id: String) -> SidebarRequest {
         sidebar::select(&locked(&self.state), &request, &id)
+    }
+
+    /// The unread, non-muted conversation to open after `request.selected`,
+    /// in the order `sidebar` lists them, wrapping; `None` when there is no
+    /// other. Call it off the main thread, like `sidebar`.
+    pub fn next_unread(&self, request: SidebarRequest) -> Option<String> {
+        self.navigate(&request, domain::sidebar::next_unread)
+    }
+
+    /// Like `next_unread`, going up.
+    pub fn prev_unread(&self, request: SidebarRequest) -> Option<String> {
+        self.navigate(&request, domain::sidebar::prev_unread)
+    }
+
+    /// The conversation below (`forward`) or above `request.selected`, read or
+    /// not, muted ones too, wrapping; with nothing selected the first (or the
+    /// last). `None` when there is no other. Call it off the main thread.
+    pub fn adjacent_conversation(&self, request: SidebarRequest, forward: bool) -> Option<String> {
+        self.navigate(&request, |rows, selected| {
+            domain::sidebar::adjacent_conversation(rows, selected, forward)
+        })
     }
 
     /// Tries a failed start again. Ignored while paused or when nothing failed.
@@ -629,6 +967,18 @@ impl Run {
         self.gate.deliver(|| self.listener.on_failed(failure));
     }
 
+    /// Reports sidebar settings that differ from the last ones seen. Before
+    /// the first sync is done there is nothing to report: the app pulls then.
+    fn check_settings(&mut self, ready: bool) {
+        let now = sidebar_settings(self.settings.as_ref(), &self.key);
+        if now != self.seen {
+            self.seen = now;
+            if ready {
+                self.changed_callback(vec![ChangeKind::SidebarSettings]);
+            }
+        }
+    }
+
     fn changed_callback(&self, kinds: Vec<ChangeKind>) {
         if !kinds.is_empty() {
             self.gate.deliver(|| self.listener.on_changed(kinds));
@@ -647,7 +997,7 @@ fn change_kind(c: &Changed) -> Option<ChangeKind> {
         Changed::Session => Some(ChangeKind::Session),
         // Both feed `sidebar` (muted, level, live-call badge). Stars arrive as
         // `Conversations`; names as `Members`; the sidebar settings are not
-        // held by the session yet. `LiveCalls` also fires when only
+        // reducer state (see `Run::check_settings`). `LiveCalls` also fires when only
         // `in_live_call` changes: the extra sidebar pull is accepted.
         Changed::NotifyPrefs | Changed::LiveCalls => Some(ChangeKind::Sidebar),
         Changed::Presence => Some(ChangeKind::Presence),
@@ -683,6 +1033,12 @@ async fn run_session(mut r: Run) {
             biased;
             cmd = r.cmds.recv() => match cmd {
                 None | Some(SessionCmd::Close) => break,
+                // Paused: `Resume` looks then.
+                Some(SessionCmd::Settings) => {
+                    if !paused {
+                        r.check_settings(ready);
+                    }
+                }
                 Some(SessionCmd::Retry) => {
                     if failed && !paused && current.is_none() {
                         failed = false;
@@ -725,6 +1081,7 @@ async fn run_session(mut r: Run) {
                             r.shared.note(|p| p.failed = false);
                             current = Some(attempt(r.factory.clone(), r.key.clone(), r.timeout));
                         }
+                        r.check_settings(ready);
                     }
                 }
             },
@@ -757,7 +1114,12 @@ async fn run_session(mut r: Run) {
                             });
                             r.first_sync_callback();
                             ready = true;
-                            r.gate.deliver(|| r.listener.on_ready());
+                            // Only a bootstrap whose ready is delivered is
+                            // remembered.
+                            r.gate.deliver(|| {
+                                r.last.set(&r.key.to_string());
+                                r.listener.on_ready();
+                            });
                         }
                     }
                     Err(e) => {

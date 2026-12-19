@@ -95,6 +95,7 @@ first-sync-encrypt-detail = SQLCipher, clave en el llavero
 first-sync-messages = Mensajes recientes
 first-sync-messages-count = { $done } de { $total } conversaciones
 first-sync-waiting = En espera
+first-sync-now = En curso
 first-sync-next = A CONTINUACIÓN
 first-sync-done = Hecho
 first-sync-failed = { $workspace } no terminó de prepararse. Abre Parla para reintentarlo desde la ventana principal.
@@ -140,3 +141,39 @@ sidebar-a11y-live-call = { $count ->
 }
 sidebar-a11y-external = compartido con otras organizaciones
 sidebar-a11y-status = estado: { $status }
+
+## Timeline
+timeline-empty = Aún no hay mensajes
+timeline-channel-intro = Este es el principio de { $name }
+timeline-channel-intro-detail = Aquí tienes algunas formas de empezar.
+timeline-intro-add-people = Añadir personas
+timeline-intro-set-topic = Definir un tema
+timeline-intro = Este es el principio de tu conversación con { $name }. Los mensajes de aquí son solo entre vosotros dos.
+timeline-intro-group = Este es el principio de tu conversación con { $name }.
+timeline-intro-group-count = { $count ->
+    [one] 1 persona y tú
+   *[other] { $count } personas y tú
+}
+timeline-intro-self = Este es tu espacio. Guarda notas, borradores y enlaces; solo tú puedes verlos.
+timeline-intro-profile = Ver perfil
+timeline-intro-share = Compartir un archivo
+timeline-loading = Cargando el historial de la caché y luego del servidor
+message-edited = (editado)
+reactions-and-others =
+    { $names } y { $count ->
+        [one] 1 más
+       *[other] { $count } más
+    }
+timeline-day-today = Hoy
+timeline-day-yesterday = Ayer
+timeline-new-divider = Nuevo
+thread-replies =
+    { $count ->
+        [one] 1 respuesta
+       *[other] { $count } respuestas
+    }
+offline-queued = { $count ->
+    [0] Estás sin conexión. Los mensajes que envíes saldrán cuando vuelvas a estar en línea.
+    [one] Estás sin conexión. 1 mensaje se enviará cuando vuelvas a estar en línea.
+   *[other] Estás sin conexión. { $count } mensajes se enviarán cuando vuelvas a estar en línea.
+}

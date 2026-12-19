@@ -6,10 +6,11 @@ use std::thread::ThreadId;
 use std::time::{Duration, Instant};
 
 use domain::test_support::{Call, FakeFactory, FakeProvider, Op, member, uid};
-use domain::{AccountInfo, ProviderError, ProviderEvent};
+use domain::{AccountInfo, Conversation, ProviderError, ProviderEvent};
 use parla_ffi::{
-    ChangeKind, FirstSyncView, ParlaError, Session, SessionFailure, SessionListener,
-    SessionProviders, SyncStepKind, SyncStepState, WorkspaceStatus, Workspaces,
+    CandidateView, ChangeKind, FirstSyncList, FirstSyncPhase, FirstSyncView, ParlaCore, ParlaError,
+    Session, SessionFailure, SessionListener, SessionProviders, SidebarRequest, SidebarSectionKey,
+    SyncStepKind, SyncStepState, WorkspaceStatus, Workspaces, sidebar_affected,
 };
 use settings::WorkspaceKey;
 
@@ -138,6 +139,24 @@ struct Fixture {
 }
 
 fn fixture_with(timeout: Option<Duration>) -> Fixture {
+    fixture_in(timeout, None)
+}
+
+/// A fixture whose "last opened" record lives in `dir` (in memory when none).
+fn fixture_in(timeout: Option<Duration>, dir: Option<&std::path::Path>) -> Fixture {
+    let (providers, acme, globex) = fake_providers(timeout);
+    let ws = Workspaces::with_providers_at(
+        Arc::new(Mutex::new("en".to_string())),
+        Box::new(move |_rt| providers),
+        dir.map(std::path::Path::to_path_buf),
+    )
+    .expect("the session thread starts");
+    Fixture { ws, acme, globex }
+}
+
+fn fake_providers(
+    timeout: Option<Duration>,
+) -> (SessionProviders, Arc<FakeProvider>, Arc<FakeProvider>) {
     let acme = fake("acme");
     let globex = fake("globex");
     let factory = FakeFactory::default()
@@ -167,12 +186,7 @@ fn fixture_with(timeout: Option<Duration>) -> Fixture {
     if let Some(t) = timeout {
         providers = providers.with_bootstrap_timeout(t);
     }
-    let ws = Workspaces::with_providers(
-        Arc::new(Mutex::new("en".to_string())),
-        Box::new(move |_rt| providers),
-    )
-    .expect("the session thread starts");
-    Fixture { ws, acme, globex }
+    (providers, acme, globex)
 }
 
 fn fixture() -> Fixture {
@@ -517,4 +531,385 @@ fn a_session_call_from_a_callback_does_not_deadlock() {
         .push_event(ProviderEvent::MemberUpdated(member("U2", "Bo")));
     std::thread::sleep(QUIET);
     assert_eq!(rec.len(), at);
+}
+
+fn cand(key: &str, name: &str, ready: bool) -> CandidateView {
+    CandidateView {
+        key: key.into(),
+        name: name.into(),
+        ready,
+    }
+}
+
+fn two_workspaces(f: &Fixture) -> Arc<FirstSyncList> {
+    let list = f.ws.first_sync_list();
+    assert!(list.add(
+        vec![
+            cand("fake/acme", "Acme Inc", true),
+            cand("fake/globex", "Globex", true)
+        ],
+        vec![]
+    ));
+    list
+}
+
+#[test]
+fn view_has_phase_and_state_text() {
+    let f = fixture();
+    let (s, rec) = open(&f, "fake/acme");
+    rec.wait(is_ready);
+    let first = rec
+        .all()
+        .into_iter()
+        .find_map(|e| match e {
+            Ev::FirstSync(v) => Some(v),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(first.phase, FirstSyncPhase::Syncing);
+    assert_eq!(first.steps[0].state_text, "In progress");
+    assert_eq!(first.steps[2].state_text, "Waiting");
+    let last = s.first_sync();
+    assert_eq!(last.phase, FirstSyncPhase::Ready);
+    assert!(last.steps.iter().all(|s| s.state_text == "Done"));
+
+    f.globex
+        .fail_next(Op::Bootstrap, ProviderError::Network("down".into()));
+    let (g, rec) = open(&f, "fake/globex");
+    rec.wait(is_failed);
+    assert_eq!(g.first_sync().phase, FirstSyncPhase::Failed);
+}
+
+#[test]
+fn list_tracks_session_and_moves_on() {
+    let f = fixture();
+    let list = two_workspaces(&f);
+    let v = list.view();
+    assert_eq!(v.current.as_deref(), Some("fake/acme"));
+    assert_eq!(v.others.len(), 1);
+    assert_eq!(v.others[0].key, "fake/globex");
+    assert_eq!(v.others[0].status_text, "Waiting");
+    assert!(!v.others[0].done);
+    assert!(!v.next_text.is_empty());
+    assert!(!v.finished);
+    assert!(v.ready_names.is_empty());
+
+    let (acme, rec) = open(&f, "fake/acme");
+    list.track(acme.clone());
+    rec.wait(is_ready);
+    let v = list.view();
+    assert_eq!(v.current.as_deref(), Some("fake/globex"));
+    assert_eq!(v.others[0].key, "fake/acme");
+    assert_eq!(v.others[0].status_text, "Done");
+    assert!(v.others[0].done);
+    assert_eq!(v.ready_names, vec!["Acme Inc".to_string()]);
+    assert!(!v.finished);
+
+    let (globex, rec) = open(&f, "fake/globex");
+    list.track(globex.clone());
+    rec.wait(is_ready);
+    let v = list.view();
+    assert!(v.finished);
+    assert_eq!(
+        v.ready_names,
+        vec!["Acme Inc".to_string(), "Globex".to_string()]
+    );
+}
+
+#[test]
+fn list_add_keeps_only_ready() {
+    let f = fixture();
+    let list = f.ws.first_sync_list();
+    assert!(!list.add(vec![cand("fake/globex", "Globex", false)], vec![]));
+    assert!(list.view().current.is_none());
+    assert!(list.add(
+        vec![
+            cand("fake/acme", "Acme Inc", true),
+            cand("fake/globex", "Globex", false)
+        ],
+        vec![]
+    ));
+    let v = list.view();
+    assert_eq!(v.current.as_deref(), Some("fake/acme"));
+    assert!(v.others.is_empty());
+    // The same workspace again brings nothing.
+    assert!(!list.add(vec![cand("fake/acme", "Acme Inc", true)], vec![]));
+}
+
+#[test]
+fn list_skip_and_sign_in_again() {
+    let f = fixture();
+    let list = two_workspaces(&f);
+    list.skip("fake/acme".to_string());
+    let v = list.view();
+    assert_eq!(v.current.as_deref(), Some("fake/globex"));
+    assert!(v.ready_names.is_empty());
+    assert!(v.others[0].done);
+
+    f.globex
+        .fail_next(Op::Bootstrap, ProviderError::SessionExpired);
+    let (g, rec) = open(&f, "fake/globex");
+    list.track(g.clone());
+    rec.wait(is_failed);
+    assert!(list.view().finished);
+
+    list.await_sign_in("fake/globex".to_string());
+    assert!(list.add(vec![], vec!["fake/globex".to_string()]));
+    let v = list.view();
+    assert!(!v.finished);
+    assert_eq!(v.current.as_deref(), Some("fake/globex"));
+
+    let (g, rec) = open(&f, "fake/globex");
+    list.track(g.clone());
+    rec.wait(is_ready);
+    let v = list.view();
+    assert!(v.finished);
+    assert_eq!(v.ready_names, vec!["Globex".to_string()]);
+}
+
+#[test]
+fn launch_key_is_the_first_saved_before_anything_opened() {
+    let f = fixture();
+    assert_eq!(f.ws.launch_key().as_deref(), Some("fake/acme"));
+}
+
+#[test]
+fn launch_key_follows_the_last_ready_session() {
+    let f = fixture();
+    let (_s, _rec) = ready(&f, "fake/globex");
+    assert_eq!(f.ws.launch_key().as_deref(), Some("fake/globex"));
+}
+
+#[test]
+fn a_failed_open_is_not_recorded() {
+    let f = fixture();
+    let (_a, _) = ready(&f, "fake/acme");
+    f.globex
+        .fail_next(Op::Bootstrap, ProviderError::Network("down".into()));
+    let (_g, rec) = open(&f, "fake/globex");
+    rec.wait(is_failed);
+    assert_eq!(f.ws.launch_key().as_deref(), Some("fake/acme"));
+}
+
+#[test]
+fn a_session_records_only_its_first_ready() {
+    let f = fixture();
+    let (_g, _) = ready(&f, "fake/globex");
+    let (_a, _) = ready(&f, "fake/acme");
+    assert_eq!(f.ws.launch_key().as_deref(), Some("fake/acme"));
+}
+
+#[test]
+fn launch_key_survives_a_new_workspaces() {
+    let dir = tempfile::tempdir().unwrap();
+    let f = fixture_in(None, Some(dir.path()));
+    let (_g, _) = ready(&f, "fake/globex");
+    drop(f);
+    let again = fixture_in(None, Some(dir.path()));
+    assert_eq!(again.ws.launch_key().as_deref(), Some("fake/globex"));
+    // A record of a workspace no longer saved is ignored.
+    std::fs::write(dir.path().join("last_workspace"), "fake/gone").unwrap();
+    let again = fixture_in(None, Some(dir.path()));
+    assert_eq!(again.ws.launch_key().as_deref(), Some("fake/acme"));
+}
+
+#[test]
+fn an_ended_session_does_not_record_its_ready() {
+    let f = fixture();
+    let (_a, _) = ready(&f, "fake/acme");
+    f.globex.hold(Op::Bootstrap);
+    let (g, rec) = open(&f, "fake/globex");
+    g.end();
+    f.globex.release();
+    std::thread::sleep(QUIET);
+    assert_eq!(rec.count(is_ready), 0);
+    assert_eq!(f.ws.launch_key().as_deref(), Some("fake/acme"));
+}
+
+#[test]
+fn a_blank_last_workspace_file_falls_back_to_the_first_saved() {
+    let dir = tempfile::tempdir().unwrap();
+    for text in ["", "  \n\t "] {
+        std::fs::write(dir.path().join("last_workspace"), text).unwrap();
+        let f = fixture_in(None, Some(dir.path()));
+        assert_eq!(f.ws.launch_key().as_deref(), Some("fake/acme"));
+    }
+}
+
+#[test]
+fn an_unwritable_state_dir_keeps_the_record_in_memory() {
+    let dir = tempfile::tempdir().unwrap();
+    let missing = dir.path().join("not").join("there");
+    let f = fixture_in(None, Some(&missing));
+    let (_g, _) = ready(&f, "fake/globex");
+    assert_eq!(f.ws.launch_key().as_deref(), Some("fake/globex"));
+    assert!(!missing.join("last_workspace").exists());
+}
+
+#[test]
+fn list_sign_in_again_adds_the_saved_workspace_and_awaits() {
+    let f = fixture();
+    let list = f.ws.first_sync_list();
+    assert!(list.sign_in_again("fake/globex".to_string()));
+    let v = list.view();
+    assert_eq!(v.current.as_deref(), Some("fake/globex"));
+    assert!(!v.finished);
+    assert!(list.add(vec![], vec!["fake/globex".to_string()]));
+    let (g, rec) = open(&f, "fake/globex");
+    list.track(g.clone());
+    rec.wait(is_ready);
+    let v = list.view();
+    assert!(v.finished);
+    assert_eq!(v.ready_names, vec!["Globex".to_string()]);
+    assert!(!list.sign_in_again("fake/unknown".to_string()));
+    assert!(!list.sign_in_again("bad".to_string()));
+}
+
+#[test]
+fn list_sign_in_again_skips_when_another_account_signed_in() {
+    let f = fixture();
+    let list = f.ws.first_sync_list();
+    assert!(list.sign_in_again("fake/globex".to_string()));
+    assert!(list.add(vec![cand("fake/acme", "Acme Inc", true)], vec![]));
+    let v = list.view();
+    assert_eq!(v.current.as_deref(), Some("fake/acme"));
+    assert_eq!(v.others[0].key, "fake/globex");
+    assert!(v.others[0].done);
+    assert!(v.ready_names.is_empty());
+}
+
+/// A core over `dir` (its settings files) whose saved workspaces are the
+/// fakes'; acme has a second, unread channel so "Unreads" has something.
+fn core_fixture(dir: &std::path::Path) -> (Arc<ParlaCore>, Fixture) {
+    let core = ParlaCore::new(dir.display().to_string()).unwrap();
+    let (providers, acme, globex) = fake_providers(None);
+    acme.add_conversation(Conversation {
+        unread: true,
+        ..domain::test_support::conv("C2", "alpha")
+    });
+    let ws = core
+        .workspaces_with(Box::new(move |_rt| providers), None)
+        .expect("the session thread starts");
+    (core, Fixture { ws, acme, globex })
+}
+
+fn write_acme_settings(dir: &std::path::Path, text: &str) {
+    let ws = dir.join("workspaces").join("fake");
+    std::fs::create_dir_all(&ws).unwrap();
+    std::fs::write(ws.join("acme.json"), text).unwrap();
+}
+
+fn section_keys(s: &Session) -> Vec<SidebarSectionKey> {
+    s.sidebar(SidebarRequest::default())
+        .sections
+        .iter()
+        .map(|s| s.key)
+        .collect()
+}
+
+fn is_settings_changed(e: &Ev) -> bool {
+    matches!(e, Ev::Changed(k) if k.contains(&ChangeKind::SidebarSettings))
+}
+
+#[test]
+fn the_sidebar_follows_the_stored_sidebar_settings() {
+    let dir = tempfile::tempdir().unwrap();
+    write_acme_settings(
+        dir.path(),
+        r#"{ "sidebar": { "show_unreads_section": false,
+             "sections": [{ "id": 1, "name": "Team", "conversations": ["C1"] }] } }"#,
+    );
+    let (_core, f) = core_fixture(dir.path());
+    let (s, _rec) = ready(&f, "fake/acme");
+    let view = s.sidebar(SidebarRequest::default());
+    let team = view
+        .sections
+        .iter()
+        .find(|s| s.key == SidebarSectionKey::Custom { id: 1 })
+        .expect("the stored section");
+    assert_eq!(team.title, "Team");
+    assert_eq!(
+        team.rows.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(),
+        ["C1"]
+    );
+    assert!(!section_keys(&s).contains(&SidebarSectionKey::Unreads));
+}
+
+#[test]
+fn a_sidebar_settings_change_is_reported_once_and_applied() {
+    let dir = tempfile::tempdir().unwrap();
+    let (core, f) = core_fixture(dir.path());
+    let (s, rec) = ready(&f, "fake/acme");
+    assert!(section_keys(&s).contains(&SidebarSectionKey::Unreads));
+    core.set_setting("/sidebar/show_unreads_section".into(), "false".into())
+        .unwrap();
+    rec.wait(is_settings_changed);
+    assert!(!section_keys(&s).contains(&SidebarSectionKey::Unreads));
+    assert!(sidebar_affected(vec![ChangeKind::SidebarSettings]));
+
+    // A workspace file edited outside the app counts from the next reload.
+    let from = rec.len();
+    write_acme_settings(
+        dir.path(),
+        r#"{ "sidebar": { "sections": [{ "id": 2, "name": "Ops", "conversations": [] }] } }"#,
+    );
+    core.reload().unwrap();
+    rec.wait_after(from, is_settings_changed);
+    assert!(section_keys(&s).contains(&SidebarSectionKey::Custom { id: 2 }));
+
+    // Nothing the sidebar reads changed: no report.
+    let from = rec.len();
+    core.set_setting("/theme/mode".into(), r#""dark""#.into())
+        .unwrap();
+    core.reload().unwrap();
+    std::thread::sleep(QUIET);
+    assert!(!rec.all().iter().skip(from).any(is_settings_changed));
+}
+
+#[test]
+fn a_sidebar_settings_change_while_paused_is_reported_on_resume() {
+    let dir = tempfile::tempdir().unwrap();
+    let (core, f) = core_fixture(dir.path());
+    let (s, rec) = ready(&f, "fake/acme");
+    s.pause();
+    std::thread::sleep(QUIET);
+    let from = rec.len();
+    core.set_setting("/sidebar/sort".into(), r#""recent""#.into())
+        .unwrap();
+    std::thread::sleep(QUIET);
+    assert!(!rec.all().iter().skip(from).any(is_changed));
+    s.resume();
+    rec.wait_after(from, is_settings_changed);
+}
+
+#[test]
+fn navigation_follows_the_stored_sidebar_settings() {
+    let dir = tempfile::tempdir().unwrap();
+    let (core, f) = core_fixture(dir.path());
+    let (s, _rec) = ready(&f, "fake/acme");
+    let rows = |s: &Session| {
+        s.sidebar(SidebarRequest::default())
+            .sections
+            .into_iter()
+            .flat_map(|x| x.rows)
+            .map(|r| r.id)
+            .collect::<Vec<_>>()
+    };
+    let first = rows(&s)[0].clone();
+    core.set_setting(
+        "/sidebar/sections".into(),
+        r#"[{ "id": 1, "name": "Team", "conversations": ["C1"] }]"#.into(),
+    )
+    .unwrap();
+    core.set_setting("/sidebar/show_unreads_section".into(), "false".into())
+        .unwrap();
+    assert_ne!(
+        rows(&s)[0],
+        first,
+        "the fixture must move another row first"
+    );
+    assert_eq!(
+        s.adjacent_conversation(SidebarRequest::default(), true),
+        Some(rows(&s)[0].clone())
+    );
 }

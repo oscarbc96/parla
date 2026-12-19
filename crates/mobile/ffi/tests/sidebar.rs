@@ -515,7 +515,6 @@ fn a_direct_message_carries_its_peers_status_resolved_against_now() {
             glyph: "🎧".into(),
             text: Some("Focus".into()),
             label: "Focus".into(),
-            expires: Some(NOW + 60),
         })
     );
     assert_eq!(
@@ -538,6 +537,39 @@ fn a_direct_message_carries_its_peers_status_resolved_against_now() {
             .filter(|r| r.peer.is_none())
             .all(|r| r.status.is_none())
     );
+}
+
+#[test]
+fn next_expiry_is_the_earliest_status_end_still_in_the_future() {
+    use domain::{EmojiRef, Status};
+    const NOW: i64 = 1_794_736_800;
+    let mut s = state();
+    let status = |expires: Option<i64>| Status {
+        emoji: Some(EmojiRef {
+            shortcode: "x".into(),
+            unicode: Some("🎧".into()),
+            skin_tone: None,
+        }),
+        text: Arc::from("Focus"),
+        expires,
+    };
+    let at = |now: i64| SidebarRequest {
+        now: Some(now),
+        ..req()
+    };
+    // No status: nothing to re-pull for.
+    assert_eq!(sidebar_view_for(&s, &at(NOW), "en").next_expiry, None);
+    // A status that does not end: still nothing.
+    s.members.get_mut(&uid("U2")).unwrap().status = Some(status(None));
+    assert_eq!(sidebar_view_for(&s, &at(NOW), "en").next_expiry, None);
+    // The earliest end of the statuses on show.
+    s.members.get_mut(&uid("U2")).unwrap().status = Some(status(Some(NOW + 60)));
+    assert_eq!(
+        sidebar_view_for(&s, &at(NOW), "en").next_expiry,
+        Some(NOW + 60)
+    );
+    // Once it ended there is nothing left to wait for.
+    assert_eq!(sidebar_view_for(&s, &at(NOW + 60), "en").next_expiry, None);
 }
 
 #[test]
@@ -637,4 +669,63 @@ fn rows_carry_a_localised_accessibility_label() {
     );
     assert_eq!(label("en", "D2"), "Unknown, direct message");
     assert_eq!(label("en", "G1"), "Bo, Cy, Di, group, 3 members");
+}
+
+#[test]
+fn a_session_navigates_unread_and_neighbouring_conversations() {
+    let p = Arc::new(FakeProvider::new("acme", uid("U1")));
+    for (id, name, unread) in [
+        ("C1", "general", false),
+        ("C2", "alpha", true),
+        ("C3", "zulu", true),
+    ] {
+        p.add_conversation(Conversation {
+            unread,
+            ..conv(id, name)
+        });
+    }
+    p.add_member(member("U1", "Ann"));
+    let factory = FakeFactory::default().with_provider(p.clone());
+    factory.set_accounts(vec![AccountInfo {
+        key: WorkspaceKey::new("fake", "acme"),
+        name: Arc::from("Acme"),
+        org: None,
+        icon: None,
+    }]);
+    let providers =
+        SessionProviders::new(vec![Arc::new(factory) as Arc<dyn domain::ProviderFactory>]);
+    let ws = Workspaces::with_providers(
+        Arc::new(Mutex::new("en".to_string())),
+        Box::new(move |_| providers),
+    )
+    .unwrap();
+    let rec = Arc::new(Rec(Mutex::new(Vec::new())));
+    let s = ws.open("fake/acme".into(), rec).unwrap();
+    wait_until("the sidebar fills", || {
+        s.sidebar(req())
+            .sections
+            .iter()
+            .flat_map(|x| &x.rows)
+            .filter(|r| r.id == "C3")
+            .count()
+            == 2
+    });
+    let at = |id: &str| SidebarRequest {
+        selected: Some(id.into()),
+        ..req()
+    };
+    // Unreads lists C2, C3; Channels then lists C2 (alpha), C1, C3.
+    assert_eq!(s.next_unread(req()).as_deref(), Some("C2"));
+    assert_eq!(s.next_unread(at("C2")).as_deref(), Some("C3"));
+    assert_eq!(s.next_unread(at("C3")).as_deref(), Some("C2"));
+    assert_eq!(s.prev_unread(req()).as_deref(), Some("C3"));
+    assert_eq!(s.prev_unread(at("C2")).as_deref(), Some("C3"));
+    assert_eq!(
+        s.adjacent_conversation(at("C3"), true).as_deref(),
+        Some("C1")
+    );
+    assert_eq!(
+        s.adjacent_conversation(at("C2"), false).as_deref(),
+        Some("C1")
+    );
 }

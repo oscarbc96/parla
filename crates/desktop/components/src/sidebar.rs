@@ -3,7 +3,7 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use crate::conversation_menu::level_mark;
-use domain::sidebar::{Presence, SectionTitle, SidebarQuery};
+use domain::sidebar::{NavRow, Presence, SectionTitle, SidebarQuery};
 use domain::{Conversation, ConversationId, ConversationKind, NotifyLevel, WorkspaceState};
 use gpui::{
     App, Context, Entity, FocusHandle, Focusable, IntoElement, KeyBinding, MouseButton,
@@ -505,110 +505,45 @@ pub fn build_rows_sections(
     rows
 }
 
-/// The unread, non-muted conversation to open after `selected` (in row order,
-/// wrapping). `None` when nothing is unread or only `selected` is.
+/// The conversation rows, in order, as `domain::sidebar` navigates them.
+fn nav_rows(rows: &[SidebarRow]) -> Vec<NavRow<'_>> {
+    rows.iter()
+        .filter_map(|r| match r {
+            SidebarRow::Conversation {
+                id, unread, muted, ..
+            } => Some(NavRow {
+                id,
+                unread: *unread,
+                muted: *muted,
+            }),
+            SidebarRow::Header { .. } | SidebarRow::ShowMore { .. } => None,
+        })
+        .collect()
+}
+
+/// [`domain::sidebar::next_unread`] over the rows shown.
 pub fn next_unread(
     rows: &[SidebarRow],
     selected: Option<&ConversationId>,
 ) -> Option<ConversationId> {
-    let mut order: Vec<&ConversationId> = Vec::new();
-    for r in rows {
-        if let SidebarRow::Conversation {
-            id, unread, muted, ..
-        } = r
-            && *unread
-            && !*muted
-            && !order.contains(&id)
-        {
-            order.push(id);
-        }
-    }
-    let next = match selected.and_then(|s| order.iter().position(|id| *id == s)) {
-        Some(i) => order.get((i + 1) % order.len().max(1)).copied(),
-        None => {
-            // Not itself unread: the first unread row below it, else the first.
-            let at = selected.and_then(|s| {
-                rows.iter()
-                    .position(|r| matches!(r, SidebarRow::Conversation { id, .. } if id == s))
-            });
-            let after = at.and_then(|a| {
-                rows[a + 1..].iter().find_map(|r| match r {
-                    SidebarRow::Conversation {
-                        id, unread, muted, ..
-                    } if *unread && !*muted => Some(id),
-                    _ => None,
-                })
-            });
-            after.or_else(|| order.first().copied())
-        }
-    };
-    next.filter(|id| Some(*id) != selected).cloned()
+    domain::sidebar::next_unread(&nav_rows(rows), selected)
 }
 
-/// The unread, non-muted conversation to open before `selected` (in row
-/// order, wrapping). `None` when nothing is unread or only `selected` is.
+/// [`domain::sidebar::prev_unread`] over the rows shown.
 pub fn prev_unread(
     rows: &[SidebarRow],
     selected: Option<&ConversationId>,
 ) -> Option<ConversationId> {
-    let mut order: Vec<&ConversationId> = Vec::new();
-    for r in rows {
-        if let SidebarRow::Conversation {
-            id, unread, muted, ..
-        } = r
-            && *unread
-            && !*muted
-            && !order.contains(&id)
-        {
-            order.push(id);
-        }
-    }
-    let prev = match selected.and_then(|s| order.iter().position(|id| *id == s)) {
-        Some(i) => order.get((i + order.len() - 1) % order.len()).copied(),
-        None => {
-            // Not itself unread: the last unread row above it, else the last.
-            let at = selected.and_then(|s| {
-                rows.iter()
-                    .position(|r| matches!(r, SidebarRow::Conversation { id, .. } if id == s))
-            });
-            let before = at.and_then(|a| {
-                rows[..a].iter().rev().find_map(|r| match r {
-                    SidebarRow::Conversation {
-                        id, unread, muted, ..
-                    } if *unread && !*muted => Some(id),
-                    _ => None,
-                })
-            });
-            before.or_else(|| order.last().copied())
-        }
-    };
-    prev.filter(|id| Some(*id) != selected).cloned()
+    domain::sidebar::prev_unread(&nav_rows(rows), selected)
 }
 
-/// The conversation after (`forward`) or before `selected` in sidebar order,
-/// wrapping; muted ones count. Nothing selected: the first (or the last).
-/// `None` when there is no other conversation.
+/// [`domain::sidebar::adjacent_conversation`] over the rows shown.
 pub fn adjacent_conversation(
     rows: &[SidebarRow],
     selected: Option<&ConversationId>,
     forward: bool,
 ) -> Option<ConversationId> {
-    let mut order: Vec<&ConversationId> = Vec::new();
-    for r in rows {
-        if let SidebarRow::Conversation { id, .. } = r
-            && !order.contains(&id)
-        {
-            order.push(id);
-        }
-    }
-    let n = order.len();
-    let next = match selected.and_then(|s| order.iter().position(|id| *id == s)) {
-        Some(i) if forward => order[(i + 1) % n],
-        Some(i) => order[(i + n - 1) % n],
-        None if forward => *order.first()?,
-        None => *order.last()?,
-    };
-    Some(next).filter(|id| Some(*id) != selected).cloned()
+    domain::sidebar::adjacent_conversation(&nav_rows(rows), selected, forward)
 }
 
 pub struct Sidebar<S: SidebarSource + 'static> {
@@ -733,12 +668,18 @@ fn quick_link(
     selected: bool,
     row_h: gpui::Pixels,
     outlined: bool,
+    a11y: bool,
     tokens: &themes::ParlaTokens,
     colors: &themes::ThemeColors,
 ) -> gpui::Stateful<gpui::Div> {
     div()
         .id(id)
         .debug_selector(|| id.to_string())
+        .when(a11y, |d| {
+            d.role(gpui::Role::Button)
+                .aria_label(label.clone())
+                .aria_selected(selected)
+        })
         .w_full()
         .flex_none()
         .h(row_h)
@@ -1592,6 +1533,9 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
         // open one is outlined and bold instead of filled.
         let outlined = theme.kind() == themes::ThemeKind::HighContrast;
         let organising = self.organising;
+        // Names and roles are built only while an assistive technology
+        // listens: turning it on redraws every view.
+        let a11y = window.is_a11y_active();
         // Where a dragged row or section would land.
         let drop_fill = tokens.signal_soft;
         range
@@ -1636,6 +1580,17 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
                     div()
                         .id(("sidebar-header", ix))
                         .debug_selector(move || section.selector().to_string())
+                        // A foldable header is a button that says whether its
+                        // rows show; the others only head their rows.
+                        .when(a11y, |d| {
+                            d.role(if foldable {
+                                gpui::Role::Button
+                            } else {
+                                gpui::Role::Heading
+                            })
+                            .aria_label(label.clone())
+                            .when(foldable, |d| d.aria_expanded(!*collapsed))
+                        })
                         .track_focus(focus)
                         .focus_visible(crate::controls::focus_style(theme.colors()))
                         .when(keyboard, |d| {
@@ -1847,6 +1802,9 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
                 SidebarRow::ShowMore { label, .. } => div()
                     .id(("sidebar-show-more", ix))
                     .debug_selector(|| "sidebar-show-more".to_string())
+                    .when(a11y, |d| {
+                        d.role(gpui::Role::Button).aria_label(label.clone())
+                    })
                     .w_full()
                     .h(row_h)
                     .px(themes::metrics::SPACE_5)
@@ -1896,6 +1854,11 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
                     let mut el = div()
                         .id(("sidebar-row", ix))
                         .debug_selector(|| format!("sidebar-row-{}", id.0))
+                        .when(a11y, |d| {
+                            d.role(gpui::Role::Button)
+                                .aria_label(label.clone())
+                                .aria_selected(*selected)
+                        })
                         .h(row_h)
                         .w_full()
                         .cursor_pointer()
@@ -2158,7 +2121,10 @@ impl<S: SidebarSource + 'static> Focusable for Sidebar<S> {
 }
 
 impl<S: SidebarSource + 'static> Render for Sidebar<S> {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // Names and roles are built only while an assistive technology
+        // listens: turning it on redraws every view.
+        let a11y = window.is_a11y_active();
         self.renders += 1;
         let tokens = parla_tokens(cx.theme());
         let row_h = crate::density::row_height(self.density);
@@ -2181,6 +2147,9 @@ impl<S: SidebarSource + 'static> Render for Sidebar<S> {
                     div()
                         .id("sidebar-workspace-name")
                         .debug_selector(|| "sidebar-workspace-name".to_string())
+                        .when(a11y, |d| {
+                            d.role(gpui::Role::Button).aria_label(name.clone())
+                        })
                         .flex_1()
                         .min_w_0()
                         .flex()
@@ -2213,6 +2182,7 @@ impl<S: SidebarSource + 'static> Render for Sidebar<S> {
                         })),
                 )
                 .when(self.organising, |d| {
+                    let done: SharedString = t!(cx, "sidebar-done").into_owned().into();
                     // On the sidebar ground like New message (an accent fill
                     // would sink into the navy sidebar).
                     d.child(
@@ -2230,12 +2200,13 @@ impl<S: SidebarSource + 'static> Render for Sidebar<S> {
                             .focusable()
                             .focus_visible(crate::controls::focus_style(&colors))
                             .role(gpui::Role::Button)
+                            .when(a11y, |d| d.aria_label(done.clone()))
                             .bg(tokens.sidebar_hover)
                             .hover(|h| h.bg(tokens.sidebar_active))
                             .text_size(themes::metrics::FONT_SIZE_SM)
                             .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
                             .text_color(tokens.sidebar_text_strong)
-                            .child(t!(cx, "sidebar-done").into_owned())
+                            .child(done)
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.set_organising(false, window, cx)
                             })),
@@ -2246,6 +2217,10 @@ impl<S: SidebarSource + 'static> Render for Sidebar<S> {
                         div()
                             .id("sidebar-new-message")
                             .debug_selector(|| "sidebar-new-message".to_string())
+                            .when(a11y, |d| {
+                                d.role(gpui::Role::Button)
+                                    .aria_label(t!(cx, "sidebar-new-message").into_owned())
+                            })
                             .flex()
                             .flex_none()
                             .items_center()
@@ -2272,7 +2247,7 @@ impl<S: SidebarSource + 'static> Render for Sidebar<S> {
                     )
                 })
         });
-        let jump = t!(cx, "sidebar-jump").into_owned();
+        let jump: SharedString = t!(cx, "sidebar-jump").into_owned().into();
         // Keys are drawn as glyphs, never as text: the UI font has no ⌘.
         let search_key: SharedString = format!("{}K", crate::keycap::COMMAND).into();
         let search = div()
@@ -2284,6 +2259,9 @@ impl<S: SidebarSource + 'static> Render for Sidebar<S> {
                 div()
                     .id("sidebar-search")
                     .debug_selector(|| "sidebar-search".to_string())
+                    .when(a11y, |d| {
+                        d.role(gpui::Role::Button).aria_label(jump.clone())
+                    })
                     .mx(themes::metrics::SPACE_5)
                     .h(themes::metrics::LAYOUT_SIDEBAR_SEARCH)
                     .px(themes::metrics::SPACE_4)
@@ -2347,6 +2325,11 @@ impl<S: SidebarSource + 'static> Render for Sidebar<S> {
             div()
                 .id(id)
                 .debug_selector(|| id.to_string())
+                .when(a11y, |d| {
+                    d.role(gpui::Role::Button)
+                        .aria_label(label.clone())
+                        .aria_selected(selected)
+                })
                 .w_full()
                 .flex_none()
                 .h(row_h)
@@ -2473,9 +2456,15 @@ impl<S: SidebarSource + 'static> Render for Sidebar<S> {
         });
         // As on the board: a pencil, "Drafts" and the count at the end.
         let drafts = self.drafts.map(|n| {
+            let drafts_label: SharedString = t!(cx, "sidebar-drafts").into_owned().into();
             div()
                 .id("sidebar-drafts")
                 .debug_selector(|| "sidebar-drafts".to_string())
+                .when(a11y, |d| {
+                    d.role(gpui::Role::Button)
+                        .aria_label(drafts_label.clone())
+                        .aria_selected(open_view == Some(SidebarView::Drafts))
+                })
                 .w_full()
                 .flex_none()
                 .h(row_h)
@@ -2507,12 +2496,7 @@ impl<S: SidebarSource + 'static> Render for Sidebar<S> {
                                         .color(tokens.sidebar_muted),
                                 ),
                         )
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .child(t!(cx, "sidebar-drafts").into_owned()),
-                        )
+                        .child(div().flex_1().min_w_0().child(drafts_label))
                         .child(
                             div()
                                 .debug_selector(|| "sidebar-drafts-count".to_string())
@@ -2536,6 +2520,7 @@ impl<S: SidebarSource + 'static> Render for Sidebar<S> {
                     open_view == Some(SidebarView::People),
                     row_h,
                     outlined,
+                    a11y,
                     &tokens,
                     &colors,
                 ),
@@ -2552,6 +2537,7 @@ impl<S: SidebarSource + 'static> Render for Sidebar<S> {
                     open_view == Some(SidebarView::Files),
                     row_h,
                     outlined,
+                    a11y,
                     &tokens,
                     &colors,
                 ),
@@ -2560,6 +2546,7 @@ impl<S: SidebarSource + 'static> Render for Sidebar<S> {
             )
         });
         let paused = self.paused.clone().map(|label| {
+            let resume: SharedString = t!(cx, "notify-resume").into_owned().into();
             div()
                 .id("sidebar-paused")
                 .debug_selector(|| "sidebar-paused".to_string())
@@ -2576,10 +2563,13 @@ impl<S: SidebarSource + 'static> Render for Sidebar<S> {
                     div()
                         .id("sidebar-resume")
                         .debug_selector(|| "sidebar-resume".to_string())
+                        .when(a11y, |d| {
+                            d.role(gpui::Role::Button).aria_label(resume.clone())
+                        })
                         .flex_none()
                         .cursor_pointer()
                         .text_color(tokens.sidebar_text_strong)
-                        .child(t!(cx, "notify-resume").into_owned())
+                        .child(resume)
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.session.update(cx, |s, cx| s.resume_notifications(cx));
                         })),

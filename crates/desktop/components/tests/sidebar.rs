@@ -1485,3 +1485,51 @@ fn a_shared_channel_row_draws_the_shared_mark_after_its_name(cx: &mut TestAppCon
         "the hash stays"
     );
 }
+
+#[gpui::test]
+fn rows_and_header_controls_are_named_buttons_in_the_accessibility_tree(cx: &mut TestAppContext) {
+    let (src, _view, vcx) = setup(cx, 3);
+    src.update(vcx, |s, cx| {
+        s.workspace_name = Some("Acme".into());
+        cx.notify();
+    });
+    let nodes = common::a11y_nodes(vcx);
+    for label in [
+        "chan00000",
+        "chan00001",
+        "chan00002",
+        "Acme",
+        "New message",
+        "Jump or search",
+    ] {
+        assert!(
+            common::has_node(&nodes, "Button", label),
+            "no button {label:?} in {nodes:?}"
+        );
+    }
+    // The section header folds its rows.
+    assert!(
+        common::has_node(&nodes, "Button", "Channels"),
+        "no Channels header in {nodes:?}"
+    );
+}
+
+#[gpui::test]
+fn sidebar_controls_are_named_in_the_users_language(cx: &mut TestAppContext) {
+    let (src, _view, vcx) = setup(cx, 1);
+    src.update(vcx, |s, cx| {
+        s.workspace_name = Some("Acme".into());
+        cx.notify();
+    });
+    vcx.update(|_, cx| {
+        i18n::gpui::init(cx, &[components::catalog()], i18n::LocalePref::System);
+        i18n::gpui::set_pref(cx, i18n::LocalePref::Code("es".parse().unwrap()));
+    });
+    let nodes = common::a11y_nodes(vcx);
+    for label in ["Mensaje nuevo", "Ir a o buscar"] {
+        assert!(
+            common::has_node(&nodes, "Button", label),
+            "no button {label:?} in {nodes:?}"
+        );
+    }
+}

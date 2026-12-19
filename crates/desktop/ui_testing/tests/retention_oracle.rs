@@ -96,7 +96,7 @@ fn main() {
 /// Frames of `name` that differ between retention on and off, in every variant.
 fn retention_differences(name: &'static str, skipped: &mut Vec<&'static str>) -> Vec<String> {
     let mut stale = Vec::new();
-    for v in Variant::defaults() {
+    for v in Variant::defaults(name) {
         let on = frames(v, name, true);
         let off = frames(v, name, false);
         // A scenario that does not draw the same twice with retention on

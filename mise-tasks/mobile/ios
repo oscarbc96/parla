@@ -13,15 +13,23 @@ esac
 : "${IPHONEOS_DEPLOYMENT_TARGET:?set in mise.toml [env]}"
 export IPHONEOS_DEPLOYMENT_TARGET
 
+# The demo workspace (`ParlaCore.fixture_workspaces`) is for debug screenshots:
+# every profile has it but the App Store build's. Bindings and library come
+# from the same feature set, so Swift never names what the library lacks.
+case "$profile" in
+  mobile-release) features="" ;;
+  *) features="fixture" ;;
+esac
+
 rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios
 
 # Bindings come from a host build: the metadata is identical on every slice,
 # and a dylib is what `--library` reads most reliably.
-cargo build -p ffi --lib --profile "$dir"
+cargo build -p ffi --lib --profile "$dir" ${features:+--features "$features"}
 headers=target/mobile/ios/headers
 rm -rf "$headers"
 mkdir -p "$headers"
-cargo run -q -p ffi --features cli --bin uniffi-bindgen -- \
+cargo run -q -p ffi --features "cli${features:+,$features}" --bin uniffi-bindgen -- \
   generate --library "target/$dir/libparla_ffi.dylib" --language swift --out-dir "$headers"
 
 sources=apps/ios/ParlaCore/Sources/ParlaKit
@@ -32,7 +40,7 @@ mv "$headers/ParlaFFI.modulemap" "$headers/module.modulemap"
 rm -f "$headers/ParlaKit.swift"
 
 for target in aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios; do
-  cargo build -p ffi --lib --profile "$dir" --target "$target"
+  cargo build -p ffi --lib --profile "$dir" ${features:+--features "$features"} --target "$target"
 done
 
 mkdir -p target/mobile/ios

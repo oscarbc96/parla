@@ -58,6 +58,15 @@ sesión eliges qué espacios de trabajo añadir: marca los que quieras y
 confirma. Un espacio que necesita que vuelvas a iniciar sesión se puede
 omitir, y Cancelar te devuelve al formulario sin añadir nada más.
 
+Cada espacio de trabajo añadido muestra después una pantalla de preparación:
+una barra de progreso y una lista de pasos, cada uno marcado como pendiente, en
+curso o hecho. Los demás espacios de trabajo añadidos aparecen debajo como
+pendientes o hechos. Si la preparación se detiene, la pantalla dice por qué y Reintentar
+la reanuda; si la sesión caducó, ofrece iniciar sesión otra vez. Si
+la app pasa a segundo plano antes de que termine la preparación, esta empieza
+de nuevo al volver. Atrás pasa al siguiente espacio de trabajo añadido; el que
+saltas sigue añadido. Al terminar se abre Inicio.
+
 ## Qué funciona
 
 - La animación de presentación de Parla se reproduce una vez, en claro y oscuro,
@@ -75,6 +84,17 @@ omitir, y Cancelar te devuelve al formulario sin añadir nada más.
   atenuados y no se pueden elegir. Continuar con el servicio elegido abre
   la pantalla de inicio de sesión; la flecha de volver regresa a la pantalla
   anterior.
+- Inicio lista las conversaciones del espacio de trabajo actual tal como las da
+  el núcleo: secciones plegables, insignias de no leídos y menciones, silenciado,
+  presencia, llamada en curso y estado, y cada fila se lee como una sola frase.
+  Tus secciones, el orden y si aparece Sin leer salen de los ajustes de la barra
+  lateral guardados en el teléfono; la app aún no tiene una pantalla para
+  cambiarlos y no se sincronizan desde el escritorio.
+  Tocar una conversación solo la resalta por ahora. La app abre Inicio cuando hay
+  un espacio guardado, en el último que usaste, el nombre del espacio abre el selector y uno caducado
+  ofrece iniciar sesión de nuevo. La lista se actualiza cuando el núcleo avisa de
+  un cambio, con un solo temporizador para un estado que termina y sin sondeo.
+  Las actualizaciones de presencia aún no están conectadas.
 
 ## Límites
 

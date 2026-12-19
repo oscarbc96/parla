@@ -8,7 +8,7 @@ use ui_testing::{Tolerance, UiHarness, Variant, assert_matches, scenario};
 const SUITE: &str = "components";
 
 fn run(name: &str, opts: impl Fn() -> StageOptions) {
-    for v in Variant::defaults() {
+    for v in Variant::defaults(name) {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
         let s = scenario::by_name(name).unwrap_or_else(|| panic!("no scenario {name}"));
         let img = stage::capture(&mut h, s, opts()).unwrap();
@@ -126,7 +126,7 @@ fn update_strip_with(
     } else {
         (960.0, 52.0)
     };
-    for v in Variant::defaults() {
+    for v in Variant::defaults(name) {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
         let unavailable = unavailable.clone();
         let w = h.open_sized(width, height, move |_, app| {
@@ -254,7 +254,7 @@ fn toast_samples() -> StageOptions {
 
 #[test]
 fn toast_stack() {
-    for v in Variant::defaults() {
+    for v in Variant::defaults("toast_stack") {
         let mut h =
             UiHarness::with_catalogs(v, &[parla::catalog(), domain::test_support::fake_catalog()])
                 .unwrap();
@@ -268,7 +268,7 @@ fn toast_stack() {
 /// permission denied"): the shield, what it tried and Review.
 #[test]
 fn plugin_denied_toast() {
-    for v in Variant::defaults() {
+    for v in Variant::defaults("plugin_denied_toast") {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
         let s = scenario::by_name("plugin_denied_toast").unwrap();
         let opts = StageOptions {
@@ -288,7 +288,7 @@ fn plugin_denied_toast() {
 
 #[test]
 fn toast_stack_en_xa() {
-    for v in Variant::defaults() {
+    for v in Variant::defaults("toast_stack_en_xa") {
         let mut h =
             UiHarness::with_catalogs(v, &[parla::catalog(), domain::test_support::fake_catalog()])
                 .unwrap();
@@ -309,7 +309,7 @@ fn toast_stack_en_xa() {
 /// The scenario in the `en-XA` pseudo-locale (text about 40% longer), to catch
 /// clipped or overlapping text; its golden is named `<scenario>_en_xa`.
 fn pseudo(name: &str) {
-    for v in Variant::defaults() {
+    for v in Variant::defaults(name) {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
         h.app().update(|cx| {
             let xa: i18n::LanguageIdentifier = i18n::PSEUDO.parse().unwrap();
@@ -334,7 +334,7 @@ fn pseudo(name: &str) {
 /// The scenario in a shipped translation (`es`, `ca`), so each language has
 /// a baseline to compare with the boards; its golden is `<scenario>_<code>`.
 fn localized(name: &str, code: &str) {
-    for v in Variant::defaults() {
+    for v in Variant::defaults(name) {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
         h.app().update(|cx| {
             let lang: i18n::LanguageIdentifier = code.parse().unwrap();
@@ -459,7 +459,7 @@ fn channel_browser_en_xa() {
 /// The scenario with the OS "Increase contrast" switch on: the brand themes
 /// become Parla High Contrast Light and Dark. Golden `<scenario>_high_contrast`.
 fn high_contrast(name: &str) {
-    for v in Variant::defaults() {
+    for v in Variant::defaults(name) {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
         h.app().update(|cx| {
             let mut s = settings::Settings::default();
@@ -905,7 +905,7 @@ fn banner_config_error() {
 #[test]
 fn emoji_picker_open() {
     // Same data as `reactions`, with the picker open on the newest message.
-    for v in Variant::defaults() {
+    for v in Variant::defaults("emoji_picker_open") {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
         let s = scenario::by_name("reactions").unwrap();
         let img = stage::capture(
@@ -1011,7 +1011,7 @@ fn forward_dialog_open() {
         meta: Default::default(),
         highlights: Vec::new(),
     };
-    for v in Variant::defaults() {
+    for v in Variant::defaults("forward_dialog_open") {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
         let s = scenario::by_name("rail_multi").unwrap();
         let img = stage::capture(
@@ -1072,7 +1072,7 @@ fn quick_switcher_long_match() {
 
 /// The quick switcher open over `rail_multi` with `items` and `query`.
 fn switcher_test(name: &str, items: impl Fn() -> Vec<components::SwitchItem>, query: &str) {
-    for v in Variant::defaults() {
+    for v in Variant::defaults(name) {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
         let s = scenario::by_name("rail_multi").unwrap();
         let img = stage::capture(
@@ -1100,7 +1100,7 @@ fn menu_test_with(
     at: (f32, f32),
     levels: bool,
 ) {
-    for v in Variant::defaults() {
+    for v in Variant::defaults(name) {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
         let s = scenario::by_name(scenario_name).unwrap();
         let img = stage::capture(
@@ -1121,7 +1121,7 @@ fn menu_test_with(
 /// ellipsis inside its row. Golden: `notify_menu_open_en_xa`.
 #[test]
 fn notify_menu_open_en_xa() {
-    for v in Variant::defaults() {
+    for v in Variant::defaults("notify_menu_open_en_xa") {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
         h.app().update(|cx| {
             let xa: i18n::LanguageIdentifier = i18n::PSEUDO.parse().unwrap();
@@ -1199,7 +1199,7 @@ fn notify_menu_extras() {
 /// The Sound select open: its choices in a submenu beside the menu.
 #[test]
 fn notify_menu_sound_open() {
-    for v in Variant::defaults() {
+    for v in Variant::defaults("notify_menu_sound_open") {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
         let s = scenario::by_name("notify_menu_sound_open").unwrap();
         let img = stage::capture(
@@ -1252,7 +1252,7 @@ fn conversation_menu_levels() {
 /// actions under it. A channel (board ChannelMenus) and a direct message
 /// (its subset: no Notifications row).
 fn title_menu_test(name: &str, open: &str, at: (f32, f32)) {
-    for v in Variant::defaults() {
+    for v in Variant::defaults(name) {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
         let s = scenario::by_name(name).unwrap();
         let img = stage::capture(
@@ -1287,7 +1287,7 @@ fn title_menu_dm() {
 /// capped at 40 MB.
 #[test]
 fn crash_dialog() {
-    for v in Variant::defaults()
+    for v in Variant::defaults("crash_dialog")
         .into_iter()
         .filter(|v| v.appearance == ui_testing::Appearance::Light)
     {
@@ -1353,7 +1353,7 @@ impl gpui::Render for PluginOff {
 
 #[test]
 fn plugin_turned_off_notice() {
-    for v in Variant::defaults() {
+    for v in Variant::defaults("plugin_turned_off_notice") {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
         let w = h.open_sized(600.0, 300.0, |_, app| app.new(|_| PluginOff));
         let img = h.capture(w.into()).unwrap();
@@ -1391,7 +1391,7 @@ impl gpui::Render for StoreStrip {
 
 #[test]
 fn store_banner_unreadable() {
-    for v in Variant::defaults() {
+    for v in Variant::defaults("store_banner_unreadable") {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
         let w = h.open_sized(960.0, 84.0, |_, app| app.new(|_| StoreStrip));
         let img = h.capture(w.into()).unwrap();
@@ -1428,7 +1428,7 @@ impl gpui::Render for StatusPause {
 
 #[test]
 fn status_dialog_pause() {
-    for v in Variant::defaults() {
+    for v in Variant::defaults("status_dialog_pause") {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
         let w = h.open_sized(540.0, 900.0, |_, app| {
             let dialog = app.new(|cx| {
@@ -1471,7 +1471,7 @@ impl gpui::Render for WelcomePane {
 
 #[test]
 fn welcome_pane() {
-    for v in Variant::defaults() {
+    for v in Variant::defaults("welcome_pane") {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
         let w = h.open_sized(720.0, 360.0, |_, app| app.new(|_| WelcomePane));
         let img = h.capture(w.into()).unwrap();
@@ -1495,7 +1495,7 @@ fn every_scenario_has_a_test() {
 /// header and tabs' surface (the Main board).
 #[test]
 fn timeline_and_composer_use_the_app_background() {
-    for v in Variant::defaults() {
+    for v in Variant::defaults("long_names") {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
         let s = scenario::by_name("long_names").unwrap();
         let img = stage::capture(&mut h, s, StageOptions::default()).unwrap();
@@ -1513,7 +1513,7 @@ fn timeline_and_composer_use_the_app_background() {
 /// An unbroken token wraps inside the column instead of running off the edge.
 #[test]
 fn long_unbroken_token_wraps_inside_the_column() {
-    for v in Variant::defaults() {
+    for v in Variant::defaults("long_names") {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
         let s = scenario::by_name("long_names").unwrap();
         let img = stage::capture(&mut h, s, StageOptions::default()).unwrap();
@@ -1536,7 +1536,7 @@ fn long_unbroken_token_wraps_inside_the_column() {
 /// the saturated sidebar accent that drowned its text and metadata.
 #[test]
 fn selected_message_uses_the_subtle_selected_surface() {
-    for v in Variant::defaults() {
+    for v in Variant::defaults("timeline_selected") {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
         let s = scenario::by_name("timeline_selected").unwrap();
         let img = stage::capture(&mut h, s, StageOptions::default()).unwrap();
@@ -1585,7 +1585,7 @@ impl gpui::Render for PromptStage {
 fn confirm_write_capture(name: &str, client: &str, peer_pid: Option<u32>, in_app: bool) {
     use gpui::AppContext as _;
     use std::sync::Arc;
-    for v in Variant::defaults() {
+    for v in Variant::defaults(name) {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
         let req = mcp::confirm::WriteRequest {
             client: mcp::audit::ClientInfo {
@@ -1672,7 +1672,7 @@ impl gpui::Render for InstallStage {
 #[test]
 fn plugin_install_giphy() {
     use gpui::AppContext as _;
-    for v in Variant::defaults() {
+    for v in Variant::defaults("plugin_install_giphy") {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
         let mut consent =
             parla::plugins::consent::catalog_consent("giphy").expect("the catalog has GIPHY");
@@ -1729,7 +1729,7 @@ storage = true
 id = "open"
 title = "Open standup notes"
 "#;
-    for v in Variant::defaults() {
+    for v in Variant::defaults("plugin_install_local_file") {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
         let consent =
             parla::plugins::consent::file_consent(TOML).expect("the scenario manifest parses");
@@ -1762,7 +1762,7 @@ title = "Open standup notes"
 fn plugin_prompt(name: &str, action: write_confirm::WriteAction, keys: &[&str]) {
     use gpui::AppContext as _;
     use std::sync::Arc;
-    for v in Variant::defaults() {
+    for v in Variant::defaults(name) {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
         let req = write_confirm::WriteRequest::new(
             write_confirm::Requester::Plugin {
@@ -1866,7 +1866,7 @@ fn confirm_write_plugin_mark_read() {
 fn confirm_write_plugin_command() {
     use gpui::AppContext as _;
     use std::sync::Arc;
-    for v in Variant::defaults() {
+    for v in Variant::defaults("confirm_write_plugin_command") {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
         let req = write_confirm::WriteRequest::command(
             write_confirm::Requester::Plugin {
@@ -1914,7 +1914,7 @@ fn confirm_write_plugin_command() {
 #[test]
 fn plugin_window() {
     use gpui::AppContext as _;
-    for v in Variant::defaults() {
+    for v in Variant::defaults("plugin_window") {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
         let w = h.open_sized(
             themes::metrics::LAYOUT_WINDOW_POPOUT_WIDTH.into(),
@@ -1970,7 +1970,7 @@ fn plugin_window_tab_scenario(
     menu: bool,
 ) {
     use gpui::AppContext as _;
-    for v in Variant::defaults() {
+    for v in Variant::defaults(name) {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
         let tree = tree.clone();
         let w = h.open_sized(
@@ -2111,7 +2111,7 @@ fn github_pr_window_checks() {
 #[test]
 fn plugin_panel_issue() {
     use gpui::AppContext as _;
-    for v in Variant::defaults() {
+    for v in Variant::defaults("plugin_panel_issue") {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
         let w = h.open_sized(
             themes::metrics::LAYOUT_DETAIL_PANEL.into(),
@@ -2141,7 +2141,7 @@ fn jira_panel_scenario(
     tree: fn() -> std::sync::Arc<client_plugin_view::ViewTree>,
 ) {
     use gpui::AppContext as _;
-    for v in Variant::defaults() {
+    for v in Variant::defaults(name) {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
         let w = h.open_sized(
             themes::metrics::LAYOUT_DETAIL_PANEL.into(),
@@ -2210,7 +2210,7 @@ fn audit_log() {
     use gpui::AppContext as _;
     use std::sync::Arc;
     use store::{AppStore as _, AuditEntry, AuditOutcome, MemoryAppStore, WriteDecision};
-    for v in Variant::defaults() {
+    for v in Variant::defaults("audit_log") {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
         let store = Arc::new(MemoryAppStore::default());
         let base = scenario::NOW_SECS as i64 * 1000;
@@ -2334,7 +2334,7 @@ fn command_palette_open() {
             },
         ]
     };
-    for v in Variant::defaults() {
+    for v in Variant::defaults("command_palette_open") {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
         let s = scenario::by_name("rail_multi").unwrap();
         let img = stage::capture(
@@ -2395,7 +2395,7 @@ impl gpui::Render for IconsGallery {
 
 #[test]
 fn icons_gallery() {
-    for v in Variant::defaults() {
+    for v in Variant::defaults("icons_gallery") {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
         let w = h.open(|_, app| app.new(|_| IconsGallery));
         let img = h.capture(w.into()).unwrap();
@@ -2407,7 +2407,7 @@ fn icons_gallery() {
 /// release or a commit does not move the golden.
 #[test]
 fn about_window() {
-    for v in Variant::defaults() {
+    for v in Variant::defaults("about_window") {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
         let w = h.open_sized(
             themes::metrics::LAYOUT_WINDOW_ABOUT_WIDTH.into(),
@@ -2430,7 +2430,7 @@ fn about_window() {
 /// The About window with its Copy button confirming ("Copied", a check).
 #[test]
 fn about_window_copied() {
-    for v in Variant::defaults() {
+    for v in Variant::defaults("about_window_copied") {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
         let w = h.open_sized(
             themes::metrics::LAYOUT_WINDOW_ABOUT_WIDTH.into(),
@@ -2577,7 +2577,7 @@ fn settings_capture_then(
 /// what the golden shows.
 #[test]
 fn settings_github_previewer() {
-    for v in Variant::defaults() {
+    for v in Variant::defaults("settings_github_previewer") {
         // Over the 200 KB baseline limit at the default size.
         settings_capture_sized(
             &v,
@@ -2602,7 +2602,7 @@ fn settings_github_previewer() {
 /// Settings › Plugins scrolled to the GitHub plugin's path field and
 /// status line, with the card's `gh` facts pinned to `state`.
 fn github_card_scrolled(name: &str, state: parla::settings_window::GithubExecState) {
-    for v in Variant::defaults() {
+    for v in Variant::defaults(name) {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
         let state = state.clone();
         h.app().update(|cx| {
@@ -2687,7 +2687,7 @@ fn settings_github_previewer_bad_path() {
 /// so no plugin has to run out of memory.
 #[test]
 fn settings_github_previewer_stopped() {
-    for v in Variant::defaults() {
+    for v in Variant::defaults("settings_github_previewer_stopped") {
         settings_capture_sized(
             &v,
             "settings_github_previewer_stopped",
@@ -2720,7 +2720,7 @@ fn settings_github_previewer_stopped() {
 /// switch, the reason and an advisory link. Pinned, so no index is fetched.
 #[test]
 fn settings_github_previewer_blocked() {
-    for v in Variant::defaults() {
+    for v in Variant::defaults("settings_github_previewer_blocked") {
         settings_capture_sized(
             &v,
             "settings_github_previewer_blocked",
@@ -2754,7 +2754,7 @@ fn settings_github_previewer_blocked() {
 /// defaults. Pinned, so no package install, temp dir or real `gh` is involved.
 #[test]
 fn settings_github_previewer_installed() {
-    for v in Variant::defaults() {
+    for v in Variant::defaults("settings_github_previewer_installed") {
         // Over the 200 KB baseline limit at the default size.
         settings_capture_sized(
             &v,
@@ -2800,7 +2800,7 @@ fn settings_plugin_versions_menu_versions() {
 }
 
 fn plugin_versions_capture(name: &str, open_menu: bool) {
-    for v in Variant::defaults() {
+    for v in Variant::defaults(name) {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
         h.app().update(|cx| {
             cx.set_global(parla::settings_window::GithubExecState {
@@ -2888,7 +2888,7 @@ const SETTINGS_VERSIONS_SCROLL: f32 = 280.0;
 /// is read).
 #[test]
 fn settings_gif_tab_order() {
-    for v in Variant::defaults() {
+    for v in Variant::defaults("settings_gif_tab_order") {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
         h.app().update(|cx| {
             cx.set_global(parla::settings_window::GithubExecState {
@@ -2963,7 +2963,7 @@ const SETTINGS_GIF_SCROLL: f32 = 1990.0;
 /// the golden shows both Install and Installed.
 #[test]
 fn settings_plugin_browser() {
-    for v in Variant::defaults() {
+    for v in Variant::defaults("settings_plugin_browser") {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
         h.app().update(|cx| {
             cx.set_global(parla::settings_window::GithubExecState {
@@ -3006,7 +3006,7 @@ fn settings_plugin_browser() {
 /// delay, a frozen first frame) and the other Install buttons are disabled.
 #[test]
 fn settings_plugin_installing() {
-    for v in Variant::defaults() {
+    for v in Variant::defaults("settings_plugin_installing") {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
         h.app().update(|cx| {
             cx.set_global(parla::settings_window::GithubExecState {
@@ -3052,7 +3052,7 @@ fn settings_plugin_installing() {
 /// Parla Light and Parla Dark cards, compact density).
 #[test]
 fn settings_appearance() {
-    for v in Variant::defaults() {
+    for v in Variant::defaults("settings_appearance") {
         settings_capture(
             &v,
             "settings_appearance",
@@ -3069,7 +3069,7 @@ const SETTINGS_APPEARANCE_APP_ICON_SCROLL: f32 = 400.0;
 /// The Appearance page scrolled to the "App icon" row, with Light selected.
 #[test]
 fn settings_appearance_app_icon() {
-    for v in Variant::defaults() {
+    for v in Variant::defaults("settings_appearance_app_icon") {
         settings_capture_then(
             &v,
             "settings_appearance_app_icon",
@@ -3103,7 +3103,7 @@ fn settings_appearance_app_icon() {
 /// keyboard focus ring sits on the first control (one Tab).
 #[test]
 fn settings_appearance_high_contrast() {
-    for v in Variant::defaults() {
+    for v in Variant::defaults("settings_appearance_high_contrast") {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
         h.app().update(|cx| {
             let mut s = settings::Settings::default();
@@ -3147,7 +3147,7 @@ fn settings_appearance_high_contrast() {
 /// quiet hours set.
 #[test]
 fn settings_notifications() {
-    for v in Variant::defaults() {
+    for v in Variant::defaults("settings_notifications") {
         settings_capture(
             &v,
             "settings_notifications",
@@ -3230,7 +3230,7 @@ fn sample_overrides() -> Vec<parla::settings_window::OverrideRow> {
 /// per-conversation overrides (`rows`; none shows the empty state), with
 /// the first row's Notify menu open when `menu`.
 fn settings_overrides(name: &str, rows: Vec<parla::settings_window::OverrideRow>, menu: bool) {
-    for v in Variant::defaults() {
+    for v in Variant::defaults(name) {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
         let rows = rows.clone();
         let w = h.open_sized(
@@ -3314,7 +3314,7 @@ fn settings_notifications_override_menu() {
 /// preview and JSON the new colours.
 #[test]
 fn settings_theme_editor() {
-    for v in Variant::defaults() {
+    for v in Variant::defaults("settings_theme_editor") {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
         let w = h.open_sized(
             themes::metrics::LAYOUT_WINDOW_SETTINGS_WIDTH.into(),
@@ -3366,7 +3366,7 @@ fn settings_theme_editor() {
 /// The MCP page with the server on and one workspace shared with writes.
 #[test]
 fn settings_mcp() {
-    for v in Variant::defaults() {
+    for v in Variant::defaults("settings_mcp") {
         settings_capture_rows(
             &v,
             "settings_mcp",
@@ -3450,7 +3450,7 @@ fn settings_capture_rows(
 /// The Calls page with its defaults (ring on, Parla chime, Parla audio, muted).
 #[test]
 fn settings_calls() {
-    for v in Variant::defaults() {
+    for v in Variant::defaults("settings_calls") {
         settings_capture(
             &v,
             "settings_calls",
@@ -3481,7 +3481,7 @@ fn settings_calls_select_search() {
 }
 
 fn settings_calls_select(name: &str, mics: Vec<String>) {
-    for v in Variant::defaults() {
+    for v in Variant::defaults(name) {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
         let mics = mics.clone();
         h.app().update(|cx| {
@@ -3566,7 +3566,7 @@ const SETTINGS_CALLS_DEVICES_SCROLL: f32 = 2000.0;
 /// The Calls page at its minimum width scrolled to Devices, with the camera
 /// preview and the microphone test pressed.
 fn settings_calls_devices(name: &str, deny: bool) {
-    for v in Variant::defaults() {
+    for v in Variant::defaults(name) {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
         h.app().update(|cx| {
             cx.set_global(parla::device_check::DeviceChecks(std::sync::Arc::new(
@@ -3648,7 +3648,7 @@ fn settings_calls_devices_denied() {
 /// sessions have not started (Sign in again shows).
 #[test]
 fn settings_accounts() {
-    for v in Variant::defaults() {
+    for v in Variant::defaults("settings_accounts") {
         // The two cards and the workspace list pass the 200 KB baseline limit
         // at the default size, so this page renders at the minimum size.
         settings_capture_sized(
@@ -3720,7 +3720,7 @@ fn scroll_to_readout(
 #[test]
 fn settings_advanced() {
     use parla::settings_window::{Reading, Readings};
-    for v in Variant::defaults() {
+    for v in Variant::defaults("settings_advanced") {
         // The minimum size keeps the PNG under the 200 KB baseline limit;
         // the page scrolls the readout into view.
         settings_capture_then(
@@ -3743,7 +3743,7 @@ fn settings_advanced() {
 /// The Keymap page at the Settings window size: the defaults of this platform.
 #[test]
 fn settings_keymap() {
-    for v in Variant::defaults() {
+    for v in Variant::defaults("settings_keymap") {
         // Over the 200 KB baseline limit at the default size.
         settings_capture_sized(
             &v,
@@ -3767,7 +3767,7 @@ fn settings_keymap_recording() {
     } else {
         ("ctrl-alt-d", "ctrl-k")
     };
-    for v in Variant::defaults() {
+    for v in Variant::defaults("settings_keymap_recording") {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
         h.app().update(|cx| {
             cx.set_global(parla::shortcuts::LiveKeymap {
@@ -3828,7 +3828,7 @@ impl gpui::Render for ShortcutsSheetStage {
 
 #[test]
 fn shortcuts_sheet() {
-    for v in Variant::defaults() {
+    for v in Variant::defaults("shortcuts_sheet") {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
         let w = h.open_sized(
             themes::metrics::LAYOUT_WINDOW_WIDTH.into(),
@@ -3852,7 +3852,7 @@ fn shortcuts_sheet() {
 
 #[test]
 fn settings_general() {
-    for v in Variant::defaults() {
+    for v in Variant::defaults("settings_general") {
         settings_general_capture(&v, "settings_general", false);
     }
 }
@@ -3861,7 +3861,7 @@ fn settings_general() {
 /// Dock cards. At the minimum size, which keeps the PNG small.
 #[test]
 fn settings_general_linux_tray() {
-    for v in Variant::defaults() {
+    for v in Variant::defaults("settings_general_linux_tray") {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
         let w = h.open_sized(
             themes::metrics::LAYOUT_WINDOW_SETTINGS_MIN_WIDTH.into(),
@@ -3897,7 +3897,7 @@ fn settings_general_linux_tray() {
 /// lets Parla handle the providers' app links.
 #[test]
 fn settings_general_links_on() {
-    for v in Variant::defaults() {
+    for v in Variant::defaults("settings_general_links_on") {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
         let dir = tempfile::tempdir().unwrap();
         let paths = settings::ConfigPaths::at(dir.path());
@@ -3934,7 +3934,7 @@ fn settings_general_links_on() {
 /// section): the switch is unavailable and says why. At the minimum size.
 #[test]
 fn settings_general_links_unavailable() {
-    for v in Variant::defaults() {
+    for v in Variant::defaults("settings_general_links_unavailable") {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
         let w = h.open_sized(
             themes::metrics::LAYOUT_WINDOW_SETTINGS_MIN_WIDTH.into(),
@@ -3968,7 +3968,7 @@ fn settings_general_links_unavailable() {
 
 #[test]
 fn settings_general_en_xa() {
-    for v in Variant::defaults() {
+    for v in Variant::defaults("settings_general_en_xa") {
         settings_general_capture(&v, "settings_general_en_xa", true);
     }
 }
@@ -3976,7 +3976,7 @@ fn settings_general_en_xa() {
 /// A List file in its viewer window, at `LAYOUT_WINDOW_WIDTH` by `LAYOUT_WINDOW_HEIGHT`.
 #[test]
 fn list_view() {
-    for v in Variant::defaults() {
+    for v in Variant::defaults("list_view") {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
         let s = scenario::by_name("list_view").unwrap();
         let w = h.open_sized(
@@ -3995,7 +3995,7 @@ fn list_view() {
 /// thread panel, without the panel's own header.
 #[test]
 fn popout_thread() {
-    for v in Variant::defaults() {
+    for v in Variant::defaults("popout_thread") {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
         let s = scenario::by_name("popout_thread").unwrap();
         let opts = StageOptions {
@@ -4030,7 +4030,7 @@ fn popout_thread() {
 /// is the titlebar (inset for the traffic lights) over timeline and composer.
 #[test]
 fn popout_dm() {
-    for v in Variant::defaults() {
+    for v in Variant::defaults("popout_dm") {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
         let s = scenario::by_name("popout_dm").unwrap();
         let opts = StageOptions {
@@ -4214,7 +4214,7 @@ fn pdf_gallery() -> components::media_viewer::Gallery {
 /// The media viewer window at its own size on the third of eight images:
 /// fitted, at actual size and panned, loading, failed, or a PDF's card.
 fn media_viewer_capture(name: &str, shot: ViewerShot) {
-    for v in Variant::defaults() {
+    for v in Variant::defaults(name) {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
         let dir = tempfile::tempdir().unwrap();
         let disk = dir.path().to_path_buf();
@@ -4311,7 +4311,7 @@ impl components::platform::VideoPlayer for StillClip {
 #[test]
 fn media_viewer_clip() {
     use std::sync::Arc;
-    for v in Variant::defaults() {
+    for v in Variant::defaults("media_viewer_clip") {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
         let dir = tempfile::tempdir().unwrap();
         let disk = dir.path().to_path_buf();
@@ -4438,7 +4438,7 @@ fn onboarding_capture_sized(
     + 'static,
 ) {
     use components::onboarding::{Onboarding, ProviderCard};
-    for v in Variant::defaults() {
+    for v in Variant::defaults(name) {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
         let w = h.open_sized(
             themes::metrics::LAYOUT_WINDOW_WIDTH.into(),
@@ -4498,10 +4498,19 @@ fn onboarding_language_open() {
 fn onboarding_first_sync() {
     use components::onboarding::{SyncProgress, WorkspaceSync};
     onboarding_capture("onboarding_first_sync", |ob, _, cx| {
-        ob.start_first_sync(vec!["Example Workspace".into(), "Fieldwork".into()], cx);
+        let row = |key: &str, name: &str| WorkspaceSync {
+            key: key.into(),
+            name: name.into(),
+            progress: SyncProgress::default(),
+        };
+        ob.start_first_sync(
+            vec![row("a/1", "Example Workspace"), row("a/2", "Fieldwork")],
+            cx,
+        );
         ob.set_sync(
             vec![
                 WorkspaceSync {
+                    key: "a/1".into(),
                     name: "Example Workspace".into(),
                     progress: SyncProgress {
                         store_ready: true,
@@ -4511,6 +4520,7 @@ fn onboarding_first_sync() {
                     },
                 },
                 WorkspaceSync {
+                    key: "a/2".into(),
                     name: "Fieldwork".into(),
                     progress: SyncProgress {
                         store_ready: true,
@@ -4528,7 +4538,7 @@ fn onboarding_first_sync() {
 #[test]
 fn onboarding_transition() {
     use components::onboarding::{Onboarding, ProviderCard};
-    for v in Variant::defaults() {
+    for v in Variant::defaults("onboarding_transition") {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
         h.app()
             .update(|app| components::set_motion(app, components::Motion::Live));
@@ -4633,7 +4643,7 @@ impl gpui::Render for TourBannerStage {
 
 #[test]
 fn onboarding_tour_with_banner() {
-    for v in Variant::defaults() {
+    for v in Variant::defaults("onboarding_tour_banner") {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
         let w = h.open(|window, app| {
             let targets = components::tour::TourTargets::default();
@@ -4659,7 +4669,7 @@ fn onboarding_tour_with_banner() {
 
 #[test]
 fn onboarding_tour() {
-    for v in Variant::defaults() {
+    for v in Variant::defaults("onboarding_tour") {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
         let w = h.open(|window, app| {
             let s = scenario::by_name("rail_and_header").expect("scenario");
@@ -4705,7 +4715,7 @@ fn lock_screen() {
         } else {
             "lock_screen"
         };
-        for v in Variant::defaults() {
+        for v in Variant::defaults(name) {
             let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
             if pseudo {
                 h.app().update(|cx| {
@@ -4790,7 +4800,7 @@ fn code_viewer_en_xa() {
 }
 
 fn code_viewer_capture(name: &str, narrow_pseudo: bool, editor_failed: bool) {
-    for v in Variant::defaults() {
+    for v in Variant::defaults(name) {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
         // A configured editor command that cannot start, copies in a temp dir.
         let _editor_dirs = editor_failed.then(|| {
@@ -4916,7 +4926,7 @@ fn picture_avatar_corners_are_rounded() {
         }
     }
 
-    for v in Variant::defaults() {
+    for v in Variant::defaults("picture_avatar_corners") {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
         let dir = tempfile::tempdir().unwrap();
         let pic = ImageRef::Web(Arc::from("https://avatars.example.test/ada.png"));
@@ -4994,7 +5004,7 @@ fn square_picture_corners(img: &image::RgbaImage, scale: f32) -> (usize, usize) 
 }
 
 fn pictures_stay_inside_their_corners(name: &str, at_least: usize) {
-    for v in Variant::defaults() {
+    for v in Variant::defaults(name) {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
         let s = scenario::by_name(name).unwrap_or_else(|| panic!("no scenario {name}"));
         let img = stage::capture(&mut h, s, StageOptions::default()).unwrap();
@@ -5022,7 +5032,7 @@ fn people_directory_pictures() {
 /// Settings › AI with its defaults: off, Ollama on localhost.
 #[test]
 fn settings_ai_off() {
-    for v in Variant::defaults() {
+    for v in Variant::defaults("settings_ai_off") {
         settings_capture_sized(
             &v,
             "settings_ai_off",
@@ -5070,7 +5080,7 @@ impl ai::AiClient for TwoModels {
 /// Settings › AI on, with Ollama connected and both models chosen.
 #[test]
 fn settings_ai_on() {
-    for v in Variant::defaults() {
+    for v in Variant::defaults("settings_ai_on") {
         settings_capture_sized(
             &v,
             "settings_ai_on",
@@ -5099,7 +5109,7 @@ const SETTINGS_AI_SEMANTIC_SCROLL: f32 = 900.0;
 #[test]
 fn settings_ai_semantic() {
     use parla::semantic_index::{IndexState, WorkspaceIndex};
-    for v in Variant::defaults() {
+    for v in Variant::defaults("settings_ai_semantic") {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
         let dir = tempfile::tempdir().unwrap();
         let paths = settings::ConfigPaths::at(dir.path());
@@ -5198,7 +5208,7 @@ fn settings_ai_semantic() {
 /// (`saved` false) or with a key saved for this server. The keychain is an
 /// in-memory one, so nothing on the machine decides what the golden shows.
 fn settings_ai_key_capture(name: &str, saved: bool) {
-    for v in Variant::defaults() {
+    for v in Variant::defaults(name) {
         settings_capture_sized(
             &v,
             name,
@@ -5273,7 +5283,7 @@ impl ai::AiClient for ClaudeModels {
 /// field, the key saved in an in-memory keychain and the cloud warning.
 #[test]
 fn settings_ai_cloud() {
-    for v in Variant::defaults() {
+    for v in Variant::defaults("settings_ai_cloud") {
         settings_capture_sized(
             &v,
             "settings_ai_cloud",
@@ -5304,7 +5314,7 @@ fn settings_ai_cloud() {
 /// The one-time consent dialog a press on the Anthropic card opens.
 #[test]
 fn settings_ai_consent() {
-    for v in Variant::defaults() {
+    for v in Variant::defaults("settings_ai_consent") {
         settings_capture_then(
             &v,
             "settings_ai_consent",
@@ -5374,7 +5384,7 @@ impl gpui::Render for AiProblems {
 
 #[test]
 fn ai_provider_errors() {
-    for v in Variant::defaults() {
+    for v in Variant::defaults("ai_provider_errors") {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
         let w = h.open_sized(444.0, 280.0, |_, app| app.new(|_| AiProblems));
         let img = h.capture(w.into()).unwrap();
@@ -5478,7 +5488,7 @@ fn catch_up_data(stage: &str) -> components::catch_up::CatchUpData {
 }
 
 fn catch_up_capture(name: &str, stage: &'static str) {
-    for v in Variant::defaults() {
+    for v in Variant::defaults(name) {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
         let w = h.open_sized(880.0, 560.0, move |_, app| {
             app.new(|cx| components::catch_up::CatchUpView::new(catch_up_data(stage), cx))
@@ -5643,7 +5653,7 @@ fn catch_up_all_data(stage: &str) -> components::catch_up_all::CatchUpAllData {
 }
 
 fn catch_up_all_capture(name: &str, stage: &'static str, height: f32) {
-    for v in Variant::defaults() {
+    for v in Variant::defaults(name) {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
         let w = h.open_sized(880.0, height, move |_, app| {
             app.new(|cx| {
@@ -5738,7 +5748,7 @@ fn ask_state() -> components::ask::AskState {
 }
 
 fn ask_capture(name: &str, state: components::ask::AskState) {
-    for v in Variant::defaults() {
+    for v in Variant::defaults(name) {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
         let s = state.clone();
         let w = h.open_sized(880.0, 600.0, move |_, app| {

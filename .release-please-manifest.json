@@ -1,5 +1,5 @@
 {
-  ".": "0.0.28",
+  ".": "0.0.30",
   "plugins/client/giphy": "0.0.9",
   "plugins/client/klipy": "0.1.2",
   "plugins/client/github": "0.0.9",
@@ -7,8 +7,8 @@
   "plugins/client/jira": "0.0.9",
   "plugins/client/excalidraw": "0.0.9",
   "plugins/client/notion": "0.0.9",
-  "apps/web": "0.0.28",
+  "apps/web": "0.0.30",
   "apps/server": "0.0.10",
-  "apps/ios": "0.0.33",
-  "apps/android": "0.0.44"
+  "apps/ios": "0.0.36",
+  "apps/android": "0.0.46"
 }

@@ -139,9 +139,6 @@ pub struct SidebarStatus {
     pub text: Option<String>,
     /// The accessibility label: the text, or the glyph without one.
     pub label: String,
-    /// Unix seconds the status ends at, `None` when it does not. Re-pull the
-    /// sidebar then; there is no timer on this side.
-    pub expires: Option<i64>,
 }
 
 /// The row ending a capped section.
@@ -170,6 +167,10 @@ pub struct SidebarSectionView {
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct SidebarView {
     pub sections: Vec<SidebarSectionView>,
+    /// Unix seconds the earliest status on show ends at, `None` when none
+    /// ends. Pull the sidebar again then (one deadline, no timer to repeat):
+    /// the status is gone by that time.
+    pub next_expiry: Option<i64>,
 }
 
 /// A count as the apps get it: signed, saturating.
@@ -181,20 +182,18 @@ fn conv(id: &str) -> ConversationId {
     ConversationId(std::sync::Arc::from(id))
 }
 
-/// The sidebar of `state` for `request`, in the language of `l`.
-pub(crate) fn view(
+/// The core's sections for `request`.
+fn sections(
     state: &WorkspaceState,
     request: &SidebarRequest,
-    l: &i18n::Localizer,
-) -> SidebarView {
+    settings: &SidebarSettings,
+    unknown: &str,
+) -> Vec<SidebarSection> {
     let selected = request.selected.as_deref().map(conv);
     let pinned = request.pinned.as_deref().map(conv);
     let collapsed: BTreeSet<SectionKey> =
         request.collapsed.iter().copied().map(Into::into).collect();
-    let unknown = core::unknown_name(l);
-    let now = request.now.unwrap_or_else(unix_now);
-    let settings = SidebarSettings::default();
-    let sections = core::sections(
+    core::sections(
         state,
         &MemberIndex::build(state),
         &SidebarQuery {
@@ -202,15 +201,50 @@ pub(crate) fn view(
             pinned: pinned.as_ref(),
             dms_expanded: request.dms_expanded,
             collapsed: &collapsed,
-            settings: &settings,
-            unknown_name: &unknown,
+            settings,
+            unknown_name: unknown,
         },
-    );
+    )
+}
+
+/// The conversation `step` picks from the rows `view` lists for `request`,
+/// given the selected one.
+pub(crate) fn navigate(
+    state: &WorkspaceState,
+    request: &SidebarRequest,
+    settings: &SidebarSettings,
+    l: &i18n::Localizer,
+    step: impl FnOnce(&[core::NavRow<'_>], Option<&ConversationId>) -> Option<ConversationId>,
+) -> Option<String> {
+    let unknown = core::unknown_name(l);
+    let sections = sections(state, request, settings, &unknown);
+    let selected = request.selected.as_deref().map(conv);
+    step(&core::nav_rows(&sections), selected.as_ref()).map(|c| c.0.to_string())
+}
+
+/// The sidebar of `state` for `request`, in the language of `l`.
+pub(crate) fn view(
+    state: &WorkspaceState,
+    request: &SidebarRequest,
+    settings: &SidebarSettings,
+    l: &i18n::Localizer,
+) -> SidebarView {
+    let unknown = core::unknown_name(l);
+    let now = request.now.unwrap_or_else(unix_now);
+    let sections = sections(state, request, settings, &unknown);
+    let marks: Vec<core::StatusMark> = sections
+        .iter()
+        .flat_map(|s| &s.rows)
+        .filter_map(|r| r.peer.as_ref())
+        .filter_map(|p| core::StatusMark::of_user(state, p))
+        .collect();
+    let next_expiry = core::earliest_expiry(marks.iter(), now);
     SidebarView {
         sections: sections
             .into_iter()
             .map(|s| section(state, s, l, &unknown, now))
             .collect(),
+        next_expiry,
     }
 }
 
@@ -285,7 +319,6 @@ fn row(
             label: m.label().to_string(),
             glyph: m.glyph.to_string(),
             text: m.text.as_deref().map(str::to_string),
-            expires: m.expires,
         }),
         accessibility_label,
         peer: r.peer.map(|p| p.0.to_string()),
@@ -332,5 +365,10 @@ pub fn sidebar_view_for(
     request: &SidebarRequest,
     locale: &str,
 ) -> SidebarView {
-    view(state, request, &crate::localizer_for(locale))
+    view(
+        state,
+        request,
+        &SidebarSettings::default(),
+        &crate::localizer_for(locale),
+    )
 }

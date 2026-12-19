@@ -1,0 +1,208 @@
+package com.justparla.parla.home
+
+import com.justparla.parla.core.WorkspaceStatus
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.util.concurrent.Executor
+
+class HomeCoordinatorTest {
+    private val port = FakePort()
+    private val inline = Executor { it.run() }
+    private fun coordinator() = HomeCoordinator(port, { it.run() }, inline, FakeScheduler()) { 0L }
+
+    @Test
+    fun noSavedWorkspaceGoesToWelcome() {
+        var got: Launch? = null
+        coordinator().launch { got = it }
+        assertEquals(Launch.Welcome, got)
+        assertTrue(port.opened.isEmpty())
+    }
+
+    @Test
+    fun aReadyWorkspaceOpensHomeAndItsSession() {
+        port.entries = listOf(entry("demo/1"), entry("demo/2"))
+        val c = coordinator()
+        var got: Launch? = null
+        c.launch { got = it }
+        assertEquals(Launch.Home("demo/1"), got)
+        assertEquals(listOf("demo/1"), port.opened)
+        assertEquals("demo/1", c.current?.key)
+    }
+
+    @Test
+    fun theCoordinatorOpensWhateverKeyTheCoreLaunchKeyReturns() {
+        port.entries = listOf(entry("demo/1"), entry("demo/2", WorkspaceStatus.EXPIRED), entry("demo/3"))
+        port.launch = "demo/2"
+        val c = coordinator()
+        var got: Launch? = null
+        c.launch { got = it }
+        assertEquals(Launch.Home("demo/2"), got)
+        assertEquals("demo/2", c.current?.key)
+        // The expired one opens no session: Home offers sign-in.
+        assertTrue(port.opened.isEmpty())
+        port.launch = "demo/3"
+        c.launch { got = it }
+        assertEquals(Launch.Home("demo/3"), got)
+        assertEquals(listOf("demo/3"), port.opened)
+    }
+
+    @Test
+    fun aLaunchKeyOfNullGoesToWelcomeEvenWithEntries() {
+        port.entries = listOf(entry("demo/1"))
+        port.launch = null
+        var got: Launch? = null
+        coordinator().launch { got = it }
+        assertEquals(Launch.Welcome, got)
+        assertTrue(port.opened.isEmpty())
+    }
+
+    @Test
+    fun aFailedLaunchKeyShowsTheErrorState() {
+        port.entries = listOf(entry("demo/1"))
+        port.failLaunch = true
+        val c = coordinator()
+        var got: Launch? = null
+        c.launch { got = it }
+        assertEquals(Launch.Failed, got)
+        assertTrue(c.listFailed)
+    }
+
+    @Test
+    fun anExpiredCurrentWorkspaceOpensNoSession() {
+        port.entries = listOf(entry("demo/1", WorkspaceStatus.EXPIRED))
+        val c = coordinator()
+        c.launch { }
+        assertEquals("demo/1", c.current?.key)
+        assertNull(c.controller)
+        assertTrue(port.opened.isEmpty())
+    }
+
+    @Test
+    fun switchingEndsTheOldSessionAndOpensTheOther() {
+        port.entries = listOf(entry("demo/1"), entry("demo/2"))
+        val c = coordinator()
+        c.launch { }
+        val first = port.sessions.getValue("demo/1")
+        c.switchTo("demo/2")
+        assertEquals(1, first.ends)
+        assertEquals(1, first.closes)
+        assertEquals(listOf("demo/1", "demo/2"), port.opened)
+        assertEquals("demo/2", c.current?.key)
+        // Choosing the open one again changes nothing.
+        c.switchTo("demo/2")
+        assertEquals(2, port.opened.size)
+    }
+
+    @Test
+    fun switchingToAnExpiredWorkspaceEndsTheOldOneOnly() {
+        port.entries = listOf(entry("demo/1"), entry("demo/2", WorkspaceStatus.EXPIRED))
+        val c = coordinator()
+        c.launch { }
+        c.switchTo("demo/2")
+        assertEquals(1, port.sessions.getValue("demo/1").ends)
+        assertNull(c.controller)
+        assertEquals(1, port.opened.size)
+    }
+
+    @Test
+    fun endEndsTheSessionAndIgnoresALaterLaunchResult() {
+        port.entries = listOf(entry("demo/1"))
+        val c = coordinator()
+        c.launch { }
+        c.end()
+        assertEquals(1, port.sessions.getValue("demo/1").ends)
+        assertNull(c.controller)
+        // A launch still in flight when the app ends it delivers nothing.
+        val bg = QueueExecutor()
+        val posts = QueueExecutor()
+        val q = HomeCoordinator(port, { posts.execute(it) }, bg, FakeScheduler()) { 0L }
+        var got: Launch? = null
+        q.launch { got = it }
+        assertTrue(q.loading)
+        q.end()
+        bg.runAll()
+        posts.runAll()
+        assertNull(got)
+        assertNull(q.current)
+        assertNull(q.controller)
+        assertEquals(1, port.opened.size)
+    }
+
+    @Test
+    fun homeIsLoadingBetweenLaunchAndTheAnswer() {
+        port.entries = listOf(entry("demo/1"))
+        val bg = QueueExecutor()
+        val posts = QueueExecutor()
+        val c = HomeCoordinator(port, { posts.execute(it) }, bg, FakeScheduler()) { 0L }
+        c.launch { }
+        // Neither a blank Home nor a failure: the screen shows loading.
+        assertTrue(c.loading)
+        assertNull(c.current)
+        assertEquals(false, c.listFailed)
+        bg.runAll()
+        posts.runAll()
+        assertEquals(false, c.loading)
+        assertEquals("demo/1", c.current?.key)
+    }
+
+    @Test
+    fun aFailedListIsAnErrorNotNoWorkspaces() {
+        port.failList = true
+        val c = coordinator()
+        var got: Launch? = null
+        c.launch { got = it }
+        assertEquals(Launch.Failed, got)
+        assertTrue(c.listFailed)
+        assertEquals(false, c.loading)
+        assertNull(c.current)
+        assertTrue(Launch.Failed.opensHome)
+        // Try again.
+        port.failList = false
+        port.entries = listOf(entry("demo/1"))
+        c.launch { got = it }
+        assertEquals(Launch.Home("demo/1"), got)
+        assertEquals(false, c.listFailed)
+    }
+
+    @Test
+    fun backFromSignInReopensHomeOnTheSavedWorkspaces() {
+        port.entries = listOf(entry("demo/1", WorkspaceStatus.EXPIRED), entry("demo/2"))
+        port.launch = "demo/2"
+        val c = coordinator()
+        c.launch { }
+        // "Sign in again" ends Home's session; Back launches again.
+        c.end()
+        assertNull(c.current)
+        var got: Launch? = null
+        c.launch { got = it }
+        assertEquals(Launch.Home("demo/2"), got)
+        assertEquals("demo/2", c.current?.key)
+        assertEquals(2, c.entries.size)
+    }
+
+    @Test
+    fun aLaunchThatCompletesWhileStoppedPausesTheController() {
+        port.entries = listOf(entry("demo/1"))
+        val c = coordinator()
+        c.foreground = false
+        c.launch { }
+        assertEquals(1, port.sessions.getValue("demo/1").pauses)
+        c.foreground = true
+        c.controller!!.resume()
+        assertEquals(1, port.sessions.getValue("demo/1").resumes)
+    }
+
+    @Test
+    fun aShutDownExecutorDropsLaunchAndReloadQuietly() {
+        port.entries = listOf(entry("demo/1"))
+        val bg = QueueExecutor().also { it.rejecting = true }
+        val c = HomeCoordinator(port, { it.run() }, bg, FakeScheduler()) { 0L }
+        var got: Launch? = null
+        c.launch { got = it }
+        c.reload()
+        assertNull(got)
+        assertTrue(port.opened.isEmpty())
+    }
+}

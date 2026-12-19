@@ -54,6 +54,14 @@ workspaces to add: tick the ones you want and confirm. A workspace that needs
 you to sign in again can be skipped, and Cancel takes you back to the sign-in
 form without adding anything more.
 
+Each workspace you add then gets a setup screen: a progress bar and a list of
+steps, each marked as waiting, in progress or done. The other workspaces you
+added show below as waiting or done. If setup stops, the screen
+says why and Try again resumes it; when the sign-in expired it offers to sign
+in again. If the app goes to the background before setup finishes, setup starts again
+when you come back. Back skips to the next workspace you added; a skipped workspace
+stays added. When it finishes, Home opens.
+
 ## What works
 
 - The animated Parla splash plays once, in light and dark, while the Rust core
@@ -69,6 +77,17 @@ form without adding anything more.
   Teams, Google Chat, Mattermost, Matrix, Discord) are dimmed and cannot be
   picked. Continue with the selected service opens the sign-in screen; the back
   arrow returns to the previous screen.
+- Home lists the current workspace's conversations as the core gives them:
+  sections you can fold, unread and mention badges, muted, presence, live call
+  and status marks, each row read aloud as one phrase. Your own sections, the
+  sort order and whether Unreads shows come from the sidebar settings stored on
+  the phone; the app has no screen to change them yet, and they do not sync from
+  the desktop. Tapping a conversation
+  only highlights it for now. The app opens on Home when a workspace is saved,
+  on the workspace you used last, and the workspace name opens the switcher; an expired workspace offers to
+  sign in again. The list updates when the core says it changed, with one
+  timer for a status that ends and no polling. Presence updates are not wired
+  yet.
 
 ## Limits
 

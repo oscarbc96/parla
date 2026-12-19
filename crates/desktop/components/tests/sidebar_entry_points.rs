@@ -622,3 +622,26 @@ fn an_open_view_marks_its_row_and_no_conversation_row(cx: &mut TestAppContext) {
     view.update(vcx, |v, cx| v.set_open_view(None, cx));
     view.read_with(vcx, |v, _| assert_eq!(v.selected_row(), Some(&sel)));
 }
+
+#[gpui::test]
+fn quick_links_are_named_buttons_in_the_accessibility_tree(cx: &mut TestAppContext) {
+    let (_src, _view, vcx, _) = setup_with(
+        cx,
+        Src {
+            threads: Some(3),
+            later: Some(2),
+            scheduled: Some(1),
+            reminders: Some(4),
+            people: true,
+            ..Src::default()
+        },
+    );
+    vcx.update(|_, cx| i18n::gpui::set_pref(cx, i18n::LocalePref::Code("en".parse().unwrap())));
+    let nodes = common::a11y_nodes(vcx);
+    for label in ["Threads", "Later", "Scheduled", "Reminders", "People"] {
+        assert!(
+            common::has_node(&nodes, "Button", label),
+            "no button {label:?} in {nodes:?}"
+        );
+    }
+}

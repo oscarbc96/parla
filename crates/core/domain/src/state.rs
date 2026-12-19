@@ -103,6 +103,14 @@ pub struct WorkspaceState {
     /// The conversation whose newest page was refetched after a reconnect and
     /// has not landed: rows that page lacks were deleted.
     pub(crate) refetching: Option<ConversationId>,
+    /// Conversations with an older page in flight (`Input::LoadOlder`, until
+    /// `OlderLoaded` or `OlderFailed`): one at a time per conversation.
+    pub(crate) loading_older: HashSet<ConversationId>,
+    /// Conversations whose first page a host is fetching (`begin_history`,
+    /// until `HistoryLoaded` or `HistoryFailed`).
+    pub(crate) history_pending: HashSet<ConversationId>,
+    /// Conversations whose first page failed and was not retried.
+    pub(crate) history_failed: HashSet<ConversationId>,
     /// The row the timeline scrolls to and highlights once (a jump).
     pub jump: Option<MessageId>,
     /// The pending date jump: the `FetchAround` target whose answer marks the
@@ -237,6 +245,38 @@ pub struct WorkspaceState {
 }
 
 impl WorkspaceState {
+    /// The first history page of `c` failed to load and has not been retried.
+    pub fn history_failed(&self, c: &ConversationId) -> bool {
+        self.history_failed.contains(c)
+    }
+
+    /// An older page of `c` is in flight (load more waits for it).
+    pub fn is_loading_older(&self, c: &ConversationId) -> bool {
+        self.loading_older.contains(c)
+    }
+
+    /// The first page of `c` is being fetched.
+    pub fn is_history_pending(&self, c: &ConversationId) -> bool {
+        self.history_pending.contains(c)
+    }
+
+    /// A host starts fetching the first page of `c`: false when one is
+    /// already in flight (do not ask twice); otherwise marks it pending and
+    /// clears the failed mark.
+    pub fn begin_history(&mut self, c: &ConversationId) -> bool {
+        if !self.history_pending.insert(c.clone()) {
+            return false;
+        }
+        self.history_failed.remove(c);
+        true
+    }
+
+    /// A host starts fetching an older page of `c` the reducer did not ask
+    /// for through `Input::LoadOlder` (the reducer asking again, a gap).
+    pub fn begin_older(&mut self, c: &ConversationId) {
+        self.loading_older.insert(c.clone());
+    }
+
     /// The held group conversation whose other members are exactly `users`
     /// (any order, the signed-in user not counted), when its members are
     /// listed.
@@ -338,6 +378,9 @@ impl WorkspaceState {
             lean: false,
             opened: None,
             refetching: None,
+            loading_older: HashSet::new(),
+            history_pending: HashSet::new(),
+            history_failed: HashSet::new(),
             jump: None,
             date_jump: None,
             conversation_fetching: HashMap::new(),

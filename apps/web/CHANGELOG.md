@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.0.30](https://github.com/oscarbc96/parla/compare/web-v0.0.29...web-v0.0.30) (2026-12-19)
+
+
+### Features
+
+* **web:** reopen the last workspace and sign in again to an expired one ([#828](https://github.com/oscarbc96/parla/issues/828)) ([a98e238](https://github.com/oscarbc96/parla/commit/a98e238be3531953bdb8e50fd68094680f3c78f7))
+* **web:** show setup progress for each workspace you add ([#815](https://github.com/oscarbc96/parla/issues/815)) ([bb06b04](https://github.com/oscarbc96/parla/commit/bb06b044d51fb74812bd89ed4e347ef7c2d61056))
+
+## [0.0.29](https://github.com/oscarbc96/parla/compare/web-v0.0.28...web-v0.0.29) (2026-12-18)
+
+
+### Features
+
+* **mobile:** serve the workspace sidebar to the phone apps ([#810](https://github.com/oscarbc96/parla/issues/810)) ([cefcf85](https://github.com/oscarbc96/parla/commit/cefcf85a35e3551098fefb4508afa748fe8afbe5))
+* **web:** open saved workspaces and follow their first sync in the mobile bridge ([#796](https://github.com/oscarbc96/parla/issues/796)) ([5ac6cd1](https://github.com/oscarbc96/parla/commit/5ac6cd126417aa8044f9b5cf814d6dd212e36edd))
+
+
+### Fixes
+
+* **web:** separate the pinned rows from the scrolled channel list ([#783](https://github.com/oscarbc96/parla/issues/783)) ([187c7fd](https://github.com/oscarbc96/parla/commit/187c7fd52316da55acb9eb74e783355f723e936d))
+
 ## [0.0.28](https://github.com/oscarbc96/parla/compare/web-v0.0.27...web-v0.0.28) (2026-12-18)
 
 

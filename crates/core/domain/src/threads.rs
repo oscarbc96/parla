@@ -8,6 +8,57 @@ use crate::reduce::{Changed, Effect, window};
 use crate::state::WorkspaceState;
 use crate::window::MessageWindow;
 
+/// At most this many reply authors are listed in a thread summary.
+pub const MAX_SUMMARY_AUTHORS: usize = 3;
+
+/// The words of the "N replies" row under a thread root.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ThreadSummary {
+    /// `"1 reply"` or `"N replies"`.
+    pub label: String,
+    /// Relative time of the latest reply, e.g. `"5 minutes ago"`; empty when
+    /// unknown.
+    pub latest: String,
+}
+
+/// Whether `m` shows a summary row: a thread root with replies.
+pub fn has_summary(m: &Message) -> bool {
+    m.thread_root.is_none() && m.reply_count > 0
+}
+
+/// The label and latest-reply time of the thread rooted at `m`, if it has
+/// replies.
+pub fn summary_for(m: &Message, now: i64, l: &i18n::Localizer) -> Option<ThreadSummary> {
+    if !has_summary(m) {
+        return None;
+    }
+    let latest = m
+        .latest_reply
+        .as_ref()
+        .and_then(crate::timeline::secs)
+        .map(|t| crate::timeline::relative_time(t, now, l))
+        .unwrap_or_default();
+    Some(ThreadSummary {
+        label: crate::timeline::replies_text(m.reply_count, l).into_owned(),
+        latest,
+    })
+}
+
+/// The names of the reply authors a summary lists for `m`: up to
+/// [`MAX_SUMMARY_AUTHORS`] of `m.reply_users`, in order, each the member's name
+/// (shared) or the neutral placeholder while unresolved.
+pub fn summary_author_names<'a>(
+    m: &Message,
+    member: impl Fn(&crate::UserId) -> Option<&'a crate::Member>,
+    l: &i18n::Localizer,
+) -> Vec<Arc<str>> {
+    m.reply_users
+        .iter()
+        .take(MAX_SUMMARY_AUTHORS)
+        .map(|u| crate::timeline::author_name(member(u), l))
+        .collect()
+}
+
 /// One open thread: the root (when known) and its replies in ts order.
 #[derive(Clone, Debug)]
 pub struct ThreadWindow {

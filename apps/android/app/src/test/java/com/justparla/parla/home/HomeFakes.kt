@@ -1,0 +1,124 @@
+package com.justparla.parla.home
+
+import com.justparla.parla.core.ChangeKind
+import com.justparla.parla.core.FirstSyncView
+import com.justparla.parla.core.ParlaException
+import com.justparla.parla.core.SessionInterface
+import com.justparla.parla.core.SessionListener
+import com.justparla.parla.core.SidebarKind
+import com.justparla.parla.core.SidebarLevel
+import com.justparla.parla.core.SidebarRequest
+import com.justparla.parla.core.SidebarRowView
+import com.justparla.parla.core.SidebarSectionKey
+import com.justparla.parla.core.SidebarSectionView
+import com.justparla.parla.core.SidebarStatus
+import com.justparla.parla.core.SidebarView
+import com.justparla.parla.core.WorkspaceEntry
+import com.justparla.parla.core.WorkspaceStatus
+
+internal fun entry(key: String, status: WorkspaceStatus = WorkspaceStatus.READY) =
+    WorkspaceEntry(key, key.substringBefore('/'), "Name $key", null, "N", status)
+
+internal fun row(id: String, section: String = "channels", withStatus: Boolean = false) = SidebarRowView(
+    key = "$section/$id", id = id, label = id, kind = SidebarKind.CHANNEL, unread = false,
+    mentions = 0, muted = false, level = SidebarLevel.DEFAULT, presence = null, members = 0,
+    liveCall = null, external = false, peer = null,
+    status = if (withStatus) SidebarStatus("x", null, "x") else null,
+    accessibilityLabel = id,
+)
+
+/** [nextExpiry] is the core's answer: unix seconds the earliest status ends at, none by default. */
+internal fun sidebar(
+    vararg rows: SidebarRowView,
+    nextExpiry: Long? = null,
+) = SidebarView(
+    listOf(SidebarSectionView(SidebarSectionKey.Channels, "Channels", false, true, rows.toList(), null)),
+    nextExpiry,
+)
+
+internal class FakeSession(val key: String = "demo/1") : SessionInterface, AutoCloseable {
+    var closes = 0
+    var ends = 0
+    var pauses = 0
+    var resumes = 0
+    var retries = 0
+    val pulls = mutableListOf<SidebarRequest>()
+    val selects = mutableListOf<Pair<SidebarRequest, String>>()
+    var view: SidebarView = sidebar(row("C1"))
+    var selectResult: ((SidebarRequest, String) -> SidebarRequest) = { r, id -> r.copy(selected = id) }
+    override fun key() = key
+    override fun firstSync(): FirstSyncView = error("unused")
+    override fun retry() { retries++ }
+    override fun pause() { pauses++ }
+    override fun resume() { resumes++ }
+    override fun end() { ends++ }
+    override fun close() { closes++ }
+    override fun sidebar(request: SidebarRequest): SidebarView { pulls += request; return view }
+    override fun nextUnread(request: SidebarRequest): String? = error("unused")
+    override fun prevUnread(request: SidebarRequest): String? = error("unused")
+    override fun adjacentConversation(request: SidebarRequest, forward: Boolean): String? = error("unused")
+    override fun select(request: SidebarRequest, id: String): SidebarRequest {
+        selects += request to id
+        return selectResult(request, id)
+    }
+}
+
+internal class FakePort(var entries: List<WorkspaceEntry> = emptyList()) : HomePort {
+    val sessions = mutableMapOf<String, FakeSession>()
+    val opened = mutableListOf<String>()
+    var listener: SessionListener? = null
+    var failOpen = false
+    var failList = false
+    /** What the core's `launchKey` answers (null: no saved workspace); the first entry until a test sets it. */
+    var launch: String? = null
+        set(value) { field = value; launchSet = true }
+        get() = if (launchSet) field else entries.firstOrNull()?.key
+    private var launchSet = false
+    var failLaunch = false
+    var launchCalls = 0
+    /** Runs inside `open`, before it returns: callbacks that beat the bind. */
+    var duringOpen: ((SessionListener) -> Unit)? = null
+    var affected: (List<ChangeKind>) -> Boolean = { k -> k.any { it == ChangeKind.SIDEBAR || it == ChangeKind.CONVERSATIONS } }
+    override fun list(): List<WorkspaceEntry> {
+        if (failList) throw ParlaException.Io("down")
+        return entries
+    }
+    override fun launchKey(): String? {
+        launchCalls++
+        if (failLaunch) throw ParlaException.Io("down")
+        return launch
+    }
+    override fun open(key: String, listener: SessionListener): SessionInterface {
+        if (failOpen) throw ParlaException.Io("down")
+        opened += key
+        this.listener = listener
+        val session = sessions.getOrPut(key) { FakeSession(key) }
+        duringOpen?.invoke(listener)
+        return session
+    }
+    override fun errorText(error: Exception) = "failed"
+    override fun sidebarAffected(kinds: List<ChangeKind>) = affected(kinds)
+}
+
+internal class FakeScheduler : Scheduler {
+    class Task(val delayMillis: Long, val run: Runnable) { var cancelled = false; var fired = false }
+    val tasks = mutableListOf<Task>()
+    val live get() = tasks.filter { !it.cancelled && !it.fired }
+    override fun schedule(delayMillis: Long, task: Runnable): () -> Unit {
+        val t = Task(delayMillis, task)
+        tasks += t
+        return { t.cancelled = true }
+    }
+    fun fire() { val t = live.single(); t.fired = true; t.run.run() }
+}
+
+/** Work waits until the test runs it, in order: a real bridge thread or main looper. */
+internal class QueueExecutor : java.util.concurrent.Executor {
+    val queue = ArrayDeque<Runnable>()
+    var rejecting = false
+    override fun execute(command: Runnable) {
+        if (rejecting) throw java.util.concurrent.RejectedExecutionException("shut down")
+        queue.addLast(command)
+    }
+    fun runAll() { while (queue.isNotEmpty()) queue.removeFirst().run() }
+}

@@ -129,21 +129,6 @@ action-workspace-focus-next-pane = Enfoca el tauler següent
 action-workspace-focus-previous-pane = Enfoca el tauler anterior
 
 ## Cronologia: primeres línies
-timeline-empty = Encara no hi ha missatges
-timeline-channel-intro = Aquest és el començament de { $name }
-timeline-channel-intro-detail = Aquí tens unes quantes maneres de començar.
-timeline-intro-add-people = Afegeix persones
-timeline-intro-set-topic = Defineix un tema
-timeline-intro = Aquest és el començament de la teva conversa amb { $name }. Els missatges d'aquí són només entre vosaltres dos.
-timeline-intro-group = Aquest és el començament de la teva conversa amb { $name }.
-timeline-intro-group-count = { $count ->
-    [one] 1 persona i tu
-   *[other] { $count } persones i tu
-}
-timeline-intro-self = Aquest és el teu espai. Desa-hi notes, esborranys i enllaços; només tu els pots veure.
-timeline-intro-profile = Mostra el perfil
-timeline-intro-share = Comparteix un fitxer
-timeline-loading = Carregant l'historial de la memòria cau i després del servidor
 timeline-load-error-title = No s'han pogut carregar els missatges
 timeline-load-error-hint = Comprova la connexió i torna-ho a provar.
 thread-loading = Carregant les respostes
@@ -156,7 +141,6 @@ header-members =
     }
 
 ## Missatges
-message-edited = (editat)
 message-ephemeral = Només visible per a tu
 message-editing = Editant
 timeline-show-previews = Mostra les previsualitzacions
@@ -168,25 +152,12 @@ message-failed-maybe-sent = Pot ser que s'hagi enviat. Comprova-ho abans de torn
 message-retry = Torna-ho a provar
 message-delete = Elimina
 message-copy-text = Copia el text
-reactions-and-others =
-    { $names } i { $count ->
-        [one] 1 més
-       *[other] { $count } més
-    }
 
 ## Cronologia
-timeline-day-today = Avui
-timeline-day-yesterday = Ahir
-timeline-new-divider = Nou
 thread-title = Fil
 thread-pop-out = Obre en una finestra nova
 thread-follow = Rep avisos de respostes noves
 thread-unfollow = Desactiva els avisos d'aquest fil
-thread-replies =
-    { $count ->
-        [one] 1 resposta
-       *[other] { $count } respostes
-    }
 thread-summary-last-reply = Última resposta { $time }
 thread-summary-open = Obre al tauler
 # Línia tènue sobre una resposta de fil enviada també al canal; obre el fil.
