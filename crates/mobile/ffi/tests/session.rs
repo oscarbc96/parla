@@ -881,3 +881,35 @@ fn a_sidebar_settings_change_while_paused_is_reported_on_resume() {
     s.resume();
     rec.wait_after(from, is_settings_changed);
 }
+
+#[test]
+fn navigation_follows_the_stored_sidebar_settings() {
+    let dir = tempfile::tempdir().unwrap();
+    let (core, f) = core_fixture(dir.path());
+    let (s, _rec) = ready(&f, "fake/acme");
+    let rows = |s: &Session| {
+        s.sidebar(SidebarRequest::default())
+            .sections
+            .into_iter()
+            .flat_map(|x| x.rows)
+            .map(|r| r.id)
+            .collect::<Vec<_>>()
+    };
+    let first = rows(&s)[0].clone();
+    core.set_setting(
+        "/sidebar/sections".into(),
+        r#"[{ "id": 1, "name": "Team", "conversations": ["C1"] }]"#.into(),
+    )
+    .unwrap();
+    core.set_setting("/sidebar/show_unreads_section".into(), "false".into())
+        .unwrap();
+    assert_ne!(
+        rows(&s)[0],
+        first,
+        "the fixture must move another row first"
+    );
+    assert_eq!(
+        s.adjacent_conversation(SidebarRequest::default(), true),
+        Some(rows(&s)[0].clone())
+    );
+}

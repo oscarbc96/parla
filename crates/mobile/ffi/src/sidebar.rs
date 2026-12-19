@@ -182,20 +182,18 @@ fn conv(id: &str) -> ConversationId {
     ConversationId(std::sync::Arc::from(id))
 }
 
-/// The sidebar of `state` for `request`, in the language of `l`.
-pub(crate) fn view(
+/// The core's sections for `request`.
+fn sections(
     state: &WorkspaceState,
     request: &SidebarRequest,
     settings: &SidebarSettings,
-    l: &i18n::Localizer,
-) -> SidebarView {
+    unknown: &str,
+) -> Vec<SidebarSection> {
     let selected = request.selected.as_deref().map(conv);
     let pinned = request.pinned.as_deref().map(conv);
     let collapsed: BTreeSet<SectionKey> =
         request.collapsed.iter().copied().map(Into::into).collect();
-    let unknown = core::unknown_name(l);
-    let now = request.now.unwrap_or_else(unix_now);
-    let sections = core::sections(
+    core::sections(
         state,
         &MemberIndex::build(state),
         &SidebarQuery {
@@ -204,9 +202,36 @@ pub(crate) fn view(
             dms_expanded: request.dms_expanded,
             collapsed: &collapsed,
             settings,
-            unknown_name: &unknown,
+            unknown_name: unknown,
         },
-    );
+    )
+}
+
+/// The conversation `step` picks from the rows `view` lists for `request`,
+/// given the selected one.
+pub(crate) fn navigate(
+    state: &WorkspaceState,
+    request: &SidebarRequest,
+    settings: &SidebarSettings,
+    l: &i18n::Localizer,
+    step: impl FnOnce(&[core::NavRow<'_>], Option<&ConversationId>) -> Option<ConversationId>,
+) -> Option<String> {
+    let unknown = core::unknown_name(l);
+    let sections = sections(state, request, settings, &unknown);
+    let selected = request.selected.as_deref().map(conv);
+    step(&core::nav_rows(&sections), selected.as_ref()).map(|c| c.0.to_string())
+}
+
+/// The sidebar of `state` for `request`, in the language of `l`.
+pub(crate) fn view(
+    state: &WorkspaceState,
+    request: &SidebarRequest,
+    settings: &SidebarSettings,
+    l: &i18n::Localizer,
+) -> SidebarView {
+    let unknown = core::unknown_name(l);
+    let now = request.now.unwrap_or_else(unix_now);
+    let sections = sections(state, request, settings, &unknown);
     let marks: Vec<core::StatusMark> = sections
         .iter()
         .flat_map(|s| &s.rows)

@@ -532,7 +532,11 @@ encrypted store and the sidebar snapshot come later.
   conversation: `selected` is `id` and `pinned` is `id` when it was unread
   and not muted (so it stays in "Unreads" while open); opening the one
   already shown changes nothing. Keep the answer as the app's request (the
-  rule is `domain::sidebar::select`, the desktop's too). The free function
+  rule is `domain::sidebar::select`, the desktop's too). `Session.next_unread(request)`, `Session.prev_unread(request)` and
+  `Session.adjacent_conversation(request, forward)` return the id of the
+  conversation to open from `request.selected`, over the rows `sidebar(request)`
+  lists, or `None` when there is none to move to (the order is
+  `domain::sidebar`'s, the desktop's too); call them off the main thread. The free function
   `sidebar_affected(kinds)` says whether an `on_changed` batch can change the
   sidebar (`Conversations`, `Members`, `Sidebar`, `Presence`): call it
   instead of copying the list.

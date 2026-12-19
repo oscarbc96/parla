@@ -783,6 +783,21 @@ impl Session {
     }
 }
 
+impl Session {
+    fn navigate(
+        &self,
+        request: &SidebarRequest,
+        step: impl FnOnce(
+            &[domain::sidebar::NavRow<'_>],
+            Option<&domain::ConversationId>,
+        ) -> Option<domain::ConversationId>,
+    ) -> Option<String> {
+        let l = self.shared.localizer();
+        let settings = sidebar_settings(self.settings.as_ref(), &self.workspace);
+        sidebar::navigate(&locked(&self.state), request, &settings, &l, step)
+    }
+}
+
 #[uniffi::export]
 impl Session {
     /// The workspace key it was opened with.
@@ -815,6 +830,27 @@ impl Session {
     /// as the app's request. Call it off the main thread, like `sidebar`.
     pub fn select(&self, request: SidebarRequest, id: String) -> SidebarRequest {
         sidebar::select(&locked(&self.state), &request, &id)
+    }
+
+    /// The unread, non-muted conversation to open after `request.selected`,
+    /// in the order `sidebar` lists them, wrapping; `None` when there is no
+    /// other. Call it off the main thread, like `sidebar`.
+    pub fn next_unread(&self, request: SidebarRequest) -> Option<String> {
+        self.navigate(&request, domain::sidebar::next_unread)
+    }
+
+    /// Like `next_unread`, going up.
+    pub fn prev_unread(&self, request: SidebarRequest) -> Option<String> {
+        self.navigate(&request, domain::sidebar::prev_unread)
+    }
+
+    /// The conversation below (`forward`) or above `request.selected`, read or
+    /// not, muted ones too, wrapping; with nothing selected the first (or the
+    /// last). `None` when there is no other. Call it off the main thread.
+    pub fn adjacent_conversation(&self, request: SidebarRequest, forward: bool) -> Option<String> {
+        self.navigate(&request, |rows, selected| {
+            domain::sidebar::adjacent_conversation(rows, selected, forward)
+        })
     }
 
     /// Tries a failed start again. Ignored while paused or when nothing failed.
