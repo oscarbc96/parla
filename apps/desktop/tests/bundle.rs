@@ -780,7 +780,9 @@ fn windows_resource_embeds_the_manifest() {
     assert!(manifest.contains("PerMonitorV2"));
     let cargo = std::fs::read_to_string(crate_dir().join("Cargo.toml")).unwrap();
     assert!(
-        cargo.contains("windows-manifest-provided-by-host"),
+        cargo.contains(
+            r#"gpui_platform = { workspace = true, features = ["windows-manifest-provided-by-host"] }"#
+        ),
         "gpui would embed a second manifest"
     );
 }

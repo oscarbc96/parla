@@ -136,7 +136,7 @@ png = "0.18"
 [target.'cfg(target_os = "windows")'.dependencies]
 # parla.exe embeds its own manifest (windows/parla.manifest.xml); gpui-fast must
 # not add a second one.
-gpui = { workspace = true, features = ["windows-manifest-provided-by-host"] }
+gpui_platform = { workspace = true, features = ["windows-manifest-provided-by-host"] }
 # Keeps the share border window out of captures and clicks (the HWND behind a GPUI window).
 raw-window-handle = "0.6"
 windows = { version = "0.62", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }
