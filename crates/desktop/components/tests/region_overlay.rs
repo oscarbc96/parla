@@ -39,7 +39,9 @@ fn a_drag_from_nothing_makes_a_rect_in_every_direction() {
         let mut s = sel(None);
         assert_eq!(s.apply(I::Down(from.0, from.1)), O::None);
         assert_eq!(s.apply(I::Move(to.0, to.1)), O::Changed);
-        assert_eq!(s.apply(I::Up), O::None);
+        // The release ends the drag, which brings the toolbar back.
+        assert_eq!(s.apply(I::Up), O::Changed);
+        assert_eq!(s.apply(I::Up), O::None, "no drag is on");
         assert_eq!(s.rect(), Some(r(100, 100, 200, 150)), "{from:?} to {to:?}");
     }
 }
