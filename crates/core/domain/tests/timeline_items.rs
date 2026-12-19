@@ -240,8 +240,8 @@ fn a_day_key_is_the_local_civil_day_in_the_zone() {
 
 #[test]
 fn a_message_without_a_row_gets_the_default_layout() {
-    let m = msg("C1", &at(NOON), "a");
-    let list = items(&[m], &[], &TimeZone::UTC);
+    let msgs = [msg("C1", &at(NOON), "a")];
+    let list = items(&msgs, &[], &TimeZone::UTC);
     assert_eq!(shape(&list), "M");
 }
 
