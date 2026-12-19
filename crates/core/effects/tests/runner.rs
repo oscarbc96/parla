@@ -10,6 +10,8 @@ use domain::{
 };
 use effects::Settled;
 
+use store::Store;
+
 use crate::support::{Rig, rig, rig_with, texts};
 
 /// A provider that can pin, snooze and watch presence.
@@ -1020,4 +1022,137 @@ fn activity_load_and_mark_read_reach_the_provider() {
             key: Arc::from("a")
         }]
     );
+}
+
+fn older_fx(before: &str) -> Effect {
+    Effect::FetchOlder {
+        conversation: cid("c1"),
+        before: ts(before),
+    }
+}
+
+fn keep(r: &Rig, ms: Vec<domain::Message>) {
+    futures::executor::block_on(r.store.apply(
+        &r.runner.workspace,
+        PersistOp::Messages {
+            conversation: cid("c1"),
+            messages: ms,
+        },
+    ))
+    .expect("stored");
+}
+
+#[test]
+fn older_from_the_store_asks_nothing_of_the_provider() {
+    let r = rig(50);
+    keep(
+        &r,
+        vec![
+            msg("c1", "1.0", "a"),
+            msg("c1", "2.0", "b"),
+            msg("c1", "3.0", "c"),
+        ],
+    );
+    let Settled::Input(Input::OlderLoaded {
+        conversation,
+        before,
+        page,
+    }) = r.run(older_fx("3.0"))
+    else {
+        panic!("not an older page");
+    };
+    assert_eq!((conversation, before), (cid("c1"), ts("3.0")));
+    assert_eq!(texts(&page.messages), ["a", "b"]);
+    assert!(page.has_more);
+    assert_eq!(r.fake.request_count(), 0);
+}
+
+#[test]
+fn older_from_the_provider_when_the_store_has_nothing_below() {
+    let r = rig(2);
+    r.fake.add_messages(
+        &cid("c1"),
+        vec![
+            msg("c1", "1.0", "a"),
+            msg("c1", "2.0", "b"),
+            msg("c1", "3.0", "c"),
+        ],
+    );
+    let Settled::Input(Input::OlderLoaded { before, page, .. }) = r.run(older_fx("3.0")) else {
+        panic!("not an older page");
+    };
+    assert_eq!(before, ts("3.0"));
+    assert_eq!(texts(&page.messages), ["a", "b"]);
+}
+
+#[test]
+fn older_provider_error_tells_the_reducer() {
+    let r = rig(2);
+    r.fake.fail_next(Op::History, err());
+    let Settled::InputFailed { input, error } = r.run(older_fx("3.0")) else {
+        panic!("not failed");
+    };
+    assert!(matches!(input, Input::OlderFailed { conversation } if conversation == cid("c1")));
+    assert_eq!(error, Some(err()));
+}
+
+fn with_hole(r: &Rig) {
+    keep(
+        r,
+        vec![
+            msg("c1", "1.0", "a"),
+            msg("c1", "2.0", "b"),
+            msg("c1", "8.0", "h"),
+            msg("c1", "9.0", "i"),
+        ],
+    );
+    futures::executor::block_on(r.store.apply(
+        &r.runner.workspace,
+        PersistOp::AddGap(domain::Gap {
+            conversation: cid("c1"),
+            after: ts("2.0"),
+            before: ts("8.0"),
+        }),
+    ))
+    .expect("gap stored");
+    r.fake.add_messages(
+        &cid("c1"),
+        vec![msg("c1", "3.0", "x"), msg("c1", "4.0", "y")],
+    );
+}
+
+#[test]
+fn older_across_a_hole_fills_it_then_lets_load_more_go() {
+    let r = rig(50);
+    with_hole(&r);
+    let Settled::Inputs(inputs) = r.run(older_fx("8.0")) else {
+        panic!("not a hole fill");
+    };
+    let [
+        Input::GapPageLoaded {
+            after,
+            before,
+            page,
+            ..
+        },
+        Input::OlderFailed { conversation },
+    ] = &inputs[..]
+    else {
+        panic!("gap page then the older release: {inputs:?}");
+    };
+    assert_eq!((after, before), (&Some(ts("2.0")), &ts("8.0")));
+    assert_eq!(texts(&page.messages), ["y", "x"]);
+    assert_eq!(conversation, &cid("c1"));
+}
+
+#[test]
+fn older_across_a_hole_error_tells_the_reducer() {
+    let r = rig(50);
+    with_hole(&r);
+    r.fake.fail_next(Op::HistoryBetween, err());
+    let Settled::InputFailed { input, error } = r.run(older_fx("8.0")) else {
+        panic!("not failed");
+    };
+    assert!(matches!(input, Input::OlderFailed { .. }));
+    assert_eq!(error, Some(err()));
 }

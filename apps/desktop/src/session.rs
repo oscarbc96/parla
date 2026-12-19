@@ -27,7 +27,7 @@ use settings::SettingsStore;
 use store::{MemoryStore, Store, StoreError};
 use store_sqlite::SqliteStore;
 
-const HISTORY_PAGE: u32 = 50;
+use domain::HISTORY_PAGE;
 
 /// Messages kept per open conversation: `performance.message_window` with
 /// this workspace's layer (the default 200 without a settings store).
@@ -264,9 +264,6 @@ pub struct WorkspaceSession {
     selected: Option<ConversationId>,
     /// The opened conversation that was unread, kept in "Unreads" while open.
     pinned_unread: Option<ConversationId>,
-    /// Read marker of the conversation as it was when last opened (before the
-    /// open marked it read): `None` inside when nothing was unread.
-    opened_marker: Option<(ConversationId, Option<domain::MessageTs>)>,
     /// Feeds the one task that applies persists in emit order (see
     /// `persist`); created on the first persist.
     persist_tx: Option<futures::channel::mpsc::UnboundedSender<PersistItem>>,
@@ -680,7 +677,6 @@ impl WorkspaceSession {
             state,
             selected: None,
             pinned_unread: None,
-            opened_marker: None,
             persist_tx: None,
             sections_sync: Default::default(),
             catch_up_from: HashMap::new(),
@@ -2685,13 +2681,6 @@ impl WorkspaceSession {
         if next == prev {
             return false;
         }
-        self.opened_marker = Some((
-            c.clone(),
-            self.state
-                .conversations
-                .get(c)
-                .and_then(|conv| conv.unread.then(|| conv.last_read.clone()).flatten()),
-        ));
         self.pinned_unread = next.pinned;
         self.selected = next.selected;
         self.sidebar_cache.borrow_mut().rows = None;
@@ -5164,10 +5153,7 @@ impl TimelineSource for WorkspaceSession {
     }
 
     fn opened_marker(&self, id: &ConversationId) -> Option<Option<domain::MessageTs>> {
-        self.opened_marker
-            .as_ref()
-            .filter(|(c, _)| c == id)
-            .map(|(_, m)| m.clone())
+        self.state.opened_marker(id)
     }
 
     fn conversation(&self, id: &ConversationId) -> Option<&Conversation> {

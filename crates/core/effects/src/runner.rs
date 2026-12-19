@@ -14,6 +14,9 @@ use crate::{calls, messages, window};
 pub enum Settled {
     /// Feed this to the reducer.
     Input(Input),
+    /// Feed these to the reducer, in order (a hole fill, then the release of
+    /// the load-more that waited on it).
+    Inputs(Vec<Input>),
     /// The round trip failed and the reducer wants to hear it: feed `input`
     /// (`Input::HistoryFailed`, `Input::NewerFailed`). `error` is the
     /// provider's, for the host to log; `None` means out of reach (the
@@ -122,6 +125,72 @@ impl Runner {
                 }
             }
             .boxed(),
+            Effect::FetchOlder {
+                conversation,
+                before,
+            } => {
+                let (st, ws) = (self.store.clone(), self.workspace.clone());
+                async move {
+                    let older_failed = |c: &domain::ConversationId| Input::OlderFailed {
+                        conversation: c.clone(),
+                    };
+                    match window::older(&*st, &ws, &conversation, &before, page as usize).await {
+                        window::Older::Store(messages) => Settled::Input(Input::OlderLoaded {
+                            conversation,
+                            before,
+                            page: domain::HistoryPage {
+                                messages,
+                                has_more: true,
+                                thread_read: None,
+                            },
+                        }),
+                        window::Older::Remote {
+                            after: None,
+                            before,
+                        } => {
+                            match messages::history(&*p, &conversation, Some(before.clone()), page)
+                                .await
+                            {
+                                Ok(hp) => Settled::Input(Input::OlderLoaded {
+                                    conversation,
+                                    before,
+                                    page: hp,
+                                }),
+                                Err(e) => Settled::InputFailed {
+                                    input: older_failed(&conversation),
+                                    error: Some(e),
+                                },
+                            }
+                        }
+                        window::Older::Remote { after, before } => {
+                            match messages::between(
+                                &*p,
+                                &conversation,
+                                after.clone(),
+                                before.clone(),
+                            )
+                            .await
+                            {
+                                // Load more waits on the fill, then goes again.
+                                Ok(hp) => Settled::Inputs(vec![
+                                    Input::GapPageLoaded {
+                                        conversation: conversation.clone(),
+                                        after,
+                                        before,
+                                        page: hp,
+                                    },
+                                    older_failed(&conversation),
+                                ]),
+                                Err(e) => Settled::InputFailed {
+                                    input: older_failed(&conversation),
+                                    error: Some(e),
+                                },
+                            }
+                        }
+                    }
+                }
+                .boxed()
+            }
             Effect::CallSend {
                 conversation,
                 text,

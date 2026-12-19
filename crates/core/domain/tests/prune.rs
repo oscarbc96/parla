@@ -95,6 +95,16 @@ fn a_confirmed_channel_is_removed_and_the_open_view_cleared() {
 }
 
 #[test]
+fn a_confirmed_channel_loses_its_new_messages_marker() {
+    let mut s = state(true);
+    reduce(&mut s, Input::Open(cid("b")));
+    assert!(s.opened_marker(&cid("b")).is_some());
+    reduce(&mut s, boot(&["a"]));
+    reduce(&mut s, Input::ConversationsGone(vec![cid("b")]));
+    assert_eq!(s.opened_marker(&cid("b")), None);
+}
+
+#[test]
 fn nothing_is_asked_without_a_lookup_or_for_an_empty_listing() {
     let mut s = state(false);
     assert!(asked(&reduce(&mut s, boot(&["a"]))).is_empty());

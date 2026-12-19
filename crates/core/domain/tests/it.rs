@@ -37,6 +37,7 @@ mod notify_extras;
 mod notify_m3;
 mod notify_overrides;
 mod notify_text;
+mod open_marker;
 mod outbox;
 mod presence;
 mod previews_collapsed;

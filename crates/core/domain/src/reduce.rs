@@ -1591,6 +1591,13 @@ fn conversations_gone(state: &mut WorkspaceState, ids: Vec<ConversationId>, fx: 
         any = true;
         state.gone_asked.remove(&id);
         state.conversations.remove(&id);
+        if state
+            .open_marker
+            .as_ref()
+            .is_some_and(|m| m.conversation == id)
+        {
+            state.open_marker = None;
+        }
         state.windows.remove(&id);
         state.threads.retain(|k, _| k.conversation != id);
         state.thread_reads.retain(|k, _| k.conversation != id);
@@ -1871,6 +1878,8 @@ fn hole_below(w: &crate::MessageWindow, page: &[Message]) -> Option<(MessageTs, 
 
 fn open(state: &mut WorkspaceState, c: ConversationId, fx: &mut Vec<Effect>) {
     state.opened = Some(c.clone());
+    // Before reading moves `last_read`.
+    unread::capture_open_marker(state, &c);
     collections::on_open(state, &c, fx);
     profiles::on_open_direct(state, &c, fx);
     let latest = state.conversations.get(&c).and_then(|x| x.latest.clone());
