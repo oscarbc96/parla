@@ -38,9 +38,9 @@ class HomeControllerTest {
     fun repullsOnlyOnAffectedKinds() {
         val c = controller()
         val s = ready(c)
-        port.listener!!.onChanged(listOf(ChangeKind.CONNECTION, ChangeKind.SESSION))
+        port.listener!!.onChanged(listOf(ChangeKind.Connection, ChangeKind.Session))
         assertEquals(1, s.pulls.size)
-        port.listener!!.onChanged(listOf(ChangeKind.SIDEBAR))
+        port.listener!!.onChanged(listOf(ChangeKind.Sidebar))
         assertEquals(2, s.pulls.size)
     }
 
@@ -74,12 +74,12 @@ class HomeControllerTest {
         val c = controller()
         val s = ready(c)
         s.view = sidebar(row("C1", withStatus = true), row("C2", withStatus = true), row("C3"), nextExpiry = 1_010)
-        port.listener!!.onChanged(listOf(ChangeKind.SIDEBAR))
+        port.listener!!.onChanged(listOf(ChangeKind.Sidebar))
         // 1_010 s is 10 s after now (1_000 s).
         assertEquals(10_000L, scheduler.live.single().delayMillis)
         val before = s.pulls.size
         s.view = sidebar(row("C1", withStatus = true), nextExpiry = 1_030)
-        port.listener!!.onChanged(listOf(ChangeKind.SIDEBAR))
+        port.listener!!.onChanged(listOf(ChangeKind.Sidebar))
         assertEquals(1, scheduler.live.size)
         assertEquals(1, scheduler.tasks.count { it.cancelled })
         assertEquals(30_000L, scheduler.live.single().delayMillis)
@@ -93,7 +93,7 @@ class HomeControllerTest {
         val s = ready(c)
         // 990 s is before now (1_000 s): the status is gone, so the next pull is due now.
         s.view = sidebar(row("C1", withStatus = true), nextExpiry = 990)
-        port.listener!!.onChanged(listOf(ChangeKind.SIDEBAR))
+        port.listener!!.onChanged(listOf(ChangeKind.Sidebar))
         assertEquals(0L, scheduler.live.single().delayMillis)
     }
 
@@ -109,7 +109,7 @@ class HomeControllerTest {
         val c = controller()
         val s = ready(c)
         s.view = sidebar(row("C1", withStatus = true), nextExpiry = 1_010)
-        port.listener!!.onChanged(listOf(ChangeKind.SIDEBAR))
+        port.listener!!.onChanged(listOf(ChangeKind.Sidebar))
         assertEquals(1, scheduler.live.size)
         c.pause()
         assertEquals(1, s.pauses)
@@ -126,14 +126,14 @@ class HomeControllerTest {
         val c = controller()
         val s = ready(c)
         s.view = sidebar(row("C1", withStatus = true), nextExpiry = 1_010)
-        port.listener!!.onChanged(listOf(ChangeKind.SIDEBAR))
+        port.listener!!.onChanged(listOf(ChangeKind.Sidebar))
         val before = c.state
         val pulls = s.pulls.size
         c.end()
         assertEquals(1, s.ends)
         assertEquals(1, s.closes)
         assertTrue(scheduler.live.isEmpty())
-        port.listener!!.onChanged(listOf(ChangeKind.SIDEBAR))
+        port.listener!!.onChanged(listOf(ChangeKind.Sidebar))
         port.listener!!.onReady()
         port.listener!!.onFailed(SessionFailure("x", expired = true, canRetry = false))
         c.select("C2")

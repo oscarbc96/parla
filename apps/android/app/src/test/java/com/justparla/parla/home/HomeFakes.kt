@@ -54,6 +54,11 @@ internal class FakeSession(val key: String = "demo/1") : SessionInterface, AutoC
     override fun end() { ends++ }
     val watched = mutableListOf<List<String>>()
     override fun watchVisible(conversationIds: List<String>) { watched += conversationIds }
+    override fun open(conversation: String) {}
+    override fun focus(conversation: String, atBottom: Boolean) {}
+    override fun blur() {}
+    override fun loadOlder(conversation: String) {}
+    override fun retryHistory(conversation: String) {}
     override fun close() { closes++ }
     override fun sidebar(request: SidebarRequest): SidebarView { pulls += request; return view }
     override fun nextUnread(request: SidebarRequest): String? = error("unused")
@@ -80,7 +85,7 @@ internal class FakePort(var entries: List<WorkspaceEntry> = emptyList()) : HomeP
     var launchCalls = 0
     /** Runs inside `open`, before it returns: callbacks that beat the bind. */
     var duringOpen: ((SessionListener) -> Unit)? = null
-    var affected: (List<ChangeKind>) -> Boolean = { k -> k.any { it == ChangeKind.SIDEBAR || it == ChangeKind.CONVERSATIONS } }
+    var affected: (List<ChangeKind>) -> Boolean = { k -> k.any { it == ChangeKind.Sidebar || it == ChangeKind.Conversations } }
     override fun list(): List<WorkspaceEntry> {
         if (failList) throw ParlaException.Io("down")
         return entries

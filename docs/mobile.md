@@ -500,7 +500,12 @@ encrypted store and the sidebar snapshot come later.
   expired, can_retry })` (not terminal; `expired` means sign in again),
   `on_changed(kinds)` once per batch of realtime events with each
   `ChangeKind` (`Conversations`, `Members`, `Connection`, `Session`, `Sidebar`,
-  `Presence`) once and no data: pull what the screen shows. `Sidebar` is a
+  `Presence`, `SidebarSettings`, `Timeline { conversation }`) once and no data:
+  pull what the screen shows. `ChangeKind` is a data enum, so Swift gets
+  `.timeline(conversation:)` and Kotlin a sealed class (`ChangeKind.Sidebar`,
+  `ChangeKind.Timeline(conversation)`; the constants are no longer upper case).
+  `timeline_affected(kinds, conversation)` says whether a batch changed that
+  conversation's timeline, as `sidebar_affected` does for the sidebar. `Sidebar` is a
   notification level or mute, or a live call, changing; `Presence` is someone
   becoming active or away. Stars arrive as `Conversations`, names as `Members`.
 - `Session.sidebar(request)` returns the sidebar, built only from
@@ -569,7 +574,39 @@ encrypted store and the sidebar snapshot come later.
   changes conversations (the bridge does not load unknown conversations
   yet). Only `WatchPresence` is served from the reducer's provider calls for
   now; the
-  other calls are still dropped. The
+  other calls are still dropped.
+
+  The bridge is the first host of `effects::Runner` (the desktop and web hosts
+  have their own bookkeeping). The session keeps a `Runner` over an in-memory
+  store that is never written (`Persist` is not served, so it stays empty),
+  a `MarkReadQueue` that coalesces read markers per conversation, and an
+  in-flight set polled by one more arm of the session loop (a `FuturesUnordered`,
+  so there is no polling and no timer). Only history pages, older and newer
+  pages, gap fills and read markers are run (a window pushed past its capacity
+  comes back live through a newer fetch; `begin_effect` marks the fetches
+  pending so a first page is never asked twice, and a failed older page lets
+  load more ask again); every other effect is still dropped. The
+  conversation calls are commands to the session thread and are ignored until
+  `on_ready`:
+  - `Session.open(conversation)` is `Input::Open`: it loads the first page,
+    captures the New marker and marks the conversation read up to its latest
+    known message whatever the focus (while paused, the request goes out on
+    `resume`).
+  - `Session.focus(conversation, at_bottom)` is `Input::Focus` with
+    `window_active` true while resumed. Whether that marks the conversation
+    read stays the core's rule (`unread::is_attentive`); a newest page that
+    arrives under the focus is read too (`history_loaded` calls
+    `maybe_mark_read`), so the app need not focus again.
+    `Session.blur()` clears the focus.
+  - `Session.load_older(conversation)` is `Input::LoadOlder`;
+    `Session.retry_history(conversation)` is `Input::RetryHistory` after a
+    failed first page.
+  - `pause()` focuses as inactive (nothing is marked read in the background,
+    and round trips wait) and `resume()` as active; what changed meanwhile is
+    reported on resume.
+  - `on_changed` carries `Timeline { conversation }` for a first or older
+    page, load more starting, a read marker, and a failed first or older page (it also carries
+    `Conversations`, which the sidebar already pulls on). The
   sidebar settings are the defaults for now (the stored settings are PAR-133).
   The words come from the core
   catalog (`sidebar-*` ids, `sidebar-a11y-*` and `name-unknown`), shared with the desktop.

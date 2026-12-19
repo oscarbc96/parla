@@ -43,6 +43,11 @@ class FirstSyncControllerTest {
         override fun sidebar(request: SidebarRequest): SidebarView = error("unused")
         override fun select(request: SidebarRequest, id: String): SidebarRequest = error("unused")
         override fun watchVisible(conversationIds: List<String>) {}
+        override fun open(conversation: String) {}
+        override fun focus(conversation: String, atBottom: Boolean) {}
+        override fun blur() {}
+        override fun loadOlder(conversation: String) {}
+        override fun retryHistory(conversation: String) {}
         override fun nextUnread(request: SidebarRequest): String? = error("unused")
         override fun prevUnread(request: SidebarRequest): String? = error("unused")
         override fun adjacentConversation(request: SidebarRequest, forward: Boolean): String? = error("unused")
@@ -251,7 +256,7 @@ class FirstSyncControllerTest {
     fun changesAreIgnored() {
         val port = FakePort()
         val c = controller(port)
-        port.listener!!.onChanged(listOf(ChangeKind.MEMBERS))
+        port.listener!!.onChanged(listOf(ChangeKind.Members))
         drain()
         assertEquals(FirstSyncPhase.SYNCING, c.state.phase)
     }

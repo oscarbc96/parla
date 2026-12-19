@@ -31,10 +31,13 @@ use domain::{
     ProviderError, ProviderEvent, ProviderFactory, ProviderRegistry, Session as SessionState,
     UserId, WorkspaceState, reduce,
 };
-use futures::stream::BoxStream;
+use effects::{Runner, Settled};
+use futures::future::BoxFuture;
+use futures::stream::{BoxStream, FuturesUnordered};
 use futures::{FutureExt, StreamExt};
 use settings::{SettingsStore, SidebarSettings, WorkspaceKey};
 use sign_in::SignInText;
+use store::MemoryStore;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
 use crate::sidebar::{self, SidebarRequest, SidebarView};
@@ -173,7 +176,7 @@ pub struct SessionFailure {
 }
 
 /// What kind of data changed. The listener gets no data; pull what is shown.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, uniffi::Enum)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, uniffi::Enum)]
 pub enum ChangeKind {
     Conversations,
     Members,
@@ -187,6 +190,22 @@ pub enum ChangeKind {
     /// The stored sidebar settings changed (custom sections, sort, "Unreads"),
     /// by `set_setting` or found by `reload`.
     SidebarSettings,
+    /// What `conversation` (an id the app passed to `Session.open`) shows
+    /// changed: a history page or an older one arrived, the read state moved,
+    /// or the first page failed or was asked again. Check a batch with
+    /// `timeline_affected`.
+    Timeline {
+        conversation: String,
+    },
+}
+
+/// Whether `kinds` (one `on_changed` batch) says the timeline of
+/// `conversation` changed. Apps call it instead of copying the rule.
+#[uniffi::export]
+pub fn timeline_affected(kinds: Vec<ChangeKind>, conversation: String) -> bool {
+    kinds
+        .iter()
+        .any(|k| matches!(k, ChangeKind::Timeline { conversation: c } if *c == conversation))
 }
 
 /// Whether `kinds` (one `on_changed` batch) can change what `sidebar` returns:
@@ -379,6 +398,13 @@ enum SessionCmd {
     Close,
     /// The settings were loaded again.
     Settings,
+    /// The app shows this conversation (`Input::Open`).
+    Open(ConversationId),
+    /// The app's focus: which conversation, and whether it is scrolled to the
+    /// bottom. `None` is `blur`.
+    Focus(Option<(ConversationId, bool)>),
+    LoadOlder(ConversationId),
+    RetryHistory(ConversationId),
 }
 
 /// Everything one session's task needs.
@@ -901,6 +927,51 @@ impl Session {
         self.send(SessionCmd::Watch(ids));
     }
 
+    /// The app shows `conversation` in its main view: the core loads its
+    /// first page and keeps its New marker; `on_changed(Timeline)` follows as
+    /// pages arrive. Opening also marks the conversation read up to its latest
+    /// known message (`Input::Open`), whatever the focus; while paused the
+    /// request goes out on `resume`. Later pages are read as the focus allows
+    /// (see `focus`). Call it after `on_ready`; calls before it are ignored.
+    /// The core keeps nothing on disk for it.
+    pub fn open(&self, conversation: String) {
+        self.send(SessionCmd::Open(ConversationId(Arc::from(conversation))));
+    }
+
+    /// The app's focus is `conversation`, scrolled to the bottom or not. While
+    /// the session is resumed and the conversation is at the bottom, the core
+    /// marks it read (once per newest message), including a newest page that
+    /// arrives later. A paused session marks nothing read through the focus:
+    /// `pause` and `resume` re-apply it as inactive and active.
+    pub fn focus(&self, conversation: String, at_bottom: bool) {
+        self.send(SessionCmd::Focus(Some((
+            ConversationId(Arc::from(conversation)),
+            at_bottom,
+        ))));
+    }
+
+    /// Nothing is focused any more (the conversation was closed).
+    pub fn blur(&self) {
+        self.send(SessionCmd::Focus(None));
+    }
+
+    /// Loads the page before the oldest message of `conversation`; ignored
+    /// when there is none or one is already loading. `on_changed(Timeline)`
+    /// follows.
+    pub fn load_older(&self, conversation: String) {
+        self.send(SessionCmd::LoadOlder(ConversationId(Arc::from(
+            conversation,
+        ))));
+    }
+
+    /// Asks the first page of `conversation` again after it failed.
+    /// `on_changed(Timeline)` reports the retry and its outcome.
+    pub fn retry_history(&self, conversation: String) {
+        self.send(SessionCmd::RetryHistory(ConversationId(Arc::from(
+            conversation,
+        ))));
+    }
+
     /// Ends the session. No callback arrives once it returns (called from a
     /// callback, none after that callback returns); calling it again does
     /// nothing.
@@ -1018,43 +1089,228 @@ impl Run {
 }
 
 /// What the app is told for one view change of the reducer, when it shows
-/// any. The listener gets no data, so a timeline change is a conversations
-/// change.
-fn change_kind(c: &Changed) -> Option<ChangeKind> {
+/// any. A timeline change is also a conversations change (the sidebar shows
+/// the latest message and the unread count).
+fn change_kind(c: &Changed) -> Vec<ChangeKind> {
     match c {
-        Changed::Conversations | Changed::Timeline(_) => Some(ChangeKind::Conversations),
-        Changed::Members => Some(ChangeKind::Members),
-        Changed::Connection => Some(ChangeKind::Connection),
-        Changed::Session => Some(ChangeKind::Session),
+        Changed::Conversations => vec![ChangeKind::Conversations],
+        Changed::Timeline(c) => vec![
+            ChangeKind::Conversations,
+            ChangeKind::Timeline {
+                conversation: c.0.to_string(),
+            },
+        ],
+        Changed::Members => vec![ChangeKind::Members],
+        Changed::Connection => vec![ChangeKind::Connection],
+        Changed::Session => vec![ChangeKind::Session],
         // Both feed `sidebar` (muted, level, live-call badge). Stars arrive as
         // `Conversations`; names as `Members`; the sidebar settings are not
         // reducer state (see `Run::check_settings`). `LiveCalls` also fires when only
         // `in_live_call` changes: the extra sidebar pull is accepted.
-        Changed::NotifyPrefs | Changed::LiveCalls => Some(ChangeKind::Sidebar),
-        Changed::Presence => Some(ChangeKind::Presence),
-        _ => None,
+        Changed::NotifyPrefs | Changed::LiveCalls => vec![ChangeKind::Sidebar],
+        Changed::Presence => vec![ChangeKind::Presence],
+        _ => Vec::new(),
     }
 }
 
-/// Runs `input` through the core reducer and returns the kinds of data it
-/// changed. Persistence and loads are not served in this slice (the state
-/// stays in memory), so only the view changes are read.
+/// How a round trip the session started ended.
+enum Done {
+    Settled(Box<Settled>),
+    /// A read-marker request ended.
+    MarkRead {
+        conversation: ConversationId,
+        ok: bool,
+    },
+}
+
+/// Runs the reducer's round-trip effects through the core's `effects::Runner`
+/// over a store that lives in memory only and is never written (`Persist` is
+/// not served, so it stays empty), and coalesces read-marker requests. The
+/// results arrive in the session loop's `inflight` arm; nothing is polled and
+/// nothing is kept once a request ends.
+#[derive(Default)]
+struct Driver {
+    /// None until the provider has started.
+    runner: Option<Runner>,
+    mark_read: domain::MarkReadQueue,
+    inflight: FuturesUnordered<BoxFuture<'static, Done>>,
+}
+
+impl Driver {
+    fn started(&mut self, provider: Arc<dyn ChatProvider>, key: WorkspaceKey) {
+        self.runner = Some(Runner {
+            provider,
+            store: Arc::new(MemoryStore::default()),
+            workspace: key,
+            history_page: domain::HISTORY_PAGE,
+        });
+    }
+
+    /// The provider is gone: what was in flight is dropped.
+    fn stopped(&mut self) {
+        self.runner = None;
+        self.mark_read = domain::MarkReadQueue::default();
+        self.inflight.clear();
+    }
+
+    /// Whether this bridge runs `e`: history pages, older and newer pages,
+    /// gap fills and read markers. The rest are dropped, as before this slice.
+    fn serves(&self, e: &Effect) -> bool {
+        self.runner.is_some()
+            && matches!(
+                e,
+                Effect::MarkRead { .. }
+                    | Effect::FetchHistory { .. }
+                    | Effect::FetchOlder { .. }
+                    | Effect::FetchBetween { .. }
+                    | Effect::FetchNewer { .. }
+            )
+    }
+
+    fn start(&mut self, e: Effect) {
+        let Some(runner) = &self.runner else { return };
+        match e {
+            Effect::MarkRead { conversation, ts } => {
+                if let Some(ts) = self.mark_read.request(conversation.clone(), ts) {
+                    self.send_mark_read(conversation, ts);
+                }
+            }
+            e @ (Effect::FetchHistory { .. }
+            | Effect::FetchOlder { .. }
+            | Effect::FetchBetween { .. }
+            | Effect::FetchNewer { .. }) => {
+                if let Ok(f) = runner.start(e) {
+                    self.inflight
+                        .push(async move { Done::Settled(Box::new(f.await)) }.boxed());
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn send_mark_read(&mut self, conversation: ConversationId, ts: domain::MessageTs) {
+        let Some(runner) = &self.runner else { return };
+        let p = runner.provider.clone();
+        self.inflight.push(
+            async move {
+                let ok = p.mark_read(&conversation, &ts).await.is_ok();
+                Done::MarkRead { conversation, ok }
+            }
+            .boxed(),
+        );
+    }
+}
+
+/// Feeds what a round trip brought to the reducer.
+fn settle_done(
+    state: &SharedState,
+    done: Done,
+    kinds: &mut BTreeSet<ChangeKind>,
+    drv: &mut Driver,
+) {
+    let timeline = |c: &ConversationId| ChangeKind::Timeline {
+        conversation: c.0.to_string(),
+    };
+    match done {
+        Done::MarkRead { conversation, ok } => match drv.mark_read.settle(&conversation) {
+            Some(ts) => drv.send_mark_read(conversation, ts),
+            None => {
+                apply(
+                    state,
+                    Input::MarkReadSettled { conversation, ok },
+                    kinds,
+                    drv,
+                );
+            }
+        },
+        Done::Settled(settled) => match *settled {
+            Settled::Input(i) => {
+                apply(state, i, kinds, drv);
+            }
+            Settled::Inputs(v) => {
+                for i in v {
+                    apply(state, i, kinds, drv);
+                }
+            }
+            Settled::InputFailed { input, error } => {
+                if let Some(e) = &error {
+                    log::warn!("round trip failed: {}", e.kind());
+                }
+                // The failure state is part of what the timeline shows.
+                if let Input::HistoryFailed(c) | Input::OlderFailed { conversation: c } = &input {
+                    kinds.insert(timeline(c));
+                }
+                // What follows the window cannot be reached: back to the newest
+                // messages instead of a bottom that never loads (the desktop's rule).
+                let stuck = match (&input, &error) {
+                    (
+                        Input::NewerFailed {
+                            conversation,
+                            after,
+                        },
+                        None,
+                    ) if effects::newer_stuck(&locked(state), conversation, after) => {
+                        Some(conversation.clone())
+                    }
+                    _ => None,
+                };
+                apply(state, input, kinds, drv);
+                if let Some(c) = stuck {
+                    kinds.insert(timeline(&c));
+                    apply(state, Input::JumpToLatest(c), kinds, drv);
+                }
+            }
+            Settled::Failed { effect, error } => {
+                if let Some(e) = &error {
+                    log::warn!("round trip failed: {}", e.kind());
+                }
+                // A failed older page lets load more ask again.
+                if let Some(input) = WorkspaceState::older_failed_input(&effect) {
+                    if let Input::OlderFailed { conversation } = &input {
+                        kinds.insert(timeline(conversation));
+                    }
+                    apply(state, input, kinds, drv);
+                }
+            }
+            Settled::Done => {}
+        },
+    }
+}
+
+/// Runs `input` through the core reducer, starts the round trips it asked for
+/// and returns the kinds of data it changed. Persistence and loads are not
+/// served (the state stays in memory), so only the view changes are read.
 ///
 /// Returns the provider calls it asked for. Only `WatchPresence` is served
 /// (`watch_people`); every other call is dropped by the caller for now.
-fn apply(state: &SharedState, input: Input, kinds: &mut BTreeSet<ChangeKind>) -> Vec<ProviderCall> {
+fn apply(
+    state: &SharedState,
+    input: Input,
+    kinds: &mut BTreeSet<ChangeKind>,
+    drv: &mut Driver,
+) -> Vec<ProviderCall> {
     let effects = reduce(&mut locked(state), input);
-    kinds.extend(effects.iter().filter_map(|e| match e {
-        Effect::Changed(c) => change_kind(c),
-        _ => None,
-    }));
-    effects
-        .into_iter()
-        .filter_map(|e| match e {
-            Effect::Call(c) => Some(c),
-            _ => None,
-        })
-        .collect()
+    let mut calls = Vec::new();
+    for e in effects {
+        match e {
+            Effect::Changed(c) => kinds.extend(change_kind(&c)),
+            Effect::Call(c) => calls.push(c),
+            e => {
+                // A first page already in flight is not asked twice.
+                if drv.serves(&e) && !locked(state).begin_effect(&e) {
+                    continue;
+                }
+                // A read marker is a change of what the timeline shows.
+                if let Effect::MarkRead { conversation, .. } = &e {
+                    kinds.insert(ChangeKind::Timeline {
+                        conversation: conversation.0.to_string(),
+                    });
+                }
+                drv.start(e);
+            }
+        }
+    }
+    calls
 }
 
 /// Hands the reducer the people behind the rows on screen; it keeps the set
@@ -1065,12 +1321,13 @@ fn watch_people(
     provider: &Option<Arc<dyn ChatProvider>>,
     ids: &[ConversationId],
     kinds: &mut BTreeSet<ChangeKind>,
+    drv: &mut Driver,
 ) {
     let Some(provider) = provider else { return };
     let users: Vec<UserId> = domain::direct_peers(&locked(state), ids)
         .into_iter()
         .collect();
-    for call in apply(state, Input::WatchPresence(users), kinds) {
+    for call in apply(state, Input::WatchPresence(users), kinds, drv) {
         if let ProviderCall::WatchPresence(users) = call {
             let p = provider.clone();
             tokio::task::spawn_local(async move {
@@ -1078,6 +1335,48 @@ fn watch_people(
                 // of the set asks again.
                 let _ = p.watch_presence(&users).await;
             });
+        }
+    }
+}
+
+/// Tells the reducer where the app's focus is; `active` is false while the
+/// session is paused.
+fn apply_focus(
+    state: &SharedState,
+    focus: Option<&(ConversationId, bool)>,
+    active: bool,
+    kinds: &mut BTreeSet<ChangeKind>,
+    drv: &mut Driver,
+) {
+    let (conversation, at_bottom) = match focus {
+        Some((c, b)) => (Some(c.clone()), *b),
+        None => (None, false),
+    };
+    apply(
+        state,
+        Input::Focus {
+            conversation,
+            at_bottom,
+            window_active: active,
+        },
+        kinds,
+        drv,
+    );
+}
+
+impl Run {
+    /// Tells the app what a command changed; while paused it waits for the
+    /// resume.
+    fn report_cmd(
+        &self,
+        paused: bool,
+        held: &mut BTreeSet<ChangeKind>,
+        kinds: BTreeSet<ChangeKind>,
+    ) {
+        if paused {
+            held.extend(kinds);
+        } else {
+            self.changed_callback(kinds.into_iter().collect());
         }
     }
 }
@@ -1094,6 +1393,12 @@ async fn run_session(mut r: Run) {
     // One-shot settle timer, armed by a change of `visible` and reset by the
     // next one; not a repeating timer, and `None` while nothing is pending.
     let mut settle: Option<Pin<Box<tokio::time::Sleep>>> = None;
+    // The round trips of the reducer's effects (history, read markers).
+    let mut drv = Driver::default();
+    // The app's focus: the conversation and whether it is at the bottom.
+    let mut focus: Option<(ConversationId, bool)> = None;
+    // What changed while paused, told on resume.
+    let mut held: BTreeSet<ChangeKind> = BTreeSet::new();
 
     r.shared.note(|p| p.store_ready = true);
     r.first_sync_callback();
@@ -1127,10 +1432,52 @@ async fn run_session(mut r: Run) {
                         }
                     }
                 }
+                Some(SessionCmd::Open(c)) => {
+                    if ready && drv.runner.is_some() {
+                        focus = Some((c.clone(), false));
+                        let mut kinds = BTreeSet::new();
+                        kinds.insert(ChangeKind::Timeline { conversation: c.0.to_string() });
+                        apply(&r.state, Input::Open(c), &mut kinds, &mut drv);
+                        apply_focus(&r.state, focus.as_ref(), !paused, &mut kinds, &mut drv);
+                        r.report_cmd(paused, &mut held, kinds);
+                    }
+                }
+                Some(SessionCmd::Focus(f)) => {
+                    focus = f;
+                    if ready && drv.runner.is_some() {
+                        let mut kinds = BTreeSet::new();
+                        apply_focus(&r.state, focus.as_ref(), !paused, &mut kinds, &mut drv);
+                        r.report_cmd(paused, &mut held, kinds);
+                    }
+                }
+                Some(SessionCmd::LoadOlder(c)) => {
+                    if ready && drv.runner.is_some() {
+                        let mut kinds = BTreeSet::new();
+                        let was = locked(&r.state).is_loading_older(&c);
+                        apply(&r.state, Input::LoadOlder { conversation: c.clone() }, &mut kinds, &mut drv);
+                        // The loading state is part of what the timeline shows.
+                        if !was && locked(&r.state).is_loading_older(&c) {
+                            kinds.insert(ChangeKind::Timeline { conversation: c.0.to_string() });
+                        }
+                        r.report_cmd(paused, &mut held, kinds);
+                    }
+                }
+                Some(SessionCmd::RetryHistory(c)) => {
+                    if ready && drv.runner.is_some() {
+                        let mut kinds = BTreeSet::new();
+                        kinds.insert(ChangeKind::Timeline { conversation: c.0.to_string() });
+                        apply(&r.state, Input::RetryHistory { conversation: c }, &mut kinds, &mut drv);
+                        r.report_cmd(paused, &mut held, kinds);
+                    }
+                }
                 Some(SessionCmd::Pause) => {
                     if !paused {
                         paused = true;
                         settle = None;
+                        if ready && drv.runner.is_some() {
+                            // A window in the background reads nothing.
+                            apply_focus(&r.state, focus.as_ref(), false, &mut BTreeSet::new(), &mut drv);
+                        }
                         match &provider {
                             // Started: drop the realtime connection, keep the
                             // provider, its events and the state.
@@ -1148,13 +1495,17 @@ async fn run_session(mut r: Run) {
                             // Reconnect and catch up as after a wake from
                             // sleep: no bootstrap.
                             p.reconnect_now();
-                            let mut kinds = BTreeSet::new();
+                            let mut kinds = std::mem::take(&mut held);
                             apply(
                                 &r.state,
                                 Input::Provider(ProviderEvent::Connected { reconnect: true }),
                                 &mut kinds,
+                                &mut drv,
                             );
-                            watch_people(&r.state, &provider, &visible, &mut kinds);
+                            if ready && drv.runner.is_some() {
+                                apply_focus(&r.state, focus.as_ref(), true, &mut kinds, &mut drv);
+                            }
+                            watch_people(&r.state, &provider, &visible, &mut kinds, &mut drv);
                             if ready {
                                 r.changed_callback(kinds.into_iter().collect());
                             }
@@ -1176,6 +1527,7 @@ async fn run_session(mut r: Run) {
                             (started.boot.conversations.len(), started.boot.members.len());
                         let name = started.boot.workspace_name.to_string();
                         events = Some(started.events);
+                        drv.started(started.provider.clone(), r.key.clone());
                         provider = Some(started.provider);
                         let mut kinds = BTreeSet::new();
                         {
@@ -1184,8 +1536,8 @@ async fn run_session(mut r: Run) {
                             // A bootstrap that answers is a session that works.
                             st.session = SessionState::Valid;
                         }
-                        apply(&r.state, Input::Bootstrapped(started.boot), &mut kinds);
-                        watch_people(&r.state, &provider, &visible, &mut kinds);
+                        apply(&r.state, Input::Bootstrapped(started.boot), &mut kinds, &mut drv);
+                        watch_people(&r.state, &provider, &visible, &mut kinds, &mut drv);
                         if ready {
                             r.changed_callback(kinds.into_iter().collect());
                         } else {
@@ -1210,6 +1562,7 @@ async fn run_session(mut r: Run) {
                         failed = true;
                         events = None;
                         provider = None;
+                        drv.stopped();
                         if !ready {
                             r.shared.note(|p| p.failed = true);
                             r.first_sync_callback();
@@ -1221,8 +1574,15 @@ async fn run_session(mut r: Run) {
             () = async { settle.as_mut().expect("guarded").as_mut().await }, if settle.is_some() => {
                 settle = None;
                 let mut kinds = BTreeSet::new();
-                watch_people(&r.state, &provider, &visible, &mut kinds);
+                watch_people(&r.state, &provider, &visible, &mut kinds, &mut drv);
                 r.changed_callback(kinds.into_iter().collect());
+            },
+            done = async { drv.inflight.next().await.expect("guarded") }, if !drv.inflight.is_empty() && !paused => {
+                let mut kinds = BTreeSet::new();
+                settle_done(&r.state, done, &mut kinds, &mut drv);
+                if ready {
+                    r.changed_callback(kinds.into_iter().collect());
+                }
             },
             first = async { events.as_mut().expect("guarded").next().await }, if events.is_some() && !paused => {
                 let Some(first) = first else {
@@ -1239,11 +1599,11 @@ async fn run_session(mut r: Run) {
                 let was_expired = locked(&r.state).session == SessionState::Expired;
                 let mut kinds = BTreeSet::new();
                 for ev in batch {
-                    apply(&r.state, Input::Provider(ev), &mut kinds);
+                    apply(&r.state, Input::Provider(ev), &mut kinds, &mut drv);
                 }
                 // New or changed conversations can name new peers.
                 if kinds.contains(&ChangeKind::Conversations) {
-                    watch_people(&r.state, &provider, &visible, &mut kinds);
+                    watch_people(&r.state, &provider, &visible, &mut kinds, &mut drv);
                 }
                 if !was_expired && locked(&r.state).session == SessionState::Expired {
                     r.failed_callback(&ProviderError::SessionExpired);
@@ -1263,12 +1623,12 @@ mod tests {
 
     #[test]
     fn presence_notify_and_live_call_changes_have_their_own_kinds() {
-        assert_eq!(change_kind(&Changed::Presence), Some(ChangeKind::Presence));
+        assert_eq!(change_kind(&Changed::Presence), vec![ChangeKind::Presence]);
         assert_eq!(
             change_kind(&Changed::NotifyPrefs),
-            Some(ChangeKind::Sidebar)
+            vec![ChangeKind::Sidebar]
         );
-        assert_eq!(change_kind(&Changed::LiveCalls), Some(ChangeKind::Sidebar));
-        assert_eq!(change_kind(&Changed::Dnd), None);
+        assert_eq!(change_kind(&Changed::LiveCalls), vec![ChangeKind::Sidebar]);
+        assert!(change_kind(&Changed::Dnd).is_empty());
     }
 }

@@ -229,3 +229,70 @@ fn the_first_page_landing_clears_pending_and_failed() {
     assert!(!s.history_failed(&cid("C1")));
     assert!(s.begin_history(&cid("C1")));
 }
+
+#[test]
+fn a_newest_page_under_a_bottom_focus_is_read() {
+    let mut s = state();
+    reduce(
+        &mut s,
+        Input::Focus {
+            conversation: Some(cid("C1")),
+            at_bottom: true,
+            window_active: true,
+        },
+    );
+    let fx = reduce(
+        &mut s,
+        Input::HistoryLoaded {
+            conversation: cid("C1"),
+            page: page("C1", &["2.000000"], false),
+        },
+    );
+    assert!(fx.iter().any(
+        |e| matches!(e, Effect::MarkRead { conversation, ts: t } if *conversation == cid("C1") && *t == ts("2.000000"))
+    ));
+}
+
+#[test]
+fn a_newest_page_of_an_inactive_window_is_not_read() {
+    let mut s = state();
+    reduce(
+        &mut s,
+        Input::Focus {
+            conversation: Some(cid("C1")),
+            at_bottom: true,
+            window_active: false,
+        },
+    );
+    let fx = reduce(
+        &mut s,
+        Input::HistoryLoaded {
+            conversation: cid("C1"),
+            page: page("C1", &["2.000000"], false),
+        },
+    );
+    assert!(!fx.iter().any(|e| matches!(e, Effect::MarkRead { .. })));
+}
+
+#[test]
+fn begin_effect_marks_history_fetches_and_refuses_a_second_first_page() {
+    let mut s = state();
+    let first = Effect::FetchHistory {
+        conversation: cid("C1"),
+        before: None,
+    };
+    assert!(s.begin_effect(&first));
+    assert!(s.is_history_pending(&cid("C1")));
+    assert!(!s.begin_effect(&first));
+    let older = Effect::FetchHistory {
+        conversation: cid("C1"),
+        before: Some(ts("1.000000")),
+    };
+    assert!(s.begin_effect(&older));
+    assert!(s.is_loading_older(&cid("C1")));
+    assert!(matches!(
+        WorkspaceState::older_failed_input(&older),
+        Some(Input::OlderFailed { conversation }) if conversation == cid("C1")
+    ));
+    assert!(WorkspaceState::older_failed_input(&first).is_none());
+}

@@ -36,14 +36,17 @@ path = "tests/it.rs"
 
 [dependencies]
 domain.path = "../../core/domain"
+effects.path = "../../core/effects"
 i18n.path = "../../core/i18n"
 sign_in.path = "../../core/sign_in"
+store.path = "../../core/store"
 # The registered providers, named only in src/providers.rs.
 native = { path = "../../providers/native/provider" }
 slack = { path = "../../providers/slack/provider" }
 slack_auth = { path = "../../providers/slack/auth" }
 tokio = { workspace = true, features = ["rt", "sync", "time", "macros"] }
 futures.workspace = true
+log.workspace = true
 zeroize.workspace = true
 raw-window-handle = "0.6"
 settings = { path = "../../core/settings", default-features = false, features = ["fs"] }
