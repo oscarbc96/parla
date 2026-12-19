@@ -162,6 +162,9 @@ timeline-intro-self = This is your space. Keep notes, drafts and links here; onl
 timeline-intro-profile = View profile
 timeline-intro-share = Share a file
 timeline-loading = Loading history from cache, then the server
+timeline-load-error-title = Couldn't load messages
+timeline-load-error-hint = Check your connection, then try again.
+timeline-retry = Retry
 message-edited = (edited)
 reactions-and-others =
     { $names } and { $count ->

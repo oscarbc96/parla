@@ -158,6 +158,9 @@ timeline-intro-self = Este es tu espacio. Guarda notas, borradores y enlaces; so
 timeline-intro-profile = Ver perfil
 timeline-intro-share = Compartir un archivo
 timeline-loading = Cargando el historial de la caché y luego del servidor
+timeline-load-error-title = No se pudieron cargar los mensajes
+timeline-load-error-hint = Comprueba tu conexión e inténtalo de nuevo.
+timeline-retry = Reintentar
 message-edited = (editado)
 reactions-and-others =
     { $names } y { $count ->
