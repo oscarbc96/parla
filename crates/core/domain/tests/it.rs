@@ -53,6 +53,7 @@ mod remote_drafts;
 mod rich;
 mod scheduling;
 mod search_query;
+mod sidebar_nav;
 mod sidebar_sections;
 mod sidebar_view;
 mod slash;
