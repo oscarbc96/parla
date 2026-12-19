@@ -2891,6 +2891,7 @@ dependencies = [
  "ffi",
  "futures",
  "i18n",
+ "jiff",
  "log",
  "native",
  "raw-window-handle",
@@ -5387,6 +5388,7 @@ checksum = "9d5393684dfd5427b4d4082e58d89fcbf1d7ed781ccb099fa4abd2274a77c2ec"
 dependencies = [
  "jiff-core",
  "jiff-static",
+ "jiff-tzdb",
  "jiff-tzdb-platform",
  "js-sys",
  "log",

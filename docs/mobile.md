@@ -505,7 +505,8 @@ encrypted store and the sidebar snapshot come later.
   `.timeline(conversation:)` and Kotlin a sealed class (`ChangeKind.Sidebar`,
   `ChangeKind.Timeline(conversation)`; the constants are no longer upper case).
   `timeline_affected(kinds, conversation)` says whether a batch changed that
-  conversation's timeline, as `sidebar_affected` does for the sidebar. `Sidebar` is a
+  conversation's timeline, as `sidebar_affected` does for the sidebar (it is
+  also true for `Members`, which carries the author names). `Sidebar` is a
   notification level or mute, or a live call, changing; `Presence` is someone
   becoming active or away. Stars arrive as `Conversations`, names as `Members`.
 - `Session.sidebar(request)` returns the sidebar, built only from
@@ -601,6 +602,52 @@ encrypted store and the sidebar snapshot come later.
   - `Session.load_older(conversation)` is `Input::LoadOlder`;
     `Session.retry_history(conversation)` is `Input::RetryHistory` after a
     failed first page.
+  - `Session.timeline(TimelineRequest { conversation, now, tz })` returns the
+    ready-to-draw `TimelineView { conversation, top, items, live, refresh_at }`
+    (`now` in unix seconds, `tz` an IANA zone; an unknown zone reads as UTC and
+    the last parsed zone is the only one kept). Pull it off the main thread when
+    `timeline_affected(kinds, conversation)` says so and at `refresh_at`; that
+    is the one deadline when a text next changes (a status ending, a relative
+    time stepping on, midnight moving "Today"), so the app sets one timer and
+    never polls. `items` run oldest first; each `TimelineItem { key, kind }`
+    has a stable `key` (`d/<date>`, `new`, `c/<client id>`, `m/<ts>`; a sent
+    message keeps its key when the server confirms it) to use as the list
+    identity, and a kind `Day { label }`, `New { text }` or `Message { row }`.
+    `top` is `TopEdgeView`: `None`, `Loading { text }`, `Failed { title, hint,
+    retry }` (the retry button calls `Session.retry_history`), `Empty { text }`,
+    `LoadOlder` and `LoadingOlder` (`Session.load_older`) and `Intro`. A
+    `MessageRow` carries `ts`, `author`, `author_id`, `initials`, `time_text`,
+    `grouped` (draw it without a header), `notice`, `broadcast`, `ephemeral`,
+    `ephemeral_text` (the muted line under a private reply), `broadcast_context`
+    (`{ root_ts, text }`: the line above a reply also sent to the channel),
+    `mentions_me` (draw it on the mention ground), `edited`, `delivery`
+    (`Sent`, `Sending`, `Failed { text, note }`: `text` is "Not sent." and
+    `note` the "may have been sent" warning after a quit, never the raw
+    reason), `a11y_name`
+    (one localised line for a screen reader), `blocks`, `files`, `reactions`
+    and `thread`. `blocks` are the body from `domain::rich_view::flatten`:
+    each `RunBlock { quote, card, color, kind }` has the depth of quotes and
+    cards around it and a kind (`Text`, `Heading`, `CardTitle`, `Context`,
+    `ListItem`, `CheckItem`, `Code`, `Divider`, `Field`, `TableRow`, `Image`,
+    `Call`, `Fallback`); text kinds hold `TextRun`s with style flags (`bold`,
+    `italic`, `strike`, `underline`, `code`, `subtle`) and a `target` (`Link`,
+    `User`, `Broadcast`, `Group`, `Conversation`) for a tap. An `Image` block
+    and a `FilePart { name, kind, kind_label, removed }` are placeholders:
+    nothing is fetched until the media bridge exists. `ReactionView { emoji,
+    count, mine }` and `ThreadSummaryView { root_ts, reply_count, text, latest,
+    authors }` (only when the provider has threads) need no logic in the apps. The
+    rules are `domain::timeline` and `domain::rich_view`, the desktop's too;
+    the words come from the core catalog (`timeline-*`, `thread-replies`,
+    `message-edited`, `message-not-sent`, `message-ephemeral`) and the mobile one (`mobile-timeline-*`). Zone names resolve against a bundled time zone
+    database on the phones (an unknown name reads as UTC and is logged). The
+    clock (12 or 24 hours) is read from the settings on each call; no change
+    kind covers it, so pull the timeline again after the person changes it.
+    `timeline_affected` is also true for `Members`. It is false for
+    `Conversations`, which comes with every message anywhere; a renamed
+    conversation named in a text shows at the next timeline change.
+    Known gaps against the desktop timeline: status emoji next to a name, the
+    bot or app tag, the external organisation label and rich call cards
+    (calls are a line of text).
   - `pause()` focuses as inactive (nothing is marked read in the background,
     and round trips wait) and `resume()` as active; what changed meanwhile is
     reported on resume.

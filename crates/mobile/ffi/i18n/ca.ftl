@@ -1,6 +1,6 @@
 # Shared strings of the native mobile apps (apps/ios, apps/android); each app looks ids up through ParlaCore::localize.
 # mobile-welcome-* ids are deliberate platform variants of the desktop onboarding wording (keystore, native rendering); the shared wording lives in the core i18n catalog.
-# unused-ok: mobile-welcome-title mobile-welcome-subtitle mobile-welcome-battery-title mobile-welcome-battery-text mobile-welcome-encrypted-text mobile-welcome-workspaces-text mobile-service-planned mobile-service-planned-hint mobile-keystore-ios mobile-keystore-android mobile-continue mobile-signin-placeholder mobile-signin-retry mobile-signin-done mobile-signin-copy-label mobile-signin-method mobile-signin-result-body mobile-sidebar-expanded mobile-sidebar-collapsed mobile-session-sign-in-again mobile-home-workspaces mobile-home-loading mobile-home-load-failed
+# unused-ok: mobile-welcome-title mobile-welcome-subtitle mobile-welcome-battery-title mobile-welcome-battery-text mobile-welcome-encrypted-text mobile-welcome-workspaces-text mobile-service-planned mobile-service-planned-hint mobile-keystore-ios mobile-keystore-android mobile-continue mobile-signin-placeholder mobile-signin-retry mobile-signin-done mobile-signin-copy-label mobile-signin-method mobile-signin-result-body mobile-sidebar-expanded mobile-sidebar-collapsed mobile-session-sign-in-again mobile-home-workspaces mobile-home-loading mobile-home-load-failed mobile-timeline-a11y-head mobile-timeline-a11y-file mobile-timeline-a11y-reaction mobile-timeline-sending mobile-timeline-image mobile-timeline-call mobile-timeline-call-titled mobile-timeline-file-image mobile-timeline-file-video mobile-timeline-file-audio mobile-timeline-file-pdf mobile-timeline-file-snippet mobile-timeline-file-list mobile-timeline-file-canvas mobile-timeline-file-other mobile-timeline-file-removed
 mobile-welcome-title = El xat del teu equip, lleuger al mòbil.
 mobile-welcome-subtitle = Una aplicació independent i de codi obert per als serveis de xat que ja fas servir.
 mobile-welcome-battery-title = Lleugera amb la bateria
@@ -24,3 +24,19 @@ mobile-session-sign-in-again = Torna a iniciar sessió
 mobile-home-workspaces = Espais de treball
 mobile-home-loading = Carregant els teus espais de treball
 mobile-home-load-failed = No s'han pogut carregar els teus espais de treball.
+mobile-timeline-a11y-head = { $author }, { $time }
+mobile-timeline-a11y-file = { $kind }: { $name }
+mobile-timeline-a11y-reaction = { $emoji } { $count }
+mobile-timeline-sending = Enviant
+mobile-timeline-image = Imatge
+mobile-timeline-call = Trucada
+mobile-timeline-call-titled = Trucada: { $title }
+mobile-timeline-file-image = Imatge
+mobile-timeline-file-video = Vídeo
+mobile-timeline-file-audio = Àudio
+mobile-timeline-file-pdf = PDF
+mobile-timeline-file-snippet = Fragment
+mobile-timeline-file-list = Llista
+mobile-timeline-file-canvas = Llenç
+mobile-timeline-file-other = Fitxer
+mobile-timeline-file-removed = Fitxer eliminat

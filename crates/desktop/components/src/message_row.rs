@@ -9,7 +9,9 @@ use themes::{Theme, parla_tokens};
 
 use crate::rich_text::RichColors;
 
-pub use domain::timeline::{GROUP_WINDOW_SECS, continues, headerless, secs};
+pub use domain::timeline::{
+    GROUP_WINDOW_SECS, PREVIEW_CHARS, continues, headerless, preview_text, secs,
+};
 
 /// The accessible name of a message row (see [`domain::timeline::row_name`]): the
 /// author or the notice text, shared, not copied.
@@ -40,9 +42,6 @@ pub fn format_day_time(
     }
 }
 
-/// Longest preview text, in characters, before it is cut with an ellipsis.
-pub const PREVIEW_CHARS: usize = 160;
-
 /// One short, read-only line for a message: an "All unreads" preview or a
 /// search hit in context.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -55,23 +54,6 @@ pub struct PreviewLine {
     pub text: SharedString,
     /// The message mentions the user (drawn on the mention ground).
     pub mention: bool,
-}
-
-/// The plain text of `m` on one line, at most [`PREVIEW_CHARS`] characters.
-pub fn preview_text(
-    parser: &dyn domain::ContentParser,
-    m: &Message,
-    groups: &domain::UserGroups,
-) -> String {
-    let plain = parser.parse_text(&m.text).plain_text();
-    // A label-less group token reads as its id; show the handle.
-    let plain = domain::resolve_group_text(&plain, &m.mentions, groups);
-    let flat = plain.split_whitespace().collect::<Vec<_>>().join(" ");
-    let mut text: String = flat.chars().take(PREVIEW_CHARS).collect();
-    if flat.chars().count() > PREVIEW_CHARS {
-        text.push('\u{2026}');
-    }
-    text
 }
 
 /// A [`PreviewLine`] for `m`: author from the directory, time in `tz`.
@@ -819,16 +801,16 @@ fn failed_strip(
                         .size(themes::metrics::ICON_SIZE_BASE)
                         .color(theme.status().error),
                 )
-                .child(t!(l, "message-not-sent").into_owned()),
+                .child(domain::timeline::not_sent_text(l).into_owned()),
         );
     // A send cut short by quitting may have gone through: warn before a retry.
-    if matches!(state, DeliveryState::Failed(r) if r == domain::RESTART_REASON) {
+    if let Some(note) = domain::timeline::failed_note(state, l) {
         strip = strip.child(
             div()
                 .debug_selector(|| "message-failed-note".to_string())
                 .text_size(themes::metrics::FONT_SIZE_XS)
                 .text_color(tokens.text_subtle)
-                .child(t!(l, "message-failed-maybe-sent").into_owned()),
+                .child(note.into_owned()),
         );
     }
     if let Some(a) = actions {

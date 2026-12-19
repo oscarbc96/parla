@@ -124,6 +124,7 @@ final class FakeWorkspaceSession: SessionProtocol, @unchecked Sendable {
     func blur() {}
     func loadOlder(conversation: String) {}
     func retryHistory(conversation: String) {}
+    func timeline(request: TimelineRequest) -> TimelineView { fatalError("unused") }
 }
 
 /// A wait the test releases by hand: records each requested duration, and

@@ -52,8 +52,13 @@ raw-window-handle = "0.6"
 settings = { path = "../../core/settings", default-features = false, features = ["fs"] }
 serde_json.workspace = true
 url.workspace = true
+jiff.workspace = true
 thiserror.workspace = true
 uniffi.workspace = true
+
+[target.'cfg(any(target_os = "ios", target_os = "android"))'.dependencies]
+# The phones ship no zone database the bridge can read: bundle one.
+jiff = { workspace = true, features = ["tzdb-bundle-always"] }
 
 [dev-dependencies]
 ffi = { path = ".", features = ["test-support", "fixture"] }

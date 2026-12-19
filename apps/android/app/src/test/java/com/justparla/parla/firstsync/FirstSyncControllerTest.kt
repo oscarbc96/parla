@@ -8,6 +8,8 @@ import com.justparla.parla.core.SessionInterface
 import com.justparla.parla.core.SessionListener
 import com.justparla.parla.core.SidebarRequest
 import com.justparla.parla.core.SidebarView
+import com.justparla.parla.core.TimelineRequest
+import com.justparla.parla.core.TimelineView
 import com.justparla.parla.core.ChangeKind
 import com.justparla.parla.core.SyncStepKind
 import com.justparla.parla.core.SyncStepState
@@ -48,6 +50,7 @@ class FirstSyncControllerTest {
         override fun blur() {}
         override fun loadOlder(conversation: String) {}
         override fun retryHistory(conversation: String) {}
+        override fun timeline(request: TimelineRequest): TimelineView = error("unused")
         override fun nextUnread(request: SidebarRequest): String? = error("unused")
         override fun prevUnread(request: SidebarRequest): String? = error("unused")
         override fun adjacentConversation(request: SidebarRequest, forward: Boolean): String? = error("unused")

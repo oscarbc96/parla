@@ -141,14 +141,11 @@ header-members =
     }
 
 ## Messages
-message-ephemeral = Only visible to you
 message-editing = Editing
 timeline-show-previews = Show previews
 timeline-enter-actions = Press Enter for actions
 inline-edit-save = Save
 message-app-tag = APP
-message-not-sent = Not sent.
-message-failed-maybe-sent = May have been sent. Check before retrying.
 message-retry = Retry
 message-delete = Delete
 message-copy-text = Copy text
@@ -160,9 +157,6 @@ thread-follow = Get notified about new replies
 thread-unfollow = Turn off notifications for this thread
 thread-summary-last-reply = Last reply { $time }
 thread-summary-open = Open in panel
-# Muted line above a thread reply that was also sent to the channel; it opens the thread.
-timeline-broadcast-context = Replied to a thread: { $snippet }
-timeline-broadcast-context-bare = Replied to a thread
 # Muted label on that reply inside the thread panel; $name is the conversation, e.g. "#general".
 thread-broadcast-label = Also sent to { $name }
 

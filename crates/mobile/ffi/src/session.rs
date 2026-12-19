@@ -42,6 +42,7 @@ use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
 use crate::sidebar::{self, SidebarRequest, SidebarView};
 use crate::signin::{CandidateView, RunGate};
+use crate::timeline::{self, TimelineRequest, TimelineView};
 use crate::{ParlaError, localizer_for};
 
 // ---------- what the registry hands over ----------
@@ -200,12 +201,20 @@ pub enum ChangeKind {
 }
 
 /// Whether `kinds` (one `on_changed` batch) says the timeline of
-/// `conversation` changed. Apps call it instead of copying the rule.
+/// `conversation` changed: a `Timeline` of it or `Members` (names, mentions).
+/// `Conversations` is left out on purpose: it comes with every message in any
+/// conversation, so the open timeline would be rebuilt for each; a renamed
+/// conversation named in a text shows at the next `Timeline`. A clock setting
+/// has no kind: pull the timeline again after changing it. Apps call it
+/// instead of copying the rule.
 #[uniffi::export]
 pub fn timeline_affected(kinds: Vec<ChangeKind>, conversation: String) -> bool {
-    kinds
-        .iter()
-        .any(|k| matches!(k, ChangeKind::Timeline { conversation: c } if *c == conversation))
+    kinds.iter().any(|k| match k {
+        ChangeKind::Timeline { conversation: c } => *c == conversation,
+        // Author names and mentions come from the members.
+        ChangeKind::Members => true,
+        _ => false,
+    })
 }
 
 /// Whether `kinds` (one `on_changed` batch) can change what `sidebar` returns:
@@ -267,6 +276,8 @@ struct Shared {
     /// The localizer of the current locale: one entry, rebuilt only when the
     /// locale changes (building one parses every catalog).
     localizer: Mutex<Option<(String, Arc<i18n::Localizer>)>>,
+    /// The provider's message parser (the factory's).
+    parser: Arc<dyn domain::ContentParser>,
 }
 
 impl Shared {
@@ -599,6 +610,7 @@ impl Workspaces {
             name: Mutex::new(name),
             progress: Mutex::new(fs::SyncProgress::default()),
             localizer: Mutex::new(None),
+            parser: factory.content_parser(),
         });
         let seen = sidebar_settings(self.settings.as_ref(), &parsed);
         let run = Box::new(Run {
@@ -862,6 +874,30 @@ impl Session {
         let l = self.shared.localizer();
         let settings = sidebar_settings(self.settings.as_ref(), &self.workspace);
         sidebar::view(&locked(&self.state), &request, &settings, &l)
+    }
+
+    /// The timeline of `request.conversation` as it stands now: day and "New"
+    /// dividers, message rows with their text as styled runs, reactions, thread
+    /// summaries and file placeholders, and the top edge (loading, failed,
+    /// older history, intro), all from the core's rules and in the current
+    /// language. Pull it when `on_changed` says `timeline_affected` for the
+    /// conversation, and at `refresh_at` (one deadline: the next "Today" or
+    /// relative time change), never on a timer. Items are oldest first and keep
+    /// their `key` across calls. Call it off the main thread, like `sidebar`:
+    /// it holds the session's state lock while it builds the rows (the lock
+    /// covers only that build, never a callback).
+    pub fn timeline(&self, request: TimelineRequest) -> TimelineView {
+        let l = self.shared.localizer();
+        let clock = self.settings.as_ref().map_or(settings::Clock::H24, |s| {
+            locked(s).for_workspace(&self.workspace).messages.clock
+        });
+        let tz = timeline::zone(&request.tz);
+        let cx = timeline::Cx {
+            parser: self.shared.parser.as_ref(),
+            localizer: &l,
+            clock,
+        };
+        timeline::view(&locked(&self.state), &request, &tz, &cx)
     }
 
     /// `request` after the user opened conversation `id`: the new selection,
