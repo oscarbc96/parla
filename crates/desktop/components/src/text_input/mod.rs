@@ -1265,8 +1265,16 @@ impl Render for TextInput {
             .w_full()
             .text_color(colors.text)
             .debug_selector(|| "text-input".into());
-        // Only a field given a name is a node of its own in the accessibility tree.
-        if let Some(label) = &self.aria_label {
+        // A field is a node of its own in the accessibility tree once it has a
+        // name: the one set with `set_aria_label`, else its placeholder (as a
+        // web field without a label is named by its placeholder).
+        let name = self
+            .aria_label
+            .as_ref()
+            .or((!self.placeholder.is_empty()).then_some(&self.placeholder));
+        // Built only while an assistive technology listens (turning it on
+        // redraws every view), so a field costs nothing otherwise.
+        if let Some(label) = name.filter(|_| window.is_a11y_active()) {
             root = root.role(gpui::Role::TextInput).aria_label(label.clone());
         }
         macro_rules! on {
