@@ -1,5 +1,5 @@
 # Parla Server provider catalog (English, source).
-# unused-ok: unofficial-notice error-two-factor-required error-calls-not-encrypted error-call-key-changed signin-option-browser signin-field-address signin-help-browser signin-done-page signin-error-address signin-error-timeout signin-error-denied signin-error-no-workspace signin-error-save signin-error-failed
+# unused-ok: unofficial-notice error-two-factor-required error-calls-not-encrypted error-call-key-changed signin-option-browser signin-field-address signin-help-browser signin-done-page signin-error-address signin-error-timeout signin-error-denied signin-error-no-workspace signin-error-save signin-error-failed signin-provider-description
 unofficial-notice = Connected to a Parla chat server.
 error-two-factor-required = This server requires a second sign-in step. Finish setting it up in the page of your server in the browser, then try again.
 signin-option-browser = Sign in to a Parla server
@@ -14,3 +14,4 @@ signin-error-save = The sign-in worked, but Parla could not keep it. Check that 
 signin-error-failed = Could not sign in: { $detail }
 error-calls-not-encrypted = This server does not support encrypted calls, so the call cannot start.
 error-call-key-changed = This device already has another call key on the server. Sign out and sign in again to make encrypted calls.
+signin-provider-description = Messages, calls and files on your own server

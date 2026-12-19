@@ -1,0 +1,1076 @@
+//! The workspace session bridge: opens the saved workspaces of the registered
+//! providers for the mobile apps and reports their first sync, readiness,
+//! failures and realtime changes. Nothing here names a provider; the registry
+//! (`src/providers.rs`) hands over neutral `ProviderFactory` objects.
+//!
+//! One thread, "parla-session", runs a current-thread tokio runtime with a
+//! `LocalSet`; every open session is a task on it. Network work runs on a
+//! 2-worker runtime the thread owns. App calls (`retry`, `pause`, `resume`,
+//! `end`) are messages to the session's task, and every listener callback is
+//! made by that task, so none ever runs inline in an app call. A callback may
+//! call back into the session (`end` from `on_ready`): that only queues a
+//! message or sets a flag.
+//!
+//! This slice keeps the workspace in memory: the first sync is the bootstrap
+//! (a persistent store and the catch-up jobs come later). Realtime events only
+//! tell the app what kind of data changed; it pulls what it shows.
+
+use std::collections::{BTreeSet, HashMap};
+use std::future::Future;
+use std::path::PathBuf;
+use std::pin::Pin;
+use std::str::FromStr;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::thread::ThreadId;
+use std::time::Duration;
+
+use domain::first_sync as fs;
+use domain::{
+    Bootstrap, Capabilities, Changed, ChatProvider, Effect, Input, ProviderError, ProviderEvent,
+    ProviderFactory, ProviderRegistry, Session as SessionState, WorkspaceState, reduce,
+};
+use futures::stream::BoxStream;
+use futures::{FutureExt, StreamExt};
+use settings::WorkspaceKey;
+use sign_in::SignInText;
+use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
+
+use crate::sidebar::{self, SidebarRequest, SidebarView};
+use crate::signin::{CandidateView, RunGate};
+use crate::{ParlaError, localizer_for};
+
+// ---------- what the registry hands over ----------
+
+/// The providers' registry and what the bridge asks of it besides starting a
+/// workspace.
+pub struct SessionProviders {
+    registry: ProviderRegistry,
+    bootstrap_timeout: Duration,
+}
+
+impl SessionProviders {
+    /// Every account is taken to have its credential unless its factory says
+    /// otherwise (`ProviderFactory::has_credential`).
+    pub fn new(factories: Vec<Arc<dyn ProviderFactory>>) -> Self {
+        let mut registry = ProviderRegistry::new();
+        for f in factories {
+            registry.add_shared(f);
+        }
+        Self::from_registry(registry)
+    }
+
+    /// The core registry the desktop app shares.
+    pub fn from_registry(registry: ProviderRegistry) -> Self {
+        Self {
+            registry,
+            bootstrap_timeout: fs::BOOTSTRAP_TIMEOUT,
+        }
+    }
+
+    /// A shorter bootstrap timeout, for tests.
+    #[doc(hidden)]
+    pub fn with_bootstrap_timeout(mut self, timeout: Duration) -> Self {
+        self.bootstrap_timeout = timeout;
+        self
+    }
+}
+
+/// Builds the providers, given the network runtime handle.
+pub type SessionSource = Box<dyn FnOnce(tokio::runtime::Handle) -> SessionProviders + Send>;
+
+// ---------- records and the listener ----------
+
+/// Whether a workspace can be opened without signing in again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum WorkspaceStatus {
+    Ready,
+    /// The credential is missing or the session expired in this run.
+    Expired,
+}
+
+/// One saved workspace, ready to list.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct WorkspaceEntry {
+    /// `<provider>/<id>`, what `open` takes.
+    pub key: String,
+    pub provider: String,
+    pub name: String,
+    /// The organisation the workspace belongs to, when it has one.
+    pub org: Option<String>,
+    pub initials: String,
+    pub status: WorkspaceStatus,
+}
+
+/// A row of the first-sync list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum SyncStepKind {
+    Channels,
+    People,
+    Messages,
+    Store,
+}
+
+/// Where a first-sync row stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum SyncStepState {
+    Todo,
+    Now,
+    Done,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct SyncStepView {
+    pub kind: SyncStepKind,
+    pub label: String,
+    pub detail: String,
+    pub state: SyncStepState,
+    /// The state in words: "Waiting", "In progress" or "Done".
+    pub state_text: String,
+}
+
+/// How one workspace's first sync stands as a whole.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum FirstSyncPhase {
+    Syncing,
+    Failed,
+    Ready,
+}
+
+/// The first-sync screen, in the current language.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct FirstSyncView {
+    pub title: String,
+    pub body: String,
+    pub percent: u8,
+    pub percent_text: String,
+    pub steps: Vec<SyncStepView>,
+    pub phase: FirstSyncPhase,
+    pub done: bool,
+    /// Set when the first sync stopped on a failure.
+    pub failed_text: Option<String>,
+}
+
+/// Why a session could not start or catch up. Not terminal: `retry` or
+/// `resume` try again.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct SessionFailure {
+    /// Safe to show, holds no secret.
+    pub text: String,
+    /// The session expired: sign in again.
+    pub expired: bool,
+    pub can_retry: bool,
+}
+
+/// What kind of data changed. The listener gets no data; pull what is shown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, uniffi::Enum)]
+pub enum ChangeKind {
+    Conversations,
+    Members,
+    Connection,
+    Session,
+    /// Something the sidebar shows changed without the conversations
+    /// changing: notification levels or mutes, a live call.
+    Sidebar,
+    /// Someone on screen became active or away.
+    Presence,
+}
+
+/// Whether `kinds` (one `on_changed` batch) can change what `sidebar` returns:
+/// true for `Conversations`, `Members`, `Sidebar` and `Presence`. Apps call
+/// it instead of copying the rule.
+#[uniffi::export]
+pub fn sidebar_affected(kinds: Vec<ChangeKind>) -> bool {
+    kinds.iter().any(|k| {
+        matches!(
+            k,
+            ChangeKind::Conversations
+                | ChangeKind::Members
+                | ChangeKind::Sidebar
+                | ChangeKind::Presence
+        )
+    })
+}
+
+/// Receives a session's events. Every callback runs on the bridge thread,
+/// never inline in a call of the app; a panic in one is contained.
+#[uniffi::export(with_foreign)]
+pub trait SessionListener: Send + Sync {
+    /// The first sync made progress (or stopped on a failure).
+    fn on_first_sync(&self, view: FirstSyncView);
+    /// The first sync finished. Once per session.
+    fn on_ready(&self);
+    fn on_failed(&self, failure: SessionFailure);
+    /// Coalesced per batch of realtime events, each kind once.
+    fn on_changed(&self, kinds: Vec<ChangeKind>);
+}
+
+// ---------- shared state ----------
+
+/// The reducer state of a session, read by `list` for its expiry.
+type SharedState = Arc<Mutex<WorkspaceState>>;
+
+fn locked<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+/// What a session shows for its first sync, read by the app and written by
+/// the session's task.
+struct Shared {
+    locale: Arc<Mutex<String>>,
+    name: Mutex<String>,
+    progress: Mutex<fs::SyncProgress>,
+    /// The localizer of the current locale: one entry, rebuilt only when the
+    /// locale changes (building one parses every catalog).
+    localizer: Mutex<Option<(String, Arc<i18n::Localizer>)>>,
+}
+
+impl Shared {
+    fn localizer(&self) -> Arc<i18n::Localizer> {
+        let code = locked(&self.locale).clone();
+        let mut cached = locked(&self.localizer);
+        match &*cached {
+            Some((c, l)) if *c == code => l.clone(),
+            _ => {
+                let l = Arc::new(localizer_for(&code));
+                *cached = Some((code, l.clone()));
+                l
+            }
+        }
+    }
+
+    fn view(&self) -> FirstSyncView {
+        let l = self.localizer();
+        let p = locked(&self.progress).clone();
+        let name = locked(&self.name).clone();
+        let percent = p.percent();
+        FirstSyncView {
+            title: fs::title(&l, &name),
+            body: fs::body(&l),
+            percent,
+            percent_text: fs::percent_text(&l, percent),
+            steps: p
+                .steps()
+                .into_iter()
+                .map(|(kind, state)| SyncStepView {
+                    kind: step_kind(kind),
+                    label: fs::step_label(&l, kind),
+                    detail: fs::step_detail(&l, kind, &p),
+                    state: step_state(state),
+                    state_text: fs::state_text(&l, state),
+                })
+                .collect(),
+            phase: match p.phase() {
+                fs::SyncPhase::Syncing => FirstSyncPhase::Syncing,
+                fs::SyncPhase::Failed => FirstSyncPhase::Failed,
+                fs::SyncPhase::Ready => FirstSyncPhase::Ready,
+            },
+            done: p.done() && !p.failed,
+            failed_text: p.failed.then(|| fs::failed_text(&l, &name)),
+        }
+    }
+
+    fn progress(&self) -> fs::SyncProgress {
+        locked(&self.progress).clone()
+    }
+
+    fn note(&self, f: impl FnOnce(&mut fs::SyncProgress)) {
+        f(&mut locked(&self.progress));
+    }
+}
+
+fn step_kind(k: fs::SyncStepKind) -> SyncStepKind {
+    match k {
+        fs::SyncStepKind::Channels => SyncStepKind::Channels,
+        fs::SyncStepKind::People => SyncStepKind::People,
+        fs::SyncStepKind::Messages => SyncStepKind::Messages,
+        fs::SyncStepKind::Store => SyncStepKind::Store,
+    }
+}
+
+fn step_state(s: fs::SyncStepState) -> SyncStepState {
+    match s {
+        fs::SyncStepState::Todo => SyncStepState::Todo,
+        fs::SyncStepState::Now => SyncStepState::Now,
+        fs::SyncStepState::Done => SyncStepState::Done,
+    }
+}
+
+// ---------- the last opened workspace ----------
+
+/// The file next to the app's data that holds the key of the workspace opened
+/// last, as plain `<provider>/<id>` text (non-secret).
+const LAST_FILE: &str = "last_workspace";
+
+/// The key of the workspace whose session was ready last. Kept in memory and,
+/// when the app has a data directory, in `LAST_FILE`, so it survives restarts.
+struct LastOpened {
+    path: Option<PathBuf>,
+    key: Mutex<Option<String>>,
+}
+
+impl LastOpened {
+    fn new(dir: Option<PathBuf>) -> Self {
+        let path = dir.map(|d| d.join(LAST_FILE));
+        let key = path
+            .as_ref()
+            .and_then(|p| std::fs::read_to_string(p).ok())
+            .map(|t| t.trim().to_string())
+            .filter(|t| !t.is_empty());
+        Self {
+            path,
+            key: Mutex::new(key),
+        }
+    }
+
+    fn get(&self) -> Option<String> {
+        locked(&self.key).clone()
+    }
+
+    /// Remembers `key`; a write that fails keeps it for this run only.
+    fn set(&self, key: &str) {
+        let mut cur = locked(&self.key);
+        if cur.as_deref() == Some(key) {
+            return;
+        }
+        *cur = Some(key.to_string());
+        if let Some(path) = &self.path {
+            let tmp = path.with_extension("tmp");
+            if std::fs::write(&tmp, key).is_ok() {
+                let _ = std::fs::rename(&tmp, path);
+            }
+        }
+    }
+}
+
+// ---------- the service ----------
+
+enum SessionCmd {
+    Retry,
+    Pause,
+    Resume,
+    Close,
+}
+
+/// Everything one session's task needs.
+struct Run {
+    factory: Arc<dyn ProviderFactory>,
+    key: WorkspaceKey,
+    listener: Arc<dyn SessionListener>,
+    gate: Arc<RunGate>,
+    shared: Arc<Shared>,
+    cmds: UnboundedReceiver<SessionCmd>,
+    state: SharedState,
+    timeout: Duration,
+    last: Arc<LastOpened>,
+}
+
+/// An open session's callback gate and command channel, by key.
+type OpenSession = (Arc<RunGate>, UnboundedSender<SessionCmd>);
+/// The saved workspaces of the wired providers and their sessions. Keep one
+/// for the app's lifetime.
+#[derive(uniffi::Object)]
+pub struct Workspaces {
+    providers: Arc<SessionProviders>,
+    locale: Arc<Mutex<String>>,
+    /// The state of the latest session of each key (its `session` says whether
+    /// the session expired in this run).
+    states: Mutex<HashMap<String, SharedState>>,
+    tx: UnboundedSender<Box<Run>>,
+    thread: ThreadId,
+    /// The latest session of each key: reopening silences the one before.
+    current: Mutex<HashMap<String, OpenSession>>,
+    /// The workspace opened last, for `launch_key`.
+    last: Arc<LastOpened>,
+}
+
+impl Workspaces {
+    /// A service over the providers `source` builds. The real one passes the
+    /// wired providers; tests pass fakes so nothing touches the network.
+    #[doc(hidden)]
+    pub fn with_providers(
+        locale: Arc<Mutex<String>>,
+        source: SessionSource,
+    ) -> Result<Arc<Self>, ParlaError> {
+        Self::with_providers_at(locale, source, None)
+    }
+
+    /// As `with_providers`, keeping the last opened workspace in `state_dir`
+    /// (in memory only when none).
+    #[doc(hidden)]
+    pub fn with_providers_at(
+        locale: Arc<Mutex<String>>,
+        source: SessionSource,
+        state_dir: Option<PathBuf>,
+    ) -> Result<Arc<Self>, ParlaError> {
+        let io = |what: &str, e: std::io::Error| ParlaError::Io {
+            detail: format!("{what}: {e}"),
+        };
+        let net = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .thread_name("parla-session-net")
+            .enable_all()
+            .build()
+            .map_err(|e| io("the network runtime did not start", e))?;
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(|e| io("the session runtime did not start", e))?;
+        let providers = Arc::new(source(net.handle().clone()));
+        let (tx, rx) = unbounded_channel();
+        let thread = std::thread::Builder::new()
+            .name("parla-session".into())
+            .spawn(move || session_thread(rx, rt, net))
+            .map_err(|e| io("the session thread did not start", e))?;
+        Ok(Arc::new(Self {
+            providers,
+            locale,
+            states: Mutex::new(HashMap::new()),
+            tx,
+            thread: thread.thread().id(),
+            current: Mutex::new(HashMap::new()),
+            last: Arc::new(LastOpened::new(state_dir)),
+        }))
+    }
+
+    fn on_bridge_thread(&self) -> bool {
+        std::thread::current().id() == self.thread
+    }
+}
+
+#[uniffi::export]
+impl Workspaces {
+    /// The saved workspaces, in the providers' order. Reads account files: call
+    /// it off the main thread.
+    pub fn list(&self) -> Vec<WorkspaceEntry> {
+        let mut out = Vec::new();
+        for factory in self.providers.registry.factories() {
+            for info in factory.account_info() {
+                let key = info.key.to_string();
+                let expired = locked(&self.states)
+                    .get(&key)
+                    .is_some_and(|s| locked(s).session == SessionState::Expired);
+                let status = if expired || !factory.has_credential(&info.key) {
+                    WorkspaceStatus::Expired
+                } else {
+                    WorkspaceStatus::Ready
+                };
+                out.push(WorkspaceEntry {
+                    provider: info.key.provider.0.clone(),
+                    initials: domain::initials(&info.name),
+                    name: info.name.to_string(),
+                    org: info.org.map(|o| o.name.to_string()),
+                    key,
+                    status,
+                });
+            }
+        }
+        out
+    }
+
+    /// The workspace to open at launch: the one whose session was ready last
+    /// while it is still saved, else the first saved one (the desktop rule,
+    /// `domain::launch_key`); none without saved workspaces. A failed open
+    /// never counts. It survives restarts. Reads account files: call it off
+    /// the main thread.
+    pub fn launch_key(&self) -> Option<String> {
+        let saved: Vec<String> = self
+            .providers
+            .registry
+            .factories()
+            .iter()
+            .flat_map(|f| f.account_info())
+            .map(|a| a.key.to_string())
+            .collect();
+        domain::launch_key(&saved, self.last.get().as_ref())
+    }
+
+    /// Starts the workspace `key` (`<provider>/<id>`) and returns at once; the
+    /// outcome arrives on `listener`. `InvalidInput` for a malformed key or a
+    /// workspace that is not saved. Opening a key again silences the session
+    /// that was open for it.
+    pub fn open(
+        &self,
+        key: String,
+        listener: Arc<dyn SessionListener>,
+    ) -> Result<Arc<Session>, ParlaError> {
+        let parsed =
+            WorkspaceKey::from_str(&key).map_err(|detail| ParlaError::InvalidInput { detail })?;
+        let Some((factory, info)) = self.providers.registry.find_account(&parsed) else {
+            return Err(ParlaError::InvalidInput {
+                detail: format!("{key} is not a saved workspace"),
+            });
+        };
+        let name = info.name.to_string();
+        let key = parsed.to_string();
+        // A session starts from what the one before it knew of the expiry.
+        let mut state = WorkspaceState::new(
+            parsed.clone(),
+            (settings::Settings::default().performance.message_window as usize).max(1),
+        );
+        if let Some(old) = locked(&self.states).get(&key) {
+            state.session = locked(old).session;
+        }
+        let state = Arc::new(Mutex::new(state));
+        let shared_state = state.clone();
+        locked(&self.states).insert(key.clone(), state.clone());
+        let gate = RunGate::new();
+        let (cmd_tx, cmds) = unbounded_channel();
+        let shared = Arc::new(Shared {
+            locale: self.locale.clone(),
+            name: Mutex::new(name),
+            progress: Mutex::new(fs::SyncProgress::default()),
+            localizer: Mutex::new(None),
+        });
+        let run = Box::new(Run {
+            factory,
+            key: parsed,
+            listener,
+            gate: gate.clone(),
+            shared: shared.clone(),
+            cmds,
+            state,
+            timeout: self.providers.bootstrap_timeout,
+            last: self.last.clone(),
+        });
+        // The old entry is released before it is cancelled: cancelling waits
+        // for a callback in flight, which may call back into `open`.
+        let old = locked(&self.current).insert(key.clone(), (gate.clone(), cmd_tx.clone()));
+        if let Some((old_gate, old_tx)) = old {
+            old_gate.cancel(self.on_bridge_thread());
+            let _ = old_tx.send(SessionCmd::Close);
+        }
+        if self.tx.send(run).is_err() {
+            return Err(ParlaError::Io {
+                detail: "the session bridge is not running".into(),
+            });
+        }
+        Ok(Arc::new(Session {
+            key,
+            shared,
+            state: shared_state,
+            gate,
+            cmds: cmd_tx,
+            bridge: self.thread,
+            closed: AtomicBool::new(false),
+        }))
+    }
+
+    /// A new, empty first-sync list that follows sessions the app tracks.
+    pub fn first_sync_list(&self) -> Arc<FirstSyncList> {
+        Arc::new(FirstSyncList {
+            locale: self.locale.clone(),
+            providers: self.providers.clone(),
+            inner: Mutex::new(fs::FirstSyncList::default()),
+            tracked: Mutex::new(HashMap::new()),
+        })
+    }
+
+    /// The line to show for a failed call, in the core's current language.
+    pub fn error_text(&self, error: ParlaError) -> String {
+        let l = localizer_for(&locked(&self.locale));
+        let text = match error {
+            ParlaError::InvalidInput { .. } => SignInText::unavailable(),
+            _ => SignInText::interrupted(),
+        };
+        text.resolve(&l)
+    }
+}
+
+// ---------- the first-sync list ----------
+
+/// One workspace of the first-sync list, besides the one shown.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct FirstSyncRowView {
+    pub key: String,
+    pub name: String,
+    /// "Done", "Waiting" or its percent.
+    pub status_text: String,
+    pub done: bool,
+}
+
+/// The first-sync list as it stands now, in the current language.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct FirstSyncListView {
+    /// The key of the workspace being set up (its session's `first_sync` has
+    /// the screen); none when the list is empty.
+    pub current: Option<String>,
+    /// The other workspaces, in order.
+    pub others: Vec<FirstSyncRowView>,
+    /// The label over `others`.
+    pub next_text: String,
+    /// The names of the workspaces that finished without a failure.
+    pub ready_names: Vec<String>,
+    /// Every workspace is done (a failure or a skip counts).
+    pub finished: bool,
+}
+
+/// The workspaces of a first sync, one after another or all at once, as the
+/// same neutral list the desktop app uses. Add the workspaces a sign-in
+/// brought, `track` each one's session, and read `view`: it follows the
+/// tracked sessions without callbacks.
+#[derive(uniffi::Object)]
+pub struct FirstSyncList {
+    locale: Arc<Mutex<String>>,
+    /// Where `sign_in_again` finds the saved workspace's name.
+    providers: Arc<SessionProviders>,
+    inner: Mutex<fs::FirstSyncList>,
+    /// The session of each key being followed.
+    tracked: Mutex<HashMap<String, Arc<Shared>>>,
+}
+
+impl FirstSyncList {
+    /// Copies what the tracked sessions know into the list.
+    fn pull(&self) {
+        let tracked: Vec<(String, Arc<Shared>)> = locked(&self.tracked)
+            .iter()
+            .map(|(k, s)| (k.clone(), s.clone()))
+            .collect();
+        let mut inner = locked(&self.inner);
+        for (key, shared) in tracked {
+            inner.set_progress(&key, shared.progress());
+        }
+    }
+}
+
+#[uniffi::export]
+impl FirstSyncList {
+    /// A sign-in finished with these candidates and refreshed workspace keys.
+    /// Only the verified candidates count; the new ones go to the end. True
+    /// when it brought something to set up (a new workspace, or the one the
+    /// list waited for).
+    pub fn add(&self, added: Vec<CandidateView>, refreshed: Vec<String>) -> bool {
+        let added: Vec<(String, String)> = added
+            .into_iter()
+            .filter(|c| c.ready)
+            .map(|c| (c.key, c.name))
+            .collect();
+        let mut inner = locked(&self.inner);
+        let waited = inner.awaiting().map(str::to_string);
+        let took = inner.after_sign_in(added, &refreshed);
+        drop(inner);
+        if took && let Some(k) = waited.filter(|k| refreshed.contains(k)) {
+            // The old session of a workspace that signed in again is stale.
+            locked(&self.tracked).remove(&k);
+        }
+        took
+    }
+
+    /// Follows `session`: its progress moves its row. Tracking a key again
+    /// replaces the session before.
+    pub fn track(&self, session: Arc<Session>) {
+        locked(&self.tracked).insert(session.key.clone(), session.shared.clone());
+        self.pull();
+    }
+
+    /// The user moved on from `key`: it counts as done, not ready.
+    pub fn skip(&self, key: String) {
+        locked(&self.tracked).remove(&key);
+        locked(&self.inner).skip(&key);
+    }
+
+    /// `key`'s sign-in expired: the list waits for a sign-in (`add`).
+    pub fn await_sign_in(&self, key: String) {
+        locked(&self.inner).await_sign_in(&key);
+    }
+
+    /// A saved workspace whose sign-in expired and is not a row yet: it is
+    /// added (named as `Workspaces.list()` names it) and the list waits for a
+    /// sign-in (`add`). If the sign-in brings another account, the row is
+    /// skipped. False, and nothing changes, for a key that is malformed or not
+    /// saved.
+    pub fn sign_in_again(&self, key: String) -> bool {
+        let Ok(parsed) = WorkspaceKey::from_str(&key) else {
+            return false;
+        };
+        let Some((_, info)) = self.providers.registry.find_account(&parsed) else {
+            return false;
+        };
+        let canonical = parsed.to_string();
+        locked(&self.tracked).remove(&canonical);
+        locked(&self.inner).sign_in_again(&canonical, &info.name);
+        true
+    }
+
+    pub fn view(&self) -> FirstSyncListView {
+        self.pull();
+        let l = localizer_for(&locked(&self.locale));
+        let inner = locked(&self.inner);
+        let current = inner.current();
+        let rows = inner.rows();
+        FirstSyncListView {
+            current: rows.get(current).map(|w| w.key.clone()),
+            others: rows
+                .iter()
+                .enumerate()
+                .filter(|(i, _)| *i != current)
+                .map(|(i, w)| FirstSyncRowView {
+                    key: w.key.clone(),
+                    name: w.name.clone(),
+                    status_text: inner.row_status(&l, i),
+                    done: w.progress.done(),
+                })
+                .collect(),
+            next_text: fs::next_text(&l),
+            ready_names: inner.ready_names(),
+            finished: inner.finished(),
+        }
+    }
+}
+
+/// One open workspace. Keep it for as long as the workspace is shown; dropping
+/// it closes it.
+#[derive(uniffi::Object)]
+pub struct Session {
+    key: String,
+    shared: Arc<Shared>,
+    state: SharedState,
+    gate: Arc<RunGate>,
+    cmds: UnboundedSender<SessionCmd>,
+    bridge: ThreadId,
+    closed: AtomicBool,
+}
+
+impl Session {
+    fn send(&self, cmd: SessionCmd) {
+        let _ = self.cmds.send(cmd);
+    }
+}
+
+#[uniffi::export]
+impl Session {
+    /// The workspace key it was opened with.
+    pub fn key(&self) -> String {
+        self.key.clone()
+    }
+
+    /// The first-sync screen as it stands now.
+    pub fn first_sync(&self) -> FirstSyncView {
+        self.shared.view()
+    }
+
+    /// The sidebar as it stands now: sections, rows and their text, all from
+    /// the core's rules. Pull it when `on_changed` reports `Conversations`,
+    /// `Members`, `Sidebar` or `Presence`; the app keeps only `request`. Call
+    /// it off the main thread, as `list` is called: it holds the session's
+    /// state lock while it builds the member index and sorts every section
+    /// (the lock covers only that build, never a callback).
+    pub fn sidebar(&self, request: SidebarRequest) -> SidebarView {
+        let l = self.shared.localizer();
+        sidebar::view(&locked(&self.state), &request, &l)
+    }
+
+    /// `request` after the user opened conversation `id`: the new selection,
+    /// pinned in "Unreads" while it stays open when it was unread and not
+    /// muted; opening the one already shown changes nothing. Keep the answer
+    /// as the app's request. Call it off the main thread, like `sidebar`.
+    pub fn select(&self, request: SidebarRequest, id: String) -> SidebarRequest {
+        sidebar::select(&locked(&self.state), &request, &id)
+    }
+
+    /// Tries a failed start again. Ignored while paused or when nothing failed.
+    pub fn retry(&self) {
+        self.send(SessionCmd::Retry);
+    }
+
+    /// Background: drops the realtime connection and keeps the state. No
+    /// callback arrives until `resume`.
+    pub fn pause(&self) {
+        self.send(SessionCmd::Pause);
+    }
+
+    /// Foreground: reconnects and catches up (`on_changed`), or tries a failed
+    /// start again.
+    pub fn resume(&self) {
+        self.send(SessionCmd::Resume);
+    }
+
+    /// Ends the session. No callback arrives once it returns (called from a
+    /// callback, none after that callback returns); calling it again does
+    /// nothing.
+    pub fn end(&self) {
+        if self.closed.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        self.gate.cancel(std::thread::current().id() == self.bridge);
+        self.send(SessionCmd::Close);
+    }
+}
+
+impl Drop for Session {
+    fn drop(&mut self) {
+        self.end();
+    }
+}
+
+// ---------- the bridge thread ----------
+
+fn session_thread(
+    mut rx: UnboundedReceiver<Box<Run>>,
+    rt: tokio::runtime::Runtime,
+    net: tokio::runtime::Runtime,
+) {
+    let local = tokio::task::LocalSet::new();
+    local.block_on(&rt, async {
+        while let Some(run) = rx.recv().await {
+            tokio::task::spawn_local(run_session(*run));
+        }
+    });
+    // Sessions still open end here with no callback: their tasks are dropped.
+    drop(local);
+    drop(rt);
+    net.shutdown_background();
+}
+
+/// What a successful attempt brings.
+struct Started {
+    boot: Bootstrap,
+    caps: Capabilities,
+    events: BoxStream<'static, ProviderEvent>,
+    /// Kept for the whole session: `pause` suspends it and `resume`
+    /// reconnects it, with its state.
+    provider: Arc<dyn ChatProvider>,
+}
+
+type Attempt = Pin<Box<dyn Future<Output = Result<Started, ProviderError>>>>;
+
+/// Starts the workspace, subscribes to its events and bootstraps, within
+/// `timeout`.
+fn attempt(factory: Arc<dyn ProviderFactory>, key: WorkspaceKey, timeout: Duration) -> Attempt {
+    Box::pin(async move {
+        let work = async {
+            let provider = factory.start(&key).await?;
+            let events = provider.events();
+            let boot = provider.bootstrap().await?;
+            Ok(Started {
+                boot,
+                caps: provider.capabilities().clone(),
+                events,
+                provider,
+            })
+        };
+        match tokio::time::timeout(timeout, work).await {
+            Ok(done) => done,
+            Err(_) => Err(ProviderError::Localized(
+                domain::error_text::bootstrap_timeout(),
+            )),
+        }
+    })
+}
+
+impl Run {
+    fn first_sync_callback(&self) {
+        let view = self.shared.view();
+        self.gate.deliver(|| self.listener.on_first_sync(view));
+    }
+
+    fn failed_callback(&self, e: &ProviderError) {
+        let expired = matches!(e, ProviderError::SessionExpired);
+        if expired {
+            // The reducer holds the expiry; `list` reads it from there.
+            reduce(
+                &mut locked(&self.state),
+                Input::Provider(ProviderEvent::SessionExpired),
+            );
+        }
+        let l = self.shared.localizer();
+        let failure = SessionFailure {
+            text: l.text(&domain::error_text::provider_error(e)).into_owned(),
+            expired,
+            can_retry: !expired,
+        };
+        self.gate.deliver(|| self.listener.on_failed(failure));
+    }
+
+    fn changed_callback(&self, kinds: Vec<ChangeKind>) {
+        if !kinds.is_empty() {
+            self.gate.deliver(|| self.listener.on_changed(kinds));
+        }
+    }
+}
+
+/// What the app is told for one view change of the reducer, when it shows
+/// any. The listener gets no data, so a timeline change is a conversations
+/// change.
+fn change_kind(c: &Changed) -> Option<ChangeKind> {
+    match c {
+        Changed::Conversations | Changed::Timeline(_) => Some(ChangeKind::Conversations),
+        Changed::Members => Some(ChangeKind::Members),
+        Changed::Connection => Some(ChangeKind::Connection),
+        Changed::Session => Some(ChangeKind::Session),
+        // Both feed `sidebar` (muted, level, live-call badge). Stars arrive as
+        // `Conversations`; names as `Members`; the sidebar settings are not
+        // held by the session yet. `LiveCalls` also fires when only
+        // `in_live_call` changes: the extra sidebar pull is accepted.
+        Changed::NotifyPrefs | Changed::LiveCalls => Some(ChangeKind::Sidebar),
+        Changed::Presence => Some(ChangeKind::Presence),
+        _ => None,
+    }
+}
+
+/// Runs `input` through the core reducer and returns the kinds of data it
+/// changed. Persistence and loads are not served in this slice (the state
+/// stays in memory), so only the view changes are read.
+fn apply(state: &SharedState, input: Input, kinds: &mut BTreeSet<ChangeKind>) {
+    let effects = reduce(&mut locked(state), input);
+    kinds.extend(effects.iter().filter_map(|e| match e {
+        Effect::Changed(c) => change_kind(c),
+        _ => None,
+    }));
+}
+
+async fn run_session(mut r: Run) {
+    let mut paused = false;
+    let mut ready = false;
+    let mut failed = false;
+    let mut events: Option<BoxStream<'static, ProviderEvent>> = None;
+    // The started provider, kept while paused (suspended, not torn down).
+    let mut provider: Option<Arc<dyn ChatProvider>> = None;
+
+    r.shared.note(|p| p.store_ready = true);
+    r.first_sync_callback();
+    let mut current: Option<Attempt> = Some(attempt(r.factory.clone(), r.key.clone(), r.timeout));
+
+    loop {
+        tokio::select! {
+            biased;
+            cmd = r.cmds.recv() => match cmd {
+                None | Some(SessionCmd::Close) => break,
+                Some(SessionCmd::Retry) => {
+                    if failed && !paused && current.is_none() {
+                        failed = false;
+                        r.shared.note(|p| p.failed = false);
+                        current = Some(attempt(r.factory.clone(), r.key.clone(), r.timeout));
+                    }
+                }
+                Some(SessionCmd::Pause) => {
+                    if !paused {
+                        paused = true;
+                        match &provider {
+                            // Started: drop the realtime connection, keep the
+                            // provider, its events and the state.
+                            Some(p) => p.suspend(),
+                            // No provider yet or the start failed: an attempt
+                            // cut short is made again on resume.
+                            None => current = None,
+                        }
+                    }
+                }
+                Some(SessionCmd::Resume) => {
+                    if paused {
+                        paused = false;
+                        if let Some(p) = &provider {
+                            // Reconnect and catch up as after a wake from
+                            // sleep: no bootstrap.
+                            p.reconnect_now();
+                            let mut kinds = BTreeSet::new();
+                            apply(
+                                &r.state,
+                                Input::Provider(ProviderEvent::Connected { reconnect: true }),
+                                &mut kinds,
+                            );
+                            if ready {
+                                r.changed_callback(kinds.into_iter().collect());
+                            }
+                        } else {
+                            // Failed or not yet started: full restart.
+                            failed = false;
+                            r.shared.note(|p| p.failed = false);
+                            current = Some(attempt(r.factory.clone(), r.key.clone(), r.timeout));
+                        }
+                    }
+                }
+            },
+            done = async { current.as_mut().expect("guarded").await }, if current.is_some() => {
+                current = None;
+                match done {
+                    Ok(started) => {
+                        let (conversations, members) =
+                            (started.boot.conversations.len(), started.boot.members.len());
+                        let name = started.boot.workspace_name.to_string();
+                        events = Some(started.events);
+                        provider = Some(started.provider);
+                        let mut kinds = BTreeSet::new();
+                        {
+                            let mut st = locked(&r.state);
+                            st.caps = started.caps;
+                            // A bootstrap that answers is a session that works.
+                            st.session = SessionState::Valid;
+                        }
+                        apply(&r.state, Input::Bootstrapped(started.boot), &mut kinds);
+                        if ready {
+                            r.changed_callback(kinds.into_iter().collect());
+                        } else {
+                            *locked(&r.shared.name) = name;
+                            // The catch-up jobs come with the persistent store.
+                            r.shared.note(|p| {
+                                p.directory = Some((conversations, members));
+                                p.catch_up = Some((0, 0));
+                                p.failed = false;
+                            });
+                            r.first_sync_callback();
+                            ready = true;
+                            // Only a bootstrap whose ready is delivered is
+                            // remembered.
+                            r.gate.deliver(|| {
+                                r.last.set(&r.key.to_string());
+                                r.listener.on_ready();
+                            });
+                        }
+                    }
+                    Err(e) => {
+                        failed = true;
+                        events = None;
+                        provider = None;
+                        if !ready {
+                            r.shared.note(|p| p.failed = true);
+                            r.first_sync_callback();
+                        }
+                        r.failed_callback(&e);
+                    }
+                }
+            },
+            first = async { events.as_mut().expect("guarded").next().await }, if events.is_some() && !paused => {
+                let Some(first) = first else {
+                    // The provider ended its stream: nothing more to read.
+                    events = None;
+                    continue;
+                };
+                let mut batch = vec![first];
+                if let Some(stream) = events.as_mut() {
+                    while let Some(Some(more)) = stream.next().now_or_never() {
+                        batch.push(more);
+                    }
+                }
+                let was_expired = locked(&r.state).session == SessionState::Expired;
+                let mut kinds = BTreeSet::new();
+                for ev in batch {
+                    apply(&r.state, Input::Provider(ev), &mut kinds);
+                }
+                if !was_expired && locked(&r.state).session == SessionState::Expired {
+                    r.failed_callback(&ProviderError::SessionExpired);
+                }
+                // Before the first sync is done the bootstrap says it all.
+                if ready {
+                    r.changed_callback(kinds.into_iter().collect());
+                }
+            },
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn presence_notify_and_live_call_changes_have_their_own_kinds() {
+        assert_eq!(change_kind(&Changed::Presence), Some(ChangeKind::Presence));
+        assert_eq!(
+            change_kind(&Changed::NotifyPrefs),
+            Some(ChangeKind::Sidebar)
+        );
+        assert_eq!(change_kind(&Changed::LiveCalls), Some(ChangeKind::Sidebar));
+        assert_eq!(change_kind(&Changed::Dnd), None);
+    }
+}

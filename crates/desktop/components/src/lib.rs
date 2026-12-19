@@ -6,6 +6,8 @@ i18n::namespace!("components");
 pub mod a11y;
 pub mod aggregate_views;
 pub mod ai_problem;
+pub(crate) mod app_controls;
+pub mod app_form;
 pub mod ask;
 pub mod audit_log;
 pub mod badge;
@@ -14,7 +16,9 @@ mod broadcast_context;
 pub mod call_bar;
 pub mod call_card;
 pub mod call_mini;
+pub mod canvas_view;
 pub mod caret;
+pub mod caret_bar;
 pub mod catch_up;
 pub mod catch_up_all;
 pub mod channel_admin;
@@ -36,11 +40,15 @@ pub mod diff_rows;
 pub mod dnd_menu;
 pub mod drafts_view;
 pub mod emoji_picker;
+pub mod external;
 pub mod external_editor;
 pub mod files;
+pub mod files_page;
 pub mod files_tab;
 pub mod format_toolbar;
+pub mod forward_dialog;
 pub mod gif_picker;
+pub mod group_panel;
 pub mod header;
 pub mod icon;
 pub mod index_progress;
@@ -48,6 +56,7 @@ pub mod inline_editor;
 pub mod keycap;
 pub(crate) mod keys;
 pub mod links;
+pub mod list_view;
 pub mod live_call_bar;
 pub mod live_format;
 pub mod live_settings;
@@ -55,6 +64,8 @@ pub mod load_state;
 pub mod logo;
 pub mod media_viewer;
 pub mod menu_toggle;
+pub mod month_picker;
+pub use app_form::{AppFormDialog, AppFormEvent};
 pub mod message_actions;
 pub mod message_row;
 pub mod nav_stack;
@@ -66,11 +77,15 @@ pub mod picker;
 pub mod pins_popover;
 pub mod platform;
 pub mod plugin_header;
+pub mod plugin_images;
 pub mod plugin_install;
 pub mod plugin_panel;
+pub mod plugin_slash;
 pub mod plugin_view;
+pub mod plugin_web;
 pub mod popover;
 pub mod presend;
+pub mod profile_editor;
 pub mod profile_panel;
 pub(crate) mod pump;
 pub mod quick_switcher;
@@ -99,6 +114,7 @@ pub mod snippet;
 pub mod snippet_highlight;
 pub mod spinner;
 pub mod status_dialog;
+pub mod status_mark;
 pub mod submenu;
 pub mod text_input;
 pub mod thread_panel;
@@ -117,24 +133,29 @@ pub mod vtt;
 pub mod workspace_picker;
 
 pub use aggregate_views::{
-    ActivityTab, AggregateEntry, AggregateEvent, AggregateKind, AggregateSource, AggregateTarget,
-    AggregateView, AllMentions, AllScheduled, AllUnreads, LaterGroup, LaterItem, LaterRow,
-    MentionItem, MentionLine, PAGE, PREVIEW_FOLD, ScheduledItem, UnreadItem, WorkspaceTag,
-    later_aside_fits, later_groups, mention_spans,
+    ActivityCard, ActivityRow, ActivityTab, AggregateEntry, AggregateEvent, AggregateKind,
+    AggregateSource, AggregateTarget, AggregateView, AllMentions, AllScheduled, AllUnreads,
+    LaterGroup, LaterItem, LaterRow, MentionItem, MentionLine, PAGE, PREVIEW_FOLD, ScheduledItem,
+    UnreadItem, WorkspaceTag, activity_card, later_aside_fits, later_groups, mention_spans,
 };
 pub use audit_log::{AuditError, AuditLogView, AuditNames, ClearAuditLog};
 pub use badge::{workspace_badge, workspace_badge_sized};
 pub use bookmarks_bar::{BookmarksBar, Chip};
 pub use call_bar::{
-    CallAvatar, CallBar, CallBarEvent, CallBarLayout, CallBarModel, CallBarPhase, CallPerson,
-    CallShortcut, CallShortcutKind, DeviceMenu, DeviceMenuView, DeviceRow, GuestLinkControl,
-    GuestLinkNote, MediaState, MuteControl, VideoButton, VideoButtons, VideoControl, VideoControls,
-    VideoSide, call_bar_layout, call_title, call_title_strip, elapsed_label,
+    CallAvatar, CallBar, CallBarEvent, CallBarLayout, CallBarModel, CallBarPhase, CallPending,
+    CallPerson, CallShortcut, CallShortcutKind, DeviceMenu, DeviceMenuView, DeviceRow,
+    GuestLinkControl, GuestLinkNote, MediaState, MuteControl, VideoButton, VideoButtons,
+    VideoControl, VideoControls, VideoSide, call_bar_layout, call_pending_room,
+    call_reaction_glyph, call_title, call_title_strip, elapsed_label, guest_link_failure_color,
+    pending_label, pending_people,
 };
 pub use call_card::{CallAction, CallNode};
 pub use call_mini::{
     CallMini, CallMiniLayout, MiniFace, call_window_people, call_window_people_label,
     call_window_tools, call_window_wide,
+};
+pub use canvas_view::{
+    CanvasDone, CanvasError, CanvasIdDone, CanvasLoad, CanvasSource, CanvasView,
 };
 pub use channel_admin::{
     BROWSE_DEBOUNCE, BrowseFilter, BrowseRow, BrowseRowText, BrowseSort, ChannelBrowser,
@@ -168,13 +189,23 @@ pub use emoji_picker::{
     PickerDismissed, PickerTab, SelectLeft, SelectRight, fuzzy_score,
 };
 pub use files::{FileNotice, StagedFile, StagedSnippet, StagedState};
-pub use files_tab::{FileOpen, FilesDone, FilesLoad, FilesSource, FilesTab};
+pub use files_page::{FilesPage, FilesPageEvent};
+pub use files_tab::{
+    FileOpen, FilesDone, FilesLoad, FilesScope, FilesSource, FilesTab, FilesTabEvent,
+};
+pub use forward_dialog::{
+    FORWARD_ROWS_MAX, ForwardDialog, ForwardEvent, ForwardQuote, forward_quote,
+};
+pub use group_panel::{
+    GroupBody, GroupMemberRow, GroupModel, GroupPanel, GroupPanelEvent, GroupSource, group_model,
+};
 pub use header::{
     ConversationTab, HeaderAction, HeaderActions, HeaderInfo, HeaderTitlebar, NotifyMenuFn, PinsFn,
     TabFn, ToggleFn, conversation_header, dm_presence, header_info, menu_anchor,
 };
 pub use icon::{Icon, IconName};
 pub use links::{LinkAction, open_link};
+pub use list_view::{ListDone, ListError, ListLoad, ListSource, ListView};
 pub use live_call_bar::{BarView, LiveCallAction, LiveCallBar, LiveCallSource, live_call_action};
 pub use message_actions::{MessageAction, actions_for};
 pub use message_row::{
@@ -187,16 +218,17 @@ pub use notify_menu::{
     default_level as notify_default_level, display_binding, paused_text,
 };
 pub use people_directory::{
-    CARDS_PER_ROW, PeopleDirectory, PeopleEvent, PeopleFilter, PeopleFilters, PeopleIndex,
-    PeopleSource, PersonEntry,
+    CARDS_PER_ROW, GroupEntry, MAX_GROUP_ROWS, PeopleDirectory, PeopleEvent, PeopleFilter,
+    PeopleFilters, PeopleIndex, PeopleSource, PersonEntry,
 };
 pub use picker::{MAX_ROWS, PasteOutcome, Picker, PickerDelegate, PickerEvent};
 pub use pins_popover::PinsPopover;
 pub use plugin_panel::{PluginPanel, PluginPanelEvent};
 pub use plugin_view::{OnViewEvent, ViewUi, render_tree};
+pub use profile_editor::{EditorField, ProfileEditor, ProfileEditorEvent};
 pub use profile_panel::{
     PictureView, ProfileModel, ProfilePanel, ProfilePanelEvent, ProfileSource, local_time_line,
-    next_presence, profile_model, zone_place,
+    next_presence, picture_menu_remove_color, profile_model, zone_place,
 };
 pub use quick_switcher::{
     GoBack, GoForward, QuickSwitch, QuickSwitcher, RecentKey, SwitchDelegate, SwitchGroup,
@@ -206,7 +238,7 @@ pub use reactions::{
     MAX_TOOLTIP_NAMES, Pill, glyph, pill_image, pill_label, tooltip_text, tooltip_view,
 };
 pub use region_overlay::{
-    ArrowDir, Handle, MIN_REGION_POINTS, RegionInput, RegionOutcome, RegionOverlay,
+    ArrowDir, Handle, MIN_REGION_POINTS, RegionCursor, RegionInput, RegionOutcome, RegionOverlay,
     RegionOverlayEvent, RegionSelection,
 };
 pub use reminders_view::{
@@ -214,13 +246,14 @@ pub use reminders_view::{
 };
 pub use render_cache::RenderCache;
 pub use rich_text::{
-    CodeHighlights, ImageHook, Node, OpenConversation, OpenUrl, OpenUser, RichColors, RichTextCx,
-    Role, Span, TextNode, break_long_tokens, build_nodes, code_block_builds, render_rich_text,
-    role_highlight,
+    CodeHighlights, ControlNode, ControlPress, ImageHook, Node, OnControl, OpenConversation,
+    OpenGroup, OpenUrl, OpenUser, RichColors, RichTextCx, Role, Span, TextNode, break_long_tokens,
+    build_nodes, code_block_builds, render_rich_text, role_highlight,
 };
 pub use ring_banner::{RingBannerData, ring_banner};
 pub use saved_view::{
-    CollectionEvent, CollectionsSource, Preview, PreviewCache, SavedRow, SavedView, preview,
+    CollectionEvent, CollectionsSource, DueChoice, DueRow, Preview, PreviewCache, SavedRow,
+    SavedView, preview,
 };
 pub use scheduled_view::{
     DayGroup, ScheduledEvent, ScheduledFilter, ScheduledRow, ScheduledSource, ScheduledView,
@@ -237,10 +270,11 @@ pub use share_picker::{
     system_share_name,
 };
 pub use sidebar::{
-    DraggedRow, DraggedSection, MemberIndex, NextUnread, Open, SelectNext, SelectPrev, Sidebar,
-    SidebarEvent, SidebarOption, SidebarRow, SidebarSection, SidebarSource, SidebarView, best_name,
-    build_rows, build_rows_indexed, build_rows_pinned, build_rows_sections, build_rows_with,
-    conversation_label, header_chevron, next_unread,
+    DraggedRow, DraggedSection, MemberIndex, NextConversation, NextUnread, Open, PrevConversation,
+    PrevUnread, SelectNext, SelectPrev, Sidebar, SidebarEvent, SidebarOption, SidebarRow,
+    SidebarSection, SidebarSource, SidebarView, adjacent_conversation, best_name, build_rows,
+    build_rows_indexed, build_rows_pinned, build_rows_sections, build_rows_with,
+    conversation_label, header_chevron, next_unread, prev_unread,
 };
 pub use sidebar_sections::{
     ChangeContext, DirtyPush, RemoteCall, SECTION_NAME_MAX, SectionApplied, SectionJob,
@@ -269,9 +303,10 @@ pub use toast_stack::{
 pub use truncate::{Ellipsize, truncated_label};
 pub use typing_dots::TypingDots;
 pub use video_stage::{
-    MAX_STRIP_TILES, MAX_VIDEO_TILES, ScreenFit, ScreenViewer, ScreenViewerEvent, VideoGrid,
-    VideoStageContent, VideoStageLayout, VideoStageModel, VideoStrip, VideoTileContent,
-    VideoTileModel, frame_image, video_grid, video_stage, video_stage_with, video_strip,
+    LayoutToggle, MAX_STRIP_TILES, MAX_VIDEO_TILES, OnLayoutToggle, ScreenFit, ScreenViewer,
+    ScreenViewerEvent, StageLayout, VideoGrid, VideoStageContent, VideoStageLayout,
+    VideoStageModel, VideoStrip, VideoTileContent, VideoTileModel, frame_image, video_grid,
+    video_stage, video_stage_full, video_stage_with, video_strip,
 };
 
 pub use media::{Motion, NowGlobal, motion, now, now_secs, set_motion, set_now};

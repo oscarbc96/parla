@@ -97,6 +97,7 @@ ràpid (`cmd-k`, `ctrl-k` a Linux i Windows) per obrir-lo a Parla.
 | Targetes de tema             | Tria el tema clar i el fosc per separat                                                |
 | Accent                       | Brand, Ember, Amber, Coral o Ink                                                       |
 | Densitat                     | Compacta o Còmoda                                                                      |
+| Icona de l'app               | Automàtic, Clar, Fosc o Amb tema                                                       |
 | Tecla d'enviament            | Retorn envia, o Comanda-Retorn envia                                                   |
 | Font de la interfície        | Qualsevol família de fonts instal·lada                                                 |
 | Mida del text                | De 10 a 24 px, amb el control lliscant o les fletxes                                   |
@@ -104,13 +105,51 @@ ràpid (`cmd-k`, `ctrl-k` a Linux i Windows) per obrir-lo a Parla.
 | Mostra la secció No llegits  | Afegeix la secció No llegits a la barra lateral                                        |
 | Mostra avatars als missatges | Mostra o amaga els avatars al costat dels missatges                                    |
 | Ordena les converses         | A–Z o Recents                                                                          |
+| Reduir moviment              | Seguir el sistema (per defecte), Activat o Desactivat; vegeu avall                     |
 
-El tema, l'accent, la densitat, la font, la tecla d'enviament i els canvis de la
+Un selector amb una llista llarga, com les fonts, té un camp de cerca a la part superior: escriu per filtrar-la, sense distingir majúscules ni accents, i prem Retorn per triar la primera coincidència.
+
+**Reduir moviment** evita que els GIF i els emojis animats es reprodueixin sols
+(mostren el primer fotograma) i deixa quiets els indicadors de càrrega, els
+punts d'escriptura i el parpelleig del cursor. Seguir el sistema fa servir l'ajust
+del teu sistema operatiu: Reduir moviment a macOS, Mostrar animacions al Windows
+i, a Linux, l'ajust d'animacions de l'escriptori (el de GNOME, llegit mitjançant
+el portal d'ajustos, o si no el `settings.ini` de GTK). Activat sempre redueix el
+moviment i Desactivat mai no ho fa, digui el que digui el sistema. A macOS el
+canvi segueix el sistema a l'instant mentre Parla és oberta.
+
+El tema, l'accent, la densitat, el moviment, la font, la tecla d'enviament i els canvis de la
 barra lateral s'apliquen a l'instant. La vista prèvia a la pàgina
 mostra una finestra petita amb el tema, l'accent i la densitat actuals.
 **Restableix els valors predeterminats**, al peu de la pàgina, torna cada
 paràmetre d'Aparença al seu valor predeterminat. L'accent canvia botons, focus i selecció als dos
 temes. Els temes d'alt contrast ignoren l'accent.
+
+### Icona de l'app
+
+L'opció **Icona de l'app** tria la icona que Parla mostra mentre s'executa:
+
+- **Automàtic** segueix l'aparença clara o fosca del sistema.
+- **Clar** i **Fosc** usen sempre aquesta icona.
+- **Amb tema** dibuixa el logotip amb els colors del tema actiu i el segueix quan
+  canvies de tema.
+
+A macOS l'opció canvia la icona del Dock i la del canviador d'apps (Comanda-Tab)
+mentre Parla s'executa, i la insígnia de pausa es dibuixa a sobre. Finder,
+Launchpad, Spotlight i la icona del Dock quan Parla no s'executa usen sempre la
+icona del paquet de l'app: a macOS 26 és clara o fosca segons l'aparença del
+sistema, i en versions anteriors de macOS es mostra la icona fosca.
+
+A Windows l'opció canvia la icona de la barra de títol de cada finestra de Parla
+i la de la barra de tasques mentre Parla s'executa, i Auto segueix el mode clar o
+fosc del sistema. L'instal·lador, l'entrada del menú Inici i la icona del fitxer
+`parla.exe` mantenen sempre la icona fosca per defecte. La finestra d'una trucada web manté la icona per defecte. A Linux amb X11 canvia la
+icona de les finestres que s'obren després del canvi (reinicia Parla o torna a
+obrir una finestra per veure-la en una d'existent). A Wayland no hi ha icona per
+finestra: l'escriptori mostra la icona de l'app instal·lada del seu tema
+d'icones, triïs el que triïs. El .deb i l'AppImage també instal·len les icones
+`parla-light` i `parla-dark`, per a un tema d'icones o una entrada d'escriptori
+que en vulgui una de fixa.
 
 Parla inclou **Parla Light**, **Parla Dark**, **Parla High Contrast Light** i
 **Parla High Contrast Dark**. A macOS, Parla usa els temes d'alt contrast mentre
@@ -130,6 +169,11 @@ recarreguen quan deses. **Importa un tema…**, després de les targetes de tema
 copia a `themes/` el fitxer de tema que triïs i el carrega. Les targetes diuen
 **Integrat** o **Teu**. Tria'ls a Paràmetres, Aparença, o defineix `theme.light`
 i `theme.dark` a `settings.json` amb el `name` del tema.
+
+Mentre un panell carrega (l'historial, les respostes d'un fil, els fitxers),
+mostra files de marcador quietes en el color `parla.bg_skeleton` del tema. Un tema
+sense aquesta clau fa servir el seu color de vora fort. Els marcadors no
+s'animen.
 
 Els controls de font i d'avatars escriuen `ui_font_family`, `ui_font_size`,
 `buffer_font_family` i `messages.show_avatars` a `settings.json`. Inter (Regular, Italic, Medium,
@@ -159,34 +203,34 @@ Aparença.
 
 ## Notificacions
 
-| Control                                  | Què fa                                                                |
-| ---------------------------------------- | --------------------------------------------------------------------- |
-| Notificacions d'escriptori               | Tots els missatges, Mencions i missatges directes, o Res              |
-| Mostra previsualitzacions dels missatges | Desactivat mostra només qui ha escrit i on                            |
-| Paraules clau                            | Paraules que avisen com una menció. Escriu-ne una i prem Retorn       |
-| Mosaics de so                            | Subtil, el so propi de Parla, o Cap. El botó de reproduir l'escolta   |
-| Hores de silenci                         | Hores d'inici i fi, i els dies en què comença una finestra de silenci |
-| Per conversa                             | Cada conversa amb el seu propi nivell o so; mira més avall            |
-| So per a trucades de missatge directe    | Reprodueix el so i mostra Uneix-te i Refusa                           |
-| Selector de so                           | Tria el so de les trucades; la pàgina Trucades canvia el mateix valor |
+| Control                                  | Què fa                                                                                                                                  |
+| ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| Notificacions d'escriptori               | Tots els missatges, Mencions i missatges directes, o Res                                                                                |
+| Mostra previsualitzacions dels missatges | Desactivat mostra només qui ha escrit i on                                                                                              |
+| Paraules clau                            | Paraules que avisen com una menció. Escriu-ne una i prem Retorn                                                                         |
+| Mosaics de so                            | Dos selectors (missatges; mencions i missatges directes): Subtil, Pop, Gota, Vidre, Duet, Espurna o Cap. El botó de reproduir l'escolta |
+| Hores de silenci                         | Hores d'inici i fi, i els dies en què comença una finestra de silenci                                                                   |
+| Per conversa                             | Cada conversa amb el seu propi nivell o so; mira més avall                                                                              |
+| So per a trucades de missatge directe    | Reprodueix el so i mostra Uneix-te i Refusa                                                                                             |
+| Selector de so                           | Tria el so de les trucades; la pàgina Trucades canvia el mateix valor                                                                   |
 
 Consulta [Notificacions](/parla/ca/docs/notifications/) per saber quan avisa Parla
 i com funcionen els nivells per conversa.
 
 ## Trucades
 
-| Control                               | Què fa                                                                           |
-| ------------------------------------- | -------------------------------------------------------------------------------- |
-| So per a trucades de missatge directe | Sona quan algú inicia una trucada amb tu                                         |
-| To de trucada                         | El so de Parla, o silenci amb només un avís                                      |
-| Uneix-te amb                          | Àudio de Parla, finestra de Parla, navegador o l'app del servei                  |
-| Silencia el micròfon en unir-te       | S'uneix silenciat                                                                |
-| Micròfon i Altaveu                    | Dispositius d'àudio per a l'àudio de Parla, o el valor predeterminat del sistema |
-| So de prova                           | Reprodueix un cop l'avís de trucada per la sortida del sistema                   |
-| Prova el micròfon                     | Mostra el nivell d'entrada del micròfon mentre està actiu; no es grava res       |
-| Càmera                                | La càmera que envien les trucades de Parla, o la predeterminada del sistema      |
-| Previsualització de la càmera         | Mostra la càmera a la pàgina fins que l'atures o en surts                        |
-| Fer servir OpenH264 per al vídeo      | Només Linux: descarrega el còdec de Cisco; desactivat, vídeo només amb VA-API    |
+| Control                               | Què fa                                                                                                  |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| So per a trucades de missatge directe | Sona quan algú inicia una trucada amb tu                                                                |
+| To de trucada                         | Mosaics Campaneta, Marimba, Pols o Carilló, o silenci amb només un avís; el botó de reproduir l'escolta |
+| Uneix-te amb                          | Àudio de Parla, finestra de Parla, navegador o l'app del servei                                         |
+| Silencia el micròfon en unir-te       | S'uneix silenciat                                                                                       |
+| Micròfon i Altaveu                    | Dispositius d'àudio per a l'àudio de Parla, o el valor predeterminat del sistema                        |
+| So de prova                           | Reprodueix un cop el to triat per la sortida del sistema                                                |
+| Prova el micròfon                     | Mostra el nivell d'entrada del micròfon mentre està actiu; no es grava res                              |
+| Càmera                                | La càmera que envien les trucades de Parla, o la predeterminada del sistema                             |
+| Previsualització de la càmera         | Mostra la càmera a la pàgina fins que l'atures o en surts                                               |
+| Fer servir OpenH264 per al vídeo      | Només Linux: descarrega el còdec de Cisco; desactivat, vídeo només amb VA-API                           |
 
 L'àudio de Parla s'uneix sense una finestra extra. Si no pot connectar, Parla prova
 la finestra de trucada a macOS, després el navegador i després l'app del servei.

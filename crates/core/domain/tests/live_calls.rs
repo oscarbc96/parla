@@ -45,6 +45,9 @@ fn live_call(c: &str, id: &str, who: &[&str]) -> LiveCall {
         created_by: Some(uid("other")),
         is_dm: c.starts_with('D'),
         webinar: None,
+        thread: None,
+        invited: Default::default(),
+        declined: Default::default(),
     }
 }
 fn ev(s: &mut WorkspaceState, e: ProviderEvent) -> Vec<Effect> {
@@ -762,4 +765,93 @@ fn in_live_call_event_is_advisory() {
         },
     );
     assert_eq!(s.live_calls.len(), 1, "no live call is created");
+}
+
+#[test]
+fn an_update_without_a_thread_keeps_the_known_one() {
+    let (mut s, _) = state();
+    let ts = domain::MessageTs("100.000001".into());
+    let mut first = live_call("C1", "H1", &["a"]);
+    first.thread = Some(ts.clone());
+    ev(&mut s, ProviderEvent::LiveCallUpdated(first));
+    // The same call again, now without a thread: keep the known one.
+    ev(
+        &mut s,
+        ProviderEvent::LiveCallUpdated(live_call("C1", "H1", &["a", "b"])),
+    );
+    let h = &s.live_calls[&cid("C1")];
+    assert_eq!(h.participants.len(), 2);
+    assert_eq!(h.thread, Some(ts.clone()));
+    // A later list answer without one keeps it too.
+    reduce(
+        &mut s,
+        Input::Loaded(Ok(Loaded::LiveCalls(vec![live_call("C1", "H1", &["a"])]))),
+    );
+    assert_eq!(s.live_calls[&cid("C1")].thread, Some(ts.clone()));
+    // A new thread replaces it.
+    let mut moved = live_call("C1", "H1", &["a"]);
+    moved.thread = Some(domain::MessageTs("200.000001".into()));
+    ev(&mut s, ProviderEvent::LiveCallUpdated(moved.clone()));
+    assert_eq!(s.live_calls[&cid("C1")].thread, moved.thread);
+    // Another call in the conversation does not inherit it.
+    ev(
+        &mut s,
+        ProviderEvent::LiveCallUpdated(live_call("C1", "H2", &["a"])),
+    );
+    assert_eq!(s.live_calls[&cid("C1")].thread, None);
+}
+
+#[test]
+fn inviting_rings_the_people_into_the_running_call_once_each() {
+    let (mut s, _) = state();
+    s.caps.live_call_invite = true;
+    ev(
+        &mut s,
+        ProviderEvent::LiveCallUpdated(live_call("C1", "H1", &["me"])),
+    );
+    let fx = reduce(
+        &mut s,
+        Input::InviteToLiveCall {
+            conversation: cid("C1"),
+            users: vec![uid("u2"), uid("u3"), uid("u2")],
+        },
+    );
+    let calls: Vec<_> = fx
+        .iter()
+        .filter_map(|e| match e {
+            Effect::Call(ProviderCall::InviteToLiveCall { id, users, .. }) => {
+                Some((id.clone(), users.clone()))
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(calls, [(hid("H1"), vec![uid("u2"), uid("u3")])]);
+}
+
+#[test]
+fn inviting_needs_the_capability_a_running_call_and_someone_to_ring() {
+    let (mut s, _) = state();
+    ev(
+        &mut s,
+        ProviderEvent::LiveCallUpdated(live_call("C1", "H1", &["me"])),
+    );
+    let invite = |s: &mut WorkspaceState, c: &str, users: Vec<_>| {
+        reduce(
+            s,
+            Input::InviteToLiveCall {
+                conversation: cid(c),
+                users,
+            },
+        )
+        .iter()
+        .any(|e| matches!(e, Effect::Call(ProviderCall::InviteToLiveCall { .. })))
+    };
+    assert!(
+        !invite(&mut s, "C1", vec![uid("u2")]),
+        "provider cannot ring"
+    );
+    s.caps.live_call_invite = true;
+    assert!(!invite(&mut s, "C2", vec![uid("u2")]), "no call there");
+    assert!(!invite(&mut s, "C1", vec![]), "nobody to ring");
+    assert!(invite(&mut s, "C1", vec![uid("u2")]));
 }

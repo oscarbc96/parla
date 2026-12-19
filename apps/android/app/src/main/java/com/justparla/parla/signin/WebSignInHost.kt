@@ -1,0 +1,233 @@
+package com.justparla.parla.signin
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.MutableContextWrapper
+import android.graphics.Bitmap
+import android.net.Uri
+import android.os.Message
+import android.view.View
+import android.view.ViewGroup
+import android.webkit.CookieManager
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebStorage
+import android.webkit.WebView
+import android.webkit.WebViewDatabase
+import android.webkit.WebViewClient
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.webkit.WebMessageCompat
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
+import com.justparla.parla.core.CookiesResult
+import com.justparla.parla.core.EvalResult
+import com.justparla.parla.core.SignInSessionInterface
+import com.justparla.parla.core.CookieHeader
+import com.justparla.parla.core.WebFailure
+import java.util.concurrent.atomic.AtomicBoolean
+
+/**
+ * The in-app web sign-in view over [WebView]. The core drives it through
+ * [com.justparla.parla.core.SignInWebView] from any thread, so every call is
+ * posted to the main thread with [post]. Nothing here logs a URL, a cookie or
+ * a script result: they can carry a one-time login link or a session secret.
+ *
+ * The view is built in [bind], once the core returned the session (its setup
+ * is read from it), over a [MutableContextWrapper]: [attach] swaps in the
+ * Activity while the screen shows it and the application context otherwise, so
+ * no Activity outlives a configuration change. [done] tears everything down and
+ * is idempotent.
+ */
+internal class WebSignInHost(
+    appContext: Context,
+    private val post: (Runnable) -> Unit,
+) : WebRun {
+    private val finished = AtomicBoolean(false)
+    private val context: Context = appContext.applicationContext
+    private val wrapper = MutableContextWrapper(context)
+    /** Set once the view was built: only then does [done] own browser data to clear. */
+    private var built = false
+
+    /** The throwaway view of the last new-window request, until it is consumed. */
+    private var probe: WebView? = null
+
+    override var view: View? by mutableStateOf(null)
+        private set
+    override var shown: Boolean by mutableStateOf(false)
+        private set
+
+    override fun attach(activity: Context?) {
+        wrapper.baseContext = activity ?: context
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    override fun bind(session: SignInSessionInterface) {
+        if (finished.get()) return
+        val setup = session.webSetup()
+        if (setup == null) {
+            session.webClosed()
+            return
+        }
+        clearBrowserData()
+        val origins = setup.allowedMessageOrigins.toSet()
+        val web = WebView(wrapper)
+        built = true
+        // A process that died mid sign-in may have left a cache or history behind.
+        web.clearCache(true)
+        web.clearHistory()
+        setup.userAgent?.let { web.settings.userAgentString = it }
+        web.settings.javaScriptEnabled = true
+        web.settings.domStorageEnabled = true
+        web.settings.setSupportMultipleWindows(true)
+        web.settings.javaScriptCanOpenWindowsAutomatically = false
+        web.settings.allowFileAccess = false
+        web.settings.allowContentAccess = false
+        CookieManager.getInstance().setAcceptThirdPartyCookies(web, true)
+        // Both features are checked before the web option is offered (supported()).
+        setup.initScripts.forEach { WebViewCompat.addDocumentStartJavaScript(web, it, origins) }
+        WebViewCompat.addWebMessageListener(web, setup.messageHandler, origins) { _, message: WebMessageCompat, source: Uri, _, _ ->
+            val data = message.data
+            if (data != null && !finished.get()) session.scriptMessage(source.toString(), data)
+        }
+        web.webViewClient = Client(session)
+        web.webChromeClient = Chrome(session, web)
+        view = web
+    }
+
+    override fun load(url: String) = onMain { (view as? WebView)?.loadUrl(url) }
+
+    override fun eval(script: String, done: EvalResult) {
+        onMain(onSkipped = { done.fail(WebFailure.CLOSED) }) {
+            val web = view as? WebView
+            if (web == null) {
+                done.fail(WebFailure.NO_VIEW)
+            } else {
+                try {
+                    web.evaluateJavascript(script) { raw -> done.resolveJson(raw) }
+                } catch (e: RuntimeException) {
+                    done.fail(WebFailure.SCRIPT)
+                }
+            }
+        }
+    }
+
+    override fun cookies(done: CookiesResult) {
+        onMain(onSkipped = { done.fail(WebFailure.CLOSED) }) {
+            try {
+                val manager = CookieManager.getInstance()
+                done.resolveHeaders(done.urls().map { CookieHeader(it, manager.getCookie(it) ?: "") })
+            } catch (e: RuntimeException) {
+                done.fail(WebFailure.STORE)
+            }
+        }
+    }
+
+    override fun setVisible(visible: Boolean) = onMain { this.shown = visible }
+
+    override fun done() {
+        if (!finished.compareAndSet(false, true)) return
+        // `finished` is set first: every call posted from now on is skipped, and
+        // the teardown itself must not be skipped.
+        post(Runnable {
+            val web = view as? WebView
+            view = null
+            shown = false
+            probe?.let { destroyProbe(it) }
+            probe = null
+            wrapper.baseContext = context
+            if (web != null) {
+                (web.parent as? ViewGroup)?.removeView(web)
+                web.stopLoading()
+                web.clearCache(true)
+                web.clearHistory()
+                web.webViewClient = WebViewClient()
+                web.webChromeClient = null
+                web.destroy()
+            }
+            // A host that was never bound owns nothing: a late teardown of a
+            // superseded session must not wipe a live session's cookies.
+            if (built) clearBrowserData()
+        })
+    }
+
+    private fun onMain(onSkipped: () -> Unit = {}, block: () -> Unit) {
+        post(Runnable { if (finished.get()) onSkipped() else block() })
+    }
+
+    private fun clearBrowserData() {
+        CookieManager.getInstance().apply {
+            removeAllCookies(null)
+            flush()
+        }
+        WebStorage.getInstance().deleteAllData()
+        @Suppress("DEPRECATION")
+        WebViewDatabase.getInstance(context).apply {
+            clearHttpAuthUsernamePassword()
+            clearFormData()
+        }
+    }
+
+    private fun destroyProbe(p: WebView) {
+        p.stopLoading()
+        p.webViewClient = WebViewClient()
+        p.destroy()
+    }
+
+    private inner class Client(private val session: SignInSessionInterface) : WebViewClient() {
+        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+            return !session.shouldLoad(request.url.toString(), request.isForMainFrame)
+        }
+
+        override fun onPageFinished(view: WebView, url: String?) {
+            if (url == null || finished.get()) return
+            session.pageLoaded(url)
+        }
+    }
+
+    private inner class Chrome(
+        private val session: SignInSessionInterface,
+        private val main: WebView,
+    ) : WebChromeClient() {
+        override fun onCreateWindow(view: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message): Boolean {
+            val transport = resultMsg.obj as? WebView.WebViewTransport ?: return false
+            probe?.let { destroyProbe(it) }
+            val created = WebView(context)
+            // The probe only records the target: it must never load it itself.
+            created.settings.blockNetworkLoads = true
+            probe = created
+            var handled = false
+            fun target(url: String) {
+                // A new window starts on about:blank (or any about: URL) before its real target; wait
+                // for the target. Whether to open it stays the core's decision.
+                if (handled || url.isBlank() || url.trim().startsWith("about:", ignoreCase = true)) return
+                handled = true
+                // Destroy after the callback returns; the page never sees a second window.
+                post(Runnable {
+                    if (probe === created) probe = null
+                    destroyProbe(created)
+                    if (!finished.get() && session.newWindow(url, isUserGesture)) main.loadUrl(url)
+                })
+            }
+            created.webViewClient = object : WebViewClient() {
+                override fun shouldOverrideUrlLoading(v: WebView, request: WebResourceRequest): Boolean {
+                    target(request.url.toString())
+                    return true
+                }
+
+                override fun onPageStarted(v: WebView, url: String, favicon: Bitmap?) = target(url)
+            }
+            transport.webView = created
+            resultMsg.sendToTarget()
+            return true
+        }
+    }
+
+    companion object {
+        /** Both features the capture needs; without them the web option is not offered. */
+        fun supported(): Boolean =
+            WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT) &&
+                WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)
+    }
+}

@@ -68,6 +68,7 @@ media.path = "../../crates/desktop/media"
 sign_in_api.path = "../../crates/desktop/sign_in_api"
 app_core.path = "../../crates/desktop/app_core"
 plugin_runtime.path = "../../crates/desktop/plugin_runtime"
+sounds.path = "../../crates/desktop/sounds"
 settings_window.path = "../../crates/desktop/settings_window"
 themes.path = "../../crates/desktop/themes"
 i18n = { path = "../../crates/core/i18n", features = ["gpui"] }
@@ -95,6 +96,11 @@ serde_json.workspace = true
 serde_json_lenient.workspace = true
 tempfile.workspace = true
 toml = { workspace = true, optional = true }
+# Renders the App icon setting's artwork for the Windows and Linux window icons
+# (and the packaged icons, mise run assets:icons). gpui-fast uses an older
+# resvg, so this builds a second copy.
+resvg.workspace = true
+image.workspace = true
 
 [dev-dependencies]
 wiremock.workspace = true
@@ -120,8 +126,6 @@ wasmparser = "0.254"
 # Builds a component for the plugin API's old package name (the incompatible
 # install tests); the host's tests use this exact version.
 wasm-encoder = "0.254"
-# gpui-fast uses resvg 0.46.0, so this 0.48.1 builds a second copy; renders the app icons (mise run assets:icons).
-resvg = { version = "0.51.0", default-features = false }
 tray-icon = "0.28"
 
 [target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
@@ -143,6 +147,11 @@ windows = { version = "0.62", features = ["Win32_Foundation", "Win32_UI_WindowsA
 # builds and runs on its own event-driven thread; the default `tokio` feature
 # would need a Tokio runtime entered on the thread that spawns it.
 ksni = { version = "0.3.8", default-features = false, features = ["async-io"] }
+# One blocking call to the settings portal for "reduce motion" on Linux. Same
+# zbus 5 and async-io the tray icon (ksni) and GPUI's portal client (ashpd)
+# already build; `blocking-api` only turns on an existing crate's blocking
+# wrapper, with no new crates.
+zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api"] }
 png = "0.18"
 
 [target.'cfg(target_os = "macos")'.dependencies]
@@ -209,6 +218,38 @@ depends = [
   # with PipeWire (a hard dependency of the binary).
   "libpipewire-0.3-0t64 | libpipewire-0.3-0",
 ]
+# The light and dark app icons under their own hicolor names, beside the
+# default `parla` (dark), so an icon theme or a desktop entry override can pick
+# one. Key: the file here (relative to this crate); value: its path in the
+# package. cargo-packager 0.11.8 copies `deb.files` only into the .deb and
+# `appimage.files` only into the AppImage, so the same table is given twice.
+[package.metadata.packager.deb.files]
+"../../assets/icons/app/light/icon-16.png" = "usr/share/icons/hicolor/16x16/apps/parla-light.png"
+"../../assets/icons/app/light/icon-32.png" = "usr/share/icons/hicolor/32x32/apps/parla-light.png"
+"../../assets/icons/app/light/icon-64.png" = "usr/share/icons/hicolor/64x64/apps/parla-light.png"
+"../../assets/icons/app/light/icon-128.png" = "usr/share/icons/hicolor/128x128/apps/parla-light.png"
+"../../assets/icons/app/light/icon-256.png" = "usr/share/icons/hicolor/256x256/apps/parla-light.png"
+"../../assets/icons/app/light/icon-512.png" = "usr/share/icons/hicolor/512x512/apps/parla-light.png"
+"../../assets/icons/app/icon-16.png" = "usr/share/icons/hicolor/16x16/apps/parla-dark.png"
+"../../assets/icons/app/icon-32.png" = "usr/share/icons/hicolor/32x32/apps/parla-dark.png"
+"../../assets/icons/app/icon-64.png" = "usr/share/icons/hicolor/64x64/apps/parla-dark.png"
+"../../assets/icons/app/icon-128.png" = "usr/share/icons/hicolor/128x128/apps/parla-dark.png"
+"../../assets/icons/app/icon-256.png" = "usr/share/icons/hicolor/256x256/apps/parla-dark.png"
+"../../assets/icons/app/icon-512.png" = "usr/share/icons/hicolor/512x512/apps/parla-dark.png"
+
+[package.metadata.packager.appimage.files]
+"../../assets/icons/app/light/icon-16.png" = "usr/share/icons/hicolor/16x16/apps/parla-light.png"
+"../../assets/icons/app/light/icon-32.png" = "usr/share/icons/hicolor/32x32/apps/parla-light.png"
+"../../assets/icons/app/light/icon-64.png" = "usr/share/icons/hicolor/64x64/apps/parla-light.png"
+"../../assets/icons/app/light/icon-128.png" = "usr/share/icons/hicolor/128x128/apps/parla-light.png"
+"../../assets/icons/app/light/icon-256.png" = "usr/share/icons/hicolor/256x256/apps/parla-light.png"
+"../../assets/icons/app/light/icon-512.png" = "usr/share/icons/hicolor/512x512/apps/parla-light.png"
+"../../assets/icons/app/icon-16.png" = "usr/share/icons/hicolor/16x16/apps/parla-dark.png"
+"../../assets/icons/app/icon-32.png" = "usr/share/icons/hicolor/32x32/apps/parla-dark.png"
+"../../assets/icons/app/icon-64.png" = "usr/share/icons/hicolor/64x64/apps/parla-dark.png"
+"../../assets/icons/app/icon-128.png" = "usr/share/icons/hicolor/128x128/apps/parla-dark.png"
+"../../assets/icons/app/icon-256.png" = "usr/share/icons/hicolor/256x256/apps/parla-dark.png"
+"../../assets/icons/app/icon-512.png" = "usr/share/icons/hicolor/512x512/apps/parla-dark.png"
 
 # Windows: an NSIS installer for the current user (no admin prompt); the
 # packager ships the English and Spanish text, windows/Catalan.nsh ours.

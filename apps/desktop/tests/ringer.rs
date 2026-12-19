@@ -20,10 +20,11 @@ use settings::ConfigPaths;
 use store::{MemoryStore, Store};
 
 #[derive(Clone, Default)]
-struct FakePlayer(Rc<RefCell<Vec<&'static str>>>);
+struct FakePlayer(Rc<RefCell<Vec<&'static str>>>, Rc<RefCell<Vec<String>>>);
 
 impl RingtonePlayer for FakePlayer {
-    fn play(&self, looped: bool) -> Option<RingtoneHandle> {
+    fn play(&self, id: &str, looped: bool) -> Option<RingtoneHandle> {
+        self.1.borrow_mut().push(id.to_string());
         self.0
             .borrow_mut()
             .push(if looped { "loop" } else { "once" });
@@ -35,6 +36,11 @@ impl RingtonePlayer for FakePlayer {
 impl FakePlayer {
     fn log(&self) -> Vec<&'static str> {
         self.0.borrow().clone()
+    }
+
+    /// The ringtone ids asked for, in order.
+    fn ids(&self) -> Vec<String> {
+        self.1.borrow().clone()
     }
 }
 
@@ -218,6 +224,9 @@ async fn answered_elsewhere_stops_everything(cx: &mut TestAppContext) {
         created_by: Some(uid("u2")),
         is_dm: true,
         webinar: None,
+        thread: None,
+        invited: Default::default(),
+        declined: Default::default(),
     }));
     cx.run_until_parked();
     assert!(!active(cx));
@@ -306,15 +315,26 @@ async fn quiet_hours_keep_a_ring_silent(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-async fn sound_none_rings_without_chime(cx: &mut TestAppContext) {
+async fn message_sound_none_still_rings_with_the_ringtone(cx: &mut TestAppContext) {
     let f = setup(
         cx,
-        r#"{ "locale": "en", "notifications": { "sound": "none" } }"#,
+        r#"{ "locale": "en", "notifications": { "sound": "none" }, "calls": { "ringtone": "parla-chime" } }"#,
     );
     ring(&f, cx);
     assert!(active(cx));
     assert!(banner(cx));
-    assert!(f.player.log().is_empty());
+    assert_eq!(f.player.log(), ["loop"]);
+    assert_eq!(f.player.ids(), ["parla-chime"]);
+}
+
+#[gpui::test]
+async fn the_ring_plays_the_chosen_ringtone(cx: &mut TestAppContext) {
+    let f = setup(
+        cx,
+        r#"{ "locale": "en", "calls": { "ringtone": "marimba" } }"#,
+    );
+    ring(&f, cx);
+    assert_eq!(f.player.ids(), ["marimba"]);
 }
 
 #[gpui::test]
@@ -323,6 +343,7 @@ async fn ringtone_none_rings_without_chime(cx: &mut TestAppContext) {
     ring(&f, cx);
     assert!(active(cx));
     assert!(f.player.log().is_empty());
+    assert!(f.player.ids().is_empty());
 }
 
 #[gpui::test]
@@ -444,4 +465,16 @@ async fn quiet_hours_do_not_block_later_rings(cx: &mut TestAppContext) {
     assert!(!active(cx));
     // The held ring is ended in the reducer, so it cannot refuse later rings.
     assert!(f.session.read_with(cx, |s, _| s.state().ring.is_none()));
+}
+
+#[gpui::test]
+async fn an_old_file_with_sound_off_rings_silently(cx: &mut TestAppContext) {
+    let f = setup(
+        cx,
+        r#"{ "locale": "en", "notifications": { "sound": "none" } }"#,
+    );
+    ring(&f, cx);
+    assert!(active(cx));
+    assert!(banner(cx));
+    assert!(f.player.log().is_empty());
 }

@@ -17,9 +17,9 @@ use domain::notify::{NotifyContext, decide};
 use domain::sync;
 use domain::{
     Capabilities, Changed, ChatProvider, ClientMsgId, ContentParser, Conversation, ConversationId,
-    CustomEmoji, DraftKey, Effect, EmojiRef, HistoryPage, Input, Member, Message, MessageHit,
-    MessageId, MessageTs, MessageWindow, OutboxOp, PlainParser, ProviderError, ProviderEvent,
-    SearchQuery, Session, UserId, WorkspaceState, reduce,
+    CustomEmoji, DraftKey, Effect, EmojiRef, FileId, HistoryPage, Input, Member, Message,
+    MessageHit, MessageId, MessageTs, MessageWindow, OutboxOp, PlainParser, ProviderError,
+    ProviderEvent, SearchQuery, Session, UserId, WorkspaceState, reduce,
 };
 use futures::StreamExt as _;
 use gpui::{App, AppContext as _, Context, EventEmitter, Task, WeakEntity};
@@ -52,6 +52,8 @@ pub enum SessionEvent {
     Session,
     Thread(MessageId),
     Emoji,
+    /// The workspace's app command list changed.
+    AppCommands,
     Lean,
     Scheduled,
     /// Late local schedules need an answer.
@@ -70,11 +72,18 @@ pub enum SessionEvent {
     ShowDrafts,
     /// The People directory was asked for (sidebar entry).
     ShowPeople,
+    /// The workspace Files page was asked for (sidebar entry).
+    ShowFiles,
     /// The direct message asked for (New message, a person) is open now.
     DirectOpened(UserId),
     /// The direct message asked for could not be opened.
     /// The reason is in the active language.
     DirectFailed(UserId, String),
+    /// The group conversation asked for (several people) is open now.
+    GroupOpened(ConversationId),
+    /// The group conversation asked for could not be opened.
+    /// The reason is in the active language.
+    GroupFailed(String),
     /// A channel admin call finished; the error is in the active language.
     AdminFinished {
         call: domain::AdminCall,
@@ -82,11 +91,16 @@ pub enum SessionEvent {
     },
     /// A draft was deleted from the Drafts view: a composer showing it empties.
     DraftDeleted(DraftKey),
+    /// The provider changed a draft (another device): composers showing it
+    /// and still holding `baseline` take `text`.
+    DraftChanged(LateDraft),
     /// An external editor that outlived its composer exited: composers showing
     /// the draft take its text (`WorkspaceSession::claim_late_draft`).
     LateEditorDraft(LateDraft),
     /// A person's profile was asked for (author, mention, search, switcher).
     ShowProfile,
+    /// A user group was asked for (a group mention, a People search row).
+    ShowUserGroup(Arc<str>),
     /// A jump target was set or a window detached or reattached.
     Jump(ConversationId),
     Reminders,
@@ -102,6 +116,8 @@ pub enum SessionEvent {
     Typing(ConversationId),
     LiveCalls,
     Ring,
+    /// The open app form, app shortcuts or an interaction failure changed.
+    Interact,
     /// A conversation's pins changed.
     Pins(ConversationId),
     /// A conversation's bookmarks changed.
@@ -110,6 +126,8 @@ pub enum SessionEvent {
     Saved,
     /// The Threads inbox changed.
     ThreadInbox,
+    /// The activity feed changed.
+    Activity,
     /// The store's health changed (unreadable, rebuilt).
     Store,
     /// A viewer showed a file (for the quick switcher's Recent group).
@@ -189,6 +207,7 @@ impl From<Changed> for SessionEvent {
             Changed::Session => SessionEvent::Session,
             Changed::Thread(id) => SessionEvent::Thread(id),
             Changed::Emoji => SessionEvent::Emoji,
+            Changed::AppCommands => SessionEvent::AppCommands,
             Changed::Lean => SessionEvent::Lean,
             Changed::Scheduled => SessionEvent::Scheduled,
             Changed::Jump(id) => SessionEvent::Jump(id),
@@ -199,11 +218,14 @@ impl From<Changed> for SessionEvent {
             Changed::Presence => SessionEvent::Presence,
             Changed::LiveCalls => SessionEvent::LiveCalls,
             Changed::Ring => SessionEvent::Ring,
+            Changed::Interact => SessionEvent::Interact,
             Changed::Typing(id) => SessionEvent::Typing(id),
             Changed::Pins(id) => SessionEvent::Pins(id),
             Changed::Bookmarks(id) => SessionEvent::Bookmarks(id),
             Changed::Saved => SessionEvent::Saved,
+            Changed::PreviewsCollapsed(id) => SessionEvent::Timeline(id),
             Changed::ThreadInbox => SessionEvent::ThreadInbox,
+            Changed::Activity => SessionEvent::Activity,
         }
     }
 }
@@ -211,9 +233,6 @@ impl From<Changed> for SessionEvent {
 /// How long a change of who is on screen settles before the provider is
 /// told (scrolling or opening a profile in quick succession is one batch).
 const PRESENCE_DEBOUNCE: std::time::Duration = std::time::Duration::from_millis(300);
-
-/// How long the first bootstrap may take before the window says so.
-const BOOTSTRAP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(20);
 
 /// What a queued catch-up job remembers: the store generation of the sync
 /// that planned it (a stale one still fills the open window but leaves the
@@ -291,11 +310,19 @@ pub struct WorkspaceSession {
     pub(crate) disk: DiskLoaded,
     /// Stay lean when the reopen in flight lands.
     lean_again: bool,
+    /// The sqlite store was closed for lean mode and is not yet reopened:
+    /// writes do not call it (they would only fail with `Closed`).
+    lean_closed: bool,
+    /// A write was skipped while `lean_closed`; the wake rewrites memory.
+    dirty_while_lean: bool,
     pub(crate) content: Arc<dyn ContentParser>,
     /// Turns composed text into the provider's markup before it is sent.
-    encoder: Arc<dyn domain::ContentEncoder>,
+    pub(crate) encoder: Arc<dyn domain::ContentEncoder>,
     /// Emoji used in this workspace, newest first (mirrors the store).
     recent_emoji: Vec<EmojiRef>,
+    /// Queries the user opened a hit with, newest first (mirrors the store;
+    /// at most `store::RECENT_SEARCH_CAP`).
+    recent_searches: Vec<Arc<str>>,
     provider_name: String,
     this: WeakEntity<WorkspaceSession>,
     /// Wakes this session when a link preview changes (built once).
@@ -312,6 +339,19 @@ pub struct WorkspaceSession {
     /// Drafts deleted this session: a store load that answers later must not
     /// bring them back.
     pub(crate) drafts_deleted: HashSet<DraftKey>,
+    /// Drafts whose last change did not reach the provider (a failed push):
+    /// sent again at the next connect. Memory only, at most as many as the
+    /// session ever drafted or deleted, and capped (`drafts_sync`).
+    pub(crate) drafts_unpushed: HashSet<DraftKey>,
+    /// Keys with a push in flight, with the latest body saved while it ran
+    /// (`(wire text or None for a delete, edited)`): one push per key at a
+    /// time, the newest body follows the first. Bounded by the pushes running.
+    pub(crate) drafts_pushing: HashMap<DraftKey, Option<(Option<String>, i64)>>,
+    /// The stored drafts have been read (or the store is unavailable): the
+    /// connect-time merge needs them.
+    pub(crate) drafts_loaded: bool,
+    /// A connect came before the stored drafts were read.
+    pub(crate) drafts_sync_wanted: bool,
     /// Drafts whose late editor result a shown composer took the decision of
     /// (set while the event is handled, cleared right after).
     late_claimed: HashSet<DraftKey>,
@@ -338,8 +378,15 @@ pub struct WorkspaceSession {
     /// The live post being reduced, so `MaybeNotify` can read it even when
     /// it lives in no loaded window (a reply in a closed thread).
     live_post: Option<Message>,
+    /// `/msg` text waiting for the direct message the provider is opening,
+    /// by person; an entry goes when the answer arrives, either way.
+    pub(crate) pending_msg: HashMap<UserId, String>,
     /// The one typing expiry timer (`Effect::TypingWakeAt`); dropping it cancels it.
     typing_wake: Option<gpui::Task<()>>,
+    /// The one timer that wakes the "session ends soon" banner at its instant
+    /// (`WorkspaceState::session_warning_at`); replaced when the deadline
+    /// changes, none while it is unknown or already due.
+    expiry_wake: Option<gpui::Task<()>>,
     /// Latest answer of the search panel's query, and the number of searches
     /// started (an older answer arriving late is dropped).
     search_results: SearchResults,
@@ -523,9 +570,11 @@ impl WorkspaceSession {
     ) -> Self {
         let mut this = Self::build(provider, store, None, cx);
         this.load_recent_emoji(cx);
+        this.load_recent_searches(cx);
         this.load_local_notify_prefs(cx);
         this.load_local_notify_extras(cx);
         this.load_starred(cx);
+        this.load_previews_collapsed(cx);
         this.load_collapsed(cx);
         this.load_last_open(cx);
         this.load_drafts(cx);
@@ -562,6 +611,7 @@ impl WorkspaceSession {
                     s.health = StoreHealth::after_open_error(&e);
                     s.note_sync(|p| p.store_ready = true, cx);
                     s.load_local_reminders(cx);
+                    s.drafts_are_loaded(cx);
                     cx.emit(SessionEvent::Store);
                     cx.notify();
                     s.start_bootstrap(cx);
@@ -581,9 +631,11 @@ impl WorkspaceSession {
     ) {
         self.load_cache(bootstrap, drafts, cx);
         self.load_recent_emoji(cx);
+        self.load_recent_searches(cx);
         self.load_local_notify_prefs(cx);
         self.load_local_notify_extras(cx);
         self.load_starred(cx);
+        self.load_previews_collapsed(cx);
         self.load_collapsed(cx);
         self.load_last_open(cx);
         if reminders {
@@ -605,6 +657,8 @@ impl WorkspaceSession {
         let mut state = WorkspaceState::new(provider.workspace().clone(), window);
         // A changed `performance.message_window` applies to the next load and
         // trim; no timer, only the settings store's reload notification.
+        // The `/` menu lists the plugins' commands once their packages are read.
+        crate::plugins::slash::sync_after_load(cx);
         cx.observe_global::<SettingsStore>(|s, cx| {
             s.state.window_capacity = message_window(&s.state.workspace, cx);
         })
@@ -650,9 +704,12 @@ impl WorkspaceSession {
             reopening: false,
             disk: DiskLoaded::default(),
             lean_again: false,
+            lean_closed: false,
+            dirty_while_lean: false,
             content: Arc::new(PlainParser),
             encoder: Arc::new(domain::PlainEncoder),
             recent_emoji: Vec::new(),
+            recent_searches: Vec::new(),
             provider_name,
             this: cx.weak_entity(),
             notify: session_notifier(cx.weak_entity()),
@@ -663,6 +720,10 @@ impl WorkspaceSession {
             collapsed_touched: HashSet::new(),
             last_open: None,
             drafts_deleted: HashSet::new(),
+            drafts_unpushed: HashSet::new(),
+            drafts_pushing: HashMap::new(),
+            drafts_loaded: false,
+            drafts_sync_wanted: false,
             late_claimed: HashSet::new(),
             late_at_quit: HashMap::new(),
             parked: HashMap::new(),
@@ -677,7 +738,9 @@ impl WorkspaceSession {
             bootstrap_seq: 0,
             files: Default::default(),
             live_post: None,
+            pending_msg: HashMap::new(),
             typing_wake: None,
+            expiry_wake: None,
             #[cfg(feature = "fixture")]
             last_feedback: None,
             search_results: SearchResults::default(),
@@ -731,7 +794,9 @@ impl WorkspaceSession {
         // One timer per attempt (not polling): a stalled bootstrap shows an
         // error with a retry instead of an empty window forever.
         cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(BOOTSTRAP_TIMEOUT).await;
+            cx.background_executor()
+                .timer(domain::first_sync::BOOTSTRAP_TIMEOUT)
+                .await;
             this.update(cx, |s, cx| {
                 if s.bootstrap_seq == seq
                     && !s.bootstrapped
@@ -739,8 +804,7 @@ impl WorkspaceSession {
                     && s.state.session != Session::Expired
                 {
                     crate::log::error("bootstrap timed out");
-                    s.bootstrap_error =
-                        Some(i18n::LocalizedText::new("parla", "shell-bootstrap-timeout"));
+                    s.bootstrap_error = Some(domain::error_text::bootstrap_timeout());
                     s.note_sync(|p| p.failed = true, cx);
                     cx.notify();
                 }
@@ -771,6 +835,8 @@ impl WorkspaceSession {
                 // a state that has the bootstrap applied.
                 s.sync(cx);
                 s.apply(Input::Bootstrapped(b), cx);
+                // Once per session; the shortcuts change rarely, no timer.
+                s.apply(Input::LoadAppShortcuts, cx);
                 s.reopen_last(cx);
                 s.load_outbox(cx);
                 s.load_local_schedules(cx);
@@ -840,6 +906,8 @@ impl WorkspaceSession {
         if lean {
             self.apply(Input::SetLean(true), cx);
             cx.notify();
+            // No write reaches the store from here until it reopens.
+            self.lean_closed = true;
             self.run(cx, async move { sqlite.close(&ws).await }, |_, _, _| {});
         } else {
             if self.reopening {
@@ -852,10 +920,23 @@ impl WorkspaceSession {
                 .clone()
                 .unwrap_or_else(|| Arc::new(domain::NoExtCodec));
             let (again_db, again_ws) = (sqlite.clone(), ws.clone());
+            // Writes skipped while closed are reconciled from memory once the
+            // store is open: read what the disk still holds of them first.
+            let loaded = self.disk;
+            let local_reminders = !self.provider.capabilities().reminders;
+            let reconcile = self.dirty_while_lean;
             self.run(
                 cx,
-                async move { sqlite.open(&ws, codec).await },
-                move |s, r, cx| {
+                async move {
+                    let r = sqlite.open(&ws, codec).await;
+                    let disk = if r.is_ok() && reconcile {
+                        read_disk_rows(&sqlite, &ws, loaded, local_reminders).await
+                    } else {
+                        DiskRows::default()
+                    };
+                    (r, disk)
+                },
+                move |s, (r, disk), cx| {
                     s.reopening = false;
                     if std::mem::take(&mut s.lean_again) {
                         // Asked to stay lean meanwhile: close what just opened.
@@ -869,16 +950,25 @@ impl WorkspaceSession {
                         cx.notify();
                         return;
                     }
+                    // Open or not, the store is no longer closed for lean: a
+                    // failed open falls back to memory, which takes writes.
+                    s.lean_closed = false;
+                    let reopened = r.is_ok();
                     if let Err(e) = r {
                         crate::log::error(&format!("cache store reopen failed: {e}"));
                         s.store = Arc::new(MemoryStore::default());
                         s.health = StoreHealth::after_open_error(&e);
                         cx.emit(SessionEvent::Store);
                     }
+                    let reconciled = std::mem::take(&mut s.dirty_while_lean) && reopened;
+                    if reconciled {
+                        s.reconcile_after_lean(disk, cx);
+                    }
                     s.apply(Input::SetLean(false), cx);
                     // Starts kept while lean (a reconnect or the socket going
-                    // down) are caught up now that the store is open.
-                    if s.bootstrapped && !s.catch_up_from.is_empty() {
+                    // down) are caught up now that the store is open. After a
+                    // reconcile, also what arrived while writes were skipped.
+                    if s.bootstrapped && (reconciled || !s.catch_up_from.is_empty()) {
                         s.sync(cx);
                     }
                     cx.notify();
@@ -984,6 +1074,7 @@ impl WorkspaceSession {
                     s.apply(Input::UserGroupsCached(groups), cx);
                 }
                 s.reopen_last(cx);
+                s.drafts_are_loaded(cx);
                 if bootstrap {
                     s.start_bootstrap(cx);
                 }
@@ -1340,6 +1431,22 @@ impl WorkspaceSession {
                     starred: false,
                 }),
         );
+        ops.extend(self.state.previews_collapsed.iter().map(|c| {
+            domain::PersistOp::LocalPreviewsCollapsedPut {
+                conversation: c.clone(),
+                collapsed: true,
+            }
+        }));
+        ops.extend(
+            self.state
+                .previews_collapsed_touched
+                .iter()
+                .filter(|c| !self.state.previews_collapsed.contains(*c))
+                .map(|c| domain::PersistOp::LocalPreviewsCollapsedPut {
+                    conversation: c.clone(),
+                    collapsed: false,
+                }),
+        );
         ops.extend(
             self.state
                 .local_schedules
@@ -1372,6 +1479,18 @@ impl WorkspaceSession {
                 cx,
             );
         }
+    }
+
+    /// The store reopened after lean mode with writes skipped while it was
+    /// closed: rewrites from memory what only memory holds (as after a
+    /// rebuild), drops disk rows memory removed, and stores the conversations
+    /// so read state and counts land. The caller then syncs the provider.
+    fn reconcile_after_lean(&mut self, disk: DiskRows, cx: &mut Context<Self>) {
+        let stale = self.stale_rows(disk);
+        let store = self.store.clone();
+        self.adopt_store(store, stale, cx);
+        let conversations = self.state.conversations.values().cloned().collect();
+        self.persist(domain::PersistOp::Conversations(conversations), cx);
     }
 
     /// The rows of `disk` that memory has dropped since it loaded them.
@@ -1441,25 +1560,7 @@ impl WorkspaceSession {
                 // A kind whose first read failed, or that fails now, is merged
                 // instead: an unread kind is never treated as empty.
                 let disk = if r.is_ok() {
-                    let st: Arc<dyn Store> = Arc::new(sqlite.clone());
-                    DiskRows {
-                        outbox: match loaded.outbox {
-                            true => st.outbox(&ws).await.ok(),
-                            false => None,
-                        },
-                        schedules: match loaded.schedules {
-                            true => st.local_schedules(&ws).await.ok(),
-                            false => None,
-                        },
-                        reminders: match loaded.reminders && local_reminders {
-                            true => st.local_reminders(&ws).await.ok(),
-                            false => None,
-                        },
-                        drafts: match loaded.drafts {
-                            true => st.drafts(&ws).await.ok(),
-                            false => None,
-                        },
-                    }
+                    read_disk_rows(&sqlite, &ws, loaded, local_reminders).await
                 } else {
                     DiskRows::default()
                 };
@@ -1574,6 +1675,7 @@ impl WorkspaceSession {
         if changed {
             self.sidebar_cache.borrow_mut().rows = None;
             cx.notify();
+            self.push_draft(&key, body.as_ref(), edited, cx);
         }
         let (done, rx) = futures::channel::oneshot::channel();
         self.queue_write(
@@ -1595,6 +1697,12 @@ impl WorkspaceSession {
     /// order, for the reason `persist` does: as separate tasks a cleared
     /// draft or an older fold could reach the writer after the newer one.
     pub(crate) fn queue_write(&mut self, w: StoreWrite, cx: &mut Context<Self>) {
+        if self.lean_closed {
+            // As in `persist`. A draft's waiter is released (its sender
+            // drops), so a quit does not wait on a store that is closed.
+            self.dirty_while_lean = true;
+            return;
+        }
         if self.writes_tx.is_none() {
             let (tx, rx) = futures::channel::mpsc::unbounded::<StoreWrite>();
             let store = self.store.clone();
@@ -1629,13 +1737,15 @@ impl WorkspaceSession {
         self.member_patched = true;
         let is_self = self.state.self_user.as_ref() == Some(&m.id);
         let old = self.state.members.get(&m.id);
+        // A peer's status shows on a direct message row whatever the label.
+        let status_changed = old.is_some_and(|o| o.status != m.status);
         let mut cache = self.sidebar_cache.borrow_mut();
         let changed = match cache.index.as_mut() {
             Some(index) => Arc::make_mut(index).update(old, m, is_self),
             // No index yet: nothing cached to patch.
             None => false,
         };
-        if changed {
+        if changed || status_changed {
             cache.rows = None;
         }
     }
@@ -1653,6 +1763,7 @@ impl WorkspaceSession {
             | Changed::Lean
             | Changed::NotifyPrefs
             | Changed::Presence
+            | Changed::Profile(_)
             | Changed::LiveCalls => cache.rows = None,
             _ => {}
         }
@@ -1967,14 +2078,13 @@ impl WorkspaceSession {
         };
         match scope {
             SearchScope::Messages => {
-                let local_ok = domain::local_supported(&q);
-                let lq = q.clone();
+                let local = domain::local_query(&q, &self.state);
                 self.run(
                     cx,
                     async move {
-                        if !local_ok {
+                        let Some(lq) = local else {
                             return Vec::new();
-                        }
+                        };
                         // One read: every hit carries its message.
                         st.search_filtered(&ws, &lq, LIMIT)
                             .await
@@ -2278,6 +2388,66 @@ impl WorkspaceSession {
         );
     }
 
+    /// Records a search the user opened a hit with: it leads the recent
+    /// searches (a repeat moves up) and the store keeps it for the next start.
+    pub(crate) fn search_used(&mut self, query: &str, cx: &mut Context<Self>) {
+        let q: Arc<str> = Arc::from(query.trim());
+        if q.is_empty() {
+            return;
+        }
+        self.recent_searches.retain(|r| *r != q);
+        self.recent_searches.insert(0, q.clone());
+        self.recent_searches.truncate(store::RECENT_SEARCH_CAP);
+        cx.notify();
+        let at_ms = components::now(cx).as_millisecond();
+        let (st, ws) = (self.store.clone(), self.state.workspace.clone());
+        self.run(
+            cx,
+            async move {
+                st.search_used(&ws, q, at_ms).await.ok();
+            },
+            |_, _, _| {},
+        );
+    }
+
+    /// Forgets the recent searches, here and in the store.
+    pub(crate) fn clear_recent_searches(&mut self, cx: &mut Context<Self>) {
+        self.recent_searches.clear();
+        cx.notify();
+        let (st, ws) = (self.store.clone(), self.state.workspace.clone());
+        self.run(
+            cx,
+            async move {
+                st.clear_recent_searches(&ws).await.ok();
+            },
+            |_, _, _| {},
+        );
+    }
+
+    /// Reads the persisted recent searches; ones made before it arrives stay in front.
+    fn load_recent_searches(&self, cx: &mut Context<Self>) {
+        let (st, ws) = (self.store.clone(), self.state.workspace.clone());
+        self.run(
+            cx,
+            async move {
+                st.recent_searches(&ws, store::RECENT_SEARCH_CAP)
+                    .await
+                    .unwrap_or_default()
+            },
+            |s, stored, cx| {
+                let mut list = std::mem::take(&mut s.recent_searches);
+                for q in stored {
+                    if !list.contains(&q) {
+                        list.push(q);
+                    }
+                }
+                list.truncate(store::RECENT_SEARCH_CAP);
+                s.recent_searches = list;
+                cx.notify();
+            },
+        );
+    }
+
     /// Sets the provider's markup parser and display name for message rendering.
     pub fn set_content(&mut self, parser: Arc<dyn ContentParser>, provider_name: String) {
         self.content = parser;
@@ -2308,6 +2478,19 @@ impl WorkspaceSession {
         cx.notify();
     }
 
+    /// Shows the user group `id` in the right panel (the window opens it) and
+    /// asks for its members.
+    pub fn show_user_group(&mut self, id: Arc<str>, cx: &mut Context<Self>) {
+        self.apply(Input::ShowUserGroup(id.clone()), cx);
+        cx.emit(SessionEvent::ShowUserGroup(id));
+        cx.notify();
+    }
+
+    /// Closes the member list of the group on show.
+    pub fn hide_user_group(&mut self, cx: &mut Context<Self>) {
+        self.apply(Input::HideUserGroup, cx);
+    }
+
     /// Closes the profile panel's subject.
     pub fn hide_profile(&mut self, cx: &mut Context<Self>) {
         self.apply(Input::CloseProfile, cx);
@@ -2335,6 +2518,11 @@ impl WorkspaceSession {
         self.joining.remove(c);
     }
 
+    /// Whether the provider can remove a person from a channel.
+    pub fn can_remove_members(&self) -> bool {
+        self.state.caps.remove_member
+    }
+
     /// Whether the provider has channel admin (create, browse, join, ...).
     pub fn can_admin(&self) -> bool {
         self.state.caps.channel_admin
@@ -2346,13 +2534,15 @@ impl WorkspaceSession {
         std::rc::Rc::new(move |typed: &str| p.check_channel_name(typed))
     }
 
-    /// One page of the channel browser; `then` gets the answer (or why not,
+    /// One page of the channel browser (the archived channels when
+    /// `archived`, else the active ones); `then` gets the answer (or why not,
     /// in the active language). Aborting the returned handle drops the
     /// request (a newer query replaced it); `then` is not called then.
     pub fn browse_channels(
         &self,
         query: String,
         cursor: Option<std::sync::Arc<str>>,
+        archived: bool,
         cx: &mut Context<Self>,
         then: impl FnOnce(
             &mut Self,
@@ -2362,7 +2552,8 @@ impl WorkspaceSession {
     ) -> futures::future::AbortHandle {
         let p = self.provider.clone();
         let (fut, abort) = futures::future::abortable(async move {
-            p.browse_channels(&query, cursor, BROWSE_PAGE).await
+            p.browse_channels(&query, cursor, BROWSE_PAGE, archived)
+                .await
         });
         self.run(cx, fut, move |s, r, cx| {
             let Ok(r) = r else { return };
@@ -2436,6 +2627,52 @@ impl WorkspaceSession {
         }
     }
 
+    /// Opens the group conversation with `users` (the other people): goes to
+    /// the held one with exactly these people, else the provider opens it and
+    /// the answer navigates (`feed_back`). One person is a direct message.
+    pub fn open_group_now(&mut self, users: Vec<UserId>, cx: &mut Context<Self>) {
+        match self.state.group_direct_with(&users).map(|c| c.id.clone()) {
+            Some(id) => {
+                self.apply(Input::OpenGroup(users), cx);
+                self.open(id.clone(), cx);
+                // No provider answer is awaited: tell the window now.
+                cx.emit(SessionEvent::GroupOpened(id));
+            }
+            None => self.apply(Input::OpenGroup(users), cx),
+        }
+    }
+
+    /// Closes a direct or group conversation: hidden at once, shown again by
+    /// a new message; the provider is told. When it is the shown one, the
+    /// next sidebar row opens (`apply`).
+    pub fn close_conversation_now(&mut self, c: ConversationId, cx: &mut Context<Self>) {
+        self.apply(Input::CloseConversation(c), cx);
+    }
+
+    /// `/msg`: goes to the conversation (the provider opens a direct message
+    /// first when it is not known) and sends `text` there.
+    fn message_to(
+        &mut self,
+        to: domain::MessageTarget,
+        text: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        match to {
+            domain::MessageTarget::Conversation(c) => {
+                self.open(c.clone(), cx);
+                if let Some(text) = text {
+                    self.send(c, text, cx);
+                }
+            }
+            domain::MessageTarget::Direct(user) => {
+                if let Some(text) = text {
+                    self.pending_msg.insert(user.clone(), text);
+                }
+                self.open_direct_now(user, cx);
+            }
+        }
+    }
+
     /// Shows the conversation of `id` and brings the message into view,
     /// without loading the conversation's newest page first (that would
     /// race the detached window the jump opens).
@@ -2451,7 +2688,12 @@ impl WorkspaceSession {
     /// Makes `c` the shown conversation (with its unread marker) and returns
     /// whether the selection moved.
     fn mark_opened(&mut self, c: &ConversationId) -> bool {
-        if self.selected.as_ref() == Some(c) {
+        let prev = domain::sidebar::Selection {
+            selected: self.selected.clone(),
+            pinned: self.pinned_unread.clone(),
+        };
+        let next = domain::sidebar::select(&prev, c, &self.state);
+        if next == prev {
             return false;
         }
         self.opened_marker = Some((
@@ -2461,13 +2703,8 @@ impl WorkspaceSession {
                 .get(c)
                 .and_then(|conv| conv.unread.then(|| conv.last_read.clone()).flatten()),
         ));
-        self.pinned_unread = self
-            .state
-            .conversations
-            .get(c)
-            .filter(|conv| conv.unread && !conv.is_muted)
-            .map(|conv| conv.id.clone());
-        self.selected = Some(c.clone());
+        self.pinned_unread = next.pinned;
+        self.selected = next.selected;
         self.sidebar_cache.borrow_mut().rows = None;
         true
     }
@@ -2495,6 +2732,19 @@ impl WorkspaceSession {
     /// Leaves a detached window for the newest messages.
     pub fn jump_to_latest(&mut self, c: ConversationId, cx: &mut Context<Self>) {
         self.apply(Input::JumpToLatest(c), cx);
+        self.touch_timeline(cx);
+    }
+
+    /// Opens the first message at or after `at` (the start of a local day),
+    /// fetching around it when the window does not hold it.
+    pub fn jump_to_date(&mut self, c: ConversationId, at: MessageTs, cx: &mut Context<Self>) {
+        self.apply(
+            Input::JumpToDate {
+                conversation: c,
+                at,
+            },
+            cx,
+        );
         self.touch_timeline(cx);
     }
 
@@ -2610,8 +2860,44 @@ impl WorkspaceSession {
         );
     }
 
+    /// Whether the service can forward a message to another conversation.
+    pub fn can_forward(&self) -> bool {
+        self.state.caps.forward
+    }
+
+    /// Forwards `id` to `to` with an optional note. The note is typed text:
+    /// it is trimmed and encoded as wire markup like any sent message, so
+    /// `<!channel>` or `<url|x>` stay literal.
+    pub fn forward(
+        &mut self,
+        id: MessageId,
+        to: ConversationId,
+        note: String,
+        cx: &mut Context<Self>,
+    ) {
+        let note = note.trim();
+        let note = if note.is_empty() {
+            String::new()
+        } else {
+            self.encoder.encode(&domain::ComposedText::plain(note))
+        };
+        self.apply(
+            Input::Forward {
+                message: id,
+                to,
+                note: Arc::from(note),
+            },
+            cx,
+        );
+    }
+
     pub fn delete(&mut self, id: MessageId, cx: &mut Context<Self>) {
         self.apply(Input::Delete(id), cx);
+    }
+
+    /// Deletes a file the user uploaded (the confirmation is the window's).
+    pub fn delete_file(&mut self, file: FileId, cx: &mut Context<Self>) {
+        self.apply(Input::DeleteFile(file), cx);
     }
 
     /// Adds or removes the current user's reaction (optimistic; the reducer rolls back on failure).
@@ -2839,6 +3125,16 @@ impl WorkspaceSession {
             Input::Provider(ProviderEvent::Connected { reconnect }) => {
                 crate::log::info(&format!("realtime connected (reconnect: {reconnect})"));
                 self.sync_sections(cx);
+                // The merge needs the stored drafts: a connect that beats the
+                // store load waits for it.
+                if self.drafts_loaded {
+                    self.sync_drafts(cx);
+                } else {
+                    self.drafts_sync_wanted = true;
+                }
+            }
+            Input::Provider(ProviderEvent::DraftChanged { key, text, updated }) => {
+                self.apply_remote_draft(key, text.as_deref(), *updated, cx);
             }
             Input::Provider(ProviderEvent::SectionChanged(change)) => {
                 self.apply_remote_section_change(change, cx);
@@ -2877,6 +3173,18 @@ impl WorkspaceSession {
                 .iter()
                 .find(|c| self.selected.as_ref() == Some(c))
                 .cloned(),
+            // Closed here: it leaves the sidebar, so the shown one moves on.
+            Input::CloseConversation(c)
+                if self.state.caps.close_direct
+                    && self.state.conversations.get(c).is_some_and(|c| {
+                        matches!(
+                            c.kind,
+                            domain::ConversationKind::Direct | domain::ConversationKind::Group
+                        )
+                    }) =>
+            {
+                Some(c.clone())
+            }
             _ => None,
         }
         .filter(|c| self.selected.as_ref() == Some(c))
@@ -3097,7 +3405,7 @@ impl WorkspaceSession {
         // The app always installs the localizer; a bare test harness may not.
         let unknown = cx
             .try_global::<i18n::gpui::I18n>()
-            .map(|l| t!(l, "notification-unknown-author").into_owned())
+            .map(|_| domain::sidebar::unknown_name(&i18n::gpui::localizer(cx)))
             .unwrap_or_default();
         // Named like the timeline names people: never a raw id.
         let author = m
@@ -3133,6 +3441,7 @@ impl WorkspaceSession {
             focused: focused.as_ref(),
             window_active,
             user_groups: Some(&self.state.user_groups),
+            provider_keywords: &self.state.provider_keywords,
             readable: Some(&readable),
         };
         if let Some(n) = decide(&ctx, &self.state.workspace, conv, m, &author) {
@@ -3202,6 +3511,11 @@ impl WorkspaceSession {
     /// separate tasks two writes could reach the store's writer in either
     /// order (a delete before its insert, an older edit over a newer one).
     fn persist(&mut self, op: domain::PersistOp, cx: &mut Context<Self>) {
+        if self.lean_closed {
+            // The store is closed for lean mode: the wake rewrites memory.
+            self.dirty_while_lean = true;
+            return;
+        }
         let ws = self.state.workspace.clone();
         if let Some(tx) = self.persist_queue(cx) {
             let _ = tx.unbounded_send(PersistItem::Op(ws, Box::new(op)));
@@ -3242,11 +3556,12 @@ impl WorkspaceSession {
                 use futures::{FutureExt as _, StreamExt as _};
                 let mut rx = rx.fuse();
                 let mut inflight: futures::stream::FuturesUnordered<
-                    futures::future::BoxFuture<'_, Result<(), store::StoreError>>,
+                    futures::future::BoxFuture<'_, Result<(), (&'static str, store::StoreError)>>,
                 > = futures::stream::FuturesUnordered::new();
-                let failed = |r: Result<(), store::StoreError>| {
-                    if r.is_err() {
-                        crate::log::warn("store persist failed");
+                // The op kind and the store error only, never ids, names or text.
+                let failed = |r: Result<(), (&'static str, store::StoreError)>| {
+                    if let Err((kind, e)) = r {
+                        crate::log::warn(&format!("store persist failed: {kind}: {e}"));
                     }
                 };
                 // `apply` queues the write when called, so calling it here in
@@ -3268,6 +3583,7 @@ impl WorkspaceSession {
                                     .as_ref()
                                     .filter(|w| texts && w.is_on())
                                     .map(|w| (w.clone(), ws.clone()));
+                                let kind = op.kind();
                                 let applied = store.apply(&ws, *op);
                                 inflight.push(
                                     async move {
@@ -3275,7 +3591,7 @@ impl WorkspaceSession {
                                         if let (Ok(()), Some((w, ws))) = (&r, wake) {
                                             w.messages(&ws);
                                         }
-                                        r
+                                        r.map_err(|e| (kind, e))
                                     }
                                     .boxed(),
                                 );
@@ -3604,6 +3920,18 @@ impl WorkspaceSession {
                     },
                 );
             }
+            Effect::FetchAppCommands => {
+                let p = self.provider.clone();
+                self.run(
+                    cx,
+                    async move { effects::app_commands(&*p).await },
+                    |s, r, cx| {
+                        if let Ok(all) = r {
+                            s.apply(Input::AppCommandsLoaded(all), cx)
+                        }
+                    },
+                );
+            }
             Effect::FetchUserGroups => {
                 let p = self.provider.clone();
                 self.run(
@@ -3615,6 +3943,24 @@ impl WorkspaceSession {
                             "user groups load failed: {}",
                             error_kind(&e)
                         )),
+                    },
+                );
+            }
+            Effect::FetchUserGroupMembers(id) => {
+                let p = self.provider.clone();
+                let key = id.clone();
+                self.run(
+                    cx,
+                    async move { effects::user_group_members(&*p, &key).await },
+                    move |s, r, cx| match r {
+                        Ok(members) => s.apply(Input::UserGroupMembersLoaded { id, members }, cx),
+                        Err(e) => {
+                            crate::log::warn(&format!(
+                                "user group members load failed: {}",
+                                error_kind(&e)
+                            ));
+                            s.apply(Input::UserGroupMembersFailed(id), cx)
+                        }
                     },
                 );
             }
@@ -3651,6 +3997,25 @@ impl WorkspaceSession {
                             crate::log::warn(&format!("message delete failed: {}", error_kind(&e)));
                             s.call_notice(
                                 i18n::LocalizedText::new("parla", "message-delete-failed"),
+                                cx,
+                            );
+                        }
+                    },
+                );
+            }
+            Effect::CallDeleteFile { file } => {
+                let p = self.provider.clone();
+                self.run(
+                    cx,
+                    async move { effects::delete_file(&*p, &file).await.map(|()| file) },
+                    |s, r, cx| match r {
+                        // The file shows as deleted the way a live deletion does.
+                        Ok(file) => s.apply(Input::Provider(ProviderEvent::FileDeleted(file)), cx),
+                        Err(e) => {
+                            crate::log::warn(&format!("file delete failed: {}", error_kind(&e)));
+                            // Nothing was changed locally: the file stays as it was.
+                            s.call_notice(
+                                i18n::LocalizedText::new("parla", "file-delete-failed"),
                                 cx,
                             );
                         }
@@ -3726,6 +4091,9 @@ impl WorkspaceSession {
                 if c == Changed::Session && self.state.session == Session::Expired {
                     self.notify_session_expired(cx);
                 }
+                if c == Changed::Session {
+                    self.arm_expiry_warning(cx);
+                }
                 if c == Changed::Conversations {
                     self.sync_notifications(cx);
                 }
@@ -3744,6 +4112,9 @@ impl WorkspaceSession {
                 }
                 if c == Changed::Reminders && !self.state.caps.reminders {
                     self.arm_reminder_wake(cx);
+                }
+                if c == Changed::Reminders && self.state.caps.reminders {
+                    self.fill_reminder_links(cx);
                 }
                 cx.emit(SessionEvent::from(c));
                 cx.notify();
@@ -3875,6 +4246,38 @@ impl WorkspaceSession {
             i18n::Translate::localizer(cx),
         )
         .to_string()
+    }
+
+    /// Whether the "session ends soon" banner shows now: the session is valid and the
+    /// provider's reported end is within `SESSION_EXPIRY_LEAD_SECS`.
+    pub fn session_expiring_soon(&self, cx: &App) -> bool {
+        self.state.session_expiring_soon(components::now_secs(cx))
+    }
+
+    /// Whether the one "session ends soon" timer is pending.
+    pub fn expiry_wake_pending(&self) -> bool {
+        self.expiry_wake.is_some()
+    }
+
+    /// Schedules the one wake-up at the instant the warning starts (no polling, no countdown).
+    fn arm_expiry_warning(&mut self, cx: &mut Context<Self>) {
+        self.expiry_wake = None;
+        let Some(at) = self.state.session_warning_at() else {
+            return;
+        };
+        let wait = at - components::now_secs(cx);
+        if wait <= 0 {
+            return;
+        }
+        let wait = std::time::Duration::from_secs(wait as u64);
+        self.expiry_wake = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(wait).await;
+            this.update(cx, |s, cx| {
+                s.expiry_wake = None;
+                cx.notify();
+            })
+            .ok();
+        }));
     }
 
     /// Source-trait methods only get `&mut App`; hop back into the entity.
@@ -4149,6 +4552,14 @@ impl SidebarSource for WorkspaceSession {
         self.defer_to(cx, |_, cx| cx.emit(SessionEvent::ShowPeople));
     }
 
+    fn files_entry(&self) -> bool {
+        self.state().caps.list_files
+    }
+
+    fn open_files(&mut self, cx: &mut App) {
+        self.defer_to(cx, |_, cx| cx.emit(SessionEvent::ShowFiles));
+    }
+
     fn open_drafts(&mut self, cx: &mut App) {
         self.defer_to(cx, |_, cx| cx.emit(SessionEvent::ShowDrafts));
     }
@@ -4375,6 +4786,19 @@ impl SearchSource for WorkspaceSession {
 
     fn search_results(&self) -> &SearchResults {
         &self.search_results
+    }
+
+    fn recent_searches(&self) -> &[Arc<str>] {
+        &self.recent_searches
+    }
+
+    fn remember_search(&mut self, query: &str, cx: &mut App) {
+        let q = query.to_string();
+        self.defer_to(cx, move |s, cx| s.search_used(&q, cx));
+    }
+
+    fn clear_recent_searches(&mut self, cx: &mut App) {
+        self.defer_to(cx, WorkspaceSession::clear_recent_searches);
     }
 
     fn more(&mut self, cx: &mut App) {
@@ -4627,6 +5051,9 @@ impl TimelineSource for WorkspaceSession {
     fn members_rev(&self) -> Option<u64> {
         Some(self.members_rev)
     }
+    fn previews_collapsed(&self, c: &ConversationId, _cx: &App) -> bool {
+        self.state.previews_collapsed.contains(c)
+    }
     fn shown_rev(&self) -> Option<u64> {
         Some(self.timeline_rev)
     }
@@ -4659,10 +5086,19 @@ impl TimelineSource for WorkspaceSession {
         self.defer_to(cx, move |s, cx| WorkspaceSession::jump_to_latest(s, c, cx));
     }
 
+    fn jump_to_date(&mut self, c: ConversationId, at: MessageTs, cx: &mut App) {
+        self.defer_to(cx, move |s, cx| {
+            WorkspaceSession::jump_to_date(s, c, at, cx)
+        });
+    }
+
     fn edit(&mut self, id: MessageId, text: String, cx: &mut App) {
         self.defer_to(cx, move |s, cx| WorkspaceSession::edit(s, id, text, cx));
     }
 
+    fn delete_file(&mut self, file: FileId, cx: &mut App) {
+        self.defer_to(cx, move |s, cx| s.delete_file(file, cx));
+    }
     fn delete(&mut self, id: MessageId, cx: &mut App) {
         self.defer_to(cx, move |s, cx| WorkspaceSession::delete(s, id, cx));
     }
@@ -4679,6 +5115,23 @@ impl TimelineSource for WorkspaceSession {
         self.defer_to(cx, move |s, cx| {
             WorkspaceSession::react(s, id, emoji, add, cx)
         });
+    }
+
+    fn interact(&mut self, input: Input, cx: &mut App) {
+        self.defer_to(cx, move |s, cx| s.apply(input, cx));
+    }
+
+    fn message_shortcuts(&self, _m: &Message, _cx: &App) -> Vec<domain::AppShortcut> {
+        if !self.state.caps.app_shortcuts {
+            return Vec::new();
+        }
+        self.state
+            .interact
+            .shortcuts
+            .iter()
+            .filter(|s| s.scope == domain::ShortcutScope::Message)
+            .cloned()
+            .collect()
     }
 
     fn custom_emoji(&self) -> Vec<CustomEmoji> {
@@ -4770,6 +5223,10 @@ impl TimelineSource for WorkspaceSession {
         self.defer_to(cx, move |s, cx| s.show_profile(user, cx));
     }
 
+    fn open_user_group(&mut self, id: Arc<str>, cx: &mut App) {
+        self.defer_to(cx, move |s, cx| s.show_user_group(id, cx));
+    }
+
     fn download(&mut self, file: &domain::FileRef, cx: &mut App) {
         let file = file.clone();
         self.defer_to(cx, move |s, cx| WorkspaceSession::download(s, &file, cx));
@@ -4806,11 +5263,25 @@ impl TimelineSource for WorkspaceSession {
         });
     }
 
+    fn open_list(&mut self, file: &domain::FileRef, cx: &mut App) {
+        // Without list support the file downloads, as any other.
+        if !TimelineSource::capabilities(self).lists {
+            return TimelineSource::download(self, file, cx);
+        }
+        let (this, id) = (self.this.clone(), file.id.clone());
+        cx.defer(move |cx| crate::list_viewer::open(this, id, cx));
+    }
+
     fn open_code(&mut self, gallery: components::media_viewer::Gallery, cx: &mut App) {
         self.file_opened(&gallery, true, cx);
         let host: std::rc::Rc<dyn crate::code_viewer::CodeHost> =
             std::rc::Rc::new(self.this.clone());
         cx.defer(move |cx| crate::code_viewer::open(gallery, host, cx));
+    }
+
+    fn open_canvas(&mut self, file: &domain::FileRef, cx: &mut App) {
+        let (this, id) = (self.this.clone(), file.id.clone());
+        cx.defer(move |cx| crate::canvas_viewer::open(this, id, cx));
     }
 
     fn stage(
@@ -4839,7 +5310,8 @@ impl TimelineSource for WorkspaceSession {
     }
 
     fn can_remind(&self) -> bool {
-        !self.state.caps.reminders && self.state.self_user.is_some()
+        self.state.self_user.is_some()
+            && (!self.state.caps.reminders || self.state.caps.message_reminders)
     }
 
     fn remind_about(&mut self, id: MessageId, at: i64, cx: &mut App) {
@@ -4882,6 +5354,18 @@ impl components::CollectionsSource for WorkspaceSession {
 
     fn thread_inbox(&self) -> Option<&domain::Page<domain::InboxThread>> {
         self.state.thread_inbox.as_ref()
+    }
+
+    fn saved_manage(&self) -> bool {
+        self.provider.capabilities().saved_manage
+    }
+
+    fn saved_archive(&self) -> bool {
+        self.provider.capabilities().saved_archive
+    }
+
+    fn saved_filter(&self) -> domain::SavedFilter {
+        self.state.saved_filter
     }
 
     fn referenced(&self, id: &MessageId) -> Option<&Message> {
@@ -4957,6 +5441,71 @@ impl ComposerSource for WorkspaceSession {
                 })
                 .collect()
         }))
+    }
+
+    fn run_plugin_slash(
+        &mut self,
+        run: components::plugin_slash::PluginSlashRun,
+        cx: &mut App,
+    ) -> Option<gpui::Task<Result<components::plugin_slash::PluginSlashDone, String>>> {
+        use client_plugin_host::slash::{ComposerDraft, SlashOutcome};
+        let manager = cx.try_global::<crate::plugins::PluginManager>()?.clone();
+        let plugins = self.settings(cx).plugins.clone();
+        let cmd = manager
+            .slash_commands(&plugins)
+            .into_iter()
+            .find(|c| c.command.eq_ignore_ascii_case(&run.command))?;
+        let handle = crate::runtime::handle(cx)?;
+        let view = crate::plugins::ui::next_view_id(&cmd.plugin);
+        let links = crate::plugins::ui::OpenUrlHosts::of_plugin(&cmd.plugin, cx).gate();
+        let context = client_plugin_host::view::InvokeContext {
+            workspace: None,
+            conversation: Some(run.conversation.0.to_string()),
+            thread: run.thread.as_ref().map(|t| t.0.to_string()),
+            message: None,
+        };
+        let draft = ComposerDraft {
+            text: run.draft,
+            cursor: run.cursor,
+        };
+        let args = run.args;
+        let note_view = view.clone();
+        Some(cx.spawn(async move |_| {
+            let out = crate::plugins::manager::on_runtime(Some(handle), async move {
+                manager
+                    .run_slash(
+                        &plugins,
+                        &cmd.plugin,
+                        &cmd.command,
+                        view,
+                        &args,
+                        context,
+                        draft,
+                    )
+                    .await
+            })
+            .await
+            .map_err(|_| "the plugin runtime stopped".to_owned())??;
+            let (outcome, draft) = out;
+            let note = match outcome {
+                SlashOutcome::Ephemeral(tree) => Some(components::plugin_slash::PluginNote {
+                    view: note_view,
+                    tree: Arc::new(tree),
+                    links,
+                }),
+                SlashOutcome::None | SlashOutcome::ReplaceDraft(_) | SlashOutcome::Open(_) => None,
+            };
+            Ok(components::plugin_slash::PluginSlashDone { draft, note })
+        }))
+    }
+
+    fn plugin_note_event(
+        &mut self,
+        view: &client_plugin_view::ViewId,
+        event: client_plugin_view::ViewEvent,
+        cx: &mut App,
+    ) {
+        self.plugin_view_event(view, event, cx);
     }
 
     fn typed(&mut self, c: ConversationId, thread: Option<domain::MessageTs>, cx: &mut App) {
@@ -5207,7 +5756,7 @@ impl ComposerSource for WorkspaceSession {
                 thread,
                 clip.path,
                 name,
-                crate::files::Adopt::SendAlone { text: caption },
+                crate::files::Adopt::SendClip { text: caption },
                 cx,
             )
         });
@@ -5334,13 +5883,65 @@ impl ComposerSource for WorkspaceSession {
         &self.provider_name
     }
 
+    fn app_commands(&self) -> &[domain::AppCommand] {
+        &self.state.app_commands
+    }
+
+    fn run_app_command(
+        &mut self,
+        c: ConversationId,
+        thread: Option<domain::MessageTs>,
+        cmd: domain::AppCommand,
+        text: String,
+        cx: &mut App,
+    ) -> gpui::Task<Result<(), domain::AppCommandError>> {
+        // A direct call, never retried: a second run would repeat what the app did.
+        let p = self.provider.clone();
+        let handle = crate::runtime::handle(cx);
+        cx.background_spawn(async move {
+            let run = async move {
+                effects::run_app_command(&*p, &c, thread.as_ref(), &cmd, &text).await
+            };
+            match handle {
+                Some(h) => h
+                    .spawn(run)
+                    .await
+                    .unwrap_or(Err(domain::AppCommandError::NoAnswer)),
+                None => run.await,
+            }
+        })
+    }
+
     fn run_slash(
         &mut self,
         cmd: domain::SlashCommand,
+        here: &ConversationId,
+        text: Option<String>,
         cx: &mut App,
     ) -> Result<(), domain::SlashError> {
-        let mut input = domain::slash_to_input(cmd, &self.state, components::now(cx).as_second())?;
-        if let Input::AddReminder { text, when, user } = &input
+        let action =
+            domain::slash_to_input(cmd, &self.state, components::now(cx).as_second(), here)?;
+        let mut input = match action {
+            domain::SlashAction::Apply(input) => input,
+            domain::SlashAction::Message { to, text: plain } => {
+                // The composer encodes the text the way a sent message is; without it, as typed.
+                let text = text.or(plain);
+                self.defer_to(cx, move |s, cx| s.message_to(to, text, cx));
+                return Ok(());
+            }
+        };
+        // `/me`: the composer's encoded text replaces the plain one.
+        if let (Some(encoded), Input::SendMe { text: plain, .. }) = (text, &mut input) {
+            *plain = Arc::from(encoded);
+        }
+        if let Input::AddReminder { when, due, .. } = &mut input
+            && self.state.caps.reminders
+        {
+            *due = self.local_when(when, cx);
+        }
+        if let Input::AddReminder {
+            text, when, user, ..
+        } = &input
             && !self.state.caps.reminders
         {
             // No provider reminders: Parla keeps it, for the user alone.
@@ -5393,6 +5994,24 @@ impl components::ChannelDetailsSource for WorkspaceSession {
 
     fn details_profile(&mut self, user: UserId, cx: &mut App) {
         components::TimelineSource::open_profile(self, user, cx)
+    }
+
+    /// Remove from channel: the provider can, in a channel the user is in and
+    /// that is not archived, for someone other than the user.
+    fn details_can_remove(&self, user: &UserId) -> bool {
+        self.state.caps.remove_member
+            && self.state.self_user.as_ref() != Some(user)
+            && self
+                .selected()
+                .and_then(|c| self.state.conversations.get(c))
+                .is_some_and(|c| {
+                    matches!(
+                        c.kind,
+                        domain::ConversationKind::Channel
+                            | domain::ConversationKind::PrivateChannel
+                    ) && c.is_member
+                        && !c.is_archived
+                })
     }
 
     /// The provider lists a channel's members for the invite picker
@@ -5569,9 +6188,23 @@ impl components::PeopleSource for WorkspaceSession {
     }
 }
 
+impl components::GroupSource for WorkspaceSession {
+    fn group_state(&self) -> &domain::WorkspaceState {
+        &self.state
+    }
+
+    fn members_revision(&self) -> u64 {
+        self.members_rev
+    }
+}
+
 impl components::ProfileSource for WorkspaceSession {
     fn profile(&self, u: &UserId) -> Option<&domain::Profile> {
         self.state.profiles.get(u)
+    }
+
+    fn member(&self, u: &UserId) -> Option<&domain::Member> {
+        self.state.members.get(u)
     }
 
     fn dnd(&self, u: &UserId) -> Option<&domain::DndStatus> {
@@ -5666,6 +6299,54 @@ impl components::ProfileSource for WorkspaceSession {
 
     fn clock(&self, cx: &App) -> settings::Clock {
         self.settings(cx).messages.clock
+    }
+
+    fn own_profile(&self) -> Option<&domain::Profile> {
+        self.state.profiles.get(self.state.self_user.as_ref()?)
+    }
+
+    fn can_edit_profile(&self) -> bool {
+        self.provider.capabilities().profile_edit
+    }
+
+    fn can_set_photo(&self) -> bool {
+        self.provider.capabilities().profile_photo
+    }
+
+    fn profile_saving(&self) -> bool {
+        self.state.profile_saving()
+    }
+
+    fn photo_busy(&self) -> bool {
+        self.state.photo_busy()
+    }
+
+    fn profile_write_failed(&self) -> Option<domain::ProfileWriteKind> {
+        self.state.profile_write_failed()
+    }
+
+    fn profile_field_defs(&self) -> Option<&[domain::ProfileFieldDef]> {
+        self.state.profile_field_defs()
+    }
+
+    fn profile_field_defs_failed(&self) -> bool {
+        self.state.profile_field_defs_failed()
+    }
+
+    fn edit_profile(&mut self, cx: &mut App) {
+        self.defer_to(cx, |s, cx| s.apply(Input::EditProfile, cx));
+    }
+
+    fn save_profile(&mut self, e: domain::ProfileEdit, cx: &mut App) {
+        self.defer_to(cx, move |s, cx| s.apply(Input::SaveProfile(e), cx));
+    }
+
+    fn set_photo(&mut self, path: std::path::PathBuf, cx: &mut App) {
+        self.defer_to(cx, move |s, cx| s.apply(Input::SetPhoto(path), cx));
+    }
+
+    fn remove_photo(&mut self, cx: &mut App) {
+        self.defer_to(cx, |s, cx| s.apply(Input::RemovePhoto, cx));
     }
 }
 
@@ -5780,7 +6461,10 @@ fn gif_url_allowed(url: &str, hosts: &[String]) -> bool {
     let Some(host) = url.host_str() else {
         return false;
     };
-    hosts.iter().any(|h| h.eq_ignore_ascii_case(host))
+    // The plugin host's rule: ignores case and one trailing dot, and honours `*.name`.
+    hosts
+        .iter()
+        .any(|h| client_plugin_host::caps::host_matches(h, host))
 }
 
 /// The hosts of the enabled, bundled providers.
@@ -5920,6 +6604,13 @@ mod gif_upload_tests {
             &hosts
         ));
         assert!(!gif_url_allowed("not a url", &hosts));
+        assert!(gif_url_allowed(
+            "https://media.giphy.com./media/x/giphy.gif",
+            &hosts
+        ));
+        let wild = vec!["*.example.org".to_string()];
+        assert!(gif_url_allowed("https://a.example.org/x.gif", &wild));
+        assert!(!gif_url_allowed("https://example.org/x.gif", &wild));
     }
 
     #[test]
@@ -5973,6 +6664,36 @@ mod client_id_tests {
         assert_eq!(p.get_version_num(), 4);
         assert_eq!(a, a.to_lowercase());
         assert_eq!(a.len(), 36);
+    }
+}
+
+/// Reads what `sqlite` holds of the kinds in `loaded`. A kind that was not
+/// loaded, or fails to read, is `None`: an unread kind is never treated as
+/// empty.
+async fn read_disk_rows(
+    sqlite: &SqliteStore,
+    ws: &settings::WorkspaceKey,
+    loaded: DiskLoaded,
+    local_reminders: bool,
+) -> DiskRows {
+    let st: Arc<dyn Store> = Arc::new(sqlite.clone());
+    DiskRows {
+        outbox: match loaded.outbox {
+            true => st.outbox(ws).await.ok(),
+            false => None,
+        },
+        schedules: match loaded.schedules {
+            true => st.local_schedules(ws).await.ok(),
+            false => None,
+        },
+        reminders: match loaded.reminders && local_reminders {
+            true => st.local_reminders(ws).await.ok(),
+            false => None,
+        },
+        drafts: match loaded.drafts {
+            true => st.drafts(ws).await.ok(),
+            false => None,
+        },
     }
 }
 
@@ -6053,8 +6774,8 @@ impl StoreWrite {
             } => {
                 let r = st.draft_put(&ws, key, body, edited);
                 async move {
-                    if r.await.is_err() {
-                        crate::log::warn("draft save failed");
+                    if let Err(e) = r.await {
+                        crate::log::warn(&format!("draft save failed: {e}"));
                     }
                     let _ = done.send(());
                 }
@@ -6081,13 +6802,17 @@ impl StoreWrite {
                 .boxed()
             }
             StoreWrite::Outbox { ws, op } => {
+                let kind = match &op {
+                    OutboxOp::Put(_) => "put",
+                    OutboxOp::Remove(_) => "remove",
+                };
                 let r = match op {
                     OutboxOp::Put(i) => st.outbox_put(&ws, i),
                     OutboxOp::Remove(id) => st.outbox_remove(&ws, &id),
                 };
                 async move {
-                    if r.await.is_err() {
-                        crate::log::warn("outbox write failed");
+                    if let Err(e) = r.await {
+                        crate::log::warn(&format!("outbox write failed: {kind}: {e}"));
                     }
                 }
                 .boxed()

@@ -16,7 +16,9 @@ or `keymap.json`; see [Keyboard shortcuts](/parla/docs/keymap/).
 The sidebar lists your conversations in these sections:
 
 - **Unreads**, when you turn it on. It lists every unread conversation.
-- **Starred**, when you have any. Stars are Parla's own list for this computer.
+- **Starred**, when you have any. When your workspace keeps stars, they sync with
+  it: a conversation starred elsewhere shows here, and starring or unstarring
+  anywhere updates the list. Otherwise stars are Parla's own list for this computer.
 - **Your own sections**, above Channels, in the order you put them.
 - **Channels** you are a member of, by name.
 - **Direct messages**, with the most recent activity first.
@@ -29,6 +31,14 @@ The sidebar lists your conversations in these sections:
 **Threads**, **Later**, **Scheduled**, **Reminders**, **Drafts** and **People**
 open in the main area, in place of the conversation. Press `escape`, click the
 close button or use Back (`workspace::GoBack`) to return to it.
+
+When the service lets you manage saved items, **Later** has three tabs over the
+list: **In progress**, **Completed** and **Archived** (the last only where the
+service can archive). Each item has buttons to mark it done or not done, to set
+a due date, to archive or unarchive it, and **Remove**. The due date menu offers
+your send-later presets (`send_later.presets`), **Custom...** for a date and
+time, and **Clear due date** when the item has one. Where the service cannot
+manage saved items, the list stays as it is, with **Remove** only.
 
 Channels carry a hash, private channels a lock, and people show their avatar
 with a presence dot. An unread conversation is bold; your own messages never make it unread, so it stays in place while you send. A red count shows the
@@ -61,12 +71,36 @@ The **+** after Channels opens **Browse channels**, where you can search, join
 or create a channel. A channel you are in is marked **Joined**. The **+** after
 Direct messages lists people.
 
+### Group messages and closing direct messages
+
+When your service has group messages, **New message** at the top of the sidebar
+starts with **Message several people…**. Choose it, tick the people you want and
+choose **Start**. One person opens your direct message with them; two or more
+open a group message, and its composer gets the keyboard. If a group with
+exactly those people already exists, Parla opens it instead of making another.
+
+On a direct or group message's menu, **Add people…** picks more people and then
+starts a new group message with everyone. It does not change the conversation
+you added from: the earlier messages stay there, and the new group begins
+empty. The entry is left out of a direct message with yourself.
+
+**Close conversation** hides a direct or group message from the sidebar. It is
+not deleted: it comes back when someone writes to it, and Search and the quick
+switcher still find it. If it was open, Parla moves to the next row. There is no
+way to leave a group message, because the service does not allow it, so Parla
+does not offer one.
+
 In **Browse channels**, the chips show **All channels**, only those you have
 **Joined**, or those you have **Not joined**, and **Sort** orders them by
 **Recommended** (the service's order), **Name** or **Most members**. The service
 sends channels a page at a time, and Parla filters and sorts the pages loaded so
 far; while more pages exist, the browser says so.
 **Show more** loads the next page with the same filter and order.
+
+The **Archived** chip is different: it asks the service for the archived
+channels, which the other chips leave out, and each is marked **Archived**.
+Choose **Unarchive** on one to bring it back; Parla then opens it. The service
+refuses people who are not allowed to, and the browser says so.
 
 **Create channel** takes two steps. First give the channel a name, an optional
 description and its visibility, then choose **Next**. When the name breaks the
@@ -80,7 +114,9 @@ with **Edit** for channel admins, then **Files**, **Pinned messages** and **Copy
 channel link**. On **Members**, each person's **Member options** button opens a
 menu with **Message**, which opens your direct message with them, and **View
 profile**. When Parla holds only the people who wrote in the channel recently,
-**Show all members** asks the service for the whole member list.
+**Show all members** asks the service for the whole member list. Where the
+service lets you, the menu also has **Remove from channel**, which asks you to
+confirm and then removes that person (not yourself) from the channel.
 
 To move conversations into your own sections, choose **Organise sidebar** from
 the workspace menu. Drag conversations onto a section, or drag sections to
@@ -158,6 +194,11 @@ unread, Pin to conversation and Open in new window, and on your own messages
 Edit message and Delete message. Each entry shows the key that runs it when one
 is bound. Parla asks before deleting.
 
+When the service lets you delete files, your own messages that carry files also
+list **Delete file** (or **Delete** and the file's name when there are several).
+Parla asks first. After you confirm, the file card shows "File deleted". If the
+service refuses, a notice says the file is still there and nothing changes.
+
 A thread reply sent with the **Also send to** option also appears in the
 conversation. A muted line above it, "Replied to a thread" with the start of the
 first message, opens the thread (click it, or Tab to it and press Enter). In the
@@ -174,6 +215,12 @@ All unreads and All mentions open **Activity**, with the tabs Unreads,
 Threads, Mentions and Later. Unreads and Mentions show a count and cover every
 workspace; Threads and Later open the current workspace's views.
 
+When a service has an activity feed, Activity also starts with an **All** tab.
+It lists, newest first across workspaces, reactions to your messages, mentions,
+invitations, thread replies, direct messages and app items. Unread items have a
+dot and bolder text; opening one shows it in its workspace and marks it read on
+the service too. Services without a feed show no All tab.
+
 Unreads lists unread conversations, mentions first, each with its newest
 messages; a message that mentions you is highlighted. A conversation shows its
 first three messages and **Show N more messages** for the rest. Click the arrow
@@ -189,14 +236,47 @@ with the saved items of every workspace, grouped under each workspace's name:
 items with a due date first, soonest first, then the newest saved. A due date
 shows as a pill, red with **Overdue** once the time has passed. **In progress**
 and **Done** switch between open and completed items. Click an item to open its
-message in its own workspace. Items are completed in the provider's own client;
-Parla does not mark them done yet.
+message in its own workspace. This panel only lists items: mark them done, archive them or set
+a due date in the workspace's own **Later** view.
 
 Messages from apps and bots carry an **APP** tag after the author's name.
+Links and mentions in their cards show as links, even in text the app sent
+without formatting, and characters such as `&` show as themselves.
 
-A channel has Messages and Files tabs under its header. A direct message has no
+Where the service supports it, an app's buttons, menus and date pickers in a
+message work in place: press a button, choose an option from a menu, or pick a
+day from the calendar, and the choice goes to the app. The primary and danger
+styles show as the filled and red buttons. Without the support, or for a
+control the app did not make pressable, the control is dimmed with an **Open in**
+link to the service. An app can open a dialog with fields (text, choice, date)
+and required marks; **Submit** is off while the app is answering, **Cancel** or
+Escape closes it, and an error the app reports shows under its field. Apps'
+shortcuts appear in the message's actions menu under **App shortcuts**, and
+global ones in the command palette as "name (app)".
+
+A channel has Messages and Files tabs under its header, and a Canvas tab when
+the service gives the channel a canvas (the tab shows it read-only, with **Open
+in browser** to edit it there). A direct message has no
 tab row: open its Files view, and switch back to Messages, from the More menu of
 its header.
+
+Where the provider supports bookmarks, the tab row also shows the channel's
+link bookmarks, each with an edit and a remove button, and **Add bookmark** at
+its end. Add and edit open the same form: a title and an http, https or mailto
+link, saved with the button or Enter, cancelled with Escape. Changes made by
+others appear live. Folders and file or canvas bookmarks are not shown; links
+inside a folder show in the bar.
+
+## Jump to a date
+
+Click a day divider (the pill with "Today", "Yesterday" or the date) to open
+the jump menu under it. **Yesterday**, **Last week** and **Last month** jump to
+the start of that day; below them a calendar starts on the divider's month,
+with arrows for the previous and next month. Click a day to open the
+conversation at its first message, loading older history when it is not on
+screen yet. Days after today cannot be picked. The menu closes when you pick,
+press `escape` or click outside it. With the keyboard, Tab to the divider and
+press Enter or Space.
 
 ## Write and send
 
@@ -208,7 +288,8 @@ your message, even when you had scrolled up to read older ones.
 The footer under the box has the tools on the left: **+** attaches files, then
 the emoji picker, **@** for a mention, and **/** for commands. On the right are
 the send key hint and a split **Send** button: the arrow sends the message now
-and the chevron beside it opens **Send later**.
+and the chevron beside it opens **Send later**. Every tool is a Tab stop that
+Enter or Space activates, and a screen reader names each one.
 
 | Key           | Action                                        |
 | ------------- | --------------------------------------------- |
@@ -220,7 +301,8 @@ and the chevron beside it opens **Send later**.
 
 To edit your own message, select it and press `e`, or press `up` in an empty
 message box to edit your last one. The message loads into the message box under
-an **Editing message** strip, and its row in the conversation is marked
+an **Editing message** strip with its formatting (bold, italic, underline,
+strikethrough, code, lists, quotes, links and mentions) kept, and its row in the conversation is marked
 **Editing**: press `enter` or **Save** to save, `escape` or **Cancel** to leave it
 as it was (`shift-enter` adds a line). A draft you had typed comes back in the
 box when the edit ends. In a thread, `up` in the thread's empty message box
@@ -231,7 +313,8 @@ allowed to change.
 
 Parla keeps the text in a composer as a draft for each conversation and thread.
 Drafts are saved when you switch conversation, close a thread or quit. Clearing
-the composer deletes the draft. **Drafts** in the sidebar lists every draft,
+the composer deletes the draft. With a service that keeps drafts, they follow
+you to your other devices. **Drafts** in the sidebar lists every draft,
 newest first. Press `escape` or open a conversation to leave the list.
 
 When someone else is typing, a line above the composer says who. It starts with
@@ -288,7 +371,7 @@ it off.
 | ----------------- | ------------- | --------------------- |
 | `cmd-b`           | Bold          | `*text*`              |
 | `cmd-i`           | Italic        | `_text_`              |
-| `cmd-u`           | Underline     | no markup             |
+| `cmd-u`           | Underline     | no visible markup     |
 | `cmd-shift-x`     | Strikethrough | `~text~`              |
 | `cmd-e`           | Code          | `` `text` ``          |
 | `cmd-alt-shift-c` | Code block    | three backticks       |
@@ -329,8 +412,12 @@ Undo right after a conversion brings the markers back, so you can type a literal
 the text as it is, with no conversion, and copying styled text copies its
 markup.
 
-Underline shows in the composer, but the current provider has no underline
-markup, so the text is sent as plain text.
+With Slack, a message goes out as rich text, the way Slack's own apps send it:
+lists are real lists, quotes and code blocks keep their shape, and bold,
+italic, strikethrough and underline stay styles, so people on any Slack client
+see them. The plain-text version of the message is sent with it. Editing a
+message keeps its underline. A message with something rich text cannot carry,
+such as a date token, is sent as plain text only.
 
 A mention is drawn as a highlighted pill and acts as one block: Backspace or
 Delete removes all of it, the caret and the arrow keys skip over it, and a
@@ -350,9 +437,48 @@ renames or removes a custom emoji, and again after Parla reconnects.
 
 Type `/` at the start of an empty composer to list commands. Parla supports
 `/remind`, `/dnd`, `/status`, `/away` and `/active` when the service does, plus
-`/shrug`. A command Parla cannot run shows "/name is not supported in Parla"
+`/shrug`. These work in the open conversation:
+
+- `/invite @person [@person ...] [#channel]` invites people to a channel
+  (the open one by default).
+- `/topic <text>` sets the topic of the open channel.
+- `/leave` leaves the open channel, without asking: typing it is the
+  confirmation.
+- `/mute` mutes the open conversation, or unmutes it if it is muted.
+- `/msg @person [text]` or `/msg #channel [text]` opens the direct message or
+  the channel and, when you add text, sends it there. Mentions and links in the
+  text are kept.
+- `/me <text>` sends an action line, like "/me waves", when the service
+  supports it. It works in a conversation, not in a thread's reply box, where
+  the composer says so. The message appears when the service delivers it.
+- `/collapse` hides the previews of the open conversation (images, clips,
+  link cards) behind a click; `/expand` shows them again. The choice is per
+  conversation, stays on this device and is not sent to the service. Each
+  preview then opens with a click or a "Show previews" row under the message.
+  The conversation's title menu offers the same.
+
+`/invite`, `/topic` and `/leave` work only in a channel; in a direct message the
+composer says so. If a command fails, a notice says why. A command Parla cannot run shows "/name is not supported in Parla"
 with a link to open the conversation in the service's own client. The typed
 command name is marked as a token while you write.
+
+Commands that apps in the workspace answer (`/poll`, say) are listed after the
+built-in ones with the **Workspace** badge and their argument hint, and run in
+Parla: type the command and its text, then press Enter. The line clears once the
+app has taken it; if the app does not answer, or the command does not work in a
+thread, a notice says so and your text stays. An app's private reply shows in
+the conversation with "Only visible to you"; it is not saved, so it is gone
+after you reopen the conversation, and it never counts as unread or sends a
+notification. Commands that open a form or dialog are not supported yet.
+Commands from plugins appear in the same menu after Parla's own, labelled with
+the plugin's name. Press Enter on `/name args` and the plugin runs it on your
+device; nothing is sent to the service. The plugin may change the text below
+the first line, show a note above the composer that only you see (close it with
+its dismiss button, or it goes away when you switch conversation), or open its
+own panel. If it fails, your text stays and a line under the composer says which
+plugin failed and why.
+When an app command and a plugin's share a name, the app's runs and the
+plugin's is not listed.
 
 ## Reactions and threads
 
@@ -379,6 +505,17 @@ today, its time includes the day. **Open in new window** moves the thread to
 its own window, whose header shows the same names, a button back to the main
 window, the notification bell and a menu to close the thread.
 
+## Forward a message
+
+Choose **Forward** in a message's menu (hover it and open **More**, or
+right-click it) to send a copy to another conversation. The entry shows only
+when the service can forward and the message is sent. A dialog quotes the
+message (its author and the start of its text, or the file name for a file),
+searches channels and people the way the quick switcher does, and takes an
+optional note. **Forward** stays off until you pick a conversation. Press Enter
+in the note to send, or Escape to close. The **Files** tab has the same
+**Forward** button on each file. If the service refuses, a toast says so.
+
 ## Search
 
 Press `cmd-shift-f` to open search in the right panel. From a conversation the
@@ -396,11 +533,18 @@ focus returns to the search field.
 Filters work as words in the field:
 
 - `in:#channel` and `from:@name`.
-- `before:` and `after:` with a date such as `2026-11-01`.
+- `to:@name` finds messages sent to that person in a direct conversation (not
+  the ones they wrote); `with:@name` finds every message in your direct
+  conversation with them. Use `me` for yourself.
+- `before:` and `after:` with a date such as `2026-11-01`, `on:` for one day
+  (`on:2026-11-01`) and `during:` for one month (`during:2026-11`).
 - `has:file`, `has:link`, `has:reaction` or `has:pin`.
+- `is:thread` finds thread starters that have replies, and the replies.
+- A word starting with `-` leaves out messages that contain it: `-staging`, or
+  `-"rolled back"` for a phrase.
 
-The buttons under the field add `in:`, `from:`, `before:` or `has:` for you to
-complete. A filter the field already holds shows its value on its button; click
+The buttons under the field add `in:`, `from:`, `before:` (end date), `after:`
+(start date) or `has:` for you to complete. A filter the field already holds shows its value on its button; click
 it to remove the filter. The **x** in the field clears it. The count above the
 results says how many came from the server and how many from this device.
 
@@ -410,6 +554,12 @@ order. A newest or oldest sort mixes the device's and the server's results by
 time. The server returns its results newest first; when it has more to give and
 cannot apply the order you chose, the panel says **Sorted within loaded
 results**: only what has loaded so far is in that order.
+
+While the field is empty, the panel lists your recent searches (the last ten
+you opened a result with, newest first) instead of the hint. Click one, or
+select it with the arrow keys and press Enter, to run it again. **Clear** at
+the end of the heading forgets them. They are kept on this device for each
+workspace.
 
 Use the arrow keys to move through results and Enter to open one. A message
 opens its conversation scrolled to it. A person opens their profile. Escape
@@ -455,6 +605,17 @@ notification when one is due, as long as Parla is running. You can snooze,
 complete, edit or delete a reminder from the list. A daily or weekly reminder
 keeps its time of day when daylight saving time starts or ends.
 
+In a Slack workspace the reminders are Slack's own (items in Later with a due
+date), so they show on every device and completing, snoozing or deleting one
+here changes it there too. **Remind me about this** in a message's menu adds a
+reminder about that message. Slack has no repeating reminders and no reminders
+for someone else, so Parla refuses those in a Slack workspace and says so (in
+the Reminders view and for `/remind`). Editing a reminder is not offered in a
+Slack workspace. Deleting a reminder about a message keeps the message in Later.
+Reminders Parla kept itself before are moved to Slack once, the next time Parla
+starts (a repeating one goes as a single reminder at its next time); one Slack
+refuses stays in Parla and is tried again at the next start.
+
 ## People, profiles and status
 
 **People** opens the workspace directory. Each card shows a person's picture,
@@ -470,6 +631,15 @@ their local time with the city of their time zone and how far ahead or behind
 you it is, and their contact fields. **Message** opens your direct message with
 them, and **Call** starts a call there when the service has calls.
 If a profile cannot be loaded, the panel says so with a **Retry** button.
+
+Click a user group mention (such as `@design`) to open the group in the right
+panel: its handle, name, description (when it has one), how many members it has
+and the members themselves, each with a picture and a name. Click a member to
+open their profile. The panel shows a spinner while the members load and says so
+when they cannot be loaded or the group no longer exists. The list is read-only:
+Parla does not add or remove members. While you search People, the groups whose
+handle or name match your words appear in a **Groups** section above the people;
+click one to open it.
 
 When the person has a picture, a **Picture view** button appears at the top
 right of the cover when you point at it or tab to it. Its menu has **Fill** (the
@@ -491,6 +661,40 @@ presence.
 
 Presence appears as a small dot: filled when someone is active, a ring when they
 are away. Parla asks about presence only for the people on screen.
+
+Other people's status emoji appears right after their name in the sidebar direct
+messages, on the People directory cards and in the `@` suggestions. Point at it
+to read the status text. A status that has ended is not shown.
+
+### Edit your profile and photo
+
+Where the service lets you, **Edit profile** appears on your own profile, next
+to **Edit status**. It opens a dialog with your full name, display name, title
+and pronouns, and one field for each custom profile field the workspace has
+(they appear a moment after the dialog opens). Save sends only what you
+changed; emptying a field clears it. Escape or **Cancel** closes the dialog
+without saving. If the service refuses the change, your profile shows "Could not
+save your profile" and you can try again.
+
+Where the service lets you change your photo, the **Picture view** menu on your
+own profile also has **Upload photo** and, when you have a photo, **Remove
+photo**. Without a photo, **Upload photo** is on the cover itself. Choose a PNG,
+JPEG or GIF file. The profile says "Uploading photo..." until the service
+answers. **Remove photo** asks you to confirm first; your initials are shown
+instead.
+
+### Shared channels and people from other organisations
+
+A channel shared with other organisations shows a small globe after its name
+in the sidebar and in the conversation header. Point at it to read "Shared with
+other organisations"; a screen reader announces the same words with the channel
+name.
+
+A person from another organisation shows their organisation after their name,
+muted, on their messages and in the header of a direct message with them. When
+the service does not say which organisation, it reads "External". Their profile
+has an **Organisation** line with the same text. People from your own
+organisation show nothing.
 
 ## Move around
 

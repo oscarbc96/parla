@@ -7,7 +7,7 @@ use slack_api::SessionCookie;
 use url::Url;
 use zeroize::Zeroizing;
 
-use super::policy::{Handoff, handoff};
+use super::policy::{Handoff, client_url, handoff};
 use crate::AuthError;
 use slack_api::validate::{is_slack_host, is_team_id};
 
@@ -56,8 +56,7 @@ pub trait WebviewDriver {
     /// one-time login link, which creates the session cookie; then this returns
     /// `true`. Otherwise it loads the client URL and returns `false`.
     fn open_team(&self, team_id: &str) -> Result<bool, AuthError> {
-        let target = Url::parse(&format!("https://app.slack.com/client/{team_id}"))
-            .map_err(|_| AuthError::Webview("bad team id".into()))?;
+        let target = client_url(team_id).ok_or_else(|| AuthError::Webview("bad team id".into()))?;
         self.load(&target).map(|()| false)
     }
 }
@@ -71,7 +70,13 @@ pub trait AdderWebview: 'static {
 
     fn driver(&self) -> Self::Driver<'_>;
     fn set_visible(&self, visible: bool) -> Result<(), AuthError>;
+    /// Ends sign-in for good: other hosts open in the browser.
     fn sign_in_done(&self);
+    /// An add or a refresh starts: other hosts may load in the view. Paired with
+    /// [`sign_in_run_ended`](Self::sign_in_run_ended); runs may overlap.
+    fn sign_in_resumed(&self);
+    /// An add or a refresh ended; the last one to end refuses other hosts again.
+    fn sign_in_run_ended(&self);
 }
 
 /// Finds a workspace's team id from its subdomain (`signin.findWorkspaces`, which needs

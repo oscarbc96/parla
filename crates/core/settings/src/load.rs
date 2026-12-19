@@ -26,7 +26,8 @@ pub fn default_layer() -> Layer<'static> {
 pub fn parse_layers(layers: &[Layer<'_>]) -> Result<Settings, SettingsError> {
     let mut merged = Value::Object(Map::new());
     for layer in layers {
-        let value = parse_value(layer)?;
+        let mut value = parse_value(layer)?;
+        carry_sound_off(&mut value);
         // Check each layer alone so a type error names the file that caused it.
         // Every section has `#[serde(default)]`, so a partial layer is valid.
         deserialize(layer.path, value.clone())?;
@@ -36,6 +37,33 @@ pub fn parse_layers(layers: &[Layer<'_>]) -> Result<Settings, SettingsError> {
     let mut settings = deserialize(path, merged)?;
     settings.ai.withhold_unconsented();
     Ok(settings)
+}
+
+/// Before per-event sounds, `notifications.sound: "none"` silenced every
+/// sound, the ring included. A layer that says so and has not chosen the newer
+/// sounds keeps them off too.
+fn carry_sound_off(layer: &mut Value) {
+    let off = layer
+        .pointer("/notifications/sound")
+        .and_then(Value::as_str)
+        == Some("none");
+    if !off {
+        return;
+    }
+    if let Some(n) = layer
+        .get_mut("notifications")
+        .and_then(Value::as_object_mut)
+    {
+        n.entry("mention_sound").or_insert_with(|| "none".into());
+    }
+    if let Some(root) = layer.as_object_mut() {
+        let calls = root
+            .entry("calls")
+            .or_insert_with(|| Value::Object(Map::new()));
+        if let Some(c) = calls.as_object_mut() {
+            c.entry("ringtone").or_insert_with(|| "none".into());
+        }
+    }
 }
 
 /// Settings for one workspace: `base` layers, then the workspace layer when a

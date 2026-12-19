@@ -11,13 +11,15 @@
 //! are in flight is dropped and re-read once they settle.
 
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::sync::Arc;
 
+use crate::activity::{ACTIVITY_KEEP, ActivityItem};
 use crate::calls::{CallOutput, Load, Loaded, ProviderCall};
 use crate::flight::{Flight, settle};
 use crate::ids::{ConversationId, MessageId};
 use crate::model::{Message, ProviderError};
 use crate::reduce::{Changed, Effect, Input};
-use crate::saved::{Bookmark, BookmarkId, Pin, SavedItem};
+use crate::saved::{Bookmark, BookmarkId, Pin, SavedChange, SavedFilter, SavedItem};
 use crate::search::Page;
 use crate::state::WorkspaceState;
 use crate::threads::{self, Touched};
@@ -72,9 +74,22 @@ pub(crate) struct CollectionsBook {
     pins_sync: HashMap<ConversationId, ListSync>,
     bookmarks_sync: HashMap<ConversationId, ListSync>,
     saved: ListSync,
+    /// Bumped on every Later tab change; a saved answer is current only when
+    /// it was asked for in the current epoch.
+    saved_epoch: u64,
+    /// The epoch of the saved read in flight.
+    saved_load_epoch: u64,
     inbox: ListSync,
+    /// The activity feed read.
+    activity: ListSync,
+    /// Feed items whose mark-read write is in flight, so a page read meanwhile
+    /// keeps them read (at most `ACTIVITY_KEEP`: only held items are marked).
+    activity_marking: HashSet<Arc<str>>,
     /// Messages asked for and not yet answered.
     fetching: HashSet<MessageId>,
+    /// Messages whose fetch failed, not asked for again until a reconnect
+    /// (bounded by `MAX_REFERENCED`).
+    failed: HashSet<MessageId>,
     /// Insertion order of `referenced`, oldest first.
     order: VecDeque<MessageId>,
 }
@@ -84,6 +99,12 @@ impl CollectionsBook {
     pub(crate) fn release(&mut self) {
         self.order.clear();
         self.fetching.clear();
+        self.failed.clear();
+    }
+
+    /// A reconnect gives failed fetches another chance.
+    pub(crate) fn forget_failed(&mut self) {
+        self.failed.clear();
     }
 }
 
@@ -146,15 +167,24 @@ fn in_inbox(state: &WorkspaceState, id: &MessageId) -> bool {
         .is_some_and(|p| p.items.iter().any(|i| i.root == *id))
 }
 
+fn in_reminders(state: &WorkspaceState, id: &MessageId) -> bool {
+    state.caps.reminders
+        && state
+            .reminders
+            .iter()
+            .flatten()
+            .any(|r| r.link.as_ref().is_some_and(|l| l.message == *id))
+}
+
 /// Some loaded list shows this message.
 fn wanted(state: &WorkspaceState, id: &MessageId) -> bool {
-    in_pins(state, id) || in_saved(state, id) || in_inbox(state, id)
+    in_pins(state, id) || in_saved(state, id) || in_inbox(state, id) || in_reminders(state, id)
 }
 
 /// One `Load(Message)` per message that is neither held nor already asked
 /// for, at most `MAX_FETCH`. Lean mode holds no messages, so none is asked
 /// for; `wake` asks again when it ends.
-fn fetch_missing<'a>(
+pub(crate) fn fetch_missing<'a>(
     state: &mut WorkspaceState,
     ids: impl Iterator<Item = &'a MessageId>,
     fx: &mut Vec<Effect>,
@@ -167,7 +197,10 @@ fn fetch_missing<'a>(
         if n >= MAX_FETCH {
             break;
         }
-        if held(state, id) || state.collections.fetching.contains(id) {
+        if held(state, id)
+            || state.collections.fetching.contains(id)
+            || state.collections.failed.contains(id)
+        {
             continue;
         }
         state.collections.fetching.insert(id.clone());
@@ -190,6 +223,17 @@ pub(crate) fn wake(state: &mut WorkspaceState, fx: &mut Vec<Effect>) {
     }
     if let Some(p) = &state.thread_inbox {
         ids.extend(p.items.iter().map(|i| i.root.clone()));
+    }
+    if state.caps.reminders {
+        ids.extend(
+            state
+                .reminders
+                .iter()
+                .flatten()
+                .filter_map(|r| r.link.as_ref())
+                .filter(|l| l.excerpt.is_empty())
+                .map(|l| l.message.clone()),
+        );
     }
     fetch_missing(state, ids.iter(), fx);
 }
@@ -268,7 +312,11 @@ fn request_bookmarks(state: &mut WorkspaceState, c: &ConversationId, fx: &mut Ve
 fn pump_saved(state: &mut WorkspaceState, fx: &mut Vec<Effect>) {
     let blocked = !state.collections.save.is_empty();
     if state.collections.saved.pump(blocked) {
-        fx.push(Effect::Load(Load::Saved { cursor: None }));
+        state.collections.saved_load_epoch = state.collections.saved_epoch;
+        fx.push(Effect::Load(Load::Saved {
+            filter: state.saved_filter,
+            cursor: None,
+        }));
     }
 }
 
@@ -316,6 +364,19 @@ pub(crate) fn open_saved(state: &mut WorkspaceState, fx: &mut Vec<Effect>) {
     }
 }
 
+/// Show another Later tab: drop the old page and read the first page of the
+/// new one (after any answer still out for the old one, which is ignored).
+pub(crate) fn saved_filter(state: &mut WorkspaceState, f: SavedFilter, fx: &mut Vec<Effect>) {
+    if state.saved_filter == f {
+        return;
+    }
+    state.saved_filter = f;
+    state.collections.saved_epoch += 1;
+    state.saved = None;
+    fx.push(Effect::Changed(Changed::Saved));
+    request_saved(state, fx);
+}
+
 pub(crate) fn open_inbox(state: &mut WorkspaceState, fx: &mut Vec<Effect>) {
     if state.thread_inbox.is_none() && state.collections.inbox.idle() {
         request_inbox(state, fx);
@@ -332,7 +393,9 @@ pub(crate) fn more_saved(state: &mut WorkspaceState, fx: &mut Vec<Effect>) {
         return;
     }
     state.collections.saved.inflight = Some(Fetch::More);
+    state.collections.saved_load_epoch = state.collections.saved_epoch;
     fx.push(Effect::Load(Load::Saved {
+        filter: state.saved_filter,
         cursor: Some(cursor),
     }));
 }
@@ -382,12 +445,13 @@ fn pins_set(state: &mut WorkspaceState, id: &MessageId, pinned: bool, by: bool) 
 
 fn saved_set(state: &mut WorkspaceState, id: &MessageId, saved: bool) -> bool {
     let at = state.now_unix;
+    let filter = state.saved_filter;
     let Some(page) = state.saved.as_mut() else {
         return false;
     };
     let pos = page.items.iter().position(|i| i.message == *id);
     match (saved, pos) {
-        (true, None) => {
+        (true, None) if matches!(filter, SavedFilter::InProgress | SavedFilter::Active) => {
             page.items.insert(
                 0,
                 SavedItem {
@@ -395,6 +459,7 @@ fn saved_set(state: &mut WorkspaceState, id: &MessageId, saved: bool) -> bool {
                     saved_at: at,
                     due: None,
                     done: false,
+                    archived: false,
                 },
             );
             page.items.truncate(MAX_LIST);
@@ -455,6 +520,39 @@ pub(crate) fn set_saved(
     fx.push(Effect::Call(ProviderCall::SetSaved { id, saved }));
 }
 
+pub(crate) fn update_saved(
+    state: &mut WorkspaceState,
+    id: MessageId,
+    change: SavedChange,
+    fx: &mut Vec<Effect>,
+) {
+    // The UI hides what the provider cannot do; refuse it here too.
+    if !state.caps.saved_manage || (change.archived.is_some() && !state.caps.saved_archive) {
+        return;
+    }
+    state
+        .collections
+        .save
+        .entry(id.clone())
+        .or_default()
+        .begin();
+    let filter = state.saved_filter;
+    let mut list = false;
+    if let Some(page) = state.saved.as_mut()
+        && let Some(i) = page.items.iter().position(|x| x.message == id)
+    {
+        change.apply(&mut page.items[i]);
+        if !filter.admits(&page.items[i]) {
+            page.items.remove(i);
+        }
+        list = true;
+    }
+    if list {
+        fx.push(Effect::Changed(Changed::Saved));
+    }
+    fx.push(Effect::Call(ProviderCall::UpdateSaved { id, change }));
+}
+
 pub(crate) fn add_bookmark(
     conversation: ConversationId,
     title: std::sync::Arc<str>,
@@ -463,6 +561,38 @@ pub(crate) fn add_bookmark(
 ) {
     fx.push(Effect::Call(ProviderCall::AddBookmark {
         conversation,
+        title,
+        link,
+    }));
+}
+
+pub(crate) fn edit_bookmark(
+    state: &mut WorkspaceState,
+    conversation: ConversationId,
+    id: BookmarkId,
+    title: std::sync::Arc<str>,
+    link: std::sync::Arc<str>,
+    fx: &mut Vec<Effect>,
+) {
+    state
+        .collections
+        .bookmark
+        .entry(conversation.clone())
+        .or_default()
+        .begin();
+    if let Some(b) = state
+        .bookmarks
+        .get_mut(&conversation)
+        .and_then(|list| list.iter_mut().find(|b| b.id == id))
+        && (b.title != title || b.link != link)
+    {
+        b.title = title.clone();
+        b.link = link.clone();
+        fx.push(Effect::Changed(Changed::Bookmarks(conversation.clone())));
+    }
+    fx.push(Effect::Call(ProviderCall::EditBookmark {
+        conversation,
+        id,
         title,
         link,
     }));
@@ -522,7 +652,7 @@ pub(crate) fn call_finished(
             }
             pump_pins(state, c, fx);
         }
-        ProviderCall::SetSaved { id, .. } => {
+        ProviderCall::SetSaved { id, .. } | ProviderCall::UpdateSaved { id, .. } => {
             let st = settle_key(&mut state.collections.save, id, err);
             if !state.collections.save.contains_key(id) {
                 state.collections.want_save.remove(id);
@@ -535,6 +665,7 @@ pub(crate) fn call_finished(
             }
             pump_saved(state, fx);
         }
+        ProviderCall::MarkActivityRead(item) => activity_mark_finished(state, item, err, fx),
         ProviderCall::AddBookmark { conversation, .. } => match result {
             Ok(CallOutput::Bookmark(b)) => insert_bookmark(state, b.clone(), fx),
             Ok(_) => {
@@ -545,6 +676,28 @@ pub(crate) fn call_finished(
             }
             Err(_) => {}
         },
+        ProviderCall::EditBookmark { conversation, .. } => {
+            let st = settle_key(&mut state.collections.bookmark, conversation, err);
+            let mut stale = st.refetch;
+            if let Ok(CallOutput::Bookmark(b)) = result {
+                if state.collections.bookmark.contains_key(conversation) {
+                    // Newer writes are in flight: this answer may predate
+                    // them, so read the list again once they settle.
+                    stale = true;
+                } else {
+                    replace_bookmark(state, b.clone(), fx);
+                }
+            }
+            if stale && state.bookmarks.contains_key(conversation) {
+                state
+                    .collections
+                    .bookmarks_sync
+                    .entry(conversation.clone())
+                    .or_default()
+                    .stale = true;
+            }
+            pump_bookmarks(state, conversation, fx);
+        }
         ProviderCall::RemoveBookmark { conversation, .. } => {
             let st = settle_key(&mut state.collections.bookmark, conversation, err);
             if st.refetch && state.bookmarks.contains_key(conversation) {
@@ -558,6 +711,20 @@ pub(crate) fn call_finished(
             pump_bookmarks(state, conversation, fx);
         }
         _ => {}
+    }
+}
+
+/// Replace a held bookmark with the provider's copy; never adds one.
+fn replace_bookmark(state: &mut WorkspaceState, b: Bookmark, fx: &mut Vec<Effect>) {
+    let c = b.conversation.clone();
+    if let Some(x) = state
+        .bookmarks
+        .get_mut(&c)
+        .and_then(|list| list.iter_mut().find(|x| x.id == b.id))
+        && *x != b
+    {
+        *x = b;
+        fx.push(Effect::Changed(Changed::Bookmarks(c)));
     }
 }
 
@@ -588,11 +755,19 @@ pub(crate) fn handle_loaded(
     match r {
         Ok(Loaded::Pins(c, list)) => pins_loaded(state, c, list, fx),
         Ok(Loaded::Bookmarks(c, list)) => bookmarks_loaded(state, c, list, fx),
-        Ok(Loaded::Saved(page)) => saved_loaded(state, page.clone(), fx),
+        Ok(Loaded::Saved(f, page)) => saved_loaded(state, *f, page.clone(), fx),
         Ok(Loaded::ThreadInbox(page)) => inbox_loaded(state, page.clone(), fx),
+        Ok(Loaded::Activity(page)) => activity_loaded(state, page.clone(), fx),
         Ok(Loaded::Message(m)) => message_loaded(state, m, fx),
-        Err((Load::Message(id), _)) => {
-            state.collections.fetching.remove(id);
+        Err((Load::Message(id), e)) => {
+            // Only a refusal is remembered: a network error or rate limit is
+            // asked again on the next list load.
+            if state.collections.fetching.remove(id) && matches!(e, ProviderError::NotAllowed(_)) {
+                if state.collections.failed.len() >= MAX_REFERENCED {
+                    state.collections.failed.clear();
+                }
+                state.collections.failed.insert(id.clone());
+            }
         }
         Err((Load::Pins(c), _)) => {
             if let Some(s) = state.collections.pins_sync.get_mut(c) {
@@ -608,9 +783,18 @@ pub(crate) fn handle_loaded(
             }
             pump_bookmarks(state, c, fx);
         }
-        Err((Load::Saved { .. }, _)) => {
+        Err((Load::Saved { filter, .. }, _)) => {
             state.collections.saved.inflight = None;
-            state.collections.saved.stale = false;
+            // A failed read for a tab left meanwhile keeps the new tab's
+            // pending first page.
+            if *filter == state.saved_filter {
+                state.collections.saved.stale = false;
+            }
+            pump_saved(state, fx);
+        }
+        Err((Load::Activity { .. }, _)) => {
+            state.collections.activity.inflight = None;
+            state.collections.activity.stale = false;
         }
         Err((Load::ThreadInbox { .. }, _)) => {
             state.collections.inbox.inflight = None;
@@ -708,8 +892,20 @@ fn merge_page<T: Clone + PartialEq>(
     true
 }
 
-fn saved_loaded(state: &mut WorkspaceState, page: Page<SavedItem>, fx: &mut Vec<Effect>) {
+fn saved_loaded(
+    state: &mut WorkspaceState,
+    filter: SavedFilter,
+    page: Page<SavedItem>,
+    fx: &mut Vec<Effect>,
+) {
     let kind = state.collections.saved.inflight.take();
+    if filter != state.saved_filter
+        || state.collections.saved_load_epoch != state.collections.saved_epoch
+    {
+        // The tab changed while this was out: its first page is pending.
+        pump_saved(state, fx);
+        return;
+    }
     if !state.collections.save.is_empty() {
         // Saves in flight: this page may predate them. Read again after.
         state.collections.saved.stale = true;
@@ -797,6 +993,9 @@ fn message_loaded(state: &mut WorkspaceState, m: &Message, fx: &mut Vec<Effect>)
     if in_saved(state, &id) {
         fx.push(Effect::Changed(Changed::Saved));
     }
+    if in_reminders(state, &id) {
+        fx.push(Effect::Changed(Changed::Reminders));
+    }
     if in_inbox(state, &id) {
         fx.push(Effect::Changed(Changed::ThreadInbox));
     }
@@ -863,5 +1062,136 @@ pub(crate) fn saved_event(state: &mut WorkspaceState, fx: &mut Vec<Effect>) {
 pub(crate) fn inbox_event(state: &mut WorkspaceState, fx: &mut Vec<Effect>) {
     if state.thread_inbox.is_some() {
         request_inbox(state, fx);
+    }
+}
+
+// ---- activity feed ------------------------------------------------------
+
+fn pump_activity(state: &mut WorkspaceState, fx: &mut Vec<Effect>) {
+    if state.collections.activity.pump(false) {
+        fx.push(Effect::Load(Load::Activity { cursor: None }));
+    }
+}
+
+/// Show the activity feed: read the first page, again when already held.
+pub(crate) fn open_activity(state: &mut WorkspaceState, fx: &mut Vec<Effect>) {
+    if !state.caps.activity {
+        return;
+    }
+    state.collections.activity.stale = true;
+    pump_activity(state, fx);
+}
+
+/// Keep the newest `ACTIVITY_KEEP`, newest first.
+fn sort_activity(list: &mut Vec<ActivityItem>) {
+    list.sort_by(|a, b| b.at.cmp(&a.at));
+    list.truncate(ACTIVITY_KEEP);
+}
+
+fn activity_loaded(state: &mut WorkspaceState, page: Page<ActivityItem>, fx: &mut Vec<Effect>) {
+    state.collections.activity.inflight = None;
+    // Only the first page is read; `page.next` is not followed yet.
+    let mut items = page.items;
+    // A page read while a mark is out may predate it: keep those read.
+    for i in items.iter_mut() {
+        if state.collections.activity_marking.contains(&i.key) {
+            i.unread = false;
+        }
+    }
+    sort_activity(&mut items);
+    state.activity = Some(items);
+    fx.push(Effect::Changed(Changed::Activity));
+    pump_activity(state, fx);
+}
+
+/// Mark one held, unread item read now and in the provider.
+pub(crate) fn mark_activity_read(state: &mut WorkspaceState, key: &Arc<str>, fx: &mut Vec<Effect>) {
+    let Some(item) = state
+        .activity
+        .as_mut()
+        .and_then(|l| l.iter_mut().find(|i| i.key == *key))
+    else {
+        return;
+    };
+    if !item.unread {
+        return;
+    }
+    item.unread = false;
+    let sent = item.clone();
+    state.collections.activity_marking.insert(key.clone());
+    fx.push(Effect::Changed(Changed::Activity));
+    fx.push(Effect::Call(ProviderCall::MarkActivityRead(sent)));
+}
+
+fn activity_mark_finished(
+    state: &mut WorkspaceState,
+    item: &ActivityItem,
+    err: bool,
+    fx: &mut Vec<Effect>,
+) {
+    // A live echo of the item read already ended the protection: the mark
+    // is not undone by a later failure.
+    let pending = state.collections.activity_marking.remove(&item.key);
+    if !err {
+        // A page read out now may predate the mark: read again after it.
+        if state.collections.activity.inflight.is_some() {
+            state.collections.activity.stale = true;
+        }
+        return;
+    }
+    if !pending {
+        return;
+    }
+    if let Some(i) = state
+        .activity
+        .as_mut()
+        .and_then(|l| l.iter_mut().find(|i| i.key == item.key))
+        && !i.unread
+    {
+        i.unread = true;
+        fx.push(Effect::Changed(Changed::Activity));
+    }
+}
+
+/// `ActivityChanged`: replace or insert one item of a feed already held.
+pub(crate) fn activity_event(
+    state: &mut WorkspaceState,
+    mut item: ActivityItem,
+    fx: &mut Vec<Effect>,
+) {
+    // A page read out now may predate this change: read again after it.
+    if state.collections.activity.inflight.is_some() {
+        state.collections.activity.stale = true;
+    }
+    if state.collections.activity_marking.contains(&item.key) {
+        if item.unread {
+            // The mark write is out: the item stays read.
+            item.unread = false;
+        } else {
+            // The service echoes the mark: a later failure must not undo it.
+            state.collections.activity_marking.remove(&item.key);
+        }
+    }
+    let Some(list) = state.activity.as_mut() else {
+        return;
+    };
+    match list.iter().position(|i| i.key == item.key) {
+        Some(p) => list[p] = item,
+        None => list.push(item),
+    }
+    sort_activity(list);
+    fx.push(Effect::Changed(Changed::Activity));
+}
+
+/// `ActivityRemoved`: drop one held item.
+pub(crate) fn activity_removed(state: &mut WorkspaceState, key: &Arc<str>, fx: &mut Vec<Effect>) {
+    state.collections.activity_marking.remove(key);
+    let Some(list) = state.activity.as_mut() else {
+        return;
+    };
+    let before = list.len();
+    list.retain(|i| i.key != *key);
+    if list.len() != before {
+        fx.push(Effect::Changed(Changed::Activity));
     }
 }

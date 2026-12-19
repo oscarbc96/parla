@@ -256,7 +256,7 @@ const comp = (n: string) => getComponent(config, n);
 describe("components", () => {
   test("every release-please component is in scope for changed, plugins and mobile included", () => {
     expect(comps.map((c) => c.name).sort()).toEqual(
-      ["desktop", "client-plugin-giphy", "client-plugin-klipy", "client-plugin-github", "server", "web", "android", "ios"].sort(),
+      ["desktop", "client-plugin-giphy", "client-plugin-klipy", "client-plugin-github", "client-plugin-linear", "client-plugin-jira", "client-plugin-excalidraw", "client-plugin-notion", "server", "web", "android", "ios"].sort(),
     );
     expect(() => comp("nope")).toThrow(/unknown/);
   });
@@ -459,7 +459,7 @@ describe("changed paths", () => {
       ["mise.toml#aqua:Kitware/CMake", ["desktop"]],
     ];
     for (const [f, want] of table) expect(cuts(f), f).toEqual(want);
-    for (const f of ["crates/core/domain/src/lib.rs", "apps/server/a.rs", "plugins/client/giphy/src/lib.rs", "apps/web/src/a.rs", "crates/server/base/src/a.rs"]) {
+    for (const f of ["crates/core/store/src/lib.rs", "apps/server/a.rs", "plugins/client/giphy/src/lib.rs", "apps/web/src/a.rs", "crates/server/base/src/a.rs"]) {
       expect(belongsTo(f, comp("android")), f).toBe(false);
       expect(belongsTo(f, comp("ios")), f).toBe(false);
     }

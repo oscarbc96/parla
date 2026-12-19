@@ -2,7 +2,6 @@
 notification-action-reply = Respon
 notification-action-mark-read = Marca com a llegit
 notification-title-channel = { $author } a #{ $channel }
-notification-unknown-author = Desconegut
 notification-body-file = Ha enviat un fitxer: { $name }
 notification-body-files = Ha enviat { $count } fitxers
 notification-reminder-title = Recordatori
@@ -32,6 +31,7 @@ action-workspace-pop-out-thread = Obre el fil en una finestra nova
 action-workspace-new-window = Finestra nova
 message-edit-failed = No s'ha pogut editar el missatge. S'ha deixat tal com estava.
 message-delete-failed = No s'ha pogut eliminar el missatge. Encara hi és.
+file-delete-failed = No s'ha pogut eliminar el fitxer. Encara hi és.
 live-call-open-in = Obre aquesta trucada a { $provider }
 live-call-start-failed = No s'ha pogut iniciar una trucada aquí.
 call-fallback-browser = No s'ha pogut obrir la finestra de la trucada; s'ha obert al navegador
@@ -50,6 +50,8 @@ call-switch-stay = Queda't
 call-window-title = Trucada a { $name }
 call-window-title-empty = Trucada
 call-window-empty = Ningú no té la càmera activada
+call-invite-title = Afegeix persones a la trucada
+call-declined-toast = { $name } ha rebutjat la trucada
 call-video-you = Tu
 call-video-unavailable = No s'ha pogut activar la càmera
 call-screen-unavailable = No s'ha pogut compartir la pantalla
@@ -60,6 +62,7 @@ action-call-leave = Surt de la trucada
 action-call-show-window = Mostra la finestra de la trucada
 action-call-toggle-video-window = Mostra o amaga la finestra de la trucada
 action-call-toggle-keep-on-top = Mantén o no la finestra de la trucada en primer pla
+action-call-toggle-stage-layout = Canvia la finestra de la trucada entre la vista d'orador i la graella
 action-call-show-mini-window = Mostra la finestra mini de la trucada
 
 ## Trucades

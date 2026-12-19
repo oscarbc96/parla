@@ -1,11 +1,5 @@
 ## Workspace picker (several workspaces found after a sign-in)
-workspace-picker-title = Choose workspaces
 workspace-picker-subtitle = This session can open { $total } workspaces. Each one syncs separately and you can add or remove them later in Settings.
-workspace-picker-add =
-    { $count ->
-        [one] Add one workspace
-       *[other] Add { $count } workspaces
-    }
 workspace-picker-back = Back
 workspace-picker-another-account = Use another account
 workspace-picker-selected =
@@ -13,28 +7,10 @@ workspace-picker-selected =
         [one] One selected
        *[other] { $count } selected
     }
-workspace-picker-cancel = Cancel
-workspace-picker-added = Already added
-workspace-picker-sso = SSO
-workspace-picker-2fa = 2FA
-workspace-picker-signed-out = signed out
-workspace-picker-state-waiting = Waiting
-workspace-picker-state-signing-in = Signing in
-workspace-picker-state-done = Added
-workspace-picker-state-needs-user = Needs you
-workspace-picker-state-failed = Failed
 workspace-picker-needs-you = Sign in to { $name } to continue
-workspace-picker-skip = Skip
-workspace-picker-close = Close
-workspace-picker-state-skipped = Skipped
-workspace-picker-updated = Updated
-workspace-picker-updating = Updating...
-workspace-picker-nothing-added = No workspace could be added.
 
 # The label of an icon-only close button.
 close-label = Close
-# The label of an icon-only remove button.
-remove-label = Remove
 picker-hint-navigate = navigate
 picker-hint-select = open
 picker-hint-close = close
@@ -97,6 +73,7 @@ details-bot = App
 details-member-options = Member options
 details-member-message = Message
 details-member-profile = View profile
+details-member-remove = Remove from channel
 details-members-search = Find members
 details-members-recent = Showing people who wrote here recently. The full member list is not available.
 details-members-none = No members to show yet.
@@ -164,3 +141,13 @@ drafts-thread-in = Thread in { $conversation }
 drafts-edited = Edited { $when }
 drafts-delete = Delete draft
 timeline-remind-close = Close the reminder times
+header-tab-canvas = Canvas
+canvas-loading = Loading canvas
+canvas-load-error-title = Couldn't load the canvas
+canvas-load-error-hint = Check your connection, then try again.
+canvas-untitled = Untitled canvas
+canvas-open-browser = Open in browser
+canvas-viewer-title = Canvas
+canvas-check-read-only = Read-only
+canvas-too-large-title = This canvas is too large to show here
+canvas-too-large-hint = Open it in the browser.

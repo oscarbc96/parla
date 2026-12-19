@@ -38,10 +38,12 @@ the app calls:
 - **`renderer`**: link previews.
 - **`views`**: the plugin's side panels.
 - **`media_provider`**: a GIF provider in the picker.
+- **`slash_commands`**: the plugin's `[[slash]]` commands, run from the
+  composer.
 
 These are declared in the WIT files and the manifest but **not wired yet**; the
 app never calls them, so a plugin that only implements one of them does
-nothing: `commands`, `slash_commands`, `event_hooks`, `notification_filter`,
+nothing: `commands`, `event_hooks`, `notification_filter`,
 `mcp_tools`, `deactivation`, `migration`, `settings_listener`, and the `expand`
 kind of `composer_transforms`.
 
@@ -110,16 +112,17 @@ toast, but the app does not call `commands` yet, so it never runs from Parla.
 - **`activation`**: what loads the plugin, such as `transform:todo`,
   `render:github` or `media:giphy`.
 - **`[capabilities]`**: the permissions the install dialog shows. The keys are
-  `network` (exact hosts, HTTPS only), `workspace_read` and `workspace_write`
-  (areas such as `messages:read` or `reactions:write`), `storage`, `windows`,
-  `panel`, `notifications`, `clipboard_write` and `exec`.
+  `network` (hosts, HTTPS only; a leading `*.` allows every subdomain, but never one over a public suffix such as `*.co.uk`), `workspace_read` and `workspace_write`
+  (areas such as `messages:read` or `reactions:write`), `storage`, `web` (see
+  below), `windows`, `panel`, `notifications`, `clipboard_write` and `exec`.
 - **`[limits]`**: `memory_mb`, from 1 to 64 (16 by default).
 - **Contributions that run today**: `[[message_actions]]`,
-  `[[composer_transforms]]` with `kind = "check"`, `[[renderers]]` (link
+  `[[composer_transforms]]` with `kind = "check"`, `[[slash]]` (composer
+  commands), `[[renderers]]` (link
   patterns a plugin previews), `[[media_providers]]` (a GIF provider),
   `[[panels]]` and `[[settings]]` (the keys on the plugin's card; a `secret`
   setting goes to the keychain).
-- **Accepted but not wired yet**: `[[commands]]`, `[[slash]]`, `[hooks]` and
+- **Accepted but not wired yet**: `[[commands]]`, `[hooks]` and
   `[[mcp_tools]]`. The manifest also accepts `[themes]`, `[[icon_packs]]` and
   `[dev]` (read only for a plugin loaded from a folder in development mode); this
   page does not document them.
@@ -140,6 +143,75 @@ interfaces.
 - **Message actions.** Each `[[message_actions]]` entry appears under
   **Plugins** in a message's menu with the plugin's name. The message's text and
   links reach the plugin only with `workspace_read = ["messages:read"]`.
+- **Slash commands.** Each `[[slash]]` entry adds a command to the composer's
+  `/` menu, after Parla's built-in commands, labelled with the plugin's name.
+  When names clash, Parla's built-in commands win, then the workspace's own app
+  commands, then plugin commands; between plugins the first by plugin id wins.
+  Typing `/name args` on the composer's first line and pressing Enter runs it
+  locally; it is never sent to the provider. `args` is the rest of that first
+  line (at most 4 KB). The text below that first line is the draft the plugin
+  sees through the `composer` interface: `draft()`, `replace-draft(text)` and
+  `insert(text)` (at the caret if it is in that text, else at its end), each at
+  most 40 KB. These calls work only while a slash command runs; elsewhere they
+  return `unsupported`. The call has 10 s and counts as a user action, so
+  `ui.copy` and `ui.open-url` are allowed. The command answers with a
+  `slash-result`:
+  - `none`: nothing more happens.
+  - `replace-draft(text)`: the composer then holds that text.
+  - `ephemeral(view-tree)`: a note above the composer that only the user sees,
+    labelled with the plugin's name, with a dismiss button. It goes away when
+    dismissed, when the user switches conversation or when the plugin closes it,
+    and the plugin may update it with `ui.update` or `ui.patch` under the view
+    id it was given.
+  - `open(view-id)`: the plugin opened its own panel.
+
+  After a successful run the composer keeps the resulting draft (empty if the
+  plugin left none). If the command fails, the text stays and a line under the
+  composer says which plugin failed and why. One command runs at a time.
+
+- **Web pages.** A plugin that wants to show a web page, such as a whiteboard,
+  lists the hosts it may open in `web = ["excalidraw.com", "*.example.org"]`.
+  Entries are lowercase host names, with an optional leading `*.` for every
+  subdomain; no scheme, port, path or IP address. The install dialog lists them,
+  and a new or wider list asks for consent again, also on an automatic update.
+  `web.open-panel` (needs `panel` and a declared `[[panels]]` id) and
+  `web.open-window` (needs `windows`, and counts toward the 2 windows) take a
+  page: an `https` URL on a listed host with no port or user info, a title of at
+  most 100 bytes and an optional header. `web.navigate` moves a page the plugin
+  opened to another URL under the same rules. The page is drawn by Parla inside
+  its own window frame and the plugin never sees its content. Call
+  `web.available` first: it needs no permission and is false where Parla has no
+  embedded web view, where the open and navigate calls return `unsupported`; use
+  `ui.open-url` then. `ui.close` closes a web page, `ui.update` and `ui.patch`
+  return `unsupported` on it, and header clicks and the page closing arrive
+  through `view-event`. The Rust SDK has `web::available`, `open_panel`,
+  `open_window` and `navigate`, with a fake in `FakeHost`.
+  The embedded web view exists on macOS only for now. A page may only go to the
+  listed hosts over `https`, matched exactly: `excalidraw.com` does not cover
+  `www.excalidraw.com`, and `*.example.org` covers subdomains but not
+  `example.org` itself. Any other link is not opened in the page. A new window
+  the page asks for always opens in your browser, after the same check as
+  `ui.open-url` (a link to a listed host passes). Downloads, camera and
+  microphone are denied. Each plugin keeps its own cookies and storage (on macOS
+  14 or later; older versions keep nothing between runs), and Parla deletes them
+  when you uninstall the plugin: at once if a plugin page was open in this run,
+  otherwise the next time a plugin page opens.
+- **Pictures a plugin makes.** An `image` node whose `src` is `view:<key>`
+  shows a picture the plugin set with `ui.set-image(view, key, format, bytes)`.
+  The caller must own the view, as for `ui.update`; a link renderer gets its
+  `view-id` with the render call. `format` is `png` or `svg`. A `key` is 1 to 32
+  bytes of `a-z`, `0-9` and `-`. The bytes are at most 256 KiB; a PNG is at most
+  2048 pixels a side, and a picture is kept at no more than 1024 pixels a side.
+  An SVG is drawn at its own size: it has no fonts (text is not drawn) and it
+  never loads files or URLs, so an `<image>` inside it stays empty. A view holds
+  at most 8 pictures, a plugin has pictures in at most 8 views at once, and
+  setting a key again replaces it. Bad bytes, a bad key or a view that is not
+  open return `invalid`; going over a limit returns `limit`. Pictures live in
+  memory only and go when the view closes. Parla may also drop a view's
+  pictures when memory is short: the view then shows its placeholder, so set
+  them again. Until a key is set, and for `assets/` and
+  `https` sources, the node shows its alt text in a box. The Rust SDK has
+  `ui::set_image`, with a fake in `FakeHost`.
 
 ## Build and test
 

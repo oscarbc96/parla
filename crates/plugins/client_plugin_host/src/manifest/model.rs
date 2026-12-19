@@ -38,6 +38,8 @@ pub mod limits {
     pub const MAX_FLUENT_KEY_CHARS: usize = 64;
     /// `capabilities.network` entries.
     pub const MAX_NETWORK_HOSTS: usize = 16;
+    /// `capabilities.web` entries.
+    pub const MAX_WEB_HOSTS: usize = 16;
     /// `[[capabilities.exec]]` entries.
     pub const MAX_EXEC_RULES: usize = 4;
     /// Shapes in one exec rule's `allow`.
@@ -211,6 +213,8 @@ pub struct CapabilitySet {
     pub workspace_read: Vec<ReadArea>,
     pub workspace_write: Vec<WriteArea>,
     pub network: Vec<NetworkHost>,
+    /// Hosts of the web pages the plugin may open in a panel or window.
+    pub web: Vec<WebHost>,
     pub storage: bool,
     pub windows: bool,
     pub panel: bool,
@@ -225,13 +229,19 @@ impl CapabilitySet {
     }
 }
 
-/// An exact host the plugin may reach over https.
+/// A host the plugin may reach over https: a lowercase DNS name, or
+/// `*.name` for every subdomain of `name` (not `name` itself).
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct NetworkHost(pub(super) String);
 
 impl NetworkHost {
     pub fn as_str(&self) -> &str {
         &self.0
+    }
+
+    /// `*.name`: matches subdomains only.
+    pub fn is_wildcard(&self) -> bool {
+        self.0.starts_with("*.")
     }
 
     /// `localhost`, shown on the card as "this computer".
@@ -259,6 +269,45 @@ impl<'de> Deserialize<'de> for NetworkHost {
         let h = String::deserialize(d)?;
         Self::parse(&h)
             .ok_or_else(|| serde::de::Error::custom(format_args!("`{h}` is not a host name")))
+    }
+}
+
+/// A host whose web pages the plugin may open: a lowercase DNS name, or
+/// `*.name` for every subdomain of `name` (not `name` itself).
+#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct WebHost(pub(crate) String);
+
+impl WebHost {
+    /// The entry as written in the manifest.
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+
+    /// `*.name`: matches subdomains only.
+    pub fn is_wildcard(&self) -> bool {
+        self.0.starts_with("*.")
+    }
+
+    /// `h` if it passes the manifest's web host rules.
+    pub fn parse(h: &str) -> Option<Self> {
+        super::validate::web_host(h)
+            .is_ok()
+            .then(|| Self(h.to_owned()))
+    }
+}
+
+/// Stored by name in a grant; read back through the same host rules.
+impl serde::Serialize for WebHost {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(&self.0)
+    }
+}
+
+impl<'de> Deserialize<'de> for WebHost {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let h = String::deserialize(d)?;
+        Self::parse(&h)
+            .ok_or_else(|| serde::de::Error::custom(format_args!("`{h}` is not a web host")))
     }
 }
 

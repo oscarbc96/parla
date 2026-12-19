@@ -81,7 +81,11 @@ The header menu also has:
 - **All notification settings...**, which opens Settings, Notifications.
 
 Parla keeps these levels on this computer when the service cannot store them for
-you.
+you. When the service keeps its own notification settings, a conversation's level
+and mute follow the workspace both ways: a change in Parla is written there, and
+a change made elsewhere shows up in Parla. The workspace's highlight keywords
+also notify you, in addition to your own keywords in Parla. Levels set in Parla
+before the workspace kept them are not carried over.
 
 ## Per-conversation overrides in Settings
 
@@ -91,14 +95,22 @@ conversation and its workspace, a **Notify** pill and a **Sound** pill:
 
 - **Notify** offers **Every new message**, **Mentions and keywords**,
   **Nothing** and **Muted**.
-- **Sound** offers **Subtle** or **None**.
+- **Sound** offers the sound picked for that kind of conversation (below) or **None**.
 - The cross removes the override: the conversation follows the defaults again.
 
 The table and the conversation's notifications menu change the same values, so
 an edit in one shows in the other. With no overrides, the section says so.
 
-The **Sound** tiles above pick the default sound: **Subtle**, Parla's own sound,
-or **None**. The play button on a tile plays it once; nothing plays on its own.
+The **Sound** section has two pickers: **Messages**, and **Mentions and direct
+messages**, which a mention, a direct message and a missed call use. Each shows a tile per sound, **Subtle** (the default), **Pop**, **Drop**,
+**Glass**, **Duet** and **Spark**, and **None**, with the shape of the sound
+drawn on the tile. Click a tile to pick it. The play button on a tile plays that
+sound once; nothing plays on its own. The sounds are Parla's own, short and
+equally loud, and follow the system volume. Today they play on macOS only.
+A conversation can still use the settings sound or **Off** from its bell menu.
+
+The call ringtone has its own picker in Settings, Calls; see
+[Settings](/parla/docs/settings/).
 
 ## What a notification shows
 

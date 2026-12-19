@@ -385,8 +385,8 @@ fn the_seek_bar_seeks_where_pressed_and_follows_a_drag(cx: &mut TestAppContext) 
 #[gpui::test]
 fn bars_take_arrow_keys(cx: &mut TestAppContext) {
     let s = setup(cx, Answer::Captions, true);
-    // The card, then the seek bar (drawn above the button row).
-    for _ in 0..2 {
+    // The day pill, the card, then the seek bar (drawn above the button row).
+    for _ in 0..3 {
         s.vcx.update(|w, cx| w.focus_next(cx));
     }
     s.vcx.simulate_keystrokes("right right");
@@ -428,6 +428,8 @@ fn a_click_on_the_card_keeps_typing_in_the_composer(cx: &mut TestAppContext) {
 #[gpui::test]
 fn keys_on_the_card_reached_with_tab(cx: &mut TestAppContext) {
     let s = setup(cx, Answer::Captions, true);
+    // The day pill first, then the card.
+    s.vcx.update(|w, cx| w.focus_next(cx));
     s.vcx.update(|w, cx| w.focus_next(cx));
     s.vcx.simulate_keystrokes("right");
     redraw(s.vcx);

@@ -1,5 +1,5 @@
-//! Channel admin: create, join, leave, archive, rename, topic, description and
-//! invite. Each is one provider call (`ProviderCall::Admin`); a success updates
+//! Channel admin: create, join, leave, archive, rename, topic, description,
+//! invite and remove a member. Each is one provider call (`ProviderCall::Admin`); a success updates
 //! the conversation list, a failure leaves it as it was (the host shows why).
 
 use std::sync::Arc;
@@ -25,6 +25,8 @@ pub enum AdminCall {
     Join(ConversationId),
     Leave(ConversationId),
     Archive(ConversationId),
+    /// Brings an archived channel back.
+    Unarchive(ConversationId),
     Rename {
         conversation: ConversationId,
         name: Arc<str>,
@@ -42,6 +44,11 @@ pub enum AdminCall {
         conversation: ConversationId,
         users: Vec<UserId>,
     },
+    /// Removes one person from a channel (needs `Capabilities::remove_member`).
+    Remove {
+        conversation: ConversationId,
+        user: UserId,
+    },
 }
 
 impl AdminCall {
@@ -49,11 +56,12 @@ impl AdminCall {
     pub fn conversation(&self) -> Option<&ConversationId> {
         match self {
             Self::Create { .. } => None,
-            Self::Join(c) | Self::Leave(c) | Self::Archive(c) => Some(c),
+            Self::Join(c) | Self::Leave(c) | Self::Archive(c) | Self::Unarchive(c) => Some(c),
             Self::Rename { conversation, .. }
             | Self::SetTopic { conversation, .. }
             | Self::SetPurpose { conversation, .. }
-            | Self::Invite { conversation, .. } => Some(conversation),
+            | Self::Invite { conversation, .. }
+            | Self::Remove { conversation, .. } => Some(conversation),
         }
     }
 }
@@ -88,7 +96,11 @@ pub struct InviteReport {
 
 /// `Input::Admin`: one provider call, when the provider has channel admin.
 pub(crate) fn request(state: &WorkspaceState, call: AdminCall, fx: &mut Vec<Effect>) {
-    if state.caps.channel_admin {
+    let allowed = match call {
+        AdminCall::Remove { .. } => state.caps.remove_member,
+        _ => state.caps.channel_admin,
+    };
+    if allowed {
         fx.push(Effect::Call(ProviderCall::Admin(call)));
     }
 }
@@ -122,6 +134,7 @@ pub(crate) fn call_finished(
                         m.purpose = c.purpose.clone();
                     }
                     m.member_count = c.member_count.or(m.member_count);
+                    m.external = c.external;
                     m.is_archived = c.is_archived;
                     m
                 }
@@ -154,6 +167,14 @@ pub(crate) fn call_finished(
             state,
             ConversationMeta {
                 is_archived: Some(true),
+                ..ConversationMeta::new(c.clone())
+            },
+            fx,
+        ),
+        (AdminCall::Unarchive(c), _) => apply_meta(
+            state,
+            ConversationMeta {
+                is_archived: Some(false),
                 ..ConversationMeta::new(c.clone())
             },
             fx,
@@ -213,6 +234,18 @@ pub(crate) fn call_finished(
                 );
             }
         }
+        // The list (when held) and the count follow the removal; without a
+        // held list the provider's own membership or count change updates
+        // it, so nothing is counted twice.
+        (AdminCall::Remove { conversation, user }, _) => {
+            let held = state
+                .conversations
+                .get(conversation)
+                .is_some_and(|c| c.member_ids.contains(user));
+            if held {
+                member_changed(state, conversation.clone(), user.clone(), false, fx);
+            }
+        }
         (AdminCall::Create { .. } | AdminCall::Invite { .. }, _) => {}
     }
 }
@@ -248,6 +281,8 @@ pub(crate) fn apply_meta(state: &mut WorkspaceState, meta: ConversationMeta, fx:
     };
     flag(&mut c.is_archived, meta.is_archived);
     flag(&mut c.is_member, meta.is_member);
+    flag(&mut c.external, meta.external);
+    flag(&mut c.is_open, meta.is_open);
     if let Some(n) = meta.member_count
         && c.member_count != Some(n)
     {
@@ -268,8 +303,11 @@ pub(crate) fn ask_for(state: &mut WorkspaceState, meta: ConversationMeta, fx: &m
     if !state.caps.conversation_lookup {
         return;
     }
-    // Leaving or archiving a channel the app does not hold needs nothing.
-    if meta.is_member == Some(false) || meta.is_archived == Some(true) {
+    // Leaving, archiving or closing a conversation the app does not hold needs nothing.
+    if meta.is_member == Some(false)
+        || meta.is_archived == Some(true)
+        || meta.is_open == Some(false)
+    {
         return;
     }
     if let Some(pending) = state.conversation_fetching.get_mut(&meta.id) {
@@ -304,6 +342,12 @@ fn merge_hint(into: &mut ConversationMeta, from: ConversationMeta) {
     if from.purpose.is_some() {
         into.purpose = from.purpose;
     }
+    if from.external.is_some() {
+        into.external = from.external;
+    }
+    if from.is_open.is_some() {
+        into.is_open = from.is_open;
+    }
 }
 
 /// `Loaded::Conversation`: the answer to [`ask_for`]. A conversation not held
@@ -328,6 +372,8 @@ pub(crate) fn conversation_loaded(
             is_member: None,
             member_count: c.member_count,
             purpose: (!c.purpose.is_empty()).then(|| c.purpose.clone()),
+            external: Some(c.external),
+            is_open: None,
         };
         apply_meta(state, meta, fx);
         return;
@@ -350,6 +396,12 @@ pub(crate) fn conversation_loaded(
         }
         if c.member_count.is_none() {
             c.member_count = h.member_count;
+        }
+        if let Some(v) = h.external {
+            c.external = v;
+        }
+        if let Some(v) = h.is_open {
+            c.is_open = v;
         }
     }
     let id = c.id.clone();

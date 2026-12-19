@@ -777,6 +777,38 @@ fn in_the_call_window_chat_opens_the_live_calls_conversation(cx: &mut TestAppCon
 }
 
 #[gpui::test]
+fn the_chat_control_shows_the_panel_state_and_repaints_only_on_change(cx: &mut TestAppContext) {
+    let mut m = model();
+    m.in_window = true;
+    m.show_window = false;
+    let (b, vcx) = bar(cx, m);
+    vcx.run_until_parked();
+    assert_eq!(b.read_with(vcx, |b, _| b.chat()), None, "no thread known");
+
+    // A known thread: the control is a toggle, closed at first.
+    b.update(vcx, |b, cx| b.set_chat(Some(false), cx));
+    vcx.run_until_parked();
+    assert_eq!(b.read_with(vcx, |b, _| b.chat()), Some(false));
+    let seen = recorder(&b, vcx);
+    click_on(vcx, "call-bar-chat");
+    assert_eq!(*seen.lock().unwrap(), [CallBarEvent::OpenChat]);
+
+    // Open: pressed. The same state again does not repaint the bar.
+    b.update(vcx, |b, cx| b.set_chat(Some(true), cx));
+    vcx.run_until_parked();
+    assert_eq!(b.read_with(vcx, |b, _| b.chat()), Some(true));
+    let before = b.read_with(vcx, |b, _| b.renders());
+    b.update(vcx, |b, cx| b.set_chat(Some(true), cx));
+    vcx.run_until_parked();
+    assert_eq!(b.read_with(vcx, |b, _| b.renders()), before);
+
+    // The thread goes away: back to opening the conversation.
+    b.update(vcx, |b, cx| b.set_chat(None, cx));
+    vcx.run_until_parked();
+    assert_eq!(b.read_with(vcx, |b, _| b.chat()), None);
+}
+
+#[gpui::test]
 fn the_call_window_row_hints_the_bound_shortcuts(cx: &mut TestAppContext) {
     let mut m = model();
     m.in_window = true;
@@ -918,6 +950,9 @@ fn header(cx: &mut TestAppContext, live: bool, in_call: bool) -> Entity<Src> {
                 created_by: None,
                 is_dm: false,
                 webinar: None,
+                thread: None,
+                invited: Vec::new().into(),
+                declined: Vec::new().into(),
             },
         );
     }
@@ -1085,4 +1120,319 @@ fn a_disabled_guest_link_button_does_not_click(cx: &mut TestAppContext) {
     let btn = vcx.debug_bounds("call-bar-guest-link").expect("the button");
     vcx.simulate_click(btn.center(), gpui::Modifiers::none());
     assert!(seen.lock().unwrap().is_empty());
+}
+
+fn window_bar(cx: &mut TestAppContext) -> (Entity<CallBar>, &mut gpui::VisualTestContext) {
+    let mut m = model();
+    m.in_window = true;
+    m.show_window = false;
+    let (b, vcx) = bar(cx, m);
+    vcx.run_until_parked();
+    (b, vcx)
+}
+
+#[gpui::test]
+fn raise_hand_and_react_only_appear_when_the_call_has_gestures(cx: &mut TestAppContext) {
+    let (b, vcx) = window_bar(cx);
+    assert!(vcx.debug_bounds("call-bar-hand").is_none());
+    assert!(vcx.debug_bounds("call-bar-react").is_none());
+
+    b.update(vcx, |b, cx| b.set_gestures(Some(false), cx));
+    vcx.run_until_parked();
+    let hand = vcx.debug_bounds("call-bar-hand").expect("Raise hand");
+    let react = vcx.debug_bounds("call-bar-react").expect("React");
+    let chat = vcx.debug_bounds("call-bar-chat").expect("Chat");
+    assert!(hand.right() <= react.left() && react.right() <= chat.left());
+    assert_eq!(hand.size.height, themes::metrics::LAYOUT_CALL_CONTROL);
+
+    let seen = recorder(&b, vcx);
+    click_on(vcx, "call-bar-hand");
+    assert_eq!(*seen.lock().unwrap(), [CallBarEvent::ToggleHand]);
+
+    // The main window's bar has neither.
+    b.update(vcx, |b, cx| b.set_model(model(), cx));
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("call-bar-hand").is_none());
+}
+
+#[gpui::test]
+fn the_hand_control_is_pressed_while_up_and_repaints_only_on_change(cx: &mut TestAppContext) {
+    let (b, vcx) = window_bar(cx);
+    b.update(vcx, |b, cx| b.set_gestures(Some(true), cx));
+    vcx.run_until_parked();
+    assert_eq!(b.read_with(vcx, |b, _| b.gestures()), Some(true));
+    let before = b.read_with(vcx, |b, _| b.renders());
+    b.update(vcx, |b, cx| b.set_gestures(Some(true), cx));
+    vcx.run_until_parked();
+    assert_eq!(b.read_with(vcx, |b, _| b.renders()), before);
+}
+
+/// Hosts the bar at the window's foot, as the call window does, so a
+/// popover above it is inside the window and takes clicks.
+struct AtFoot(Entity<CallBar>);
+
+impl gpui::Render for AtFoot {
+    fn render(
+        &mut self,
+        _: &mut gpui::Window,
+        _: &mut gpui::Context<Self>,
+    ) -> impl gpui::IntoElement {
+        use gpui::{ParentElement as _, Styled as _};
+        gpui::div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .justify_end()
+            .child(self.0.clone())
+    }
+}
+
+fn window_bar_at_foot(cx: &mut TestAppContext) -> (Entity<CallBar>, &mut gpui::VisualTestContext) {
+    setup(cx);
+    let mut m = model();
+    m.in_window = true;
+    m.show_window = false;
+    let (host, vcx) = cx.add_window_view(move |_, cx| AtFoot(cx.new(|cx| CallBar::new(m, cx))));
+    let b = host.read_with(vcx, |h, _| h.0.clone());
+    vcx.run_until_parked();
+    (b, vcx)
+}
+
+#[gpui::test]
+fn react_opens_a_popover_of_six_and_a_pick_sends_and_closes(cx: &mut TestAppContext) {
+    let (b, vcx) = window_bar_at_foot(cx);
+    b.update(vcx, |b, cx| b.set_gestures(Some(false), cx));
+    vcx.run_until_parked();
+    let seen = recorder(&b, vcx);
+    click_on(vcx, "call-bar-react");
+    vcx.run_until_parked();
+    assert!(b.read_with(vcx, |b, _| b.reactions_open()));
+    let react = vcx.debug_bounds("call-bar-react").unwrap();
+    let menu = vcx.debug_bounds("call-bar-reaction-menu").expect("popover");
+    assert!(menu.bottom() <= react.top(), "above its button");
+    for id in [
+        "call-bar-reaction-0",
+        "call-bar-reaction-1",
+        "call-bar-reaction-2",
+        "call-bar-reaction-3",
+        "call-bar-reaction-4",
+        "call-bar-reaction-5",
+    ] {
+        assert!(vcx.debug_bounds(id).is_some(), "{id}");
+    }
+    assert!(vcx.debug_bounds("call-bar-reaction-6").is_none());
+    // The row keeps its width: every reaction is inside the popover.
+    let last = vcx.debug_bounds("call-bar-reaction-5").unwrap();
+    let first = vcx.debug_bounds("call-bar-reaction-0").unwrap();
+    assert!(menu.left() <= first.left() && last.right() <= menu.right());
+
+    click_on(vcx, "call-bar-reaction-4");
+    vcx.run_until_parked();
+    assert_eq!(*seen.lock().unwrap(), [CallBarEvent::React("+1".into())]);
+    assert!(!b.read_with(vcx, |b, _| b.reactions_open()));
+    assert!(vcx.debug_bounds("call-bar-reaction-menu").is_none());
+}
+
+#[gpui::test]
+fn escape_closes_the_reaction_popover_and_a_second_press_on_react_does_not_reopen(
+    cx: &mut TestAppContext,
+) {
+    let (b, vcx) = window_bar(cx);
+    b.update(vcx, |b, cx| b.set_gestures(Some(false), cx));
+    vcx.run_until_parked();
+    click_on(vcx, "call-bar-react");
+    vcx.run_until_parked();
+    assert!(b.read_with(vcx, |b, _| b.reactions_open()));
+    vcx.simulate_keystrokes("escape");
+    vcx.run_until_parked();
+    assert!(!b.read_with(vcx, |b, _| b.reactions_open()));
+
+    click_on(vcx, "call-bar-react");
+    vcx.run_until_parked();
+    assert!(b.read_with(vcx, |b, _| b.reactions_open()));
+    click_on(vcx, "call-bar-react");
+    vcx.run_until_parked();
+    assert!(!b.read_with(vcx, |b, _| b.reactions_open()), "toggles shut");
+
+    // Losing the gestures closes it too.
+    click_on(vcx, "call-bar-react");
+    vcx.run_until_parked();
+    b.update(vcx, |b, cx| b.set_gestures(None, cx));
+    assert!(!b.read_with(vcx, |b, _| b.reactions_open()));
+}
+
+#[gpui::test]
+fn call_reactions_have_glyphs(_cx: &mut TestAppContext) {
+    for code in domain::CALL_REACTIONS {
+        assert!(components::call_reaction_glyph(code).is_some(), "{code}");
+    }
+    assert_eq!(components::call_reaction_glyph("clap"), Some("\u{1f44f}"));
+    assert_eq!(components::call_reaction_glyph("no_such_emoji_x"), None);
+}
+
+#[gpui::test]
+fn add_people_is_offered_only_when_the_host_says_so(cx: &mut TestAppContext) {
+    let mut m = model();
+    m.in_window = true;
+    m.show_window = false;
+    let (b, vcx) = bar(cx, m);
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("call-bar-add-people").is_none(),
+        "the provider cannot ring: no control"
+    );
+
+    b.update(vcx, |b, cx| b.set_invite(true, cx));
+    vcx.run_until_parked();
+    assert!(b.read_with(vcx, |b, _| b.invite()));
+    let seen = recorder(&b, vcx);
+    click_on(vcx, "call-bar-add-people");
+    assert_eq!(*seen.lock().unwrap(), [CallBarEvent::AddPeople]);
+
+    // The same state again does not repaint the bar.
+    let before = b.read_with(vcx, |b, _| b.renders());
+    b.update(vcx, |b, cx| b.set_invite(true, cx));
+    vcx.run_until_parked();
+    assert_eq!(b.read_with(vcx, |b, _| b.renders()), before);
+
+    b.update(vcx, |b, cx| b.set_invite(false, cx));
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("call-bar-add-people").is_none());
+}
+
+#[gpui::test]
+fn the_window_row_says_who_is_ringing_and_who_declined(cx: &mut TestAppContext) {
+    use components::CallPending;
+    let mut m = model();
+    m.in_window = true;
+    let (b, vcx) = bar(cx, m);
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("call-bar-pending").is_none(),
+        "nobody rung"
+    );
+
+    let pending = vec![
+        CallPending {
+            name: "Bob Reyes".into(),
+            declined: false,
+        },
+        CallPending {
+            name: "Cleo Diaz".into(),
+            declined: true,
+        },
+    ];
+    b.update(vcx, |b, cx| b.set_pending(pending.clone(), cx));
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("call-bar-pending").is_some());
+    let labels: Vec<String> = vcx.update(|_, cx| {
+        pending
+            .iter()
+            .map(|p| components::pending_label(p, cx))
+            .collect()
+    });
+    assert_eq!(labels, ["Bob Reyes: Ringing", "Cleo Diaz: Declined"]);
+}
+
+#[gpui::test]
+fn the_pending_row_takes_its_own_fixed_height_above_the_controls(cx: &mut TestAppContext) {
+    use components::CallPending;
+    let token = themes::metrics::LAYOUT_CALL_PENDING_HEIGHT;
+    assert_eq!(components::call_pending_room(false), gpui::px(0.0));
+    assert_eq!(components::call_pending_room(true), token);
+    let mut m = model();
+    m.in_window = true;
+    let (b, vcx) = bar(cx, m);
+    // Many people: the row stays one line, the stage never has to guess.
+    let pending: Vec<CallPending> = (0..12)
+        .map(|i| CallPending {
+            name: format!("Person Number {i}").into(),
+            declined: i % 2 == 0,
+        })
+        .collect();
+    b.update(vcx, |b, cx| b.set_pending(pending, cx));
+    vcx.run_until_parked();
+    let row = vcx.debug_bounds("call-bar-pending").expect("the row");
+    assert_eq!(row.size.height, token);
+    let controls = vcx.debug_bounds("call-bar").expect("the controls");
+    assert_eq!(
+        controls.size.height,
+        themes::metrics::LAYOUT_CALL_BAR_HEIGHT
+    );
+    assert_eq!(
+        row.bottom(),
+        controls.top(),
+        "the row sits over the controls"
+    );
+}
+
+#[gpui::test]
+fn pending_people_lists_ringing_then_declined_and_skips_who_joined(cx: &mut TestAppContext) {
+    let _ = cx;
+    let call = LiveCall {
+        id: LiveCallId(Arc::from("H1")),
+        conversation: cid("C1"),
+        participants: vec![uid("u1"), uid("u4")].into(),
+        started: 0,
+        created_by: None,
+        is_dm: false,
+        webinar: None,
+        thread: None,
+        invited: vec![uid("u2"), uid("u3"), uid("u4")].into(),
+        declined: vec![uid("u3")].into(),
+    };
+    let rung = [uid("u2"), uid("u3"), uid("u4")];
+    let got = components::pending_people(&call, &rung, |u| format!("name-{}", u.0));
+    let got: Vec<(String, bool)> = got
+        .into_iter()
+        .map(|p| (p.name.to_string(), p.declined))
+        .collect();
+    // u4 joined: not pending. u3 declined: listed once, as declined.
+    assert_eq!(
+        got,
+        [
+            ("name-u2".to_string(), false),
+            ("name-u3".to_string(), true)
+        ]
+    );
+}
+
+#[gpui::test]
+fn pending_people_lists_only_who_this_client_rang(cx: &mut TestAppContext) {
+    let _ = cx;
+    let call = LiveCall {
+        id: LiveCallId(Arc::from("H1")),
+        conversation: cid("C1"),
+        participants: vec![uid("u1")].into(),
+        started: 0,
+        created_by: None,
+        is_dm: false,
+        webinar: None,
+        thread: None,
+        invited: vec![uid("u2"), uid("u3")].into(),
+        declined: vec![uid("u4")].into(),
+    };
+    let names = |rung: &[domain::UserId]| -> Vec<String> {
+        components::pending_people(&call, rung, |u| u.0.to_string())
+            .into_iter()
+            .map(|p| p.name.to_string())
+            .collect()
+    };
+    // u3 and u4 were rung by someone else: neither is listed.
+    assert_eq!(names(&[uid("u2")]), ["u2"]);
+    assert!(names(&[]).is_empty());
+    assert_eq!(names(&[uid("u4")]), ["u4"]);
+}
+
+#[gpui::test]
+fn the_guest_link_failure_text_reads_on_the_sidebar_ground(cx: &mut TestAppContext) {
+    cx.update(themes::init_default);
+    let registry = cx.read(themes::ThemeRegistry::global);
+    for name in ["Parla Light", "Parla Dark"] {
+        let theme = registry.get(name).unwrap();
+        let tokens = themes::parla_tokens(&theme);
+        let text = components::guest_link_failure_color(&tokens, theme.status().error);
+        let ratio = themes::contrast(text, tokens.sidebar_background);
+        assert!(ratio >= 4.5, "{name}: failure text is {ratio:.2}:1");
+    }
 }

@@ -80,14 +80,11 @@ fn init_with(cx: &mut App, paths: ConfigPaths, watch_files: bool) {
     if !cx.has_global::<components::NowGlobal>() {
         components::set_now(cx, std::sync::Arc::new(domain::SystemNow));
     }
+    // A harness that installed its own motion keeps it; otherwise the
+    // setting and the OS decide (spec section 9: nothing animates reduced).
     if !cx.has_global::<components::Motion>() {
-        // Spec section 9: nothing animates with the OS's reduce-motion on.
-        let motion = if crate::platform::reduce_motion() {
-            components::Motion::Frozen
-        } else {
-            components::Motion::Live
-        };
-        components::set_motion(cx, motion);
+        cx.set_global(MotionFollowsSettings);
+        apply_reduce_motion(cx);
     }
     if !cx.has_global::<components::caret::CaretBlink>() {
         components::caret::set_caret_blink(cx, crate::platform::caret_blink());
@@ -112,6 +109,10 @@ fn init_with(cx: &mut App, paths: ConfigPaths, watch_files: bool) {
     }
     bind_keymap(cx, &paths);
     register_actions(cx);
+    // The real app shows the chosen App icon; tests leave the platform alone.
+    if watch_files {
+        crate::app_icon::init(cx);
+    }
 
     let (tx, mut rx) = futures::channel::mpsc::unbounded();
     let watch = if watch_files {
@@ -137,6 +138,40 @@ fn init_with(cx: &mut App, paths: ConfigPaths, watch_files: bool) {
     }
 }
 
+/// Marks that the motion mode is ours to set from the settings and the OS;
+/// absent when a harness installed its own.
+struct MotionFollowsSettings;
+
+impl gpui::Global for MotionFollowsSettings {}
+
+/// Sets the motion mode and GPUI's reduce-motion flag (animated images and
+/// emoji, spinners) from the `reduce_motion` setting and the OS, and redraws
+/// when it moved. A no-op when a harness owns the motion.
+pub fn apply_reduce_motion(cx: &mut App) {
+    if !cx.has_global::<MotionFollowsSettings>() {
+        return;
+    }
+    let setting = cx
+        .try_global::<SettingsStore>()
+        .map(|store| store.current().reduce_motion)
+        .unwrap_or_default();
+    // Only System asks the OS; On and Off never touch the platform.
+    let reduce = match setting {
+        settings::ReduceMotion::System => crate::platform::reduce_motion(),
+        settings::ReduceMotion::On => true,
+        settings::ReduceMotion::Off => false,
+    };
+    components::set_motion(
+        cx,
+        if reduce {
+            components::Motion::Frozen
+        } else {
+            components::Motion::Live
+        },
+    );
+    cx.set_reduce_motion(reduce);
+}
+
 /// Re-reads "Increase contrast" each time the OS posts an accessibility
 /// display change (no polling) and swaps the theme when it moved.
 fn watch_increase_contrast(cx: &mut App) {
@@ -147,7 +182,11 @@ fn watch_increase_contrast(cx: &mut App) {
     cx.spawn(async move |cx| {
         while rx.next().await.is_some() {
             let on = crate::platform::increase_contrast();
-            cx.update(|cx| increase_contrast_changed(cx, on));
+            cx.update(|cx| {
+                increase_contrast_changed(cx, on);
+                // The same notification covers "Reduce motion".
+                apply_reduce_motion(cx);
+            });
         }
     })
     .detach();
@@ -203,6 +242,9 @@ pub fn system_appearance_changed(cx: &mut App, appearance: gpui::WindowAppearanc
         // Before the settings exist only the recorded appearance moves.
         None => themes::set_system_appearance(cx, appearance),
     }
+    // Auto follows the OS, also when the theme mode is fixed (then no theme
+    // change re-runs the icon sync).
+    crate::app_icon::sync(cx);
 }
 
 /// Makes the theme follow the OS appearance `window` reports (event-driven,
@@ -239,6 +281,7 @@ pub fn handle_change(cx: &mut App, file: ChangedFile) {
                 crate::login_item::LoginItems::apply(cx);
                 crate::link_handler::LinkHandlers::apply(cx);
                 crate::updates::settings_changed(cx);
+                apply_reduce_motion(cx);
                 let warnings = themes::apply(cx, &settings)
                     .map(|w| w.to_string())
                     .into_iter()
@@ -426,6 +469,7 @@ fn register_actions(cx: &mut App) {
     });
     cx.on_action(|_: &ToggleMode, cx| toggle_mode(cx));
     crate::menus::register_actions(cx);
+    crate::root_view::register_actions(cx);
     cx.on_action(|_: &crate::actions::ToggleMute, cx| {
         crate::call_manager::CallManager::toggle_mute(cx)
     });
@@ -438,6 +482,9 @@ fn register_actions(cx: &mut App) {
     });
     cx.on_action(|_: &crate::actions::ToggleKeepOnTop, cx| {
         crate::call_manager::CallManager::toggle_keep_on_top(cx)
+    });
+    cx.on_action(|_: &crate::actions::ToggleStageLayout, cx| {
+        crate::call_manager::CallManager::toggle_stage_layout(cx)
     });
     cx.on_action(|_: &crate::actions::ShowMiniWindow, cx| {
         crate::call_manager::CallManager::show_mini_window(cx)

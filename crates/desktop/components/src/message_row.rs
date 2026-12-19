@@ -2,90 +2,20 @@
 
 use domain::{DeliveryState, ImageRef, Member, Message, MessageTs};
 use gpui::{AnyElement, Hsla, IntoElement, Pixels, SharedString, div, prelude::*, relative};
-use i18n::{HourCycle, Localizer};
+use i18n::Localizer;
 use jiff::{Timestamp, tz::TimeZone};
 use settings::{Clock, Density};
 use themes::{Theme, parla_tokens};
 
 use crate::rich_text::RichColors;
 
-/// Consecutive messages from one author within this many seconds share a header.
-pub const GROUP_WINDOW_SECS: i64 = 5 * 60;
+pub use domain::timeline::{GROUP_WINDOW_SECS, continues, headerless, secs};
 
-/// Whole seconds of a message timestamp.
-pub fn secs(ts: &MessageTs) -> Option<i64> {
-    ts.0.split('.').next()?.parse().ok()
-}
+/// The accessible name of a message row (see [`domain::timeline::row_name`]): the
+/// author or the notice text, shared, not copied.
+pub use domain::timeline::row_name;
 
-/// Whether `cur` continues the group started above it (same author, <= 5 min
-/// apart). An unconfirmed row (pending or failed) sits below confirmed rows
-/// the server stamped later than its local ts, so a negative gap joins too.
-/// Nothing continues a notice: it has no header to group under. A reply also
-/// sent to the channel carries its own context line, so it starts a group and
-/// no message is grouped under it.
-pub fn continues(prev: &Message, cur: &Message) -> bool {
-    if prev.notice || prev.broadcast || cur.broadcast {
-        return false;
-    }
-    match (&prev.author, &cur.author) {
-        (Some(a), Some(b)) if a == b => {}
-        _ => return false,
-    }
-    let local = cur.state != DeliveryState::Delivered;
-    match (secs(&prev.id.ts), secs(&cur.id.ts)) {
-        (Some(p), Some(c)) => c - p <= GROUP_WINDOW_SECS && (local || c >= p),
-        _ => false,
-    }
-}
-
-/// A provider notice (such as "Alice started a call") has no header and no
-/// avatar: it renders as a plain muted line. An authorless message that is not
-/// a notice (a webhook post) keeps its header.
-pub fn headerless(m: &Message) -> bool {
-    m.notice
-}
-
-/// The accessible name of a message row: its author, or for a notice (which
-/// shows no author) its text.
-pub fn row_name(m: &Message, author: &SharedString) -> SharedString {
-    if m.notice {
-        SharedString::from(m.plain.clone())
-    } else {
-        author.clone()
-    }
-}
-
-/// For each message, whether it renders without a header: grouped under the
-/// previous one, or a system line.
-pub fn group_flags(msgs: &[Message]) -> Vec<bool> {
-    (0..msgs.len())
-        .map(|i| headerless(&msgs[i]) || (i > 0 && continues(&msgs[i - 1], &msgs[i])))
-        .collect()
-}
-
-/// The time of day in `tz` for the active language and `clock`; empty when `ts` is not a timestamp.
-pub fn format_time(ts: &MessageTs, clock: Clock, tz: &TimeZone, l: &Localizer) -> String {
-    let Some(t) = secs(ts).and_then(|s| Timestamp::from_second(s).ok()) else {
-        return String::new();
-    };
-    l.time(t, tz, hour_cycle(clock))
-}
-
-/// The i18n clock choice for the `messages.clock` setting.
-pub fn hour_cycle(clock: Clock) -> HourCycle {
-    match clock {
-        Clock::H24 => HourCycle::H24,
-        Clock::H12 => HourCycle::H12,
-    }
-}
-
-/// Date and time for lists that span days.
-pub fn format_date_time(ts: &MessageTs, clock: Clock, tz: &TimeZone, l: &Localizer) -> String {
-    let Some(t) = secs(ts).and_then(|s| Timestamp::from_second(s).ok()) else {
-        return String::new();
-    };
-    l.date_time(t, tz, hour_cycle(clock))
-}
+pub use domain::timeline::{format_date_time, format_time, group_flags, hour_cycle};
 
 /// The time of a thread's root: the time alone for today, and the day before it
 /// ("Yesterday 17:05") for older roots (board Thread and PopoutThread).
@@ -167,24 +97,12 @@ pub fn preview_line(
     }
 }
 
-/// Best available display name for an author. An id the directory has not
-/// resolved yet is never shown raw: it reads as the neutral placeholder.
+/// Best available display name for an author (see [`domain::timeline::author_name`]).
 pub fn author_name(member: Option<&Member>, l: &Localizer) -> SharedString {
-    // Shares the member's name instead of copying it: rows render every frame.
-    match member.and_then(crate::sidebar::best_name) {
-        Some(n) => n.into(),
-        None => t!(l, "author-unknown").into_owned().into(),
-    }
+    domain::timeline::author_name(member, l).into()
 }
 
-/// Display name of a user (reply and reaction lists), or the neutral
-/// placeholder while the member is unresolved. Uses [`best_name`].
-pub fn user_name(member: Option<&Member>, l: &Localizer) -> String {
-    member
-        .and_then(crate::sidebar::best_name)
-        .map(|n| n.to_string())
-        .unwrap_or_else(|| t!(l, "author-unknown").into_owned())
-}
+pub use domain::timeline::user_name;
 
 /// What a click on the author's name does.
 pub type AuthorClick = std::rc::Rc<dyn Fn(&mut gpui::Window, &mut gpui::App)>;
@@ -250,6 +168,9 @@ pub struct MessageRow {
     pub author: SharedString,
     /// The author's status emoji (a glyph), shown after the name.
     pub status: Option<SharedString>,
+    /// The author is from another organisation: its name, or "External"
+    /// (see `external::org_label`), muted after the name.
+    pub org: Option<SharedString>,
     /// The author is an app or bot: the name carries the APP tag.
     pub is_bot: bool,
     pub author_link: Option<AuthorLink>,
@@ -742,6 +663,18 @@ impl MessageRow {
                             .into_any_element(),
                     })
                     .children(self.status.take().map(|e| status_glyph(e, alpha, colors)))
+                    .children(self.org.take().map(|o| {
+                        div()
+                            .debug_selector(|| "message-row-org".into())
+                            // A long organisation name gives way, not the author.
+                            .min_w_0()
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .text_ellipsis()
+                            .text_size(themes::metrics::FONT_SIZE_XS)
+                            .text_color(colors.text_muted.opacity(alpha))
+                            .child(o)
+                    }))
                     .when(self.is_bot, |d| d.child(app_tag(theme, l)))
                     .when(self.editing, |d| d.child(editing_chip(theme, l)))
                     .child(if queued {

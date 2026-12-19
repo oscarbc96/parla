@@ -10,7 +10,7 @@ use crate::support::call_fake::{Fake, Silent};
 use calls::frames::LocalVideoState;
 use calls::frames::{TileKey, VideoFrame, VideoFrames, VideoKind};
 use calls::native::{CallEvent, CallEvents, Participant, RemoteVideo};
-use domain::test_support::{FakeProvider, cid, conv, member, uid};
+use domain::test_support::{FakeProvider, cid, conv, member, msg, ts, uid};
 use domain::{Capabilities, ChatProvider, LiveCall, LiveCallId, NativeCallJoin};
 use gpui::{AppContext as _, Entity, TestAppContext};
 use parla::call_manager::{
@@ -41,6 +41,9 @@ struct EngineState {
     video_asks: Mutex<Vec<(VideoKind, bool)>>,
     /// Each share started from the picker, with what was chosen.
     shares: Mutex<Vec<components::ShareChoice>>,
+    /// Each hand request and reaction asked of the engine.
+    hands: Mutex<Vec<bool>>,
+    reactions: Mutex<Vec<String>>,
 }
 
 #[derive(Clone, Default)]
@@ -60,6 +63,12 @@ impl NativeHandle for FakeHandle {
     }
     fn set_video(&self, kind: VideoKind, on: bool, _: &CallDevices) {
         self.0.video_asks.lock().unwrap().push((kind, on));
+    }
+    fn set_hand(&self, up: bool) {
+        self.0.hands.lock().unwrap().push(up);
+    }
+    fn send_reaction(&self, shortcode: &str) {
+        self.0.reactions.lock().unwrap().push(shortcode.into());
     }
     fn share_screen(&self, choice: components::ShareChoice) {
         self.0.shares.lock().unwrap().push(choice);
@@ -119,6 +128,10 @@ struct Rig {
 }
 
 fn setup(cx: &mut TestAppContext) -> Rig {
+    setup_with(cx, native_caps())
+}
+
+fn setup_with(cx: &mut TestAppContext, caps: Capabilities) -> Rig {
     let dir = tempfile::tempdir().unwrap();
     let paths = ConfigPaths::at(dir.path());
     std::fs::write(
@@ -137,10 +150,11 @@ fn setup(cx: &mut TestAppContext) -> Rig {
         CallManager::install(Box::new(fake), cx)
             .update(cx, |m, _| m.set_native_engine(Some(Arc::new(e))));
     });
-    let provider = Arc::new(FakeProvider::new("w1", uid("u1")).with_capabilities(native_caps()));
+    let provider = Arc::new(FakeProvider::new("w1", uid("u1")).with_capabilities(caps));
     provider.add_conversation(conv("C1", "general"));
     provider.add_member(member("u1", "Me"));
     provider.add_member(member("u2", "Ada"));
+    provider.add_member(member("u3", "Cleo"));
     let p: Arc<dyn ChatProvider> = provider.clone();
     let st: Arc<dyn Store> = Arc::new(MemoryStore::default());
     let session = cx.new(|cx| WorkspaceSession::new(p, st, cx));
@@ -154,6 +168,10 @@ fn setup(cx: &mut TestAppContext) -> Rig {
 }
 
 fn join(r: &Rig, cx: &mut TestAppContext) {
+    join_with_thread(r, None, cx)
+}
+
+fn join_with_thread(r: &Rig, thread: Option<domain::MessageTs>, cx: &mut TestAppContext) {
     r.provider
         .push(domain::ProviderEvent::LiveCallUpdated(LiveCall {
             id: LiveCallId(Arc::from("H-C1")),
@@ -163,6 +181,9 @@ fn join(r: &Rig, cx: &mut TestAppContext) {
             created_by: Some(uid("u2")),
             is_dm: false,
             webinar: None,
+            thread,
+            invited: Default::default(),
+            declined: Default::default(),
         }));
     cx.run_until_parked();
     r.session.update(cx, |s, cx| {
@@ -445,12 +466,14 @@ async fn tiles_past_the_grid_are_not_shown_and_visible_frames_reach_images(
     cx.run_until_parked();
 
     cx.update(CallManager::show_window);
+    // The grid, not the default Speaker view.
+    cx.update(CallManager::toggle_stage_layout);
     cx.run_until_parked();
     let frames = r.engine.frames();
     assert_eq!(
         frames.visible().len(),
-        components::MAX_VIDEO_TILES,
-        "only the grid's tiles are marked"
+        components::MAX_VIDEO_TILES - 1,
+        "only the grid's camera tiles are marked (the self view is an avatar)"
     );
     let past = TileKey::new(
         format!("a{}", components::MAX_VIDEO_TILES),
@@ -890,6 +913,90 @@ async fn chat_opens_the_live_calls_conversation_in_the_main_window(cx: &mut Test
     );
 }
 
+/// The open call window's chat panel.
+fn window_chat(cx: &mut gpui::App) -> Option<Entity<components::ThreadPanel<WorkspaceSession>>> {
+    let handle = cx
+        .global::<CallManagerHandle>()
+        .0
+        .read(cx)
+        .video_window()
+        .expect("the call window is open");
+    handle
+        .update(cx, |w, _, _| w.chat_panel())
+        .expect("the call window view")
+}
+
+fn thread_root() -> domain::MessageId {
+    domain::MessageId {
+        conversation: cid("C1"),
+        ts: ts("1700000000.000100"),
+    }
+}
+
+#[gpui::test]
+async fn chat_with_a_known_thread_toggles_a_panel_showing_it(cx: &mut TestAppContext) {
+    let r = setup(cx);
+    r.provider
+        .add_message(msg("C1", "1700000000.000100", "Notes for the call"));
+    cx.run_until_parked();
+    join_with_thread(&r, Some(ts("1700000000.000100")), cx);
+    r.session.update(cx, |s, cx| s.open(cid("C1"), cx));
+    cx.run_until_parked();
+    cx.update(CallManager::show_window);
+    cx.run_until_parked();
+    let vcx = window_context(cx);
+    assert!(
+        vcx.debug_bounds("call-window-chat").is_none(),
+        "closed at first"
+    );
+    assert!(vcx.cx.update(window_chat).is_none());
+
+    click(vcx, "call-bar-chat");
+    let panel = vcx.cx.update(window_chat).expect("Chat opens the panel");
+    assert!(vcx.debug_bounds("call-window-chat").is_some());
+    assert_eq!(
+        panel.read_with(vcx, |p, _| p.root().clone()),
+        thread_root(),
+        "the call's thread"
+    );
+    assert!(
+        r.session
+            .read_with(vcx, |s, _| s.state().threads.contains_key(&thread_root())),
+        "the session holds the thread open"
+    );
+    assert!(vcx.update(|_, cx| window_open(cx)), "the call window stays");
+
+    click(vcx, "call-bar-chat");
+    assert!(vcx.cx.update(window_chat).is_none(), "hidden again");
+    assert!(vcx.debug_bounds("call-window-chat").is_none());
+    assert!(
+        !r.session
+            .read_with(vcx, |s, _| s.state().threads.contains_key(&thread_root())),
+        "the thread is released"
+    );
+}
+
+#[gpui::test]
+async fn chat_without_a_thread_opens_no_panel(cx: &mut TestAppContext) {
+    let r = setup(cx);
+    r.provider.add_conversation(conv("C2", "random"));
+    cx.run_until_parked();
+    join(&r, cx);
+    r.session.update(cx, |s, cx| s.open(cid("C2"), cx));
+    cx.run_until_parked();
+    cx.update(CallManager::show_window);
+    cx.run_until_parked();
+    let vcx = window_context(cx);
+    click(vcx, "call-bar-chat");
+    assert!(vcx.cx.update(window_chat).is_none(), "no panel");
+    assert!(vcx.debug_bounds("call-window-chat").is_none());
+    assert_eq!(
+        r.session.read_with(vcx, |s, _| s.selected().cloned()),
+        Some(cid("C1")),
+        "the conversation opens in the main window as before"
+    );
+}
+
 #[gpui::test]
 async fn the_call_window_hints_the_mute_shortcut(cx: &mut TestAppContext) {
     let r = setup(cx);
@@ -925,4 +1032,325 @@ async fn the_call_windows_header_counts_the_people_in_the_call(cx: &mut TestAppC
         .expect("the count in the header");
     let title = vcx.debug_bounds("call-window-title").expect("the header");
     assert!(count.top() >= title.top() && count.bottom() <= title.bottom());
+}
+
+#[gpui::test]
+async fn everyone_in_the_call_gets_a_tile_avatar_when_there_is_no_camera(cx: &mut TestAppContext) {
+    let r = setup(cx);
+    join(&r, cx);
+    r.engine.say(CallEvent::Participants(vec![
+        attendee("a-me", "u1", false),
+        attendee("a-ada", "u2", true),
+        attendee("a-bob", "u3", false),
+    ]));
+    r.engine.say(CallEvent::VideoStreams(streams(&["a-bob"])));
+    cx.run_until_parked();
+    assert!(
+        !cx.update(|cx| manager(cx).video_stage_empty()),
+        "people with no camera still fill the stage"
+    );
+    let stage = cx.update(|cx| manager(cx).video_stage(cx));
+    let others: Vec<_> = stage.cameras.iter().filter(|t| !t.own).collect();
+    assert_eq!(others.len(), 2, "Ada (no camera) and Bob (camera)");
+    let ada = others
+        .iter()
+        .find(|t| !t.camera)
+        .expect("Ada's avatar tile");
+    assert!(ada.muted);
+    assert!(others.iter().any(|t| t.camera), "Bob streams");
+    let own = stage.cameras.last().unwrap();
+    assert!(
+        own.own && !own.camera,
+        "the self view is last, as an avatar"
+    );
+    let ids = stage.visible_ids();
+    assert_eq!(ids.len(), 1, "only Bob's camera asks for frames: {ids:?}");
+    // Ada talks: her avatar tile rings.
+    r.engine.say(CallEvent::Speaking(vec!["a-ada".into()]));
+    cx.run_until_parked();
+    let stage = cx.update(|cx| manager(cx).video_stage(cx));
+    assert!(stage.cameras.iter().any(|t| !t.camera && t.speaking));
+}
+
+#[gpui::test]
+async fn the_speaker_view_asks_for_frames_of_the_tiles_it_shows(cx: &mut TestAppContext) {
+    let r = setup(cx);
+    join(&r, cx);
+    let others: Vec<String> = (0..10).map(|i| format!("a-p{i}")).collect();
+    let mut people = vec![attendee("a-me", "u1", false)];
+    people.extend(
+        others
+            .iter()
+            .enumerate()
+            .map(|(i, a)| attendee(a, &format!("u{}", i + 2), false)),
+    );
+    r.engine.say(CallEvent::Participants(people));
+    let refs: Vec<&str> = others.iter().map(String::as_str).collect();
+    r.engine.say(CallEvent::VideoStreams(streams(&refs)));
+    // The tenth person talks, then goes quiet: the focus stays on them.
+    r.engine.say(CallEvent::Speaking(vec!["a-p9".into()]));
+    cx.run_until_parked();
+    r.engine.say(CallEvent::Speaking(vec![]));
+    cx.run_until_parked();
+    cx.update(CallManager::toggle_video_window);
+    cx.run_until_parked();
+
+    let shown = cx.update(|cx| {
+        let v = window_video(cx);
+        v.read(cx).shown().to_vec()
+    });
+    let focus = TileKey::new("a-p9", VideoKind::Camera);
+    assert!(
+        shown.iter().any(|(_, k)| *k == focus),
+        "the focused speaker gets frames: {shown:?}"
+    );
+    assert!(
+        shown.len() <= components::MAX_STRIP_TILES,
+        "only the focus and the strip ask for frames, not the grid: {shown:?}"
+    );
+}
+
+fn ringing_caps() -> Capabilities {
+    Capabilities {
+        live_call_invite: true,
+        ..native_caps()
+    }
+}
+
+/// Reports the call as it stands with these people rung and declined.
+fn rung(r: &Rig, invited: &[&str], declined: &[&str], cx: &mut TestAppContext) {
+    r.provider
+        .push(domain::ProviderEvent::LiveCallUpdated(LiveCall {
+            id: LiveCallId(Arc::from("H-C1")),
+            conversation: cid("C1"),
+            participants: vec![uid("u2")].into(),
+            started: 0,
+            created_by: Some(uid("u2")),
+            is_dm: false,
+            webinar: None,
+            thread: None,
+            invited: invited.iter().map(|u| uid(u)).collect(),
+            declined: declined.iter().map(|u| uid(u)).collect(),
+        }));
+    cx.run_until_parked();
+}
+
+fn toast_titles(cx: &mut TestAppContext) -> Vec<String> {
+    cx.update(|cx| {
+        components::Toasts::target(cx)
+            .map(|t| {
+                t.read(cx)
+                    .visible()
+                    .iter()
+                    .map(|s| s.title.to_string())
+                    .collect()
+            })
+            .unwrap_or_default()
+    })
+}
+
+fn invite_dialog(cx: &mut TestAppContext) -> Option<Entity<components::InviteDialog>> {
+    cx.update(|cx| {
+        let h = cx.global::<CallManagerHandle>().0.read(cx).video_window()?;
+        h.update(cx, |w, _, _| w.invite_dialog()).ok().flatten()
+    })
+}
+
+#[gpui::test]
+async fn add_people_is_offered_only_where_the_provider_can_ring(cx: &mut TestAppContext) {
+    let r = setup(cx);
+    join(&r, cx);
+    cx.update(CallManager::show_window);
+    cx.run_until_parked();
+    let vcx = window_context(cx);
+    assert!(vcx.debug_bounds("call-bar-add-people").is_none());
+}
+
+#[gpui::test]
+async fn add_people_rings_the_people_picked_and_nobody_in_the_call_is_offered(
+    cx: &mut TestAppContext,
+) {
+    let r = setup_with(cx, ringing_caps());
+    join(&r, cx);
+    cx.update(CallManager::show_window);
+    cx.run_until_parked();
+    let vcx = window_context(cx);
+    click(vcx, "call-bar-add-people");
+    let dialog = invite_dialog(&mut vcx.cx).expect("the picker opens");
+    let offered: Vec<_> =
+        dialog.read_with(vcx, |d, _| d.shown().iter().map(|r| r.id.clone()).collect());
+    // Ada is in the call and the user is the caller: only Cleo is offered.
+    assert_eq!(offered, [uid("u3")]);
+
+    dialog.update(vcx, |d, cx| {
+        d.toggle(&uid("u3"), cx);
+        d.submit(cx);
+    });
+    vcx.run_until_parked();
+    assert!(invite_dialog(&mut vcx.cx).is_none(), "the picker closes");
+    let rang: Vec<_> = r
+        .provider
+        .calls()
+        .into_iter()
+        .filter_map(|c| match c {
+            domain::test_support::Call::InviteToLiveCall { users, id, .. } => Some((id, users)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(rang, [(LiveCallId(Arc::from("H-C1")), vec![uid("u3")])]);
+}
+
+/// This client rang `users` into the running call (what a successful invite reports).
+fn note_rung(users: &[&str], cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        let m = cx.global::<CallManagerHandle>().0.clone();
+        let key = m.read(cx).call_key(cx).expect("a running call");
+        let users: Vec<_> = users.iter().map(|u| uid(u)).collect();
+        m.update(cx, |m, cx| m.note_rung(key, &users, cx));
+    });
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+async fn the_window_says_ringing_and_declined_and_a_decline_is_told_once(cx: &mut TestAppContext) {
+    let r = setup_with(cx, ringing_caps());
+    join(&r, cx);
+    cx.update(CallManager::show_window);
+    cx.run_until_parked();
+    note_rung(&["u3"], cx);
+    {
+        let vcx = window_context(cx);
+        assert!(vcx.debug_bounds("call-bar-pending").is_none());
+    }
+    rung(&r, &["u3"], &[], cx);
+    assert!(toast_titles(cx).is_empty(), "ringing is not news");
+    {
+        let vcx = window_context(cx);
+        assert!(vcx.debug_bounds("call-bar-pending").is_some());
+    }
+
+    rung(&r, &["u3"], &["u3"], cx);
+    assert_eq!(toast_titles(cx), ["Cleo declined the call"]);
+    // The same list again tells nothing new.
+    rung(&r, &["u3"], &["u3"], cx);
+    assert_eq!(toast_titles(cx), ["Cleo declined the call"]);
+}
+
+#[gpui::test]
+async fn people_someone_else_rang_are_not_listed_and_their_declines_are_not_told(
+    cx: &mut TestAppContext,
+) {
+    let r = setup_with(cx, ringing_caps());
+    join(&r, cx);
+    cx.update(CallManager::show_window);
+    cx.run_until_parked();
+    // Cleo was rung from another client, not from this one.
+    rung(&r, &["u3"], &[], cx);
+    {
+        let vcx = window_context(cx);
+        assert!(vcx.debug_bounds("call-bar-pending").is_none());
+    }
+    rung(&r, &["u3"], &["u3"], cx);
+    assert!(toast_titles(cx).is_empty(), "{:?}", toast_titles(cx));
+}
+
+#[gpui::test]
+async fn an_invite_the_provider_refuses_shows_who_and_why_in_a_toast(cx: &mut TestAppContext) {
+    let r = setup_with(cx, ringing_caps());
+    join(&r, cx);
+    // Ada is already in the call: the fake refuses her, as a provider refuses a person.
+    r.session.update(cx, |s, cx| {
+        s.invite_to_live_call(cid("C1"), vec![uid("u2")], cx)
+    });
+    cx.run_until_parked();
+    let titles = toast_titles(cx);
+    assert_eq!(titles.len(), 1, "{titles:?}");
+    assert!(
+        titles[0].starts_with("That did not work: Ada: not allowed: "),
+        "{titles:?}"
+    );
+}
+
+fn any_tile_marked(vcx: &mut gpui::VisualTestContext, what: &str) -> bool {
+    (0..5).any(|i| {
+        vcx.debug_bounds(Box::leak(format!("video-tile-{i}-{what}").into_boxed_str()))
+            .is_some()
+    })
+}
+
+#[gpui::test]
+async fn the_call_windows_hand_and_react_controls_reach_the_engine(cx: &mut TestAppContext) {
+    let r = setup(cx);
+    join(&r, cx);
+    cx.update(CallManager::show_window);
+    cx.run_until_parked();
+    let vcx = window_context(cx);
+    click(vcx, "call-bar-hand");
+    assert_eq!(*r.engine.0.hands.lock().unwrap(), vec![true]);
+    assert!(cx.update(|cx| manager(cx).hand_up()));
+    let vcx = window_context(cx);
+    click(vcx, "call-bar-hand");
+    assert_eq!(*r.engine.0.hands.lock().unwrap(), vec![true, false]);
+
+    let vcx = window_context(cx);
+    click(vcx, "call-bar-react");
+    assert!(vcx.debug_bounds("call-bar-reaction-menu").is_some());
+    click(vcx, "call-bar-reaction-3");
+    assert_eq!(*r.engine.0.reactions.lock().unwrap(), vec!["tada"]);
+    assert!(vcx.debug_bounds("call-bar-reaction-menu").is_none());
+}
+
+#[gpui::test]
+async fn a_call_without_gestures_has_no_hand_or_react_controls(cx: &mut TestAppContext) {
+    let r = setup(cx);
+    r.provider.set_native_call_gestures(false);
+    join(&r, cx);
+    cx.update(CallManager::show_window);
+    cx.run_until_parked();
+    let vcx = window_context(cx);
+    assert!(
+        vcx.debug_bounds("call-bar-mute").is_some() || vcx.debug_bounds("call-bar-leave").is_some()
+    );
+    assert!(vcx.debug_bounds("call-bar-hand").is_none());
+    assert!(vcx.debug_bounds("call-bar-react").is_none());
+}
+
+#[gpui::test]
+async fn a_raised_hand_and_a_reaction_show_on_the_tiles(cx: &mut TestAppContext) {
+    let r = setup(cx);
+    join(&r, cx);
+    r.engine.say(CallEvent::Participants(vec![
+        attendee("a-me", "u1", false),
+        attendee("a-ada", "u2", false),
+    ]));
+    r.engine.say(CallEvent::VideoStreams(streams(&["a-ada"])));
+    cx.update(CallManager::show_window);
+    cx.run_until_parked();
+    let vcx = window_context(cx);
+    assert!(!any_tile_marked(vcx, "hand") && !any_tile_marked(vcx, "reaction"));
+
+    r.engine.say(CallEvent::Hand {
+        attendee_id: "a-ada".into(),
+        external_user_id: "u2".into(),
+        up: true,
+    });
+    r.engine.say(CallEvent::Reaction {
+        attendee_id: "a-ada".into(),
+        external_user_id: "u2".into(),
+        emoji: "heart".into(),
+    });
+    cx.run_until_parked();
+    let vcx = window_context(cx);
+    assert!(any_tile_marked(vcx, "hand"), "Ada's hand");
+    assert!(any_tile_marked(vcx, "reaction"), "Ada's reaction");
+
+    // Lowering the hand clears its badge at once.
+    r.engine.say(CallEvent::Hand {
+        attendee_id: "a-ada".into(),
+        external_user_id: "u2".into(),
+        up: false,
+    });
+    cx.run_until_parked();
+    let vcx = window_context(cx);
+    assert!(!any_tile_marked(vcx, "hand"));
 }

@@ -39,9 +39,14 @@ impl Shell {
             TimelineEvent::DeleteRequested { id, text } => {
                 self.open_delete(id.clone(), text.clone(), window, cx)
             }
+            TimelineEvent::DeleteFileRequested { name, .. } => {
+                self.open_delete_file(name.clone(), window, cx)
+            }
             TimelineEvent::DeleteCancelled => self.close_delete(false, window, cx),
             TimelineEvent::OpenThread(root) => self.open_thread(root.clone(), window, cx),
             TimelineEvent::OpenInNewWindow(_) => {}
+            // The browser app has no forward dialog yet; its sessions do not offer the action.
+            TimelineEvent::ForwardRequested { .. } => {}
         }
     }
 
@@ -97,6 +102,22 @@ impl Shell {
                 None => d,
             }
         });
+        let focus = dialog.read(cx).confirm_focus();
+        let sub = cx.subscribe_in(&dialog, window, |this, _, ev: &ConfirmEvent, window, cx| {
+            this.close_delete(*ev == ConfirmEvent::Confirm, window, cx)
+        });
+        self.set_overlay(Some((dialog.clone().into(), focus)), window, cx);
+        self.delete = Some(DeleteConfirm { dialog, _sub: sub });
+    }
+
+    /// The "Delete file?" dialog; the timeline knows which file it is, so
+    /// `close_delete` answers it like a message delete.
+    fn open_delete_file(&mut self, name: String, window: &mut Window, cx: &mut Context<Self>) {
+        if self.delete.is_some() {
+            return;
+        }
+        let l = i18n::gpui::localizer(cx);
+        let dialog = cx.new(|cx| ConfirmDialog::delete_file(&name, &l, cx));
         let focus = dialog.read(cx).confirm_focus();
         let sub = cx.subscribe_in(&dialog, window, |this, _, ev: &ConfirmEvent, window, cx| {
             this.close_delete(*ev == ConfirmEvent::Confirm, window, cx)

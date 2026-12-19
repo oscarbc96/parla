@@ -1,0 +1,8 @@
+{
+  "object": "database",
+  "id": "e5b8f9a0-2345-4bcd-8e01-123456789abc",
+  "title": [{ "plain_text": "Notes" }],
+  "properties": {
+    "Title": { "id": "title", "type": "title", "title": {} }
+  }
+}

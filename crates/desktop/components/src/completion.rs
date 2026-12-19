@@ -612,6 +612,7 @@ mod tests {
                     name: nm.into(),
                     member_count: 3,
                     is_member: false,
+                    description: "".into(),
                 },
             );
         }

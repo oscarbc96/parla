@@ -37,10 +37,10 @@ use components::icon::{Icon, IconName};
 use components::keycap::Glyphs;
 use components::settings_controls::{
     ThemePreview, add_keyword, choice_card_with_art, density_card, import_theme_card, keyword_chip,
-    keyword_field, nav_item, notice, parse_time, radio_card, segment, segment_icon, segment_keys,
-    segmented, select, select_option, select_trigger, settings_danger_section, settings_row,
-    settings_row_keys, settings_section, slider, stepper, stepper_button, switch, theme_card,
-    time_field,
+    keyword_field, nav_item, notice, parse_time, radio_card, searchable_select, segment,
+    segment_icon, segment_keys, segmented, segmented_group, select, select_option, select_trigger,
+    settings_danger_section, settings_row, settings_row_keys, settings_section, slider, stepper,
+    stepper_button, switch, theme_card, time_field,
 };
 use components::text_input::{TextInput, TextInputEvent};
 
@@ -52,9 +52,9 @@ use gpui::{
 };
 use plugins::previews::LinkPreviews;
 use settings::{
-    AccentPreset, Clock, Density, DesktopNotifications, DockIcon, InlineImages, LocaleSetting,
-    QuietHours, SendKey, Settings, SettingsStore, SidebarSort, ThemeMode, UI_FONT_SIZE_RANGE,
-    UpdateChannel, Weekday,
+    AccentPreset, AppIconStyle, Clock, Density, DesktopNotifications, DockIcon, InlineImages,
+    LocaleSetting, QuietHours, ReduceMotion, SendKey, Settings, SettingsStore, SidebarSort,
+    ThemeMode, UI_FONT_SIZE_RANGE, UpdateChannel, Weekday,
 };
 use themes::{ActiveTheme as _, Appearance, ThemeKind, ThemeRegistry, metrics};
 
@@ -75,6 +75,8 @@ mod keymap_page;
 mod live_readout;
 mod mcp_page;
 mod notify_overrides;
+mod sound_picker;
+pub use sound_picker::effective as effective_sound;
 mod plugin_browser;
 mod plugin_versions;
 pub mod theme_editor;
@@ -86,9 +88,10 @@ pub use ai_page::{AiChange, AiStatus};
 pub use calls_page::{CallsChange, RINGTONE_CHIME, RINGTONE_NONE};
 pub use device_tests::TestState;
 pub use gif_page::{
-    GifChange, GithubExecState, InstallCard, PinnedCatalogPackaged, PinnedPluginStops,
-    PinnedPluginVersions, PluginChange, github_exec_lines, github_exec_write_lines,
-    github_pattern_lines, install_failure_text, move_provider, path_problem_text,
+    GifChange, GithubExecState, InstallCard, PinnedCatalogPackaged, PinnedPluginBlocks,
+    PinnedPluginStops, PinnedPluginVersions, PluginChange, github_exec_lines,
+    github_exec_write_lines, github_pattern_lines, install_failure_text, move_provider,
+    path_problem_text,
 };
 pub use keymap_page::context_label;
 pub use live_readout::{
@@ -343,7 +346,9 @@ pub enum AppearanceChange {
     ThemeLight(String),
     ThemeDark(String),
     Density(Density),
+    ReduceMotion(ReduceMotion),
     Accent(AccentPreset),
+    AppIcon(AppIconStyle),
     SendKey(SendKey),
     SidebarUnreads(bool),
     SidebarSort(SidebarSort),
@@ -360,7 +365,9 @@ impl AppearanceChange {
             Self::ThemeLight(_) => &["theme", "light"],
             Self::ThemeDark(_) => &["theme", "dark"],
             Self::Density(_) => &["density"],
+            Self::ReduceMotion(_) => &["reduce_motion"],
             Self::Accent(_) => &["accent_preset"],
+            Self::AppIcon(_) => &["app_icon"],
             Self::SendKey(_) => &["send_key"],
             Self::SidebarUnreads(_) => &["sidebar", "show_unreads_section"],
             Self::SidebarSort(_) => &["sidebar", "sort"],
@@ -376,7 +383,9 @@ impl AppearanceChange {
             Self::ThemeMode(v) => json_text(v),
             Self::ThemeLight(v) | Self::ThemeDark(v) => json_text(v),
             Self::Density(v) => json_text(v),
+            Self::ReduceMotion(v) => json_text(v),
             Self::Accent(v) => json_text(v),
+            Self::AppIcon(v) => json_text(v),
             Self::SendKey(v) => json_text(v),
             Self::SidebarUnreads(v) => json_text(v),
             Self::SidebarSort(v) => json_text(v),
@@ -408,7 +417,9 @@ pub struct AppearanceModel {
     pub light: String,
     pub dark: String,
     pub density: Density,
+    pub reduce_motion: ReduceMotion,
     pub accent: AccentPreset,
+    pub app_icon: AppIconStyle,
     pub send_key: SendKey,
     pub show_unreads: bool,
     pub sort: SidebarSort,
@@ -425,7 +436,9 @@ impl AppearanceModel {
             light: s.theme.light.clone(),
             dark: s.theme.dark.clone(),
             density: s.density,
+            reduce_motion: s.reduce_motion,
             accent: s.accent_preset,
+            app_icon: s.app_icon,
             send_key: s.send_key,
             show_unreads: s.sidebar.show_unreads_section,
             sort: s.sidebar.sort,
@@ -447,6 +460,7 @@ pub enum NotificationsChange {
     Desktop(DesktopNotifications),
     Keywords(Vec<String>),
     Sound(String),
+    MentionSound(String),
     /// `None` turns quiet hours off (`null` in the file).
     QuietHours(Option<QuietHours>),
     ShowPreview(bool),
@@ -459,6 +473,7 @@ impl NotificationsChange {
             Self::Desktop(_) => &["notifications", "desktop"],
             Self::Keywords(_) => &["notifications", "keywords"],
             Self::Sound(_) => &["notifications", "sound"],
+            Self::MentionSound(_) => &["notifications", "mention_sound"],
             Self::QuietHours(_) => &["notifications", "quiet_hours"],
             Self::ShowPreview(_) => &["notifications", "show_preview"],
             Self::LiveCallRing(_) => &["calls", "ring"],
@@ -469,7 +484,7 @@ impl NotificationsChange {
         match self {
             Self::Desktop(v) => json_text(v),
             Self::Keywords(v) => json_text(v),
-            Self::Sound(v) => json_text(v),
+            Self::Sound(v) | Self::MentionSound(v) => json_text(v),
             Self::QuietHours(v) => json_text(v),
             Self::ShowPreview(v) => json_text(v),
             Self::LiveCallRing(v) => json_text(v),
@@ -490,9 +505,6 @@ impl SettingChange for NotificationsChange {
     }
 }
 
-/// The sound value for "on" when it was off (`none`): the default sound.
-const SOUND_ON: &str = "subtle";
-const SOUND_OFF: &str = "none";
 /// The weekday tiles of quiet hours: day, element id, letter key and full-name key.
 const QUIET_DAYS: [(Weekday, &str, &str, &str); 7] = [
     (
@@ -558,7 +570,7 @@ impl NotificationsModel {
         Self {
             desktop: s.notifications.desktop,
             keywords: s.notifications.keywords.clone(),
-            sound_on: s.notifications.sound != SOUND_OFF,
+            sound_on: s.notifications.sound != sounds::NONE,
             quiet_hours: s.notifications.quiet_hours.clone(),
             show_preview: s.notifications.show_preview,
             live_call_ring: s.calls.ring,
@@ -675,6 +687,8 @@ pub struct SettingsView {
     pub(crate) device_open: Option<calls_page::DeviceSide>,
     /// The Notifications page's live_call ringtone select is open.
     ringtone_open: bool,
+    /// Stops the ringtone a preview button is playing.
+    ringtone_stop: Option<Box<dyn FnOnce()>>,
     /// The Plugins page's open version select: the plugin's id.
     plugin_version_open: Option<String>,
     /// Plugin whose channel switch found no version to switch to.
@@ -814,6 +828,7 @@ impl SettingsView {
             code_font_open: false,
             device_open: None,
             ringtone_open: false,
+            ringtone_stop: None,
             plugin_version_open: None,
             plugin_version_note: None,
             channel_revert: None,
@@ -965,6 +980,7 @@ impl SettingsView {
     fn select_page(&mut self, page: Page, cx: &mut Context<Self>) {
         if page != Page::Calls {
             self.stop_device_tests(cx);
+            self.stop_ringtone_preview();
         }
         if page != Page::Advanced {
             self.stop_readout();
@@ -1322,40 +1338,43 @@ impl SettingsView {
                 cx.notify();
             },
         );
-        let options = self.language_open.then(|| {
-            let mut options = vec![self.wire(
-                select_option(
-                    "settings-language-system",
-                    t!(l, "settings-language-system").into_owned(),
-                    m.locale == LocaleSetting::System,
-                    &colors,
-                ),
-                cx,
-                |v, _, cx| v.apply(GeneralChange::Locale(LocaleSetting::System), cx),
-            )];
-            for info in &locales.locales {
-                let code = info.code.to_string();
-                let choice = LocaleSetting::Code(code.clone());
-                let el = select_option(
-                    format!("settings-language-{code}"),
-                    info.name.clone(),
-                    m.locale == choice,
-                    &colors,
-                );
-                options.push(self.wire(el, cx, move |v, _, cx| {
-                    v.apply(GeneralChange::Locale(choice.clone()), cx)
-                }));
-            }
-            options
-        });
-        let this = cx.entity();
-        let language = select(
+        // Row 0 is "System default"; the rest follow the locale list.
+        let mut names: Vec<SharedString> =
+            vec![t!(l, "settings-language-system").into_owned().into()];
+        names.extend(
+            locales
+                .locales
+                .iter()
+                .map(|i| SharedString::from(i.name.clone())),
+        );
+        let choices: Vec<LocaleSetting> = std::iter::once(LocaleSetting::System)
+            .chain(
+                locales
+                    .locales
+                    .iter()
+                    .map(|i| LocaleSetting::Code(i.code.to_string())),
+            )
+            .collect();
+        let codes: Vec<String> = locales.locales.iter().map(|i| i.code.to_string()).collect();
+        let current_row = choices.iter().position(|c| *c == m.locale);
+        let (pick, close) = (cx.entity(), cx.entity());
+        let language = searchable_select(
             "settings-language",
             trigger,
-            options,
+            self.language_open,
+            &names,
+            current_row,
+            |i| match i {
+                0 => "settings-language-system".into(),
+                n => format!("settings-language-{}", codes[n - 1]).into(),
+            },
             &colors,
+            move |i, _, cx| {
+                let choice = choices[i].clone();
+                pick.update(cx, |v, cx| v.apply(GeneralChange::Locale(choice), cx))
+            },
             move |_, cx| {
-                this.update(cx, |v, cx| {
+                close.update(cx, |v, cx| {
                     v.language_open = false;
                     cx.notify();
                 })
@@ -2055,6 +2074,53 @@ impl SettingsView {
                 Density::Cozy,
             ));
 
+        let motion_seg = |this: &Self,
+                          cx: &mut Context<Self>,
+                          id: &'static str,
+                          label: String,
+                          v: ReduceMotion| {
+            let el = segment(id, label, m.reduce_motion == v, &colors);
+            this.wire(el, cx, move |v_, _, cx| {
+                v_.apply(AppearanceChange::ReduceMotion(v), cx)
+            })
+        };
+        let motion_seg_control = segmented_group(
+            "settings-motion",
+            t!(l, "settings-motion-row").into_owned(),
+            [
+                motion_seg(
+                    self,
+                    cx,
+                    "settings-motion-system",
+                    t!(l, "settings-motion-system").into_owned(),
+                    ReduceMotion::System,
+                ),
+                motion_seg(
+                    self,
+                    cx,
+                    "settings-motion-on",
+                    t!(l, "settings-motion-on").into_owned(),
+                    ReduceMotion::On,
+                ),
+                motion_seg(
+                    self,
+                    cx,
+                    "settings-motion-off",
+                    t!(l, "settings-motion-off").into_owned(),
+                    ReduceMotion::Off,
+                ),
+            ],
+            &colors,
+        )
+        .self_start();
+        let motion_body = settings_row(
+            t!(l, "settings-motion-row").into_owned(),
+            Some(t!(l, "settings-motion-row-desc").into_owned().into()),
+            motion_seg_control,
+            &colors,
+            subtle,
+        );
+
         // Typography: interface font, text size and code font.
         let fonts = self.font_names(cx);
         let ui_family = m.ui_font_family.clone();
@@ -2072,32 +2138,25 @@ impl SettingsView {
                 cx.notify();
             },
         );
-        let ui_options = self.ui_font_open.then(|| {
-            fonts
-                .iter()
-                .enumerate()
-                .map(|(i, name)| {
-                    let family = name.to_string();
-                    let el = select_option(
-                        format!("settings-font-interface-{i}"),
-                        name.clone(),
-                        name.as_ref() == ui_family.as_str(),
-                        &colors,
-                    );
-                    self.wire(el, cx, move |v, _, cx| {
-                        v.apply(AppearanceChange::UiFontFamily(family.clone()), cx)
-                    })
-                })
-                .collect::<Vec<_>>()
-        });
-        let this = cx.entity();
-        let ui_select = select(
+        let (pick, close) = (cx.entity(), cx.entity());
+        let ui_names = fonts.clone();
+        let ui_current = fonts.iter().position(|n| n.as_ref() == ui_family.as_str());
+        let ui_select = searchable_select(
             "settings-font-interface",
             ui_trigger,
-            ui_options,
+            self.ui_font_open,
+            &fonts,
+            ui_current,
+            |i| format!("settings-font-interface-{i}").into(),
             &colors,
+            move |i, _, cx| {
+                let family = ui_names[i].to_string();
+                pick.update(cx, |v, cx| {
+                    v.apply(AppearanceChange::UiFontFamily(family), cx)
+                })
+            },
             move |_, cx| {
-                this.update(cx, |v, cx| {
+                close.update(cx, |v, cx| {
                     v.ui_font_open = false;
                     cx.notify();
                 })
@@ -2122,32 +2181,27 @@ impl SettingsView {
                 cx.notify();
             },
         );
-        let code_options = self.code_font_open.then(|| {
-            fonts
-                .iter()
-                .enumerate()
-                .map(|(i, name)| {
-                    let family = name.to_string();
-                    let el = select_option(
-                        format!("settings-font-code-{i}"),
-                        name.clone(),
-                        name.as_ref() == code_family.as_str(),
-                        &colors,
-                    );
-                    self.wire(el, cx, move |v, _, cx| {
-                        v.apply(AppearanceChange::BufferFontFamily(family.clone()), cx)
-                    })
-                })
-                .collect::<Vec<_>>()
-        });
-        let this = cx.entity();
-        let code_select = select(
+        let (pick, close) = (cx.entity(), cx.entity());
+        let code_names = fonts.clone();
+        let code_current = fonts
+            .iter()
+            .position(|n| n.as_ref() == code_family.as_str());
+        let code_select = searchable_select(
             "settings-font-code",
             code_trigger,
-            code_options,
+            self.code_font_open,
+            &fonts,
+            code_current,
+            |i| format!("settings-font-code-{i}").into(),
             &colors,
+            move |i, _, cx| {
+                let family = code_names[i].to_string();
+                pick.update(cx, |v, cx| {
+                    v.apply(AppearanceChange::BufferFontFamily(family), cx)
+                })
+            },
             move |_, cx| {
-                this.update(cx, |v, cx| {
+                close.update(cx, |v, cx| {
                     v.code_font_open = false;
                     cx.notify();
                 })
@@ -2275,6 +2329,23 @@ impl SettingsView {
                         .child(t!(l, "settings-accent-high-contrast").into_owned()),
                 )
         };
+
+        let icon_seg = |this: &Self, cx: &mut Context<Self>, v: AppIconStyle| {
+            let label = match v {
+                AppIconStyle::Auto => t!(l, "settings-app-icon-auto"),
+                AppIconStyle::Light => t!(l, "settings-app-icon-light"),
+                AppIconStyle::Dark => t!(l, "settings-app-icon-dark"),
+                AppIconStyle::Themed => t!(l, "settings-app-icon-themed"),
+            }
+            .into_owned();
+            let id = format!("settings-app-icon-{}", v.as_str());
+            let el = segment(id, label, m.app_icon == v, &colors);
+            this.wire(el, cx, move |v_, _, cx| {
+                v_.apply(AppearanceChange::AppIcon(v), cx)
+            })
+        };
+        let app_icon_body =
+            segmented(AppIconStyle::ALL.map(|v| icon_seg(self, cx, v)), &colors).self_start();
 
         let unreads = self.wire(
             switch(
@@ -2427,6 +2498,14 @@ impl SettingsView {
             ))
             .child(Self::section(
                 l,
+                "settings-app-icon-title",
+                "settings-app-icon-desc",
+                app_icon_body,
+                false,
+                cx,
+            ))
+            .child(Self::section(
+                l,
                 "settings-density-title",
                 "settings-density-desc",
                 density_body,
@@ -2454,6 +2533,14 @@ impl SettingsView {
                 "settings-composer-title",
                 "settings-composer-desc",
                 composer_body,
+                false,
+                cx,
+            ))
+            .child(Self::section(
+                l,
+                "settings-motion-title",
+                "settings-motion-desc",
+                motion_body,
                 false,
                 cx,
             ))
@@ -2538,8 +2625,14 @@ impl SettingsView {
         if now.density != d.density {
             self.apply(AppearanceChange::Density(d.density), cx);
         }
+        if now.reduce_motion != d.reduce_motion {
+            self.apply(AppearanceChange::ReduceMotion(d.reduce_motion), cx);
+        }
         if now.accent_preset != d.accent_preset {
             self.apply(AppearanceChange::Accent(d.accent_preset), cx);
+        }
+        if now.app_icon != d.app_icon {
+            self.apply(AppearanceChange::AppIcon(d.app_icon), cx);
         }
         if now.send_key != d.send_key {
             self.apply(AppearanceChange::SendKey(d.send_key), cx);
@@ -3211,11 +3304,14 @@ impl SettingsView {
         );
         // The board's row: the switch, its label, then the ringtone pill.
         let ringtone = self.settings(cx).calls.ringtone;
-        let chime = ringtone != calls_page::RINGTONE_NONE;
-        let shown = if chime {
-            t!(l, "settings-calls-ringtone-chime").into_owned()
-        } else {
+        let shown_id =
+            sound_picker::effective(&ringtone, sounds::ringtones(), sounds::DEFAULT_RINGTONE);
+        let shown = if shown_id == sounds::NONE {
             t!(l, "settings-calls-ringtone-none").into_owned()
+        } else {
+            sounds::find(shown_id)
+                .map(|s| l.format("parla", s.name_key, None).into_owned())
+                .unwrap_or_default()
         };
         let open = self.ringtone_open;
         let trigger = self.wire(
@@ -3227,25 +3323,19 @@ impl SettingsView {
             },
         );
         let options = open.then(|| {
-            let mut options = Vec::with_capacity(2);
-            for (suffix, label, value, selected) in [
-                (
-                    "chime",
-                    t!(l, "settings-calls-ringtone-chime").into_owned(),
-                    calls_page::RINGTONE_CHIME,
-                    chime,
-                ),
-                (
-                    "none",
+            let mut options = Vec::with_capacity(sounds::ringtones().len() + 1);
+            let choices = sounds::ringtones()
+                .iter()
+                .map(|s| (s.id, l.format("parla", s.name_key, None).into_owned()))
+                .chain([(
+                    sounds::NONE,
                     t!(l, "settings-calls-ringtone-none").into_owned(),
-                    calls_page::RINGTONE_NONE,
-                    !chime,
-                ),
-            ] {
+                )]);
+            for (value, label) in choices {
                 let el = select_option(
-                    format!("settings-live-calls-ringtone-{suffix}"),
+                    format!("settings-live-calls-ringtone-{value}"),
                     label,
-                    selected,
+                    shown_id == value,
                     &colors,
                 );
                 options.push(self.wire(el, cx, move |v, _, cx| {

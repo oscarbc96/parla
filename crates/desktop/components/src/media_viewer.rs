@@ -66,6 +66,27 @@ pub struct ViewerItem {
     pub file: FileRef,
     pub message: MessageId,
     pub sender: SharedString,
+    /// When the file was uploaded, for a file listed without a message (the
+    /// workspace Files page): shown when `message.ts` is empty.
+    pub created: Option<jiff::Timestamp>,
+}
+
+impl ViewerItem {
+    /// The time the viewer's header shows: the message's, or the upload time
+    /// of a file that has no message.
+    pub fn shown_ts(&self) -> domain::MessageTs {
+        match self.created {
+            Some(t) if self.message.ts.0.is_empty() => {
+                domain::MessageTs(std::sync::Arc::from(t.as_second().to_string()))
+            }
+            _ => self.message.ts.clone(),
+        }
+    }
+
+    /// Whether the file came with a message "Open in channel" can jump to.
+    pub fn has_message(&self) -> bool {
+        !self.message.ts.0.is_empty()
+    }
 }
 
 /// Where a gallery's files were posted, as the viewers name it: `#name` for a
@@ -133,6 +154,7 @@ impl Gallery {
                         file: f.clone(),
                         message: m.id.clone(),
                         sender: sender(m.author.as_ref()),
+                        created: None,
                     };
                     return Some(Self::new(vec![item], 0));
                 }
@@ -146,6 +168,7 @@ impl Gallery {
                     file: f.clone(),
                     message: m.id.clone(),
                     sender: sender(m.author.as_ref()),
+                    created: None,
                 });
             }
         }

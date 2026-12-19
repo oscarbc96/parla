@@ -168,6 +168,84 @@ pub struct CallPerson {
     pub muted: bool,
 }
 
+/// Someone rung into the call who is not in it: still ringing, or declined.
+/// The words ("Ringing", "Declined") say which; colour never does alone.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CallPending {
+    pub name: SharedString,
+    pub declined: bool,
+}
+
+/// The people this client rang into the call who are not in it: those still ringing,
+/// then those who declined. `rung` is who this client rang (someone else's invite is
+/// not listed). `name` turns a user into the text to show. Anyone who joined is no
+/// longer pending, and a declined person is listed once.
+pub fn pending_people(
+    call: &domain::LiveCall,
+    rung: &[domain::UserId],
+    name: impl Fn(&domain::UserId) -> String,
+) -> Vec<CallPending> {
+    let out = |u: &domain::UserId| !call.participants.contains(u) && rung.contains(u);
+    let ringing = call
+        .invited
+        .iter()
+        .filter(|u| out(u) && !call.declined.contains(u))
+        .map(|u| CallPending {
+            name: name(u).into(),
+            declined: false,
+        });
+    let declined = call
+        .declined
+        .iter()
+        .filter(|u| out(u))
+        .map(|u| CallPending {
+            name: name(u).into(),
+            declined: true,
+        });
+    ringing.chain(declined).collect()
+}
+
+/// The room the call window's pending row takes above the controls: the
+/// video stage shrinks by it so no tile hides behind the row.
+pub fn call_pending_room(has_pending: bool) -> gpui::Pixels {
+    if has_pending {
+        metrics::LAYOUT_CALL_PENDING_HEIGHT
+    } else {
+        gpui::px(0.0)
+    }
+}
+
+/// "Ringing" or "Declined": the word that says where a pending person stands.
+fn pending_status(p: &CallPending, cx: &App) -> String {
+    let l = i18n::Translate::localizer(cx);
+    if p.declined {
+        t!(l, "call-bar-declined").into_owned()
+    } else {
+        t!(l, "call-bar-ringing").into_owned()
+    }
+}
+
+/// "Bob Reyes: Ringing", the text and accessible name of a pending person.
+pub fn pending_label(p: &CallPending, cx: &App) -> String {
+    let l = i18n::Translate::localizer(cx);
+    t!(
+        l,
+        "call-bar-pending",
+        name = p.name.to_string(),
+        status = pending_status(p, cx)
+    )
+    .into_owned()
+}
+
+/// A pending person's row as painted: the strings are built once in `set_pending`, not
+/// on every render.
+#[derive(Clone, Debug)]
+struct PendingRow {
+    name: SharedString,
+    status: SharedString,
+    label: SharedString,
+}
+
 /// The device picker's state: the connected devices (listed when it opens)
 /// and the choices; `None` is the system default.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -252,6 +330,30 @@ pub enum CallBarEvent {
     /// Opens the live call's conversation in the main window (the call
     /// window's Chat: calls have no chat of their own).
     OpenChat,
+    /// Opens the people picker to ring more people into the call (the call
+    /// window's Add people, offered only where the provider can ring).
+    AddPeople,
+    /// Raises or lowers this person's hand (only offered when the call
+    /// supports it).
+    ToggleHand,
+    /// Sends an emoji reaction, by shortcode (one of
+    /// [`domain::CALL_REACTIONS`]).
+    React(SharedString),
+}
+
+/// The glyph a call reaction shortcode shows: the six the bar offers from a
+/// fixed table, anything else another client sends from the emoji set.
+/// `None` for a shortcode neither knows.
+pub fn call_reaction_glyph(shortcode: &str) -> Option<&'static str> {
+    match shortcode {
+        "clap" => Some("\u{1f44f}"),
+        "heart" => Some("\u{2764}\u{fe0f}"),
+        "joy" => Some("\u{1f602}"),
+        "tada" => Some("\u{1f389}"),
+        "+1" => Some("\u{1f44d}"),
+        "open_mouth" => Some("\u{1f62e}"),
+        other => emojis::get_by_shortcode(other).map(|e| e.as_str()),
+    }
 }
 
 /// A call action the call window's row names a shortcut for.
@@ -344,6 +446,30 @@ pub struct CallBar {
     shortcuts: Vec<CallShortcut>,
     /// The guest link action and its note, when the host offers one.
     guest_link: Option<GuestLinkControl>,
+    /// The call window's chat panel: `None` when the call has no known thread
+    /// (Chat opens the conversation in the main window), else whether the
+    /// panel is open.
+    chat: Option<bool>,
+    /// Add people is offered (the provider can ring people into a live call).
+    invite: bool,
+    /// The Add people button's focus: the window gives it back when its picker closes.
+    add_people_focus: FocusHandle,
+    /// People rung into the call who are not in it, for the window's row.
+    pending: Vec<CallPending>,
+    /// `pending` as painted (built when it changes, in the language of that moment).
+    pending_rows: Vec<PendingRow>,
+    /// Raise hand and React: `None` when the call has no gestures (neither
+    /// button), else whether this person's hand is up.
+    gestures: Option<bool>,
+    /// The reaction popover is open.
+    react_open: bool,
+    /// The popover was open when the mouse went down on React: that press
+    /// already closed it, so its click must not reopen it.
+    react_open_at_down: bool,
+    /// The popover's first reaction, focused when it opens.
+    first_reaction: FocusHandle,
+    /// Move the focus into the popover on the next paint.
+    focus_reaction: bool,
 }
 
 /// The time since a call started as the bar shows it: "06:12" under an hour,
@@ -584,7 +710,61 @@ impl CallBar {
             renders: 0,
             shortcuts: Vec::new(),
             guest_link: None,
+            chat: None,
+            invite: false,
+            add_people_focus: cx.focus_handle().tab_stop(true),
+            pending: Vec::new(),
+            pending_rows: Vec::new(),
+            gestures: None,
+            react_open: false,
+            react_open_at_down: false,
+            first_reaction: cx.focus_handle().tab_stop(true),
+            focus_reaction: false,
         }
+    }
+
+    /// Whether the call window offers Add people; repaints only on a change.
+    pub fn set_invite(&mut self, invite: bool, cx: &mut Context<Self>) {
+        if invite != self.invite {
+            self.invite = invite;
+            cx.notify();
+        }
+    }
+
+    /// The Add people button's focus handle.
+    pub fn add_people_focus(&self) -> &FocusHandle {
+        &self.add_people_focus
+    }
+
+    /// Add people is offered (tests).
+    pub fn invite(&self) -> bool {
+        self.invite
+    }
+
+    /// The people rung into the call and not in it (ringing, then declined);
+    /// repaints only on a change.
+    pub fn set_pending(&mut self, pending: Vec<CallPending>, cx: &mut Context<Self>) {
+        if pending != self.pending {
+            self.pending_rows = pending
+                .iter()
+                .map(|p| PendingRow {
+                    name: p.name.clone(),
+                    status: pending_status(p, cx).into(),
+                    label: pending_label(p, cx).into(),
+                })
+                .collect();
+            self.pending = pending;
+            cx.notify();
+        }
+    }
+
+    /// The pending people shown (tests).
+    pub fn pending(&self) -> &[CallPending] {
+        &self.pending
+    }
+
+    pub fn add_people(&mut self, cx: &mut Context<Self>) {
+        cx.emit(CallBarEvent::AddPeople);
     }
 
     /// The guest link action the bar shows (`None`: none); repaints only
@@ -698,8 +878,82 @@ impl CallBar {
         }
     }
 
+    /// The call window's chat panel state (`None`: the call has no known
+    /// thread; `Some(open)`: Show or Hide, pressed while open); repaints only
+    /// when it changes.
+    pub fn set_chat(&mut self, chat: Option<bool>, cx: &mut Context<Self>) {
+        if chat != self.chat {
+            self.chat = chat;
+            cx.notify();
+        }
+    }
+
+    /// The chat panel state the bar shows (tests).
+    pub fn chat(&self) -> Option<bool> {
+        self.chat
+    }
+
     pub fn open_chat(&mut self, cx: &mut Context<Self>) {
         cx.emit(CallBarEvent::OpenChat);
+    }
+
+    /// The call's gestures (`None`: the call has none, no Raise hand and no
+    /// React; `Some(up)`: this person's hand is up); repaints only when it
+    /// changes. Losing them closes the reaction popover.
+    pub fn set_gestures(&mut self, gestures: Option<bool>, cx: &mut Context<Self>) {
+        if gestures != self.gestures {
+            self.gestures = gestures;
+            if gestures.is_none() {
+                self.react_open = false;
+            }
+            cx.notify();
+        }
+    }
+
+    /// The gesture state the bar shows (tests).
+    pub fn gestures(&self) -> Option<bool> {
+        self.gestures
+    }
+
+    /// The reaction popover is open (tests).
+    pub fn reactions_open(&self) -> bool {
+        self.react_open
+    }
+
+    /// Opens or closes the reaction popover without moving the focus (the
+    /// visual scenarios draw it open).
+    pub fn set_reactions_open(&mut self, open: bool, cx: &mut Context<Self>) {
+        if open != self.react_open && (!open || self.gestures.is_some()) {
+            self.react_open = open;
+            cx.notify();
+        }
+    }
+
+    pub fn toggle_hand(&mut self, cx: &mut Context<Self>) {
+        cx.emit(CallBarEvent::ToggleHand);
+    }
+
+    /// Opens or closes the reaction popover.
+    pub fn toggle_reactions(&mut self, cx: &mut Context<Self>) {
+        if self.gestures.is_none() {
+            return;
+        }
+        self.react_open = !self.react_open;
+        self.focus_reaction = self.react_open;
+        cx.notify();
+    }
+
+    pub fn close_reactions(&mut self, cx: &mut Context<Self>) {
+        if std::mem::take(&mut self.react_open) {
+            cx.notify();
+        }
+    }
+
+    /// Sends a reaction and closes the popover.
+    pub fn react(&mut self, shortcode: SharedString, cx: &mut Context<Self>) {
+        self.react_open = false;
+        cx.emit(CallBarEvent::React(shortcode));
+        cx.notify();
     }
 
     pub fn leave(&mut self, cx: &mut Context<Self>) {
@@ -823,6 +1077,83 @@ impl CallBar {
     }
 }
 
+impl CallBar {
+    /// The reaction popover, above its button: the six reactions in a row.
+    /// Each is a tab stop with the focus ring and sends on click, Enter or
+    /// Space; Escape or a press outside closes it.
+    fn reaction_menu(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let colors = *cx.theme().colors();
+        let l = i18n::Translate::localizer(&**cx);
+        let label = |code: &str| match code {
+            "clap" => t!(l, "call-reaction-clap").into_owned(),
+            "heart" => t!(l, "call-reaction-heart").into_owned(),
+            "joy" => t!(l, "call-reaction-joy").into_owned(),
+            "tada" => t!(l, "call-reaction-tada").into_owned(),
+            "+1" => t!(l, "call-reaction-plus-one").into_owned(),
+            _ => t!(l, "call-reaction-open-mouth").into_owned(),
+        };
+        let mut list = div()
+            .id("call-bar-reaction-menu")
+            .debug_selector(|| "call-bar-reaction-menu".to_string())
+            .role(gpui::Role::Group)
+            .aria_label(t!(l, "call-bar-react").into_owned())
+            .flex()
+            .flex_none()
+            .flex_row()
+            .gap(metrics::SPACE_2)
+            .mb(metrics::SPACE_2)
+            .p(metrics::SPACE_2)
+            .rounded(metrics::RADIUS_MD)
+            .border_1()
+            .border_color(colors.border)
+            .bg(colors.elevated_surface_background)
+            // Its own text colour: the bar's is for its dark ground.
+            .text_color(colors.text)
+            .on_mouse_down_out(cx.listener(|this, _, _, cx| this.close_reactions(cx)))
+            .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
+                if e.keystroke.key == "escape" {
+                    this.close_reactions(cx);
+                    cx.stop_propagation();
+                }
+            }));
+        for (i, code) in domain::CALL_REACTIONS.iter().enumerate() {
+            let name = label(code);
+            let glyph = call_reaction_glyph(code).unwrap_or_default();
+            let el = div()
+                .id(("call-bar-reaction", i))
+                .debug_selector(move || format!("call-bar-reaction-{i}"))
+                .flex()
+                .flex_none()
+                .items_center()
+                .justify_center()
+                .size(metrics::LAYOUT_CALL_BUTTON)
+                .rounded(metrics::RADIUS_MD)
+                .text_size(metrics::FONT_SIZE_2XL)
+                .cursor_pointer()
+                .hover(|h| h.bg(colors.element_hover))
+                .focus_visible(focus_style(&colors))
+                .tooltip(tooltip_shared(name.clone().into()))
+                .role(gpui::Role::Button)
+                .aria_label(name)
+                .child(glyph);
+            let el = if i == 0 {
+                el.track_focus(&self.first_reaction)
+            } else {
+                el.tab_stop(true).focusable()
+            };
+            let code: SharedString = (*code).into();
+            list = list.child(on_activate(el, cx, move |this, _, cx| {
+                this.react(code.clone(), cx)
+            }));
+        }
+        // Above the React button (the call window's row sits at the window's
+        // foot), right-aligned with it, painted above the views around the
+        // bar. The anchor sizes to the row: a narrower one would shrink it
+        // and leave the reactions outside its press-outside bounds.
+        gpui::deferred(div().absolute().bottom_full().right_0().child(list))
+    }
+}
+
 /// How a call bar button is filled.
 #[derive(Clone, Copy)]
 enum Look {
@@ -840,11 +1171,18 @@ impl Render for CallBar {
         if std::mem::take(&mut self.focus_picker) && self.picker_open() {
             window.focus(&self.first_row, cx);
         }
+        if std::mem::take(&mut self.focus_reaction) && self.react_open {
+            window.focus(&self.first_reaction, cx);
+        }
         let mut device_menu = v
             .devices
             .as_ref()
             .filter(|m| m.open)
             .map(|m| self.device_menu(m, cx).into_any_element());
+        // Built before the localizer borrows `cx`.
+        let reaction_menu = self
+            .react_open
+            .then(|| self.reaction_menu(cx).into_any_element());
         let in_window = self.model.in_window;
         let tabular = self.tabular.clone();
         let theme = cx.theme().clone();
@@ -1250,16 +1588,97 @@ impl Render for CallBar {
                     .pipe_activate(cx, |this, _, cx| this.open_in_browser(cx)),
                 );
             }
-            // The call window's Chat (board LiveCall footer): calls carry no
-            // chat of their own, so it opens the live call's conversation in the
+            // Raise hand and React, when the call has gestures: the hand is a
+            // toggle (pressed while up), React opens the popover of reactions.
+            if let (true, Some(up)) = (in_window, self.gestures) {
+                let hand_label = if up {
+                    t!(l, "call-bar-hand-lower").into_owned()
+                } else {
+                    t!(l, "call-bar-hand-raise").into_owned()
+                };
+                controls = controls.child(
+                    icon_control(
+                        "call-bar-hand",
+                        IconName::Hand,
+                        hand_label,
+                        Some(up),
+                        Look::Neutral,
+                    )
+                    .pipe_activate(cx, |this, _, cx| this.toggle_hand(cx)),
+                );
+                // A press while the popover is open already closed it (a press
+                // outside): its click must not open it again.
+                let react = icon_control(
+                    "call-bar-react",
+                    IconName::Smile,
+                    t!(l, "call-bar-react").into_owned(),
+                    Some(self.react_open),
+                    Look::Neutral,
+                )
+                // Capture phase: the popover's press-outside close also runs
+                // in capture, after this one (the popover paints later).
+                .capture_any_mouse_down(
+                    cx.listener(|this, _, _, _| this.react_open_at_down = this.react_open),
+                )
+                .on_click(cx.listener(|this, _, _, cx| {
+                    if !std::mem::take(&mut this.react_open_at_down) {
+                        this.toggle_reactions(cx);
+                    }
+                }))
+                .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
+                    let k = &e.keystroke;
+                    if k.modifiers.platform || k.modifiers.control || k.modifiers.alt {
+                        return;
+                    }
+                    match k.key.as_str() {
+                        "enter" | "space" => {
+                            this.toggle_reactions(cx);
+                            cx.stop_propagation();
+                        }
+                        "escape" if this.react_open => {
+                            this.close_reactions(cx);
+                            cx.stop_propagation();
+                        }
+                        _ => {}
+                    }
+                }));
+                let mut wrap = div().relative().flex_none().child(react);
+                if let Some(menu) = reaction_menu {
+                    wrap = wrap.child(menu);
+                }
+                controls = controls.child(wrap);
+            }
+            // Add people, in the call window only and when the provider can ring
+            // people into a live call.
+            if in_window && self.invite {
+                controls = controls.child(
+                    icon_control(
+                        "call-bar-add-people",
+                        IconName::Users,
+                        t!(l, "call-bar-add-people").into_owned(),
+                        None,
+                        Look::Neutral,
+                    )
+                    .track_focus(&self.add_people_focus)
+                    .pipe_activate(cx, |this, _, cx| this.add_people(cx)),
+                );
+            }
+            // The call window's Chat (board LiveCall footer): with a known
+            // thread it shows or hides the window's chat panel (pressed while
+            // open); otherwise it opens the live call's conversation in the
             // main window.
             if in_window {
+                let chat_label = match self.chat {
+                    None => t!(l, "call-bar-chat").into_owned(),
+                    Some(false) => t!(l, "call-bar-chat-show").into_owned(),
+                    Some(true) => t!(l, "call-bar-chat-hide").into_owned(),
+                };
                 controls = controls.child(
                     icon_control(
                         "call-bar-chat",
                         IconName::Message,
-                        t!(l, "call-bar-chat").into_owned(),
-                        None,
+                        chat_label,
+                        self.chat,
                         Look::Neutral,
                     )
                     .pipe_activate(cx, |this, _, cx| this.open_chat(cx)),
@@ -1377,9 +1796,46 @@ impl Render for CallBar {
                             .child(s.kind.label(cx))
                     }))
             });
+            // Who the call rang and has not answered: one row over the controls,
+            // each with its word. One fixed line (the stage reserves it with
+            // `call_pending_room`); more people scroll sideways.
+            let pending = (!self.pending.is_empty()).then(|| {
+                div()
+                    .id("call-bar-pending")
+                    .debug_selector(|| "call-bar-pending".to_string())
+                    .role(gpui::Role::List)
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .gap(metrics::SPACE_5)
+                    .px(metrics::SPACE_5)
+                    .h(metrics::LAYOUT_CALL_PENDING_HEIGHT)
+                    .overflow_x_scroll()
+                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_color(tokens.sidebar_muted)
+                    .bg(tokens.sidebar_background)
+                    .children(self.pending_rows.iter().enumerate().map(|(i, p)| {
+                        div()
+                            .id(("call-bar-pending-person", i))
+                            .role(gpui::Role::ListItem)
+                            .aria_label(p.label.clone())
+                            .flex()
+                            .flex_none()
+                            .items_center()
+                            .gap(metrics::SPACE_2)
+                            .child(
+                                div()
+                                    .flex_none()
+                                    .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                                    .text_color(tokens.sidebar_text_strong)
+                                    .child(p.name.clone()),
+                            )
+                            .child(div().flex_none().child(p.status.clone()))
+                    }))
+            });
             // The call window's control row: the status at the left, the
             // controls centred, the same space at the right.
-            return bar
+            let bar = bar
                 .flex_none()
                 .w_full()
                 .h(metrics::LAYOUT_CALL_BAR_HEIGHT)
@@ -1406,7 +1862,14 @@ impl Render for CallBar {
                         .min_w_0()
                         .justify_end()
                         .children(shortcuts),
-                )
+                );
+            return div()
+                .flex()
+                .flex_none()
+                .flex_col()
+                .w_full()
+                .children(pending)
+                .child(bar)
                 .into_any_element();
         }
         let bar = bar
@@ -1418,6 +1881,7 @@ impl Render for CallBar {
             .child(controls);
         // What came of the guest link, in a line inside the bar's own box, in
         // the error colour (an alert) when it failed, else a status.
+        let error_colour = cx.theme().status().error;
         let note = self
             .guest_link
             .as_ref()
@@ -1438,7 +1902,7 @@ impl Render for CallBar {
                     .bg(tokens.sidebar_background)
                     .text_size(metrics::FONT_SIZE_XS)
                     .text_color(if n.failed {
-                        tokens.danger_text
+                        guest_link_failure_color(&tokens, error_colour)
                     } else {
                         tokens.sidebar_muted
                     })
@@ -1470,5 +1934,18 @@ impl Render for CallBar {
             .py(metrics::SPACE_3)
             .child(bar)
             .into_any_element()
+    }
+}
+
+/// Text colour of the guest-link failure note, drawn on `sidebar_background`:
+/// the error colour when it reads there (contrast >= 4.5), else the strong
+/// sidebar text.
+#[doc(hidden)]
+// design: allow return type, not a colour literal
+pub fn guest_link_failure_color(tokens: &themes::ParlaTokens, error: gpui::Hsla) -> gpui::Hsla {
+    if themes::contrast(error, tokens.sidebar_background) >= 4.5 {
+        error
+    } else {
+        tokens.sidebar_text_strong
     }
 }

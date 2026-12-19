@@ -39,6 +39,9 @@ pub enum Session {
     Expired,
 }
 
+/// How long before the session ends the "ends soon" warning shows (2 hours).
+pub const SESSION_EXPIRY_LEAD_SECS: i64 = 2 * 60 * 60;
+
 #[derive(Clone, Debug)]
 pub struct WorkspaceState {
     pub workspace: WorkspaceKey,
@@ -55,6 +58,8 @@ pub struct WorkspaceState {
     /// those mentions do not leave twice. Every count clears it, so it holds
     /// at most one entry per mention that count reported.
     pub(crate) thread_reads: HashMap<MessageId, MessageTs>,
+    /// The open app form, app shortcuts and the last interaction failure.
+    pub interact: crate::interact::InteractBook,
     /// Follow state per thread root, as the user or the provider last set it
     /// (at most `MAX_THREAD_FOLLOW`); see `thread_followed`.
     pub(crate) thread_follow: crate::thread_follow::FollowStates,
@@ -69,13 +74,19 @@ pub struct WorkspaceState {
     /// few kept ones cannot starve the rest.
     pub(crate) gone_asked: HashSet<ConversationId>,
     pub custom_emoji: HashMap<Arc<str>, CustomEmoji>,
+    /// The slash commands apps of the workspace answer (empty until loaded).
+    pub app_commands: Arc<[crate::app_commands::AppCommand]>,
     /// The workspace's user groups (at most `MAX_USER_GROUPS`), for `@` completion
     /// and group mentions.
     pub user_groups: crate::user_groups::UserGroups,
     /// The provider answered with the groups, so a late store read is ignored.
     pub(crate) user_groups_fresh: bool,
+    /// The one group whose members are shown (never more than one, no cache).
+    pub user_group_members: Option<crate::user_groups::GroupMembers>,
     pub connection: Connection,
     pub session: Session,
+    /// When the session ends (Unix seconds), as the provider last reported it.
+    pub session_expires_at: Option<i64>,
     /// Lean mode: no message windows held, counts and notifications only.
     pub lean: bool,
     /// Conversations asked for by id and not yet answered (a live change to one
@@ -94,6 +105,9 @@ pub struct WorkspaceState {
     pub(crate) refetching: Option<ConversationId>,
     /// The row the timeline scrolls to and highlights once (a jump).
     pub jump: Option<MessageId>,
+    /// The pending date jump: the `FetchAround` target whose answer marks the
+    /// first message at or after its ts rather than the exact message.
+    pub(crate) date_jump: Option<MessageId>,
     /// From `performance.message_window` (default 200).
     pub window_capacity: usize,
     /// Provider-side scheduled sends, by `post_at`.
@@ -105,28 +119,47 @@ pub struct WorkspaceState {
     /// Reminders removed optimistically, with the id they followed, for
     /// rollback when the provider refuses the delete.
     pub(crate) reminders_undo: Vec<(Option<ReminderId>, Reminder)>,
+    /// The provider's reminder list loader: one read in flight, one pending.
+    pub(crate) reminders_sync: crate::reminders_logic::Loader,
     /// Do-not-disturb status per user (self and people on screen).
     pub dnd: HashMap<UserId, DndStatus>,
     /// Per-conversation notification levels and mute flags.
     pub notify_prefs: HashMap<ConversationId, ConversationPrefs>,
+    /// Highlight keywords the provider keeps (empty when it keeps none); they
+    /// notify in addition to Parla's own keywords.
+    pub provider_keywords: Vec<Arc<str>>,
     /// Levels and mute flags kept by Parla when the provider cannot store them
     /// (`caps.notify_prefs` is false); persisted in the store.
     pub local_notify_prefs: HashMap<ConversationId, ConversationPrefs>,
     /// Parla's own per-conversation extras (thread replies, sound, timed
     /// mute); persisted in the store. A default entry is never kept.
     pub local_notify_extras: HashMap<ConversationId, crate::people::NotifyExtras>,
-    /// Conversations the user starred. Kept by Parla itself (local, per
-    /// workspace, persisted in the store); no provider is asked.
+    /// Conversations the user starred. Persisted in the store for an offline
+    /// start; a provider that keeps stars (`caps.conversation_stars`) is also
+    /// written to and read back, and its set wins.
     pub starred: std::collections::HashSet<ConversationId>,
+    /// Conversations whose link previews and images the user collapsed (kept
+    /// by Parla only, persisted in the store).
+    pub previews_collapsed: std::collections::HashSet<ConversationId>,
+    /// Ids set this session: they win over the stored set when it loads later.
+    pub previews_collapsed_touched: std::collections::HashSet<ConversationId>,
     /// Ids the user starred or unstarred this session: they win over the
     /// stored set when it loads after them.
     pub starred_touched: std::collections::HashSet<ConversationId>,
+    /// The provider's starred set has been read this session: the stored set
+    /// no longer overrides memory.
+    pub starred_remote_loaded: bool,
     /// Pinned messages per conversation, loaded on demand.
     pub pins: HashMap<ConversationId, Vec<Pin>>,
     /// Bookmarks per conversation, loaded on open.
     pub bookmarks: HashMap<ConversationId, Vec<Bookmark>>,
     /// Saved for later; `None` until loaded.
     pub saved: Option<Page<SavedItem>>,
+    /// The Later tab shown; `saved` holds a page of this filter.
+    pub saved_filter: crate::saved::SavedFilter,
+    /// The activity feed, newest first, at most `ACTIVITY_KEEP` items; `None`
+    /// until opened.
+    pub activity: Option<Vec<crate::activity::ActivityItem>>,
     /// The aggregate Threads view; `None` until loaded.
     pub thread_inbox: Option<Page<InboxThread>>,
     /// Messages fetched for those lists, at most `MAX_REFERENCED`, oldest
@@ -204,6 +237,47 @@ pub struct WorkspaceState {
 }
 
 impl WorkspaceState {
+    /// The held group conversation whose other members are exactly `users`
+    /// (any order, the signed-in user not counted), when its members are
+    /// listed.
+    pub fn group_direct_with(&self, users: &[UserId]) -> Option<&crate::model::Conversation> {
+        let mut want: Vec<&UserId> = users
+            .iter()
+            .filter(|u| self.self_user.as_ref() != Some(u))
+            .collect();
+        want.sort();
+        want.dedup();
+        self.conversations.values().find(|c| {
+            if c.kind != crate::model::ConversationKind::Group || c.member_ids.is_empty() {
+                return false;
+            }
+            let mut have: Vec<&UserId> = c
+                .member_ids
+                .iter()
+                .filter(|u| self.self_user.as_ref() != Some(u))
+                .collect();
+            have.sort();
+            have.dedup();
+            have == want
+        })
+    }
+
+    /// The instant (Unix seconds) the "session ends soon" warning starts
+    /// showing: `SESSION_EXPIRY_LEAD_SECS` before the reported end. `None`
+    /// when no end is known or the session already expired.
+    pub fn session_warning_at(&self) -> Option<i64> {
+        if self.session != Session::Valid {
+            return None;
+        }
+        self.session_expires_at
+            .map(|at| at.saturating_sub(SESSION_EXPIRY_LEAD_SECS))
+    }
+
+    /// Whether the warning shows at `now` (Unix seconds).
+    pub fn session_expiring_soon(&self, now: i64) -> bool {
+        self.session_warning_at().is_some_and(|w| now >= w)
+    }
+
     /// Whether a read mark of ours is on record for `c`: `Some(true)` once the
     /// provider confirmed it, `Some(false)` while it is unsettled.
     #[cfg(feature = "test-support")]
@@ -248,19 +322,24 @@ impl WorkspaceState {
             windows: HashMap::new(),
             threads: HashMap::new(),
             thread_reads: HashMap::new(),
+            interact: Default::default(),
             thread_follow: Default::default(),
             failed_catch_up: Default::default(),
             gone_candidates: HashSet::new(),
             gone_asked: HashSet::new(),
             custom_emoji: HashMap::new(),
+            app_commands: Arc::from(Vec::new()),
             user_groups: HashMap::new(),
             user_groups_fresh: false,
+            user_group_members: None,
             connection: Connection::Connecting,
             session: Session::Valid,
+            session_expires_at: None,
             lean: false,
             opened: None,
             refetching: None,
             jump: None,
+            date_jump: None,
             conversation_fetching: HashMap::new(),
             conversation_pending: HashMap::new(),
             window_capacity,
@@ -268,15 +347,22 @@ impl WorkspaceState {
             local_schedules: Vec::new(),
             reminders: None,
             reminders_undo: Vec::new(),
+            reminders_sync: Default::default(),
             dnd: HashMap::new(),
             notify_prefs: HashMap::new(),
+            provider_keywords: Vec::new(),
             local_notify_prefs: HashMap::new(),
             local_notify_extras: HashMap::new(),
             starred: std::collections::HashSet::new(),
+            previews_collapsed: std::collections::HashSet::new(),
+            previews_collapsed_touched: std::collections::HashSet::new(),
             starred_touched: std::collections::HashSet::new(),
+            starred_remote_loaded: false,
             pins: HashMap::new(),
             bookmarks: HashMap::new(),
             saved: None,
+            saved_filter: crate::saved::SavedFilter::default(),
+            activity: None,
             thread_inbox: None,
             referenced: HashMap::new(),
             profiles: HashMap::new(),

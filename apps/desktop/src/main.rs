@@ -237,9 +237,10 @@ fn main() {
         );
         cx.set_global(SqliteHandle(sqlite.clone()));
         cx.set_global(parla::removal::AppDirs::discover());
-        // The GIF providers: a global that does nothing until the picker or
-        // Settings first asks. It needs the app's store handle, so it is set
-        // after the store, before any window.
+        // The plugins: a global that loads the installed ones once in the
+        // background (and refreshes the plugin index when an official one is
+        // installed). It needs the app's store handle, so it is set after the
+        // store, before any window.
         parla::plugins::install(cx, &ConfigPaths::discover());
         // The app's own secrets (AI server keys): nothing is read until used.
         parla::secret_store::AppSecrets::install(cx);

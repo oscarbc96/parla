@@ -1,4 +1,5 @@
-//! A conversation's Files tab: the files shared in it, newest first. Each row
+//! A Files list: a conversation's Files tab (the files shared in it) or the
+//! workspace Files page's list (every file, filtered by type and person), newest first. Each row
 //! has the file's type icon (or its thumbnail), name, size, sharer and date.
 //! Images and PDFs open in the media viewer; other files download. Pages come
 //! from the host ([`FilesSource`]); the list keeps at most
@@ -8,7 +9,9 @@
 use std::ops::Range;
 use std::sync::Arc;
 
-use domain::{ConversationId, FileHit, FileKind, FileRef, ImageRef, Page, WorkspaceState};
+use domain::{
+    ConversationId, FileHit, FileKind, FileListQuery, FileRef, ImageRef, Page, WorkspaceState,
+};
 use gpui::{
     App, Context, Entity, FocusHandle, IntoElement, Render, SharedString, UniformListScrollHandle,
     Window, div, prelude::*, uniform_list,
@@ -30,6 +33,10 @@ pub const FILES_PAGE: usize = 50;
 /// Most files the tab holds; past it no further page is asked for.
 pub const FILES_LOADED_MAX: usize = 500;
 
+/// Consecutive empty pages (every file deleted or filtered out) looked past on
+/// their own before the list stops and offers "Look further back".
+const EMPTY_PAGES_MAX: usize = 5;
+
 /// Rows from the end of the list at which the next page is asked for.
 const PREFETCH_ROWS: usize = 8;
 
@@ -37,16 +44,25 @@ const PREFETCH_ROWS: usize = 8;
 /// failed. Runs on the main thread.
 pub type FilesDone = Box<dyn FnOnce(Result<Page<FileHit>, String>, &mut App)>;
 
+/// Which files a [`FilesTab`] lists.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FilesScope {
+    /// The files shared in one conversation.
+    Conversation(ConversationId),
+    /// Every file of the workspace, filtered by type and person.
+    Workspace(FileListQuery),
+}
+
 /// What the Files tab needs from the session.
 pub trait FilesSource: 'static {
     /// Members (sharer names) and the workspace's conversations.
     fn files_state(&self) -> &WorkspaceState;
-    /// Loads up to `limit` files of `c` older than `cursor` (newest first;
+    /// Loads up to `limit` files of `scope` older than `cursor` (newest first;
     /// `None` is the newest page), then calls `done`. `done` must not run
     /// inside this call.
     fn load_files(
         &mut self,
-        c: ConversationId,
+        scope: FilesScope,
         cursor: Option<Arc<str>>,
         limit: usize,
         done: FilesDone,
@@ -63,6 +79,20 @@ pub trait FilesSource: 'static {
             let file = it.file.clone();
             self.download_file(&file, cx);
         }
+    }
+    /// Opens a list file in the read-only list viewer; downloads it where
+    /// there is none.
+    fn open_list(&mut self, file: &FileRef, cx: &mut App) {
+        self.download_file(file, cx);
+    }
+    /// Opens a canvas file in the read-only canvas viewer; downloads it where
+    /// there is none.
+    fn open_canvas(&mut self, file: &FileRef, cx: &mut App) {
+        self.download_file(file, cx);
+    }
+    /// Whether the service can forward a message: the rows then offer Forward.
+    fn files_can_forward(&self) -> bool {
+        false
     }
     /// The `messages.inline_images` setting: `always` shows every image's
     /// thumbnail, `on_click` only those already cached, `never` none.
@@ -86,16 +116,21 @@ pub fn kind_icon(kind: FileKind) -> IconName {
         FileKind::Video => IconName::Video,
         FileKind::Audio => IconName::Volume,
         FileKind::Snippet => IconName::Code,
-        FileKind::Pdf | FileKind::Other => IconName::File,
+        FileKind::List => IconName::Grid,
+        FileKind::Pdf | FileKind::Canvas | FileKind::Other => IconName::File,
     }
 }
 
 /// What a click on hit `i` of `hits` (newest first) does: the viewer on the
 /// listed images, oldest first, showing the clicked one; a PDF on its own; a
-/// snippet or code file in the code viewer; anything else downloads.
+/// snippet or code file in the code viewer; a canvas in the canvas viewer;
+/// a list in the list viewer;
+/// anything else downloads.
 pub enum FileOpen {
     View(Gallery),
     Code(Gallery),
+    List(FileRef),
+    Canvas(FileRef),
     Download(FileRef),
 }
 
@@ -122,7 +157,14 @@ pub fn open_for(
                 .unwrap_or_else(|| domain::MessageTs(Arc::from(""))),
         },
         sender: sender(h),
+        created: h.created,
     };
+    if f.kind == FileKind::List {
+        return Some(FileOpen::List(f.clone()));
+    }
+    if f.kind == FileKind::Canvas {
+        return Some(FileOpen::Canvas(f.clone()));
+    }
     if !viewable(f) {
         if crate::code_viewer::is_code(f) {
             return Some(FileOpen::Code(Gallery::new(vec![item(hit)], 0)));
@@ -146,9 +188,22 @@ pub fn open_for(
     Some(FileOpen::View(Gallery::new(items, at)))
 }
 
+/// What the tab asks of its host.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FilesTabEvent {
+    /// The row's Forward: the host opens the forward dialog for this message.
+    ForwardRequested {
+        id: domain::MessageId,
+        /// The file's name, for a message the host has not loaded.
+        file: SharedString,
+    },
+}
+
+impl<S: FilesSource> gpui::EventEmitter<FilesTabEvent> for FilesTab<S> {}
+
 pub struct FilesTab<S: FilesSource> {
     session: Entity<S>,
-    conversation: ConversationId,
+    scope: FilesScope,
     hits: Vec<FileHit>,
     next: Option<Arc<str>>,
     load: FilesLoad,
@@ -157,6 +212,8 @@ pub struct FilesTab<S: FilesSource> {
     /// The last next page failed: nothing more is asked for until the user
     /// picks Retry at the end of the list (or the tab reloads).
     more_failed: bool,
+    /// Empty pages in a row looked past on their own (see [`EMPTY_PAGES_MAX`]).
+    empty_run: usize,
     /// Each row's line under the name (size, sharer, date), built once when
     /// its page arrives, parallel to `hits`.
     metas: Vec<SharedString>,
@@ -175,15 +232,16 @@ pub struct FilesTab<S: FilesSource> {
 }
 
 impl<S: FilesSource> FilesTab<S> {
-    pub fn new(session: Entity<S>, conversation: ConversationId, cx: &mut Context<Self>) -> Self {
+    pub fn new(session: Entity<S>, scope: FilesScope, cx: &mut Context<Self>) -> Self {
         let mut this = Self {
             session,
-            conversation,
+            scope,
             hits: Vec::new(),
             next: None,
             load: FilesLoad::Loading,
             loading_more: false,
             more_failed: false,
+            empty_run: 0,
             metas: Vec::new(),
             generation: 0,
             cursor: 0,
@@ -195,8 +253,30 @@ impl<S: FilesSource> FilesTab<S> {
         this
     }
 
-    pub fn conversation(&self) -> &ConversationId {
-        &self.conversation
+    pub fn scope(&self) -> &FilesScope {
+        &self.scope
+    }
+
+    /// Lists another scope: starts over from its newest page. The same scope
+    /// is a no-op.
+    pub fn set_scope(&mut self, scope: FilesScope, cx: &mut Context<Self>) {
+        if self.scope == scope {
+            return;
+        }
+        self.scope = scope;
+        self.hits.clear();
+        self.metas.clear();
+        self.next = None;
+        self.cursor = 0;
+        // The new list starts at its top.
+        self.scroll = UniformListScrollHandle::new();
+        self.reload(cx);
+    }
+
+    /// Whether the list is scrolled to its end (a test hook; the uniform
+    /// list does not report its top row once scrolled).
+    pub fn scrolled_to_end(&self) -> bool {
+        self.scroll.is_scrolled_to_end() == Some(true)
     }
 
     pub fn load(&self) -> FilesLoad {
@@ -230,6 +310,7 @@ impl<S: FilesSource> FilesTab<S> {
         self.load = FilesLoad::Loading;
         self.loading_more = false;
         self.more_failed = false;
+        self.empty_run = 0;
         self.request(None, cx);
         cx.notify();
     }
@@ -251,6 +332,14 @@ impl<S: FilesSource> FilesTab<S> {
         cx.notify();
     }
 
+    /// The user asked to look further back after empty pages stopped the
+    /// automatic advance.
+    pub fn look_further_back(&mut self, cx: &mut Context<Self>) {
+        self.empty_run = 0;
+        self.load_more(cx);
+        cx.notify();
+    }
+
     /// The user asked again for the next page after it failed.
     pub fn retry_more(&mut self, cx: &mut Context<Self>) {
         self.more_failed = false;
@@ -263,6 +352,26 @@ impl<S: FilesSource> FilesTab<S> {
         let n = self.row_count();
         self.scroll
             .scroll_to_item(n.saturating_sub(1), gpui::ScrollStrategy::Bottom);
+    }
+
+    /// The empty state's title and hint: the conversation's, the workspace's
+    /// own (no filter set: nothing shared yet), or the filter's (a test hook).
+    pub fn empty_copy(&self, cx: &App) -> (String, String) {
+        let l = i18n::gpui::localizer(cx);
+        match &self.scope {
+            FilesScope::Conversation(_) => (
+                t!(l, "files-empty-title").into_owned(),
+                t!(l, "files-empty-hint").into_owned(),
+            ),
+            FilesScope::Workspace(q) if *q == FileListQuery::default() => (
+                t!(l, "files-workspace-none-title").into_owned(),
+                t!(l, "files-workspace-none-hint").into_owned(),
+            ),
+            FilesScope::Workspace(_) => (
+                t!(l, "files-workspace-empty-title").into_owned(),
+                t!(l, "files-workspace-empty-hint").into_owned(),
+            ),
+        }
     }
 
     /// What the row after the files shows, if anything.
@@ -294,14 +403,13 @@ impl<S: FilesSource> FilesTab<S> {
                     .ok();
             });
         });
-        let c = self.conversation.clone();
-        let limit = if more {
-            FILES_PAGE.min(FILES_LOADED_MAX.saturating_sub(self.hits.len()))
-        } else {
-            FILES_PAGE
-        };
-        self.session
-            .update(cx, |s, cx| s.load_files(c, cursor, limit, done, cx));
+        let scope = self.scope.clone();
+        // Always a whole page: the provider's cursor is a page number, so a
+        // smaller limit would shift the next offset (the list takes only what
+        // fits under the cap).
+        self.session.update(cx, |s, cx| {
+            s.load_files(scope, cursor, FILES_PAGE, done, cx)
+        });
     }
 
     fn answered(
@@ -342,8 +450,14 @@ impl<S: FilesSource> FilesTab<S> {
             }
         }
         self.build_metas(cx);
-        if self.load == FilesLoad::Ready && self.hits.is_empty() && self.has_more() {
-            // A page of deleted files only: look further back.
+        if self.load == FilesLoad::Ready
+            && self.hits.is_empty()
+            && self.has_more()
+            && self.empty_run < EMPTY_PAGES_MAX
+        {
+            // A page of deleted files only: look further back, a few pages at
+            // most, then wait for the user.
+            self.empty_run += 1;
             self.load_more(cx);
         }
         cx.notify();
@@ -363,6 +477,7 @@ impl<S: FilesSource> FilesTab<S> {
                 h.ts.as_ref()
                     .and_then(|t| t.0.split('.').next()?.parse::<i64>().ok())
                     .and_then(|s| jiff::Timestamp::from_second(s).ok())
+                    .or(h.created)
                     .map(|t| l.date(t, &tz))
                     .unwrap_or_default();
             self.metas.push(
@@ -392,6 +507,8 @@ impl<S: FilesSource> FilesTab<S> {
         match open {
             Some(FileOpen::View(g)) => self.session.update(cx, |s, cx| s.view_file(g, cx)),
             Some(FileOpen::Code(g)) => self.session.update(cx, |s, cx| s.view_code(g, cx)),
+            Some(FileOpen::List(f)) => self.session.update(cx, |s, cx| s.open_list(&f, cx)),
+            Some(FileOpen::Canvas(f)) => self.session.update(cx, |s, cx| s.open_canvas(&f, cx)),
             Some(FileOpen::Download(f)) => self.session.update(cx, |s, cx| s.download_file(&f, cx)),
             None => {}
         }
@@ -472,6 +589,8 @@ impl<S: FilesSource> FilesTab<S> {
         let tokens = themes::parla_tokens(&theme);
         let ring_at = self.focus.is_focused(window).then_some(self.cursor);
         let inline = self.session.read(cx).files_inline_images(cx);
+        let can_forward = self.session.read(cx).files_can_forward();
+        let me = cx.entity();
         let tile = LAYOUT_MSG_AVATAR;
         let mut out = Vec::with_capacity(range.len());
         for i in range {
@@ -586,6 +705,32 @@ impl<S: FilesSource> FilesTab<S> {
                                     .child(meta),
                             ),
                     )
+                    .children(
+                        forward_target(&self.hits[i], can_forward && !gone).map(|id| {
+                            let me = me.clone();
+                            let label = display_name(f);
+                            let file_name = SharedString::from(label.clone());
+                            let name = t!(cx, "forward-file-action", name = label);
+                            crate::controls::icon_button_sized(
+                                SharedString::from(format!("files-forward-{i}")),
+                                IconName::Forward,
+                                name.into_owned(),
+                                crate::controls::IconButtonSize::Large,
+                                &colors,
+                                move |_, cx| {
+                                    me.update(cx, |_, cx| {
+                                        cx.emit(FilesTabEvent::ForwardRequested {
+                                            id: id.clone(),
+                                            file: file_name.clone(),
+                                        })
+                                    })
+                                },
+                            )
+                            .debug_selector(move || format!("files-forward-{i}"))
+                            // The row's own click opens the file.
+                            .on_click(|_, _, cx| cx.stop_propagation())
+                        }),
+                    )
                     .into_any_element(),
             );
         }
@@ -666,6 +811,17 @@ impl<S: FilesSource> gpui::Focusable for FilesTab<S> {
     }
 }
 
+/// The message a row's Forward sends: where the file was shared, when known.
+fn forward_target(hit: &FileHit, on: bool) -> Option<domain::MessageId> {
+    if !on {
+        return None;
+    }
+    Some(domain::MessageId {
+        conversation: hit.conversation.clone()?,
+        ts: hit.ts.clone()?,
+    })
+}
+
 impl<S: FilesSource> Render for FilesTab<S> {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
@@ -693,29 +849,48 @@ impl<S: FilesSource> Render for FilesTab<S> {
                 cx,
                 |this: &mut Self, _, cx| this.reload(cx),
             )),
-            FilesLoad::Ready if self.hits.is_empty() => root.child(
+            FilesLoad::Ready if self.hits.is_empty() && self.loading_more => root.child(
                 div()
-                    .debug_selector(|| "files-empty".into())
                     .flex()
-                    .flex_col()
                     .flex_1()
                     .items_center()
                     .justify_center()
-                    .gap(SPACE_2)
-                    .child(
-                        Icon::new(IconName::Layers)
-                            .size(ICON_SIZE_LG)
-                            .color(colors.text_muted),
-                    )
-                    .child(
-                        crate::controls::empty_state(
-                            t!(cx, "files-empty-title").into_owned(),
-                            t!(cx, "files-empty-hint").into_owned(),
-                            &colors,
-                        )
-                        .py_0(),
-                    ),
+                    .child(self.render_footer(Footer::Loading, &colors, cx)),
             ),
+            FilesLoad::Ready if self.hits.is_empty() => {
+                let (title, hint) = self.empty_copy(cx);
+                let older = self.has_more().then(|| {
+                    crate::controls::on_activate(
+                        crate::controls::compact(crate::controls::button(
+                            "files-look-back",
+                            t!(cx, "files-load-older").into_owned(),
+                            crate::controls::ButtonKind::Secondary,
+                            true,
+                            &colors,
+                        ))
+                        .debug_selector(|| "files-look-back".into()),
+                        cx,
+                        |this: &mut Self, _, cx| this.look_further_back(cx),
+                    )
+                });
+                root.child(
+                    div()
+                        .debug_selector(|| "files-empty".into())
+                        .flex()
+                        .flex_col()
+                        .flex_1()
+                        .items_center()
+                        .justify_center()
+                        .gap(SPACE_2)
+                        .child(
+                            Icon::new(IconName::Layers)
+                                .size(ICON_SIZE_LG)
+                                .color(colors.text_muted),
+                        )
+                        .child(crate::controls::empty_state(title, hint, &colors).py_0())
+                        .children(older),
+                )
+            }
             FilesLoad::Ready => root.child(
                 div()
                     .id("files-list")

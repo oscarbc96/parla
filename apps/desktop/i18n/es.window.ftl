@@ -7,7 +7,6 @@ shell-start-failed = No se ha podido iniciar el espacio de trabajo.
 shell-load-failed = No se ha podido cargar el espacio de trabajo: { $reason }
 shell-unknown-provider = Esta cuenta pertenece a un proveedor desconocido ({ $provider }).
 shell-unknown-sign-in-option = Esta opción de inicio de sesión no está disponible.
-shell-bootstrap-timeout = el servidor no ha respondido a tiempo
 shell-remove-title = ¿Quitar { $name } de Parla?
 shell-remove-detail = Cierra tu sesión en este espacio de trabajo solo en este dispositivo. No se borra nada del servidor.
 shell-remove-confirm = Quitar espacio de trabajo
@@ -46,9 +45,12 @@ menu-unstar = Quitar de destacados
 menu-star-channel = Destacar canal
 menu-unstar-channel = Quitar el canal de destacados
 menu-mark-read = Marcar todo como leído
+menu-collapse-previews = Contraer vistas previas
+menu-expand-previews = Expandir vistas previas
 menu-copy-link = Copiar enlace
 menu-edit-channel = Editar canal…
 menu-add-people = Añadir personas…
+menu-close-conversation = Cerrar conversación
 menu-leave-channel = Salir del canal
 menu-archive-channel = Archivar canal
 shell-pop-out = Abrir en una ventana nueva
@@ -64,11 +66,8 @@ thread-close-window = Cerrar el hilo
 expiry-message = Tu sesión de { $workspace } ha caducado.
 expiry-detail = Aún puedes leer los mensajes en caché.
 expiry-sign-in-again = Iniciar sesión de nuevo
-offline-queued = { $count ->
-    [0] Estás sin conexión. Los mensajes que envíes saldrán cuando vuelvas a estar en línea.
-    [one] Estás sin conexión. 1 mensaje se enviará cuando vuelvas a estar en línea.
-   *[other] Estás sin conexión. { $count } mensajes se enviarán cuando vuelvas a estar en línea.
-}
+expiring-message = Tu sesión de { $workspace } termina pronto.
+expiring-detail = Inicia sesión de nuevo ahora para no perder tu sitio.
 offline-retry-now = Reintentar ahora
 store-banner-unreadable = No se puede abrir la caché local de este espacio de trabajo. Los mensajes volverán a cargarse desde { $provider }. Los mensajes en cola y los borradores guardados en este dispositivo no se pueden recuperar.
 store-banner-rebuild = Reconstruir la caché
@@ -87,3 +86,6 @@ mcp-notice-audit-unavailable = MCP: no se pudo abrir el registro de auditoría e
 warning-keymap = mapa de teclas: { $detail }
 warning-keymap-bad-keystrokes = mapa de teclas: pulsaciones no válidas { $keystrokes }
 warning-keymap-bad-context = mapa de teclas: contexto no válido "{ $context }" para { $keystrokes }, enlace ignorado
+shell-photo-remove-title = ¿Quitar tu foto de perfil?
+shell-photo-remove-detail = En su lugar se mostrarán tus iniciales.
+shell-photo-remove-confirm = Quitar foto

@@ -29,7 +29,7 @@ use crate::plugins::browser::Listing;
 use crate::plugins::exec::{ExecPathProblem, ExecResolver, UserPath};
 use crate::plugins::manager::FileInstallError;
 use crate::plugins::{
-    InstallFailure, PluginManager, PluginStop, ProviderInfo, ProviderState, official,
+    InstallFailure, PluginBlock, PluginManager, PluginStop, ProviderInfo, ProviderState, official,
 };
 use client_plugin_host::lifecycle::FailureReason;
 use components::gif_picker::folder::MY_GIFS;
@@ -241,6 +241,7 @@ pub fn install_failure_text(
         }
         InstallFailure::NotInBuild => t!(l, "plugin-install-error-not-in-build"),
         InstallFailure::IndexUnavailable => t!(l, "plugin-install-error-index-unavailable"),
+        InstallFailure::IndexExpired => t!(l, "plugin-install-error-index-expired"),
         InstallFailure::Offline => t!(l, "plugin-install-error-offline"),
         InstallFailure::NotPublished => t!(l, "plugin-install-error-not-published"),
         InstallFailure::Download => t!(l, "plugin-install-error-download"),
@@ -318,6 +319,26 @@ fn forget_stop(id: &str, cx: &mut gpui::App) {
     }
 }
 
+/// Plugin blocks a scenario pins, ahead of the manager's record: the blocked
+/// card then shows without an index that blocks anything.
+#[derive(Clone, Debug, Default)]
+pub struct PinnedPluginBlocks(pub Vec<(String, PluginBlock)>);
+
+impl gpui::Global for PinnedPluginBlocks {}
+
+/// Why the signed index turned plugin `id` off: a pinned block, else the
+/// manager's.
+fn plugin_block(id: &str, cx: &gpui::App) -> Option<PluginBlock> {
+    if let Some(pinned) = cx.try_global::<PinnedPluginBlocks>() {
+        return pinned
+            .0
+            .iter()
+            .find(|(p, _)| p == id)
+            .map(|(_, b)| b.clone());
+    }
+    cx.try_global::<PluginManager>()?.block_of(id)
+}
+
 /// The stopped card's reason line, in the active language.
 fn stop_reason(stop: &PluginStop, l: &i18n::Localizer) -> String {
     match stop.reason {
@@ -342,6 +363,9 @@ pub enum GifChange {
     Folder(Option<String>),
     /// `gifs.providers`: the picker's tabs, in order.
     Providers(Vec<String>),
+    /// `plugins.auto_update`: apply official updates that ask for no new
+    /// permissions when Parla starts.
+    AutoUpdate(bool),
 }
 
 impl GifChange {
@@ -352,6 +376,7 @@ impl GifChange {
             Self::SendAs(_) => vec!["gifs".into(), "send_as".into()],
             Self::Folder(_) => vec!["gifs".into(), "folder".into()],
             Self::Providers(_) => vec!["gifs".into(), "providers".into()],
+            Self::AutoUpdate(_) => vec!["plugins".into(), "auto_update".into()],
         }
     }
 
@@ -362,6 +387,7 @@ impl GifChange {
             Self::SendAs(value) => json_text(value),
             Self::Folder(value) => json_text(value),
             Self::Providers(value) => json_text(value),
+            Self::AutoUpdate(on) => json_text(on),
         }
     }
 }
@@ -900,8 +926,12 @@ impl SettingsView {
                 }
             };
 
+            let block = plugin_block(&id, cx).filter(|_| r.installed);
+            let blocked = block
+                .as_ref()
+                .map(|b| self.blocked_block(&id, &r.title, b, l, cx));
             let stopped = plugin_stop(&id, cx)
-                .filter(|_| r.installed)
+                .filter(|_| r.installed && block.is_none())
                 .map(|stop| self.stopped_block(&id, &r.title, &stop, l, cx));
             let listing = listings
                 .iter()
@@ -960,15 +990,19 @@ impl SettingsView {
                         .child(manage),
                 )
                 .children(chips)
+                .children(blocked)
                 .children(stopped)
                 .children(versions)
-                .child(settings_row(
-                    t!(l, "settings-gif-enabled").into_owned(),
-                    None,
-                    enabled,
-                    &colors,
-                    subtle,
-                ))
+                // A blocked plugin has no switch: the index turned it off.
+                .children(block.is_none().then(|| {
+                    settings_row(
+                        t!(l, "settings-gif-enabled").into_owned(),
+                        None,
+                        enabled,
+                        &colors,
+                        subtle,
+                    )
+                }))
                 .child(settings_row(
                     t!(l, "settings-gif-key").into_owned(),
                     key_help,
@@ -1066,6 +1100,42 @@ impl SettingsView {
             ],
             &colors,
         );
+        let auto_on = s.plugins.auto_update;
+        let auto_switch = self.wire(
+            switch(
+                "settings-plugins-auto-update",
+                auto_on,
+                &colors,
+                tokens.switch_thumb,
+            )
+            .role(gpui::Role::Switch)
+            .aria_label(t!(l, "settings-plugins-auto-update").into_owned())
+            .aria_toggled(if auto_on {
+                gpui::Toggled::True
+            } else {
+                gpui::Toggled::False
+            }),
+            cx,
+            |v, _, cx| {
+                let on = !v.settings(cx).plugins.auto_update;
+                v.apply(GifChange::AutoUpdate(on), cx)
+            },
+        );
+        let auto_update = div().pb(metrics::SPACE_5).child(settings_row(
+            t!(l, "settings-plugins-auto-update").into_owned(),
+            Some(
+                t!(l, "settings-plugins-auto-update-help")
+                    .into_owned()
+                    .into(),
+            ),
+            div()
+                .when(auto_on, |d| {
+                    d.debug_selector(|| "settings-plugins-auto-update-on".into())
+                })
+                .child(auto_switch),
+            &colors,
+            subtle,
+        ));
         let order = self.gif_order(&s, l, cx);
         let folder = self.gif_folder_row(&s, l, cx);
         let sending = div()
@@ -1139,6 +1209,7 @@ impl SettingsView {
                     }),
             )
             .child(div().h(metrics::SPACE_4))
+            .child(auto_update)
             .children(self.local_plugins_section(l, cx))
             .child(Self::section(
                 l,
@@ -1204,8 +1275,12 @@ impl SettingsView {
                 .text_color(tokens.text_subtle)
                 .child(t!(l, "settings-gif-version", version = v.to_string()).into_owned())
         });
+        // No Update chip while the signed index is expired: it would refuse.
+        let expired = cx
+            .try_global::<PluginManager>()
+            .is_some_and(|m| m.index_expired());
         let update = listing
-            .filter(|x| x.outdated())
+            .filter(|x| x.outdated() && !expired)
             .and_then(|x| x.latest.as_ref())
             .map(|latest| {
                 let selector = format!("{prefix}-{id}-update");
@@ -1726,6 +1801,9 @@ impl SettingsView {
                 v.gifs.get_or_insert_with(GifUi::new).file_error = result
                     .is_err()
                     .then(|| t!(l, "settings-plugin-uninstall-failed").into_owned());
+                if result.is_ok() {
+                    plugin_runtime::plugins_changed(cx);
+                }
                 cx.notify();
             })
             .ok();
@@ -1757,6 +1835,118 @@ impl SettingsView {
                 Err(e) => crate::log::warn(&format!("plugins folder: {e}")),
             },
         )
+    }
+
+    /// The blocked block of plugin `id`: "<Name> was turned off", the
+    /// index's reason and, when it links one, an advisory link. There is no
+    /// switch and no override: the signed index decides.
+    fn blocked_block(
+        &self,
+        id: &str,
+        name: &str,
+        block: &PluginBlock,
+        l: &i18n::Localizer,
+        cx: &gpui::App,
+    ) -> gpui::Stateful<gpui::Div> {
+        let theme = cx.theme().clone();
+        let colors = *theme.colors();
+        let tokens = themes::parla_tokens(&theme);
+        let reason = if block.reason.is_empty() {
+            t!(l, "plugin-blocked-card-no-reason").into_owned()
+        } else {
+            block.reason.clone()
+        };
+        let title = gpui::SharedString::from(
+            t!(l, "plugin-blocked-card-title", name = name.to_owned()).into_owned(),
+        );
+        let link = block.advisory.clone().map(|url| {
+            let link_id = format!("settings-plugin-{id}-blocked-advisory");
+            let selector = link_id.clone();
+            div()
+                .id(link_id)
+                .debug_selector(move || selector.clone())
+                .cursor_pointer()
+                .tab_stop(true)
+                .focusable()
+                .focus_visible(move |s| s.shadow(components::controls::ring(&colors)))
+                .role(gpui::Role::Link)
+                .aria_label(
+                    t!(
+                        l,
+                        "plugin-blocked-card-advisory-label",
+                        name = name.to_owned()
+                    )
+                    .into_owned(),
+                )
+                .rounded(metrics::RADIUS_SM)
+                .text_size(metrics::FONT_SIZE_SM)
+                .text_color(colors.text_accent)
+                .hover(|s| s.underline())
+                .child(t!(l, "plugin-blocked-card-advisory").into_owned())
+                .on_click(move |_, _, cx| cx.open_url(&url))
+        });
+        let selector = id.to_owned();
+        div()
+            .id(format!("settings-plugin-{id}-blocked"))
+            .debug_selector(move || format!("settings-plugin-{selector}-blocked"))
+            .role(gpui::Role::Group)
+            .aria_label(title.clone())
+            .flex()
+            .items_start()
+            .gap(metrics::SPACE_5)
+            .pt(metrics::SPACE_5)
+            .border_t_1()
+            .border_color(tokens.border_subtle)
+            .child(
+                div()
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .justify_center()
+                    .size(metrics::LAYOUT_ICON_TILE)
+                    .rounded(metrics::RADIUS_MD)
+                    .bg(if block.malicious {
+                        tokens.danger_soft
+                    } else {
+                        tokens.warning_soft
+                    })
+                    .child(
+                        components::icon::Icon::new(components::icon::IconName::Shield)
+                            .size(metrics::ICON_SIZE_MD)
+                            .color(if block.malicious {
+                                theme.status().error
+                            } else {
+                                theme.status().warning
+                            }),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_w_0()
+                    .gap(metrics::SPACE_1)
+                    .child(
+                        div()
+                            .text_size(metrics::FONT_SIZE_SM)
+                            .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                            .child(title),
+                    )
+                    .child(
+                        div()
+                            .text_size(metrics::FONT_SIZE_XS)
+                            .text_color(colors.text_muted)
+                            .child(reason),
+                    )
+                    .children(block.malicious.then(|| {
+                        div()
+                            .text_size(metrics::FONT_SIZE_XS)
+                            .text_color(theme.status().error)
+                            .child(t!(l, "plugin-blocked-card-malicious").into_owned())
+                    }))
+                    .children(link),
+            )
     }
 
     /// The stopped block of plugin `id` (board ErrorStates, "Plugin crashed"):
@@ -2456,8 +2646,13 @@ impl SettingsView {
         let (gh_version, gh_update) =
             self.plugin_version(GH_PLUGIN, gh_listing, InstallCard::Github, l, cx);
         let gh_versions = self.version_controls(gh_listing, InstallCard::Github, window, l, cx);
+        let block = plugin_block(GH_PLUGIN, cx).filter(|_| installed);
+        let blocked = block.as_ref().map(|b| {
+            let name = gh_text(l, "settings-title");
+            self.blocked_block(GH_PLUGIN, &name, b, l, cx)
+        });
         let stopped = plugin_stop(GH_PLUGIN, cx)
-            .filter(|_| installed)
+            .filter(|_| installed && block.is_none())
             .map(|stop| {
                 let name = gh_text(l, "settings-title");
                 self.stopped_block(GH_PLUGIN, &name, &stop, l, cx)
@@ -2503,15 +2698,19 @@ impl SettingsView {
                     .text_color(colors.text_muted)
                     .child(gh_text(l, "settings-description")),
             )
+            .children(blocked)
             .children(stopped)
             .children(gh_versions)
-            .child(settings_row(
-                t!(l, "settings-plugin-enabled").into_owned(),
-                None,
-                enabled_control,
-                &colors,
-                subtle,
-            ))
+            // A blocked plugin has no switch: the index turned it off.
+            .children(block.is_none().then(|| {
+                settings_row(
+                    t!(l, "settings-plugin-enabled").into_owned(),
+                    None,
+                    enabled_control,
+                    &colors,
+                    subtle,
+                )
+            }))
             .when(runs_programs, |d| d.child(path_block).child(status_row))
             .children(setting_rows)
             .child(permission_block);
@@ -2757,6 +2956,7 @@ impl SettingsView {
                     if let Some(input) = v.gifs.as_ref().and_then(|u| u.inputs.get(&id).cloned()) {
                         input.update(cx, |t, cx| t.set_text("", cx));
                     }
+                    plugin_runtime::plugins_changed(cx);
                 }
                 cx.notify();
             })
@@ -2914,6 +3114,9 @@ impl SettingsView {
                 if accepted {
                     v.settle_channel(&settle_id, card, result.is_ok(), cx);
                 }
+                if accepted && result.is_ok() {
+                    plugin_runtime::plugins_changed(cx);
+                }
                 if let (true, Err(failure)) = (accepted, &result) {
                     v.install_failed(card, failure.as_ref(), cx);
                 } else {
@@ -3003,6 +3206,7 @@ impl SettingsView {
                     ui.plugin_error = Some(t!(l, "settings-plugin-uninstall-failed").into_owned());
                 } else {
                     ui.plugin_error = None;
+                    plugin_runtime::plugins_changed(cx);
                 }
                 cx.notify();
             })

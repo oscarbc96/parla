@@ -301,6 +301,9 @@ async fn a_live_call_update_draws_the_timeline(cx: &mut TestAppContext) {
         created_by: Some(uid("u2")),
         is_dm: false,
         webinar: None,
+        thread: None,
+        invited: Default::default(),
+        declined: Default::default(),
     };
     assert!(drawn_by(&r, cx, ProviderEvent::LiveCallUpdated(call)) > 0);
 }
@@ -328,4 +331,29 @@ async fn a_link_preview_arriving_draws_the_timeline(cx: &mut TestAppContext) {
     cx.update(|_, cx| notify(cx));
     settle(cx);
     assert!(renders(&r, cx) > before);
+}
+
+#[gpui::test]
+async fn collapsing_and_expanding_previews_draws_the_timeline(cx: &mut TestAppContext) {
+    let (r, cx) = start(cx);
+    let set = |r: &Rig, cx: &mut VisualTestContext, collapsed: bool| {
+        let before = renders(r, cx);
+        r.session.update(cx, |s, cx| {
+            s.set_previews_collapsed(cid("C1"), collapsed, cx)
+        });
+        settle(cx);
+        renders(r, cx) - before
+    };
+    assert!(set(&r, cx, true) > 0, "collapse draws");
+    assert!(r.timeline.read_with(cx, |t, _| t.previews_collapsed()));
+    // The same write again changes nothing, so nothing draws.
+    assert_eq!(set(&r, cx, true), 0, "no change, no draw");
+    assert!(set(&r, cx, false) > 0, "expand draws");
+    assert!(!r.timeline.read_with(cx, |t, _| t.previews_collapsed()));
+    // Another conversation's flag is not this timeline's business.
+    let before = renders(&r, cx);
+    r.session
+        .update(cx, |s, cx| s.set_previews_collapsed(cid("C2"), true, cx));
+    settle(cx);
+    assert_eq!(renders(&r, cx) - before, 0);
 }

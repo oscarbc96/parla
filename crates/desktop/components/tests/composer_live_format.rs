@@ -156,6 +156,47 @@ fn editing_a_message_shows_styles_and_sends_the_same_text_and_spans(cx: &mut Tes
 }
 
 #[gpui::test]
+fn editing_canonical_text_shows_every_style_and_sends_it_back_unchanged(cx: &mut TestAppContext) {
+    let (v, events, vcx) = setup(cx);
+    let u = domain::UNDERLINE_MARK;
+    let text = format!(
+        "*_{u}~word~{u}_* plain\n• one\n• two\n```\nlet x = 1;\n```\n*<https://x.test|lab>* tail"
+    );
+    v.update(vcx, |c, cx| {
+        c.begin_edit(mid("C1", "1.000000"), text.clone(), cx)
+    });
+    let shown = visible(&v, vcx);
+    assert!(shown.starts_with("word plain\n"), "{shown:?}");
+    for marker in ["*", "_", "~", "```", u] {
+        assert!(!shown.contains(marker), "{marker:?} shown in {shown:?}");
+    }
+    for kind in [
+        StyleKind::Bold,
+        StyleKind::Italic,
+        StyleKind::Underline,
+        StyleKind::Strike,
+    ] {
+        assert_eq!(ranges(&v, vcx, kind).first(), Some(&(0..4)), "{kind:?}");
+    }
+    assert_eq!(ranges(&v, vcx, StyleKind::CodeBlock).len(), 1);
+    assert_eq!(&*marked(&v, vcx).text, text.as_str());
+    vcx.simulate_input("!");
+    vcx.dispatch_action(components::Send);
+    let ev = events.borrow();
+    let bodies: Vec<_> = ev
+        .iter()
+        .filter_map(|e| match e {
+            ComposerEvent::SubmitEdit { body, .. } => Some(body),
+            _ => None,
+        })
+        .collect();
+    let [body] = bodies.as_slice() else {
+        panic!("one edit, got {:?}", ev);
+    };
+    assert_eq!(&*body.text, format!("{text}!").as_str());
+}
+
+#[gpui::test]
 fn a_draft_round_trips_through_the_input(cx: &mut TestAppContext) {
     let (v, _e, vcx) = setup(cx);
     let draft = ComposedText::new(
@@ -175,19 +216,19 @@ fn a_draft_round_trips_through_the_input(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn underline_styles_but_sends_no_markers(cx: &mut TestAppContext) {
+fn underline_sends_the_neutral_marker(cx: &mut TestAppContext) {
     let (v, events, vcx) = setup(cx);
     vcx.simulate_input("plain");
     vcx.dispatch_action(SelectAll);
     vcx.dispatch_action(Underline);
     assert_eq!(ranges(&v, vcx, StyleKind::Underline), vec![0..5]);
-    assert_eq!(&*marked(&v, vcx).text, "plain");
+    assert_eq!(&*marked(&v, vcx).text, "\u{2}plain\u{2}");
     vcx.dispatch_action(components::Send);
     let ev = events.borrow();
     let [ComposerEvent::Submit { body }] = ev.as_slice() else {
         panic!("one submit");
     };
-    assert_eq!(&*body.text, "plain");
+    assert_eq!(&*body.text, "\u{2}plain\u{2}");
 }
 
 #[gpui::test]

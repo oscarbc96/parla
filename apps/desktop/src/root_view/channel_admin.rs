@@ -8,7 +8,7 @@ use std::sync::Arc;
 use components::{
     BrowseRow, ChannelBrowser, ChannelBrowserEvent, ConfirmDialog, ConfirmEvent,
     CreateChannelDialog, CreateChannelEvent, EditChannelDialog, EditChannelEvent, InviteDialog,
-    InviteEvent, InviteRow,
+    InviteEvent,
 };
 use domain::{AdminCall, Conversation, ConversationId, ConversationKind};
 use gpui::{
@@ -34,6 +34,8 @@ pub(super) struct AdminPane {
     session: Entity<WorkspaceSession>,
     /// The browser's text and where its next page starts.
     query: String,
+    /// The Archived chip is on: the browser lists only archived channels.
+    archived: bool,
     next: Option<Arc<str>>,
     /// Bumped by each new search, so a late page of an old one is dropped.
     generation: u64,
@@ -50,6 +52,7 @@ fn browse_row(c: &Conversation) -> BrowseRow {
         purpose: c.purpose.to_string().into(),
         members: c.member_count,
         is_member: c.is_member,
+        archived: c.is_archived,
     }
 }
 
@@ -61,6 +64,180 @@ fn is_channel(c: &Conversation) -> bool {
 }
 
 impl RootView {
+    /// The active session when its provider can start group messages.
+    fn group_session(&self, cx: &Context<Self>) -> Option<Entity<WorkspaceSession>> {
+        let s = self.ready.as_ref()?.session.clone();
+        s.read(cx).state().caps.group_direct.then_some(s)
+    }
+
+    /// New message, "Message several people": the people picker. One person
+    /// is a direct message, two or more start a group message.
+    pub fn message_several(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(session) = self.group_session(cx) else {
+            return;
+        };
+        let l = i18n::gpui::localizer(cx);
+        let people = crate::call_invite::invite_rows(session.read(cx).state(), |_| false);
+        let dialog = cx.new(|cx| {
+            InviteDialog::new(t!(l, "shell-group-title").into_owned(), people, cx)
+                .with_submit_label(t!(l, "shell-group-start").into_owned())
+        });
+        self.show_group_dialog(session, dialog, Vec::new(), window, cx);
+    }
+
+    /// Row menu "Add people...": picks who joins `c`'s people in a new group
+    /// message (the earlier messages stay in `c`).
+    pub fn add_to_conversation(
+        &mut self,
+        c: ConversationId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(session) = self.group_session(cx) else {
+            return;
+        };
+        let must_ask = {
+            let st = session.read(cx).state();
+            let Some(conv) = st.conversations.get(&c) else {
+                return;
+            };
+            // A group without a member list yet: ask the provider first.
+            conv.kind == ConversationKind::Group && conv.member_ids.is_empty()
+        };
+        if !must_ask {
+            let inside = {
+                let st = session.read(cx).state();
+                st.conversations
+                    .get(&c)
+                    .map(|conv| components::channel_details::conversation_people(st, conv).0)
+                    .unwrap_or_default()
+            };
+            self.show_add_to(session, inside, window, cx);
+            return;
+        }
+        let root = cx.entity().downgrade();
+        let handle = window.window_handle();
+        session.update(cx, |s, cx| {
+            s.conversation_members(c, cx, move |_, r, cx| {
+                let inside = r.unwrap_or_default();
+                cx.defer(move |cx| {
+                    handle
+                        .update(cx, |_, window, cx| {
+                            root.update(cx, |this, cx| {
+                                if let Some(session) = this.group_session(cx) {
+                                    this.show_add_to(session, inside, window, cx);
+                                }
+                            })
+                            .ok();
+                        })
+                        .ok();
+                });
+            })
+        });
+    }
+
+    fn show_add_to(
+        &mut self,
+        session: Entity<WorkspaceSession>,
+        inside: Vec<domain::UserId>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let l = i18n::gpui::localizer(cx);
+        let (people, keep) = {
+            let st = session.read(cx).state();
+            let keep: Vec<domain::UserId> = inside
+                .iter()
+                .filter(|u| Some(*u) != st.self_user.as_ref())
+                .cloned()
+                .collect();
+            (
+                crate::call_invite::invite_rows(st, |u| inside.contains(u)),
+                keep,
+            )
+        };
+        let dialog = cx.new(|cx| {
+            InviteDialog::new(t!(l, "shell-group-add-title").into_owned(), people, cx)
+                .with_note(t!(l, "shell-group-add-note").into_owned())
+                .with_submit_label(t!(l, "shell-group-start").into_owned())
+        });
+        self.show_group_dialog(session, dialog, keep, window, cx);
+    }
+
+    /// Hosts a people picker whose answer is a conversation with `keep` and
+    /// the picked people.
+    fn show_group_dialog(
+        &mut self,
+        session: Entity<WorkspaceSession>,
+        dialog: Entity<InviteDialog>,
+        keep: Vec<domain::UserId>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let target = session.clone();
+        let sub = cx.subscribe_in(
+            &dialog,
+            window,
+            move |this, _, ev: &InviteEvent, window, cx| {
+                if let InviteEvent::Invite(users) = ev {
+                    let mut all = keep.clone();
+                    for u in users {
+                        if !all.contains(u) {
+                            all.push(u.clone());
+                        }
+                    }
+                    this.start_conversation_with(&target, all, window, cx);
+                }
+                this.close_admin(window, cx);
+            },
+        );
+        self.show_admin(session, AdminDialog::Invite(dialog), sub, window, cx);
+    }
+
+    /// Opens the conversation with exactly `users` (the other people): the
+    /// direct message for one, a group message for more. The window waits
+    /// for the provider (`group_opened`, `group_failed`).
+    fn start_conversation_with(
+        &mut self,
+        session: &Entity<WorkspaceSession>,
+        users: Vec<domain::UserId>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match users.as_slice() {
+            [] => {}
+            [one] => {
+                let name = {
+                    let l = i18n::gpui::localizer(cx);
+                    components::user_name(session.read(cx).state().members.get(one), &l)
+                };
+                self.message_person(one.clone(), name, window, cx);
+            }
+            _ => {
+                self.notice = None;
+                self.pending_group = true;
+                session.update(cx, |s, cx| s.open_group_now(users, cx));
+            }
+        }
+    }
+
+    /// The group message asked for is open: its composer gets the keyboard.
+    pub(super) fn group_opened(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if std::mem::take(&mut self.pending_group) {
+            cx.defer_in(window, |this, window, cx| this.focus_composer(window, cx));
+        }
+    }
+
+    /// The group message could not be opened: say so.
+    pub(super) fn group_failed(&mut self, why: &str, cx: &mut Context<Self>) {
+        if !std::mem::take(&mut self.pending_group) {
+            return;
+        }
+        let l = i18n::gpui::localizer(cx);
+        self.notice = Some(t!(l, "shell-group-failed", reason = why.to_string()).into_owned());
+        cx.notify();
+    }
+
     /// The active session when its provider has channel admin.
     fn admin_session(&self, cx: &Context<Self>) -> Option<Entity<WorkspaceSession>> {
         let s = self.ready.as_ref()?.session.clone();
@@ -87,6 +264,7 @@ impl RootView {
             dialog,
             session,
             query: String::new(),
+            archived: false,
             next: None,
             generation: 0,
             loading: None,
@@ -159,6 +337,16 @@ impl RootView {
                     let call = AdminCall::Join(c.clone());
                     target.update(cx, |s, cx| s.admin(call, cx));
                 }
+                ChannelBrowserEvent::Unarchive(c) => {
+                    let call = AdminCall::Unarchive(c.clone());
+                    target.update(cx, |s, cx| s.admin(call, cx));
+                }
+                ChannelBrowserEvent::Archived(on) => {
+                    if let Some(p) = this.admin.as_mut() {
+                        p.archived = *on;
+                    }
+                    this.load_browse(true, cx);
+                }
                 ChannelBrowserEvent::Open(c) => {
                     let c = c.clone();
                     target.update(cx, |s, cx| s.open(c, cx));
@@ -190,10 +378,11 @@ impl RootView {
         } else if p.next.is_none() {
             return;
         }
-        let (generation, query, cursor) = (p.generation, p.query.clone(), p.next.clone());
+        let (generation, query, cursor, archived) =
+            (p.generation, p.query.clone(), p.next.clone(), p.archived);
         let root = cx.entity().downgrade();
         let abort = p.session.update(cx, |s, cx| {
-            s.browse_channels(query, cursor, cx, move |_, r, cx| {
+            s.browse_channels(query, cursor, archived, cx, move |_, r, cx| {
                 root.update(cx, |this, cx| this.browse_loaded(generation, first, r, cx))
                     .ok();
             })
@@ -216,6 +405,7 @@ impl RootView {
             return;
         }
         let b = b.clone();
+        let archived = p.archived;
         p.loading = None;
         match r {
             Ok(page) => {
@@ -223,7 +413,7 @@ impl RootView {
                 let rows = page
                     .items
                     .iter()
-                    .filter(|c| is_channel(c) && !c.is_archived)
+                    .filter(|c| is_channel(c) && c.is_archived == archived)
                     .map(browse_row)
                     .collect();
                 let more = page.next.is_some();
@@ -344,33 +534,7 @@ impl RootView {
             };
             let (mut inside, _) = components::channel_details::conversation_people(st, conv);
             inside.extend(members);
-            let mut people: Vec<InviteRow> = st
-                .members
-                .values()
-                .filter(|m| {
-                    !m.deleted
-                        && !m.is_bot
-                        && Some(&m.id) != st.self_user.as_ref()
-                        && !inside.contains(&m.id)
-                })
-                .map(|m| {
-                    let name = [&m.display_name, &m.real_name, &m.handle]
-                        .into_iter()
-                        .find(|n| !n.is_empty())
-                        .map_or_else(String::new, |n| n.to_string());
-                    let detail = if m.handle.is_empty() || *m.handle == *name {
-                        String::new()
-                    } else {
-                        format!("@{}", m.handle)
-                    };
-                    InviteRow {
-                        id: m.id.clone(),
-                        name: name.into(),
-                        detail: detail.into(),
-                    }
-                })
-                .collect();
-            people.sort_by_key(|a| a.name.to_lowercase());
+            let people = crate::call_invite::invite_rows(st, |u| inside.contains(u));
             let title = t!(l, "shell-invite-title", channel = conv.name.to_string()).into_owned();
             (title, people)
         };
@@ -430,8 +594,77 @@ impl RootView {
                 AdminCall::Leave(c),
             )
         };
-        // Leaving and archiving cannot be undone from here: the confirm button
-        // is the danger one (the ErrorStates board's `btn-danger`).
+        self.show_confirm(session, title, body, ok, call, window, cx);
+    }
+
+    /// Asks before removing `user` from channel `c`. The row shows on
+    /// `remove_member` alone, so this does not need `channel_admin`.
+    pub fn confirm_remove(
+        &mut self,
+        c: ConversationId,
+        user: domain::UserId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(session) = self.ready.as_ref().map(|r| r.session.clone()) else {
+            return;
+        };
+        if !session.read(cx).can_remove_members() {
+            return;
+        }
+        let st = session.read(cx).state();
+        let Some(conv) = st.conversations.get(&c) else {
+            return;
+        };
+        let l = i18n::gpui::localizer(cx);
+        let person = st
+            .members
+            .get(&user)
+            .map(|m| {
+                if m.display_name.is_empty() {
+                    m.real_name.to_string()
+                } else {
+                    m.display_name.to_string()
+                }
+            })
+            .filter(|n| !n.is_empty())
+            .unwrap_or_else(|| user.0.to_string());
+        let channel = conv.name.to_string();
+        let private = conv.kind == ConversationKind::PrivateChannel;
+        let title = t!(
+            l,
+            "shell-remove-member-title",
+            person = person.clone(),
+            channel = channel
+        )
+        .into_owned();
+        let body = if private {
+            t!(l, "shell-remove-member-body-private")
+        } else {
+            t!(l, "shell-remove-member-body", person = person)
+        }
+        .into_owned();
+        let ok = t!(l, "shell-remove-member-ok").into_owned();
+        let call = AdminCall::Remove {
+            conversation: c,
+            user,
+        };
+        self.show_confirm(session, title, body, ok, call, window, cx);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn show_confirm(
+        &mut self,
+        session: Entity<WorkspaceSession>,
+        title: String,
+        body: String,
+        ok: String,
+        call: AdminCall,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        // Leaving, archiving and removing cannot be undone from here: the
+        // confirm button is the danger one (the ErrorStates board's `btn-danger`).
         let danger = true;
         let dialog = cx.new(|cx| ConfirmDialog::new(title, body, ok, cx).danger(danger));
         let target = session.clone();
@@ -487,11 +720,23 @@ impl RootView {
             (Some(AdminDialog::Browse(_)), AdminCall::Join(_), Ok(())) => {
                 self.close_admin(window, cx);
             }
+            // The channel is back: the person goes to it.
+            (Some(AdminDialog::Browse(_)), AdminCall::Unarchive(c), Ok(())) => {
+                let c = c.clone();
+                if let Some(session) = self.admin_session(cx) {
+                    session.update(cx, |s, cx| s.open(c, cx));
+                }
+                self.close_admin(window, cx);
+            }
             (Some(AdminDialog::Create(d)), AdminCall::Create { .. }, Err(why)) => {
                 let (d, why) = (d.clone(), why.clone());
                 d.update(cx, |d, cx| d.set_error(Some(why), cx));
             }
-            (Some(AdminDialog::Browse(b)), AdminCall::Join(_), Err(why)) => {
+            (
+                Some(AdminDialog::Browse(b)),
+                AdminCall::Join(_) | AdminCall::Unarchive(_),
+                Err(why),
+            ) => {
                 let (b, why) = (b.clone(), why.clone());
                 b.update(cx, |b, cx| b.set_error(Some(why), cx));
             }

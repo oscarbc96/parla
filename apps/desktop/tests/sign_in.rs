@@ -230,6 +230,57 @@ async fn expired_shows_banner_and_reauth_restarts_keeping_conversation(cx: &mut 
     assert!(!view.update(cx, |v, cx| v.expiry_banner_visible(cx)));
 }
 
+fn unix_now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64
+}
+
+#[gpui::test]
+async fn ending_soon_shows_the_warning_banner_and_expiry_replaces_it(cx: &mut TestAppContext) {
+    let _dir = init(cx);
+    let f = fixture(true, false);
+    let (view, cx) =
+        cx.add_window_view(|window, cx| RootView::new(&f.registry, store(), window, cx));
+    cx.run_until_parked();
+    let session = view.read_with(cx, |v, _| v.session().unwrap().clone());
+    assert!(!view.update(cx, |v, cx| v.expiring_banner_visible(cx)));
+
+    f.provider
+        .push_event(ProviderEvent::SessionExpiresAt(Some(unix_now() + 600)));
+    cx.run_until_parked();
+    assert!(view.update(cx, |v, cx| v.expiring_banner_visible(cx)));
+    assert!(!session.read_with(cx, |s, _| s.expiry_wake_pending()));
+
+    f.provider.push_event(ProviderEvent::SessionExpired);
+    cx.run_until_parked();
+    assert!(!view.update(cx, |v, cx| v.expiring_banner_visible(cx)));
+    assert!(view.update(cx, |v, cx| v.expiry_banner_visible(cx)));
+}
+
+#[gpui::test]
+async fn a_far_deadline_arms_one_timer_and_no_banner(cx: &mut TestAppContext) {
+    let _dir = init(cx);
+    let f = fixture(true, false);
+    let (view, cx) =
+        cx.add_window_view(|window, cx| RootView::new(&f.registry, store(), window, cx));
+    cx.run_until_parked();
+    let session = view.read_with(cx, |v, _| v.session().unwrap().clone());
+
+    let far = unix_now() + domain::SESSION_EXPIRY_LEAD_SECS + 3600;
+    f.provider
+        .push_event(ProviderEvent::SessionExpiresAt(Some(far)));
+    cx.run_until_parked();
+    assert!(!view.update(cx, |v, cx| v.expiring_banner_visible(cx)));
+    assert!(session.read_with(cx, |s, _| s.expiry_wake_pending()));
+
+    // A new deadline replaces the timer; no deadline drops it.
+    f.provider.push_event(ProviderEvent::SessionExpiresAt(None));
+    cx.run_until_parked();
+    assert!(!session.read_with(cx, |s, _| s.expiry_wake_pending()));
+}
+
 #[derive(Clone, Default)]
 struct ExpiredNotifier(Rc<RefCell<Vec<WorkspaceKey>>>);
 

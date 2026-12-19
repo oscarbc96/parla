@@ -217,6 +217,14 @@ fn reconnect_now_is_recorded() {
 }
 
 #[test]
+fn suspend_is_recorded() {
+    use domain::test_support::Call;
+    let f = fake();
+    f.suspend();
+    assert!(f.calls().iter().any(|c| matches!(c, Call::Suspend)));
+}
+
+#[test]
 fn an_upload_from_bytes_reports_its_size_and_hides_its_contents() {
     let u = domain::Upload::from_bytes(b"secret-body".to_vec(), "a.txt", "text/plain");
     assert_eq!(u.size, 11);
@@ -241,4 +249,26 @@ fn the_fake_records_an_upload_from_bytes() {
         panic!("no upload recorded");
     };
     assert_eq!(files, &vec![up]);
+}
+
+#[test]
+fn the_fake_records_a_file_deletion_when_it_supports_it() {
+    let f = fake();
+    let id = domain::FileId(Arc::from("F1"));
+    assert_eq!(
+        block_on(f.delete_file(&id)).unwrap_err(),
+        ProviderError::Unsupported
+    );
+    let f = fake().with_capabilities(Capabilities {
+        delete_files: true,
+        ..Capabilities::default()
+    });
+    block_on(f.delete_file(&id)).unwrap();
+    assert!(
+        f.calls()
+            .iter()
+            .any(|c| matches!(c, Call::DeleteFile(x) if *x == id))
+    );
+    f.fail_next(Op::DeleteFile, ProviderError::Network("down".into()));
+    assert!(block_on(f.delete_file(&id)).is_err());
 }

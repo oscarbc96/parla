@@ -109,6 +109,26 @@ enum SlashNotice {
     Usage(String),
     /// A `@name` or `#name` the workspace does not know.
     UnknownName(String),
+    /// A channel command typed in a conversation that is not one.
+    NotHere(String),
+    /// A command that has no thread form, typed in a thread's composer.
+    NotInThread(String),
+    /// A repeating reminder the provider cannot keep.
+    RemindRepeat,
+    /// A reminder for someone else the provider cannot send.
+    RemindOthers,
+    /// An app command whose app did not answer in time.
+    AppNoAnswer(String),
+    /// An app command the provider could not run: the command and the reason.
+    AppFailed(String, String),
+    /// A plugin's command ended in an error.
+    PluginFailed {
+        plugin: String,
+        name: String,
+        error: String,
+    },
+    /// The arguments of a plugin's command are longer than it takes.
+    PluginArgsTooLong(String),
 }
 
 /// The open slash menu.
@@ -597,12 +617,52 @@ pub trait ComposerSource {
         None
     }
     /// Runs a built-in slash command; errors are shown under the composer.
+    /// `here` is the conversation of the composer; `text` the encoded rest of
+    /// a `/msg` line (mentions and links kept), `None` for other commands.
     fn run_slash(
         &mut self,
         _cmd: domain::SlashCommand,
+        _here: &ConversationId,
+        _text: Option<String>,
         _cx: &mut App,
     ) -> Result<(), domain::SlashError> {
         Ok(())
+    }
+    /// The slash commands apps of the workspace answer (none by default).
+    fn app_commands(&self) -> &[domain::AppCommand] {
+        &[]
+    }
+    /// Runs the app command `cmd` with `text` (the line after its name) in `c`
+    /// or its thread `thread`. Never retried: it resolves once with the result.
+    fn run_app_command(
+        &mut self,
+        _c: ConversationId,
+        _thread: Option<MessageTs>,
+        _cmd: domain::AppCommand,
+        _text: String,
+        _cx: &mut App,
+    ) -> gpui::Task<Result<(), domain::AppCommandError>> {
+        gpui::Task::ready(Err(domain::AppCommandError::Unknown))
+    }
+    /// Runs the plugin slash command of `run`: `None` when no plugin takes
+    /// it (the composer then says it is unsupported); otherwise a task that
+    /// ends with the draft to put back and an optional note, or why it
+    /// failed.
+    fn run_plugin_slash(
+        &mut self,
+        _run: crate::plugin_slash::PluginSlashRun,
+        _cx: &mut App,
+    ) -> Option<gpui::Task<Result<crate::plugin_slash::PluginSlashDone, String>>> {
+        None
+    }
+    /// What the user did in a plugin's note above the composer; `Closed` when
+    /// the note went away.
+    fn plugin_note_event(
+        &mut self,
+        _view: &client_plugin_view::ViewId,
+        _event: client_plugin_view::ViewEvent,
+        _cx: &mut App,
+    ) {
     }
     /// Opens `c` in the provider's own client.
     fn open_in_provider(&mut self, _c: &ConversationId, _cx: &mut App) {}
@@ -743,6 +803,12 @@ pub struct Composer<S: ComposerSource + 'static> {
     slash_dismissed: bool,
     /// Why the last slash command did not run, with the text it was typed as.
     slash_notice: Option<(SlashNotice, String)>,
+    /// The app command on its way; one at a time, dropped with the composer.
+    app_command_task: Option<gpui::Task<()>>,
+    /// A plugin's slash command that is running: the text as it was at Enter.
+    plugin_slash: Option<PluginSlashRunning>,
+    /// The note a plugin's command left above the composer.
+    plugin_note: Option<PluginNoteState>,
     link: Option<LinkEditor>,
     /// The link under the caret (for the card and the toolbar's active state).
     link_card: Option<LinkCard>,
@@ -800,6 +866,11 @@ pub struct Composer<S: ComposerSource + 'static> {
     join_shown: bool,
     /// The Join strip's words, built when the language changes.
     join_text: JoinText,
+    /// The action row's keyboard-reachable buttons, kept across frames so one
+    /// key handler on the row serves them all.
+    tool_focus: ToolFocus,
+    /// Repaints when a tool gains or loses the focus; set on the first render.
+    tool_focus_subs: Vec<Subscription>,
     /// The clip recorder and its review, in place of the message box while open.
     recorder: recorder::RecorderUi,
     /// Pre-send checks running on the draft, or their findings on show.
@@ -813,6 +884,23 @@ pub struct Composer<S: ComposerSource + 'static> {
     _input_changed: Subscription,
     /// Tells the session about the user's own typing (never a restored draft).
     _input_typed: Subscription,
+    /// Forgets the plugin note's view when the composer goes away.
+    _release: Subscription,
+}
+
+/// A plugin's slash command in flight: the composer text at Enter (the
+/// answer applies only while it is still there) and the running task.
+struct PluginSlashRunning {
+    text: String,
+    _task: gpui::Task<()>,
+}
+
+/// The note above the composer: the plugin's tree in host chrome.
+struct PluginNoteState {
+    plugin: SharedString,
+    note: crate::plugin_slash::PluginNote,
+    ui: crate::plugin_view::ViewUi,
+    on_event: crate::plugin_view::OnViewEvent,
 }
 
 /// Pre-send checks of one draft: `text` is the draft as it was checked, so
@@ -836,6 +924,50 @@ impl Presend {
     }
 }
 
+/// The optional buttons of the action row.
+/// The focus handles of the action row's buttons that Enter and Space press.
+#[derive(Clone)]
+struct ToolFocus {
+    emoji: FocusHandle,
+    gif: FocusHandle,
+    mention: FocusHandle,
+    record: FocusHandle,
+    commands: FocusHandle,
+}
+
+impl ToolFocus {
+    fn new(cx: &mut App) -> Self {
+        let h = || cx.focus_handle().tab_stop(true);
+        Self {
+            emoji: h(),
+            gif: h(),
+            mention: h(),
+            record: h(),
+            commands: h(),
+        }
+    }
+}
+
+struct ToolSet {
+    attach: bool,
+    gif: bool,
+    record: bool,
+}
+
+/// Whether `ev` is a plain Enter or Space press that activates a focused
+/// button, and keeps it from reaching a parent either way.
+fn activation_key(ev: &gpui::KeyDownEvent, cx: &mut App) -> bool {
+    let k = &ev.keystroke;
+    if k.modifiers.platform || k.modifiers.control || k.modifiers.alt {
+        return false;
+    }
+    if matches!(k.key.as_str(), "enter" | "space") {
+        cx.stop_propagation();
+        return !k.modifiers.shift && !ev.is_held;
+    }
+    false
+}
+
 /// The Join strip's words in the active language.
 #[derive(Clone, PartialEq)]
 struct JoinText {
@@ -843,6 +975,11 @@ struct JoinText {
     join: SharedString,
     joining: SharedString,
     attach: SharedString,
+    emoji: SharedString,
+    gif: SharedString,
+    mention: SharedString,
+    commands: SharedString,
+    record: SharedString,
 }
 
 impl JoinText {
@@ -852,6 +989,11 @@ impl JoinText {
             join: t!(cx, "composer-join").into_owned().into(),
             joining: t!(cx, "composer-joining").into_owned().into(),
             attach: t!(cx, "composer-attach").into_owned().into(),
+            emoji: t!(cx, "composer-emoji").into_owned().into(),
+            gif: t!(cx, "composer-gif").into_owned().into(),
+            mention: t!(cx, "composer-mention").into_owned().into(),
+            commands: t!(cx, "composer-commands").into_owned().into(),
+            record: t!(cx, "composer-record").into_owned().into(),
         }
     }
 }
@@ -943,9 +1085,18 @@ impl<S: ComposerSource + 'static> Composer<S> {
         .detach();
         cx.observe_global::<i18n::gpui::I18n>(|this, cx| {
             this.toolbar_labels = ToolbarLabels::new(cx);
+            this.join_text = JoinText::new(cx);
             cx.notify();
         })
         .detach();
+        let release = cx.on_release(|this, cx| {
+            if let Some(n) = this.plugin_note.take() {
+                crate::plugin_slash::PluginNotes::unregister(&n.note.view, cx);
+                this.session.update(cx, |s, cx| {
+                    s.plugin_note_event(&n.note.view, client_plugin_view::ViewEvent::Closed, cx)
+                });
+            }
+        });
         Self {
             session,
             conversation,
@@ -967,6 +1118,9 @@ impl<S: ComposerSource + 'static> Composer<S> {
             slash: None,
             slash_dismissed: false,
             slash_notice: None,
+            app_command_task: None,
+            plugin_slash: None,
+            plugin_note: None,
             link: None,
             link_card: None,
             link_card_shown: false,
@@ -996,12 +1150,15 @@ impl<S: ComposerSource + 'static> Composer<S> {
             join_focus: cx.focus_handle(),
             join_shown: false,
             join_text: JoinText::new(cx),
+            tool_focus: ToolFocus::new(cx),
+            tool_focus_subs: Vec::new(),
             recorder: recorder::RecorderUi::default(),
             presend: None,
             late: None,
             external: None,
             _input_changed: sub,
             _input_typed: typed,
+            _release: release,
         }
     }
 
@@ -1023,8 +1180,88 @@ impl<S: ComposerSource + 'static> Composer<S> {
         self.upload_dir.is_some()
     }
 
+    /// Which optional buttons the action row shows; `render` and
+    /// [`Self::tool_buttons`] both read it, so they cannot drift.
+    fn tool_set(&self, cx: &App) -> ToolSet {
+        ToolSet {
+            attach: self.can_attach(cx),
+            gif: self.gif_button_shown(cx),
+            record: self.record_button_shown(cx),
+        }
+    }
+
+    /// The buttons of the action row in drawing order: their debug id and
+    /// accessible name in the active language.
+    pub fn tool_buttons(&self, cx: &App) -> Vec<(&'static str, SharedString)> {
+        let set = self.tool_set(cx);
+        let t = &self.join_text;
+        let mut v = Vec::with_capacity(6);
+        if set.attach {
+            v.push(("composer-attach", t.attach.clone()));
+        }
+        v.push(("composer-emoji", t.emoji.clone()));
+        if set.gif {
+            v.push(("composer-gif", t.gif.clone()));
+        }
+        v.push(("composer-mention", t.mention.clone()));
+        if set.record {
+            v.push(("composer-record", t.record.clone()));
+        }
+        v.push(("composer-commands", t.commands.clone()));
+        v
+    }
+
     /// Whether the attach button shows: files can be staged from paths, or the
     /// session has its own chooser (the browser app).
+    /// The tools of the action row in focus order, as `focused_tool` counts them.
+    fn tool_handles(&self) -> [&FocusHandle; 5] {
+        let f = &self.tool_focus;
+        [&f.emoji, &f.gif, &f.mention, &f.record, &f.commands]
+    }
+
+    /// Which tool of the action row holds the focus, if one does.
+    fn focused_tool(&self, window: &Window) -> Option<usize> {
+        self.tool_handles()
+            .iter()
+            .position(|h| h.is_focused(window))
+    }
+
+    /// Repaint when a tool gains or loses the focus: only the focused tool
+    /// draws its ring and takes Enter. Set once, on the first render.
+    fn watch_tool_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.tool_focus_subs.is_empty() {
+            return;
+        }
+        let handles: Vec<FocusHandle> = self.tool_handles().into_iter().cloned().collect();
+        for h in &handles {
+            self.tool_focus_subs
+                .push(cx.on_focus(h, window, |_, _, cx| cx.notify()));
+            self.tool_focus_subs
+                .push(cx.on_blur(h, window, |_, _, cx| cx.notify()));
+        }
+    }
+
+    /// Enter or Space on a focused tool of the action row presses it.
+    fn press_focused_tool(
+        &mut self,
+        ev: &gpui::KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let tool = self.focused_tool(window);
+        let Some(tool) = tool else { return };
+        if !activation_key(ev, cx) {
+            return;
+        }
+        match tool {
+            0 => self.toggle_emoji_picker(window, cx),
+            1 => self.toggle_gif_picker(window, cx),
+            2 => self.insert_trigger("@", cx),
+            3 => self.open_recorder(cx),
+            _ => self.insert_trigger("/", cx),
+        }
+    }
+
     fn can_attach(&self, cx: &App) -> bool {
         let s = self.session.read(cx);
         self.files_supported() || (s.picks_files() && !s.read_only())
@@ -2091,7 +2328,10 @@ impl<S: ComposerSource + 'static> Composer<S> {
         }
         let restored = std::mem::take(&mut self.quiet_slash);
         let items = match &query {
-            Some(q) => slash_menu::entries(self.session.read(cx).capabilities(), q, cx),
+            Some(q) => {
+                let s = self.session.read(cx);
+                slash_menu::entries_with(s.capabilities(), s.app_commands(), q, cx)
+            }
             None => Vec::new(),
         };
         if query.is_none() || items.is_empty() {
@@ -2709,6 +2949,37 @@ impl<S: ComposerSource + 'static> Composer<S> {
             SlashNotice::Unsupported(name) => t!(l, "slash-unsupported", name = name).into_owned(),
             SlashNotice::Usage(name) => slash_menu::usage(l, name),
             SlashNotice::UnknownName(name) => t!(l, "slash-unknown-name", name = name).into_owned(),
+            SlashNotice::NotHere(name) => t!(l, "slash-not-here", name = name).into_owned(),
+            SlashNotice::NotInThread(name) => {
+                t!(l, "slash-not-in-thread", name = name).into_owned()
+            }
+            SlashNotice::RemindRepeat => t!(l, "slash-remind-repeat-unsupported").into_owned(),
+            SlashNotice::RemindOthers => t!(l, "slash-remind-others-unsupported").into_owned(),
+            SlashNotice::AppNoAnswer(name) => {
+                t!(l, "slash-app-no-answer", name = name).into_owned()
+            }
+            SlashNotice::AppFailed(name, error) => {
+                t!(l, "slash-app-failed", name = name, error = error).into_owned()
+            }
+            SlashNotice::PluginFailed {
+                plugin,
+                name,
+                error,
+            } => t!(
+                l,
+                "slash-plugin-failed",
+                plugin = plugin,
+                name = name,
+                error = error
+            )
+            .into_owned(),
+            SlashNotice::PluginArgsTooLong(name) => t!(
+                l,
+                "slash-plugin-args-too-long",
+                name = name,
+                max = crate::plugin_slash::MAX_ARGS_BYTES
+            )
+            .into_owned(),
         })
     }
 
@@ -2734,7 +3005,8 @@ impl<S: ComposerSource + 'static> Composer<S> {
     }
 
     /// Runs the slash command `text`. True when it ran (the composer then empties).
-    fn run_slash(&mut self, text: &str, cx: &mut Context<Self>) -> bool {
+    fn run_slash(&mut self, body: &ComposedText, cx: &mut Context<Self>) -> bool {
+        let text = body.text.as_ref();
         let name = text
             .trim_start()
             .trim_start_matches('/')
@@ -2743,6 +3015,26 @@ impl<S: ComposerSource + 'static> Composer<S> {
             .unwrap_or("")
             .to_ascii_lowercase();
         let notice = |n: SlashNotice| Some((n, text.to_string()));
+        // An app command of the workspace runs through the provider.
+        let app = (!slash_menu::is_builtin(&name))
+            .then(|| {
+                self.session
+                    .read(cx)
+                    .app_commands()
+                    .iter()
+                    .find(|c| c.name.eq_ignore_ascii_case(&name))
+                    .cloned()
+            })
+            .flatten();
+        if let Some(cmd) = app {
+            self.run_app_command(cmd, body, cx);
+            return false;
+        }
+        // Built-ins win, then the workspace's app commands, then plugins'.
+        if let Some(cmd) = slash_menu::plugin_command(&name, cx) {
+            self.run_plugin_slash(cmd, cx);
+            return false;
+        }
         let supported = slash_menu::available(self.session.read(cx).capabilities(), &name);
         self.slash_notice = match parse_slash(text) {
             None => return false,
@@ -2750,12 +3042,39 @@ impl<S: ComposerSource + 'static> Composer<S> {
             Some(Err(SlashError::Unknown(n))) => notice(SlashNotice::Unsupported(n)),
             Some(Err(SlashError::Usage(_))) => notice(SlashNotice::Usage(name)),
             Some(Err(SlashError::UnknownName(n))) => notice(SlashNotice::UnknownName(n)),
-            Some(Ok(cmd)) => match self.session.update(cx, |s, cx| s.run_slash(cmd, cx)) {
-                Ok(()) => None,
-                Err(SlashError::Unknown(n)) => notice(SlashNotice::Unsupported(n)),
-                Err(SlashError::Usage(_)) => notice(SlashNotice::Usage(name)),
-                Err(SlashError::UnknownName(n)) => notice(SlashNotice::UnknownName(n)),
-            },
+            Some(Err(SlashError::NotHere(n))) => notice(SlashNotice::NotHere(n)),
+            // A me-message goes to the conversation, never to a thread.
+            Some(Ok(domain::SlashCommand::Me(_))) if self.thread_ts().is_some() => {
+                notice(SlashNotice::NotInThread(name))
+            }
+            Some(Err(SlashError::RemindRepeatUnsupported)) => notice(SlashNotice::RemindRepeat),
+            Some(Err(SlashError::RemindOthersUnsupported)) => notice(SlashNotice::RemindOthers),
+            Some(Ok(cmd)) => {
+                let here = self.conversation.clone();
+                // `/msg`'s text goes out as the composer would send it, mentions and links kept.
+                // `/me` takes the words after its name, the same way.
+                let words = match cmd {
+                    domain::SlashCommand::Msg { .. } => Some(2),
+                    domain::SlashCommand::Me(_) => Some(1),
+                    _ => None,
+                };
+                let msg = words
+                    .and_then(|n| slash_menu::words_after(body, n))
+                    .filter(|t| !t.text.is_empty())
+                    .map(|t| ComposerSource::encode(self.session.read(cx), &t));
+                let ran = self
+                    .session
+                    .update(cx, |s, cx| s.run_slash(cmd, &here, msg, cx));
+                match ran {
+                    Ok(()) => None,
+                    Err(SlashError::Unknown(n)) => notice(SlashNotice::Unsupported(n)),
+                    Err(SlashError::Usage(_)) => notice(SlashNotice::Usage(name)),
+                    Err(SlashError::UnknownName(n)) => notice(SlashNotice::UnknownName(n)),
+                    Err(SlashError::NotHere(n)) => notice(SlashNotice::NotHere(n)),
+                    Err(SlashError::RemindRepeatUnsupported) => notice(SlashNotice::RemindRepeat),
+                    Err(SlashError::RemindOthersUnsupported) => notice(SlashNotice::RemindOthers),
+                }
+            }
         };
         let ran = self.slash_notice.is_none();
         if ran {
@@ -2763,6 +3082,291 @@ impl<S: ComposerSource + 'static> Composer<S> {
         }
         cx.notify();
         ran
+    }
+
+    /// Runs the app command `cmd` for the line `body`. The input stays until
+    /// the app has taken it; a failure keeps it and says why.
+    fn run_app_command(
+        &mut self,
+        cmd: domain::AppCommand,
+        body: &ComposedText,
+        cx: &mut Context<Self>,
+    ) {
+        // One run at a time: a second Enter must not repeat what the app did.
+        if self.app_command_task.is_some() {
+            return;
+        }
+        let rest = slash_menu::words_after(body, 1).unwrap_or_else(|| ComposedText::plain(""));
+        let text = ComposerSource::encode(self.session.read(cx), &rest);
+        let (c, thread) = (self.conversation.clone(), self.thread_ts());
+        let name = cmd.name.clone();
+        let line = body.text.to_string();
+        let run = self
+            .session
+            .update(cx, |s, cx| s.run_app_command(c, thread, cmd, text, cx));
+        self.slash_notice = None;
+        self.app_command_task = Some(cx.spawn(async move |this, cx| {
+            let result = run.await;
+            this.update(cx, |this, cx| {
+                if let Some(t) = this.app_command_task.take() {
+                    t.detach();
+                }
+                use domain::AppCommandError as E;
+                let notice = match result {
+                    Ok(()) => {
+                        // Left alone meanwhile: it goes like a sent message.
+                        if this.composed(cx).text.trim() == line.trim() {
+                            this.reset(cx);
+                        }
+                        None
+                    }
+                    Err(E::NoAnswer) => Some(SlashNotice::AppNoAnswer(name)),
+                    Err(E::NotInThreads) => Some(SlashNotice::NotInThread(name)),
+                    Err(E::Unknown) => Some(SlashNotice::Unsupported(name)),
+                    Err(E::Provider(e)) => Some(SlashNotice::AppFailed(name, e.to_string())),
+                };
+                if let Some(n) = notice {
+                    this.slash_notice = Some((n, line));
+                }
+                cx.notify();
+            })
+            .ok();
+        }));
+        cx.notify();
+    }
+
+    /// Runs the plugin command `cmd` typed on the composer's first line,
+    /// over the text below it. One run at a time; the composer keeps its
+    /// text until the plugin answers.
+    fn run_plugin_slash(&mut self, cmd: slash_menu::PluginSlash, cx: &mut Context<Self>) {
+        if self.plugin_slash.is_some() {
+            return;
+        }
+        let (text, head) = {
+            let i = self.input.read(cx);
+            (i.text().to_owned(), i.selection().head)
+        };
+        let Some((_, args, draft, cursor)) = crate::plugin_slash::split_line(&text, head) else {
+            return;
+        };
+        let name = cmd.name.to_string();
+        if args.len() > crate::plugin_slash::MAX_ARGS_BYTES {
+            self.slash_notice = Some((SlashNotice::PluginArgsTooLong(name), text));
+            cx.notify();
+            return;
+        }
+        let run = crate::plugin_slash::PluginSlashRun {
+            command: name.clone(),
+            args,
+            draft,
+            cursor,
+            conversation: self.conversation.clone(),
+            thread: self.thread_ts(),
+        };
+        let Some(task) = self.session.update(cx, |s, cx| s.run_plugin_slash(run, cx)) else {
+            self.slash_notice = Some((SlashNotice::Unsupported(name), text));
+            cx.notify();
+            return;
+        };
+        self.slash_notice = None;
+        let plugin = cmd.plugin.to_string();
+        let running = cx.spawn(async move |this, cx| {
+            let result = task.await;
+            this.update(cx, |this, cx| {
+                this.plugin_slash_done(result, plugin, name, cx)
+            })
+            .ok();
+        });
+        self.plugin_slash = Some(PluginSlashRunning {
+            text,
+            _task: running,
+        });
+        cx.notify();
+    }
+
+    /// The plugin answered: its draft replaces the composer text when that
+    /// is still what it was at Enter; a failure keeps the text and says why.
+    fn plugin_slash_done(
+        &mut self,
+        result: Result<crate::plugin_slash::PluginSlashDone, String>,
+        plugin: String,
+        name: String,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(running) = self.plugin_slash.take() else {
+            return;
+        };
+        let now = self.input.read(cx).text().to_owned();
+        match result {
+            Err(error) => {
+                self.slash_notice = Some((
+                    SlashNotice::PluginFailed {
+                        plugin,
+                        name,
+                        error,
+                    },
+                    now,
+                ));
+            }
+            Ok(done) => {
+                if let Some(note) = done.note {
+                    self.set_plugin_note(SharedString::from(plugin), note, cx);
+                }
+                if now == running.text {
+                    if done.draft.is_empty() {
+                        self.reset(cx);
+                    } else {
+                        self.set_text(done.draft, cx);
+                    }
+                }
+            }
+        }
+        cx.notify();
+    }
+
+    /// Shows `note` above the composer, in place of the one before.
+    fn set_plugin_note(
+        &mut self,
+        plugin: SharedString,
+        note: crate::plugin_slash::PluginNote,
+        cx: &mut Context<Self>,
+    ) {
+        self.forget_plugin_note(cx);
+        let weak = cx.entity().downgrade();
+        let ui = crate::plugin_view::ViewUi::new();
+        let again = weak.clone();
+        ui.set_on_change(move |_, cx| {
+            again.update(cx, |_, cx| cx.notify()).ok();
+        });
+        ui.set_link_gate(note.links.clone());
+        let view = note.view.clone();
+        let on_event: crate::plugin_view::OnViewEvent = Rc::new(move |event, _, cx| {
+            weak.update(cx, |this, cx| {
+                this.session
+                    .update(cx, |s, cx| s.plugin_note_event(&view, event, cx));
+            })
+            .ok();
+        });
+        let handler_view = note.view.clone();
+        let target = cx.entity().downgrade();
+        crate::plugin_slash::PluginNotes::register(
+            handler_view,
+            Rc::new(move |op, cx| {
+                target
+                    .update(cx, |this, cx| this.apply_plugin_note_op(op, cx))
+                    .ok();
+            }),
+            cx,
+        );
+        self.plugin_note = Some(PluginNoteState {
+            plugin,
+            note,
+            ui,
+            on_event,
+        });
+    }
+
+    /// The plugin's `ui.update`, `ui.patch` or `ui.close` on the note's view.
+    fn apply_plugin_note_op(&mut self, op: crate::plugin_slash::NoteOp, cx: &mut Context<Self>) {
+        use crate::plugin_slash::NoteOp;
+        match op {
+            NoteOp::Close => {
+                if let Some(n) = self.plugin_note.take() {
+                    crate::plugin_slash::PluginNotes::unregister(&n.note.view, cx);
+                }
+            }
+            NoteOp::Replace(tree) => {
+                if let Some(n) = self.plugin_note.as_mut() {
+                    n.note.tree = std::sync::Arc::new(tree);
+                }
+            }
+            NoteOp::Patch { node, tree } => {
+                if let Some(n) = self.plugin_note.as_mut() {
+                    let mut merged = (*n.note.tree).clone();
+                    if client_plugin_view::apply_patch(&mut merged, &node, tree).is_ok() {
+                        n.note.tree = std::sync::Arc::new(merged);
+                    }
+                }
+            }
+        }
+        cx.notify();
+    }
+
+    /// Drops the plugin note and tells its plugin the view is closed.
+    fn forget_plugin_note(&mut self, cx: &mut Context<Self>) {
+        if let Some(n) = self.plugin_note.take() {
+            crate::plugin_slash::PluginNotes::unregister(&n.note.view, cx);
+            self.session.update(cx, |s, cx| {
+                s.plugin_note_event(&n.note.view, client_plugin_view::ViewEvent::Closed, cx)
+            });
+            cx.notify();
+        }
+    }
+
+    /// The note above the composer: the plugin's name and that only the
+    /// user sees it, a Dismiss button, and the plugin's tree.
+    fn render_plugin_note(
+        &self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui::AnyElement> {
+        let n = self.plugin_note.as_ref()?;
+        let theme = cx.theme();
+        let colors = *theme.colors();
+        let tokens = themes::parla_tokens(theme);
+        let label = t!(cx, "slash-note-label", plugin = n.plugin.to_string()).into_owned();
+        let dismiss = crate::controls::on_activate(
+            crate::controls::button_small(
+                "composer-plugin-note-dismiss",
+                t!(cx, "slash-note-dismiss").into_owned(),
+                crate::controls::ButtonKind::Secondary,
+                &colors,
+            )
+            .debug_selector(|| "composer-plugin-note-dismiss".into())
+            .flex_none(),
+            cx,
+            |this, _, cx| {
+                this.forget_plugin_note(cx);
+                this.refocus = true;
+            },
+        );
+        let body =
+            crate::plugin_view::render_tree(&n.note.tree, &n.ui, n.on_event.clone(), window, cx);
+        Some(
+            div()
+                .id("composer-plugin-note")
+                .debug_selector(|| "composer-plugin-note".into())
+                .role(gpui::Role::Group)
+                .aria_label(label.clone())
+                .flex()
+                .flex_col()
+                .gap(metrics::SPACE_3)
+                .mb(metrics::SPACE_3)
+                .px(metrics::SPACE_5)
+                .py(metrics::SPACE_4)
+                .rounded(metrics::RADIUS_MD)
+                .border_1()
+                .border_color(tokens.border_subtle)
+                .bg(colors.surface_background)
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(metrics::SPACE_4)
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .text_size(metrics::FONT_SIZE_XS)
+                                .text_color(tokens.text_subtle)
+                                .child(label),
+                        )
+                        .child(dismiss),
+                )
+                .child(body)
+                .into_any_element(),
+        )
     }
 
     /// Opens the draft in the user's editor (the toolbar's "Open in editor"):
@@ -3008,6 +3612,29 @@ impl<S: ComposerSource + 'static> Composer<S> {
         true
     }
 
+    /// Another device changed the draft: the composer takes `new` while it
+    /// still shows `baseline` (blank equals blank). Unlike
+    /// [`Self::take_late_edit`] it leaves a pending late editor result alone
+    /// and takes nothing while that result, an editor or the pre-send strip
+    /// is in the way. `true` when taken.
+    pub fn take_remote_edit(
+        &mut self,
+        baseline: &ComposedText,
+        new: &ComposedText,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.late.is_some() || self.external.is_some() || self.presend.is_some() {
+            return false;
+        }
+        let held = self.composed(cx);
+        let blank = |t: &ComposedText| t.text.trim().is_empty();
+        if self.editing.is_some() || !(held == *baseline || (blank(&held) && blank(baseline))) {
+            return false;
+        }
+        self.set_composed(new, cx);
+        true
+    }
+
     /// An editor or pre-send strip ended: a pending late result is taken when
     /// the draft still holds its baseline, otherwise it is dropped.
     fn settle_late(&mut self, cx: &mut Context<Self>) {
@@ -3190,6 +3817,9 @@ impl<S: ComposerSource + 'static> Composer<S> {
             self.slash = None;
             self.slash_dismissed = false;
             self.slash_notice = None;
+            // A running command ends unheard; its note was about the conversation left.
+            self.plugin_slash = None;
+            self.forget_plugin_note(cx);
             self.notice = None;
             self.snippet_offer = None;
             self.oversized = None;
@@ -3598,6 +4228,8 @@ impl<S: ComposerSource + 'static> Composer<S> {
                 self.begin_edit(id.clone(), text.clone(), cx);
             }
             TimelineEvent::DeleteRequested { .. }
+            | TimelineEvent::DeleteFileRequested { .. }
+            | TimelineEvent::ForwardRequested { .. }
             | TimelineEvent::DeleteCancelled
             | TimelineEvent::OpenThread(_)
             | TimelineEvent::OpenInNewWindow(_) => {}
@@ -3808,7 +4440,8 @@ impl<S: ComposerSource + 'static> Composer<S> {
             if self.run_gif_command(&line, window, cx) {
                 return;
             }
-            self.run_slash(&line, cx);
+            let b = b.clone();
+            self.run_slash(&b, cx);
             return;
         }
         if self.editing.is_none() {
@@ -3941,6 +4574,18 @@ impl<S: ComposerSource + 'static> Composer<S> {
         self.input
             .update(cx, |i, cx| i.replace_range(range, &with, cx));
         self.refocus = true;
+        cx.notify();
+    }
+
+    /// Shows `note` of `plugin` above the composer, as if a slash command
+    /// had just returned it (tests and visual scenarios).
+    pub fn show_plugin_note(
+        &mut self,
+        plugin: SharedString,
+        note: crate::plugin_slash::PluginNote,
+        cx: &mut Context<Self>,
+    ) {
+        self.set_plugin_note(plugin, note, cx);
         cx.notify();
     }
 
@@ -4452,11 +5097,41 @@ impl<S: ComposerSource + 'static> Composer<S> {
                 if let Some(avatar) = avatar {
                     row = row.child(avatar);
                 }
+                // A person's status emoji sits right after the name; a long
+                // name cuts with an ellipsis before it.
+                let mark = match &item.inline {
+                    domain::Inline::User { id, .. } => crate::status_mark::StatusMark::new(
+                        self.session
+                            .read(cx)
+                            .completion_member(id)
+                            .and_then(|m| m.status.as_ref()),
+                    )
+                    .filter(|m| m.visible(crate::now_secs(cx))),
+                    _ => None,
+                };
                 row = row.child(
                     div()
-                        .flex_none()
-                        .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
-                        .child(name),
+                        .flex()
+                        .flex_shrink_0()
+                        .max_w_full()
+                        .min_w_0()
+                        .items_center()
+                        .gap(themes::metrics::SPACE_2)
+                        .child(
+                            div()
+                                .min_w_0()
+                                .truncate()
+                                .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                                .child(name),
+                        )
+                        .children(mark.map(|mark| {
+                            crate::status_mark::status_mark_element(
+                                ("completion-status", i),
+                                move || format!("completion-status-{i}"),
+                                &mark,
+                                colors.text,
+                            )
+                        })),
                 );
                 if let Some(detail) = detail {
                     row = row.child(
@@ -4770,6 +5445,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                             (vy, vm),
                             selected,
                             today,
+                            None,
                             colors,
                             &tokens,
                             cx,
@@ -5010,6 +5686,17 @@ impl<S: ComposerSource + 'static> Composer<S> {
                             .text_color(colors.text)
                             .child(format!("/{}", e.name)),
                     )
+                    .when_some(e.hint.clone(), |d, hint| {
+                        d.child(
+                            div()
+                                .debug_selector(move || format!("slash-hint-{i}"))
+                                .min_w_0()
+                                .truncate()
+                                .font_family(self.code_font.clone())
+                                .text_color(tokens.text_subtle)
+                                .child(hint),
+                        )
+                    })
                     .child(
                         div()
                             .id(("slash-desc", i))
@@ -6516,6 +7203,7 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
         self.sync_typing(cx);
         let typing = self.render_typing(cx);
         let presend = self.render_presend(cx);
+        let plugin_note = self.render_plugin_note(window, cx);
         let external_banner = self.render_external(cx);
         let edit_strip = self.render_edit_strip(cx);
         let external_text = self.external.as_ref().map(|e| e.shown.clone());
@@ -6524,8 +7212,13 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
         let toolbar = self.render_toolbar(window.is_a11y_active(), cx);
         let emoji_picker = self.emoji_picker.clone();
         let gif_picker = self.gif_picker.clone();
-        let gif_button = self.gif_button_shown(cx);
-        let record_button = self.record_button_shown(cx);
+        let tools = self.tool_set(cx);
+        let (gif_button, record_button) = (tools.gif, tools.record);
+        let tool_text = self.join_text.clone();
+        let a11y = window.is_a11y_active();
+        self.watch_tool_focus(window, cx);
+        let focus = self.tool_focus.clone();
+        let focused_tool = self.focused_tool(window);
         let send_later_menu = self.render_send_later(cx).map(float_above);
         let slash_notice = self.slash_notice(cx.localizer());
         let slash_open = self.slash_open_label(cx);
@@ -6628,6 +7321,7 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
             .children(send_later_menu)
             .children(typing)
             .children(presend)
+            .children(plugin_note)
             .child(
                 div()
                     .debug_selector(|| "composer-frame".into())
@@ -6682,24 +7376,30 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                             .pb_2()
                             .text_xs()
                             .text_color(colors.text_muted)
+                            // One handler for the tools' Enter and Space, and only
+                            // while one of them holds the focus: listeners are
+                            // boxed on every redraw.
+                            .when(focused_tool.is_some(), |d| {
+                                d.on_key_down(cx.listener(
+                                    |this, ev: &gpui::KeyDownEvent, w, cx| {
+                                        this.press_focused_tool(ev, w, cx)
+                                    },
+                                ))
+                            })
                             // The board's tools: a round, sunken "+" for attach,
                             // then the pickers, a rule and the commands.
-                            .when(self.can_attach(cx), |d| {
+                            .when(tools.attach, |d| {
                                 let attach = action_button(
                                     "composer-attach",
                                     IconName::Plus,
                                     themes::metrics::ICON_SIZE_MD,
                                     |cx| t!(cx, "composer-attach").into_owned(),
+                                    a11y.then(|| tool_text.attach.clone()),
+                                    None,
                                     colors,
                                 )
                                 .rounded(themes::metrics::RADIUS_FULL)
-                                .bg(tokens.bg_sunken)
-                                .role(gpui::Role::Button)
-                                .aria_label(self.join_text.attach.clone())
-                                .key_context(BUTTON_CONTEXT)
-                                .tab_stop(true)
-                                .focusable()
-                                .focus_visible(crate::controls::focus_style(colors));
+                                .bg(tokens.bg_sunken);
                                 d.child(crate::controls::on_activate(attach, cx, |this, _, cx| {
                                     this.attach(cx)
                                 }))
@@ -6713,6 +7413,8 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                                             IconName::Smile,
                                             themes::metrics::ICON_SIZE_LG,
                                             |cx| t!(cx, "composer-emoji").into_owned(),
+                                            a11y.then(|| tool_text.emoji.clone()),
+                                            Some((&focus.emoji, focused_tool == Some(0))),
                                             colors,
                                         )
                                         // On press, not click: an outside press has just closed
@@ -6720,6 +7422,9 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                                         .on_mouse_down(
                                             gpui::MouseButton::Left,
                                             cx.listener(|this, _, w, cx| {
+                                                // Keep the focus where it is: the
+                                                // picker takes it, not this button.
+                                                w.prevent_default();
                                                 if !this.picker_just_closed.take(&PickerKind::Emoji)
                                                 {
                                                     this.toggle_emoji_picker(w, cx);
@@ -6744,6 +7449,9 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                                                         .debug_selector(|| {
                                                             "composer-emoji-picker".into()
                                                         })
+                                                        .id("composer-emoji-picker")
+                                                        .role(gpui::Role::Dialog)
+                                                        .aria_label(tool_text.emoji.clone())
                                                         .pb_1()
                                                         .on_mouse_down_out(cx.listener(
                                                             |this, _, _, cx| {
@@ -6765,6 +7473,8 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                                                 IconName::Gif,
                                                 themes::metrics::ICON_SIZE_LG,
                                                 |cx| t!(cx, "composer-gif").into_owned(),
+                                                a11y.then(|| tool_text.gif.clone()),
+                                                Some((&focus.gif, focused_tool == Some(1))),
                                                 colors,
                                             )
                                             // On press, not click: an outside press has
@@ -6773,6 +7483,9 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                                             .on_mouse_down(
                                                 gpui::MouseButton::Left,
                                                 cx.listener(|this, _, w, cx| {
+                                                    // Keep the focus where it is: the
+                                                    // picker takes it, not this button.
+                                                    w.prevent_default();
                                                     if !this
                                                         .picker_just_closed
                                                         .take(&PickerKind::Gif)
@@ -6799,6 +7512,9 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                                                             .debug_selector(|| {
                                                                 "composer-gif-picker".into()
                                                             })
+                                                            .id("composer-gif-picker")
+                                                            .role(gpui::Role::Dialog)
+                                                            .aria_label(tool_text.gif.clone())
                                                             .pb_1()
                                                             .on_mouse_down_out(cx.listener(
                                                                 |this, _, _, cx| {
@@ -6819,6 +7535,8 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                                     IconName::At,
                                     themes::metrics::ICON_SIZE_LG,
                                     |cx| t!(cx, "composer-mention").into_owned(),
+                                    a11y.then(|| tool_text.mention.clone()),
+                                    Some((&focus.mention, focused_tool == Some(2))),
                                     colors,
                                 )
                                 .on_click(
@@ -6840,10 +7558,10 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                                         IconName::Mic,
                                         themes::metrics::ICON_SIZE_LG,
                                         |cx| t!(cx, "composer-record").into_owned(),
+                                        a11y.then(|| tool_text.record.clone()),
+                                        Some((&focus.record, focused_tool == Some(3))),
                                         colors,
                                     )
-                                    .role(gpui::Role::Button)
-                                    .aria_label(t!(cx, "composer-record").into_owned())
                                     .on_click(cx.listener(|this, _, _, cx| this.open_recorder(cx))),
                                 )
                             })
@@ -6853,6 +7571,8 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                                     IconName::Zap,
                                     themes::metrics::ICON_SIZE_LG,
                                     |cx| t!(cx, "composer-commands").into_owned(),
+                                    a11y.then(|| tool_text.commands.clone()),
+                                    Some((&focus.commands, focused_tool == Some(4))),
                                     colors,
                                 )
                                 .on_click(
@@ -7185,11 +7905,29 @@ fn action_button(
     icon: crate::icon::IconName,
     icon_size: Pixels,
     tip: fn(&App) -> String,
+    name: Option<SharedString>,
+    focus: Option<(&FocusHandle, bool)>,
     colors: &themes::ThemeColors,
 ) -> gpui::Stateful<gpui::Div> {
     let hover = colors.element_selected;
-    div()
-        .id(id)
+    let d = div().id(id).role(gpui::Role::Button);
+    // `name` is given only while assistive technology listens: it boxes the
+    // element's properties every redraw, and gpui redraws when it connects.
+    let d = match name {
+        Some(n) => d.aria_label(n),
+        None => d,
+    };
+    // A tracked tool draws its ring and takes Enter only while it holds the
+    // focus (the composer repaints when it moves): each is boxed every redraw.
+    let (d, ring) = match focus {
+        Some((f, focused)) => (d.track_focus(f), focused),
+        None => (d.focusable(), true),
+    };
+    d.tab_stop(true)
+        .when(ring, |d| {
+            d.key_context(BUTTON_CONTEXT)
+                .focus_visible(crate::controls::focus_style(colors))
+        })
         .debug_selector(|| id.into())
         .flex()
         .flex_none()

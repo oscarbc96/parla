@@ -125,3 +125,32 @@ async fn a_provider_that_keeps_reminders_offers_no_remind_me(cx: &mut TestAppCon
     let acts = tl.read_with(cx, |t, cx| t.actions(&root(), cx));
     assert!(!acts.contains(&MessageAction::RemindMe));
 }
+
+#[gpui::test]
+async fn a_provider_that_reminds_about_messages_offers_remind_me_and_is_asked(
+    cx: &mut TestAppContext,
+) {
+    let _dir = init(cx);
+    let caps = Capabilities {
+        reminders: true,
+        message_reminders: true,
+        ..Capabilities::default()
+    };
+    let (view, provider, cx) = window(cx, caps);
+    let session = view.read_with(cx, |v, _| v.session().unwrap().clone());
+    let tl = view.read_with(cx, |v, _| v.timeline().unwrap().clone());
+    let acts = tl.read_with(cx, |t, cx| t.actions(&root(), cx));
+    assert!(acts.contains(&MessageAction::RemindMe));
+    session.update(cx, |s, cx| s.remind_about(root(), 1_900_000_000, cx));
+    cx.run_until_parked();
+    assert!(provider.calls().iter().any(|c| matches!(
+        c,
+        Call::RemindMessage { id, due: 1_900_000_000 } if *id == root()
+    )));
+    session.read_with(cx, |s, _| {
+        let r = &s.reminders().expect("loaded")[0];
+        let link = r.link.as_ref().expect("link");
+        assert_eq!(link.author, Some(uid("u2")));
+        assert_eq!(&*link.excerpt, "can you check the contrast?");
+    });
+}

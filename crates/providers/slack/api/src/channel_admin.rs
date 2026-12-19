@@ -78,8 +78,20 @@ impl WebClient {
             .await
     }
 
+    /// `conversations.close`: hides a direct or group conversation. A repeat
+    /// answers `already_closed` with ok true, so it is not an error.
+    pub async fn close_conversation(&self, channel: &str) -> Result<(), ApiError> {
+        self.channel_write(method::CONVERSATIONS_CLOSE, &[("channel", channel)])
+            .await
+    }
+
     pub async fn archive_channel(&self, channel: &str) -> Result<(), ApiError> {
         self.channel_write(method::CONVERSATIONS_ARCHIVE, &[("channel", channel)])
+            .await
+    }
+
+    pub async fn unarchive_channel(&self, channel: &str) -> Result<(), ApiError> {
+        self.channel_write(method::CONVERSATIONS_UNARCHIVE, &[("channel", channel)])
             .await
     }
 
@@ -119,6 +131,20 @@ impl WebClient {
         self.channel_write(
             method::CONVERSATIONS_INVITE,
             &[("channel", channel), ("users", &users)],
+        )
+        .await
+    }
+
+    /// `conversations.kick`: removes one member, with the reason the web
+    /// client sends (captured 2026-12-13, conversations.md "Removing a member").
+    pub async fn kick_from_channel(&self, channel: &str, user: &str) -> Result<(), ApiError> {
+        self.channel_write(
+            method::CONVERSATIONS_KICK,
+            &[
+                ("channel", channel),
+                ("user", user),
+                ("_x_reason", "submitKickFromChannel"),
+            ],
         )
         .await
     }

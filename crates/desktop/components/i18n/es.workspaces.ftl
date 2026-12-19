@@ -1,11 +1,5 @@
 ## Workspace picker (several workspaces found after a sign-in)
-workspace-picker-title = Elige espacios de trabajo
 workspace-picker-subtitle = Esta sesión puede abrir { $total } espacios de trabajo. Cada uno se sincroniza por separado y puedes añadirlos o quitarlos más tarde en Ajustes.
-workspace-picker-add =
-    { $count ->
-        [one] Añadir un espacio de trabajo
-       *[other] Añadir { $count } espacios de trabajo
-    }
 workspace-picker-back = Atrás
 workspace-picker-another-account = Usar otra cuenta
 workspace-picker-selected =
@@ -13,28 +7,10 @@ workspace-picker-selected =
         [one] Uno seleccionado
        *[other] { $count } seleccionados
     }
-workspace-picker-cancel = Cancelar
-workspace-picker-added = Ya añadido
-workspace-picker-sso = SSO
-workspace-picker-2fa = 2FA
-workspace-picker-signed-out = sesión cerrada
-workspace-picker-state-waiting = En espera
-workspace-picker-state-signing-in = Iniciando sesión
-workspace-picker-state-done = Añadido
-workspace-picker-state-needs-user = Te necesita
-workspace-picker-state-failed = Falló
 workspace-picker-needs-you = Inicia sesión en { $name } para continuar
-workspace-picker-skip = Omitir
-workspace-picker-close = Cerrar
-workspace-picker-state-skipped = Omitido
-workspace-picker-updated = Actualizado
-workspace-picker-updating = Actualizando...
-workspace-picker-nothing-added = No se pudo añadir ningún espacio de trabajo.
 
 # The label of an icon-only close button.
 close-label = Cerrar
-# The label of an icon-only remove button.
-remove-label = Quitar
 picker-hint-navigate = navegar
 picker-hint-select = abrir
 picker-hint-close = cerrar
@@ -97,6 +73,7 @@ details-bot = App
 details-member-options = Opciones del miembro
 details-member-message = Mensaje
 details-member-profile = Ver perfil
+details-member-remove = Quitar del canal
 details-members-search = Buscar miembros
 details-members-recent = Se muestran las personas que han escrito aquí hace poco. La lista completa de miembros no está disponible.
 details-members-none = Aún no hay miembros que mostrar.
@@ -164,3 +141,13 @@ drafts-thread-in = Hilo en { $conversation }
 drafts-edited = Editado { $when }
 drafts-delete = Eliminar borrador
 timeline-remind-close = Cerrar las horas del recordatorio
+header-tab-canvas = Canvas
+canvas-loading = Cargando el canvas
+canvas-load-error-title = No se pudo cargar el canvas
+canvas-load-error-hint = Comprueba tu conexión y vuelve a intentarlo.
+canvas-untitled = Canvas sin título
+canvas-open-browser = Abrir en el navegador
+canvas-viewer-title = Canvas
+canvas-check-read-only = Solo lectura
+canvas-too-large-title = Este canvas es demasiado grande para mostrarlo aquí
+canvas-too-large-hint = Ábrelo en el navegador.

@@ -102,3 +102,30 @@ fn logo_renders_in_a_window(cx: &mut TestAppContext) {
         "the logo draws at the size it was asked for"
     );
 }
+
+#[test]
+fn app_icon_is_the_logo_on_a_macos_shaped_plate() {
+    let mut t = LogoTokens::defaults(Appearance::Light);
+    t.background = color::rgb_to_hsla(gpui::rgb(0x112233));
+    t.accent_2 = color::rgb_to_hsla(gpui::rgb(0x0d0e0f));
+    let svg = components::logo::app_icon_svg(&t);
+    assert!(svg.contains("viewBox=\"0 0 1024 1024\""));
+    let plate = svg.lines().find(|l| l.contains("class=\"plate\"")).unwrap();
+    for part in [
+        "x=\"100\"",
+        "y=\"100\"",
+        "width=\"824\"",
+        "height=\"824\"",
+        "rx=\"185\"",
+        "fill=\"#112233\"",
+    ] {
+        assert!(plate.contains(part), "{part} in {plate}");
+    }
+    assert!(svg.contains("class=\"bubble\"") && svg.contains("fill=\"#0d0e0f\""));
+    assert_eq!(
+        svg.matches("<svg").count(),
+        1,
+        "the logo's own svg tag is gone"
+    );
+    assert_eq!(svg.matches("</svg>").count(), 1);
+}

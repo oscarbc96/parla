@@ -23,11 +23,41 @@ use crate::share_picker::ShareRect;
 /// `MIN_REGION_POINTS`).
 pub const MIN_REGION_POINTS: u32 = 32;
 
+/// How far from a handle's centre, per axis, a press grabs it on `r`: the
+/// slop, at most a quarter of a side so the handles never reach the middle.
+/// The view draws exactly this hit area.
+fn handle_grab(r: ShareRect) -> (f32, f32) {
+    (
+        handle_slop().min(r.width as f32 / 4.0),
+        handle_slop().min(r.height as f32 / 4.0),
+    )
+}
+
 /// How far from a handle's centre a press still grabs it, in points
 /// (`SPACE_6`); a small rect gives its handles less, so its centre stays a
 /// grip for moving it.
 fn handle_slop() -> f32 {
     metrics::SPACE_6.as_f32()
+}
+
+/// The pointer shape the picker wants at a point (no GPUI types: the view maps
+/// it to a `CursorStyle`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RegionCursor {
+    /// Drawing a new rectangle.
+    Crosshair,
+    /// Over the rectangle: it can be dragged.
+    Move,
+    /// Dragging the rectangle.
+    Moving,
+    /// A north or south handle.
+    ResizeUpDown,
+    /// An east or west handle.
+    ResizeLeftRight,
+    /// The north-west or south-east handle.
+    ResizeUpLeftDownRight,
+    /// The north-east or south-west handle.
+    ResizeUpRightDownLeft,
 }
 
 /// One of the eight handles on the selection's edges and corners.
@@ -54,6 +84,16 @@ impl Handle {
         Handle::South,
         Handle::West,
     ];
+
+    /// The resize cursor for this handle.
+    pub fn cursor(self) -> RegionCursor {
+        match self {
+            Handle::North | Handle::South => RegionCursor::ResizeUpDown,
+            Handle::East | Handle::West => RegionCursor::ResizeLeftRight,
+            Handle::NorthWest | Handle::SouthEast => RegionCursor::ResizeUpLeftDownRight,
+            Handle::NorthEast | Handle::SouthWest => RegionCursor::ResizeUpRightDownLeft,
+        }
+    }
 
     fn moves_left(self) -> bool {
         matches!(self, Handle::NorthWest | Handle::West | Handle::SouthWest)
@@ -183,13 +223,36 @@ impl RegionSelection {
     /// The handle under a point, if the rect has one there.
     pub fn handle_at(&self, x: f32, y: f32) -> Option<Handle> {
         let r = self.rect?;
-        // A quarter of a side at most: the handles never reach the middle.
-        let slop_x = handle_slop().min(r.width as f32 / 4.0);
-        let slop_y = handle_slop().min(r.height as f32 / 4.0);
+        let (slop_x, slop_y) = handle_grab(r);
         Handle::ALL.into_iter().find(|h| {
             let (hx, hy) = h.at(r);
             (x - hx).abs() <= slop_x && (y - hy).abs() <= slop_y
         })
+    }
+
+    /// The pointer shape at a point: the drag's own while one is on, else
+    /// the handle's, the move hand inside the rect, the crosshair elsewhere.
+    pub fn cursor_at(&self, x: f32, y: f32) -> RegionCursor {
+        match self.drag {
+            Drag::New { .. } => return RegionCursor::Crosshair,
+            Drag::Move { .. } => return RegionCursor::Moving,
+            Drag::Resize { handle, .. } => return handle.cursor(),
+            Drag::Idle => {}
+        }
+        if let Some(h) = self.handle_at(x, y) {
+            return h.cursor();
+        }
+        match self.rect {
+            Some(r)
+                if x >= r.x as f32
+                    && x <= (r.x + r.width) as f32
+                    && y >= r.y as f32
+                    && y <= (r.y + r.height) as f32 =>
+            {
+                RegionCursor::Move
+            }
+            _ => RegionCursor::Crosshair,
+        }
     }
 
     fn min_side(&self, max: u32) -> u32 {
@@ -449,6 +512,19 @@ impl RegionOverlay {
     }
 }
 
+fn gpui_cursor(c: RegionCursor) -> gpui::CursorStyle {
+    use gpui::CursorStyle as C;
+    match c {
+        RegionCursor::Crosshair => C::Crosshair,
+        RegionCursor::Move => C::OpenHand,
+        RegionCursor::Moving => C::ClosedHand,
+        RegionCursor::ResizeUpDown => C::ResizeUpDown,
+        RegionCursor::ResizeLeftRight => C::ResizeLeftRight,
+        RegionCursor::ResizeUpLeftDownRight => C::ResizeUpLeftDownRight,
+        RegionCursor::ResizeUpRightDownLeft => C::ResizeUpRightDownLeft,
+    }
+}
+
 fn pt(v: u32) -> gpui::Pixels {
     ptf(v as f32)
 }
@@ -572,6 +648,7 @@ impl Render for RegionOverlay {
                 .h(pt(r.height))
                 .border(metrics::SPACE_1)
                 .border_color(colors.border_focused)
+                .cursor(gpui_cursor(RegionCursor::Move))
                 .child(
                     div()
                         .id("region-size")
@@ -590,20 +667,45 @@ impl Render for RegionOverlay {
                 ),
         );
 
-        // The eight handles, centred on the frame's edges and corners.
-        for (i, h) in Handle::ALL.into_iter().enumerate() {
+        // The eight handles, edges first so corners win overlaps (the model's
+        // order is corners first; drawn last = on top). Each is a transparent
+        // hit area of the model's grab size with the visible dot centred in it.
+        let (gx, gy) = handle_grab(r);
+        for (i, h) in Handle::ALL.into_iter().enumerate().rev() {
             let (hx, hy) = h.at(r);
             root = root.child(
                 div()
                     .id(("region-handle", i))
                     .absolute()
-                    .left(ptf(hx) - metrics::SPACE_2)
-                    .top(ptf(hy) - metrics::SPACE_2)
-                    .size(metrics::SPACE_4)
-                    .rounded(metrics::RADIUS_XS)
-                    .border_1()
-                    .border_color(colors.background)
-                    .bg(colors.border_focused),
+                    .left(ptf(hx - gx))
+                    .top(ptf(hy - gy))
+                    .w(ptf(gx * 2.0))
+                    .h(ptf(gy * 2.0))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .cursor(gpui_cursor(h.cursor()))
+                    .child(
+                        div()
+                            .size(metrics::SPACE_4)
+                            .rounded(metrics::RADIUS_XS)
+                            .border_1()
+                            .border_color(colors.background)
+                            .bg(colors.border_focused),
+                    ),
+            );
+        }
+
+        // While a drag is on, one full-size layer holds the drag's cursor
+        // when the pointer leaves the handle. It has no listeners, so the
+        // root still gets every move and up.
+        if self.selection.dragging() {
+            root = root.child(
+                div()
+                    .id("region-drag-cursor")
+                    .absolute()
+                    .inset_0()
+                    .cursor(gpui_cursor(self.selection.cursor_at(0.0, 0.0))),
             );
         }
 

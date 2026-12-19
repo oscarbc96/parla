@@ -42,6 +42,8 @@ With capability `files` the client sends files (the three-step upload of protoco
 section 9.2: create, `PUT` the bytes, complete) and reads them back through the
 file's own address, with the token sent to the server's host only. The browser
 app shows and downloads files with the same capability; it does not attach yet.
+With the same capability the uploader can delete a file (`DELETE /workspaces/{w}/files/{id}`);
+the message then shows the file as deleted.
 
 ## Calls
 
@@ -406,8 +408,10 @@ In a relay call (C-5c):
 - The app's `video` feature (`parla/video`, passing through to
   `calls/video`) is off by default; without it a call offers no camera or
   screen buttons. `call_manager::video_source` is the one place the app
-  picks what a camera or screen sends: on macOS the default camera at the
-  camera profile and the main display (`CGMainDisplayID`, Parla's windows
+  picks what a camera or screen sends: on macOS and Windows the default camera at the
+  camera profile (Windows: a Media Foundation source reader on its own capture
+  thread, NV12, YUY2 or I420 converted to I420, MJPG decoded by the reader;
+  a Windows camera privacy refusal is `PermissionDenied`) and the main display (`CGMainDisplayID`, Parla's windows
   left out); elsewhere the synthetic test pattern. The source opens on the
   engine's open thread (`VideoInput` carries an opener that returns the
   source and its frame size), so the encoder is made for what the device

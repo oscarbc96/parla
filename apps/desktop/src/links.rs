@@ -341,6 +341,26 @@ pub fn handle_open_url(
     }
 }
 
+/// Opens `url` in the frontmost main window (a message or thread link that a
+/// pop-out or viewer window cannot show itself), bringing the app forward.
+/// `false` when there is no main window.
+pub fn open_in_main_window(url: String, cx: &mut App) -> bool {
+    let front = cx
+        .try_global::<WorkspacesHandle>()
+        .and_then(|h| h.0.read(cx).front_window())
+        .and_then(|w| w.downcast::<crate::root_view::RootView>());
+    let Some(handle) = front else {
+        return false;
+    };
+    let opened = handle
+        .update(cx, |root, window, cx| root.open_link_url(url, window, cx))
+        .is_ok();
+    if opened {
+        cx.activate(true);
+    }
+    opened
+}
+
 /// The trimmed URL to intercept from a quick-switcher paste, when it is a lone
 /// `<scheme>://` link (`parla://`, `https://`, a provider's own app link) and
 /// not text that merely contains a URL.

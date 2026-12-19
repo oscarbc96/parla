@@ -115,6 +115,8 @@ pub fn map_conversation(
         topic: Arc::from(c.topic.as_ref().map_or("", |t| t.value.as_str())),
         member_count: c.num_members,
         purpose: Arc::from(c.purpose.as_ref().map_or("", |t| t.value.as_str())),
+        // Slack Connect only: `is_org_shared` is the same organisation's Grid.
+        external: c.is_ext_shared == Some(true),
         ext: ProviderExt::new(SlackConversationExt {
             updated: c.updated,
             shared: [c.is_shared, c.is_ext_shared, c.is_org_shared]
@@ -161,6 +163,29 @@ fn reactions(m: &types::Message, me: Option<&str>) -> Arc<[Reaction]> {
         .collect()
 }
 
+/// The files of the original message inside a forward (`is_share`
+/// attachments carry them in `files`). The substring test keeps the common
+/// message, with no forward, from parsing its attachments.
+fn shared_files(attachments: Option<&serde_json::value::RawValue>) -> Vec<types::File> {
+    let Some(raw) = attachments.filter(|a| a.get().contains("\"is_share\"")) else {
+        return Vec::new();
+    };
+    #[derive(serde::Deserialize)]
+    struct Att {
+        #[serde(default)]
+        is_share: bool,
+        #[serde(default)]
+        files: Vec<Box<serde_json::value::RawValue>>,
+    }
+    serde_json::from_str::<Vec<Att>>(raw.get())
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|a| a.is_share)
+        .flat_map(|a| a.files)
+        .filter_map(|f| serde_json::from_str(f.get()).ok())
+        .collect()
+}
+
 /// `me`: the signed-in user, to flag own reactions.
 pub fn map_message_as(channel: &str, m: types::Message, me: Option<&str>) -> Message {
     let text = slack_markup::ParsedText::new(&m.text);
@@ -177,14 +202,27 @@ pub(crate) fn map_message_parsed(
     let thread_root = m.thread_ts.as_deref().filter(|t| *t != m.ts).map(ts_of);
     // The mentions come from the text even when the blocks replace it.
     let mentions: Arc<[_]> = text.mentions().into();
-    let rich = text.into_message(
+    let rich = text.into_message_from(
         m.blocks.as_deref(),
         m.attachments.as_deref(),
         m.room.as_deref(),
+        m.bot_id.as_deref(),
+        m.bot_profile.as_ref().and_then(|b| b.team_id.as_deref()),
     );
     let reactions = reactions(&m, me);
-    let files: Arc<[domain::FileRef]> =
-        m.files_typed().iter().map(crate::files::map_file).collect();
+    // Only your own messages can be edited: rebuild their text from the blocks in the
+    // composer's form (the server's `text` loses underline and writes styles in other
+    // shapes), and spare everyone else's messages that work.
+    let own = me.is_none_or(|me| m.user.as_deref() == Some(me));
+    let edit_text = own
+        .then(|| slack_markup::edit_text(m.blocks.as_deref()))
+        .flatten();
+    let files: Arc<[domain::FileRef]> = m
+        .files_typed()
+        .iter()
+        .chain(shared_files(m.attachments.as_deref()).iter())
+        .map(crate::files::map_file)
+        .collect();
     Message {
         id: MessageId {
             conversation: ConversationId(Arc::from(channel)),
@@ -192,7 +230,7 @@ pub(crate) fn map_message_parsed(
         },
         author: m.user.as_deref().or(m.bot_id.as_deref()).map(user_id),
         plain: Arc::from(rich.plain_text()),
-        text: Arc::from(m.text.as_str()),
+        text: Arc::from(edit_text.as_deref().unwrap_or(&m.text)),
         thread_root,
         reply_count: m.reply_count.unwrap_or(0),
         edited: m.edited.as_ref().map(|e| ts_of(&e.ts)),
@@ -210,9 +248,11 @@ pub(crate) fn map_message_parsed(
         pinned: m.pinned_to.iter().flatten().any(|c| c == channel),
         saved: m.is_starred.unwrap_or(false),
         notice: false,
+        ephemeral: m.is_ephemeral.unwrap_or(false),
         ext: ProviderExt::new(SlackMessageExt {
             subtype: m.subtype,
             bot_id: m.bot_id,
+            bot_team_id: m.bot_profile.and_then(|b| b.team_id),
             blocks: m.blocks,
             files: m.files,
             attachments: m.attachments,
@@ -256,7 +296,86 @@ pub(crate) fn map_saved(r: slack_api::SavedRaw) -> domain::SavedItem {
         saved_at: r.saved_at,
         due: r.due,
         done: r.done,
+        archived: r.archived,
     }
+}
+
+/// The kind a Slack activity item type stands for.
+fn activity_kind(t: &str) -> domain::ActivityKind {
+    use domain::ActivityKind as K;
+    match t {
+        "at_user"
+        | "at_user_group"
+        | "at_channel"
+        | "at_everyone"
+        | "keyword"
+        | "unjoined_channel_mention"
+        | "code_review_requested" => K::Mention,
+        "message_reaction" => K::Reaction,
+        "internal_channel_invite"
+        | "external_channel_invite"
+        | "external_dm_invite"
+        | "quietly_added_to_channel" => K::Invite,
+        "thread_v2" => K::Thread,
+        "dm" => K::DirectMessage,
+        "channel" => K::Channel,
+        "bot_dm_bundle" => K::App,
+        "saved_reminder" => K::Reminder,
+        _ => K::Other,
+    }
+}
+
+/// One activity feed item. `None` for an archived item and for one that points at no
+/// conversation (the web client shows nothing for those either).
+pub(crate) fn map_activity(r: slack_api::ActivityRaw) -> Option<domain::ActivityItem> {
+    if r.archived {
+        return None;
+    }
+    let kind = activity_kind(&r.kind);
+    // The payload that is there says where the item points: a thread bundle, a message
+    // (mention, reaction, invitation) or the newest message of a DM or channel bundle.
+    let (channel, message_ts, thread, count) = if let Some(t) = &r.thread {
+        (
+            t.channel.as_str(),
+            t.latest_ts.as_str(),
+            Some(t.thread_ts.as_str()),
+            t.unread,
+        )
+    } else if let Some(m) = &r.message {
+        (m.channel.as_str(), m.ts.as_str(), m.thread_ts.as_deref(), 0)
+    } else {
+        let l = r.dm.as_ref().or(r.channel.as_ref())?;
+        (l.channel.as_str(), l.ts.as_str(), None, l.unread)
+    };
+    if channel.is_empty() {
+        return None;
+    }
+    let conversation = ConversationId(Arc::from(channel));
+    let actor = match (&r.reaction, &r.message) {
+        (Some(re), _) if kind == domain::ActivityKind::Reaction => Some(re.user.as_str()),
+        (_, Some(m)) => m.author.as_deref(),
+        _ => None,
+    }
+    .filter(|u| !u.is_empty())
+    .map(user_id);
+    Some(domain::ActivityItem {
+        key: Arc::from(r.key.as_str()),
+        kind,
+        at: ts_of(&r.feed_ts),
+        unread: r.unread,
+        message: ts_opt(message_ts).map(|ts| MessageId {
+            conversation: conversation.clone(),
+            ts,
+        }),
+        conversation,
+        thread: thread.and_then(ts_opt),
+        actor,
+        reaction: r
+            .reaction
+            .filter(|_| kind == domain::ActivityKind::Reaction)
+            .map(|re| Arc::from(re.name.as_str())),
+        count,
+    })
 }
 
 /// Unread replies are counted as sent; a mention is a reply that names `me`.
@@ -285,7 +404,67 @@ pub fn map_message(channel: &str, m: types::Message) -> Message {
     map_message_as(channel, m, None)
 }
 
+/// The signed-in user's own team and organisation, to tell people from
+/// another organisation from the own ones.
+#[derive(Clone, Debug, Default)]
+pub struct Home {
+    /// The signed-in workspace's team id; empty when not known (nobody is
+    /// then external).
+    pub team: String,
+    /// Its Enterprise Grid organisation, if any.
+    pub enterprise: Option<String>,
+    /// Whether `enterprise` has been read yet. Until then a user that has an
+    /// organisation of their own is not called external (it may be a sibling
+    /// workspace of ours).
+    pub enterprise_known: bool,
+}
+
+impl Home {
+    pub fn new(team: impl Into<String>, enterprise: Option<String>) -> Self {
+        Self {
+            team: team.into(),
+            enterprise,
+            enterprise_known: true,
+        }
+    }
+
+    /// The team is known, its organisation is not yet.
+    pub fn unknown_enterprise(team: impl Into<String>) -> Self {
+        Self {
+            team: team.into(),
+            enterprise: None,
+            enterprise_known: false,
+        }
+    }
+
+    /// Whether `u` belongs to another organisation than ours: a team id that
+    /// is not ours and, on Grid, an organisation that is not ours either (a
+    /// user without `enterprise_user` is not external when we are on Grid).
+    pub fn is_external(&self, u: &types::User) -> bool {
+        if self.team.is_empty() || u.team_id.is_empty() || u.team_id == self.team {
+            return false;
+        }
+        match u
+            .enterprise_user
+            .as_ref()
+            .map(|e| e.enterprise_id.as_str())
+            .filter(|e| !e.is_empty())
+        {
+            // On Grid a payload without `enterprise_user` (search results,
+            // `user_change` frames) is not proof of another organisation.
+            None => self.enterprise.is_none(),
+            Some(e) if self.enterprise.as_deref() == Some(e) => false,
+            Some(_) => self.enterprise_known,
+        }
+    }
+}
+
 pub fn map_user(u: types::User) -> Member {
+    map_user_in(u, &Home::default())
+}
+
+pub fn map_user_in(u: types::User, home: &Home) -> Member {
+    let external = home.is_external(&u);
     let display = if u.profile.display_name.is_empty() {
         if u.profile.real_name.is_empty() {
             u.name.as_str()
@@ -326,6 +505,8 @@ pub fn map_user(u: types::User) -> Member {
                 u.profile.image_48.as_deref(),
             ]),
         ),
+        external,
+        org: None,
         ext: ProviderExt::none(),
     }
 }
@@ -389,6 +570,7 @@ pub(crate) fn map_profile(p: ProfileRaw) -> domain::Profile {
     domain::Profile {
         user: user_id(&p.id),
         display_name: Arc::from(display),
+        own_display_name: Arc::from(p.display_name.as_str()),
         real_name: Arc::from(p.real_name.as_str()),
         title: opt(&p.title),
         pronouns: opt(&p.pronouns),
@@ -399,7 +581,11 @@ pub(crate) fn map_profile(p: ProfileRaw) -> domain::Profile {
         fields: p
             .fields
             .iter()
-            .map(|(l, v)| (Arc::from(l.as_str()), Arc::from(v.as_str())))
+            .map(|(id, l, v)| domain::ProfileField {
+                id: Arc::from(id.as_str()),
+                label: Arc::from(l.as_str()),
+                value: Arc::from(v.as_str()),
+            })
             .collect(),
         image: avatar_ref([p.image.as_deref()]),
         is_bot: p.is_bot,
@@ -414,7 +600,8 @@ pub(crate) fn map_notify_prefs(p: &NotifyPrefsRaw) -> HashMap<ConversationId, Co
         .map(|c| {
             let level = match c.desktop.as_deref() {
                 Some("everything") => NotifyLevel::All,
-                Some("mentions") => NotifyLevel::Mentions,
+                // The web client writes `mentions_dms`; `mentions` is the older spelling.
+                Some("mentions_dms" | "mentions") => NotifyLevel::Mentions,
                 Some("nothing") => NotifyLevel::Nothing,
                 _ => NotifyLevel::Default,
             };
@@ -429,14 +616,20 @@ pub(crate) fn map_notify_prefs(p: &NotifyPrefsRaw) -> HashMap<ConversationId, Co
         .collect()
 }
 
-/// The stored `desktop` value of a level; `None` removes it.
-pub(crate) fn level_value(l: NotifyLevel) -> Option<&'static str> {
+/// The `desktop` value sent for a level. `everything` and `mentions_dms` are captured;
+/// `nothing` and `default` are unverified.
+pub(crate) fn level_value(l: NotifyLevel) -> &'static str {
     match l {
-        NotifyLevel::Default => None,
-        NotifyLevel::All => Some("everything"),
-        NotifyLevel::Mentions => Some("mentions"),
-        NotifyLevel::Nothing => Some("nothing"),
+        NotifyLevel::Default => "default",
+        NotifyLevel::All => "everything",
+        NotifyLevel::Mentions => "mentions_dms",
+        NotifyLevel::Nothing => "nothing",
     }
+}
+
+/// The provider's highlight keywords as the event payload.
+pub(crate) fn map_keywords(p: &NotifyPrefsRaw) -> Vec<Arc<str>> {
+    p.keywords.iter().map(|k| Arc::from(k.as_str())).collect()
 }
 
 pub(crate) fn map_counts(c: &ChannelCount, threads: &ThreadCounts) -> ConversationCounts {
@@ -590,18 +783,46 @@ pub fn map_events_as(e: SlackEvent, me: Option<&str>) -> Vec<ProviderEvent> {
             // The Threads view shows unread counts: a read mark makes it stale.
             ProviderEvent::ThreadInboxChanged,
         ],
+        // An archived entry leaves the feed; the web client drops it the same way.
+        SlackEvent::ActivityUpdated { entry } if entry.archived => {
+            vec![ProviderEvent::ActivityRemoved {
+                key: Arc::from(entry.key.as_str()),
+            }]
+        }
+        SlackEvent::ActivityUpdated { entry } => map_activity(*entry)
+            .map(ProviderEvent::ActivityChanged)
+            .into_iter()
+            .collect(),
+        SlackEvent::ActivityDeleted { key } => vec![ProviderEvent::ActivityRemoved {
+            key: Arc::from(key.as_str()),
+        }],
         SlackEvent::PinAdded { channel, ts } => vec![pin_event(&channel, &ts, true)],
         SlackEvent::PinRemoved { channel, ts } => vec![pin_event(&channel, &ts, false)],
         SlackEvent::BookmarksChanged { channel } => vec![ProviderEvent::BookmarksChanged(
             ConversationId(Arc::from(channel.as_str())),
         )],
         SlackEvent::SavedChanged => vec![ProviderEvent::SavedChanged],
+        SlackEvent::ConversationStarred { channel, starred } => {
+            vec![ProviderEvent::StarredChanged {
+                conversation: ConversationId(Arc::from(channel.as_str())),
+                starred,
+            }]
+        }
+        // One frame feeds both lists: Reminders and the Later view are read again.
+        SlackEvent::SavedItemChanged => {
+            vec![ProviderEvent::RemindersChanged, ProviderEvent::SavedChanged]
+        }
         // Section frames need the order of the whole list (system sections included), which
         // only the provider holds: the pump maps them (`sections::change_of`).
         SlackEvent::SectionUpserted { .. }
         | SlackEvent::SectionDeleted { .. }
         | SlackEvent::SectionChannelsAdded { .. }
         | SlackEvent::SectionChannelsRemoved { .. } => vec![],
+        // Draft frames need the id map the provider holds: the pump maps them
+        // (`Shared::draft_event`).
+        SlackEvent::DraftUpserted { .. }
+        | SlackEvent::DraftDeleted { .. }
+        | SlackEvent::DraftSent { .. } => vec![],
         SlackEvent::ThreadInboxChanged => vec![ProviderEvent::ThreadInboxChanged],
         SlackEvent::ThreadState(t) => vec![
             ProviderEvent::ThreadMentionCounts(thread_mentions_by(&t)),
@@ -638,8 +859,72 @@ pub fn map_events_as(e: SlackEvent, me: Option<&str>) -> Vec<ProviderEvent> {
                 file_id,
             )))]
         }
-        SlackEvent::Huddle { event, .. } => crate::huddles::map_huddle(event, me),
+        SlackEvent::Huddle { event, .. } => crate::huddles::map_huddle(*event, me),
         SlackEvent::EmojiChanged => vec![ProviderEvent::CustomEmojiChanged],
+        SlackEvent::AppsChanged => vec![ProviderEvent::AppCommandsChanged],
+        SlackEvent::UserGroupUpserted { id, .. } if id.is_empty() => Vec::new(),
+        SlackEvent::UserGroupUpserted { id, deleted: true, .. } => {
+            vec![ProviderEvent::UserGroupRemoved(Arc::from(id.as_str()))]
+        }
+        // A live group without a handle cannot be mentioned or shown.
+        SlackEvent::UserGroupUpserted { handle, .. } if handle.is_empty() => Vec::new(),
+        SlackEvent::UserGroupUpserted {
+            id,
+            handle,
+            name,
+            description,
+            user_count,
+            users,
+            created,
+            ..
+        } => {
+            // Without member ids an update cannot say whether the signed-in user
+            // is still in the group: the domain keeps what it holds.
+            let known = users.is_some() || created;
+            let users = users.unwrap_or_default();
+            let group = domain::UserGroup {
+                is_member: me.is_some_and(|m| users.iter().any(|u| u == m)),
+                member_count: user_count.max(u32::try_from(users.len()).unwrap_or(u32::MAX)),
+                id: Arc::from(id.as_str()),
+                handle: Arc::from(handle.as_str()),
+                name: Arc::from(name.as_str()),
+                description: Arc::from(description.as_str()),
+            };
+            vec![if known {
+                ProviderEvent::UserGroupChanged(group)
+            } else {
+                ProviderEvent::UserGroupDetailsChanged(group)
+            }]
+        }
+        SlackEvent::UserGroupMembersChanged { id, added, removed } => {
+            let ids = |l: Vec<String>| {
+                l.into_iter()
+                    .filter(|u| !u.is_empty())
+                    .map(|u| UserId(Arc::from(u.as_str())))
+                    .collect::<Vec<_>>()
+            };
+            if id.is_empty() {
+                Vec::new()
+            } else {
+                vec![ProviderEvent::UserGroupMembersChanged {
+                    id: Arc::from(id.as_str()),
+                    added: ids(added),
+                    removed: ids(removed),
+                }]
+            }
+        }
+        SlackEvent::UserGroupSelf { id, joined } => match me {
+            Some(me) if !id.is_empty() => {
+                let me = vec![UserId(Arc::from(me))];
+                let none = Vec::new();
+                vec![ProviderEvent::UserGroupMembersChanged {
+                    id: Arc::from(id.as_str()),
+                    added: if joined { me.clone() } else { none.clone() },
+                    removed: if joined { none } else { me },
+                }]
+            }
+            _ => Vec::new(),
+        },
         SlackEvent::TeamRename { name } => vec![ProviderEvent::WorkspaceRenamed {
             name: Arc::from(name.as_str()),
         }],
@@ -651,6 +936,16 @@ pub fn map_events_as(e: SlackEvent, me: Option<&str>) -> Vec<ProviderEvent> {
         SlackEvent::ChannelArchived { channel, archived } => {
             vec![meta(&channel, |m| m.is_archived = Some(archived))]
         }
+        SlackEvent::ConversationOpen {
+            channel,
+            open,
+            member,
+        } => vec![meta(&channel, |m| {
+            m.is_open = Some(open);
+            if member {
+                m.is_member = Some(true);
+            }
+        })],
         SlackEvent::ChannelLeft { channel } => vec![meta(&channel, |m| m.is_member = Some(false))],
         // The signed-in user's own membership changes the list itself; anyone
         // else's changes its member list and count.
@@ -662,6 +957,14 @@ pub fn map_events_as(e: SlackEvent, me: Option<&str>) -> Vec<ProviderEvent> {
         }
         SlackEvent::MemberJoined { channel, user } => vec![member(&channel, &user, true)],
         SlackEvent::MemberLeft { channel, user } => vec![member(&channel, &user, false)],
+        SlackEvent::ViewOpened { view, .. } => crate::interact::map_view(view.get())
+            .map(ProviderEvent::FormOpened)
+            .into_iter()
+            .collect(),
+        SlackEvent::ViewUpdated { view } => crate::interact::map_view(view.get())
+            .map(ProviderEvent::FormUpdated)
+            .into_iter()
+            .collect(),
         SlackEvent::Hello
         // The notification prefs need `prefs_get`, which only the async provider can do.
         | SlackEvent::PrefChange { .. }
@@ -700,6 +1003,10 @@ pub(crate) fn map_error(e: &ApiError) -> ProviderError {
         ApiError::TooLarge { .. } => ProviderError::TooLarge,
         ApiError::ForeignHost => {
             ProviderError::Localized(i18n::LocalizedText::new("slack", "error-foreign-host"))
+        }
+        // The app did not take the press or the shortcut (not installed, down).
+        ApiError::Slack { error, .. } if error == "dispatch_failed" => {
+            ProviderError::Localized(i18n::LocalizedText::new("slack", "error-dispatch-failed"))
         }
         ApiError::Slack { error, .. } if is_not_allowed(error) => {
             ProviderError::NotAllowed(error.clone())
@@ -809,5 +1116,194 @@ mod parse_once_tests {
             &*d.mentions,
             [domain::Mention::User(user_id("U0000002"))].as_slice()
         );
+    }
+}
+
+#[cfg(test)]
+mod activity_tests {
+    use super::*;
+    use domain::ActivityKind as K;
+    use slack_api::{
+        ActivityLatest, ActivityMessage, ActivityRaw, ActivityReaction, ActivityThread,
+    };
+
+    fn raw(kind: &str) -> ActivityRaw {
+        ActivityRaw {
+            key: format!("{kind}-C1-1.5"),
+            feed_ts: "9.5".into(),
+            unread: true,
+            kind: kind.into(),
+            ..Default::default()
+        }
+    }
+
+    fn msg(thread: Option<&str>) -> ActivityMessage {
+        ActivityMessage {
+            channel: "C1".into(),
+            ts: "1.5".into(),
+            thread_ts: thread.map(str::to_string),
+            author: Some("U2".into()),
+        }
+    }
+
+    #[test]
+    fn mention_types_map_to_mention_with_message_thread_and_actor() {
+        for t in [
+            "at_user",
+            "at_user_group",
+            "at_channel",
+            "at_everyone",
+            "keyword",
+            "unjoined_channel_mention",
+            "code_review_requested",
+        ] {
+            let mut r = raw(t);
+            r.message = Some(msg(Some("1.0")));
+            let i = map_activity(r).unwrap();
+            assert_eq!(i.kind, K::Mention, "{t}");
+            assert_eq!(&*i.key, format!("{t}-C1-1.5"));
+            assert_eq!(&*i.at.0, "9.5");
+            assert!(i.unread);
+            assert_eq!(&*i.conversation.0, "C1");
+            let m = i.message.unwrap();
+            assert_eq!((&*m.conversation.0, &*m.ts.0), ("C1", "1.5"));
+            assert_eq!(i.thread.map(|t| t.0.to_string()).as_deref(), Some("1.0"));
+            assert_eq!(&*i.actor.unwrap().0, "U2");
+            assert_eq!(i.count, 0);
+        }
+    }
+
+    #[test]
+    fn a_reaction_names_the_reactor_and_the_emoji() {
+        let mut r = raw("message_reaction");
+        r.message = Some(ActivityMessage {
+            author: None,
+            ..msg(None)
+        });
+        r.reaction = Some(ActivityReaction {
+            user: "U3".into(),
+            name: "tada".into(),
+        });
+        let i = map_activity(r).unwrap();
+        assert_eq!(i.kind, K::Reaction);
+        assert_eq!(&*i.actor.unwrap().0, "U3");
+        assert_eq!(i.reaction.as_deref(), Some("tada"));
+        assert_eq!(&*i.message.unwrap().ts.0, "1.5");
+    }
+
+    #[test]
+    fn invitation_types_map_to_invite() {
+        for t in [
+            "internal_channel_invite",
+            "external_channel_invite",
+            "external_dm_invite",
+            "quietly_added_to_channel",
+        ] {
+            let mut r = raw(t);
+            r.message = Some(msg(None));
+            let i = map_activity(r).unwrap();
+            assert_eq!(i.kind, K::Invite, "{t}");
+            assert_eq!(&*i.actor.unwrap().0, "U2");
+            assert!(i.reaction.is_none() && i.thread.is_none());
+        }
+    }
+
+    #[test]
+    fn a_thread_bundle_points_at_its_newest_reply() {
+        let mut r = raw("thread_v2");
+        r.thread = Some(ActivityThread {
+            channel: "C8".into(),
+            thread_ts: "5.0".into(),
+            latest_ts: "7.5".into(),
+            unread: 4,
+        });
+        let i = map_activity(r).unwrap();
+        assert_eq!(i.kind, K::Thread);
+        assert_eq!(&*i.conversation.0, "C8");
+        assert_eq!(&*i.message.unwrap().ts.0, "7.5");
+        assert_eq!(i.thread.map(|t| t.0.to_string()).as_deref(), Some("5.0"));
+        assert_eq!(i.count, 4);
+        assert!(i.actor.is_none());
+    }
+
+    #[test]
+    fn direct_message_and_channel_bundles_point_at_their_latest_message() {
+        let mut d = raw("dm");
+        d.dm = Some(ActivityLatest {
+            channel: "D3".into(),
+            ts: "3.5".into(),
+            unread: 0,
+        });
+        let i = map_activity(d).unwrap();
+        assert_eq!(i.kind, K::DirectMessage);
+        assert_eq!(&*i.conversation.0, "D3");
+        assert_eq!(&*i.message.unwrap().ts.0, "3.5");
+        let mut c = raw("channel");
+        c.channel = Some(ActivityLatest {
+            channel: "C1".into(),
+            ts: "4.5".into(),
+            unread: 6,
+        });
+        let i = map_activity(c).unwrap();
+        assert_eq!(i.kind, K::Channel);
+        assert_eq!(i.count, 6);
+    }
+
+    #[test]
+    fn app_reminder_and_other_types_map_by_type() {
+        for (t, k) in [
+            ("bot_dm_bundle", K::App),
+            ("saved_reminder", K::Reminder),
+            ("list_record_edited", K::Other),
+            ("brand_new_type", K::Other),
+        ] {
+            let mut r = raw(t);
+            r.message = Some(msg(None));
+            assert_eq!(map_activity(r).unwrap().kind, k, "{t}");
+        }
+    }
+
+    #[test]
+    fn archived_and_unresolvable_items_are_skipped() {
+        let mut a = raw("at_user");
+        a.message = Some(msg(None));
+        a.archived = true;
+        assert!(map_activity(a).is_none());
+        assert!(map_activity(raw("at_user")).is_none());
+        let mut e = raw("at_user");
+        e.message = Some(ActivityMessage::default());
+        assert!(map_activity(e).is_none());
+    }
+
+    #[test]
+    fn an_archived_or_deleted_activity_frame_becomes_activity_removed() {
+        let mut r = raw("at_user");
+        r.key = "k1".into();
+        r.archived = true;
+        let ev = map_events_as(SlackEvent::ActivityUpdated { entry: Box::new(r) }, None);
+        assert!(matches!(
+            ev.as_slice(),
+            [ProviderEvent::ActivityRemoved { key }] if &**key == "k1"
+        ));
+        let ev = map_events_as(SlackEvent::ActivityDeleted { key: "k2".into() }, None);
+        assert!(matches!(
+            ev.as_slice(),
+            [ProviderEvent::ActivityRemoved { key }] if &**key == "k2"
+        ));
+    }
+
+    #[test]
+    fn an_activity_frame_becomes_an_activity_changed_event() {
+        let mut r = raw("channel");
+        r.channel = Some(ActivityLatest {
+            channel: "C1".into(),
+            ts: "4.5".into(),
+            unread: 1,
+        });
+        let ev = map_events_as(SlackEvent::ActivityUpdated { entry: Box::new(r) }, None);
+        assert!(matches!(
+            ev.as_slice(),
+            [ProviderEvent::ActivityChanged(i)] if i.kind == K::Channel
+        ));
     }
 }

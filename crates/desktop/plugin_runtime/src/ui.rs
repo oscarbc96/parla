@@ -5,11 +5,16 @@
 //! [`PluginUi`] entity owns the panels and the refresh timers; the root view
 //! shows the open panel in its right column.
 
-use client_plugin_host::backend::{ApiError, ToastKind as PluginToastKind, UiReply, UiRequest};
-use client_plugin_host::caps::UrlPattern;
+use client_plugin_host::backend::{
+    ApiError, ToastKind as PluginToastKind, UiReply, UiRequest, WebPage, WebRequest, WebWindow,
+};
+use client_plugin_host::caps::{UrlPattern, host_matches};
 use client_plugin_host::manifest::Manifest;
 use client_plugin_view::{NodeKind, ViewId, ViewTree};
+use components::plugin_images::PluginPicture;
 use components::plugin_panel::{PluginPanel, PluginPanelEvent};
+use components::plugin_slash::{NoteOp, PluginNotes};
+use components::plugin_web::WebBody;
 use futures::StreamExt as _;
 use futures::channel::{mpsc, oneshot};
 use futures::future::BoxFuture;
@@ -94,6 +99,20 @@ pub trait UiSink: Send + Sync {
         self.call(plugin, request)
     }
 
+    /// Keeps the decoded picture `key` of `view` (`ui.set-image`) and draws
+    /// the view again. The bytes were decoded before this call, off the UI
+    /// thread. The default refuses: there is no view to show it in.
+    fn set_image(
+        &self,
+        _plugin: &str,
+        _view: ViewId,
+        _key: String,
+        _picture: PluginPicture,
+        _guard: StopGuard,
+    ) -> BoxFuture<'_, Result<UiReply, ApiError>> {
+        Box::pin(async { Err(ApiError::Unsupported) })
+    }
+
     /// A write `plugin` ran through `exec` succeeded (a comment was posted,
     /// a review submitted): what the app cached from it is stale. The app
     /// drops the plugin's link previews; the default does nothing.
@@ -112,6 +131,27 @@ pub trait UiSink: Send + Sync {
     /// its panels (the new instance does not know them) and declines the
     /// write prompts of the old instance. The default does nothing.
     fn reloaded(&self, _plugin: &str) {}
+
+    /// Carries out one checked `web` call (see [`WebRequest`]). The default
+    /// refuses: there is no web view.
+    fn web(
+        &self,
+        _plugin: &str,
+        _request: WebRequest,
+        _guard: StopGuard,
+    ) -> BoxFuture<'_, Result<UiReply, ApiError>> {
+        Box::pin(async { Err(ApiError::Unsupported) })
+    }
+
+    /// `plugin` was uninstalled (after [`Self::stopped`]): the app removes
+    /// the web data store `store` it kept for it (`None` when it is not
+    /// known; the startup sweep finds it). The default does nothing.
+    fn uninstalled(&self, _plugin: &str, _store: Option<[u8; 16]>) {}
+
+    /// The installed plugins were read at start: `stores` are the web data
+    /// stores of all of them, and the app removes any other plugin store
+    /// left behind. The default does nothing.
+    fn installed_stores(&self, _stores: Vec<[u8; 16]>) {}
 
     /// The manager queued a pin notice (an automatic install could not keep
     /// a plugin's pin): the app shows the pending ones as toasts, whichever
@@ -160,7 +200,7 @@ impl OpenUrlHosts {
             || !parsed.username().is_empty()
             || parsed.password().is_some()
             || !matches!(parsed.host(), Some(Host::Domain(_)));
-        if bad || !self.0.iter().any(|allowed| allowed == &host) {
+        if bad || !self.0.iter().any(|allowed| host_matches(allowed, &host)) {
             return Err(ApiError::Denied(host));
         }
         Ok(())
@@ -221,6 +261,22 @@ impl UiSink for ScopedUi {
         self.inner.call_guarded(plugin, request, self.guard.clone())
     }
 
+    fn set_image(
+        &self,
+        plugin: &str,
+        view: ViewId,
+        key: String,
+        picture: PluginPicture,
+        _guard: StopGuard,
+    ) -> BoxFuture<'_, Result<UiReply, ApiError>> {
+        // The instance's own guard wins over the one the caller holds.
+        let own = self.guard.clone();
+        if let Err(e) = own.check() {
+            return Box::pin(async { Err(e) });
+        }
+        self.inner.set_image(plugin, view, key, picture, own)
+    }
+
     fn wrote(&self, plugin: &str) {
         self.inner.wrote(plugin);
     }
@@ -235,6 +291,28 @@ impl UiSink for ScopedUi {
 
     fn reloaded(&self, plugin: &str) {
         self.inner.reloaded(plugin);
+    }
+
+    fn web(
+        &self,
+        plugin: &str,
+        request: WebRequest,
+        _guard: StopGuard,
+    ) -> BoxFuture<'_, Result<UiReply, ApiError>> {
+        // The instance's own guard wins over the one the caller holds.
+        let own = self.guard.clone();
+        if let Err(e) = own.check() {
+            return Box::pin(async { Err(e) });
+        }
+        self.inner.web(plugin, request, own)
+    }
+
+    fn uninstalled(&self, plugin: &str, store: Option<[u8; 16]>) {
+        self.inner.uninstalled(plugin, store);
+    }
+
+    fn installed_stores(&self, stores: Vec<[u8; 16]>) {
+        self.inner.installed_stores(stores);
     }
 
     fn pin_notices(&self) {
@@ -276,6 +354,8 @@ pub enum PluginUiEvent {
 /// Panels and one-shot refresh timers, all on the UI thread.
 pub struct PluginUi {
     panels: HashMap<ViewId, Entity<PluginPanel>>,
+    /// The app is locked: no web page may float above its cover.
+    locked: bool,
 }
 
 impl EventEmitter<PluginUiEvent> for PluginUi {}
@@ -284,6 +364,7 @@ impl PluginUi {
     fn new() -> Self {
         Self {
             panels: HashMap::new(),
+            locked: false,
         }
     }
 
@@ -301,7 +382,52 @@ impl PluginUi {
     }
 
     fn open(&mut self, plugin: &str, tree: ViewTree, cx: &mut Context<Self>) -> ViewId {
-        self.open_as(plugin, tree, None, None, cx)
+        self.open_as(plugin, tree, None, None, None, cx)
+    }
+
+    /// A panel whose body is the web page `page` (`window` is set when the
+    /// page is for a window of its own).
+    fn open_web(
+        &mut self,
+        plugin: &str,
+        page: WebPage,
+        window: Option<WebWindow>,
+        cx: &mut Context<Self>,
+    ) -> ViewId {
+        let policy = super::web::NavPolicy::of_plugin(plugin, cx);
+        let owner = super::web::store_owner_of(plugin, cx);
+        let factory = super::web::factory(plugin, owner, policy);
+        self.open_web_with(plugin, page, window, factory, cx)
+    }
+
+    /// [`Self::open_web`] with the surface factory given (tests make fakes).
+    pub fn open_web_with(
+        &mut self,
+        plugin: &str,
+        page: WebPage,
+        window: Option<WebWindow>,
+        factory: components::plugin_web::WebFactory,
+        cx: &mut Context<Self>,
+    ) -> ViewId {
+        let body = WebBody::new(page.url, factory);
+        body.set_locked(self.locked);
+        // The header comes from the page's spec; there is no view tree.
+        let tree = ViewTree {
+            nodes: Vec::new(),
+            header: page.header,
+        };
+        let (title, size) = match window {
+            Some(w) => {
+                let title = if page.title.is_empty() {
+                    w.title
+                } else {
+                    page.title
+                };
+                (title, Some((w.width, w.height)))
+            }
+            None => (page.title, None),
+        };
+        self.open_as(plugin, tree, Some(title), size, Some(body), cx)
     }
 
     /// A panel for a window of the plugin's: `title` is its title until the
@@ -314,7 +440,7 @@ impl PluginUi {
         tree: ViewTree,
         cx: &mut Context<Self>,
     ) -> ViewId {
-        self.open_as(plugin, tree, Some(title), Some(size), cx)
+        self.open_as(plugin, tree, Some(title), Some(size), None, cx)
     }
 
     fn open_as(
@@ -323,6 +449,7 @@ impl PluginUi {
         tree: ViewTree,
         window_title: Option<String>,
         window: Option<(Option<u32>, Option<u32>)>,
+        web: Option<WebBody>,
         cx: &mut Context<Self>,
     ) -> ViewId {
         let view = self.view_id(plugin);
@@ -341,6 +468,7 @@ impl PluginUi {
             p.set_tree(Arc::new(tree), cx);
             // Link spans open under the rule of the plugin's `ui.open-url`.
             p.set_link_gate(OpenUrlHosts::of_plugin(plugin, cx).gate());
+            p.set_web(web, cx);
             p
         });
         let id = view.clone();
@@ -370,6 +498,14 @@ impl PluginUi {
         .detach();
         self.panels.insert(view.clone(), panel);
         view
+    }
+
+    /// Draws the panel of `view` again (a picture it shows changed).
+    fn redraw(&self, view: &ViewId, cx: &mut Context<Self>) {
+        if let Some(panel) = self.panels.get(view) {
+            panel.update(cx, |_, cx| cx.notify());
+            cx.emit(PluginUiEvent::Changed(view.clone()));
+        }
     }
 
     fn update_tree(&self, view: &ViewId, tree: ViewTree, cx: &mut Context<Self>) {
@@ -414,8 +550,75 @@ impl PluginUi {
 
     /// The plugin closed its view (or the root view did).
     pub fn close(&mut self, view: &ViewId, cx: &mut Context<Self>) {
-        if self.panels.remove(view).is_some() {
+        if let Some(panel) = self.panels.remove(view) {
+            // The page's native view goes with the panel: its memory comes
+            // back now, not when the last reference to the panel drops.
+            if let Some(web) = panel.read(cx).web() {
+                web.release();
+            }
+            // Its pictures go with it, whoever closed it (the user too).
+            components::plugin_images::forget(cx, view);
             cx.emit(PluginUiEvent::Closed(view.clone()));
+        }
+    }
+
+    /// Loads `url` in the page of `view`, which must be a web page of
+    /// `plugin`.
+    fn web_navigate(
+        &self,
+        plugin: &str,
+        view: &ViewId,
+        url: &str,
+        cx: &App,
+    ) -> Result<(), ApiError> {
+        let ours = view.split_once(':').is_some_and(|(id, _)| id == plugin);
+        let web = self
+            .panels
+            .get(view)
+            .filter(|_| ours)
+            .and_then(|panel| panel.read(cx).web().cloned());
+        match web {
+            Some(web) => {
+                web.navigate(url);
+                Ok(())
+            }
+            None => Err(ApiError::Invalid("view".to_owned())),
+        }
+    }
+
+    /// Tells the web pages of one window which panel is docked in its right
+    /// column and whether an overlay covers that window: a native web view
+    /// sits above everything GPUI draws, so the others and a covered one are
+    /// hidden. Only the pages that window owns or docks are touched; another
+    /// window's pages keep their state. Pages in windows of their own are not
+    /// affected (they have no right column to lose).
+    pub fn sync_web(
+        &self,
+        window: gpui::WindowId,
+        docked: Option<&ViewId>,
+        covered: bool,
+        cx: &App,
+    ) {
+        for (view, panel) in &self.panels {
+            let panel = panel.read(cx);
+            if panel.is_windowed() {
+                continue;
+            }
+            if let Some(web) = panel.web() {
+                web.sync_docked(window, docked == Some(view), covered);
+            }
+        }
+    }
+
+    /// The app locked or unlocked: every page, docked or in a window of its
+    /// own, is hidden while the cover is up, and pages opened meanwhile start
+    /// hidden.
+    pub fn set_locked(&mut self, locked: bool, cx: &App) {
+        self.locked = locked;
+        for panel in self.panels.values() {
+            if let Some(web) = panel.read(cx).web() {
+                web.set_locked(locked);
+            }
         }
     }
 
@@ -434,7 +637,17 @@ impl PluginUi {
         for view in &views {
             self.close(view, cx);
         }
+        // Slash notes above composers go too; their count is not added.
+        PluginNotes::close_plugin(plugin, cx);
         views.len()
+    }
+}
+
+/// The app locked or unlocked: hides every plugin web page while the cover is
+/// up (docked or in a window of its own) and shows them again after.
+pub fn set_locked(locked: bool, cx: &mut App) {
+    if let Some(handle) = cx.try_global::<PluginUiHandle>().cloned() {
+        handle.0.update(cx, |ui, cx| ui.set_locked(locked, cx));
     }
 }
 
@@ -453,6 +666,7 @@ pub fn stop_plugin(plugin: &str, cx: &mut App) {
 
 /// Closes `plugin`'s views in every window.
 fn close_views(plugin: &str, cx: &mut App) {
+    components::plugin_images::forget_plugin(cx, plugin);
     if let Some(handle) = cx.try_global::<PluginUiHandle>().cloned() {
         handle.0.update(cx, |ui, cx| {
             ui.close_plugin(plugin, cx);
@@ -494,6 +708,25 @@ enum UiJob {
         Option<StopGuard>,
         oneshot::Sender<Result<UiReply, ApiError>>,
     ),
+    /// A `web` call, answered like [`UiJob::Call`].
+    Web(
+        String,
+        WebRequest,
+        Option<StopGuard>,
+        oneshot::Sender<Result<UiReply, ApiError>>,
+    ),
+    /// [`UiSink::set_image`]: the plugin, view, key and the decoded picture.
+    Image(
+        String,
+        ViewId,
+        String,
+        PluginPicture,
+        Option<StopGuard>,
+        oneshot::Sender<Result<UiReply, ApiError>>,
+    ),
+    /// [`UiSink::uninstalled`].
+    Uninstalled(Option<[u8; 16]>),
+    SweepStores(Vec<[u8; 16]>),
     /// [`UiSink::wrote`].
     Wrote(String),
     /// [`UiSink::denied`]: the plugin and the denial text.
@@ -524,6 +757,61 @@ impl UiSink for UiBridge {
         guard: StopGuard,
     ) -> BoxFuture<'_, Result<UiReply, ApiError>> {
         self.send(plugin, request, Some(guard))
+    }
+
+    fn web(
+        &self,
+        plugin: &str,
+        request: WebRequest,
+        guard: StopGuard,
+    ) -> BoxFuture<'_, Result<UiReply, ApiError>> {
+        let (tx, rx) = oneshot::channel();
+        let sent = self
+            .tx
+            .unbounded_send(UiJob::Web(plugin.to_owned(), request, Some(guard), tx))
+            .is_ok();
+        Box::pin(async move {
+            if !sent {
+                return Err(ApiError::Unsupported);
+            }
+            rx.await.unwrap_or(Err(ApiError::Unsupported))
+        })
+    }
+
+    fn set_image(
+        &self,
+        plugin: &str,
+        view: ViewId,
+        key: String,
+        picture: PluginPicture,
+        guard: StopGuard,
+    ) -> BoxFuture<'_, Result<UiReply, ApiError>> {
+        let (tx, rx) = oneshot::channel();
+        let sent = self
+            .tx
+            .unbounded_send(UiJob::Image(
+                plugin.to_owned(),
+                view,
+                key,
+                picture,
+                Some(guard),
+                tx,
+            ))
+            .is_ok();
+        Box::pin(async move {
+            if !sent {
+                return Err(ApiError::Unsupported);
+            }
+            rx.await.unwrap_or(Err(ApiError::Unsupported))
+        })
+    }
+
+    fn uninstalled(&self, _plugin: &str, store: Option<[u8; 16]>) {
+        let _ = self.tx.unbounded_send(UiJob::Uninstalled(store));
+    }
+
+    fn installed_stores(&self, stores: Vec<[u8; 16]>) {
+        let _ = self.tx.unbounded_send(UiJob::SweepStores(stores));
     }
 
     fn wrote(&self, plugin: &str) {
@@ -593,6 +881,29 @@ pub fn install(cx: &mut App) {
                     };
                     let _ = reply.send(answer);
                 }
+                UiJob::Image(plugin, view, key, picture, guard, reply) => {
+                    let answer = match guard.as_ref().map(StopGuard::check) {
+                        Some(Err(e)) => Err(e),
+                        _ => cx.update(|cx| apply_image(&plugin, &view, &key, picture, cx)),
+                    };
+                    let _ = reply.send(answer);
+                }
+                UiJob::Web(plugin, request, guard, reply) => {
+                    let answer = match guard.as_ref().map(StopGuard::check) {
+                        Some(Err(e)) => Err(e),
+                        _ => cx.update(|cx| apply_web(&plugin, request, cx)),
+                    };
+                    let _ = reply.send(answer);
+                }
+                // After the `Stopped` job before it: no view of the plugin
+                // holds its web data store any more.
+                UiJob::Uninstalled(store) => cx.update(|_| {
+                    if let Some(id) = store {
+                        super::web::remove_data_store(id);
+                    }
+                }),
+                // Once, at start: the stores no installed plugin owns go.
+                UiJob::SweepStores(keep) => cx.update(|_| super::web::sweep_orphans(keep)),
                 // The cards under the messages are fetched again the next
                 // time they are drawn.
                 UiJob::Wrote(plugin) => cx.update(|cx| {
@@ -648,6 +959,79 @@ fn watch_enabled(cx: &mut App) {
     .detach();
 }
 
+/// A checked `web` call on the UI thread.
+fn apply_web(plugin: &str, request: WebRequest, cx: &mut App) -> Result<UiReply, ApiError> {
+    if !super::web::web_available() {
+        return Err(ApiError::Unsupported);
+    }
+    let Some(handle) = cx.try_global::<PluginUiHandle>().cloned() else {
+        return Err(ApiError::Unsupported);
+    };
+    match request {
+        WebRequest::OpenPanel { page, .. } => {
+            let view = handle
+                .0
+                .update(cx, |ui, cx| ui.open_web(plugin, page, None, cx));
+            Ok(UiReply::View(view))
+        }
+        WebRequest::OpenWindow { window, page } => {
+            let view = handle
+                .0
+                .update(cx, |ui, cx| ui.open_web(plugin, page, Some(window), cx));
+            Ok(UiReply::View(view))
+        }
+        WebRequest::Navigate { view, url } => {
+            handle.0.read(cx).web_navigate(plugin, &view, &url, cx)?;
+            Ok(UiReply::Done)
+        }
+    }
+}
+
+/// Keeps a decoded picture of `view` and draws the view again: its panel, or
+/// the link preview card it belongs to. The views whose pictures were dropped
+/// to make room are drawn again too (they show their placeholder).
+fn apply_image(
+    plugin: &str,
+    view: &ViewId,
+    key: &str,
+    picture: PluginPicture,
+    cx: &mut App,
+) -> Result<UiReply, ApiError> {
+    // A view id is `<plugin>:<n>`: a plugin sets pictures of its own views.
+    if !view.split_once(':').is_some_and(|(id, _)| id == plugin) {
+        return Err(ApiError::Denied("view".into()));
+    }
+    // Only a view that is open takes a picture: a closed one would hold it
+    // until the budget pushed it out.
+    let panel = cx
+        .try_global::<PluginUiHandle>()
+        .cloned()
+        .is_some_and(|handle| handle.0.read(cx).has_panel(view));
+    let card = cx
+        .try_global::<super::previews::LinkPreviews>()
+        .is_some_and(|previews| previews.has_view(view));
+    if !panel && !card {
+        return Err(ApiError::Invalid("view".into()));
+    }
+    let evicted = components::plugin_images::set(cx, view, key, picture)
+        .map_err(|_| ApiError::Limit("view".into()))?;
+    redraw_view(view, cx);
+    for gone in &evicted {
+        redraw_view(gone, cx);
+    }
+    Ok(UiReply::Done)
+}
+
+/// Draws the panel or the link preview card of `view` again.
+fn redraw_view(view: &ViewId, cx: &mut App) {
+    if let Some(handle) = cx.try_global::<PluginUiHandle>().cloned() {
+        handle.0.update(cx, |ui, cx| ui.redraw(view, cx));
+    }
+    if let Some(previews) = cx.try_global::<super::previews::LinkPreviews>().cloned() {
+        previews.notify_view(view, cx);
+    }
+}
+
 fn apply(plugin: &str, request: UiRequest, cx: &mut App) -> Result<UiReply, ApiError> {
     let Some(handle) = cx.try_global::<PluginUiHandle>().cloned() else {
         return Err(ApiError::Unsupported);
@@ -669,12 +1053,21 @@ fn apply(plugin: &str, request: UiRequest, cx: &mut App) -> Result<UiReply, ApiE
             Ok(UiReply::View(view))
         }
         UiRequest::Update { view, tree } => {
+            // A slash command's note lives in the composer, not in a panel.
+            if PluginNotes::has(&view, cx) {
+                PluginNotes::apply(&view, NoteOp::Replace(tree), cx);
+                return Ok(UiReply::Done);
+            }
             handle
                 .0
                 .update(cx, |ui, cx| ui.update_tree(&view, tree, cx));
             Ok(UiReply::Done)
         }
         UiRequest::Patch { view, node, tree } => {
+            if PluginNotes::has(&view, cx) {
+                PluginNotes::apply(&view, NoteOp::Patch { node, tree }, cx);
+                return Ok(UiReply::Done);
+            }
             handle
                 .0
                 .update(cx, |ui, cx| ui.patch_tree(&view, &node, tree, cx));
@@ -689,7 +1082,15 @@ fn apply(plugin: &str, request: UiRequest, cx: &mut App) -> Result<UiReply, ApiE
             Ok(UiReply::Done)
         }
         UiRequest::Close { view } => {
+            if PluginNotes::apply(&view, NoteOp::Close, cx) {
+                return Ok(UiReply::Done);
+            }
             handle.0.update(cx, |ui, cx| ui.close(&view, cx));
+            // Also a link preview's view, which has no panel; a plugin frees
+            // only its own.
+            if view.split_once(':').is_some_and(|(id, _)| id == plugin) {
+                components::plugin_images::forget(cx, &view);
+            }
             Ok(UiReply::Done)
         }
         UiRequest::RefreshAfter { view, seconds } => {
@@ -701,6 +1102,9 @@ fn apply(plugin: &str, request: UiRequest, cx: &mut App) -> Result<UiReply, ApiE
             service.refresh_after(&view, seconds, cx);
             Ok(UiReply::Done)
         }
+        // Decoded by the backend and sent through `UiSink::set_image`; the
+        // raw bytes never get to this thread.
+        UiRequest::SetImage { .. } => Err(ApiError::Unsupported),
         UiRequest::Toast { text, kind } => {
             let name = official::get(plugin).map(|o| o.title).unwrap_or(plugin);
             let kind = match kind {
@@ -730,6 +1134,15 @@ fn apply(plugin: &str, request: UiRequest, cx: &mut App) -> Result<UiReply, ApiE
 mod tests {
     use super::*;
 
+    #[test]
+    fn open_url_hosts_accept_subdomains_of_a_wildcard_host() {
+        let hosts = OpenUrlHosts(Arc::from(["*.atlassian.net".to_owned()]));
+        assert!(hosts.check("https://acme.atlassian.net/browse/A-1").is_ok());
+        assert!(hosts.check("https://atlassian.net/").is_err());
+        assert!(hosts.check("https://evilatlassian.net/").is_err());
+        assert!(hosts.check("http://acme.atlassian.net/").is_err());
+    }
+
     /// A plugin's `refresh-after` reaches the UI thread through the bridge;
     /// without the link-preview service (an app or test that installs only
     /// the bridge) it is refused, never a panic on the UI thread.
@@ -746,6 +1159,81 @@ mod tests {
                 cx,
             );
             assert!(matches!(answer, Err(ApiError::Unsupported)), "{answer:?}");
+        });
+    }
+
+    /// `ui.update`, `ui.patch` and `ui.close` on a slash note's view id go to
+    /// the note's composer, not to a panel; any other view is untouched.
+    #[gpui::test]
+    fn ui_calls_on_a_slash_notes_view_reach_its_composer(cx: &mut gpui::TestAppContext) {
+        use std::cell::RefCell;
+        use std::rc::Rc;
+        cx.update(|cx| {
+            install(cx);
+            let seen: Rc<RefCell<Vec<&'static str>>> = Rc::default();
+            let log = seen.clone();
+            let view: ViewId = "standup-notes:99".into();
+            PluginNotes::register(
+                view.clone(),
+                Rc::new(move |op, _| {
+                    log.borrow_mut().push(match op {
+                        NoteOp::Replace(_) => "replace",
+                        NoteOp::Patch { .. } => "patch",
+                        NoteOp::Close => "close",
+                    })
+                }),
+                cx,
+            );
+            let tree = || ViewTree::default();
+            apply(
+                "standup-notes",
+                UiRequest::Update {
+                    view: view.clone(),
+                    tree: tree(),
+                },
+                cx,
+            )
+            .unwrap();
+            apply(
+                "standup-notes",
+                UiRequest::Patch {
+                    view: view.clone(),
+                    node: "n".into(),
+                    tree: tree(),
+                },
+                cx,
+            )
+            .unwrap();
+            apply("standup-notes", UiRequest::Close { view: view.clone() }, cx).unwrap();
+            assert_eq!(seen.borrow().as_slice(), ["replace", "patch", "close"]);
+            PluginNotes::unregister(&view, cx);
+            // Not a note any more: handled as a panel call (nothing to do).
+            apply("standup-notes", UiRequest::Close { view }, cx).unwrap();
+            assert_eq!(seen.borrow().len(), 3);
+        });
+    }
+
+    fn picture() -> PluginPicture {
+        let frame = image::RgbaImage::from_raw(1, 1, vec![0; 4]).unwrap();
+        PluginPicture {
+            image: Arc::new(gpui::RenderImage::new(vec![image::Frame::new(frame)])),
+            width: 1,
+            height: 1,
+            bytes: 4,
+        }
+    }
+
+    /// A plugin sets pictures of its own views, and only of a view that is
+    /// open: a closed one would hold the picture for nothing.
+    #[gpui::test]
+    fn set_image_needs_an_open_view_of_the_plugin(cx: &mut gpui::TestAppContext) {
+        cx.update(|cx| {
+            install(cx);
+            let foreign = apply_image("writer", &"other:1".into(), "k", picture(), cx);
+            assert!(matches!(foreign, Err(ApiError::Denied(_))), "{foreign:?}");
+            let closed = apply_image("writer", &"writer:1".into(), "k", picture(), cx);
+            assert!(matches!(closed, Err(ApiError::Invalid(_))), "{closed:?}");
+            assert_eq!(components::plugin_images::view_count(cx), 0);
         });
     }
 }

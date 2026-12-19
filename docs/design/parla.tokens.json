@@ -70,6 +70,10 @@
     "line-height": { "$type": "number", "tight": { "$value": 1.2 }, "snug": { "$value": 1.35 }, "body": { "$value": 1.5 } },
     "tracking": { "$type": "dimension", "display": { "$value": "-0.02em" }, "heading": { "$value": "-0.01em" }, "caps": { "$value": "0.06em" } }
   },
+  "opacity": {
+    "$type": "number",
+    "dimmed": { "$value": 0.5, "$description": "A disabled or not-yet-available control: its fill, border and label at half strength (desktop controls and the mobile planned services and disabled buttons)." }
+  },
   "space": {
     "$type": "dimension",
     "0": { "$value": "0px" }, "1": { "$value": "2px" }, "2": { "$value": "4px" }, "3": { "$value": "6px" },
@@ -133,6 +137,7 @@
     "avatar-thread": { "$value": "20px", "$description": "Side of an avatar in a stack: a thread summary (the board's .av-sm) and the channel header's members." },
     "search-field": { "$value": "44px", "$description": "Height of the search field at the top of Search." },
     "filter-button": { "$value": "30px", "$description": "Height of a filter button under the search field (board `.filter`)." },
+    "filter-button-max": { "$value": "200px", "$description": "Widest a filter menu button grows; a longer label is cut with an ellipsis." },
     "group-header": { "$value": "44px", "$description": "Height of a conversation group header in Activity (board `.grp-h`)." },
     "selection-ring": { "$value": "3px", "$description": "Width of the soft ring around a selected search result and of the bar marking the hit in context." },
     "timeline-min": { "$value": "320px", "$description": "Narrowest the timeline gets for a second right-column pane (search in context)." },
@@ -194,8 +199,11 @@
     "tab-height": { "$value": "38px", "$description": "Height of the tab row under the channel header." },
     "code-head": { "$value": "36px", "$description": "Height of a code block head (name, language, actions) and of its Expand row." },
     "code-max-w": { "$value": "760px", "$description": "Maximum width of a code block in the timeline." },
+    "canvas-max-w": { "$value": "720px", "$description": "Readable maximum width of a canvas's text in the Canvas tab and the canvas viewer window." },
     "code-gutter": { "$value": "40px", "$description": "Width of the line-number gutter of a code block." },
     "code-fade": { "$value": "56px", "$description": "Height of the fade above the Expand row of a collapsed code block." },
+    "list-column-w": { "$value": "176px", "$description": "Width of one column of a list table; wider tables scroll sideways." },
+    "list-filter-w": { "$value": "264px", "$description": "Width of the filter field in the head of a list view." },
     "paste-preview-h": { "$value": "128px", "$description": "Maximum height of the preview in the long-paste snippet offer." },
     "header-total": { "$value": "94px", "$description": "Channel header strip plus its tab row (header 56px + tab-height 38px); anchors under the header start here." },
     "details-tab-height": { "$value": "40px", "$description": "Height of the tabs of the channel details panel." },
@@ -225,6 +233,7 @@
     "call-window-min-width": { "$value": "480px", "$description": "Minimum call window width: a small camera grid and the controls." },
     "call-window-min-height": { "$value": "320px", "$description": "Minimum call window height: a camera row, the shared screen above it and the controls." },
     "call-bar-height": { "$value": "68px", "$description": "Height the call's controls take at the bottom of the call window (a row of call-control buttons with 12px above and below; the video stage fits above it)." },
+    "call-pending-height": { "$value": "32px", "$description": "Height of the call window's row of who the call rang and has not answered, over the controls: one line of small text with 6px above and below; the video stage fits above it." },
     "call-button": { "$value": "34px", "$description": "Size of an icon button in the in-call bar (board CallInChannel `.hb-btn`), and the height of its Leave button." },
     "call-tile": { "$value": "32px", "$description": "Size of the in-call bar's leading headphones tile (board CallInChannel)." },
     "call-control": { "$value": "44px", "$description": "Size of a control button in the call window's control row (board CallWindows `.cw-ctl`)." },
@@ -375,6 +384,47 @@
     "plugin-manifest": { "$value": "380px", "$description": "Width of the read-only plugin.toml card beside the install dialog (board PluginInstall)." },
     "plugin-install-icon": { "$value": "52px", "$description": "Side of the plugin's icon tile in the install dialog header (board PluginInstall)." }
   },
+  "mobile": {
+    "$type": "dimension",
+    "$description": "Sizes of the native mobile apps (apps/ios, apps/android) that the shared scales do not cover; `{space.N}` values alias the scale. Read by mobile:tokens; the desktop app does not use them.",
+    "welcome": {
+      "top-padding": { "$value": "96px", "$description": "Space above the logo on the Welcome screen (board IosWelcome)." },
+      "side-padding": { "$value": "{space.8}", "$description": "Left and right padding of the Welcome screen." },
+      "bottom-padding": { "$value": "{space.10}", "$description": "Space below the footer of the Welcome screen." },
+      "gap": { "$value": "28px", "$description": "Vertical gap between the blocks of the Welcome screen." },
+      "logo": { "$value": "{space.12}", "$description": "Side of the logo on the Welcome screen." },
+      "feature-tile": { "$value": "{space.10}", "$description": "Side of a feature row's icon tile (radius.lg)." }
+    },
+    "button": {
+      "height": { "$value": "56px", "$description": "Height of a primary action button." },
+      "radius": { "$value": "28px", "$description": "Corner radius of a primary action button (a full capsule)." }
+    },
+    "card": {
+      "margin": { "$value": "{space.6}", "$description": "Side margin of a selectable card." },
+      "padding": { "$value": "{space.6}", "$description": "Padding inside a selectable card." },
+      "radius": { "$value": "22px", "$description": "Corner radius of a selectable card." },
+      "ring": { "$value": "{space.1}", "$description": "Width of the accent ring on a selected card." }
+    },
+    "provider-tile": { "$value": "44px", "$description": "Side of a service's initials tile (radius.lg)." },
+    "chip-height": { "$value": "{space.8}", "$description": "Height of a capability or status chip." },
+    "border-width": { "$value": "1px", "$description": "Width of a hairline border on a native mobile control (a text field, the glass fallback)." },
+    "tap-target": { "$value": "{space.11}", "$description": "Smallest height of a tappable row or header on a native mobile screen." },
+    "sidebar": {
+      "glyph-column": { "$value": "{space.7}", "$description": "Width of the conversation glyph column on a sidebar row (it scales with the text size)." },
+      "badge-min": { "$value": "{space.7}", "$description": "Smallest side of a mentions badge on a sidebar row." },
+      "presence-dot": { "$value": "{layout.indicator-dot}", "$description": "Side of a sidebar row's presence mark." }
+    },
+    "step-circle": { "$value": "26px", "$description": "Diameter of a numbered step's circle on the iOS Sign in screen (board IosSignIn)." },
+    "android": {
+      "welcome-top-padding": { "$value": "88px", "$description": "Space above the logo on the Android Welcome screen (board AndroidWelcome)." },
+      "planned-padding-y": { "$value": "10px", "$description": "Vertical padding of a planned service row." },
+      "planned-tile": { "$value": "36px", "$description": "Side of a planned service's initials tile." }
+    },
+    "font": {
+      "large-title": { "$value": "34px", "$description": "Size of a large screen title." },
+      "body": { "$value": "16px", "$description": "Size of a screen's body and subtitle text." }
+    }
+  },
   "theme": {
     "light": {
       "$description": "Parla Light, the default light theme. Navy ink on paper, orange signal.",
@@ -382,7 +432,7 @@
         "$type": "color",
         "app": { "$value": "{color.sand.50}" }, "surface": { "$value": "{color.sand.0}" }, "raised": { "$value": "{color.sand.0}" },
         "sunken": { "$value": "{color.sand.100}" }, "hover": { "$value": "{color.sand.100}" }, "active": { "$value": "{color.sand.200}" },
-        "selected": { "$value": "{color.ink.100}" }, "overlay": { "$value": "#1210276B" }, "broadcast": { "$value": "#211E4C0D", "$description": "Row of a thread reply also sent to the channel (the thread panel)." }
+        "selected": { "$value": "{color.ink.100}" }, "overlay": { "$value": "#1210276B" }, "broadcast": { "$value": "#211E4C0D", "$description": "Row of a thread reply also sent to the channel (the thread panel)." }, "skeleton": { "$value": "{color.sand.300}", "$description": "Loading placeholder bars and avatar (MessageStates board): a solid fill, visible on the app, surface and code grounds." }
       },
       "border": { "$type": "color", "default": { "$value": "{color.sand.200}" }, "subtle": { "$value": "{color.sand.150}" }, "strong": { "$value": "{color.sand.300}" }, "control": { "$value": "#8A857C", "$description": "Text field and unticked check box border: 3:1 on app, surface and raised (WCAG 1.4.11)." }, "focus": { "$value": "{color.orange.600}" } },
       "text": {
@@ -426,7 +476,7 @@
         "$type": "color",
         "app": { "$value": "{color.slate.900}" }, "surface": { "$value": "{color.slate.850}" }, "raised": { "$value": "{color.slate.800}" },
         "sunken": { "$value": "{color.slate.950}" }, "hover": { "$value": "{color.slate.750}" }, "active": { "$value": "{color.slate.700}" },
-        "selected": { "$value": "#252447" }, "overlay": { "$value": "#00000099" }, "broadcast": { "$value": "#8F8CC414", "$description": "Row of a thread reply also sent to the channel (the thread panel)." }
+        "selected": { "$value": "#252447" }, "overlay": { "$value": "#00000099" }, "broadcast": { "$value": "#8F8CC414", "$description": "Row of a thread reply also sent to the channel (the thread panel)." }, "skeleton": { "$value": "{color.slate.700}", "$description": "Loading placeholder bars and avatar (MessageStates board): a solid fill, visible on the app, surface and code grounds." }
       },
       "border": { "$type": "color", "default": { "$value": "{color.slate.700}" }, "subtle": { "$value": "#212128" }, "strong": { "$value": "{color.slate.600}" }, "control": { "$value": "#6B6B7B", "$description": "Text field and unticked check box border: 3:1 on app, surface and raised (WCAG 1.4.11)." }, "focus": { "$value": "{color.sand.0}" } },
       "text": {
@@ -466,7 +516,7 @@
     },
     "high-contrast-light": {
       "$description": "Parla High Contrast Light: black on white with a light sidebar and a near-black fill. Every text pair at least 7:1 (WCAG AAA), focus and cursor rings 4.5:1 and every border, badge and indicator 3:1 on every ground, sidebar and rail included. Replaces Parla Light when the OS asks for more contrast and the user has not chosen a theme. Shadows are the Parla Light ones: they are decoration only, borders carry every edge.",
-      "bg": { "$type": "color", "app": { "$value": "#FFFFFF" }, "surface": { "$value": "#FFFFFF" }, "raised": { "$value": "#FFFFFF" }, "sunken": { "$value": "#F2F2F2" }, "hover": { "$value": "#EBEBEB" }, "active": { "$value": "#E3E3E3" }, "selected": { "$value": "#E8E7F5" }, "overlay": { "$value": "#00000033" }, "broadcast": { "$value": "#F2F2F2", "$description": "Row of a thread reply also sent to the channel (the thread panel)." } },
+      "bg": { "$type": "color", "app": { "$value": "#FFFFFF" }, "surface": { "$value": "#FFFFFF" }, "raised": { "$value": "#FFFFFF" }, "sunken": { "$value": "#F2F2F2" }, "hover": { "$value": "#EBEBEB" }, "active": { "$value": "#E3E3E3" }, "selected": { "$value": "#E8E7F5" }, "overlay": { "$value": "#00000033" }, "skeleton": { "$value": "#CCCCCC" }, "broadcast": { "$value": "#F2F2F2", "$description": "Row of a thread reply also sent to the channel (the thread panel)." } },
       "border": { "$type": "color", "default": { "$value": "#595959" }, "subtle": { "$value": "#767676" }, "strong": { "$value": "#000000" }, "control": { "$value": "#000000", "$description": "Text field and unticked check box border: 3:1 on app, surface and raised (WCAG 1.4.11)." }, "focus": { "$value": "#B03B0D" } },
       "text": { "$type": "color", "default": { "$value": "#000000" }, "muted": { "$value": "#2B2926" }, "subtle": { "$value": "#3D3A36" }, "link": { "$value": "#2E2A66" }, "on-accent": { "$value": "#FFFFFF" }, "inverse": { "$value": "#FFFFFF" } },
       "accent": { "$type": "color", "default": { "$value": "#121027" }, "hover": { "$value": "#000000" }, "text": { "$value": "#FFFFFF" }, "soft": { "$value": "#E8E7F5" }, "soft-text": { "$value": "#211E4C" } },
@@ -489,7 +539,7 @@
     },
     "high-contrast-dark": {
       "$description": "Parla High Contrast Dark: white on black with a deep orange fill. Every text pair at least 7:1 (WCAG AAA), focus and cursor rings 4.5:1 and every border, badge and indicator 3:1 on every ground, sidebar and rail included. Replaces Parla Dark when the OS asks for more contrast and the user has not chosen a theme. Shadows are the Parla Dark ones: they are decoration only, borders carry every edge.",
-      "bg": { "$type": "color", "app": { "$value": "#000000" }, "surface": { "$value": "#000000" }, "raised": { "$value": "#0E0E11" }, "sunken": { "$value": "#0E0E11" }, "hover": { "$value": "#1E1E24" }, "active": { "$value": "#2A2A33" }, "selected": { "$value": "#2E2D5E" }, "overlay": { "$value": "#000000B3" }, "broadcast": { "$value": "#14141A", "$description": "Row of a thread reply also sent to the channel (the thread panel)." } },
+      "bg": { "$type": "color", "app": { "$value": "#000000" }, "surface": { "$value": "#000000" }, "raised": { "$value": "#0E0E11" }, "sunken": { "$value": "#0E0E11" }, "hover": { "$value": "#1E1E24" }, "active": { "$value": "#2A2A33" }, "selected": { "$value": "#2E2D5E" }, "overlay": { "$value": "#000000B3" }, "skeleton": { "$value": "#3D3D4A" }, "broadcast": { "$value": "#14141A", "$description": "Row of a thread reply also sent to the channel (the thread panel)." } },
       "border": { "$type": "color", "default": { "$value": "#FFFFFF" }, "subtle": { "$value": "#A8A8B6" }, "strong": { "$value": "#D0D0DA" }, "control": { "$value": "#B4B4C2", "$description": "Text field and unticked check box border: 3:1 on app, surface and raised (WCAG 1.4.11)." }, "focus": { "$value": "#FFB800" } },
       "text": { "$type": "color", "default": { "$value": "#FFFFFF" }, "muted": { "$value": "#D0D0D0" }, "subtle": { "$value": "#C8C8D2" }, "link": { "$value": "#FFB08F" }, "on-accent": { "$value": "#FFFFFF" }, "inverse": { "$value": "#000000" } },
       "accent": { "$type": "color", "default": { "$value": "#9E3209" }, "hover": { "$value": "#8A2B07" }, "text": { "$value": "#FFFFFF" }, "soft": { "$value": "#3A1A0C" }, "soft-text": { "$value": "#FFB08F" } },

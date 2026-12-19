@@ -1,5 +1,282 @@
 # Changelog
 
+## [0.0.46](https://github.com/oscarbc96/parla/compare/android-v0.0.45...android-v0.0.46) (2026-12-19)
+
+
+### Features
+
+* **android:** show setup progress for each workspace you add ([#815](https://github.com/oscarbc96/parla/issues/815)) ([05311de](https://github.com/oscarbc96/parla/commit/05311de21e77a579fbb05afc5b07291f9eebdfe7))
+
+## [0.0.45](https://github.com/oscarbc96/parla/compare/android-v0.0.44...android-v0.0.45) (2026-12-18)
+
+
+### Features
+
+* **android:** serve the workspace sidebar to the phone apps ([#810](https://github.com/oscarbc96/parla/issues/810)) ([84079b1](https://github.com/oscarbc96/parla/commit/84079b124adc45d8dc482be43e5f9173d456ab90))
+
+## [0.0.44](https://github.com/oscarbc96/parla/compare/android-v0.0.43...android-v0.0.44) (2026-12-18)
+
+
+### Features
+
+* **android:** open saved workspaces and follow their first sync in the mobile bridge ([#796](https://github.com/oscarbc96/parla/issues/796)) ([36cb34d](https://github.com/oscarbc96/parla/commit/36cb34db9e15820f663854fd697a87c985690f1d))
+
+## [0.0.43](https://github.com/oscarbc96/parla/compare/android-v0.0.42...android-v0.0.43) (2026-12-18)
+
+
+### Features
+
+* **android:** show the workspace picker after signing in ([#797](https://github.com/oscarbc96/parla/issues/797)) ([20117d4](https://github.com/oscarbc96/parla/commit/20117d4f81d18003d794655b246a2a820fcd0ba3))
+
+## [0.0.42](https://github.com/oscarbc96/parla/compare/android-v0.0.41...android-v0.0.42) (2026-12-18)
+
+
+### Fixes
+
+* **android:** keep drafts, sends and read state changed while a workspace is lean ([#787](https://github.com/oscarbc96/parla/issues/787)) ([3041b02](https://github.com/oscarbc96/parla/commit/3041b02c6dd49775fabdfa11b7f0a8b9268a8522))
+
+## [0.0.41](https://github.com/oscarbc96/parla/compare/android-v0.0.40...android-v0.0.41) (2026-12-18)
+
+
+### Fixes
+
+* **android:** check for plugin updates at every launch ([#782](https://github.com/oscarbc96/parla/issues/782)) ([b9e6367](https://github.com/oscarbc96/parla/commit/b9e6367471f1781b0a6355b0692a2595c45a0606))
+* **android:** show links and symbols in app message cards instead of raw markup ([#788](https://github.com/oscarbc96/parla/issues/788)) ([c56732b](https://github.com/oscarbc96/parla/commit/c56732bd1f3093221e922f2549e69b7e0b904828))
+
+## [0.0.40](https://github.com/oscarbc96/parla/compare/android-v0.0.39...android-v0.0.40) (2026-12-18)
+
+
+### Fixes
+
+* **android:** keep workspaces added just as you back out of the picker ([#790](https://github.com/oscarbc96/parla/issues/790)) ([f716c30](https://github.com/oscarbc96/parla/commit/f716c3083e49c71446e9161393aec71ae0642700))
+* **android:** load sidebar sections when the last one has no next section ([#781](https://github.com/oscarbc96/parla/issues/781)) ([dbe23ff](https://github.com/oscarbc96/parla/commit/dbe23ffa62b6ef4c8a7e5a8ba335d83e0f1a76f4))
+
+## [0.0.39](https://github.com/oscarbc96/parla/compare/android-v0.0.38...android-v0.0.39) (2026-12-17)
+
+
+### Features
+
+* **android:** choose which workspaces to add after signing in ([#775](https://github.com/oscarbc96/parla/issues/775)) ([48e1f1c](https://github.com/oscarbc96/parla/commit/48e1f1c83f44ee78bfa129236244b5d04759c34e))
+
+## [0.0.38](https://github.com/oscarbc96/parla/compare/android-v0.0.37...android-v0.0.38) (2026-12-17)
+
+
+### Fixes
+
+* **components:** show crisp, visible loading skeletons in every theme ([#767](https://github.com/oscarbc96/parla/issues/767)) ([65276f7](https://github.com/oscarbc96/parla/commit/65276f7f1cc92d33d38ccfba5c88bf187404c30d))
+
+## [0.0.37](https://github.com/oscarbc96/parla/compare/android-v0.0.36...android-v0.0.37) (2026-12-17)
+
+
+### Features
+
+* **android:** pick a sound for messages, mentions and the call ring from ten new Parla sounds ([#618](https://github.com/oscarbc96/parla/issues/618)) ([d965150](https://github.com/oscarbc96/parla/commit/d9651503e8e5ceb6df659e630948342bfa522515))
+
+
+### Fixes
+
+* **android:** a second workspace that needs SSO or two-factor can sign in from the workspace picker ([#759](https://github.com/oscarbc96/parla/issues/759)) ([850dcac](https://github.com/oscarbc96/parla/commit/850dcac03e8a2007d2570fe5eabd7fdab543c5d9))
+
+## [0.0.36](https://github.com/oscarbc96/parla/compare/android-v0.0.35...android-v0.0.36) (2026-12-17)
+
+
+### Features
+
+* **mobile:** pick which workspaces to add after signing in, shared by the iOS and Android apps ([#751](https://github.com/oscarbc96/parla/issues/751)) ([cc8f871](https://github.com/oscarbc96/parla/commit/cc8f871153e709d9a90b6e0f21493358219d1443))
+
+## [0.0.35](https://github.com/oscarbc96/parla/compare/android-v0.0.34...android-v0.0.35) (2026-12-16)
+
+
+### Features
+
+* **android:** use buttons, menus, date pickers, forms and shortcuts from apps ([#726](https://github.com/oscarbc96/parla/issues/726)) ([abf3cf4](https://github.com/oscarbc96/parla/commit/abf3cf4eb24840ceee224584f96f5ebf85dbbc40))
+
+## [0.0.34](https://github.com/oscarbc96/parla/compare/android-v0.0.33...android-v0.0.34) (2026-12-16)
+
+
+### Features
+
+* **android:** sign in through an in-app web view ([#743](https://github.com/oscarbc96/parla/issues/743)) ([045a1c5](https://github.com/oscarbc96/parla/commit/045a1c5f51fd8ba210491472e16f9897d54737ef))
+* **android:** start group DMs, add people to a DM and close DMs ([#676](https://github.com/oscarbc96/parla/issues/676)) ([6b569e8](https://github.com/oscarbc96/parla/commit/6b569e880b9e4bb954949117d613cf0887343a3d))
+
+## [0.0.33](https://github.com/oscarbc96/parla/compare/android-v0.0.32...android-v0.0.33) (2026-12-16)
+
+
+### Features
+
+* **android:** list and run the workspace's app slash commands ([#704](https://github.com/oscarbc96/parla/issues/704)) ([357bf8d](https://github.com/oscarbc96/parla/commit/357bf8d1975bb70888dcb41c8a4167ede2bc383e))
+
+## [0.0.32](https://github.com/oscarbc96/parla/compare/android-v0.0.31...android-v0.0.32) (2026-12-16)
+
+
+### Features
+
+* **mobile:** sign in through an in-app web view (shared core) ([#725](https://github.com/oscarbc96/parla/issues/725)) ([40b64b3](https://github.com/oscarbc96/parla/commit/40b64b34a3083a43b8c855ff5c3375ebb53a9232))
+
+## [0.0.31](https://github.com/oscarbc96/parla/compare/android-v0.0.30...android-v0.0.31) (2026-12-16)
+
+
+### Features
+
+* **android:** pick up 2 changes from shared code ([9c57110](https://github.com/oscarbc96/parla/commit/9c5711078972563243702310fd67f56065ec0d79))
+
+## [0.0.30](https://github.com/oscarbc96/parla/compare/android-v0.0.29...android-v0.0.30) (2026-12-16)
+
+
+### Features
+
+* **android:** show plugin web pages in a panel or window on macOS ([#625](https://github.com/oscarbc96/parla/issues/625)) ([9f41694](https://github.com/oscarbc96/parla/commit/9f4169437e788d997a180adc4c453ba46cff5e90))
+
+## [0.0.29](https://github.com/oscarbc96/parla/compare/android-v0.0.28...android-v0.0.29) (2026-12-16)
+
+
+### Fixes
+
+* **android:** show who is really in a live call and name people who join ([#719](https://github.com/oscarbc96/parla/issues/719)) ([91270fd](https://github.com/oscarbc96/parla/commit/91270fd5aa0f4da2feb23cb933c950cdc8436e0d))
+
+## [0.0.28](https://github.com/oscarbc96/parla/compare/android-v0.0.27...android-v0.0.28) (2026-12-16)
+
+
+### Features
+
+* **android:** add people to a live call and see who declined ([#702](https://github.com/oscarbc96/parla/issues/702)) ([f8db412](https://github.com/oscarbc96/parla/commit/f8db4122fd6d277687c5e84caf60c8cb902ee1a6))
+
+## [0.0.27](https://github.com/oscarbc96/parla/compare/android-v0.0.26...android-v0.0.27) (2026-12-16)
+
+
+### Features
+
+* **android:** list reactions, invitations and app notifications in an All tab ([#708](https://github.com/oscarbc96/parla/issues/708)) ([5d1c63f](https://github.com/oscarbc96/parla/commit/5d1c63fef1f29483afa53646ca65f0d16dcd9677))
+* **ios:** sign in to a service from the phone ([#679](https://github.com/oscarbc96/parla/issues/679)) ([31568fc](https://github.com/oscarbc96/parla/commit/31568fc9ea500427b2e136b566765f29c1d55bfe))
+
+## [0.0.26](https://github.com/oscarbc96/parla/compare/android-v0.0.25...android-v0.0.26) (2026-12-15)
+
+
+### Features
+
+* **android:** send recorded voice clips as clips with a player and transcript ([#703](https://github.com/oscarbc96/parla/issues/703)) ([7d653d5](https://github.com/oscarbc96/parla/commit/7d653d5668bd9aec65c6c2ed0f44911c598fbb7c))
+
+## [0.0.25](https://github.com/oscarbc96/parla/compare/android-v0.0.24...android-v0.0.25) (2026-12-15)
+
+
+### Features
+
+* **android:** forward a message or file to another conversation ([#695](https://github.com/oscarbc96/parla/issues/695)) ([d832921](https://github.com/oscarbc96/parla/commit/d8329218e6d3b377c5fc0cf638aacab43eba2c36))
+
+## [0.0.24](https://github.com/oscarbc96/parla/compare/android-v0.0.23...android-v0.0.24) (2026-12-15)
+
+
+### Features
+
+* **android:** open a list as a table you can sort and filter ([#689](https://github.com/oscarbc96/parla/issues/689)) ([7398a39](https://github.com/oscarbc96/parla/commit/7398a391bee3b926c3061b4d85b3552493f72c6f))
+* **android:** raise your hand and send reactions in live calls ([#694](https://github.com/oscarbc96/parla/issues/694)) ([26b189c](https://github.com/oscarbc96/parla/commit/26b189c9a5ac486b72d3ba3096a22d60c6602238))
+* **android:** sign in by pasting session values ([#715](https://github.com/oscarbc96/parla/issues/715)) ([6b5cc28](https://github.com/oscarbc96/parla/commit/6b5cc28a2b69f28923c06446aa9bc4b924296c4f))
+
+## [0.0.23](https://github.com/oscarbc96/parla/compare/android-v0.0.22...android-v0.0.23) (2026-12-15)
+
+
+### Features
+
+* **android:** share sign-in field kinds, error text and button labels with the desktop ([#680](https://github.com/oscarbc96/parla/issues/680)) ([d44dc46](https://github.com/oscarbc96/parla/commit/d44dc461129b3c0f26d17f53e0ae5e01e7a3dca1))
+
+## [0.0.22](https://github.com/oscarbc96/parla/compare/android-v0.0.21...android-v0.0.22) (2026-12-15)
+
+
+### Features
+
+* **android:** collapse or expand a conversation's previews with /collapse and /expand ([#671](https://github.com/oscarbc96/parla/issues/671)) ([1ab6243](https://github.com/oscarbc96/parla/commit/1ab624373a26606b3765e3242414dc8ffd8374a5))
+
+## [0.0.21](https://github.com/oscarbc96/parla/compare/android-v0.0.20...android-v0.0.21) (2026-12-15)
+
+
+### Features
+
+* **android:** edit your own profile and photo ([#681](https://github.com/oscarbc96/parla/issues/681)) ([e3ebb2a](https://github.com/oscarbc96/parla/commit/e3ebb2ab6a9d5388892f1f393a67175cbbc463f9))
+* **android:** find archived channels in the browser and unarchive them ([#670](https://github.com/oscarbc96/parla/issues/670)) ([d003a08](https://github.com/oscarbc96/parla/commit/d003a082a993cd3b341a40a81f27a34faf8a0903))
+* **android:** jump to a date from a day divider ([#660](https://github.com/oscarbc96/parla/issues/660)) ([a7de91b](https://github.com/oscarbc96/parla/commit/a7de91bd572a7cc4927669f79db1f3172137c487))
+* **android:** open canvases read-only in a Canvas tab and viewer ([#690](https://github.com/oscarbc96/parla/issues/690)) ([6fbb4b3](https://github.com/oscarbc96/parla/commit/6fbb4b3c22aa1e7a1a470640f2f23de3059044dd))
+* **android:** remove a member from a channel ([#662](https://github.com/oscarbc96/parla/issues/662)) ([4d70b2d](https://github.com/oscarbc96/parla/commit/4d70b2dbd98fde97d8af3f4866738c1710f630e7))
+* **android:** sync drafts with Slack across devices ([#688](https://github.com/oscarbc96/parla/issues/688)) ([184f393](https://github.com/oscarbc96/parla/commit/184f393f9e4f6edd41e7cb7aefaa35122ef7e049))
+
+## [0.0.20](https://github.com/oscarbc96/parla/compare/android-v0.0.19...android-v0.0.20) (2026-12-14)
+
+
+### Features
+
+* **android:** delete a file you uploaded from its message's menu ([#673](https://github.com/oscarbc96/parla/issues/673)) ([1c2d8d1](https://github.com/oscarbc96/parla/commit/1c2d8d1b9d4aa31feff420cd8d90c0fab8629e0c))
+
+
+### Fixes
+
+* **android:** never show a mobile sign-in as done when no workspace was verified ([#677](https://github.com/oscarbc96/parla/issues/677)) ([14a5077](https://github.com/oscarbc96/parla/commit/14a507733ecdb1352731df74b5a60c8c109d9797))
+
+## [0.0.19](https://github.com/oscarbc96/parla/compare/android-v0.0.18...android-v0.0.19) (2026-12-14)
+
+
+### Features
+
+* **android:** shortcuts for previous unread, previous and next conversation, mark read and search in conversation ([#622](https://github.com/oscarbc96/parla/issues/622)) ([bbc1adb](https://github.com/oscarbc96/parla/commit/bbc1adbe946b55adb503ddaadbff5367a20096d4))
+
+## [0.0.18](https://github.com/oscarbc96/parla/compare/android-v0.0.17...android-v0.0.18) (2026-12-14)
+
+
+### Features
+
+* **android:** browse user groups and their members ([#654](https://github.com/oscarbc96/parla/issues/654)) ([fcb39be](https://github.com/oscarbc96/parla/commit/fcb39beaa4b16c03115e2dc6726686c987b41460))
+* **android:** find by to:, with:, is:thread and -word, filter by start date and see recent searches ([#648](https://github.com/oscarbc96/parla/issues/648)) ([926d23b](https://github.com/oscarbc96/parla/commit/926d23b95bdfa51185d719b7c0fc4bdbe6329f7f))
+* **android:** pick up 2 changes from shared code ([786b27a](https://github.com/oscarbc96/parla/commit/786b27a92941ed079c757770c7bc9eb1765626aa))
+* **android:** save messages for later, mark them done and set due dates in the Later view ([#663](https://github.com/oscarbc96/parla/issues/663)) ([54b2aac](https://github.com/oscarbc96/parla/commit/54b2aac9b032588472d75b89b9c6e065fbca016b))
+* **android:** sync mute, notification levels and highlight keywords with the workspace ([#650](https://github.com/oscarbc96/parla/issues/650)) ([13a0c36](https://github.com/oscarbc96/parla/commit/13a0c362e5c8118addfcaa99199acc9ab12add2c))
+
+## [0.0.17](https://github.com/oscarbc96/parla/compare/android-v0.0.16...android-v0.0.17) (2026-12-14)
+
+
+### Features
+
+* **android:** mark shared channels and show the organisation of people from outside ([#655](https://github.com/oscarbc96/parla/issues/655)) ([026a2b8](https://github.com/oscarbc96/parla/commit/026a2b8a6438b2ac857864788d6a7012ae251719))
+
+## [0.0.16](https://github.com/oscarbc96/parla/compare/android-v0.0.15...android-v0.0.16) (2026-12-14)
+
+
+### Features
+
+* **android:** light and dark app icon, and an App icon style setting ([#621](https://github.com/oscarbc96/parla/issues/621)) ([deaef6e](https://github.com/oscarbc96/parla/commit/deaef6eaf7cb5cd44edc3823758ab1fcee96002b))
+* **android:** warn before a workspace session ends ([#609](https://github.com/oscarbc96/parla/issues/609)) ([8a9af3e](https://github.com/oscarbc96/parla/commit/8a9af3e56dd05b35ca4d85ec1b07615282cc17ea))
+
+## [0.0.15](https://github.com/oscarbc96/parla/compare/android-v0.0.14...android-v0.0.15) (2026-12-14)
+
+
+### Features
+
+* **android:** read and reply to the call's thread in a chat panel in the call window ([#652](https://github.com/oscarbc96/parla/issues/652)) ([5561600](https://github.com/oscarbc96/parla/commit/5561600e09f4f25a0dba2fdea57e9a6b25fe60bb))
+* **android:** show channel bookmarks and edit them ([#629](https://github.com/oscarbc96/parla/issues/629)) ([2c44957](https://github.com/oscarbc96/parla/commit/2c44957199efa4756e700744e78f0a24a9146e93))
+
+## [0.0.14](https://github.com/oscarbc96/parla/compare/android-v0.0.13...android-v0.0.14) (2026-12-14)
+
+
+### Features
+
+* **android:** shared sign-in bridge for the Android and iOS apps ([#647](https://github.com/oscarbc96/parla/issues/647)) ([320a916](https://github.com/oscarbc96/parla/commit/320a91642ef5c0b56de5ff9211c3f25518bccd3b))
+* **android:** sync reminders with Slack, remind me about a message ([#651](https://github.com/oscarbc96/parla/issues/651)) ([2e0d7f9](https://github.com/oscarbc96/parla/commit/2e0d7f90fe3970f37e83463373cbac89b1961f83))
+
+## [0.0.13](https://github.com/oscarbc96/parla/compare/android-v0.0.12...android-v0.0.13) (2026-12-14)
+
+
+### Features
+
+* **android:** pin and unpin messages, with pins made elsewhere showing live ([#627](https://github.com/oscarbc96/parla/issues/627)) ([8ac5b94](https://github.com/oscarbc96/parla/commit/8ac5b94d1c24d876d711b34fc2198979a7763e20))
+* **android:** send /me as a me-message where the service has them ([#635](https://github.com/oscarbc96/parla/issues/635)) ([1171ed5](https://github.com/oscarbc96/parla/commit/1171ed53e9b63affc9d63be02c28cb24b5bbdc48))
+* **android:** show conversations starred in Slack, kept in sync live ([#649](https://github.com/oscarbc96/parla/issues/649)) ([4977374](https://github.com/oscarbc96/parla/commit/49773741ca7b76e33689a2e9e2dd93718827512a))
+
+## [0.0.12](https://github.com/oscarbc96/parla/compare/android-v0.0.11...android-v0.0.12) (2026-12-14)
+
+
+### Features
+
+* **android:** pick up 5 changes from shared code ([8326208](https://github.com/oscarbc96/parla/commit/8326208bc97e6b07b272529ac3f94b3b9d2de31a))
+* **android:** welcome and choose-service screens ([#639](https://github.com/oscarbc96/parla/issues/639)) ([6176b71](https://github.com/oscarbc96/parla/commit/6176b71a25b1526f757914f5022dc89af25b3015))
+* **ios:** welcome and choose-service screens ([#606](https://github.com/oscarbc96/parla/issues/606)) ([e910342](https://github.com/oscarbc96/parla/commit/e910342f0057d727b15e7001bda2b0979360a02d))
+
 ## [0.0.11](https://github.com/oscarbc96/parla/compare/android-v0.0.10...android-v0.0.11) (2026-12-13)
 
 

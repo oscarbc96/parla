@@ -2,7 +2,18 @@
 //! window's handle (a registry entry, a subscription on its root view) runs
 //! when the window exists.
 
-use gpui::{App, Entity, Render, Window, WindowHandle, WindowOptions};
+use gpui::{App, Entity, Global, Render, Window, WindowHandle, WindowOptions};
+
+/// What runs on the main thread each time a window opened by [`open_then`]
+/// exists, before its callback (the host uses it to give the window its icon).
+struct OpenedHook(fn(&mut App));
+
+impl Global for OpenedHook {}
+
+/// Registers `hook` to run when a window opened through [`open_then`] exists.
+pub fn set_opened_hook(cx: &mut App, hook: fn(&mut App)) {
+    cx.set_global(OpenedHook(hook));
+}
 
 /// Opens a window over the root view `build` makes, then calls `then` with its
 /// handle (`None` when the window could not open) on the main thread, in the
@@ -17,7 +28,12 @@ pub fn open_then<V: Render + 'static>(
     let opening = cx.open_window(options, build);
     cx.spawn(async move |cx| {
         let handle = opening.await.ok();
-        cx.update(|cx| then(handle, cx));
+        cx.update(|cx| {
+            if let Some(hook) = cx.try_global::<OpenedHook>().map(|h| h.0) {
+                hook(cx);
+            }
+            then(handle, cx);
+        });
     })
     .detach();
 }

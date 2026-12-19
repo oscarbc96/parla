@@ -1,0 +1,70 @@
+id = "jira"
+name = "Jira"
+version = "0.0.9"
+api = "0.2"
+description = "Previews Jira Cloud issue links over the Jira API, signed in with your email and an API token. Can comment on and move issues, and create an issue from a message or with /jira, when you ask."
+license = "Apache-2.0 OR MIT"
+authors = ["Parla contributors"]
+repository = "https://github.com/oscarbc96/parla"
+categories = ["renderers", "panels"]
+activation = ["render:jira", "panel:issue", "panel:create", "panel:login", "message_action:create_issue", "slash:/jira"]
+
+[capabilities]
+# Your own Jira Cloud site (acme.atlassian.net). The token is only ever sent to
+# the site you signed in to. id.atlassian.com is only opened in the browser (the
+# "Create an API token" button); the plugin never sends a request to it.
+network = ["*.atlassian.net", "id.atlassian.com"]
+panel = true
+clipboard_write = true
+
+[[message_actions]]
+id = "create_issue"
+title = "Create Jira issue"
+
+[[slash]]
+name = "/jira"
+description = "Create a Jira issue from a summary"
+usage = "/jira <summary>"
+
+[[renderers]]
+id = "jira"
+patterns = ["*.atlassian.net/browse/*"]
+
+[[panels]]
+id = "issue"
+title = "Jira issue"
+icon = "plugin"
+
+[[panels]]
+id = "create"
+title = "New Jira issue"
+icon = "plugin"
+
+[[panels]]
+id = "login"
+title = "Jira sign-in"
+icon = "plugin"
+
+[[settings]]
+key = "auto_expand"
+type = "boolean"
+default = true
+title = "Auto-expand previews"
+
+[[settings]]
+key = "site"
+type = "string"
+title = "Jira site"
+description = "Your Jira Cloud address, like acme.atlassian.net."
+
+[[settings]]
+key = "email"
+type = "string"
+title = "Atlassian email"
+description = "The email of the account the API token belongs to."
+
+[[settings]]
+key = "api_token"
+type = "secret"
+title = "API token"
+description = "Create one at id.atlassian.com. It is kept in your system keychain and only sent to your Jira site."

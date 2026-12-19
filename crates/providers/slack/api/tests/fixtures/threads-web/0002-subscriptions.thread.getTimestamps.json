@@ -1,0 +1,144 @@
+{
+  "method": "POST",
+  "request": {
+    "body": {
+      "form": [
+        [
+          "token",
+          "REDACTED"
+        ],
+        [
+          "mode",
+          "all_subscriptions"
+        ],
+        [
+          "limit",
+          "8"
+        ],
+        [
+          "priority_mode",
+          "all"
+        ],
+        [
+          "fetch_threads_state",
+          "false"
+        ],
+        [
+          "_x_reason",
+          "threads-view-metadata-refresh"
+        ],
+        [
+          "_x_mode",
+          "online"
+        ],
+        [
+          "_x_app_name",
+          "client"
+        ],
+        [
+          "_x_sonic",
+          "true"
+        ]
+      ]
+    },
+    "headers": [],
+    "query": [
+      [
+        "_x_id",
+        "97fb112e-1797175368.823"
+      ],
+      [
+        "_x_gantry",
+        "true"
+      ],
+      [
+        "_x_desktop_ia",
+        "4"
+      ],
+      [
+        "_x_ia_version",
+        "ia4"
+      ],
+      [
+        "_x_csid",
+        "R0gdAQrC0LA"
+      ],
+      [
+        "slack_route",
+        "T0000001"
+      ],
+      [
+        "_x_version_ts",
+        "1797167857"
+      ],
+      [
+        "_x_foreground",
+        "true"
+      ],
+      [
+        "_x_fg_v2",
+        "true"
+      ],
+      [
+        "_x_fg_src",
+        "focus_event"
+      ],
+      [
+        "_x_fg_chk",
+        "001101000"
+      ],
+      [
+        "_x_frontend_build_type",
+        "next-8e48c84f87f5"
+      ],
+      [
+        "fp",
+        "cf"
+      ],
+      [
+        "_x_num_retries",
+        "0"
+      ]
+    ]
+  },
+  "response": {
+    "body": {
+      "json": {
+        "ok": true,
+        "response_metadata": {
+          "next_cursor": ""
+        },
+        "subscriptions": [
+          {
+            "channel_id": "C0000002",
+            "date_created": 1797175362,
+            "last_read": "1797175362.522439",
+            "latest": "1797175362.522439",
+            "priority": false,
+            "timestamp": "1797175347.642239"
+          },
+          {
+            "channel_id": "D0000003",
+            "date_created": 1797171030,
+            "last_read": "1797171062.976269",
+            "latest": "1797171062.976269",
+            "priority": false,
+            "timestamp": "1797170999.466029"
+          },
+          {
+            "channel_id": "D0000003",
+            "date_created": 1797015706,
+            "last_read": "1797015730.825599",
+            "latest": "1797015730.825599",
+            "priority": false,
+            "timestamp": "1797015690.872359"
+          }
+        ]
+      }
+    },
+    "headers": [],
+    "mime": "application/json; charset=utf-8",
+    "status": 200
+  },
+  "url": "https://workspace.slack.com/api/subscriptions.thread.getTimestamps?_x_id=97fb112e-1797175368.823&_x_gantry=true&_x_desktop_ia=4&_x_ia_version=ia4&_x_csid=R0gdAQrC0LA&slack_route=T0000001&_x_version_ts=1797167857&_x_foreground=true&_x_fg_v2=true&_x_fg_src=focus_event&_x_fg_chk=001101000&_x_frontend_build_type=next-8e48c84f87f5&fp=cf&_x_num_retries=0"
+}

@@ -5,7 +5,7 @@ use web_time::Instant;
 
 use domain::{
     AroundPage, Bootstrap, Capabilities, ChatProvider, ClientMsgId, Conversation,
-    ConversationCounts, ConversationId, EmojiRef, FileHit, HistoryPage, Member, Message,
+    ConversationCounts, ConversationId, EmojiRef, FileHit, FileId, HistoryPage, Member, Message,
     MessageHit, MessageId, MessageTs, Page, Pin, ProviderError, ProviderEvent, RemoteUrl, Upload,
     UserId,
 };
@@ -580,10 +580,30 @@ impl ChatProvider for NativeProvider {
         }))
     }
 
+    fn remove_member(
+        &self,
+        c: &ConversationId,
+        user: &UserId,
+    ) -> BoxFuture<'_, Result<(), ProviderError>> {
+        let (c, user) = (c.clone(), user.clone());
+        Box::pin(crate::send::sendable(async move {
+            let path = p::paths::conversation_member(self.w(), &c.0, &user.0);
+            self.api.delete(&path).await
+        }))
+    }
+
     fn delete(&self, id: &MessageId) -> BoxFuture<'_, Result<(), ProviderError>> {
         let id = id.clone();
         Box::pin(crate::send::sendable(async move {
             let path = p::paths::message(self.w(), &id.conversation.0, micros(&id.ts)?);
+            self.api.delete(&path).await
+        }))
+    }
+
+    fn delete_file(&self, file: &FileId) -> BoxFuture<'_, Result<(), ProviderError>> {
+        let file = file.clone();
+        Box::pin(crate::send::sendable(async move {
+            let path = p::paths::file(self.w(), &file.0);
             self.api.delete(&path).await
         }))
     }
@@ -628,6 +648,29 @@ impl ChatProvider for NativeProvider {
             };
             let c: p::Conversation = self.api.post(&p::paths::direct(self.w()), &body).await?;
             Ok(map::conversation(c))
+        }))
+    }
+
+    fn open_group(&self, users: &[UserId]) -> BoxFuture<'_, Result<Conversation, ProviderError>> {
+        let body = p::OpenDirect {
+            user_ids: users.iter().map(|u| u.0.to_string()).collect(),
+        };
+        Box::pin(crate::send::sendable(async move {
+            let c: p::Conversation = self.api.post(&p::paths::direct(self.w()), &body).await?;
+            Ok(map::conversation(c))
+        }))
+    }
+
+    fn close_conversation(&self, c: &ConversationId) -> BoxFuture<'_, Result<(), ProviderError>> {
+        let c = c.clone();
+        Box::pin(crate::send::sendable(async move {
+            let body = p::ConversationPrefs {
+                is_open: Some(false),
+                ..Default::default()
+            };
+            self.api
+                .put_json(&p::paths::conversation_prefs(self.w(), &c.0), &body)
+                .await
         }))
     }
 
@@ -854,6 +897,7 @@ impl ChatProvider for NativeProvider {
                         conversation: Some(ConversationId(h.conversation.as_str().into())),
                         author: h.author.as_deref().map(map::uid),
                         ts: Some(map::ts_from_micros(h.ts)),
+                        created: None,
                     })
                     .collect(),
                 next: page.next_cursor.map(|c| c.as_str().into()),
@@ -1299,6 +1343,7 @@ impl ChatProvider for NativeProvider {
         &self,
         text: &str,
         when: &str,
+        _due: Option<&domain::Due>,
         user: Option<&UserId>,
     ) -> BoxFuture<'_, Result<domain::Reminder, ProviderError>> {
         let (text, when, user) = (text.to_owned(), when.to_owned(), user.cloned());
@@ -1512,6 +1557,33 @@ impl ChatProvider for NativeProvider {
         }))
     }
 
+    fn edit_bookmark(
+        &self,
+        c: &ConversationId,
+        id: &domain::BookmarkId,
+        title: &str,
+        link: &str,
+    ) -> BoxFuture<'_, Result<domain::Bookmark, ProviderError>> {
+        let (c, id, title, link) = (
+            c.clone(),
+            id.0.to_string(),
+            title.to_owned(),
+            link.to_owned(),
+        );
+        Box::pin(crate::send::sendable(async move {
+            let body = p::PatchBookmark {
+                title: Some(title),
+                url: Some(link),
+                ..Default::default()
+            };
+            let b: p::Bookmark = self
+                .api
+                .patch(&p::paths::bookmark(self.w(), &c.0, &id), &body)
+                .await?;
+            Ok(map::bookmark(&c.0, b))
+        }))
+    }
+
     fn remove_bookmark(
         &self,
         c: &ConversationId,
@@ -1527,16 +1599,26 @@ impl ChatProvider for NativeProvider {
 
     fn saved(
         &self,
+        filter: domain::SavedFilter,
         cursor: Option<Arc<str>>,
     ) -> BoxFuture<'_, Result<Page<domain::SavedItem>, ProviderError>> {
         Box::pin(crate::send::sendable(async move {
             let mut path = format!("{}?limit=50", p::paths::saved(self.w()));
+            if let Some(state) = map::saved_state(filter) {
+                path.push_str(&format!("&state={}", state.as_str()));
+            }
             if let Some(c) = &cursor {
                 path.push_str(&format!("&cursor={}", p::encode_component(c)));
             }
             let page: p::Page<p::SavedItem> = self.api.get(&path).await?;
             Ok(Page {
-                items: page.items.into_iter().map(map::saved).collect(),
+                // Without a `state` query the server lists every state.
+                items: page
+                    .items
+                    .into_iter()
+                    .map(map::saved)
+                    .filter(|i| filter.admits(i))
+                    .collect(),
                 next: page.next_cursor.map(|c| c.as_str().into()),
             })
         }))
@@ -1551,6 +1633,18 @@ impl ChatProvider for NativeProvider {
             } else {
                 self.api.delete(&path).await
             }
+        }))
+    }
+
+    fn update_saved(
+        &self,
+        id: &MessageId,
+        change: domain::SavedChange,
+    ) -> BoxFuture<'_, Result<(), ProviderError>> {
+        let id = id.clone();
+        Box::pin(crate::send::sendable(async move {
+            let path = p::paths::saved_item(self.w(), &id.conversation.0, micros(&id.ts)?);
+            self.api.put_json(&path, &map::put_saved(&change)).await
         }))
     }
 
@@ -1606,6 +1700,13 @@ fn search_query(q: &domain::SearchQuery, cursor: Option<String>, limit: u32) -> 
         q: (!q.text.is_empty()).then(|| q.text.to_string()),
         in_: q.conversations.iter().map(|c| c.0.to_string()).collect(),
         from: q.authors.iter().map(|u| u.0.to_string()).collect(),
+        with: q.with.iter().map(|u| u.0.to_string()).collect(),
+        to: q.to.iter().map(|u| u.0.to_string()).collect(),
+        is: if q.is_thread {
+            vec!["thread".to_owned()]
+        } else {
+            Vec::new()
+        },
         before: q
             .before
             .map(|d| map::day_micros(d.year().into(), d.month().into(), d.day().into())),
@@ -1671,4 +1772,27 @@ async fn read_limited(mut resp: crate::http::Response, max: u64) -> Result<Vec<u
         }
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod search_query_tests {
+    use super::search_query;
+
+    #[test]
+    fn maps_with_to_and_thread() {
+        let u = |s: &str| domain::UserId(std::sync::Arc::from(s));
+        let q = domain::SearchQuery {
+            with: vec![u("U1")],
+            to: vec![u("U2")],
+            is_thread: true,
+            exclude_authors: vec![u("U3")],
+            ..Default::default()
+        };
+        let w = search_query(&q, None, 20);
+        assert_eq!(w.with, ["U1"]);
+        assert_eq!(w.to, ["U2"]);
+        assert_eq!(w.is, ["thread"]);
+        let w = search_query(&domain::SearchQuery::default(), None, 20);
+        assert!(w.with.is_empty() && w.to.is_empty() && w.is.is_empty());
+    }
 }

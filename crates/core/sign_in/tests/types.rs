@@ -1,4 +1,7 @@
-use sign_in::{AddState, Capability, RefreshOutcome, SignInError, SignInInsets, SignInText};
+use sign_in::{
+    AddState, Candidate, Capability, PLANNED_SERVICES, RefreshOutcome, SignInError, SignInField,
+    SignInFieldKind, SignInInsets, SignInText,
+};
 
 #[test]
 fn plain_text_resolves_to_itself() {
@@ -119,4 +122,97 @@ mod host {
         let r = futures::executor::block_on(Fake.run("go", Vec::new(), tx, &host));
         assert!(matches!(r, Ok(SignInResult::Workspaces(v)) if v.is_empty()));
     }
+}
+
+#[test]
+fn capability_labels_follow_the_language() {
+    let all = [
+        Capability::Messages,
+        Capability::Threads,
+        Capability::LiveCalls,
+        Capability::Calls,
+        Capability::Files,
+    ];
+    let labels = |code: &str| {
+        let l = i18n::Localizer::new(vec![code.parse().unwrap()], &[]).unwrap();
+        all.map(|c| c.label(&l))
+    };
+    assert_eq!(
+        labels("en"),
+        ["Messages", "Threads", "Live calls", "Calls", "Files"]
+    );
+    assert_eq!(labels("es")[0], "Mensajes");
+    assert_eq!(labels("ca")[0], "Missatges");
+}
+
+#[test]
+fn capability_ids_are_stable() {
+    assert_eq!(Capability::Messages.id(), "messages");
+    assert_eq!(Capability::LiveCalls.id(), "live-calls");
+}
+
+#[test]
+fn initials_take_two_letters() {
+    assert_eq!(sign_in::provider_initials("Example"), "Ex");
+    assert_eq!(sign_in::provider_initials("North Wind"), "NW");
+    assert_eq!(sign_in::provider_initials(""), "");
+}
+
+#[test]
+fn planned_services_have_unique_ids_and_english_descriptions() {
+    let l = i18n::Localizer::new(vec!["en".parse().unwrap()], &[]).unwrap();
+    let mut ids: Vec<_> = PLANNED_SERVICES.iter().map(|p| p.id).collect();
+    assert_eq!(ids.len(), 5);
+    ids.sort();
+    ids.dedup();
+    assert_eq!(ids.len(), PLANNED_SERVICES.len());
+    for p in PLANNED_SERVICES {
+        let d = p.description(&l);
+        assert!(!d.is_empty() && !d.contains(p.id), "{}: {d}", p.id);
+    }
+}
+
+#[test]
+fn a_field_has_a_kind_and_only_secret_is_masked() {
+    let f = SignInField {
+        id: "address".into(),
+        label: "Address".into(),
+        kind: SignInFieldKind::Url,
+    };
+    assert_eq!(f.kind, SignInFieldKind::Url);
+    assert_ne!(SignInFieldKind::Text, SignInFieldKind::Secret);
+    let masked: Vec<bool> = [
+        SignInFieldKind::Text,
+        SignInFieldKind::Url,
+        SignInFieldKind::Email,
+        SignInFieldKind::Secret,
+    ]
+    .into_iter()
+    .map(|k| k == SignInFieldKind::Secret)
+    .collect();
+    assert_eq!(masked, [false, false, false, true]);
+}
+
+#[test]
+fn ready_candidates_keeps_only_verified_ones() {
+    let cand = |id: &str, ready| Candidate {
+        key: settings::WorkspaceKey::new("p", id),
+        name: id.into(),
+        ready,
+    };
+    let kept = sign_in::ready_candidates(vec![cand("a", false), cand("b", true)]).unwrap();
+    assert_eq!(kept, vec![cand("b", true)]);
+    assert_eq!(
+        sign_in::ready_candidates(vec![cand("a", false)]),
+        Err(SignInText::no_workspace())
+    );
+    assert_eq!(
+        sign_in::ready_candidates(Vec::new()),
+        Err(SignInText::no_workspace())
+    );
+    let l = i18n::Localizer::new(vec!["en".parse().unwrap()], &[]).unwrap();
+    assert_eq!(
+        SignInText::no_workspace().resolve(&l),
+        "No workspace could be verified."
+    );
 }

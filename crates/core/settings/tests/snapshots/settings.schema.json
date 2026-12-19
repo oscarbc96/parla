@@ -48,6 +48,16 @@
       "$ref": "#/$defs/AccentPreset",
       "default": "brand"
     },
+    "app_icon": {
+      "description": "App icon style: Dock and app switcher (macOS), window icons (Windows,\nLinux X11; Wayland follows the desktop's icon theme).",
+      "$ref": "#/$defs/AppIconStyle",
+      "default": "auto"
+    },
+    "reduce_motion": {
+      "description": "Reduce motion: follow the system, or force it on or off.",
+      "$ref": "#/$defs/ReduceMotion",
+      "default": "system"
+    },
     "send_key": {
       "description": "Composer send key.",
       "$ref": "#/$defs/SendKey",
@@ -80,6 +90,7 @@
         "desktop": "mentions",
         "keywords": [],
         "sound": "subtle",
+        "mention_sound": "subtle",
         "quiet_hours": null,
         "show_preview": true
       }
@@ -275,6 +286,51 @@
         "ink"
       ]
     },
+    "AppIconStyle": {
+      "description": "Which icon Parla shows: the Dock and app switcher (macOS), the title bar and\ntaskbar of its windows (Windows), the icon of windows opened afterwards\n(Linux X11).",
+      "oneOf": [
+        {
+          "description": "The icon that follows the system light or dark appearance.",
+          "type": "string",
+          "const": "auto"
+        },
+        {
+          "description": "The light icon.",
+          "type": "string",
+          "const": "light"
+        },
+        {
+          "description": "The dark icon.",
+          "type": "string",
+          "const": "dark"
+        },
+        {
+          "description": "The logo in the colours of the active theme.",
+          "type": "string",
+          "const": "themed"
+        }
+      ]
+    },
+    "ReduceMotion": {
+      "description": "Whether motion is reduced: GIF and animated emoji autoplay, animations.",
+      "oneOf": [
+        {
+          "description": "Follow the operating system's setting.",
+          "type": "string",
+          "const": "system"
+        },
+        {
+          "description": "Always reduce motion.",
+          "type": "string",
+          "const": "on"
+        },
+        {
+          "description": "Never reduce motion, whatever the system says.",
+          "type": "string",
+          "const": "off"
+        }
+      ]
+    },
     "SendKey": {
       "description": "Which key sends from the composer. Shift-Enter always inserts a newline; a\nplain Enter does when Cmd-Enter sends, and Cmd-Enter does nothing when Enter sends.",
       "oneOf": [
@@ -431,6 +487,12 @@
           "default": []
         },
         "sound": {
+          "description": "The sound of a message in a channel (`none` for silence).",
+          "type": "string",
+          "default": "subtle"
+        },
+        "mention_sound": {
+          "description": "The sound of a message that mentions you or arrives in a direct or\ngroup conversation (`none` for silence).",
           "type": "string",
           "default": "subtle"
         },
@@ -963,7 +1025,7 @@
       "type": "object",
       "properties": {
         "auto_update": {
-          "description": "Apply official plugin updates that ask for no new permissions, once\nper launch, when Parla first loads its plugins.",
+          "description": "Apply official plugin updates that ask for no new permissions, once\nper launch, in the background.",
           "type": "boolean",
           "default": true
         },

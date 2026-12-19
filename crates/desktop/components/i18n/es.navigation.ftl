@@ -29,6 +29,8 @@ switcher-file-video = Vídeo
 switcher-file-audio = Audio
 switcher-file-pdf = PDF
 switcher-file-snippet = Fragmento
+switcher-file-list = Lista
+switcher-file-canvas = Canvas
 switcher-file-other = Archivo
 
 ## Command palette
@@ -106,6 +108,10 @@ scheduled-edit-hint = Programado en el servidor · los cambios se sincronizan
 sidebar-scheduled = Programados
 
 timeline-jump-to-latest = Viendo mensajes antiguos. Ir al último
+timeline-jump-date = Ir a una fecha
+timeline-jump-yesterday = Ayer
+timeline-jump-last-week = La semana pasada
+timeline-jump-last-month = El mes pasado
 
 search-scope-messages = Mensajes
 search-scope-files = Archivos
@@ -127,10 +133,14 @@ search-more-error = No se pudieron cargar más resultados. Se muestran los ya ca
 search-more = Mostrar más resultados
 search-more-loading = Cargando más resultados…
 search-clear = Borrar la búsqueda
+search-recent = Búsquedas recientes
+search-recent-clear = Borrar
+search-recent-row = Buscar de nuevo: { $query }
 search-copy-link = Copiar enlace
 search-filter-in = Filtrar por conversación
 search-filter-from = Filtrar por autor
-search-filter-before = Filtrar por fecha
+search-filter-before = Filtrar por fecha de fin
+search-filter-after = Filtrar por fecha de inicio
 search-filter-has = Filtrar por contenido
 search-filter-remove = Quitar el filtro: { $filter }
 search-results-sources =
@@ -167,6 +177,36 @@ aggregate-show-more-messages =
 aggregate-scheduled-title = Todos los programados
 aggregate-unreads-empty = No hay nada sin leer en ningún espacio de trabajo.
 aggregate-mentions-empty = No hay menciones en ningún espacio de trabajo.
+aggregate-tab-all = Todo
+aggregate-activity-empty = Nada nuevo. Aquí aparecen las reacciones, menciones e invitaciones.
+aggregate-activity-reaction = Reaccionó { $emoji } a tu mensaje
+aggregate-activity-reaction-plain = Reaccionó a tu mensaje
+aggregate-activity-mention = Te mencionó
+aggregate-activity-invite = Te añadió a { $conversation }
+aggregate-activity-thread =
+    { $count ->
+        [0] Respuestas nuevas
+        [one] 1 respuesta nueva
+       *[other] { $count } respuestas nuevas
+    }
+aggregate-activity-direct =
+    { $count ->
+        [0] Mensaje nuevo
+        [one] 1 mensaje nuevo
+       *[other] { $count } mensajes nuevos
+    }
+aggregate-activity-channel =
+    { $count ->
+        [0] Mensajes nuevos
+        [one] 1 mensaje nuevo
+       *[other] { $count } mensajes nuevos
+    }
+aggregate-activity-app = Notificación de una aplicación
+aggregate-activity-reminder = Recordatorio
+aggregate-activity-other = Actividad
+aggregate-activity-place = { $conversation } · { $date } { $time }
+aggregate-activity-label = { $heading }. { $summary }. { $place }. { $workspace }
+aggregate-activity-label-unread = No leído. { $heading }. { $summary }. { $place }. { $workspace }
 aggregate-open-to-load = abre para cargar
 aggregate-mark-all-read = Marcar todo como leído
 aggregate-mark-read = Marcar como leído

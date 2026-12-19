@@ -187,37 +187,91 @@ pub fn set_badge(count: Option<u32>) {
         .setBadgeLabel(label.as_deref());
 }
 
-/// Whether the paused badge is drawn now, so a repeat call does nothing.
-static PAUSED_BADGE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// What the Dock icon shows: the base icon (`None`: the bundle's own, which
+/// follows the system appearance; `Some`: the chosen style's SVG) and whether
+/// the paused badge is drawn over it. The single source of truth, so a style
+/// change while paused keeps the badge and the badge draws over the chosen icon.
+#[derive(Clone, PartialEq, Default)]
+struct DockIconState {
+    base_svg: Option<String>,
+    paused: bool,
+}
+
+static DOCK_ICON: std::sync::Mutex<Option<DockIconState>> = std::sync::Mutex::new(None);
 
 /// The paused badge's diameter as a share of the icon's width.
 const PAUSED_BADGE_SHARE: f64 = 0.36;
+
+/// Sets the base Dock icon: `svg` is the style's artwork, `None` the bundle
+/// icon (style Auto). The icon is drawn from the SVG by AppKit; if AppKit
+/// cannot read it the bundle icon stays.
+pub fn set_app_icon(_style: settings::AppIconStyle, svg: Option<String>) {
+    update_dock_icon(|s| s.base_svg = svg);
+}
 
 /// Draws the paused badge over the dock icon: a grey disc (the system grey,
 /// like the system's own badge colours) with a white crescent moon, top
 /// right where the count badge sits. `NSDockTile`'s badge is a red label
 /// only, so the badge is drawn into the application icon image; `false`
-/// restores the bundle's icon.
+/// removes it.
 pub fn set_paused_badge(paused: bool) {
-    use objc2::runtime::Bool;
-    use objc2_app_kit::{NSBezierPath, NSColor, NSImage};
-    use objc2_foundation::{NSPoint, NSRect, NSSize};
-    use std::sync::atomic::Ordering;
+    update_dock_icon(|s| s.paused = paused);
+}
 
+/// Draws the paused badge again over the bundle icon as it looks now. The badge
+/// is baked into an image of the bundle icon, which follows the system
+/// appearance on its own; after an appearance flip or a Dock policy change the
+/// baked copy is stale. A no-op unless the badge is up over the bundle icon.
+pub fn refresh_dock_icon() {
     let Some(mtm) = MainThreadMarker::new() else {
         return;
     };
-    if PAUSED_BADGE.swap(paused, Ordering::Relaxed) == paused {
+    let state = DOCK_ICON.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    if let Some(state) = state.filter(|s| s.paused && s.base_svg.is_none()) {
+        apply_dock_icon(mtm, &state);
+    }
+}
+
+fn update_dock_icon(change: impl FnOnce(&mut DockIconState)) {
+    let Some(mtm) = MainThreadMarker::new() else {
+        return;
+    };
+    let mut guard = DOCK_ICON.lock().unwrap_or_else(|e| e.into_inner());
+    let before = guard.clone();
+    let mut state = before.clone().unwrap_or_default();
+    change(&mut state);
+    if before.as_ref() == Some(&state) || (before.is_none() && state == DockIconState::default()) {
+        *guard = Some(state);
         return;
     }
+    *guard = Some(state.clone());
+    drop(guard);
+    apply_dock_icon(mtm, &state);
+}
+
+fn apply_dock_icon(mtm: MainThreadMarker, state: &DockIconState) {
+    use objc2::AnyThread as _;
+    use objc2::runtime::Bool;
+    use objc2_app_kit::{NSBezierPath, NSColor, NSImage};
+    use objc2_foundation::{NSData, NSPoint, NSRect, NSSize};
+
     let app = NSApplication::sharedApplication(mtm);
     // SAFETY: AppKit documents `nil` as "restore the bundle's icon".
     unsafe { app.setApplicationIconImage(None) };
-    if !paused {
+    let chosen = state.base_svg.as_ref().and_then(|svg| {
+        let data = NSData::with_bytes(svg.as_bytes());
+        NSImage::initWithData(NSImage::alloc(), &data)
+    });
+    if !state.paused {
+        if let Some(icon) = chosen {
+            // SAFETY: a valid image, set on the main thread.
+            unsafe { app.setApplicationIconImage(Some(&icon)) };
+        }
         return;
     }
-    // The bundle's icon, read after the reset so it is never a badged copy.
-    let Some(icon) = app.applicationIconImage() else {
+    // The base icon: the chosen one, else the bundle's, read after the reset
+    // so it is never a badged copy.
+    let Some(icon) = chosen.or_else(|| app.applicationIconImage()) else {
         return;
     };
     let size = icon.size();
@@ -285,18 +339,36 @@ pub fn on_accessibility_display_change(changed: impl Fn() + Send + Sync + 'stati
     };
 }
 
-/// The compiled-in chime (`assets/sounds/parla-chime.wav`).
-const CHIME: &[u8] = include_bytes!("../../../../assets/sounds/parla-chime.wav");
+/// The bytes of ringtone `id`; an unknown id falls back to the default.
+fn ringtone_bytes(id: &str) -> &'static [u8] {
+    sounds::find(id)
+        .filter(|s| s.kind == sounds::Kind::Ringtone)
+        .or_else(|| sounds::find(sounds::DEFAULT_RINGTONE))
+        .map_or(&[], |s| s.bytes)
+}
 
-/// Plays the chime through `NSSound`; the returned closure stops it. `None`
-/// when the sound cannot be made.
-pub fn play_ringtone(looped: bool) -> Option<Box<dyn FnOnce()>> {
+/// The bytes of notification sound `id`; an unknown id falls back to the
+/// default.
+fn notification_bytes(id: &str) -> &'static [u8] {
+    sounds::find(id)
+        .filter(|s| s.kind == sounds::Kind::Notification)
+        .or_else(|| sounds::find(sounds::DEFAULT_NOTIFICATION))
+        .map_or(&[], |s| s.bytes)
+}
+
+/// A new `NSSound` over the catalogue `bytes`.
+fn make_sound(bytes: &[u8]) -> Option<objc2::rc::Retained<objc2_app_kit::NSSound>> {
     use objc2::AnyThread;
-    use objc2::rc::Retained;
     use objc2_app_kit::NSSound;
     use objc2_foundation::NSData;
-    let data = NSData::with_bytes(CHIME);
-    let sound: Retained<NSSound> = NSSound::initWithData(NSSound::alloc(), &data)?;
+    let data = NSData::with_bytes(bytes);
+    NSSound::initWithData(NSSound::alloc(), &data)
+}
+
+/// Plays ringtone `id` through `NSSound`; the returned closure stops it.
+/// `None` when the sound cannot be made.
+pub fn play_ringtone(id: &str, looped: bool) -> Option<Box<dyn FnOnce()>> {
+    let sound = make_sound(ringtone_bytes(id))?;
     sound.setLoops(looped);
     if !sound.play() {
         return None;
@@ -306,14 +378,32 @@ pub fn play_ringtone(looped: bool) -> Option<Box<dyn FnOnce()>> {
     }))
 }
 
-/// Plays the macOS "Tink" system sound once. Does nothing when the system has
-/// no such sound.
-pub fn play_notification_sound() {
-    use objc2_app_kit::NSSound;
-    use objc2_foundation::ns_string;
-    if let Some(sound) = NSSound::soundNamed(ns_string!("Tink")) {
-        sound.play();
+impl super::playback::Playing for objc2::rc::Retained<objc2_app_kit::NSSound> {
+    fn stop(&self) {
+        objc2_app_kit::NSSound::stop(self);
     }
+}
+
+thread_local! {
+    // The notification sound being played; stopped when the next one starts
+    // (a second press restarts it).
+    static NOTIFICATION_SOUND: std::cell::RefCell<
+        super::playback::Playback<objc2::rc::Retained<objc2_app_kit::NSSound>>,
+    > = std::cell::RefCell::default();
+}
+
+/// Plays notification sound `id` once; a second call restarts it (the held
+/// sound is stopped first). Does nothing when the sound cannot be made.
+pub fn play_notification_sound(id: &str) {
+    let sound = make_sound(notification_bytes(id));
+    NOTIFICATION_SOUND.with(|slot| {
+        // Stop first: `play` on a sound that is already playing does nothing.
+        slot.borrow_mut().replace(None);
+        if let Some(sound) = sound {
+            let started = sound.play();
+            slot.borrow_mut().replace(started.then_some(sound));
+        }
+    });
 }
 
 /// Whether the app has a Dock icon and menu bar (`Regular`) or runs without
@@ -328,6 +418,8 @@ pub fn set_dock_visible(visible: bool) {
         NSApplicationActivationPolicy::Accessory
     };
     NSApplication::sharedApplication(mtm).setActivationPolicy(policy);
+    // The Dock tile is rebuilt on a policy change; redraw the paused badge.
+    refresh_dock_icon();
 }
 
 /// Makes a GPUI window ignore mouse events (`setIgnoresMouseEvents: YES`) and
@@ -359,6 +451,40 @@ pub fn set_window_click_through(window: &gpui::Window) {
         }
         let _: () = msg_send![ns_window, setIgnoresMouseEvents: true];
         let _: () = msg_send![ns_window, setSharingType: SHARING_NONE];
+    }
+}
+
+/// Strips the AppKit frame from a GPUI window: style mask Borderless (keeping
+/// only the non-activating panel bit), no shadow, not opaque. Windows
+/// without an AppKit view (tests) are left alone.
+pub fn set_window_frameless(window: &gpui::Window) {
+    use objc2::msg_send;
+    use objc2::runtime::AnyObject;
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    // NSWindowStyleMaskNonactivatingPanel
+    const NONACTIVATING_PANEL: usize = 1 << 7;
+    if MainThreadMarker::new().is_none() {
+        return;
+    }
+    let Ok(handle) = HasWindowHandle::window_handle(window) else {
+        return;
+    };
+    let RawWindowHandle::AppKit(h) = handle.as_raw() else {
+        return;
+    };
+    let view = h.ns_view.as_ptr().cast::<AnyObject>();
+    // SAFETY: the view is the live content view of a GPUI window on the main
+    // thread; `styleMask` is an NSUInteger, `setStyleMask:` takes one, and
+    // `setHasShadow:` and `setOpaque:` take a BOOL.
+    unsafe {
+        let ns_window: *mut AnyObject = msg_send![view, window];
+        if ns_window.is_null() {
+            return;
+        }
+        let mask: usize = msg_send![ns_window, styleMask];
+        let _: () = msg_send![ns_window, setStyleMask: mask & NONACTIVATING_PANEL];
+        let _: () = msg_send![ns_window, setHasShadow: false];
+        let _: () = msg_send![ns_window, setOpaque: false];
     }
 }
 

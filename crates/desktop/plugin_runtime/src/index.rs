@@ -106,6 +106,24 @@ impl Entry {
 pub struct Blocked {
     pub id: String,
     pub version: Option<Version>,
+    /// Why, in the index's words (English); empty when it gives none.
+    pub reason: String,
+    /// The advisory to link: an `https` URL only.
+    pub advisory: Option<String>,
+    /// Flagged malicious.
+    pub malicious: bool,
+}
+
+impl Blocked {
+    /// Whether this block names `id` at `version` (`None`: a version that
+    /// is not semver, which only a block of every version names).
+    pub fn names(&self, id: &str, version: Option<&Version>) -> bool {
+        self.id == id
+            && match &self.version {
+                None => true,
+                Some(blocked) => version == Some(blocked),
+            }
+    }
 }
 
 /// A verified index.
@@ -117,6 +135,28 @@ pub struct Index {
     /// Valid prerelease entries per plugin id (`X.Y.Z-<pre>` only).
     pub prereleases: BTreeMap<String, Vec<Entry>>,
     pub blocked: Vec<Blocked>,
+    /// When the signed list stops being fresh; `None` (an index from before
+    /// the field existed) never expires.
+    pub expires: Option<jiff::Timestamp>,
+}
+
+impl Index {
+    /// Whether the index is past its `expires` at `now`. An expired index
+    /// still blocks plugins; it only stops installs and updates.
+    pub fn expired_at(&self, now: jiff::Timestamp) -> bool {
+        self.expires.is_some_and(|e| now > e)
+    }
+
+    /// The block naming `id` at `version`, if any; a malicious one wins
+    /// over another.
+    pub fn block_for(&self, id: &str, version: Option<&Version>) -> Option<&Blocked> {
+        let mut named = self.blocked.iter().filter(|b| b.names(id, version));
+        let first = named.next()?;
+        if first.malicious {
+            return Some(first);
+        }
+        Some(named.find(|b| b.malicious).unwrap_or(first))
+    }
 }
 
 #[derive(Deserialize)]
@@ -129,6 +169,14 @@ struct RawIndex {
     prereleases: BTreeMap<String, Vec<serde_json::Value>>,
     #[serde(default)]
     blocked: Vec<serde_json::Value>,
+    /// Absent: `None`. Present, it must be a string (a `null` is refused).
+    #[serde(default, deserialize_with = "present")]
+    expires: Option<serde_json::Value>,
+}
+
+/// Keeps a present field, `null` included, as `Some`.
+fn present<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<serde_json::Value>, D::Error> {
+    serde_json::Value::deserialize(d).map(Some)
 }
 
 #[derive(Deserialize)]
@@ -151,6 +199,12 @@ struct RawBlocked {
     id: String,
     #[serde(default)]
     version: Option<String>,
+    #[serde(default)]
+    reason: String,
+    #[serde(default)]
+    advisory: Option<String>,
+    #[serde(default)]
+    malicious: bool,
 }
 
 /// Parses `index.json` without checking a signature. Entries that do not
@@ -161,6 +215,15 @@ pub fn parse(bytes: &[u8]) -> Result<Index, IndexError> {
     if raw.schema != SCHEMA {
         return Err(IndexError::Schema);
     }
+    // Signed data: a present but unreadable `expires` voids the index.
+    let expires = match raw.expires {
+        None => None,
+        Some(serde_json::Value::String(s)) => Some(
+            s.parse::<jiff::Timestamp>()
+                .map_err(|_| IndexError::Malformed)?,
+        ),
+        Some(_) => return Err(IndexError::Malformed),
+    };
     let plugins = entries(raw.plugins, false);
     let prereleases = entries(raw.prereleases, true);
     let blocked = raw
@@ -172,7 +235,16 @@ pub fn parse(bytes: &[u8]) -> Result<Index, IndexError> {
                 Some(v) => Some(Version::parse(&v).ok()?),
                 None => None,
             };
-            Some(Blocked { id: b.id, version })
+            let advisory = b
+                .advisory
+                .filter(|a| a.starts_with("https://") && a.len() > 8);
+            Some(Blocked {
+                id: b.id,
+                version,
+                reason: b.reason,
+                advisory,
+                malicious: b.malicious,
+            })
         })
         .collect();
     Ok(Index {
@@ -180,6 +252,7 @@ pub fn parse(bytes: &[u8]) -> Result<Index, IndexError> {
         plugins,
         prereleases,
         blocked,
+        expires,
     })
 }
 
@@ -325,12 +398,7 @@ fn candidates<'a>(
         .chain(betas)
         .filter(|e| supports(e.api))
         .filter(|e| e.min_app.as_ref().is_none_or(|min| min <= app_version))
-        .filter(|e| {
-            !index
-                .blocked
-                .iter()
-                .any(|b| b.id == id && b.version.as_ref().is_none_or(|v| *v == e.version))
-        })
+        .filter(|e| !index.blocked.iter().any(|b| b.names(id, Some(&e.version))))
         .collect()
 }
 
@@ -625,6 +693,65 @@ mod tests {
         );
     }
 
+    fn expiry_bytes(expires: serde_json::Value) -> Vec<u8> {
+        let v = serde_json::json!({
+            "schema": 1, "sequence": 1, "plugins": {}, "expires": expires
+        });
+        serde_json::to_vec(&v).unwrap()
+    }
+
+    fn at(s: &str) -> jiff::Timestamp {
+        s.parse().unwrap()
+    }
+
+    #[test]
+    fn expires_is_read_and_compared_at_the_given_time() {
+        let index = parse(&expiry_bytes(serde_json::json!("2026-12-31T00:00:00Z"))).unwrap();
+        assert!(!index.expired_at(at("2026-12-30T23:59:59Z")));
+        assert!(!index.expired_at(at("2026-12-31T00:00:00Z")));
+        assert!(index.expired_at(at("2026-12-31T00:00:01Z")));
+        let millis = parse(&expiry_bytes(serde_json::json!("2026-12-31T00:00:00.000Z"))).unwrap();
+        assert!(millis.expired_at(at("2027-01-01T00:00:00Z")));
+    }
+
+    #[test]
+    fn an_offset_is_honoured() {
+        let index = parse(&expiry_bytes(serde_json::json!(
+            "2026-12-31T02:00:00+02:00"
+        )))
+        .unwrap();
+        assert!(!index.expired_at(at("2026-12-31T00:00:00Z")));
+        assert!(index.expired_at(at("2026-12-31T00:00:01Z")));
+    }
+
+    #[test]
+    fn a_missing_expires_never_expires() {
+        let bytes = serde_json::to_vec(&serde_json::json!({
+            "schema": 1, "sequence": 1, "plugins": {}
+        }))
+        .unwrap();
+        let index = parse(&bytes).unwrap();
+        assert!(!index.expired_at(at("2999-01-01T00:00:00Z")));
+    }
+
+    #[test]
+    fn a_malformed_expires_makes_the_index_invalid() {
+        for bad in [
+            serde_json::json!(""),
+            serde_json::json!("soon"),
+            serde_json::json!("2026-12-31"),
+            serde_json::json!("2026-12-31T00:00:00"),
+            serde_json::json!(1_800_000_000),
+            serde_json::Value::Null,
+        ] {
+            assert_eq!(
+                parse(&expiry_bytes(bad.clone())).unwrap_err(),
+                IndexError::Malformed,
+                "{bad}"
+            );
+        }
+    }
+
     fn history_index(blocked: serde_json::Value) -> Index {
         let bytes = serde_json::to_vec(&serde_json::json!({
             "schema": 1,
@@ -796,6 +923,79 @@ mod tests {
             Some(&pin),
         );
         assert!(e.is_none());
+    }
+
+    fn blocked_index(blocked: serde_json::Value) -> Index {
+        parse(&index_json(1, serde_json::json!({}), blocked)).unwrap()
+    }
+
+    #[test]
+    fn a_blocked_item_keeps_its_reason_advisory_and_malicious_flag() {
+        let index = blocked_index(serde_json::json!([
+            { "id": "giphy", "version": "0.2.0", "reason": "leaks keys",
+              "advisory": "https://example.org/a", "malicious": true },
+            { "id": "klipy" },
+        ]));
+        assert_eq!(
+            index.blocked[0],
+            Blocked {
+                id: "giphy".into(),
+                version: Some(v("0.2.0")),
+                reason: "leaks keys".into(),
+                advisory: Some("https://example.org/a".into()),
+                malicious: true,
+            }
+        );
+        let plain = &index.blocked[1];
+        assert_eq!(plain.reason, "");
+        assert_eq!(plain.advisory, None);
+        assert!(!plain.malicious);
+    }
+
+    #[test]
+    fn only_an_https_advisory_is_kept() {
+        let index = blocked_index(serde_json::json!([
+            { "id": "a", "advisory": "http://example.org/a" },
+            { "id": "b", "advisory": "javascript:alert(1)" },
+            { "id": "c", "advisory": "https://" },
+            { "id": "d", "advisory": "https://example.org/d" },
+        ]));
+        let got: Vec<_> = index.blocked.iter().map(|b| b.advisory.clone()).collect();
+        assert_eq!(
+            got,
+            vec![None, None, None, Some("https://example.org/d".into())]
+        );
+    }
+
+    #[test]
+    fn block_for_matches_a_version_or_every_version() {
+        let index = blocked_index(serde_json::json!([
+            { "id": "giphy", "version": "0.2.0", "reason": "one" },
+            { "id": "klipy", "reason": "all" },
+        ]));
+        assert_eq!(
+            index.block_for("giphy", Some(&v("0.2.0"))).unwrap().reason,
+            "one"
+        );
+        assert!(index.block_for("giphy", Some(&v("0.2.1"))).is_none());
+        assert!(index.block_for("giphy", None).is_none());
+        assert_eq!(
+            index.block_for("klipy", Some(&v("9.9.9"))).unwrap().reason,
+            "all"
+        );
+        assert_eq!(index.block_for("klipy", None).unwrap().reason, "all");
+        assert!(index.block_for("other", Some(&v("0.2.0"))).is_none());
+    }
+
+    #[test]
+    fn a_malicious_block_wins_over_another_naming_the_same_release() {
+        let index = blocked_index(serde_json::json!([
+            { "id": "giphy", "reason": "old" },
+            { "id": "giphy", "version": "0.2.0", "reason": "bad", "malicious": true },
+        ]));
+        let b = index.block_for("giphy", Some(&v("0.2.0"))).unwrap();
+        assert!(b.malicious);
+        assert_eq!(b.reason, "bad");
     }
 
     #[test]

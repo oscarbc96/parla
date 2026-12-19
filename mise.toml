@@ -28,17 +28,17 @@ cargo-binstall = "1.29.0"
 # libopus (the `opus` crate) builds with cmake.
 "aqua:Kitware/CMake" = "4.5.1"
 # Signs every release .dmg for in-app update verification.
-"aqua:jedisct1/minisign" = "2.0.0"
+"aqua:jedisct1/minisign" = "2.0.1"
 # Native mobile pipelines (apps/ios, apps/android). Java comes from mise too;
 # the Android command-line tools are a mise tool and `mobile:android-sdk`
 # installs the platform, build-tools and NDK into it.
 java = { version = "25.0.5.1+2.0.LTS", os = ["linux", "macos"] }
 android-sdk = { version = "24.0", os = ["linux", "macos"] }
-"aqua:yonaskolb/XcodeGen" = { version = "2.49.0", os = ["macos"] }
-"aqua:gradle/gradle" = { version = "9.9.3", os = ["linux", "macos"] }
+"aqua:yonaskolb/XcodeGen" = { version = "2.49.1", os = ["macos"] }
+"aqua:gradle/gradle" = { version = "9.9.4", os = ["linux", "macos"] }
 # Renovate's config validator (lint:renovate). An npm package installed with
 # Bun (settings below) and run with Bun: its launcher asks for Node.
-"npm:renovate" = "45.23.0"
+"npm:renovate" = "45.28.5"
 
 [settings]
 # `cargo:` tools install only as prebuilt binaries: cargo-binstall may use the
@@ -57,6 +57,16 @@ TURBO_TELEMETRY_DISABLED = "1"
 ANDROID_NDK_VERSION = "30.0.16248370"
 ANDROID_PLATFORM = "android-37.2"
 ANDROID_BUILD_TOOLS = "37.0.0"
+# iOS minimum for every Rust iOS build (rustc and the C deps such as aws-lc-sys
+# read it). Keep equal to deploymentTarget in apps/ios/project.yml and to
+# platforms in apps/ios/ParlaCore/Package.swift; a lower value links C objects
+# built for a newer iOS and fails on ___chkstk_darwin.
+IPHONEOS_DEPLOYMENT_TARGET = "16.0"
+# macOS minimum for every Rust macOS build: Parla supports macOS 14 or later
+# (LSMinimumSystemVersion in scripts/dev-bundle.sh, the install docs). rustc's
+# default, 11.0, makes the linker write classic rebase info, and dyld then
+# dirties all of `__DATA_CONST` at launch (about 6 MB in the `parla mcp` shim).
+MACOSX_DEPLOYMENT_TARGET = "14.0"
 # Opt-in compile cache: PARLA_SCCACHE=1 uses sccache when it is installed (scripts/sccache-env.sh).
 _.source = "scripts/sccache-env.sh"
 
@@ -359,9 +369,9 @@ run = "cargo run -q -p parla --example app_icons"
 description = "Regenerate the menu-bar template icons from their SVGs"
 run = "cargo run -q -p parla --example tray_icons"
 
-[tasks."assets:chime"]
-description = "Regenerate the CC0 ringtone from scripts/gen_chime.ts"
-run = "bun scripts/gen_chime.ts"
+[tasks."assets:sounds"]
+description = "Regenerate the CC0 notification sounds and ringtones from scripts/gen-sounds.ts"
+run = "bun scripts/gen-sounds.ts"
 
 [tasks."assets:slack-emoji"]
 description = "Regenerate the Slack emoji name table from an iamcal/emoji-data emoji.json (path as argument)"
@@ -383,6 +393,18 @@ run = "target/release/Parla.app/Contents/MacOS/parla"
 [tasks."release:client-plugin-index"]
 description = "Add a released plugin to the signed client plugin index and reconcile missed releases: release:client-plugin-index -- client-plugin-<id>-vX.Y.Z"
 run = "bun scripts/client-plugin-index.ts"
+
+[tasks."release:client-plugin-index-resign"]
+description = "Re-sign the client plugin index unchanged with a new sequence and expiry"
+run = "bun scripts/client-plugin-index.ts resign"
+
+[tasks."release:client-plugin-index-block"]
+description = "Block a plugin or version in the signed index: release:client-plugin-index-block -- <id> [--version V] --reason R [--advisory URL] [--malicious]"
+run = "bun scripts/client-plugin-index.ts block"
+
+[tasks."release:client-plugin-index-unblock"]
+description = "Remove a block from the signed index: release:client-plugin-index-unblock -- <id> [--version V]"
+run = "bun scripts/client-plugin-index.ts unblock"
 
 # The Parla server is its own cargo workspace (apps/server: own licence, own lockfile, own release);
 # its libraries live in crates/server; the guest join page is the browser app's call module (apps/web/call).

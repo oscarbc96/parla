@@ -18,7 +18,14 @@
 //!   handling a user action;
 //! - `open-url` is https only and only works while handling a user action.
 //!
-//! `open-window`, `notify` and `open-conversation` are not built yet.
+//! `update` and `patch` on a web view (see `web`) are `unsupported`; `close`
+//! closes it.
+//!
+//! `set-image` needs the owner of a view that is not a web page, a key of 1 to
+//! 32 bytes of `[a-z0-9-]`, at most 256 KiB of bytes and at most 8 images
+//! per view (a key already set is replaced); the app decodes the bytes.
+//!
+//! `notify` and `open-conversation` are not built yet.
 
 use std::sync::Arc;
 
@@ -30,9 +37,9 @@ use super::parla::client_plugin::types::{
     ConversationId, Error, MessageId, NodeId, ViewId, WorkspaceId,
 };
 use super::parla::client_plugin::ui;
-use crate::backend::{ApiError, ToastKind, UiReply, UiRequest};
+use crate::backend::{ApiError, ImageFormat, MAX_IMAGE_BYTES, ToastKind, UiReply, UiRequest};
 use crate::caps::{self, CallContext, Denied, HostCall, Origin};
-use crate::linker::{Handling, MAX_WINDOWS, PluginState};
+use crate::linker::{Handling, MAX_VIEW_IMAGES, MAX_WINDOWS, PluginState};
 use crate::view;
 
 /// Longest window title.
@@ -48,10 +55,11 @@ pub const MAX_PROGRESS_BYTES: usize = 120;
 /// Longest URL `open-url` takes.
 pub const MAX_URL_BYTES: usize = 8 * 1024;
 
-fn denied(e: Denied) -> ApiError {
+pub(super) fn denied(e: Denied) -> ApiError {
     match e {
         Denied::Missing(need) => ApiError::Denied(need.to_string()),
         Denied::NotHttps => ApiError::Invalid("only https URLs are allowed".to_owned()),
+        Denied::InvalidUrl => ApiError::Invalid(e.to_string()),
         other => ApiError::Denied(other.to_string()),
     }
 }
@@ -59,7 +67,7 @@ fn denied(e: Denied) -> ApiError {
 impl PluginState {
     /// Checks a `ui` call that has no view against the grant and what the
     /// instance is handling.
-    fn check_ui(&self, call: &HostCall) -> Result<(), ApiError> {
+    pub(super) fn check_ui(&self, call: &HostCall) -> Result<(), ApiError> {
         let provider = Capabilities::default();
         // The checker knows views by number; whether any is open is all the
         // toast rule needs.
@@ -84,7 +92,7 @@ impl PluginState {
     }
 
     /// `view` must be one the instance owns.
-    fn check_owner(&self, view: &str) -> Result<(), ApiError> {
+    pub(super) fn check_owner(&self, view: &str) -> Result<(), ApiError> {
         if self.owns_view(view) {
             Ok(())
         } else {
@@ -195,16 +203,63 @@ impl ui::Host for PluginState {
 
     async fn update(&mut self, view: ViewId, tree: ui::ViewTree) -> Result<(), Error> {
         self.check_owner(&view)?;
+        // A web page has no tree to replace.
+        if self.is_web_view(&view) {
+            return Err(Error::Unsupported);
+        }
         let tree = self.check_tree(tree)?;
         self.forward_done(UiRequest::Update { view, tree }).await
     }
 
     async fn patch(&mut self, view: ViewId, node: NodeId, tree: ui::ViewTree) -> Result<(), Error> {
         self.check_owner(&view)?;
+        if self.is_web_view(&view) {
+            return Err(Error::Unsupported);
+        }
         // The patch alone; the app checks the patched view as a whole.
         let tree = self.check_tree(tree)?;
         self.forward_done(UiRequest::Patch { view, node, tree })
             .await
+    }
+
+    async fn set_image(
+        &mut self,
+        view: ViewId,
+        key: String,
+        format: ui::ImageFormat,
+        bytes: Vec<u8>,
+    ) -> Result<(), Error> {
+        self.check_owner(&view)?;
+        // A web page has no image nodes.
+        if self.is_web_view(&view) {
+            return Err(Error::Unsupported);
+        }
+        if !client_plugin_view::valid_image_key(&key) {
+            return Err(
+                ApiError::Invalid("image key: 1 to 32 bytes of a-z, 0-9 and -".to_owned()).into(),
+            );
+        }
+        if bytes.len() > MAX_IMAGE_BYTES {
+            return Err(ApiError::Limit("image: at most 256 KiB".to_owned()).into());
+        }
+        if !self.image_fits(&view, &key) {
+            return Err(
+                ApiError::Limit(format!("images: at most {MAX_VIEW_IMAGES} per view")).into(),
+            );
+        }
+        let format = match format {
+            ui::ImageFormat::Png => ImageFormat::Png,
+            ui::ImageFormat::Svg => ImageFormat::Svg,
+        };
+        self.forward_done(UiRequest::SetImage {
+            view: view.clone(),
+            key: key.clone(),
+            format,
+            bytes,
+        })
+        .await?;
+        self.note_image(&view, &key);
+        Ok(())
     }
 
     async fn close(&mut self, view: ViewId) -> Result<(), Error> {

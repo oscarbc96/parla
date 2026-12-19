@@ -1,5 +1,6 @@
 # Catálogo de componentes (español).
 # unused-ok: action-sidebar-select-next action-sidebar-select-prev action-sidebar-open action-sidebar-next-unread
+# unused-ok: action-sidebar-prev-unread action-sidebar-next-conversation action-sidebar-prev-conversation action-workspace-mark-conversation-read action-workspace-mark-all-read
 # unused-ok: action-timeline-jump-to-latest action-timeline-toggle-pin action-timeline-toggle-saved action-timeline-copy-link
 # unused-ok: action-timeline-edit-message action-timeline-open-actions action-timeline-delete-message action-timeline-add-reaction action-timeline-open-thread action-timeline-mark-unread
 # unused-ok: action-composer-send action-composer-newline action-composer-plain-enter action-composer-plain-enter-mac action-composer-edit-last action-composer-cancel action-composer-toggle-broadcast action-composer-paste action-composer-accept-completion action-composer-focus-previous action-composer-bold action-composer-italic action-composer-underline action-composer-strike action-composer-code action-composer-code-block action-composer-quote action-composer-bullet-list action-composer-numbered-list action-composer-link action-composer-send-later action-composer-open-in-editor
@@ -27,6 +28,9 @@ action-sidebar-select-next = Seleccionar la conversación siguiente
 action-sidebar-select-prev = Seleccionar la conversación anterior
 action-sidebar-open = Abrir conversación
 action-sidebar-next-unread = Ir a la siguiente conversación sin leer
+action-sidebar-prev-unread = Ir a la conversación anterior sin leer
+action-sidebar-next-conversation = Ir a la siguiente conversación
+action-sidebar-prev-conversation = Ir a la conversación anterior
 action-timeline-edit-message = Editar mensaje
 action-timeline-open-actions = Abre las acciones del mensaje
 action-timeline-delete-message = Eliminar mensaje
@@ -113,6 +117,8 @@ action-workspace-activate-workspace9 = Cambiar al espacio de trabajo 9
 action-workspace-quick-switch = Abrir el selector rápido
 action-workspace-go-back = Ir atrás
 action-workspace-all-unreads = Mostrar todos los no leídos
+action-workspace-mark-conversation-read = Marcar esta conversación como leída
+action-workspace-mark-all-read = Marcar todas las conversaciones como leídas
 action-workspace-all-mentions = Mostrar todas las menciones
 action-workspace-all-scheduled = Mostrar todos los mensajes programados
 action-workspace-catch-up = Ponerse al día en este espacio de trabajo
@@ -122,28 +128,7 @@ action-workspace-toggle-sidebar = Mostrar u ocultar la barra lateral
 action-workspace-focus-next-pane = Enfocar el panel siguiente
 action-workspace-focus-previous-pane = Enfocar el panel anterior
 
-## Barra lateral
-sidebar-unreads = Sin leer
-sidebar-starred = Destacados
-sidebar-channels = Canales
-sidebar-direct-messages = Mensajes directos
-sidebar-show-more = Mostrar más ({ $count })
-sidebar-show-fewer = Mostrar menos
-timeline-empty = Aún no hay mensajes
-timeline-channel-intro = Este es el principio de { $name }
-timeline-channel-intro-detail = Aquí tienes algunas formas de empezar.
-timeline-intro-add-people = Añadir personas
-timeline-intro-set-topic = Definir un tema
-timeline-intro = Este es el principio de tu conversación con { $name }. Los mensajes de aquí son solo entre vosotros dos.
-timeline-intro-group = Este es el principio de tu conversación con { $name }.
-timeline-intro-group-count = { $count ->
-    [one] 1 persona y tú
-   *[other] { $count } personas y tú
-}
-timeline-intro-self = Este es tu espacio. Guarda notas, borradores y enlaces; solo tú puedes verlos.
-timeline-intro-profile = Ver perfil
-timeline-intro-share = Compartir un archivo
-timeline-loading = Cargando el historial de la caché y luego del servidor
+## Cronología: primeras líneas
 timeline-load-error-title = No se pudieron cargar los mensajes
 timeline-load-error-hint = Comprueba tu conexión e inténtalo de nuevo.
 thread-loading = Cargando las respuestas
@@ -156,9 +141,9 @@ header-members =
     }
 
 ## Mensajes
-author-unknown = Desconocido
-message-edited = (editado)
+message-ephemeral = Solo visible para ti
 message-editing = Editando
+timeline-show-previews = Mostrar vistas previas
 timeline-enter-actions = Pulsa Intro para ver las acciones
 inline-edit-save = Guardar
 message-app-tag = APP
@@ -167,25 +152,12 @@ message-failed-maybe-sent = Puede que se haya enviado. Compruébalo antes de rei
 message-retry = Reintentar
 message-delete = Eliminar
 message-copy-text = Copiar texto
-reactions-and-others =
-    { $names } y { $count ->
-        [one] 1 más
-       *[other] { $count } más
-    }
 
 ## Cronología
-timeline-day-today = Hoy
-timeline-day-yesterday = Ayer
-timeline-new-divider = Nuevo
 thread-title = Hilo
 thread-pop-out = Abrir en una ventana nueva
 thread-follow = Recibir avisos de respuestas nuevas
 thread-unfollow = Desactivar los avisos de este hilo
-thread-replies =
-    { $count ->
-        [one] 1 respuesta
-       *[other] { $count } respuestas
-    }
 thread-summary-last-reply = Última respuesta { $time }
 thread-summary-open = Abrir en el panel
 # Línea tenue sobre una respuesta de hilo enviada también al canal; abre el hilo.

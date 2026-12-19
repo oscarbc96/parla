@@ -67,6 +67,7 @@ pub fn encode_conversation(ws: &WorkspaceKey, codec: &Codec, c: &Conversation) -
         .opt_int("mc", c.member_count.map(i64::from))
         .flag("op", c.is_open)
         .str("pp", &c.purpose)
+        .flag("xt", c.external)
         .value()
 }
 
@@ -95,6 +96,7 @@ pub fn decode_conversation(v: &JsValue, codec: &Codec) -> Result<Conversation, S
         topic: r.opt_str("tp").map(Arc::<str>::from).unwrap_or_default(),
         member_count: r.opt_int("mc").map(|v| u32::try_from(v).unwrap_or(0)),
         purpose: r.opt_str("pp").map(Arc::<str>::from).unwrap_or_default(),
+        external: r.flag("xt"),
         ext: store::rows::decode_ext(codec, ExtKind::Conversation, r.bytes("ex")),
     })
 }
@@ -126,6 +128,8 @@ pub fn encode_member(ws: &WorkspaceKey, codec: &Codec, m: &Member) -> JsValue {
                 .map(|a| store::rows::encode_avatar(&a.large))
                 .as_deref(),
         )
+        .flag("xt", m.external)
+        .opt_str("og", m.org.as_deref())
         .bytes(
             "ex",
             store::rows::encode_ext(codec, ExtKind::Member, &m.ext).as_deref(),
@@ -148,6 +152,8 @@ pub fn decode_member(v: &JsValue, codec: &Codec) -> Result<Member, StoreError> {
         title: r.opt_str("ti").map(Arc::from),
         tz: r.opt_str("tz").map(Arc::from),
         avatar: domain::Avatar::new(image("av"), image("al")),
+        external: r.flag("xt"),
+        org: r.opt_str("og").map(Arc::from),
         ext: store::rows::decode_ext(codec, ExtKind::Member, r.bytes("ex")),
     })
 }
@@ -296,6 +302,7 @@ pub fn decode_schedule(v: &JsValue) -> Result<LocalSchedule, StoreError> {
                         mime: Arc::from(f.str("m")?),
                         size: f.int("s")?.max(0) as u64,
                         filetype: f.opt_str("f").map(Arc::from),
+                        clip: None,
                     })
                 })
                 .collect::<Result<Vec<_>, StoreError>>()
@@ -413,6 +420,26 @@ pub fn decode_emoji(v: &JsValue) -> Result<EmojiRef, StoreError> {
     })
 }
 
+// ----------------------------------------------------------------- searches
+
+pub fn search_key(ws: &WorkspaceKey, query: &str) -> Array {
+    js::key(ws, [js::s(query)])
+}
+
+pub fn encode_search(ws: &WorkspaceKey, query: &str, at_ms: i64) -> JsValue {
+    Row::new()
+        .set(js::F_KEY, &search_key(ws, query))
+        // Most recent first, then by text.
+        .set(js::F_ORDER, &js::key(ws, [js::i(-at_ms), js::s(query)]))
+        .str("q", query)
+        .int("ms", at_ms)
+        .value()
+}
+
+pub fn decode_search(v: &JsValue) -> Result<Arc<str>, StoreError> {
+    Ok(Arc::from(Read(v).str("q")?))
+}
+
 // ------------------------------------------------------------- user groups
 
 pub fn encode_user_group(ws: &WorkspaceKey, g: &UserGroup) -> JsValue {
@@ -423,6 +450,7 @@ pub fn encode_user_group(ws: &WorkspaceKey, g: &UserGroup) -> JsValue {
         .str("nm", &g.name)
         .int("mc", i64::from(g.member_count))
         .flag("mb", g.is_member)
+        .str("ds", &g.description)
         .value()
 }
 
@@ -434,6 +462,7 @@ pub fn decode_user_group(v: &JsValue) -> Result<UserGroup, StoreError> {
         name: Arc::from(r.str("nm")?),
         member_count: r.count("mc"),
         is_member: r.flag("mb"),
+        description: Arc::from(r.opt_str("ds").unwrap_or_default()),
     })
 }
 
@@ -443,8 +472,10 @@ pub fn decode_user_group(v: &JsValue) -> Result<UserGroup, StoreError> {
 pub const LOCAL_PREFS: &str = "prefs";
 pub const LOCAL_EXTRAS: &str = "extras";
 pub const LOCAL_STARRED: &str = "starred";
+pub const LOCAL_PREVIEWS_COLLAPSED: &str = "previews_collapsed";
 pub const LOCAL_COLLAPSED: &str = "collapsed";
 pub const LOCAL_LAST_OPEN: &str = "last_open";
+pub const LOCAL_DRAFTS_SYNCED: &str = "drafts_synced";
 
 pub fn local_key(ws: &WorkspaceKey, kind: &str, name: &str) -> Array {
     js::key(ws, [js::s(kind), js::s(name)])

@@ -28,7 +28,7 @@ pub(crate) struct ChatPane {
 /// `open_window` opens a message's conversation in a window of its own.
 impl ChatPane {
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn new<H: DeleteConfirmHost>(
+    pub(crate) fn new<H: DeleteConfirmHost + crate::forward::ForwardHost>(
         session: Entity<WorkspaceSession>,
         conversation: ConversationId,
         window: &mut Window,
@@ -64,6 +64,7 @@ impl ChatPane {
         let mut subs = Vec::new();
         let c = composer.clone();
         let t = timeline.clone();
+        let forward_session = session.clone();
         subs.push(cx.subscribe_in(
             &timeline,
             window,
@@ -76,6 +77,24 @@ impl ChatPane {
                         t.clone(),
                         id.clone(),
                         text.clone(),
+                        window,
+                        cx,
+                    ),
+                    TimelineEvent::DeleteFileRequested { id, file: _, name } => {
+                        crate::delete_confirm::open_file(
+                            this,
+                            t.clone(),
+                            id.clone(),
+                            name.clone(),
+                            window,
+                            cx,
+                        )
+                    }
+                    TimelineEvent::ForwardRequested { id } => crate::forward::open(
+                        this,
+                        forward_session.clone(),
+                        id.clone(),
+                        None,
                         window,
                         cx,
                     ),
@@ -158,8 +177,14 @@ pub(crate) fn handle_composer_event(
             body,
             broadcast,
         } => {
+            let key = DraftKey {
+                conversation: root.conversation.clone(),
+                thread: Some(root.ts.clone()),
+            };
             session.update(cx, |s, cx| {
                 let text = ComposerSource::encode(s, &body);
+                // The composer's draft goes with the reply, on the provider too.
+                s.set_draft(key, "", cx);
                 s.reply(root, text, broadcast, cx)
             });
         }

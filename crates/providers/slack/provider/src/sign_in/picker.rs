@@ -249,6 +249,23 @@ impl<W: AdderWebview> SlackAdder<W> {
     }
 }
 
+/// One running add or refresh: the view loads other hosts (SSO, 2FA) from the
+/// start until the last run ends, including when the task is dropped midway.
+struct SignInRun<W: AdderWebview>(Rc<W>);
+
+impl<W: AdderWebview> SignInRun<W> {
+    fn start(webview: Rc<W>) -> Self {
+        webview.sign_in_resumed();
+        Self(webview)
+    }
+}
+
+impl<W: AdderWebview> Drop for SignInRun<W> {
+    fn drop(&mut self) {
+        self.0.sign_in_run_ended();
+    }
+}
+
 fn report_state(state: AddState, id: String, progress: &UnboundedSender<AddStep>) {
     let _ = progress.unbounded_send(AddStep { id, state });
 }
@@ -370,6 +387,7 @@ async fn refresh_session<W: AdderWebview>(
     if ids.is_empty() {
         return;
     }
+    let _run = SignInRun::start(webview.clone());
     let mut guard = urls.lock().await;
     let Some(urls_ref) = guard.as_mut() else {
         for id in ids {
@@ -405,6 +423,7 @@ async fn add_session<W: AdderWebview>(
     mut skip_rx: futures::channel::mpsc::UnboundedReceiver<()>,
     progress: UnboundedSender<AddStep>,
 ) -> Result<Vec<Candidate>, SignInError> {
+    let _run = SignInRun::start(webview.clone());
     let mut guard = urls.lock().await;
     let Some(urls_ref) = guard.as_mut() else {
         return Err(SignInError::Failed(text("signin-error-interrupted")));
@@ -465,7 +484,6 @@ async fn add_session<W: AdderWebview>(
             Err(_) => report_state(AddState::Failed, result.team_id, &progress),
         }
     }
-    webview.sign_in_done();
     Ok(ready)
 }
 

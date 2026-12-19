@@ -1,11 +1,13 @@
-//! Drafts, People, Reminders and Scheduled fill the centre column like
+//! Drafts, Files, People, Reminders and Scheduled fill the centre column like
 //! Threads and Later: the right column stays free for a thread, profile,
 //! search, details or plugin, Back and Escape close them, and the sidebar
 //! marks the open one.
 
 use std::sync::Arc;
 
-use components::{DraftsEvent, PeopleEvent, RemindersEvent, ScheduledEvent, SidebarView};
+use components::{
+    DraftsEvent, FilesPageEvent, PeopleEvent, RemindersEvent, ScheduledEvent, SidebarView,
+};
 use domain::test_support::{FakeFactory, FakeProvider, cid, conv, member, msg, uid};
 use domain::{Capabilities, MessageId};
 use gpui::{Entity, TestAppContext, VisualTestContext};
@@ -52,8 +54,9 @@ fn window(cx: &mut TestAppContext) -> (Entity<RootView>, &mut VisualTestContext)
     (view, vcx)
 }
 
-const VIEWS: [SidebarView; 4] = [
+const VIEWS: [SidebarView; 5] = [
     SidebarView::Drafts,
+    SidebarView::Files,
     SidebarView::People,
     SidebarView::Reminders,
     SidebarView::Scheduled,
@@ -63,6 +66,7 @@ fn open(view: &Entity<RootView>, which: SidebarView, cx: &mut VisualTestContext)
     view.update_in(cx, |v, w, cx| match which {
         SidebarView::Drafts => v.open_drafts(w, cx),
         SidebarView::People => v.open_people(w, cx),
+        SidebarView::Files => v.open_files(w, cx),
         SidebarView::Reminders => v.open_reminders(w, cx),
         SidebarView::Scheduled => v.open_scheduled(w, cx),
         _ => unreachable!(),
@@ -80,6 +84,10 @@ fn close(view: &Entity<RootView>, which: SidebarView, cx: &mut VisualTestContext
         SidebarView::People => {
             let v = view.read_with(cx, |v, _| v.people_directory().cloned().unwrap());
             v.update(cx, |_, cx| cx.emit(PeopleEvent::Close));
+        }
+        SidebarView::Files => {
+            let v = view.read_with(cx, |v, _| v.files_page().cloned().unwrap());
+            v.update(cx, |_, cx| cx.emit(FilesPageEvent::Close));
         }
         SidebarView::Reminders => {
             let v = view.read_with(cx, |v, _| v.reminders_view().cloned().unwrap());

@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use crate::files::FileRef;
+use crate::files::{FileKind, FileRef};
 use crate::ids::{ConversationId, MessageTs, UserId};
 use crate::model::Message;
 
@@ -38,9 +38,23 @@ impl SearchSort {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SearchQuery {
+    /// Free text. A word starting with `-` (`-deploy`, `-"rolled back"`)
+    /// excludes messages containing it; it stays inside `text` for the
+    /// provider and the local index to read.
     pub text: Arc<str>,
     pub conversations: Vec<ConversationId>,
     pub authors: Vec<UserId>,
+    /// Direct conversations with these people (`with:`).
+    pub with: Vec<UserId>,
+    /// Messages in a direct conversation with these people that they did
+    /// not write (`to:`).
+    pub to: Vec<UserId>,
+    /// Thread roots with replies, and replies (`is:thread`).
+    pub is_thread: bool,
+    /// Local-only: messages by these authors are left out. Set by
+    /// [`crate::local_query`] when lowering `to`; providers ignore it and
+    /// [`crate::resolve_query`] never sets it.
+    pub exclude_authors: Vec<UserId>,
     pub before: Option<jiff::civil::Date>,
     pub after: Option<jiff::civil::Date>,
     pub has: Vec<Has>,
@@ -69,6 +83,18 @@ pub struct FileHit {
     pub conversation: Option<ConversationId>,
     pub author: Option<UserId>,
     pub ts: Option<MessageTs>,
+    /// When the file was uploaded, when the provider says. The Files page
+    /// shows it when there is no message `ts`.
+    pub created: Option<jiff::Timestamp>,
+}
+
+/// What the workspace Files page asks for ([`crate::ChatProvider::list_files`]).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct FileListQuery {
+    /// Only files of this kind; `None` is every type.
+    pub kind: Option<FileKind>,
+    /// Only files this person uploaded or created; `None` is anyone.
+    pub author: Option<UserId>,
 }
 
 /// Messages around a target, ascending.

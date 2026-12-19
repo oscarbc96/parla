@@ -34,6 +34,11 @@ const WORKSPACE: &[&str] = &[
     include_str!("../migrations/workspace/0027_thread_mentions.sql"),
     include_str!("../migrations/workspace/0028_last_open.sql"),
     include_str!("../migrations/workspace/0029_message_notice.sql"),
+    include_str!("../migrations/workspace/0030_external.sql"),
+    include_str!("../migrations/workspace/0031_user_group_description.sql"),
+    include_str!("../migrations/workspace/0032_recent_searches.sql"),
+    include_str!("../migrations/workspace/0033_drafts_synced.sql"),
+    include_str!("../migrations/workspace/0034_local_previews_collapsed.sql"),
 ];
 
 const APP: &[&str] = &[

@@ -4,29 +4,37 @@
 use std::cell::RefCell;
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 
 use futures::channel::{mpsc, oneshot};
 use futures::future::LocalBoxFuture;
 use url::Url;
-use wry::dpi::{LogicalPosition, LogicalSize};
-use wry::{NewWindowResponse, PageLoadEvent, Rect, WebView, WebViewBuilder};
+use web_view::{Bounds, ChildWebView, PageLoad, open_external};
 
 use super::capture::{RawCookie, WebviewDriver, decode_eval};
-use super::policy::{NavDecision, NewWindowAction, allow_navigation, new_window_action};
+use super::policy::{NavEffects, NavPolicy, SIGNIN};
 use super::ua::{os_major, safari_user_agent};
 use crate::AuthError;
 
-const SIGNIN: &str = "https://app.slack.com/signin";
+/// The desktop's side effects of a navigation verdict: URLs go to the capture,
+/// other hosts open in the default browser.
+#[derive(Clone)]
+struct MacEffects(mpsc::UnboundedSender<Url>);
+
+impl NavEffects for MacEffects {
+    fn report(&self, url: &Url) {
+        let _ = self.0.unbounded_send(url.clone());
+    }
+
+    fn open_externally(&self, url: &Url) {
+        open_external(url);
+    }
+}
 
 pub struct LoginWebview {
-    webview: Rc<WebView>,
+    webview: Rc<ChildWebView>,
     urls: Option<mpsc::UnboundedReceiver<Url>>,
-    during_sign_in: Arc<AtomicBool>,
-    /// Set to let one handoff page load as is (no web-client URL was found for it).
-    show_handoff: Arc<AtomicBool>,
-    /// The workspaces Slack's chooser listed, posted by [`super::policy::CHOOSER_HOOK_SCRIPT`].
-    chooser: Rc<RefCell<Option<super::policy::ChooserList>>>,
+    /// The navigation rules and the chooser list, shared with the handlers.
+    policy: Arc<NavPolicy>,
 }
 
 impl super::capture::AdderWebview for LoginWebview {
@@ -43,99 +51,50 @@ impl super::capture::AdderWebview for LoginWebview {
     fn sign_in_done(&self) {
         LoginWebview::sign_in_done(self)
     }
+
+    fn sign_in_resumed(&self) {
+        self.policy.sign_in_resumed();
+    }
+
+    fn sign_in_run_ended(&self) {
+        self.policy.sign_in_run_ended();
+    }
 }
 
 impl LoginWebview {
     /// Attaches a non-persistent webview to `window` and loads the sign-in page.
     pub fn open(window: &dyn sign_in::HostWindow) -> Result<LoginWebview, AuthError> {
         let (tx, rx) = mpsc::unbounded();
-        let during_sign_in = Arc::new(AtomicBool::new(true));
-        let nav_flag = during_sign_in.clone();
-        let show_handoff = Arc::new(AtomicBool::new(false));
-        let handoff_flag = show_handoff.clone();
-        let nav_tx = tx.clone();
-        let ipc_tx = tx.clone();
-        let chooser: Rc<RefCell<Option<super::policy::ChooserList>>> = Rc::default();
-        let ipc_chooser = chooser.clone();
-        let win_tx = tx.clone();
-        let win_flag = during_sign_in.clone();
+        let policy = Arc::new(NavPolicy::default());
+        let fx = MacEffects(tx.clone());
+        let ipc_policy = policy.clone();
+        let ipc_fx = fx.clone();
+        let nav_policy = policy.clone();
+        let nav_fx = fx.clone();
+        let win_policy = policy.clone();
         // The new-window handler runs on the main thread, like the webview.
-        let this: Rc<RefCell<Weak<WebView>>> = Rc::default();
+        let this: Rc<RefCell<Weak<ChildWebView>>> = Rc::default();
         let win_this = this.clone();
         let load_tx = tx;
-        let webview = WebViewBuilder::new()
-            .with_url(SIGNIN)
-            .with_user_agent(safari_user_agent(os_major()))
-            .with_incognito(true)
-            .with_initialization_script(super::policy::ROUTE_HOOK_SCRIPT)
-            .with_initialization_script(super::policy::CHOOSER_HOOK_SCRIPT)
-            .with_ipc_handler(move |req| {
-                if req.body().starts_with(super::policy::CHOOSER_PREFIX) {
-                    if let Some(list) =
-                        super::policy::chooser_list(&req.uri().to_string(), req.body())
-                    {
-                        *ipc_chooser.borrow_mut() = Some(list);
-                    }
-                    return;
-                }
-                if let Some(url) = super::policy::spa_route(&req.uri().to_string(), req.body()) {
-                    let _ = ipc_tx.unbounded_send(url);
-                }
-            })
-            .with_navigation_handler(move |raw| {
-                let Ok(url) = Url::parse(&raw) else {
-                    return false;
-                };
-                match allow_navigation(&url, nav_flag.load(Ordering::Relaxed)) {
-                    NavDecision::Allow => {
-                        let _ = nav_tx.unbounded_send(url);
-                        true
-                    }
-                    NavDecision::OpenExternally => {
-                        open_external(&url);
-                        false
-                    }
-                    NavDecision::Block => false,
-                    NavDecision::Handoff => {
-                        // Not loaded: the capture sends the webview to the web client.
-                        // The one fallback load of the page itself passes through.
-                        // Scheme first, so a `slack://` link cannot use up the flag.
-                        let page =
-                            url.scheme() == "https" && handoff_flag.swap(false, Ordering::Relaxed);
-                        if !page {
-                            let _ = nav_tx.unbounded_send(url);
-                        }
-                        page
-                    }
-                }
-            })
-            .with_new_window_req_handler(move |raw, _| {
-                // WKWebView drops new-window requests unless a handler exists;
-                // Slack's workspace chooser opens "Open" that way. Never open a
-                // window: run the navigation policy and act in this webview.
-                if let Ok(url) = Url::parse(&raw) {
-                    match new_window_action(&url, win_flag.load(Ordering::Relaxed)) {
-                        NewWindowAction::LoadHere => {
-                            if let Some(wv) = win_this.borrow().upgrade() {
-                                let _ = wv.load_url(url.as_str());
-                            }
-                        }
-                        NewWindowAction::Handoff => {
-                            let _ = win_tx.unbounded_send(url);
-                        }
-                        NewWindowAction::OpenExternally => {
-                            open_external(&url);
-                        }
-                        NewWindowAction::Drop => {}
-                    }
-                }
-                NewWindowResponse::Deny
-            })
-            .with_on_page_load_handler(move |ev, raw| {
-                if matches!(ev, PageLoadEvent::Finished)
-                    && let Ok(url) = Url::parse(&raw)
+        let webview = ChildWebView::builder(SIGNIN)
+            .user_agent(safari_user_agent(os_major()))
+            .incognito(true)
+            .initialization_script(super::policy::ROUTE_HOOK_SCRIPT)
+            .initialization_script(super::policy::CHOOSER_HOOK_SCRIPT)
+            .ipc_handler(move |uri, body| ipc_policy.script_message(uri, body, &ipc_fx))
+            .navigation_handler(move |url| nav_policy.should_load(url, &nav_fx))
+            .new_window_handler(move |url| {
+                // Slack's workspace chooser opens "Open" through a new window.
+                // Never open one: run the navigation policy and act in this webview.
+                if win_policy.new_window(url, &fx)
+                    && let Some(wv) = win_this.borrow().upgrade()
                 {
-                    let _ = load_tx.unbounded_send(url);
+                    let _ = wv.load_url(url.as_str());
+                }
+            })
+            .page_load_handler(move |ev, url| {
+                if ev == PageLoad::Finished {
+                    let _ = load_tx.unbounded_send(url.clone());
                 }
             })
             .build_as_child(&window)
@@ -145,9 +104,7 @@ impl LoginWebview {
         Ok(LoginWebview {
             webview,
             urls: Some(rx),
-            during_sign_in,
-            show_handoff,
-            chooser,
+            policy,
         })
     }
 
@@ -158,14 +115,11 @@ impl LoginWebview {
 
     /// After capture, other hosts open in the browser instead of the login window.
     pub fn sign_in_done(&self) {
-        self.during_sign_in.store(false, Ordering::Relaxed);
+        self.policy.sign_in_done();
     }
 
     pub fn set_bounds(&self, b: sign_in::Rect) {
-        let _ = self.webview.set_bounds(Rect {
-            position: LogicalPosition::new(b.x as f64, b.y as f64).into(),
-            size: LogicalSize::new(b.w as f64, b.h as f64).into(),
-        });
+        let _ = self.webview.set_bounds(Bounds::new(b.x, b.y, b.w, b.h));
     }
 
     /// Hides the native view while the host shows a native list over it, and
@@ -179,8 +133,7 @@ impl LoginWebview {
     pub fn driver(&self) -> WryDriver<'_> {
         WryDriver {
             webview: &self.webview,
-            show_handoff: &self.show_handoff,
-            chooser: &self.chooser,
+            policy: &self.policy,
         }
     }
 
@@ -191,9 +144,8 @@ impl LoginWebview {
 }
 
 pub struct WryDriver<'a> {
-    webview: &'a WebView,
-    show_handoff: &'a AtomicBool,
-    chooser: &'a RefCell<Option<super::policy::ChooserList>>,
+    webview: &'a ChildWebView,
+    policy: &'a NavPolicy,
 }
 
 impl WebviewDriver for WryDriver<'_> {
@@ -217,6 +169,7 @@ impl WebviewDriver for WryDriver<'_> {
     fn cookies(&self) -> Result<Vec<RawCookie>, AuthError> {
         let all = self
             .webview
+            .inner()
             .cookies()
             .map_err(|e| AuthError::Webview(e.to_string()))?;
         Ok(all
@@ -232,41 +185,14 @@ impl WebviewDriver for WryDriver<'_> {
     }
 
     fn chooser_workspaces(&self) -> Option<Vec<slack_api::SigninWorkspace>> {
-        self.chooser.borrow().as_ref().map(|c| c.teams.clone())
+        self.policy.chooser_workspaces()
     }
 
     fn open_team(&self, team_id: &str) -> Result<bool, AuthError> {
-        // A one-time link: taken out so it is followed once.
-        let link = self
-            .chooser
-            .borrow_mut()
-            .as_mut()
-            .and_then(|c| c.links.remove(team_id));
-        if let Some(link) = link {
-            let url = Url::parse(&link).map_err(|_| AuthError::Webview("bad link".into()))?;
-            self.load(&url)?;
-            return Ok(true);
-        }
-        let target = Url::parse(&format!("https://app.slack.com/client/{team_id}"))
-            .map_err(|_| AuthError::Webview("bad team id".into()))?;
-        self.load(&target).map(|()| false)
+        self.policy.open_team(team_id, &|url| self.load(url))
     }
 
     fn show_handoff_page(&self, url: &Url) -> Result<(), AuthError> {
-        if url.scheme() != "https" {
-            return Ok(());
-        }
-        self.show_handoff.store(true, Ordering::Relaxed);
-        self.load(url)
-    }
-}
-
-/// Hand a link to the default browser. The child is reaped on a short-lived thread so it
-/// never lingers as a zombie.
-fn open_external(url: &url::Url) {
-    if let Ok(mut child) = std::process::Command::new("open").arg(url.as_str()).spawn() {
-        std::thread::spawn(move || {
-            let _ = child.wait();
-        });
+        self.policy.show_handoff_page(url, &|url| self.load(url))
     }
 }

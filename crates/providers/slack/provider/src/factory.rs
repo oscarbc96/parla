@@ -9,7 +9,8 @@ use futures::future::BoxFuture;
 use settings::{ProviderId, WorkspaceKey};
 use slack_api::{ClientConfig, WebClient};
 use slack_auth::{
-    AccountIndex, AuthError, CredentialStore, MemoryStore, SessionStatus, WorkspaceCredentials,
+    AccountIndex, AuthError, CredentialStore, KeychainStore, MemoryStore, SessionStatus,
+    WorkspaceCredentials,
 };
 use url::Url;
 
@@ -45,6 +46,41 @@ impl CredentialBackend for MemoryStore {
     fn delete<'a>(&'a self, ws: &'a WorkspaceKey) -> BoxFuture<'a, Result<(), AuthError>> {
         Box::pin(CredentialStore::delete(self, ws))
     }
+}
+
+/// The keychain-backed store as a source, for hosts whose keychain answers on
+/// the calling thread ([`sign_in::ImmediateKeychain`]: `Keychain` futures are
+/// not `Send`, so a pending call is an error). A host that hops to a UI thread
+/// bridges the store itself.
+impl<K: sign_in::ImmediateKeychain> CredentialSource for KeychainStore<K> {
+    fn load<'a>(
+        &'a self,
+        ws: &'a WorkspaceKey,
+    ) -> BoxFuture<'a, Result<Option<WorkspaceCredentials>, AuthError>> {
+        Box::pin(std::future::ready(settled(CredentialStore::load(self, ws))))
+    }
+}
+
+impl<K: sign_in::ImmediateKeychain> CredentialBackend for KeychainStore<K> {
+    fn save<'a>(&'a self, c: &'a WorkspaceCredentials) -> BoxFuture<'a, Result<(), AuthError>> {
+        Box::pin(std::future::ready(settled(CredentialStore::save(self, c))))
+    }
+
+    fn delete<'a>(&'a self, ws: &'a WorkspaceKey) -> BoxFuture<'a, Result<(), AuthError>> {
+        Box::pin(std::future::ready(settled(CredentialStore::delete(
+            self, ws,
+        ))))
+    }
+}
+
+/// The result of a store call over an immediate keychain, which is ready when
+/// first polled.
+fn settled<T>(
+    call: impl std::future::Future<Output = Result<T, AuthError>>,
+) -> Result<T, AuthError> {
+    use futures::FutureExt;
+    call.now_or_never()
+        .unwrap_or_else(|| Err(AuthError::Keychain("keychain did not answer".to_string())))
 }
 
 pub struct SlackFactory {
@@ -129,11 +165,27 @@ impl ProviderFactory for SlackFactory {
                 SessionStatus::Expired => return Err(ProviderError::SessionExpired),
                 SessionStatus::Unreachable(m) => return Err(ProviderError::Network(m)),
             }
-            let p = SlackProvider::start_with(creds, cfg, self.ws.clone(), &self.rt);
+            // The stored account knows the organisation before the boot
+            // payload does; an account without one is a non-Grid workspace.
+            let enterprise = AccountIndex::load(&self.accounts_path).ok().and_then(|i| {
+                i.accounts()
+                    .iter()
+                    .find(|a| a.workspace == ws)
+                    .map(|a| a.enterprise_id.clone().filter(|e| !e.is_empty()))
+            });
+            let p =
+                SlackProvider::start_with_home(creds, cfg, self.ws.clone(), enterprise, &self.rt);
             // Off the start path: `team.info` never delays the workspace.
             p.spawn_account_refresh(self.accounts_path.clone(), &self.rt);
             Ok(Arc::new(p) as Arc<dyn ChatProvider>)
         })
+    }
+
+    fn has_credential(&self, ws: &WorkspaceKey) -> bool {
+        use futures::FutureExt;
+        // The store answers on the calling thread; a locked or unreadable one
+        // does not make the workspace expired.
+        !matches!(self.creds.load(ws).now_or_never(), Some(Ok(None)))
     }
 
     fn account_info(&self) -> Vec<AccountInfo> {

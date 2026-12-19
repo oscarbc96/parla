@@ -28,6 +28,7 @@ pub struct Style {
     pub bold: bool,
     pub italic: bool,
     pub strike: bool,
+    pub underline: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -81,21 +82,76 @@ pub enum Inline {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ListStyle {
     Bullet,
-    Ordered { start: u32 },
+    Ordered {
+        start: u32,
+    },
+    /// A checklist item; each item is its own list (a checklist's items
+    /// carry their own state).
+    Check {
+        checked: bool,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ControlKind {
     Button,
     Select,
+    DatePicker,
+    Overflow,
     Other,
 }
 
-/// Always rendered disabled.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ControlStyle {
+    #[default]
+    Default,
+    Primary,
+    Danger,
+}
+
+/// One choice of a select or overflow control.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ControlOption {
+    pub label: Arc<str>,
+    pub value: Arc<str>,
+}
+
+/// What the provider needs to hear a control pressed; the strings are opaque
+/// to the app and sent back verbatim.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ControlRef {
+    pub action_id: Arc<str>,
+    pub block_id: Arc<str>,
+    /// The control's own definition, as the provider wants it back.
+    pub payload: Arc<str>,
+    /// Where the control sits (message, attachment).
+    pub container: Arc<str>,
+}
+
+/// A control in a message. `action: None` renders it disabled.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Control {
     pub label: Arc<str>,
     pub kind: ControlKind,
+    pub style: ControlStyle,
+    pub options: Vec<ControlOption>,
+    /// The selected option value, or a `YYYY-MM-DD` date.
+    pub initial: Option<Arc<str>>,
+    pub action: Option<Arc<ControlRef>>,
+}
+
+impl Control {
+    /// A control with no action: shown disabled.
+    pub fn inert(label: impl Into<Arc<str>>, kind: ControlKind) -> Self {
+        Control {
+            label: label.into(),
+            kind,
+            style: ControlStyle::Default,
+            options: Vec::new(),
+            initial: None,
+            action: None,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]

@@ -1,0 +1,32 @@
+{
+  "method": "POST",
+  "request": {
+    "body": {
+      "text": "lorem"
+    },
+    "headers": [],
+    "query": [
+      [
+        "_x_version_ts",
+        "1797167857"
+      ],
+      [
+        "fp",
+        "66"
+      ],
+      [
+        "_x_num_retries",
+        "0"
+      ]
+    ]
+  },
+  "response": {
+    "body": {
+      "json": {}
+    },
+    "headers": [],
+    "mime": "application/protobuf",
+    "status": 200
+  },
+  "url": "https://workspace.slack.com/canvas/-/fetch-latest?_x_version_ts=1797167857&fp=66&_x_num_retries=0"
+}

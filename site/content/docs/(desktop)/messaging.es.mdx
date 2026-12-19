@@ -17,8 +17,10 @@ usa `ctrl` en lugar de `cmd`. Todos los atajos se pueden cambiar en
 La barra lateral enumera tus conversaciones en estas secciones:
 
 - **No leídos**, cuando lo activas. Enumera todas las conversaciones no leídas.
-- **Destacados**, cuando tienes alguno. Los destacados son una lista propia de
-  Parla para este ordenador.
+- **Destacados**, cuando tienes alguno. Si tu espacio de trabajo guarda los
+  destacados, se sincronizan con él: una conversación destacada en otro sitio
+  aparece aquí, y destacar o quitar un destacado en cualquier lugar actualiza la
+  lista. Si no, los destacados son una lista propia de Parla para este ordenador.
 - **Tus propias secciones**, encima de Canales, en el orden que elijas.
 - **Canales** en los que participas, por nombre.
 - **Mensajes directos**, con la actividad más reciente primero.
@@ -33,6 +35,16 @@ La barra lateral enumera tus conversaciones en estas secciones:
 **Personas** se abren en el área principal, en lugar de la conversación. Pulsa
 `escape`, haz clic en el botón de cerrar o usa Atrás (`workspace::GoBack`) para
 volver a ella.
+
+Cuando el servicio permite gestionar los elementos guardados, **Más tarde**
+tiene tres pestañas sobre la lista: **En curso**, **Completados** y
+**Archivados** (esta última solo donde el servicio puede archivar). Cada
+elemento tiene botones para marcarlo como hecho o no hecho, fijar una fecha de
+vencimiento, archivarlo o desarchivarlo, y **Quitar**. El menú de vencimiento
+ofrece tus ajustes de enviar más tarde (`send_later.presets`), **Personalizado...**
+para una fecha y una hora, y **Quitar fecha de vencimiento** cuando el elemento
+tiene una. Donde el servicio no permite gestionarlos, la lista sigue como
+estaba, solo con **Quitar**.
 
 Los canales llevan una almohadilla, los canales privados un candado y las
 personas muestran su avatar con un punto de presencia. Una conversación no leída
@@ -70,6 +82,27 @@ El **+** junto a Canales abre **Explorar canales**, donde puedes buscar, unirte 
 crear un canal. Un canal en el que estás lleva la marca **Te has unido**. El **+**
 junto a Mensajes directos enumera personas.
 
+### Mensajes de grupo y cerrar mensajes directos
+
+Cuando tu servicio tiene mensajes de grupo, **Mensaje nuevo** en la parte
+superior de la barra lateral empieza con **Escribir a varias personas…**. Elígelo,
+marca a las personas que quieras y pulsa **Empezar**. Con una persona se abre tu
+mensaje directo con ella; con dos o más se abre un mensaje de grupo y su
+compositor recibe el teclado. Si ya existe un grupo con exactamente esas
+personas, Parla abre ese en lugar de crear otro.
+
+En el menú de un mensaje directo o de grupo, **Añadir personas…** elige más
+personas y empieza un mensaje de grupo nuevo con todas. No cambia la
+conversación desde la que lo hiciste: los mensajes anteriores se quedan ahí y el
+grupo nuevo empieza vacío. La opción no aparece en un mensaje directo contigo
+mismo.
+
+**Cerrar conversación** oculta un mensaje directo o de grupo de la barra
+lateral. No se borra: vuelve cuando alguien le escribe, y la búsqueda y el
+selector rápido lo siguen encontrando. Si estaba abierto, Parla pasa a la fila
+siguiente. No se puede salir de un mensaje de grupo porque el servicio no lo
+permite, así que Parla no lo ofrece.
+
 En **Explorar canales**, las etiquetas muestran **Todos los canales**, solo
 aquellos a los que **Te has unido** o aquellos a los que **No te has unido**, y
 **Ordenar** los ordena por **Recomendados** (el orden del servicio), **Nombre** o
@@ -77,6 +110,11 @@ aquellos a los que **Te has unido** o aquellos a los que **No te has unido**, y
 ordena las páginas cargadas hasta ahora; mientras haya más páginas, el
 explorador lo indica. **Mostrar más** carga
 la página siguiente con el mismo filtro y orden.
+
+La etiqueta **Archivados** es distinta: pide al servicio los canales archivados,
+que las demás etiquetas no incluyen, y cada uno lleva la marca **Archivado**.
+Elige **Desarchivar** en uno para recuperarlo; Parla lo abre después. El
+servicio rechaza a quien no tiene permiso, y el explorador lo indica.
 
 **Crear canal** tiene dos pasos. Primero da al canal un nombre, una descripción
 opcional y su visibilidad, y elige **Siguiente**. Si el nombre incumple las reglas
@@ -92,6 +130,8 @@ el botón **Opciones del miembro** de cada persona abre un menú con **Mensaje**
 que abre tu mensaje directo con ella, y **Ver perfil**. Cuando Parla solo tiene
 a las personas que han escrito hace poco en el canal, **Mostrar todos los
 miembros** pide al servicio la lista completa de miembros.
+Cuando el servicio lo permite, el menú también tiene **Quitar del canal**, que pide
+confirmación y luego quita a esa persona (no a ti) del canal.
 
 Para mover conversaciones a tus propias secciones, elige **Organizar la barra
 lateral** en el menú del espacio de trabajo. Arrastra conversaciones a una
@@ -177,6 +217,12 @@ en la conversación y Abrir en una ventana nueva, y en tus propios mensajes Edit
 mensaje y Eliminar mensaje. Cada entrada muestra la tecla que la ejecuta cuando
 hay una asignada. Parla pregunta antes de eliminar.
 
+Cuando el servicio permite eliminar archivos, tus mensajes con archivos también
+incluyen **Eliminar archivo** (o **Eliminar** y el nombre del archivo si hay
+varios). Parla pregunta antes. Al confirmar, la tarjeta del archivo muestra
+"Archivo eliminado". Si el servicio lo rechaza, un aviso dice que el archivo
+sigue ahí y no cambia nada.
+
 Una respuesta de hilo enviada con la opción **Enviar también a** aparece además en
 la conversación. Una línea tenue sobre ella, "Respondió en un hilo" con el inicio
 del primer mensaje, abre el hilo (haz clic, o ve con Tab y pulsa Intro). En el
@@ -197,6 +243,14 @@ No leídos, Hilos, Menciones y Más tarde. No leídos y Menciones muestran un
 contador y cubren todos los espacios; Hilos y Más tarde abren las vistas del
 espacio actual.
 
+Cuando un servicio tiene un feed de actividad, Actividad empieza además con una
+pestaña **Todo**. Lista, de más reciente a más antiguo en todos los espacios,
+las reacciones a tus mensajes, las menciones, las invitaciones, las respuestas
+en hilos, los mensajes directos y los elementos de aplicaciones. Los elementos
+no leídos llevan un punto y texto más grueso; al abrir uno se muestra en su
+espacio y también se marca como leído en el servicio. Los servicios sin feed no
+muestran la pestaña Todo.
+
 No leídos enumera las conversaciones no leídas, primero las menciones, cada una
 con sus mensajes más recientes; un mensaje que te menciona aparece resaltado. Una
 conversación muestra sus tres primeros mensajes y **Mostrar N mensajes más** para
@@ -214,15 +268,50 @@ bajo el nombre de cada espacio: primero los que tienen fecha límite, el más
 próximo antes, y luego los guardados más recientes. La fecha límite aparece como
 una píldora, roja con **Vencido** cuando ya ha pasado. **En curso** y **Hecho**
 alternan entre elementos abiertos y completados. Haz clic en un elemento para
-abrir su mensaje en su propio espacio. Los elementos se completan en el cliente
-del proveedor; Parla aún no los marca como hechos.
+abrir su mensaje en su propio espacio. Este panel solo lista los elementos: márcalos como hechos, archívalos o
+fija una fecha de vencimiento en la vista **Más tarde** del propio espacio.
 
 Los mensajes de aplicaciones y bots llevan una etiqueta **APP** después del
-nombre del autor.
+nombre del autor. Los enlaces y menciones de sus tarjetas se ven como enlaces,
+incluso en el texto que la aplicación envió sin formato, y caracteres como `&`
+se ven tal cual.
 
-Un canal tiene pestañas Mensajes y Archivos bajo la cabecera. Un mensaje directo
+Donde el servicio lo admite, los botones, menús y selectores de fecha de una
+app en un mensaje funcionan en el sitio: pulsa un botón, elige una opción de un
+menú o un día del calendario, y la elección llega a la app. Los estilos
+principal y de peligro se ven como botón relleno y rojo. Sin esa compatibilidad,
+o en un control que la app no hizo pulsable, el control se ve atenuado con un
+enlace **Abrir en** el servicio. Una app puede abrir un diálogo con campos
+(texto, opción, fecha) y marcas de obligatorio; **Enviar** se desactiva mientras
+la app responde, **Cancelar** o Escape lo cierra, y un error de la app aparece
+bajo su campo. Los atajos de las apps salen en el menú de acciones del mensaje
+bajo **Atajos de apps**, y los globales en la paleta de comandos como
+"nombre (app)".
+
+Un canal tiene pestañas Mensajes y Archivos bajo la cabecera, y una pestaña
+Canvas cuando el servicio le da un canvas (la pestaña lo muestra de solo
+lectura, con **Abrir en el navegador** para editarlo allí). Un mensaje directo
 no tiene fila de pestañas: abre su vista de Archivos, y vuelve a Mensajes, desde
 el menú Más de su cabecera.
+
+Donde el proveedor admite marcadores, la fila de pestañas también muestra los
+marcadores de enlace del canal, cada uno con un botón de editar y otro de
+quitar, y **Añadir marcador** al final. Añadir y editar abren el mismo
+formulario: un título y un enlace http, https o mailto, que se guarda con el
+botón o con Intro y se cancela con Escape. Los cambios de otras personas
+aparecen al instante. No se muestran las carpetas ni los marcadores de archivo
+o canvas; los enlaces dentro de una carpeta sí aparecen en la barra.
+
+## Ir a una fecha
+
+Haz clic en un separador de día (la píldora con «Hoy», «Ayer» o la fecha) para
+abrir debajo el menú de salto. **Ayer**, **La semana pasada** y **El mes
+pasado** saltan al principio de ese día; debajo hay un calendario que empieza en
+el mes del separador, con flechas para el mes anterior y el siguiente. Haz clic
+en un día para abrir la conversación en su primer mensaje, cargando historial
+más antiguo si aún no está en pantalla. Los días posteriores a hoy no se pueden
+elegir. El menú se cierra al elegir, al pulsar `escape` o al hacer clic fuera.
+Con el teclado, ve con Tab al separador y pulsa Intro o Espacio.
 
 ## Escribir y enviar
 
@@ -236,7 +325,8 @@ El pie bajo la caja tiene las herramientas a la izquierda: **+** adjunta
 archivos, luego el selector de emoji, **@** para una mención y **/** para
 comandos. A la derecha están la pista de la tecla de envío y un botón **Enviar**
 dividido: la flecha envía el mensaje ahora y el chevron de al lado abre **Enviar
-más tarde**.
+más tarde**. Cada herramienta es una parada de Tab que Enter o Espacio activan, y
+un lector de pantalla nombra cada una.
 
 | Tecla         | Acción                                                |
 | ------------- | ----------------------------------------------------- |
@@ -248,7 +338,8 @@ más tarde**.
 
 Para editar un mensaje tuyo, selecciónalo y pulsa `e`, o pulsa `up` con el
 cuadro de mensaje vacío para editar el último. El mensaje se carga en el cuadro
-de mensaje, bajo una franja **Editando el mensaje**, y su fila en la conversación
+de mensaje, bajo una franja **Editando el mensaje**, con su formato (negrita,
+cursiva, subrayado, tachado, código, listas, citas, enlaces y menciones), y su fila en la conversación
 queda marcada como **Editando**: pulsa `enter` o **Guardar** para guardar, y
 `escape` o **Cancelar** para dejarlo como estaba (`shift-enter` añade una línea).
 Un borrador que hubieras escrito vuelve al cuadro cuando termina la edición. En
@@ -260,7 +351,8 @@ cambiar.
 
 Parla guarda el texto del compositor como borrador de cada conversación e hilo.
 El borrador se guarda al cambiar de conversación, cerrar un hilo o salir, no con
-un temporizador. Vaciar el compositor borra el borrador. **Borradores** en la
+un temporizador. Vaciar el compositor borra el borrador. Con un servicio que
+guarda borradores, estos te siguen a tus otros dispositivos. **Borradores** en la
 barra lateral enumera todos los borradores, del más reciente al más antiguo.
 Pulsa `escape` o abre una conversación para salir de la lista.
 
@@ -319,7 +411,7 @@ desactivarlo.
 | ----------------- | ----------------- | ----------------------------- |
 | `cmd-b`           | Negrita           | `*texto*`                     |
 | `cmd-i`           | Cursiva           | `_texto_`                     |
-| `cmd-u`           | Subrayado         | sin marcas                    |
+| `cmd-u`           | Subrayado         | sin marcas visibles           |
 | `cmd-shift-x`     | Tachado           | `~texto~`                     |
 | `cmd-e`           | Código            | `` `texto` ``                 |
 | `cmd-alt-shift-c` | Bloque de código  | tres acentos graves           |
@@ -364,8 +456,13 @@ escribir un `*` o un `_` literal. Nada se convierte dentro del código en línea
 ni de un bloque de código. Al pegar, el texto se queda tal cual, sin conversión,
 y al copiar texto con estilo se copia su marcado.
 
-El subrayado se ve en el compositor, pero el proveedor actual no tiene marcado de
-subrayado, así que el texto se envía como texto sin formato.
+Con Slack, un mensaje sale como texto enriquecido, igual que lo envían las apps
+de Slack: las listas son listas de verdad, las citas y los bloques de código
+conservan su forma, y la negrita, la cursiva, el tachado y el subrayado siguen
+siendo estilos, así que se ven en cualquier cliente de Slack. La versión en texto
+sin formato del mensaje se envía junto a él. Al editar un mensaje se conserva su
+subrayado. Un mensaje con algo que el texto enriquecido no puede llevar, como una
+fecha, se envía solo como texto sin formato.
 
 Una mención se dibuja como una píldora resaltada y actúa como un solo bloque:
 Retroceso o Supr la borran entera, el cursor y las flechas la saltan, y la
@@ -386,10 +483,55 @@ personalizado, y de nuevo cuando Parla se vuelve a conectar.
 
 Escribe `/` al principio de un compositor vacío para enumerar comandos. Parla
 admite `/remind`, `/dnd`, `/status`, `/away` y `/active` cuando el servicio lo
-hace, además de `/shrug`. Un comando que Parla no puede ejecutar muestra "/nombre
+hace, además de `/shrug`. Estos funcionan en la conversación abierta:
+
+- `/invite @persona [@persona ...] [#canal]` invita a personas a un canal (por
+  defecto, el abierto).
+- `/topic <texto>` cambia el tema del canal abierto.
+- `/leave` sale del canal abierto sin preguntar: escribirlo ya es la
+  confirmación.
+- `/mute` silencia la conversación abierta, o la reactiva si ya está silenciada.
+- `/msg @persona [texto]` o `/msg #canal [texto]` abre el mensaje directo o el
+  canal y, si añades texto, lo envía allí. Las menciones y los enlaces del texto
+  se conservan.
+- `/me <texto>` envía una línea de acción, como "/me saluda", cuando el
+  servicio lo admite. Funciona en una conversación, no en la caja de respuesta
+  de un hilo, donde el compositor lo indica. El mensaje aparece cuando el
+  servicio lo entrega.
+- `/collapse` oculta las vistas previas de la conversación abierta (imágenes,
+  clips, tarjetas de enlace) tras un clic; `/expand` las muestra de nuevo. La
+  elección es por conversación, se guarda en este dispositivo y no se envía al
+  servicio. Cada vista previa se abre con un clic o con una fila "Mostrar
+  vistas previas" bajo el mensaje. El menú del título de la conversación
+  ofrece lo mismo.
+
+`/invite`, `/topic` y `/leave` solo funcionan en un canal; en un mensaje directo
+el compositor lo indica. Si un comando falla, un aviso dice por qué. Un comando
+que Parla no puede ejecutar muestra "/nombre
 no es compatible con Parla" con un enlace para abrir la conversación en el
 cliente del servicio. El nombre del comando escrito se marca como una etiqueta
 mientras escribes.
+
+Los comandos que responden las aplicaciones del espacio de trabajo (`/poll`,
+por ejemplo) aparecen tras los integrados con la etiqueta **Espacio de
+trabajo** y su pista de argumentos, y se ejecutan en Parla: escribe el comando
+y su texto y pulsa Intro. La línea se vacía cuando la aplicación la ha
+recibido; si la aplicación no responde, o el comando no funciona en un hilo, un
+aviso lo indica y tu texto se queda. La respuesta privada de una aplicación se
+muestra en la conversación con "Solo visible para ti"; no se guarda, así que
+desaparece al volver a abrir la conversación, y nunca cuenta como no leída ni
+envía una notificación. Los comandos que abren un formulario o un diálogo aún
+no son compatibles.
+Los comandos de los complementos aparecen en el mismo menú después de los de
+Parla, con el nombre del complemento como etiqueta. Pulsa Intro sobre
+`/nombre args` y el complemento lo ejecuta en tu dispositivo; no se envía nada
+al servicio. El complemento puede cambiar el texto bajo la primera línea,
+mostrar una nota sobre el compositor que solo ves tú (ciérrala con su botón de
+descartar, o desaparece al cambiar de conversación) o abrir su propio panel. Si
+falla, tu texto se queda y una línea bajo el compositor indica qué complemento
+falló y por qué.
+Si un comando de una aplicación y uno de un complemento tienen el mismo nombre,
+se ejecuta el de la aplicación y el del complemento no aparece en la lista.
 
 ## Reacciones e hilos
 
@@ -418,6 +560,18 @@ su hora incluye el día. **Abrir en una ventana nueva** mueve el hilo a su propi
 ventana, cuya cabecera muestra los mismos nombres, un botón para volver a la
 ventana principal, la campana de notificaciones y un menú para cerrar el hilo.
 
+## Reenviar un mensaje
+
+Elige **Reenviar** en el menú de un mensaje (pasa el ratón y abre **Más**, o haz
+clic derecho) para enviar una copia a otra conversación. La entrada aparece solo
+si el servicio puede reenviar y el mensaje ya está enviado. Un diálogo cita el
+mensaje (su autor y el inicio del texto, o el nombre del archivo si es un
+archivo), busca canales y personas como el selector rápido y admite una nota
+opcional. **Reenviar** queda desactivado hasta que eliges una conversación.
+Pulsa Intro en la nota para enviar, o Escape para cerrar. La pestaña
+**Archivos** tiene el mismo botón **Reenviar** en cada archivo. Si el servicio
+lo rechaza, un aviso lo indica.
+
 ## Búsqueda
 
 Pulsa `cmd-shift-f` para abrir la búsqueda en el panel derecho. Desde una
@@ -436,11 +590,19 @@ vuelve al campo de búsqueda.
 Los filtros funcionan como palabras en el campo:
 
 - `in:#canal` y `from:@nombre`.
-- `before:` y `after:` con una fecha como `2026-11-01`.
+- `to:@nombre` encuentra los mensajes enviados a esa persona en una conversación
+  directa (no los que escribió ella); `with:@nombre` encuentra todos los
+  mensajes de tu conversación directa con ella. Usa `me` para ti.
+- `before:` y `after:` con una fecha como `2026-11-01`, `on:` para un día
+  (`on:2026-11-01`) y `during:` para un mes (`during:2026-11`).
 - `has:file`, `has:link`, `has:reaction` o `has:pin`.
+- `is:thread` encuentra los mensajes que inician un hilo con respuestas y las
+  respuestas.
+- Una palabra que empieza por `-` deja fuera los mensajes que la contienen:
+  `-staging`, o `-"rolled back"` para una frase.
 
-Los botones bajo el campo añaden `in:`, `from:`, `before:` o `has:` para que lo
-completes. Un filtro que el campo ya tiene muestra su valor en su botón; haz clic
+Los botones bajo el campo añaden `in:`, `from:`, `before:` (fecha de fin),
+`after:` (fecha de inicio) o `has:` para que lo completes. Un filtro que el campo ya tiene muestra su valor en su botón; haz clic
 en él para quitarlo. La **x** del campo lo vacía. El recuento sobre los
 resultados indica cuántos vienen del servidor y cuántos de este dispositivo.
 
@@ -451,6 +613,12 @@ del dispositivo y los del servidor. El servidor devuelve sus resultados de más
 reciente a más antiguo; cuando tiene más que dar y no puede aplicar el orden
 elegido, el panel indica **Ordenado dentro de los resultados cargados**: solo lo
 que se ha cargado hasta ahora sigue ese orden.
+
+Mientras el campo está vacío, el panel lista tus búsquedas recientes (las diez
+últimas con las que abriste un resultado, la más reciente primero) en lugar de
+la pista. Haz clic en una, o selecciónala con las flechas y pulsa Intro, para
+repetirla. **Borrar**, al final del encabezado, las olvida. Se guardan en este
+dispositivo, por espacio de trabajo.
 
 Usa las flechas para moverte por los resultados e Intro para abrir uno. Un
 mensaje abre su conversación desplazada hasta él. Una persona abre su perfil.
@@ -500,6 +668,19 @@ de escritorio cuando vence uno, siempre que Parla esté abierto. Puedes posponer
 completar, editar o borrar un recordatorio desde la lista. Un recordatorio diario o
 semanal mantiene su hora cuando empieza o termina el horario de verano.
 
+En un espacio de trabajo de Slack los recordatorios son los de Slack (elementos
+de Más tarde con fecha), así que aparecen en todos tus dispositivos y, si
+completas, pospones o borras uno aquí, también cambia allí. **Recordármelo**,
+en el menú de un mensaje, añade un recordatorio sobre ese mensaje. Slack no tiene
+recordatorios repetidos ni para otra persona, así que Parla los rechaza en un
+espacio de Slack y lo dice con un mensaje (en la vista de recordatorios y con
+`/remind`). Editar un recordatorio no está disponible en un espacio de Slack.
+Borrar un recordatorio sobre un mensaje deja el mensaje en Más tarde. Los
+recordatorios que Parla guardaba antes por su cuenta pasan a Slack una vez, la
+próxima vez que Parla arranque (uno que se repite pasa como un solo recordatorio
+a su próxima hora); uno que Slack rechace se queda en Parla y se
+reintenta en el siguiente arranque.
+
 ## Personas, perfiles y estado
 
 **Personas** abre el directorio del espacio de trabajo. Cada tarjeta muestra la
@@ -515,6 +696,16 @@ su hora local con la ciudad de su zona horaria y cuánto va por delante o por
 detrás de ti, y sus campos de contacto. **Mensaje** abre tu mensaje directo con
 esa persona, y **Llamada** inicia una llamada allí cuando el servicio tiene llamadas.
 Si no se puede cargar un perfil, el panel lo indica con un botón **Reintentar**.
+
+Haz clic en la mención de un grupo de usuarios (como `@design`) para abrir el
+grupo en el panel derecho: su identificador, nombre, descripción (cuando la
+tiene), cuántos miembros tiene y los miembros, cada uno con su imagen y nombre.
+Haz clic en un miembro para abrir su perfil. El panel muestra un indicador de
+carga mientras se cargan los miembros y avisa cuando no se pueden cargar o el
+grupo ya no existe. La lista es de solo lectura: Parla no añade ni quita
+miembros. Mientras buscas en Personas, los grupos cuyo identificador o nombre
+coinciden con tus palabras aparecen en una sección **Grupos** sobre las
+personas; haz clic en uno para abrirlo.
 
 Cuando la persona tiene imagen, aparece un botón **Vista de la imagen** arriba a
 la derecha de la portada al pasar el puntero o al llegar con el tabulador. Su
@@ -540,6 +731,40 @@ y **Ponerte como activo** cambian tu presencia.
 La presencia aparece como un punto pequeño: relleno cuando alguien está activo,
 un anillo cuando está ausente. Parla solo pregunta por la presencia de las
 personas que están en pantalla.
+
+El emoji de estado de los demás aparece justo después de su nombre en los mensajes
+directos de la barra lateral, en las tarjetas del directorio de personas y en las
+sugerencias de `@`. Apunta con el puntero para leer el texto del estado. Un estado
+que ya terminó no se muestra.
+
+### Edita tu perfil y tu foto
+
+Si el servicio lo permite, **Editar perfil** aparece en tu propio perfil, junto a
+**Editar estado**. Abre un diálogo con tu nombre completo, tu nombre visible, tu
+cargo y tus pronombres, y un campo por cada campo personalizado del espacio de
+trabajo (aparecen un instante después de abrir el diálogo). Guardar envía solo
+lo que has cambiado; vaciar un campo lo borra. Escape o **Cancelar** cierra el
+diálogo sin guardar. Si el servicio rechaza el cambio, tu perfil muestra "No se
+pudo guardar tu perfil" y puedes intentarlo de nuevo.
+
+Si el servicio te deja cambiar la foto, el menú **Vista de la imagen** de tu
+propio perfil también tiene **Subir foto** y, cuando tienes foto, **Quitar
+foto**. Sin foto, **Subir foto** está en la propia portada. Elige un archivo PNG,
+JPEG o GIF. El perfil dice "Subiendo foto..." hasta que el servicio responde.
+**Quitar foto** pide confirmación antes; en su lugar se muestran tus iniciales.
+
+### Canales compartidos y personas de otras organizaciones
+
+Un canal compartido con otras organizaciones muestra un pequeño globo después de
+su nombre en la barra lateral y en la cabecera de la conversación. Apunta con el
+puntero para leer "Compartido con otras organizaciones"; un lector de pantalla
+dice lo mismo junto al nombre del canal.
+
+Una persona de otra organización muestra su organización después de su nombre,
+en gris, en sus mensajes y en la cabecera de un mensaje directo con ella. Cuando
+el servicio no indica la organización, aparece "Externo". Su perfil tiene una
+línea **Organización** con el mismo texto. Las personas de tu propia organización
+no muestran nada.
 
 ## Moverse por Parla
 

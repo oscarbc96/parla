@@ -40,6 +40,7 @@ gif-install-retry = Torna-ho a provar
 gif-install-hosts = Es comunica amb: { $hosts }
 gif-install-verified = Es baixa de la versió de Parla i es verifica abans d'instal·lar-se.
 gif-install-failed = No s'ha pogut instal·lar { $title }. Comprova la connexió i torna-ho a provar.
+gif-install-failed-index-expired = La llista de connectors està desactualitzada, així que Parla no pot instal·lar connectors. Comprova la connexió i la data i l'hora del dispositiu, i torna-ho a provar més tard.
 gif-unavailable = Aquest proveïdor de GIF no està disponible en aquesta versió.
 gif-my-gifs = Els meus GIF
 gif-folder-title = Tria una carpeta per a Els meus GIF
@@ -63,3 +64,8 @@ search-results =
         [one] 1 resultat
        *[other] { $count } resultats
     }
+
+## Selector amb cerca
+select-search-placeholder = Cerca
+select-search-label = Cerca entre les opcions
+select-no-matches = Cap resultat

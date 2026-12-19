@@ -375,6 +375,7 @@ impl Buffer {
     /// [`replace`](Self::replace) where the new text gets the styles `with` (typed text and
     /// paste take the pending set; a program edit passes what it means).
     pub fn replace_with(&mut self, range: Range<usize>, new: &str, with: StyleSet) {
+        let new = &strip_underline_mark(new);
         let range = self.snap(range.start)..self.snap(range.end);
         self.touch();
         let range = self.absorb(range, new.len());
@@ -392,6 +393,7 @@ impl Buffer {
         new: &str,
         select: Option<Range<usize>>,
     ) {
+        let new = &strip_underline_mark(new);
         let range = self.snap(range.start)..self.snap(range.end);
         self.touch();
         let range = self.absorb(range, new.len());
@@ -483,6 +485,15 @@ impl Buffer {
 
 fn is_wordy(s: &str) -> bool {
     s.chars().any(char::is_alphanumeric)
+}
+
+/// Typed and pasted text never carries the composer's own underline marker.
+fn strip_underline_mark(s: &str) -> std::borrow::Cow<'_, str> {
+    if s.contains(domain::UNDERLINE_MARK) {
+        s.replace(domain::UNDERLINE_MARK, "").into()
+    } else {
+        s.into()
+    }
 }
 
 #[cfg(test)]

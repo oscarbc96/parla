@@ -51,6 +51,15 @@ fn rows_list_every_action_with_its_live_binding_and_source() {
 fn actions_fall_into_areas() {
     assert_eq!(shortcuts::area("workspace::QuickSwitch"), Area::Navigation);
     assert_eq!(shortcuts::area("sidebar::NextUnread"), Area::Navigation);
+    for name in [
+        "sidebar::PrevUnread",
+        "sidebar::NextConversation",
+        "sidebar::PrevConversation",
+        "workspace::MarkConversationRead",
+        "workspace::MarkAllRead",
+    ] {
+        assert_eq!(shortcuts::area(name), Area::Navigation, "{name}");
+    }
     assert_eq!(
         shortcuts::area("workspace::ToggleSidebar"),
         Area::Navigation

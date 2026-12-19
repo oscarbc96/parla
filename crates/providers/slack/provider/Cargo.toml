@@ -18,7 +18,7 @@ path = "tests/it.rs"
 domain = { path = "../../../core/domain" }
 i18n = { path = "../../../core/i18n" }
 settings = { path = "../../../core/settings", default-features = false, features = ["fs"] }
-sign_in.path = "../../../core/sign_in"
+sign_in = { path = "../../../core/sign_in", features = ["tokio"] }
 slack_api = { path = "../api" }
 slack_auth = { path = "../auth" }
 slack_markup = { path = "../markup" }
@@ -26,15 +26,18 @@ slack_realtime = { path = "../realtime" }
 redact = { path = "../../../core/redact" }
 futures.workspace = true
 log.workspace = true
+prost.workspace = true
 serde.workspace = true
+jiff.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
-tokio = { workspace = true, features = ["rt", "sync", "time", "macros"] }
+tokio = { workspace = true, features = ["rt", "sync", "time", "macros", "fs"] }
 url.workspace = true
+uuid = { version = "1", features = ["v4"] }
 zeroize.workspace = true
 
 [dev-dependencies]
 domain = { path = "../../../core/domain", features = ["test-support"] }
-jiff.workspace = true
+raw-window-handle = "0.6"
 slack_api = { path = "../api", features = ["test-support"] }
 slack_auth = { path = "../auth", features = ["test-support"] }
 slack_markup = { path = "../markup", features = ["test-support"] }

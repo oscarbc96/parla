@@ -2,21 +2,30 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
-use domain::{Bookmark, BookmarkId, InboxThread, Pin, SavedItem};
+/// Most `saved.list` requests one `saved()` call makes while the tab's filter
+/// leaves nothing.
+const SAVED_READS: usize = 5;
+
+use domain::{
+    ActivityItem, Bookmark, BookmarkId, InboxThread, Pin, SavedChange, SavedFilter, SavedItem,
+};
 use domain::{
     Bootstrap, CallSurface, Capabilities, ChatProvider, ClientMsgId, ContentParser,
-    ConversationCounts, ConversationId, ConversationKind, CustomEmoji, EmojiRef, ExtCodec,
+    ConversationCounts, ConversationId, ConversationKind, CustomEmoji, EmojiRef, ExtCodec, FileId,
     HistoryPage, LiveCall, LiveCallId, MediaCapability, Message, MessageId, MessageTs,
     NativeCallJoin, Page, ProviderError, ProviderEvent, Reminder, ReminderId, RemoteUrl,
     ScheduleId, ScheduledMessage, SecretText, SurfaceCookie, Upload, UserId,
 };
-use domain::{ConversationPrefs, DndStatus, PresenceSetting, Profile, Status};
+use domain::{
+    ConversationPrefs, DndStatus, ListDoc, MAX_LIST_ROWS, PresenceSetting, Profile, Status,
+};
 use futures::StreamExt;
 use futures::future::BoxFuture;
 use futures::stream::BoxStream;
 use settings::WorkspaceKey;
 use slack_api::{
-    ApiError, ClientConfig, PresenceMode, Priority, SessionCookie, WebClient, XoxcToken,
+    ApiError, ClientConfig, LaterTarget, PresenceMode, Priority, SessionCookie, WebClient,
+    XoxcToken,
 };
 use slack_auth::WorkspaceCredentials;
 use slack_realtime::conn::{ConnConfig, ConnEvent, RealtimeHandle, spawn};
@@ -30,10 +39,11 @@ use crate::ext;
 use crate::files::map_file;
 use crate::huddles::map_room;
 use crate::map::{
-    group_dm_fallback_open, level_value, map_bookmark, map_conversation, map_counts, map_dnd,
-    map_error, map_events_as, map_inbox, map_message_as, map_notify_prefs, map_pin, map_profile,
-    map_saved, map_user, thread_mentions_of, ts_opt, user_id,
+    group_dm_fallback_open, level_value, map_activity, map_bookmark, map_conversation, map_counts,
+    map_dnd, map_error, map_events_as, map_inbox, map_keywords, map_message_as, map_notify_prefs,
+    map_pin, map_profile, map_saved, thread_mentions_of, ts_opt, user_id,
 };
+use crate::reminders;
 
 /// Upper bound on `chat.scheduledMessages.list` pages fetched in all.
 const MAX_SCHEDULED_PAGES: usize = 20;
@@ -106,7 +116,7 @@ pub(crate) struct Shared {
     files_pending: Mutex<HashSet<String>>,
     /// One file refresh at a time, so an older `files.info` never lands after a newer one.
     files_read: tokio::sync::Mutex<()>,
-    /// Serialises the notification-prefs read-modify-write so two writes never lose one.
+    /// One notification-prefs write at a time, so writes reach the workspace in order.
     prefs_write: tokio::sync::Mutex<()>,
     /// One notification-prefs refetch at a time.
     prefs_read: tokio::sync::Mutex<()>,
@@ -120,9 +130,54 @@ pub(crate) struct Shared {
     /// The whole section list in order, from the last read of it; live section
     /// frames are read against it. One entry per section, replaced on each read.
     pub(crate) section_order: Mutex<Option<crate::sections::Order>>,
+    /// Slack's draft ids by key (bounded, see `drafts`).
+    pub(crate) drafts: Mutex<crate::drafts::DraftMap>,
+    /// The signed-in workspace's team and organisation, to tell people from
+    /// another organisation from the own ones. The organisation is read from
+    /// the boot payload.
+    home: Mutex<crate::map::Home>,
+    /// Names of the organisations of external people (bounded, see `orgs`).
+    orgs: Mutex<crate::orgs::Orgs>,
+    /// Tokens and views of Parla's own app interactions (bounded).
+    pub(crate) interactions: crate::interact::SentTokens,
 }
 
 impl Shared {
+    /// A fresh `client_token` for a request that may open a dialog, remembered
+    /// so the dialog's `view_opened` is recognised as ours.
+    fn sent_token(&self) -> String {
+        let t = client_token();
+        self.interactions.note(&t);
+        t
+    }
+
+    /// Maps a directory user against the signed-in workspace. An external
+    /// person gets the organisation's name when it is known; otherwise the
+    /// team is asked once in the background (`team.info` with `team=<id>`, no
+    /// retry this session) and the member is re-emitted with the name.
+    pub(crate) fn map_member(self: &Arc<Self>, u: slack_api::User) -> domain::Member {
+        let home = self.home.lock().unwrap().clone();
+        let team = u.team_id.clone();
+        let mut m = crate::map::map_user_in(u, &home);
+        if m.external && self.orgs.lock().unwrap().note(&team, &mut m) {
+            let sh = self.clone();
+            tokio::spawn(async move { sh.ask_org(team).await });
+        }
+        m
+    }
+
+    async fn ask_org(self: Arc<Self>, team: String) {
+        match self.client.team_info_of(&team).await {
+            Ok(t) if !t.name.is_empty() => {
+                let members = self.orgs.lock().unwrap().named(&team, &t.name);
+                for m in members {
+                    self.emit(ProviderEvent::MemberUpdated(m));
+                }
+            }
+            _ => self.orgs.lock().unwrap().failed(&team),
+        }
+    }
+
     /// Remembers the facts a call title needs, so a conversation opened after
     /// bootstrap is named too.
     pub(crate) fn cache_conversation(&self, conv: &domain::Conversation) {
@@ -252,7 +307,7 @@ impl Shared {
                 (Ok(v), true) => first.extend(v),
                 (Ok(v), false) => {
                     for u in v {
-                        let m = map_user(u);
+                        let m = self.map_member(u);
                         index_member_names(&mut self.member_names.lock().unwrap(), &m);
                         self.emit(ProviderEvent::MemberUpdated(m));
                     }
@@ -276,6 +331,12 @@ impl Shared {
         }
     }
 
+    /// Emits the conversations' levels and mutes and the highlight keywords of a read.
+    fn emit_notify_prefs(&self, raw: &slack_api::NotifyPrefsRaw) {
+        self.emit(ProviderEvent::NotifyPrefsChanged(map_notify_prefs(raw)));
+        self.emit(ProviderEvent::NotifyKeywordsChanged(map_keywords(raw)));
+    }
+
     /// Re-reads the notification prefs after a `pref_change` frame and emits them. Best effort:
     /// one attempt at background priority per read, one read at a time. A frame that lands
     /// during a read queues one more refresh (the pending flag is re-checked after it).
@@ -289,13 +350,30 @@ impl Shared {
             // Cleared before the read so a change that lands during it queues another.
             self.prefs_pending.store(false, Ordering::SeqCst);
             match self.client.prefs_get_once().await {
-                Ok(raw) => self.emit(ProviderEvent::NotifyPrefsChanged(map_notify_prefs(&raw))),
+                Ok(raw) => self.emit_notify_prefs(&raw),
                 Err(e) => {
                     let _ = self.fail(&e);
                 }
             }
             if !self.prefs_pending.load(Ordering::SeqCst) {
                 break;
+            }
+        }
+    }
+
+    /// Reads the server's "session ends soon" notice and tells the app when the
+    /// session ends. Best effort: only an auth failure ends the session; any
+    /// other failure leaves the last answer as it was.
+    async fn refresh_session_expiry(&self) {
+        match self.client.session_warning().await {
+            Ok(w) => {
+                let now = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0, |d| d.as_secs() as i64);
+                self.emit(ProviderEvent::SessionExpiresAt(expires_at(w, now)));
+            }
+            Err(e) => {
+                let _ = self.fail(&e);
             }
         }
     }
@@ -399,6 +477,16 @@ impl<T> OrFail<T> for Result<T, ApiError> {
     }
 }
 
+/// A unique id for one `chat.command` call (the web client's `client_token`):
+/// the clock and a process counter, never reused.
+fn client_token() -> String {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    format!("{nanos:x}-{}", NEXT.fetch_add(1, Ordering::Relaxed))
+}
+
 pub struct SlackProvider {
     ws: WorkspaceKey,
     caps: Capabilities,
@@ -434,6 +522,23 @@ impl SlackProvider {
         ws: WsOptions,
         rt: &tokio::runtime::Handle,
     ) -> SlackProvider {
+        Self::start_with_home(creds, cfg, ws, None, rt)
+    }
+
+    /// Like `start_with`, with the signed-in organisation known up front:
+    /// `enterprise` is the stored account's enterprise id (`Some(None)` for a
+    /// stored account without one, a known non-Grid workspace; `None` when
+    /// there is no stored account, the organisation is then read from the boot
+    /// payload). Seeding it means directory pages mapped before the boot
+    /// payload arrives already tell sibling workspaces from other
+    /// organisations. The boot payload still overrides it.
+    pub fn start_with_home(
+        creds: WorkspaceCredentials,
+        cfg: ClientConfig,
+        ws: WsOptions,
+        enterprise: Option<Option<String>>,
+        rt: &tokio::runtime::Handle,
+    ) -> SlackProvider {
         let (tx, first_rx) = broadcast::channel(EVENT_BUFFER);
         let caps = Capabilities {
             threads: true,
@@ -443,11 +548,15 @@ impl SlackProvider {
             presence: true,
             presence_watch: true,
             open_direct: true,
+            group_direct: true,
+            close_direct: true,
             // `users.list` stops at USERS_MAX_PAGES and streams after boot.
             members_partial: true,
             scheduled_send: true,
             // Confirmed by the huddle captures (docs/providers/slack/web-client/huddles.md).
             live_calls: true,
+            // `rooms.notifyMember`, observed live in the web client 2026-12-15 (no fixture).
+            live_call_invite: true,
             call_surface: true,
             native_calls: true,
             custom_emoji: true,
@@ -458,23 +567,64 @@ impl SlackProvider {
             search: true,
             dnd: true,
             status: true,
-            notify_prefs: false,
-            // `pins`, `bookmarks`, `saved` and `thread_inbox` stay off until a capture confirms
-            // the routes (docs/providers/slack/web-client/messages.md).
+            // `users.profile.set`, `team.profile.get` and the photo calls were captured on
+            // 2026-12-14 (people.md, "Edit own profile and photo").
+            profile_edit: true,
+            profile_photo: true,
+            notify_prefs: true,
+            // Reminders are Later items with a due date, recorded in the web client
+            // (docs/providers/slack/web-client/saved.md); snooze and a message reminder use the
+            // same `saved.update` and `saved.add`.
+            reminders: true,
+            reminder_snooze: true,
+            message_reminders: true,
+            // `saved.list`, `saved.add` and `saved.update` were captured on 2026-12-13
+            // (saved.md); archiving is not, so the Later view cannot archive yet.
+            saved: true,
+            saved_manage: true,
+            // The archive call is not captured yet (PAR-076, saved.md).
+            saved_archive: false,
+            // `activity.feed` and `activity.markRead` were captured on 2026-12-15
+            // (docs/providers/slack/web-client/activity.md).
+            activity: true,
+            // Recorded live on 2026-12-13 (threads.md).
+            thread_inbox: true,
+            // Recorded live on 2026-12-13 (pins.md).
+            pins: true,
+            // Channel bookmarks: recorded live on 2026-12-13 (bookmarks.md).
+            bookmarks: true,
             member_lookup: true,
             // Seen in the 2026-11-24 web-client capture (conversations.md "Channel admin").
             channel_admin: true,
+            // `conversations.kick`, captured 2026-12-13 (conversations.md "Removing a member").
+            remove_member: true,
+            // `chat.command` with `/yo`, captured 2026-12-13 (messages.md "/me").
+            me_messages: true,
+            // Captured 2026-12-15 (interactivity.md): `blocks.actions`, `views.submit`,
+            // `client.appCommands`, `apps.actions.v2.execute`.
+            interactive_controls: true,
+            app_shortcuts: true,
+            delete_files: true,
+            // `chat.shareMessage`, captured 2026-12-15 (messages.md "Forward").
+            forward: true,
+            // `commands.list` and `chat.command` with an `app_id`, captured 2026-12-15
+            // (messages.md "App commands").
+            app_commands: true,
             // `conversations.info`, for a live change to a channel not held yet.
             conversation_lookup: true,
             conversation_stars: true,
             // Recorded live on 2026-12-11 (sections.md); the list read is hand-built.
             sidebar_sections: true,
+            // Recorded live on 2026-12-15 (drafts.md).
+            drafts_sync: true,
             // Recorded live on 2026-11-24 (messages.md "Thread follow").
             thread_follow: true,
             files: true,
             read_state: true,
             search_messages: true,
             search_files: true,
+            // Recorded live on 2026-12-15 (search.md "Files page").
+            list_files: true,
             // Message search always sends `sort=timestamp`, `sort_dir=desc`
             // (search.md); no other order is documented.
             search_sorts: &[domain::SearchSort::Newest],
@@ -511,6 +661,13 @@ impl SlackProvider {
             conversations: Mutex::new(HashMap::new()),
             member_names: Mutex::new(HashMap::new()),
             section_order: Mutex::new(None),
+            drafts: Mutex::new(crate::drafts::DraftMap::default()),
+            home: Mutex::new(match enterprise {
+                Some(e) => crate::map::Home::new(creds.workspace.id.0.to_string(), e),
+                None => crate::map::Home::unknown_enterprise(creds.workspace.id.0.to_string()),
+            }),
+            orgs: Mutex::new(crate::orgs::Orgs::default()),
+            interactions: crate::interact::SentTokens::default(),
         });
         let provider = SlackProvider {
             ws: creds.workspace.clone(),
@@ -597,6 +754,9 @@ async fn pump(sh: Arc<Shared>, mut rx: mpsc::Receiver<ConnEvent>) {
             ConnEvent::Connected { reconnect } => {
                 sh.emit(ProviderEvent::Connected { reconnect });
                 sh.send_presence();
+                // Asked on every connect, never on a timer.
+                let sh = sh.clone();
+                tokio::spawn(async move { sh.refresh_session_expiry().await });
                 // Catch-up after a reconnect is planned by `domain::sync`, driven
                 // by the `Connected { reconnect: true }` event.
             }
@@ -620,6 +780,24 @@ async fn pump(sh: Arc<Shared>, mut rx: mpsc::Receiver<ConnEvent>) {
                         let sh = sh.clone();
                         tokio::spawn(async move { sh.refresh_notify_prefs().await });
                     }
+                    continue;
+                }
+                if let SlackEvent::UserChange { user } = &e
+                    && !user.id.is_empty()
+                {
+                    let m = sh.map_member((**user).clone());
+                    let id = m.id.clone();
+                    sh.emit(ProviderEvent::MemberUpdated(m));
+                    sh.emit(ProviderEvent::ProfileChanged(id));
+                    continue;
+                }
+                if let Some(change) = sh.draft_event(&e) {
+                    if let Some(ev) = change {
+                        sh.emit(ev);
+                    }
+                    continue;
+                }
+                if !sh.interactions.admits(&e) {
                     continue;
                 }
                 let section = crate::sections::change_of(&mut sh.section_order.lock().unwrap(), &e);
@@ -760,6 +938,8 @@ fn bot_member(id: &str, name: &str, icon: Option<domain::ImageRef>) -> domain::M
         title: None,
         tz: None,
         avatar: domain::Avatar::new(icon.clone(), icon),
+        external: false,
+        org: None,
         ext: domain::ProviderExt::none(),
     }
 }
@@ -779,7 +959,8 @@ impl SlackProvider {
                 bot_member(&id, &b.name, icon)
             })
         } else {
-            self.sh.client.users_info(&id).await.map(map_user)
+            let u = self.sh.client.users_info(&id).await?;
+            Ok(self.sh.map_member(u))
         }
     }
 
@@ -835,6 +1016,9 @@ impl SlackProvider {
         text: Option<String>,
         id: ClientMsgId,
     ) -> Result<Message, ProviderError> {
+        if files.iter().any(|u| u.clip.is_some()) {
+            return self.share_clips(c, thread, files, text, id).await;
+        }
         let paths: Vec<(slack_api::UploadContent<'_>, &str, Option<&str>)> = files
             .iter()
             .map(|u| {
@@ -892,6 +1076,63 @@ impl SlackProvider {
         Ok(m)
     }
 
+    /// The web client's clip flow for a batch with a recorded clip: the share reply
+    /// carries the message ts, so only the file details come from `files.info`.
+    async fn share_clips(
+        &self,
+        c: &ConversationId,
+        thread: Option<MessageTs>,
+        files: &[Upload],
+        text: Option<String>,
+        id: ClientMsgId,
+    ) -> Result<Message, ProviderError> {
+        let parts: Vec<slack_api::ClipFile<'_>> = files
+            .iter()
+            .map(|u| slack_api::ClipFile {
+                content: match &u.source {
+                    domain::UploadSource::Path(p) => slack_api::UploadContent::Path(p),
+                    domain::UploadSource::Bytes(b) => slack_api::UploadContent::Bytes(b),
+                },
+                name: &u.name,
+                mime: &u.mime,
+                subtype: u.clip.map(|k| match k {
+                    domain::ClipKind::Audio => "slack_audio",
+                    domain::ClipKind::Video => "slack_video",
+                }),
+            })
+            .collect();
+        // The share carries the caption only as blocks; text `outgoing` cannot map
+        // faithfully goes as one literal text element so it is never dropped.
+        let blocks = text
+            .as_deref()
+            .filter(|t| !t.trim().is_empty())
+            .map(caption_blocks);
+        let blocks = blocks.as_deref();
+        let shared = self
+            .sh
+            .client
+            .upload_clips(&c.0, thread.as_ref().map(|t| &*t.0), &parts, blocks, &id.0)
+            .await
+            .or_fail(&self.sh)?;
+        let mut infos = Vec::new();
+        for f in &shared.file_ids {
+            infos.push(self.sh.client.files_info(f).await.or_fail(&self.sh)?);
+        }
+        let raw = slack_api::Message {
+            r#type: "message".into(),
+            ts: shared.ts,
+            user: Some(self.sh.self_user.clone()),
+            text: text.unwrap_or_default(),
+            thread_ts: thread.map(|t| t.0.to_string()),
+            ..Default::default()
+        };
+        let mut m = map_message_as(&c.0, raw, Some(&self.sh.self_user));
+        m.files = infos.iter().map(map_file).collect();
+        m.client_msg_id = Some(id);
+        self.sh.index_files(&m);
+        Ok(m)
+    }
+
     async fn post(
         &self,
         c: &ConversationId,
@@ -901,14 +1142,21 @@ impl SlackProvider {
         id: ClientMsgId,
     ) -> Result<Message, ProviderError> {
         let started = std::time::Instant::now();
+        let out = slack_markup::outgoing(text);
+        let blocks = out.blocks.as_deref();
         let posted = match thread {
             Some(t) => {
                 self.sh
                     .client
-                    .post_reply(&c.0, &t.0, text, broadcast, &id.0)
+                    .post_reply(&c.0, &t.0, &out.text, blocks, broadcast, &id.0)
                     .await
             }
-            None => self.sh.client.post_message(&c.0, text, None, &id.0).await,
+            None => {
+                self.sh
+                    .client
+                    .post_message(&c.0, &out.text, blocks, None, &id.0)
+                    .await
+            }
         }
         .inspect(|_| log::debug!("send answered in {} ms", started.elapsed().as_millis()))
         .or_fail(&self.sh)?;
@@ -924,6 +1172,30 @@ impl SlackProvider {
         let mut d = map_message_as(channel, m, Some(&self.sh.self_user));
         d.client_msg_id = Some(id);
         Ok(d)
+    }
+}
+
+impl SlackProvider {
+    /// An error of a profile or photo write: the errors Slack sends for a refused value or
+    /// image are not-allowed (the write is final), `too_large` is too large.
+    fn profile_fail(&self, e: &ApiError) -> ProviderError {
+        match e {
+            ApiError::Slack { error, .. } if error == "too_large" => ProviderError::TooLarge,
+            ApiError::Slack { error, .. }
+                if matches!(
+                    error.as_str(),
+                    "not_allowed"
+                        | "bad_image"
+                        | "too_many_frames"
+                        | "invalid_profile"
+                        | "profile_set_failed"
+                        | "cant_update_profile"
+                ) || error.starts_with("profile_") =>
+            {
+                ProviderError::NotAllowed(error.clone())
+            }
+            _ => self.sh.fail(e),
+        }
     }
 }
 
@@ -1094,6 +1366,16 @@ mod call_title_tests {
     }
 }
 
+/// The user id inside a call attendee's external user id: the id itself, or
+/// the part of three ids joined by `-` (the first starts with `T`) that is a
+/// user id (`U` or `W` then letters and digits).
+pub fn user_in_call_external_id(external: &str) -> Option<&str> {
+    let is_user = |p: &str| {
+        p.len() > 1 && p.starts_with(['U', 'W']) && p.bytes().all(|b| b.is_ascii_alphanumeric())
+    };
+    external.split('-').find(|p| is_user(p))
+}
+
 impl ChatProvider for SlackProvider {
     fn workspace(&self) -> &WorkspaceKey {
         &self.ws
@@ -1120,7 +1402,11 @@ impl ChatProvider for SlackProvider {
             let boot = boot.or_fail(&self.sh)?;
             let counts = counts.or_fail(&self.sh)?;
             let users = users.or_fail(&self.sh)?;
-            let members: Vec<_> = users.into_iter().map(map_user).collect();
+            *self.sh.home.lock().unwrap() = crate::map::Home::new(
+                self.ws.id.0.to_string(),
+                boot.team.enterprise_id.clone().filter(|e| !e.is_empty()),
+            );
+            let members: Vec<_> = users.into_iter().map(|u| self.sh.map_member(u)).collect();
             let names = names_of(&members);
             let by_id: HashMap<&str, &slack_api::ChannelCount> = counts
                 .channels
@@ -1238,9 +1524,15 @@ impl ChatProvider for SlackProvider {
     fn edit(&self, id: &MessageId, text: &str) -> BoxFuture<'_, Result<(), ProviderError>> {
         let (id, text) = (id.clone(), text.to_string());
         Box::pin(async move {
+            let out = slack_markup::outgoing(&text);
             self.sh
                 .client
-                .update_message(&id.conversation.0, &id.ts.0, &text)
+                .update_message(
+                    &id.conversation.0,
+                    &id.ts.0,
+                    &out.text,
+                    out.blocks.as_deref(),
+                )
                 .await
                 .or_fail(&self.sh)
         })
@@ -1255,6 +1547,11 @@ impl ChatProvider for SlackProvider {
                 .await
                 .or_fail(&self.sh)
         })
+    }
+
+    fn delete_file(&self, file: &FileId) -> BoxFuture<'_, Result<(), ProviderError>> {
+        let file = file.clone();
+        Box::pin(async move { self.sh.client.files_delete(&file.0).await.or_fail(&self.sh) })
     }
 
     fn mark_read(
@@ -1385,10 +1682,17 @@ impl ChatProvider for SlackProvider {
     ) -> BoxFuture<'_, Result<ScheduledMessage, ProviderError>> {
         let (c, text) = (c.clone(), text.to_string());
         Box::pin(async move {
+            let out = slack_markup::outgoing(&text);
             let r = self
                 .sh
                 .client
-                .schedule_message(&c.0, &text, post_at, thread.as_ref().map(|t| &*t.0))
+                .schedule_message(
+                    &c.0,
+                    &out.text,
+                    out.blocks.as_deref(),
+                    post_at,
+                    thread.as_ref().map(|t| &*t.0),
+                )
                 .await
                 .or_fail(&self.sh)?;
             map_scheduled(r)
@@ -1560,6 +1864,25 @@ impl ChatProvider for SlackProvider {
         })
     }
 
+    fn edit_bookmark(
+        &self,
+        c: &ConversationId,
+        id: &BookmarkId,
+        title: &str,
+        link: &str,
+    ) -> BoxFuture<'_, Result<Bookmark, ProviderError>> {
+        let (c, id, title, link) = (c.clone(), id.clone(), title.to_string(), link.to_string());
+        Box::pin(async move {
+            let b = self
+                .sh
+                .client
+                .bookmarks_edit(&c.0, &id.0, &title, &link)
+                .await
+                .or_fail(&self.sh)?;
+            Ok(map_bookmark(b))
+        })
+    }
+
     fn remove_bookmark(
         &self,
         c: &ConversationId,
@@ -1577,19 +1900,95 @@ impl ChatProvider for SlackProvider {
 
     fn saved(
         &self,
+        filter: SavedFilter,
         cursor: Option<Arc<str>>,
     ) -> BoxFuture<'_, Result<Page<SavedItem>, ProviderError>> {
+        // The Later view lists to-do and completed items; the archive is a different filter.
+        let wire = match filter {
+            SavedFilter::Active | SavedFilter::InProgress | SavedFilter::Completed => {
+                "todo_with_completed"
+            }
+            SavedFilter::Archived => "saved_with_archived",
+        };
         Box::pin(async move {
-            let p = self
-                .sh
-                .client
-                .saved_list(cursor.as_deref())
-                .await
-                .or_fail(&self.sh)?;
+            // One wire filter covers several tabs, so a page can come back
+            // short or empty: read on until an item fits, at most
+            // `SAVED_READS` requests per call.
+            let mut cursor: Option<String> = cursor.as_deref().map(str::to_owned);
+            let mut items = Vec::new();
+            for _ in 0..SAVED_READS {
+                let p = self
+                    .sh
+                    .client
+                    .saved_list(wire, cursor.as_deref())
+                    .await
+                    .or_fail(&self.sh)?;
+                items.extend(
+                    p.items
+                        .into_iter()
+                        .map(map_saved)
+                        .filter(|i| filter.admits(i)),
+                );
+                cursor = p.next;
+                if !items.is_empty() || cursor.is_none() {
+                    break;
+                }
+            }
             Ok(Page {
-                items: p.items.into_iter().map(map_saved).collect(),
-                next: p.next.map(|c| Arc::from(c.as_str())),
+                items,
+                next: cursor.map(|c| Arc::from(c.as_str())),
             })
+        })
+    }
+
+    fn activity(
+        &self,
+        _cursor: Option<Arc<str>>,
+    ) -> BoxFuture<'_, Result<Page<ActivityItem>, ProviderError>> {
+        // One page: the web client asks for 20 items and was not seen to ask for more, so the
+        // cursor is ignored and there is never a next page.
+        Box::pin(async move {
+            let raw = self.sh.client.activity_feed().await.or_fail(&self.sh)?;
+            Ok(Page {
+                items: raw.into_iter().filter_map(map_activity).collect(),
+                next: None,
+            })
+        })
+    }
+
+    fn mark_activity_read(&self, item: &ActivityItem) -> BoxFuture<'_, Result<(), ProviderError>> {
+        // Keys are `<type>-<channel>-<ts>`; Slack's types use `_`, never `-`.
+        let key = item.key.to_string();
+        let kind = key.split('-').next().unwrap_or_default().to_string();
+        let feed_ts = item.at.0.to_string();
+        Box::pin(async move {
+            self.sh
+                .client
+                .activity_mark_read(&key, &kind, &feed_ts)
+                .await
+                .or_fail(&self.sh)
+        })
+    }
+
+    fn update_saved(
+        &self,
+        id: &MessageId,
+        change: SavedChange,
+    ) -> BoxFuture<'_, Result<(), ProviderError>> {
+        let id = id.clone();
+        Box::pin(async move {
+            let (c, ts) = (&*id.conversation.0, &*id.ts.0);
+            let update = slack_api::SavedUpdate {
+                done: change.done,
+                // `0` clears the due date.
+                due: change.due.map(|d| d.unwrap_or(0)),
+                archived: change.archived,
+            };
+            self.sh
+                .client
+                .saved_update(c, ts, update)
+                .await
+                .or_fail(&self.sh)
         })
     }
 
@@ -1657,48 +2056,140 @@ impl ChatProvider for SlackProvider {
 
     fn reminders(&self) -> BoxFuture<'_, Result<Vec<Reminder>, ProviderError>> {
         Box::pin(async move {
-            let all = self.sh.client.reminders_list().await.or_fail(&self.sh)?;
-            Ok(all.into_iter().map(map_reminder).collect())
+            let mut out = Vec::new();
+            let mut cursor: Option<String> = None;
+            let mut truncated = false;
+            for n in 0..reminders::LIST_MAX_PAGES {
+                let page = self
+                    .sh
+                    .client
+                    .later_list(cursor.as_deref())
+                    .await
+                    .or_fail(&self.sh)?;
+                out.extend(
+                    page.items
+                        .iter()
+                        .filter_map(|i| reminders::map_item(i, &self.sh.self_user)),
+                );
+                match page.next {
+                    Some(_) if n + 1 == reminders::LIST_MAX_PAGES => truncated = true,
+                    Some(next) => cursor = Some(next),
+                    None => break,
+                }
+            }
+            if truncated {
+                log::warn!(
+                    "reminders list cut after {} pages; older items are not shown",
+                    reminders::LIST_MAX_PAGES
+                );
+            }
+            Ok(out)
         })
     }
 
     fn add_reminder(
         &self,
         text: &str,
-        when: &str,
+        _when: &str,
+        due: Option<&domain::Due>,
         user: Option<&UserId>,
     ) -> BoxFuture<'_, Result<Reminder, ProviderError>> {
-        let (text, when, user) = (text.to_string(), when.to_string(), user.cloned());
+        let (text, due, user) = (text.to_string(), due.copied(), user.cloned());
         Box::pin(async move {
-            let r = self
+            // Slack's Later keeps neither repeating reminders nor reminders for someone else.
+            let Some(due) = due else {
+                return Err(ProviderError::Other(
+                    "the reminder time could not be read".into(),
+                ));
+            };
+            if due.recurring || user.as_ref().is_some_and(|u| *u.0 != *self.sh.self_user) {
+                return Err(ProviderError::NotAllowed("later_reminder_kind".into()));
+            }
+            let client_id = uuid::Uuid::new_v4().to_string();
+            let it = self
                 .sh
                 .client
-                .reminders_add(&text, &when, user.as_ref().map(|u| &*u.0))
+                .later_add_reminder(&text, due.at, &client_id)
                 .await
                 .or_fail(&self.sh)?;
-            Ok(map_reminder(r))
+            reminders::map_item(&it, &self.sh.self_user)
+                .ok_or_else(|| ProviderError::Other("no reminder in the response".into()))
+        })
+    }
+
+    fn remind_message(
+        &self,
+        id: &MessageId,
+        due: i64,
+    ) -> BoxFuture<'_, Result<Reminder, ProviderError>> {
+        let id = id.clone();
+        Box::pin(async move {
+            let (channel, ts) = (id.conversation.0.as_ref(), id.ts.0.as_ref());
+            let client = &self.sh.client;
+            let it = match client.later_add_message(channel, ts, due).await {
+                Ok(it) => it,
+                // Saved already: set the date on the existing item. Any other
+                // refusal (auth, a channel that is gone, ...) is the answer.
+                Err(ApiError::Slack { ref error, .. }) if reminders::already_saved(error) => client
+                    .later_set_due(LaterTarget::Message { channel, ts }, due)
+                    .await
+                    .or_fail(&self.sh)?,
+                Err(e) => return Err(self.sh.fail(&e)),
+            };
+            reminders::map_item(&it, &self.sh.self_user)
+                .ok_or_else(|| ProviderError::Other("no reminder in the response".into()))
+        })
+    }
+
+    fn snooze_reminder(
+        &self,
+        id: &ReminderId,
+        until: i64,
+    ) -> BoxFuture<'_, Result<(), ProviderError>> {
+        let key = reminders::Key::decode(id);
+        Box::pin(async move {
+            let key = key?;
+            // Not captured: the date set as a due date reopens the item (saved.md).
+            self.sh
+                .client
+                .later_set_due(key.target(), until)
+                .await
+                .map(|_| ())
+                .map_err(|e| self.reminder_fail(&e))
         })
     }
 
     fn complete_reminder(&self, id: &ReminderId) -> BoxFuture<'_, Result<(), ProviderError>> {
-        let id = id.clone();
+        let key = reminders::Key::decode(id);
         Box::pin(async move {
+            let key = key?;
             self.sh
                 .client
-                .reminders_complete(&id.0)
+                .later_complete(key.target())
                 .await
+                .map(|_| ())
                 .map_err(|e| self.reminder_fail(&e))
         })
     }
 
     fn delete_reminder(&self, id: &ReminderId) -> BoxFuture<'_, Result<(), ProviderError>> {
-        let id = id.clone();
+        let key = reminders::Key::decode(id);
         Box::pin(async move {
-            self.sh
-                .client
-                .reminders_delete(&id.0)
-                .await
-                .map_err(|e| self.reminder_fail(&e))
+            let key = key?;
+            let client = &self.sh.client;
+            // A message stays in Later; only its reminder (the date) goes.
+            if key.message() {
+                client
+                    .later_set_due(key.target(), 0)
+                    .await
+                    .map(|_| ())
+                    .map_err(|e| self.reminder_fail(&e))
+            } else {
+                client
+                    .later_delete(key.target())
+                    .await
+                    .map_err(|e| self.reminder_fail(&e))
+            }
         })
     }
 
@@ -1730,6 +2221,97 @@ impl ChatProvider for SlackProvider {
                 .profile_set_status(&text, &emoji, expires)
                 .await
                 .or_fail(&self.sh)
+        })
+    }
+
+    fn profile_fields(&self) -> BoxFuture<'_, Result<Vec<domain::ProfileFieldDef>, ProviderError>> {
+        Box::pin(async move {
+            let defs = self
+                .sh
+                .client
+                .team_profile_fields()
+                .await
+                .or_fail(&self.sh)?;
+            Ok(defs
+                .into_iter()
+                .map(|d| domain::ProfileFieldDef {
+                    id: Arc::from(d.id),
+                    label: Arc::from(d.label),
+                    hint: Arc::from(d.hint),
+                })
+                .collect())
+        })
+    }
+
+    fn set_profile(&self, e: domain::ProfileEdit) -> BoxFuture<'_, Result<(), ProviderError>> {
+        Box::pin(async move {
+            let s = |v: Option<Arc<str>>| v.map(|v| v.to_string());
+            let raw = slack_api::ProfileEditRaw {
+                display_name: s(e.display_name),
+                real_name: s(e.real_name),
+                title: s(e.title),
+                pronouns: s(e.pronouns),
+                fields: e
+                    .fields
+                    .into_iter()
+                    .map(|(id, v)| (id.to_string(), v.to_string()))
+                    .collect(),
+            };
+            self.sh
+                .client
+                .profile_set(&raw)
+                .await
+                .map_err(|e| self.profile_fail(&e))
+        })
+    }
+
+    fn set_photo(&self, path: std::path::PathBuf) -> BoxFuture<'_, Result<(), ProviderError>> {
+        Box::pin(async move {
+            let bad = |what: &str| ProviderError::NotAllowed(what.to_string());
+            // One bounded read: the limit is enforced on the bytes read, not
+            // on a length asked of the file system beforehand.
+            use tokio::io::AsyncReadExt;
+            let file = tokio::fs::File::open(&path)
+                .await
+                .map_err(|e| ProviderError::Other(e.to_string()))?;
+            let mut bytes = Vec::new();
+            file.take(crate::photo::MAX_PHOTO_BYTES + 1)
+                .read_to_end(&mut bytes)
+                .await
+                .map_err(|e| ProviderError::Other(e.to_string()))?;
+            if bytes.len() as u64 > crate::photo::MAX_PHOTO_BYTES {
+                return Err(ProviderError::TooLarge);
+            }
+            let (format, w, h) = crate::photo::sniff(&bytes).ok_or_else(|| bad("bad_image"))?;
+            if w == 0 || h == 0 {
+                return Err(bad("bad_image"));
+            }
+            let (x, y, side) = crate::photo::centre_square(w, h);
+            let name = format!("photo.{}", format.extension());
+            let id = self
+                .sh
+                .client
+                .prepare_photo(bytes, &name, format.mime())
+                .await
+                .map_err(|e| self.profile_fail(&e))?;
+            if id.is_empty() {
+                return Err(bad("bad_photo_id"));
+            }
+            self.sh
+                .client
+                .set_photo(&id, x, y, side)
+                .await
+                .map_err(|e| self.profile_fail(&e))
+        })
+    }
+
+    fn remove_photo(&self) -> BoxFuture<'_, Result<(), ProviderError>> {
+        Box::pin(async move {
+            self.sh
+                .client
+                .delete_photo()
+                .await
+                .map_err(|e| self.profile_fail(&e))
         })
     }
 
@@ -1775,6 +2357,42 @@ impl ChatProvider for SlackProvider {
             c.is_member = true;
             self.sh.cache_conversation(&c);
             Ok(c)
+        })
+    }
+
+    /// `conversations.open` with several people: the group conversation,
+    /// created when new (the same people answer the same one).
+    fn open_group(
+        &self,
+        users: &[UserId],
+    ) -> BoxFuture<'_, Result<domain::Conversation, ProviderError>> {
+        let users: Vec<String> = users.iter().map(|u| u.0.to_string()).collect();
+        Box::pin(async move {
+            let ids: Vec<&str> = users.iter().map(String::as_str).collect();
+            let raw = self
+                .sh
+                .client
+                .conversations_open_group(&ids)
+                .await
+                .or_fail(&self.sh)?;
+            let mut c = map_conversation(&raw, None, &|_| None);
+            c.kind = ConversationKind::Group;
+            c.is_open = true;
+            c.is_member = true;
+            self.sh.cache_conversation(&c);
+            Ok(c)
+        })
+    }
+
+    /// `conversations.close`: hides a direct or group conversation.
+    fn close_conversation(&self, c: &ConversationId) -> BoxFuture<'_, Result<(), ProviderError>> {
+        let c = c.0.to_string();
+        Box::pin(async move {
+            self.sh
+                .client
+                .close_conversation(&c)
+                .await
+                .or_fail(&self.sh)
         })
     }
 
@@ -1844,6 +2462,8 @@ impl ChatProvider for SlackProvider {
     ) -> BoxFuture<'_, Result<HashMap<ConversationId, ConversationPrefs>, ProviderError>> {
         Box::pin(async move {
             let raw = self.sh.client.prefs_get().await.or_fail(&self.sh)?;
+            self.sh
+                .emit(ProviderEvent::NotifyKeywordsChanged(map_keywords(&raw)));
             Ok(map_notify_prefs(&raw))
         })
     }
@@ -1856,10 +2476,14 @@ impl ChatProvider for SlackProvider {
         let c = c.clone();
         Box::pin(async move {
             let _serial = self.sh.prefs_write.lock().await;
+            // The reply lists only conversations with overrides (a mute kept in the older
+            // `muted_channels` list is missing), so it is not emitted as a snapshot: the write is
+            // echoed by a `pref_change` frame, whose refresh reads the full prefs.
             self.sh
                 .client
-                .prefs_set_conversation(&c.0, level_value(p.level), p.muted)
+                .prefs_set_notifications(&c.0, level_value(p.level), p.muted)
                 .await
+                .map(drop)
                 .or_fail(&self.sh)
         })
     }
@@ -1911,8 +2535,89 @@ impl ChatProvider for SlackProvider {
                     handle: g.handle.into(),
                     name: g.name.into(),
                     member_count: g.user_count,
+                    description: g.description.into(),
                 })
                 .collect())
+        })
+    }
+
+    /// A list is a file: its schema and views come from `files.info`, its rows from
+    /// `lists.records.list`.
+    fn list(&self, file: &FileId) -> BoxFuture<'_, Result<ListDoc, ProviderError>> {
+        let file = file.clone();
+        Box::pin(async move {
+            let (info, (records, truncated)) = futures::try_join!(
+                self.sh.client.list_info(&file.0),
+                self.sh.client.list_records(&file.0, MAX_LIST_ROWS),
+            )
+            .or_fail(&self.sh)?;
+            Ok(crate::lists::map_list(&file, &info, &records, truncated))
+        })
+    }
+
+    fn user_group_members(&self, id: &str) -> BoxFuture<'_, Result<Vec<UserId>, ProviderError>> {
+        let id = id.to_string();
+        Box::pin(async move {
+            let raw = self
+                .sh
+                .client
+                .usergroups_users_list(&id)
+                .await
+                .or_fail(&self.sh)?;
+            Ok(raw.into_iter().map(|u| UserId(u.into())).collect())
+        })
+    }
+
+    fn canvas(
+        &self,
+        file: &domain::FileId,
+    ) -> BoxFuture<'_, Result<domain::Canvas, ProviderError>> {
+        let id = file.clone();
+        Box::pin(async move {
+            // The canvas body is the HTML download, which a rich canvas can
+            // make large: capped at 4 MiB.
+            const MAX_CANVAS_BYTES: u64 = 4 * 1024 * 1024;
+            let info = self.sh.client.files_info(&id.0).await.or_fail(&self.sh)?;
+            let url = info
+                .url_private_download
+                .as_deref()
+                .or(info.url_private.as_deref())
+                .ok_or_else(|| ProviderError::Other("canvas has no download".into()))?;
+            let bytes = self
+                .sh
+                .client
+                .fetch_private(url, MAX_CANVAS_BYTES)
+                .await
+                .or_fail(&self.sh)?;
+            let body = slack_markup::canvas_to_rich(&String::from_utf8_lossy(&bytes));
+            let title = info
+                .title
+                .as_deref()
+                .filter(|t| !t.is_empty())
+                .or(info.name.as_deref())
+                .unwrap_or("");
+            Ok(domain::Canvas {
+                id,
+                title: title.into(),
+                body,
+                web_url: info.permalink.as_deref().map(Into::into),
+            })
+        })
+    }
+
+    fn conversation_canvas(
+        &self,
+        c: &ConversationId,
+    ) -> BoxFuture<'_, Result<Option<domain::FileId>, ProviderError>> {
+        let id = c.0.to_string();
+        Box::pin(async move {
+            let file = self
+                .sh
+                .client
+                .conversation_canvas_file(&id)
+                .await
+                .or_fail(&self.sh)?;
+            Ok(file.map(|f| domain::FileId(f.into())))
         })
     }
 
@@ -1950,7 +2655,8 @@ impl ChatProvider for SlackProvider {
         text: Option<&str>,
         id: ClientMsgId,
     ) -> BoxFuture<'_, Result<Message, ProviderError>> {
-        let (c, text) = (c.clone(), text.map(str::to_string));
+        // The comment goes as plain mrkdwn: no blocks, so no underline marker.
+        let (c, text) = (c.clone(), text.map(|t| slack_markup::outgoing(t).text));
         Box::pin(async move { self.share_files(&c, thread, &files, text, id).await })
     }
 
@@ -1972,6 +2678,16 @@ impl ChatProvider for SlackProvider {
     ) -> BoxFuture<'_, Result<domain::Page<domain::FileHit>, ProviderError>> {
         let q = q.clone();
         Box::pin(async move { self.do_search_files(&q, cursor, limit).await })
+    }
+
+    fn list_files(
+        &self,
+        q: &domain::FileListQuery,
+        cursor: Option<Arc<str>>,
+        limit: u32,
+    ) -> BoxFuture<'_, Result<domain::Page<domain::FileHit>, ProviderError>> {
+        let q = q.clone();
+        Box::pin(async move { self.do_list_files(&q, cursor, limit).await })
     }
 
     fn search_people(
@@ -2011,9 +2727,10 @@ impl ChatProvider for SlackProvider {
         query: &str,
         cursor: Option<Arc<str>>,
         limit: u32,
+        archived: bool,
     ) -> BoxFuture<'_, Result<domain::Page<domain::Conversation>, ProviderError>> {
         let query = query.to_string();
-        Box::pin(async move { self.do_browse(&query, cursor, limit).await })
+        Box::pin(async move { self.do_browse(&query, cursor, limit, archived).await })
     }
 
     fn join_conversation(
@@ -2024,6 +2741,212 @@ impl ChatProvider for SlackProvider {
         Box::pin(async move { self.do_join(&c).await })
     }
 
+    fn send_me(&self, c: &ConversationId, text: &str) -> BoxFuture<'_, Result<(), ProviderError>> {
+        let (c, out) = (c.clone(), slack_markup::outgoing(text));
+        Box::pin(async move {
+            self.sh
+                .client
+                .me_command(
+                    &c.0,
+                    &self.ws.id.0,
+                    &out.text,
+                    out.blocks.as_deref(),
+                    &client_token(),
+                )
+                .await
+                .or_fail(&self.sh)
+        })
+    }
+
+    fn forward(
+        &self,
+        m: &MessageId,
+        to: &ConversationId,
+        note: &str,
+    ) -> BoxFuture<'_, Result<(), ProviderError>> {
+        let (m, to) = (m.clone(), to.clone());
+        // An empty note sends no blocks; a note goes out as rich text like a message.
+        // Text the blocks cannot carry faithfully goes as one plain text element.
+        let blocks = (!note.trim().is_empty()).then(|| {
+            let out = slack_markup::outgoing(note);
+            out.blocks.unwrap_or_else(|| {
+                serde_json::json!([{
+                    "type": "rich_text",
+                    "elements": [{
+                        "type": "rich_text_section",
+                        "elements": [{ "type": "text", "text": out.text }],
+                    }],
+                }])
+                .to_string()
+            })
+        });
+        Box::pin(async move {
+            self.sh
+                .client
+                .share_message(
+                    &m.conversation.0,
+                    &m.ts.0,
+                    &to.0,
+                    blocks.as_deref(),
+                    &uuid::Uuid::new_v4().to_string(),
+                )
+                .await
+                .or_fail(&self.sh)
+        })
+    }
+
+    fn app_commands(&self) -> BoxFuture<'_, Result<Vec<domain::AppCommand>, ProviderError>> {
+        Box::pin(async move {
+            let raw = self.sh.client.commands_list().await.or_fail(&self.sh)?;
+            Ok(raw
+                .into_iter()
+                .map(|c| domain::AppCommand {
+                    name: c.name,
+                    description: c.desc,
+                    usage: c.usage,
+                    app: c.app_name,
+                    key: c.app,
+                })
+                .collect())
+        })
+    }
+
+    fn run_app_command(
+        &self,
+        c: &ConversationId,
+        thread: Option<&MessageTs>,
+        cmd: &domain::AppCommand,
+        text: &str,
+    ) -> BoxFuture<'_, Result<(), domain::AppCommandError>> {
+        use domain::AppCommandError as E;
+        use slack_api::AppCommandFailure as F;
+        let (c, thread, cmd) = (c.clone(), thread.map(|t| t.0.to_string()), cmd.clone());
+        let out = slack_markup::outgoing(text);
+        Box::pin(async move {
+            let blocks = out
+                .blocks
+                .unwrap_or_else(|| slack_api::plain_blocks(&out.text));
+            self.sh
+                .client
+                .app_command(
+                    &c.0,
+                    &self.ws.id.0,
+                    &cmd.name,
+                    &cmd.key,
+                    &blocks,
+                    thread.as_deref(),
+                    &self.sh.sent_token(),
+                )
+                .await
+                .map_err(|f| match f {
+                    F::NoAnswer => E::NoAnswer,
+                    F::NotInThreads => E::NotInThreads,
+                    F::Unknown => E::Unknown,
+                    F::Api(e) => E::Provider(self.sh.fail(&e)),
+                })
+        })
+    }
+
+    fn press_control(
+        &self,
+        msg: &MessageId,
+        control: &domain::ControlRef,
+        input: &domain::ControlInput,
+    ) -> BoxFuture<'_, Result<(), ProviderError>> {
+        let (msg, control, input) = (msg.clone(), control.clone(), input.clone());
+        Box::pin(async move {
+            let p = crate::interact::press(&control, &input)?;
+            let token = self.sh.sent_token();
+            self.sh
+                .client
+                .block_actions(&slack_api::BlockAction {
+                    service_id: &p.service_id,
+                    service_team_id: p.service_team_id.as_deref().unwrap_or(&self.ws.id.0),
+                    element: &control.payload,
+                    block_id: &control.block_id,
+                    selected_option: p.selected_option.as_deref(),
+                    selected_date: p.selected_date.as_deref(),
+                    container: &control.container,
+                    channel_id: &msg.conversation.0,
+                    message_ts: &msg.ts.0,
+                    is_ephemeral: false,
+                    client_token: &token,
+                })
+                .await
+                .or_fail(&self.sh)
+        })
+    }
+
+    fn submit_form(
+        &self,
+        form: &domain::FormId,
+        values: &[domain::FormValue],
+    ) -> BoxFuture<'_, Result<domain::FormOutcome, ProviderError>> {
+        let form = form.clone();
+        let view = self.sh.interactions.view(&form.0);
+        let state = crate::interact::state_json(values, view.as_ref());
+        Box::pin(async move {
+            let r = self
+                .sh
+                .client
+                .views_submit(&form.0, &state, &self.sh.sent_token())
+                .await
+                .or_fail(&self.sh)?;
+            if let Some(v) = r.view.as_deref() {
+                self.sh.interactions.remember_view(v.get());
+            }
+            Ok(crate::interact::outcome(r))
+        })
+    }
+
+    fn app_shortcuts(&self) -> BoxFuture<'_, Result<Vec<domain::AppShortcut>, ProviderError>> {
+        Box::pin(async move {
+            let apps = self.sh.client.app_commands().await.or_fail(&self.sh)?;
+            Ok(crate::interact::map_shortcuts(apps))
+        })
+    }
+
+    fn run_shortcut(
+        &self,
+        shortcut: &domain::AppShortcut,
+        conversation: &ConversationId,
+        message: Option<&MessageId>,
+    ) -> BoxFuture<'_, Result<(), ProviderError>> {
+        let (shortcut, conversation, message) =
+            (shortcut.clone(), conversation.clone(), message.cloned());
+        Box::pin(async move {
+            let (context, team, reason) = match (shortcut.scope, &message) {
+                (domain::ShortcutScope::Message, Some(m)) => (
+                    serde_json::json!({ "channel_id": &*conversation.0, "message_ts": &*m.ts.0 }),
+                    None,
+                    "message-shortcuts-menu",
+                ),
+                (domain::ShortcutScope::Message, None) => {
+                    return Err(ProviderError::Other(
+                        "message shortcut without a message".into(),
+                    ));
+                }
+                (domain::ShortcutScope::Global, _) => (
+                    serde_json::json!({ "channel_id": &*conversation.0 }),
+                    Some(&*self.ws.id.0),
+                    "command-autocomplete-menu",
+                ),
+            };
+            self.sh
+                .client
+                .apps_actions_execute(
+                    &shortcut.id,
+                    &shortcut.app_id,
+                    team,
+                    &context.to_string(),
+                    &self.sh.sent_token(),
+                    reason,
+                )
+                .await
+                .or_fail(&self.sh)
+        })
+    }
+
     fn leave_conversation(&self, c: &ConversationId) -> BoxFuture<'_, Result<(), ProviderError>> {
         let c = c.clone();
         Box::pin(async move { self.do_admin(AdminOp::Leave(&c.0)).await })
@@ -2032,6 +2955,14 @@ impl ChatProvider for SlackProvider {
     fn archive_conversation(&self, c: &ConversationId) -> BoxFuture<'_, Result<(), ProviderError>> {
         let c = c.clone();
         Box::pin(async move { self.do_admin(AdminOp::Archive(&c.0)).await })
+    }
+
+    fn unarchive_conversation(
+        &self,
+        c: &ConversationId,
+    ) -> BoxFuture<'_, Result<(), ProviderError>> {
+        let c = c.clone();
+        Box::pin(async move { self.do_admin(AdminOp::Unarchive(&c.0)).await })
     }
 
     fn rename_conversation(
@@ -2070,6 +3001,15 @@ impl ChatProvider for SlackProvider {
         Box::pin(async move { self.do_invite(&c.0, &users).await })
     }
 
+    fn remove_member(
+        &self,
+        c: &ConversationId,
+        user: &UserId,
+    ) -> BoxFuture<'_, Result<(), ProviderError>> {
+        let (c, user) = (c.clone(), user.clone());
+        Box::pin(async move { self.do_admin(AdminOp::Kick(&c.0, &user.0)).await })
+    }
+
     fn conversation_members(
         &self,
         c: &ConversationId,
@@ -2091,8 +3031,25 @@ impl ChatProvider for SlackProvider {
         Box::pin(async move { self.do_admin(AdminOp::Star(&c.0, starred)).await })
     }
 
+    fn starred_conversations(&self) -> BoxFuture<'_, Result<Vec<ConversationId>, ProviderError>> {
+        self.do_starred_conversations()
+    }
+
     fn sidebar_sections(&self) -> BoxFuture<'_, Result<Vec<domain::RemoteSection>, ProviderError>> {
         self.do_sidebar_sections()
+    }
+
+    fn drafts(&self) -> BoxFuture<'_, Result<Vec<domain::RemoteDraft>, ProviderError>> {
+        self.do_drafts()
+    }
+
+    fn put_draft(
+        &self,
+        key: &domain::DraftKey,
+        text: Option<&str>,
+        edited: i64,
+    ) -> BoxFuture<'_, Result<(), ProviderError>> {
+        self.do_put_draft(key, text, edited)
     }
 
     fn create_section(
@@ -2156,14 +3113,28 @@ impl ChatProvider for SlackProvider {
         Box::pin(async move {
             self.sh
                 .client
-                .huddles_decline(&c.0, &id.0)
+                .rooms_invite_response(&c.0, &id.0, "decline")
                 .await
                 .or_fail(&self.sh)
         })
     }
 
+    fn invite_to_live_call(
+        &self,
+        c: &ConversationId,
+        _id: &LiveCallId,
+        users: &[UserId],
+    ) -> BoxFuture<'_, Result<domain::InviteReport, ProviderError>> {
+        let (c, users) = (c.clone(), users.to_vec());
+        Box::pin(async move { self.do_invite_to_live_call(&c.0, &users).await })
+    }
+
     fn live_call_url(&self, c: &ConversationId) -> Option<String> {
         slack_auth::webview::huddle_url(&self.ws.id.0, &c.0).map(String::from)
+    }
+
+    fn call_attendee_user(&self, external_user_id: &str) -> Option<UserId> {
+        user_in_call_external_id(external_user_id).map(|u| UserId(u.into()))
     }
 
     fn app_url(&self, c: &ConversationId) -> Option<String> {
@@ -2222,7 +3193,7 @@ impl ChatProvider for SlackProvider {
             slack_auth::webview::huddle_url(&self.ws.id.0, &c.0)
                 .ok_or_else(|| ProviderError::Other("malformed conversation id".into()))?;
             let j = self.sh.client.rooms_join(&c.0).await.or_fail(&self.sh)?;
-            Ok(native_join(j))
+            Ok(native_join(j, &self.sh.self_user))
         })
     }
 
@@ -2237,7 +3208,7 @@ impl ChatProvider for SlackProvider {
             slack_auth::webview::huddle_url(&self.ws.id.0, &c.0)
                 .ok_or_else(|| ProviderError::Other("malformed conversation id".into()))?;
             let j = self.sh.client.rooms_start(&c.0).await.or_fail(&self.sh)?;
-            Ok(native_join(j))
+            Ok(native_join(j, &self.sh.self_user))
         })
     }
 
@@ -2300,19 +3271,9 @@ fn map_scheduled(r: slack_api::ScheduledRaw) -> Option<ScheduledMessage> {
     })
 }
 
-fn map_reminder(r: slack_api::ReminderRaw) -> Reminder {
-    Reminder {
-        id: ReminderId(r.id.into()),
-        text: r.text.into(),
-        due: r.time,
-        recurring: r.recurring,
-        completed: r.complete_ts.is_some(),
-        fired: false,
-        interval_secs: 0,
-        for_user: UserId(r.user.into()),
-        link: None,
-        snoozed_until: None,
-    }
+/// When the session ends (Unix seconds) given the warning read at `now`.
+fn expires_at(w: slack_api::SessionWarning, now: i64) -> Option<i64> {
+    w.minutes().map(|m| now + i64::from(m) * 60)
 }
 
 /// Events from the broadcast; a lagged receiver lost events, so it yields a
@@ -2331,7 +3292,14 @@ fn event_stream(rx: broadcast::Receiver<ProviderEvent>) -> BoxStream<'static, Pr
 }
 
 /// The neutral native join from a `rooms.join` answer (join or start).
-fn native_join(j: slack_api::RoomsJoin) -> NativeCallJoin {
+fn native_join(j: slack_api::RoomsJoin, me: &str) -> NativeCallJoin {
+    let gestures = j.room_id.as_deref().map(|room| {
+        Arc::new(crate::call_gestures::SlackGestureCodec::new(
+            room,
+            me,
+            &j.attendee_id,
+        )) as Arc<dyn domain::CallGestureCodec>
+    });
     NativeCallJoin {
         meeting_id: Arc::from(j.meeting_id),
         attendee_id: Arc::from(j.attendee_id),
@@ -2342,7 +3310,25 @@ fn native_join(j: slack_api::RoomsJoin) -> NativeCallJoin {
         video: media_capability(j.video),
         content: media_capability(j.content),
         turn_control_url: j.turn_control_url.map(Arc::from),
+        gestures,
     }
+}
+
+/// The caption of a clip share as `rich_text` blocks. The share carries the caption
+/// only as blocks, so text `outgoing` cannot map faithfully (a date, an unknown
+/// command) goes as one literal text element instead of being dropped.
+fn caption_blocks(text: &str) -> String {
+    let out = slack_markup::outgoing(text);
+    out.blocks.unwrap_or_else(|| {
+        serde_json::json!([{
+            "type": "rich_text",
+            "elements": [{
+                "type": "rich_text_section",
+                "elements": [{ "type": "text", "text": out.text }],
+            }],
+        }])
+        .to_string()
+    })
 }
 
 #[cfg(test)]
@@ -2361,5 +3347,22 @@ mod tests {
             Some(ProviderEvent::Connected { reconnect: true })
         ));
         assert!(matches!(s.next().await, Some(ProviderEvent::Disconnected)));
+    }
+
+    #[test]
+    fn clip_caption_blocks_keep_text_outgoing_cannot_map() {
+        let b: serde_json::Value =
+            serde_json::from_str(&super::caption_blocks("see <!date^1700000000^{date}|x>"))
+                .unwrap();
+        assert_eq!(b[0]["type"], "rich_text");
+        let text = b[0]["elements"][0]["elements"][0]["text"].as_str().unwrap();
+        assert!(text.contains("<!date^1700000000"));
+    }
+
+    #[test]
+    fn clip_caption_blocks_use_rich_text_for_plain_text() {
+        let b: serde_json::Value =
+            serde_json::from_str(&super::caption_blocks("clip notes")).unwrap();
+        assert_eq!(b[0]["type"], "rich_text");
     }
 }

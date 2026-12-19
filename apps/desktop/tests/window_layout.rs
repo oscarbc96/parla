@@ -109,3 +109,26 @@ fn window_options_carry_the_minimum_size() {
     let conversation = parla::window_options::popout(gpui::Bounds::default(), false);
     assert!(conversation.window_min_size.is_some());
 }
+
+#[test]
+fn new_windows_carry_the_app_icon_once_one_is_set() {
+    let img = std::sync::Arc::new(image::RgbaImage::new(4, 4));
+    parla::window_options::set_window_icon(Some(img.clone()));
+    let main = parla::window_options::main(gpui::Bounds::default());
+    assert_eq!(main.icon.as_ref().map(|i| i.width()), Some(4));
+    parla::window_options::set_window_icon(None);
+    assert!(
+        parla::window_options::main(gpui::Bounds::default())
+            .icon
+            .is_none()
+    );
+}
+
+#[test]
+fn the_mini_call_window_carries_the_app_icon_too() {
+    let img = std::sync::Arc::new(image::RgbaImage::new(4, 4));
+    parla::window_options::set_window_icon(Some(img));
+    let mini = parla::window_options::call_mini(gpui::Bounds::default());
+    assert_eq!(mini.icon.as_ref().map(|i| i.width()), Some(4));
+    parla::window_options::set_window_icon(None);
+}

@@ -37,6 +37,25 @@ impl ContentParser for Markup {
     }
 }
 
+fn uploaded(id: &str) -> domain::FileRef {
+    domain::FileRef {
+        id: domain::FileId(Arc::from(id)),
+        name: Arc::from("notes.txt"),
+        title: None,
+        mime: Arc::from("text/plain"),
+        size: 1,
+        kind: domain::FileKind::Other,
+        thumbs: Arc::from([]),
+        animated: Arc::from([]),
+        download: None,
+        preview: None,
+        lines: None,
+        video: None,
+        tombstone: false,
+        ext: domain::ProviderExt::none(),
+    }
+}
+
 fn mine() -> domain::MessageId {
     mid("D1", "2.000000")
 }
@@ -52,6 +71,7 @@ fn start(cx: &mut TestAppContext) -> (Rig, &mut VisualTestContext) {
         FakeProvider::new("w1", uid("u1")).with_capabilities(Capabilities {
             delete: true,
             edit: true,
+            delete_files: true,
             ..Default::default()
         }),
     );
@@ -60,11 +80,13 @@ fn start(cx: &mut TestAppContext) -> (Rig, &mut VisualTestContext) {
     p.add_conversation(dm);
     p.add_member(member("u1", "Me"));
     p.add_member(member("u2", "Other"));
-    p.add_message(Message::new(
-        mine(),
-        Some(uid("u1")),
-        Arc::from("hello <@u2>"),
-    ));
+    let mut m = Message::new(mine(), Some(uid("u1")), Arc::from("hello <@u2>"));
+    m.files = Arc::from([uploaded("F1")]);
+    p.add_message(m);
+    // Somebody else's message with a file: no Delete file for it.
+    let mut other = Message::new(mid("D1", "3.000000"), Some(uid("u2")), Arc::from("theirs"));
+    other.files = Arc::from([uploaded("F2")]);
+    p.add_message(other);
     let e = env_with_parser(cx, "{}", vec![p], Some(Arc::new(Markup)));
     let dir = e.dir.path().to_path_buf();
     let w = workspaces(cx, &e);
@@ -310,4 +332,89 @@ async fn popout_confirms_and_escape_keeps(cx: &mut TestAppContext) {
     popout_key(cx, &handle, "enter");
     assert_eq!(popout_state(cx, &handle, &tl), (false, true));
     assert_eq!(deletes(&r), 1);
+}
+
+fn file_deletes(r: &Rig) -> usize {
+    r.env.providers[0]
+        .calls()
+        .iter()
+        .filter(|c| matches!(c, Call::DeleteFile(_)))
+        .count()
+}
+
+fn tombstoned(r: &Rig, cx: &mut VisualTestContext) -> bool {
+    r.session.read_with(cx, |s, _| {
+        s.state().windows[&cid("D1")]
+            .messages()
+            .iter()
+            .find(|m| m.id == mine())
+            .is_some_and(|m| m.files[0].tombstone)
+    })
+}
+
+/// Chooses "Delete file" from the message's actions menu.
+fn ask_file(cx: &mut VisualTestContext, tl: &Entity<Timeline<WorkspaceSession>>) {
+    cx.update(|w, cx| {
+        tl.update(cx, |t, cx| {
+            t.run_action(components::MessageAction::DeleteFile(0), mine(), w, cx)
+        })
+    });
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+async fn the_menu_offers_delete_file_on_own_messages_with_files_only(cx: &mut TestAppContext) {
+    let (r, cx) = start(cx);
+    let tl = main_timeline(&r, cx);
+    let own = tl.read_with(cx, |t, cx| t.actions(&mine(), cx));
+    assert!(own.contains(&components::MessageAction::DeleteFile(0)));
+    let theirs = tl.read_with(cx, |t, cx| t.actions(&mid("D1", "3.000000"), cx));
+    assert!(
+        !theirs
+            .iter()
+            .any(|a| matches!(a, components::MessageAction::DeleteFile(_)))
+    );
+}
+
+#[gpui::test]
+async fn delete_file_asks_first_and_confirm_shows_the_tombstone(cx: &mut TestAppContext) {
+    let (r, cx) = start(cx);
+    let tl = main_timeline(&r, cx);
+    ask_file(cx, &tl);
+    assert!(open_dialog(&r, cx));
+    assert_eq!(file_deletes(&r), 0, "nothing is deleted before the answer");
+    assert_eq!(deletes(&r), 0, "the message is not the question");
+    cx.simulate_keystrokes("enter");
+    settle(cx);
+    assert!(!open_dialog(&r, cx));
+    assert_eq!(file_deletes(&r), 1);
+    assert_eq!(deletes(&r), 0);
+    assert!(tombstoned(&r, cx));
+    assert!(timeline_focused(cx, &tl));
+}
+
+#[gpui::test]
+async fn escape_keeps_the_file(cx: &mut TestAppContext) {
+    let (r, cx) = start(cx);
+    let tl = main_timeline(&r, cx);
+    ask_file(cx, &tl);
+    cx.simulate_keystrokes("escape");
+    settle(cx);
+    assert!(!open_dialog(&r, cx));
+    assert_eq!(file_deletes(&r), 0);
+    assert!(!tombstoned(&r, cx));
+}
+
+#[gpui::test]
+async fn a_refused_file_delete_keeps_the_file(cx: &mut TestAppContext) {
+    let (r, cx) = start(cx);
+    let tl = main_timeline(&r, cx);
+    r.env.providers[0].fail_next(
+        domain::test_support::Op::DeleteFile,
+        domain::ProviderError::NotAllowed("no".into()),
+    );
+    ask_file(cx, &tl);
+    cx.simulate_keystrokes("enter");
+    settle(cx);
+    assert!(!tombstoned(&r, cx));
 }

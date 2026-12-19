@@ -52,6 +52,16 @@ conversation objects carry them (`users.conversations`, `conversations.info`).
 Boot payloads that leave them out show a header with the name only; they are
 not stored in the local cache and fill in from the next listing.
 
+## Shared channels (`is_ext_shared`)
+
+A conversation row (boot, `conversations.info`, `users.conversations`) maps
+`is_ext_shared == true` to `Conversation.external` (shared with people from another
+organisation: Slack Connect). `is_org_shared` is the same organisation's Enterprise Grid and
+`is_shared` alone only says it spans workspaces; neither marks it external. A provider
+re-send of the conversation carries the flag again and the reducer follows it. The extension
+`SlackConversationExt.shared` (any of the three) is unchanged and still guards removal
+detection above. Synthetic, unverified against a capture.
+
 ## Opening a direct message (`conversations.open`)
 
 The profile panel's "Message" button opens the one-to-one conversation with a
@@ -77,10 +87,18 @@ lists it with unreads or a `latest` within the last 30 days; one missing from
 `client.counts` (which lists only conversations with recent state) or older is
 closed. Closed ones are hidden like closed 1:1 DMs and reopen on a new message.
 A group DM that carries `is_open` (from `users.conversations`) uses it as is.
+The inferred value never overrides a close the person made: when the bootstrap
+shows a held, closed group as open and its `latest` is not newer than the held
+one, the group stays closed (the domain's bootstrap merge). A newer message, or
+a realtime `mpim_open` / `im_open`, still reopens it.
 Not verified against a capture: no `client.userBoot` response is saved yet (see
 [boot.md](boot.md)), so which entries actually carry `is_open` is assumed from
 the public conversation object. A live `message` in a closed conversation
 reopens it in the app.
+
+Closing is no longer only inferred: Parla closes a direct or group DM itself
+with `conversations.close`, and the events `im_open`, `im_close`, `mpim_open`,
+`mpim_close` and `mpim_joined` set `is_open` live (see "Group DMs" below).
 
 ## Peer names
 
@@ -103,6 +121,7 @@ fields, which Parla leaves out. All answered `ok: true`.
 | `conversations.join` | `channel`, `request_in_background=true` | `{ok, channel, ...}` | `join_channel` |
 | `conversations.leave` | `channel` | `{ok}` | `leave_channel` |
 | `conversations.archive` | `channel` | `{ok}` | `archive_channel` |
+| `conversations.unarchive` | `channel` (not captured; the mirror of archive) | `{ok}`; errors seen: none (not captured); `not_archived` is expected when it is not archived | `unarchive_channel` |
 | `conversations.rename` | `channel`, `name`, `validate` | `{ok, channel}` | `rename_channel` (`validate=true`) |
 | `conversations.setTopic` | `channel`, `topic` | `{ok, channel}` | `set_channel_topic` |
 | `conversations.setPurpose` | `channel`, `purpose`, `name_tagging` | `{ok, channel}`; the UI calls the purpose "description" | `set_channel_purpose` (`name_tagging=true`) |
@@ -117,6 +136,12 @@ first, last}` (live capture), so the next page is `page + 1` until
 `purpose.value` to `Conversation.purpose`. Parla asks once the typed text
 settles (250 ms after the last key) and drops the page on its way when the
 text changes again.
+
+The browser's Archived chip asks the service for the archived channels
+instead: Parla sends `channel_type=archived`, a best guess that is **not yet
+captured** (the constant `BROWSE_ARCHIVED` in `slack_api` waits for a live
+capture of the web client's archived filter). The other chips send
+`channel_type=all` and drop archived items.
 
 The browser's Joined / Not joined chips and its Name / Most members sort
 apply to the pages loaded: only `sort=recommended`, `exclude_my_channels=0` and
@@ -161,3 +186,89 @@ from another client appears without a reload. At most 32 ids are asked for at
 once; a failed request is forgotten and the next change asks again. A fetched
 conversation that is already held only refreshes its name, topic, description,
 member count and archive state, never its read, mute or unread state.
+
+## Removing a member (`conversations.kick`)
+
+Captured 2026-12-13 in a test workspace (redacted, `recon:check` clean).
+Fixtures: `crates/providers/slack/api/tests/fixtures/kick/0001-conversations.kick.json`
+and `crates/providers/slack/realtime/tests/fixtures/kick/`.
+
+- Kind: http, form POST with `token`, the tail (`_x_reason=submitKickFromChannel`,
+  `_x_mode=online`, `_x_app_name=client`, `_x_sonic=true`) and the query
+  `slack_route=<team>`, `fp`. Params: `channel` (required), `user` (required,
+  the member to remove).
+- Response `{ok: bool, errors: {}}`; `errors` is an object, empty on success
+  (its keys on a partial failure are unseen). No error seen.
+- Frames to every member: `member_left_channel` (`channel`, `channel_type`
+  (seen `C`), `user`, `team`, `ts`, `event_ts`; `ws-0004-member_left_channel.json`)
+  and a `message` with `subtype` `channel_leave` (`channel`, `user`, `team`,
+  `text`, `ts`, `event_ts`; `ws-0005-message.json`). The frames do not name the
+  kicker.
+
+## Adding a person to a direct message (`conversations.createChild`)
+
+Captured 2026-12-13 in a test workspace (redacted, `recon:check` clean).
+Fixtures: `crates/providers/slack/api/tests/fixtures/group-dm-add/` and
+`crates/providers/slack/realtime/tests/fixtures/group-dm-add/`.
+
+Adding a person to a one-to-one direct message does not change it: it creates
+a new group DM (a new conversation id) and shares no history with the old one.
+
+- `conversations.createChild` (`0007`): form POST, `_x_reason=add-to-mpdm`.
+  Params: `channel` (required, the source DM id), `user_ids` (required,
+  comma list of the people to add). Response `{ok, channel}` where `channel`
+  is the new group DM: `id`, `name`, `name_normalized`, `creator`, `created`,
+  `updated`, `context_team_id`, `members` (array<string>), `is_mpim`,
+  `is_open`, `is_private`, `is_group`, `is_channel`, `is_im`, `is_archived`,
+  `is_general`, `is_member`, `is_shared`, `is_ext_shared`, `is_org_shared`,
+  `is_pending_ext_shared`, `is_slackbot_channel_*` (bool), `last_read`
+  (string), `latest` (null), `topic` and `purpose` (`value`, `creator`,
+  `last_set`), `properties` (object), `shared_team_ids`, `pending_shared`,
+  `pending_connected_team_ids` (arrays), `parent_conversation` (null),
+  `unlinked`, `unread_count`, `unread_count_display` (number). No error seen.
+- Follow-up reads the web client sends for the new conversation: `conversations.history`
+  (`0008`: `limit=28`, `include_pin_count`, `inclusive`, `no_user_profile`,
+  `include_free_team_extra_messages`, `include_date_joined`,
+  `cached_latest_updates={}`; answers `messages: []`, `has_more: false`,
+  `date_joined`, `pin_count`), `bookmarks.list` (`0009`: `channel`,
+  `include_folders`, `include_legacy_workflows`; `{ok, bookmarks: []}`),
+  `client.counts` and `messages.list` (`0011`: `message_ids` JSON
+  `[{channel, timestamps}]`, `org_wide_aware`, `cached_latest_updates`;
+  `{ok, messages, messages_data.<channel>}`).
+- Frames: `mpim_open` (`channel`, `user`, `is_mpim`, `event_ts`;
+  `ws-0010-mpim_open.json`), `mpim_joined` (`channel`: the same object as the
+  response plus `is_frozen`, `priority`; `ws-0011-mpim_joined.json`) and
+  `member_joined_channel` (`channel`, `channel_type` (seen `C`), `user`,
+  `inviter`, `team`, `ts`, `event_ts`; `ws-0012-member_joined_channel.json`).
+
+## Group DMs: open several people, close, leave
+
+Captured 2026-12-14 in a test workspace by calling the public methods with the
+session token (not by watching the web client UI), redacted, `recon:check`
+clean. Fixtures: `crates/providers/slack/api/tests/fixtures/group-dms/` and
+`crates/providers/slack/realtime/tests/fixtures/group-dms/` (plus
+`group-dm-add/` for `mpim_open` and `mpim_joined`).
+
+- `conversations.open` (`0003-conversations.open-group.json`): form POST with
+  `users=<id>,<id>` (comma list of the other people, the signed-in user left
+  out) and `return_im=true`. Answer `{ok, channel}` with `is_mpim` true,
+  `is_open` true, `members` (the signed-in user included) and a generated
+  `name`. Opening again with the same people, in any order, answers the same
+  conversation id. With one person it is the one-to-one call above. Parla
+  sends the people sorted and, when it already holds a group with exactly
+  these people, opens that without a call.
+- `conversations.close` (`0005`, group DM; `0006`, one-to-one DM): form POST
+  with `channel`. Answer `{ok: true}`; a repeat on a closed one-to-one DM
+  answers `{ok: true, already_closed: true, no_op: true}`, which is not an
+  error.
+- `conversations.leave` on a group DM (`0009`) answers `ok: false`,
+  `error: method_not_supported_for_channel_type`. Slack has no leave for group
+  DMs, so Parla offers close only.
+- Frames: `mpim_open` (`ws-0003`: `channel`, `user` (self), `is_mpim`,
+  `event_ts`), `mpim_close` (`ws-0004`: the same fields), `im_close` (`ws-0005`:
+  `channel`, `user` (the peer), `event_ts`), `im_open` (not captured, the same
+  shape as `im_close`) and `mpim_joined` (`group-dm-add/ws-0011`, a `channel`
+  object). The mapper turns each into a conversation metadata change with
+  `is_open` (true for the opens, false for the closes) and, for `mpim_joined`,
+  `is_member` true. Adding a person to a DM is `conversations.open` with the
+  old peer plus the new people: it starts a new group DM and shares no history.

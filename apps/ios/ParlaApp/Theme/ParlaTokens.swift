@@ -32,6 +32,7 @@ enum ParlaTokens {
     static let bgSelected = dynamic(0xFFE8E7F5, 0xFF252447, 0xFFE8E7F5, 0xFF2E2D5E)
     static let bgOverlay = dynamic(0x6B121027, 0x99000000, 0x33000000, 0xB3000000)
     static let bgBroadcast = dynamic(0x0D211E4C, 0x148F8CC4, 0xFFF2F2F2, 0xFF14141A)
+    static let bgSkeleton = dynamic(0xFFD3CFC8, 0xFF2A2A33, 0xFFCCCCCC, 0xFF3D3D4A)
     static let borderDefault = dynamic(0xFFE5E2DD, 0xFF2A2A33, 0xFF595959, 0xFFFFFFFF)
     static let borderSubtle = dynamic(0xFFEFEDE9, 0xFF212128, 0xFF767676, 0xFFA8A8B6)
     static let borderStrong = dynamic(0xFFD3CFC8, 0xFF3D3D4A, 0xFF000000, 0xFFD0D0DA)
@@ -148,4 +149,30 @@ enum ParlaTokens {
     static let fontSizeWordmark: CGFloat = 30
     static let fontSizeDisplay: CGFloat = 40
     static let fontSize6xl: CGFloat = 72
+    static let mobileWelcomeTopPadding: CGFloat = 96
+    static let mobileWelcomeSidePadding: CGFloat = 24
+    static let mobileWelcomeBottomPadding: CGFloat = 40
+    static let mobileWelcomeGap: CGFloat = 28
+    static let mobileWelcomeLogo: CGFloat = 64
+    static let mobileWelcomeFeatureTile: CGFloat = 40
+    static let mobileButtonHeight: CGFloat = 56
+    static let mobileButtonRadius: CGFloat = 28
+    static let mobileCardMargin: CGFloat = 16
+    static let mobileCardPadding: CGFloat = 16
+    static let mobileCardRadius: CGFloat = 22
+    static let mobileCardRing: CGFloat = 2
+    static let mobileProviderTile: CGFloat = 44
+    static let mobileChipHeight: CGFloat = 24
+    static let mobileBorderWidth: CGFloat = 1
+    static let mobileTapTarget: CGFloat = 48
+    static let mobileSidebarGlyphColumn: CGFloat = 20
+    static let mobileSidebarBadgeMin: CGFloat = 20
+    static let mobileSidebarPresenceDot: CGFloat = 10
+    static let mobileStepCircle: CGFloat = 26
+    static let mobileFontLargeTitle: CGFloat = 34
+    static let mobileFontBody: CGFloat = 16
+
+    // MARK: Opacity
+
+    static let opacityDimmed: Double = 0.5
 }

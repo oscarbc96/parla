@@ -32,21 +32,72 @@ de paquet `com.justparla.parla`. El projecte d'Xcode es genera a partir de
 
 ## Iniciar sessió
 
-Encara no està disponible. L'app no té pantalla d'inici de sessió i no es pot
-connectar a un espai de treball.
+Després de la presentació, l'app mostra una pantalla de benvinguda i una altra,
+"Tria on xateges", amb els serveis que Parla admet; els que encara no estan
+llestos apareixen atenuats. Continuar obre la pantalla d'inici de sessió del
+servei triat. Mostra els passos numerats, els camps que cal omplir i, quan un
+servei ofereix més d'una manera d'entrar, un selector entre elles. Els camps es
+comproven mentre escrius i el botó Inicia la sessió inicia el procés i mostra
+l'última línia de progrés a sota. El teclat s'adapta al camp: una adreça web,
+un correu o un camp ocult per a un secret.
+Amb un servidor Parla, l'app obre la pàgina del servidor en un full i espera que
+torni el control; tancar el full cancel·la. Si alguna cosa falla, apareix un
+missatge sobre els camps i pots tornar-ho a provar. Si tot va bé, tries quins espais
+de treball afegir: marca els que vulguis i confirma. Un espai que necessita que
+tornis a iniciar sessió es pot ometre, i Cancel·la et porta de nou al
+formulari sense afegir res més. Les credencials es guarden al clauer d'iOS,
+només en aquest dispositiu.
+
+Alguns serveis també ofereixen iniciar la sessió dins de l'app, en una finestra
+de navegador pròpia. Tria aquest mètode i Inicia la sessió obre la finestra:
+inicia la sessió allà com en un navegador i es tanca sola quan l'app té el que
+necessita. Si la tanques tu, es cancel·la. Res d'aquesta finestra es conserva
+quan acaba l'inici de sessió.
+
+## Els teus espais de treball
+
+Després d'iniciar sessió, l'app obre l'espai de treball que acabes d'afegir.
+Quan obres l'app més tard, obre el primer que continua amb la sessió iniciada.
+Una pantalla de progrés senzilla mostra la primera sincronització i després la
+barra lateral: Sense llegir, Destacats, les teves seccions, Canals i Missatges
+directes, en l'ordre i amb els noms de l'app d'escriptori. Les seccions es poden
+plegar, i una secció amb més files de les que mostra acaba amb una fila "Mostra'n
+més" (i "Mostra'n menys" un cop oberta). Les files sense llegir van en negreta,
+una insígnia compta les mencions, les silenciades usen el color de text més suau i
+una fila mostra una marca per a una trucada en directe o un canal compartit amb
+altres organitzacions. L'estat d'una persona apareix al costat del seu nom, amb
+l'emoji i el seu text, fins que acaba. La presència és un punt ple per a actiu i un
+anell per a absent. VoiceOver llegeix cada fila amb les paraules del nucli. Tocar
+una fila la selecciona; encara no hi ha vista de missatges. Quan l'app passa a
+segon pla la connexió se suspèn, i es posa al dia en tornar.
+
+Si alguna cosa falla quan la barra lateral ja es mostra, apareix un avís a sobre
+amb el motiu i un botó "Torna-ho a provar", i la barra lateral continua
+actualitzant-se. Si l'inici de sessió ha caducat, l'avís (o, abans d'acabar la
+primera sincronització, tota la pantalla) ofereix "Torna a iniciar sessió", que et
+porta de nou a triar un servei.
 
 ## Què funciona
 
 - L'animació de presentació de Parla es reprodueix una vegada, en clar i fosc,
   mentre arrenca el nucli Rust. L'app espera almenys 2,2 segons abans de
   continuar.
+- Les pantalles de benvinguda i d'elecció de servei segueixen l'idioma del
+  sistema (anglès, castellà o català), el mode clar i fosc i les mides de text
+  grans.
 - El nucli arrenca amb les seves dades a la carpeta Application Support de l'app,
-  i la pantalla provisional mostra el nom i la versió del nucli i una comprovació
-  que respon, o l'error si no ha pogut arrencar.
+  i la pantalla de benvinguda presenta Parla: una promesa, tres motius (lleugera
+  amb la bateria, xifrada al mòbil, tots els espais de treball en una safata) i
+  un botó Comença.
+- La pantalla "Tria on xateges" llista els serveis: Slack i Parla Server estan
+  disponibles, amb etiquetes del que fa cada un, i els previstos (Microsoft
+  Teams, Google Chat, Mattermost, Matrix, Discord) apareixen atenuats i no es
+  poden triar. Continuar amb el servei triat obre la pantalla d'inici de sessió,
+  on tries els espais de treball que vols afegir quan funciona.
 
 ## Límits
 
-- Sense inici de sessió, espais de treball, missatges, trucades ni notificacions.
+- Sense missatges, trucades ni notificacions.
 - Sense connectors; consulta [Connectors](/parla/ca/docs/plugins/) per a l'app
   d'escriptori.
 - Sense fitxa a l'App Store. Un mantenidor pot pujar una compilació a TestFlight

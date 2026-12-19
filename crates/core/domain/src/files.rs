@@ -11,6 +11,10 @@ pub enum FileKind {
     Audio,
     Pdf,
     Snippet,
+    /// A list document; `ChatProvider::list` reads it.
+    List,
+    /// A canvas document (`ChatProvider::canvas` reads its body).
+    Canvas,
     Other,
 }
 
@@ -131,6 +135,25 @@ impl std::fmt::Debug for UploadSource {
     }
 }
 
+/// What a recorded clip holds. A provider that has native clips sends the file as one
+/// (player, transcript); one without sends it as a plain file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ClipKind {
+    Audio,
+    Video,
+}
+
+impl ClipKind {
+    /// The kind of a recorded file from its name: `.mp4` is video, anything else audio.
+    pub fn of_file_name(name: &str) -> Self {
+        if name.to_ascii_lowercase().ends_with(".mp4") {
+            Self::Video
+        } else {
+            Self::Audio
+        }
+    }
+}
+
 /// A file queued for upload.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Upload {
@@ -142,6 +165,8 @@ pub struct Upload {
     /// Syntax hint of a code snippet (`rust`, `python`, ...): the provider shows the
     /// file as a snippet of that language. `None` for ordinary files.
     pub filetype: Option<Arc<str>>,
+    /// Set for a recorded clip: the provider sends it as a native clip where it has them.
+    pub clip: Option<ClipKind>,
 }
 
 impl Upload {
@@ -158,6 +183,7 @@ impl Upload {
             mime: mime.into(),
             size,
             filetype: None,
+            clip: None,
         }
     }
 
@@ -174,7 +200,14 @@ impl Upload {
             name: name.into(),
             mime: mime.into(),
             filetype: None,
+            clip: None,
         }
+    }
+
+    /// The same upload sent as a recorded clip of `kind`.
+    pub fn with_clip(mut self, kind: ClipKind) -> Self {
+        self.clip = Some(kind);
+        self
     }
 
     /// The same upload shown as a snippet of `filetype`.

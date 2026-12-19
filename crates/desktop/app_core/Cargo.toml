@@ -14,6 +14,7 @@ settings.path = "../../core/settings"
 themes.path = "../themes"
 components.path = "../components"
 gpui.workspace = true
+image.workspace = true
 anyhow.workspace = true
 log.workspace = true
 domain.path = "../../core/domain"

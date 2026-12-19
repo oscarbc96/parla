@@ -7,7 +7,6 @@ shell-start-failed = Could not start the workspace.
 shell-load-failed = Could not load the workspace: { $reason }
 shell-unknown-provider = This account belongs to an unknown provider ({ $provider }).
 shell-unknown-sign-in-option = This sign-in option is not available.
-shell-bootstrap-timeout = the server did not answer in time
 shell-remove-title = Remove { $name } from Parla?
 shell-remove-detail = This signs you out of this workspace on this device only. Nothing is deleted on the server.
 shell-remove-confirm = Remove workspace
@@ -46,9 +45,12 @@ menu-unstar = Unstar
 menu-star-channel = Star channel
 menu-unstar-channel = Unstar channel
 menu-mark-read = Mark all as read
+menu-collapse-previews = Collapse previews
+menu-expand-previews = Expand previews
 menu-copy-link = Copy link
 menu-edit-channel = Edit channel…
 menu-add-people = Add people…
+menu-close-conversation = Close conversation
 menu-leave-channel = Leave channel
 menu-archive-channel = Archive channel
 shell-pop-out = Open in new window
@@ -64,11 +66,8 @@ thread-close-window = Close thread
 expiry-message = Your { $workspace } session expired.
 expiry-detail = You can still read cached messages.
 expiry-sign-in-again = Sign in again
-offline-queued = { $count ->
-    [0] You are offline. Messages you send will go out when you are back online.
-    [one] You are offline. 1 message will send when you are back online.
-   *[other] You are offline. { $count } messages will send when you are back online.
-}
+expiring-message = Your { $workspace } session ends soon.
+expiring-detail = Sign in again now to avoid losing your place.
 offline-retry-now = Retry now
 store-banner-unreadable = The local cache for this workspace cannot be opened. Messages will load again from { $provider }. Queued messages and drafts saved on this device cannot be recovered.
 store-banner-rebuild = Rebuild cache
@@ -87,3 +86,6 @@ mcp-notice-audit-unavailable = MCP: the audit log could not be opened just now. 
 warning-keymap = keymap: { $detail }
 warning-keymap-bad-keystrokes = keymap: bad keystrokes { $keystrokes }
 warning-keymap-bad-context = keymap: bad context "{ $context }" for { $keystrokes }, binding ignored
+shell-photo-remove-title = Remove your profile photo?
+shell-photo-remove-detail = Your initials are shown instead.
+shell-photo-remove-confirm = Remove photo

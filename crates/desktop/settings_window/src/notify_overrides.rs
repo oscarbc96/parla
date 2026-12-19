@@ -9,15 +9,14 @@ use std::rc::Rc;
 
 use components::controls::{IconButtonSize, icon_button_sized};
 use components::icon::{Icon, IconName};
-use components::settings_controls::{
-    PILL_HEIGHT, focus_target, pill_trigger, play_button, select_below, select_option, sound_tile,
-};
+use components::settings_controls::{PILL_HEIGHT, pill_trigger, select_below, select_option};
 use domain::{ConversationId, ConversationKind, ConversationPrefs, NotifyExtras, NotifyLevel};
 use gpui::{App, Context, SharedString, Window, div, prelude::*};
 use settings::WorkspaceKey;
 use themes::{ActiveTheme as _, metrics};
 
-use super::{NotificationsChange, SOUND_OFF, SOUND_ON, SettingsView};
+use super::sound_picker::Picker;
+use super::{CallsChange, NotificationsChange, SettingsView};
 
 /// One conversation of the table: where it lives, how it is named and its
 /// level, mute and sound in force.
@@ -114,6 +113,21 @@ impl NotifyChoice {
 }
 
 impl SettingsView {
+    /// Picks the message sound. An old file's `"sound": "none"` also silences
+    /// mentions and the ring (`settings` load), so a pick that turns it on or
+    /// off writes both of those first: it changes only the message sound.
+    fn set_message_sound(&mut self, id: &str, cx: &mut Context<Self>) {
+        let s = self.settings(cx);
+        if id == sounds::NONE || s.notifications.sound == sounds::NONE {
+            self.apply(
+                NotificationsChange::MentionSound(s.notifications.mention_sound),
+                cx,
+            );
+            self.apply(CallsChange::Ringtone(s.calls.ringtone), cx);
+        }
+        self.apply(NotificationsChange::Sound(id.into()), cx);
+    }
+
     /// Reads and edits the table's rows through `source` instead of the
     /// running sessions (the visual tests).
     pub fn with_notify_overrides(mut self, source: Rc<dyn OverridesSource>) -> Self {
@@ -136,46 +150,58 @@ impl SettingsView {
             .unwrap_or_else(|| crate::host(cx).overrides_source())
     }
 
-    /// The default sound: a tile per sound Parla plays and one for None. A
-    /// tile picks; its play button previews the sound once (never on its own).
+    /// The sound pickers: one for messages and one for mentions and direct
+    /// messages, each a tile per notification sound and one for None. A tile
+    /// picks; its play button previews the sound once (never on its own).
     pub(super) fn sound_tiles(&mut self, l: &i18n::Localizer, cx: &mut Context<Self>) -> gpui::Div {
         let colors = *cx.theme().colors();
-        let tokens = themes::parla_tokens(cx.theme());
-        let on = self.settings(cx).notifications.sound != SOUND_OFF;
-        let subtle = t!(l, "settings-sound-subtle").into_owned();
-        let play = components::controls::on_activate_app(
-            play_button(
-                "settings-sound-play-subtle",
-                t!(l, "settings-sound-play", sound = subtle.clone()).into_owned(),
-                &colors,
-                tokens.accent_soft_text,
-            ),
-            |_, cx| {
-                crate::host(cx).preview_sound(cx);
-            },
-        );
-        let pick = |this: &Self, cx: &mut Context<Self>, id: &'static str, value: &'static str| {
-            this.wire(focus_target(id, &colors), cx, move |v, _, cx| {
-                v.apply(NotificationsChange::Sound(value.into()), cx)
-            })
+        let n = self.settings(cx).notifications;
+        let heading = |text: std::borrow::Cow<'_, str>| {
+            div()
+                .text_size(metrics::FONT_SIZE_SM)
+                .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                .text_color(colors.text)
+                .child(text.into_owned())
         };
+        let preview = |_: &mut Self, id: &'static str, cx: &mut Context<Self>| {
+            crate::host(cx).preview_sound(id, cx);
+        };
+        let messages = self.sound_grid(
+            Picker {
+                sounds: sounds::notification_sounds(),
+                current: n.sound,
+                default: sounds::DEFAULT_NOTIFICATION,
+                select: "settings-sound",
+                play: "settings-sound-play",
+                none_label: t!(l, "settings-sound-none").into_owned(),
+            },
+            l,
+            cx,
+            |v, id, cx| v.set_message_sound(id, cx),
+            preview,
+        );
+        let mentions = self.sound_grid(
+            Picker {
+                sounds: sounds::notification_sounds(),
+                current: n.mention_sound,
+                default: sounds::DEFAULT_NOTIFICATION,
+                select: "settings-mention-sound",
+                play: "settings-mention-sound-play",
+                none_label: t!(l, "settings-sound-none").into_owned(),
+            },
+            l,
+            cx,
+            |v, id, cx| v.apply(NotificationsChange::MentionSound(id.into()), cx),
+            preview,
+        );
         div()
             .flex()
-            .gap(metrics::SPACE_4)
-            .child(sound_tile(
-                pick(self, cx, "settings-sound-subtle", SOUND_ON),
-                subtle,
-                on,
-                Some(play),
-                &colors,
-            ))
-            .child(sound_tile(
-                pick(self, cx, "settings-sound-none", SOUND_OFF),
-                t!(l, "settings-sound-none").into_owned(),
-                !on,
-                None,
-                &colors,
-            ))
+            .flex_col()
+            .gap(metrics::SPACE_5)
+            .child(heading(t!(l, "settings-sound-group-messages")))
+            .child(messages)
+            .child(heading(t!(l, "settings-sound-group-mentions")))
+            .child(mentions)
     }
 
     /// The overrides table, or its empty state.
@@ -405,19 +431,32 @@ impl SettingsView {
         let id = SharedString::from(format!("settings-override-{i}-sound"));
         let menu = OverrideMenu::of(row, true);
         let open = self.override_menu.as_ref() == Some(&menu);
-        let (subtle, none) = (
-            t!(l, "settings-sound-subtle").into_owned(),
-            t!(l, "settings-sound-none").into_owned(),
+        // "On" plays the sound picked in Settings for this kind of
+        // conversation, so the pill names that sound.
+        let n = self.settings(cx).notifications;
+        let picked = match row.kind {
+            ConversationKind::Direct | ConversationKind::Group => n.mention_sound,
+            _ => n.sound,
+        };
+        let none = t!(l, "settings-sound-none").into_owned();
+        let on = sounds::find(super::sound_picker::effective(
+            &picked,
+            sounds::notification_sounds(),
+            sounds::DEFAULT_NOTIFICATION,
+        ))
+        .map_or_else(
+            || none.clone(),
+            |s| l.format("parla", s.name_key, None).into_owned(),
         );
         let off = row.extras.sound_off;
-        let shown = if off { none.clone() } else { subtle.clone() };
+        let shown = if off { none.clone() } else { on.clone() };
         let trigger = self.wire(
             pill_trigger(id.clone(), shown, open, &colors),
             cx,
             move |v, _, cx| v.toggle_override_menu(menu.clone(), cx),
         );
         let options = open.then(|| {
-            [("subtle", subtle, false), ("none", none, true)]
+            [("on", on, false), ("none", none, true)]
                 .into_iter()
                 .map(|(suffix, label, sound_off)| {
                     let el =

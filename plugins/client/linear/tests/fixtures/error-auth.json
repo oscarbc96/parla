@@ -1,0 +1,6 @@
+{
+  "errors": [
+    { "message": "Authentication required, not authenticated", "extensions": { "type": "authentication error", "code": "AUTHENTICATION_ERROR" } }
+  ],
+  "data": null
+}

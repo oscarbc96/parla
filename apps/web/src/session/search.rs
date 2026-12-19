@@ -370,6 +370,19 @@ impl SearchSource for WebSession {
         self.caps.search
     }
 
+    fn recent_searches(&self) -> &[Arc<str>] {
+        &self.recent_searches
+    }
+
+    fn remember_search(&mut self, query: &str, cx: &mut App) {
+        let q = query.to_string();
+        self.defer_to(cx, move |s, cx| s.search_used(&q, cx));
+    }
+
+    fn clear_recent_searches(&mut self, cx: &mut App) {
+        self.defer_to(cx, WebSession::clear_recent_searches);
+    }
+
     fn local_index(&self) -> bool {
         false
     }

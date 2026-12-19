@@ -3,5 +3,14 @@
   "description": "Amplía Parla con complementos.",
   "icon": "Puzzle",
   "root": true,
-  "pages": ["index", "install-and-manage", "github-previews", "writing-plugins"]
+  "pages": [
+    "index",
+    "install-and-manage",
+    "github-previews",
+    "linear-previews",
+    "jira-previews",
+    "excalidraw",
+    "notion-previews",
+    "writing-plugins"
+  ]
 }

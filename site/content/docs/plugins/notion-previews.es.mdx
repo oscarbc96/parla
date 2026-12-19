@@ -1,0 +1,135 @@
+---
+title: Vistas previas de Notion
+description: Previsualiza enlaces de páginas y filas de bases de datos de Notion, inicia sesión con un token de integración y comenta una página o guarda un mensaje como fila.
+---
+
+El complemento **Notion** convierte los enlaces de Notion de los mensajes en
+vistas previas. Es un complemento oficial, pero no viene incluido en Parla: la
+app solo lleva su entrada de catálogo. Habla con la API de Notion por HTTPS con
+tu propio token de integración interna. Parla guarda el token en el llavero del
+sistema y no ejecuta ningún programa local para ello.
+
+## Instalarlo
+
+Abre **Ajustes > Complementos**, busca **Notion** en la sección **Vistas previas
+de enlaces** y elige **Instalar**. Igual que con GIPHY, KLIPY y GitHub, Parla
+busca el complemento en el índice firmado de complementos, descarga su paquete
+del lanzamiento propio del complemento en GitHub, comprueba su suma de
+verificación SHA-256 y solo entonces lo instala. Una descarga que no coincide no
+instala nada.
+
+La tarjeta muestra el mismo bloque de permisos antes y después de instalar:
+
+- **Este complemento habla con Notion por ti**: `api.notion.com` y
+  `www.notion.so`, solo por HTTPS. No se puede llegar a nada más.
+- **Muestra vistas previas de**: enlaces de páginas y de filas de bases de
+  datos de Notion, un patrón por línea.
+- **Abre un panel lateral**: el de inicio de sesión, el de la página y el de
+  nueva fila.
+
+## Iniciar sesión
+
+Mientras no haya un token configurado, la tarjeta de vista previa muestra un
+botón **Añadir token** que abre el panel de inicio de sesión. Aquí Notion no usa
+el inicio de sesión con tu cuenta: el complemento usa un token de integración
+interna, que vive en los ajustes del complemento.
+
+1. En Notion, abre **Settings > Connections** (notion.so/profile/integrations)
+   y crea una integración interna. Copia su token. El botón **Abrir
+   integraciones de Notion** del panel abre esa página en tu navegador.
+2. En Parla, abre **Ajustes > Complementos > Notion** y pega el token en **Token
+   de integración**. Ajustes lo muestra oculto.
+3. Comparte con la integración cada página o base de datos que quieras
+   previsualizar: abre su menú en Notion, elige **Connections** y añade la
+   integración.
+4. De vuelta en el panel de inicio de sesión, pulsa **Comprobar token**. Parla
+   pregunta a Notion si acepta el token y lo dice.
+
+El token es un ajuste secreto: va al llavero del sistema (en una compilación de
+depuración, al archivo de credenciales de desarrollo), nunca a `settings.json`,
+y Ajustes no vuelve a mostrarlo. Para quitarlo o cambiarlo, usa el mismo ajuste
+**Token de integración**. Un token revocado o incorrecto hace que el panel diga
+que Notion no lo aceptó, y la tarjeta conserva su botón **Añadir token**. La
+integración solo ve las páginas compartidas con ella.
+
+## Enlaces que previsualiza
+
+- Una página, como `notion.so/<espacio>/<Título>-<id>` o `notion.so/<id>`: su
+  icono, título, cuándo se editó por última vez y quién. El nombre solo aparece
+  si la integración puede leer usuarios; si no, solo se muestra la hora.
+- Una fila de base de datos (una página que vive en una base de datos, también
+  los enlaces de vista rápida con `?p=`): su título y hasta cuatro de sus
+  propiedades como etiquetas.
+
+Los enlaces públicos `*.notion.site` no se previsualizan. Un enlace a una página
+que no está compartida con la integración muestra una tarjeta que explica cómo
+compartirla.
+
+Cuando el complemento muestra una tarjeta para un enlace, la vista previa propia
+del espacio de trabajo se oculta, para que el mismo enlace no se previsualice
+dos veces. Mientras la tarjeta carga, o si falla, se mantiene la del espacio de
+trabajo. Un enlace sin forma reconocida muestra "Cannot preview this link" sin
+llamar a Notion.
+
+El complemento lee de Notion cuando se dibuja una vista previa o el panel. No
+hace sondeos: no se descarga nada mientras no haya ninguna tarjeta ni panel en
+pantalla.
+
+## El panel de la página
+
+**Abrir panel** en una tarjeta abre un panel lateral con la página completa: sus
+propiedades y su contenido (párrafos, títulos, listas, tareas, citas, código y
+separadores; otros bloques muestran un marcador; solo se leen los primeros 50
+bloques). **Actualizar** la carga de nuevo. **Abrir en Notion** abre la
+página en notion.so. Los enlaces que abren los botones del complemento van solo
+a notion.so.
+
+Desactivar el complemento, desinstalarlo, cambiar a qué puede llegar o un fallo
+cierra sus paneles al instante.
+
+## Escrituras
+
+El complemento puede escribir en Notion, como tu integración y no como tú:
+
+- **Comentar** en una página, desde el panel de la página.
+- **Guardar un mensaje como fila de una base de datos**, desde el menú de
+  acciones del mensaje (**Más acciones** en la barra al pasar el ratón, o Intro
+  en un mensaje seleccionado), con **Save to Notion**. El formulario de nueva
+  fila se abre con el mensaje como título y detalles, y un selector de las bases
+  de datos compartidas con la integración. La entrada solo aparece mientras el
+  complemento está instalado y activado.
+- **`/notion [título]`**, un comando con barra que abre el mismo formulario con
+  el texto que escribes después, o si no con el texto que estás escribiendo.
+  Tras guardar, el enlace a la nueva página va al compositor si sigue abierto;
+  si no, el panel muestra el enlace.
+
+Cada escritura dibuja antes un paso de confirmación que dice qué se enviará, con
+un botón para continuar y otro para volver al formulario con tu texto
+conservado. No se envía nada antes de que confirmes. Las escrituras nunca se
+ejecutan mientras se dibuja una vista previa, cuando una tarjeta se actualiza
+sola ni en segundo plano. Si Notion lo rechaza, el panel muestra el motivo y
+conserva tu texto.
+
+La acción **Save to Notion** y `/notion` leen el texto del mensaje o del
+borrador que se les entrega, así que el complemento pide el permiso
+`messages:read` al instalarlo. Solo lee un mensaje cuando eliges **Save to
+Notion**.
+
+## Desinstalar
+
+Elige **Desinstalar** en el complemento en **Ajustes > Complementos**. Eso
+elimina sus archivos, sus ajustes y la concesión de permisos. El token es un ajuste
+aparte: borra **Token de integración** en Ajustes primero si quieres quitarlo
+también del llavero.
+
+## Límites
+
+- Solo se previsualizan enlaces de páginas y de filas de bases de datos.
+- Una tarjeta se descarga cuando se muestra y se conserva un minuto.
+- Si Notion responde con demasiadas peticiones, el panel dice cuánto esperar;
+  nada se reintenta solo.
+- La integración solo ve lo que se comparte con ella; un enlace a cualquier otra
+  cosa aparece como no encontrado.
+
+Consulta [Ajustes](/parla/es/docs/settings/) para ver todas las claves de
+complementos.

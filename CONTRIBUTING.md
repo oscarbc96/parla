@@ -93,7 +93,7 @@ workflows) runs `release-build.yml` instead. On a pull request it builds,
 packages and self-signs the macOS arm64 app only. Add the `release-build-full`
 label to build everything, as a `desktop-v*` tag and a manual dispatch do:
 every macOS variant, and the Linux and Windows packages for x86_64 and arm64,
-each on a native runner (`ubuntu-22.04` and `ubuntu-22.04-arm`, `windows-2025`
+each on a native runner (`ubuntu-24.04` and `ubuntu-24.04-arm`, `windows-2025`
 and `windows-11-arm`), with one release Cargo cache per target
 (`release-<target>`). Adding any other label starts no work. A `preflight` job
 checks the tag, the version and the plugin index key first, so a bad tag starts
@@ -282,7 +282,7 @@ pre-commit hook and CI run it too.
 ## Official plugins
 
 The app carries no plugin code and no plugin packages. The official GIPHY,
-KLIPY and GitHub plugins are built, packaged and released on their own
+KLIPY, GitHub, Linear and Notion plugins are built, packaged and released on their own
 (`client-plugin-<id>-vX.Y.Z`, see "Plugin releases"). The app embeds only
 their manifests and finds each package in the signed plugin index on the
 `client-plugins-index` release: `index.json` and `index.json.minisig`,
@@ -357,6 +357,10 @@ environment, and it releases only when a commit touches its own files.
 | `client-plugin-giphy` | `plugins/client/giphy` | `client-plugin-giphy-vX.Y.Z` | `plugins/client/giphy/CHANGELOG.md` | `release-client-plugin-giphy` |
 | `client-plugin-klipy` | `plugins/client/klipy` | `client-plugin-klipy-vX.Y.Z` | `plugins/client/klipy/CHANGELOG.md` | `release-client-plugin-klipy` |
 | `client-plugin-github` | `plugins/client/github` | `client-plugin-github-vX.Y.Z` | `plugins/client/github/CHANGELOG.md` | `release-client-plugin-github` |
+| `client-plugin-linear` | `plugins/client/linear` | `client-plugin-linear-vX.Y.Z` | `plugins/client/linear/CHANGELOG.md` | `release-client-plugin-linear` |
+| `client-plugin-jira` | `plugins/client/jira` | `client-plugin-jira-vX.Y.Z` | `plugins/client/jira/CHANGELOG.md` | `release-client-plugin-jira` |
+| `client-plugin-excalidraw` | `plugins/client/excalidraw` | `client-plugin-excalidraw-vX.Y.Z` | `plugins/client/excalidraw/CHANGELOG.md` | `release-client-plugin-excalidraw` |
+| `client-plugin-notion` | `plugins/client/notion` | `client-plugin-notion-vX.Y.Z` | `plugins/client/notion/CHANGELOG.md` | `release-client-plugin-notion` |
 | `server` | `apps/server` | `server-vX.Y.Z` | `apps/server/CHANGELOG.md` | `release-server` |
 | `web` | `apps/web` | `web-vX.Y.Z` | `apps/web/CHANGELOG.md` | `release-web` |
 
@@ -446,6 +450,42 @@ than what the index holds: a cancelled or failed update heals on the next
 plugin release. The app installs official plugins only from this index, so
 publish a plugin release before a desktop app release that offers it ships.
 
+Every upload sets `generated_at` to now and `expires` to 30 days later
+(`EXPIRES_DAYS` in `scripts/client-plugin-index.ts`); an index written before
+`expires` existed still parses, and gets one on its next write. The workflow
+`client-plugin-index.yml` keeps it fresh and edits the block list. It runs only
+on `main`, in the GitHub environment `client-plugins-index` (create it with a
+`main`-only branch rule and the secret `PARLA_CLIENT_PLUGIN_INDEX_SECRET_KEY`;
+the repository variable `PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY` is shared), and
+in the same concurrency group `client-plugins-index` as the update job, so two
+writers never race:
+
+- **Re-sign**: every Monday 05:17 UTC (or dispatch `resign`;
+  `mise run release:client-plugin-index-resign`) it signs the current index
+  unchanged, with `sequence` + 1 and a new `generated_at` and `expires`.
+- **Block**: dispatch `block` with the plugin `id`, an optional `version`
+  (empty: every version), a `reason`, an optional `advisory` (https URL) and
+  `malicious` (`mise run release:client-plugin-index-block -- <id> [--version V]
+  --reason R [--advisory URL] [--malicious]`). Each `blocked` entry is
+  `{ id, version?, reason, advisory?, malicious? }`; a block for the same id and
+  version replaces the old one. An empty reason or a non-https advisory is
+  refused.
+- **Unblock**: dispatch `unblock` with `id` and the same `version` the block
+  had (`mise run release:client-plugin-index-unblock -- <id> [--version V]`);
+  an id and version with no block is an error.
+
+The environment must exist, with its secret, before the first run. GitHub
+cancels a queued run of the shared concurrency group when a newer one queues,
+so after a `block` or `unblock` dispatch confirm the run finished (the Actions
+run, or the new `sequence`) and dispatch it again if it was cancelled. All
+three tasks refuse to run without `PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY`.
+Versions must be Rust semver (no leading zeros, no `+build`).
+
+Each action verifies the current index's signature before it writes, raises
+`sequence` by one, signs, uploads and reads it back, retrying like the update.
+Run locally, the tasks need `PARLA_CLIENT_PLUGIN_INDEX_SECRET_KEY_FILE` and
+`PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY` (and `gh`, minisign).
+
 ### Beta channel
 
 Every merge to `main` that can change an app cuts a beta of it
@@ -517,7 +557,7 @@ running one plus the newest.
 
 #### Betas of the other components
 
-The server, the web app, Android and the client plugins (github, giphy, klipy)
+The server, the web app, Android and the client plugins (github, giphy, klipy, linear, jira, notion)
 cut betas the same way, tagged `<component>-vX.Y.Z-beta.N` (plugins:
 `client-plugin-<id>-vX.Y.Z-beta.N`) and published as prereleases, never latest.
 iOS has no tag: see its entry above.

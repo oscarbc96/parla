@@ -3,10 +3,13 @@
 //! Nothing provider-specific may appear here (see the boundary tests).
 
 mod accounts;
+mod activity;
 mod aggregate;
+mod app_commands;
 mod call_keys;
 mod call_surface;
 mod calls;
+mod canvas;
 mod caps;
 mod channel_admin;
 pub mod clock;
@@ -14,12 +17,17 @@ mod collections;
 mod compose;
 mod content;
 mod dnd_logic;
+pub mod error_text;
 mod ext;
 mod files;
+pub mod first_sync;
 mod flight;
 mod ids;
+mod initials;
+mod interact;
 mod jump;
 mod lean;
+mod list_doc;
 mod live_call;
 mod live_calls_logic;
 mod mark_read_queue;
@@ -33,9 +41,10 @@ mod people;
 mod presence_logic;
 mod profiles;
 mod provider;
-mod reactions;
+pub mod reactions;
 mod reactions_logic;
 mod reduce;
+mod registry;
 mod remind_when;
 mod reminder;
 mod reminders_logic;
@@ -47,14 +56,17 @@ mod search;
 mod search_query;
 mod secret;
 mod sections;
+pub mod sidebar;
 mod slash;
+mod stars_logic;
 mod state;
 pub mod sync;
 mod sync_types;
 #[cfg(feature = "test-support")]
 pub mod test_support;
 mod thread_follow;
-mod threads;
+pub mod threads;
+pub mod timeline;
 mod typing;
 pub mod unread;
 mod user_groups;
@@ -62,36 +74,48 @@ mod webinar;
 mod when_parse;
 mod window;
 
-pub use accounts::{AccountInfo, OrgInfo};
+pub use accounts::{AccountInfo, OrgInfo, launch_key};
+pub use activity::{ACTIVITY_KEEP, ActivityItem, ActivityKind};
 pub use aggregate::{
     AggregateRow, AggregateScheduled, WorkspaceRef, all_mentions, all_scheduled, all_unreads,
     unread_previews,
 };
+pub use app_commands::{AppCommand, AppCommandError, MAX_APP_COMMANDS};
 pub use call_keys::{
     CallE2eeJoin, CallKeyDelivery, CallKeyEvent, CallKeyPin, CallRosterDevice, CommitAnswer,
     CommitsAfter, GroupClaim, KeyFailure, OutgoingCommit,
 };
 pub use call_surface::{
-    CallMedia, CallMediaAnswer, CallSurface, MediaCapability, NativeCallJoin, RelayCallJoin,
-    RelayTransport, RelayTransportKind, SurfaceCookie,
+    CALL_REACTIONS, CallData, CallGesture, CallGestureCodec, CallMedia, CallMediaAnswer,
+    CallSurface, MediaCapability, NativeCallJoin, RelayCallJoin, RelayTransport,
+    RelayTransportKind, SurfaceCookie,
 };
 pub use calls::{CallOutput, Load, Loaded, ProviderCall};
+pub use canvas::Canvas;
 pub use caps::Capabilities;
 pub use channel_admin::{AdminCall, ChannelName, InviteReport, NameProblem};
 #[cfg(feature = "test-support")]
 pub use clock::FixedNow;
 pub use clock::{Now, SystemNow};
 pub use compose::{
-    ComposedSpan, ComposedText, ContentEncoder, PlainEncoder, spans_from_json, spans_to_json,
+    ComposedSpan, ComposedText, ContentEncoder, PlainEncoder, UNDERLINE_MARK, spans_from_json,
+    spans_to_json,
 };
 pub use content::{ContentParser, ExtCodec, ExtKind, NoExtCodec, PlainParser};
 pub use dnd_logic::{DndDay, DndEnds, dnd_ends, dnd_starts};
 pub use dnd_logic::{NotifyOverride, next_mute_deadline, notify_overrides};
 pub use ext::ProviderExt;
 pub use files::{
-    FileKind, FileRef, Rendition, Upload, UploadSource, VideoInfo, tombstone as tombstone_file,
+    ClipKind, FileKind, FileRef, Rendition, Upload, UploadSource, VideoInfo,
+    tombstone as tombstone_file,
 };
 pub use ids::{ClientMsgId, ConversationId, FileId, MessageId, MessageTs, RemoteUrl, UserId};
+pub use initials::initials;
+pub use interact::{
+    AppShortcut, ControlInput, Form, FormField, FormFieldKind, FormFieldValue, FormId, FormOutcome,
+    FormValue, InteractBook, InteractFailure, ShortcutScope,
+};
+pub use list_doc::{ColumnKind, ListCell, ListColumn, ListDoc, ListRow, MAX_LIST_ROWS, SortDir};
 pub use live_call::{LiveCall, LiveCallId, LiveCallWebinar};
 pub use live_calls_logic::{RING_TIMEOUT, Ring, RingEnd};
 pub use mark_read_queue::MarkReadQueue;
@@ -102,10 +126,11 @@ pub use model::{
     DIRECT_MESSAGES_SHOWN, DeliveryState, HistoryPage, Member, Message, PersistOp, ProviderError,
     ProviderEvent,
 };
-pub use outbox::{DraftKey, OutboxItem, OutboxState};
+pub use outbox::{DraftKey, OutboxItem, OutboxState, RemoteDraft};
 pub use outbox_logic::{MAX_IN_FLIGHT, OutboxOp, RESTART_REASON};
 pub use people::{
-    ConversationPrefs, DndStatus, NotifyExtras, NotifyLevel, PresenceSetting, Profile, Status,
+    ConversationPrefs, DndStatus, MAX_PROFILE_FIELD_DEFS, NotifyExtras, NotifyLevel,
+    PresenceSetting, Profile, ProfileEdit, ProfileField, ProfileFieldDef, ProfileWriteKind, Status,
 };
 #[cfg(feature = "test-support")]
 pub use profiles::PROFILE_CACHE;
@@ -113,38 +138,44 @@ pub use profiles::{local_time, status_visible};
 pub use provider::{AROUND_MAX_PAGES, ChatProvider, ParsedPermalink, ProviderFactory};
 pub use reactions::{CustomEmoji, Reaction};
 pub use reduce::{Changed, Effect, Input, reduce};
+pub use registry::ProviderRegistry;
 pub use remind_when::{Due, RemindPreset, is_repeating_when, is_when, parse_when, split_when};
 pub use reminder::{
-    REMINDER_EXCERPT_CHARS, Reminder, ReminderId, ReminderLink, ReminderRepeat, excerpt,
+    LinkText, REMINDER_EXCERPT_CHARS, Reminder, ReminderId, ReminderLink, ReminderRepeat, excerpt,
 };
 pub use reminders_logic::next_reminder_due;
 pub use rich::{
-    Block, Broadcast, CallCard, CallKind, Card, ContextItem, Control, ControlKind, EmojiRef,
-    ImageRef, Inline, ListStyle, Mention, RichText, Style,
+    Block, Broadcast, CallCard, CallKind, Card, ContextItem, Control, ControlKind, ControlOption,
+    ControlRef, ControlStyle, EmojiRef, ImageRef, Inline, ListStyle, Mention, RichText, Style,
 };
-pub use saved::{Bookmark, BookmarkId, InboxThread, Pin, SavedItem};
+pub use saved::{Bookmark, BookmarkId, InboxThread, Pin, SavedChange, SavedFilter, SavedItem};
 pub use schedule::{LocalSchedule, LocalScheduleState, ScheduleId, ScheduledMessage};
 #[cfg(feature = "test-support")]
 pub use scheduling::LATE_AFTER_SECS;
 pub use scheduling::{
     MAX_AHEAD_DAYS, ScheduleError, parse_preset, schedule_zone, state_schedule_zone, validate,
 };
-pub use search::{AroundPage, FileHit, Has, HitSource, MessageHit, Page, SearchQuery, SearchSort};
+pub use search::{
+    AroundPage, FileHit, FileListQuery, Has, HitSource, MessageHit, Page, SearchQuery, SearchSort,
+};
 pub use search_query::{
-    ParsedQuery, fold_diacritics, local_supported, merge_hits, parse_query, resolve_query,
+    ParsedQuery, fold_diacritics, local_query, merge_hits, parse_query, resolve_query,
 };
 pub use secret::SecretText;
 pub use sections::{RemoteSection, RemoteSectionId, SectionChange};
 pub use slash::{
-    REMIND_USAGE, RemindTarget, SlashCommand, SlashError, parse_slash, slash_to_input,
+    MessageTarget, MsgTo, REMIND_USAGE, RemindTarget, SlashAction, SlashCommand, SlashError,
+    parse_slash, slash_to_input,
 };
-pub use state::{Connection, Session, WorkspaceState};
+pub use state::{Connection, SESSION_EXPIRY_LEAD_SECS, Session, WorkspaceState};
 pub use sync_types::{Above, ConversationCounts, Gap, SearchHit};
 pub use thread_follow::MAX_THREAD_FOLLOW;
 pub use threads::ThreadWindow;
 pub use typing::{TYPERS_MAX, TYPING_PLACES_MAX, TYPING_SEND_EVERY, TYPING_TTL, Typer};
 pub use unread::{UnreadTotals, mentions_self};
-pub use user_groups::{MAX_USER_GROUPS, UserGroup, UserGroups, resolve_group_text};
+pub use user_groups::{
+    GroupMembers, MAX_GROUP_MEMBERS, MAX_USER_GROUPS, UserGroup, UserGroups, resolve_group_text,
+};
 pub use webinar::{
     CallAttendee, CallAttendeePage, CallQuestion, CallQuestionState, CallRole, CallSignal,
     CallSignals, WebinarStart,

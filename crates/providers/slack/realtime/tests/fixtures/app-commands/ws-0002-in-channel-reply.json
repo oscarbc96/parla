@@ -1,0 +1,48 @@
+{
+  "data": {
+    "json": {
+      "blocks": [
+        {
+          "block_id": "8ap",
+          "elements": [
+            {
+              "elements": [
+                {
+                  "text": "lorem ipsum dolor",
+                  "type": "text"
+                }
+              ],
+              "type": "rich_text_section"
+            }
+          ],
+          "type": "rich_text"
+        }
+      ],
+      "bot_id": "B0000002",
+      "bot_profile": {
+        "app_id": "A0000003",
+        "deleted": false,
+        "icons": {
+          "image_36": "https://files.example.test/image/75",
+          "image_48": "https://files.example.test/image/75",
+          "image_72": "https://files.example.test/image/75"
+        },
+        "id": "B0000002",
+        "name": "Name 114",
+        "team_id": "T0000001",
+        "updated": 1797339476
+      },
+      "channel": "C0000002",
+      "event_ts": "1797339582.152649",
+      "subtype": "bot_message",
+      "suppress_notification": false,
+      "team": "T0000001",
+      "text": "lorem ipsum dolor",
+      "ts": "1797339582.152649",
+      "type": "message"
+    }
+  },
+  "direction": "receive",
+  "opcode": 1,
+  "url": "wss://wss-primary.slack.com/"
+}

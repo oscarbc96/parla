@@ -8,7 +8,6 @@ use std::sync::Arc;
 
 use components::sign_in::SignIn;
 
-use domain::ProviderFactory;
 use futures::StreamExt as _;
 use futures::channel::{mpsc, oneshot};
 use futures::future::BoxFuture;
@@ -24,10 +23,23 @@ use zeroize::Zeroizing;
 /// Every registered provider factory.
 #[derive(Default, Clone)]
 pub struct ProviderRegistry {
-    factories: Vec<Arc<dyn ProviderFactory>>,
+    /// The GPUI-free part (factories, lookup, running set), shared with the
+    /// mobile bridge. Its methods are reachable through `Deref`.
+    core: domain::ProviderRegistry,
     sign_ins: Vec<(Option<String>, Rc<dyn SignIn>)>,
-    /// Workspaces with a live session; shared by every clone of the registry.
-    running: Arc<std::sync::Mutex<std::collections::HashSet<WorkspaceKey>>>,
+}
+
+impl std::ops::Deref for ProviderRegistry {
+    type Target = domain::ProviderRegistry;
+    fn deref(&self) -> &Self::Target {
+        &self.core
+    }
+}
+
+impl std::ops::DerefMut for ProviderRegistry {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.core
+    }
 }
 
 /// Why `ProviderRegistry::remove_workspace_opt` did not finish. Every case can
@@ -42,15 +54,6 @@ pub enum RemoveError {
 impl ProviderRegistry {
     pub fn new() -> Self {
         Self::default()
-    }
-
-    pub fn add(&mut self, f: impl ProviderFactory + 'static) {
-        self.factories.push(Arc::new(f));
-    }
-
-    /// Every registered provider's catalog, in registration order.
-    pub fn catalogs(&self) -> Vec<&'static i18n::Catalog> {
-        self.factories.iter().map(|f| f.catalog()).collect()
     }
 
     /// Adds each provider's catalog to the app localizer (once each).
@@ -88,30 +91,6 @@ impl ProviderRegistry {
         self.sign_ins.iter().map(|(_, s)| s.clone()).collect()
     }
 
-    /// Every registered provider factory.
-    pub fn factories(&self) -> &[Arc<dyn ProviderFactory>] {
-        &self.factories
-    }
-
-    /// The factory that owns `ws`.
-    pub fn factory_for(&self, ws: &WorkspaceKey) -> Option<Arc<dyn ProviderFactory>> {
-        self.factories
-            .iter()
-            .find(|f| f.id() == &ws.provider)
-            .cloned()
-    }
-
-    /// Records that `ws` has (or no longer has) a live session. The shell
-    /// calls this when it starts and when it drops a workspace session.
-    pub fn set_running(&self, ws: &WorkspaceKey, running: bool) {
-        let mut set = self.running.lock().unwrap_or_else(|e| e.into_inner());
-        if running {
-            set.insert(ws.clone());
-        } else {
-            set.remove(ws);
-        }
-    }
-
     /// Signs `ws` out for good. Refused while its session is running (stop it
     /// first, so nothing writes to the store being deleted). Then the local
     /// store file, WAL and key go (when the app has one), then the provider
@@ -126,12 +105,7 @@ impl ProviderRegistry {
         let factory = self
             .factory_for(ws)
             .ok_or(RemoveError::Provider(domain::ProviderError::Unsupported))?;
-        if self
-            .running
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .contains(ws)
-        {
+        if self.is_running(ws) {
             return Err(RemoveError::Running);
         }
         if let Some(sqlite) = sqlite {
@@ -141,22 +115,6 @@ impl ProviderRegistry {
                 .map_err(|e| RemoveError::Provider(domain::ProviderError::Other(e.to_string())))?;
         }
         factory.remove(ws).await.map_err(RemoveError::Provider)
-    }
-
-    /// Every account's display row (name, organisation, icon), in registration order.
-    pub fn account_infos(&self) -> Vec<domain::AccountInfo> {
-        self.factories
-            .iter()
-            .flat_map(|f| f.account_info())
-            .collect()
-    }
-
-    /// Every known account with the factory that owns it, in registration order.
-    pub fn accounts(&self) -> Vec<(Arc<dyn ProviderFactory>, WorkspaceKey)> {
-        self.factories
-            .iter()
-            .flat_map(|f| f.accounts().into_iter().map(|ws| (f.clone(), ws)))
-            .collect()
     }
 }
 
@@ -277,14 +235,14 @@ enum Request {
     Delete(WorkspaceKey, Reply<()>),
 }
 
-/// The keychain item of a provider secret: one per workspace, next to the
-/// Slack provider's `parla://workspace/{id}` items.
+/// The keychain item of a provider secret and its account label, shared with
+/// the mobile bridge (`native::keychain_url`).
 fn secret_url(ws: &WorkspaceKey) -> String {
-    format!("parla://account/{}/{}", ws.provider.0, ws.id.0)
+    native::keychain_url(ws)
 }
 
 /// The account label of those items.
-const SECRET_USER: &str = "parla";
+const SECRET_USER: &str = native::KEYCHAIN_ACCOUNT;
 
 fn keychain_err(e: impl std::fmt::Display) -> AuthError {
     AuthError::Keychain(e.to_string())

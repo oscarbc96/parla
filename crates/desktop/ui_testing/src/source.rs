@@ -126,6 +126,7 @@ pub struct ScenarioSession {
     uploads: Vec<(u64, SharedString, UploadState)>,
     scheduled: Option<crate::scenario::Scheduled>,
     reminders: Option<crate::scenario::Reminders>,
+    list: Option<domain::ListDoc>,
     saved_drafts: Option<crate::scenario::Drafts>,
     collapsed: std::collections::BTreeSet<components::SidebarSection>,
     sidebar_settings: SidebarSettings,
@@ -133,17 +134,26 @@ pub struct ScenarioSession {
     search: components::SearchResults,
     remote_search: bool,
     server_sorts: bool,
+    recent_searches: Vec<Arc<str>>,
     own_presence: Option<domain::PresenceSetting>,
     can_start_live_call: bool,
     in_call: bool,
     history_failed: bool,
     replies_failed: bool,
     profile_failed: bool,
+    /// The own profile and photo can be edited (the scenario's caps).
+    can_edit: bool,
+    /// The workspace's custom profile fields, once loaded.
+    field_defs: Option<Vec<domain::ProfileFieldDef>>,
     followed: Option<bool>,
     /// The sidebar offers "People" (the directory scenarios).
     people: bool,
+    /// The sidebar offers "Files" (the files page scenarios).
+    files_page: bool,
     /// Link preview cards, with the timestamp of the message they hang under.
     previews: Vec<(domain::MessageTs, LinkPreview)>,
+    /// The open conversation's canvas, when the scenario has one.
+    canvas: Option<(ConversationId, domain::Canvas)>,
     /// Preview card events the source has seen (used by end-to-end scripts).
     preview_events: Vec<(client_plugin_view::ViewId, client_plugin_view::ViewEvent)>,
 }
@@ -166,6 +176,7 @@ impl ScenarioSession {
         state.caps.member_lookup = p.capabilities().member_lookup;
         state.caps.channel_admin = p.capabilities().channel_admin;
         state.caps.open_direct = p.capabilities().open_direct;
+        state.caps.remove_member = p.capabilities().remove_member;
         state.caps.custom_emoji = s.custom_emoji_capability;
         let boot = block_on(p.bootstrap()).expect("fake bootstrap");
         let fx = reduce(&mut state, Input::Bootstrapped(boot));
@@ -222,6 +233,9 @@ impl ScenarioSession {
                     },
                 },
             );
+        }
+        if let Some(d) = s.draft.as_ref().filter(|d| !d.app_commands.is_empty()) {
+            reduce(&mut state, Input::AppCommandsLoaded(d.app_commands.clone()));
         }
         state.presence = s.presence.iter().cloned().collect();
         if let Some(open) = s.open.as_ref().filter(|_| !s.typing.is_empty()) {
@@ -283,6 +297,14 @@ impl ScenarioSession {
         if s.expired {
             state.session = domain::Session::Expired;
         }
+        if let Some(g) = &s.group {
+            let members = block_on(p.user_group_members(g.id)).expect("fake group members");
+            state.user_group_members = Some(domain::GroupMembers {
+                id: g.id.into(),
+                members: (!g.loading).then_some(members),
+                failed: false,
+            });
+        }
         let mut own_presence = None;
         if let Some(pf) = &s.profile {
             let u = pf.profile.user.clone();
@@ -310,6 +332,7 @@ impl ScenarioSession {
             .map(|h| (h.conversation.clone(), h.clone()))
             .collect();
         state.starred = s.starred.iter().cloned().collect();
+        state.previews_collapsed = s.previews_collapsed.iter().cloned().collect();
         if let Some(n) = &s.notify {
             state.local_notify_prefs = n.levels.iter().cloned().collect();
             state.local_notify_extras = n.extras.iter().cloned().collect();
@@ -343,6 +366,7 @@ impl ScenarioSession {
                 thread_follow: s.followed.is_some(),
                 // Clip scenarios: the record button needs file uploads.
                 files: s.draft.as_ref().is_some_and(|d| d.clip.is_some()),
+                canvases: s.canvas.is_some(),
                 ..Capabilities::default()
             },
             drafts,
@@ -356,6 +380,7 @@ impl ScenarioSession {
                 .collect(),
             scheduled: s.scheduled.clone(),
             reminders: s.reminders.clone(),
+            list: s.list.clone(),
             saved_drafts: s.saved_drafts.clone(),
             collapsed: s.collapsed.iter().copied().collect(),
             sidebar_settings: SidebarSettings {
@@ -370,15 +395,37 @@ impl ScenarioSession {
                 .unwrap_or_default(),
             remote_search: s.search.as_ref().is_some_and(|x| x.remote),
             server_sorts: s.search.as_ref().is_some_and(|x| x.server_sorts),
+            recent_searches: s
+                .search
+                .as_ref()
+                .map(|x| x.recent.iter().map(|q| Arc::from(q.as_str())).collect())
+                .unwrap_or_default(),
             own_presence,
             can_start_live_call: s.start_live_call,
             in_call: s.call.is_some(),
             history_failed: s.history == LoadStage::Failed,
             replies_failed: s.replies == LoadStage::Failed,
             profile_failed: s.profile.as_ref().is_some_and(|p| p.failed),
+            can_edit: s.profile.as_ref().is_some_and(|p| p.edit),
+            field_defs: s.profile.as_ref().filter(|p| p.edit).map(|_| {
+                ["Team", "Office"]
+                    .map(|l| domain::ProfileFieldDef {
+                        id: Arc::from(format!("Xf_{}", l.to_lowercase())),
+                        label: Arc::from(l),
+                        // One definition carries a hint, so its helper line renders.
+                        hint: Arc::from(if l == "Office" {
+                            "Where you work from"
+                        } else {
+                            ""
+                        }),
+                    })
+                    .to_vec()
+            }),
             followed: s.followed,
             people: s.people.is_some(),
+            files_page: s.files_page,
             previews,
+            canvas: s.open.clone().zip(s.canvas.clone()),
             preview_events: Vec::new(),
         }
     }
@@ -426,6 +473,24 @@ impl components::ChannelDetailsSource for ScenarioSession {
     fn details_can_list_members(&self) -> bool {
         self.details_can_admin()
     }
+    /// As the app does: the provider can remove members, in a channel the
+    /// user is in, for someone else.
+    fn details_can_remove(&self, user: &UserId) -> bool {
+        self.state.caps.remove_member
+            && self.state.self_user.as_ref() != Some(user)
+            && self
+                .selected
+                .as_ref()
+                .and_then(|c| self.state.conversations.get(c))
+                .is_some_and(|c| {
+                    matches!(
+                        c.kind,
+                        domain::ConversationKind::Channel
+                            | domain::ConversationKind::PrivateChannel
+                    ) && c.is_member
+                        && !c.is_archived
+                })
+    }
     /// As the app does: channel admin on a channel the user is in.
     fn details_can_admin(&self) -> bool {
         self.state.caps.channel_admin
@@ -446,6 +511,9 @@ impl components::ChannelDetailsSource for ScenarioSession {
 impl components::ProfileSource for ScenarioSession {
     fn profile(&self, u: &UserId) -> Option<&domain::Profile> {
         self.state.profiles.get(u)
+    }
+    fn member(&self, u: &UserId) -> Option<&domain::Member> {
+        self.state.members.get(u)
     }
     fn dnd(&self, u: &UserId) -> Option<&domain::DndStatus> {
         self.state.dnd.get(u)
@@ -483,6 +551,18 @@ impl components::ProfileSource for ScenarioSession {
     fn can_set_presence(&self) -> bool {
         self.caps.presence
     }
+    fn own_profile(&self) -> Option<&domain::Profile> {
+        self.state.profiles.get(self.state.self_user.as_ref()?)
+    }
+    fn can_edit_profile(&self) -> bool {
+        self.can_edit
+    }
+    fn can_set_photo(&self) -> bool {
+        self.can_edit
+    }
+    fn profile_field_defs(&self) -> Option<&[domain::ProfileFieldDef]> {
+        self.field_defs.as_deref()
+    }
 }
 
 impl components::CollectionsSource for ScenarioSession {
@@ -497,6 +577,18 @@ impl components::CollectionsSource for ScenarioSession {
     }
     fn thread_inbox(&self) -> Option<&domain::Page<domain::InboxThread>> {
         self.collections.as_ref()?.inbox.as_ref()
+    }
+    fn saved_manage(&self) -> bool {
+        self.collections.as_ref().is_some_and(|c| c.saved_manage)
+    }
+    fn saved_archive(&self) -> bool {
+        self.collections.as_ref().is_some_and(|c| c.saved_archive)
+    }
+    fn saved_filter(&self) -> domain::SavedFilter {
+        self.collections
+            .as_ref()
+            .map(|c| c.saved_filter)
+            .unwrap_or_default()
     }
     fn referenced(&self, id: &MessageId) -> Option<&Message> {
         self.collections
@@ -553,6 +645,15 @@ impl components::RemindersSource for ScenarioSession {
     }
 }
 
+impl components::GroupSource for ScenarioSession {
+    fn group_state(&self) -> &WorkspaceState {
+        &self.state
+    }
+    fn members_revision(&self) -> u64 {
+        1
+    }
+}
+
 impl components::PeopleSource for ScenarioSession {
     fn people_state(&self) -> &WorkspaceState {
         &self.state
@@ -585,6 +686,9 @@ impl SidebarSource for ScenarioSession {
     }
     fn people_entry(&self) -> bool {
         self.people
+    }
+    fn files_entry(&self) -> bool {
+        self.files_page
     }
     fn workspace_name(&self, _cx: &App) -> Option<SharedString> {
         let name = self.state.name.as_ref();
@@ -689,6 +793,9 @@ impl TimelineSource for ScenarioSession {
     fn window(&self, c: &ConversationId) -> Option<&MessageWindow> {
         self.state.windows.get(c)
     }
+    fn previews_collapsed(&self, c: &ConversationId, _cx: &App) -> bool {
+        self.state.previews_collapsed.contains(c)
+    }
     fn thread_open(&self, root: &MessageId) -> bool {
         self.state.threads.contains_key(root)
     }
@@ -741,6 +848,9 @@ impl TimelineSource for ScenarioSession {
 }
 
 impl ComposerSource for ScenarioSession {
+    fn app_commands(&self) -> &[domain::AppCommand] {
+        &self.state.app_commands
+    }
     /// The scenario's typers, without their expiry: a render takes no time.
     fn typing(
         &self,
@@ -898,6 +1008,9 @@ impl components::SearchSource for ScenarioSession {
     fn provider_name(&self) -> &str {
         "Example"
     }
+    fn recent_searches(&self) -> &[Arc<str>] {
+        &self.recent_searches
+    }
     fn context(&self, id: &MessageId, cx: &App) -> Vec<components::PreviewLine> {
         let Some(msgs) = self
             .state
@@ -951,6 +1064,12 @@ impl components::AggregateSource for AggregateFixture {
     }
     fn later(&self, _: &App) -> Vec<components::LaterItem> {
         self.data.later.clone()
+    }
+    fn has_activity(&self, _: &App) -> bool {
+        !self.data.activity.is_empty()
+    }
+    fn activity(&self, _: &App) -> Vec<components::ActivityRow> {
+        self.data.activity.clone()
     }
     fn mark_all_read(&mut self, _: &mut App) {}
     fn mark_read(
@@ -1030,42 +1149,106 @@ fn staged_size(name: &str) -> u64 {
     }
 }
 
+/// A list file reads the scenario's list, answering on the next effect cycle.
+impl components::ListSource for ScenarioSession {
+    fn load_list(&mut self, _id: domain::FileId, done: components::ListDone, cx: &mut App) {
+        let r = self.list.clone().ok_or(components::ListError::Failed);
+        cx.defer(move |cx| done(r, cx));
+    }
+}
+
 /// The Files tab lists the files of the open conversation's loaded messages,
-/// newest first, answering on the next effect cycle like a store read.
+/// newest first, answering on the next effect cycle like a store read. The
+/// workspace Files page lists those of every loaded conversation, filtered by
+/// type and person, each with the upload time its message ts gives.
 impl components::FilesSource for ScenarioSession {
     fn files_state(&self) -> &WorkspaceState {
         &self.state
     }
     fn load_files(
         &mut self,
-        c: ConversationId,
+        scope: components::FilesScope,
         _cursor: Option<Arc<str>>,
         limit: usize,
         done: components::FilesDone,
         cx: &mut App,
     ) {
-        let items: Vec<domain::FileHit> = self
-            .state
-            .windows
-            .get(&c)
-            .map(|w| {
-                w.messages()
-                    .iter()
-                    .rev()
-                    .flat_map(|m| {
-                        m.files.iter().map(|f| domain::FileHit {
-                            file: f.clone(),
-                            conversation: Some(c.clone()),
-                            author: m.author.clone(),
-                            ts: Some(m.id.ts.clone()),
+        let hits = |c: &ConversationId| -> Vec<domain::FileHit> {
+            self.state
+                .windows
+                .get(c)
+                .map(|w| {
+                    w.messages()
+                        .iter()
+                        .rev()
+                        .flat_map(|m| {
+                            m.files.iter().map(|f| domain::FileHit {
+                                file: f.clone(),
+                                conversation: Some(c.clone()),
+                                author: m.author.clone(),
+                                ts: Some(m.id.ts.clone()),
+                                created: None,
+                            })
                         })
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
+        let items: Vec<domain::FileHit> = match scope {
+            components::FilesScope::Conversation(c) => hits(&c).into_iter().take(limit).collect(),
+            components::FilesScope::Workspace(q) => {
+                let secs = |h: &domain::FileHit| {
+                    h.ts.as_ref()
+                        .and_then(|t| t.0.split('.').next()?.parse::<i64>().ok())
+                        .unwrap_or(0)
+                };
+                let mut all: Vec<domain::FileHit> = self
+                    .state
+                    .windows
+                    .keys()
+                    .flat_map(hits)
+                    .filter(|h| q.kind.is_none_or(|k| h.file.kind == k))
+                    .filter(|h| {
+                        q.author
+                            .as_ref()
+                            .is_none_or(|a| h.author.as_ref() == Some(a))
                     })
-                    .take(limit)
-                    .collect()
-            })
-            .unwrap_or_default();
+                    .collect();
+                all.sort_by_key(|h| std::cmp::Reverse(secs(h)));
+                all.truncate(limit);
+                for h in &mut all {
+                    h.created = jiff::Timestamp::from_second(secs(h)).ok();
+                }
+                all
+            }
+        };
         cx.defer(move |cx| done(Ok(domain::Page { items, next: None }), cx));
     }
     fn view_file(&mut self, _gallery: components::media_viewer::Gallery, _cx: &mut App) {}
     fn download_file(&mut self, _file: &domain::FileRef, _cx: &mut App) {}
+}
+
+impl components::CanvasSource for ScenarioSession {
+    fn load_canvas(&mut self, id: domain::FileId, done: components::CanvasDone, cx: &mut App) {
+        let found = self
+            .canvas
+            .as_ref()
+            .map(|(_, c)| c)
+            .filter(|c| c.id == id)
+            .cloned();
+        cx.defer(move |cx| done(found.ok_or(components::CanvasError::Failed), cx));
+    }
+    fn load_conversation_canvas(
+        &mut self,
+        c: ConversationId,
+        done: components::CanvasIdDone,
+        cx: &mut App,
+    ) {
+        let id = self
+            .canvas
+            .as_ref()
+            .filter(|(conv, _)| *conv == c)
+            .map(|(_, canvas)| canvas.id.clone());
+        cx.defer(move |cx| done(id, cx));
+    }
 }

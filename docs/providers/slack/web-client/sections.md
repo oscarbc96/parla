@@ -8,7 +8,8 @@ call, which is hand-built. Fixtures:
 ## Order is one linked list
 
 Every section, system ones included, sits in one list linked through
-`next_channel_section_id` (the section directly below; empty for the last).
+`next_channel_section_id` (the section directly below; empty or `null` for the
+last: real lists end with `null`, PAR-120).
 System sections have other `channel_section_type` values than `standard`
 (seen or expected: `channels`, `direct_messages`, `stars`, `slack_connect`,
 `recent_apps`; only `standard` is the user's own and only it is neutral).

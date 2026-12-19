@@ -22,6 +22,22 @@ people-empty = Revisa l'ortografia o desactiva un filtre.
 people-none-title = Encara no hi ha persones
 people-none = Les persones apareixen aquí a mesura que l'espai de treball les carrega.
 people-partial = Mostra les persones que Parla ha carregat. Un espai de treball molt gran en pot tenir més.
+people-view-group = Mostra el grup { $name }
+people-groups-title = Grups
+people-group-members =
+    { $count ->
+        [one] { $count } membre
+       *[other] { $count } membres
+    }
+group-panel-title = Grup
+group-panel-close = Tanca el grup
+group-panel-loading = Carregant els membres
+group-panel-error-title = No s'han pogut carregar els membres
+group-panel-error-hint = Torna-ho a provar d'aquí a un moment.
+group-panel-gone-title = Aquest grup ja no existeix
+group-panel-gone-hint = Potser s'ha eliminat.
+group-panel-empty = Encara no hi ha membres.
+group-panel-member = Obre el perfil de { $name }
 
 ## Primer inici (benvinguda, selector de proveïdor, primera sincronització) i la visita guiada
 
@@ -39,58 +55,17 @@ onboarding-language-system = Predeterminat del sistema
 onboarding-welcome-title-line-1 = El xat del teu equip,
 onboarding-welcome-title-line-2 = lleuger al teu ordinador.
 onboarding-welcome-body = Un client d'escriptori independent i de codi obert per als serveis de xat que ja fas servir. Ara tria el teu servei i inicia la sessió amb la sessió del navegador.
-onboarding-get-started = Comença
 onboarding-welcome-next = Següent: tria el teu servei de xat. En pots afegir més després.
 onboarding-value-light-title = Poca memòria i bateria
 onboarding-value-light-body = Renderització nativa per GPU, sense motor de navegador a la finestra principal i sense temporitzadors mentre estàs inactiu.
-onboarding-value-encrypted-title = Xifrat, al teu dispositiu
 onboarding-value-encrypted-body = Els missatges es guarden en un magatzem local xifrat. Les claus són al clauer del sistema.
-onboarding-value-workspaces-title = Tots els teus espais de treball
 onboarding-value-workspaces-body = Canvia amb un clic, amb insígnies de no llegits per a cadascun i una safata combinada.
 onboarding-value-yours-title = Fes-lo teu
 onboarding-value-yours-body = Temes, accents, densitat i dreceres són JSON senzill que pots compartir.
-onboarding-footer = Parla és independent i no està afiliat a cap servei de xat. La teva contrasenya mai arriba a Parla.
 onboarding-footer-privacy = Privacitat
 onboarding-footer-licence = Llicència MPL-2.0
-onboarding-provider-title = Tria on xateges
-onboarding-provider-body = Parla funciona amb més d'un servei de xat. Tria'n un per iniciar la sessió primer.
-onboarding-provider-available = Disponible
-onboarding-capability-messages = Missatges
-onboarding-capability-threads = Fils
-onboarding-capability-live-calls = Trucades en directe
-onboarding-capability-calls = Trucades
-onboarding-capability-files = Fitxers
-onboarding-provider-later = Pots afegir més comptes de qualsevol proveïdor més endavant.
 onboarding-provider-move = moure
 onboarding-provider-continue = continuar
-onboarding-continue = Continua amb { $provider }
-onboarding-provider-footer = Parla no està afiliat a aquests serveis. Els noms són marques dels seus propietaris.
-onboarding-back = Enrere
-onboarding-sync-title = Preparant { $workspace }
-onboarding-sync-body = Només es baixa el que cal per començar. L'historial es carrega en desplaçar-te.
-onboarding-sync-percent = { $percent } %
-onboarding-sync-store = Xifra el magatzem local
-onboarding-sync-store-opening = Obrint
-onboarding-sync-channels = Canals i seccions
-onboarding-sync-channels-count =
-    { $count ->
-        [one] 1 canal
-       *[other] { $count } canals
-    }
-onboarding-sync-people = Persones i emoji personalitzat
-onboarding-sync-people-count =
-    { $count ->
-        [one] 1 persona
-       *[other] { $count } persones
-    }
-onboarding-sync-encrypt-detail = SQLCipher, clau al clauer
-onboarding-sync-messages = Missatges recents
-onboarding-sync-messages-count = { $done } de { $total } converses
-onboarding-sync-waiting = En espera
-onboarding-sync-next = A CONTINUACIÓ
-onboarding-sync-done = Fet
-onboarding-sync-failed = { $workspace } no ha acabat de preparar-se. Obre Parla per tornar-ho a provar des de la finestra principal.
-onboarding-sync-note = La memòria cau té un límit per espai de treball. Canvia'n la mida a Paràmetres, Privadesa i emmagatzematge.
 onboarding-open = Obre Parla
 # The word the tour passes when a shortcut is not bound; the [cap] variants below match it.
 tour-keys-unbound = cap
@@ -120,3 +95,7 @@ tour-keys-body =
         [cap] Obre el full de dreceres per veure totes les tecles. Canvia-les a Paràmetres, Tecles.
        *[other] Prem { $keys } per veure totes les tecles. Canvia-les a Paràmetres, Tecles.
     }
+
+## Shared channels and people from other organisations
+shared-channel-label = Compartit amb altres organitzacions
+person-external = Extern

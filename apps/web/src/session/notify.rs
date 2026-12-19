@@ -200,9 +200,10 @@ impl WebSession {
         let l = cx
             .try_global::<i18n::gpui::I18n>()
             .map(|_| i18n::gpui::localizer(cx));
-        let say = |t: LocalizedText| l.as_ref().map(|l| l.text(&t).into_owned());
-        let unknown =
-            say(LocalizedText::new("web", "notification-unknown-author")).unwrap_or_default();
+        let unknown = l
+            .as_ref()
+            .map(|l| domain::sidebar::unknown_name(l))
+            .unwrap_or_default();
         // Named like the timeline names people: never a raw id.
         let author = m
             .author
@@ -238,6 +239,7 @@ impl WebSession {
             focused,
             window_active: page.tab_active(),
             user_groups: Some(&self.state.user_groups),
+            provider_keywords: &self.state.provider_keywords,
             readable: Some(&readable),
         };
         let Some(n) = decide(&ctx, &self.state.workspace, conv, m, &author) else {
@@ -295,6 +297,6 @@ fn shown(n: &Notification, l: &i18n::Localizer) -> Shown {
         title,
         body,
         conversation: n.conversation.clone(),
-        silent: n.silent,
+        silent: n.sound.is_none(),
     }
 }

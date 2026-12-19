@@ -45,7 +45,9 @@ pub use codec::{
 };
 pub use frame::{BgraFrame, I420Frame};
 pub use recv::{ReceiverStats, VideoReceiver};
-pub use send::{FrameTx, SenderEvent, SenderOut, VideoInput, VideoOpen, VideoSender};
+pub use send::{
+    FrameTx, KeyframeRequest, SenderEvent, SenderOut, VideoInput, VideoOpen, VideoSender,
+};
 pub use source::{SyntheticSource, VideoSource, test_pattern};
 
 /// The camera profile: 640x360 at 15 fps.

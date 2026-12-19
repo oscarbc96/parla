@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use components::{
-    LinkAction, Node, RenderCache, RichColors, RichTextCx, Role, Timeline, TimelineSource,
+    LinkAction, Node, RenderCache, RichColors, RichTextCx, Role, Span, Timeline, TimelineSource,
     build_nodes, open_link, render_rich_text, role_highlight,
 };
 use domain::test_support::{cid, member, mid, msg, uid};
@@ -227,6 +227,7 @@ fn group_mentions_show_the_handle_and_highlight_my_groups() {
                 name: handle.into(),
                 member_count: 3,
                 is_member: mine,
+                description: "".into(),
             },
         );
     }
@@ -245,8 +246,51 @@ fn group_mentions_show_the_handle_and_highlight_my_groups() {
     let t = only_text(&nodes);
     assert_eq!(t.text, "@eng @design @ops");
     let roles: Vec<_> = t.spans.iter().filter_map(|s| s.role.clone()).collect();
-    let mention = |me| Role::Mention { me, user: None };
-    assert_eq!(roles, [mention(true), mention(false), mention(false)]);
+    let mention = |me, id: &str| Role::Group { me, id: id.into() };
+    assert_eq!(
+        roles,
+        [
+            mention(true, "S1"),
+            mention(false, "S2"),
+            mention(false, "S9")
+        ]
+    );
+}
+
+#[test]
+fn underlined_text_draws_one_underline_and_a_link_keeps_its_own() {
+    let s = src();
+    let cx = rcx(&s);
+    let plain = Span {
+        range: 0..1,
+        style: Style {
+            underline: true,
+            ..Default::default()
+        },
+        role: None,
+    };
+    let h = components::rich_text::highlight(&plain, &cx);
+    let u = h.underline.expect("underline");
+    assert_eq!(u.thickness, gpui::px(1.0));
+    assert!(!u.wavy);
+    let link = Span {
+        role: Some(Role::Link("https://a.test".into())),
+        ..plain.clone()
+    };
+    let h = components::rich_text::highlight(&link, &cx);
+    assert_eq!(
+        h.underline,
+        role_highlight(link.role.as_ref(), &cx.colors).underline
+    );
+    let off = Span {
+        style: Style::default(),
+        ..plain
+    };
+    assert!(
+        components::rich_text::highlight(&off, &cx)
+            .underline
+            .is_none()
+    );
 }
 
 #[test]
@@ -355,21 +399,23 @@ fn handle_only_member_mention_shows_the_handle() {
 fn actions_render_disabled_with_open_link() {
     let s = src();
     let rt = RichText {
-        blocks: Arc::from(vec![Block::Actions(vec![Control {
-            label: "Approve".into(),
-            kind: ControlKind::Button,
-        }])]),
+        blocks: Arc::from(vec![Block::Actions(vec![Control::inert(
+            "Approve",
+            ControlKind::Button,
+        )])]),
     };
     let nodes = build_nodes(&rt, &rcx(&s));
     match &nodes[0] {
         Node::Actions {
-            labels,
-            kinds,
+            controls,
+            interactive,
             open_label,
             open_url,
         } => {
-            assert_eq!(labels, &["Approve".to_string()]);
-            assert_eq!(kinds, &[ControlKind::Button]);
+            assert_eq!(controls.len(), 1);
+            assert_eq!(controls[0].label, "Approve");
+            assert_eq!(controls[0].kind, ControlKind::Button);
+            assert!(!interactive);
             assert_eq!(open_label, "Open in Fake");
             assert_eq!(
                 open_url.as_deref(),
@@ -697,6 +743,20 @@ impl ContentParser for LinkTopic {
     }
 }
 
+struct GroupTopic;
+
+impl ContentParser for GroupTopic {
+    fn parse(&self, m: &Message) -> RichText {
+        RichText::plain(&m.text)
+    }
+    fn parse_text(&self, _: &str) -> RichText {
+        para(vec![Inline::Group {
+            id: "S1".into(),
+            label: None,
+        }])
+    }
+}
+
 struct HeaderHost {
     src: Src,
     conversation: Conversation,
@@ -774,6 +834,59 @@ fn header_topic_channel_and_mention_are_clickable(cx: &mut TestAppContext) {
         gpui::Modifiers::none(),
     );
     assert_eq!(*opened.borrow(), ["c:C2", "u:u2"]);
+}
+
+/// A group mention in the topic opens the group, not a profile.
+#[gpui::test]
+fn header_group_mention_reaches_on_open_group(cx: &mut TestAppContext) {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+    });
+    let opened: Rc<RefCell<Vec<String>>> = Rc::default();
+    let mut s = src();
+    s.parser = Some(Arc::new(GroupTopic));
+    s.state.user_groups.insert(
+        "S1".into(),
+        domain::UserGroup {
+            id: "S1".into(),
+            handle: "eng".into(),
+            name: "Engineering".into(),
+            member_count: 3,
+            is_member: false,
+            description: "".into(),
+        },
+    );
+    let mut conversation = domain::test_support::conv("C1", "general");
+    conversation.topic = Arc::from("anything");
+    let actions = components::HeaderActions {
+        user: Some(Rc::new({
+            let o = opened.clone();
+            move |u, _, _| o.borrow_mut().push(format!("u:{}", u.0))
+        })),
+        group: Some(Rc::new({
+            let o = opened.clone();
+            move |g, _, _| o.borrow_mut().push(format!("g:{g}"))
+        })),
+        ..Default::default()
+    };
+    let (_v, cx) = cx.add_window_view(|_, _| HeaderHost {
+        src: s,
+        conversation,
+        actions,
+        offset: 0.0,
+    });
+    cx.run_until_parked();
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    let topic = cx.debug_bounds("conversation-topic").expect("topic");
+    let y = topic.origin.y + topic.size.height / 2.0;
+    cx.simulate_click(
+        gpui::point(topic.origin.x + gpui::px(4.0), y),
+        gpui::Modifiers::none(),
+    );
+    assert_eq!(*opened.borrow(), ["g:S1"]);
 }
 
 /// The header's buttons call their actions: the member count and the details
@@ -905,6 +1018,9 @@ fn header_shows_the_live_call_pill_and_join_live_call(cx: &mut TestAppContext) {
             created_by: None,
             is_dm: false,
             webinar: None,
+            thread: None,
+            invited: Vec::new().into(),
+            declined: Vec::new().into(),
         },
     );
     let actions = components::HeaderActions {
@@ -1185,6 +1301,75 @@ fn direct_message_header_shows_the_peer(cx: &mut TestAppContext) {
     let b = cx.debug_bounds("header-profile").expect("profile button");
     cx.simulate_click(b.center(), gpui::Modifiers::none());
     assert_eq!(*opened.borrow(), ["u:u2"]);
+}
+
+fn header_of(
+    cx: &mut TestAppContext,
+    s: Src,
+    conversation: Conversation,
+) -> &mut gpui::VisualTestContext {
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+    });
+    let (_v, cx) = cx.add_window_view(|_, _| HeaderHost {
+        src: s,
+        conversation,
+        actions: components::HeaderActions::default(),
+        offset: 0.0,
+    });
+    cx.run_until_parked();
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    cx
+}
+
+/// A channel shared with other organisations shows a globe after its name;
+/// an ordinary channel shows none.
+#[gpui::test]
+fn a_shared_channel_header_shows_the_shared_mark(cx: &mut TestAppContext) {
+    let shared = header_of(
+        cx,
+        src(),
+        domain::test_support::external_conv("C1", "partners"),
+    );
+    assert!(shared.debug_bounds("header-external").is_some());
+}
+
+#[gpui::test]
+fn an_ordinary_channel_header_has_no_shared_mark(cx: &mut TestAppContext) {
+    let plain = header_of(cx, src(), domain::test_support::conv("C1", "general"));
+    assert!(plain.debug_bounds("conversation-header").is_some());
+    assert!(plain.debug_bounds("header-external").is_none());
+}
+
+/// A direct message with someone from another organisation names it after the
+/// peer; with someone from the own organisation it does not.
+#[gpui::test]
+fn a_direct_message_header_shows_the_peers_organisation(cx: &mut TestAppContext) {
+    let mut s = src();
+    s.state.members.insert(
+        uid("u2"),
+        domain::test_support::external_member("u2", "Bob", Some("Acme Ltd")),
+    );
+    let mut conversation = domain::test_support::conv("D1", "Bob");
+    conversation.kind = domain::ConversationKind::Direct;
+    conversation.peer = Some(uid("u2"));
+    let cx = header_of(cx, s, conversation);
+    assert!(cx.debug_bounds("header-dm-org").is_some());
+}
+
+#[gpui::test]
+fn a_direct_message_header_of_a_colleague_has_no_organisation(cx: &mut TestAppContext) {
+    let mut s = src();
+    s.state
+        .members
+        .insert(uid("u2"), domain::test_support::member("u2", "Bob"));
+    let mut conversation = domain::test_support::conv("D1", "Bob");
+    conversation.kind = domain::ConversationKind::Direct;
+    conversation.peer = Some(uid("u2"));
+    let cx = header_of(cx, s, conversation);
+    assert!(cx.debug_bounds("conversation-header").is_some());
+    assert!(cx.debug_bounds("header-dm-org").is_none());
 }
 
 #[test]
@@ -1583,4 +1768,61 @@ fn a_header_without_a_webinar_action_draws_none(cx: &mut TestAppContext) {
     cx.update(|window, cx| window.draw(cx).clear(cx));
     assert!(cx.debug_bounds("header-live-call").is_some());
     assert!(cx.debug_bounds("header-webinar").is_none());
+}
+
+#[test]
+fn a_check_item_keeps_its_state_as_a_check_node() {
+    let item = |label: &str, checked: bool| Block::List {
+        style: domain::ListStyle::Check { checked },
+        indent: 1,
+        items: vec![vec![text(label)]],
+    };
+    let rt = RichText {
+        blocks: Arc::from(vec![item("Ship it", false), item("Write it", true)]),
+    };
+    let s = src();
+    let nodes = build_nodes(&rt, &rcx(&s));
+    assert_eq!(nodes.len(), 2);
+    match (&nodes[0], &nodes[1]) {
+        (
+            Node::Check {
+                indent: 1,
+                checked: false,
+                items: a,
+            },
+            Node::Check {
+                indent: 1,
+                checked: true,
+                items: b,
+            },
+        ) => {
+            assert_eq!(a[0].text, "Ship it");
+            assert_eq!(b[0].text, "Write it");
+        }
+        n => panic!("not check nodes: {n:?}"),
+    }
+}
+
+#[test]
+fn hide_cards_drops_cards_and_images_but_keeps_text() {
+    let s = src();
+    let rt = RichText {
+        blocks: Arc::from(vec![
+            Block::Paragraph(vec![text("hi")]),
+            link_card(Some("https://example.com/a"), vec![]),
+            Block::Image {
+                source: domain::ImageRef::Web("https://example.com/i.png".into()),
+                alt: "pic".into(),
+                title: None,
+            },
+        ]),
+    };
+    assert!(components::rich_text::has_previews(&rt));
+    assert_eq!(build_nodes(&rt, &rcx(&s)).len(), 3);
+    let mut hidden = rcx(&s);
+    hidden.hide_cards = true;
+    assert_eq!(build_nodes(&rt, &hidden).len(), 1, "only the text stays");
+    assert!(!components::rich_text::has_previews(&para(vec![text(
+        "hi"
+    )])));
 }

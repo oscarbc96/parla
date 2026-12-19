@@ -1,11 +1,5 @@
 ## Workspace picker (several workspaces found after a sign-in)
-workspace-picker-title = Tria espais de treball
 workspace-picker-subtitle = Aquesta sessió pot obrir { $total } espais de treball. Cadascun se sincronitza per separat i pots afegir-los o treure'ls més tard a Configuració.
-workspace-picker-add =
-    { $count ->
-        [one] Afegir un espai de treball
-       *[other] Afegir { $count } espais de treball
-    }
 workspace-picker-back = Enrere
 workspace-picker-another-account = Usa un altre compte
 workspace-picker-selected =
@@ -13,28 +7,10 @@ workspace-picker-selected =
         [one] Un seleccionat
        *[other] { $count } seleccionats
     }
-workspace-picker-cancel = Cancel·la
-workspace-picker-added = Ja afegit
-workspace-picker-sso = SSO
-workspace-picker-2fa = 2FA
-workspace-picker-signed-out = sessió tancada
-workspace-picker-state-waiting = En espera
-workspace-picker-state-signing-in = Iniciant la sessió
-workspace-picker-state-done = Afegit
-workspace-picker-state-needs-user = Et necessita
-workspace-picker-state-failed = Ha fallat
 workspace-picker-needs-you = Inicia la sessió a { $name } per continuar
-workspace-picker-skip = Omet
-workspace-picker-close = Tanca
-workspace-picker-state-skipped = Omès
-workspace-picker-updated = Actualitzat
-workspace-picker-updating = Actualitzant...
-workspace-picker-nothing-added = No s'ha pogut afegir cap espai de treball.
 
 # The label of an icon-only close button.
 close-label = Tanca
-# The label of an icon-only remove button.
-remove-label = Treu
 picker-hint-navigate = navegar
 picker-hint-select = obre
 picker-hint-close = tancar
@@ -97,6 +73,7 @@ details-bot = App
 details-member-options = Opcions del membre
 details-member-message = Missatge
 details-member-profile = Mostra el perfil
+details-member-remove = Treu del canal
 details-members-search = Cerca membres
 details-members-recent = Es mostren les persones que han escrit aquí fa poc. La llista completa de membres no està disponible.
 details-members-none = Encara no hi ha membres per mostrar.
@@ -164,3 +141,13 @@ drafts-thread-in = Fil a { $conversation }
 drafts-edited = Editat { $when }
 drafts-delete = Suprimeix l'esborrany
 timeline-remind-close = Tanca les hores del recordatori
+header-tab-canvas = Canvas
+canvas-loading = Carregant el canvas
+canvas-load-error-title = No s'ha pogut carregar el canvas
+canvas-load-error-hint = Comprova la teva connexió i torna-ho a provar.
+canvas-untitled = Canvas sense títol
+canvas-open-browser = Obre al navegador
+canvas-viewer-title = Canvas
+canvas-check-read-only = Només lectura
+canvas-too-large-title = Aquest canvas és massa gran per mostrar-lo aquí
+canvas-too-large-hint = Obre'l al navegador.

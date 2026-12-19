@@ -1,0 +1,64 @@
+{
+  "data": {
+    "json": {
+      "channel_id": "C0000002",
+      "event_ts": "1797175406.002000",
+      "item": {
+        "channel": "C0000002",
+        "created": 1797175406,
+        "created_by": "U0000001",
+        "message": {
+          "blocks": [
+            {
+              "block_id": "YNC9x",
+              "elements": [
+                {
+                  "elements": [
+                    {
+                      "text": "lorem ipsum",
+                      "type": "text"
+                    }
+                  ],
+                  "type": "rich_text_section"
+                }
+              ],
+              "type": "rich_text"
+            }
+          ],
+          "client_msg_id": "9ead8201-76c3-4a40-9e2b-29b2e3f8319f",
+          "is_locked": false,
+          "latest_reply": "1797175362.522439",
+          "permalink": "https://files.example.test/file/10",
+          "pinned_to": [
+            "C0000002"
+          ],
+          "reply_count": 1,
+          "reply_users": [
+            "U0000001"
+          ],
+          "reply_users_count": 1,
+          "team": "T0000001",
+          "text": "lorem ipsum",
+          "thread_ts": "1797175347.642239",
+          "ts": "1797175347.642239",
+          "type": "message",
+          "user": "U0000001"
+        },
+        "type": "message"
+      },
+      "item_user": "U0000001",
+      "pin_count": 1,
+      "pinned_info": {
+        "channel": "C0000002",
+        "pinned_by": "U0000001",
+        "pinned_ts": 1797175406
+      },
+      "ts": "1797175406.002000",
+      "type": "pin_added",
+      "user": "U0000001"
+    }
+  },
+  "direction": "receive",
+  "opcode": 1,
+  "url": "wss://wss-primary.slack.com/?token=REDACTED&sync_desync=1&slack_client=desktop&start_args=%3Fagent%3Dclient%26org_wide_aware%3Dtrue%26agent_version%3D1797167857%26eac_cache_ts%3Dtrue%26cache_ts%3D0%26name_tagging%3Dtrue%26only_self_subteams%3Dtrue%26connect_only%3Dtrue%26ms_latest%3Dtrue&no_query_on_subscribe=1&flannel=3&lazy_channels=1&gateway_server=T0000001-4&batch_presence_aware=1"
+}

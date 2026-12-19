@@ -4,13 +4,13 @@
 use std::sync::Arc;
 
 use domain::{
-    ConversationId, FileHit, Has, HitSource, Member, MessageHit, Page, ProviderError, SearchQuery,
-    UserId,
+    ConversationId, FileHit, FileKind, FileListQuery, Has, HitSource, Member, MessageHit, Page,
+    ProviderError, SearchQuery, UserId,
 };
 use slack_api::{SearchFile, SearchMessage};
 
 use crate::SlackProvider;
-use crate::map::{map_conversation, map_message_parsed, map_user, ts_opt};
+use crate::map::{map_conversation, map_message_parsed, ts_opt};
 use crate::provider::OrFail;
 
 /// Match delimiters the server wraps around hits when `highlight` is on.
@@ -41,8 +41,11 @@ fn free_text(text: &str) -> String {
     loop {
         rest = rest.trim_start();
         let Some(c) = rest.chars().next() else { break };
-        if c == '"' {
-            let end = rest[1..].find('"').map_or(rest.len(), |i| i + 2);
+        // `"phrase"` or `-"phrase"` (an excluded phrase) stays one token.
+        let neg = usize::from(rest.starts_with("-\""));
+        if c == '"' || neg == 1 {
+            let at = neg + 1;
+            let end = rest[at..].find('"').map_or(rest.len(), |i| at + i + 1);
             out.push(rest[..end].to_string());
             rest = &rest[end..];
         } else {
@@ -85,6 +88,17 @@ pub fn to_query(
             Some(n) if safe(&n) => parts.push(format!("from:@{n}")),
             _ => parts.push(format!("from:<@{}>", u.0)),
         }
+    }
+    for (key, people) in [("to", &q.to), ("with", &q.with)] {
+        for u in people {
+            match user_name(u) {
+                Some(n) if safe(&n) => parts.push(format!("{key}:@{n}")),
+                _ => parts.push(format!("{key}:<@{}>", u.0)),
+            }
+        }
+    }
+    if q.is_thread {
+        parts.push("is:thread".into());
     }
     if let Some(d) = q.before {
         parts.push(format!("before:{d}"));
@@ -162,30 +176,33 @@ impl SlackProvider {
             .search_files(&query, cursor.as_deref(), limit)
             .await
             .or_fail(&self.sh)?;
+        let items = r.items.into_iter().map(map_file_hit).collect();
+        Ok(Page {
+            items,
+            next: r.next_cursor.map(Arc::from),
+        })
+    }
+
+    pub(crate) async fn do_list_files(
+        &self,
+        q: &FileListQuery,
+        cursor: Option<Arc<str>>,
+        limit: u32,
+    ) -> Result<Page<FileHit>, ProviderError> {
+        let r = self
+            .sh
+            .client
+            .list_files(&files_query(q), cursor.as_deref(), limit)
+            .await
+            .or_fail(&self.sh)?;
+        // The server's type groups overlap (`documents` also matches PDFs and
+        // canvases), so a kind filter drops hits of another kind. The page's
+        // `next` is kept so paging goes on; a short page is fine.
         let items = r
             .items
             .into_iter()
-            .map(
-                |SearchFile {
-                     file,
-                     channel,
-                     user,
-                     ts,
-                 }| {
-                    let shared = file.shares.as_ref().and_then(|_| {
-                        let ch = channel.clone().or_else(|| first_share_channel(&file))?;
-                        Some((file.share_ts(&ch), ch))
-                    });
-                    let conversation = channel.or_else(|| shared.as_ref().map(|(_, c)| c.clone()));
-                    let ts = ts.or_else(|| shared.and_then(|(t, _)| t));
-                    FileHit {
-                        file: crate::files::map_file(&file),
-                        conversation: conversation.map(|c| ConversationId(Arc::from(c))),
-                        author: user.map(|u| UserId(Arc::from(u))),
-                        ts: ts.as_deref().and_then(ts_opt),
-                    }
-                },
-            )
+            .map(map_file_hit)
+            .filter(|h| q.kind.is_none_or(|k| h.file.kind == k))
             .collect();
         Ok(Page {
             items,
@@ -204,7 +221,7 @@ impl SlackProvider {
             .search_people(text, limit)
             .await
             .or_fail(&self.sh)?;
-        Ok(users.into_iter().map(map_user).collect())
+        Ok(users.into_iter().map(|u| self.sh.map_member(u)).collect())
     }
 
     pub(crate) async fn do_search_conversations(
@@ -222,6 +239,75 @@ impl SlackProvider {
             .iter()
             .map(|c| map_conversation(c, None, &|_| None))
             .collect())
+    }
+}
+
+/// Every type operator the web client's Files browser ORs together; an empty
+/// query fails with `no_query`, so the page always sends some.
+const ALL_TYPES: [&str; 13] = [
+    "images",
+    "videos",
+    "audio",
+    "pdfs",
+    "snippets",
+    "documents",
+    "spreadsheets",
+    "presentations",
+    "canvases",
+    "lists",
+    "zips",
+    "emails",
+    "gdocs",
+];
+
+/// The `search.modules.files` query of a Files page request (see
+/// docs/providers/slack/web-client/search.md "Files page").
+fn files_query(q: &FileListQuery) -> String {
+    let types: &[&str] = match q.kind {
+        None => &ALL_TYPES,
+        Some(FileKind::Image) => &["images"],
+        Some(FileKind::Video) => &["videos"],
+        Some(FileKind::Audio) => &["audio"],
+        Some(FileKind::Pdf) => &["pdfs"],
+        Some(FileKind::Snippet) => &["snippets"],
+        Some(FileKind::Canvas) => &["canvases"],
+        Some(FileKind::List) => &["lists"],
+        // Every type: the server groups code files under `snippets` and the
+        // groups overlap, so `do_list_files` keeps only what maps to Other.
+        Some(FileKind::Other) => &ALL_TYPES,
+    };
+    let mut out = types
+        .iter()
+        .map(|t| format!("type:{t}"))
+        .collect::<Vec<_>>()
+        .join(" ");
+    if let Some(u) = &q.author {
+        out.push_str(&format!(" creator:<@{}>", u.0));
+    }
+    out
+}
+
+fn map_file_hit(
+    SearchFile {
+        file,
+        channel,
+        user,
+        ts,
+        created,
+    }: SearchFile,
+) -> FileHit {
+    let shared = file.shares.as_ref().and_then(|_| {
+        let ch = channel.clone().or_else(|| first_share_channel(&file))?;
+        Some((file.share_ts(&ch), ch))
+    });
+    let conversation = channel.or_else(|| shared.as_ref().map(|(_, c)| c.clone()));
+    let ts = ts.or_else(|| shared.and_then(|(t, _)| t));
+    FileHit {
+        file: crate::files::map_file(&file),
+        conversation: conversation.map(|c| ConversationId(Arc::from(c))),
+        author: user.map(|u| UserId(Arc::from(u))),
+        ts: ts.as_deref().and_then(ts_opt),
+        created: created.and_then(|s| jiff::Timestamp::from_second(s).ok()),
     }
 }
 

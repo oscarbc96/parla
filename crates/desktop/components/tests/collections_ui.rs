@@ -1,14 +1,14 @@
 use std::sync::Arc;
 
 use components::{
-    BookmarksBar, CollectionEvent, CollectionsSource, MessageAction, PinsPopover, SavedView,
-    SendLaterConfig, ThreadsView, Timeline, TimelineSource, actions_for,
+    BookmarksBar, CollectionEvent, CollectionsSource, DueChoice, MessageAction, PinsPopover,
+    SavedView, SendLaterConfig, ThreadsView, Timeline, TimelineSource, actions_for,
 };
 use domain::test_support::{cid, member, msg, uid};
 use domain::{
     Bookmark, BookmarkId, Capabilities, ContentParser, ConversationId, DeliveryState, HistoryPage,
-    InboxThread, Input, Member, Message, MessageId, MessageWindow, Page, Pin, SavedItem, UserId,
-    WorkspaceState, reduce,
+    InboxThread, Input, Member, Message, MessageId, MessageWindow, Page, Pin, SavedChange,
+    SavedFilter, SavedItem, UserId, WorkspaceState, reduce,
 };
 use gpui::{App, AppContext as _, Entity, EventEmitter, TestAppContext, VisualTestContext};
 use jiff::tz::TimeZone;
@@ -43,6 +43,9 @@ struct Src {
     reminded: Vec<(MessageId, i64)>,
     remind_zone: Option<jiff::tz::TimeZone>,
     parses: Arc<std::sync::atomic::AtomicUsize>,
+    manage: bool,
+    archive: bool,
+    filter: SavedFilter,
 }
 
 /// Counts how often a preview parses message text.
@@ -80,6 +83,9 @@ impl Src {
             reminded: vec![],
             remind_zone: None,
             parses: Arc::default(),
+            manage: false,
+            archive: false,
+            filter: SavedFilter::default(),
         }
     }
 }
@@ -97,6 +103,15 @@ impl CollectionsSource for Src {
     fn thread_inbox(&self) -> Option<&Page<InboxThread>> {
         self.inbox.as_ref()
     }
+    fn saved_manage(&self) -> bool {
+        self.manage
+    }
+    fn saved_archive(&self) -> bool {
+        self.archive
+    }
+    fn saved_filter(&self) -> SavedFilter {
+        self.filter
+    }
     fn referenced(&self, id: &MessageId) -> Option<&Message> {
         self.held.iter().find(|m| &m.id == id)
     }
@@ -111,13 +126,16 @@ impl CollectionsSource for Src {
     }
     fn time_config(&self, _: &App) -> SendLaterConfig {
         SendLaterConfig {
-            presets: vec![],
+            presets: vec!["in 2h".into(), "tomorrow 09:00".into()],
             zone: TimeZone::UTC,
             clock: Clock::H24,
             server: false,
         }
     }
     fn dispatch(&mut self, input: Input, _: &mut App) {
+        if let Input::SavedFilter(f) = &input {
+            self.filter = *f;
+        }
         self.inputs.push(input);
     }
     fn open_external(&mut self, url: &str, _: &mut App) {
@@ -363,12 +381,134 @@ fn bookmarks_bar_opens_safe_links_only(cx: &mut TestAppContext) {
     });
 }
 
+#[gpui::test]
+fn bookmarks_bar_edit_prefills_and_dispatches(cx: &mut TestAppContext) {
+    init(cx);
+    let s = src(cx, |s| {
+        s.bookmarks = Some(vec![bookmark("B1", "Docs", "https://example.com/docs")]);
+    });
+    let s2 = s.clone();
+    let (bar, vcx) = cx.add_window_view(move |_w, cx| BookmarksBar::new(s2, cid("C1"), cx));
+    let id = BookmarkId(Arc::from("B1"));
+
+    assert!(!bar.update(vcx, |b, cx| b.start_edit(BookmarkId(Arc::from("nope")), cx)));
+    assert!(bar.update(vcx, |b, cx| b.start_edit(id.clone(), cx)));
+    assert_eq!(
+        bar.read_with(vcx, |b, _| b.editing().cloned()),
+        Some(id.clone())
+    );
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("bookmarks-save").is_some());
+
+    // Invalid input is refused and keeps the form open.
+    assert!(!bar.update(vcx, |b, cx| b.edit(
+        id.clone(),
+        "",
+        "https://example.com",
+        cx
+    )));
+    assert!(!bar.update(vcx, |b, cx| b.edit(id.clone(), "x", "javascript:1", cx)));
+    assert!(bar.read_with(vcx, |b, _| b.add_invalid() && b.editing().is_some()));
+    s.read_with(vcx, |s, _| {
+        assert!(
+            !s.inputs
+                .iter()
+                .any(|i| matches!(i, Input::EditBookmark { .. }))
+        )
+    });
+
+    assert!(bar.update(vcx, |b, cx| b.edit(
+        id.clone(),
+        " Handbook ",
+        " https://example.com/h ",
+        cx
+    )));
+    assert!(bar.read_with(vcx, |b, _| b.editing().is_none() && !b.add_invalid()));
+    s.read_with(vcx, |s, _| {
+        assert!(matches!(
+            s.inputs.last(),
+            Some(Input::EditBookmark { id, title, link, .. })
+                if id.0.as_ref() == "B1"
+                    && title.as_ref() == "Handbook"
+                    && link.as_ref() == "https://example.com/h"
+        ));
+    });
+
+    // Opening the add form closes the edit form.
+    assert!(bar.update(vcx, |b, cx| b.start_edit(id.clone(), cx)));
+    bar.update(vcx, |b, cx| b.toggle_add(cx));
+    assert!(bar.read_with(vcx, |b, _| b.editing().is_none()));
+
+    // A cancelled edit leaves the add form empty, not prefilled.
+    assert!(bar.update(vcx, |b, cx| b.start_edit(id.clone(), cx)));
+    bar.update(vcx, |b, cx| b.cancel(cx));
+    bar.update(vcx, |b, cx| b.toggle_add(cx));
+    assert!(bar.read_with(vcx, |b, cx| b.input_texts(cx)
+        == (String::new(), String::new())));
+    // And so does switching conversation mid-edit.
+    assert!(bar.update(vcx, |b, cx| b.start_edit(id.clone(), cx)));
+    bar.update(vcx, |b, cx| b.set_conversation(cid("C2"), cx));
+    bar.update(vcx, |b, cx| b.toggle_add(cx));
+    assert!(bar.read_with(vcx, |b, cx| b.input_texts(cx)
+        == (String::new(), String::new())));
+}
+
+#[gpui::test]
+fn bookmarks_bar_add_button_stays_inside_the_bar_with_three_chips(cx: &mut TestAppContext) {
+    init(cx);
+    let s = src(cx, |s| {
+        s.bookmarks = Some(vec![
+            bookmark("B1", "Docs", "https://example.com/1"),
+            bookmark("B2", "Roadmap", "https://example.com/2"),
+            bookmark("B3", "Dashboard", "https://example.com/3"),
+        ]);
+    });
+    let (_bar, vcx) = cx.add_window_view(move |_w, cx| BookmarksBar::new(s, cid("C1"), cx));
+    vcx.run_until_parked();
+    let bar = vcx.debug_bounds("bookmarks-bar").unwrap();
+    let add = vcx.debug_bounds("bookmarks-add").unwrap();
+    assert!(add.right() <= bar.right(), "{add:?} within {bar:?}");
+    // The per-chip buttons stay in the tree.
+    assert!(vcx.debug_bounds("bookmark-edit-2").is_some());
+    assert!(vcx.debug_bounds("bookmark-remove-2").is_some());
+}
+
+#[gpui::test]
+fn bookmarks_bar_open_form_hides_chips_so_the_fields_fit(cx: &mut TestAppContext) {
+    init(cx);
+    let s = src(cx, |s| {
+        s.bookmarks = Some(vec![
+            bookmark("B1", "Docs", "https://example.com/1"),
+            bookmark("B2", "Roadmap", "https://example.com/2"),
+        ]);
+    });
+    let (bar, vcx) = cx.add_window_view(move |_w, cx| BookmarksBar::new(s, cid("C1"), cx));
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("bookmark-0").is_some());
+    let id = BookmarkId(Arc::from("B2"));
+    assert!(bar.update(vcx, |b, cx| b.start_edit(id, cx)));
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("bookmark-0").is_none(),
+        "chips hide while editing"
+    );
+    assert!(vcx.debug_bounds("bookmarks-save").is_some());
+    bar.update(vcx, |b, cx| b.cancel(cx));
+    bar.update(vcx, |b, cx| b.toggle_add(cx));
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("bookmark-0").is_none(),
+        "chips hide while adding"
+    );
+}
+
 fn saved(ts: &str, at: i64, done: bool) -> SavedItem {
     SavedItem {
         message: mid(ts),
         saved_at: at,
         due: None,
         done,
+        archived: false,
     }
 }
 
@@ -872,4 +1012,372 @@ fn later_rows_mark_overdue_items(cx: &mut TestAppContext) {
     );
     assert!(!by("2000.000001").overdue);
     assert!(!by("3000.000001").overdue, "done is never overdue");
+}
+
+const LATER_NOW: i64 = 1_794_736_800;
+
+/// A Later view on a managing provider, with one open and one done item.
+fn later(
+    cx: &mut TestAppContext,
+    archive: bool,
+    manage: bool,
+) -> (Entity<Src>, Entity<SavedView<Src>>, &mut VisualTestContext) {
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+        components::set_now(
+            cx,
+            Arc::new(domain::FixedNow(
+                jiff::Timestamp::from_second(LATER_NOW).unwrap(),
+            )),
+        );
+    });
+    let s = src(cx, |s| {
+        s.manage = manage;
+        s.archive = archive;
+        let mut due = saved("2000.000001", 30, false);
+        due.due = Some(LATER_NOW + 3_600);
+        s.saved = Some(Page {
+            items: vec![due, saved("3000.000001", 20, true)],
+            next: None,
+        });
+        s.held = vec![
+            m("2000.000001", "u2", "first"),
+            m("3000.000001", "u2", "second"),
+        ];
+    });
+    let s2 = s.clone();
+    let (v, vcx) = cx.add_window_view(move |_w, cx| SavedView::new(s2, cx));
+    vcx.update(|window, cx| window.draw(cx).clear(cx));
+    (s, v, vcx)
+}
+
+fn last_input(s: &Entity<Src>, vcx: &mut VisualTestContext) -> Option<Input> {
+    s.read_with(vcx, |s, _| s.inputs.last().cloned())
+}
+
+/// The last input the session got, compared as text (`Input` has no `PartialEq`).
+fn assert_last(s: &Entity<Src>, vcx: &mut VisualTestContext, expected: Input) {
+    assert_eq!(
+        format!("{:?}", last_input(s, vcx)),
+        format!("{:?}", Some(expected))
+    );
+}
+
+fn click(vcx: &mut VisualTestContext, selector: &'static str) {
+    let b = vcx
+        .debug_bounds(selector)
+        .unwrap_or_else(|| panic!("{selector} is drawn"));
+    vcx.simulate_click(b.center(), gpui::Modifiers::none());
+}
+
+#[gpui::test]
+fn later_tabs_dispatch_the_filter_and_hide_archived_without_the_cap(cx: &mut TestAppContext) {
+    let (s, v, vcx) = later(cx, true, true);
+    assert_eq!(
+        vcx.update(|_, cx| v.read(cx).tabs(cx)),
+        [
+            SavedFilter::InProgress,
+            SavedFilter::Completed,
+            SavedFilter::Archived
+        ]
+    );
+    click(vcx, "saved-tab-completed");
+    assert_last(&s, vcx, Input::SavedFilter(SavedFilter::Completed));
+    // The tab already shown dispatches nothing more.
+    s.update(vcx, |s, _| s.filter = SavedFilter::Completed);
+    let n = s.read_with(vcx, |s, _| s.inputs.len());
+    v.update(vcx, |v, cx| v.select_filter(SavedFilter::Completed, cx));
+    assert_eq!(s.read_with(vcx, |s, _| s.inputs.len()), n);
+}
+
+#[gpui::test]
+fn later_tabs_without_archive_cap_or_without_manage(cx: &mut TestAppContext) {
+    let (_s, v, vcx) = later(cx, false, true);
+    assert_eq!(
+        vcx.update(|_, cx| v.read(cx).tabs(cx)),
+        [SavedFilter::InProgress, SavedFilter::Completed]
+    );
+    assert!(vcx.debug_bounds("saved-tab-archived").is_none());
+    assert!(vcx.debug_bounds("saved-archive-0").is_none());
+}
+
+#[gpui::test]
+fn later_without_manage_shows_no_tabs_or_row_actions(cx: &mut TestAppContext) {
+    let (_s, v, vcx) = later(cx, false, false);
+    assert!(vcx.update(|_, cx| v.read(cx).tabs(cx)).is_empty());
+    assert!(vcx.debug_bounds("saved-tab-completed").is_none());
+    assert!(vcx.debug_bounds("saved-done-0").is_none());
+    assert!(vcx.debug_bounds("saved-due-menu-0").is_none());
+    assert!(vcx.debug_bounds("saved-remove-0").is_some());
+}
+
+#[gpui::test]
+fn later_done_toggle_and_archive_dispatch_updates(cx: &mut TestAppContext) {
+    let (s, _v, vcx) = later(cx, true, true);
+    // Row 0 is the open item, row 1 the done one.
+    click(vcx, "saved-done-0");
+    assert_last(
+        &s,
+        vcx,
+        Input::UpdateSaved {
+            id: mid("2000.000001"),
+            change: SavedChange {
+                done: Some(true),
+                ..Default::default()
+            },
+        },
+    );
+    click(vcx, "saved-done-1");
+    assert_last(
+        &s,
+        vcx,
+        Input::UpdateSaved {
+            id: mid("3000.000001"),
+            change: SavedChange {
+                done: Some(false),
+                ..Default::default()
+            },
+        },
+    );
+    click(vcx, "saved-archive-0");
+    assert_last(
+        &s,
+        vcx,
+        Input::UpdateSaved {
+            id: mid("2000.000001"),
+            change: SavedChange {
+                archived: Some(true),
+                ..Default::default()
+            },
+        },
+    );
+    // A click on an action does not open the message.
+    assert!(
+        s.read_with(vcx, |s, _| s.opened.is_empty()),
+        "no link opened"
+    );
+}
+
+#[gpui::test]
+fn later_due_menu_sets_a_preset_a_custom_time_and_clears(cx: &mut TestAppContext) {
+    let (s, v, vcx) = later(cx, true, true);
+    click(vcx, "saved-due-menu-0");
+    vcx.update(|window, cx| window.draw(cx).clear(cx));
+    let rows = vcx
+        .update(|_, cx| v.read(cx).due_rows(cx))
+        .expect("menu open");
+    // Two presets, Custom, then Clear (the item has a due date).
+    assert_eq!(rows.len(), 4);
+    assert_eq!(rows[0].choice, DueChoice::At(LATER_NOW + 2 * 3_600));
+    assert_eq!(rows[2].choice, DueChoice::Custom);
+    assert_eq!(rows[3].choice, DueChoice::Clear);
+    click(vcx, "saved-due-row-0");
+    assert_last(
+        &s,
+        vcx,
+        Input::UpdateSaved {
+            id: mid("2000.000001"),
+            change: SavedChange {
+                due: Some(Some(LATER_NOW + 2 * 3_600)),
+                ..Default::default()
+            },
+        },
+    );
+    assert!(
+        vcx.update(|_, cx| v.read(cx).due_rows(cx)).is_none(),
+        "closes"
+    );
+
+    // Custom: past times are refused, a valid one is set.
+    v.update(vcx, |v, cx| v.open_due_menu(mid("2000.000001"), cx));
+    v.update_in(vcx, |v, w, cx| v.choose_due(2, w, cx));
+    v.update(vcx, |v, cx| v.set_due_custom("2026-11-15", "09:00", cx));
+    assert_eq!(
+        vcx.update(|_, cx| v.read(cx).due_custom_check(cx)),
+        Some(components::CustomCheck::Past)
+    );
+    let n = s.read_with(vcx, |s, _| s.inputs.len());
+    v.update(vcx, |v, cx| v.submit_due_custom(cx));
+    assert_eq!(s.read_with(vcx, |s, _| s.inputs.len()), n);
+    v.update(vcx, |v, cx| v.set_due_custom("2026-12-01", "09:30", cx));
+    v.update(vcx, |v, cx| v.submit_due_custom(cx));
+    let Some(Input::UpdateSaved { id, change }) = last_input(&s, vcx) else {
+        panic!("custom sets the due date");
+    };
+    assert_eq!(id, mid("2000.000001"));
+    assert!(matches!(change.due, Some(Some(_))) && change.done.is_none());
+
+    // Clear sends Some(None).
+    v.update(vcx, |v, cx| v.open_due_menu(mid("2000.000001"), cx));
+    v.update_in(vcx, |v, w, cx| v.choose_due(3, w, cx));
+    assert_last(
+        &s,
+        vcx,
+        Input::UpdateSaved {
+            id: mid("2000.000001"),
+            change: SavedChange {
+                due: Some(None),
+                ..Default::default()
+            },
+        },
+    );
+}
+
+#[gpui::test]
+fn later_due_menu_has_no_clear_without_a_due_date(cx: &mut TestAppContext) {
+    let (_s, v, vcx) = later(cx, true, true);
+    v.update(vcx, |v, cx| v.open_due_menu(mid("3000.000001"), cx));
+    let rows = vcx.update(|_, cx| v.read(cx).due_rows(cx)).unwrap();
+    assert!(rows.iter().all(|r| r.choice != DueChoice::Clear));
+}
+
+#[gpui::test]
+fn later_empty_text_follows_the_tab(cx: &mut TestAppContext) {
+    let (s, v, vcx) = later(cx, true, true);
+    s.update(vcx, |s, cx| {
+        s.saved = Some(Page {
+            items: vec![],
+            next: None,
+        });
+        s.filter = SavedFilter::Archived;
+        cx.notify();
+    });
+    assert_eq!(
+        vcx.update(|_, cx| v.read(cx).empty_text(cx)),
+        "Nothing archived."
+    );
+    s.update(vcx, |s, cx| {
+        s.filter = SavedFilter::Completed;
+        cx.notify();
+    });
+    assert_eq!(
+        vcx.update(|_, cx| v.read(cx).empty_text(cx)),
+        "Nothing completed yet."
+    );
+}
+
+#[gpui::test]
+fn later_with_tabs_shows_in_progress_while_open_and_active_after(cx: &mut TestAppContext) {
+    let (s, v, vcx) = later(cx, true, true);
+    s.read_with(vcx, |s, _| {
+        assert!(matches!(
+            &s.inputs[..],
+            [
+                Input::SavedFilter(SavedFilter::InProgress),
+                Input::OpenSaved
+            ]
+        ))
+    });
+    drop(v);
+    vcx.update(|window, _| window.remove_window());
+    vcx.run_until_parked();
+    assert_last(&s, vcx, Input::SavedFilter(SavedFilter::Active));
+}
+
+#[gpui::test]
+fn the_due_clock_twice_leaves_the_menu_closed(cx: &mut TestAppContext) {
+    let (_s, _v, vcx) = later(cx, true, true);
+    click(vcx, "saved-due-menu-0");
+    vcx.update(|window, cx| window.draw(cx).clear(cx));
+    assert!(vcx.debug_bounds("saved-due-menu").is_some());
+    click(vcx, "saved-due-menu-0");
+    vcx.update(|window, cx| window.draw(cx).clear(cx));
+    assert!(vcx.debug_bounds("saved-due-menu").is_none());
+}
+
+#[gpui::test]
+fn later_offers_more_under_an_empty_filtered_page(cx: &mut TestAppContext) {
+    let (s, v, vcx) = later(cx, true, true);
+    s.update(vcx, |s, cx| {
+        s.saved = Some(Page {
+            items: vec![],
+            next: Some(Arc::from("c2")),
+        });
+        cx.notify();
+    });
+    vcx.update(|window, cx| window.draw(cx).clear(cx));
+    assert!(vcx.debug_bounds("saved-empty").is_some());
+    assert!(vcx.debug_bounds("saved-more").is_some());
+    click(vcx, "saved-more");
+    assert_last(&s, vcx, Input::MoreSaved);
+    drop(v);
+}
+
+#[test]
+fn forward_is_offered_only_with_the_capability_and_for_delivered_messages() {
+    let theirs = m("1000.000001", "u2", "x");
+    let on = Capabilities {
+        forward: true,
+        ..Default::default()
+    };
+    assert!(actions_for(&theirs, &on, false, false).contains(&MessageAction::Forward));
+    assert!(
+        !actions_for(&theirs, &Capabilities::default(), false, true)
+            .contains(&MessageAction::Forward)
+    );
+    let mut sending = theirs.clone();
+    sending.state = DeliveryState::Pending;
+    assert!(actions_for(&sending, &on, false, true).is_empty());
+    let mut failed = theirs;
+    failed.state = DeliveryState::Failed("x".into());
+    assert!(actions_for(&failed, &on, false, true).is_empty());
+    // Group 1, with the link actions.
+    assert_eq!(MessageAction::Forward.group(), 1);
+}
+
+#[gpui::test]
+fn forward_action_asks_the_host_to_open_the_dialog(cx: &mut TestAppContext) {
+    let (_s, t, vcx) = timeline(
+        cx,
+        Capabilities {
+            forward: true,
+            ..Default::default()
+        },
+        None,
+        vec![m("1000.000001", "u2", "hello")],
+    );
+    let events = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let ev = events.clone();
+    vcx.update(|_, cx| {
+        cx.subscribe(&t, move |_, e: &components::TimelineEvent, _| {
+            ev.borrow_mut().push(e.clone())
+        })
+        .detach()
+    });
+    vcx.update(|w, cx| {
+        t.update(cx, |t, cx| {
+            t.run_action(MessageAction::Forward, mid("1000.000001"), w, cx)
+        })
+    });
+    assert_eq!(
+        events.borrow().clone(),
+        vec![components::TimelineEvent::ForwardRequested {
+            id: mid("1000.000001")
+        }]
+    );
+}
+
+#[gpui::test]
+fn forward_action_is_ignored_without_the_capability(cx: &mut TestAppContext) {
+    let (_s, t, vcx) = timeline(
+        cx,
+        Capabilities::default(),
+        None,
+        vec![m("1000.000001", "u2", "hello")],
+    );
+    let events = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let ev = events.clone();
+    vcx.update(|_, cx| {
+        cx.subscribe(&t, move |_, e: &components::TimelineEvent, _| {
+            ev.borrow_mut().push(e.clone())
+        })
+        .detach()
+    });
+    vcx.update(|w, cx| {
+        t.update(cx, |t, cx| {
+            t.run_action(MessageAction::Forward, mid("1000.000001"), w, cx)
+        })
+    });
+    assert!(events.borrow().is_empty());
 }

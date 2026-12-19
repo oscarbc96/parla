@@ -1,0 +1,142 @@
+{
+  "method": "POST",
+  "request": {
+    "body": {
+      "form": [
+        [
+          "token",
+          "REDACTED"
+        ],
+        [
+          "profile",
+          "{\"display_name\":\"Name 6\",\"fields\":{},\"real_name\":\"Name 6\",\"title\":\"lorem ipsum\"}"
+        ],
+        [
+          "_x_reason",
+          "EditProfileFormPane"
+        ],
+        [
+          "_x_mode",
+          "online"
+        ],
+        [
+          "_x_app_name",
+          "client"
+        ],
+        [
+          "_x_sonic",
+          "true"
+        ]
+      ]
+    },
+    "headers": [],
+    "query": [
+      [
+        "_x_id",
+        "324144b1-1797281822.200"
+      ],
+      [
+        "_x_gantry",
+        "true"
+      ],
+      [
+        "_x_desktop_ia",
+        "4"
+      ],
+      [
+        "_x_ia_version",
+        "ia4"
+      ],
+      [
+        "_x_csid",
+        "RKThFYEzgCo"
+      ],
+      [
+        "slack_route",
+        "T0000001"
+      ],
+      [
+        "_x_version_ts",
+        "1797272859"
+      ],
+      [
+        "_x_foreground",
+        "true"
+      ],
+      [
+        "_x_fg_v2",
+        "true"
+      ],
+      [
+        "_x_fg_src",
+        "focus_event"
+      ],
+      [
+        "_x_fg_chk",
+        "001101000"
+      ],
+      [
+        "_x_frontend_build_type",
+        "next-8e48c84f87f5"
+      ],
+      [
+        "fp",
+        "cf"
+      ],
+      [
+        "_x_num_retries",
+        "0"
+      ]
+    ]
+  },
+  "response": {
+    "body": {
+      "json": {
+        "ok": true,
+        "profile": {
+          "avatar_hash": "Avatar 1",
+          "display_name": "Name 6",
+          "display_name_normalized": "Name 6",
+          "email": "user1@example.test",
+          "fields": {
+            "Xf0CJX2MS9SQ": {
+              "alt": "",
+              "value": "Recon tester"
+            }
+          },
+          "first_name": "Name 7",
+          "huddle_state": "default_unset",
+          "huddle_state_expiration_ts": 0,
+          "image_192": "https://files.example.test/image/1",
+          "image_24": "https://files.example.test/image/2",
+          "image_32": "https://files.example.test/image/3",
+          "image_48": "https://files.example.test/image/4",
+          "image_512": "https://files.example.test/image/5",
+          "image_72": "https://files.example.test/image/6",
+          "last_name": "Name 8",
+          "phone": "",
+          "real_name": "Name 6",
+          "real_name_normalized": "Name 6",
+          "skype": "",
+          "status_clear_on_focus_end": false,
+          "status_emoji": "",
+          "status_emoji_display_info": [],
+          "status_expiration": 0,
+          "status_text": "",
+          "status_text_canonical": "",
+          "title": "lorem ipsum"
+        },
+        "username": "Name 57"
+      }
+    },
+    "headers": [
+      [
+        "content-type",
+        "application/json"
+      ]
+    ],
+    "mime": "application/json",
+    "status": 200
+  },
+  "url": "https://workspace.slack.com/api/users.profile.set?_x_id=324144b1-1797281822.200&_x_gantry=true&_x_desktop_ia=4&_x_ia_version=ia4&_x_csid=RKThFYEzgCo&slack_route=T0000001&_x_version_ts=1797272859&_x_foreground=true&_x_fg_v2=true&_x_fg_src=focus_event&_x_fg_chk=001101000&_x_frontend_build_type=next-8e48c84f87f5&fp=cf&_x_num_retries=0"
+}

@@ -7,8 +7,9 @@ use std::sync::Arc;
 use crate::source::RichExt;
 use client_plugin_view::{
     BadgeBlock, ButtonBlock, ButtonLook, CalloutBlock, CodeBlock, DiffBlock, DiffHunk, DiffLine,
-    DiffLineKind, DiffNote, HeaderAction, HeaderSpec, IconBlock, MenuItem, Node as ViewNode,
-    NodeKind as ViewNodeKind, Span as ViewSpan, SplitBlock, Tone, TreeBlock, TreeEntry, ViewTree,
+    DiffLineKind, DiffNote, HeaderAction, HeaderSpec, IconBlock, ImageBlock, MenuItem,
+    Node as ViewNode, NodeKind as ViewNodeKind, Span as ViewSpan, SplitBlock, Tone, TreeBlock,
+    TreeEntry, ViewTree,
 };
 use domain::test_support::{FakeProvider, cid, cmid, conv, member, mid, ts, uid};
 use domain::{
@@ -21,6 +22,8 @@ use domain::{
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Banner {
     SessionExpired,
+    /// The "session ends soon" strip (states-045).
+    SessionExpiring,
     /// The offline strip with Retry now.
     Offline,
     ConfigError,
@@ -71,6 +74,11 @@ pub struct Draft {
     pub presend: Vec<components::presend::PresendFinding>,
     /// Slash commands the installed plugins add (the menu lists them).
     pub plugin_slash: Vec<components::slash_menu::PluginSlash>,
+    /// Slash commands apps of the workspace answer (the menu lists them).
+    pub app_commands: Vec<domain::AppCommand>,
+    /// A plugin slash command left this note above the composer: the plugin
+    /// name and its tree.
+    pub plugin_note: Option<(String, Arc<ViewTree>)>,
     /// The draft is out in this editor (pinned as `$VISUAL`; it never
     /// runs): the "Editing in" banner shows over a read-only composer.
     pub external_editor: Option<&'static str>,
@@ -87,6 +95,10 @@ pub enum ClipStage {
     Review,
     /// Microphone access was refused.
     Denied,
+    /// Recording the camera, with the Audio / Camera / Screen choice.
+    Kinds,
+    /// Screen recording access was refused.
+    DeniedScreen,
 }
 
 /// A GIF picker open over the composer: the source's tabs and its first page.
@@ -167,8 +179,16 @@ pub struct Collections {
     /// Messages the lists show that the open conversation does not hold.
     pub held: Vec<Message>,
     pub show: CollectionsShow,
+    /// The bookmarks bar has its edit form open on this bookmark.
+    pub editing_bookmark: Option<domain::BookmarkId>,
     /// The message actions menu is open on this message.
     pub menu: Option<MessageTs>,
+    /// The provider manages saved items (tabs and row actions in Later).
+    pub saved_manage: bool,
+    /// The provider archives saved items (the Archived tab).
+    pub saved_archive: bool,
+    /// The tab Later shows.
+    pub saved_filter: domain::SavedFilter,
 }
 
 /// The profile panel (and the status dialog) of a scenario.
@@ -195,6 +215,10 @@ pub struct ProfileStage {
     pub picture_view: Option<components::PictureView>,
     /// The cover's picture view menu is open.
     pub picture_menu: bool,
+    /// The provider can edit the own profile and photo (the panel's buttons).
+    pub edit: bool,
+    /// The profile editor is open over the window (implies `edit`).
+    pub editor: bool,
 }
 
 /// A cross-workspace view (All unreads, mentions or scheduled) filling the
@@ -211,6 +235,9 @@ pub struct Aggregate {
     pub previews: Vec<(domain::ConversationId, Vec<components::PreviewLine>)>,
     /// Saved items of every workspace, for the Later aside (wide stage).
     pub later: Vec<components::LaterItem>,
+    /// Activity feed items of every workspace (the All tab is shown when
+    /// there are any).
+    pub activity: Vec<components::ActivityRow>,
 }
 
 /// State of an upload chip.
@@ -260,6 +287,8 @@ pub enum AdminStage {
         components::BrowseFilter,
         components::BrowseSort,
     ),
+    /// The browser on the Archived chip with these (archived) rows.
+    BrowseArchived(Vec<components::BrowseRow>),
     /// The browser after the provider refused the page.
     BrowseError(&'static str),
     /// Edit the open channel: name, topic, description.
@@ -273,6 +302,10 @@ pub enum AdminStage {
         title: &'static str,
         people: Vec<components::InviteRow>,
         picked: Vec<usize>,
+        /// A line under the title.
+        note: Option<&'static str>,
+        /// The confirm button's text, instead of the channel invite one.
+        submit: Option<&'static str>,
     },
     /// The leave or archive confirm.
     Confirm {
@@ -356,6 +389,19 @@ pub struct ShareStage {
     pub region: bool,
 }
 
+/// Raised hands and reactions in the call window (PAR-092).
+#[derive(Clone, Default)]
+pub struct GestureStage {
+    /// This person's hand is up (the Raise hand control shows pressed).
+    pub hand_up: bool,
+    /// Tile ids with a hand up.
+    pub hands: Vec<&'static str>,
+    /// Tile id and reaction shortcode.
+    pub reactions: Vec<(&'static str, &'static str)>,
+    /// The React popover is open.
+    pub react_open: bool,
+}
+
 pub struct Scenario {
     pub name: &'static str,
     pub provider: Arc<FakeProvider>,
@@ -412,6 +458,9 @@ pub struct Scenario {
     pub sidebar_settings: bool,
     /// The menu of this custom section is open.
     pub section_menu: Option<u32>,
+    /// The timeline's "Jump to a date" menu is open on the day divider above
+    /// this message.
+    pub date_menu: Option<MessageTs>,
     /// The provider has pins, bookmarks, saved items and the Threads inbox.
     pub collections: Option<Collections>,
     /// The search panel is open in the right column.
@@ -425,6 +474,8 @@ pub struct Scenario {
     pub notify: Option<NotifyStage>,
     /// Conversations the user starred (Parla's own list).
     pub starred: Vec<ConversationId>,
+    /// Conversations whose previews are collapsed (Parla's own list).
+    pub previews_collapsed: Vec<ConversationId>,
     /// The profile panel is open in the right column.
     pub profile: Option<ProfileStage>,
     /// Profiles the store already holds (no panel open).
@@ -435,6 +486,8 @@ pub struct Scenario {
     pub details_member_menu: Option<domain::UserId>,
     /// A channel admin dialog is open over the window.
     pub admin: Option<AdminStage>,
+    /// An app's form dialog is open over the window, with its field errors.
+    pub app_form: Option<(domain::Form, FieldErrors)>,
     /// Whether each person on screen is active (the presence dots).
     pub presence: Vec<(domain::UserId, bool)>,
     /// People typing in the open conversation (the line above the composer).
@@ -443,10 +496,18 @@ pub struct Scenario {
     pub live_calls: Vec<domain::LiveCall>,
     /// The call bar for the running call (the open conversation's live_call).
     pub call: Option<components::CallBarModel>,
+    /// The call window offers Add people (with `call`).
+    pub call_invite: bool,
+    /// People the call rang who are not in it (ringing, declined), in the
+    /// call window's row (with `call`).
+    pub call_pending: Vec<components::CallPending>,
     /// The call's video stage under the bar (tiles get a test pattern).
     pub video: Option<components::VideoStageModel>,
     /// Screen sharing over the call window (with `call_window`).
     pub share: Option<ShareStage>,
+    /// Raised hands and reactions in the call window (the call has gestures:
+    /// Raise hand and React are in the control row).
+    pub gestures: Option<GestureStage>,
     /// The region selection overlay with this rect selected, or none yet
     /// (with `StageOptions::region_overlay`; the stage is `REGION_STAGE`
     /// points).
@@ -459,15 +520,38 @@ pub struct Scenario {
     pub expired: bool,
     /// The People directory is open in the right column.
     pub people: Option<PeopleStage>,
+    /// A user group's panel is open in the right column.
+    pub group: Option<GroupStage>,
     /// The open conversation shows its Files tab instead of the messages.
     pub files_tab: bool,
+    /// Show this list as the list viewer window does: the table alone.
+    pub list: Option<domain::ListDoc>,
+    /// The open conversation has this canvas and shows its Canvas tab instead
+    /// of the messages (`canvas_tab`), or only offers the tab (`canvas`).
+    pub canvas: Option<domain::Canvas>,
+    /// Show the Canvas tab's body (needs `canvas`).
+    pub canvas_tab: bool,
+    /// The workspace Files page fills the centre column.
+    pub files_page: bool,
     /// Cards the plugin renders under messages in the open conversation.
     pub plugin_previews: Vec<PluginPreview>,
+    /// Pictures plugins set for their cards (`view:<key>` images), as
+    /// `(view, key)`; the stage draws a synthetic sketch for each.
+    pub plugin_pictures: Vec<(&'static str, &'static str)>,
     /// A plugin view open beside the timeline.
     pub plugin_panel: Option<PluginPanel>,
     /// The shot is taken after the loading spinner's delay, so it shows the
     /// spinner (a frozen first frame: the simulated clock does not move).
     pub spinner_shown: bool,
+}
+
+/// The user group panel of a scenario.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct GroupStage {
+    /// The group shown.
+    pub id: &'static str,
+    /// The members are still being fetched (the spinner).
+    pub loading: bool,
 }
 
 /// What the People directory shows in a scenario.
@@ -502,6 +586,8 @@ pub struct SearchStage {
     /// The provider's server applies every order itself, so the panel does
     /// not note that only the loaded hits are sorted.
     pub server_sorts: bool,
+    /// The recent searches listed while the field is blank, newest first.
+    pub recent: Vec<String>,
 }
 
 /// The rail and header of a workspace scenario.
@@ -612,34 +698,49 @@ fn scenario(name: &'static str, provider: FakeProvider) -> Scenario {
         sidebar_organise: false,
         sidebar_settings: false,
         section_menu: None,
+        date_menu: None,
         collections: None,
         search: None,
         jump: None,
         aggregate: None,
         notify: None,
         starred: Vec::new(),
+        previews_collapsed: Vec::new(),
         profile: None,
         profiles: Vec::new(),
         details: None,
         details_member_menu: None,
         admin: None,
+        app_form: None,
         presence: Vec::new(),
         typing: Vec::new(),
         live_calls: Vec::new(),
         call: None,
+        call_invite: false,
+        call_pending: Vec::new(),
         video: None,
         share: None,
+        gestures: None,
         region: None,
         start_live_call: false,
         offline: false,
         expired: false,
         people: None,
+        group: None,
         files_tab: false,
+        list: None,
+        canvas: None,
+        canvas_tab: false,
+        files_page: false,
         plugin_previews: Vec::new(),
+        plugin_pictures: Vec::new(),
         plugin_panel: None,
         spinner_shown: false,
     }
 }
+
+/// `(block id, message)` per field of a form.
+pub type FieldErrors = Vec<(Arc<str>, Arc<str>)>;
 
 /// A workspace with `#general` open and the given messages in it.
 fn general(name: &'static str, messages: Vec<Message>) -> Scenario {
@@ -648,6 +749,161 @@ fn general(name: &'static str, messages: Vec<Message>) -> Scenario {
     p.add_messages(&cid("C1"), messages);
     let mut s = scenario(name, p);
     s.open = Some(cid("C1"));
+    s
+}
+
+/// An app message with a primary and a danger button, a select, an overflow
+/// menu and a date picker, drawn live (the provider has interactive controls).
+fn app_controls() -> Scenario {
+    let caps = domain::Capabilities {
+        interactive_controls: true,
+        app_shortcuts: true,
+        ..domain::ChatProvider::capabilities(&base()).clone()
+    };
+    let p = base().with_capabilities(caps);
+    p.add_conversation(conv("C1", "general"));
+    let action = |id: &str| {
+        Some(Arc::new(domain::ControlRef {
+            action_id: id.into(),
+            block_id: "b1".into(),
+            payload: "{}".into(),
+            container: "m".into(),
+        }))
+    };
+    let control =
+        |label: &str, kind: domain::ControlKind, style: domain::ControlStyle, id: &str| {
+            domain::Control {
+                style,
+                action: action(id),
+                ..domain::Control::inert(label, kind)
+            }
+        };
+    let mut select = control(
+        "Priority",
+        domain::ControlKind::Select,
+        domain::ControlStyle::Default,
+        "prio",
+    );
+    select.options = vec![
+        domain::ControlOption {
+            label: "Low".into(),
+            value: "low".into(),
+        },
+        domain::ControlOption {
+            label: "High".into(),
+            value: "high".into(),
+        },
+    ];
+    select.initial = Some("high".into());
+    let mut date = control(
+        "Due date",
+        domain::ControlKind::DatePicker,
+        domain::ControlStyle::Default,
+        "due",
+    );
+    date.initial = Some("2026-05-03".into());
+    let mut m = from(
+        "C1",
+        &at(T0, 1),
+        "u2",
+        "Deploy request: api v2.4 to production",
+    );
+    m.ext = ProviderExt::new(RichExt(RichText {
+        blocks: Arc::from(vec![
+            Block::Paragraph(vec![domain::Inline::Text {
+                text: "Deploy request: api v2.4 to production".into(),
+                style: Default::default(),
+            }]),
+            Block::Actions(vec![
+                control(
+                    "Approve",
+                    domain::ControlKind::Button,
+                    domain::ControlStyle::Primary,
+                    "approve",
+                ),
+                control(
+                    "Reject",
+                    domain::ControlKind::Button,
+                    domain::ControlStyle::Danger,
+                    "reject",
+                ),
+                control(
+                    "Details",
+                    domain::ControlKind::Button,
+                    domain::ControlStyle::Default,
+                    "details",
+                ),
+                select,
+                date,
+                domain::Control {
+                    action: action("more"),
+                    ..domain::Control::inert("Later", domain::ControlKind::Overflow)
+                },
+            ]),
+        ]),
+    }));
+    p.add_messages(&cid("C1"), vec![m]);
+    let mut s = scenario("app_controls", p);
+    s.open = Some(cid("C1"));
+    s
+}
+
+/// An app's form dialog over the window, one field with an error.
+fn app_form() -> Scenario {
+    let mut s = general(
+        "app_form",
+        vec![from("C1", &at(T0, 1), "u2", "Use /ticket to file one.")],
+    );
+    let field =
+        |block: &str, label: &str, optional: bool, kind: domain::FormFieldKind| domain::FormField {
+            block_id: block.into(),
+            action_id: format!("{block}-a").into(),
+            label: label.into(),
+            optional,
+            hint: None,
+            kind,
+        };
+    let form = domain::Form {
+        id: domain::FormId("f1".into()),
+        title: "Create ticket".into(),
+        submit: None,
+        close: None,
+        app_name: Some("Tickets".into()),
+        fields: vec![
+            field(
+                "title",
+                "Title",
+                false,
+                domain::FormFieldKind::Text {
+                    multiline: false,
+                    placeholder: Some("What is wrong?".into()),
+                    initial: None,
+                },
+            ),
+            field(
+                "prio",
+                "Priority",
+                true,
+                domain::FormFieldKind::Select {
+                    options: vec![domain::ControlOption {
+                        label: "High".into(),
+                        value: "high".into(),
+                    }],
+                    placeholder: None,
+                    initial: Some("high".into()),
+                },
+            ),
+            field(
+                "due",
+                "Due date",
+                true,
+                domain::FormFieldKind::Date {
+                    initial: Some("2026-05-03".into()),
+                },
+            ),
+        ],
+    };
+    s.app_form = Some((form, vec![("title".into(), "Enter a title.".into())]));
     s
 }
 
@@ -661,6 +917,9 @@ fn live_call(c: &str, who: &[&str], mins: u64) -> domain::LiveCall {
         created_by: who.first().map(|u| uid(u)),
         is_dm: false,
         webinar: None,
+        thread: None,
+        invited: Vec::new().into(),
+        declined: Vec::new().into(),
     }
 }
 
@@ -900,6 +1159,9 @@ fn call_video(name: &'static str, screen: bool) -> Scenario {
         speaking,
         own,
         muted: false,
+        camera: true,
+        avatar: None,
+        face_name: own.then(|| "Ana Ruiz".into()),
     };
     s.video = Some(VideoStageModel {
         cameras: vec![
@@ -911,6 +1173,8 @@ fn call_video(name: &'static str, screen: bool) -> Scenario {
         ],
         screen: screen.then(|| tile("screen:u3", "Cleo Diaz", false, false)),
         fill: false,
+        focus: None,
+        mode: components::StageLayout::Grid,
     });
     s.chrome = Some(Chrome {
         me: false,
@@ -965,6 +1229,9 @@ fn call_video_live() -> Scenario {
         speaking,
         own,
         muted: false,
+        camera: true,
+        avatar: None,
+        face_name: own.then(|| "Ana Ruiz".into()),
     };
     s.video = Some(VideoStageModel {
         cameras: vec![
@@ -975,6 +1242,8 @@ fn call_video_live() -> Scenario {
         ],
         screen: None,
         fill: false,
+        focus: None,
+        mode: components::StageLayout::Grid,
     });
     s.chrome = Some(Chrome {
         me: false,
@@ -988,6 +1257,43 @@ fn call_video_live() -> Scenario {
 fn call_window_on_top() -> Scenario {
     let mut s = call_window_screen();
     s.name = "call_window_on_top";
+    s
+}
+
+/// The call window with its chat panel open: the call's thread (a root and
+/// two replies) at the right of the stage, Chat pressed.
+fn call_window_chat() -> Scenario {
+    let mut s = call_window_screen();
+    s.name = "call_window_chat";
+    let root_ts = at(T0, 1);
+    let mut root = from(
+        "C1",
+        &root_ts,
+        "u2",
+        "Notes for the call: agenda and links.",
+    );
+    root.reply_count = 2;
+    root.latest_reply = Some(ts(&at(T0 + 120, 1)));
+    root.reply_users = Arc::from([uid("u3"), uid("u4")]);
+    let mut r1 = from(
+        "C1",
+        &at(T0 + 60, 1),
+        "u3",
+        "Added the design doc to the list.",
+    );
+    r1.thread_root = Some(ts(&root_ts));
+    let mut r2 = from(
+        "C1",
+        &at(T0 + 120, 1),
+        "u4",
+        "Thanks, I will read it first.",
+    );
+    r2.thread_root = Some(ts(&root_ts));
+    s.provider.add_messages(&cid("C1"), vec![root, r1, r2]);
+    s.thread = Some(ts(&root_ts));
+    for c in &mut s.live_calls {
+        c.thread = Some(ts(&root_ts));
+    }
     s
 }
 
@@ -1224,6 +1530,9 @@ fn call_window_screen() -> Scenario {
         speaking,
         own,
         muted: false,
+        camera: true,
+        avatar: None,
+        face_name: own.then(|| "Ana Ruiz".into()),
     };
     s.video = Some(VideoStageModel {
         cameras: vec![
@@ -1233,6 +1542,8 @@ fn call_window_screen() -> Scenario {
         ],
         screen: Some(tile("pending:screen:u3", "Cleo Diaz", false, false)),
         fill: false,
+        focus: None,
+        mode: components::StageLayout::Grid,
     });
     s.chrome = Some(Chrome {
         me: false,
@@ -1246,11 +1557,41 @@ fn call_window_screen() -> Scenario {
 /// four cameras (no frames yet), Cleo and this user muted (the badges), the
 /// people count in the header, Chat in the controls and the mute shortcut.
 fn call_window_live_call() -> Scenario {
+    call_window_live_call_named("call_window_live_call")
+}
+
+/// The call window as `call_window_live_call`, after this user added people:
+/// Add people in the controls, Eve still ringing and Fay declined, each with
+/// the word in the row over the controls.
+fn call_window_ringing() -> Scenario {
+    let mut s = call_window_live_call_named("call_window_ringing");
+    for (id, n) in [("u5", "Eve Park"), ("u6", "Fay Lin")] {
+        s.provider.add_member(member(id, n));
+    }
+    s.call_invite = true;
+    s.call_pending = vec![
+        components::CallPending {
+            name: "Eve Park".into(),
+            declined: false,
+        },
+        components::CallPending {
+            name: "Fay Lin".into(),
+            declined: true,
+        },
+    ];
+    for c in &mut s.live_calls {
+        c.invited = vec![uid("u5"), uid("u6")].into();
+        c.declined = vec![uid("u6")].into();
+    }
+    s
+}
+
+fn call_window_live_call_named(name: &'static str) -> Scenario {
     use components::{
         CallBarModel, CallBarPhase, CallPerson, MediaState, VideoControl, VideoControls,
         VideoStageModel, VideoTileModel,
     };
-    let mut s = general("call_window_live_call", Vec::new());
+    let mut s = general(name, Vec::new());
     for (id, n) in [
         ("u2", "Bob Reyes"),
         ("u3", "Cleo Diaz"),
@@ -1295,6 +1636,9 @@ fn call_window_live_call() -> Scenario {
         speaking,
         own,
         muted,
+        camera: true,
+        avatar: None,
+        face_name: own.then(|| "Ana Ruiz".into()),
     };
     s.video = Some(VideoStageModel {
         cameras: vec![
@@ -1305,6 +1649,178 @@ fn call_window_live_call() -> Scenario {
         ],
         screen: None,
         fill: false,
+        focus: None,
+        mode: components::StageLayout::Grid,
+    });
+    s.chrome = Some(Chrome {
+        me: false,
+        icon: None,
+        rail: None,
+    });
+    s
+}
+
+/// The call window of a call with raised hands and reactions (PAR-092): Cleo
+/// and this user have a hand up, Bob's tada is on his tile and the React
+/// popover is open over the control row.
+fn call_window_gestures() -> Scenario {
+    let mut s = call_window_live_call();
+    s.name = "call_window_gestures";
+    s.gestures = Some(GestureStage {
+        hand_up: true,
+        hands: vec!["pending:u3", "own"],
+        reactions: vec![("pending:u2", "tada")],
+        react_open: true,
+    });
+    s
+}
+
+/// The call window with everyone in the call: Bob (camera, no frame yet) and
+/// Cleo (muted) and Dev (speaking) as avatar tiles, and this user last, also
+/// an avatar (camera off).
+fn call_window_avatars() -> Scenario {
+    use components::{
+        CallBarModel, CallBarPhase, CallPerson, MediaState, VideoControl, VideoControls,
+        VideoStageModel, VideoTileModel,
+    };
+    let mut s = general("call_window_avatars", Vec::new());
+    for (id, n) in [
+        ("u2", "Bob Reyes"),
+        ("u3", "Cleo Diaz"),
+        ("u4", "Dev Patel"),
+    ] {
+        s.provider.add_member(member(id, n));
+    }
+    s.live_calls = vec![live_call("C1", &["u1", "u2", "u3", "u4"], 4)];
+    let person = |name: &str, speaking: bool, muted: bool| CallPerson {
+        name: name.to_string().into(),
+        speaking,
+        muted,
+    };
+    s.call = Some(CallBarModel {
+        started: Some(NOW_SECS as i64 - 372),
+        channel: true,
+        in_window: true,
+        title: "general".into(),
+        phase: CallBarPhase::Live,
+        mic: MediaState::Active,
+        camera: MediaState::Inactive,
+        participants: 4,
+        load_slow: false,
+        screen_share_unavailable: false,
+        show_window: false,
+        people: vec![
+            person("Bob Reyes", false, false),
+            person("Cleo Diaz", false, true),
+            person("Dev Patel", true, false),
+        ],
+        devices: None,
+        video: Some(VideoControls {
+            camera: VideoControl::Off,
+            screen: VideoControl::Off,
+            latest: None,
+        }),
+    });
+    let tile = |id: &str, name: &str, speaking: bool, own: bool, muted: bool, camera: bool| {
+        VideoTileModel {
+            id: id.to_string().into(),
+            name: name.to_string().into(),
+            speaking,
+            own,
+            muted,
+            camera,
+            avatar: None,
+            face_name: own.then(|| "Ana Ruiz".into()),
+        }
+    };
+    s.video = Some(VideoStageModel {
+        cameras: vec![
+            tile("pending:u2", "Bob Reyes", false, false, false, true),
+            tile("avatar:u3", "Cleo Diaz", false, false, true, false),
+            tile("avatar:u4", "Dev Patel", true, false, false, false),
+            tile("own", "You", false, true, false, false),
+        ],
+        screen: None,
+        fill: false,
+        focus: None,
+        mode: components::StageLayout::Grid,
+    });
+    s.chrome = Some(Chrome {
+        me: false,
+        icon: None,
+        rail: None,
+    });
+    s
+}
+
+/// The call window in the speaker view: Dev (speaking, no camera) large, and
+/// Bob (camera), Cleo (muted, avatar) and this user in the strip below.
+fn call_window_speaker() -> Scenario {
+    use components::{
+        CallBarModel, CallBarPhase, CallPerson, MediaState, VideoControl, VideoControls,
+        VideoStageModel, VideoTileModel,
+    };
+    let mut s = general("call_window_speaker", Vec::new());
+    for (id, n) in [
+        ("u2", "Bob Reyes"),
+        ("u3", "Cleo Diaz"),
+        ("u4", "Dev Patel"),
+    ] {
+        s.provider.add_member(member(id, n));
+    }
+    s.live_calls = vec![live_call("C1", &["u1", "u2", "u3", "u4"], 4)];
+    let person = |name: &str, speaking: bool, muted: bool| CallPerson {
+        name: name.to_string().into(),
+        speaking,
+        muted,
+    };
+    s.call = Some(CallBarModel {
+        started: Some(NOW_SECS as i64 - 372),
+        channel: true,
+        in_window: true,
+        title: "general".into(),
+        phase: CallBarPhase::Live,
+        mic: MediaState::Active,
+        camera: MediaState::Inactive,
+        participants: 4,
+        load_slow: false,
+        screen_share_unavailable: false,
+        show_window: false,
+        people: vec![
+            person("Bob Reyes", false, false),
+            person("Cleo Diaz", false, true),
+            person("Dev Patel", true, false),
+        ],
+        devices: None,
+        video: Some(VideoControls {
+            camera: VideoControl::Off,
+            screen: VideoControl::Off,
+            latest: None,
+        }),
+    });
+    let tile = |id: &str, name: &str, speaking: bool, own: bool, muted: bool, camera: bool| {
+        VideoTileModel {
+            id: id.to_string().into(),
+            name: name.to_string().into(),
+            speaking,
+            own,
+            muted,
+            camera,
+            avatar: None,
+            face_name: own.then(|| "Ana Ruiz".into()),
+        }
+    };
+    s.video = Some(VideoStageModel {
+        cameras: vec![
+            tile("camera:u2", "Bob Reyes", false, false, false, true),
+            tile("avatar:u3", "Cleo Diaz", false, false, true, false),
+            tile("avatar:u4", "Dev Patel", true, false, false, false),
+            tile("own", "You", false, true, false, false),
+        ],
+        screen: None,
+        fill: false,
+        focus: Some("avatar:u4".into()),
+        mode: components::StageLayout::Speaker,
     });
     s.chrome = Some(Chrome {
         me: false,
@@ -1430,6 +1946,8 @@ fn presence_dots() -> Scenario {
         failed: false,
         picture_view: None,
         picture_menu: false,
+        edit: false,
+        editor: false,
     });
     s.presence = vec![(uid("u2"), true), (uid("u3"), false)];
     s
@@ -2057,6 +2575,573 @@ fn plugin_link_previews() -> Scenario {
     s
 }
 
+/// The Notion page card: kind, title, edit line, then Open in Notion and
+/// Open panel.
+fn notion_card_page() -> Arc<ViewTree> {
+    let mut t = TreeBuilder::new(ViewNodeKind::Column);
+    t.add(0, vcaption("Page"));
+    t.add(0, vheading("Release checklist"));
+    t.add(0, vtext("Edited 3 hours ago by Marta Vidal"));
+    let actions = t.add(0, ViewNodeKind::Row);
+    t.id(
+        actions,
+        "open",
+        vbutton("Open in Notion", ButtonLook::Default),
+    );
+    t.id(actions, "panel", vbutton("Open panel", ButtonLook::Default));
+    t.arc()
+}
+
+/// The Notion database row card: the row's properties as chips.
+fn notion_card_row() -> Arc<ViewTree> {
+    let mut t = TreeBuilder::new(ViewNodeKind::Column);
+    t.add(0, vcaption("Database row"));
+    t.add(0, vheading("Fix focus ring contrast"));
+    t.add(0, vtext("Edited 2 days ago"));
+    let chips = t.add(0, ViewNodeKind::Row);
+    t.add(chips, vchip("Status: In progress"));
+    t.add(chips, vchip("Owner: Aiko Tanaka"));
+    t.add(chips, vchip("Due: 2026-12-21"));
+    let actions = t.add(0, ViewNodeKind::Row);
+    t.id(
+        actions,
+        "open",
+        vbutton("Open in Notion", ButtonLook::Default),
+    );
+    t.id(actions, "panel", vbutton("Open panel", ButtonLook::Default));
+    t.arc()
+}
+
+/// The card shown before the user adds an integration token.
+fn notion_card_sign_in() -> Arc<ViewTree> {
+    let mut t = TreeBuilder::new(ViewNodeKind::Column);
+    t.add(
+        0,
+        ViewNodeKind::Callout(CalloutBlock {
+            tone: Tone::Warning,
+            title: Some("Notion needs an integration token".into()),
+            text: "Add an internal integration token to preview Notion links. Parla keeps it \
+                   in your system keychain."
+                .into(),
+        }),
+    );
+    let actions = t.add(0, ViewNodeKind::Row);
+    t.id(
+        actions,
+        "sign-in",
+        vbutton("Add token", ButtonLook::Primary),
+    );
+    t.id(actions, "retry", vbutton("Retry", ButtonLook::Default));
+    t.arc()
+}
+
+/// Three messages with Notion cards: page, database row and the signed-out
+/// "Add token" card.
+fn plugin_notion_previews() -> Scenario {
+    let day = T0 + DAY;
+    let mut s = general(
+        "plugin_notion_previews",
+        vec![
+            from(
+                "C1",
+                &at(day, 1),
+                "u2",
+                "Checklist: notion.so/northwind/Release-checklist-0a1b2c3d4e5f60718293a4b5c6d7e8f9",
+            ),
+            from(
+                "C1",
+                &at(day + 60, 1),
+                "u4",
+                "Tracked in notion.so/1f2e3d4c5b6a79880a1b2c3d4e5f6071",
+            ),
+            from(
+                "C1",
+                &at(day + 120, 1),
+                "u3",
+                "And notion.so/northwind/Roadmap-9f8e7d6c5b4a39281706f5e4d3c2b1a0",
+            ),
+        ],
+    );
+    let preview = |ts: &str, url, tree| PluginPreview {
+        ts: ts.into(),
+        view: "notion",
+        url,
+        plugin: "Notion",
+        state: PluginPreviewState::Ready(tree),
+    };
+    s.plugin_previews = vec![
+        preview(
+            &at(day, 1),
+            "https://www.notion.so/northwind/Release-checklist-0a1b2c3d4e5f60718293a4b5c6d7e8f9",
+            notion_card_page(),
+        ),
+        preview(
+            &at(day + 60, 1),
+            "https://www.notion.so/1f2e3d4c5b6a79880a1b2c3d4e5f6071",
+            notion_card_row(),
+        ),
+        preview(
+            &at(day + 120, 1),
+            "https://www.notion.so/northwind/Roadmap-9f8e7d6c5b4a39281706f5e4d3c2b1a0",
+            notion_card_sign_in(),
+        ),
+    ];
+    s
+}
+
+/// The Notion page panel as `panel::page_panel` draws it. `confirm` swaps the
+/// comment slot for its confirmation step.
+fn notion_panel_tree(confirm: bool) -> Arc<ViewTree> {
+    let mut t = TreeBuilder::new(ViewNodeKind::Column);
+    t.nodes[0].id = Some("page-panel".into());
+    t.add(0, vcaption("Page"));
+    t.add(0, vheading("Release checklist"));
+    t.add(0, vtext("Edited 3 hours ago by Marta Vidal"));
+    let top = t.add(0, ViewNodeKind::Row);
+    t.id(top, "page-refresh", vbutton("Refresh", ButtonLook::Default));
+    t.id(top, "open", vbutton("Open in Notion", ButtonLook::Default));
+    // The confirm shot leaves the page body out so the confirmation and
+    // its Post / Keep editing row fit in the window.
+    if !confirm {
+        t.add(0, vtext("Owner: Marta Vidal"));
+        t.add(0, vtext("Status: In progress"));
+        t.add(0, ViewNodeKind::Divider);
+        t.add(0, vheading("Before the release"));
+        t.add(0, vtext("\u{2022} Freeze the release branch"));
+        t.add(0, vtext("\u{2022} Run the full test gate"));
+        t.add(0, vtext("\u{25a1} Write the release notes"));
+        t.add(0, vtext("\u{2713} Tag the beta"));
+    }
+    t.add(0, ViewNodeKind::Divider);
+    t.add(0, vlabel("Comment"));
+    let comment = t.id(0, "comment-slot", ViewNodeKind::Column);
+    if confirm {
+        t.add(
+            comment,
+            ViewNodeKind::Callout(CalloutBlock {
+                tone: Tone::Warning,
+                title: Some("Confirm".into()),
+                text: "Post this comment on \"Release checklist\" as your integration?".into(),
+            }),
+        );
+    }
+    let form = t.id(
+        comment,
+        if confirm {
+            "comment-confirm-form"
+        } else {
+            "comment-form"
+        },
+        ViewNodeKind::Form,
+    );
+    t.id(
+        form,
+        "comment-body",
+        ViewNodeKind::Textarea(client_plugin_view::TextInput {
+            label: "Comment".into(),
+            value: if confirm {
+                "Notes are ready, tagging the beta now.".into()
+            } else {
+                String::new()
+            },
+            placeholder: Some("Write a comment".into()),
+        }),
+    );
+    let buttons = t.add(form, ViewNodeKind::Row);
+    if confirm {
+        t.id(buttons, "comment-go", vbutton("Post", ButtonLook::Primary));
+        t.id(
+            buttons,
+            "comment-back",
+            vbutton("Keep editing", ButtonLook::Ghost),
+        );
+    } else {
+        t.id(
+            buttons,
+            "comment-ask",
+            vbutton("Comment", ButtonLook::Primary),
+        );
+        t.add(
+            comment,
+            vcaption("Written by your Notion integration, not by you."),
+        );
+    }
+    t.arc()
+}
+
+fn plugin_notion_panel_named(name: &'static str, confirm: bool) -> Scenario {
+    let mut s = general(
+        name,
+        vec![
+            from(
+                "C1",
+                &at(T0 + DAY, 1),
+                "u2",
+                "Checklist: notion.so/northwind/Release-checklist-0a1b2c3d4e5f60718293a4b5c6d7e8f9",
+            ),
+            from(
+                "C1",
+                &at(T0 + DAY + 60, 1),
+                "u3",
+                "I will write the release notes today.",
+            ),
+        ],
+    );
+    s.plugin_panel = Some(PluginPanel {
+        view: "page",
+        plugin: "Notion",
+        title: "Release checklist",
+        subtitle: "Page",
+        tree: Some(notion_panel_tree(confirm)),
+        tab: 0,
+        phase: PanelPhase::Ready,
+    });
+    s
+}
+
+/// The Notion page in a plugin panel beside the timeline.
+fn plugin_notion_panel() -> Scenario {
+    plugin_notion_panel_named("plugin_notion_panel", false)
+}
+
+/// The same panel on the confirmation step of a comment.
+fn plugin_notion_panel_confirm() -> Scenario {
+    plugin_notion_panel_named("plugin_notion_panel_confirm", true)
+}
+
+/// The Linear plugin's "Open in Linear" row, as `cards::open_button` draws it.
+fn linear_open(t: &mut TreeBuilder) -> u32 {
+    let actions = t.add(0, ViewNodeKind::Row);
+    t.id(
+        actions,
+        "open",
+        vbutton("Open in Linear", ButtonLook::Default),
+    );
+    actions
+}
+
+fn linear_progress(t: &mut TreeBuilder, value: f32, label: &str) {
+    t.add(
+        0,
+        ViewNodeKind::Progress(client_plugin_view::ProgressBlock {
+            value: Some(value),
+            label: Some(label.into()),
+        }),
+    );
+}
+
+/// The Linear issue card: team and identifier, title, state badge with
+/// assignee and priority, labels, then Open in Linear and Open panel.
+fn linear_card_issue() -> Arc<ViewTree> {
+    let mut t = TreeBuilder::new(ViewNodeKind::Column);
+    t.add(0, vcaption("Engineering \u{b7} ENG-142"));
+    t.add(0, vheading("Fix focus ring contrast in dark theme"));
+    let status = t.add(0, ViewNodeKind::Row);
+    t.add(status, vbadge("In Progress", Tone::Info));
+    t.add(
+        status,
+        vtext("Assigned to Aiko Tanaka \u{b7} Priority: High"),
+    );
+    let labels = t.add(0, ViewNodeKind::Row);
+    t.add(labels, vchip("Design"));
+    t.add(labels, vchip("Accessibility"));
+    let actions = linear_open(&mut t);
+    t.id(actions, "panel", vbutton("Open panel", ButtonLook::Default));
+    t.arc()
+}
+
+/// The Linear project card: teams, name, status and lead, progress.
+fn linear_card_project() -> Arc<ViewTree> {
+    let mut t = TreeBuilder::new(ViewNodeKind::Column);
+    t.add(0, vcaption("Engineering, Design \u{b7} project"));
+    t.add(0, vheading("Accessible themes"));
+    let status = t.add(0, ViewNodeKind::Row);
+    t.add(status, vbadge("In progress", Tone::Info));
+    t.add(status, vtext("Lead: Marc Vidal \u{b7} Target 2027-01-31"));
+    linear_progress(&mut t, 0.6, "60% complete");
+    linear_open(&mut t);
+    t.arc()
+}
+
+/// The Linear cycle card: team and number, title, dates, progress.
+fn linear_card_cycle() -> Arc<ViewTree> {
+    let mut t = TreeBuilder::new(ViewNodeKind::Column);
+    t.add(0, vcaption("Engineering \u{b7} cycle 12"));
+    t.add(0, vheading("Cycle 12"));
+    t.add(0, vtext("2026-12-07 to 2026-12-21"));
+    linear_progress(&mut t, 0.35, "35% complete");
+    linear_open(&mut t);
+    t.arc()
+}
+
+/// The card shown before the user adds an API key.
+fn linear_card_sign_in() -> Arc<ViewTree> {
+    let mut t = TreeBuilder::new(ViewNodeKind::Column);
+    t.add(
+        0,
+        ViewNodeKind::Callout(CalloutBlock {
+            tone: Tone::Warning,
+            title: Some("Linear needs an API key".into()),
+            text: "Add a personal API key to preview Linear links. Parla keeps it in your \
+                   system keychain."
+                .into(),
+        }),
+    );
+    let actions = t.add(0, ViewNodeKind::Row);
+    t.id(
+        actions,
+        "sign-in",
+        vbutton("Add API key", ButtonLook::Primary),
+    );
+    t.id(actions, "retry", vbutton("Retry", ButtonLook::Default));
+    t.arc()
+}
+
+/// Four messages with Linear cards: issue, project, cycle and the signed-out
+/// "Add API key" card.
+fn plugin_linear_previews() -> Scenario {
+    let day = T0 + DAY;
+    let mut s = general(
+        "plugin_linear_previews",
+        vec![
+            from(
+                "C1",
+                &at(day, 1),
+                "u2",
+                "Tracking: linear.app/northwind/issue/ENG-142",
+            ),
+            from(
+                "C1",
+                &at(day + 60, 1),
+                "u4",
+                "Part of linear.app/northwind/project/accessible-themes-1a2b3c",
+            ),
+            from(
+                "C1",
+                &at(day + 120, 1),
+                "u3",
+                "Planned in linear.app/northwind/team/ENG/cycle/12",
+            ),
+            from(
+                "C1",
+                &at(day + 180, 1),
+                "u2",
+                "And linear.app/northwind/issue/ENG-143",
+            ),
+        ],
+    );
+    let preview = |ts: &str, view, url, tree| PluginPreview {
+        ts: ts.into(),
+        view,
+        url,
+        plugin: "Linear",
+        state: PluginPreviewState::Ready(tree),
+    };
+    s.plugin_previews = vec![
+        preview(
+            &at(day, 1),
+            "issue",
+            "https://linear.app/northwind/issue/ENG-142",
+            linear_card_issue(),
+        ),
+        preview(
+            &at(day + 60, 1),
+            "project",
+            "https://linear.app/northwind/project/accessible-themes-1a2b3c",
+            linear_card_project(),
+        ),
+        preview(
+            &at(day + 120, 1),
+            "cycle",
+            "https://linear.app/northwind/team/ENG/cycle/12",
+            linear_card_cycle(),
+        ),
+        preview(
+            &at(day + 180, 1),
+            "issue",
+            "https://linear.app/northwind/issue/ENG-143",
+            linear_card_sign_in(),
+        ),
+    ];
+    s
+}
+
+/// The Linear issue panel as `panel::issue` draws it. `confirm` swaps the
+/// comment slot for its confirmation step.
+fn linear_panel_tree(confirm: bool) -> Arc<ViewTree> {
+    let mut t = TreeBuilder::new(ViewNodeKind::Column);
+    t.nodes[0].id = Some("issue".into());
+    t.add(0, vcaption("Engineering \u{b7} ENG-142"));
+    t.add(0, vheading("Fix focus ring contrast in dark theme"));
+    let status = t.add(0, ViewNodeKind::Row);
+    t.add(status, vbadge("In Progress", Tone::Info));
+    t.add(
+        status,
+        vtext("Assigned to Aiko Tanaka \u{b7} Priority: High"),
+    );
+    let top = t.add(0, ViewNodeKind::Row);
+    t.id(
+        top,
+        "issue-refresh",
+        vbutton("Refresh", ButtonLook::Default),
+    );
+    t.id(top, "open", vbutton("Open in Linear", ButtonLook::Default));
+    let labels = t.add(0, ViewNodeKind::Row);
+    t.add(labels, vchip("Design"));
+    t.add(labels, vchip("Accessibility"));
+    // The confirm shot is an issue with no description or comments, so the
+    // whole confirmation step fits in the panel.
+    if !confirm {
+        t.add(0, ViewNodeKind::Divider);
+        t.add(
+            0,
+            vtext("The focus ring on the orange accent fails 3:1 against the dark surface."),
+        );
+        t.add(0, ViewNodeKind::Divider);
+        t.add(0, vlabel("Comments"));
+        t.add(0, vcaption("Marc Vidal \u{b7} 2026-12-10"));
+        t.add(0, vtext("Reproduced on the composer and the sidebar."));
+    }
+    t.add(0, ViewNodeKind::Divider);
+    let choice = |value: &str, label: &str| client_plugin_view::Choice {
+        value: value.into(),
+        label: label.into(),
+    };
+    let comment = t.id(0, "comment-slot", ViewNodeKind::Column);
+    if confirm {
+        t.add(
+            comment,
+            ViewNodeKind::Callout(CalloutBlock {
+                tone: Tone::Warning,
+                title: Some("Confirm".into()),
+                text: "Post this comment on ENG-142 as you?".into(),
+            }),
+        );
+    }
+    let form = t.id(
+        comment,
+        if confirm {
+            "comment-confirm-form"
+        } else {
+            "comment-form"
+        },
+        ViewNodeKind::Form,
+    );
+    t.id(
+        form,
+        "comment-body",
+        ViewNodeKind::Textarea(client_plugin_view::TextInput {
+            label: "Comment".into(),
+            value: if confirm {
+                "Verified on the new token, ring is 3.4:1.".into()
+            } else {
+                String::new()
+            },
+            placeholder: Some("Write a comment".into()),
+        }),
+    );
+    let buttons = t.add(form, ViewNodeKind::Row);
+    if confirm {
+        t.id(buttons, "comment-go", vbutton("Post", ButtonLook::Primary));
+        t.id(
+            buttons,
+            "comment-back",
+            vbutton("Keep editing", ButtonLook::Ghost),
+        );
+    } else {
+        t.id(
+            buttons,
+            "comment-ask",
+            vbutton("Comment", ButtonLook::Primary),
+        );
+        t.add(comment, vcaption("Written with your Linear account."));
+    }
+    let state = t.id(0, "state-slot", ViewNodeKind::Column);
+    let form = t.id(state, "state-form", ViewNodeKind::Form);
+    t.id(
+        form,
+        "state-pick",
+        ViewNodeKind::Select(client_plugin_view::SelectInput {
+            label: "Status".into(),
+            options: vec![
+                choice("s1", "Todo"),
+                choice("s2", "In Progress"),
+                choice("s3", "In Review"),
+                choice("s4", "Done"),
+            ],
+            value: Some("s2".into()),
+        }),
+    );
+    let buttons = t.add(form, ViewNodeKind::Row);
+    t.id(
+        buttons,
+        "state-ask",
+        vbutton("Change status", ButtonLook::Primary),
+    );
+    let assignee = t.id(0, "assignee-slot", ViewNodeKind::Column);
+    let form = t.id(assignee, "assignee-form", ViewNodeKind::Form);
+    t.id(
+        form,
+        "assignee-pick",
+        ViewNodeKind::Select(client_plugin_view::SelectInput {
+            label: "Assignee".into(),
+            options: vec![
+                choice("none", "Unassigned"),
+                choice("u1", "Aiko Tanaka"),
+                choice("u2", "Marc Vidal"),
+            ],
+            value: Some("u1".into()),
+        }),
+    );
+    let buttons = t.add(form, ViewNodeKind::Row);
+    t.id(
+        buttons,
+        "assignee-ask",
+        vbutton("Change assignee", ButtonLook::Primary),
+    );
+    t.arc()
+}
+
+fn plugin_linear_panel_named(name: &'static str, confirm: bool) -> Scenario {
+    let mut s = general(
+        name,
+        vec![
+            from(
+                "C1",
+                &at(T0 + DAY, 1),
+                "u2",
+                "Tracking: linear.app/northwind/issue/ENG-142",
+            ),
+            from(
+                "C1",
+                &at(T0 + DAY + 60, 1),
+                "u3",
+                "I will pick up the ring colour today.",
+            ),
+        ],
+    );
+    s.plugin_panel = Some(PluginPanel {
+        view: "issue",
+        plugin: "Linear",
+        title: "ENG-142 Fix focus ring contrast in dark theme",
+        subtitle: "Engineering",
+        tree: Some(linear_panel_tree(confirm)),
+        tab: 0,
+        phase: PanelPhase::Ready,
+    });
+    s
+}
+
+/// The Linear issue in a plugin panel beside the timeline.
+fn plugin_linear_panel() -> Scenario {
+    plugin_linear_panel_named("plugin_linear_panel", false)
+}
+
+/// The same panel on the confirmation step of a comment.
+fn plugin_linear_panel_confirm() -> Scenario {
+    plugin_linear_panel_named("plugin_linear_panel_confirm", true)
+}
+
 /// A link preview whose plugin has not answered yet: the skeleton with the
 /// loading spinner beside it.
 fn plugin_link_preview_loading() -> Scenario {
@@ -2079,6 +3164,339 @@ fn plugin_link_preview_loading() -> Scenario {
     }];
     s.spinner_shown = true;
     s
+}
+
+/// A Jira issue card as `plugins/client/jira/src/cards.rs` builds it: key
+/// chip and status badge, the summary, the facts line, labels, the comment
+/// count and Open panel / Open in browser.
+fn jira_issue_card() -> Arc<ViewTree> {
+    let mut t = TreeBuilder::new(ViewNodeKind::Column);
+    let head = t.add(0, ViewNodeKind::Column);
+    let key = t.add(head, ViewNodeKind::Row);
+    t.add(key, vchip("PLAT-214"));
+    t.add(key, vbadge("In Progress", Tone::Info));
+    t.add(
+        head,
+        vheading("Focus ring fails 3:1 on the orange accent in dark mode"),
+    );
+    t.add(
+        0,
+        vcaption("Bug \u{b7} Priority High \u{b7} Assigned to Lena Ortiz"),
+    );
+    let labels = t.add(0, ViewNodeKind::Row);
+    t.add(labels, vchip("accessibility"));
+    t.add(labels, vchip("design-system"));
+    t.add(0, vcaption("2 comments"));
+    let actions = t.add(0, ViewNodeKind::Row);
+    t.id(
+        actions,
+        "open-panel",
+        vbutton("Open panel", ButtonLook::Primary),
+    );
+    t.id(
+        actions,
+        "open",
+        vbutton("Open in browser", ButtonLook::Ghost),
+    );
+    t.arc()
+}
+
+/// The card for a Jira link while nothing is signed in (cards.rs
+/// `sign_in_card`): the warning callout and Sign in / Open in browser.
+fn jira_sign_in_card() -> Arc<ViewTree> {
+    let mut t = TreeBuilder::new(ViewNodeKind::Column);
+    t.add(
+        0,
+        ViewNodeKind::Callout(CalloutBlock {
+            tone: Tone::Warning,
+            title: Some("Sign in to northwind.atlassian.net".into()),
+            text: "Set up your Jira site, email and API token in Settings to preview \
+                   issues from this Jira site."
+                .into(),
+        }),
+    );
+    let actions = t.add(0, ViewNodeKind::Row);
+    t.id(actions, "sign-in", vbutton("Sign in", ButtonLook::Primary));
+    t.id(
+        actions,
+        "open",
+        vbutton("Open in browser", ButtonLook::Ghost),
+    );
+    t.arc()
+}
+
+/// Two messages with Jira links: one loaded issue card and the sign-in card.
+fn jira_preview_cards() -> Scenario {
+    let day = T0 + DAY;
+    let mut s = general(
+        "jira_preview_cards",
+        vec![
+            from(
+                "C1",
+                &at(day, 1),
+                "u2",
+                "Can someone look at northwind.atlassian.net/browse/PLAT-214 before standup?",
+            ),
+            from(
+                "C1",
+                &at(day + 60, 1),
+                "u3",
+                "Same site, the follow-up is northwind.atlassian.net/browse/PLAT-230",
+            ),
+        ],
+    );
+    let plugin = "Jira";
+    s.plugin_previews = vec![
+        PluginPreview {
+            ts: at(day, 1),
+            view: "issue",
+            url: "https://northwind.atlassian.net/browse/PLAT-214",
+            plugin,
+            state: PluginPreviewState::Ready(jira_issue_card()),
+        },
+        PluginPreview {
+            ts: at(day + 60, 1),
+            view: "sign-in",
+            url: "https://northwind.atlassian.net/browse/PLAT-230",
+            plugin,
+            state: PluginPreviewState::Ready(jira_sign_in_card()),
+        },
+    ];
+    s
+}
+
+/// An Excalidraw card as `plugins/client/excalidraw/src/cards.rs` builds it:
+/// the title, the thumbnail of a shared drawing (when `thumb`), the caption
+/// and Open in panel / Open in window / Open in browser.
+fn excalidraw_card(title: &str, text: &str, thumb: bool) -> Arc<ViewTree> {
+    let mut t = TreeBuilder::new(ViewNodeKind::Column);
+    let body = t.add(0, ViewNodeKind::Column);
+    t.add(body, vlabel(title));
+    if thumb {
+        t.add(
+            body,
+            ViewNodeKind::Image(ImageBlock {
+                src: "view:thumb".into(),
+                alt: "Preview of the whiteboard".into(),
+                width: None,
+                height: None,
+            }),
+        );
+    }
+    t.add(body, vcaption(text));
+    let actions = t.add(body, ViewNodeKind::Row);
+    t.id(
+        actions,
+        "open-panel",
+        vbutton("Open in panel", ButtonLook::Primary),
+    );
+    t.id(
+        actions,
+        "open-window",
+        vbutton("Open in window", ButtonLook::Default),
+    );
+    t.id(
+        actions,
+        "open-browser",
+        vbutton("Open in browser", ButtonLook::Ghost),
+    );
+    t.arc()
+}
+
+/// Two messages with Excalidraw links: a shared drawing with its thumbnail
+/// and a live whiteboard room.
+fn excalidraw_preview_cards() -> Scenario {
+    let day = T0 + DAY;
+    let mut s = general(
+        "excalidraw_preview_cards",
+        vec![
+            from(
+                "C1",
+                &at(day, 1),
+                "u2",
+                "Here is the sketch of the new onboarding flow: https://excalidraw.com/#json=Qx7mZk2,AAECAwQFBgcICQoLDA0ODw",
+            ),
+            from(
+                "C1",
+                &at(day + 60, 1),
+                "u3",
+                "Let's go through it live: https://excalidraw.com/#room=0a1b2c3d4e5f6a7b8c9d,AAECAwQFBgcICQoLDA0ODw",
+            ),
+        ],
+    );
+    let plugin = "Excalidraw";
+    s.plugin_previews = vec![
+        PluginPreview {
+            ts: at(day, 1),
+            view: "snapshot",
+            url: "https://excalidraw.com/#json=Qx7mZk2,AAECAwQFBgcICQoLDA0ODw",
+            plugin,
+            state: PluginPreviewState::Ready(excalidraw_card(
+                "Shared whiteboard",
+                "A drawing shared with an Excalidraw link.",
+                true,
+            )),
+        },
+        PluginPreview {
+            ts: at(day + 60, 1),
+            view: "room",
+            url: "https://excalidraw.com/#room=0a1b2c3d4e5f6a7b8c9d,AAECAwQFBgcICQoLDA0ODw",
+            plugin,
+            state: PluginPreviewState::Ready(excalidraw_card(
+                "Live whiteboard",
+                "Anyone with this link can draw together in real time.",
+                false,
+            )),
+        },
+    ];
+    s.plugin_pictures = vec![("snapshot", "thumb")];
+    s
+}
+
+/// The Jira issue panel as `panel.rs` builds it: the head, facts, dates,
+/// labels, description, comment count, Refresh / Open in browser, the move
+/// picker and the comment form.
+pub fn jira_issue_panel_tree() -> Arc<ViewTree> {
+    let mut t = TreeBuilder::new(ViewNodeKind::Column);
+    t.nodes[0].id = Some("panel-root".into());
+    let head = t.add(0, ViewNodeKind::Column);
+    let key = t.add(head, ViewNodeKind::Row);
+    t.add(key, vchip("PLAT-214"));
+    t.add(key, vbadge("In Progress", Tone::Info));
+    t.add(
+        head,
+        vheading("Focus ring fails 3:1 on the orange accent in dark mode"),
+    );
+    t.add(
+        0,
+        vcaption("Bug \u{b7} Priority High \u{b7} Assigned to Lena Ortiz"),
+    );
+    t.add(0, vcaption("Reported by Marc Vidal"));
+    t.add(0, vcaption("Created 2026-11-24"));
+    t.add(0, vcaption("Updated 2026-12-02"));
+    t.add(0, vcaption("Labels"));
+    let labels = t.add(0, ViewNodeKind::Row);
+    t.add(labels, vchip("accessibility"));
+    t.add(labels, vchip("design-system"));
+    t.add(0, ViewNodeKind::Divider);
+    t.add(0, vheading("Description"));
+    t.add(
+        0,
+        vtext(
+            "The focus ring on the composer send button measures 2.4:1 against the \
+             orange accent in Parla Dark.\n- Seen on macOS and Linux\n- Passes in the \
+             light theme",
+        ),
+    );
+    t.add(0, ViewNodeKind::Divider);
+    t.add(0, vheading("2 comments"));
+    t.add(0, vcaption("Marta Vidal, 2026-11-25 10:05"));
+    t.add(
+        0,
+        vtext("Reproduced with the high-contrast overlay off.\nLooking at the ring token."),
+    );
+    t.add(0, vcaption("Lena Ortiz, 2026-12-02 16:40"));
+    t.add(0, vtext("Fix is in review."));
+    let actions = t.add(0, ViewNodeKind::Row);
+    t.id(actions, "refresh", vbutton("Refresh", ButtonLook::Primary));
+    t.id(
+        actions,
+        "open",
+        vbutton("Open in browser", ButtonLook::Ghost),
+    );
+    t.add(0, ViewNodeKind::Divider);
+    let choice = |value: &str, label: &str| client_plugin_view::Choice {
+        value: value.into(),
+        label: label.into(),
+    };
+    let move_slot = t.id(0, "move-slot", ViewNodeKind::Column);
+    let move_form = t.id(move_slot, "move-form", ViewNodeKind::Form);
+    t.id(
+        move_form,
+        "move-choice",
+        ViewNodeKind::Select(client_plugin_view::SelectInput {
+            label: "Move to".into(),
+            options: vec![
+                choice("31|To Do", "To Do"),
+                choice("41|In Review", "In Review"),
+                choice("51|Done", "Done"),
+            ],
+            value: Some("41|In Review".into()),
+        }),
+    );
+    let move_row = t.add(move_form, ViewNodeKind::Row);
+    t.id(move_row, "move-go", vbutton("Move", ButtonLook::Primary));
+    let comment_slot = t.id(0, "comment-slot", ViewNodeKind::Column);
+    let comment_form = t.id(comment_slot, "comment-form", ViewNodeKind::Form);
+    t.id(
+        comment_form,
+        "comment-body",
+        ViewNodeKind::Textarea(client_plugin_view::TextInput {
+            label: "Comment".into(),
+            value: "Reproduced on 1.8.2, the ring is also too thin.".into(),
+            placeholder: Some("Write a comment".into()),
+        }),
+    );
+    let comment_row = t.add(comment_form, ViewNodeKind::Row);
+    t.id(
+        comment_row,
+        "comment-post",
+        vbutton("Comment", ButtonLook::Primary),
+    );
+    t.add(
+        comment_slot,
+        vcaption("Comments are posted with your own Jira account."),
+    );
+    t.arc()
+}
+
+/// The Jira "New Jira issue" panel at its confirmation step (`create.rs`
+/// `confirm`): the warning callout above the same fields, Create issue now
+/// and Keep editing.
+pub fn jira_create_confirm_tree() -> Arc<ViewTree> {
+    let mut t = TreeBuilder::new(ViewNodeKind::Column);
+    t.nodes[0].id = Some("create-panel".into());
+    t.add(0, vheading("New Jira issue"));
+    t.add(
+        0,
+        ViewNodeKind::Callout(CalloutBlock {
+            tone: Tone::Warning,
+            title: Some("Create this issue?".into()),
+            text: "The issue is created in project PLAT as you.".into(),
+        }),
+    );
+    // The confirm step shows the frozen values as text: only its two
+    // buttons can be submitted.
+    t.add(0, vlabel("Project"));
+    t.add(0, vtext("PLAT"));
+    t.add(0, vlabel("Issue type"));
+    t.add(0, vtext("Bug"));
+    t.add(0, vlabel("Summary"));
+    t.add(
+        0,
+        vtext("Focus ring fails 3:1 on the orange accent in dark mode"),
+    );
+    t.add(0, vlabel("Description"));
+    t.add(
+        0,
+        vtext(
+            "Focus ring fails 3:1 on the orange accent in dark mode\n\n\
+             https://example.test/archives/C1/p1700000000000100",
+        ),
+    );
+    let form = t.id(0, "create-confirm-form", ViewNodeKind::Form);
+    let buttons = t.add(form, ViewNodeKind::Row);
+    t.id(
+        buttons,
+        "create-confirm",
+        vbutton("Create issue now", ButtonLook::Primary),
+    );
+    t.id(
+        buttons,
+        "create-back",
+        vbutton("Keep editing", ButtonLook::Ghost),
+    );
+    t.arc()
 }
 
 /// The same PR open in a plugin panel beside the timeline.
@@ -2996,6 +4414,36 @@ fn timeline_unread_divider() -> Scenario {
     s
 }
 
+/// The "Jump to a date" menu open under the day divider of the first day.
+fn timeline_date_menu() -> Scenario {
+    let yesterday = T0 + DAY;
+    let today = T0 + 2 * DAY;
+    let p = base();
+    p.add_conversation(conv("C1", "general"));
+    p.add_messages(
+        &cid("C1"),
+        vec![
+            from("C1", &at(yesterday, 1), "u2", "Release branch is cut."),
+            from(
+                "C1",
+                &at(yesterday + 600, 1),
+                "u3",
+                "Changelog looks good to me.",
+            ),
+            from(
+                "C1",
+                &at(today, 1),
+                "u2",
+                "Morning. Tagging the release now.",
+            ),
+        ],
+    );
+    let mut s = scenario("timeline_date_menu", p);
+    s.open = Some(cid("C1"));
+    s.date_menu = Some(ts(&at(yesterday, 1)));
+    s
+}
+
 fn text(s: &str, bold: bool, italic: bool, strike: bool) -> Inline {
     Inline::Text {
         text: Arc::from(s),
@@ -3003,6 +4451,7 @@ fn text(s: &str, bold: bool, italic: bool, strike: bool) -> Inline {
             bold,
             italic,
             strike,
+            underline: false,
         },
     }
 }
@@ -3030,13 +4479,21 @@ fn timeline_markup() -> Scenario {
         "C1",
         &at(T0, 1),
         "u2",
-        "*bold* _italic_ ~old~ `code`",
+        "*bold* _italic_ ~old~ underlined `code`",
         vec![
             text("bold", true, false, false),
             text(" ", false, false, false),
             text("italic", false, true, false),
             text(" ", false, false, false),
             text("old", false, false, true),
+            text(" ", false, false, false),
+            Inline::Text {
+                text: Arc::from("underlined"),
+                style: Style {
+                    underline: true,
+                    ..Style::default()
+                },
+            },
             text(" ", false, false, false),
             Inline::Code(Arc::from("code")),
         ],
@@ -3130,6 +4587,76 @@ fn timeline_bot_alert() -> Scenario {
     let mut bot = member("u5", "Alert Bot");
     bot.is_bot = true;
     s.provider.add_member(bot);
+    s
+}
+
+/// A conversation with collapsed previews: an image file as a click-to-show
+/// card, and a bot alert whose card waits behind "Show previews".
+fn timeline_previews_collapsed() -> Scenario {
+    let t = |s: &str| text(s, false, false, false);
+    let card = domain::Card {
+        color: Some(0xa30200),
+        author: None,
+        title: Some(text("High error rate on checkout", true, false, false)),
+        body: vec![Block::Paragraph(vec![t(
+            "Error rate is 7.2% over the last 5 minutes.",
+        )])],
+        fields: Vec::new(),
+        image: None,
+        thumb: None,
+        footer: None,
+    };
+    let mut alert = from("C1", &at(T0 + 60, 1), "u5", "High error rate on checkout");
+    alert.ext = ProviderExt::new(RichExt(RichText {
+        blocks: Arc::from(vec![
+            Block::Paragraph(vec![t("Alert firing for checkout")]),
+            Block::Card(card),
+        ]),
+    }));
+    let mut image = from("C1", &at(T0, 1), "u2", "Screenshot attached.");
+    image.files = Arc::from([file(
+        "F1",
+        "screenshot.png",
+        "image/png",
+        48_000,
+        FileKind::Image,
+    )]);
+    let mut s = general("timeline_previews_collapsed", vec![image, alert]);
+    let mut bot = member("u5", "Alert Bot");
+    bot.is_bot = true;
+    s.provider.add_member(bot);
+    s.previews_collapsed = vec![cid("C1")];
+    s
+}
+
+/// A channel shared with other organisations: the globe after its name in the
+/// sidebar and the header, and the organisation (or "External") after the name
+/// of each author from another organisation.
+fn shared_channel() -> Scenario {
+    let p = base();
+    p.add_conversation(conv("C1", "general"));
+    p.add_conversation(domain::test_support::external_conv("C2", "partners"));
+    p.add_member(domain::test_support::external_member(
+        "u8",
+        "Dana Whitfield",
+        // A long name, so the label's truncation is covered.
+        Some("Northwind Traders International Holdings and Partners Group"),
+    ));
+    p.add_member(domain::test_support::external_member(
+        "u9",
+        "Eli Moreno",
+        None,
+    ));
+    p.add_messages(
+        &cid("C2"),
+        vec![
+            from("C2", &at(T0 + 10, 1), "u2", "Welcome, both of you."),
+            from("C2", &at(T0 + 70, 1), "u8", "Thanks, glad to be here."),
+            from("C2", &at(T0 + 400, 1), "u9", "The contract draft is ready."),
+        ],
+    );
+    let mut s = scenario("shared_channel", p);
+    s.open = Some(cid("C2"));
     s
 }
 
@@ -3367,6 +4894,24 @@ fn search_results() -> Scenario {
     s
 }
 
+/// The field is blank and the user has searched before: the recent searches
+/// take the place of the hint, with "Clear".
+fn search_recent() -> Scenario {
+    let mut s = search_results();
+    s.name = "search_recent";
+    s.jump = None;
+    s.search = Some(SearchStage {
+        remote: true,
+        recent: vec![
+            "in:#general cache".into(),
+            "from:@ana deploy".into(),
+            "before:2023-11-01 release notes".into(),
+        ],
+        ..Default::default()
+    });
+    s
+}
+
 /// One local hit selected: the "In context" pane shows it among the held
 /// messages around it, with "Jump to message".
 fn search_preview() -> Scenario {
@@ -3480,6 +5025,69 @@ fn composer_slash_plugin() -> Scenario {
             ],
             ..Default::default()
         }),
+    )
+}
+
+/// The slash menu with the workspace's app commands under the built-ins: the
+/// Workspace badge and the argument hint beside each name.
+fn composer_slash_app() -> Scenario {
+    let app = |name: &str, description: &str, usage: &str, app: &str| domain::AppCommand {
+        name: name.into(),
+        description: description.into(),
+        usage: usage.into(),
+        app: app.into(),
+        key: format!("A-{name}"),
+    };
+    composer(
+        "composer_slash_app",
+        Some(Draft {
+            text: "/po".into(),
+            typed: true,
+            app_commands: vec![
+                app("poll", "Create a poll", "[question] \"a\" \"b\"", "Polls"),
+                app("pomodoro", "Start a focus timer", "[minutes]", "Focus"),
+            ],
+            ..Default::default()
+        }),
+    )
+}
+
+/// A plugin slash command ran: its note above the composer, labelled with
+/// the plugin name, with a line of text and a button.
+fn composer_plugin_slash_note() -> Scenario {
+    let mut t = TreeBuilder::new(ViewNodeKind::Column);
+    t.add(0, vtext("Release notes drafted from 6 merged PRs."));
+    t.id(
+        0,
+        "insert",
+        vbutton("Insert in the message", ButtonLook::Default),
+    );
+    composer(
+        "composer_plugin_slash_note",
+        Some(Draft {
+            text: "Release notes for this week".into(),
+            plugin_note: Some(("notes".into(), t.arc())),
+            ..Default::default()
+        }),
+    )
+}
+
+/// An app's private reply in the open conversation: the "Only visible to
+/// you" label under its text.
+fn message_ephemeral_reply() -> Scenario {
+    let mut private = from(
+        "C1",
+        &at(T0, 2),
+        "u2",
+        "Poll created. Votes are only visible to you until you publish it.",
+    );
+    private.ephemeral = true;
+    general(
+        "message_ephemeral_reply",
+        vec![
+            from("C1", &at(T0, 1), "u1", "/poll lunch? \"pizza\" \"sushi\""),
+            private,
+        ],
     )
 }
 
@@ -4026,6 +5634,7 @@ fn profile_of(user: &str, name: &str) -> domain::Profile {
     domain::Profile {
         user: uid(user),
         display_name: Arc::from(name),
+        own_display_name: Default::default(),
         real_name: Arc::from(name),
         title: None,
         pronouns: None,
@@ -4140,6 +5749,23 @@ fn channel_details_member_menu() -> Scenario {
     s
 }
 
+/// The same menu where the provider can remove members: Remove from channel
+/// follows View profile, in the error colour.
+fn channel_details_member_menu_remove() -> Scenario {
+    let mut s = channel_details_caps(
+        "channel_details_member_menu_remove",
+        components::DetailsTab::Members,
+        false,
+        domain::Capabilities {
+            open_direct: true,
+            remove_member: true,
+            ..Default::default()
+        },
+    );
+    s.details_member_menu = Some(uid("u3"));
+    s
+}
+
 /// Members with profile pictures in the channel details list (presence dots
 /// on their corners) beside a message list with the same pictures. The test
 /// pictures have dark blue corners (`edge-*` in the stage's fetcher), so a
@@ -4240,6 +5866,14 @@ fn people_directory(name: &'static str, query: &'static str) -> Scenario {
         let mut m = member(id, n);
         m.title = title.map(Arc::from);
         m.tz = tz.map(Arc::from);
+        // Jonas has a status: the card shows its emoji after the name.
+        if id == "u3" {
+            m.status = Some(domain::Status {
+                emoji: Some(emoji("headphones", "\u{1f3a7}")),
+                text: Arc::from("Focusing"),
+                expires: None,
+            });
+        }
         s.provider.add_member(m);
         if let Some(a) = active {
             s.presence.push((uid(id), a));
@@ -4249,6 +5883,51 @@ fn people_directory(name: &'static str, query: &'static str) -> Scenario {
     bot.is_bot = true;
     s.provider.add_member(bot);
     s.people = Some(PeopleStage { query });
+    s
+}
+
+/// Adds the groups of the group scenarios: "Design crew" with a description
+/// and "Desktop app" without one (its description row is hidden).
+fn add_design_groups(s: &Scenario) {
+    for (id, handle, name, desc, mine, members) in [
+        (
+            "S1",
+            "design",
+            "Design crew",
+            "Everyone who makes the product look right.",
+            true,
+            &["u1", "u2", "u3", "u4", "u5", "u6"][..],
+        ),
+        ("S2", "desktop", "Desktop app", "", false, &["u3", "u7"][..]),
+    ] {
+        s.provider.add_user_group(domain::UserGroup {
+            id: id.into(),
+            handle: handle.into(),
+            name: name.into(),
+            member_count: members.len() as u32,
+            is_member: mine,
+            description: desc.into(),
+        });
+        s.provider
+            .add_user_group_members(id, members.iter().map(|u| uid(u)).collect());
+    }
+}
+
+/// People search for "des": the groups whose handle or name matches show in a
+/// "Groups" section above the people.
+fn people_directory_groups() -> Scenario {
+    let s = people_directory("people_directory_groups", "des");
+    add_design_groups(&s);
+    s
+}
+
+/// The group panel beside the conversation: handle, name, description, the
+/// member count and the members (or the spinner while they load).
+fn group_panel(name: &'static str, loading: bool) -> Scenario {
+    let mut s = people_directory(name, "");
+    s.people = None;
+    add_design_groups(&s);
+    s.group = Some(GroupStage { id: "S1", loading });
     s
 }
 
@@ -4288,8 +5967,16 @@ fn profile_panel() -> Scenario {
     p.email = Some(Arc::from("ana@example.com"));
     p.phone = Some(Arc::from("+34 600 000 000"));
     p.fields = vec![
-        (Arc::from("Team"), Arc::from("Platform")),
-        (Arc::from("Office"), Arc::from("Barcelona")),
+        domain::ProfileField {
+            id: Arc::from("Xf_team"),
+            label: Arc::from("Team"),
+            value: Arc::from("Platform"),
+        },
+        domain::ProfileField {
+            id: Arc::from("Xf_office"),
+            label: Arc::from("Office"),
+            value: Arc::from("Barcelona"),
+        },
     ];
     s.profile = Some(ProfileStage {
         profile: p,
@@ -4303,6 +5990,8 @@ fn profile_panel() -> Scenario {
         failed: false,
         picture_view: None,
         picture_menu: false,
+        edit: false,
+        editor: false,
     });
     s
 }
@@ -4430,6 +6119,7 @@ fn browse_rows() -> Vec<components::BrowseRow> {
             purpose: purpose.to_string().into(),
             members: Some(members),
             is_member,
+            archived: false,
         };
     vec![
         row(
@@ -4470,6 +6160,28 @@ fn browse_filtered_stage() -> AdminStage {
     )
 }
 
+/// The Archived chip on, two archived channels: the muted mark and Unarchive.
+fn browse_archived_stage() -> AdminStage {
+    let row = |id: &str, name: &str, purpose: &str, members| components::BrowseRow {
+        id: ConversationId(Arc::from(id)),
+        name: name.to_string().into(),
+        private: false,
+        purpose: purpose.to_string().into(),
+        members: Some(members),
+        is_member: false,
+        archived: true,
+    };
+    AdminStage::BrowseArchived(vec![
+        row(
+            "C30",
+            "launch-2025",
+            "The 2025 launch, kept for reference",
+            31,
+        ),
+        row("C31", "q3-retro", "", 12),
+    ])
+}
+
 fn invite_stage() -> AdminStage {
     let row = |id: &str, name: &str, handle: &str| components::InviteRow {
         id: domain::UserId(Arc::from(id)),
@@ -4484,6 +6196,37 @@ fn invite_stage() -> AdminStage {
             row("u6", "Chen Wei", ""),
         ],
         picked: vec![1],
+        note: None,
+        submit: None,
+    }
+}
+
+/// The row menu's "Add people...": a note says what it does.
+fn group_add_stage() -> AdminStage {
+    let AdminStage::Invite { people, .. } = invite_stage() else {
+        unreachable!("invite_stage is an invite")
+    };
+    AdminStage::Invite {
+        title: "Add people to this conversation",
+        people,
+        picked: vec![1],
+        note: Some("This starts a new group message. Earlier messages stay here."),
+        submit: Some("Start"),
+    }
+}
+
+/// New message, "Message several people": the same picker, started from
+/// the New message action.
+fn new_message_stage() -> AdminStage {
+    let AdminStage::Invite { people, .. } = invite_stage() else {
+        unreachable!("invite_stage is an invite")
+    };
+    AdminStage::Invite {
+        title: "New message",
+        people,
+        picked: vec![0, 2],
+        note: None,
+        submit: Some("Start"),
     }
 }
 
@@ -4513,7 +6256,47 @@ fn status_dialog(name: &'static str, custom: bool) -> Scenario {
         failed: false,
         picture_view: None,
         picture_menu: false,
+        edit: false,
+        editor: false,
     });
+    s
+}
+
+/// The own profile with the editor open over the window: names, title,
+/// pronouns and the workspace's Team and Office fields.
+fn profile_editor() -> Scenario {
+    let mut s = status_dialog("profile_editor", false);
+    let mut p = profile_of(SELF, "Me");
+    p.real_name = Arc::from("Maya Lindqvist");
+    p.title = Some(Arc::from("Engineer"));
+    p.pronouns = Some(Arc::from("she/her"));
+    p.tz = Some(Arc::from("Europe/Madrid"));
+    p.fields = vec![domain::ProfileField {
+        id: Arc::from("Xf_team"),
+        label: Arc::from("Team"),
+        value: Arc::from("Platform"),
+    }];
+    if let Some(st) = s.profile.as_mut() {
+        st.profile = p;
+        st.dialog = false;
+        st.edit = true;
+        st.editor = true;
+    }
+    s
+}
+
+/// The own profile with a photo and the picture menu open: Upload and the
+/// destructive "Remove photo" row (error colour on the menu ground).
+fn profile_panel_own_photo_menu() -> Scenario {
+    let mut s = status_dialog("profile_panel_own_photo_menu", false);
+    if let Some(st) = s.profile.as_mut() {
+        st.profile.image = Some(ImageRef::Web(
+            "https://avatars.example.test/edge-wide-ana.png".into(),
+        ));
+        st.dialog = false;
+        st.edit = true;
+        st.picture_menu = true;
+    }
     s
 }
 
@@ -4688,6 +6471,7 @@ fn collections(name: &'static str, show: CollectionsShow, menu: bool) -> Scenari
                     saved_at: (T0 + 30) as i64,
                     due: Some((T0 + 3 * DAY) as i64),
                     done: false,
+                    archived: false,
                 },
                 domain::SavedItem {
                     message: design.id.clone(),
@@ -4695,12 +6479,14 @@ fn collections(name: &'static str, show: CollectionsShow, menu: bool) -> Scenari
                     // Due earlier today: the board's "Overdue · 09:00" pill.
                     due: Some((NOW_SECS - 2 * 3_600) as i64),
                     done: false,
+                    archived: false,
                 },
                 domain::SavedItem {
                     message: older.id.clone(),
                     saved_at: (T0 - 3_600) as i64,
                     due: None,
                     done: true,
+                    archived: false,
                 },
             ],
             next: Some(Arc::from("more")),
@@ -4724,14 +6510,40 @@ fn collections(name: &'static str, show: CollectionsShow, menu: bool) -> Scenari
         }),
         held: vec![design, older],
         show,
+        editing_bookmark: (name == "bookmarks_bar_editing")
+            .then(|| domain::BookmarkId(Arc::from("B2"))),
         menu: menu.then(|| ts(&menu_at)),
+        ..Default::default()
     });
-    if show == CollectionsShow::Pins || name == "bookmarks_bar" {
+    if show == CollectionsShow::Pins || name.starts_with("bookmarks_bar") {
         s.chrome = Some(Chrome {
             me: false,
             icon: None,
             rail: None,
         });
+    }
+    s
+}
+
+/// The Later view on a provider that manages saved items: the tabs over the
+/// list and the row actions. In progress holds a due and an overdue item;
+/// Completed holds done ones.
+fn later_tab(name: &'static str, filter: domain::SavedFilter) -> Scenario {
+    let mut s = collections(name, CollectionsShow::Later, false);
+    let c = s.collections.as_mut().expect("collections");
+    c.saved_manage = true;
+    c.saved_archive = true;
+    c.saved_filter = filter;
+    if let Some(page) = c.saved.as_mut() {
+        page.items.retain(|i| filter.admits(i));
+        if filter == domain::SavedFilter::Completed {
+            let mut more = page.items[0].clone();
+            more.due = Some((NOW_SECS - 3 * DAY) as i64);
+            more.saved_at -= 7_200;
+            more.message = c.held[0].id.clone();
+            page.items.push(more);
+        }
+        page.next = None;
     }
     s
 }
@@ -4869,7 +6681,12 @@ fn composer_mention_groups() -> Scenario {
             name: name.into(),
             member_count: count,
             is_member: mine,
+            description: format!("{name}: the people who make it").into(),
         });
+        s.provider.add_user_group_members(
+            id,
+            ["u1", "u2", "u3"].map(domain::test_support::uid).to_vec(),
+        );
     }
     s
 }
@@ -4899,6 +6716,14 @@ fn composer_clip_review() -> Scenario {
 
 fn composer_clip_denied() -> Scenario {
     composer_clip("composer_clip_denied", ClipStage::Denied)
+}
+
+fn composer_clip_recorder_kinds() -> Scenario {
+    composer_clip("composer_clip_recorder_kinds", ClipStage::Kinds)
+}
+
+fn composer_clip_denied_screen() -> Scenario {
+    composer_clip("composer_clip_denied_screen", ClipStage::DeniedScreen)
 }
 
 fn composer_attachments() -> Scenario {
@@ -4947,6 +6772,19 @@ fn files(name: &'static str, uploads: Vec<(String, UploadState)>) -> Scenario {
     s
 }
 
+/// A List file in its viewer window: the sample list (text, people, dates,
+/// choices, a check box, numbers and links) as a table.
+fn list_view() -> Scenario {
+    let mut s = general(
+        "list_view",
+        vec![from("C1", &at(T0, 1), "u2", "The tracker is up to date.")],
+    );
+    s.provider.add_member(member("U1", "Ana Reyes"));
+    s.provider.add_member(member("U2", "Ben Okafor"));
+    s.list = Some(domain::test_support::sample_list("L1"));
+    s
+}
+
 /// `#general`'s Files tab: the files of its messages, newest first (an
 /// image, a PDF, a binary export, a snippet in a thread and a clip), or its
 /// empty state when no message has a file.
@@ -4985,6 +6823,39 @@ fn files_tab(name: &'static str, with_files: bool) -> Scenario {
         rail: None,
     });
     s.files_tab = true;
+    s
+}
+
+/// `#general`'s Canvas tab: the channel's canvas (`sample_canvas`) read-only,
+/// in place of the messages.
+fn canvas_tab(name: &'static str) -> Scenario {
+    let mut s = general(
+        name,
+        vec![from(
+            "C1",
+            &at(T0, 1),
+            "u2",
+            "The handbook is pinned as a canvas.",
+        )],
+    );
+    let canvas = domain::test_support::sample_canvas("F9");
+    s.provider.add_canvas(Some(&cid("C1")), canvas.clone());
+    s.canvas = Some(canvas);
+    s.canvas_tab = true;
+    s.chrome = Some(Chrome {
+        me: false,
+        icon: None,
+        rail: None,
+    });
+    s
+}
+
+/// The workspace Files page: every file of the workspace, newest first, with
+/// the type and person filters closed.
+fn files_page(name: &'static str) -> Scenario {
+    let mut s = files_tab(name, true);
+    s.files_tab = false;
+    s.files_page = true;
     s
 }
 
@@ -5336,6 +7207,15 @@ fn dm_section(name: &'static str, expanded: bool) -> Scenario {
     s
 }
 
+/// The expanded DM list scrolled to its last row under a pinned Scheduled
+/// row: the list is cut under the hairline that ends the pinned rows, never
+/// drawn over them (PAR-127).
+fn sidebar_pinned_scrolled() -> Scenario {
+    let mut s = dm_section("sidebar_pinned_scrolled", true);
+    s.scheduled = Some(Scheduled::default());
+    s
+}
+
 fn long_names() -> Scenario {
     let p = base();
     let long = "a-very-long-channel-name-that-must-be-cut-with-an-ellipsis-at-the-column-edge";
@@ -5651,7 +7531,90 @@ fn aggregate(name: &'static str, kind: components::AggregateKind) -> Scenario {
         confirm: false,
         previews: Vec::new(),
         later: Vec::new(),
+        activity: Vec::new(),
     });
+    s
+}
+
+/// The Activity view's All tab: a reaction, a mention with its text, an
+/// invitation, a thread, a direct message and an app item, read and unread,
+/// from two workspaces.
+fn all_activity() -> Scenario {
+    use domain::ActivityKind as K;
+    let mut s = aggregate("all_activity", components::AggregateKind::Activity);
+    let (a, b) = (
+        tag("w1", "Example Workspace", Some("#3b82f6")),
+        tag("w2", "Globex Labs", None),
+    );
+    let row = |ws: &components::WorkspaceTag,
+               key: &str,
+               kind: K,
+               ago: u64,
+               unread: bool,
+               conversation: &str,
+               actor: Option<&str>| components::ActivityRow {
+        workspace: ws.clone(),
+        key: Arc::from(key),
+        kind,
+        unread,
+        at: (NOW_SECS - ago) as i64,
+        conversation: conversation.to_string().into(),
+        actor: actor.map(|n| n.to_string().into()),
+        reaction: None,
+        text: None,
+        count: 0,
+        target: components::AggregateTarget::Message(mid(
+            "C9",
+            &format!("{}.000001", NOW_SECS - ago),
+        )),
+    };
+    let mut reaction = row(
+        &a,
+        "r1",
+        K::Reaction,
+        300,
+        true,
+        "#general",
+        Some("Ana Reyes"),
+    );
+    reaction.reaction = Some("tada".into());
+    let mut mention = row(
+        &a,
+        "m1",
+        K::Mention,
+        900,
+        true,
+        "#launch",
+        Some("Ben Okafor"),
+    );
+    mention.text = Some("@Me can you review the release notes before noon?".into());
+    let mut invite = row(
+        &b,
+        "i1",
+        K::Invite,
+        3_600,
+        false,
+        "#field-notes",
+        Some("Dana Kim"),
+    );
+    invite.target =
+        components::AggregateTarget::Conversation(domain::ConversationId(Arc::from("C9")));
+    let mut thread = row(&b, "t1", K::Thread, 5_400, true, "#support", None);
+    thread.count = 3;
+    let mut dm = row(
+        &a,
+        "d1",
+        K::DirectMessage,
+        7_200,
+        false,
+        "Ana Reyes",
+        Some("Ana Reyes"),
+    );
+    dm.count = 2;
+    let app = row(&b, "p1", K::App, DAY / 2, false, "#alerts", None);
+    if let Some(agg) = s.aggregate.as_mut() {
+        agg.activity = vec![reaction, mention, invite, thread, dm, app];
+    }
     s
 }
 
@@ -5851,9 +7814,14 @@ pub fn all() -> Vec<Scenario> {
         sidebar_width_max(),
         sidebar_collapsed(),
         timeline_rich(),
+        app_controls(),
+        app_form(),
         timeline_unread_divider(),
+        timeline_date_menu(),
         timeline_markup(),
         timeline_bot_alert(),
+        timeline_previews_collapsed(),
+        shared_channel(),
         timeline_system_line(),
         timeline_states(),
         timeline_offline(),
@@ -5861,6 +7829,14 @@ pub fn all() -> Vec<Scenario> {
         timeline_selected(),
         plugin_link_previews(),
         plugin_link_preview_loading(),
+        plugin_linear_previews(),
+        plugin_linear_panel(),
+        plugin_linear_panel_confirm(),
+        plugin_notion_previews(),
+        plugin_notion_panel(),
+        plugin_notion_panel_confirm(),
+        jira_preview_cards(),
+        excalidraw_preview_cards(),
         gif_picker_loading(),
         plugin_panel(),
         plugin_panel_conversation(),
@@ -5917,6 +7893,8 @@ pub fn all() -> Vec<Scenario> {
         composer_clip_recorder(),
         composer_clip_review(),
         composer_clip_denied(),
+        composer_clip_recorder_kinds(),
+        composer_clip_denied_screen(),
         composer(
             "composer_slash_menu",
             Some(Draft {
@@ -5926,6 +7904,8 @@ pub fn all() -> Vec<Scenario> {
             }),
         ),
         composer_slash_plugin(),
+        composer_slash_app(),
+        message_ephemeral_reply(),
         composer(
             "composer_link_editor",
             Some(Draft {
@@ -5964,6 +7944,7 @@ pub fn all() -> Vec<Scenario> {
         composer_custom_emoji(),
         composer_live_formatting(),
         composer_presend_check(),
+        composer_plugin_slash_note(),
         composer_open_in_editor(),
         composer_send_later("composer_send_later_menu", SendLaterStage::Menu, true),
         composer_send_later(
@@ -5978,7 +7959,10 @@ pub fn all() -> Vec<Scenario> {
         collections("message_actions_menu", CollectionsShow::Nothing, true),
         collections("pins_popover", CollectionsShow::Pins, false),
         collections("bookmarks_bar", CollectionsShow::Nothing, false),
+        collections("bookmarks_bar_editing", CollectionsShow::Nothing, false),
         collections("later_view", CollectionsShow::Later, false),
+        later_tab("later_view_in_progress", domain::SavedFilter::InProgress),
+        later_tab("later_view_completed", domain::SavedFilter::Completed),
         collections("threads_view", CollectionsShow::Threads, false),
         reminders_view("reminders_view", false),
         drafts_view("drafts_view", false),
@@ -6001,9 +7985,13 @@ pub fn all() -> Vec<Scenario> {
         profile_panel_photo_wide_actual(),
         profile_panel_photo_tall_actual(),
         profile_panel_photo_menu(),
+        profile_panel_own_photo_menu(),
         profile_load_error(),
         people_directory("people_directory", ""),
         people_directory("people_directory_empty_search", "zebra"),
+        people_directory_groups(),
+        group_panel("group_panel", false),
+        group_panel("group_panel_loading", true),
         channel_details(
             "channel_details_about",
             components::DetailsTab::About,
@@ -6041,7 +8029,12 @@ pub fn all() -> Vec<Scenario> {
         call_video_live(),
         call_window_screen(),
         call_window_live_call(),
+        call_window_ringing(),
+        call_window_gestures(),
+        call_window_avatars(),
+        call_window_speaker(),
         call_window_on_top(),
+        call_window_chat(),
         call_mini_window(),
         call_share_picker(),
         call_share_picker_window(),
@@ -6078,6 +8071,8 @@ pub fn all() -> Vec<Scenario> {
             },
         ),
         channel_admin("channel_invite", invite_stage()),
+        channel_admin("new_message_group", new_message_stage()),
+        channel_admin("group_add_people", group_add_stage()),
         channel_admin(
             "channel_leave_confirm",
             AdminStage::Confirm {
@@ -6148,6 +8143,7 @@ pub fn all() -> Vec<Scenario> {
         ),
         channel_admin("channel_browser_loading", AdminStage::BrowseLoading),
         channel_admin("channel_browser_filtered", browse_filtered_stage()),
+        channel_admin("channel_browser_archived", browse_archived_stage()),
         channel_admin("channel_browser_empty", AdminStage::BrowseEmpty),
         channel_admin(
             "channel_browser_error",
@@ -6166,8 +8162,10 @@ pub fn all() -> Vec<Scenario> {
             true,
         ),
         channel_details_member_menu(),
+        channel_details_member_menu_remove(),
         status_dialog("status_dialog", false),
         status_dialog("status_dialog_custom", true),
+        profile_editor(),
         status_presets(),
         dm_scenario("dm_header", true),
         dm_scenario("popout_dm", true),
@@ -6180,6 +8178,7 @@ pub fn all() -> Vec<Scenario> {
         aggregate("all_scheduled", components::AggregateKind::Scheduled),
         all_unreads_previews(),
         all_unreads_later(),
+        all_activity(),
         {
             let mut s = aggregate("all_unreads_confirm", components::AggregateKind::Unreads);
             if let Some(a) = s.aggregate.as_mut() {
@@ -6206,7 +8205,10 @@ pub fn all() -> Vec<Scenario> {
         composer_snippet_languages(),
         files("files", Vec::new()),
         files_tab("files_tab", true),
+        list_view(),
         files_tab("files_tab_empty", false),
+        canvas_tab("canvas_tab"),
+        files_page("files_page"),
         files(
             "files_upload_progress",
             vec![("design-review.mov".into(), UploadState::Progress(0.4))],
@@ -6216,6 +8218,7 @@ pub fn all() -> Vec<Scenario> {
             vec![("notes.txt".into(), UploadState::Failed)],
         ),
         banner("banner_session_expired", Banner::SessionExpired),
+        banner("banner_session_expiring", Banner::SessionExpiring),
         banner("banner_config_error", Banner::ConfigError),
         banner("banner_incoming_live_call", Banner::IncomingLiveCall),
         toast_stack(),
@@ -6227,6 +8230,7 @@ pub fn all() -> Vec<Scenario> {
         thread_load_error(),
         dm_section("dm_section_collapsed", false),
         dm_section("dm_section_expanded", true),
+        sidebar_pinned_scrolled(),
         long_names(),
         unresolved_names(),
         rail_and_header(),
@@ -6241,6 +8245,7 @@ pub fn all() -> Vec<Scenario> {
         sidebar_timed_mute(),
         sidebar_starred(),
         search_results(),
+        search_recent(),
         search_offline(),
         search_preview(),
         search_sort_menu(),

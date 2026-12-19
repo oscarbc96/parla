@@ -451,8 +451,8 @@ pub fn pending_at(styles: &Styles, text: &str, caret: usize) -> StyleSet {
         .fold(StyleSet::EMPTY, StyleSet::with)
 }
 
-/// The marker text of each style. Underline has none in the message markup: it is a display style that
-/// serialises to nothing, until a provider supplies one.
+/// The marker text of each style. Underline is the neutral `domain::UNDERLINE_MARK`
+/// control character, which encoders without an underline strip.
 pub struct Markers {
     pub bold: &'static str,
     pub italic: &'static str,
@@ -466,7 +466,7 @@ pub const MARKUP: Markers = Markers {
     italic: "_",
     strike: "~",
     code: "`",
-    underline: None,
+    underline: Some(domain::UNDERLINE_MARK),
 };
 
 const QUOTE_PREFIX: &str = "> ";
@@ -499,6 +499,10 @@ pub fn serialize(
     serialize_with(&MARKUP, text, styles, spans)
 }
 
+/// Marker placement here must stay in step with the provider's edit text
+/// renderer (`edit_text.rs` in the provider's markup crate), which rebuilds
+/// the same canonical form from a message's blocks: the composer only accepts
+/// markers when `serialize(parse(text)) == text`. Change one, change both.
 pub fn serialize_with(
     m: &Markers,
     text: &str,
@@ -646,9 +650,13 @@ fn is_open_marker(c: u8) -> Option<StyleKind> {
         b'_' => Some(StyleKind::Italic),
         b'~' => Some(StyleKind::Strike),
         b'`' => Some(StyleKind::Code),
+        UNDERLINE_BYTE => Some(StyleKind::Underline),
         _ => None,
     }
 }
+
+/// The underline marker is a control byte, so it opens and closes inside words too.
+const UNDERLINE_BYTE: u8 = 2;
 
 fn span_at(spans: &[ComposedSpan], i: usize) -> Option<&ComposedSpan> {
     spans.iter().find(|s| s.range.start <= i && i < s.range.end)
@@ -663,6 +671,7 @@ fn hits_span(spans: &[ComposedSpan], r: Range<usize>) -> bool {
 /// Can a pair open at `i` (the marker byte `m`) inside the region `s..e` of `text`?
 fn opens(text: &str, s: usize, e: usize, i: usize, m: u8) -> bool {
     let prev_ok = i == s
+        || m == UNDERLINE_BYTE
         || text[..i]
             .chars()
             .next_back()
@@ -685,6 +694,7 @@ fn closes(text: &str, e: usize, i: usize, k: usize, m: u8) -> bool {
         .next_back()
         .is_some_and(|c| !c.is_whitespace() && c != m as char);
     let next_ok = k + 1 >= e
+        || m == UNDERLINE_BYTE
         || text[k + 1..e]
             .chars()
             .next()

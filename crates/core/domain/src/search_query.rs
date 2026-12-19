@@ -1,7 +1,10 @@
 //! Search query parsing, name resolution and local/remote hit merging.
 //!
 //! Operators: `in:#name`, `in:name`, `in:@person` (a direct message),
-//! `from:@name`, `from:me`, `before:`, `after:`, `on:` (`YYYY-MM-DD`),
+//! `from:@name`, `from:me`, `to:@name`, `with:@name` (direct conversations
+//! with that person; `to:` only their messages to you), `is:thread`,
+//! `-word` (stays in the text and excludes messages with the word),
+//! `before:`, `after:`, `on:` (`YYYY-MM-DD`),
 //! `during:` (`YYYY-MM`) and `has:file|link|reaction|pin`. Date bounds are
 //! exclusive, like `before:` and `after:`. Warnings carry the offending token
 //! as typed; the UI words them through the catalog.
@@ -43,6 +46,12 @@ pub struct ParsedQuery {
     pub in_names: Vec<String>,
     /// Names after `from:`, without a leading `@`; may be `me`.
     pub from_names: Vec<String>,
+    /// Names after `to:`, without a leading `@`; may be `me`.
+    pub to_names: Vec<String>,
+    /// Names after `with:`, without a leading `@`; may be `me`.
+    pub with_names: Vec<String>,
+    /// `is:thread` was given.
+    pub is_thread: bool,
     pub before: Option<Date>,
     pub after: Option<Date>,
     pub has: Vec<Has>,
@@ -124,12 +133,22 @@ fn apply(p: &mut ParsedQuery, key: &str, value: &str) -> bool {
             }
             p.in_names.push(v.to_string());
         }
-        "from" => {
+        "from" | "to" | "with" => {
             let v = value.strip_prefix('@').unwrap_or(value);
             if v.is_empty() {
                 return false;
             }
-            p.from_names.push(v.to_string());
+            match key {
+                "from" => p.from_names.push(v.to_string()),
+                "to" => p.to_names.push(v.to_string()),
+                _ => p.with_names.push(v.to_string()),
+            }
+        }
+        "is" => {
+            if !value.eq_ignore_ascii_case("thread") {
+                return false;
+            }
+            p.is_thread = true;
         }
         "before" | "after" | "on" => {
             let Some(d) = parse_date(value) else {
@@ -179,7 +198,7 @@ pub fn parse_query(input: &str) -> ParsedQuery {
         };
         let known = matches!(
             key.to_ascii_lowercase().as_str(),
-            "in" | "from" | "before" | "after" | "on" | "during" | "has"
+            "in" | "from" | "to" | "with" | "is" | "before" | "after" | "on" | "during" | "has"
         );
         if known {
             if !apply(&mut p, &key.to_ascii_lowercase(), value) {
@@ -282,6 +301,26 @@ pub fn resolve_query(p: &ParsedQuery, state: &WorkspaceState) -> (SearchQuery, V
         }
         push_unique(&mut q.authors, found);
     }
+    for (names, label) in [(&p.to_names, "to"), (&p.with_names, "with")] {
+        for name in names {
+            let found = users_named(state, name);
+            if found.is_empty() {
+                let shown = if name.eq_ignore_ascii_case("me") {
+                    name.clone()
+                } else {
+                    format!("@{name}")
+                };
+                warnings.push(format!("{label}:{shown}"));
+            }
+            let dest = if label == "to" {
+                &mut q.to
+            } else {
+                &mut q.with
+            };
+            push_unique(dest, found);
+        }
+    }
+    q.is_thread = p.is_thread;
     (q, warnings)
 }
 
@@ -299,8 +338,49 @@ pub fn merge_hits(local: Vec<MessageHit>, remote: Vec<MessageHit>) -> Vec<Messag
     out
 }
 
-/// Whether the local index can answer the query (`link` and `pin` filters
-/// are server-only).
-pub fn local_supported(q: &SearchQuery) -> bool {
-    !q.has.iter().any(|h| matches!(h, Has::Link | Has::Pin))
+/// The query the local index can answer, or `None` when it cannot: a
+/// `link` or `pin` filter is server-only, and `with:` or `to:` that match no
+/// loaded direct conversation cannot be told apart from a conversation the
+/// device has not seen. `with` and `to` are lowered to the matching direct
+/// conversations (intersected with `conversations` when that is set); `to`
+/// also leaves out the named people's own messages.
+pub fn local_query(q: &SearchQuery, state: &WorkspaceState) -> Option<SearchQuery> {
+    if q.has.iter().any(|h| matches!(h, Has::Link | Has::Pin)) {
+        return None;
+    }
+    let mut out = q.clone();
+    if q.with.is_empty() && q.to.is_empty() {
+        return Some(out);
+    }
+    let direct_with = |people: &[UserId]| -> Vec<ConversationId> {
+        let me = state.self_user.as_ref().is_some_and(|m| people.contains(m));
+        state
+            .conversations
+            .values()
+            .filter(|c| c.kind == ConversationKind::Direct)
+            .filter(|c| me || c.peer.as_ref().is_some_and(|p| people.contains(p)))
+            .map(|c| c.id.clone())
+            .collect()
+    };
+    for people in [&q.with, &q.to] {
+        if people.is_empty() {
+            continue;
+        }
+        let found = direct_with(people);
+        if found.is_empty() {
+            return None;
+        }
+        if out.conversations.is_empty() {
+            out.conversations = found;
+        } else {
+            out.conversations.retain(|c| found.contains(c));
+            if out.conversations.is_empty() {
+                return None;
+            }
+        }
+    }
+    out.exclude_authors = q.to.clone();
+    out.with.clear();
+    out.to.clear();
+    Some(out)
 }

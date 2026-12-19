@@ -104,7 +104,7 @@ impl WorkspaceSession {
                 },
                 file_count: 0,
                 file_name: None,
-                silent: settings.sound == "none",
+                sound: (settings.sound != "none").then(|| Arc::from(settings.sound.as_str())),
             },
             cx,
         );
@@ -117,11 +117,30 @@ impl WorkspaceSession {
     }
 
     /// Reads Parla's own reminders from the store, when the provider keeps none.
+    /// A provider that keeps reminders now (they were Parla's before) gets the
+    /// rows moved once, at this start (`Input::MigrateLocalReminders`); a row
+    /// the provider refuses stays for the next start.
     pub(crate) fn load_local_reminders(&self, cx: &mut Context<Self>) {
-        if self.provider.capabilities().reminders {
+        let caps = self.provider.capabilities();
+        let (st, ws) = (self.store_handle(), self.state.workspace.clone());
+        if caps.reminders {
+            if !caps.message_reminders {
+                return;
+            }
+            let now = components::now_secs(cx);
+            self.run(
+                cx,
+                async move { st.local_reminders(&ws).await },
+                move |s, r, cx| {
+                    if let Ok(rows) = r
+                        && !rows.is_empty()
+                    {
+                        s.apply(Input::MigrateLocalReminders { rows, now }, cx);
+                    }
+                },
+            );
             return;
         }
-        let (st, ws) = (self.store_handle(), self.state.workspace.clone());
         self.run(
             cx,
             async move { st.local_reminders(&ws).await },
@@ -191,7 +210,8 @@ impl WorkspaceSession {
     /// Adds one of Parla's own reminders about message `id`, due at `at`, with
     /// the message's author and the start of its text kept for the list.
     pub(crate) fn remind_about_message(&mut self, id: MessageId, at: i64, cx: &mut Context<Self>) {
-        if self.state.caps.reminders {
+        let provider = self.state.caps.reminders;
+        if provider && !self.state.caps.message_reminders {
             return;
         }
         let Some(me) = self.state.self_user.clone() else {
@@ -204,6 +224,18 @@ impl WorkspaceSession {
                 (m.author.clone(), plain)
             })
             .unwrap_or_default();
+        let link = domain::ReminderLink::new(id.clone(), author, &text);
+        if provider {
+            self.apply(
+                Input::RemindAboutMessage {
+                    message: id,
+                    due: at,
+                    link,
+                },
+                cx,
+            );
+            return;
+        }
         // No text of its own: the list and the alert show a label in the
         // language of the moment.
         let input = Input::AddLocalReminder {
@@ -213,23 +245,69 @@ impl WorkspaceSession {
             recurring: false,
             interval_secs: 0,
             user: me,
-            link: Some(domain::ReminderLink::new(id, author, &text)),
+            link: Some(link),
         };
         self.apply(input, cx);
     }
 
+    /// Fills the author and text of the provider reminders whose message the
+    /// session holds but whose link came without them: one input for all, so
+    /// one change (a filled link is no longer empty, so this stops by itself).
+    pub(crate) fn fill_reminder_links(&mut self, cx: &mut Context<Self>) {
+        let fills: Vec<domain::LinkText> = self
+            .state
+            .reminders
+            .iter()
+            .flatten()
+            .filter_map(|r| r.link.as_ref())
+            .filter(|l| l.excerpt.is_empty() || l.author.is_none())
+            .filter_map(|l| {
+                let m = self.held_message(&l.message)?;
+                let plain = self.content.parse_text(&m.text).plain_text();
+                let excerpt = domain::excerpt(&plain);
+                ((l.excerpt.is_empty() && !excerpt.is_empty())
+                    || (l.author.is_none() && m.author.is_some()))
+                .then(|| domain::LinkText {
+                    message: l.message.clone(),
+                    author: m.author.clone(),
+                    excerpt,
+                })
+            })
+            .collect();
+        if !fills.is_empty() {
+            self.apply(Input::ReminderLinkText(fills), cx);
+        }
+    }
+
     /// When `when` falls for a local reminder (unix seconds).
-    fn local_when(&self, when: &str, cx: &App) -> Option<domain::Due> {
+    pub(crate) fn local_when(&self, when: &str, cx: &App) -> Option<domain::Due> {
         let zone = self.send_later_settings(cx).zone;
         domain::parse_when(when, &components::now(cx).to_zoned_datetime(zone))
+    }
+
+    /// Whether a provider that keeps reminders is given `when`: its own
+    /// grammar when it keeps repeats; else only a time Parla reads as a
+    /// one-off after now.
+    fn provider_when_ok(&self, when: &str, cx: &App) -> bool {
+        if self.state.caps.reminder_repeat {
+            return domain::is_when(when);
+        }
+        let now = components::now(cx).as_second();
+        self.local_when(when, cx)
+            .is_some_and(|d| !d.recurring && d.at > now)
     }
 
     /// Adds a reminder for the user: the provider is asked with `when` as
     /// typed; without provider reminders Parla keeps it.
     pub fn add_reminder(&mut self, text: String, when: String, cx: &mut Context<Self>) {
         let input = if self.state.caps.reminders {
+            // A repeating time the provider cannot keep is refused, not sent.
+            if !self.provider_when_ok(&when, cx) {
+                return;
+            }
             Some(Input::AddReminder {
                 text: Arc::from(text.as_str()),
+                due: self.local_when(&when, cx),
                 when: Arc::from(when.as_str()),
                 user: None,
             })
@@ -261,7 +339,7 @@ impl RemindersSource for WorkspaceSession {
 
     fn when_ok(&self, when: &str, cx: &App) -> bool {
         if self.state.caps.reminders {
-            return domain::is_when(when);
+            return self.provider_when_ok(when, cx);
         }
         let zone = self.send_later_settings(cx).zone;
         domain::parse_when(when, &components::now(cx).to_zoned_datetime(zone)).is_some()
@@ -269,6 +347,10 @@ impl RemindersSource for WorkspaceSession {
 
     fn local(&self) -> bool {
         !self.state.caps.reminders
+    }
+
+    fn can_snooze(&self) -> bool {
+        self.state.caps.reminders && self.state.caps.reminder_snooze
     }
 
     fn time_config(&self, cx: &App) -> SendLaterConfig {

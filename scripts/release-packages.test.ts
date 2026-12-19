@@ -297,8 +297,8 @@ describe("release workflow", () => {
     expect(j.name).toBe("linux-build-${{ matrix.arch }}");
     expect(j.strategy["fail-fast"]).toBe(false);
     expect(j.strategy.matrix.include).toEqual([
-      { arch: "x86_64", target: "x86_64-unknown-linux-gnu", runner: "ubuntu-22.04" },
-      { arch: "arm64", target: "aarch64-unknown-linux-gnu", runner: "ubuntu-22.04-arm" },
+      { arch: "x86_64", target: "x86_64-unknown-linux-gnu", runner: "ubuntu-24.04" },
+      { arch: "arm64", target: "aarch64-unknown-linux-gnu", runner: "ubuntu-24.04-arm" },
     ]);
     expect(j["runs-on"]).toBe("${{ matrix.runner }}");
     const setup = j.steps.find((s: any) => s.uses === "./.github/actions/setup");

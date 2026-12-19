@@ -1,5 +1,5 @@
 //! Pins, bookmarks, saved items, the Threads inbox and single-message fetch through the
-//! provider (synthetic fixtures; endpoints unverified, see
+//! provider (the Threads view from web-client captures, the rest synthetic; see
 //! docs/providers/slack/web-client/messages.md).
 
 use std::sync::Arc;
@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use domain::{
     BookmarkId, ChatProvider, ConversationId, MessageId, MessageTs, ProviderError, ProviderEvent,
+    SavedChange, SavedFilter,
 };
 use settings::{ProviderId, WorkspaceId, WorkspaceKey};
 use slack::{SlackProvider, WsOptions};
@@ -23,6 +24,12 @@ fn fixture(dir: &str, name: &str) -> String {
         env!("CARGO_MANIFEST_DIR")
     ))
     .unwrap()
+}
+
+/// The response body of a captured exchange.
+fn captured_body(dir: &str, name: &str) -> String {
+    let v: serde_json::Value = serde_json::from_str(&fixture(dir, name)).unwrap();
+    v["response"]["body"]["json"].to_string()
 }
 
 fn mid(c: &str, ts: &str) -> MessageId {
@@ -122,12 +129,14 @@ async fn pins_list_and_toggle_map_to_domain() {
         .await;
     let (p, _ws) = provider(&server).await;
     assert!(
-        !p.capabilities().pins
-            && !p.capabilities().bookmarks
-            && !p.capabilities().saved
-            && !p.capabilities().thread_inbox,
-        "off until a capture confirms the routes"
+        p.capabilities().bookmarks
+            && p.capabilities().saved
+            && p.capabilities().saved_manage
+            && !p.capabilities().saved_archive
+            && p.capabilities().thread_inbox,
+        "bookmarks, saved and the Threads view are on"
     );
+    assert!(p.capabilities().bookmarks, "captured 2026-12-13");
     let pins = p
         .pins(&ConversationId(Arc::from("C0000001")))
         .await
@@ -159,8 +168,18 @@ async fn bookmarks_map_to_domain() {
         .mount(&server)
         .await;
     Mock::given(method("POST"))
+        .and(path("/api/bookmarks.edit"))
+        .and(Field("bookmark", "Bk0000003"))
+        .and(Field("channel", "C0000001"))
+        .and(Field("title", "Design"))
+        .and(Field("link", "https://example.com/d2"))
+        .respond_with(json(fixture("bookmarks", "edit.json")))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
         .and(path("/api/bookmarks.remove"))
-        .and(Field("bookmark_id", "Bk0000003"))
+        .and(Field("bookmark", "Bk0000003"))
         .respond_with(json(fixture("bookmarks", "ok.json")))
         .expect(1)
         .mount(&server)
@@ -168,7 +187,7 @@ async fn bookmarks_map_to_domain() {
     let (p, _ws) = provider(&server).await;
     let c = ConversationId(Arc::from("C0000001"));
     let list = p.bookmarks(&c).await.unwrap();
-    assert_eq!(list.len(), 2);
+    assert_eq!(list.len(), 4, "folders and canvases are not shown");
     assert_eq!(&*list[0].id.0, "Bk0000001");
     assert_eq!(&*list[0].title, "Runbook");
     assert_eq!(list[0].conversation, c);
@@ -179,6 +198,13 @@ async fn bookmarks_map_to_domain() {
         .await
         .unwrap();
     assert_eq!(&*b.id.0, "Bk0000003");
+    let e = p
+        .edit_bookmark(&c, &b.id, "Design", "https://example.com/d2")
+        .await
+        .unwrap();
+    assert_eq!(&*e.id.0, "Bk0000003");
+    assert_eq!(&*e.title, "Design");
+    assert_eq!(&*e.link, "https://example.com/d2");
     p.remove_bookmark(&c, &BookmarkId(Arc::from("Bk0000003")))
         .await
         .unwrap();
@@ -212,16 +238,22 @@ async fn saved_pages_and_toggles() {
         .mount(&server)
         .await;
     let (p, _ws) = provider(&server).await;
-    let p1 = p.saved(None).await.unwrap();
-    assert_eq!(p1.next.as_deref(), Some("c2"));
-    assert_eq!(p1.items.len(), 2);
+    // The page holds one open and one completed item: each tab keeps its own.
+    let p1 = p.saved(SavedFilter::InProgress, None).await.unwrap();
+    assert_eq!(p1.next.as_deref(), Some("c2"), "the cursor is kept");
+    assert_eq!(p1.items.len(), 1);
     assert_eq!(p1.items[0].message, mid("C0000001", "1800000000.000100"));
     assert_eq!(p1.items[0].saved_at, 1_800_000_200);
     assert_eq!(p1.items[0].due, None);
     assert!(!p1.items[0].done);
-    assert!(p1.items[1].done);
-    assert_eq!(p1.items[1].due, Some(1_800_009_999));
-    let p2 = p.saved(Some(Arc::from("c2"))).await.unwrap();
+    let done = p.saved(SavedFilter::Completed, None).await.unwrap();
+    assert_eq!(done.items.len(), 1);
+    assert!(done.items[0].done);
+    assert_eq!(done.items[0].due, Some(1_800_009_999));
+    let p2 = p
+        .saved(SavedFilter::InProgress, Some(Arc::from("c2")))
+        .await
+        .unwrap();
     assert_eq!(p2.next, None);
     p.set_saved(&mid("C0000001", "1800000000.000100"), true)
         .await
@@ -231,28 +263,104 @@ async fn saved_pages_and_toggles() {
         .unwrap();
 }
 
+fn saved_only(next: &str) -> String {
+    format!(
+        r#"{{"ok":true,"saved_items":[{{"item_type":"message","item_id":"C0000001","ts":"1800000000.000100","date_created":1800000200,"state":"saved"}}],"response_metadata":{{"next_cursor":"{next}"}}}}"#
+    )
+}
+
 #[tokio::test]
-async fn inbox_maps_unread_and_mentions() {
+async fn a_client_filtered_page_reads_on_until_an_item_fits() {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
-        .and(path("/api/subscriptions.thread.getView"))
-        .respond_with(json(fixture("inbox", "list.json")))
+        .and(path("/api/saved.list"))
+        .and(Field("cursor", "c2"))
+        .respond_with(json(fixture("saved", "list_p1.json")))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api/saved.list"))
+        .respond_with(json(saved_only("c2")))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let (p, _ws) = provider(&server).await;
+    // The first page has nothing completed: the next one is read in the same call.
+    let done = p.saved(SavedFilter::Completed, None).await.unwrap();
+    assert_eq!(done.items.len(), 1);
+    assert!(done.items[0].done);
+    assert_eq!(done.next.as_deref(), Some("c2"));
+}
+
+#[tokio::test]
+async fn reading_on_for_a_filtered_page_is_bounded() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/saved.list"))
+        .respond_with(json(saved_only("more")))
+        .expect(5)
+        .mount(&server)
+        .await;
+    let (p, _ws) = provider(&server).await;
+    let done = p.saved(SavedFilter::Completed, None).await.unwrap();
+    assert!(done.items.is_empty());
+    assert_eq!(done.next.as_deref(), Some("more"), "the cursor survives");
+}
+
+#[tokio::test]
+async fn inbox_maps_unread_and_mentions() {
+    // The real capture: every thread is read, so no hydration call.
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/subscriptions.thread.getTimestamps"))
+        .respond_with(json(fixture("inbox", "timestamps_all_read.json")))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api/conversations.replies"))
+        .respond_with(json(fixture("inbox", "replies_unread.json")))
+        .expect(0)
         .mount(&server)
         .await;
     let (p, _ws) = provider(&server).await;
     let page = p.thread_inbox(None).await.unwrap();
-    assert_eq!(page.next.as_deref(), Some("t2"));
-    assert_eq!(page.items.len(), 2);
-    let t = &page.items[0];
-    assert_eq!(t.root, mid("C0000001", "1800000000.000100"));
-    assert_eq!(t.unread_replies, 2);
+    assert_eq!(page.next, None);
+    assert_eq!(page.items.len(), 3);
+    assert!(
+        page.items
+            .iter()
+            .all(|t| t.unread_replies == 0 && t.mentions == 0)
+    );
+
+    // One thread with unread replies, one of which mentions the signed-in user.
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/subscriptions.thread.getTimestamps"))
+        .respond_with(json(fixture("inbox", "timestamps_unread.json")))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api/conversations.replies"))
+        .and(Field("ts", "1797015690.872359"))
+        .and(Field("latest", "1797015730.825599"))
+        .and(Field("inclusive", "true"))
+        .respond_with(json(fixture("inbox", "replies_unread.json")))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let (p, _ws) = provider(&server).await;
+    let page = p.thread_inbox(None).await.unwrap();
+    assert_eq!(page.items.len(), 3);
+    let t = &page.items[2];
+    assert_eq!(t.root, mid("D0000003", "1797015690.872359"));
+    assert_eq!(t.unread_replies, 3);
     assert_eq!(
         t.mentions, 1,
         "only the reply that mentions the signed-in user"
     );
-    assert_eq!(&*t.latest.0, "1800000600.000100");
-    assert_eq!(page.items[1].unread_replies, 0);
-    assert_eq!(page.items[1].mentions, 0);
+    assert_eq!(&*t.latest.0, "1797015730.825599");
+    assert_eq!(page.items[0].unread_replies, 0);
 }
 
 #[tokio::test]
@@ -335,6 +443,28 @@ fn pin_and_saved_events_map() {
         [ProviderEvent::BookmarksChanged(c)] => assert_eq!(&*c.0, "C0000001"),
         other => panic!("{other:?}"),
     }
+    for (starred, want) in [(true, true), (false, false)] {
+        match map_events_as(
+            slack_realtime::event::SlackEvent::ConversationStarred {
+                channel: "C0000002".into(),
+                starred,
+            },
+            None,
+        )
+        .as_slice()
+        {
+            [
+                ProviderEvent::StarredChanged {
+                    conversation,
+                    starred,
+                },
+            ] => {
+                assert_eq!(&*conversation.0, "C0000002");
+                assert_eq!(*starred, want);
+            }
+            other => panic!("{other:?}"),
+        }
+    }
     for n in ["saved_added", "saved_removed"] {
         assert!(
             matches!(
@@ -395,6 +525,13 @@ fn pin_and_saved_events_map() {
     ));
 }
 
+#[tokio::test]
+async fn slack_reports_the_pins_capability() {
+    let server = MockServer::start().await;
+    let (p, _ws) = provider(&server).await;
+    assert!(p.capabilities().pins);
+}
+
 #[test]
 fn map_message_sets_pinned_and_saved() {
     let m: slack_api::Message = serde_json::from_str(
@@ -412,4 +549,61 @@ fn map_message_sets_pinned_and_saved() {
     let d = slack::map_message("C0000001", m);
     assert!(!d.pinned);
     assert!(!d.saved);
+}
+
+#[tokio::test]
+async fn saved_archive_tab_asks_for_archived_items_and_updates_post_saved_update() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/saved.list"))
+        .and(Field("filter", "saved_with_archived"))
+        .respond_with(json(saved_only("")))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api/saved.update"))
+        .and(Field("item_id", "C0000001"))
+        .and(Field("mark", "completed"))
+        .and(Field("date_due", "0"))
+        // A completion answers with the updated item (the web client's capture).
+        .respond_with(json(captured_body("later-web", "0007-saved.update.json")))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let (p, _ws) = provider(&server).await;
+    // None of the synthetic items is archived.
+    let page = p.saved(SavedFilter::Archived, None).await.unwrap();
+    assert!(page.items.is_empty());
+    p.update_saved(
+        &mid("C0000001", "1800000000.000100"),
+        SavedChange {
+            done: Some(true),
+            due: Some(None),
+            archived: None,
+        },
+    )
+    .await
+    .unwrap();
+}
+
+#[test]
+fn the_later_capture_frames_map_to_saved_changed() {
+    use slack::map_events_as;
+    for name in ["ws-0004-saved_added.json", "ws-0009-saved_updated.json"] {
+        let text = std::fs::read_to_string(format!(
+            "{}/../realtime/tests/fixtures/later-web/{name}",
+            env!("CARGO_MANIFEST_DIR")
+        ))
+        .unwrap();
+        let v: serde_json::Value = serde_json::from_str(&text).unwrap();
+        let ev = slack_realtime::event::parse_frame(&v["data"]["json"].to_string()).unwrap();
+        assert!(
+            matches!(
+                map_events_as(ev, None).as_slice(),
+                [ProviderEvent::RemindersChanged, ProviderEvent::SavedChanged]
+            ),
+            "{name}"
+        );
+    }
 }

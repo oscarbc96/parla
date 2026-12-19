@@ -42,6 +42,8 @@ pub struct NotifyContext<'a> {
     pub window_active: bool,
     /// The workspace's user groups, so a mention of one the user is in counts.
     pub user_groups: Option<&'a crate::user_groups::UserGroups>,
+    /// Highlight keywords the provider keeps; matched like `settings.keywords`.
+    pub provider_keywords: &'a [Arc<str>],
     /// Builds the message as readable text ([`readable_text`] of its parsed
     /// rich text); called only for a notification that shows its preview.
     /// `None` falls back to the provider's plain text.
@@ -67,7 +69,10 @@ pub struct Notification {
     /// The first file's title (or name), for a files-only body; `None` when
     /// the preview is hidden or there are no files.
     pub file_name: Option<Arc<str>>,
-    pub silent: bool,
+    /// The id of the sound to play (`mention_sound` for a mention or a direct
+    /// or group conversation, else `sound`); `None` is silent (the setting is
+    /// `none`, or the conversation's sound is off).
+    pub sound: Option<Arc<str>>,
 }
 
 /// The names a notification body resolves mentions through: the same member,
@@ -293,10 +298,10 @@ pub struct SessionExpiredNotice {
 }
 
 /// Case-insensitive whole-word match.
-fn has_keyword(text: &str, keywords: &[String]) -> bool {
+fn has_keyword<K: AsRef<str>>(text: &str, keywords: &[K]) -> bool {
     let text = text.to_lowercase();
     keywords.iter().any(|k| {
-        let k = k.trim().to_lowercase();
+        let k = k.as_ref().trim().to_lowercase();
         if k.is_empty() {
             return false;
         }
@@ -373,6 +378,7 @@ pub fn decide(
                 (conv.kind == ConversationKind::Direct && conv.is_member)
                     || mentions_self(m, ctx.self_user, conv.kind, ctx.user_groups)
                     || has_keyword(&plain, &s.keywords)
+                    || has_keyword(&plain, ctx.provider_keywords)
             }
         }
     };
@@ -395,6 +401,12 @@ pub fn decide(
             .filter(|t| !t.is_empty())
             .unwrap_or_else(|| f.name.clone())
     });
+    let sound_id = if mention || direct {
+        &s.mention_sound
+    } else {
+        &s.sound
+    };
+    let silent = sound_id == "none" || ctx.extras.is_some_and(|e| e.sound_off);
     Some(Notification {
         workspace: ws.clone(),
         conversation: conv.id.clone(),
@@ -405,6 +417,6 @@ pub fn decide(
         text,
         file_count: if preview { m.files.len() } else { 0 },
         file_name,
-        silent: s.sound == "none" || ctx.extras.is_some_and(|e| e.sound_off),
+        sound: (!silent).then(|| Arc::from(sound_id.as_str())),
     })
 }

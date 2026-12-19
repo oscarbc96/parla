@@ -43,7 +43,9 @@ and Parla has no saved copy, the plugin shows as unavailable; plugins you have
 already installed keep working.
 
 [GIPHY and KLIPY](/parla/docs/gifs/) and the
-[GitHub plugin](/parla/docs/plugins/github-previews/) are installed this way.
+[GitHub plugin](/parla/docs/plugins/github-previews/), the
+[Linear plugin](/parla/docs/plugins/linear-previews/) and the
+[Notion plugin](/parla/docs/plugins/notion-previews/) are installed this way.
 Nothing runs and nothing leaves your computer until the plugin is installed and
 turned on. Keys, such as a GIF provider's API key, are stored in the system keychain (in a debug build, in the development credentials file), never in `settings.json`.
 
@@ -65,10 +67,10 @@ own.
 An installed plugin's card shows its version and, when the signed plugin index has a newer version that works with this version of Parla, an **Update to x.y.z** chip that opens the install
 dialog. **Updates** in the plugin store lists them all.
 
-Once per launch, when Parla first loads its plugins, it installs a newer version of each official plugin on its channel if that version asks for no new permissions, and shows a toast. A version that asks for more waits for the **Update to x.y.z** chip and the
+Once per launch, in the background, Parla installs a newer version of each official plugin on its channel if that version asks for no new permissions, and shows a toast. A version that asks for more waits for the **Update to x.y.z** chip and the
 install dialog, and a toast with **Review** tells you so. Pinned and turned-off plugins, and plugins installed from a file, are never updated automatically.
 
-To turn this off, set `"plugins": { "auto_update": false }` in `settings.json`.
+To turn this off, use the **Update plugins automatically** switch on **Settings > Plugins**, or set `"plugins": { "auto_update": false }` in `settings.json`.
 
 ## Choose a channel and version
 
@@ -120,6 +122,29 @@ plugin and permission shows until you dismiss it.
 
 A plugin that checks messages before they are sent never blocks you: one that
 does not answer quickly is skipped for that message.
+
+## When the plugin index blocks a plugin
+
+The signed plugin index can name a plugin, or one version of it, that must not
+run, for example because it leaks data. When Parla learns of that, it stops the
+plugin and turns it off, shows a notice ("GIPHY was turned off. Reason: it leaks keys")
+with **Learn more** when the index links an advisory, and the plugin's card
+shows the reason and the same link instead of the switch. A blocked plugin
+cannot be turned back on or updated in place. Parla keeps it blocked at every
+launch, from the saved index, and also when no signed index can be read; only a
+signed index that no longer lists the plugin lifts the block, and that takes
+effect at the next launch. Uninstall it, or install a version the index does not
+block.
+
+## When the plugin list is out of date
+
+The signed plugin index carries an expiry date, which Parla renews every week. If
+Parla cannot reach a fresh index for about a month, it stops installing and
+updating plugins, by hand and by itself, and says so at the top of the plugin
+store: "The plugin list is out of date, so Parla can't install or update
+plugins." Installed plugins keep running, and the block list still applies. The GIF picker's Install button says the same. A wrong date or time on your
+device can cause this, so check it too. Once Parla reads a fresh index, installs
+and updates work again. Installing a plugin from a file is not affected.
 
 ## Remove
 

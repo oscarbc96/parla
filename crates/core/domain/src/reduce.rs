@@ -7,12 +7,12 @@ use web_time::Instant;
 use crate::calls::{CallOutput, Load, Loaded, ProviderCall};
 use crate::collections;
 use crate::dnd_logic;
-use crate::ids::{ClientMsgId, ConversationId, MessageId, MessageTs, UserId};
+use crate::ids::{ClientMsgId, ConversationId, FileId, MessageId, MessageTs, UserId};
 use crate::live_calls_logic;
 use crate::live_calls_logic::RingEnd;
 use crate::message_events;
 use crate::model::{
-    Bootstrap, DeliveryState, HistoryPage, Message, PersistOp, ProviderError, ProviderEvent,
+    Bootstrap, DeliveryState, HistoryPage, Member, Message, PersistOp, ProviderError, ProviderEvent,
 };
 use crate::outbox::{OutboxItem, OutboxState};
 use crate::outbox_logic::{self, OutboxOp};
@@ -129,6 +129,9 @@ pub enum Input {
         text: Arc<str>,
     },
     Delete(MessageId),
+    /// Delete a file the user uploaded (`Capabilities::delete_files`). On
+    /// success the host applies `ProviderEvent::FileDeleted` for it.
+    DeleteFile(FileId),
     CountsLoaded(Vec<ConversationCounts>),
     Focus {
         conversation: Option<ConversationId>,
@@ -181,10 +184,28 @@ pub enum Input {
         result: Result<(), ProviderError>,
     },
     CustomEmojiLoaded(Vec<CustomEmoji>),
+    /// The workspace's app commands (`Effect::FetchAppCommands`).
+    AppCommandsLoaded(Vec<crate::app_commands::AppCommand>),
     /// The provider's user groups (`Effect::FetchUserGroups`).
     UserGroupsLoaded(Vec<crate::user_groups::UserGroup>),
     /// The user groups the store held at startup; never written back.
     UserGroupsCached(Vec<crate::user_groups::UserGroup>),
+    /// Opens a user group's member list: sets the one slot and asks for the
+    /// members (`Effect::FetchUserGroupMembers`).
+    ShowUserGroup(Arc<str>),
+    /// The members of a group (`Effect::FetchUserGroupMembers`).
+    UserGroupMembersLoaded {
+        id: Arc<str>,
+        members: Vec<UserId>,
+    },
+    /// The members of a group could not be loaded.
+    UserGroupMembersFailed(Arc<str>),
+    /// Asks the provider for users a screen shows but the directory lacks
+    /// (a live call's attendees); a no-op without member lookup, in lean
+    /// mode, or for ids already known, in flight or failed.
+    LookUpMembers(Vec<UserId>),
+    /// Closes the member list: clears the slot.
+    HideUserGroup,
     /// A `Effect::Call` finished.
     CallFinished {
         call: ProviderCall,
@@ -226,6 +247,12 @@ pub enum Input {
     },
     /// Open a message that may be far from the live end.
     JumpTo(MessageId),
+    /// Bring the first message at or after `at` (the start of a local day,
+    /// chosen by the user) into view.
+    JumpToDate {
+        conversation: ConversationId,
+        at: MessageTs,
+    },
     /// The answer of `Effect::FetchAround`.
     AroundLoaded {
         target: MessageId,
@@ -250,7 +277,28 @@ pub enum Input {
     AddReminder {
         text: Arc<str>,
         when: Arc<str>,
+        /// The time Parla read from `when` in the user's zone; `None` when it could not.
+        due: Option<crate::Due>,
         user: Option<crate::ids::UserId>,
+    },
+    /// Ask a provider that keeps reminders about messages to remind the user
+    /// about `message` at `due` (unix seconds); `link` is what Parla knows of it.
+    RemindAboutMessage {
+        message: crate::ids::MessageId,
+        due: i64,
+        link: crate::reminder::ReminderLink,
+    },
+    /// The text of the messages provider reminders are about, read by the
+    /// session from messages it holds: fills the links that came without it,
+    /// with one change for all.
+    ReminderLinkText(Vec<crate::reminder::LinkText>),
+    /// Parla's own reminders found in the store when the provider keeps
+    /// reminders now: they move to the provider, once per start (`now` is
+    /// unix seconds). Needs `reminders` and `message_reminders` (the provider
+    /// takes a resolved time); otherwise nothing happens.
+    MigrateLocalReminders {
+        rows: Vec<crate::reminder::Reminder>,
+        now: i64,
     },
     CompleteReminder(ReminderId),
     DeleteReminder(ReminderId),
@@ -333,23 +381,83 @@ pub enum Input {
     },
     /// Parla's own stars, read from the store once per session.
     StarredLoaded(std::collections::HashSet<ConversationId>),
+    /// Collapse or expand the previews of a conversation: Parla only, persisted.
+    SetPreviewsCollapsed {
+        conversation: ConversationId,
+        collapsed: bool,
+    },
+    /// The conversations with collapsed previews, read from the store once per session.
+    PreviewsCollapsedLoaded(std::collections::HashSet<ConversationId>),
     /// Set or clear self status; optimistic, a failure refetches.
     SetStatus(Option<Status>),
+    /// The profile editor opened: load the workspace's custom fields once.
+    EditProfile,
+    /// Save changes to the own profile; optimistic, refetched when settled.
+    SaveProfile(crate::people::ProfileEdit),
+    /// Set the own photo from a local image file (not optimistic).
+    SetPhoto(std::path::PathBuf),
+    /// Remove the own photo (not optimistic).
+    RemovePhoto,
     /// Set self presence; optimistic, a failure leaves it unknown.
     SetPresence(PresenceSetting),
     /// The people whose presence is on screen now (the host debounces it).
     WatchPresence(Vec<UserId>),
     /// Start (or find) the direct message with a person and have it known.
     OpenDirect(UserId),
+    /// Start (or find) the group conversation with several people. One person
+    /// is a direct message; the signed-in user in the list is ignored.
+    OpenGroup(Vec<UserId>),
+    /// Hide a direct or group conversation (optimistic; a failure shows it again).
+    CloseConversation(ConversationId),
     /// A channel admin write (create, join, leave, ...), when the provider
     /// has `Capabilities::channel_admin`.
     Admin(crate::channel_admin::AdminCall),
+    /// Send a me-message in a conversation, when the provider has
+    /// `Capabilities::me_messages` (no row is added: it comes back live).
+    SendMe {
+        conversation: ConversationId,
+        text: Arc<str>,
+    },
+    /// Forward a message to a conversation (maybe the same one) with an
+    /// optional note, when the provider has `Capabilities::forward`.
+    Forward {
+        message: MessageId,
+        to: ConversationId,
+        note: Arc<str>,
+    },
+    /// Press or change an app's control in a message, when the provider has
+    /// `Capabilities::interactive_controls`.
+    PressControl {
+        message: MessageId,
+        control: Arc<crate::rich::ControlRef>,
+        input: crate::interact::ControlInput,
+    },
+    /// Submit the open form with these values.
+    SubmitForm(Vec<crate::interact::FormValue>),
+    /// Dismiss the open form without submitting.
+    CloseForm,
+    /// Read the apps' shortcuts (`Capabilities::app_shortcuts`).
+    LoadAppShortcuts,
+    /// Run an app shortcut; `message` is set for a message shortcut.
+    RunShortcut {
+        shortcut: Arc<crate::interact::AppShortcut>,
+        conversation: ConversationId,
+        message: Option<MessageId>,
+    },
+    /// Clear the last interaction failure.
+    DismissInteractFailure,
     /// Show a conversation's pins, loading them once.
     OpenPins(ConversationId),
     /// Show a conversation's bookmarks, loading them once.
     OpenBookmarks(ConversationId),
     /// Show Saved for later, loading it once.
     OpenSaved,
+    /// Show the activity feed, reading it again when already loaded.
+    OpenActivity,
+    /// Mark the feed item with this key read (here at once, then in the provider).
+    MarkActivityRead {
+        key: Arc<str>,
+    },
     /// Show the Threads inbox, loading it once.
     OpenThreadInbox,
     /// The next page of Saved for later.
@@ -366,9 +474,25 @@ pub enum Input {
         id: MessageId,
         saved: bool,
     },
+    /// Mark a saved item done, archive it or set its due date; optimistic,
+    /// a failure refetches.
+    UpdateSaved {
+        id: MessageId,
+        change: crate::saved::SavedChange,
+    },
+    /// Show another Later tab; its first page is loaded and a page for the
+    /// old tab that lands later is ignored.
+    SavedFilter(crate::saved::SavedFilter),
     /// Add a bookmark to a conversation.
     AddBookmark {
         conversation: ConversationId,
+        title: Arc<str>,
+        link: Arc<str>,
+    },
+    /// Change a bookmark's title and link; optimistic, a failure refetches.
+    EditBookmark {
+        conversation: ConversationId,
+        id: crate::saved::BookmarkId,
         title: Arc<str>,
         link: Arc<str>,
     },
@@ -393,6 +517,13 @@ pub enum Input {
     /// Start a live call in a conversation. Where one already runs or rings
     /// this is `JoinLiveCall`; otherwise it emits `Effect::StartLiveCall`.
     StartLiveCall(ConversationId),
+    /// Ring these people into the live call of a conversation
+    /// (`Capabilities::live_call_invite`). Nothing without a running live call,
+    /// the capability or anyone to ring.
+    InviteToLiveCall {
+        conversation: ConversationId,
+        users: Vec<UserId>,
+    },
     /// Decline the active ring.
     DeclineRing,
     /// The ring timer fired.
@@ -421,6 +552,8 @@ pub enum Changed {
     Session,
     Thread(MessageId),
     Emoji,
+    /// The app command list changed.
+    AppCommands,
     Lean,
     Scheduled,
     /// `WorkspaceState::jump` or a window's detached state changed.
@@ -436,6 +569,10 @@ pub enum Changed {
     Bookmarks(ConversationId),
     /// Saved for later changed.
     Saved,
+    /// A conversation's collapsed-previews flag changed: its timeline draws again.
+    PreviewsCollapsed(ConversationId),
+    /// The activity feed changed.
+    Activity,
     /// The Threads inbox changed.
     ThreadInbox,
     /// A profile, or the self presence setting, changed.
@@ -448,6 +585,8 @@ pub enum Changed {
     Ring,
     /// Who is typing in this conversation (or one of its threads) changed.
     Typing(ConversationId),
+    /// The open form, the app shortcuts or the last interaction failure changed.
+    Interact,
 }
 
 #[derive(Clone, Debug)]
@@ -497,14 +636,24 @@ pub enum Effect {
         ts: MessageTs,
     },
     FetchCustomEmoji,
+    /// Lists the workspace's app commands; answered with `Input::AppCommandsLoaded`.
+    FetchAppCommands,
     /// Lists the workspace's user groups; answered with `Input::UserGroupsLoaded`.
     FetchUserGroups,
+    /// Lists one group's members; answered with `Input::UserGroupMembersLoaded`
+    /// (`Input::UserGroupMembersFailed` on error).
+    FetchUserGroupMembers(Arc<str>),
     CallEdit {
         id: MessageId,
         text: Arc<str>,
     },
     CallDelete {
         id: MessageId,
+    },
+    /// Deletes an uploaded file at the provider; on success the file is
+    /// marked deleted as `ProviderEvent::FileDeleted` does.
+    CallDeleteFile {
+        file: FileId,
     },
     /// A provider write; the answer returns as `Input::CallFinished`.
     Call(ProviderCall),
@@ -640,6 +789,9 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
         }
         Input::SetLean(on) => crate::lean::set_lean(state, on, &mut fx),
         Input::JumpTo(id) => crate::jump::jump_to(state, id, &mut fx),
+        Input::JumpToDate { conversation, at } => {
+            crate::jump::jump_to_date(state, conversation, at, &mut fx)
+        }
         Input::AroundLoaded { target, page } => {
             crate::jump::around_loaded(state, target, page, &mut fx)
         }
@@ -710,18 +862,48 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
                 }));
             }
         }
-        Input::StarredLoaded(mut all) => {
-            // What the user changed before the load arrived wins over it.
-            for c in &state.starred_touched {
-                if state.starred.contains(c) {
+        Input::StarredLoaded(all) => crate::stars_logic::stored_loaded(state, all, &mut fx),
+        Input::SetPreviewsCollapsed {
+            conversation,
+            collapsed,
+        } => {
+            // A first write for an id is stored even when it changes nothing
+            // in memory: the stored set may not have loaded yet.
+            let first = state
+                .previews_collapsed_touched
+                .insert(conversation.clone());
+            let changed = if collapsed {
+                state.previews_collapsed.insert(conversation.clone())
+            } else {
+                state.previews_collapsed.remove(&conversation)
+            };
+            if changed {
+                fx.push(Effect::Changed(Changed::PreviewsCollapsed(
+                    conversation.clone(),
+                )));
+            }
+            if changed || first {
+                fx.push(Effect::Persist(
+                    crate::PersistOp::LocalPreviewsCollapsedPut {
+                        conversation,
+                        collapsed,
+                    },
+                ));
+            }
+        }
+        Input::PreviewsCollapsedLoaded(mut all) => {
+            for c in &state.previews_collapsed_touched {
+                if state.previews_collapsed.contains(c) {
                     all.insert(c.clone());
                 } else {
                     all.remove(c);
                 }
             }
-            if state.starred != all {
-                state.starred = all;
-                fx.push(Effect::Changed(Changed::Conversations));
+            if state.previews_collapsed != all {
+                for c in state.previews_collapsed.symmetric_difference(&all) {
+                    fx.push(Effect::Changed(Changed::PreviewsCollapsed(c.clone())));
+                }
+                state.previews_collapsed = all;
             }
         }
         Input::LocalNotifyPrefsLoaded(mut all) => {
@@ -954,8 +1136,18 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
             result,
         } => reactions_logic::finished(state, id, emoji, add, result, &mut fx),
         Input::CustomEmojiLoaded(all) => reactions_logic::emoji_loaded(state, all, &mut fx),
+        Input::AppCommandsLoaded(all) => crate::app_commands::loaded(state, all, &mut fx),
         Input::UserGroupsLoaded(all) => crate::user_groups::loaded(state, all, &mut fx),
         Input::UserGroupsCached(all) => crate::user_groups::cached(state, all, &mut fx),
+        Input::ShowUserGroup(id) => crate::user_groups::show(state, id, &mut fx),
+        Input::UserGroupMembersLoaded { id, members } => {
+            crate::user_groups::members_loaded(state, &id, members, &mut fx)
+        }
+        Input::UserGroupMembersFailed(id) => {
+            crate::user_groups::members_failed(state, &id, &mut fx)
+        }
+        Input::HideUserGroup => crate::user_groups::hide(state, &mut fx),
+        Input::LookUpMembers(ids) => crate::members_logic::look_up(state, ids, &mut fx),
         Input::CallFinished { call, result } => {
             dnd_logic::call_finished(state, &call, &result, &mut fx);
             collections::call_finished(state, &call, &result, &mut fx);
@@ -964,12 +1156,17 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
             crate::channel_admin::call_finished(state, &call, &result, &mut fx);
             scheduling::call_finished(state, call.clone(), result.clone(), &mut fx);
             crate::thread_follow::call_finished(state, &call, &result, &mut fx);
+            crate::interact::call_finished(state, &call, &result, &mut fx);
             reminders_logic::call_finished(state, call, result, &mut fx);
         }
         Input::Clock { unix, mono } => live_calls_logic::clock(state, unix, mono),
         Input::SetRingEnabled(on) => live_calls_logic::set_ring_enabled(state, on, &mut fx),
         Input::JoinLiveCall(c) => live_calls_logic::join(state, c, &mut fx),
         Input::StartLiveCall(c) => live_calls_logic::start(state, c, &mut fx),
+        Input::InviteToLiveCall {
+            conversation,
+            users,
+        } => live_calls_logic::invite(state, conversation, users, &mut fx),
         Input::DeclineRing => live_calls_logic::decline(state, &mut fx),
         Input::RingTimeout { now } => live_calls_logic::timeout(state, now, &mut fx),
         Input::Typed {
@@ -1001,9 +1198,11 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
             ) {
                 dnd_logic::handle_loaded(state, &r, &mut fx);
             }
+            crate::stars_logic::handle_loaded(state, &r, &mut fx);
             crate::members_logic::handle_loaded(state, &r, &mut fx);
             collections::handle_loaded(state, &r, &mut fx);
             profiles::handle_loaded(state, &r, &mut fx);
+            crate::interact::handle_loaded(state, &r, &mut fx);
             scheduling::handle_loaded(state, r.clone(), &mut fx);
             reminders_logic::handle_loaded(state, r, &mut fx);
         }
@@ -1040,8 +1239,20 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
             scheduling::late_answer(state, ids, send, &mut fx);
         }
         Input::LocalSent { id, result } => scheduling::local_sent(state, id, result, &mut fx),
-        Input::AddReminder { text, when, user } => {
-            reminders_logic::add(text, when, user, &mut fx);
+        Input::AddReminder {
+            text,
+            when,
+            due,
+            user,
+        } => {
+            reminders_logic::add(text, when, due, user, &mut fx);
+        }
+        Input::RemindAboutMessage { message, due, link } => {
+            reminders_logic::remind_message(state, message, due, link, &mut fx);
+        }
+        Input::ReminderLinkText(fills) => reminders_logic::link_text(state, &fills, &mut fx),
+        Input::MigrateLocalReminders { rows, now } => {
+            reminders_logic::migrate(state, rows, now, &mut fx)
         }
         Input::CompleteReminder(id) => reminders_logic::complete(state, id, &mut fx),
         Input::DeleteReminder(id) => reminders_logic::delete(state, id, &mut fx),
@@ -1077,28 +1288,78 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
         Input::OpenPins(c) => collections::open_pins(state, c, &mut fx),
         Input::OpenBookmarks(c) => collections::open_bookmarks(state, c, &mut fx),
         Input::OpenSaved => collections::open_saved(state, &mut fx),
+        Input::OpenActivity => collections::open_activity(state, &mut fx),
+        Input::MarkActivityRead { key } => collections::mark_activity_read(state, &key, &mut fx),
         Input::OpenThreadInbox => collections::open_inbox(state, &mut fx),
         Input::MoreSaved => collections::more_saved(state, &mut fx),
         Input::MoreThreadInbox => collections::more_inbox(state, &mut fx),
         Input::SetPinned { id, pinned } => collections::set_pinned(state, id, pinned, &mut fx),
         Input::SetSaved { id, saved } => collections::set_saved(state, id, saved, &mut fx),
+        Input::UpdateSaved { id, change } => collections::update_saved(state, id, change, &mut fx),
+        Input::SavedFilter(f) => collections::saved_filter(state, f, &mut fx),
         Input::AddBookmark {
             conversation,
             title,
             link,
         } => collections::add_bookmark(conversation, title, link, &mut fx),
+        Input::EditBookmark {
+            conversation,
+            id,
+            title,
+            link,
+        } => collections::edit_bookmark(state, conversation, id, title, link, &mut fx),
         Input::RemoveBookmark { conversation, id } => {
             collections::remove_bookmark(state, conversation, id, &mut fx);
         }
         Input::SetStatus(s) => profiles::set_status(state, s, &mut fx),
+        Input::EditProfile => profiles::edit_profile(state, &mut fx),
+        Input::SaveProfile(e) => profiles::save_profile(state, e, &mut fx),
+        Input::SetPhoto(p) => profiles::set_photo(state, p, &mut fx),
+        Input::RemovePhoto => profiles::remove_photo(state, &mut fx),
         Input::SetPresence(p) => profiles::set_presence(state, p, &mut fx),
         Input::WatchPresence(users) => presence_logic::watch(state, users, &mut fx),
         Input::OpenDirect(u) => presence_logic::open_direct(state, u, &mut fx),
+        Input::OpenGroup(users) => presence_logic::open_group(state, users, &mut fx),
+        Input::CloseConversation(c) => presence_logic::close_conversation(state, c, &mut fx),
         Input::Admin(call) => crate::channel_admin::request(state, call, &mut fx),
+        Input::SendMe { conversation, text } => {
+            if state.caps.me_messages {
+                fx.push(Effect::Call(ProviderCall::SendMe { conversation, text }));
+            }
+        }
+        Input::Forward { message, to, note } => {
+            if state.caps.forward {
+                let note = Arc::from(note.trim());
+                fx.push(Effect::Call(ProviderCall::Forward { message, to, note }));
+            }
+        }
+        Input::PressControl {
+            message,
+            control,
+            input,
+        } => {
+            crate::interact::press(state, message, control, input, &mut fx);
+        }
+        Input::SubmitForm(values) => crate::interact::submit(state, values, &mut fx),
+        Input::CloseForm => crate::interact::close(state, &mut fx),
+        Input::LoadAppShortcuts => crate::interact::request_shortcuts(state, &mut fx),
+        Input::RunShortcut {
+            shortcut,
+            conversation,
+            message,
+        } => {
+            crate::interact::run_shortcut(state, shortcut, conversation, message, &mut fx);
+        }
+        Input::DismissInteractFailure => crate::interact::dismiss_failure(state, &mut fx),
         Input::OpenProfile(u) => profiles::open(state, u, &mut fx),
         Input::CloseProfile => state.open_profile = None,
         Input::Edit { id, text } => fx.push(Effect::CallEdit { id, text }),
         Input::Delete(id) => fx.push(Effect::CallDelete { id }),
+        Input::DeleteFile(file) => {
+            if state.caps.delete_files {
+                fx.push(Effect::CallDeleteFile { file });
+            }
+        }
     }
     live_calls_logic::dnd_check(state, &mut fx);
     crate::members_logic::scan(state, &mut fx);
@@ -1116,16 +1377,40 @@ pub(crate) fn window<'a>(
         .or_insert_with(|| MessageWindow::new(cap))
 }
 
-fn bootstrapped(state: &mut WorkspaceState, b: Bootstrap, fx: &mut Vec<Effect>) {
+/// An external member that arrives without an organisation name keeps the one
+/// already known for the same (still external) member.
+fn keep_org(old: Option<&Member>, m: &mut Member) {
+    if m.external
+        && m.org.is_none()
+        && let Some(old) = old
+        && old.external
+    {
+        m.org = old.org.clone();
+    }
+}
+
+fn bootstrapped(state: &mut WorkspaceState, mut b: Bootstrap, fx: &mut Vec<Effect>) {
     state.self_user = Some(b.self_user);
     state.name = b.workspace_name;
     nominate_unlisted(state, &b.conversations, fx);
     // The bootstrap's thread counts are the provider's truth.
     state.thread_reads.clear();
-    for c in &b.conversations {
+    for c in &mut b.conversations {
+        // A group the person closed stays closed across a restart: a bootstrap
+        // that shows it open (providers may infer that for groups) has no
+        // newer message than the held copy.
+        if let Some(held) = state.conversations.get(&c.id)
+            && c.kind == crate::model::ConversationKind::Group
+            && c.is_open
+            && !held.is_open
+            && c.latest <= held.latest
+        {
+            c.is_open = false;
+        }
         state.conversations.insert(c.id.clone(), c.clone());
     }
-    for m in &b.members {
+    for m in &mut b.members {
+        keep_org(state.members.get(&m.id), m);
         state.members.insert(m.id.clone(), m.clone());
     }
     fx.push(Effect::Persist(PersistOp::Conversations(b.conversations)));
@@ -1139,12 +1424,17 @@ fn bootstrapped(state: &mut WorkspaceState, b: Bootstrap, fx: &mut Vec<Effect>) 
     if state.caps.notify_prefs {
         fx.push(Effect::Load(Load::NotifyPrefs));
     }
+    crate::stars_logic::request(state, fx);
     if state.caps.scheduled_send {
         fx.push(Effect::Load(Load::Scheduled));
     }
     // The workspace's custom emoji, so reactions and text show images.
     if state.caps.custom_emoji {
         fx.push(Effect::FetchCustomEmoji);
+    }
+    // Slash commands of the workspace's apps.
+    if state.caps.app_commands {
+        fx.push(Effect::FetchAppCommands);
     }
     // User groups, for `@` completion and mentions of groups the user is in.
     if state.caps.user_groups {
@@ -1261,6 +1551,8 @@ fn conversations_gone(state: &mut WorkspaceState, ids: Vec<ConversationId>, fx: 
         state.local_notify_prefs.remove(&id);
         state.local_notify_extras.remove(&id);
         state.starred.remove(&id);
+        state.previews_collapsed.remove(&id);
+        state.previews_collapsed_touched.remove(&id);
         state.pins.remove(&id);
         state.bookmarks.remove(&id);
         state.live_calls.remove(&id);
@@ -1572,11 +1864,17 @@ fn provider(state: &mut WorkspaceState, e: ProviderEvent, fx: &mut Vec<Effect>) 
             fx.push(Effect::Changed(Changed::Connection));
             outbox_logic::flush(state, fx);
             if reconnect {
+                state.collections.forget_failed();
                 threads::refetch_open(state, fx);
                 refetch_opened(state, fx);
+                // Stars changed while offline sent no event.
+                crate::stars_logic::request(state, fx);
                 // Emoji changes made while offline sent no event.
                 if state.caps.custom_emoji {
                     fx.push(Effect::FetchCustomEmoji);
+                }
+                if state.caps.app_commands {
+                    fx.push(Effect::FetchAppCommands);
                 }
             }
         }
@@ -1588,7 +1886,25 @@ fn provider(state: &mut WorkspaceState, e: ProviderEvent, fx: &mut Vec<Effect>) 
         }
         ProviderEvent::SessionExpired => {
             state.session = Session::Expired;
+            state.session_expires_at = None;
             fx.push(Effect::Changed(Changed::Session));
+        }
+        ProviderEvent::SessionExpiresAt(at) => {
+            if state.session_expires_at != at {
+                state.session_expires_at = at;
+                fx.push(Effect::Changed(Changed::Session));
+            }
+        }
+        // A private reply (an app's answer to a command): shown in the open
+        // conversation, never stored, never unread, never notified.
+        ProviderEvent::MessagePosted(m) if m.ephemeral => {
+            let c = m.id.conversation.clone();
+            if m.thread_root.is_none()
+                && let Some(w) = state.windows.get_mut(&c).filter(|w| w.is_live())
+            {
+                w.insert(m);
+                fx.push(Effect::Changed(Changed::Timeline(c)));
+            }
         }
         ProviderEvent::MessagePosted(mut m) => {
             let c = m.id.conversation.clone();
@@ -1652,7 +1968,23 @@ fn provider(state: &mut WorkspaceState, e: ProviderEvent, fx: &mut Vec<Effect>) 
             user,
             added,
         } => reactions_logic::changed(state, id, emoji, user, added, fx),
+        ProviderEvent::FormOpened(f) => crate::interact::opened(state, f, fx),
+        ProviderEvent::FormUpdated(f) => crate::interact::updated(state, f, fx),
         ProviderEvent::CustomEmojiChanged => fx.push(Effect::FetchCustomEmoji),
+        ProviderEvent::AppCommandsChanged => {
+            if state.caps.app_commands {
+                fx.push(Effect::FetchAppCommands);
+            }
+        }
+        ProviderEvent::UserGroupChanged(g) => crate::user_groups::changed(state, g, fx),
+        ProviderEvent::UserGroupDetailsChanged(mut g) => {
+            g.is_member = state.user_groups.get(&g.id).is_some_and(|x| x.is_member);
+            crate::user_groups::changed(state, g, fx)
+        }
+        ProviderEvent::UserGroupRemoved(id) => crate::user_groups::removed(state, &id, fx),
+        ProviderEvent::UserGroupMembersChanged { id, added, removed } => {
+            crate::user_groups::members_changed(state, &id, &added, &removed, fx)
+        }
         ProviderEvent::ReadMarker { conversation, ts } => {
             if let Some(c) = state.conversations.get_mut(&conversation) {
                 c.last_read = Some(ts.clone());
@@ -1678,6 +2010,7 @@ fn provider(state: &mut WorkspaceState, e: ProviderEvent, fx: &mut Vec<Effect>) 
             {
                 m.avatar = old.avatar.clone();
             }
+            keep_org(state.members.get(&m.id), &mut m);
             state.members.insert(m.id.clone(), m.clone());
             fx.push(Effect::Persist(PersistOp::Members(vec![m])));
             fx.push(Effect::Changed(Changed::Members));
@@ -1689,7 +2022,11 @@ fn provider(state: &mut WorkspaceState, e: ProviderEvent, fx: &mut Vec<Effect>) 
         } => crate::typing::event(state, conversation, user, thread, fx),
         ProviderEvent::Presence { user, active } => presence_logic::event(state, user, active, fx),
         ProviderEvent::ScheduledChanged => scheduling::refetch(fx),
-        ProviderEvent::RemindersChanged => reminders_logic::changed(fx),
+        ProviderEvent::RemindersChanged => reminders_logic::changed(state, fx),
+        ProviderEvent::StarredChanged {
+            conversation,
+            starred,
+        } => crate::stars_logic::event(state, conversation, starred, fx),
         ProviderEvent::DndChanged { user, status } => {
             let changed = state.dnd.get(&user) != Some(&status);
             state.dnd.insert(user, status);
@@ -1701,6 +2038,12 @@ fn provider(state: &mut WorkspaceState, e: ProviderEvent, fx: &mut Vec<Effect>) 
         // conversations with a write in flight.
         ProviderEvent::NotifyPrefsChanged(prefs) => {
             dnd_logic::handle_loaded(state, &Ok(Loaded::NotifyPrefs(prefs)), fx)
+        }
+        ProviderEvent::NotifyKeywordsChanged(keywords) => {
+            if state.provider_keywords != keywords {
+                state.provider_keywords = keywords;
+                fx.push(Effect::Changed(Changed::NotifyPrefs));
+            }
         }
         ProviderEvent::MessageUpdated(m) => {
             reminders_logic::message_changed(state, &m.id, Some(&m.plain), fx);
@@ -1744,6 +2087,8 @@ fn provider(state: &mut WorkspaceState, e: ProviderEvent, fx: &mut Vec<Effect>) 
         ProviderEvent::PinChanged { id, pinned } => collections::pin_event(state, id, pinned, fx),
         ProviderEvent::BookmarksChanged(c) => collections::bookmarks_event(state, c, fx),
         ProviderEvent::SavedChanged => collections::saved_event(state, fx),
+        ProviderEvent::ActivityChanged(item) => collections::activity_event(state, item, fx),
+        ProviderEvent::ActivityRemoved { key } => collections::activity_removed(state, &key, fx),
         ProviderEvent::WorkspaceRenamed { name } => {
             if state.name != name {
                 state.name = name;
@@ -1751,6 +2096,6 @@ fn provider(state: &mut WorkspaceState, e: ProviderEvent, fx: &mut Vec<Effect>) 
             }
         }
         // Sections are the host's own settings, not workspace state.
-        ProviderEvent::SectionChanged(_) => {}
+        ProviderEvent::SectionChanged(_) | ProviderEvent::DraftChanged { .. } => {}
     }
 }

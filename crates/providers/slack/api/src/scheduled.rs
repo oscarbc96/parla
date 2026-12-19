@@ -58,6 +58,7 @@ impl WebClient {
         &self,
         channel: &str,
         text: &str,
+        blocks: Option<&str>,
         post_at: i64,
         thread_ts: Option<&str>,
     ) -> Result<ScheduledRaw, ApiError> {
@@ -67,6 +68,9 @@ impl WebClient {
             ("text", text),
             ("post_at", post_at_s.as_str()),
         ];
+        if let Some(b) = blocks {
+            params.push(("blocks", b));
+        }
         if let Some(t) = thread_ts {
             params.push(("thread_ts", t));
         }

@@ -225,6 +225,41 @@ fn default_history_around_combines_both_sides() {
     assert_eq!(page.messages.last().unwrap().text.as_ref(), "m20");
 }
 
+/// 500 messages a day apart, newest last: a target far from the newest one
+/// still gets its neighbours, from bounded windows after it.
+#[test]
+fn default_history_around_reaches_a_target_far_from_the_newest() {
+    let f = FakeProvider::new("w1", uid("me")).with_capabilities(Capabilities::default());
+    f.add_conversation(conv("c1", "general"));
+    for i in 1..=500u64 {
+        f.add_message(msg(
+            "c1",
+            &format!("{}.000000", 1_000_000 + i * 86_400),
+            &format!("m{i}"),
+        ));
+    }
+    let target = ts(&format!("{}.000000", 1_000_000 + 100 * 86_400));
+    let page = block_on(f.history_around(&cid("c1"), &target, 6)).unwrap();
+    let got: Vec<String> = page.messages.iter().map(|m| m.text.to_string()).collect();
+    assert_eq!(got, ["m98", "m99", "m100", "m101", "m102", "m103"]);
+    assert!(page.has_more_before);
+    assert!(page.has_more_after);
+}
+
+/// A channel with few messages after the target returns them all.
+#[test]
+fn default_history_around_a_sparse_tail_has_no_more_after() {
+    let f = fake20(Capabilities::default());
+    let page = block_on(f.history_around(&cid("c1"), &ts("19.000000"), 6)).unwrap();
+    let got: Vec<String> = page.messages.iter().map(|m| m.text.to_string()).collect();
+    assert_eq!(got, ["m17", "m18", "m19", "m20"]);
+    assert!(!page.has_more_after);
+    // Exactly `half` after the target, with the unbounded window: none more.
+    let page = block_on(f.history_around(&cid("c1"), &ts("17.000000"), 6)).unwrap();
+    assert_eq!(page.messages.last().unwrap().text.as_ref(), "m20");
+    assert!(!page.has_more_after);
+}
+
 #[test]
 fn fake_records_m3_calls() {
     let f = fake20(Capabilities {

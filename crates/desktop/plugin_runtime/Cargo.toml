@@ -11,6 +11,8 @@ path = "src/lib.rs"
 [dependencies]
 app_core.path = "../app_core"
 components.path = "../components"
+image.workspace = true
+resvg.workspace = true
 themes.path = "../themes"
 settings.path = "../../core/settings"
 domain.path = "../../core/domain"
@@ -21,6 +23,7 @@ i18n = { path = "../../core/i18n", features = ["gpui"] }
 client_plugin_host = { path = "../../plugins/client_plugin_host" }
 parla_client_plugin_api = { path = "../../plugins/parla_client_plugin_api" }
 client_plugin_view = { path = "../../plugins/client_plugin_view" }
+web_view.path = "../web_view"
 gpui.workspace = true
 log.workspace = true
 lru = "0.19.0"
@@ -35,6 +38,10 @@ tempfile.workspace = true
 thiserror.workspace = true
 minisign-verify.workspace = true
 dirs.workspace = true
+jiff.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSProcessInfo"] }
 
 [dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }

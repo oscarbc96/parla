@@ -106,6 +106,7 @@ workspace_write = ["messages:write", "messages:edit", "reactions:write", "remind
   "scheduled:write", "files:write", "status:write", "saved:write", "pins:write",
   "read_state:write"]
 network = ["api.example.com"]
+web = ["excalidraw.com", "*.example.org"]
 storage = true
 windows = true
 panel = true
@@ -150,6 +151,9 @@ fn every_family() -> Vec<(HostCall, Option<Need>)> {
         HostCall::Http {
             url: Url::parse("https://api.example.com/x").unwrap(),
         },
+        HostCall::Web {
+            url: Url::parse("https://excalidraw.com/board").unwrap(),
+        },
         HostCall::Storage,
         HostCall::Secrets,
         HostCall::Settings,
@@ -192,6 +196,7 @@ fn every_family() -> Vec<(HostCall, Option<Need>)> {
                 HostCall::List { .. } => Some(Need::Read(ReadArea::Reminders)),
                 HostCall::Write { .. } => Some(Need::Write(WriteArea::Messages)),
                 HostCall::Http { .. } => Some(Need::Network("api.example.com".into())),
+                HostCall::Web { .. } => Some(Need::Web("excalidraw.com".into())),
                 HostCall::Storage => Some(Need::Storage),
                 HostCall::Panel => Some(Need::Panel),
                 HostCall::Window => Some(Need::Windows),
@@ -388,7 +393,20 @@ fn url_pattern_star_within_segment() {
     assert!(mid.matches(&u("https://example.com/issue-12")));
     assert!(!mid.matches(&u("https://example.com/pull-12")));
     assert!(UrlPattern::new("https://example.com/*").is_none());
-    assert!(UrlPattern::new("*.example.com/*").is_none());
+    assert!(UrlPattern::new("a*.example.com/*").is_none());
+    assert!(UrlPattern::new("*.*.example.com/*").is_none());
+    assert!(UrlPattern::new("*.localhost/*").is_none());
+    assert!(UrlPattern::new("*.co.uk/*").is_none());
+    assert!(UrlPattern::new("*.github.io/*").is_none());
+    assert!(UrlPattern::new("*.example.org/*").is_some());
+    assert!(UrlPattern::new("*/x").is_none());
+    let w = UrlPattern::new("*.atlassian.net/browse/*").unwrap();
+    assert!(w.matches(&u("https://acme.atlassian.net/browse/ABC-1")));
+    assert!(w.matches(&u("https://a.b.atlassian.net/browse/ABC-1")));
+    assert!(!w.matches(&u("https://atlassian.net/browse/ABC-1")));
+    assert!(!w.matches(&u("https://evilatlassian.net/browse/ABC-1")));
+    assert!(!w.matches(&u("https://acme.atlassian.net.evil.test/browse/ABC-1")));
+    assert!(!w.matches(&u("https://acme.atlassian.net/other/ABC-1")));
 }
 
 #[test]
@@ -552,6 +570,36 @@ panel = true
     // Dropping a capability is no growth.
     let shrunk = manifest("[capabilities]\nstorage = true\n");
     assert!(old.diff(&shrunk).is_empty());
+}
+
+#[test]
+fn wildcard_network_hosts_get_their_own_riskier_row() {
+    let m = manifest(
+        "[capabilities]\nnetwork = [\"api.example.com\", \"*.atlassian.net\", \"id.atlassian.com\"]\n",
+    );
+    let rows = card_rows(&m);
+    let exact = rows.iter().find(|r| r.id == "plugin-cap-network").unwrap();
+    assert_eq!(exact.args, ["api.example.com", "id.atlassian.com"]);
+    assert_eq!(exact.risk, Risk::Medium);
+    let wild = rows
+        .iter()
+        .find(|r| r.id == "plugin-cap-network-wildcard")
+        .unwrap();
+    assert_eq!(wild.args, ["*.atlassian.net"]);
+    assert!(wild.risk > exact.risk);
+    // Only wildcards: no exact-host row.
+    let only = card_rows(&manifest(
+        "[capabilities]\nnetwork = [\"*.atlassian.net\"]\n",
+    ));
+    assert!(!only.iter().any(|r| r.id == "plugin-cap-network"));
+    // Adding a wildcard to an exact-host plugin shows the new row in the update diff.
+    let old = Grant::from_manifest(&manifest(
+        "[capabilities]\nnetwork = [\"api.example.com\"]\n",
+    ));
+    let d = old.diff(&manifest(
+        "[capabilities]\nnetwork = [\"api.example.com\", \"*.example.org\"]\n",
+    ));
+    assert_eq!(ids(d.rows()), vec!["plugin-cap-network-wildcard"]);
 }
 
 #[test]
@@ -934,6 +982,39 @@ fn hook_reads_the_window_context_but_never_an_invoked_message() {
         )
         .is_err()
     );
+}
+
+#[test]
+fn a_new_or_wider_web_list_is_a_new_permission() {
+    let none = grant("");
+    let with_web = manifest(
+        r#"
+[capabilities]
+web = ["excalidraw.com"]
+"#,
+    );
+    let d = none.diff(&with_web);
+    assert!(!d.is_empty(), "a first web host is a new permission");
+    assert!(d.rows().iter().any(|r| r.id == "plugin-cap-web"));
+
+    let old = grant("web = [\"excalidraw.com\"]\n");
+    assert!(old.diff(&with_web).is_empty(), "the same list adds nothing");
+    let wider = manifest(
+        r#"
+[capabilities]
+web = ["excalidraw.com", "*.example.org"]
+"#,
+    );
+    let d = old.diff(&wider);
+    let web: Vec<&CardRow> = d
+        .rows()
+        .iter()
+        .filter(|r| r.id == "plugin-cap-web")
+        .collect();
+    assert_eq!(web.len(), 1);
+    assert_eq!(web[0].args, vec!["*.example.org".to_owned()]);
+    let narrower = manifest("[capabilities]\nweb = []\n");
+    assert!(old.diff(&narrower).is_empty());
 }
 
 #[test]

@@ -58,14 +58,8 @@ rich-image = [imagen]
 rich-image-alt = [imagen: { $alt }]
 
 ## Inicio de sesión
-sign-in-title = Iniciar sesión en { $provider }
-sign-in-waiting = Esperando el inicio de sesión...
-sign-in-cancel = Cancelar
 sign-in-back = Atrás
-sign-in-copy = Copiar
-sign-in-submit = Iniciar sesión
 sign-in-pick = Elige un espacio de trabajo
-sign-in-no-workspace = No se pudo verificar ningún espacio de trabajo.
 sign-in-wordmark = Parla
 sign-in-independent = Parla es independiente y no está afiliado a ningún servicio de chat.
 sign-in-consent = Lo entiendo y lo acepto
@@ -77,7 +71,6 @@ sign-in-show-secret = Mostrar
 sign-in-hide-secret = Ocultar
 sign-in-paste-secret = Pegar
 sign-in-where = Dónde encontrarlos
-sign-in-guide = Guía paso a paso
 sign-in-aside-title = Inicia sesión como siempre
 sign-in-aside-body = Usa la página de la derecha igual que tu navegador. Cuando llegues a tu espacio de trabajo, Parla recogerá la sesión y cerrará esta ventana.
 sign-in-aside-step-address = Dirección del espacio de trabajo
@@ -90,3 +83,61 @@ sign-in-aside-keeps-list = Tu lista de espacios de trabajo
 sign-in-aside-keeps-password = Tu contraseña, nunca
 sign-in-aside-info = La contraseña se queda dentro de esta página. Las credenciales van directamente al llavero de tu sistema, nunca a un servidor nuestro.
 sign-in-aside-manual = Entrar manualmente
+file-list = Lista
+list-loading = Cargando la lista
+list-load-error-title = No se pudo cargar la lista
+list-load-error-hint = Comprueba tu conexión e inténtalo de nuevo.
+list-untitled = Lista sin título
+list-open-browser = Abrir en el navegador
+list-viewer-title = Lista
+list-too-large-title = Esta lista es demasiado grande para mostrarla aquí
+list-too-large-hint = Usa la aplicación del propio servicio para verla.
+list-filter-placeholder = Filtrar filas
+list-rows =
+    { $count ->
+        [one] 1 fila
+       *[other] { $count } filas
+    }
+list-rows-filtered = { $shown } de { $total }
+list-truncated = Solo se muestran las primeras { $count } filas
+list-no-match-title = Ninguna fila coincide
+list-no-match-hint = Prueba con otro filtro.
+list-no-rows-title = Esta lista no tiene filas
+list-sort-none = sin ordenar
+list-sort-asc = orden ascendente
+list-sort-desc = orden descendente
+list-column-label = { $column }, { $state }
+list-check-on = Marcado
+list-check-off = Sin marcar
+list-link-open = Abrir { $url }
+file-canvas = Canvas
+app-form-submit = Enviar
+app-form-cancel = Cancelar
+app-form-choose = Elegir
+app-form-required = Obligatorio
+app-date-previous-month = Mes anterior
+app-date-next-month = Mes siguiente
+app-control-more = Más acciones
+
+## Files page
+sidebar-files = Archivos
+files-page-title = Archivos
+files-page-close = Cerrar archivos
+files-filter-type-label = Filtrar por tipo: { $kind }
+files-filter-person-label = Filtrar por persona: { $person }
+files-type-all = Todos los tipos
+files-type-image = Imágenes
+files-type-video = Vídeos
+files-type-audio = Audio
+files-type-pdf = PDF
+files-type-snippet = Fragmentos
+files-type-other = Otros
+files-person-anyone = Cualquiera
+files-person-me = Tú
+files-person-search = Buscar personas
+files-person-search-label = Buscar personas por las que filtrar los archivos
+files-workspace-empty-title = Ningún archivo coincide
+files-workspace-empty-hint = Prueba con otro tipo u otra persona.
+files-workspace-none-title = Aún no hay archivos
+files-workspace-none-hint = Los archivos compartidos en este espacio de trabajo aparecen aquí.
+files-load-older = Buscar más atrás

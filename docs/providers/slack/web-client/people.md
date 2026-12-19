@@ -29,6 +29,35 @@ check as file downloads, `is_file_host`) is fetched through the session; any oth
 (a gravatar) is fetched without credentials; a non-https URL is dropped.
 Members with no picture show initials.
 
+## People from another organisation (`team_id`, `enterprise_user`, `team.info`)
+
+Unverified: written from the public user object docs and synthetic fixtures
+(`crates/providers/slack/api/tests/fixtures/shared-channels/`); the `user_change` frame
+fixture (`realtime/tests/fixtures/spike/ws-user_change.json`) shows `team_id`.
+
+A user (`users.list`, `users.info`, search, `user_change`) carries `team_id` (the person's
+own workspace) and, on Enterprise Grid, `enterprise_user.enterprise_id`. Either may be
+absent or null. A person is **external** (`Member.external`) when:
+
+- their `team_id` is non-empty and is not the signed-in workspace's team id, and
+- their `enterprise_user.enterprise_id` is not the signed-in workspace's enterprise id (a
+  person from a sibling workspace of the same Grid organisation is not external). When
+  the signed-in workspace is on Grid and the user has no `enterprise_user` (search
+  results and `user_change` frames may omit it) they are not called external; when it is
+  not on Grid, no `enterprise_user` means external.
+
+The signed-in enterprise id is seeded at start from the stored account (an account with
+none is a non-Grid workspace) and replaced by `team.enterprise_id` from `client.userBoot`.
+With no stored account it is unknown until boot has been read, and a person who has an
+organisation of their own is then not called external (no guessing).
+
+The organisation's name is `team.info` with form `team=<id>` (public documented
+parameter; the answer's `team.name`). Parla asks once per unknown team and session, at
+background priority, with no retry; a failure leaves the name empty. The provider keeps at
+most 64 names (the oldest is dropped), asks about at most 256 teams per session and holds at
+most 256 external members until their name arrives; when it does, those members are
+emitted again as member updates with `org` set, and members mapped later get it at once.
+
 ## Own status (`users.profile.set`)
 
 Form `profile` = JSON `{"status_text", "status_emoji", "status_expiration"}`. Clearing
@@ -63,34 +92,124 @@ top level; both are read. `desktop` `everything` / `mentions` / `nothing` maps t
 level, anything else to the default; a conversation is muted when its entry says so or it
 is in `muted_channels`.
 
-`users.prefs.set` (form `name`, `value`, shape from the first captures) is a
-read-modify-write: Parla reads the current prefs, changes only that conversation's entry
-(`desktop` set to the level, or removed for the default; `muted`; `mobile` is left
-untouched) keeping
-every other key, writes `all_notifications_prefs`, and writes `muted_channels` when the
-mute changed. Two writes are not atomic: a failure after the first leaves the second
-undone and the domain refetches. Nothing is written unless `all_notifications_prefs` parsed as
-a JSON object and `muted_channels` is present (a null or garbled read is an error, not an
-empty start), and the provider runs one such write at a time. The `notify_prefs` capability
-stays off until a capture confirms this shape.
+Writes use `users.prefs.setNotifications` (captured, see channel-settings.md): one call
+sets a conversation's `desktop` level and `muted` flag. Its reply lists only conversations
+with overrides, so Parla does not emit it; the echoed `pref_change` refetches the full prefs.
+An entry's own `muted` flag wins over `muted_channels`, which these writes do not update. The provider runs one write at a time. The `notify_prefs`
+capability is on. Highlight keywords come from `global.global_keywords` and the
+`highlight_words` pref and are emitted as `NotifyKeywordsChanged` after each read.
 
 The `pref_change` frame (`name`, `value`) for `all_notifications_prefs` or
 `muted_channels` queues one coalesced `users.prefs.get` and a `NotifyPrefsChanged`
 event; other names are ignored.
 
-## User groups (`usergroups.list`)
+## User groups (`usergroups.list`, `usergroups.users.list`, `subteam_*`)
 
 **Unverified, needs recon confirmation**: written from the public method, not from a
 capture of the web client's own call. Tested against the synthetic fixture
 `crates/providers/slack/api/tests/fixtures/usergroups/list.json`. Form
 `include_count=true`, `include_users=true`, `include_disabled=false`; read once per
 bootstrap (tier 2, background). Each entry of `usergroups` gives `id`, `handle`, `name`,
-`user_count` (a number, or a numeric string) and `users` (member ids). Entries with an
+`description` (empty when absent), `user_count` (a number, or a numeric string) and `users` (member ids). Entries with an
 empty `id` or `handle`, or a non-zero `date_delete`, are dropped. The provider maps each to
 a neutral user group with `is_member` set when `users` holds the signed-in user, and the
 domain keeps at most `MAX_USER_GROUPS` per workspace. A group mention is written
 `<!subteam^ID>` and read from `<!subteam^ID|@handle>` or a rich-text `usergroup` element.
-The `subteam_created`, `subteam_updated` and `subteam_members_changed` frames are not
-handled yet: groups refresh on the next bootstrap.
+`usergroups.users.list` (unverified, synthetic; fixture
+`crates/providers/slack/api/tests/fixtures/usergroups/users_list.json`, added 2026-12-14):
+form `usergroup=<id>`, `include_disabled=false`, tier 2, user priority (a person opened the
+group's panel). The response is `users`, an array of member ids; empty ids are dropped.
+
+Realtime frames (unverified, synthetic; fixtures under
+`crates/providers/slack/realtime/tests/fixtures/usergroups/`, added 2026-12-14):
+
+| Frame | Fields read | Event |
+| --- | --- | --- |
+| `subteam_created`, `subteam_updated` | `subteam`: `id`, `handle`, `name`, `description`, `date_delete`, `user_count`, `users` (all tolerate absence and null) | `UserGroupChanged`, or `UserGroupRemoved` when `date_delete` is non-zero |
+| `subteam_members_changed` | `subteam_id`, `added_users`, `removed_users` | `UserGroupMembersChanged` |
+| `subteam_self_added`, `subteam_self_removed` | `subteam_id` | `UserGroupMembersChanged` with the signed-in user in `added` or `removed` |
+
+Frames with an empty id are ignored. `is_member` on `UserGroupChanged` comes from `users`
+holding the signed-in user. A `subteam_updated` without `users` maps to
+`UserGroupDetailsChanged`, which keeps the membership the client holds; a
+`subteam_created` without `users` is a group the user is not in. Management (create, edit, add or remove members) stays in Slack.
 
 Verify every item above with a capture before treating it as settled.
+
+## Profile pane calls (captured 2026-12-13)
+
+The profile pane of a member sends four read-only calls. Captured in a test
+workspace (redacted, `recon:check` clean); fixtures
+`crates/providers/slack/api/tests/fixtures/profile/`. All are form POSTs with
+`token`, the tail (`_x_mode=online`, `_x_app_name=client`, `_x_sonic=true`) and
+the query `slack_route=<team>`, `fp`. No error seen.
+
+| Method | Params (required in bold) | `_x_reason` | Response | Fixture |
+|---|---|---|---|---|
+| `users.profile.get` | **`user`** | `with-call-menu` | `{ok, profile, external_photo}` | `0001-users.profile.get.json` |
+| `team.profile.get` | none | `MemberProfileFlexpane` | `{ok, profile: {fields[], sections[]}}` | `0003-team.profile.get.json` |
+| `users.profile.getSections` | **`user`** | `profiles` | GraphQL-style `{ok, result: {data: {user}, errors}}` | `0005-users.profile.getSections.json` |
+| `users.profile.getExtras` | **`user`**, **`keys`** (seen `im_mpim_ids`) | `useProfileExtras` | `{ok, channels, full_member_channels, shared_channels, im_mpim_ids, has_more_mpims, onboarding_complete}` | `0006-users.profile.getExtras.json` |
+
+- `users.profile.get` `profile`: `real_name`, `real_name_normalized`,
+  `display_name`, `display_name_normalized`, `first_name`, `last_name`, `title`,
+  `email`, `phone`, `skype`, `avatar_hash`, `image_24/32/48/72/192/512`,
+  `status_text`, `status_text_canonical`, `status_emoji`,
+  `status_emoji_display_info` (array), `status_expiration`,
+  `status_clear_on_focus_end` (bool), `huddle_state`,
+  `huddle_state_expiration_ts`, `fields` (object). `external_photo`:
+  `avatar_hash`, `image_72/192/512`, all null here. This capture omitted
+  `include_labels`, which the existing call sends.
+- `team.profile.get` `fields[]`: `id`, `field_name`, `label`, `hint`, `type`
+  (seen `text`, `date`, `user`, `file`), `ordering`, `section_id`,
+  `is_hidden`, optional `is_inverse`, `possible_values` (null), `options`
+  (`is_protected`, `is_scim`), `permissions` (`api` array<string>, `scim`,
+  `ui` bool). `sections[]`: `id`, `label`, `order`, `section_type`,
+  `team_id`, `is_hidden`.
+- `users.profile.getSections` `result.data.user`: `id`, `isSelf`, `__typename`,
+  `team.prefs.scVisibility`, `profileSections[]` (`id`, `sectionId`, `label`,
+  `order`, `type` (seen `ADDITIONAL_INFO`, `AFFILIATIONS`, `CONTACT`, `HEADER`,
+  `PEOPLE`), `canEdit`, `profileElements[]` with `elementId`,
+  `elementKey`, `legacyFieldId`, `label`, `hint`, `text`, `type` (seen
+  `TEXT`), `order`, `defaultVisibility`, `isHidden`, `isMissing`,
+  `isFilterable`, `isScimManaged`, `options` (null), `permissions`).
+
+## Edit own profile and photo (captured 2026-12-14)
+
+The web client's Edit profile dialog sends four writes. Captured in a test
+workspace (redacted, `recon:check` clean); fixtures
+`crates/providers/slack/api/tests/fixtures/profile/`. All are form POSTs with
+`token`, the tail (`_x_mode=online`, `_x_app_name=client`, `_x_sonic=true`) and
+the query `slack_route=<team>`, `fp`. Writes are not retried after the request
+went out (only on 429).
+
+| Method | Params | `_x_reason` | Response | Fixture |
+|---|---|---|---|---|
+| `users.profile.set` | **`profile`**: JSON text | `EditProfileFormPane` | `{ok, profile, username}` | `0007-users.profile.set.json` |
+| `users.preparePhoto` | multipart, file part **`image`** (png seen) | `EditProfileModal` | `{ok, id, url}` | `0008-users.preparePhoto.json` |
+| `users.setPhoto` | **`id`** (from `preparePhoto`), **`crop_x`**, **`crop_y`**, **`crop_w`** | `edit-profile-set-photo` | `{ok, profile: {image_24..image_1024, image_original, avatar_hash}}` | `0009-users.setPhoto.json` |
+| `users.deletePhoto` | none | `edit_profile_delete_photo` | `{ok}` | `0010-users.deletePhoto.json` |
+
+- `profile` is a JSON object of the changed keys: `display_name`, `real_name`,
+  `title`, and `fields`, an object keyed by field id of `{value, alt}`
+  (`{}` when no custom field changed). The public docs also accept
+  `pronouns` in the same object. An empty string clears a key. Parla sends
+  only the keys that changed, and `fields` only when some field changed.
+- Photo: upload the file with `preparePhoto`, then `setPhoto` with the returned
+  `id` and a square crop in pixels of the uploaded image (seen `0,0,512` for a
+  512x512 image). Parla crops the centre square: `w = min(width, height)`,
+  `x = (width - w) / 2`, `y = (height - w) / 2`, reading the size from the file
+  header (png, jpeg, gif). A JPEG's size is the stored (unrotated) one from its
+  start-of-frame marker: an EXIF orientation is not applied, so the crop of a
+  rotated photo may be off. The only capture is a square PNG, so how the server
+  treats orientation is unverified. The file is read once with a 10 MB bound
+  (larger files are refused before any call), and an empty `id` from
+  `preparePhoto` is an error before `setPhoto`. The web client asks for confirmation before `deletePhoto`; Parla's UI does too.
+- Field definitions come from `team.profile.get` (above). Parla offers a field
+  for editing when `type` is `text`, `is_hidden` is false, `permissions.ui` is
+  not false, and neither `options.is_protected` nor `options.is_scim` is set; they
+  are sorted by `ordering` and capped at 50. `users.profile.get`'s `fields`
+  object keys are the ids that `profile.fields` addresses.
+- Errors Parla maps (public docs, not seen in the capture): `too_large` (too
+  large), `bad_image`, `too_many_frames`, `invalid_profile`, `not_allowed`
+  (not allowed, final). Anything else is a generic failure.

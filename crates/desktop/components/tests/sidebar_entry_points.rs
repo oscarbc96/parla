@@ -35,6 +35,7 @@ fn conv(id: &str, kind: ConversationKind, name: &str) -> Conversation {
         member_count: None,
         purpose: Default::default(),
         ext: ProviderExt::none(),
+        external: false,
     }
 }
 
@@ -140,6 +141,8 @@ struct Src {
     drafts_opened: usize,
     people: bool,
     people_opened: usize,
+    files: bool,
+    files_opened: usize,
     threads: Option<usize>,
     threads_opened: usize,
     later: Option<usize>,
@@ -172,6 +175,12 @@ impl SidebarSource for Src {
     }
     fn open_people(&mut self, _cx: &mut App) {
         self.people_opened += 1;
+    }
+    fn files_entry(&self) -> bool {
+        self.files
+    }
+    fn open_files(&mut self, _cx: &mut App) {
+        self.files_opened += 1;
     }
     fn threads_entry(&self) -> Option<usize> {
         self.threads
@@ -291,6 +300,20 @@ fn the_people_entry_shows_when_offered_and_opens_the_directory(cx: &mut TestAppC
     vcx.update(|w, cx| w.draw(cx).clear(cx));
     click(vcx, "sidebar-people");
     assert_eq!(src.read_with(vcx, |s, _| s.people_opened), 1);
+}
+
+#[gpui::test]
+fn the_files_entry_shows_when_offered_and_opens_the_page(cx: &mut TestAppContext) {
+    let (src, _view, vcx, _) = setup(cx, None);
+    assert!(vcx.debug_bounds("sidebar-files").is_none());
+    src.update(vcx, |s, cx| {
+        s.files = true;
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    click(vcx, "sidebar-files");
+    assert_eq!(src.read_with(vcx, |s, _| s.files_opened), 1);
 }
 
 #[gpui::test]

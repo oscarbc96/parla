@@ -56,20 +56,25 @@ fn reload(vcx: &mut VisualTestContext) {
     vcx.run_until_parked();
 }
 
-fn click(vcx: &mut VisualTestContext, id: &'static str) {
-    let mut b = vcx
+/// The bounds of `id`, growing the window first when it lies below it: a long
+/// page (Appearance with its live preview) lays controls out below the default
+/// test window, and a click there would miss.
+fn bounds_in_view(vcx: &mut VisualTestContext, id: &'static str) -> gpui::Bounds<gpui::Pixels> {
+    let b = vcx
         .debug_bounds(id)
         .unwrap_or_else(|| panic!("{id} is drawn"));
-    // A long page (Appearance with its live preview) lays controls out below
-    // the default test window: grow the window so the click lands on them.
     let viewport = vcx.update(|w, _| w.viewport_size());
-    if b.bottom() > viewport.height {
-        vcx.simulate_resize(gpui::size(viewport.width, b.bottom() + gpui::px(200.0)));
-        vcx.run_until_parked();
-        b = vcx
-            .debug_bounds(id)
-            .unwrap_or_else(|| panic!("{id} is drawn"));
+    if b.bottom() <= viewport.height {
+        return b;
     }
+    vcx.simulate_resize(gpui::size(viewport.width, b.bottom() + gpui::px(200.0)));
+    vcx.run_until_parked();
+    vcx.debug_bounds(id)
+        .unwrap_or_else(|| panic!("{id} is drawn"))
+}
+
+fn click(vcx: &mut VisualTestContext, id: &'static str) {
+    let b = bounds_in_view(vcx, id);
     vcx.simulate_click(b.center(), Modifiers::none());
 }
 
@@ -333,8 +338,16 @@ fn appearance_changes_name_their_key_and_json_value() {
         ("density".into(), "\"cozy\"".into())
     );
     assert_eq!(
+        c(AppearanceChange::ReduceMotion(settings::ReduceMotion::On)),
+        ("reduce_motion".into(), "\"on\"".into())
+    );
+    assert_eq!(
         c(AppearanceChange::Accent(settings::AccentPreset::Coral)),
         ("accent_preset".into(), "\"coral\"".into())
+    );
+    assert_eq!(
+        c(AppearanceChange::AppIcon(settings::AppIconStyle::Themed)),
+        ("app_icon".into(), "\"themed\"".into())
     );
     assert_eq!(
         c(AppearanceChange::SendKey(settings::SendKey::CmdEnter)),
@@ -385,6 +398,10 @@ fn notification_changes_name_their_key_and_json_value() {
         ("notifications.sound".into(), "\"none\"".into())
     );
     assert_eq!(
+        c(NotificationsChange::MentionSound("glass".into())),
+        ("notifications.mention_sound".into(), "\"glass\"".into())
+    );
+    assert_eq!(
         c(NotificationsChange::QuietHours(Some(QuietHours {
             from: "20:00".into(),
             to: "08:00".into(),
@@ -424,6 +441,19 @@ fn appearance_controls_write_theme_density_and_sidebar(cx: &mut TestAppContext) 
     assert!(!s.sidebar.show_unreads_section, "the switch was on");
     assert!(!s.messages.show_avatars, "the switch was on");
     assert_eq!(s.sidebar.sort, SidebarSort::Recent);
+}
+
+#[gpui::test]
+fn the_motion_control_writes_reduce_motion(cx: &mut TestAppContext) {
+    let (_dir, paths) = setup(cx);
+    let (_view, vcx) = open_on(cx, &paths, Page::Appearance);
+    assert_eq!(stored(&paths).reduce_motion, settings::ReduceMotion::System);
+    click(vcx, "settings-motion-on");
+    assert_eq!(stored(&paths).reduce_motion, settings::ReduceMotion::On);
+    click(vcx, "settings-motion-off");
+    assert_eq!(stored(&paths).reduce_motion, settings::ReduceMotion::Off);
+    click(vcx, "settings-motion-system");
+    assert_eq!(stored(&paths).reduce_motion, settings::ReduceMotion::System);
 }
 
 #[gpui::test]
@@ -480,6 +510,7 @@ fn reset_to_defaults_restores_the_appearance_keys(cx: &mut TestAppContext) {
             "theme": {"mode": "dark"},
             "density": "cozy",
             "accent_preset": "coral",
+            "app_icon": "themed",
             "send_key": "cmd_enter",
             "messages": {"show_avatars": false},
             "sidebar": {"show_unreads_section": false, "sort": "recent"},
@@ -497,6 +528,7 @@ fn reset_to_defaults_restores_the_appearance_keys(cx: &mut TestAppContext) {
     assert_eq!(s.theme.mode, d.theme.mode);
     assert_eq!(s.density, d.density);
     assert_eq!(s.accent_preset, d.accent_preset);
+    assert_eq!(s.app_icon, d.app_icon);
     assert_eq!(s.send_key, d.send_key);
     assert_eq!(s.messages.show_avatars, d.messages.show_avatars);
     assert_eq!(
@@ -513,18 +545,80 @@ fn reset_to_defaults_restores_the_appearance_keys(cx: &mut TestAppContext) {
 fn the_text_size_slider_writes_the_size_at_the_click(cx: &mut TestAppContext) {
     let (_dir, paths) = setup(cx);
     let (_view, vcx) = open_on(cx, &paths, Page::Appearance);
-    let b = vcx
-        .debug_bounds("settings-text-size")
-        .expect("the text size slider is drawn");
+    let b = bounds_in_view(vcx, "settings-text-size");
     // Far right is the largest size, far left the smallest.
     vcx.simulate_click(
         point(b.origin.x + b.size.width - px(1.0), b.center().y),
         Modifiers::none(),
     );
     assert_eq!(stored(&paths).ui_font_size, settings::UI_FONT_SIZE_RANGE.1);
-    let b = vcx.debug_bounds("settings-text-size").expect("still drawn");
+    let b = bounds_in_view(vcx, "settings-text-size");
     vcx.simulate_click(point(b.origin.x + px(1.0), b.center().y), Modifiers::none());
     assert_eq!(stored(&paths).ui_font_size, settings::UI_FONT_SIZE_RANGE.0);
+}
+
+/// The text size the Appearance page shows (the store plus pending edits).
+fn shown_size(view: &gpui::Entity<SettingsView>, vcx: &mut VisualTestContext) -> f32 {
+    view.read_with(vcx, |v, cx| v.live_settings(cx).ui_font_size)
+}
+
+#[gpui::test]
+fn the_text_size_slider_follows_a_drag_and_shows_it(cx: &mut TestAppContext) {
+    let (_dir, paths) = setup(cx);
+    let (view, vcx) = open_on(cx, &paths, Page::Appearance);
+    let (lo, hi) = settings::UI_FONT_SIZE_RANGE;
+    let b = bounds_in_view(vcx, "settings-text-size");
+    let y = b.center().y;
+    vcx.simulate_mouse_down(
+        point(b.origin.x + px(1.0), y),
+        gpui::MouseButton::Left,
+        Modifiers::none(),
+    );
+    assert_eq!(shown_size(&view, vcx), lo, "the press sets the value");
+    // The pointer leaves the slider's row: the drag keeps following it.
+    let mid = point(b.origin.x + b.size.width * 0.5, y + px(40.0));
+    for p in [point(b.origin.x + px(8.0), y), mid] {
+        vcx.simulate_mouse_move(p, gpui::MouseButton::Left, Modifiers::none());
+        vcx.run_until_parked();
+    }
+    let at_mid = shown_size(&view, vcx);
+    assert!(
+        (at_mid - (lo + hi) / 2.0).abs() <= 1.0,
+        "{at_mid} is about the middle of {lo}..{hi}"
+    );
+    let end = point(b.origin.x + b.size.width + px(30.0), y);
+    vcx.simulate_mouse_move(end, gpui::MouseButton::Left, Modifiers::none());
+    vcx.simulate_mouse_up(end, gpui::MouseButton::Left, Modifiers::none());
+    vcx.run_until_parked();
+    assert_eq!(shown_size(&view, vcx), hi, "past the end clamps to the max");
+    assert_eq!(stored(&paths).ui_font_size, hi, "and it is saved");
+    // After the release the pointer no longer drags the value.
+    vcx.simulate_mouse_move(
+        point(b.origin.x, y),
+        gpui::MouseButton::Left,
+        Modifiers::none(),
+    );
+    assert_eq!(shown_size(&view, vcx), hi);
+}
+
+#[gpui::test]
+fn the_text_size_slider_steps_with_the_keys(cx: &mut TestAppContext) {
+    let (_dir, paths) = setup(cx);
+    let (view, vcx) = open_on(cx, &paths, Page::Appearance);
+    let (lo, hi) = settings::UI_FONT_SIZE_RANGE;
+    let b = bounds_in_view(vcx, "settings-text-size");
+    // A press focuses the slider; the middle gives room to step both ways.
+    vcx.simulate_click(b.center(), Modifiers::none());
+    let start = shown_size(&view, vcx);
+    vcx.simulate_keystrokes("right");
+    assert_eq!(shown_size(&view, vcx), start + 1.0);
+    vcx.simulate_keystrokes("left left");
+    assert_eq!(shown_size(&view, vcx), start - 1.0);
+    vcx.simulate_keystrokes("end");
+    assert_eq!(shown_size(&view, vcx), hi);
+    vcx.simulate_keystrokes("home");
+    assert_eq!(shown_size(&view, vcx), lo);
+    assert_eq!(stored(&paths).ui_font_size, lo);
 }
 
 #[test]
@@ -600,11 +694,13 @@ fn notification_controls_write_their_keys(cx: &mut TestAppContext) {
     let (_view, vcx) = open_on(cx, &paths, Page::Notifications);
     click(vcx, "settings-desktop-all");
     click(vcx, "settings-sound-none");
+    click(vcx, "settings-mention-sound-glass");
     click(vcx, "settings-live-call-ring");
     click(vcx, "settings-quiet");
     let s = stored(&paths);
     assert_eq!(s.notifications.desktop, DesktopNotifications::All);
     assert_eq!(s.notifications.sound, "none", "the sound was on");
+    assert_eq!(s.notifications.mention_sound, "glass");
     assert!(!s.calls.ring, "the ring was on");
     let q = s.notifications.quiet_hours.expect("quiet hours on");
     assert_eq!((q.from.as_str(), q.to.as_str()), ("20:00", "08:00"));
@@ -1272,5 +1368,20 @@ fn nav_labels_stay_inside_the_nav_in_a_long_locale(cx: &mut TestAppContext) {
             label_b.right(),
             item_b.right()
         );
+    }
+}
+
+#[gpui::test]
+fn the_app_icon_choice_writes_its_setting(cx: &mut TestAppContext) {
+    let (_dir, paths) = setup(cx);
+    let (_view, vcx) = open_on(cx, &paths, Page::Appearance);
+    for (id, want) in [
+        ("settings-app-icon-light", settings::AppIconStyle::Light),
+        ("settings-app-icon-dark", settings::AppIconStyle::Dark),
+        ("settings-app-icon-themed", settings::AppIconStyle::Themed),
+        ("settings-app-icon-auto", settings::AppIconStyle::Auto),
+    ] {
+        click(vcx, id);
+        assert_eq!(stored(&paths).app_icon, want, "{id}");
     }
 }

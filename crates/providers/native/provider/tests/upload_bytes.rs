@@ -192,3 +192,27 @@ async fn a_chunked_download_without_a_length_is_cut_off_at_the_cap() {
         "the cap holds on the bytes"
     );
 }
+
+/// Deleting an uploaded file is `DELETE /files/{id}` of the workspace; a
+/// refusal comes back as an error and nothing else is called.
+#[tokio::test]
+async fn delete_file_calls_the_files_route_and_reports_a_refusal() {
+    let s = server().await;
+    Mock::given(method("DELETE"))
+        .and(path("/v1/workspaces/w1/files/f9"))
+        .respond_with(ResponseTemplate::new(204))
+        .expect(1)
+        .mount(&s)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path("/v1/workspaces/w1/files/f8"))
+        .respond_with(ResponseTemplate::new(403).set_body_json(json!({
+            "code": "forbidden", "message": "Not your file."
+        })))
+        .expect(1)
+        .mount(&s)
+        .await;
+    let p = provider(&s).await;
+    p.delete_file(&domain::FileId("f9".into())).await.unwrap();
+    assert!(p.delete_file(&domain::FileId("f8".into())).await.is_err());
+}

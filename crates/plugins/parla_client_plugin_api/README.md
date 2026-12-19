@@ -10,7 +10,7 @@ WebAssembly component plugins.
   and the host looks each up by name.
 - `wit/types.wit`: shared ids, records and the `error` variant.
 - `wit/host.wit`, `workspace.wit`, `http.wit`, `storage.wit`,
-  `secrets.wit`, `settings.wit`, `ui.wit`, `composer.wit`, `exec.wit`: host
+  `secrets.wit`, `settings.wit`, `ui.wit`, `composer.wit`, `exec.wit`, `web.wit`: host
   interfaces. Each function's doc comment names the capability or workspace
   area its grant must hold.
 - `wit/view.wit`: the view tree, as a flat node list with parent indices.
@@ -56,6 +56,47 @@ load on 0.2 apps; rebuild with the SDK** and change `api = "0.1"` to
   1200 x 800 (the default). The window's events reach the plugin like a
   panel's; `ui.close(view)` closes it and the user closing it sends
   `closed`, once.
+
+## Changes in 0.2 (additive)
+
+The `web` interface, an extra import of the `plugin` world. A plugin that does
+not call it keeps loading, and the version stays 0.2.0:
+
+- `web.available()`: capability none. False where the host has no embedded web
+  view; then the open functions return `unsupported` and the plugin offers
+  `ui.open-url` instead.
+- `web.open-panel(panel-id, page)`: capabilities `web` and `panel`, a declared
+  `[[panels]]` id. It shares the plugin's one panel per window.
+- `web.open-window(spec, page)`: capabilities `web` and `windows`; it counts
+  toward the 2 windows.
+- `web.navigate(view, url)`: owner of a web view opened here; the same URL
+  rules.
+- `page` is `{ url, title, header }`. The URL is https on a host of the `web`
+  grant, with no port, user info or IP address; `title` is at most 100 bytes.
+  The host draws its own chrome and the optional `header` around the page; the
+  plugin never sees page content, and the page has no bridge to the plugin or
+  the app.
+- `ui.close` closes a web view; `ui.update` and `ui.patch` on it return
+  `unsupported`. Header action clicks and `closed` arrive through the `views`
+  export.
+- The manifest gains `[capabilities] web = ["excalidraw.com", "*.example.org"]`:
+  host names only (lowercase DNS names, an optional leading `*.` for
+  subdomains; no scheme, port, path or IP address). A new or wider `web` list
+  is a new permission for an update.
+
+The `ui.set-image(view, key, format, bytes)` function, also additive:
+
+- Capability: owner of the view, as `ui.update`. `format` is `png` or `svg`;
+  `key` is 1 to 32 bytes of `[a-z0-9-]`; `bytes` at most 256 KiB. A PNG is at
+  most 2048 px a side; an SVG is drawn at its own size, capped to 1024 px a
+  side, with no fonts and no external file or URL. At most 8 images per view
+  (an existing key is replaced) and pictures in at most 8 of a plugin's views.
+  They live in memory and go when the view closes; the host may drop a view's
+  pictures under memory pressure (the view then shows the placeholder: set
+  them again). Bytes that do not decode, a bad key or a view that is not open
+  are `invalid`; a size or count limit is `limit`.
+- An `image` node whose `src` is `view:<key>` shows them; until the key is set
+  it draws the placeholder.
 
 ## Licence
 

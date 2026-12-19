@@ -265,16 +265,22 @@ async fn a_reopen_in_flight_when_the_lock_lands_ends_closed(cx: &mut TestAppCont
     let w = workspaces(cx, &e);
     let s2 = w.read_with(cx, |w, _| w.session(&key("w2")).unwrap());
     s2.update(cx, |s, cx| s.set_lean(true, cx));
-    settle(cx);
-    assert!(!store_open(&e, "w2").await);
+    // The store closes on its own threads: wait for it, not a fixed settle,
+    // which a loaded CI runner outlasts.
+    wait_store_closed(cx, &e, "w2");
     // The wake starts a reopen; the lock lands before it finishes.
     s2.update(cx, |s, cx| {
         s.set_lean(false, cx);
         s.set_lean(true, cx);
     });
-    settle(cx);
+    // The store is still closed until the reopen lands: wait for it to land,
+    // then for the close that follows it.
+    settle_until(cx, |cx| !s2.read_with(cx, |s, _| s.store_busy()));
+    wait_store_closed(cx, &e, "w2");
     assert!(s2.read_with(cx, |s, _| s.is_lean()), "the lock wins");
-    assert!(!store_open(&e, "w2").await, "and the store is closed again");
+    // A late reopen would land after the close: it must not.
+    settle(cx);
+    assert!(!store_open(&e, "w2").await, "and the store stays closed");
 }
 
 #[gpui::test]
@@ -507,6 +513,7 @@ async fn the_lock_closes_the_code_viewer(cx: &mut TestAppContext) {
             file,
             message: domain::test_support::msg("C1", "1000.000001", "").id,
             sender: "Bob".into(),
+            created: None,
         };
         let g = components::media_viewer::Gallery::new(vec![item], 0);
         parla::code_viewer::open(g, Rc::new(NoHost), cx);

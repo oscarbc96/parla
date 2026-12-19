@@ -244,3 +244,141 @@ async fn provider_maps_hits_with_remote_source() {
     assert_eq!(c[0].kind, ConversationKind::Channel);
     assert_eq!(c[1].kind, ConversationKind::PrivateChannel);
 }
+
+#[test]
+fn query_has_thread_to_with_and_negation() {
+    let q = SearchQuery {
+        text: Arc::from("deploy -staging -\"rolled back\""),
+        to: vec![uid("U1"), uid("U9")],
+        with: vec![uid("U2")],
+        is_thread: true,
+        ..SearchQuery::default()
+    };
+    assert_eq!(
+        to_query(&q, &names, &people),
+        "deploy -staging -\"rolled back\" to:@ana to:<@U9> with:<@U2> is:thread"
+    );
+    let q = SearchQuery {
+        text: Arc::from("-\"x y\" z"),
+        ..SearchQuery::default()
+    };
+    assert_eq!(to_query(&q, &names, &people), "-\"x y\" z");
+}
+
+fn list_query(kind: Option<domain::FileKind>, author: Option<&str>) -> domain::FileListQuery {
+    domain::FileListQuery {
+        kind,
+        author: author.map(uid),
+    }
+}
+
+#[tokio::test]
+async fn files_page_queries_per_kind_and_creator() {
+    let all = "type:images type:videos type:audio type:pdfs type:snippets type:documents \
+               type:spreadsheets type:presentations type:canvases type:lists type:zips \
+               type:emails type:gdocs";
+    let cases: Vec<(domain::FileListQuery, String)> = vec![
+        (list_query(None, None), all.into()),
+        (
+            list_query(Some(domain::FileKind::Image), None),
+            "type:images".into(),
+        ),
+        (
+            list_query(Some(domain::FileKind::Video), None),
+            "type:videos".into(),
+        ),
+        (
+            list_query(Some(domain::FileKind::Audio), None),
+            "type:audio".into(),
+        ),
+        (
+            list_query(Some(domain::FileKind::Pdf), None),
+            "type:pdfs".into(),
+        ),
+        (
+            list_query(Some(domain::FileKind::Snippet), None),
+            "type:snippets".into(),
+        ),
+        // Code files are grouped under snippets, so Other asks for everything
+        // and filters the answer.
+        (list_query(Some(domain::FileKind::Other), None), all.into()),
+        (
+            list_query(Some(domain::FileKind::Image), Some("U01")),
+            "type:images creator:<@U01>".into(),
+        ),
+        (
+            list_query(None, Some("U01")),
+            format!("{all} creator:<@U01>"),
+        ),
+    ];
+    for (q, expect) in cases {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/api/search.modules.files"))
+            .and(Field("query", Box::leak(expect.clone().into_boxed_str())))
+            .and(Field("sort", "timestamp"))
+            .and(Field("sort_dir", "desc"))
+            .respond_with(json(fixture("files_flat.json")))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let (p, _ws) = provider(&server).await;
+        assert!(p.capabilities().list_files);
+        // The mock matches only this query; the kind filter may empty the page.
+        p.list_files(&q, None, 50)
+            .await
+            .unwrap_or_else(|e| panic!("{expect}: {e:?}"));
+    }
+}
+
+#[tokio::test]
+async fn files_page_maps_flat_items_and_drops_other_kinds_keeping_next() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/search.modules.files"))
+        .and(Field("page", "2"))
+        .respond_with(json(fixture("files_flat.json")))
+        .mount(&server)
+        .await;
+    let (p, _ws) = provider(&server).await;
+    // The fixture holds a PNG (F01) and a PDF (F02); `documents` overlaps PDFs.
+    let page = p
+        .list_files(
+            &list_query(Some(domain::FileKind::Pdf), None),
+            Some(Arc::from("2")),
+            50,
+        )
+        .await
+        .unwrap();
+    assert_eq!(page.items.len(), 1);
+    assert_eq!(&*page.items[0].file.id.0, "F02");
+    assert_eq!(page.items[0].author.as_ref().map(|u| &*u.0), Some("U02"));
+    assert_eq!(
+        page.items[0].created.map(|t| t.as_second()),
+        Some(1794400000)
+    );
+    assert!(page.items[0].conversation.is_none() && page.items[0].ts.is_none());
+    assert_eq!(
+        page.next.as_deref(),
+        Some("2"),
+        "the page's own next is kept"
+    );
+
+    let all = p
+        .list_files(&list_query(None, None), Some(Arc::from("2")), 50)
+        .await
+        .unwrap();
+    assert_eq!(all.items.len(), 2);
+
+    // Other keeps only hits that map to Other (a PNG and a PDF are dropped).
+    let other = p
+        .list_files(
+            &list_query(Some(domain::FileKind::Other), None),
+            Some(Arc::from("2")),
+            50,
+        )
+        .await
+        .unwrap();
+    assert!(other.items.is_empty());
+    assert_eq!(other.next.as_deref(), Some("2"));
+}

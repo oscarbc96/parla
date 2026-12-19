@@ -18,7 +18,7 @@ use slack_realtime::event::parse_frame;
 use slack_realtime::fake_server::{FakeServer, Script, Step};
 use url::Url;
 use wiremock::matchers::{method, path};
-use wiremock::{Match, Mock, MockServer, Request, Respond, ResponseTemplate};
+use wiremock::{Match, Mock, MockServer, Request, ResponseTemplate};
 
 fn map_events(e: slack_realtime::event::SlackEvent) -> Vec<ProviderEvent> {
     slack::map_events_as(e, None)
@@ -147,6 +147,8 @@ async fn profile_maps_fields_and_tz() {
     assert_eq!(pr.pronouns.as_deref(), Some("they/them"));
     assert_eq!(pr.tz.as_deref(), Some("Europe/Madrid"));
     assert_eq!(pr.fields.len(), 2);
+    assert_eq!(&*pr.fields[0].id, "Xf0000001");
+    assert_eq!(&*pr.fields[0].label, "Location");
     let st = pr.status.unwrap();
     assert_eq!(&*st.text, "In a meeting");
     assert_eq!(st.expires, Some(1_800_000_000));
@@ -333,33 +335,149 @@ async fn prefs_json_maps_levels_and_mutes() {
     assert_eq!(m.len(), 3);
 }
 
+fn level_body(channel: &str, desktop: &str, muted: bool, keywords: &str) -> String {
+    serde_json::json!({"ok": true, "all_notifications_prefs": {
+        "channels": {channel: {"desktop": desktop, "muted": muted}},
+        "global": {"global_keywords": keywords}}})
+    .to_string()
+}
+
+fn sent_prefs(r: &Request) -> serde_json::Value {
+    serde_json::from_str(&body_field(r, "prefs").unwrap()).unwrap()
+}
+
 #[tokio::test]
-async fn set_notify_prefs_writes_level_and_mute() {
+async fn set_notify_prefs_sends_one_set_notifications_call() {
     let server = MockServer::start().await;
     let p = started(&server).await;
-    mount(&server, "users.prefs.get", &fx("prefs/get.json")).await;
     Mock::given(method("POST"))
-        .and(path("/api/users.prefs.set"))
+        .and(path("/api/users.prefs.setNotifications"))
         .and(|r: &Request| {
-            body_field(r, "name").as_deref() == Some("all_notifications_prefs")
-                && body_field(r, "value").is_some_and(|v| {
-                    let v: serde_json::Value = serde_json::from_str(&v).unwrap();
-                    v["channels"]["C0000001"]["desktop"] == "everything"
-                })
+            body_field(r, "channel_ids").as_deref() == Some("C0000001")
+                && body_field(r, "global").as_deref() == Some("false")
+                && body_field(r, "sync").as_deref() == Some("true")
+                && sent_prefs(r)
+                    == serde_json::json!([
+                        {"name": "desktop", "value": "mentions_dms", "sync": true},
+                        {"name": "muted", "value": "true", "sync": false},
+                    ])
         })
-        .respond_with(json(&fx("prefs/set_ok.json")))
+        .respond_with(json(&level_body(
+            "C0000001",
+            "mentions_dms",
+            true,
+            "deploy",
+        )))
         .expect(1)
         .mount(&server)
         .await;
     p.set_notify_prefs(
         &ConversationId("C0000001".into()),
         ConversationPrefs {
-            level: NotifyLevel::All,
-            muted: false,
+            level: NotifyLevel::Mentions,
+            muted: true,
         },
     )
     .await
     .unwrap();
+}
+
+#[tokio::test]
+async fn set_notify_prefs_writes_every_level_by_its_wire_value() {
+    for (level, wire) in [
+        (NotifyLevel::All, "everything"),
+        (NotifyLevel::Mentions, "mentions_dms"),
+        (NotifyLevel::Nothing, "nothing"),
+        (NotifyLevel::Default, "default"),
+    ] {
+        let server = MockServer::start().await;
+        let p = started(&server).await;
+        mount(
+            &server,
+            "users.prefs.setNotifications",
+            &level_body("C0000001", wire, false, ""),
+        )
+        .await;
+        p.set_notify_prefs(
+            &ConversationId("C0000001".into()),
+            ConversationPrefs {
+                level,
+                muted: false,
+            },
+        )
+        .await
+        .unwrap();
+        let reqs = server.received_requests().await.unwrap();
+        let r = reqs
+            .iter()
+            .find(|r| r.url.path() == "/api/users.prefs.setNotifications")
+            .unwrap();
+        assert_eq!(sent_prefs(r)[0]["value"], wire);
+    }
+}
+
+#[tokio::test]
+async fn notify_prefs_maps_the_web_client_level_names_and_emits_keywords() {
+    let server = MockServer::start().await;
+    let p = started(&server).await;
+    let all = serde_json::json!({"channels": {
+        "C0000001": {"desktop": "mentions_dms"},
+        "C0000002": {"desktop": "default"},
+        "C0000003": {"desktop": "mentions"},
+    }, "global": {"global_keywords": "alpha"}})
+    .to_string();
+    mount(
+        &server,
+        "users.prefs.get",
+        &serde_json::json!({"ok": true, "prefs": {
+            "all_notifications_prefs": all, "muted_channels": "", "highlight_words": "beta"}})
+        .to_string(),
+    )
+    .await;
+    let mut ev = p.events();
+    let m = p.notify_prefs().await.unwrap();
+    let c = |s: &str| ConversationId(Arc::from(s));
+    assert_eq!(m[&c("C0000001")].level, NotifyLevel::Mentions);
+    assert_eq!(m[&c("C0000002")].level, NotifyLevel::Default);
+    assert_eq!(m[&c("C0000003")].level, NotifyLevel::Mentions);
+    loop {
+        if let ProviderEvent::NotifyKeywordsChanged(k) = next(&mut ev).await {
+            assert_eq!(k, vec![Arc::<str>::from("alpha"), Arc::from("beta")]);
+            break;
+        }
+    }
+}
+
+#[tokio::test]
+async fn consecutive_prefs_writes_each_reach_the_server() {
+    let server = MockServer::start().await;
+    let p = started(&server).await;
+    mount(
+        &server,
+        "users.prefs.setNotifications",
+        &level_body("C0000001", "nothing", false, ""),
+    )
+    .await;
+    let prefs = ConversationPrefs {
+        level: NotifyLevel::Nothing,
+        muted: false,
+    };
+    let (a, b) = (
+        ConversationId("C0000001".into()),
+        ConversationId("C0000002".into()),
+    );
+    let (ra, rb) = futures::join!(p.set_notify_prefs(&a, prefs), p.set_notify_prefs(&b, prefs));
+    ra.unwrap();
+    rb.unwrap();
+    let ids: std::collections::BTreeSet<String> = server
+        .received_requests()
+        .await
+        .unwrap()
+        .iter()
+        .filter(|r| r.url.path() == "/api/users.prefs.setNotifications")
+        .filter_map(|r| body_field(r, "channel_ids"))
+        .collect();
+    assert_eq!(ids.len(), 2);
 }
 
 #[test]
@@ -501,74 +619,7 @@ async fn capabilities_set_dnd_status_notify_prefs() {
     let p = started(&server).await;
     let c = p.capabilities();
     assert!(c.dnd && c.status);
-    assert!(
-        !c.notify_prefs,
-        "off until a capture confirms the prefs shape"
-    );
-}
-
-/// A users.prefs.get that answers with the stored value after a delay and a users.prefs.set
-/// that stores what it is given: a lost update shows up as a missing conversation.
-struct PrefsStore(Arc<std::sync::Mutex<(String, String)>>);
-
-struct PrefsGet(Arc<std::sync::Mutex<(String, String)>>);
-
-impl Respond for PrefsGet {
-    fn respond(&self, _: &Request) -> ResponseTemplate {
-        let (all, muted) = self.0.lock().unwrap().clone();
-        let body = serde_json::json!({"ok": true, "prefs": {
-            "all_notifications_prefs": all, "muted_channels": muted}});
-        json(&body.to_string()).set_delay(Duration::from_millis(150))
-    }
-}
-
-impl Respond for PrefsStore {
-    fn respond(&self, r: &Request) -> ResponseTemplate {
-        let (Some(n), Some(v)) = (body_field(r, "name"), body_field(r, "value")) else {
-            return json(r#"{"ok":false,"error":"bad"}"#);
-        };
-        let mut g = self.0.lock().unwrap();
-        if n == "all_notifications_prefs" {
-            g.0 = v;
-        } else {
-            g.1 = v;
-        }
-        json(r#"{"ok":true}"#)
-    }
-}
-
-#[tokio::test]
-async fn concurrent_prefs_writes_for_different_conversations_both_survive() {
-    let server = MockServer::start().await;
-    let p = started(&server).await;
-    let state = Arc::new(std::sync::Mutex::new((
-        r#"{"channels":{}}"#.to_string(),
-        String::new(),
-    )));
-    Mock::given(method("POST"))
-        .and(path("/api/users.prefs.get"))
-        .respond_with(PrefsGet(state.clone()))
-        .mount(&server)
-        .await;
-    Mock::given(method("POST"))
-        .and(path("/api/users.prefs.set"))
-        .respond_with(PrefsStore(state.clone()))
-        .mount(&server)
-        .await;
-    let prefs = ConversationPrefs {
-        level: NotifyLevel::Nothing,
-        muted: false,
-    };
-    let (a, b) = (
-        ConversationId("C0000001".into()),
-        ConversationId("C0000002".into()),
-    );
-    let (ra, rb) = futures::join!(p.set_notify_prefs(&a, prefs), p.set_notify_prefs(&b, prefs));
-    ra.unwrap();
-    rb.unwrap();
-    let all: serde_json::Value = serde_json::from_str(&state.lock().unwrap().0).unwrap();
-    assert_eq!(all["channels"]["C0000001"]["desktop"], "nothing");
-    assert_eq!(all["channels"]["C0000002"]["desktop"], "nothing");
+    assert!(c.notify_prefs, "the web client's prefs call is captured");
 }
 
 #[tokio::test]
@@ -588,4 +639,180 @@ async fn snooze_fails_when_the_follow_up_read_fails() {
     )
     .await;
     assert!(p.snooze(30).await.is_err());
+}
+
+// Edit own profile and photo (captured 2026-12-14).
+
+fn png_file(w: u32, h: u32) -> tempfile::NamedTempFile {
+    let mut b = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".to_vec();
+    b.extend(w.to_be_bytes());
+    b.extend(h.to_be_bytes());
+    b.extend([8, 2, 0, 0, 0]);
+    let f = tempfile::NamedTempFile::new().unwrap();
+    std::fs::write(f.path(), b).unwrap();
+    f
+}
+
+fn captured(name: &str) -> String {
+    let v: serde_json::Value = serde_json::from_str(&fx(&format!("profile/{name}"))).unwrap();
+    v["response"]["body"]["json"].to_string()
+}
+
+#[tokio::test]
+async fn the_profile_edit_caps_are_on() {
+    let server = MockServer::start().await;
+    let p = started(&server).await;
+    assert!(p.capabilities().profile_edit);
+    assert!(p.capabilities().profile_photo);
+}
+
+#[tokio::test]
+async fn set_photo_crops_the_centre_square_of_a_wide_image() {
+    let server = MockServer::start().await;
+    let p = started(&server).await;
+    mount(
+        &server,
+        "users.preparePhoto",
+        &captured("0008-users.preparePhoto.json"),
+    )
+    .await;
+    mount(
+        &server,
+        "users.setPhoto",
+        &captured("0009-users.setPhoto.json"),
+    )
+    .await;
+    let f = png_file(800, 600);
+    p.set_photo(f.path().to_path_buf()).await.unwrap();
+    let reqs = server.received_requests().await.unwrap();
+    let set = reqs
+        .iter()
+        .find(|r| r.url.path() == "/api/users.setPhoto")
+        .unwrap();
+    assert_eq!(body_field(set, "id").as_deref(), Some("12886945389943"));
+    assert_eq!(body_field(set, "crop_x").as_deref(), Some("100"));
+    assert_eq!(body_field(set, "crop_y").as_deref(), Some("0"));
+    assert_eq!(body_field(set, "crop_w").as_deref(), Some("600"));
+    let prep = reqs
+        .iter()
+        .find(|r| r.url.path() == "/api/users.preparePhoto")
+        .unwrap();
+    assert!(String::from_utf8_lossy(&prep.body).contains("filename=\"photo.png\""));
+}
+
+#[tokio::test]
+async fn set_photo_refuses_a_non_image_and_an_oversized_file() {
+    let server = MockServer::start().await;
+    let p = started(&server).await;
+    let f = tempfile::NamedTempFile::new().unwrap();
+    std::fs::write(f.path(), b"not an image").unwrap();
+    let e = p.set_photo(f.path().to_path_buf()).await.unwrap_err();
+    assert!(
+        matches!(e, ProviderError::NotAllowed(ref c) if c == "bad_image"),
+        "{e:?}"
+    );
+
+    let big = tempfile::NamedTempFile::new().unwrap();
+    big.as_file().set_len(10 * 1024 * 1024 + 1).unwrap();
+    let e = p.set_photo(big.path().to_path_buf()).await.unwrap_err();
+    assert!(matches!(e, ProviderError::TooLarge), "{e:?}");
+    // Nothing went to the server.
+    assert!(
+        !server
+            .received_requests()
+            .await
+            .unwrap()
+            .iter()
+            .any(|r| r.url.path().contains("Photo"))
+    );
+}
+
+#[tokio::test]
+async fn set_photo_maps_slack_errors() {
+    let server = MockServer::start().await;
+    let p = started(&server).await;
+    mount(
+        &server,
+        "users.preparePhoto",
+        r#"{"ok":false,"error":"too_many_frames"}"#,
+    )
+    .await;
+    let f = png_file(10, 10);
+    let e = p.set_photo(f.path().to_path_buf()).await.unwrap_err();
+    assert!(
+        matches!(e, ProviderError::NotAllowed(ref c) if c == "too_many_frames"),
+        "{e:?}"
+    );
+}
+
+#[tokio::test]
+async fn set_profile_and_remove_photo_go_through() {
+    let server = MockServer::start().await;
+    let p = started(&server).await;
+    mount(
+        &server,
+        "users.profile.set",
+        &captured("0007-users.profile.set.json"),
+    )
+    .await;
+    mount(
+        &server,
+        "users.deletePhoto",
+        &captured("0010-users.deletePhoto.json"),
+    )
+    .await;
+    p.set_profile(domain::ProfileEdit {
+        title: Some(Arc::from("Lead")),
+        ..Default::default()
+    })
+    .await
+    .unwrap();
+    p.remove_photo().await.unwrap();
+    let reqs = server.received_requests().await.unwrap();
+    let set = reqs
+        .iter()
+        .find(|r| r.url.path() == "/api/users.profile.set")
+        .unwrap();
+    assert_eq!(
+        body_field(set, "profile").as_deref(),
+        Some(r#"{"title":"Lead"}"#)
+    );
+}
+
+#[tokio::test]
+async fn profile_fields_come_from_the_team_profile() {
+    let server = MockServer::start().await;
+    let p = started(&server).await;
+    mount(
+        &server,
+        "team.profile.get",
+        &captured("0003-team.profile.get.json"),
+    )
+    .await;
+    let defs = p.profile_fields().await.unwrap();
+    assert_eq!(defs.len(), 1);
+    assert_eq!(&*defs[0].id, "Xf0CJRMDKADC");
+}
+
+#[tokio::test]
+async fn set_photo_refuses_an_empty_photo_id_before_setting() {
+    let server = MockServer::start().await;
+    let p = started(&server).await;
+    mount(
+        &server,
+        "users.preparePhoto",
+        r#"{"ok":true,"id":"","url":"https://files.example.test/file/21"}"#,
+    )
+    .await;
+    let f = png_file(10, 10);
+    let e = p.set_photo(f.path().to_path_buf()).await.unwrap_err();
+    assert!(matches!(e, ProviderError::NotAllowed(_)), "{e:?}");
+    assert!(
+        !server
+            .received_requests()
+            .await
+            .unwrap()
+            .iter()
+            .any(|r| r.url.path() == "/api/users.setPhoto")
+    );
 }

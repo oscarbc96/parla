@@ -48,7 +48,7 @@ Build with `cargo build --release --target wasm32-wasip2`; the `.wasm` in
 - `host`: the host calls, each returning `Result<T, Error>`.
   The `host` interface's functions (`log`, `now`, `t`, ...) sit at
   `host::`; the others are modules (`workspace`, `http`, `storage`,
-  `secrets`, `settings`, `ui`, `composer`, `exec`). Cursors are
+  `secrets`, `settings`, `ui`, `web`, `composer`, `exec`). Cursors are
   `Option<&str>`.
 - `view`: the view tree types and builders (`column()`, `text(..)`,
   `button(id, label).look(..)`, `input(id, label).placeholder(..)`, ...)

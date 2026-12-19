@@ -3,8 +3,12 @@
 //! here as `mod <name>;` or its tests do not run (the exception: a file with
 //! its own `[[test]]` entry in Cargo.toml).
 
+mod attachment_links;
 mod blocks;
 mod calls;
+mod canvas_html;
+mod drafts;
 mod emoji;
 mod encode;
 mod mrkdwn;
+mod outgoing;

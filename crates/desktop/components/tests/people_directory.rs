@@ -593,3 +593,101 @@ fn escape_closes_and_the_cards_on_screen_are_watched(cx: &mut TestAppContext) {
     vcx.simulate_keystrokes("escape");
     assert_eq!(*log.borrow(), [PeopleEvent::Close]);
 }
+
+#[gpui::test]
+fn a_card_shows_the_status_glyph_after_the_name(cx: &mut TestAppContext) {
+    let mut people = sample();
+    people[1].status = Some(domain::Status {
+        emoji: Some(domain::EmojiRef {
+            shortcode: "headphones".into(),
+            unicode: Some("🎧".into()),
+            skin_tone: None,
+        }),
+        text: Arc::from("Focus"),
+        expires: None,
+    });
+    let (_src, _view, vcx) = setup(cx, state(people));
+    // Sorted: aiko Tanaka (the member with the status) is card 0.
+    let mark = vcx
+        .debug_bounds("people-status-0")
+        .expect("glyph on card 0");
+    let name = vcx.debug_bounds("people-profile-0").unwrap();
+    assert!(mark.left() >= name.right(), "the glyph follows the name");
+    assert!(vcx.debug_bounds("people-status-1").is_none());
+}
+
+fn group(id: &str, handle: &str, name: &str) -> domain::UserGroup {
+    domain::UserGroup {
+        id: id.into(),
+        handle: handle.into(),
+        name: name.into(),
+        member_count: 3,
+        is_member: false,
+        description: "".into(),
+    }
+}
+
+fn with_groups(n: usize) -> WorkspaceState {
+    let mut st = state(sample());
+    for i in 0..n {
+        let g = group(
+            &format!("S{i}"),
+            &format!("team{i:02}"),
+            &format!("Team {i}"),
+        );
+        st.user_groups.insert(g.id.clone(), g);
+    }
+    st
+}
+
+#[gpui::test]
+fn search_lists_matching_groups_above_the_people_and_a_click_views_one(cx: &mut TestAppContext) {
+    let mut st = state(sample());
+    let g = group("S1", "design", "Design crew");
+    st.user_groups.insert(g.id.clone(), g);
+    let g = group("S2", "ops", "Operations");
+    st.user_groups.insert(g.id.clone(), g);
+    let (_src, view, vcx) = setup(cx, st);
+    let log = events(&view, vcx);
+    assert!(
+        vcx.debug_bounds("people-groups").is_none(),
+        "no query, no groups"
+    );
+    view.update(vcx, |v, cx| v.set_query("des", cx));
+    draw(vcx);
+    assert!(vcx.debug_bounds("people-groups").is_some());
+    let row = vcx
+        .debug_bounds("people-group-0")
+        .expect("the matching group");
+    assert!(
+        vcx.debug_bounds("people-group-1").is_none(),
+        "ops does not match"
+    );
+    let card = vcx
+        .debug_bounds("people-card-0")
+        .expect("a matching person");
+    assert!(row.bottom() <= card.top(), "groups sit above the people");
+    vcx.simulate_click(row.center(), gpui::Modifiers::none());
+    assert_eq!(*log.borrow(), [PeopleEvent::ViewGroup("S1".into())]);
+}
+
+#[gpui::test]
+fn group_rows_are_capped(cx: &mut TestAppContext) {
+    let (_src, view, vcx) = setup(cx, with_groups(30));
+    view.update(vcx, |v, cx| v.set_query("team", cx));
+    draw(vcx);
+    let n = view.update(vcx, |v, cx| v.group_results(cx).len());
+    assert_eq!(n, components::MAX_GROUP_ROWS);
+    view.update(vcx, |v, cx| v.set_query("", cx));
+    draw(vcx);
+    assert!(view.update(vcx, |v, cx| v.group_results(cx)).is_empty());
+}
+
+#[gpui::test]
+fn only_groups_matching_shows_them_instead_of_the_empty_state(cx: &mut TestAppContext) {
+    let (_src, view, vcx) = setup(cx, with_groups(2));
+    view.update(vcx, |v, cx| v.set_query("team01", cx));
+    draw(vcx);
+    assert!(vcx.debug_bounds("people-group-0").is_some());
+    assert!(vcx.debug_bounds("people-empty").is_none());
+}

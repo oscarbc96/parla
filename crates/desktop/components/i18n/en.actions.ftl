@@ -1,5 +1,6 @@
 # Components catalog (English, source). Ids start with their area.
 # unused-ok: action-sidebar-select-next action-sidebar-select-prev action-sidebar-open action-sidebar-next-unread
+# unused-ok: action-sidebar-prev-unread action-sidebar-next-conversation action-sidebar-prev-conversation action-workspace-mark-conversation-read action-workspace-mark-all-read
 # unused-ok: action-timeline-jump-to-latest action-timeline-toggle-pin action-timeline-toggle-saved action-timeline-copy-link
 # unused-ok: action-timeline-edit-message action-timeline-open-actions action-timeline-delete-message action-timeline-add-reaction action-timeline-open-thread action-timeline-mark-unread
 # unused-ok: action-composer-send action-composer-newline action-composer-plain-enter action-composer-plain-enter-mac action-composer-edit-last action-composer-cancel action-composer-toggle-broadcast action-composer-paste action-composer-accept-completion action-composer-focus-previous action-composer-bold action-composer-italic action-composer-underline action-composer-strike action-composer-code action-composer-code-block action-composer-quote action-composer-bullet-list action-composer-numbered-list action-composer-link action-composer-send-later action-composer-open-in-editor
@@ -29,6 +30,9 @@ action-sidebar-select-next = Select next conversation
 action-sidebar-select-prev = Select previous conversation
 action-sidebar-open = Open conversation
 action-sidebar-next-unread = Go to next unread conversation
+action-sidebar-prev-unread = Go to previous unread conversation
+action-sidebar-next-conversation = Go to next conversation
+action-sidebar-prev-conversation = Go to previous conversation
 action-timeline-edit-message = Edit message
 action-timeline-open-actions = Open message actions
 action-timeline-delete-message = Delete message
@@ -115,6 +119,8 @@ action-workspace-activate-workspace9 = Switch to workspace 9
 action-workspace-quick-switch = Open the quick switcher
 action-workspace-go-back = Go back
 action-workspace-all-unreads = Show all unreads
+action-workspace-mark-conversation-read = Mark this conversation as read
+action-workspace-mark-all-read = Mark all conversations as read
 action-workspace-all-mentions = Show all mentions
 action-workspace-all-scheduled = Show all scheduled messages
 action-workspace-catch-up = Catch up on this workspace
@@ -124,28 +130,7 @@ action-workspace-toggle-sidebar = Show or hide the sidebar
 action-workspace-focus-next-pane = Focus next pane
 action-workspace-focus-previous-pane = Focus previous pane
 
-## Sidebar
-sidebar-unreads = Unreads
-sidebar-starred = Starred
-sidebar-channels = Channels
-sidebar-direct-messages = Direct messages
-sidebar-show-more = Show more ({ $count })
-sidebar-show-fewer = Show fewer
-timeline-empty = No messages yet
-timeline-channel-intro = This is the start of { $name }
-timeline-channel-intro-detail = Here are a few ways to get going.
-timeline-intro-add-people = Add people
-timeline-intro-set-topic = Set a topic
-timeline-intro = This is the start of your conversation with { $name }. Messages here are only between the two of you.
-timeline-intro-group = This is the start of your conversation with { $name }.
-timeline-intro-group-count = { $count ->
-    [one] 1 person and you
-   *[other] { $count } people and you
-}
-timeline-intro-self = This is your space. Keep notes, drafts and links here; only you can see them.
-timeline-intro-profile = View profile
-timeline-intro-share = Share a file
-timeline-loading = Loading history from cache, then the server
+## Timeline: first lines
 timeline-load-error-title = Couldn't load messages
 timeline-load-error-hint = Check your connection, then try again.
 thread-loading = Loading replies
@@ -158,9 +143,9 @@ header-members =
     }
 
 ## Messages
-author-unknown = Unknown
-message-edited = (edited)
+message-ephemeral = Only visible to you
 message-editing = Editing
+timeline-show-previews = Show previews
 timeline-enter-actions = Press Enter for actions
 inline-edit-save = Save
 message-app-tag = APP
@@ -169,25 +154,12 @@ message-failed-maybe-sent = May have been sent. Check before retrying.
 message-retry = Retry
 message-delete = Delete
 message-copy-text = Copy text
-reactions-and-others =
-    { $names } and { $count ->
-        [one] 1 other
-       *[other] { $count } others
-    }
 
 ## Timeline
-timeline-day-today = Today
-timeline-day-yesterday = Yesterday
-timeline-new-divider = New
 thread-title = Thread
 thread-pop-out = Open in new window
 thread-follow = Get notified about new replies
 thread-unfollow = Turn off notifications for this thread
-thread-replies =
-    { $count ->
-        [one] 1 reply
-       *[other] { $count } replies
-    }
 thread-summary-last-reply = Last reply { $time }
 thread-summary-open = Open in panel
 # Muted line above a thread reply that was also sent to the channel; it opens the thread.

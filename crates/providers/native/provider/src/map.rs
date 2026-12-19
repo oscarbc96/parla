@@ -135,18 +135,29 @@ pub fn implemented(c: Capabilities) -> Capabilities {
         typing: c.typing,
         presence: c.presence,
         open_direct: c.open_direct,
+        // The one open call makes a group from two or more people, and the
+        // prefs write carries `is_open`: both ride on the same capability.
+        group_direct: c.open_direct,
+        close_direct: c.open_direct,
         member_lookup: c.member_lookup,
         search: c.search,
         // Upload, fetch and download are driven (`upload_bytes`, `server_e2e`).
         files: c.files,
+        // The server deletes a file through `DELETE /files/{id}`.
+        delete_files: c.files,
         presence_watch: c.presence_watch,
         pins: c.pins,
         status: c.status,
         scheduled_send: c.scheduled_send,
         reminders: c.reminders,
+        // The server stores a recurrence and a target user or channel.
+        reminder_repeat: c.reminders,
+        reminder_for_others: c.reminders,
         dnd: c.dnd,
         bookmarks: c.bookmarks,
         saved: c.saved,
+        saved_manage: c.saved,
+        saved_archive: c.saved,
         thread_inbox: c.thread_inbox,
         notify_prefs: c.notify_prefs,
         custom_emoji: c.custom_emoji,
@@ -162,6 +173,9 @@ pub fn implemented(c: Capabilities) -> Capabilities {
         // The read marker route (`POST .../read`) is part of the base
         // protocol, not a negotiated capability.
         read_state: true,
+        // Removing a member (`DELETE .../members/{u}`) is a base protocol
+        // route too; the server refuses it for someone who may not.
+        remove_member: true,
         // Canvases, lists, workflows and user groups have no `ChatProvider`
         // methods, so they stay off.
         ..Capabilities::default()
@@ -179,6 +193,7 @@ pub fn narrow(mut c: Capabilities, policies: &p::Policies) -> Capabilities {
     }
     if policies.delete_own == Some(false) {
         c.delete = false;
+        c.delete_files = false;
     }
     if policies.can.get("pin") == Some(&false) {
         c.pins = false;
@@ -206,6 +221,9 @@ pub fn live_call(c: &p::Call) -> domain::LiveCall {
         // The typed call keeps no kind: the caller adds it from the JSON
         // (`webinar::live_call_webinar`).
         webinar: None,
+        thread: c.message.map(ts_from_micros),
+        invited: Default::default(),
+        declined: Default::default(),
     }
 }
 
@@ -361,6 +379,8 @@ pub fn member(m: p::Member) -> Member {
         title: None,
         tz: m.tz.as_deref().filter(|t| !t.is_empty()).map(Into::into),
         avatar: domain::Avatar::new(avatar.clone(), avatar),
+        external: false,
+        org: None,
         ext: ProviderExt::none(),
     }
 }
@@ -396,6 +416,7 @@ pub fn conversation(c: p::Conversation) -> domain::Conversation {
         member_count: c.member_count,
         purpose: c.purpose.as_str().into(),
         member_ids: member_ids.into(),
+        external: false,
         ext: ProviderExt::none(),
     }
 }
@@ -494,6 +515,34 @@ pub fn saved(s: p::SavedItem) -> domain::SavedItem {
         saved_at: secs(s.saved_at),
         due: s.due.map(secs),
         done: s.state == p::SavedState::Done,
+        archived: s.state == p::SavedState::Archived,
+    }
+}
+
+/// The `state` query value of a Later tab; `None` (no query) lists every
+/// state, so the caller keeps what the tab admits.
+pub fn saved_state(f: domain::SavedFilter) -> Option<p::SavedState> {
+    match f {
+        domain::SavedFilter::Active => None,
+        domain::SavedFilter::InProgress => Some(p::SavedState::Open),
+        domain::SavedFilter::Completed => Some(p::SavedState::Done),
+        domain::SavedFilter::Archived => Some(p::SavedState::Archived),
+    }
+}
+
+/// The `PUT /saved/{c}/{ts}` body of an edit: archived wins over done, a
+/// reopen (done or archived turned off) is `open`, and the due date is
+/// written in microseconds (`Some(None)` clears it).
+pub fn put_saved(c: &domain::SavedChange) -> p::PutSaved {
+    let state = match (c.archived, c.done) {
+        (Some(true), _) => Some(p::SavedState::Archived),
+        (_, Some(true)) => Some(p::SavedState::Done),
+        (Some(false), _) | (_, Some(false)) => Some(p::SavedState::Open),
+        (None, None) => None,
+    };
+    p::PutSaved {
+        due: c.due.map(|d| d.map(|s| (s.max(0) as u64) * 1_000_000)),
+        state,
     }
 }
 
@@ -572,6 +621,7 @@ pub fn profile(m: p::MemberProfile) -> domain::Profile {
             .real_name
             .as_deref()
             .map_or_else(|| display.clone(), Into::into),
+        own_display_name: member.display_name.as_str().into(),
         display_name: display,
         title: m.title.as_deref().map(Into::into),
         pronouns: m.pronouns.as_deref().map(Into::into),
@@ -588,7 +638,11 @@ pub fn profile(m: p::MemberProfile) -> domain::Profile {
             .iter()
             .map(|(k, v)| {
                 let text = v.as_str().map_or_else(|| v.to_string(), str::to_owned);
-                (Arc::from(k.as_str()), Arc::from(text.as_str()))
+                domain::ProfileField {
+                    id: Arc::from(k.as_str()),
+                    label: Arc::from(k.as_str()),
+                    value: Arc::from(text.as_str()),
+                }
             })
             .collect(),
         image: member
@@ -700,6 +754,23 @@ fn reaction(r: &p::Reaction) -> domain::Reaction {
 
 // ---- events
 
+/// The visibility change a `prefs_changed` event carries (`is_open`), which
+/// `event` leaves out: sent before it so a conversation closed or reopened on
+/// another device hides or shows here.
+pub fn prefs_visibility(e: &p::Event) -> Option<ProviderEvent> {
+    let p::Event::PrefsChanged {
+        conversation,
+        prefs,
+    } = e
+    else {
+        return None;
+    };
+    let open = prefs.is_open?;
+    let mut m = domain::ConversationMeta::new(cid(conversation));
+    m.is_open = Some(open);
+    Some(ProviderEvent::ConversationMetaChanged(m))
+}
+
 /// The domain event for a durable protocol event, if the domain has a
 /// counterpart. Unknown event types and ones with no counterpart give `None`.
 pub fn event(e: p::Event) -> Option<ProviderEvent> {
@@ -759,6 +830,8 @@ pub fn event(e: p::Event) -> Option<ProviderEvent> {
                 is_member: Some(c.is_member),
                 member_count: c.member_count,
                 purpose: Some(c.purpose),
+                external: None,
+                is_open: None,
             })
         }
         E::ConversationRemoved { conversation } => {
@@ -770,6 +843,8 @@ pub fn event(e: p::Event) -> Option<ProviderEvent> {
                 is_member: Some(false),
                 member_count: None,
                 purpose: None,
+                external: None,
+                is_open: None,
             })
         }
         E::WorkspaceUpdated { workspace } => ProviderEvent::WorkspaceRenamed {
@@ -1039,6 +1114,30 @@ mod tests {
     }
 
     #[test]
+    fn prefs_changed_with_is_open_gives_a_visibility_meta() {
+        let ev = |prefs: serde_json::Value| -> p::Event {
+            serde_json::from_value(
+                serde_json::json!({ "type": "prefs_changed", "conversation": "c1", "prefs": prefs }),
+            )
+            .unwrap()
+        };
+        match prefs_visibility(&ev(serde_json::json!({ "is_open": false }))) {
+            Some(ProviderEvent::ConversationMetaChanged(m)) => {
+                assert_eq!((&*m.id.0, m.is_open), ("c1", Some(false)));
+            }
+            other => panic!("{other:?}"),
+        }
+        assert!(prefs_visibility(&ev(serde_json::json!({ "is_muted": true }))).is_none());
+    }
+
+    #[test]
+    fn group_and_close_follow_open_direct() {
+        let c = implemented(capabilities(&["open_direct".to_owned()]));
+        assert!(c.group_direct && c.close_direct);
+        assert!(!implemented(Capabilities::default()).group_direct);
+    }
+
+    #[test]
     fn capability_mapping() {
         let names: Vec<String> = [
             "threads",
@@ -1141,8 +1240,53 @@ mod tests {
             "state": "done"}))
         .unwrap();
         let s = saved(s);
-        assert!(s.done && s.due.is_none());
+        assert!(s.done && !s.archived && s.due.is_none());
         assert_eq!(s.saved_at, 2);
+        let a: p::SavedItem = serde_json::from_value(serde_json::json!({
+            "message": {"conversation": "c1", "ts": 9_000_000}, "state": "archived"}))
+        .unwrap();
+        assert!(saved(a).archived);
+    }
+
+    #[test]
+    fn saved_edits_become_a_state_and_a_due_in_microseconds() {
+        use domain::{SavedChange, SavedFilter};
+        assert_eq!(saved_state(SavedFilter::Active), None);
+        assert_eq!(
+            saved_state(SavedFilter::InProgress),
+            Some(p::SavedState::Open)
+        );
+        assert_eq!(
+            saved_state(SavedFilter::Completed),
+            Some(p::SavedState::Done)
+        );
+        assert_eq!(
+            saved_state(SavedFilter::Archived),
+            Some(p::SavedState::Archived)
+        );
+        let b = put_saved(&SavedChange {
+            done: Some(true),
+            ..Default::default()
+        });
+        assert_eq!(b.state, Some(p::SavedState::Done));
+        assert_eq!(b.due, None);
+        let b = put_saved(&SavedChange {
+            done: Some(true),
+            archived: Some(true),
+            due: Some(Some(7)),
+        });
+        assert_eq!(b.state, Some(p::SavedState::Archived));
+        assert_eq!(b.due, Some(Some(7_000_000)));
+        let b = put_saved(&SavedChange {
+            archived: Some(false),
+            ..Default::default()
+        });
+        assert_eq!(b.state, Some(p::SavedState::Open));
+        let b = put_saved(&SavedChange {
+            due: Some(None),
+            ..Default::default()
+        });
+        assert_eq!((b.state, b.due), (None, Some(None)));
     }
 
     #[test]
@@ -1172,6 +1316,7 @@ mod tests {
     fn read_state_is_always_driven() {
         // The read marker is a baseline route, not a negotiated capability.
         assert!(implemented(capabilities(&[])).read_state);
+        assert!(implemented(capabilities(&[])).remove_member);
     }
 
     #[test]
@@ -1184,9 +1329,18 @@ mod tests {
         );
         let i = implemented(all);
         assert!(i.scheduled_send && i.reminders && i.dnd && i.bookmarks);
-        assert!(i.saved && i.thread_inbox && i.notify_prefs && i.custom_emoji);
+        assert!(
+            i.saved
+                && i.saved_manage
+                && i.saved_archive
+                && i.thread_inbox
+                && i.notify_prefs
+                && i.custom_emoji
+        );
         assert!(i.live_calls && i.call_surface, "calls are driven now");
         assert!(i.files, "upload and fetch are driven");
+        assert!(i.delete_files, "an uploaded file can be deleted");
+        assert!(!implemented(capabilities(&["threads".to_owned()])).delete_files);
         // Without the capability there are no files.
         assert!(!implemented(capabilities(&["threads".to_owned()])).files);
         // No trait methods for these, so they stay off.
@@ -1227,6 +1381,19 @@ mod tests {
             "id": "k1", "conversation": "c1", "started": 5_000_000, "created_by": "u1",
             "participants": participants, "is_direct": true, "kind": "meeting"
         })
+    }
+
+    #[test]
+    fn a_calls_message_is_the_live_calls_thread() {
+        let mut v = call_json(&["u1"]);
+        let c: p::Call = serde_json::from_value(v.clone()).unwrap();
+        assert_eq!(live_call(&c).thread, None);
+        v["message"] = serde_json::json!(1_763_640_200_000_001u64);
+        let c: p::Call = serde_json::from_value(v).unwrap();
+        assert_eq!(
+            live_call(&c).thread.as_ref().map(|t| &*t.0),
+            Some("1763640200.000001")
+        );
     }
 
     #[test]

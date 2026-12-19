@@ -44,7 +44,9 @@ Parla no en té cap còpia desada, el connector apareix com a no disponible; els
 connectors que ja has instal·lat continuen funcionant.
 
 [GIPHY i KLIPY](/parla/ca/docs/gifs/) i el
-[connector de GitHub](/parla/ca/docs/plugins/github-previews/) s'instal·len així.
+[connector de GitHub](/parla/ca/docs/plugins/github-previews/), el
+[connector de Linear](/parla/ca/docs/plugins/linear-previews/) i el
+[connector de Notion](/parla/ca/docs/plugins/notion-previews/) s'instal·len així.
 Res s'executa i res surt del teu equip fins que el connector està instal·lat i
 activat. Les claus, com la clau d'API d'un proveïdor de GIF, es desen a la clau del sistema (en una compilació de depuració, al fitxer de credencials de desenvolupament), mai a `settings.json`.
 
@@ -68,10 +70,10 @@ La targeta d'un connector instal·lat mostra la seva versió i, quan l'índex si
 diàleg d'instal·lació. **Actualitzacions** a la botiga de connectors els llista
 tots.
 
-Un cop per arrencada, quan Parla carrega els seus connectors per primera vegada, instal·la la versió més nova de cada connector oficial del seu canal si aquesta versió no demana permisos nous, i mostra un avís. Una versió que demana més espera el botó **Actualitza a x.y.z** i el
+Un cop per arrencada, en segon pla, Parla instal·la la versió més nova de cada connector oficial del seu canal si aquesta versió no demana permisos nous, i mostra un avís. Una versió que demana més espera el botó **Actualitza a x.y.z** i el
 diàleg d'instal·lació, i un avís amb **Revisa** ho indica. Els connectors fixats a una versió, els desactivats i els instal·lats des d'un fitxer mai s'actualitzen sols.
 
-Per desactivar-ho, posa `"plugins": { "auto_update": false }` a `settings.json`.
+Per desactivar-ho, fes servir el commutador **Actualitza els connectors automàticament** a **Configuració > Connectors**, o posa `"plugins": { "auto_update": false }` a `settings.json`.
 
 ## Triar canal i versió
 
@@ -127,6 +129,32 @@ Es mostra un avís per connector i permís fins que el descartes.
 
 Un connector que comprova els missatges abans d'enviar-los mai et bloqueja: el
 que no respon ràpid s'omet per a aquell missatge.
+
+## Quan l'índex de connectors bloqueja un connector
+
+L'índex signat de connectors pot nomenar un connector, o una de les seves
+versions, que no s'ha d'executar, per exemple perquè filtra dades. Quan Parla ho
+sap, atura el connector i el desactiva, mostra un avís («GIPHY s'ha
+desactivat. Motiu: filtra claus») amb **Més informació** si l'índex enllaça un avís de
+seguretat, i la targeta del connector mostra el motiu i el mateix enllaç en lloc
+de l'interruptor. Un connector bloquejat no es pot tornar a activar ni
+actualitzar al lloc. Parla el manté bloquejat a cada execució, amb l'índex
+desat, i també quan no es pot llegir cap índex signat; només un índex signat que
+ja no l'inclou aixeca el bloqueig, i això té efecte a la propera execució.
+Desinstal·la'l o instal·la una versió que l'índex no bloquegi.
+
+## Quan la llista de connectors està desactualitzada
+
+L'índex signat de connectors porta una data de caducitat que Parla renova cada
+setmana. Si Parla no pot obtenir un índex recent durant aproximadament un mes,
+deixa d'instal·lar i actualitzar connectors, a mà i pel seu compte, i ho indica a
+la part superior de la botiga de connectors: «La llista de connectors està
+desactualitzada, així que Parla no pot instal·lar ni actualitzar connectors».
+Els connectors instal·lats continuen funcionant i la llista de bloquejos segueix
+aplicant-se. El botó Instal·la del selector de GIF diu el mateix. Una data o hora
+incorrectes al dispositiu poden causar-ho, així que revisa-les també. Quan Parla
+llegeix un índex recent, les instal·lacions i actualitzacions tornen a
+funcionar. Instal·lar un connector des d'un fitxer no es veu afectat.
 
 ## Eliminar
 

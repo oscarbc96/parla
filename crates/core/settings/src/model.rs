@@ -135,6 +135,43 @@ impl AccentPreset {
     }
 }
 
+/// Which icon Parla shows: the Dock and app switcher (macOS), the title bar and
+/// taskbar of its windows (Windows), the icon of windows opened afterwards
+/// (Linux X11).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum AppIconStyle {
+    /// The icon that follows the system light or dark appearance.
+    #[default]
+    Auto,
+    /// The light icon.
+    Light,
+    /// The dark icon.
+    Dark,
+    /// The logo in the colours of the active theme.
+    Themed,
+}
+
+impl AppIconStyle {
+    /// Every style, in the order the Appearance page lists them.
+    pub const ALL: [AppIconStyle; 4] = [
+        AppIconStyle::Auto,
+        AppIconStyle::Light,
+        AppIconStyle::Dark,
+        AppIconStyle::Themed,
+    ];
+
+    /// The `snake_case` name used in the settings file and in ids.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::Light => "light",
+            Self::Dark => "dark",
+            Self::Themed => "themed",
+        }
+    }
+}
+
 /// Which key sends from the composer. Shift-Enter always inserts a newline; a
 /// plain Enter does when Cmd-Enter sends, and Cmd-Enter does nothing when Enter sends.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -145,6 +182,30 @@ pub enum SendKey {
     Enter,
     /// Cmd-Enter (Ctrl-Enter off macOS) sends; Enter makes a newline.
     CmdEnter,
+}
+
+/// Whether motion is reduced: GIF and animated emoji autoplay, animations.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ReduceMotion {
+    /// Follow the operating system's setting.
+    #[default]
+    System,
+    /// Always reduce motion.
+    On,
+    /// Never reduce motion, whatever the system says.
+    Off,
+}
+
+impl ReduceMotion {
+    /// Whether motion is reduced, given what the operating system asks.
+    pub fn resolve(self, os_reduces: bool) -> bool {
+        match self {
+            Self::System => os_reduces,
+            Self::On => true,
+            Self::Off => false,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -326,7 +387,11 @@ pub struct QuietHours {
 pub struct NotificationSettings {
     pub desktop: DesktopNotifications,
     pub keywords: Vec<String>,
+    /// The sound of a message in a channel (`none` for silence).
     pub sound: String,
+    /// The sound of a message that mentions you or arrives in a direct or
+    /// group conversation (`none` for silence).
+    pub mention_sound: String,
     pub quiet_hours: Option<QuietHours>,
     /// Show the message text in a notification. Off: only the sender and the
     /// channel.
@@ -339,6 +404,7 @@ impl Default for NotificationSettings {
             desktop: DesktopNotifications::Mentions,
             keywords: Vec::new(),
             sound: "subtle".into(),
+            mention_sound: "subtle".into(),
             quiet_hours: None,
             show_preview: true,
         }
@@ -873,7 +939,7 @@ pub struct LinkSettings {
 #[serde(default)]
 pub struct PluginsSettings {
     /// Apply official plugin updates that ask for no new permissions, once
-    /// per launch, when Parla first loads its plugins.
+    /// per launch, in the background.
     pub auto_update: bool,
     /// Folders loaded as dev plugins (dev mode).
     pub dev_paths: Vec<String>,
@@ -1022,6 +1088,11 @@ pub struct Settings {
     pub density: Density,
     /// Global accent preset, applied live to both themes. Not the workspace `accent`.
     pub accent_preset: AccentPreset,
+    /// App icon style: Dock and app switcher (macOS), window icons (Windows,
+    /// Linux X11; Wayland follows the desktop's icon theme).
+    pub app_icon: AppIconStyle,
+    /// Reduce motion: follow the system, or force it on or off.
+    pub reduce_motion: ReduceMotion,
     /// Composer send key.
     pub send_key: SendKey,
     pub composer: ComposerSettings,
@@ -1068,6 +1139,8 @@ impl Default for Settings {
             locale: LocaleSetting::System,
             density: Density::Compact,
             accent_preset: AccentPreset::Brand,
+            app_icon: AppIconStyle::Auto,
+            reduce_motion: ReduceMotion::System,
             send_key: SendKey::Enter,
             composer: ComposerSettings::default(),
             sidebar: SidebarSettings::default(),

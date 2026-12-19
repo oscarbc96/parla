@@ -21,6 +21,7 @@
 //! | `schedules` | `[p, w, id]` | `due` (`[p, w, post_at, id]`) |
 //! | `reminders` | `[p, w, id]` | `due` (`[p, w, none-last flag, due, id]`) |
 //! | `emoji` | `[p, w, shortcode]` | `used` (`[p, w, -used_ms, shortcode]`) |
+//! | `searches` (version 3) | `[p, w, query]` | `used` (`[p, w, -used_ms, query]`) |
 //! | `user_groups` | `[p, w, handle, id]` | |
 //! | `local` | `[p, w, kind, name]` (prefs, extras, starred, collapsed, last open) | |
 
@@ -73,7 +74,7 @@ impl Upgrade<'_> {
 pub type Step = fn(&Upgrade<'_>) -> Result<(), store::StoreError>;
 
 /// The steps of this build; the database version is their number.
-pub const STEPS: &[Step] = &[v1, v2];
+pub const STEPS: &[Step] = &[v1, v2, v3];
 
 pub(crate) const V1_STORES: &[&str] = &[
     "conversations",
@@ -104,6 +105,13 @@ fn v1(u: &Upgrade<'_>) -> Result<(), store::StoreError> {
     u.create_index("reminders", js::IX_DUE, js::F_ORDER, false)?;
     u.create_index("emoji", js::IX_USED, js::F_ORDER, false)?;
     Ok(())
+}
+
+/// Version 3: the `searches` store (`[p, w, query]`, index `used`:
+/// `[p, w, -used_ms, query]`), the recent search queries.
+fn v3(u: &Upgrade<'_>) -> Result<(), store::StoreError> {
+    u.create_store("searches")?;
+    u.create_index("searches", js::IX_USED, js::F_ORDER, false)
 }
 
 /// Version 2: the token index of the message search. Rows written without

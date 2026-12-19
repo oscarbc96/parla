@@ -2,7 +2,6 @@
 notification-action-reply = Reply
 notification-action-mark-read = Mark as read
 notification-title-channel = { $author } in #{ $channel }
-notification-unknown-author = Unknown
 notification-body-file = Sent a file: { $name }
 notification-body-files = Sent { $count } files
 notification-reminder-title = Reminder
@@ -32,6 +31,7 @@ action-workspace-pop-out-thread = Open thread in new window
 action-workspace-new-window = New window
 message-edit-failed = Could not edit the message. It was left as it was.
 message-delete-failed = Could not delete the message. It is still there.
+file-delete-failed = Could not delete the file. It is still there.
 live-call-open-in = Open this call in { $provider }
 live-call-start-failed = Couldn't start a call here.
 call-fallback-browser = Couldn't open the call window; opened in your browser
@@ -50,6 +50,8 @@ call-switch-stay = Stay
 call-window-title = Call in { $name }
 call-window-title-empty = Call
 call-window-empty = Nobody has their camera on
+call-invite-title = Add people to the call
+call-declined-toast = { $name } declined the call
 call-video-you = You
 call-video-unavailable = The camera could not be turned on
 call-screen-unavailable = The screen could not be shared
@@ -60,6 +62,7 @@ action-call-leave = Leave the call
 action-call-show-window = Show the call window
 action-call-toggle-video-window = Show or hide the call window
 action-call-toggle-keep-on-top = Turn Keep on top for the call window on or off
+action-call-toggle-stage-layout = Switch the call window between the speaker view and the grid
 action-call-show-mini-window = Show the mini call window
 
 ## Ringing

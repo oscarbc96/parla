@@ -18,8 +18,10 @@ use futures::channel::mpsc::UnboundedSender;
 use protocol as p;
 use settings::WorkspaceKey;
 use sign_in::RefreshStep;
-use sign_in::{Candidate, SignInError, SignInField, SignInOption, SignInText};
-use sign_in::{HostTask, SignIn, SignInHost, SignInResult};
+use sign_in::{AbortOnDrop, HostTask, SignIn, SignInHost, SignInResult};
+use sign_in::{
+    Candidate, Capability, SignInError, SignInField, SignInFieldKind, SignInOption, SignInText,
+};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::{TcpListener, TcpStream};
 
@@ -234,15 +236,6 @@ pub async fn browser_flow(
     })
 }
 
-/// Aborts a task when dropped: a cancelled sign-in frees its port.
-struct AbortOnDrop<T>(tokio::task::JoinHandle<T>);
-
-impl<T> Drop for AbortOnDrop<T> {
-    fn drop(&mut self) {
-        self.0.abort();
-    }
-}
-
 pub struct NativeSignIn {
     rt: tokio::runtime::Handle,
     accounts_path: PathBuf,
@@ -268,6 +261,19 @@ impl SignIn for NativeSignIn {
         "Parla Server".to_string()
     }
 
+    fn provider_description(&self) -> Option<SignInText> {
+        Some(text("signin-provider-description"))
+    }
+
+    fn provider_capabilities(&self) -> &'static [Capability] {
+        &[
+            Capability::Messages,
+            Capability::Threads,
+            Capability::Calls,
+            Capability::Files,
+        ]
+    }
+
     fn notice(&self) -> Vec<SignInText> {
         Vec::new()
     }
@@ -279,7 +285,7 @@ impl SignIn for NativeSignIn {
             fields: vec![SignInField {
                 id: FIELD_ADDRESS.to_string(),
                 label: text("signin-field-address"),
-                secret: false,
+                kind: SignInFieldKind::Url,
             }],
             help: Some(text("signin-help-browser")),
             copy: None,

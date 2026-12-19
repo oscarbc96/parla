@@ -11,6 +11,7 @@ pub mod rows;
 pub mod vectors;
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use domain::{
     ClientMsgId, ComposedText, Conversation, ConversationId, ConversationPrefs, DraftKey, EmojiRef,
@@ -71,6 +72,7 @@ pub fn files_page(messages: Vec<Message>, limit: usize) -> domain::Page<domain::
                     conversation: Some(m.id.conversation.clone()),
                     author: m.author.clone(),
                     ts: Some(m.id.ts.clone()),
+                    created: None,
                 }),
         );
     }
@@ -86,6 +88,8 @@ pub fn files_page(messages: Vec<Message>, limit: usize) -> domain::Page<domain::
 
 /// Recent emoji kept per workspace.
 pub const RECENT_EMOJI_CAP: usize = 36;
+/// Recent searches kept per workspace.
+pub const RECENT_SEARCH_CAP: usize = 10;
 
 /// Unix seconds at 00:00:00 UTC on `d`. Local search treats `before:` and
 /// `after:` as whole UTC days (both exclusive).
@@ -182,6 +186,15 @@ pub trait Store: Send + Sync + 'static {
         body: Option<ComposedText>,
         edited: i64,
     ) -> BoxFuture<'_, Result<(), StoreError>>;
+    /// When the provider's drafts were last read and merged (local clock,
+    /// Unix seconds, taken just before the read); `None` before the first.
+    fn drafts_synced_at(&self, ws: &WorkspaceKey)
+    -> BoxFuture<'_, Result<Option<i64>, StoreError>>;
+    fn drafts_synced_at_put(
+        &self,
+        ws: &WorkspaceKey,
+        secs: i64,
+    ) -> BoxFuture<'_, Result<(), StoreError>>;
     /// One message by its timestamp, wherever it sits (channel or thread).
     fn message(
         &self,
@@ -234,6 +247,11 @@ pub trait Store: Send + Sync + 'static {
         &self,
         ws: &WorkspaceKey,
     ) -> BoxFuture<'_, Result<std::collections::HashSet<ConversationId>, StoreError>>;
+    /// The conversations whose previews the user collapsed.
+    fn local_previews_collapsed(
+        &self,
+        ws: &WorkspaceKey,
+    ) -> BoxFuture<'_, Result<std::collections::HashSet<ConversationId>, StoreError>>;
     /// The sidebar sections the user collapsed (section names, kept by Parla).
     fn sidebar_collapsed(
         &self,
@@ -273,10 +291,33 @@ pub trait Store: Send + Sync + 'static {
         e: EmojiRef,
         at_ms: i64,
     ) -> BoxFuture<'_, Result<(), StoreError>>;
+    /// Recent search queries, most recent first.
+    fn recent_searches(
+        &self,
+        ws: &WorkspaceKey,
+        limit: usize,
+    ) -> BoxFuture<'_, Result<Vec<Arc<str>>, StoreError>>;
+    /// Records a search at `at_ms`, deduplicated by its trimmed text (a reuse
+    /// moves it to the top); keeps the newest [`RECENT_SEARCH_CAP`]. A blank
+    /// query is ignored.
+    fn search_used(
+        &self,
+        ws: &WorkspaceKey,
+        query: Arc<str>,
+        at_ms: i64,
+    ) -> BoxFuture<'_, Result<(), StoreError>>;
+    /// Forgets every recent search of the workspace.
+    fn clear_recent_searches(&self, ws: &WorkspaceKey) -> BoxFuture<'_, Result<(), StoreError>>;
     /// Text (when non-empty) plus the query's filters, applied locally.
     /// Dates are exclusive whole UTC days; `Has::File` and `Has::Reaction`
-    /// are honoured, `Link` and `Pin` are not stored and are ignored. Every
-    /// hit carries its message, so a search is one read.
+    /// are honoured, `Link` and `Pin` are not stored and are ignored.
+    /// `is_thread` keeps thread roots with replies and replies;
+    /// `exclude_authors` drops those authors' messages (authorless ones
+    /// stay); a text word starting with `-` (`-deploy`, `-"rolled back"`)
+    /// drops messages containing it, and with only such words every other
+    /// message matches. `with` and `to` are not read here: the caller lowers
+    /// them to `conversations` (`domain::local_query`). Every hit carries
+    /// its message, so a search is one read.
     fn search_filtered(
         &self,
         ws: &WorkspaceKey,

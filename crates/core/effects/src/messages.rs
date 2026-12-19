@@ -3,8 +3,8 @@
 use std::sync::Arc;
 
 use domain::{
-    ChatProvider, ClientMsgId, ConversationId, CustomEmoji, EmojiRef, HistoryPage, Message,
-    MessageId, MessageTs, ProviderError, UserGroup,
+    AppCommand, AppCommandError, ChatProvider, ClientMsgId, ConversationId, CustomEmoji, EmojiRef,
+    FileId, HistoryPage, Message, MessageId, MessageTs, ProviderError, UserGroup, UserId,
 };
 
 /// One history page of `c`, older than `before` (the newest when `None`).
@@ -69,6 +69,11 @@ pub async fn delete(p: &dyn ChatProvider, id: &MessageId) -> Result<(), Provider
     p.delete(id).await
 }
 
+/// Deletes an uploaded file.
+pub async fn delete_file(p: &dyn ChatProvider, file: &FileId) -> Result<(), ProviderError> {
+    p.delete_file(file).await
+}
+
 /// Marks the thread under `root` read up to `ts`.
 pub async fn mark_thread_read(
     p: &dyn ChatProvider,
@@ -83,9 +88,34 @@ pub async fn custom_emoji(p: &dyn ChatProvider) -> Result<Vec<CustomEmoji>, Prov
     p.custom_emoji().await
 }
 
+/// The workspace's app commands.
+pub async fn app_commands(p: &dyn ChatProvider) -> Result<Vec<AppCommand>, ProviderError> {
+    p.app_commands().await
+}
+
+/// Runs an app command. A direct call: it is never retried, because a second
+/// run would repeat what the app did.
+pub async fn run_app_command(
+    p: &dyn ChatProvider,
+    conversation: &ConversationId,
+    thread: Option<&MessageTs>,
+    cmd: &AppCommand,
+    text: &str,
+) -> Result<(), AppCommandError> {
+    p.run_app_command(conversation, thread, cmd, text).await
+}
+
 /// The workspace's user groups.
 pub async fn user_groups(p: &dyn ChatProvider) -> Result<Vec<UserGroup>, ProviderError> {
     p.user_groups().await
+}
+
+/// The members of user group `id`.
+pub async fn user_group_members(
+    p: &dyn ChatProvider,
+    id: &str,
+) -> Result<Vec<UserId>, ProviderError> {
+    p.user_group_members(id).await
 }
 
 /// The messages strictly between `after` (the start when `None`) and `before`,

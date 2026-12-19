@@ -1,3 +1,13 @@
 //! One integration test binary: add new files here as modules.
 
 mod bridge;
+#[cfg(feature = "fixture")]
+mod fixture;
+mod localize;
+mod picker;
+mod providers;
+mod session;
+mod sidebar;
+mod signin;
+mod web;
+mod welcome;

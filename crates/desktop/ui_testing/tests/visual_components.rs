@@ -26,6 +26,13 @@ fn session_expired() -> BannerFn {
     })
 }
 
+fn session_expiring() -> BannerFn {
+    Box::new(|_, cx| -> AnyElement {
+        parla::expiring_banner::expiring_banner(cx, "Example Workspace", |_, _| {})
+            .into_any_element()
+    })
+}
+
 fn offline() -> BannerFn {
     Box::new(|_, cx| -> AnyElement {
         parla::offline_banner::offline_banner(cx, 2, |_, _| {}).into_any_element()
@@ -511,14 +518,27 @@ plain_tests!(
     rail_org,
     notify_controls,
     timeline_rich,
+    app_controls,
+    app_form,
     timeline_unread_divider,
+    timeline_date_menu,
     timeline_markup,
     timeline_bot_alert,
+    timeline_previews_collapsed,
+    shared_channel,
     timeline_system_line,
     timeline_states,
     timeline_selected,
     plugin_link_previews,
     plugin_link_preview_loading,
+    plugin_linear_previews,
+    plugin_linear_panel,
+    plugin_linear_panel_confirm,
+    jira_preview_cards,
+    excalidraw_preview_cards,
+    plugin_notion_previews,
+    plugin_notion_panel,
+    plugin_notion_panel_confirm,
     plugin_panel,
     plugin_panel_conversation,
     plugin_panel_markdown,
@@ -532,6 +552,7 @@ plain_tests!(
     thread_load_error,
     dm_section_collapsed,
     dm_section_expanded,
+    sidebar_pinned_scrolled,
     reactions,
     thread_open,
     thread_broadcast_channel,
@@ -540,6 +561,7 @@ plain_tests!(
     composer_empty,
     composer_typing,
     composer_presend_check,
+    composer_plugin_slash_note,
     composer_open_in_editor,
     gif_picker_results,
     gif_picker_loading,
@@ -553,6 +575,8 @@ plain_tests!(
     composer_selection,
     composer_slash_menu,
     composer_slash_plugin,
+    composer_slash_app,
+    message_ephemeral_reply,
     composer_link_editor,
     composer_link_card,
     composer_emoji_button_picker,
@@ -564,7 +588,10 @@ plain_tests!(
     message_actions_menu,
     pins_popover,
     bookmarks_bar,
+    bookmarks_bar_editing,
     later_view,
+    later_view_in_progress,
+    later_view_completed,
     threads_view,
     reminders_view,
     reminders_empty,
@@ -588,9 +615,13 @@ plain_tests!(
     profile_panel_photo_wide_actual,
     profile_panel_photo_tall_actual,
     profile_panel_photo_menu,
+    profile_panel_own_photo_menu,
     profile_load_error,
     people_directory,
     people_directory_empty_search,
+    people_directory_groups,
+    group_panel,
+    group_panel_loading,
     channel_details_about,
     channel_details_members,
     channel_details_recent,
@@ -608,22 +639,27 @@ plain_tests!(
     live_call_start,
     status_dialog,
     status_dialog_custom,
+    profile_editor,
     channel_create,
     channel_create_error,
     channel_browser,
     channel_edit,
     channel_invite,
+    new_message_group,
+    group_add_people,
     channel_leave_confirm,
     channel_archive_confirm,
     workspace_remove_confirm,
     delete_all_confirm,
     channel_browser_loading,
     channel_browser_filtered,
+    channel_browser_archived,
     channel_browser_empty,
     channel_browser_error,
     channel_details_about_admin,
     channel_details_settings_admin,
     channel_details_member_menu,
+    channel_details_member_menu_remove,
     status_presets,
     dm_header,
     dm_intro,
@@ -634,6 +670,7 @@ plain_tests!(
     all_unreads_confirm,
     all_unreads_previews,
     all_unreads_later,
+    all_activity,
     composer_mention_picker,
     composer_mention_groups,
     composer_channel_picker,
@@ -645,6 +682,8 @@ plain_tests!(
     composer_clip_recorder,
     composer_clip_review,
     composer_clip_denied,
+    composer_clip_recorder_kinds,
+    composer_clip_denied_screen,
     composer_snippet_offer,
     composer_snippet_languages,
     snippet_card,
@@ -660,9 +699,12 @@ plain_tests!(
     files,
     files_tab,
     files_tab_empty,
+    canvas_tab,
+    files_page,
     files_upload_progress,
     files_upload_failed,
     search_results,
+    search_recent,
     search_offline,
     search_preview,
     search_sort_menu,
@@ -687,10 +729,51 @@ fn call_window_live_call() {
 }
 
 #[test]
+fn call_window_ringing() {
+    run("call_window_ringing", || StageOptions {
+        call_window: true,
+        ..Default::default()
+    });
+}
+
+#[test]
+fn call_window_gestures() {
+    run("call_window_gestures", || StageOptions {
+        call_window: true,
+        ..Default::default()
+    });
+}
+
+#[test]
+fn call_window_avatars() {
+    run("call_window_avatars", || StageOptions {
+        call_window: true,
+        ..Default::default()
+    });
+}
+
+#[test]
+fn call_window_speaker() {
+    run("call_window_speaker", || StageOptions {
+        call_window: true,
+        ..Default::default()
+    });
+}
+
+#[test]
 fn call_window_on_top() {
     run("call_window_on_top", || StageOptions {
         call_window: true,
         keep_on_top: true,
+        ..Default::default()
+    });
+}
+
+#[test]
+fn call_window_chat() {
+    run("call_window_chat", || StageOptions {
+        call_window: true,
+        call_chat: true,
         ..Default::default()
     });
 }
@@ -796,6 +879,14 @@ fn banner_session_expired() {
 }
 
 #[test]
+fn banner_session_expiring() {
+    run("banner_session_expiring", || StageOptions {
+        banner: Some(session_expiring()),
+        ..Default::default()
+    });
+}
+
+#[test]
 fn banner_incoming_live_call() {
     run("banner_incoming_live_call", || StageOptions {
         banner: Some(incoming_live_call()),
@@ -895,6 +986,59 @@ fn quick_switcher_open() {
         ]
     };
     switcher_test("quick_switcher_open", items, "e");
+}
+
+/// The Forward dialog open over `rail_multi`: a quoted message, a search and
+/// a chosen conversation.
+#[test]
+fn forward_dialog_open() {
+    use components::{SwitchGroup, SwitchItem, SwitchKind, SwitchTarget};
+    use domain::test_support::cid;
+    let item = |c: &str, label: &str, kind: SwitchKind| SwitchItem {
+        workspace: settings::WorkspaceKey::new("fake", "w1"),
+        target: SwitchTarget::Conversation(cid(c)),
+        label: label.to_string().into(),
+        workspace_name: Default::default(),
+        unread: false,
+        mentions: 0,
+        joined: true,
+        kind,
+        initials: Default::default(),
+        avatar: None,
+        presence: None,
+        context: None,
+        group: SwitchGroup::default(),
+        meta: Default::default(),
+        highlights: Vec::new(),
+    };
+    for v in Variant::defaults() {
+        let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
+        let s = scenario::by_name("rail_multi").unwrap();
+        let img = stage::capture(
+            &mut h,
+            s,
+            StageOptions {
+                forward: Some((
+                    vec![
+                        item("C1", "general", SwitchKind::Channel),
+                        item("C2", "design-reviews", SwitchKind::Channel),
+                        item("D1", "Ana Lopez", SwitchKind::Direct),
+                    ],
+                    components::ForwardQuote {
+                        author: "Ana Lopez".into(),
+                        time: "14:10".into(),
+                        text: "The accent presets are ready for review.".into(),
+                        is_file: false,
+                    },
+                    String::new(),
+                    Some(1),
+                )),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_matches(SUITE, "forward_dialog_open", &v, &img, Tolerance::default());
+    }
 }
 
 /// A matched label longer than the switcher ends in an ellipsis with its
@@ -1990,6 +2134,57 @@ fn plugin_panel_issue() {
     }
 }
 
+/// A Jira plugin panel at the width of a side panel, drawn from `tree`.
+fn jira_panel_scenario(
+    name: &str,
+    title: &'static str,
+    tree: fn() -> std::sync::Arc<client_plugin_view::ViewTree>,
+) {
+    use gpui::AppContext as _;
+    for v in Variant::defaults() {
+        let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
+        let w = h.open_sized(
+            themes::metrics::LAYOUT_DETAIL_PANEL.into(),
+            themes::metrics::LAYOUT_WINDOW_POPOUT_HEIGHT.into(),
+            move |_, app| {
+                app.new(|cx| {
+                    let mut panel = components::PluginPanel::new(
+                        "jira:1".into(),
+                        "Jira".into(),
+                        title.into(),
+                        cx,
+                    );
+                    panel.set_tree(tree(), cx);
+                    panel
+                })
+            },
+        );
+        let img = h.capture(w.into()).unwrap();
+        assert_matches(SUITE, name, &v, &img, Tolerance::default());
+    }
+}
+
+/// The Jira issue panel: the issue in full, the move picker and the comment
+/// form with a draft.
+#[test]
+fn jira_issue_panel() {
+    jira_panel_scenario(
+        "jira_issue_panel",
+        "PLAT-214",
+        scenario::jira_issue_panel_tree,
+    );
+}
+
+/// The Jira "New Jira issue" panel at its confirmation step.
+#[test]
+fn jira_create_confirm() {
+    jira_panel_scenario(
+        "jira_create_confirm",
+        "New Jira issue",
+        scenario::jira_create_confirm_tree,
+    );
+}
+
 /// Names for the audit log stage.
 struct StageNames;
 
@@ -2521,6 +2716,39 @@ fn settings_github_previewer_stopped() {
     }
 }
 
+/// The GitHub card when the signed plugin index blocks the plugin: no
+/// switch, the reason and an advisory link. Pinned, so no index is fetched.
+#[test]
+fn settings_github_previewer_blocked() {
+    for v in Variant::defaults() {
+        settings_capture_sized(
+            &v,
+            "settings_github_previewer_blocked",
+            false,
+            true,
+            parla::settings_window::Page::Plugins,
+            None,
+            |cx| {
+                cx.set_global(parla::settings_window::GithubExecState {
+                    detected: Some(std::path::PathBuf::from("/usr/local/bin/gh")),
+                    user_path: String::new(),
+                    path_problem: None,
+                    installed: true,
+                    enabled: true,
+                });
+                cx.set_global(parla::settings_window::PinnedPluginBlocks(vec![(
+                    "github".into(),
+                    parla::plugins::PluginBlock {
+                        reason: "It sends repository names to a server it should not.".into(),
+                        advisory: Some("https://example.org/advisory".into()),
+                        malicious: false,
+                    },
+                )]));
+            },
+        );
+    }
+}
+
 /// The same card after install: Uninstall, an enabled plugin, the user path in
 /// the field and in the status line, and the three settings at their manifest
 /// defaults. Pinned, so no package install, temp dir or real `gh` is involved.
@@ -2831,6 +3059,41 @@ fn settings_appearance() {
             false,
             parla::settings_window::Page::Appearance,
             None,
+        );
+    }
+}
+
+/// How far the Appearance page scrolls to bring the "App icon" row into view.
+const SETTINGS_APPEARANCE_APP_ICON_SCROLL: f32 = 400.0;
+
+/// The Appearance page scrolled to the "App icon" row, with Light selected.
+#[test]
+fn settings_appearance_app_icon() {
+    for v in Variant::defaults() {
+        settings_capture_then(
+            &v,
+            "settings_appearance_app_icon",
+            false,
+            false,
+            parla::settings_window::Page::Appearance,
+            Some(r#"{ "app_icon": "light" }"#),
+            |_| {},
+            |_, window, cx| {
+                let size = window.bounds().size;
+                window.dispatch_event(
+                    gpui::PlatformInput::Scroll(gpui::ScrollEvent {
+                        position: gpui::point(size.width * 0.6, size.height * 0.5),
+                        delta: gpui::ScrollDelta::Pixels(gpui::point(
+                            gpui::px(0.0),
+                            gpui::px(-SETTINGS_APPEARANCE_APP_ICON_SCROLL),
+                        )),
+                        modifiers: gpui::Modifiers::none(),
+                        touch_phase: gpui::TouchPhase::Moved,
+                        source: gpui::ScrollSource::Pointer,
+                    }),
+                    cx,
+                );
+            },
         );
     }
 }
@@ -3202,17 +3465,29 @@ fn settings_calls() {
 /// Speaker row below it instead of pushing it down.
 #[test]
 fn settings_calls_select_open() {
+    settings_calls_select(
+        "settings_calls_select_open",
+        vec!["Built-in Microphone".into(), "USB Microphone".into()],
+    );
+}
+
+/// The microphone select with a long list: the search field on top, focused,
+/// above the first rows.
+#[test]
+fn settings_calls_select_search() {
+    let mut mics: Vec<String> = vec!["Built-in Microphone".into(), "USB Microphone".into()];
+    mics.extend((1..=14).map(|i| format!("Studio Microphone {i}")));
+    settings_calls_select("settings_calls_select_search", mics);
+}
+
+fn settings_calls_select(name: &str, mics: Vec<String>) {
     for v in Variant::defaults() {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
+        let mics = mics.clone();
         h.app().update(|cx| {
             parla::settings_window::install_host(cx);
             cx.set_global(parla::call_manager::DeviceLister(std::sync::Arc::new(
-                || {
-                    (
-                        vec!["Built-in Microphone".into(), "USB Microphone".into()],
-                        vec!["Built-in Speakers".into()],
-                    )
-                },
+                move || (mics.clone(), vec!["Built-in Speakers".into()]),
             )))
         });
         let w = h.open_sized(
@@ -3232,13 +3507,7 @@ fn settings_calls_select_open() {
             .update(|cx| w.update(cx, |v, _, cx| v.open_input_select(cx)))
             .unwrap();
         let img = h.capture(w.into()).unwrap();
-        assert_matches(
-            SUITE,
-            "settings_calls_select_open",
-            &v,
-            &img,
-            Tolerance::default(),
-        );
+        assert_matches(SUITE, name, &v, &img, Tolerance::default());
     }
 }
 
@@ -3704,6 +3973,24 @@ fn settings_general_en_xa() {
     }
 }
 
+/// A List file in its viewer window, at `LAYOUT_WINDOW_WIDTH` by `LAYOUT_WINDOW_HEIGHT`.
+#[test]
+fn list_view() {
+    for v in Variant::defaults() {
+        let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
+        let s = scenario::by_name("list_view").unwrap();
+        let w = h.open_sized(
+            themes::metrics::LAYOUT_WINDOW_WIDTH.into(),
+            themes::metrics::LAYOUT_WINDOW_HEIGHT.into(),
+            move |window, app| {
+                app.new(|cx| stage::Stage::new(&s, StageOptions::default(), window, cx))
+            },
+        );
+        let img = h.capture(w.into()).unwrap();
+        assert_matches(SUITE, "list_view", &v, &img, Tolerance::default());
+    }
+}
+
 /// The thread pop-out window at its own size: the window header over the
 /// thread panel, without the panel's own header.
 #[test]
@@ -3905,6 +4192,7 @@ fn viewer_gallery() -> components::media_viewer::Gallery {
                 },
                 message: domain::test_support::msg("C1", &format!("1763030640.00000{i}"), "").id,
                 sender: "Aiko Tanaka".into(),
+                created: None,
             }
         })
         .collect();
@@ -4210,10 +4498,19 @@ fn onboarding_language_open() {
 fn onboarding_first_sync() {
     use components::onboarding::{SyncProgress, WorkspaceSync};
     onboarding_capture("onboarding_first_sync", |ob, _, cx| {
-        ob.start_first_sync(vec!["Example Workspace".into(), "Fieldwork".into()], cx);
+        let row = |key: &str, name: &str| WorkspaceSync {
+            key: key.into(),
+            name: name.into(),
+            progress: SyncProgress::default(),
+        };
+        ob.start_first_sync(
+            vec![row("a/1", "Example Workspace"), row("a/2", "Fieldwork")],
+            cx,
+        );
         ob.set_sync(
             vec![
                 WorkspaceSync {
+                    key: "a/1".into(),
                     name: "Example Workspace".into(),
                     progress: SyncProgress {
                         store_ready: true,
@@ -4223,6 +4520,7 @@ fn onboarding_first_sync() {
                     },
                 },
                 WorkspaceSync {
+                    key: "a/2".into(),
                     name: "Fieldwork".into(),
                     progress: SyncProgress {
                         store_ready: true,

@@ -392,6 +392,7 @@ fn brand_themes_match_design_tokens(cx: &mut TestAppContext) {
             (tt.switch_thumb, "switch.thumb"),
             (tt.bg_overlay, "bg.overlay"),
             (tt.bg_broadcast, "bg.broadcast"),
+            (tt.bg_skeleton, "bg.skeleton"),
             (tt.code_text, "code.text"),
             (tt.code_border, "code.border"),
             (tt.viewer_bg, "viewer.bg"),
@@ -439,6 +440,32 @@ fn brand_themes_match_design_tokens(cx: &mut TestAppContext) {
             t("accent.text"),
             "{name} text on accent"
         );
+    }
+}
+
+/// Loading placeholders (`bg.skeleton`) stay visible on every ground a pane
+/// can have, in every built-in theme (PAR-117: they vanished on the dark
+/// thread panel).
+#[gpui::test]
+fn skeleton_shows_on_every_pane_ground(cx: &mut TestAppContext) {
+    let registry = setup(cx);
+    for name in [
+        "Parla Light",
+        "Parla Dark",
+        "Parla High Contrast Light",
+        "Parla High Contrast Dark",
+    ] {
+        let theme = registry.get(name).unwrap();
+        let c = theme.colors();
+        let sk = parla_tokens(&theme).bg_skeleton;
+        for (ground, bg) in [
+            ("app", c.background),
+            ("surface", c.surface_background),
+            ("editor", c.editor_background),
+        ] {
+            let ratio = themes::contrast(sk, bg);
+            assert!(ratio >= 1.2, "{name}: skeleton on {ground} is {ratio:.2}:1");
+        }
     }
 }
 
@@ -606,4 +633,52 @@ fn viewer_colors_put_the_dark_viewer_palette_in_the_shared_controls(cx: &mut Tes
     assert_eq!(c.surface_background, t.viewer_bg);
     // Everything else is the theme's own.
     assert_eq!(c.background, theme.colors().background);
+}
+
+#[gpui::test]
+fn observe_theme_runs_when_the_active_theme_is_replaced(cx: &mut TestAppContext) {
+    setup(cx);
+    let seen = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let log = seen.clone();
+    cx.update(|cx| {
+        themes::observe_theme(cx, move |cx| {
+            log.borrow_mut().push(cx.theme().name.to_string())
+        });
+        let mut s = Settings::default();
+        s.theme.mode = ThemeMode::Dark;
+        themes::apply(cx, &s);
+    });
+    // Observers run when the update's effects flush, so one change per update.
+    cx.update(|cx| {
+        let mut s = Settings::default();
+        s.theme.mode = ThemeMode::Light;
+        themes::apply(cx, &s);
+    });
+    assert_eq!(*seen.borrow(), ["Parla Dark", "Parla Light"]);
+}
+
+#[gpui::test]
+fn status_error_reads_on_every_ground_in_every_builtin_theme(cx: &mut TestAppContext) {
+    let registry = setup(cx);
+    for name in [
+        "Parla Light",
+        "Parla Dark",
+        "Parla High Contrast Light",
+        "Parla High Contrast Dark",
+    ] {
+        let theme = registry.get(name).unwrap();
+        let error = theme.status().error;
+        let c = theme.colors();
+        for (ground, bg) in [
+            ("background", c.background),
+            ("surface_background", c.surface_background),
+            ("elevated_surface_background", c.elevated_surface_background),
+        ] {
+            let ratio = themes::contrast(error, bg);
+            assert!(
+                ratio >= 4.5,
+                "{name}: status.error on {ground} is {ratio:.2}:1"
+            );
+        }
+    }
 }

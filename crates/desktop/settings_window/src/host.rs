@@ -137,8 +137,8 @@ pub trait SettingsHost: Send + Sync + 'static {
     fn overrides_source(&self) -> Rc<dyn crate::OverridesSource> {
         Rc::new(crate::NoOverrides)
     }
-    /// Plays the notification sound once.
-    fn preview_sound(&self, _cx: &App) {}
+    /// Plays the notification sound `id` once.
+    fn preview_sound(&self, _id: &str, _cx: &App) {}
 
     // MCP.
     /// The store the audit table reads.
@@ -187,8 +187,8 @@ pub trait SettingsHost: Send + Sync + 'static {
     fn device_lister(&self, _cx: &App) -> DeviceLister {
         Arc::new(|| (Vec::new(), Vec::new()))
     }
-    /// Plays the call chime once, `None` where there is no player.
-    fn play_ringtone(&self) -> Option<Box<dyn FnOnce()>> {
+    /// Plays the ringtone `id` once, `None` where there is no player.
+    fn play_ringtone(&self, _id: &str) -> Option<Box<dyn FnOnce()>> {
         None
     }
 

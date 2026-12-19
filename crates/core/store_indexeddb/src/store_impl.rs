@@ -899,6 +899,9 @@ impl Inner {
             q.has.contains(&domain::Has::Reaction),
         );
         let matcher = Rc::new(matcher);
+        let exclusions = crate::search::Exclusions::new(&q.text);
+        let excluded: HashSet<domain::UserId> = q.exclude_authors.iter().cloned().collect();
+        let is_thread = q.is_thread;
         let keep = {
             let matcher = matcher.clone();
             move |m: &Message| {
@@ -906,6 +909,15 @@ impl Inner {
                     return None;
                 }
                 if !authors.is_empty() && !m.author.as_ref().is_some_and(|a| authors.contains(a)) {
+                    return None;
+                }
+                if m.author.as_ref().is_some_and(|a| excluded.contains(a)) {
+                    return None;
+                }
+                if is_thread && m.thread_root.is_none() && m.reply_count == 0 {
+                    return None;
+                }
+                if exclusions.hits(&m.plain) {
                     return None;
                 }
                 if file && m.files.is_empty() {
@@ -1124,9 +1136,12 @@ impl Inner {
             PersistOp::LocalSchedulePut(_) | PersistOp::LocalScheduleRemove(_) => &["schedules"],
             PersistOp::LocalNotifyPrefsPut { .. }
             | PersistOp::LocalNotifyExtrasPut { .. }
-            | PersistOp::LocalStarredPut { .. } => &["local"],
+            | PersistOp::LocalStarredPut { .. }
+            | PersistOp::LocalPreviewsCollapsedPut { .. } => &["local"],
             PersistOp::LocalReminderPut(_) | PersistOp::LocalReminderRemove(_) => &["reminders"],
-            PersistOp::UserGroups(_) => &["user_groups"],
+            PersistOp::UserGroups(_)
+            | PersistOp::UserGroupUpsert(_)
+            | PersistOp::UserGroupRemove(_) => &["user_groups"],
             PersistOp::DeleteConversation(_) => CONVERSATION,
         };
         let tx = self.tx(stores, true)?;
@@ -1269,7 +1284,12 @@ impl Inner {
                 del(&tx.store("gaps")?, &gaps_key(ws, c))?;
                 del(&tx.store("conversations")?, &level_key(ws, &conv))?;
                 let local = tx.store("local")?;
-                for kind in [rows::LOCAL_PREFS, rows::LOCAL_EXTRAS, rows::LOCAL_STARRED] {
+                for kind in [
+                    rows::LOCAL_PREFS,
+                    rows::LOCAL_EXTRAS,
+                    rows::LOCAL_STARRED,
+                    rows::LOCAL_PREVIEWS_COLLAPSED,
+                ] {
                     del(&local, &rows::local_key(ws, kind, c).into())?;
                 }
             }
@@ -1353,6 +1373,25 @@ impl Inner {
                     )?;
                 }
             }
+            PersistOp::LocalPreviewsCollapsedPut {
+                conversation,
+                collapsed,
+            } => {
+                let store = tx.store("local")?;
+                if collapsed {
+                    put(
+                        &store,
+                        &rows::local_row(ws, rows::LOCAL_PREVIEWS_COLLAPSED, &conversation.0)
+                            .value(),
+                    )?;
+                } else {
+                    del(
+                        &store,
+                        &rows::local_key(ws, rows::LOCAL_PREVIEWS_COLLAPSED, &conversation.0)
+                            .into(),
+                    )?;
+                }
+            }
             PersistOp::LocalReminderPut(r) => {
                 put(&tx.store("reminders")?, &rows::encode_reminder(ws, &r))?;
             }
@@ -1369,8 +1408,43 @@ impl Inner {
                     put(&store, &rows::encode_user_group(ws, g))?;
                 }
             }
+            PersistOp::UserGroupUpsert(g) => {
+                let store = tx.store("user_groups")?;
+                // The key holds the handle, which an update may change: drop
+                // the group's old row first.
+                let kept = self.drop_user_group(&store, ws, &g.id).await?;
+                if kept < domain::MAX_USER_GROUPS {
+                    put(&store, &rows::encode_user_group(ws, &g))?;
+                }
+            }
+            PersistOp::UserGroupRemove(id) => {
+                let store = tx.store("user_groups")?;
+                self.drop_user_group(&store, ws, &id).await?;
+            }
         }
         Ok(())
+    }
+
+    /// Deletes the row of group `id`; the number of other groups held.
+    async fn drop_user_group(
+        &self,
+        store: &IdbObjectStore,
+        ws: &WorkspaceKey,
+        id: &str,
+    ) -> Result<usize, StoreError> {
+        let mut others = 0;
+        for row in self
+            .all(store, ws, vec![], Some(domain::MAX_USER_GROUPS + 1))
+            .await?
+        {
+            if &*rows::decode_user_group(&row)?.id == id {
+                let key = Reflect::get(&row, &js::s(js::F_KEY)).map_err(err)?;
+                del(store, &key)?;
+            } else {
+                others += 1;
+            }
+        }
+        Ok(others)
     }
 
     async fn stored_gaps(
@@ -1568,6 +1642,69 @@ impl Inner {
         }
         .await;
         end(tx, r).await
+    }
+
+    async fn search_used(
+        &self,
+        ws: &WorkspaceKey,
+        query: &str,
+        at_ms: i64,
+    ) -> Result<(), StoreError> {
+        let query = query.trim();
+        if query.is_empty() {
+            return Ok(());
+        }
+        let tx = self.tx(&["searches"], true)?;
+        let r = async {
+            let store = tx.store("searches")?;
+            put(&store, &rows::encode_search(ws, query, at_ms))?;
+            // Keep the newest `RECENT_SEARCH_CAP`: the keys after them go. The
+            // store holds at most that many rows between calls, so the new
+            // row makes one more.
+            let ix = store.index(js::IX_USED).map_err(err)?;
+            let range = range_val(&js::prefix(ws, [])?);
+            let keys = items(
+                request(
+                    ix.get_all_keys_with_key_and_limit(&range, lim(store::RECENT_SEARCH_CAP + 1)),
+                )?
+                .await?,
+            );
+            for k in keys.iter().skip(store::RECENT_SEARCH_CAP) {
+                del(&store, k)?;
+            }
+            Ok(())
+        }
+        .await;
+        end(tx, r).await
+    }
+
+    async fn clear_recent_searches(&self, ws: &WorkspaceKey) -> Result<(), StoreError> {
+        let tx = self.tx(&["searches"], true)?;
+        let r = (|| {
+            let range = range_val(&js::prefix(ws, [])?);
+            del(&tx.store("searches")?, &range)
+        })();
+        end(tx, r).await
+    }
+
+    async fn drafts_synced_at(&self, ws: &WorkspaceKey) -> Result<Option<i64>, StoreError> {
+        let tx = self.tx(&["local"], false)?;
+        let r = get_one(
+            &tx.store("local")?,
+            &rows::local_key(ws, rows::LOCAL_DRAFTS_SYNCED, "").into(),
+        )
+        .await;
+        end(tx, r)
+            .await?
+            .map(|row| Read(&row).int("at"))
+            .transpose()
+    }
+
+    async fn drafts_synced_at_put(&self, ws: &WorkspaceKey, secs: i64) -> Result<(), StoreError> {
+        let row = rows::local_row(ws, rows::LOCAL_DRAFTS_SYNCED, "")
+            .int("at", secs)
+            .value();
+        self.put_one("local", Ok(row)).await
     }
 
     async fn last_open(&self, ws: &WorkspaceKey) -> Result<Option<ConversationId>, StoreError> {
@@ -1896,6 +2033,23 @@ impl Store for IdbStore {
         })
     }
 
+    fn drafts_synced_at(
+        &self,
+        ws: &WorkspaceKey,
+    ) -> BoxFuture<'_, Result<Option<i64>, StoreError>> {
+        let ws = ws.clone();
+        self.run(move |i| async move { i.drafts_synced_at(&ws).await })
+    }
+
+    fn drafts_synced_at_put(
+        &self,
+        ws: &WorkspaceKey,
+        secs: i64,
+    ) -> BoxFuture<'_, Result<(), StoreError>> {
+        let ws = ws.clone();
+        self.run(move |i| async move { i.drafts_synced_at_put(&ws, secs).await })
+    }
+
     fn last_open(
         &self,
         ws: &WorkspaceKey,
@@ -1923,6 +2077,21 @@ impl Store for IdbStore {
                 .into_iter()
                 .map(|n| ConversationId(Arc::from(n)))
                 .collect())
+        })
+    }
+
+    fn local_previews_collapsed(
+        &self,
+        ws: &WorkspaceKey,
+    ) -> BoxFuture<'_, Result<HashSet<ConversationId>, StoreError>> {
+        let ws = ws.clone();
+        self.run(move |i| async move {
+            Ok(
+                names(i.local_names(&ws, rows::LOCAL_PREVIEWS_COLLAPSED).await?)
+                    .into_iter()
+                    .map(|n| ConversationId(Arc::from(n)))
+                    .collect(),
+            )
         })
     }
 
@@ -1993,6 +2162,42 @@ impl Store for IdbStore {
     ) -> BoxFuture<'_, Result<(), StoreError>> {
         let ws = ws.clone();
         self.run(move |i| async move { i.emoji_used(&ws, e, at_ms).await })
+    }
+
+    fn recent_searches(
+        &self,
+        ws: &WorkspaceKey,
+        limit: usize,
+    ) -> BoxFuture<'_, Result<Vec<Arc<str>>, StoreError>> {
+        let ws = ws.clone();
+        self.run(move |i| async move {
+            if limit == 0 {
+                return Ok(Vec::new());
+            }
+            i.read_by_index(
+                "searches",
+                js::IX_USED,
+                &ws,
+                Some(limit),
+                rows::decode_search,
+            )
+            .await
+        })
+    }
+
+    fn search_used(
+        &self,
+        ws: &WorkspaceKey,
+        query: Arc<str>,
+        at_ms: i64,
+    ) -> BoxFuture<'_, Result<(), StoreError>> {
+        let ws = ws.clone();
+        self.run(move |i| async move { i.search_used(&ws, &query, at_ms).await })
+    }
+
+    fn clear_recent_searches(&self, ws: &WorkspaceKey) -> BoxFuture<'_, Result<(), StoreError>> {
+        let ws = ws.clone();
+        self.run(move |i| async move { i.clear_recent_searches(&ws).await })
     }
 
     fn search_filtered(

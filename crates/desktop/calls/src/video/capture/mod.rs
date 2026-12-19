@@ -2,8 +2,8 @@
 //!
 //! macOS: the camera is AVFoundation (`AVCaptureSession` with an
 //! `AVCaptureVideoDataOutput`), the screen is ScreenCaptureKit (`SCStream`).
-//! Windows: the screen is Windows.Graphics.Capture (displays, windows and
-//! regions); the camera is not captured there. Linux: the camera is a PipeWire
+//! Windows: the camera is a Media Foundation source reader, the screen is
+//! Windows.Graphics.Capture (displays, windows and regions). Linux: the camera is a PipeWire
 //! stream of the node the xdg-desktop-portal Camera portal grants; the screen is the
 //! xdg-desktop-portal ScreenCast dialog and the PipeWire stream it grants (the
 //! system picks the display or window; a region is cut from a display

@@ -40,7 +40,7 @@ platforms (camelCase token paths: `space6`, `mobileWelcomeTopPadding`,
 ## Layout
 
 ```
-crates/mobile/ffi/          Rust bridge (UniFFI exports, no GPUI, no provider)
+crates/mobile/ffi/          Rust bridge (UniFFI exports, no GPUI; providers only in src/providers.rs)
 apps/ios/                   Swift Package (ParlaCore) + XcodeGen project (ParlaApp)
 apps/android/               Gradle project + Jetpack Compose activity
 mise-tasks/mobile/          Cross-compile, binding generation and app builds
@@ -61,11 +61,543 @@ Generated files are gitignored and recreated by the tasks below:
 - `apps/android/app/src/main/jniLibs/<abi>/libparla_ffi.so`
 - `apps/android/app/src/main/java/com/justparla/parla/core/parla.kt`
 
+## Sign-in screens (iOS)
+
+The Welcome and Choose service screens are thin SwiftUI views over the bridge:
+
+- `ParlaCore::sign_in_sections()` returns `available` and `planned` lists of
+  view-ready records (id, name, initials, description, available, capability
+  labels) in the current language, plus `default_id` (the first available
+  service); the app only keeps the selected id.
+- `ParlaCore::welcome_features(platform)` returns the Welcome rows (id, neutral
+  icon id, title, body) worded for `MobilePlatform::Ios` or `Android`; the app
+  maps the icon id to its own symbols.
+  Wired providers are built from their registered `sign_in::SignIn` impls
+  (`provider_name`, `provider_description`, `provider_capabilities`), the same
+  source as the desktop picker; planned ones are the neutral `sign_in::PLANNED_SERVICES` list, shared with
+  the desktop. Only
+  `crates/mobile/ffi/src/providers.rs` names a provider (the core boundary test
+  exempts it, and `ffi` is a wiring crate like `parla`).
+- `ParlaCore::set_locale(code)` and `localize(id, args)` format the shared
+  catalog `crates/mobile/ffi/i18n/{en,es,ca}.ftl` (`mobile-` ids, mobile-only
+  strings). Capability labels and `initials` come from the `sign_in` crate and
+  the core `i18n` catalog (`signin-capability-*`), shared with the desktop.
+- Sizes of these screens are the `mobile` group, and dimming is the `opacity`
+  group, of `docs/design/parla.tokens.json`. `mise run mobile:tokens` generates
+  them with the rest into `ParlaTokens.swift` (and the Kotlin `ParlaTokens.kt`). Tokens under `mobile.android` go only into Kotlin and `mobile.ios` only into Swift.
+  The Android logo drawables are generated from `assets/brand/logo-{light,dark}.svg` by
+  `mise run mobile:logo` (`-- --check` fails on drift).
+- `ParlaTests` holds the Swift unit tests (selection state).
+
+## Home (Android)
+
+Home is a thin Compose view over the session bridge (`apps/android/.../home/`):
+
+- `HomeCoordinator` (kept in the `AppModel`, so a rotation keeps the sidebar) reads
+  `Workspaces.list()` and `Workspaces.launch_key()` off the main thread and opens Home
+  on the key the core names (the workspace used last, else the first saved; no Kotlin
+  picking rule; an expired one offers "Sign in again"; `None` goes to Welcome). It
+  owns the one open `HomeController`.
+  A failed `list()` is `Launch.Failed` (an error with Try again), never "no
+  workspaces"; until the answer Home shows a loading state.
+- `HomeController` holds a `SidebarRequest` (selection, pinned, folds, show more) and
+  the `SidebarView` the core returns. Bridge calls run one at a time on the bridge
+  thread; callbacks are posted to the main thread. Selecting asks the core's `select`
+  and keeps the folds the user holds when the answer arrives. A change the core marks
+  with `sidebar_affected` pulls again; the only timer is one one-shot re-pull at
+  `SidebarView.next_expiry`, replaced on every pull and cancelled by a pause. After `end` or a shut-down thread nothing runs.
+- The activity pauses the session on stop and resumes it on start, except during a
+  rotation; a controller bound while the app is stopped starts paused.
+- A failure after the sidebar loaded shows a banner with Try again above it; an
+  expired session shows "Sign in again", which calls `FirstSyncList.sign_in_again(key)`
+  (false shows Home's error with Try again). Back from that sign-in reopens Home.
+- Accessibility: section headers announce expanded or collapsed, the selected row has
+  a leading bar and selected semantics, each row reads as the core's one phrase.
+- The ids are `mobile-home-*`, `mobile-sidebar-expanded`, `mobile-sidebar-collapsed` and `mobile-session-sign-in-again` in the mobile catalog.
+
+## Sign-in bridge
+
+`ParlaCore::sign_in(host, keychain, web_view = false)` returns a `SignInService` that drives the
+registered providers' `sign_in::SignIn` impls with real stores. The apps only
+render and forward input: no URL building, token parsing, validation or retry.
+
+- The app implements two foreign traits: `PlatformHost.open_url(url)` (fire and
+  forget) and `PlatformKeychain` (`read`, `write`, `delete` per url; failures are
+  `KeychainFailure` `Locked`, `Denied` or `Failed`). Slack credentials and the
+  native secrets live in that keychain; accounts are `<data_dir>/accounts.json`
+  and `<data_dir>/native_accounts.json`, as on the desktop. The bridge wraps
+  the keychain once (`KeychainAdapter`, a `sign_in::ImmediateKeychain`) and
+  hands it to the shared `slack_auth::KeychainStore` and `native::KeychainSecrets`,
+  so entries and errors match the desktop's. The generic fallback texts
+  ("Sign-in was interrupted.", "The session has expired.") are core `i18n`
+  ids (`signin-error-interrupted`, `signin-error-expired`,
+  `signin-error-no-workspace`, `signin-error-unavailable`).
+- `ParlaCore::sign_in` returns a `Result` (Kotlin: throws `ParlaException.Io`
+  when the bridge thread cannot be spawned). `SignInService.start(provider_id,
+  option_id)` gives a `SignInSession`; an unknown id is
+  `ParlaError.InvalidInput` and a dead bridge (a panic outside a run) is
+  `ParlaError.Io`. `SignInService.error_text(error)` turns any `ParlaError` the
+  sign-in calls throw into a line in the core's current language: `InvalidInput`
+  is "This way of signing in is not available." (`signin-error-unavailable`),
+  every other error is "Sign-in was interrupted." It reads the shared locale
+  directly, so it works even when the bridge is dead.
+- `PlatformKeychain` contract: `write` is an upsert (a second write for the same
+  url replaces the entry, never duplicates it); `delete` of a missing entry is
+  `Ok`; `read` of a missing entry is `None`. Secrets cross the boundary as
+  bytes; the core zeroizes its copies, and `KeychainEntry`'s `Debug` redacts
+  the secret.
+- `SignInService.options(provider_id)` lists the provider's sign-in options as
+  `SignInChoice(id, label, web)`, in the provider's order (the first is the
+  default), labelled in the core's current language (call it again after `set_locale`).
+  Pass an `id` to `start`. An unknown provider or a dead bridge gives an empty
+  list. `web` marks an option that needs a web view: it is listed only when
+  the app passed `web_view = true` to `sign_in`, and it starts with `start_web`
+  (see "Web sign-in"), never `start`.
+- `SignInSession.form()` returns the option's fields (each `SignInFormField(id,
+  label, kind)`; `kind` is `Text`, `Url`, `Email` or `Secret` and picks the
+  keyboard, only `Secret` is masked), help, steps, warning,
+  guide url and copy text in the core's current language; call it again after
+  `set_locale`. The button and screen labels the desktop shares (`sign-in-title`,
+  `sign-in-waiting`, `sign-in-cancel`, `sign-in-copy`, `sign-in-submit`,
+  `sign-in-guide`) are core `i18n` ids, read with `localize(id, args)`.
+  `field_status(field_id, value)` gives a "looks right" line or
+  nothing (both are empty if the bridge is dead).
+- `SignInSession.run(values, listener)` returns at once. The `SignInListener`
+  gets `on_progress` lines, then exactly one of `on_done(candidates)`,
+  `on_switch(option_id, reason)`, `on_failed(text)` or `on_pick(picker)` (see
+  "Workspace picker" below). `run` on a session
+  silences its live run (the old listener hears nothing more) and starts a new
+  one.
+- `cancel()` is a guarantee: once it returns, no callback of that run is
+  running or will start. It takes the run's lock, so it waits for a callback in
+  flight, except when called from inside a callback on the bridge thread, where
+  it only sets the flag. Cancel after the run ended is a no-op.
+- Re-entry: a listener callback or `PlatformHost.open_url` may call `start`,
+  `form`, `field_status`, `run` and `cancel`. Calls made on the bridge thread
+  are handled inline, so they never wait on their own thread.
+- Panics are contained. A panicking run ends with exactly one
+  `on_failed("Sign-in was interrupted.")` and its slot is freed; a panicking
+  listener is not retried. The bridge thread survives both.
+- Callbacks arrive on a bridge thread, never the main thread (except the
+  `on_failed` of a refused second `run`, which arrives on the thread that
+  called `run`), so the app hops to main.
+- Android glue (`apps/android/.../signin/`): `CustomTabHost` is the
+  `PlatformHost` (a Chrome Custom Tab, posted to main). `KeystoreKeychain` is
+  the `PlatformKeychain`: one AES-GCM sealed file per url (account plus secret)
+  in the app's private files, the key in the Android Keystore
+  (`parla_signin_v1`). `SignInController` keeps one session, hops callbacks to
+  main and maps them to `SignInState` (a failed `start` shows
+  `SignInService.error_text`); `SignInScreen` only renders it: the keyboard and
+  masking come from `SignInFormField.kind`, the steps are a static numbered list
+  and only the latest `on_progress` line is shown, and the title and button
+  labels are the core `sign-in-*` ids.
+- Android web sign-in (`WebSignInHost`, an `android.webkit.WebView`): offered
+  only when `WebViewFeature` supports `DOCUMENT_START_SCRIPT` and
+  `WEB_MESSAGE_LISTENER` (`sign_in(.., web_view = supported)`); the controller
+  does not filter the choices, the core does. The controller calls
+  `startWeb` instead of `start` for a `web` choice, off the main thread, then
+  binds the session on main, which builds the view from `web_setup()` (it
+  ignores `webkit_bridge_script`). A web session runs once: when
+  `can_run()` is false (after a failure or cancel) Retry opens a new session
+  and runs it. Every `SignInWebView` call is posted to main and skipped after
+  `done()`; `done()` (idempotent) removes and destroys the view and clears
+  `CookieManager`, `WebStorage`, `WebViewDatabase` (http auth, form data), the
+  view's cache and its history, but only when this host was bound (a late
+  teardown of a superseded session must not wipe a live one). The same data is
+  cleared before the view is built, which also covers a process that died
+  mid sign-in. `eval` passes the raw `evaluateJavascript` result through. `cookies`
+  reads `CookieManager.getCookie` (HTTP-only included) for each URL of
+  `done.urls()` and resolves `resolve_headers`; the core parses the headers
+  (the app keeps no visited set and no cookie parser). The view
+  sits in a full-screen overlay with a close bar while `set_visible(true)`;
+  hidden it stays attached at full size, `View.INVISIBLE` and drawn under the
+  form so it takes no taps (the "waiting" line shows). An invisible view
+  reports a hidden page: `requestAnimationFrame` stops and timers are
+  throttled, so it does not behave exactly as when shown. The visible overlay
+  pads for the system bars and the keyboard. Close and
+  system Back call `web_closed()`. `onCreateWindow`
+  (`javaScriptCanOpenWindowsAutomatically` is off) hands the page a throwaway
+  view with network loads blocked, which only records the target URL (a probe
+  that never navigates is destroyed at the next window or at `done()`), then
+  `new_window(url, isUserGesture)` decides whether the main view loads it; the
+  core ignores non-gesture opens and `about:` URLs. The view is built over a `MutableContextWrapper`: the screen
+  attaches the Activity while the overlay is composed and resets it to the
+  application context when it leaves (and `done()` does too), and `dispose()`
+  destroys the view, so no Activity outlives a configuration change.
+- Each service owns one bridge thread (a current-thread runtime and a
+  `LocalSet`, because the sign-ins are `!Send`) and a small multi-thread runtime
+  for network work. Dropping the service ends them and any run still live ends
+  with no callback.
+- `on_done(candidates)` carries only verified (`ready`) candidates; a run that
+  verified none (made-up pasted values) ends in `on_failed("No workspace could
+  be verified.")`, never in `on_done`. `Restart(candidates)` ends the run the
+  same way (the saved workspaces). A `Pick` result ends the run with
+  `on_pick(picker)`: the app gets a `WorkspacePicker` (next section).
+
+## Web sign-in
+
+A provider can offer an option that signs in inside the app (a web view the
+app owns). The core owns the whole flow (navigation policy, scripts, the
+cookie read, the capture); the app only builds the view and forwards its
+events.
+
+Call order:
+
+1. `ParlaCore::sign_in(host, keychain, web_view)`: pass
+   `web_view = <this platform's WebView supports what the host needs>` (for
+   Android: `WebViewFeature.WEB_MESSAGE_LISTENER` and
+   `DOCUMENT_START_SCRIPT`). Without `true` the core never lists web options.
+2. `SignInService.options(provider_id)`: the web option has `web = true`. The
+   app does not filter the list itself: the core omits web choices when it was
+   built without `web_view`.
+3. `SignInService.start_web(provider_id, option_id, web)` with the app's
+   `SignInWebView` (`load`, `eval`, `cookies`, `set_visible`, `done`). A web
+   option passed to `start`, or a plain option to `start_web`, is
+   `ParlaError.InvalidInput`. `form()` of a web option has no fields or steps.
+4. `SignInSession.web_setup()`, read before the view exists: `user_agent`,
+   `init_scripts`, `message_handler` (`ipc`), `ephemeral`,
+   `allowed_message_origins` and `webkit_bridge_script`.
+5. Build the view, wire its navigation events to the session (`should_load`,
+   `new_window`, `page_loaded`, `script_message`, `web_closed`), then call
+   `run({}, listener)`. While the view is hidden the app shows the core
+   `sign-in-waiting` line; the run ends as any other (`on_done`, `on_switch`,
+   `on_failed`).
+
+`SignInService.start` and `start_web` block on round trips to the bridge
+thread: call them off the main thread.
+
+A web session runs once: a second `run` on it fails with `on_failed`
+("interrupted", in the core's language) and the first run goes on untouched.
+`SignInSession.can_run()` says whether `run` can still start the session: it is
+`false` once the run was taken or the session was torn down (and always `true`
+for a plain session). When it is `false` the app opens a new session
+(`start_web`) instead of reusing the old one.
+
+The generated `WebCookie` and `CookieHeader` types (Kotlin `toString`, Swift
+`description`) include the cookie values (a `CookieHeader`'s header holds
+them): the app must never log, print or interpolate either.
+
+Threading: every app-to-core call (`should_load`, `new_window`, `page_loaded`,
+`script_message`, `web_closed`) may come on the main thread and never blocks;
+`should_load` answers from state the core already holds. The core calls
+`SignInWebView` from its bridge thread (or from whichever thread drops the last
+reference to the session) and expects each call to return at once: post to the
+main thread. The completions (`EvalResult`, `CookiesResult`) may be resolved on
+any thread, once; a completion dropped unresolved fails the script or keeps the
+previous cookie snapshot. A script that is not resolved within 10 seconds fails
+with "script timed out". A cookie read that fails or takes more than 5 seconds
+is retried once before the page URL is reported to the run; if both fail the
+previous snapshot stays.
+
+`done()` may be called on any thread: synchronously inside `cancel()`, from the
+bridge thread when the run ends, or when the last reference to the session (or
+the service) drops. The app must not block in it and must not call back into
+the core expecting a lock to be free: post the teardown to the main thread.
+
+Eval contract: the app returns JSON text. `eval(script, done)` gets a script the
+app runs in the top frame (the core does not wrap it), and resolves
+`EvalResult.resolve_json(raw)` with the JSON text of the script's result
+(`None`, or the text `null`, for no value). iOS wraps the script in
+`JSON.stringify(...)` itself (`callAsyncJavaScript` and `evaluateJavaScript`
+return native values) and passes the string it gets. Android passes the raw
+result of `WebView.evaluateJavascript` through unwrapped: it already is JSON
+text (a string result arrives quoted, no value as `null`). The scripts the
+provider evaluates return strings, so `"abc"` is read as `abc` and anything
+else as no value. Cookie reads include HTTP-only cookies, and the core takes a
+snapshot at each page URL before it reports that URL to the run.
+
+Teardown: the core calls `SignInWebView.done()` once, on success, failure,
+`cancel()`, `web_closed()` or when the session drops (a dropped web session
+stops its run without callbacks and tears the view down, so the app need not
+keep the session alive for the view's sake, but must keep it for as long as
+the sign-in should run). The core treats `done` as final: later events are
+ignored (`should_load` answers false) and late completions are dropped. `done`
+is still idempotent in the app. When the user closes the view, call
+`web_closed()` to end the run as a failure with the provider's "closed" text,
+or `cancel()` to end it silently. After teardown `web_closed()` is a no-op.
+
+Navigation events:
+
+- `should_load(url, is_main_frame)` is called for every navigation the page or
+  the user starts, with the real frame flag (iOS:
+  `navigationAction.targetFrame?.isMainFrame`; Android:
+  `request.isForMainFrame`); both arguments are required. Load only when it
+  returns true. The app does not filter subframes: the core answers true for a
+  subframe navigation (a third-party iframe) without asking the policy, so it
+  is neither reported to the capture (each report costs a cookie read) nor
+  opened in the browser after sign-in. A URL the core asks the view to load itself
+  (`SignInWebView.load`, and the URL of a `new_window` that returned true) is
+  already vetted: on Android `loadUrl` bypasses `shouldOverrideUrlLoading`, so
+  nothing is checked twice, and on iOS such a load does reach the delegate and
+  is simply allowed again. The core never depends on that echo.
+- `new_window(url, user_gesture)` returns a bool: true means "load this URL in
+  the current view now" (the app calls its own load, as for any navigation; the
+  view never opens a second window). Pass the platform's real gesture flag
+  (Android: `onCreateWindow`'s `isUserGesture`, with
+  `javaScriptCanOpenWindowsAutomatically = false` as well; iOS:
+  `WKUIDelegate` has no gesture flag, so the app passes `user_gesture = true`
+  and keeps `javaScriptCanOpenWindowsAutomatically = false`, which makes
+  WebKit block opens the page starts without a gesture); both arguments are
+  required. The core returns false, and opens nothing, for an open without a
+  gesture and for an empty or `about:` URL (`about:blank`, `about:srcdoc`,
+  `about:blank#blocked`, any case), so the app keeps no such rule. Any other verdict (open in the browser, hand off, ignore) is handled
+  inside the core and returns false.
+- `page_loaded(url)` after a page finished; only `https` URLs matter, the core
+  ignores the rest (`about:` URLs, `data:`). The core remembers the origin of
+  each https page, plus the `allowed_message_origins`, per session: at most 32
+  distinct origins, keyed by origin (never by full URL), first seen first;
+  origins past the cap are not tracked. The app keeps no visited set.
+- `script_message(frame_url, body)`: pass the URL of the frame that posted.
+  Prefer `frameInfo.securityOrigin` on iOS (scheme, host and port of the frame
+  that posted; it cannot be changed by the page) over `frameInfo.request.url`.
+  The core drops messages whose frame origin is outside
+  `allowed_message_origins`.
+
+Init scripts:
+
+- iOS: every `WKUserScript` at document start with `forMainFrameOnly: false`,
+  so they run in all frames (main and subframes) before the page's own scripts.
+- Android: `WebViewCompat.addDocumentStartJavaScript(view, script,
+  allowed_message_origins)` runs them at document start in every frame whose
+  origin is allowed (not in frames of other origins). The same origin list goes
+  to `addWebMessageListener`.
+
+Android deviations from the contract:
+
+- POST main-frame navigations (a form submit) do not reach
+  `shouldOverrideUrlLoading` (the platform gives it GET navigations only), so
+  `should_load` is not asked for them.
+- `CookieManager` reads cookies per URL, not as a whole store. In
+  `SignInWebView.cookies(done)` the app asks `done.urls()` (the origins the
+  core tracks, see `page_loaded`), reads `CookieManager.getCookie(url)` for
+  each (an empty header when none) and resolves
+  `done.resolve_headers([CookieHeader(url, header)])`. The core parses the
+  `a=b; c=d` headers (split on `;`, trim, split at the first `=`, drop empty
+  names, first cookie of a (host, name) wins, domain = the URL host, name and value trimmed)
+  and wipes the header buffers. These are the cookies whose path is `/` (or a
+  parent path of it) for that origin. iOS, whose store returns whole cookies,
+  keeps `done.resolve(cookies)`.
+- Init scripts are added only for `allowed_message_origins`, as in "Init
+  scripts" above, not for every frame. `webkit_bridge_script` is for WKWebView
+  only: `addWebMessageListener` injects the `ipc` object itself, so Android
+  does not add it.
+- Failures: `EvalResult.fail(reason)` and `CookiesResult.fail(reason)` take a
+  `WebFailure` (`NoView`, `Script`, `Store`, `Closed`), never free text.
+
+Platform glue:
+
+- iOS: a non-persistent `WKWebsiteDataStore`; `customUserAgent` from
+  `user_agent`; `webkit_bridge_script` (the core's shim: it defines
+  `window[message_handler].postMessage(b)` as
+  `webkit.messageHandlers[message_handler].postMessage(b)`, the name
+  JSON-encoded) followed by the init scripts, all `WKUserScript`s;
+  the `WKScriptMessage` `frameInfo` gives the frame for `script_message`.
+- Android: `WebViewCompat.addWebMessageListener(view, "ipc",
+  allowed_message_origins, ...)` (its `sourceOrigin`/`isMainFrame` give the
+  frame; pass the page URL of the frame when known, else the origin) and
+  `addDocumentStartJavaScript` as above; `settings.userAgentString` from
+  `user_agent`; `CookieManager` cleared before the sign-in and after it ends
+  (success, failure, cancel).
+- Secrets: cookie values, script results, page messages and URLs (a one-time
+  login link passes through them) are never logged by the core and must not be
+  logged by the apps.
+
+A provider that lists several workspaces after sign-in ends the web run with
+`on_pick(picker)`. The picker owns the web view from then on: the core hides it
+before `on_pick` (the adder may show it again for a row that needs the user),
+and it is released (`SignInWebView.done`) when the picker ends (`on_done`,
+`on_failed`, `cancel`, or the user closing the view, which fails the picker).
+`SignInSession.cancel()` or dropping the session after `on_pick` no longer tears
+the view down.
+
+The view's events exist only on `SignInSession` (`should_load`, `page_loaded`,
+`script_message`, `new_window`, `web_closed`). Until the picker ends the app
+keeps the `SignInService` and the `SignInSession` alive and keeps routing those
+events through the session; the picker needs them for the cookie snapshot and
+for noticing that the view closed. If the bridge ends first (the service was
+dropped), the picker ends with one `on_failed("Sign-in was interrupted.")`.
+
+## Workspace picker
+
+`SignInListener.on_pick(picker: WorkspacePicker)` is a terminal callback like
+`on_done`: the run is over and the app shows a list. All the logic (selection,
+rules, text) is in the core; the app renders rows and forwards taps.
+
+- `rows()`, `can_confirm()`, `can_skip()`, `confirm_label()`, `cancel_label()`,
+  `skip_label()`, `refreshed()`: current state, readable from any thread. The
+  app shows the skip button only while `can_skip()` is true (read it again
+  after every `on_rows`); it never derives that from the rows. Text
+  comes from core `i18n` ids in the session language at call time.
+  `WorkspaceRowView` has `id`, `name`, `domain`, `initials`, `badges` (SSO, 2FA,
+  signed out), `status` (nullable line, "Updated", "Signing in", "Already
+  added", ...), `status_is_error`, `selected`, `enabled` and
+  `add_state` (`AddStateView`).
+- `start(listener: PickerListener)` begins the picker (refreshes the saved
+  workspaces, reports rows). `PickerListener.on_rows(rows, can_confirm)` fires
+  on `start()`, after every `toggle`, and whenever the adder or a refresh
+  changes a row (progress, "Updated", failures); `can_confirm` is the state to
+  enable the button with. Then exactly one terminal:
+  `on_done(added: List<CandidateView>, refreshed: List<String>)` or
+  `on_failed(text)` (nothing added, or the add itself failed). Nothing fires
+  after `cancel()`.
+- `toggle(id)` ticks or unticks a row (added or locked rows ignore it).
+  `confirm()` adds the ticked rows; once an add left failed rows in view it
+  closes with `on_done` (the button reads "Close"). `confirm()`, `toggle()` and
+  `cancel()` never block.
+- `skip()` gives up the one row that waits for the user (needs sign-in); the add
+  run goes on and ends normally with what was added. `cancel()` aborts the
+  whole picker with no further callback; workspaces already refreshed stay
+  saved and the app learns their keys from `refreshed()`. `cancel()` is
+  idempotent, also after `confirm()` and after the terminal callback. Dropping
+  the picker cancels it.
+- Threading is as for `SignInSession`: callbacks arrive on the bridge thread
+  (never inline in the app's own call). A callback may call `toggle`,
+  `confirm`, `skip` and `cancel` (a command issued from inside a callback runs
+  right after it returns; `cancel()` silences at once). The picker lets go of
+  the app's listener after the terminal callback and after `cancel()`, so a
+  listener that owns the picker is no cycle. A panic in the provider's add ends
+  the picker with `on_failed` (the interrupted text).
+
+## Workspace sessions
+
+`ParlaCore.workspaces(keychain)` returns `Workspaces`, the saved workspaces of
+the wired providers and their sessions (`Io` if its thread cannot start). Keep
+one for the app's lifetime. The Rust side is `crates/mobile/ffi/src/session.rs`;
+it names no provider (the registry in `src/providers.rs` hands over neutral
+`ProviderFactory` objects). This slice keeps the workspace in memory; the
+encrypted store and the sidebar snapshot come later.
+
+- `Workspaces.list()` gives `WorkspaceEntry { key, provider, name, org,
+  initials, status }`. `status` is `Expired` when the credential is missing or
+  the session expired in this process, else `Ready`. It reads account files:
+  call it off the main thread.
+- `Workspaces.launch_key()` is the workspace to open at launch: the one whose
+  session was ready last while it is still saved, else the first saved one
+  (`domain::launch_key`, the rule desktop uses; no "first ready"), or `None`
+  without saved workspaces. The core records the key itself, in
+  `last_workspace` in the data directory, the first time a `Session` reaches
+  `on_ready`; a failed open is never recorded and apps call nothing to
+  record. It survives restarts. It reads account files: call it off the main
+  thread.
+- `Workspaces.open(key, listener)` returns a `Session` at once. `InvalidInput`
+  for a malformed, unknown or unsaved key. Opening a key again silences the
+  session that was open for it. `error_text(e)` is the line for a failed call.
+- `Session`: `key()`, `first_sync()` (the screen as it stands), `retry()` (a
+  failed start), `pause()` (background: the provider is suspended, which
+  drops its realtime connection where it has one, and its state is kept; no
+  callback until `resume()`), `resume()` (foreground: the provider reconnects
+  and the state catches up through the reconnect path, with no new bootstrap;
+  a failed start is retried from scratch) and `end()` (idempotent; named `end` because the Kotlin bindings already give every object `close()`; no callback arrives once
+  it returns; dropping the session closes it).
+- `SessionListener` callbacks always run on the bridge thread, never inline in
+  a call, so a call made from a callback does not deadlock. `on_first_sync`
+  while syncing, `on_ready` exactly once, `on_failed(SessionFailure { text,
+  expired, can_retry })` (not terminal; `expired` means sign in again),
+  `on_changed(kinds)` once per batch of realtime events with each
+  `ChangeKind` (`Conversations`, `Members`, `Connection`, `Session`, `Sidebar`,
+  `Presence`) once and no data: pull what the screen shows. `Sidebar` is a
+  notification level or mute, or a live call, changing; `Presence` is someone
+  becoming active or away. Stars arrive as `Conversations`, names as `Members`.
+- `Session.sidebar(request)` returns the sidebar, built only from
+  `domain::sidebar::sections`, so Swift and Kotlin apply no rules. The app
+  keeps five view choices in `SidebarRequest { selected, pinned,
+  dms_expanded, collapsed, now }` (`collapsed` is a list of `SidebarSectionKey`:
+  `Starred`, `Unreads`, `Custom { id }`, `Channels`, `DirectMessages`; the
+  core ignores `Unreads` there). The answer is `SidebarView { sections, next_expiry }`;
+  each `SidebarSectionView { key, title, collapsed, collapsible, rows, more }`
+  has its title already localised (or the user's own name for a custom
+  section) and `more: Option<SidebarShowMore { hidden, expanded, label }>`
+  for the capped direct-messages section (`label` is "Show more (3)" or
+  "Show fewer"). Each `SidebarRowView { key, id, label, kind, unread, mentions,
+  muted, level, presence, members, live_call, external, peer, status, accessibility_label }` is ready to
+  draw: `label` is localised (a person nobody could name reads as
+  "Unknown", never an id), `kind` is `Channel | PrivateChannel | Direct |
+  Group`, `level` is `Default | All | Mentions | Nothing`, `presence` is
+  `Active | Away` for a direct message whose peer is watched, `live_call` is
+  the people in a live call and `peer` is the direct message's user id.
+  `status` is the peer's custom status as `Option<SidebarStatus { glyph,
+  text, label }>`, from `domain::sidebar::StatusMark`: it is
+  `None` without a unicode emoji or once the status ended at `now` (unix
+  seconds, the request's `now`, or the system clock when it is `None`), so
+  Swift and Kotlin never redo the emoji or expiry rule. `label` is the
+  accessibility text. `SidebarView.next_expiry` is the earliest end (unix
+  seconds, `domain::sidebar::earliest_expiry` against the same `now`) among
+  the statuses on show, `None` when none ends: the app waits once until then
+  and pulls again, replacing that wait on every pull and dropping it while
+  paused (iOS `SessionModel`); no repeating timer.
+  `accessibility_label` is one localised phrase from the core (name, kind,
+  then only what is true: unread, mentions, muted, presence, live call,
+  shared, the status, a group's members): Swift and Kotlin read it as is.
+  `Session.select(request, id)` returns the request after the user opens a
+  conversation: `selected` is `id` and `pinned` is `id` when it was unread
+  and not muted (so it stays in "Unreads" while open); opening the one
+  already shown changes nothing. Keep the answer as the app's request (the
+  rule is `domain::sidebar::select`, the desktop's too). The free function
+  `sidebar_affected(kinds)` says whether an `on_changed` batch can change the
+  sidebar (`Conversations`, `Members`, `Sidebar`, `Presence`): call it
+  instead of copying the list.
+  List identity uses `key` ("unreads/C2", "section:3/C2": the section plus
+  the conversation), never `id`: a conversation can sit in two sections, so
+  `id` repeats in one view. Counts (`mentions`, `members`, `live_call`,
+  `hidden`) are signed 32-bit and saturate. `SidebarRequest` fields have
+  defaults (none, false, empty), so a call may name only what it sets.
+  `sidebar` holds the session's state lock while it builds the member index
+  and sorts: call it off the main thread, as `list()` is called.
+  Open item: presence and `ChangeKind::Presence` stay empty until the bridge
+  serves `WatchPresence` and the provider calls (it serves neither yet). The
+  sidebar settings are the defaults for now (the stored settings are PAR-133).
+  The words come from the core
+  catalog (`sidebar-*` ids, `sidebar-a11y-*` and `name-unknown`), shared with the desktop.
+- Demo workspace for screenshots: with the cargo feature `fixture`,
+  `ParlaCore.fixture_workspaces()` returns a `Workspaces` whose one saved
+  workspace, "Northwind" (`fake/northwind`), runs on the domain's
+  `FakeProvider` with synthetic people and channels (unread, mentions, muted,
+  shared, private, a group, a live call, a star, a status that ends
+  in 3 hours, 25 direct messages so "Show more" appears). It goes through the
+  real `open`, first sync, `sidebar` and `select`, so nothing is re-implemented
+  in the apps. `mise run mobile:ios` enables the feature for every profile but
+  `mobile-release` (the App Store build, `ios-store`), and the Swift side is
+  under `#if DEBUG` (`-ParlaStartRoute sidebar`, `SidebarFixture`). The UniFFI
+  bindings are generated from the same library the app links, so a library
+  without the feature has no such function and nothing refers to it. Android
+  can enable the feature the same way for its debug build.
+- `FirstSyncView { title, body, percent, percent_text, steps, phase, done,
+  failed_text }` is built from `domain::first_sync`, the same steps and words as
+  the desktop. `phase` is `Syncing`, `Failed` or `Ready` (an app assigns it, it
+  derives nothing from `done` and `failed_text`), and each of `steps` is
+  `{ kind, label, detail, state, state_text }` where `state_text` is "Waiting",
+  "In progress" or "Done" in the current language. Failure text comes from
+  `domain::error_text::provider_error`.
+- `Workspaces.first_sync_list()` returns a `FirstSyncList`, the list of
+  workspaces being set up (`domain::first_sync::FirstSyncList`, the one the
+  desktop first-sync screen uses; sessions may run one after another or all at
+  once). `add(candidates, refreshed_keys)` takes what a sign-in brought, keeps
+  only the verified candidates, appends the new ones and returns whether it gave
+  anything to set up (a new workspace, or the one `await_sign_in` waited for,
+  which starts over). `track(session)` follows a session's progress, `skip(key)`
+  counts a workspace as done but not ready and `await_sign_in(key)` keeps the
+  list while the user signs in again. `sign_in_again(key)` does the same for
+  a saved workspace that is not a row yet (an expired one at launch): it adds
+  the row, named as `Workspaces.list()` names it, then awaits it; it returns
+  false for a key that is malformed or not saved. When the sign-in adds another
+  account without refreshing the awaited key, `add` skips that row (done, not
+  ready) instead of leaving it at no progress. When `add` (or the domain's
+  `after_sign_in`) returns false, nothing changes and the list keeps awaiting. `view()` gives `FirstSyncListView {
+  current, others, next_text, ready_names, finished }`: `current` is the key of
+  the first workspace not done, `others` are `{ key, name, status_text, done }`
+  rows, `ready_names` are the workspaces that finished without a failure and
+  `finished` is true once every row is done. No callbacks: read `view()` when a
+  tracked session's callback arrives.
+- Threads: one "parla-session" thread (a current-thread runtime and a
+  `LocalSet`) plus a two-worker network runtime. Each start attempt has a 20 s
+  one-shot bootstrap timeout; there is no polling and no idle timer.
+
 ## Tasks
 
 ```sh
 mise run mobile:test     # cargo test -p ffi
 mise run mobile:icons    # regenerate app icons from the desktop brand mark
+mise run mobile:logo     # generate the Android logo drawables from assets/brand (needs Bun)
 mise run mobile:tokens   # generate the Android Compose theme tokens from docs/design/parla.tokens.json (needs Bun)
 mise run mobile:lottie   # sync the brand intro animation into both apps (needs Bun)
 mise run mobile:check    # host build and both bindings, needs no SDKs
@@ -73,7 +605,7 @@ mise run mobile:ios      # XCFramework and Swift bindings
 mise run mobile:android  # one .so per ABI and Kotlin bindings
 mise run mobile:ios-project   # regenerate the Xcode project
 mise run mobile:ios-app       # unsigned simulator build
-mise run mobile:android-app   # Gradle assembleDebug
+mise run mobile:android-app   # Gradle assembleDebug and the JVM unit tests
 mise run mobile:android-release  # release APK and AAB (signed with keystore env)
 mise run mobile:ios-store     # archive + export IPA, upload with ASC_API_KEY_PATH
 ```
@@ -225,3 +757,95 @@ depend on `store_sqlite`: SQLCipher's vendored OpenSSL is a separate
 cross-compilation problem. The first mobile slice only needs the settings
 contract; the store lands behind a feature once its OpenSSL build is verified on
 both platforms.
+
+### iOS glue
+
+`apps/ios` implements the two foreign traits in `Services/`: `KeychainStore`
+(generic passwords keyed by url, `AfterFirstUnlockThisDeviceOnly`, upsert
+write, missing delete is fine, `errSecInteractionNotAllowed` is `locked`,
+`errSecAuthFailed` and `errSecMissingEntitlement` are `denied`) and `SignInHost`
+(`open_url` hops to the main thread and shows an `SFSafariViewController`
+sheet, not `ASWebAuthenticationSession`, because the core waits for a loopback
+redirect). The app holds one `SignInService`; `SignInModel` hops every callback
+to the main actor, cancels on disappear or when the user closes the sheet, and
+re-reads `options` and `form` after a locale change.
+
+The web sign-in is two thin classes with no URL or provider logic.
+`WebSignInBridge` implements the generated `SignInWebView`: each core call
+hops to the main thread, `eval` wraps the script in `JSON.stringify`, `done()`
+is idempotent and after it events are ignored (`should_load` answers false).
+It forwards the view's events to the session (`should_load(url,
+isMainFrame)` for every navigation, `new_window(url, userGesture)` loading in
+place on true, `page_loaded`,
+`script_message` with the frame's security origin, `web_closed` when the user
+dismisses the sheet). `WKWebPage` is the `WKWebView` built from `web_setup()`
+(data store, user agent, `webkit_bridge_script` plus init scripts at document
+start in all frames, one message handler). Swift keeps no URL, frame or host
+policy: every navigation action goes to `should_load` with
+`targetFrame?.isMainFrame ?? false` and the answer is obeyed, a new window goes
+to `new_window` with `userGesture = true` (`javaScriptCanOpenWindowsAutomatically`
+stays false), failures are `WebFailure` codes and `SignInModel` checks
+`can_run()` before `run`. `SheetCoordinator` shows the one
+sheet and orders show and hide: a hide completes (it dismisses from the
+presenting controller, so an in-app browser opened over the sheet goes too)
+before the next show starts. `teardown` clears website data only for the
+ephemeral store the page created. A web option has no form: `SignInModel`
+calls `start_web` off the main thread when the user continues, and while a
+web run is live closing the in-app browser (an outside link the core opened
+over the sheet) does not cancel it.
+
+The workspace picker (board IosPickWorkspaces) is `WorkspacePickerModel` plus
+`WorkspacePickerView`, with no rules in Swift. `SignInModel` gets
+`on_pick(picker)` on the bridge thread, hops to main, and moves to the
+`picking` phase: it pushes the picker route and starts the picker. The
+`PickerRelay` listener holds the model weakly and hops every callback to
+main. The model seeds rows, labels, `can_confirm` and `can_skip` from the
+picker before the first `on_rows`, reads the labels and `can_skip()` again
+after every `on_rows`, and re-reads everything after a language change. Taps
+forward to `toggle`, `confirm`, `skip` and `cancel`; leaving the screen
+(Cancel or back) cancels. The sign-in session and, in a web run, its bridge
+stay alive while the picker runs, and the screen going away does not cancel
+the session. A terminal callback that was already queued on main when the user
+cancelled still reaches the app: the added workspaces are recorded, but
+nothing navigates (the picker route is gone). A failure after a cancel is
+dropped. `on_done` goes where a finished run goes (the result screen);
+`on_failed` shows the banner on the sign-in form. The `refreshed` keys are
+unused until iOS has a workspace store to restart them in. Debug builds
+accept `-ParlaStartRoute picker`, which opens the picker over a fixed fake
+for screenshots.
+
+The sidebar screen is `SessionModel` over the generated `SessionProtocol`. Which
+workspace opens: after a sign-in or the picker's `on_done`, the one just added
+(`CandidateView.key`, matched against `Workspaces.list()`, the first of them
+that is Ready); at launch, the first Ready entry, and only when the user has not
+already navigated (`path.isEmpty`). `Workspaces.open` reads account files, so
+the model runs it in `Task.detached` and binds the `SessionRelay` listener
+afterwards (a `ready` that comes first is kept: binding pulls). The relay hops
+every callback to the main actor (weak model, dropped after `end()`). Phase is
+`opening | firstSync(FirstSyncView) | ready | failed(SessionFailure)`. A
+failure after `ready` never replaces the sidebar: it is `banner`, with "Try
+again" (`canRetry`) or, when `expired`, "Sign in again" (`mobile-session-sign-in-again`),
+which routes back to the service screen; before `ready` the same failure fills
+the screen. The sidebar keeps pulling meanwhile. On ready, and when
+`sidebar_affected(kinds)` says an `on_changed` batch matters, it pulls
+`session.sidebar(request)` again. Pulls coalesce: one in flight at most, and a
+request that changes meanwhile (a fold, a tap, a change) pulls again with the
+latest request when it ends; an older result is never shown. `sidebar()` and
+`select()` lock the workspace state, so both run off the main thread. The only
+view state is the request (selected row, pinned unread row, folded keys,
+`dms_expanded`): a fold (only `collapsible` sections), a "show more" row (any
+section's `more` toggles `dms_expanded`) or a row tap (`Session.select`, the
+core's pin rule) changes it and pulls. The session ends when its route leaves
+the stack (`RootView` compares the stack's sessions) or the model goes away (the
+session's Drop ends it); `pause()` and `resume()` follow `scenePhase`
+(background and active). `SidebarScreen` draws the sections as given: each row
+reads `accessibility_label` as is (no Swift composition, and the `mobile-sidebar-*`
+a11y ids are gone from the mobile catalog), shows `status` (emoji and text) beside the
+label, and a muted row uses the `text.muted` colour for its label (4.5:1 or better on
+both themes), never opacity. Sizes come from tokens: `mobile.tap-target` is the
+smallest height of a row, section header and button; `mobile.sidebar.glyph-column`,
+`badge-min` and `presence-dot` (the `layout.indicator-dot` size) scale with
+Dynamic Type; the away ring is `mobile.border-width`; glyph and label share
+`font.size.xl`. Presence is a filled dot (active) or a ring (away).
+`-ParlaStartRoute sidebar` (debug) shows a fake `SessionProtocol` with every row
+variant for screenshots.

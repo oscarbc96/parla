@@ -134,13 +134,15 @@ struct PreviewRow {
 }
 
 /// Hash of what the height of a message's previews depends on: which views
-/// there are and the state (and tree) of each.
-fn previews_signature(previews: &[LinkPreview]) -> u64 {
+/// there are, the state (and tree) of each and the pictures set for it.
+fn previews_signature(previews: &[LinkPreview], cx: &App) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
     previews.len().hash(&mut h);
     for p in previews {
         p.view.hash(&mut h);
+        // A picture landing after the card was laid out changes its height.
+        crate::plugin_images::revision(cx, &p.view).hash(&mut h);
         match &p.state {
             LinkPreviewState::Loading => 0u8.hash(&mut h),
             LinkPreviewState::Ready(tree) => (1u8, Arc::as_ptr(tree) as usize).hash(&mut h),
@@ -206,7 +208,21 @@ pub trait TimelineSource {
     /// The user picked plugin action `ix` (an index into
     /// [`Self::plugin_actions`]) on `m`.
     fn run_plugin_action(&mut self, _m: &Message, _ix: usize, _cx: &mut App) {}
+    /// Sends `input` to the workspace (a pressed app control, a shortcut run
+    /// from a message).
+    fn interact(&mut self, _input: domain::Input, _cx: &mut App) {}
+    /// The shortcuts apps offer on message `m`
+    /// ([`Capabilities::app_shortcuts`](domain::Capabilities)), in order; the
+    /// menu lists the first [`MAX_APP_SHORTCUTS`](crate::message_actions::MAX_APP_SHORTCUTS).
+    fn message_shortcuts(&self, _m: &Message, _cx: &App) -> Vec<domain::AppShortcut> {
+        Vec::new()
+    }
     fn window(&self, c: &ConversationId) -> Option<&MessageWindow>;
+    /// The user collapsed the previews of `c` (kept by Parla only): images show
+    /// as click-to-show cards and link previews wait behind "Show previews".
+    fn previews_collapsed(&self, _c: &ConversationId, _cx: &App) -> bool {
+        false
+    }
     /// The thread under `root` is open in a panel: its summary pill shows the
     /// open state and the root row reads as selected.
     fn thread_open(&self, _root: &MessageId) -> bool {
@@ -257,8 +273,14 @@ pub trait TimelineSource {
     }
     /// Leaves a detached window (opened by a jump) for the newest messages.
     fn jump_to_latest(&mut self, _c: ConversationId, _cx: &mut App) {}
+    /// Jumps `c` to the first message at or after `at` (the start of a local
+    /// day), fetching around it when the window does not hold it.
+    fn jump_to_date(&mut self, _c: ConversationId, _at: MessageTs, _cx: &mut App) {}
     fn edit(&mut self, id: MessageId, text: String, cx: &mut App);
     fn delete(&mut self, id: MessageId, cx: &mut App);
+    /// Deletes a file the user uploaded (`Capabilities::delete_files`); the
+    /// file then shows as deleted. A source without files does nothing.
+    fn delete_file(&mut self, _file: domain::FileId, _cx: &mut App) {}
     /// Adds (`add`) or removes the current user's reaction.
     fn react(&mut self, id: MessageId, emoji: EmojiRef, add: bool, cx: &mut App);
     /// Custom emoji of the workspace, for the picker.
@@ -310,6 +332,8 @@ pub trait TimelineSource {
     fn open_direct(&mut self, _user: UserId, _cx: &mut App) {}
     /// Shows the profile of `user` (an author or a mention was clicked).
     fn open_profile(&mut self, _user: UserId, _cx: &mut App) {}
+    /// Shows the user group `id` (a group mention was clicked).
+    fn open_user_group(&mut self, _id: Arc<str>, _cx: &mut App) {}
     /// Downloads `file` through the provider (host-checked) into the downloads folder.
     fn download(&mut self, _file: &FileRef, _cx: &mut App) {}
     /// Opens the media viewer on `gallery` (an image or PDF was clicked). A
@@ -328,6 +352,16 @@ pub trait TimelineSource {
             let file = item.file.clone();
             self.download(&file, cx);
         }
+    }
+    /// Opens list file `file` in the read-only list viewer. A source without
+    /// one downloads the file instead.
+    fn open_list(&mut self, file: &domain::FileRef, cx: &mut App) {
+        self.download(file, cx);
+    }
+    /// Opens canvas file `file` in the read-only canvas viewer. A source
+    /// without one downloads the file instead.
+    fn open_canvas(&mut self, file: &domain::FileRef, cx: &mut App) {
+        self.download(file, cx);
     }
     /// Opens the media viewer on the clip of `gallery`, playing on from
     /// `clip` (Open in viewer on a video clip), full screen when asked, then
@@ -385,7 +419,8 @@ pub trait TimelineSource {
     fn set_saved(&mut self, _id: MessageId, _saved: bool, _cx: &mut App) {}
     /// Marks everything from `id` on as unread again (the read marker moves before it).
     fn mark_unread(&mut self, _id: MessageId, _cx: &mut App) {}
-    /// "Remind me about this" is offered: Parla keeps the reminders itself.
+    /// "Remind me about this" is offered: Parla keeps the reminders itself, or
+    /// the provider keeps reminders about a message.
     fn can_remind(&self) -> bool {
         false
     }
@@ -416,6 +451,16 @@ pub enum TimelineEvent {
     /// confirmation dialog. `text` is a plain, one-line, capped preview of
     /// the message and is empty when the message has no text (files only).
     DeleteRequested { id: MessageId, text: String },
+    /// The user asked to delete one file of one of their own messages; the
+    /// host opens the confirmation dialog (`ConfirmDialog::delete_file`).
+    /// `name` is the file's title or name.
+    DeleteFileRequested {
+        id: MessageId,
+        file: domain::FileId,
+        name: String,
+    },
+    /// The menu's Forward: the host opens the forward dialog for the message.
+    ForwardRequested { id: MessageId },
     /// The pending delete went away without an answer (the conversation or
     /// the selection changed); the host closes its confirmation dialog.
     DeleteCancelled,
@@ -453,22 +498,7 @@ fn is_own(m: &Message, me: Option<&UserId>) -> bool {
     m.author.is_some() && m.author.as_ref() == me && m.state == DeliveryState::Delivered
 }
 
-/// What a row is, across its life: the client id while it has one (a sent
-/// message keeps it when the server confirms it under its own ts), else the
-/// message id. The list edits follow keys, so a confirmation updates the row
-/// in place instead of removing one row and inserting another.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-enum RowKey {
-    Client(domain::ClientMsgId),
-    Id(MessageId),
-}
-
-fn row_key(m: &Message) -> RowKey {
-    match &m.client_msg_id {
-        Some(c) => RowKey::Client(c.clone()),
-        None => RowKey::Id(m.id.clone()),
-    }
-}
+use domain::timeline::{RowKey, row_key};
 
 /// How the list must change to follow a new message window.
 #[derive(Debug, PartialEq, Eq)]
@@ -571,14 +601,22 @@ pub fn intro_copy(
     let own =
         c.kind == domain::ConversationKind::Direct && c.peer.is_some() && c.peer == state.self_user;
     let line = if own {
-        t!(l, "timeline-intro-self")
+        domain::timeline::self_intro_line(l).into_owned()
     } else if c.kind == domain::ConversationKind::Group {
-        t!(l, "timeline-intro-group", name = name.clone())
+        domain::timeline::group_intro_line(&name, l).into_owned()
     } else {
-        t!(l, "timeline-intro", name = name.clone())
-    }
-    .into_owned();
+        domain::timeline::direct_intro_line(&name, l).into_owned()
+    };
     (name, line)
+}
+
+/// The open "Jump to a date" menu of a day divider.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct DateMenu {
+    /// Timestamp of the message whose row carries the divider.
+    ix_ts: MessageTs,
+    /// The `(year, month)` the calendar shows.
+    view: (i16, i8),
 }
 
 pub struct Timeline<S: TimelineSource + 'static> {
@@ -608,6 +646,9 @@ pub struct Timeline<S: TimelineSource + 'static> {
     more_before: bool,
     selected: Option<MessageId>,
     pending_delete: Option<MessageId>,
+    /// With `pending_delete`: the file of that message the question is about
+    /// (none when it is the whole message).
+    pending_delete_file: Option<domain::FileId>,
     requested_older: Option<MessageId>,
     /// The view left the top since the last older-page request.
     older_retry: bool,
@@ -624,6 +665,12 @@ pub struct Timeline<S: TimelineSource + 'static> {
     picker_target: Option<MessageId>,
     inline_images: InlineImages,
     revealed: HashSet<FileId>,
+    /// The open conversation's previews are collapsed (copied from the source
+    /// when it notifies, so a frame reads no map).
+    collapsed: bool,
+    /// Messages whose previews the user showed while the conversation is
+    /// collapsed; dropped when the flag flips or the conversation changes.
+    previews_revealed: HashSet<MessageId>,
     /// Snippet cards shown in full (the rest show their first lines). One id per snippet the
     /// user expanded in this view; ids are short and the set is dropped with the view.
     snippets_expanded: HashSet<FileId>,
@@ -664,6 +711,16 @@ pub struct Timeline<S: TimelineSource + 'static> {
     /// The press that is starting closed that menu from outside: its More
     /// leaves it closed (`crate::menu_toggle`).
     menu_just_closed: crate::menu_toggle::JustClosed<MessageId>,
+    /// The day divider whose "Jump to a date" menu is open.
+    date_menu: Option<DateMenu>,
+    /// The press that is starting closed the date menu from outside: the
+    /// day divider's pill leaves it closed.
+    date_menu_just_closed: crate::menu_toggle::JustClosed<MessageTs>,
+    /// The date menu's first quick date, focused when it opens.
+    date_first: FocusHandle,
+    /// "Jump to a date" in the locale it was built for (rebuilt when the
+    /// locale changes, not per row).
+    jump_label: (Option<i18n::LanguageIdentifier>, SharedString),
     /// A menu or picker closed because its message left the window: the next
     /// render takes the focus back.
     refocus: bool,
@@ -695,7 +752,13 @@ pub struct Timeline<S: TimelineSource + 'static> {
     open_url: Option<OpenUrl>,
     /// The rows' open conversation, open user and join live call callbacks: the
     /// same for every row, so built once instead of on each row's redraw.
-    row_fns: Option<(OpenConversation, OpenUser, OpenConversation)>,
+    row_fns: Option<(
+        OpenConversation,
+        OpenUser,
+        OpenConversation,
+        crate::rich_text::OpenGroup,
+        crate::rich_text::OnControl,
+    )>,
     /// Row density, refreshed from the settings global (never read per row).
     density: settings::Density,
     /// `messages.show_avatars`, refreshed from the settings global.
@@ -725,8 +788,10 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         clock: Clock,
         cx: &mut Context<Self>,
     ) -> Self {
+        let collapsed = session.read(cx).previews_collapsed(&conversation, cx);
         cx.observe(&session, |this, _, cx| {
             let passes = this.sync_passes;
+            this.sync_collapsed(cx);
             this.sync(cx);
             this.arm_status_wake(cx);
             this.apply_jump(cx);
@@ -826,6 +891,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             more_before: false,
             selected: None,
             pending_delete: None,
+            pending_delete_file: None,
             requested_older: None,
             older_retry: false,
             older_top_seen: false,
@@ -839,6 +905,8 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             inline_images: crate::live_settings::display(cx)
                 .map_or(InlineImages::OnClick, |d| d.inline_images),
             revealed: HashSet::new(),
+            collapsed,
+            previews_revealed: HashSet::new(),
             snippets_expanded: HashSet::new(),
             videos_inline: HashSet::new(),
             snippet_cards: HashMap::new(),
@@ -858,6 +926,10 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             activation: None,
             menu: None,
             menu_just_closed: Default::default(),
+            date_menu: None,
+            date_menu_just_closed: Default::default(),
+            date_first: cx.focus_handle().tab_stop(true),
+            jump_label: (None, SharedString::default()),
             refocus: false,
             remind_menu: None,
             remind_first: cx.focus_handle().tab_stop(true),
@@ -949,6 +1021,15 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             self.list.scroll_to_reveal_item(ix);
         }
         cx.notify();
+    }
+
+    /// Whether something in the timeline takes Escape itself: the message
+    /// actions menu, the "Remind me" presets, an inline editor or a picker.
+    pub fn has_open_overlay(&self) -> bool {
+        self.menu.is_some()
+            || self.remind_menu.is_some()
+            || self.inline.is_some()
+            || self.picker.is_some()
     }
 
     /// The open inline editor, if a message is being edited in place.
@@ -1521,10 +1602,21 @@ impl<S: TimelineSource + 'static> Timeline<S> {
     }
 
     fn file_click(&mut self, f: FileRef, msg: MessageId, cx: &mut Context<Self>) {
+        if self.collapsed
+            && clip::is_clip(&f)
+            && !self.revealed.contains(&f.id)
+            && !self.clips.contains_key(&f.id)
+        {
+            // A collapsed clip is a click-to-show card first.
+            self.revealed.insert(f.id.clone());
+            self.remeasure_all();
+            cx.notify();
+            return;
+        }
         if clip::is_clip(&f) {
             return self.clip_click(f, msg, cx);
         }
-        if self.inline_images == InlineImages::OnClick
+        if self.effective_inline() == InlineImages::OnClick
             && f.kind == domain::FileKind::Image
             && !f.tombstone
             && !self.revealed.contains(&f.id)
@@ -1535,6 +1627,10 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             cx.notify();
         } else if let Some(g) = self.gallery(&f, &msg, cx) {
             self.session.update(cx, |s, cx| s.open_media(g, cx));
+        } else if f.kind == domain::FileKind::List && !f.tombstone {
+            self.session.update(cx, |s, cx| s.open_list(&f, cx));
+        } else if f.kind == domain::FileKind::Canvas && !f.tombstone {
+            self.session.update(cx, |s, cx| s.open_canvas(&f, cx));
         } else if crate::code_viewer::is_code(&f) {
             self.open_code(f, msg, cx);
         } else if !f.tombstone {
@@ -1584,6 +1680,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             file: f,
             message: msg,
             sender,
+            created: None,
         };
         self.placed(crate::media_viewer::Gallery::new(vec![item], 0), cx)
     }
@@ -1626,6 +1723,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             file,
             message: msg,
             sender,
+            created: None,
         };
         let mut g = self.placed(crate::media_viewer::Gallery::new(vec![item], 0), cx);
         g.first_line = code.first_line;
@@ -1728,6 +1826,40 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         self.remeasured_rows.get()
     }
 
+    /// Copies the source's collapsed flag; a flip drops the reveals made under
+    /// the old one and lays the rows out again.
+    fn sync_collapsed(&mut self, cx: &mut Context<Self>) {
+        let now = self
+            .session
+            .read(cx)
+            .previews_collapsed(&self.conversation, cx);
+        if now == self.collapsed {
+            return;
+        }
+        self.collapsed = now;
+        self.previews_revealed.clear();
+        if now {
+            self.revealed.clear();
+        }
+        self.remeasure_all();
+        cx.notify();
+    }
+
+    /// How images preview now: a collapsed conversation always asks for a click.
+    fn effective_inline(&self) -> InlineImages {
+        if self.collapsed {
+            InlineImages::OnClick
+        } else {
+            self.inline_images
+        }
+    }
+
+    /// Whether the conversation's previews are collapsed.
+    #[doc(hidden)]
+    pub fn previews_collapsed(&self) -> bool {
+        self.collapsed
+    }
+
     /// Marks every row for a new measure (a height may have changed).
     fn remeasure_all(&self) {
         self.remeasured_rows
@@ -1767,6 +1899,11 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             return;
         }
         self.conversation = c;
+        self.previews_revealed.clear();
+        self.collapsed = self
+            .session
+            .read(cx)
+            .previews_collapsed(&self.conversation, cx);
         self.selected = None;
         self.drop_pending_delete(cx);
         self.requested_older = None;
@@ -2041,13 +2178,17 @@ impl<S: TimelineSource + 'static> Timeline<S> {
     /// Runs the delete of the message waiting for an answer.
     pub fn confirm_delete(&mut self, cx: &mut Context<Self>) {
         if let Some(id) = self.pending_delete.take() {
-            self.session.update(cx, |s, cx| s.delete(id, cx));
+            match self.pending_delete_file.take() {
+                Some(file) => self.session.update(cx, |s, cx| s.delete_file(file, cx)),
+                None => self.session.update(cx, |s, cx| s.delete(id, cx)),
+            }
             cx.notify();
         }
     }
 
     /// Keeps the message that was waiting for a delete answer.
     pub fn cancel_delete(&mut self, cx: &mut Context<Self>) {
+        self.pending_delete_file = None;
         if self.pending_delete.take().is_some() {
             cx.notify();
         }
@@ -2055,6 +2196,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
 
     /// Forgets the pending delete and tells the host to close its dialog.
     fn drop_pending_delete(&mut self, cx: &mut Context<Self>) {
+        self.pending_delete_file = None;
         if self.pending_delete.take().is_some() {
             cx.emit(TimelineEvent::DeleteCancelled);
         }
@@ -2104,9 +2246,14 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         if !self.src(cx).capabilities().delete {
             return;
         }
+        // One delete question at a time: the open dialog answers the pending one.
+        if self.pending_delete.is_some() {
+            return;
+        }
         if let Some(m) = self.selected_own(cx) {
             let id = m.id.clone();
             self.pending_delete = Some(id.clone());
+            self.pending_delete_file = None;
             let text = self.delete_preview(&m, cx);
             cx.emit(TimelineEvent::DeleteRequested { id, text });
             cx.notify();
@@ -2147,7 +2294,12 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             // The plugins' group, before Edit and Delete (board GithubPreview).
             let mut at = out
                 .iter()
-                .position(|a| matches!(a, MessageAction::Edit | MessageAction::Delete))
+                .position(|a| {
+                    matches!(
+                        a,
+                        MessageAction::Edit | MessageAction::DeleteFile(_) | MessageAction::Delete
+                    )
+                })
                 .unwrap_or(out.len());
             if s.preview_offer(&m, cx).is_some() {
                 out.insert(at, MessageAction::PreviewLinks);
@@ -2160,6 +2312,11 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             let plugin = s.plugin_actions(&m, cx).len();
             for ix in 0..plugin.min(crate::message_actions::MAX_PLUGIN_ACTIONS) {
                 out.insert(at, MessageAction::Plugin(ix as u8));
+                at += 1;
+            }
+            let shortcuts = s.message_shortcuts(&m, cx).len();
+            for ix in 0..shortcuts.min(crate::message_actions::MAX_APP_SHORTCUTS) {
+                out.insert(at, MessageAction::AppShortcut(ix as u8));
                 at += 1;
             }
         }
@@ -2225,6 +2382,94 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         }
     }
 
+    /// Opens the date menu of the divider above message `ts`, or closes it
+    /// when it is that divider's menu already. The calendar starts on the
+    /// divider's month.
+    fn toggle_date_menu(&mut self, ts: MessageTs, window: &mut Window, cx: &mut Context<Self>) {
+        if self.date_menu_just_closed.take(&ts) {
+            return;
+        }
+        if self.date_menu.as_ref().is_some_and(|m| m.ix_ts == ts) {
+            self.close_date_menu(window, cx);
+            return;
+        }
+        if self.open_date_menu(ts, cx) {
+            // The keyboard lands on the first quick date (Tab then walks the
+            // menu); Escape reaches the timeline from there.
+            window.focus(&self.date_first, cx);
+        }
+    }
+
+    /// Opens the date menu of the divider above message `ts` on that day's
+    /// month. False when the timestamp has no readable day.
+    pub fn open_date_menu(&mut self, ts: MessageTs, cx: &mut Context<Self>) -> bool {
+        let day =
+            ts.0.split('.')
+                .next()
+                .and_then(|s| s.parse::<i64>().ok())
+                .and_then(|s| timeline_dividers::local_day(s, &self.tz))
+                .or_else(|| timeline_dividers::local_day(crate::now_secs(cx), &self.tz));
+        let Some(day) = day else {
+            return false;
+        };
+        self.menu = None;
+        self.date_menu = Some(DateMenu {
+            ix_ts: ts,
+            view: (day.year(), day.month()),
+        });
+        cx.notify();
+        true
+    }
+
+    /// Closes the date menu, the focus back on the timeline.
+    pub fn close_date_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.date_menu.take().is_some() {
+            window.focus(&self.focus, cx);
+            cx.notify();
+        }
+    }
+
+    /// The timestamp of the divider whose date menu is open.
+    pub fn date_menu_ts(&self) -> Option<&MessageTs> {
+        self.date_menu.as_ref().map(|m| &m.ix_ts)
+    }
+
+    /// The date menu's first quick date's focus.
+    pub fn date_menu_focus(&self) -> &FocusHandle {
+        &self.date_first
+    }
+
+    /// The `(year, month)` the open date menu's calendar shows.
+    pub fn date_menu_view(&self) -> Option<(i16, i8)> {
+        self.date_menu.as_ref().map(|m| m.view)
+    }
+
+    fn shift_date_month(&mut self, delta: i8, cx: &mut Context<Self>) {
+        if let Some(m) = &mut self.date_menu {
+            m.view = crate::datetime_picker::shift_month(m.view.0, m.view.1, delta);
+            cx.notify();
+        }
+    }
+
+    /// Jumps to the start of local day `date` and closes the date menu.
+    /// A day after today does nothing; returns whether it jumped.
+    fn jump_date(&mut self, date: jiff::civil::Date, cx: &mut Context<Self>) -> bool {
+        let today = timeline_dividers::local_day(crate::now_secs(cx), &self.tz);
+        if today.is_some_and(|t| date > t) {
+            return false;
+        }
+        let Some(at) = timeline_dividers::start_of_day_ts(date, &self.tz) else {
+            return false;
+        };
+        self.date_menu = None;
+        // The focus the menu held goes back to the timeline on the next render.
+        self.refocus = true;
+        cx.notify();
+        let c = self.conversation.clone();
+        self.session.update(cx, |s, cx| s.jump_to_date(c, at, cx));
+        true
+    }
+
     /// Runs a menu action on message `id` and closes the menu. An action the
     /// message does not offer does nothing.
     pub fn run_action(
@@ -2260,6 +2505,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 self.remeasure_all();
                 window.focus(&self.remind_first, cx);
             }
+            MessageAction::Forward => cx.emit(TimelineEvent::ForwardRequested { id }),
             MessageAction::MarkUnread => self.mark_unread(id, cx),
             MessageAction::OpenInNewWindow => cx.emit(TimelineEvent::OpenInNewWindow(id)),
             MessageAction::PreviewLinks => {
@@ -2278,6 +2524,23 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                         .update(cx, |s, cx| s.run_plugin_action(&m, usize::from(ix), cx));
                 }
             }
+            MessageAction::AppShortcut(ix) => {
+                if let Some(m) = self.find(&id, cx) {
+                    self.session.update(cx, |s, cx| {
+                        let shortcut = s.message_shortcuts(&m, cx).into_iter().nth(usize::from(ix));
+                        if let Some(shortcut) = shortcut {
+                            s.interact(
+                                domain::Input::RunShortcut {
+                                    shortcut: shortcut.into(),
+                                    conversation: m.id.conversation.clone(),
+                                    message: Some(m.id.clone()),
+                                },
+                                cx,
+                            );
+                        }
+                    });
+                }
+            }
             MessageAction::Edit => {
                 if let Some(m) = self.find(&id, cx) {
                     cx.emit(TimelineEvent::EditRequested {
@@ -2286,11 +2549,29 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                     });
                 }
             }
+            MessageAction::Delete | MessageAction::DeleteFile(_)
+                if self.pending_delete.is_some() => {}
             MessageAction::Delete => {
                 if let Some(m) = self.find(&id, cx) {
                     self.pending_delete = Some(id.clone());
+                    self.pending_delete_file = None;
                     let text = self.delete_preview(&m, cx);
                     cx.emit(TimelineEvent::DeleteRequested { id, text });
+                }
+            }
+            MessageAction::DeleteFile(ix) => {
+                let file = self
+                    .find(&id, cx)
+                    .and_then(|m| m.files.get(usize::from(ix)).cloned());
+                if let Some(f) = file {
+                    let name = f.title.as_deref().unwrap_or(&f.name).to_owned();
+                    self.pending_delete = Some(id.clone());
+                    self.pending_delete_file = Some(f.id.clone());
+                    cx.emit(TimelineEvent::DeleteFileRequested {
+                        id,
+                        file: f.id,
+                        name,
+                    });
                 }
             }
         }
@@ -2529,6 +2810,14 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 *slot = None;
             }
         }
+        if self
+            .date_menu
+            .as_ref()
+            .is_some_and(|d| !self.ids.iter().any(|i| i.ts == d.ix_ts))
+        {
+            self.date_menu = None;
+            refocus = true;
+        }
         if picker {
             self.picker = None;
             self.picker_target = None;
@@ -2691,11 +2980,13 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 preview: s.preview_offer(&m, cx),
                 issue: s.issue_offer(&m, cx),
                 actions: s.plugin_actions(&m, cx),
+                shortcuts: s.message_shortcuts(&m, cx),
             },
             None => PluginEntries {
                 preview: None,
                 issue: None,
                 actions: Vec::new(),
+                shortcuts: Vec::new(),
             },
         }
     }
@@ -2732,15 +3023,16 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             }
             // The plugin that adds an entry of the plugins' group, and the
             // entry's own title for a plugin's message action.
-            let (plugin, title) = if g == 3 {
+            let (plugin, title) = if g >= 3 {
                 plugin_entries
                     .get_or_insert_with(|| self.plugin_entries(id, cx))
                     .entry(a)
             } else {
                 (None, None)
             };
-            if g == 3 && group != Some(3) {
-                // The board's "Plugins" heading; each entry names its plugin.
+            if g >= 3 && group != Some(g) {
+                // The board's "Plugins" heading (and "App shortcuts"); each
+                // entry names its plugin or app.
                 rows.push(
                     div()
                         .debug_selector(|| "message-actions-plugin".into())
@@ -2749,12 +3041,25 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                         .text_size(themes::metrics::FONT_SIZE_2XS)
                         .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
                         .text_color(parla_tokens(&theme).text_subtle)
-                        .child(t!(l, "message-actions-plugins").to_uppercase())
+                        .child(
+                            if g == 3 {
+                                t!(l, "message-actions-plugins")
+                            } else {
+                                t!(l, "message-actions-app-shortcuts")
+                            }
+                            .to_uppercase(),
+                        )
                         .into_any_element(),
                 );
             }
             group = Some(g);
-            let label = title.map_or_else(|| a.label(&l), |t| t.to_string());
+            let label = match a {
+                MessageAction::DeleteFile(n) => match self.find(id, cx) {
+                    Some(m) => crate::message_actions::delete_file_label(&m, n, &l),
+                    None => a.label(&l),
+                },
+                _ => title.map_or_else(|| a.label(&l), |t| t.to_string()),
+            };
             let tag = plugin.map(|name| {
                 div()
                     .debug_selector(move || format!("message-action-tag-{a:?}"))
@@ -2904,7 +3209,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             }
             return None;
         }
-        let sig = previews_signature(&previews);
+        let sig = previews_signature(&previews, cx);
         let row = self.previews.entry(id.clone()).or_default();
         if row.sig != sig {
             row.sig = sig;
@@ -2926,6 +3231,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 Some((_, ui)) => ui.clone(),
                 None => {
                     let ui = ViewUi::new();
+                    ui.set_view(&p.view);
                     let this = cx.entity().downgrade();
                     ui.set_on_change(move |_, cx| {
                         this.update(cx, |t, cx| {
@@ -2999,11 +3305,37 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         }
         let theme = cx.theme().clone();
         let l = i18n::gpui::localizer(cx);
+        if self.jump_label.0.as_ref() != Some(l.locale()) {
+            self.jump_label = (
+                Some(l.locale().clone()),
+                t!(l, "timeline-jump-date").into_owned().into(),
+            );
+        }
+        // In a collapsed conversation a message's previews wait behind "Show
+        // previews" until the user shows them. `plugin_previews` says whether
+        // the row has plugin cards to hide; the provider's cards are counted
+        // below, once its text is parsed.
+        let (hide_previews, plugin_previews) = if self.collapsed {
+            let session = self.src(cx);
+            match session
+                .window(&self.conversation)
+                .and_then(|w| w.messages().get(ix))
+                .filter(|m| !self.previews_revealed.contains(&m.id))
+            {
+                Some(m) => (true, !session.link_previews(m, cx).is_empty()),
+                None => (false, false),
+            }
+        } else {
+            (false, false)
+        };
         // Built first: drawing a plugin's tree needs the app, which the
         // message borrowed below keeps for the rest of the row.
-        let (link_previews, replaced_cards) = self
-            .render_link_previews(ix, &theme, &l, window, cx)
-            .unzip();
+        let (link_previews, replaced_cards) = if hide_previews {
+            (None, None)
+        } else {
+            self.render_link_previews(ix, &theme, &l, window, cx)
+                .unzip()
+        };
         let replaced_cards = replaced_cards.unwrap_or_default();
         let session_entity = self.session.clone();
         // The hover bar and the actions menu need `cx` mutably, so they are
@@ -3020,6 +3352,22 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                     && (self.hovered.as_ref() == Some(&m.id) || menu_open);
                 hovered.then(|| (m.id.clone(), m.saved, menu_open))
             });
+        // The date menu of this row's day divider (the one row whose divider
+        // has it open builds it; the others only clone the timestamp).
+        let day_ts = if self.leads.get(ix).is_some_and(|ld| ld.day.is_some()) {
+            self.src(cx)
+                .window(&self.conversation)
+                .and_then(|w| w.messages().get(ix))
+                .map(|m| m.id.ts.clone())
+        } else {
+            None
+        };
+        let date_menu = match &day_ts {
+            Some(ts) if self.date_menu.as_ref().is_some_and(|d| &d.ix_ts == ts) => {
+                self.render_date_menu(&theme, &l, cx)
+            }
+            _ => None,
+        };
         let hovered = pre.is_some();
         // The keyboard's way in (board A11yFocus): on the selected row, while
         // the timeline has the focus and no menu or hover bar shows.
@@ -3096,7 +3444,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         let edited_mark = m
             .edited
             .is_some()
-            .then(|| t!(l, "message-edited").into_owned());
+            .then(|| domain::timeline::edited_text(&l).into_owned());
         // A pending row dims through the inherited text colour, which does not
         // reach the colours the rich text sets itself; fade them over the row's
         // ground instead (main's group opacity, one paint each).
@@ -3123,6 +3471,9 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         rcx.suffix = edited_mark.as_deref();
         rcx.code = Some(&code);
         rcx.replaced_cards = &replaced_cards;
+        rcx.hide_cards = hide_previews;
+        let offer_previews =
+            hide_previews && (plugin_previews || crate::rich_text::has_previews(&rich));
         // Emoji and images are leaves that ignore the text colour; their own
         // opacity dims them like main's group opacity, and nothing overlaps.
         let dimmed_image = |src: &ImageRef, alt: &str| media::image_hook_dimmed(src, alt, strength);
@@ -3147,7 +3498,9 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             )
         };
         let for_author = session_entity.clone();
-        let (open_c, open_u, join) = self
+        let for_group = session_entity.clone();
+        let for_control = session_entity.clone();
+        let (open_c, open_u, join, open_g, on_control) = self
             .row_fns
             .get_or_insert_with(|| {
                 let for_live_call = session_entity.clone();
@@ -3161,12 +3514,28 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                     Rc::new(move |c, _, cx| {
                         for_live_call.update(cx, |s, cx| s.join_live_call(c, cx))
                     }),
+                    Rc::new(move |g, _, cx| for_group.update(cx, |s, cx| s.open_user_group(g, cx))),
+                    Rc::new(move |p: crate::rich_text::ControlPress, _, cx| {
+                        for_control.update(cx, |s, cx| {
+                            s.interact(
+                                domain::Input::PressControl {
+                                    message: p.message,
+                                    control: p.control,
+                                    input: p.input,
+                                },
+                                cx,
+                            )
+                        })
+                    }),
                 )
             })
             .clone();
         rcx.on_open_conversation = Some(open_c);
         rcx.on_open_user = Some(open_u);
+        rcx.on_open_group = Some(open_g);
         rcx.on_join_live_call = Some(join);
+        rcx.on_control = Some(on_control);
+        rcx.controls_enabled = session.capabilities().interactive_controls;
         let author_id = m.author.clone();
         let avatar = author_member.and_then(|mem| {
             mem.avatar_for(themes::metrics::LAYOUT_MSG_AVATAR.as_f32())
@@ -3214,6 +3583,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             })),
             author,
             status,
+            org: crate::external::org_label(author_member, &l),
             is_bot,
             author_link,
             time,
@@ -3320,6 +3690,18 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             .when(editing, |d| d.bg(colors.accent_soft))
             .children(broadcast_line)
             .child(row)
+            // A private reply says so under its text.
+            .when(m.ephemeral, |d| {
+                d.child(
+                    div()
+                        .debug_selector(|| "message-ephemeral".into())
+                        .pl(crate::message_row::body_indent())
+                        .pb(themes::metrics::SPACE_2)
+                        .text_size(themes::metrics::FONT_SIZE_XS)
+                        .text_color(colors.text_muted)
+                        .child(t!(l, "message-ephemeral").into_owned()),
+                )
+            })
             .children(hover_bar)
             .children(enter_hint)
             .children(actions_menu)
@@ -3378,10 +3760,20 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                     Some(s) => files::Card::Snippet(s),
                     None => files::card_with(
                         f,
-                        self.inline_images,
+                        self.effective_inline(),
                         self.revealed.contains(&f.id),
                         false,
                     ),
+                };
+                // A clip in a collapsed conversation waits for a click first.
+                let c = if self.collapsed
+                    && matches!(c, files::Card::Clip { .. })
+                    && !self.revealed.contains(&f.id)
+                    && !self.clips.contains_key(&f.id)
+                {
+                    files::collapsed_clip(f)
+                } else {
+                    c
                 };
                 let card_id = ("file-card", rcx.id.wrapping_mul(64).wrapping_add(fi));
                 if let files::Card::Snippet(s) = &c {
@@ -3509,6 +3901,27 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 if c != files::Card::Tombstone {
                     let sel = f.id.0.clone();
                     card = card.debug_selector(move || format!("file-card-{sel}"));
+                    if let files::Card::List { name } | files::Card::Canvas { name } = &c {
+                        // A list or canvas card opens its viewer: a tab stop
+                        // that Enter and Space activate, named for a screen
+                        // reader.
+                        card = card
+                            .tab_stop(true)
+                            .focusable()
+                            .focus_visible(crate::controls::focus_style(colors))
+                            .role(gpui::Role::Button)
+                            .aria_label(SharedString::from(name.to_string()))
+                            // Enter is the timeline's "message actions" key and
+                            // would win over the keyboard click: the card takes
+                            // it first. Space clicks through the card's focus.
+                            .on_action({
+                                let (kf, km) = (file.clone(), msg_id.clone());
+                                cx.listener(move |this, _: &OpenActions, _, cx| {
+                                    this.file_click(kf.clone(), km.clone(), cx);
+                                    cx.stop_propagation();
+                                })
+                            });
+                    }
                     card = card.on_click(cx.listener(move |this, _, _, cx| {
                         this.file_click(file.clone(), msg_id.clone(), cx)
                     }));
@@ -3518,6 +3931,30 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             el = el.child(cards);
         }
         el = el.children(link_previews);
+        if offer_previews {
+            let target = id_for_pills.clone();
+            let row = div()
+                .id(("timeline-show-previews", ix))
+                .debug_selector(|| "timeline-show-previews".into())
+                .role(gpui::Role::Button)
+                .aria_label(t!(l, "timeline-show-previews").into_owned())
+                .pl(crate::message_row::body_indent())
+                .pr(themes::metrics::SPACE_7)
+                .pb(themes::metrics::SPACE_2)
+                .text_size(themes::metrics::FONT_SIZE_XS)
+                .text_color(colors.text_muted)
+                .cursor_pointer()
+                .hover(|h| h.text_color(colors.text_accent))
+                .tab_stop(true)
+                .focusable()
+                .focus_visible(crate::controls::focus_style(colors))
+                .child(t!(l, "timeline-show-previews").into_owned());
+            el = el.child(crate::controls::on_activate(row, cx, move |this, _, cx| {
+                this.previews_revealed.insert(target.clone());
+                this.remeasure_all();
+                cx.notify();
+            }));
+        }
         if self.remind_menu.as_ref() == Some(&id_for_pills) {
             // "Remind me about this": the presets, each a tab stop.
             let mut strip = div()
@@ -3727,9 +4164,19 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         }
         let mut col = div().w_full().flex().flex_col().children(intro);
         if let Some(day) = lead.day {
+            let ts = day_ts.clone();
             col = col.child(timeline_dividers::render_day(
+                ix,
                 timeline_dividers::day_text(day, &self.tz, &l),
+                self.jump_label.1.clone(),
                 &theme,
+                |pill| match ts {
+                    Some(ts) => crate::controls::on_activate(pill, cx, move |this, window, cx| {
+                        this.toggle_date_menu(ts.clone(), window, cx)
+                    }),
+                    None => pill,
+                },
+                date_menu,
             ));
         }
         if lead.new {
@@ -3790,6 +4237,7 @@ struct PluginEntries {
     preview: Option<SharedString>,
     issue: Option<SharedString>,
     actions: Vec<crate::message_actions::PluginMenuAction>,
+    shortcuts: Vec<domain::AppShortcut>,
 }
 
 impl PluginEntries {
@@ -3802,6 +4250,16 @@ impl PluginEntries {
                 self.actions.get(usize::from(ix)).map_or((None, None), |p| {
                     (Some(p.plugin.clone()), Some(p.label.clone()))
                 })
+            }
+            MessageAction::AppShortcut(ix) => {
+                self.shortcuts
+                    .get(usize::from(ix))
+                    .map_or((None, None), |p| {
+                        (
+                            Some(SharedString::from(p.app_name.to_string())),
+                            Some(SharedString::from(p.name.to_string())),
+                        )
+                    })
             }
             _ => (None, None),
         }
@@ -3830,10 +4288,13 @@ fn action_shortcut(
         MessageAction::Edit => window.bindings_for_action_in(&EditMessage, focus),
         MessageAction::Delete => window.bindings_for_action_in(&DeleteMessage, focus),
         MessageAction::RemindMe
+        | MessageAction::Forward
         | MessageAction::OpenInNewWindow
         | MessageAction::PreviewLinks
         | MessageAction::CreateIssue
-        | MessageAction::Plugin(_) => {
+        | MessageAction::Plugin(_)
+        | MessageAction::AppShortcut(_)
+        | MessageAction::DeleteFile(_) => {
             return None;
         }
     };
@@ -3868,8 +4329,8 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             // The board writes the channel as "#brand-assets"; the header's
             // title keeps a space after the hash.
             let title = format!("#{}", c.name);
-            let heading = t!(l, "timeline-channel-intro", name = title).into_owned();
-            let line = t!(l, "timeline-channel-intro-detail").into_owned();
+            let heading = domain::timeline::channel_intro_heading(&title, &l).into_owned();
+            let line = domain::timeline::channel_intro_detail(&l).into_owned();
             return Some(IntroSubject {
                 name: heading,
                 line,
@@ -3881,7 +4342,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             Some(state) => intro_copy(state, c, &l),
             None => {
                 let name = c.name.to_string();
-                let line = t!(l, "timeline-intro", name = name.clone()).into_owned();
+                let line = domain::timeline::direct_intro_line(&name, &l).into_owned();
                 (name, line)
             }
         };
@@ -3893,6 +4354,205 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             peer,
             channel: None,
         })
+    }
+
+    /// The "Jump to a date" menu hanging under a day divider: Yesterday, Last
+    /// week, Last month, then a month calendar whose days after today do
+    /// nothing. Built only for the one divider whose menu is open.
+    fn render_date_menu(
+        &self,
+        theme: &themes::Theme,
+        l: &i18n::Localizer,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let view = self.date_menu.as_ref()?.view;
+        let colors = theme.colors();
+        let tokens = parla_tokens(theme);
+        let today = timeline_dividers::local_day(crate::now_secs(cx), &self.tz)?;
+        let hover = colors.element_hover;
+        let quick = timeline_dividers::quick_dates(today);
+        let mut rows = div().flex().flex_col().px(themes::metrics::SPACE_2);
+        let items: [(&'static str, String, jiff::civil::Date); 3] = [
+            (
+                "timeline-date-yesterday",
+                t!(l, "timeline-jump-yesterday").into_owned(),
+                quick[0],
+            ),
+            (
+                "timeline-date-last-week",
+                t!(l, "timeline-jump-last-week").into_owned(),
+                quick[1],
+            ),
+            (
+                "timeline-date-last-month",
+                t!(l, "timeline-jump-last-month").into_owned(),
+                quick[2],
+            ),
+        ];
+        for (n, (id, label, date)) in items.into_iter().enumerate() {
+            let item = div()
+                .id(id)
+                .debug_selector(move || id.to_string())
+                .role(gpui::Role::MenuItem)
+                .aria_label(label.clone())
+                .flex()
+                .items_center()
+                .h(themes::metrics::LAYOUT_MENU_ROW_LG)
+                .px(themes::metrics::SPACE_4)
+                .rounded(themes::metrics::RADIUS_SM)
+                .cursor_pointer()
+                .focus_visible(crate::controls::focus_style(colors))
+                .hover(move |d| d.bg(hover))
+                .child(label);
+            let item = if n == 0 {
+                item.track_focus(&self.date_first)
+            } else {
+                item.tab_stop(true).focusable()
+            };
+            rows = rows.child(crate::controls::on_activate(
+                item,
+                cx,
+                move |this, _, cx| {
+                    this.jump_date(date, cx);
+                },
+            ));
+        }
+        let nav = |id: &'static str,
+                   icon: crate::icon::IconName,
+                   label: String,
+                   delta: i8,
+                   cx: &mut Context<Self>| {
+            crate::controls::on_activate(
+                div()
+                    .id(id)
+                    .debug_selector(move || id.to_string())
+                    .role(gpui::Role::Button)
+                    .aria_label(label)
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .justify_center()
+                    .size(themes::metrics::LAYOUT_ICON_BUTTON_SM)
+                    .rounded(themes::metrics::RADIUS_SM)
+                    .cursor_pointer()
+                    .tab_stop(true)
+                    .focusable()
+                    .focus_visible(crate::controls::focus_style(colors))
+                    .hover(move |d| d.bg(hover))
+                    .child(
+                        crate::icon::Icon::new(icon)
+                            .size(themes::metrics::ICON_SIZE_SM)
+                            .color(tokens.text_subtle),
+                    ),
+                cx,
+                move |this, _, cx| this.shift_date_month(delta, cx),
+            )
+        };
+        let heading = t!(
+            l,
+            "send-later-month",
+            month = crate::datetime_picker::month_name(view.1, l),
+            year = view.0.to_string()
+        )
+        .into_owned();
+        let menu = div()
+            .id("timeline-date-menu")
+            .debug_selector(|| "timeline-date-menu".into())
+            .role(gpui::Role::Menu)
+            .aria_label(t!(l, "timeline-jump-date").into_owned())
+            .on_mouse_down_out(cx.listener(|this, _, window, cx| {
+                if let Some(m) = &this.date_menu {
+                    this.date_menu_just_closed.closed(m.ix_ts.clone());
+                }
+                this.close_date_menu(window, cx)
+            }))
+            .occlude()
+            .w(themes::metrics::LAYOUT_POPOVER_SEND_LATER)
+            .py(themes::metrics::SPACE_2)
+            .flex()
+            .flex_col()
+            .rounded(themes::metrics::RADIUS_LG)
+            .border_1()
+            .border_color(colors.border)
+            .bg(colors.elevated_surface_background)
+            .text_color(colors.text)
+            .text_size(themes::metrics::FONT_SIZE_SM)
+            .shadow_lg()
+            .child(rows)
+            .child(
+                div()
+                    .h(gpui::px(1.0))
+                    .mx(themes::metrics::SPACE_4)
+                    .my(themes::metrics::SPACE_2)
+                    .bg(colors.border),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .px(themes::metrics::SPACE_4)
+                    .pb(themes::metrics::SPACE_2)
+                    .child(nav(
+                        "timeline-date-prev-month",
+                        crate::icon::IconName::ChevLeft,
+                        t!(l, "send-later-prev-month").into_owned(),
+                        -1,
+                        cx,
+                    ))
+                    .child(
+                        div()
+                            .debug_selector(|| "timeline-date-month".into())
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .text_center()
+                            .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                            .child(heading),
+                    )
+                    .child(nav(
+                        "timeline-date-next-month",
+                        crate::icon::IconName::ChevRight,
+                        t!(l, "send-later-next-month").into_owned(),
+                        1,
+                        cx,
+                    )),
+            )
+            .child(crate::datetime_picker::weekday_head(
+                "timeline-date",
+                &tokens,
+                l,
+            ))
+            .child(crate::datetime_picker::calendar_grid(
+                "timeline-date",
+                view,
+                None,
+                today,
+                Some(today),
+                colors,
+                &tokens,
+                cx,
+                |this: &mut Self, date, cx| {
+                    this.jump_date(date, cx);
+                },
+            ));
+        // Under the pill; with no room below it flips above (never over it).
+        // The menu hangs from the pill's bottom-left corner, so the pill is
+        // the box of its height just above, in local coordinates: no
+        // measuring, the same place on every frame.
+        let pill = gpui::Bounds {
+            origin: gpui::point(themes::metrics::SPACE_0, -timeline_dividers::PILL_HEIGHT),
+            size: gpui::size(themes::metrics::SPACE_0, timeline_dividers::PILL_HEIGHT),
+        };
+        let at = gpui::anchored()
+            .position_mode(gpui::AnchoredPositionMode::Local)
+            .anchor(gpui::Anchor::TopLeft)
+            .attach(pill, gpui::Anchor::BottomLeft)
+            .offset(gpui::point(
+                themes::metrics::SPACE_0,
+                themes::metrics::SPACE_2,
+            ))
+            .snap_to_window_with_margin(themes::metrics::SPACE_2);
+        Some(gpui::deferred(at.child(menu)).into_any_element())
     }
 
     /// The start of a direct message or group: avatar, name, a line, and View
@@ -3962,7 +4622,9 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             buttons = buttons.child(crate::controls::on_activate(
                 button(
                     "timeline-intro-profile",
-                    t!(l, "timeline-intro-profile").into_owned(),
+                    domain::timeline::IntroAction::Profile
+                        .label(&l)
+                        .into_owned(),
                 ),
                 cx,
                 move |this, _, cx| {
@@ -3975,7 +4637,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             buttons = buttons.child(crate::controls::on_activate(
                 button(
                     "timeline-intro-share",
-                    t!(l, "timeline-intro-share").into_owned(),
+                    domain::timeline::IntroAction::Share.label(&l).into_owned(),
                 ),
                 cx,
                 |this, _, cx| this.attach(cx),
@@ -4034,9 +4696,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                         .mt(themes::metrics::SPACE_1)
                         .text_size(themes::metrics::FONT_SIZE_SM)
                         .text_color(colors.text_muted)
-                        .child(
-                            t!(l, "timeline-intro-group-count", count = others.len()).into_owned(),
-                        )
+                        .child(domain::timeline::group_intro_count(others.len(), &l).into_owned())
                 }))
                 .child(
                     div()
@@ -4123,7 +4783,9 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                         crate::icon::IconName::Users,
                         tokens.signal_soft,
                         tokens.signal_text,
-                        t!(l, "timeline-intro-add-people").into_owned(),
+                        domain::timeline::IntroAction::AddPeople
+                            .label(&l)
+                            .into_owned(),
                     ),
                     move |window, cx| action(window, cx),
                 ));
@@ -4135,7 +4797,9 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                         crate::icon::IconName::Pencil,
                         tokens.info_soft,
                         tokens.info,
-                        t!(l, "timeline-intro-set-topic").into_owned(),
+                        domain::timeline::IntroAction::SetTopic
+                            .label(&l)
+                            .into_owned(),
                     ),
                     move |window, cx| action(window, cx),
                 ));
@@ -4147,7 +4811,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                     crate::icon::IconName::Upload,
                     tokens.success_soft,
                     theme.status().success,
-                    t!(l, "timeline-intro-share").into_owned(),
+                    domain::timeline::IntroAction::Share.label(&l).into_owned(),
                 ),
                 cx,
                 |this, _, cx| this.attach(cx),
@@ -4336,7 +5000,7 @@ impl<S: TimelineSource + 'static> Render for Timeline<S> {
         .then(|| {
             let l = i18n::gpui::localizer(cx);
             (
-                t!(l, "timeline-empty").into_owned(),
+                domain::timeline::empty_text(&l).into_owned(),
                 cx.theme().colors().text_muted,
             )
         });
@@ -4368,7 +5032,7 @@ impl<S: TimelineSource + 'static> Render for Timeline<S> {
                 crate::load_state::skeleton(
                     "timeline-loading",
                     3,
-                    t!(l, "timeline-loading").into_owned(),
+                    domain::timeline::loading_text(&l).into_owned(),
                     cx,
                 )
                 .into_any_element()
@@ -4379,7 +5043,10 @@ impl<S: TimelineSource + 'static> Render for Timeline<S> {
             .track_focus(&self.focus)
             // Runs before the menu's press-outside: a stale "just closed"
             // never stops a later press on More.
-            .capture_any_mouse_down(cx.listener(|this, _, _, _| this.menu_just_closed.clear()))
+            .capture_any_mouse_down(cx.listener(|this, _, _, _| {
+                this.menu_just_closed.clear();
+                this.date_menu_just_closed.clear();
+            }))
             .on_action(cx.listener(Self::open_actions))
             .on_action(cx.listener(Self::edit_message))
             .on_action(cx.listener(Self::delete_message))
@@ -4395,6 +5062,9 @@ impl<S: TimelineSource + 'static> Render for Timeline<S> {
             .on_key_down(cx.listener(|this, ev: &gpui::KeyDownEvent, window, cx| {
                 if ev.keystroke.key == "escape" && this.menu.is_some() {
                     this.close_menu(window, cx);
+                    cx.stop_propagation();
+                } else if ev.keystroke.key == "escape" && this.date_menu.is_some() {
+                    this.close_date_menu(window, cx);
                     cx.stop_propagation();
                 }
             }))

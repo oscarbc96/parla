@@ -210,6 +210,13 @@ async fn writes_reach_their_methods() {
     .await;
     expect(
         &server,
+        "conversations.unarchive",
+        vec![Field("channel", "C0000020")],
+        "unarchive.json",
+    )
+    .await;
+    expect(
+        &server,
         "conversations.rename",
         vec![Field("channel", "C0000020"), Field("name", "launch-day")],
         "rename.json",
@@ -247,6 +254,7 @@ async fn writes_reach_their_methods() {
     let c = cid("C0000020");
     p.leave_conversation(&c).await.unwrap();
     p.archive_conversation(&c).await.unwrap();
+    p.unarchive_conversation(&c).await.unwrap();
     p.rename_conversation(&c, "launch-day").await.unwrap();
     p.set_topic(&c, "Ship on Friday").await.unwrap();
     p.set_purpose(&c, "Plans for the launch").await.unwrap();
@@ -275,12 +283,27 @@ async fn browsing_pages_by_number() {
     )
     .await;
     let (p, _ws) = provider(&server).await;
-    let page = p.browse_channels("", None, 2).await.unwrap();
+    let page = p.browse_channels("", None, 2, false).await.unwrap();
     assert_eq!(page.items.len(), 2);
     assert!(!page.items[0].is_member);
     assert_eq!(&*page.items[0].purpose, "Show work early");
     assert_eq!(page.items[1].member_count, Some(12));
     assert_eq!(page.next.as_deref(), Some("2"));
+}
+
+#[tokio::test]
+async fn browsing_archived_channels_sends_the_archived_type() {
+    let server = MockServer::start().await;
+    expect(
+        &server,
+        "search.modules.channels",
+        vec![Field("channel_type", "archived")],
+        "browse.json",
+    )
+    .await;
+    let (p, _ws) = provider(&server).await;
+    let page = p.browse_channels("", None, 2, true).await.unwrap();
+    assert_eq!(page.items.len(), 2);
 }
 
 fn events_of(frame: &str, me: Option<&str>) -> Vec<domain::ProviderEvent> {
@@ -562,4 +585,237 @@ fn a_cached_row_from_before_the_shared_flag_decodes_to_unknown() {
     let ext = slack::SlackCodec.decode(ExtKind::Conversation, &bytes);
     let e = ext.get::<slack::SlackConversationExt>().expect("decoded");
     assert_eq!(e.shared, None);
+}
+
+#[tokio::test]
+async fn send_me_runs_the_me_command_in_the_workspace() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/chat.command"))
+        .and(Field("command", "/yo"))
+        .and(Field("disp", "/me"))
+        .and(Field("channel", "C0000002"))
+        .and(Field("team_id", "T0000001"))
+        .and(Field("_x_reason", "executeCommand"))
+        .respond_with(json(r#"{"ok":true,"keep_input":false}"#.to_string()))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let (p, _ws) = provider(&server).await;
+    assert!(p.capabilities().me_messages);
+    p.send_me(&cid("C0000002"), "lorem").await.unwrap();
+}
+
+/// Multipart field `name` whose value contains `needle`.
+struct FieldHas(&'static str, &'static str);
+
+impl Match for FieldHas {
+    fn matches(&self, r: &Request) -> bool {
+        let body = String::from_utf8_lossy(&r.body);
+        let head = format!("name=\"{}\"\r\n\r\n", self.0);
+        body.find(&head).is_some_and(|i| {
+            let value = &body[i + head.len()..];
+            value[..value.find("\r\n").unwrap_or(value.len())].contains(self.1)
+        })
+    }
+}
+
+#[tokio::test]
+async fn send_me_keeps_mentions_as_rich_text_elements() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/chat.command"))
+        .and(Field("command", "/yo"))
+        .and(FieldHas(
+            "blocks",
+            r#"{"type":"user","user_id":"U0000003"}"#,
+        ))
+        .respond_with(json(r#"{"ok":true,"keep_input":false}"#.to_string()))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let (p, _ws) = provider(&server).await;
+    p.send_me(&cid("C0000002"), "waves at <@U0000003>")
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn removing_a_member_kicks_them_and_reads_failures() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/conversations.kick"))
+        .and(Field("channel", "C0000020"))
+        .and(Field("user", "U0000002"))
+        .respond_with(json(r#"{"ok":true,"errors":{}}"#.into()))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api/conversations.kick"))
+        .and(Field("user", "U0000003"))
+        .respond_with(json(r#"{"ok":false,"error":"restricted_action"}"#.into()))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let (p, _ws) = provider(&server).await;
+    assert!(p.capabilities().remove_member);
+    let c = cid("C0000020");
+    p.remove_member(&c, &uid("U0000002")).await.unwrap();
+    assert!(p.remove_member(&c, &uid("U0000003")).await.is_err());
+}
+
+fn mid(c: &str, ts: &str) -> domain::MessageId {
+    domain::MessageId {
+        conversation: cid(c),
+        ts: domain::MessageTs(ts.into()),
+    }
+}
+
+#[tokio::test]
+async fn forward_shares_the_message_with_a_rich_note() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/chat.shareMessage"))
+        .and(Field("channel", "C0000003"))
+        .and(Field("timestamp", "1797314304.874279"))
+        .and(Field("share_channel", "C0000002"))
+        .and(Field("text", ""))
+        .and(Field("_x_reason", "sendShareMessage"))
+        .and(FieldHas(
+            "blocks",
+            r#"{"type":"user","user_id":"U0000003"}"#,
+        ))
+        .respond_with(json(
+            r#"{"ok":true,"channel":"C0000002","ts":"1797323396.801529"}"#.to_string(),
+        ))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let (p, _ws) = provider(&server).await;
+    assert!(p.capabilities().forward);
+    p.forward(
+        &mid("C0000003", "1797314304.874279"),
+        &cid("C0000002"),
+        "look <@U0000003>",
+    )
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn forward_without_a_note_sends_no_blocks() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/chat.shareMessage"))
+        .and(Field("share_channel", "C0000003"))
+        .and(|r: &Request| !String::from_utf8_lossy(&r.body).contains("name=\"blocks\""))
+        .respond_with(json(
+            r#"{"ok":true,"channel":"C0000003","ts":"1797323463.524229"}"#.to_string(),
+        ))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let (p, _ws) = provider(&server).await;
+    p.forward(&mid("C0000002", "1797302815.306319"), &cid("C0000003"), "")
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn forward_maps_a_refusal_to_a_provider_error() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/chat.shareMessage"))
+        .respond_with(json(
+            r#"{"ok":false,"error":"channel_not_found"}"#.to_string(),
+        ))
+        .mount(&server)
+        .await;
+    let (p, _ws) = provider(&server).await;
+    let e = p
+        .forward(&mid("C0000002", "1.2"), &cid("C0000003"), "")
+        .await
+        .unwrap_err();
+    assert!(!matches!(e, ProviderError::Unsupported), "{e:?}");
+}
+
+fn app_fixture(name: &str) -> String {
+    std::fs::read_to_string(format!(
+        "{}/../api/tests/fixtures/app-commands/{name}",
+        env!("CARGO_MANIFEST_DIR")
+    ))
+    .unwrap()
+}
+
+/// The JSON a fixture's response carries.
+fn app_response(name: &str) -> String {
+    let v: serde_json::Value = serde_json::from_str(&app_fixture(name)).unwrap();
+    v["response"]["body"]["json"].to_string()
+}
+
+#[tokio::test]
+async fn app_commands_lists_only_apps_and_runs_one() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/commands.list"))
+        .respond_with(json(app_response("0001-commands.list.json")))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api/chat.command"))
+        .and(Field("command", "/parla-echo"))
+        .and(Field("disp", "/parla-echo"))
+        .and(Field("app_id", "A0000003"))
+        .and(Field("channel", "C0000002"))
+        .and(Field("team_id", "T0000001"))
+        .and(Field("thread_ts", "1700000000.000100"))
+        .and(FieldHas("blocks", r#""text":"lorem""#))
+        .respond_with(json(app_response("0002-chat.command.json")))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let (p, _ws) = provider(&server).await;
+    assert!(p.capabilities().app_commands);
+    let all = p.app_commands().await.unwrap();
+    assert_eq!(all.len(), 1);
+    let c = &all[0];
+    assert_eq!(
+        (
+            c.name.as_str(),
+            c.app.as_str(),
+            c.key.as_str(),
+            c.usage.as_str()
+        ),
+        ("parla-echo", "parla-recon", "A0000003", "[text]")
+    );
+    let root = domain::MessageTs(Arc::from("1700000000.000100"));
+    p.run_app_command(&cid("C0000002"), Some(&root), c, "lorem")
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn an_app_that_does_not_answer_is_no_answer() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/chat.command"))
+        .respond_with(json(app_response("0003-chat.command-dispatch_failed.json")))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let (p, _ws) = provider(&server).await;
+    let cmd = domain::AppCommand {
+        name: "parla-echo".into(),
+        description: String::new(),
+        usage: String::new(),
+        app: "parla-recon".into(),
+        key: "A0000003".into(),
+    };
+    let e = p
+        .run_app_command(&cid("C0000002"), None, &cmd, "lorem ipsum")
+        .await
+        .unwrap_err();
+    assert_eq!(e, domain::AppCommandError::NoAnswer);
 }

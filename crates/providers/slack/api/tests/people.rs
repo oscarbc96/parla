@@ -1,5 +1,6 @@
 //! Profiles, status, presence, DND and notification prefs against synthetic fixtures.
-//! The endpoints are unverified against a capture.
+//! The notification-prefs writes replay the captured `users.prefs.setNotifications` exchanges
+//! (fixtures `notify-web/`); the other endpoints are unverified against a capture.
 
 use std::time::Duration;
 
@@ -80,8 +81,16 @@ async fn profile_maps_fields_and_tz() {
     assert_eq!(
         p.fields,
         vec![
-            ("Location".to_string(), "Remote".to_string()),
-            ("Team".to_string(), "Zed".to_string())
+            (
+                "Xf0000001".to_string(),
+                "Location".to_string(),
+                "Remote".to_string()
+            ),
+            (
+                "Xf0000003".to_string(),
+                "Team".to_string(),
+                "Zed".to_string()
+            )
         ]
     );
 }
@@ -320,6 +329,34 @@ async fn prefs_json_maps_levels_and_mutes() {
 }
 
 #[tokio::test]
+async fn prefs_entry_mute_flag_wins_over_the_muted_channels_list() {
+    let server = MockServer::start().await;
+    mount(
+        &server,
+        "users.prefs.get",
+        r#"{"ok":true,"prefs":{"all_notifications_prefs":"{\"channels\":{\"C0000001\":{\"desktop\":\"everything\",\"muted\":false},\"C0000002\":{\"desktop\":\"everything\"}}}","muted_channels":"C0000001,C0000002"}}"#.to_string(),
+    )
+    .await;
+    let p = client(&server).prefs_get().await.unwrap();
+    let by = |id: &str| p.channels.iter().find(|c| c.id == id).cloned().unwrap();
+    // Unmuted in its entry: the stale list does not mute it again.
+    assert!(!by("C0000001").muted);
+    // No flag in its entry: the list still mutes it.
+    assert!(by("C0000002").muted);
+}
+
+#[tokio::test]
+async fn set_notifications_reply_without_prefs_is_still_a_success() {
+    let server = MockServer::start().await;
+    mount_set_notifications(&server, r#"{"ok":true}"#.to_string()).await;
+    let p = client(&server)
+        .prefs_set_notifications("C0000001", "everything", false)
+        .await
+        .unwrap();
+    assert!(p.channels.is_empty());
+}
+
+#[tokio::test]
 async fn prefs_flat_shape_and_nulls_and_garbage() {
     let server = MockServer::start().await;
     mount(&server, "users.prefs.get", fixture("prefs/get_flat.json")).await;
@@ -350,143 +387,399 @@ async fn prefs_flat_shape_and_nulls_and_garbage() {
     assert!(p.channels[0].muted);
 }
 
-#[tokio::test]
-async fn set_conversation_prefs_writes_merged_json_and_muted_list() {
-    let server = MockServer::start().await;
-    mount(&server, "users.prefs.get", fixture("prefs/get.json")).await;
-    let writes = std::sync::Arc::new(std::sync::Mutex::new(Vec::<(String, String)>::new()));
-    let w = writes.clone();
-    Mock::given(method("POST"))
-        .and(path("/api/users.prefs.set"))
-        .and(move |r: &Request| {
-            w.lock().unwrap().push((
-                field(r, "name").unwrap_or_default(),
-                field(r, "value").unwrap_or_default(),
-            ));
-            true
-        })
-        .respond_with(json(fixture("prefs/set_ok.json")))
-        .mount(&server)
-        .await;
-    client(&server)
-        .prefs_set_conversation("C0000001", Some("nothing"), true)
-        .await
-        .unwrap();
-    let writes = writes.lock().unwrap().clone();
-    let all = writes
-        .iter()
-        .find(|(n, _)| n == "all_notifications_prefs")
-        .expect("all_notifications_prefs written");
-    let v: serde_json::Value = serde_json::from_str(&all.1).unwrap();
-    assert_eq!(v["channels"]["C0000001"]["desktop"], "nothing");
-    assert_eq!(v["channels"]["C0000001"]["muted"], true);
-    // Other channels and unknown keys survive.
-    assert_eq!(v["channels"]["C0000002"]["desktop"], "nothing");
-    assert_eq!(v["global"]["global_desktop"], "everything");
-    let muted = writes
-        .iter()
-        .find(|(n, _)| n == "muted_channels")
-        .expect("muted_channels written");
-    let mut ids: Vec<&str> = muted.1.split(',').collect();
-    ids.sort();
-    assert_eq!(ids, vec!["C0000001", "C0000002", "C0000003"]);
+fn notify_web(name: &str) -> serde_json::Value {
+    serde_json::from_str(&fixture(&format!("notify-web/{name}"))).unwrap()
 }
 
-#[tokio::test]
-async fn set_conversation_prefs_default_level_removes_desktop() {
-    let server = MockServer::start().await;
-    mount(&server, "users.prefs.get", fixture("prefs/get.json")).await;
-    let writes = std::sync::Arc::new(std::sync::Mutex::new(Vec::<(String, String)>::new()));
-    let w = writes.clone();
-    Mock::given(method("POST"))
-        .and(path("/api/users.prefs.set"))
-        .and(move |r: &Request| {
-            w.lock().unwrap().push((
-                field(r, "name").unwrap_or_default(),
-                field(r, "value").unwrap_or_default(),
-            ));
-            true
-        })
-        .respond_with(json(fixture("prefs/set_ok.json")))
-        .mount(&server)
-        .await;
-    client(&server)
-        .prefs_set_conversation("C0000002", None, false)
-        .await
-        .unwrap();
-    let writes = writes.lock().unwrap().clone();
-    let all = writes
-        .iter()
-        .find(|(n, _)| n == "all_notifications_prefs")
-        .unwrap();
-    let v: serde_json::Value = serde_json::from_str(&all.1).unwrap();
-    assert!(v["channels"]["C0000002"].get("desktop").is_none());
-    assert_eq!(v["channels"]["C0000002"]["muted"], false);
-    let muted = writes.iter().find(|(n, _)| n == "muted_channels").unwrap();
-    assert_eq!(muted.1, "C0000003");
+/// The captured response body of a `users.prefs.setNotifications` exchange.
+fn captured_response(name: &str) -> String {
+    notify_web(name)["response"]["body"]["json"].to_string()
 }
 
-async fn set_count(server: &MockServer) -> usize {
-    server
-        .received_requests()
-        .await
+/// The form fields of a captured request, as (name, value).
+fn captured_form(name: &str) -> Vec<(String, String)> {
+    notify_web(name)["request"]["body"]["form"]
+        .as_array()
         .unwrap()
         .iter()
-        .filter(|r| r.url.path() == "/api/users.prefs.set")
-        .count()
+        .map(|p| {
+            (
+                p[0].as_str().unwrap().to_string(),
+                p[1].as_str().unwrap().to_string(),
+            )
+        })
+        .collect()
 }
 
-#[tokio::test]
-async fn set_conversation_prefs_refuses_when_stored_prefs_are_unreadable() {
-    for (get, why) in [
-        ("prefs/get_nulls.json", "null"),
-        ("prefs/get_garbage.json", "garbage"),
-    ] {
-        let server = MockServer::start().await;
-        mount(&server, "users.prefs.get", fixture(get)).await;
-        mount(&server, "users.prefs.set", fixture("prefs/set_ok.json")).await;
-        let r = client(&server)
-            .prefs_set_conversation("C0000001", Some("nothing"), false)
-            .await;
-        assert!(r.is_err(), "{why}: must not overwrite what was not read");
-        assert_eq!(set_count(&server).await, 0, "{why}: nothing written");
+/// The `prefs` array of a captured request with the redacted names resolved.
+fn captured_prefs(name: &str) -> serde_json::Value {
+    let raw = captured_form(name)
+        .into_iter()
+        .find(|(k, _)| k == "prefs")
+        .unwrap()
+        .1;
+    let mut v: serde_json::Value = serde_json::from_str(&raw).unwrap();
+    for p in v.as_array_mut().unwrap() {
+        let resolved = match p["name"].as_str().unwrap() {
+            "Name 43" => "desktop",
+            "Name 44" => "follow_all_threads",
+            "Name 45" => "suppress_at_channel",
+            "Name 46" => "muted",
+            "Name 47" => "badge_all_unreads",
+            other => other,
+        };
+        p["name"] = resolved.into();
     }
+    v
+}
+
+async fn mount_set_notifications(server: &MockServer, body: String) {
+    mount(server, "users.prefs.setNotifications", body).await;
+}
+
+async fn sent_set_notifications(server: &MockServer) -> Request {
+    let reqs = server.received_requests().await.unwrap();
+    let mut it = reqs
+        .into_iter()
+        .filter(|r| r.url.path() == "/api/users.prefs.setNotifications");
+    let r = it.next().expect("one call");
+    assert!(it.next().is_none(), "exactly one call");
+    r
 }
 
 #[tokio::test]
-async fn set_conversation_prefs_refuses_when_muted_channels_is_missing() {
+async fn set_notifications_sends_what_the_web_client_sends() {
+    // Mentions-only capture: desktop level with sync, top-level sync true.
+    let server = MockServer::start().await;
+    mount_set_notifications(
+        &server,
+        captured_response("0001-users.prefs.setNotifications.json"),
+    )
+    .await;
+    client(&server)
+        .prefs_set_notifications("C0000002", "mentions_dms", false)
+        .await
+        .unwrap();
+    let r = sent_set_notifications(&server).await;
+    for (k, v) in [
+        ("global", "false"),
+        ("channel_ids", "C0000002"),
+        ("sync", "true"),
+        (
+            "_x_reason",
+            "prefs-store/setMultiChannelNotificationOverride",
+        ),
+    ] {
+        assert!(has(&r, k, v), "{k}={v}");
+    }
+    let prefs: serde_json::Value = serde_json::from_str(&field(&r, "prefs").unwrap()).unwrap();
+    assert_eq!(
+        prefs,
+        serde_json::json!([
+            {"name": "desktop", "value": "mentions_dms", "sync": true},
+            {"name": "muted", "value": "false", "sync": false},
+        ])
+    );
+    // The captured request carried the same desktop entry.
+    let captured = captured_prefs("0001-users.prefs.setNotifications.json");
+    assert_eq!(captured[0], prefs[0]);
+    let captured = captured_prefs("0004-users.prefs.setNotifications.json");
+    assert_eq!(captured[0]["value"], "everything");
+    assert_eq!(captured[0]["sync"], true);
+}
+
+#[tokio::test]
+async fn set_notifications_sends_the_mute_flag_as_a_string() {
+    let server = MockServer::start().await;
+    mount_set_notifications(
+        &server,
+        captured_response("0002-users.prefs.setNotifications.json"),
+    )
+    .await;
+    client(&server)
+        .prefs_set_notifications("C0000002", "default", true)
+        .await
+        .unwrap();
+    let r = sent_set_notifications(&server).await;
+    let prefs: serde_json::Value = serde_json::from_str(&field(&r, "prefs").unwrap()).unwrap();
+    assert_eq!(
+        prefs[1],
+        serde_json::json!({"name": "muted", "value": "true", "sync": false})
+    );
+    assert_eq!(prefs[0]["value"], "default");
+}
+
+#[tokio::test]
+async fn set_notifications_parses_the_object_response() {
+    let server = MockServer::start().await;
+    mount_set_notifications(
+        &server,
+        captured_response("0004-users.prefs.setNotifications.json"),
+    )
+    .await;
+    let p = client(&server)
+        .prefs_set_notifications("C0000002", "everything", false)
+        .await
+        .unwrap();
+    assert_eq!(p.channels.len(), 1);
+    assert_eq!(p.channels[0].id, "C0000002");
+    assert_eq!(p.channels[0].desktop.as_deref(), Some("everything"));
+    assert!(!p.channels[0].muted);
+    assert!(p.keywords.is_empty());
+}
+
+#[tokio::test]
+async fn set_notifications_response_keywords_and_mentions_dms_level() {
+    let server = MockServer::start().await;
+    mount_set_notifications(
+        &server,
+        r#"{"ok":true,"all_notifications_prefs":{"channels":{"C0000002":{"desktop":"mentions_dms","muted":true}},"global":{"global_keywords":" deploy, ,Oncall,deploy "}}}"#
+            .to_string(),
+    )
+    .await;
+    let p = client(&server)
+        .prefs_set_notifications("C0000002", "mentions_dms", true)
+        .await
+        .unwrap();
+    assert_eq!(p.channels[0].desktop.as_deref(), Some("mentions_dms"));
+    assert!(p.channels[0].muted);
+    assert_eq!(p.keywords, vec!["deploy".to_string(), "Oncall".to_string()]);
+}
+
+#[tokio::test]
+async fn set_notifications_error_is_surfaced() {
+    let server = MockServer::start().await;
+    mount_set_notifications(
+        &server,
+        r#"{"ok":false,"error":"channel_not_found"}"#.to_string(),
+    )
+    .await;
+    let r = client(&server)
+        .prefs_set_notifications("C0000002", "everything", false)
+        .await;
+    assert!(r.is_err());
+}
+
+#[tokio::test]
+async fn prefs_get_reads_global_keywords_and_highlight_words() {
     let server = MockServer::start().await;
     mount(
         &server,
         "users.prefs.get",
-        r#"{"ok":true,"prefs":{"all_notifications_prefs":"{\"channels\":{}}"}}"#.to_string(),
+        r#"{"ok":true,"prefs":{"all_notifications_prefs":"{\"channels\":{},\"global\":{\"global_keywords\":\"alpha, beta\"}}","muted_channels":"","highlight_words":"beta,gamma, "}}"#.to_string(),
     )
     .await;
-    mount(&server, "users.prefs.set", fixture("prefs/set_ok.json")).await;
-    let r = client(&server)
-        .prefs_set_conversation("C0000001", Some("nothing"), true)
-        .await;
-    assert!(r.is_err());
-    assert_eq!(set_count(&server).await, 0);
+    let p = client(&server).prefs_get().await.unwrap();
+    assert_eq!(
+        p.keywords,
+        vec!["alpha".to_string(), "beta".to_string(), "gamma".to_string()]
+    );
 }
 
 #[tokio::test]
-async fn set_conversation_prefs_leaves_mobile_untouched() {
+async fn pref_change_value_parses_like_the_response() {
+    // The realtime frame carries the same object as a JSON string.
+    let frame: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(format!(
+            "{}/../realtime/tests/fixtures/notify-web/ws-0008-pref_change.json",
+            env!("CARGO_MANIFEST_DIR")
+        ))
+        .unwrap(),
+    )
+    .unwrap();
+    let value = frame["data"]["json"]["value"].as_str().unwrap();
+    let all: serde_json::Value = serde_json::from_str(value).unwrap();
+    assert_eq!(all["channels"]["C0000002"]["desktop"], "everything");
     let server = MockServer::start().await;
-    mount(&server, "users.prefs.get", fixture("prefs/get.json")).await;
-    mount(&server, "users.prefs.set", fixture("prefs/set_ok.json")).await;
-    client(&server)
-        .prefs_set_conversation("C0000001", Some("nothing"), false)
+    mount_set_notifications(
+        &server,
+        serde_json::json!({"ok": true, "all_notifications_prefs": all}).to_string(),
+    )
+    .await;
+    let p = client(&server)
+        .prefs_set_notifications("C0000002", "everything", false)
         .await
         .unwrap();
-    let reqs = server.received_requests().await.unwrap();
-    let all = reqs
-        .iter()
-        .filter(|r| r.url.path() == "/api/users.prefs.set")
-        .filter_map(|r| field(r, "value"))
-        .find(|v| v.contains("channels"))
-        .expect("all_notifications_prefs written");
-    let v: serde_json::Value = serde_json::from_str(&all).unwrap();
-    assert_eq!(v["channels"]["C0000001"]["desktop"], "nothing");
-    assert_eq!(v["channels"]["C0000001"]["mobile"], "mentions");
+    assert_eq!(p.channels[0].desktop.as_deref(), Some("everything"));
+}
+
+// Edit own profile and photo: fixtures `profile/0003`, `0007`..`0010` (captured 2026-12-14).
+
+fn profile_fixture(name: &str) -> serde_json::Value {
+    serde_json::from_str(&fixture(&format!("profile/{name}"))).unwrap()
+}
+
+fn response_of(name: &str) -> String {
+    profile_fixture(name)["response"]["body"]["json"].to_string()
+}
+
+fn req_of(server_requests: Vec<Request>, m: &str) -> Request {
+    server_requests
+        .into_iter()
+        .find(|r| r.url.path() == format!("/api/{m}"))
+        .unwrap()
+}
+
+#[tokio::test]
+async fn profile_set_sends_only_the_present_keys() {
+    let server = MockServer::start().await;
+    mount(
+        &server,
+        "users.profile.set",
+        response_of("0007-users.profile.set.json"),
+    )
+    .await;
+    let edit = slack_api::ProfileEditRaw {
+        display_name: Some("Name 6".into()),
+        title: Some("lorem ipsum".into()),
+        fields: vec![("Xf0CJX2MS9SQ".into(), "Recon tester".into())],
+        ..Default::default()
+    };
+    client(&server).profile_set(&edit).await.unwrap();
+    let req = req_of(
+        server.received_requests().await.unwrap(),
+        "users.profile.set",
+    );
+    let sent: serde_json::Value = serde_json::from_str(&field(&req, "profile").unwrap()).unwrap();
+    assert_eq!(
+        sent,
+        serde_json::json!({
+            "display_name": "Name 6",
+            "title": "lorem ipsum",
+            "fields": {"Xf0CJX2MS9SQ": {"value": "Recon tester", "alt": ""}}
+        })
+    );
+}
+
+#[tokio::test]
+async fn profile_set_leaves_out_empty_fields_and_unset_keys() {
+    let server = MockServer::start().await;
+    mount(
+        &server,
+        "users.profile.set",
+        response_of("0007-users.profile.set.json"),
+    )
+    .await;
+    let edit = slack_api::ProfileEditRaw {
+        pronouns: Some(String::new()),
+        ..Default::default()
+    };
+    client(&server).profile_set(&edit).await.unwrap();
+    let req = req_of(
+        server.received_requests().await.unwrap(),
+        "users.profile.set",
+    );
+    let sent: serde_json::Value = serde_json::from_str(&field(&req, "profile").unwrap()).unwrap();
+    assert_eq!(sent, serde_json::json!({"pronouns": ""}));
+}
+
+#[tokio::test]
+async fn team_profile_fields_keeps_editable_text_fields_in_order() {
+    let server = MockServer::start().await;
+    mount(
+        &server,
+        "team.profile.get",
+        response_of("0003-team.profile.get.json"),
+    )
+    .await;
+    let defs = client(&server).team_profile_fields().await.unwrap();
+    // date, hidden, protected, scim-managed and file fields are dropped.
+    let ids: Vec<_> = defs.iter().map(|d| d.id.as_str()).collect();
+    assert_eq!(ids, ["Xf0CJRMDKADC"]);
+}
+
+#[tokio::test]
+async fn team_profile_fields_sorts_by_ordering_and_caps() {
+    let server = MockServer::start().await;
+    let mut fields = vec![];
+    for i in (0..70).rev() {
+        fields.push(serde_json::json!({
+            "id": format!("X{i}"), "label": format!("L{i}"), "hint": "h", "type": "text",
+            "is_hidden": false, "ordering": i,
+            "options": {"is_protected": false, "is_scim": false},
+            "permissions": {"ui": true}
+        }));
+    }
+    mount(
+        &server,
+        "team.profile.get",
+        serde_json::json!({"ok": true, "profile": {"fields": fields}}).to_string(),
+    )
+    .await;
+    let defs = client(&server).team_profile_fields().await.unwrap();
+    assert_eq!(defs.len(), 50);
+    assert_eq!(defs[0].id, "X0");
+    assert_eq!(defs[49].id, "X49");
+    assert_eq!(defs[0].hint, "h");
+}
+
+#[tokio::test]
+async fn prepare_photo_uploads_the_image_part() {
+    let server = MockServer::start().await;
+    mount(
+        &server,
+        "users.preparePhoto",
+        response_of("0008-users.preparePhoto.json"),
+    )
+    .await;
+    let id = client(&server)
+        .prepare_photo(b"\x89PNGdata".to_vec(), "me.png", "image/png")
+        .await
+        .unwrap();
+    assert_eq!(id, "12886945389943");
+    let req = req_of(
+        server.received_requests().await.unwrap(),
+        "users.preparePhoto",
+    );
+    let body = String::from_utf8_lossy(&req.body).to_string();
+    assert!(
+        body.contains("name=\"image\"; filename=\"me.png\""),
+        "{body}"
+    );
+    assert!(body.contains("content-type: image/png") || body.contains("Content-Type: image/png"));
+    assert!(has(&req, "token", "xoxc-1-2-3-abcdef"));
+}
+
+#[tokio::test]
+async fn set_photo_sends_the_id_and_square_crop() {
+    let server = MockServer::start().await;
+    mount(
+        &server,
+        "users.setPhoto",
+        response_of("0009-users.setPhoto.json"),
+    )
+    .await;
+    client(&server)
+        .set_photo("12886945389943", 0, 0, 512)
+        .await
+        .unwrap();
+    let req = req_of(server.received_requests().await.unwrap(), "users.setPhoto");
+    assert!(has(&req, "id", "12886945389943"));
+    assert!(has(&req, "crop_x", "0"));
+    assert!(has(&req, "crop_y", "0"));
+    assert!(has(&req, "crop_w", "512"));
+}
+
+#[tokio::test]
+async fn delete_photo_sends_no_params_and_maps_errors() {
+    let server = MockServer::start().await;
+    mount(
+        &server,
+        "users.deletePhoto",
+        response_of("0010-users.deletePhoto.json"),
+    )
+    .await;
+    client(&server).delete_photo().await.unwrap();
+    let server = MockServer::start().await;
+    mount(
+        &server,
+        "users.deletePhoto",
+        r#"{"ok":false,"error":"not_allowed"}"#.to_string(),
+    )
+    .await;
+    let e = client(&server).delete_photo().await.unwrap_err();
+    assert!(
+        matches!(e, ApiError::Slack { ref error, .. } if error == "not_allowed"),
+        "{e:?}"
+    );
 }

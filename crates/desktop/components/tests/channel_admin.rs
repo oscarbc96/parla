@@ -203,6 +203,7 @@ fn browser_rows_carry_their_text_and_action_labels(cx: &mut TestAppContext) {
         purpose: "".into(),
         members: Some(12),
         is_member: member,
+        archived: false,
     };
     b.update(vcx, |b, cx| {
         b.set_page(
@@ -436,6 +437,14 @@ fn browse_row(id: &str, name: &str, members: Option<u32>, member: bool) -> Brows
         purpose: "".into(),
         members,
         is_member: member,
+        archived: false,
+    }
+}
+
+fn archived_row(id: &str, name: &str) -> BrowseRow {
+    BrowseRow {
+        archived: true,
+        ..browse_row(id, name, Some(3), false)
     }
 }
 
@@ -565,4 +574,97 @@ fn browser_chips_filter_and_join_acts_on_the_row_shown(cx: &mut TestAppContext) 
     vcx.run_until_parked();
     assert_eq!(b.read_with(vcx, |b, _| b.sort()), BrowseSort::Name);
     assert!(vcx.debug_bounds("browse-sort-list").is_none());
+}
+
+#[gpui::test]
+fn the_archived_chip_asks_the_host_for_another_list_and_unarchive_acts_on_a_row(
+    cx: &mut TestAppContext,
+) {
+    init(cx);
+    let (b, vcx) = cx.add_window_view(|_, cx| ChannelBrowser::new(cx));
+    let log = events::<ChannelBrowser, ChannelBrowserEvent>(&b, vcx);
+    b.update(vcx, |b, cx| {
+        b.set_page(
+            vec![browse_row("C1", "design", Some(4), false)],
+            true,
+            false,
+            cx,
+        )
+    });
+    vcx.run_until_parked();
+    // Another chip among the active ones never asks the host.
+    b.update(vcx, |b, cx| b.set_filter(BrowseFilter::Joined, cx));
+    assert!(log.borrow().is_empty());
+    let chip = vcx
+        .debug_bounds("browse-filter-archived")
+        .expect("the Archived chip");
+    vcx.simulate_click(chip.center(), gpui::Modifiers::none());
+    vcx.run_until_parked();
+    assert_eq!(b.read_with(vcx, |b, _| b.filter()), BrowseFilter::Archived);
+    assert_eq!(*log.borrow(), [ChannelBrowserEvent::Archived(true)]);
+    // The rows are dropped until the host answers.
+    assert!(shown(&b, vcx).is_empty());
+    b.update(vcx, |b, cx| {
+        b.set_page(
+            vec![
+                archived_row("C8", "old-launch"),
+                archived_row("C9", "retro"),
+            ],
+            true,
+            false,
+            cx,
+        )
+    });
+    vcx.run_until_parked();
+    assert_eq!(shown(&b, vcx), ["old-launch", "retro"]);
+    let texts = b.read_with(vcx, |b, _| b.row_texts().to_vec());
+    assert_eq!(&*texts[0].action, "Unarchive");
+    assert_eq!(&*texts[0].action_label, "Unarchive #old-launch");
+    assert!(vcx.debug_bounds("browse-archived-0").is_some());
+    assert!(vcx.debug_bounds("browse-joined-0").is_none());
+    let un = vcx
+        .debug_bounds("browse-unarchive-1")
+        .expect("retro's Unarchive");
+    vcx.simulate_click(un.center(), gpui::Modifiers::none());
+    assert!(
+        log.borrow()
+            .contains(&ChannelBrowserEvent::Unarchive(cid("C9")))
+    );
+    let texts = b.read_with(vcx, |b, _| b.row_texts().to_vec());
+    assert_eq!(&*texts[1].action, "Unarchiving…");
+    // One at a time.
+    let other = vcx
+        .debug_bounds("browse-unarchive-0")
+        .expect("old-launch's Unarchive");
+    vcx.simulate_click(other.center(), gpui::Modifiers::none());
+    let count = log
+        .borrow()
+        .iter()
+        .filter(|e| matches!(e, ChannelBrowserEvent::Unarchive(_)))
+        .count();
+    assert_eq!(count, 1);
+    // Leaving the chip asks for the active channels again.
+    b.update(vcx, |b, cx| b.set_filter(BrowseFilter::All, cx));
+    assert_eq!(
+        log.borrow().last(),
+        Some(&ChannelBrowserEvent::Archived(false))
+    );
+}
+
+#[gpui::test]
+fn the_active_chips_never_show_an_archived_row(cx: &mut TestAppContext) {
+    init(cx);
+    let (b, vcx) = cx.add_window_view(|_, cx| ChannelBrowser::new(cx));
+    b.update(vcx, |b, cx| {
+        b.set_page(
+            vec![
+                browse_row("C1", "design", Some(4), false),
+                archived_row("C8", "old-launch"),
+            ],
+            true,
+            false,
+            cx,
+        )
+    });
+    assert_eq!(shown(&b, vcx), ["design"]);
 }

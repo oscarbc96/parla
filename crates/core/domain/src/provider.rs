@@ -8,12 +8,15 @@ use settings::{ProviderId, WorkspaceKey};
 use url::Url;
 
 use crate::accounts::AccountInfo;
+use crate::activity::ActivityItem;
+use crate::app_commands::{AppCommand, AppCommandError};
 use crate::call_surface::{CallMedia, CallMediaAnswer, CallSurface, NativeCallJoin, RelayCallJoin};
+use crate::canvas::Canvas;
 use crate::caps::Capabilities;
 use crate::compose::{ContentEncoder, PlainEncoder};
 use crate::content::{ContentParser, ExtCodec};
 use crate::files::Upload;
-use crate::ids::{ClientMsgId, ConversationId, MessageId, MessageTs, RemoteUrl, UserId};
+use crate::ids::{ClientMsgId, ConversationId, FileId, MessageId, MessageTs, RemoteUrl, UserId};
 use crate::live_call::{LiveCall, LiveCallId};
 use crate::model::{
     Bootstrap, Conversation, HistoryPage, Member, Message, ProviderError, ProviderEvent,
@@ -22,9 +25,9 @@ use crate::people::{ConversationPrefs, DndStatus, PresenceSetting, Profile, Stat
 use crate::reactions::CustomEmoji;
 use crate::reminder::{Reminder, ReminderId};
 use crate::rich::EmojiRef;
-use crate::saved::{Bookmark, BookmarkId, InboxThread, Pin, SavedItem};
+use crate::saved::{Bookmark, BookmarkId, InboxThread, Pin, SavedChange, SavedFilter, SavedItem};
 use crate::schedule::ScheduledMessage;
-use crate::search::{AroundPage, FileHit, MessageHit, Page, SearchQuery};
+use crate::search::{AroundPage, FileHit, FileListQuery, MessageHit, Page, SearchQuery};
 use crate::sync_types::ConversationCounts;
 
 /// A provider permalink resolved to a neutral conversation target.
@@ -136,6 +139,11 @@ pub trait ChatProvider: Send + Sync + 'static {
     /// when connected, or for a provider that has no connection to retry.
     fn reconnect_now(&self) {}
 
+    /// Drops the realtime connection while the app is in the background and
+    /// keeps the session's data; `reconnect_now` brings it back. A no-op for a
+    /// provider that has no connection to drop (the default).
+    fn suspend(&self) {}
+
     /// Tells the others in `conversation` (its thread `thread` when set) that
     /// the user is typing. Fire and forget, already throttled by the caller;
     /// needs `Capabilities::typing`, a no-op otherwise.
@@ -160,6 +168,17 @@ pub trait ChatProvider: Send + Sync + 'static {
     ) -> BoxFuture<'_, Result<Page<FileHit>, ProviderError>> {
         unsupported()
     }
+    /// Every file shared in the workspace the user can see, newest first,
+    /// filtered by type and uploader (the Files page). Needs
+    /// `Capabilities::list_files`.
+    fn list_files(
+        &self,
+        _q: &FileListQuery,
+        _cursor: Option<Arc<str>>,
+        _limit: u32,
+    ) -> BoxFuture<'_, Result<Page<FileHit>, ProviderError>> {
+        unsupported()
+    }
     fn search_people(
         &self,
         _text: &str,
@@ -178,8 +197,10 @@ pub trait ChatProvider: Send + Sync + 'static {
     /// including `ts`, then `limit / 2` after it.
     ///
     /// `history_between` answers newest first, so the messages right after
-    /// `ts` are only reachable by paging down from the newest; the default
-    /// pages at most [`AROUND_MAX_PAGES`] times and fails beyond that. A
+    /// `ts` are reached by paging down from an upper bound: an hour, a day,
+    /// a week, a month and a year after `ts`, then none. The first bound
+    /// whose range holds more than `limit / 2` messages is paged through, at most
+    /// [`AROUND_MAX_PAGES`] pages, and fails when that is not enough. A
     /// provider with an oldest-anchored read overrides this.
     fn history_around(
         &self,
@@ -191,28 +212,50 @@ pub trait ChatProvider: Send + Sync + 'static {
         Box::pin(async move {
             let half = (limit / 2).max(1);
             let upto = self.history(&c, Some(ts.just_after()), half).await?;
+            let secs = ts.0.split('.').next().and_then(|s| s.parse::<u64>().ok());
+            let mut bounds: Vec<Option<MessageTs>> = match secs {
+                Some(s) => [3_600u64, 86_400, 7 * 86_400, 30 * 86_400, 365 * 86_400]
+                    .into_iter()
+                    .map(|d| {
+                        Some(MessageTs(Arc::from(format!(
+                            "{}.000000",
+                            s.saturating_add(d)
+                        ))))
+                    })
+                    .collect(),
+                None => Vec::new(),
+            };
+            bounds.push(None);
             let mut after: Vec<Message> = Vec::new();
-            let mut before_bound: Option<MessageTs> = None;
-            let mut pages = 0;
-            loop {
-                let page = self
-                    .history_between(&c, ts.clone(), before_bound.clone(), half)
-                    .await?;
-                before_bound = page.messages.iter().map(|m| m.id.ts.clone()).min();
-                let more = page.has_more && before_bound.is_some();
-                after.extend(page.messages);
-                if !more {
-                    break;
+            let mut has_more_after = false;
+            for bound in bounds {
+                after.clear();
+                let mut before = bound.clone();
+                let mut pages = 0;
+                loop {
+                    let page = self
+                        .history_between(&c, ts.clone(), before.clone(), half)
+                        .await?;
+                    before = page.messages.iter().map(|m| m.id.ts.clone()).min();
+                    let more = page.has_more && before.is_some();
+                    after.extend(page.messages);
+                    if !more {
+                        break;
+                    }
+                    pages += 1;
+                    if pages >= AROUND_MAX_PAGES {
+                        return Err(ProviderError::Other(
+                            "message is too far from the newest one".into(),
+                        ));
+                    }
                 }
-                pages += 1;
-                if pages >= AROUND_MAX_PAGES {
-                    return Err(ProviderError::Other(
-                        "message is too far from the newest one".into(),
-                    ));
+                // One more than `half` proves there is more after the page.
+                if after.len() > half as usize || bound.is_none() {
+                    has_more_after = after.len() > half as usize;
+                    break;
                 }
             }
             after.sort_by(|a, b| a.id.ts.cmp(&b.id.ts));
-            let has_more_after = after.len() > half as usize;
             after.truncate(half as usize);
             let mut messages = upto.messages;
             messages.extend(after);
@@ -245,7 +288,26 @@ pub trait ChatProvider: Send + Sync + 'static {
         &self,
         _text: &str,
         _when: &str,
+        _due: Option<&crate::Due>,
         _user: Option<&UserId>,
+    ) -> BoxFuture<'_, Result<Reminder, ProviderError>> {
+        unsupported()
+    }
+    /// Moves one of the provider's reminders to `until` (unix seconds); it is
+    /// open again. Needs `Capabilities::reminder_snooze`.
+    fn snooze_reminder(
+        &self,
+        _id: &ReminderId,
+        _until: i64,
+    ) -> BoxFuture<'_, Result<(), ProviderError>> {
+        unsupported()
+    }
+    /// Reminds the user about a message at `due` (unix seconds). Needs
+    /// `Capabilities::message_reminders`.
+    fn remind_message(
+        &self,
+        _id: &MessageId,
+        _due: i64,
     ) -> BoxFuture<'_, Result<Reminder, ProviderError>> {
         unsupported()
     }
@@ -259,6 +321,29 @@ pub trait ChatProvider: Send + Sync + 'static {
         unsupported()
     }
     fn set_status(&self, _s: Option<Status>) -> BoxFuture<'_, Result<(), ProviderError>> {
+        unsupported()
+    }
+    /// The editable custom profile fields of the workspace, in display order.
+    /// Needs `Capabilities::profile_edit`.
+    fn profile_fields(
+        &self,
+    ) -> BoxFuture<'_, Result<Vec<crate::people::ProfileFieldDef>, ProviderError>> {
+        unsupported()
+    }
+    /// Saves the changed parts of the own profile. Needs `Capabilities::profile_edit`.
+    fn set_profile(
+        &self,
+        _e: crate::people::ProfileEdit,
+    ) -> BoxFuture<'_, Result<(), ProviderError>> {
+        unsupported()
+    }
+    /// Sets the own photo from a local image file; the provider reads, crops
+    /// and uploads it. Needs `Capabilities::profile_photo`.
+    fn set_photo(&self, _path: std::path::PathBuf) -> BoxFuture<'_, Result<(), ProviderError>> {
+        unsupported()
+    }
+    /// Removes the own photo. Needs `Capabilities::profile_photo`.
+    fn remove_photo(&self) -> BoxFuture<'_, Result<(), ProviderError>> {
         unsupported()
     }
     fn set_presence(&self, _p: PresenceSetting) -> BoxFuture<'_, Result<(), ProviderError>> {
@@ -277,6 +362,18 @@ pub trait ChatProvider: Send + Sync + 'static {
     /// Opens (or creates) the one-to-one direct message with `user` and returns
     /// it. Needs `Capabilities::open_direct`.
     fn open_direct(&self, _user: &UserId) -> BoxFuture<'_, Result<Conversation, ProviderError>> {
+        unsupported()
+    }
+    /// Opens (or creates) the group conversation with `users`, the other
+    /// people (the signed-in user excluded, two or more), and returns it. The
+    /// existing group answers when there is one. Needs
+    /// `Capabilities::group_direct`.
+    fn open_group(&self, _users: &[UserId]) -> BoxFuture<'_, Result<Conversation, ProviderError>> {
+        unsupported()
+    }
+    /// Hides a direct or group conversation from the list (it comes back
+    /// with a new message). Needs `Capabilities::close_direct`.
+    fn close_conversation(&self, _c: &ConversationId) -> BoxFuture<'_, Result<(), ProviderError>> {
         unsupported()
     }
     /// The signed-in user's own do-not-disturb state.
@@ -315,6 +412,16 @@ pub trait ChatProvider: Send + Sync + 'static {
         _c: &ConversationId,
         _id: &LiveCallId,
     ) -> BoxFuture<'_, Result<(), ProviderError>> {
+        unsupported()
+    }
+    /// Rings these people into the call (`Capabilities::live_call_invite`). One failed
+    /// person does not stop the rest: the report says who was rung and who not, and why.
+    fn invite_to_live_call(
+        &self,
+        _c: &ConversationId,
+        _id: &LiveCallId,
+        _users: &[UserId],
+    ) -> BoxFuture<'_, Result<crate::InviteReport, ProviderError>> {
         unsupported()
     }
     /// One message by id.
@@ -360,6 +467,15 @@ pub trait ChatProvider: Send + Sync + 'static {
     ) -> BoxFuture<'_, Result<Bookmark, ProviderError>> {
         unsupported()
     }
+    fn edit_bookmark(
+        &self,
+        _c: &ConversationId,
+        _id: &BookmarkId,
+        _title: &str,
+        _link: &str,
+    ) -> BoxFuture<'_, Result<Bookmark, ProviderError>> {
+        unsupported()
+    }
     fn remove_bookmark(
         &self,
         _c: &ConversationId,
@@ -369,11 +485,32 @@ pub trait ChatProvider: Send + Sync + 'static {
     }
     fn saved(
         &self,
+        _filter: SavedFilter,
         _cursor: Option<Arc<str>>,
     ) -> BoxFuture<'_, Result<Page<SavedItem>, ProviderError>> {
         unsupported()
     }
+    /// Mark a saved item done or not, archive it or give it a due date
+    /// (`Capabilities::saved_manage`).
+    fn update_saved(
+        &self,
+        _id: &MessageId,
+        _change: SavedChange,
+    ) -> BoxFuture<'_, Result<(), ProviderError>> {
+        unsupported()
+    }
     fn set_saved(&self, _id: &MessageId, _saved: bool) -> BoxFuture<'_, Result<(), ProviderError>> {
+        unsupported()
+    }
+    /// The activity feed, newest first (`Capabilities::activity`).
+    fn activity(
+        &self,
+        _cursor: Option<Arc<str>>,
+    ) -> BoxFuture<'_, Result<Page<ActivityItem>, ProviderError>> {
+        unsupported()
+    }
+    /// Mark that one feed item read in the provider (`Capabilities::activity`).
+    fn mark_activity_read(&self, _item: &ActivityItem) -> BoxFuture<'_, Result<(), ProviderError>> {
         unsupported()
     }
     fn thread_inbox(
@@ -405,6 +542,96 @@ pub trait ChatProvider: Send + Sync + 'static {
     ) -> BoxFuture<'_, Result<Vec<crate::user_groups::UserGroup>, ProviderError>> {
         unsupported()
     }
+    /// Reads the list document `file`: its columns and at most `MAX_LIST_ROWS` rows.
+    /// Needs `Capabilities::lists`.
+    fn list(
+        &self,
+        _file: &FileId,
+    ) -> BoxFuture<'_, Result<crate::list_doc::ListDoc, ProviderError>> {
+        unsupported()
+    }
+    /// The members of user group `id` (`Capabilities::user_groups`).
+    fn user_group_members(&self, _id: &str) -> BoxFuture<'_, Result<Vec<UserId>, ProviderError>> {
+        unsupported()
+    }
+    /// Sends `text` (encoded as a message) as a me-message in `c`. No row is
+    /// answered: it arrives as a live event (`Capabilities::me_messages`).
+    fn send_me(
+        &self,
+        _c: &ConversationId,
+        _text: &str,
+    ) -> BoxFuture<'_, Result<(), ProviderError>> {
+        unsupported()
+    }
+    /// An app's control in message `msg` was pressed or changed
+    /// (`Capabilities::interactive_controls`). The app's reaction arrives as
+    /// live events.
+    fn press_control(
+        &self,
+        _msg: &MessageId,
+        _control: &crate::ControlRef,
+        _input: &crate::ControlInput,
+    ) -> BoxFuture<'_, Result<(), ProviderError>> {
+        unsupported()
+    }
+    /// Submits the values of the form `form` an app opened.
+    fn submit_form(
+        &self,
+        _form: &crate::FormId,
+        _values: &[crate::FormValue],
+    ) -> BoxFuture<'_, Result<crate::FormOutcome, ProviderError>> {
+        unsupported()
+    }
+    /// The shortcuts the user's apps offer (`Capabilities::app_shortcuts`).
+    fn app_shortcuts(&self) -> BoxFuture<'_, Result<Vec<crate::AppShortcut>, ProviderError>> {
+        unsupported()
+    }
+    /// Runs `shortcut` in `conversation`, on `message` for a message shortcut.
+    fn run_shortcut(
+        &self,
+        _shortcut: &crate::AppShortcut,
+        _conversation: &ConversationId,
+        _message: Option<&MessageId>,
+    ) -> BoxFuture<'_, Result<(), ProviderError>> {
+        unsupported()
+    }
+    /// Deletes the file `file` the user uploaded, wherever it is shared. The
+    /// answer is only success or failure: the host marks the file deleted
+    /// itself (`Capabilities::delete_files`).
+    fn delete_file(&self, _file: &FileId) -> BoxFuture<'_, Result<(), ProviderError>> {
+        unsupported()
+    }
+    /// Forwards message `m` to conversation `to` with an optional `note`
+    /// (already trimmed, maybe empty). `note` is wire markup, encoded by the
+    /// caller like the text of `send_me`. No row is answered: it arrives as a
+    /// live event (`Capabilities::forward`).
+    fn forward(
+        &self,
+        _m: &MessageId,
+        _to: &ConversationId,
+        _note: &str,
+    ) -> BoxFuture<'_, Result<(), ProviderError>> {
+        unsupported()
+    }
+    /// The slash commands apps of the workspace answer
+    /// (`Capabilities::app_commands`).
+    fn app_commands(&self) -> BoxFuture<'_, Result<Vec<AppCommand>, ProviderError>> {
+        unsupported()
+    }
+    /// Runs app command `cmd` with the text after it in `c` (in the thread
+    /// under `thread` when given). The app's answer arrives as a live event.
+    /// Never retried: a second run would repeat the app's side effects.
+    fn run_app_command(
+        &self,
+        _c: &ConversationId,
+        _thread: Option<&MessageTs>,
+        _cmd: &AppCommand,
+        _text: &str,
+    ) -> BoxFuture<'_, Result<(), AppCommandError>> {
+        Box::pin(std::future::ready(Err(AppCommandError::Provider(
+            ProviderError::Unsupported,
+        ))))
+    }
     // ---- Channel admin (`Capabilities::channel_admin`).
 
     /// Creates a channel named `name` (already normalized); `private` makes it
@@ -418,11 +645,14 @@ pub trait ChatProvider: Send + Sync + 'static {
     }
     /// Channels the user can see, members or not, matching `query` (all when
     /// blank), a page at a time; `purpose` and `member_count` filled when known.
+    /// `archived` asks for only the archived channels; false lists only the
+    /// active ones.
     fn browse_channels(
         &self,
         _query: &str,
         _cursor: Option<Arc<str>>,
         _limit: u32,
+        _archived: bool,
     ) -> BoxFuture<'_, Result<Page<Conversation>, ProviderError>> {
         unsupported()
     }
@@ -437,6 +667,13 @@ pub trait ChatProvider: Send + Sync + 'static {
         unsupported()
     }
     fn archive_conversation(
+        &self,
+        _c: &ConversationId,
+    ) -> BoxFuture<'_, Result<(), ProviderError>> {
+        unsupported()
+    }
+    /// Brings an archived channel back.
+    fn unarchive_conversation(
         &self,
         _c: &ConversationId,
     ) -> BoxFuture<'_, Result<(), ProviderError>> {
@@ -473,6 +710,14 @@ pub trait ChatProvider: Send + Sync + 'static {
     ) -> BoxFuture<'_, Result<crate::InviteReport, ProviderError>> {
         unsupported()
     }
+    /// Removes one person from a channel.
+    fn remove_member(
+        &self,
+        _c: &ConversationId,
+        _user: &UserId,
+    ) -> BoxFuture<'_, Result<(), ProviderError>> {
+        unsupported()
+    }
     /// Everyone in a channel (all pages), for the invite picker.
     fn conversation_members(
         &self,
@@ -498,9 +743,30 @@ pub trait ChatProvider: Send + Sync + 'static {
     ) -> BoxFuture<'_, Result<(), ProviderError>> {
         unsupported()
     }
+    /// The conversations the user has starred on the provider
+    /// (`Capabilities::conversation_stars`); the whole set, read at start-up
+    /// and after a reconnect.
+    fn starred_conversations(&self) -> BoxFuture<'_, Result<Vec<ConversationId>, ProviderError>> {
+        unsupported()
+    }
     /// The user's own sections on the provider, in display order
     /// (`Capabilities::sidebar_sections`).
     fn sidebar_sections(&self) -> BoxFuture<'_, Result<Vec<crate::RemoteSection>, ProviderError>> {
+        unsupported()
+    }
+    /// The drafts the user has on the provider (`Capabilities::drafts_sync`).
+    fn drafts(&self) -> BoxFuture<'_, Result<Vec<crate::RemoteDraft>, ProviderError>> {
+        unsupported()
+    }
+    /// Stores the draft for `key` on the provider, `text` in the form
+    /// `send_message` takes; `None` deletes it. `edited` is the Unix seconds
+    /// of the local edit.
+    fn put_draft(
+        &self,
+        _key: &crate::DraftKey,
+        _text: Option<&str>,
+        _edited: i64,
+    ) -> BoxFuture<'_, Result<(), ProviderError>> {
         unsupported()
     }
     /// Creates a section above the custom section `before` (last for `None`);
@@ -546,6 +812,13 @@ pub trait ChatProvider: Send + Sync + 'static {
     /// Where the provider's live call for `c` can be joined in a browser.
     fn live_call_url(&self, _c: &ConversationId) -> Option<String> {
         None
+    }
+    /// The workspace user a live call's attendee stands for, from the
+    /// external user id the call service reports for it. The default takes
+    /// the id as the user id; a provider whose call ids are composite
+    /// overrides it.
+    fn call_attendee_user(&self, external_user_id: &str) -> Option<crate::ids::UserId> {
+        (!external_user_id.is_empty()).then(|| crate::ids::UserId(external_user_id.into()))
     }
     /// A URL that hands the conversation to the provider's own app.
     fn app_url(&self, _c: &ConversationId) -> Option<String> {
@@ -717,6 +990,19 @@ pub trait ChatProvider: Send + Sync + 'static {
     ) -> BoxFuture<'_, Result<String, ProviderError>> {
         unsupported()
     }
+    /// Reads the canvas document `file` (its title, body and web link).
+    /// Needs `Capabilities::canvases`.
+    fn canvas(&self, _file: &FileId) -> BoxFuture<'_, Result<Canvas, ProviderError>> {
+        unsupported()
+    }
+    /// The file id of the canvas pinned to conversation `c`, `None` when it
+    /// has none. Needs `Capabilities::canvases`.
+    fn conversation_canvas(
+        &self,
+        _c: &ConversationId,
+    ) -> BoxFuture<'_, Result<Option<FileId>, ProviderError>> {
+        unsupported()
+    }
     /// Tells the provider we left the live call for `c` (default: nothing to do).
     fn leave_live_call(&self, _c: &ConversationId) -> BoxFuture<'_, Result<(), ProviderError>> {
         Box::pin(std::future::ready(Ok(())))
@@ -776,5 +1062,11 @@ pub trait ProviderFactory: Send + Sync {
     /// understands. The shell can ask the OS to send them to Parla.
     fn link_schemes(&self) -> &'static [&'static str] {
         &[]
+    }
+    /// Whether the stored credential of `ws` is present (a locked or
+    /// unreadable store counts as present: it does not mean the account
+    /// expired). Default: every account has its credential.
+    fn has_credential(&self, _ws: &WorkspaceKey) -> bool {
+        true
     }
 }

@@ -17,9 +17,9 @@ use futures::stream::BoxStream;
 use settings::{ProviderId, WorkspaceKey};
 
 use crate::{
-    AccountInfo, Bookmark, BookmarkId, CallSurface, ContentEncoder, InboxThread, LiveCall,
-    LiveCallId, MediaCapability, NativeCallJoin, Pin, PlainEncoder, RelayCallJoin, RelayTransport,
-    RelayTransportKind, SavedItem, SecretText,
+    AccountInfo, ActivityItem, Bookmark, BookmarkId, CallSurface, ContentEncoder, InboxThread,
+    LiveCall, LiveCallId, MediaCapability, NativeCallJoin, Pin, PlainEncoder, RelayCallJoin,
+    RelayTransport, RelayTransportKind, SavedChange, SavedFilter, SavedItem, SecretText,
 };
 use crate::{
     Bootstrap, Capabilities, ChatProvider, ClientMsgId, ContentParser, Conversation,
@@ -28,11 +28,183 @@ use crate::{
     ProviderEvent, ProviderFactory, RemoteUrl, Upload, UserId,
 };
 use crate::{
-    ConversationPrefs, DndStatus, FileHit, MessageHit, Page, PresenceSetting, Profile, Reminder,
-    ReminderId, ScheduleId, ScheduledMessage, SearchQuery, Status,
+    ConversationPrefs, DndStatus, FileHit, FileId, MessageHit, Page, PresenceSetting, Profile,
+    Reminder, ReminderId, ScheduleId, ScheduledMessage, SearchQuery, Status,
 };
 
 // ---- builders ----------------------------------------------------------
+
+/// A sample list: Task, Owner, Due, Status, Done, Estimate and Link columns
+/// and six rows with varied values, some empty.
+pub fn sample_list(id: &str) -> crate::ListDoc {
+    use crate::{ColumnKind, ListCell, ListColumn, ListDoc, ListRow};
+    let col = |id: &str, name: &str, kind| ListColumn {
+        id: Arc::from(id),
+        name: Arc::from(name),
+        kind,
+    };
+    let t = |s: &str| ListCell::Text(Arc::from(s));
+    let d = |s: &str| ListCell::Date(Arc::from(s));
+    let c = |s: &[&str]| ListCell::Choices(s.iter().map(|x| Arc::from(*x)).collect());
+    let l = |s: &str| ListCell::Links(vec![Arc::from(s)]);
+    let p = |u: &[&str]| ListCell::People(u.iter().map(|x| uid(x)).collect());
+    let row = |i: u32, cells: Vec<ListCell>| ListRow {
+        id: Arc::from(format!("R{i}")),
+        cells,
+    };
+    ListDoc {
+        id: FileId(Arc::from(id)),
+        title: Arc::from("Launch tasks"),
+        columns: vec![
+            col("c1", "Task", ColumnKind::Text),
+            col("c2", "Owner", ColumnKind::People),
+            col("c3", "Due", ColumnKind::Date),
+            col("c4", "Status", ColumnKind::Choice),
+            col("c5", "Done", ColumnKind::Checkbox),
+            col("c6", "Estimate", ColumnKind::Number),
+            col("c7", "Link", ColumnKind::Link),
+        ],
+        rows: vec![
+            row(
+                1,
+                vec![
+                    t("Write docs"),
+                    p(&["U1"]),
+                    d("2026-03-04"),
+                    c(&["In progress"]),
+                    ListCell::Check(false),
+                    ListCell::Number(3.0),
+                    l("https://example.test/docs"),
+                ],
+            ),
+            row(
+                2,
+                vec![
+                    t("Ship beta"),
+                    p(&["U2"]),
+                    d("2026-02-01"),
+                    c(&["Done"]),
+                    ListCell::Check(true),
+                    ListCell::Number(12.5),
+                    ListCell::Empty,
+                ],
+            ),
+            row(
+                3,
+                vec![
+                    t("alpha review"),
+                    p(&["U1", "U2"]),
+                    ListCell::Empty,
+                    c(&["Blocked", "Urgent"]),
+                    ListCell::Check(false),
+                    ListCell::Number(8.0),
+                    l("https://example.test/review"),
+                ],
+            ),
+            row(
+                4,
+                vec![
+                    t("Fix login"),
+                    ListCell::Empty,
+                    d("2026-01-15"),
+                    ListCell::Empty,
+                    ListCell::Check(true),
+                    ListCell::Empty,
+                    ListCell::Empty,
+                ],
+            ),
+            row(5, vec![t("Plan retro"), p(&["U2"]), d("2026-04-10")]),
+            row(
+                6,
+                vec![
+                    ListCell::Empty,
+                    ListCell::Empty,
+                    ListCell::Empty,
+                    c(&["Done"]),
+                    ListCell::Check(false),
+                    ListCell::Number(1.0),
+                    ListCell::Empty,
+                ],
+            ),
+        ],
+        web_url: Some(Arc::from("https://example.test/lists/launch")),
+        truncated: false,
+    }
+}
+
+/// A canvas with every block the reader shows: heading, a paragraph with
+/// bold, link and mention, bullet and ordered lists, two checklist items
+/// (the second checked), a quote, code and a divider.
+pub fn sample_canvas(id: &str) -> crate::Canvas {
+    use crate::{Block, Inline, ListStyle, RichText, Style};
+    let t = |s: &str| Inline::Text {
+        text: s.into(),
+        style: Style::default(),
+    };
+    let bold = |s: &str| Inline::Text {
+        text: s.into(),
+        style: Style {
+            bold: true,
+            ..Style::default()
+        },
+    };
+    let check = |label: &str, checked: bool| Block::List {
+        style: ListStyle::Check { checked },
+        indent: 0,
+        items: vec![vec![t(label)]],
+    };
+    let blocks = vec![
+        Block::Heading(vec![t("Getting started")]),
+        Block::Paragraph(vec![
+            t("Read the "),
+            bold("rules"),
+            t(" at "),
+            Inline::Link {
+                url: "https://example.test/rules".into(),
+                label: Some("the wiki".into()),
+                style: Style::default(),
+            },
+            t(", ask "),
+            Inline::User {
+                id: UserId("U1".into()),
+                label: Some("ana".into()),
+            },
+            t(" in "),
+            Inline::Conversation {
+                id: ConversationId("C1".into()),
+                label: Some("general".into()),
+            },
+            t("."),
+        ]),
+        Block::List {
+            style: ListStyle::Bullet,
+            indent: 0,
+            items: vec![vec![t("First point")], vec![t("Second point")]],
+        },
+        Block::List {
+            style: ListStyle::Ordered { start: 1 },
+            indent: 0,
+            items: vec![vec![t("Step one")], vec![t("Step two")]],
+        },
+        check("Write the draft", false),
+        check("Review the draft", true),
+        Block::Quote(vec![Block::Paragraph(vec![t("Ship small, ship often.")])]),
+        Block::Code {
+            lang: None,
+            text: "cargo build".into(),
+        },
+        Block::Divider,
+        Block::Paragraph(vec![t("The end.")]),
+    ];
+    crate::Canvas {
+        id: crate::FileId(id.into()),
+        title: "Team handbook".into(),
+        body: RichText {
+            blocks: blocks.into(),
+        },
+        web_url: Some(format!("https://example.test/docs/{id}").into()),
+    }
+}
 
 pub fn cid(s: &str) -> ConversationId {
     ConversationId(Arc::from(s))
@@ -83,6 +255,7 @@ pub fn conv(id: &str, name: &str) -> Conversation {
         topic: Default::default(),
         member_count: None,
         purpose: Default::default(),
+        external: false,
         ext: Default::default(),
     }
 }
@@ -100,7 +273,26 @@ pub fn member(id: &str, name: &str) -> Member {
         title: None,
         tz: None,
         avatar: None,
+        external: false,
+        org: None,
         ext: Default::default(),
+    }
+}
+
+/// A joined channel shared with people from another organisation.
+pub fn external_conv(id: &str, name: &str) -> Conversation {
+    Conversation {
+        external: true,
+        ..conv(id, name)
+    }
+}
+
+/// A person from another organisation; `org` is its name when known.
+pub fn external_member(id: &str, name: &str, org: Option<&str>) -> Member {
+    Member {
+        external: true,
+        org: org.map(Arc::from),
+        ..member(id, name)
     }
 }
 
@@ -122,33 +314,55 @@ pub enum Op {
     MarkThreadRead,
     Counts,
     CustomEmoji,
+    AppCommands,
+    RunAppCommand,
     Fetch,
     Download,
     Upload,
     SearchMessages,
     SearchFiles,
+    ListFiles,
     SearchPeople,
     SearchConversations,
     Schedule,
     Scheduled,
     DeleteScheduled,
     Reminders,
+    Drafts,
+    PutDraft,
     AddReminder,
+    SnoozeReminder,
+    RemindMessage,
     CompleteReminder,
     DeleteReminder,
     Profile,
     SetStatus,
+    ProfileFields,
+    SetProfile,
+    SetPhoto,
+    RemovePhoto,
     SetPresence,
     WatchPresence,
     OpenDirect,
+    OpenGroup,
+    CloseConversation,
+    SendMe,
+    PressControl,
+    SubmitForm,
+    AppShortcuts,
+    RunShortcut,
+    DeleteFile,
+    Forward,
     Dnd,
     DndUsers,
     Snooze,
     EndSnooze,
     NotifyPrefs,
     SetNotifyPrefs,
+    Starred,
     LiveCalls,
     DeclineLiveCall,
+    InviteToLiveCall,
     CallSurface,
     NativeCallJoin,
     NativeCallStart,
@@ -164,9 +378,13 @@ pub enum Op {
     SetPinned,
     Bookmarks,
     AddBookmark,
+    EditBookmark,
     RemoveBookmark,
     Saved,
     SetSaved,
+    UpdateSaved,
+    Activity,
+    MarkActivityRead,
     ThreadInbox,
     SetThreadFollowed,
     /// Every channel admin write (`create_channel` ... `invite`).
@@ -183,6 +401,15 @@ pub enum Op {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Call {
     ReconnectNow,
+    Suspend,
+    /// `ChatProvider::drafts` (the provider's drafts were listed).
+    ListDrafts,
+    /// `ChatProvider::put_draft`.
+    PutDraft {
+        key: crate::DraftKey,
+        text: Option<String>,
+        edited: i64,
+    },
     /// `ChatProvider::typing`.
     Typing {
         conversation: ConversationId,
@@ -247,14 +474,66 @@ pub enum Call {
     AddReminder {
         text: String,
         when: String,
+        due: Option<crate::Due>,
         user: Option<UserId>,
+    },
+    SnoozeReminder {
+        id: ReminderId,
+        until: i64,
+    },
+    RemindMessage {
+        id: MessageId,
+        due: i64,
     },
     CompleteReminder(ReminderId),
     DeleteReminder(ReminderId),
     SetStatus(Option<Status>),
+    SetProfile(crate::ProfileEdit),
+    SetPhoto(std::path::PathBuf),
+    RemovePhoto,
     SetPresence(PresenceSetting),
     WatchPresence(Vec<UserId>),
     OpenDirect(UserId),
+    /// An app command run (`run_app_command`).
+    AppCommand {
+        conversation: ConversationId,
+        thread: Option<MessageTs>,
+        /// Boxed so the variant does not grow every recorded `Call`.
+        cmd: Box<crate::AppCommand>,
+        text: Arc<str>,
+    },
+    OpenGroup(Vec<UserId>),
+    CloseConversation(ConversationId),
+    /// A control pressed or changed (`press_control`).
+    PressControl {
+        message: MessageId,
+        control: Box<crate::ControlRef>,
+        input: Box<crate::ControlInput>,
+    },
+    /// A form submitted (`submit_form`).
+    SubmitForm {
+        form: crate::FormId,
+        values: Vec<crate::FormValue>,
+    },
+    /// A shortcut run (`run_shortcut`).
+    RunShortcut {
+        shortcut: Box<crate::AppShortcut>,
+        conversation: ConversationId,
+        message: Option<MessageId>,
+    },
+    /// A me-message (`send_me`).
+    SendMe {
+        conversation: ConversationId,
+        text: Arc<str>,
+    },
+    /// A file deletion (`delete_file`).
+    DeleteFile(FileId),
+    /// A forwarded message (`forward`).
+    Forward {
+        message: MessageId,
+        to: ConversationId,
+        note: Arc<str>,
+    },
     /// A channel admin write (`create_channel` ... `invite`).
     Admin(crate::AdminCall),
     /// A channel browser page for this query.
@@ -290,6 +569,11 @@ pub enum Call {
     DeclineLiveCall {
         conversation: ConversationId,
         id: LiveCallId,
+    },
+    InviteToLiveCall {
+        conversation: ConversationId,
+        id: LiveCallId,
+        users: Vec<UserId>,
     },
     CallSurface(ConversationId),
     NativeCallJoin(ConversationId),
@@ -357,13 +641,27 @@ pub enum Call {
         title: String,
         link: String,
     },
+    EditBookmark {
+        conversation: ConversationId,
+        id: BookmarkId,
+        title: String,
+        link: String,
+    },
     RemoveBookmark {
         conversation: ConversationId,
         id: BookmarkId,
     },
+    UpdateSaved {
+        id: MessageId,
+        change: SavedChange,
+    },
     SetSaved {
         id: MessageId,
         saved: bool,
+    },
+    /// `ChatProvider::mark_activity_read`: the feed item's key.
+    MarkActivityRead {
+        key: Arc<str>,
     },
     SetThreadFollowed {
         root: MessageId,
@@ -423,6 +721,12 @@ type SurfaceFactory = Arc<dyn Fn() -> Result<CallSurface, ProviderError> + Send 
 
 #[derive(Default)]
 struct Inner {
+    /// The provider's drafts (`drafts`).
+    remote_drafts: Vec<crate::RemoteDraft>,
+    /// What `app_shortcuts` answers.
+    app_shortcuts: Vec<crate::AppShortcut>,
+    /// What `submit_form` answers (`Closed` when unset).
+    form_outcome: Option<crate::FormOutcome>,
     /// The user's own sections (`sidebar_sections`), in order.
     sections: Vec<crate::RemoteSection>,
     /// How many section calls were attempted, with or without the capability.
@@ -469,16 +773,27 @@ struct Inner {
     next_ts: u64,
     counts: Option<Vec<ConversationCounts>>,
     emoji: Vec<CustomEmoji>,
+    lists: HashMap<FileId, crate::ListDoc>,
+    list_too_large: bool,
+    app_commands: Vec<crate::AppCommand>,
+    /// The failure `run_app_command` answers while set (`None`: it succeeds).
+    app_command_error: Option<crate::AppCommandError>,
     user_groups: Vec<crate::UserGroup>,
+    user_group_members: HashMap<String, Vec<UserId>>,
+    canvases: HashMap<crate::FileId, crate::Canvas>,
+    canvas_too_large: bool,
+    conversation_canvases: HashMap<ConversationId, crate::FileId>,
     files: HashMap<RemoteUrl, Vec<u8>>,
     message_hits: Vec<MessageHit>,
     file_hits: Vec<FileHit>,
+    workspace_files: Vec<FileHit>,
     scheduled: Vec<ScheduledMessage>,
     reminders: Vec<Reminder>,
     profiles: HashMap<UserId, Profile>,
     dnd: DndStatus,
     dnd_users: HashMap<UserId, DndStatus>,
     notify_prefs: HashMap<ConversationId, ConversationPrefs>,
+    starred: Vec<ConversationId>,
     live_calls: Vec<LiveCall>,
     /// The role a relay join answers with (`Panelist` by default).
     relay_role: crate::CallRole,
@@ -491,9 +806,12 @@ struct Inner {
     native_media: Option<(MediaCapability, MediaCapability)>,
     /// The meeting `native_call_join` answers with instead of its own.
     native_meeting: Option<String>,
+    /// `native_call_join` answers without a gesture codec.
+    native_no_gestures: bool,
     pins: HashMap<ConversationId, Vec<Pin>>,
     bookmarks: HashMap<ConversationId, Vec<Bookmark>>,
     saved: Vec<SavedItem>,
+    activity: Vec<ActivityItem>,
     inbox: Vec<InboxThread>,
     next_id: u64,
     web_origin: Option<String>,
@@ -542,6 +860,22 @@ impl FakeProvider {
                 ..Default::default()
             }),
         }
+    }
+
+    /// Adds a list document the fake answers `list` with.
+    pub fn with_list(self, list: crate::ListDoc) -> Self {
+        self.add_list(list);
+        self
+    }
+
+    pub fn add_list(&self, list: crate::ListDoc) {
+        self.lock().lists.insert(list.id.clone(), list);
+    }
+
+    /// Makes `list` answer `ProviderError::TooLarge`.
+    pub fn with_list_too_large(self) -> Self {
+        self.lock().list_too_large = true;
+        self
     }
 
     pub fn with_capabilities(mut self, caps: Capabilities) -> Self {
@@ -635,6 +969,21 @@ impl FakeProvider {
         *slot.generate.borrow_mut() = Some(Box::new(generate));
     }
 
+    /// Set what `app_shortcuts` answers.
+    pub fn set_app_shortcuts(&self, list: Vec<crate::AppShortcut>) {
+        self.lock().app_shortcuts = list;
+    }
+
+    /// Set what `submit_form` answers next and after (default `Closed`).
+    pub fn set_form_outcome(&self, outcome: crate::FormOutcome) {
+        self.lock().form_outcome = Some(outcome);
+    }
+
+    /// Open `form` as if an app had (a `FormOpened` event).
+    pub fn open_form(&self, form: crate::Form) {
+        self.push_event(ProviderEvent::FormOpened(form));
+    }
+
     /// Outgoing calls so far, in order.
     pub fn calls(&self) -> Vec<Call> {
         self.lock().calls.clone()
@@ -716,6 +1065,16 @@ impl FakeProvider {
         self.lock().direct_not_member = true;
     }
 
+    /// Script the provider's starred set (what `starred_conversations` answers).
+    pub fn set_starred(&self, starred: Vec<ConversationId>) {
+        self.lock().starred = starred;
+    }
+
+    /// Script the provider's drafts (what `drafts` answers).
+    pub fn set_remote_drafts(&self, drafts: Vec<crate::RemoteDraft>) {
+        self.lock().remote_drafts = drafts;
+    }
+
     /// Script the provider's own sections (what `sidebar_sections` answers).
     pub fn set_sections(&self, sections: Vec<crate::RemoteSection>) {
         self.lock().sections = sections;
@@ -769,8 +1128,40 @@ impl FakeProvider {
         self.lock().counts = Some(counts);
     }
 
+    /// Adds an app command to `app_commands()`'s answer.
+    pub fn add_app_command(&self, c: crate::AppCommand) {
+        self.lock().app_commands.push(c);
+    }
+
+    /// Makes `run_app_command` fail with `e` (`None`: succeed again).
+    pub fn set_app_command_error(&self, e: Option<crate::AppCommandError>) {
+        self.lock().app_command_error = e;
+    }
+
     pub fn add_custom_emoji(&self, e: CustomEmoji) {
         self.lock().emoji.push(e);
+    }
+
+    /// Seeds `canvas` and pins it to `conversation` (`conversation_canvas`
+    /// answers its id, `canvas` its body).
+    pub fn with_canvas(self, conversation: &ConversationId, canvas: crate::Canvas) -> Self {
+        self.add_canvas(Some(conversation), canvas);
+        self
+    }
+
+    /// Makes every `canvas` read answer `ProviderError::TooLarge`.
+    pub fn with_canvas_too_large(self) -> Self {
+        self.lock().canvas_too_large = true;
+        self
+    }
+
+    /// Seeds `canvas`, pinned to `conversation` when given.
+    pub fn add_canvas(&self, conversation: Option<&ConversationId>, canvas: crate::Canvas) {
+        let mut g = self.lock();
+        if let Some(c) = conversation {
+            g.conversation_canvases.insert(c.clone(), canvas.id.clone());
+        }
+        g.canvases.insert(canvas.id.clone(), canvas);
     }
 
     /// Adds a user group to `user_groups()`'s answer.
@@ -778,9 +1169,22 @@ impl FakeProvider {
         self.lock().user_groups.push(g);
     }
 
+    /// Sets the members `user_group_members(id)` answers.
+    pub fn add_user_group_members(&self, id: &str, members: Vec<UserId>) {
+        self.lock()
+            .user_group_members
+            .insert(id.to_string(), members);
+    }
+
     /// Serve `bytes` for `url` from `fetch` and `download`.
     pub fn add_file(&self, url: RemoteUrl, bytes: Vec<u8>) {
         self.lock().files.insert(url, bytes);
+    }
+
+    /// Adds a file to the workspace `list_files` enumerates (needs
+    /// `Capabilities::list_files`). Separate from the `search_files` script.
+    pub fn add_workspace_file(&self, hit: FileHit) {
+        self.lock().workspace_files.push(hit);
     }
 
     /// Script the answer of `search_messages`.
@@ -821,12 +1225,22 @@ impl FakeProvider {
         self.lock().native_media = Some((video, content));
     }
 
+    /// Whether later `native_call_join` answers carry a gesture codec (they
+    /// do by default).
+    pub fn set_native_call_gestures(&self, on: bool) {
+        self.lock().native_no_gestures = !on;
+    }
+
     pub fn set_pins(&self, c: &ConversationId, all: Vec<Pin>) {
         self.lock().pins.insert(c.clone(), all);
     }
 
     pub fn set_saved_items(&self, all: Vec<SavedItem>) {
         self.lock().saved = all;
+    }
+
+    pub fn set_activity(&self, all: Vec<ActivityItem>) {
+        self.lock().activity = all;
     }
 
     pub fn set_thread_inbox(&self, all: Vec<InboxThread>) {
@@ -1022,6 +1436,53 @@ fn fake_native_join(g: &Inner, c: &ConversationId, me: Option<UserId>) -> Native
         video,
         content,
         turn_control_url: Some("https://turn.example.test/v2/turn_sessions".into()),
+        gestures: (!g.native_no_gestures)
+            .then(|| Arc::new(FakeGestureCodec) as Arc<dyn crate::CallGestureCodec>),
+    }
+}
+
+/// A neutral gesture codec for tests: topic `gesture`, data `hello`,
+/// `hand:up`, `hand:down`, `react:<shortcode>` or `want`.
+#[derive(Debug)]
+pub struct FakeGestureCodec;
+
+impl FakeGestureCodec {
+    pub const TOPIC: &'static str = "gesture";
+
+    fn data(bytes: &[u8]) -> Vec<crate::CallData> {
+        vec![crate::CallData {
+            topic: Self::TOPIC.into(),
+            data: bytes.to_vec(),
+        }]
+    }
+}
+
+impl crate::CallGestureCodec for FakeGestureCodec {
+    fn hello(&self) -> Vec<crate::CallData> {
+        Self::data(b"hello")
+    }
+
+    fn encode(&self, gesture: &crate::CallGesture) -> Vec<crate::CallData> {
+        match gesture {
+            crate::CallGesture::Hand(true) => Self::data(b"hand:up"),
+            crate::CallGesture::Hand(false) => Self::data(b"hand:down"),
+            crate::CallGesture::Reaction(r) => Self::data(format!("react:{r}").as_bytes()),
+            crate::CallGesture::StateWanted => Self::data(b"want"),
+        }
+    }
+
+    fn decode(&self, topic: &str, data: &[u8]) -> Option<crate::CallGesture> {
+        if topic != Self::TOPIC {
+            return None;
+        }
+        match std::str::from_utf8(data).ok()? {
+            "hand:up" => Some(crate::CallGesture::Hand(true)),
+            "hand:down" => Some(crate::CallGesture::Hand(false)),
+            "want" => Some(crate::CallGesture::StateWanted),
+            other => other
+                .strip_prefix("react:")
+                .map(|r| crate::CallGesture::Reaction(r.to_string())),
+        }
     }
 }
 
@@ -1369,8 +1830,87 @@ impl ChatProvider for FakeProvider {
         Self::answer(&mut g, Op::CustomEmoji, r)
     }
 
+    fn list(&self, file: &FileId) -> BoxFuture<'_, Result<crate::ListDoc, ProviderError>> {
+        let g = self.lock();
+        let r = if g.list_too_large {
+            Err(ProviderError::TooLarge)
+        } else {
+            g.lists
+                .get(file)
+                .cloned()
+                .ok_or_else(|| ProviderError::Other("list not found".into()))
+        };
+        Box::pin(ready(r))
+    }
+
+    fn canvas(&self, file: &crate::FileId) -> BoxFuture<'_, Result<crate::Canvas, ProviderError>> {
+        let g = self.lock();
+        let r = if g.canvas_too_large {
+            Err(ProviderError::TooLarge)
+        } else {
+            g.canvases
+                .get(file)
+                .cloned()
+                .ok_or_else(|| ProviderError::Other("canvas not found".into()))
+        };
+        drop(g);
+        Box::pin(ready(r))
+    }
+
+    fn conversation_canvas(
+        &self,
+        c: &ConversationId,
+    ) -> BoxFuture<'_, Result<Option<crate::FileId>, ProviderError>> {
+        Box::pin(ready(Ok(self.lock().conversation_canvases.get(c).cloned())))
+    }
+
+    fn app_commands(&self) -> BoxFuture<'_, Result<Vec<crate::AppCommand>, ProviderError>> {
+        let caps = self.caps.app_commands;
+        self.m3(caps, Op::AppCommands, |g| g.app_commands.clone())
+    }
+
+    fn run_app_command(
+        &self,
+        c: &ConversationId,
+        thread: Option<&MessageTs>,
+        cmd: &crate::AppCommand,
+        text: &str,
+    ) -> BoxFuture<'_, Result<(), crate::AppCommandError>> {
+        let (conversation, thread, cmd, text) = (
+            c.clone(),
+            thread.cloned(),
+            Box::new(cmd.clone()),
+            Arc::<str>::from(text),
+        );
+        let r = self.m3(self.caps.app_commands, Op::RunAppCommand, move |g| {
+            if let Some(e) = g.app_command_error.clone() {
+                return Err(e);
+            }
+            g.calls.push(Call::AppCommand {
+                conversation,
+                thread,
+                cmd,
+                text,
+            });
+            Ok(())
+        });
+        Box::pin(async move {
+            match r.await {
+                Ok(done) => done,
+                Err(e) => Err(crate::AppCommandError::Provider(e)),
+            }
+        })
+    }
+
     fn user_groups(&self) -> BoxFuture<'_, Result<Vec<crate::UserGroup>, ProviderError>> {
         Box::pin(ready(Ok(self.lock().user_groups.clone())))
+    }
+
+    fn user_group_members(&self, id: &str) -> BoxFuture<'_, Result<Vec<UserId>, ProviderError>> {
+        let r = self.lock().user_group_members.get(id).cloned();
+        Box::pin(ready(
+            r.ok_or_else(|| ProviderError::Other("no such group".into())),
+        ))
     }
 
     fn fetch(
@@ -1476,6 +2016,46 @@ impl ChatProvider for FakeProvider {
         })
     }
 
+    fn list_files(
+        &self,
+        q: &crate::FileListQuery,
+        cursor: Option<Arc<str>>,
+        limit: u32,
+    ) -> BoxFuture<'_, Result<Page<FileHit>, ProviderError>> {
+        let q = q.clone();
+        let start = cursor.and_then(|c| c.parse::<usize>().ok()).unwrap_or(0);
+        self.m3(self.caps.list_files, Op::ListFiles, move |g| {
+            // Newest first: `created`, else the message ts.
+            let key = |h: &FileHit| {
+                h.created
+                    .map(|t| t.as_second() as f64)
+                    .or_else(|| h.ts.as_ref().and_then(|t| t.0.parse::<f64>().ok()))
+                    .unwrap_or(0.0)
+            };
+            let mut all: Vec<&FileHit> = g
+                .workspace_files
+                .iter()
+                .filter(|h| q.kind.is_none_or(|k| h.file.kind == k))
+                .filter(|h| {
+                    q.author
+                        .as_ref()
+                        .is_none_or(|a| h.author.as_ref() == Some(a))
+                })
+                .collect();
+            all.sort_by(|a, b| key(b).total_cmp(&key(a)));
+            let end = (start + limit as usize).min(all.len());
+            Page {
+                items: all
+                    .get(start..end)
+                    .unwrap_or_default()
+                    .iter()
+                    .map(|h| (*h).clone())
+                    .collect(),
+                next: (end < all.len()).then(|| Arc::from(end.to_string())),
+            }
+        })
+    }
+
     fn search_people(
         &self,
         text: &str,
@@ -1561,9 +2141,11 @@ impl ChatProvider for FakeProvider {
         &self,
         text: &str,
         when: &str,
+        due: Option<&crate::Due>,
         user: Option<&UserId>,
     ) -> BoxFuture<'_, Result<Reminder, ProviderError>> {
         let (text, when, user) = (text.to_owned(), when.to_owned(), user.cloned());
+        let due = due.copied();
         self.m3(self.caps.reminders, Op::AddReminder, move |g| {
             g.next_id += 1;
             let r = Reminder {
@@ -1582,7 +2164,57 @@ impl ChatProvider for FakeProvider {
                 snoozed_until: None,
             };
             g.reminders.push(r.clone());
-            g.calls.push(Call::AddReminder { text, when, user });
+            g.calls.push(Call::AddReminder {
+                text,
+                when,
+                due,
+                user,
+            });
+            r
+        })
+    }
+
+    fn snooze_reminder(
+        &self,
+        id: &ReminderId,
+        until: i64,
+    ) -> BoxFuture<'_, Result<(), ProviderError>> {
+        let id = id.clone();
+        self.m3(self.caps.reminder_snooze, Op::SnoozeReminder, move |g| {
+            for r in g.reminders.iter_mut().filter(|r| r.id == id) {
+                r.due = Some(until);
+                r.completed = false;
+            }
+            g.calls.push(Call::SnoozeReminder { id, until });
+        })
+    }
+
+    fn remind_message(
+        &self,
+        id: &MessageId,
+        due: i64,
+    ) -> BoxFuture<'_, Result<Reminder, ProviderError>> {
+        let id = id.clone();
+        self.m3(self.caps.message_reminders, Op::RemindMessage, move |g| {
+            g.next_id += 1;
+            let r = Reminder {
+                id: ReminderId(Arc::from(format!("rem-{}", g.next_id))),
+                text: Arc::from(""),
+                due: Some(due),
+                recurring: false,
+                completed: false,
+                fired: false,
+                interval_secs: 0,
+                for_user: g.self_user.clone().expect("self user"),
+                link: Some(crate::ReminderLink {
+                    message: id.clone(),
+                    author: None,
+                    excerpt: Arc::from(""),
+                }),
+                snoozed_until: None,
+            };
+            g.reminders.push(r.clone());
+            g.calls.push(Call::RemindMessage { id, due });
             r
         })
     }
@@ -1638,6 +2270,41 @@ impl ChatProvider for FakeProvider {
         })
     }
 
+    fn profile_fields(&self) -> BoxFuture<'_, Result<Vec<crate::ProfileFieldDef>, ProviderError>> {
+        self.m3(self.caps.profile_edit, Op::ProfileFields, |_| {
+            ["Team", "Office"]
+                .into_iter()
+                .map(|l| crate::ProfileFieldDef {
+                    id: Arc::from(format!("Xf_{}", l.to_lowercase())),
+                    label: Arc::from(l),
+                    hint: Arc::from(if l == "Office" {
+                        "Where you work from"
+                    } else {
+                        ""
+                    }),
+                })
+                .collect()
+        })
+    }
+
+    fn set_profile(&self, e: crate::ProfileEdit) -> BoxFuture<'_, Result<(), ProviderError>> {
+        self.m3(self.caps.profile_edit, Op::SetProfile, move |g| {
+            g.calls.push(Call::SetProfile(e));
+        })
+    }
+
+    fn set_photo(&self, path: std::path::PathBuf) -> BoxFuture<'_, Result<(), ProviderError>> {
+        self.m3(self.caps.profile_photo, Op::SetPhoto, move |g| {
+            g.calls.push(Call::SetPhoto(path));
+        })
+    }
+
+    fn remove_photo(&self) -> BoxFuture<'_, Result<(), ProviderError>> {
+        self.m3(self.caps.profile_photo, Op::RemovePhoto, |g| {
+            g.calls.push(Call::RemovePhoto);
+        })
+    }
+
     fn set_presence(&self, p: PresenceSetting) -> BoxFuture<'_, Result<(), ProviderError>> {
         self.m3(self.caps.presence, Op::SetPresence, move |g| {
             g.calls.push(Call::SetPresence(p));
@@ -1675,6 +2342,41 @@ impl ChatProvider for FakeProvider {
         })
     }
 
+    /// Creates the group conversation (id `grp-<users joined by ->`, members
+    /// the other people and the signed-in user) unless one exists.
+    fn open_group(&self, users: &[UserId]) -> BoxFuture<'_, Result<Conversation, ProviderError>> {
+        let users = users.to_vec();
+        self.m3(self.caps.group_direct, Op::OpenGroup, move |g| {
+            g.calls.push(Call::OpenGroup(users.clone()));
+            let mut sorted = users.clone();
+            sorted.sort();
+            let id = format!(
+                "grp-{}",
+                sorted.iter().map(|u| &*u.0).collect::<Vec<_>>().join("-")
+            );
+            let existing = g.conversations.iter().find(|c| *c.id.0 == *id).cloned();
+            existing.unwrap_or_else(|| {
+                let mut c = conv(&id, "");
+                c.kind = ConversationKind::Group;
+                let mut ids = sorted.clone();
+                ids.extend(g.self_user.clone());
+                c.member_ids = ids.into();
+                g.conversations.push(c.clone());
+                c
+            })
+        })
+    }
+
+    fn close_conversation(&self, c: &ConversationId) -> BoxFuture<'_, Result<(), ProviderError>> {
+        let c = c.clone();
+        self.m3(self.caps.close_direct, Op::CloseConversation, move |g| {
+            g.calls.push(Call::CloseConversation(c.clone()));
+            if let Some(x) = g.conversations.iter_mut().find(|x| x.id == c) {
+                x.is_open = false;
+            }
+        })
+    }
+
     fn create_channel(
         &self,
         name: &str,
@@ -1702,6 +2404,7 @@ impl ChatProvider for FakeProvider {
         query: &str,
         _cursor: Option<Arc<str>>,
         limit: u32,
+        archived: bool,
     ) -> BoxFuture<'_, Result<crate::search::Page<Conversation>, ProviderError>> {
         let needle = query.trim().to_lowercase();
         let typed = query.to_string();
@@ -1715,7 +2418,7 @@ impl ChatProvider for FakeProvider {
                         matches!(
                             c.kind,
                             ConversationKind::Channel | ConversationKind::PrivateChannel
-                        ) && !c.is_archived
+                        ) && c.is_archived == archived
                             && (c.kind == ConversationKind::Channel || c.is_member)
                             && c.name.to_lowercase().contains(&needle)
                     })
@@ -1750,6 +2453,90 @@ impl ChatProvider for FakeProvider {
         })
     }
 
+    fn send_me(&self, c: &ConversationId, text: &str) -> BoxFuture<'_, Result<(), ProviderError>> {
+        let (conversation, text) = (c.clone(), Arc::<str>::from(text));
+        self.m3(self.caps.me_messages, Op::SendMe, move |g| {
+            g.calls.push(Call::SendMe { conversation, text });
+        })
+    }
+
+    fn press_control(
+        &self,
+        msg: &MessageId,
+        control: &crate::ControlRef,
+        input: &crate::ControlInput,
+    ) -> BoxFuture<'_, Result<(), ProviderError>> {
+        let (message, control, input) = (
+            msg.clone(),
+            Box::new(control.clone()),
+            Box::new(input.clone()),
+        );
+        self.m3(self.caps.interactive_controls, Op::PressControl, move |g| {
+            g.calls.push(Call::PressControl {
+                message,
+                control,
+                input,
+            });
+        })
+    }
+
+    fn submit_form(
+        &self,
+        form: &crate::FormId,
+        values: &[crate::FormValue],
+    ) -> BoxFuture<'_, Result<crate::FormOutcome, ProviderError>> {
+        let (form, values) = (form.clone(), values.to_vec());
+        self.m3(self.caps.interactive_controls, Op::SubmitForm, move |g| {
+            g.calls.push(Call::SubmitForm { form, values });
+            g.form_outcome.clone().unwrap_or(crate::FormOutcome::Closed)
+        })
+    }
+
+    fn app_shortcuts(&self) -> BoxFuture<'_, Result<Vec<crate::AppShortcut>, ProviderError>> {
+        self.m3(self.caps.app_shortcuts, Op::AppShortcuts, |g| {
+            g.app_shortcuts.clone()
+        })
+    }
+
+    fn run_shortcut(
+        &self,
+        shortcut: &crate::AppShortcut,
+        conversation: &ConversationId,
+        message: Option<&MessageId>,
+    ) -> BoxFuture<'_, Result<(), ProviderError>> {
+        let (shortcut, conversation, message) = (
+            Box::new(shortcut.clone()),
+            conversation.clone(),
+            message.cloned(),
+        );
+        self.m3(self.caps.app_shortcuts, Op::RunShortcut, move |g| {
+            g.calls.push(Call::RunShortcut {
+                shortcut,
+                conversation,
+                message,
+            });
+        })
+    }
+
+    fn delete_file(&self, file: &FileId) -> BoxFuture<'_, Result<(), ProviderError>> {
+        let file = file.clone();
+        self.m3(self.caps.delete_files, Op::DeleteFile, move |g| {
+            g.calls.push(Call::DeleteFile(file));
+        })
+    }
+
+    fn forward(
+        &self,
+        m: &MessageId,
+        to: &ConversationId,
+        note: &str,
+    ) -> BoxFuture<'_, Result<(), ProviderError>> {
+        let (message, to, note) = (m.clone(), to.clone(), Arc::<str>::from(note));
+        self.m3(self.caps.forward, Op::Forward, move |g| {
+            g.calls.push(Call::Forward { message, to, note });
+        })
+    }
+
     fn leave_conversation(&self, c: &ConversationId) -> BoxFuture<'_, Result<(), ProviderError>> {
         let id = c.clone();
         self.m3(self.caps.channel_admin, Op::Admin, move |g| {
@@ -1768,6 +2555,20 @@ impl ChatProvider for FakeProvider {
                 .push(Call::Admin(crate::AdminCall::Archive(id.clone())));
             if let Some(c) = g.conversations.iter_mut().find(|c| c.id == id) {
                 c.is_archived = true;
+            }
+        })
+    }
+
+    fn unarchive_conversation(
+        &self,
+        c: &ConversationId,
+    ) -> BoxFuture<'_, Result<(), ProviderError>> {
+        let id = c.clone();
+        self.m3(self.caps.channel_admin, Op::Admin, move |g| {
+            g.calls
+                .push(Call::Admin(crate::AdminCall::Unarchive(id.clone())));
+            if let Some(c) = g.conversations.iter_mut().find(|c| c.id == id) {
+                c.is_archived = false;
             }
         })
     }
@@ -1853,6 +2654,26 @@ impl ChatProvider for FakeProvider {
         })
     }
 
+    fn remove_member(
+        &self,
+        c: &ConversationId,
+        user: &UserId,
+    ) -> BoxFuture<'_, Result<(), ProviderError>> {
+        let (id, user) = (c.clone(), user.clone());
+        self.m3(self.caps.remove_member, Op::Admin, move |g| {
+            g.calls.push(Call::Admin(crate::AdminCall::Remove {
+                conversation: id.clone(),
+                user: user.clone(),
+            }));
+            if let Some(m) = g.channel_members.get_mut(&id) {
+                m.retain(|u| *u != user);
+            }
+            if let Some(c) = g.conversations.iter_mut().find(|c| c.id == id) {
+                c.member_count = c.member_count.map(|n| n.saturating_sub(1));
+            }
+        })
+    }
+
     fn conversation_members(
         &self,
         c: &ConversationId,
@@ -1875,10 +2696,48 @@ impl ChatProvider for FakeProvider {
     ) -> BoxFuture<'_, Result<(), ProviderError>> {
         let conversation = c.clone();
         self.m3(self.caps.conversation_stars, Op::Admin, move |g| {
+            g.starred.retain(|c| *c != conversation);
+            if starred {
+                g.starred.push(conversation.clone());
+            }
             g.calls.push(Call::SetConversationStarred {
                 conversation,
                 starred,
             });
+        })
+    }
+
+    fn starred_conversations(&self) -> BoxFuture<'_, Result<Vec<ConversationId>, ProviderError>> {
+        self.m3(self.caps.conversation_stars, Op::Starred, |g| {
+            g.starred.clone()
+        })
+    }
+
+    fn drafts(&self) -> BoxFuture<'_, Result<Vec<crate::RemoteDraft>, ProviderError>> {
+        self.m3(self.caps.drafts_sync, Op::Drafts, |g| {
+            g.calls.push(Call::ListDrafts);
+            g.remote_drafts.clone()
+        })
+    }
+
+    fn put_draft(
+        &self,
+        key: &crate::DraftKey,
+        text: Option<&str>,
+        edited: i64,
+    ) -> BoxFuture<'_, Result<(), ProviderError>> {
+        let (key, text) = (key.clone(), text.map(str::to_string));
+        self.m3(self.caps.drafts_sync, Op::PutDraft, move |g| {
+            // The provider keeps what it was sent, as a real one does.
+            g.remote_drafts.retain(|d| d.key != key);
+            if let Some(t) = &text {
+                g.remote_drafts.push(crate::RemoteDraft {
+                    key: key.clone(),
+                    text: Arc::from(t.as_str()),
+                    updated: edited,
+                });
+            }
+            g.calls.push(Call::PutDraft { key, text, edited });
         })
     }
 
@@ -2110,6 +2969,50 @@ impl ChatProvider for FakeProvider {
         let (conversation, id) = (c.clone(), id.clone());
         self.m3(self.caps.live_calls, Op::DeclineLiveCall, move |g| {
             g.calls.push(Call::DeclineLiveCall { conversation, id });
+        })
+    }
+
+    fn invite_to_live_call(
+        &self,
+        c: &ConversationId,
+        id: &LiveCallId,
+        users: &[UserId],
+    ) -> BoxFuture<'_, Result<crate::InviteReport, ProviderError>> {
+        let (conversation, id, users) = (c.clone(), id.clone(), users.to_vec());
+        self.m3(self.caps.live_call_invite, Op::InviteToLiveCall, move |g| {
+            g.calls.push(Call::InviteToLiveCall {
+                conversation: conversation.clone(),
+                id: id.clone(),
+                users: users.clone(),
+            });
+            let mut r = crate::InviteReport::default();
+            let Some(l) = g
+                .live_calls
+                .iter_mut()
+                .find(|l| l.conversation == conversation && l.id == id)
+            else {
+                for u in users {
+                    r.failed
+                        .push((u, ProviderError::NotAllowed("call_not_found".into())));
+                }
+                return r;
+            };
+            for u in users {
+                if l.participants.contains(&u) {
+                    r.failed
+                        .push((u, ProviderError::NotAllowed("already_in_call".into())));
+                } else {
+                    r.added.push(u);
+                }
+            }
+            let mut all = l.invited.to_vec();
+            for u in &r.added {
+                if !all.contains(u) {
+                    all.push(u.clone());
+                }
+            }
+            l.invited = all.into();
+            r
         })
     }
 
@@ -2513,6 +3416,41 @@ impl ChatProvider for FakeProvider {
         })
     }
 
+    fn edit_bookmark(
+        &self,
+        c: &ConversationId,
+        id: &BookmarkId,
+        title: &str,
+        link: &str,
+    ) -> BoxFuture<'_, Result<Bookmark, ProviderError>> {
+        let (c, id, title, link) = (c.clone(), id.clone(), title.to_owned(), link.to_owned());
+        self.m3(self.caps.bookmarks, Op::EditBookmark, move |g| {
+            let mut b = Bookmark {
+                id: id.clone(),
+                conversation: c.clone(),
+                title: Arc::from(title.as_str()),
+                link: Arc::from(link.as_str()),
+                emoji: None,
+            };
+            if let Some(x) = g
+                .bookmarks
+                .get_mut(&c)
+                .and_then(|v| v.iter_mut().find(|x| x.id == id))
+            {
+                x.title = b.title.clone();
+                x.link = b.link.clone();
+                b.emoji = x.emoji.clone();
+            }
+            g.calls.push(Call::EditBookmark {
+                conversation: c,
+                id,
+                title,
+                link,
+            });
+            b
+        })
+    }
+
     fn remove_bookmark(
         &self,
         c: &ConversationId,
@@ -2532,11 +3470,52 @@ impl ChatProvider for FakeProvider {
 
     fn saved(
         &self,
+        filter: SavedFilter,
         _cursor: Option<Arc<str>>,
     ) -> BoxFuture<'_, Result<Page<SavedItem>, ProviderError>> {
-        self.m3(self.caps.saved, Op::Saved, |g| Page {
-            items: g.saved.clone(),
+        self.m3(self.caps.saved, Op::Saved, move |g| Page {
+            items: g
+                .saved
+                .iter()
+                .filter(|i| filter.admits(i))
+                .cloned()
+                .collect(),
             next: None,
+        })
+    }
+
+    fn activity(
+        &self,
+        _cursor: Option<Arc<str>>,
+    ) -> BoxFuture<'_, Result<Page<ActivityItem>, ProviderError>> {
+        self.m3(self.caps.activity, Op::Activity, |g| {
+            let mut items = g.activity.clone();
+            items.sort_by(|a, b| b.at.cmp(&a.at));
+            Page { items, next: None }
+        })
+    }
+
+    fn mark_activity_read(&self, item: &ActivityItem) -> BoxFuture<'_, Result<(), ProviderError>> {
+        let key = item.key.clone();
+        self.m3(self.caps.activity, Op::MarkActivityRead, move |g| {
+            if let Some(i) = g.activity.iter_mut().find(|i| i.key == key) {
+                i.unread = false;
+            }
+            g.calls.push(Call::MarkActivityRead { key });
+        })
+    }
+
+    fn update_saved(
+        &self,
+        id: &MessageId,
+        change: SavedChange,
+    ) -> BoxFuture<'_, Result<(), ProviderError>> {
+        let id = id.clone();
+        self.m3(self.caps.saved_manage, Op::UpdateSaved, move |g| {
+            if let Some(i) = g.saved.iter_mut().find(|s| s.message == id) {
+                change.apply(i);
+            }
+            g.calls.push(Call::UpdateSaved { id, change });
         })
     }
 
@@ -2562,6 +3541,7 @@ impl ChatProvider for FakeProvider {
                     saved_at: 0,
                     due: None,
                     done: false,
+                    archived: false,
                 });
             }
             if let Some(m) = g
@@ -2628,6 +3608,10 @@ impl ChatProvider for FakeProvider {
         self.lock().calls.push(Call::ReconnectNow);
     }
 
+    fn suspend(&self) {
+        self.lock().calls.push(Call::Suspend);
+    }
+
     fn typing(&self, conversation: &ConversationId, thread: Option<&MessageTs>) {
         if self.caps.typing {
             self.lock().calls.push(Call::Typing {
@@ -2662,6 +3646,8 @@ pub struct FakeFactory {
     removed: Mutex<Vec<WorkspaceKey>>,
     permalink: Option<PermalinkParser>,
     link_schemes: &'static [&'static str],
+    /// Accounts whose credential is reported missing.
+    missing_credentials: Vec<WorkspaceKey>,
 }
 
 type PermalinkParser = Arc<dyn Fn(&url::Url) -> Option<crate::ParsedPermalink> + Send + Sync>;
@@ -2676,11 +3662,18 @@ impl Default for FakeFactory {
             removed: Mutex::new(Vec::new()),
             permalink: None,
             link_schemes: &[],
+            missing_credentials: Vec::new(),
         }
     }
 }
 
 impl FakeFactory {
+    /// Reports the stored credential of `ws` as missing (`has_credential`).
+    pub fn with_missing_credential(mut self, ws: WorkspaceKey) -> Self {
+        self.missing_credentials.push(ws);
+        self
+    }
+
     pub fn with_provider(mut self, p: Arc<FakeProvider>) -> Self {
         self.providers.push(p);
         self
@@ -2795,5 +3788,9 @@ impl ProviderFactory for FakeFactory {
 
     fn link_schemes(&self) -> &'static [&'static str] {
         self.link_schemes
+    }
+
+    fn has_credential(&self, ws: &WorkspaceKey) -> bool {
+        !self.missing_credentials.contains(ws)
     }
 }

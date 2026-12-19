@@ -34,10 +34,10 @@ use client_plugin_host::caps::Grant;
 use client_plugin_host::context::PluginContext;
 use client_plugin_host::engine::{PluginEngine, PluginInstance};
 use client_plugin_host::install::{
-    Blocklist, ConsentRequest, Installer, InstallerConfig, LoadOutcome, NoBlocklist, PluginSecrets,
+    Blocklist, ConsentRequest, Installer, InstallerConfig, LoadOutcome, PluginSecrets,
     PrecompileQueue, SettingsFile, Staged, grant_from_rows, grant_rows,
 };
-use client_plugin_host::lifecycle::{FailureReason, PluginState};
+use client_plugin_host::lifecycle::{BlockEntry, FailureReason, PluginState};
 use client_plugin_host::manifest::{Manifest, PluginId};
 use client_plugin_host::media::{self, ContentRating, MediaError, MediaItem, MediaPage};
 use client_plugin_host::wasmtime::component::Val;
@@ -131,6 +131,9 @@ pub struct ManagerConfig {
     loading_marker: Option<Arc<LoadingMarker>>,
     /// Multiplies every plugin deadline; 1 in the app.
     deadline_scale: u32,
+    /// What "now" is when the held index's `expires` is checked (tests set
+    /// it; the app reads the wall clock at the moment of the action).
+    clock: Arc<dyn Fn() -> jiff::Timestamp + Send + Sync>,
 }
 
 impl ManagerConfig {
@@ -162,7 +165,14 @@ impl ManagerConfig {
             confirmer: None,
             loading_marker: None,
             deadline_scale: 1,
+            clock: Arc::new(jiff::Timestamp::now),
         }
+    }
+
+    /// Tests only: the time the index's `expires` is compared with.
+    pub fn with_clock(mut self, clock: Arc<dyn Fn() -> jiff::Timestamp + Send + Sync>) -> Self {
+        self.clock = clock;
+        self
     }
 
     pub fn with_compiler_program(mut self, program: impl Into<PathBuf>) -> Self {
@@ -370,6 +380,16 @@ struct InstalledPlugin {
     version: String,
     manifest: Arc<Manifest>,
     grant: Arc<Grant>,
+    /// Whose data it keeps: the install row's source and authors.
+    owner: super::web::PluginOwner,
+}
+
+/// Whose data a plugin keeps: its install row's source and authors.
+fn owner_of_row(source: &str, authors: Option<&str>) -> super::web::PluginOwner {
+    super::web::PluginOwner {
+        source: source.to_owned(),
+        authors: authors.unwrap_or_default().to_owned(),
+    }
 }
 
 /// One precompile job: nothing waits for it.
@@ -467,7 +487,11 @@ struct State {
     /// (bounded by the installed plugins).
     incompatible: Mutex<HashMap<String, String>>,
     /// The last verified plugin index (one), or the local packer index.
-    index: Mutex<Option<Arc<CurrentIndex>>>,
+    /// Shared with the installer's blocklist, which reads it per check.
+    index: Arc<Mutex<Option<Arc<CurrentIndex>>>>,
+    /// The installed plugins the signed index blocks, as of the last capture
+    /// (bounded by the installed plugins).
+    blocks: Mutex<HashMap<String, PluginBlock>>,
     /// Whether the on-disk index cache was read (once per launch).
     index_cache_read: AtomicBool,
     /// Pins an automatic install dropped, waiting for the toast: one per
@@ -476,6 +500,9 @@ struct State {
     /// Automatic update outcomes waiting for the toast: one per plugin id
     /// (the latest wins).
     update_notices: Mutex<HashMap<String, UpdateNotice>>,
+    /// Plugins the index newly blocked, waiting for the toast: one per
+    /// plugin id (bounded by the installed plugins).
+    block_notices: Mutex<HashMap<String, BlockNotice>>,
     /// The launch's background index refresh and auto-update (one).
     launch_task: Mutex<Option<tokio::task::JoinHandle<()>>>,
     /// The channel `set_channel` saved while a commit of that plugin ran
@@ -508,6 +535,87 @@ pub struct UpdateNotice {
     /// The version installed, or the one that waits for consent.
     pub version: String,
     pub kind: UpdateNoticeKind,
+}
+
+/// Why the signed index turned an installed plugin off.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PluginBlock {
+    /// The index's reason (English); empty when it gave none.
+    pub reason: String,
+    /// An `https` advisory URL.
+    pub advisory: Option<String>,
+    /// Flagged malicious.
+    pub malicious: bool,
+}
+
+impl From<&BlockEntry> for PluginBlock {
+    fn from(e: &BlockEntry) -> Self {
+        Self {
+            reason: cap_reason(&e.reason),
+            advisory: e.advisory.clone(),
+            malicious: e.malicious,
+        }
+    }
+}
+
+/// The longest reason shown, in characters: the index is signed but its
+/// text is the registry's, and a toast or card is not the place for an essay.
+const REASON_MAX: usize = 200;
+
+fn cap_reason(reason: &str) -> String {
+    if reason.chars().count() <= REASON_MAX {
+        return reason.to_owned();
+    }
+    let mut out: String = reason.chars().take(REASON_MAX - 1).collect();
+    out.push('\u{2026}');
+    out
+}
+
+/// A plugin the index newly blocked, for the toast.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BlockNotice {
+    pub id: String,
+    /// The name to show: the catalog title or the manifest's.
+    pub name: String,
+    pub block: PluginBlock,
+}
+
+/// The installer's [`Blocklist`]: the verified index the manager holds now
+/// (cache or fetched), read at each check. A plugin is matched by its id and
+/// installed version whatever its source: an id the signed index names is
+/// the official one, and a package from a file claiming it is blocked too
+/// (failing closed is the safe side). A local (unsigned) index blocks
+/// nothing.
+struct IndexBlocklist(Arc<Mutex<Option<Arc<CurrentIndex>>>>);
+
+impl Blocklist for IndexBlocklist {
+    fn entry(&self, row: &store::PluginRow) -> Option<BlockEntry> {
+        let current = self
+            .0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()?;
+        let CurrentIndex::Signed(index) = &*current else {
+            return None;
+        };
+        let version = semver::Version::parse(&row.version).ok();
+        let b = index.block_for(&row.id, version.as_ref())?;
+        Some(BlockEntry {
+            reason: b.reason.clone(),
+            advisory: b.advisory.clone(),
+            malicious: b.malicious,
+        })
+    }
+
+    fn authoritative(&self) -> bool {
+        matches!(
+            self.0
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .as_deref(),
+            Some(CurrentIndex::Signed(_))
+        )
+    }
 }
 
 /// What must still hold when an automatic update commits.
@@ -585,12 +693,17 @@ impl State {
             let Some(grant) = installer.grant(&manifest.id) else {
                 continue;
             };
+            let owner = installer
+                .row(&manifest.id)
+                .map(|row| owner_of_row(&row.source, row.authors.as_deref()))
+                .unwrap_or_default();
             map.insert(
                 manifest.id.as_str().to_owned(),
                 InstalledPlugin {
                     version: manifest.version.to_string(),
                     manifest: manifest.clone(),
                     grant: Arc::new(grant.clone()),
+                    owner,
                 },
             );
         }
@@ -598,6 +711,25 @@ impl State {
             .installed
             .lock()
             .unwrap_or_else(PoisonError::into_inner) = map;
+        *self.blocks.lock().unwrap_or_else(PoisonError::into_inner) = installer
+            .blocks()
+            .iter()
+            .map(|(id, e)| (id.as_str().to_owned(), PluginBlock::from(e)))
+            .collect();
+    }
+
+    /// Why `id` is blocked, if it is.
+    fn block_of(&self, id: &str) -> Option<PluginBlock> {
+        self.blocks
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(id)
+            .cloned()
+    }
+
+    /// Whether the user's settings let `id` run: on, and not blocked.
+    fn runs(&self, plugins: &PluginsSettings, id: &str) -> bool {
+        enabled(plugins, id) && self.block_of(id).is_none()
     }
 
     /// Keeps the in-memory grant in step with a re-grant written to app.db.
@@ -633,6 +765,9 @@ pub enum InstallFailure {
     /// The plugin index could not be loaded (offline, nothing cached, or
     /// refused), so whether a package exists is unknown.
     IndexUnavailable,
+    /// The signed plugin index held is past its `expires` and no fresh one
+    /// could be fetched: installs and updates wait for one.
+    IndexExpired,
     /// The download could not reach the server.
     Offline,
     /// The release has no such package (HTTP 404).
@@ -728,10 +863,12 @@ impl PluginManager {
                 gens: Mutex::new(HashMap::new()),
                 cancels: Mutex::new(HashMap::new()),
                 incompatible: Mutex::new(HashMap::new()),
-                index: Mutex::new(None),
+                index: Arc::new(Mutex::new(None)),
+                blocks: Mutex::new(HashMap::new()),
                 index_cache_read: AtomicBool::new(false),
                 pin_notices: Mutex::new(HashMap::new()),
                 update_notices: Mutex::new(HashMap::new()),
+                block_notices: Mutex::new(HashMap::new()),
                 launch_task: Mutex::new(None),
                 channel_saved: Mutex::new(HashMap::new()),
             }),
@@ -788,7 +925,15 @@ impl PluginManager {
         if self.state.loaded.load(Ordering::Relaxed) {
             return Ok(());
         }
+        // The cached index first: the load blocks what it names, with no
+        // network (an offline start keeps a blocked plugin off).
+        self.read_index_cache();
         let mut guard = self.state.installer.lock().await;
+        // The launch load and a picker or preview can race: the loser finds
+        // the set loaded once it holds the lock (`loaded` turns true under it).
+        if self.state.loaded.load(Ordering::Relaxed) {
+            return Ok(());
+        }
         let Some(installer) = guard.as_mut() else {
             return Err(GifError::Failed("the installer is unavailable".to_owned()));
         };
@@ -796,27 +941,59 @@ impl PluginManager {
             .load(plugins, Instant::now())
             .await
             .map_err(install_error)?;
+        let blocked = installer.take_newly_blocked();
         self.state.capture(installer);
         self.record_incompatible(&outcomes);
+        for (id, entry) in &blocked {
+            self.notify_blocked(id, entry);
+        }
         let first = !self.state.loaded.swap(true, Ordering::Relaxed);
+        // Every install row, loaded or not, owns its web data store.
+        let stores = if first {
+            installer.rows().await.ok().map(|rows| {
+                rows.iter()
+                    .map(|row| {
+                        let owner = owner_of_row(&row.source, row.authors.as_deref());
+                        super::web::data_store_id(&row.id, &owner)
+                    })
+                    .collect::<Vec<_>>()
+            })
+        } else {
+            None
+        };
         drop(guard);
+        if let Some(stores) = stores {
+            // The retry of a removal that failed: once, at start.
+            self.state.config.ui.installed_stores(stores);
+        }
         if first {
             self.migrate_renamed(plugins).await;
             // The cached index right away. A plugin built for an old plugin
             // API cannot run until it is reinstalled, so that waits (the
-            // install fetches the index first). Otherwise the network only
-            // when an official plugin is installed, and in the background: a
-            // slow or stuck fetch must not hold the plugins back.
+            // install fetches the index first). Otherwise the network when an
+            // official plugin is installed, in the background (a slow or
+            // stuck fetch must not hold the plugins back), or inline below.
             self.read_index_cache();
+            // A plugin the user turned on that is not installed (its install
+            // record lost) and that the held index offers no package for
+            // (a cached index from before this build's plugin API): fetch
+            // the index now, so it shows as installable, not as missing
+            // from this build. Bounded by the downloader's timeout.
+            let fetched = self.wanted_but_not_offered(plugins);
+            if fetched {
+                self.refresh_index().await;
+            }
             if self.official_incompatible() {
-                self.reinstall_incompatible(plugins).await;
+                self.reinstall_incompatible(plugins, !fetched).await;
             } else {
                 if self.official_installed() {
                     let this = self.clone();
                     let auto = plugins.auto_update;
                     let settings = plugins.clone();
                     let run = async move {
-                        this.refresh_index().await;
+                        if !fetched {
+                            this.refresh_index().await;
+                        }
                         // Launch only: never on a timer.
                         if auto {
                             this.auto_update(&settings).await;
@@ -834,7 +1011,7 @@ impl PluginManager {
                     }
                 }
                 // Only third-party ones, which are logged, not reinstalled.
-                self.reinstall_incompatible(plugins).await;
+                self.reinstall_incompatible(plugins, !fetched).await;
             }
         }
         Ok(())
@@ -862,6 +1039,10 @@ impl PluginManager {
     /// plugin's failure never stops the others; a failure leaves no notice,
     /// so the next launch tries again.
     async fn auto_update(&self, plugins: &PluginsSettings) {
+        if self.index_expired() {
+            app_core::log::info("plugin index: expired, no automatic updates");
+            return;
+        }
         for official in official::all() {
             if let Err(e) = self.auto_update_one(official.id, plugins).await {
                 app_core::log::warn(&format!("plugin {}: auto-update: {e}", official.id));
@@ -994,7 +1175,8 @@ impl PluginManager {
     /// user's `plugins.<id>` entry (on or off, settings, program paths). A
     /// local one is only logged: the user installs a new build. A failed
     /// reinstall (offline, no package) is logged and tried at the next launch.
-    async fn reinstall_incompatible(&self, plugins: &PluginsSettings) {
+    /// `refresh: false` when the caller just fetched the index.
+    async fn reinstall_incompatible(&self, plugins: &PluginsSettings, refresh: bool) {
         let found: Vec<(String, String)> = self
             .state
             .incompatible
@@ -1008,7 +1190,7 @@ impl PluginManager {
                 app_core::log::warn(&format!("plugin {id}: not loaded: {reason}"));
                 continue;
             }
-            match self.reinstall(&id, plugins).await {
+            match self.reinstall(&id, plugins, refresh).await {
                 Ok(()) => {
                     self.state
                         .incompatible
@@ -1022,10 +1204,15 @@ impl PluginManager {
         }
     }
 
-    async fn reinstall(&self, id: &str, plugins: &PluginsSettings) -> Result<(), String> {
+    async fn reinstall(
+        &self,
+        id: &str,
+        plugins: &PluginsSettings,
+        refresh: bool,
+    ) -> Result<(), String> {
         let mut entry = plugins.entry(id).cloned().unwrap_or_default();
         let package = self
-            .prepare_pick(id, &entry, None, true)
+            .prepare_pick_with(id, &entry, None, true, refresh)
             .await
             .map_err(|e| format!("{e:?}"))?
             .1;
@@ -1192,7 +1379,7 @@ impl PluginManager {
             settings: Arc::new(SettingsFile(config.settings_file.clone())),
             secrets: self.secret_remover.clone(),
             precompile,
-            blocklist: Arc::new(NoBlocklist) as Arc<dyn Blocklist>,
+            blocklist: Arc::new(IndexBlocklist(self.state.index.clone())) as Arc<dyn Blocklist>,
             resolve_exec: super::exec::installer_resolver(super::exec::ExecResolver::new(
                 &config.settings_file,
             )),
@@ -1204,7 +1391,10 @@ impl PluginManager {
     /// then [`Self::commit_install`] with the manifest's own capabilities.
     /// For a caller that cannot show the install dialog (the GIF picker).
     pub async fn install(&self, id: &str) -> Result<(), GifError> {
-        let gif_error = |e: InstallFailure| GifError::Failed(format!("{e:?}"));
+        let gif_error = |e: InstallFailure| match e {
+            InstallFailure::IndexExpired => GifError::IndexExpired,
+            e => GifError::Failed(format!("{e:?}")),
+        };
         let entry = self.entry_in_file(id);
         let package = self
             .prepare_pick(id, &entry, None, true)
@@ -1358,6 +1548,11 @@ impl PluginManager {
         if refresh {
             self.refresh_index().await;
         }
+        // Checked after the refresh: a fresh index clears it.
+        if self.index_expired() {
+            app_core::log::warn(&format!("plugin {id}: the plugin index has expired"));
+            return Err(InstallFailure::IndexExpired);
+        }
         let Some(package) = self.package_for(id, entry, version.as_ref(), follow_pin) else {
             if version.is_some() && !self.index_expected_but_missing() {
                 app_core::log::warn(&format!("plugin {id}: that version is not in the index"));
@@ -1475,6 +1670,12 @@ impl PluginManager {
         latest: bool,
         only_if: Option<&AutoUpdateGuard>,
     ) -> Result<bool, InstallFailure> {
+        // The dialog may have stayed open, or the download run long, past
+        // the index's expiry.
+        if self.index_expired() {
+            drop(staged);
+            return Err(InstallFailure::IndexExpired);
+        }
         let mut guard = self.state.installer.lock().await;
         let Some(installer) = guard.as_mut() else {
             return Err(InstallFailure::Failed);
@@ -1737,6 +1938,11 @@ impl PluginManager {
         let Some(installer) = guard.as_mut() else {
             return Err(GifError::Failed("the installer is unavailable".to_owned()));
         };
+        // Its web data store, named before the install row is gone.
+        let store = self
+            .state
+            .installed(id)
+            .map(|p| super::web::data_store_id(id, &p.owner));
         let removed = installer
             .uninstall(plugin, false)
             .await
@@ -1752,6 +1958,8 @@ impl PluginManager {
         self.drop_slot(id);
         // Its open panels and pending write prompts go with it.
         self.stop(id);
+        // The web data it kept goes too, once its views are closed.
+        self.state.config.ui.uninstalled(id, store);
         self.state
             .keys
             .lock()
@@ -1863,6 +2071,21 @@ impl PluginManager {
         }
     }
 
+    /// Whether an official plugin turned on in `plugins` is not installed and
+    /// the held index (if any) offers no package of it this build can run.
+    /// Only with a signed index to fetch.
+    fn wanted_but_not_offered(&self, plugins: &PluginsSettings) -> bool {
+        let config = &self.state.config;
+        if !config.packages || config.local_packages.is_some() || config.index_keys.is_empty() {
+            return false;
+        }
+        official::all().any(|o| {
+            plugins.entry(o.id).is_some_and(|e| e.enabled)
+                && !self.state.is_installed(o.id)
+                && self.package(o.id, plugins).is_none()
+        })
+    }
+
     /// Whether an official plugin is installed.
     fn official_installed(&self) -> bool {
         official::all().any(|o| self.state.is_installed(o.id))
@@ -1894,10 +2117,29 @@ impl PluginManager {
                 .is_none()
     }
 
+    /// Whether the signed index held is past its `expires` now. Installs,
+    /// version picks and updates are refused meanwhile; installed plugins
+    /// keep running and the index's block list still applies. Read at the
+    /// moment of the action: no timer. A local (unsigned) index or none held
+    /// never expires.
+    pub fn index_expired(&self) -> bool {
+        let current = self
+            .state
+            .index
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        match current.as_deref() {
+            Some(CurrentIndex::Signed(index)) => index.expired_at((self.state.config.clock)()),
+            _ => false,
+        }
+    }
+
     /// Fetches the signed plugin index once, verifies it and keeps it (in
     /// memory and in the cache folder) unless it is older than the one held.
-    /// Called in the background at launch with an official plugin installed
-    /// and when an install starts; never on a timer. Offline or
+    /// Called at launch with an official plugin installed (in the
+    /// background) or turned on with no package held for it, and when an
+    /// install starts; never on a timer. Offline or
     /// on a bad index the last good one stays. Without a key nothing is
     /// fetched.
     pub async fn refresh_index(&self) {
@@ -1940,9 +2182,86 @@ impl PluginManager {
             app_core::log::warn("plugin index: the signature is not text");
             return;
         };
-        if let Err(e) = self.accept_index(&bytes, &sig, true) {
-            app_core::log::warn(&format!("plugin index: refused: {e}"));
+        match self.accept_index(&bytes, &sig, true) {
+            // A newer index may name a plugin that is installed.
+            Ok(true) => self.enforce_blocklist().await,
+            Ok(false) => {}
+            Err(e) => app_core::log::warn(&format!("plugin index: refused: {e}")),
         }
+    }
+
+    /// Checks the installed plugins against the index just accepted: each
+    /// newly listed one is stopped, turned Blocked and reported once. Nothing
+    /// happens before the installer loaded the plugins (the load reads the
+    /// same index itself).
+    async fn enforce_blocklist(&self) {
+        let mut guard = self.state.installer.lock().await;
+        let Some(installer) = guard.as_mut() else {
+            return;
+        };
+        let done = installer.enforce_blocklist(Instant::now()).await;
+        self.state.capture(installer);
+        drop(guard);
+        for (id, e) in &done.failed {
+            app_core::log::warn(&format!("plugin index: {id} not blocked: {e}"));
+        }
+        for (id, entry) in &done.newly {
+            self.cancel(id.as_str());
+            self.stop(id.as_str());
+            self.drop_slot(id.as_str());
+            self.notify_blocked(id, entry);
+        }
+    }
+
+    /// Queues the toast for a plugin the index blocked (one per plugin).
+    fn notify_blocked(&self, id: &PluginId, entry: &BlockEntry) {
+        let id = id.as_str();
+        let name = official::get(id).map_or_else(
+            || {
+                self.state
+                    .installed(id)
+                    .and_then(|p| match &p.manifest.name {
+                        client_plugin_host::manifest::LocalisedText::Literal(n) => Some(n.clone()),
+                        client_plugin_host::manifest::LocalisedText::Key(_) => None,
+                    })
+                    .unwrap_or_else(|| id.to_owned())
+            },
+            |o| o.title.to_owned(),
+        );
+        self.state
+            .block_notices
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(
+                id.to_owned(),
+                BlockNotice {
+                    id: id.to_owned(),
+                    name,
+                    block: PluginBlock::from(entry),
+                },
+            );
+        self.state.config.ui.pin_notices();
+    }
+
+    /// The plugins the index blocked since the last call, one each, for the
+    /// toast.
+    pub fn take_block_notices(&self) -> Vec<BlockNotice> {
+        let mut notices: Vec<BlockNotice> = self
+            .state
+            .block_notices
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .drain()
+            .map(|(_, n)| n)
+            .collect();
+        notices.sort_by(|a, b| a.id.cmp(&b.id));
+        notices
+    }
+
+    /// Why the signed index turned `id` off, if it did: its card shows it in
+    /// place of the switch.
+    pub fn block_of(&self, id: &str) -> Option<PluginBlock> {
+        self.state.block_of(id)
     }
 
     /// Verifies an index and keeps it unless it is older than the one held.
@@ -2111,8 +2430,13 @@ impl PluginManager {
                 ProviderState::Unavailable
             };
         }
+        // A blocked provider is not "needs set-up" (a key would not help):
+        // the picker shows it as unavailable.
+        if self.state.block_of(official.id).is_some() {
+            return ProviderState::Unavailable;
+        }
         let has_key = self.key_known(official.id);
-        if enabled(plugins, official.id) && has_key != Some(false) {
+        if self.state.runs(plugins, official.id) && has_key != Some(false) {
             ProviderState::Ready
         } else {
             ProviderState::NeedsSetup
@@ -2188,7 +2512,7 @@ impl PluginManager {
             return Err(GifError::NeedsSetup);
         };
         self.load_installed(plugins).await?;
-        if !enabled(plugins, id) {
+        if !self.state.runs(plugins, id) {
             return Err(GifError::NeedsSetup);
         }
         let Some(installed) = self.state.installed(id) else {
@@ -2224,6 +2548,11 @@ impl PluginManager {
         }
         let entry = entry_fingerprint(plugins, id);
         let mut guard = slot.loaded.lock().await;
+        // A block that landed while this waited for the slot: nothing is
+        // built for a plugin that no longer runs.
+        if !self.state.runs(plugins, id) {
+            return Err(GifError::NeedsSetup);
+        }
         if guard
             .as_ref()
             .is_none_or(|loaded| loaded.instance.trapped() || !loaded.guard.is_live())
@@ -2413,6 +2742,15 @@ impl PluginManager {
         Some(marker.begin(id, &literal_or(name, id)))
     }
 
+    /// Test hook: holds `id`'s instance slot while `during` runs, as a call
+    /// that is mid-build would, so a test can land a block behind it.
+    #[doc(hidden)]
+    pub async fn hold_slot_during<R>(&self, id: &str, during: impl Future<Output = R>) -> R {
+        let slot = self.slot(id);
+        let _held = slot.loaded.lock().await;
+        during.await
+    }
+
     fn slot(&self, id: &str) -> Arc<Slot> {
         let mut slots = self
             .state
@@ -2598,6 +2936,46 @@ pub struct PluginMessageAction {
     pub title: String,
 }
 
+/// One `[[slash]]` entry of an installed, enabled plugin.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PluginSlashCommand {
+    /// The plugin's id.
+    pub plugin: String,
+    /// The plugin's name, as its card and the composer show it.
+    pub name: String,
+    /// The command without its leading slash.
+    pub command: String,
+    /// The entry's description (a key into the plugin's own strings shows
+    /// the command).
+    pub description: String,
+    pub usage: Option<String>,
+}
+
+/// The slash commands of `plugins` (by plugin id, then manifest order). The
+/// first plugin to declare a command name wins; names compare without regard
+/// to case.
+fn slash_commands_of(plugins: Vec<(String, Arc<Manifest>)>) -> Vec<PluginSlashCommand> {
+    let mut seen = std::collections::BTreeSet::new();
+    let mut out = Vec::new();
+    for (id, m) in plugins {
+        let name = manifest_name(&id, &m);
+        for s in &m.contributions.slash {
+            let command = s.name.strip_prefix('/').unwrap_or(&s.name);
+            if !seen.insert(command.to_ascii_lowercase()) {
+                continue;
+            }
+            out.push(PluginSlashCommand {
+                plugin: id.clone(),
+                name: name.clone(),
+                command: command.to_owned(),
+                description: literal_or(&s.description, command),
+                usage: s.usage.clone(),
+            });
+        }
+    }
+    out
+}
+
 /// The name a plugin's manifest gives it (a key into its own strings shows
 /// the id).
 fn meta_of(e: &super::index::Entry, dropped_pin: Option<String>) -> PackageMeta {
@@ -2632,7 +3010,7 @@ impl PluginManager {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .iter()
-            .filter(|(id, _)| enabled(plugins, id))
+            .filter(|(id, _)| self.state.runs(plugins, id))
             .map(|(id, p)| (id.clone(), p.manifest.clone()))
             .collect();
         out.sort_by(|a, b| a.0.cmp(&b.0));
@@ -2677,6 +3055,47 @@ impl PluginManager {
                     .collect::<Vec<_>>()
             })
             .collect()
+    }
+
+    /// The slash commands of the installed, enabled plugins, by plugin id
+    /// and then in manifest order; the first plugin to declare a name keeps
+    /// it.
+    pub fn slash_commands(&self, plugins: &PluginsSettings) -> Vec<PluginSlashCommand> {
+        slash_commands_of(self.enabled_manifests(plugins))
+    }
+
+    /// The user ran plugin `plugin`'s slash command `command` (without its
+    /// slash) with `args` over `draft`: `slash-commands.run-slash` under
+    /// the new view id `view`, which the plugin owns. Returns what the
+    /// command asked for and the composer draft to put back.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn run_slash(
+        &self,
+        plugins: &PluginsSettings,
+        plugin: &str,
+        command: &str,
+        view: String,
+        args: &str,
+        context: client_plugin_host::view::InvokeContext,
+        draft: client_plugin_host::slash::ComposerDraft,
+    ) -> Result<(client_plugin_host::slash::SlashOutcome, String), String> {
+        let name = self
+            .state
+            .installed(plugin)
+            .and_then(|p| {
+                client_plugin_host::slash::slash_for(&p.manifest, command).map(|s| s.name.clone())
+            })
+            .ok_or_else(|| format!("{plugin} has no slash command {command}"))?;
+        let args = args.to_owned();
+        self.with_instance(plugins, plugin, move |engine, instance| {
+            Box::pin(async move {
+                client_plugin_host::slash::run_slash(
+                    engine, instance, &view, &name, &args, &context, draft,
+                )
+                .await
+            })
+        })
+        .await
     }
 
     /// One pre-send check of plugin `plugin` on `draft`.
@@ -2989,7 +3408,7 @@ impl PluginManager {
             .iter()
             .filter(|(id, _)| {
                 official::get(id).is_some_and(|o| o.kind == official::OfficialKind::Renderer)
-                    && enabled(plugins, id)
+                    && self.state.runs(plugins, id)
             })
             .map(|(id, p)| (id.clone(), p.manifest.clone()))
             .collect()
@@ -3042,6 +3461,17 @@ impl PluginManager {
         self.state.installed(id).map(|p| p.manifest)
     }
 
+    /// The grant the user accepted for installed `id`, as the host checks
+    /// its calls against (a web page's navigation policy is built from it).
+    pub fn installed_grant(&self, id: &str) -> Option<Arc<Grant>> {
+        self.state.installed(id).map(|p| p.grant)
+    }
+
+    /// Whose data installed `id` keeps (install source and authors).
+    pub fn installed_owner(&self, id: &str) -> Option<super::web::PluginOwner> {
+        self.state.installed(id).map(|p| p.owner)
+    }
+
     /// `renderer.render` for `url` in the first matching renderer plugin.
     /// The view id is assigned by the caller (host-owned). A crashed plugin
     /// is dropped and retried on the next call, like a media provider.
@@ -3072,6 +3502,11 @@ impl PluginManager {
             .installed(&id)
             .ok_or_else(|| "the plugin is not installed".to_owned())?;
         let mut guard = slot.loaded.lock().await;
+        // Re-checked under the slot: a block or a disable that landed while
+        // this waited must not rebuild the plugin.
+        if !self.state.runs(plugins, &id) {
+            return Err(format!("the {id} plugin is disabled"));
+        }
         let _ = self
             .prepare(&slot, Some(&installed), &id, plugins, &mut guard)
             .await?;
@@ -3121,7 +3556,7 @@ impl PluginManager {
             return Ok(());
         };
         // A panel left open after the plugin was disabled sends nothing in.
-        if !enabled(plugins, &id) {
+        if !self.state.runs(plugins, &id) {
             return Ok(());
         }
         // The event was made for the plugin as it is now: one that waits for
@@ -3136,7 +3571,7 @@ impl PluginManager {
             return Ok(());
         };
         let mut guard = slot.loaded.lock().await;
-        if !asked_in.is_live() {
+        if !asked_in.is_live() || !self.state.runs(plugins, &id) {
             return Ok(());
         }
         let reloaded = self
@@ -3190,7 +3625,7 @@ impl PluginManager {
             Result<T, client_plugin_host::guest::GuestError>,
         >,
     ) -> Result<T, String> {
-        if !enabled(plugins, id) {
+        if !self.state.runs(plugins, id) {
             return Err(format!("the {id} plugin is disabled"));
         }
         let slot = self.slot(id);
@@ -3199,6 +3634,9 @@ impl PluginManager {
         }
         let installed = self.state.installed(id);
         let mut guard = slot.loaded.lock().await;
+        if !self.state.runs(plugins, id) {
+            return Err(format!("the {id} plugin is disabled"));
+        }
         let _ = self
             .prepare(&slot, installed.as_ref(), id, plugins, &mut guard)
             .await?;
@@ -3599,8 +4037,9 @@ pub struct InstallHost {
     pub sqlite: Option<store_sqlite::SqliteStore>,
 }
 
-/// Installs the manager and the picker's source. No work happens here: the
-/// installer, the engine and the secrets are created on the first call.
+/// Installs the manager and the picker's source, and starts the launch's
+/// background load of the installed plugins ([`load_at_launch`]). The engine
+/// and the secrets are created on the first call that needs them.
 pub fn install(cx: &mut App, paths: &ConfigPaths, host: InstallHost) {
     cx.set_global(host.hooks);
     super::ui::install(cx);
@@ -3650,12 +4089,68 @@ pub fn install(cx: &mut App, paths: &ConfigPaths, host: InstallHost) {
         Arc::new(HttpTransport::new()),
     );
     cx.set_global(manager.clone());
-    cx.set_global(GifSources(Arc::new(GifSourceHandle::new(manager))));
+    cx.set_global(GifSources(Arc::new(GifSourceHandle::new(manager.clone()))));
+    load_at_launch(cx, manager).detach();
+}
+
+/// The launch's one load of the installed plugins, in the background and on
+/// the app's runtime. Without it the first load, and with it the launch's
+/// index refresh and automatic updates, waited for a link preview, the picker
+/// or Settings, which a session may never open. The load starts no engine and
+/// no plugin; the network is used only when an official plugin is installed.
+pub fn load_at_launch(cx: &mut App, manager: PluginManager) -> Task<()> {
+    let settings = current_settings(cx);
+    let handle = app_core::runtime::handle(cx);
+    cx.spawn(async move |_cx| {
+        let future = async move { manager.refresh(&settings.plugins).await };
+        let _ = on_runtime(handle, future).await;
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn slash_manifest(id: &str, commands: &[&str]) -> (String, Arc<Manifest>) {
+        let slash: String = commands
+            .iter()
+            .map(|c| format!("[[slash]]\nname = \"{c}\"\ndescription = \"About {c}\"\n\n"))
+            .collect();
+        let toml = format!(
+            "id = \"{id}\"\nname = \"Plugin {id}\"\nversion = \"0.1.0\"\napi = \"0.2\"\n\n{slash}"
+        );
+        let m = client_plugin_host::manifest::parse(
+            &toml,
+            client_plugin_host::manifest::ManifestSource::Package,
+        )
+        .expect("valid manifest");
+        (id.to_owned(), Arc::new(m))
+    }
+
+    /// Slash commands come in plugin and manifest order, without the slash;
+    /// the first plugin to declare a name keeps it.
+    #[test]
+    fn slash_commands_keep_order_and_the_first_duplicate() {
+        let all = slash_commands_of(vec![
+            slash_manifest("plug-aa", &["/shrug", "/todo"]),
+            slash_manifest("plug-bb", &["/todo", "/later"]),
+        ]);
+        let got: Vec<_> = all
+            .iter()
+            .map(|c| (c.plugin.as_str(), c.command.as_str()))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                ("plug-aa", "shrug"),
+                ("plug-aa", "todo"),
+                ("plug-bb", "later")
+            ]
+        );
+        assert_eq!(all[0].name, "Plugin plug-aa");
+        assert_eq!(all[0].description, "About /shrug");
+        assert_eq!(all[0].usage, None);
+    }
 
     /// A failed install names its cause for the settings page instead of
     /// one generic message.

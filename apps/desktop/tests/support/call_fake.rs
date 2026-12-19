@@ -150,7 +150,7 @@ impl Fake {
 pub struct Silent;
 
 impl RingtonePlayer for Silent {
-    fn play(&self, _: bool) -> Option<RingtoneHandle> {
+    fn play(&self, _: &str, _: bool) -> Option<RingtoneHandle> {
         None
     }
 }
@@ -190,6 +190,9 @@ fn live_call() -> LiveCall {
         created_by: Some(uid("u2")),
         is_dm: false,
         webinar: None,
+        thread: None,
+        invited: Default::default(),
+        declined: Default::default(),
     }
 }
 

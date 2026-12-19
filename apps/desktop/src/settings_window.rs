@@ -200,9 +200,9 @@ impl SettingsHost for AppHost {
         Rc::new(Sessions)
     }
 
-    fn preview_sound(&self, cx: &App) {
+    fn preview_sound(&self, id: &str, cx: &App) {
         if let Some(n) = cx.try_global::<crate::notifications::Notifications>() {
-            n.clone().preview_sound();
+            n.clone().preview_sound(id);
         }
     }
 
@@ -266,8 +266,8 @@ impl SettingsHost for AppHost {
         crate::call_manager::device_lister(cx)
     }
 
-    fn play_ringtone(&self) -> Option<Box<dyn FnOnce()>> {
-        crate::platform::play_ringtone(false)
+    fn play_ringtone(&self, id: &str) -> Option<Box<dyn FnOnce()>> {
+        crate::platform::play_ringtone(id, false)
     }
 
     fn export_diagnostics(

@@ -1,7 +1,7 @@
 //! Custom date and time for Send later: two plain-text fields (`YYYY-MM-DD`,
 //! `HH:MM`, 24 hours) read in the schedule zone.
 
-use gpui::{Context, div, prelude::*};
+use gpui::{Context, Window, div, prelude::*};
 use i18n::Localizer;
 use jiff::ZonedDateTime;
 use jiff::civil::{Date, Time};
@@ -97,6 +97,20 @@ pub fn month_grid(year: i16, month: i8) -> Vec<(Date, bool)> {
     cells
 }
 
+/// A day's full date in the active language, for a screen reader.
+fn day_label(date: Date, l: &Localizer) -> String {
+    let tz = jiff::tz::TimeZone::UTC;
+    date.at(12, 0, 0, 0)
+        .to_zoned_datetime(tz.clone())
+        .map_or_else(|_| date.to_string(), |z| l.date(z.timestamp(), &tz))
+}
+
+/// A `YYYY-MM-DD` value in the active language ("Nov 5, 2026"); text that is
+/// not a date shows as it is.
+pub(crate) fn date_text(iso: &str, l: &Localizer) -> String {
+    parse_date(iso).map_or_else(|| iso.to_string(), |d| day_label(d, l))
+}
+
 /// The calendar's month name in the active language ("November").
 pub(crate) fn month_name(month: i8, l: &Localizer) -> String {
     match month {
@@ -158,18 +172,47 @@ pub(crate) fn weekday_head(
 }
 
 /// Six weeks of `(year, month)`, Monday first: the selected day on the
-/// accent, today ringed. A click runs `pick` with the day.
+/// accent, today ringed. A click runs `pick` with the day. Days after `max`
+/// are drawn muted and do nothing.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn calendar_grid<V: 'static>(
     prefix: &'static str,
     (year, month): (i16, i8),
     selected: Option<Date>,
     today: Date,
+    max: Option<Date>,
     colors: &themes::ThemeColors,
     tokens: &themes::ParlaTokens,
     cx: &mut Context<V>,
     pick: impl Fn(&mut V, Date, &mut Context<V>) + Clone + 'static,
 ) -> gpui::Div {
+    calendar_days(
+        prefix,
+        (year, month),
+        selected,
+        today,
+        max,
+        colors,
+        tokens,
+        cx,
+        move |this, date, _, cx| pick(this, date, cx),
+    )
+}
+
+/// [`calendar_grid`] whose click also gets the window.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn calendar_days<V: 'static>(
+    prefix: &'static str,
+    (year, month): (i16, i8),
+    selected: Option<Date>,
+    today: Date,
+    max: Option<Date>,
+    colors: &themes::ThemeColors,
+    tokens: &themes::ParlaTokens,
+    cx: &mut Context<V>,
+    pick: impl Fn(&mut V, Date, &mut Window, &mut Context<V>) + Clone + 'static,
+) -> gpui::Div {
+    let l = i18n::gpui::localizer(cx);
     let mut grid = div()
         .debug_selector(move || format!("{prefix}-grid"))
         .flex()
@@ -181,36 +224,47 @@ pub(crate) fn calendar_grid<V: 'static>(
             let date = *date;
             let on = selected == Some(date);
             let is_today = date == today;
+            let blocked = max.is_some_and(|m| date > m);
             let pick = pick.clone();
-            row = row.child(
-                div()
-                    .id((prefix, row_ix * 7 + col_ix))
-                    .debug_selector(move || format!("{prefix}-day-{date}"))
-                    .flex()
-                    .flex_1()
-                    .h(themes::metrics::LAYOUT_DAY_TILE)
-                    .items_center()
-                    .justify_center()
-                    .rounded(themes::metrics::RADIUS_SM)
-                    .text_size(themes::metrics::FONT_SIZE_XS)
-                    .text_color(if on {
-                        colors.text_on_accent
-                    } else if *in_month {
-                        colors.text
-                    } else {
-                        tokens.text_subtle
-                    })
-                    .when(on, |d| {
-                        d.bg(colors.element_background)
-                            .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
-                    })
-                    .when(is_today && !on, |d| {
-                        d.border_1().border_color(colors.border_strong)
-                    })
-                    .cursor_pointer()
-                    .on_click(cx.listener(move |this, _, _, cx| pick(this, date, cx)))
-                    .child(date.day().to_string()),
-            );
+            let cell = div()
+                .id((prefix, row_ix * 7 + col_ix))
+                .debug_selector(move || format!("{prefix}-day-{date}"))
+                .role(gpui::Role::Button)
+                .aria_label(day_label(date, &l))
+                .tab_stop(true)
+                .focusable()
+                .focus_visible(crate::controls::focus_style(colors))
+                .flex()
+                .flex_1()
+                .h(themes::metrics::LAYOUT_DAY_TILE)
+                .items_center()
+                .justify_center()
+                .rounded(themes::metrics::RADIUS_SM)
+                .border_1()
+                .border_color(gpui::transparent_black())
+                .text_size(themes::metrics::FONT_SIZE_XS)
+                .text_color(if blocked {
+                    crate::controls::dimmed(tokens.text_subtle)
+                } else if on {
+                    colors.text_on_accent
+                } else if *in_month {
+                    colors.text
+                } else {
+                    tokens.text_subtle
+                })
+                .when(on, |d| {
+                    d.bg(colors.element_background)
+                        .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                })
+                .when(is_today && !on, |d| d.border_color(colors.border_strong))
+                .child(date.day().to_string());
+            row = row.child(if blocked {
+                cell
+            } else {
+                crate::controls::on_activate(cell.cursor_pointer(), cx, move |this, window, cx| {
+                    pick(this, date, window, cx)
+                })
+            });
         }
         grid = grid.child(row);
     }

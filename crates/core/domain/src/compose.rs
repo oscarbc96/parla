@@ -21,7 +21,41 @@ pub struct ComposedText {
     pub spans: Vec<ComposedSpan>,
 }
 
+/// Neutral underline marker in composed markup: a control character nobody
+/// types, written before and after underlined text (like the `*` pair for
+/// bold). Encoders that have no underline strip it.
+pub const UNDERLINE_MARK: &str = "\u{2}";
+
 impl ComposedText {
+    /// The text without [`UNDERLINE_MARK`]s, span ranges moved to match.
+    pub fn without_underline_marks(&self) -> ComposedText {
+        if !self.text.contains(UNDERLINE_MARK) {
+            return self.clone();
+        }
+        let mut text = String::with_capacity(self.text.len());
+        // New offset of each old byte offset that starts a char (and the end).
+        let mut map = vec![0usize; self.text.len() + 1];
+        for (i, c) in self.text.char_indices() {
+            map[i] = text.len();
+            if c != '\u{2}' {
+                text.push(c);
+            }
+        }
+        map[self.text.len()] = text.len();
+        let spans = self
+            .spans
+            .iter()
+            .map(|s| ComposedSpan {
+                range: map[s.range.start]..map[s.range.end],
+                inline: s.inline.clone(),
+            })
+            .collect();
+        ComposedText {
+            text: Arc::from(text),
+            spans,
+        }
+    }
+
     pub fn plain(text: &str) -> ComposedText {
         ComposedText {
             text: Arc::from(text),
@@ -227,6 +261,6 @@ pub struct PlainEncoder;
 
 impl ContentEncoder for PlainEncoder {
     fn encode(&self, t: &ComposedText) -> String {
-        t.text.to_string()
+        t.text.replace(UNDERLINE_MARK, "")
     }
 }

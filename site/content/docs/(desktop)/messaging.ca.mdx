@@ -17,8 +17,10 @@ Les tecles de sota són els valors predeterminats a macOS. A Linux i Windows, us
 La barra lateral enumera les converses en aquestes seccions:
 
 - **No llegits**, quan l'actives. Enumera totes les converses no llegides.
-- **Destacats**, quan en tens. Els destacats són una llista pròpia de Parla per a
-  aquest ordinador.
+- **Destacats**, quan en tens. Si el teu espai de treball desa els destacats, se
+  sincronitzen amb ell: una conversa destacada en un altre lloc apareix aquí, i
+  destacar o treure un destacat en qualsevol lloc actualitza la llista. Si no,
+  els destacats són una llista pròpia de Parla per a aquest ordinador.
 - **Les teves pròpies seccions**, sobre Canals, en l'ordre que triïs.
 - **Canals** on participes, per nom.
 - **Missatges directes**, amb l'activitat més recent primer.
@@ -32,6 +34,15 @@ La barra lateral enumera les converses en aquestes seccions:
 **Fils**, **Més tard**, **Programats**, **Recordatoris**, **Esborranys** i
 **Persones** s'obren a l'àrea principal, en lloc de la conversa. Prem `escape`,
 fes clic al botó de tancar o usa Enrere (`workspace::GoBack`) per tornar-hi.
+
+Quan el servei permet gestionar els elements desats, **Més tard** té tres
+pestanyes sobre la llista: **En curs**, **Completats** i **Arxivats** (aquesta
+última només on el servei pot arxivar). Cada element té botons per marcar-lo com
+a fet o no fet, fixar una data de venciment, arxivar-lo o desarxivar-lo, i
+**Treu**. El menú de venciment ofereix els teus ajustos d'enviar més tard
+(`send_later.presets`), **Personalitzat...** per a una data i una hora, i
+**Treu la data de venciment** quan l'element en té una. Quan el servei no permet
+gestionar-los, la llista queda com estava, només amb **Treu**.
 
 Els canals porten una coixinet, els canals privats un cadenat i les persones
 mostren el seu avatar amb un punt de presència. Una conversa no llegida apareix
@@ -68,12 +79,37 @@ El **+** al costat de Canals obre **Explora canals**, on pots cercar, unir-te o
 crear un canal. Un canal on ja ets porta la marca **Ja hi ets**. El **+** al
 costat de Missatges directes enumera persones.
 
+### Missatges de grup i tancar missatges directes
+
+Quan el teu servei té missatges de grup, **Missatge nou** a la part superior de
+la barra lateral comença amb **Escriu a diverses persones…**. Tria-ho, marca les
+persones que vulguis i prem **Comença**. Amb una persona s'obre el teu missatge
+directe amb ella; amb dues o més s'obre un missatge de grup i el seu compositor
+rep el teclat. Si ja existeix un grup amb exactament aquestes persones, Parla
+obre aquell en lloc de crear-ne un altre.
+
+Al menú d'un missatge directe o de grup, **Afegeix persones…** tria més persones
+i comença un missatge de grup nou amb totes. No canvia la conversa des de la
+qual ho has fet: els missatges anteriors s'hi queden i el grup nou comença buit.
+L'opció no apareix en un missatge directe amb tu mateix.
+
+**Tanca la conversa** amaga un missatge directe o de grup de la barra lateral.
+No s'esborra: torna quan algú hi escriu, i la cerca i el selector ràpid
+continuen trobant-lo. Si era obert, Parla passa a la fila següent. No es pot
+sortir d'un missatge de grup perquè el servei no ho permet, de manera que Parla
+no ho ofereix.
+
 A **Explora canals**, les etiquetes mostren **Tots els canals**, només aquells on
 **Hi ets** o aquells on **No hi ets**, i **Ordena** els ordena per
 **Recomanats** (l'ordre del servei), **Nom** o **Més membres**. El servei envia
 els canals per pàgines, i Parla filtra i ordena les pàgines carregades fins ara;
 mentre hi hagi més pàgines, l'explorador ho indica. **Mostra'n més** carrega la pàgina següent amb el mateix
 filtre i ordre.
+
+L'etiqueta **Arxivats** és diferent: demana al servei els canals arxivats, que
+les altres etiquetes no inclouen, i cadascun porta la marca **Arxivat**. Tria
+**Desarxiva** en un per recuperar-lo; Parla l'obre després. El servei rebutja
+qui no té permís, i l'explorador ho indica.
 
 **Crea un canal** té dos passos. Primer dona al canal un nom, una descripció
 opcional i la seva visibilitat, i tria **Següent**. Si el nom no compleix les
@@ -89,7 +125,8 @@ fixats** i **Copia l'enllaç del canal**. A **Membres**, el botó **Opcions del
 membre** de cada persona obre un menú amb **Missatge**, que obre el teu missatge
 directe amb ella, i **Mostra el perfil**. Quan Parla només té les persones que
 han escrit fa poc al canal, **Mostra tots els membres** demana al servei la
-llista completa de membres.
+llista completa de membres. Quan el servei ho permet, el menú també té **Treu del
+canal**, que et demana confirmació i després treu aquesta persona (no tu) del canal.
 
 Per moure converses a les teves pròpies seccions, tria **Organitza la barra
 lateral** al menú de l'espai de treball. Arrossega converses a una secció, o
@@ -174,6 +211,12 @@ una finestra nova, i als teus missatges Edita el missatge i Elimina el missatge.
 Cada entrada mostra la tecla que l'executa quan n'hi ha una d'assignada. Parla
 pregunta abans d'eliminar.
 
+Quan el servei permet eliminar fitxers, els teus missatges amb fitxers també
+inclouen **Elimina el fitxer** (o **Elimina** i el nom del fitxer si n'hi ha
+diversos). Parla pregunta abans. En confirmar, la targeta del fitxer mostra
+"Fitxer eliminat". Si el servei ho rebutja, un avís diu que el fitxer encara hi
+és i no canvia res.
+
 Una resposta de fil enviada amb l'opció **Envia també a** apareix a més a la
 conversa. Una línia tènue a sobre, "Ha respost en un fil" amb l'inici del primer
 missatge, obre el fil (fes clic, o ves-hi amb Tab i prem Retorn). Al tauler del
@@ -193,6 +236,13 @@ No llegits, Fils, Mencions i Més tard. No llegits i Mencions mostren un
 comptador i cobreixen tots els espais; Fils i Més tard obren les vistes de
 l'espai actual.
 
+Quan un servei té un feed d'activitat, Activitat comença a més amb una pestanya
+**Tot**. Llista, del més recent al més antic en tots els espais, les reaccions
+als teus missatges, les mencions, les invitacions, les respostes en fils, els
+missatges directes i els elements d'aplicacions. Els elements no llegits porten
+un punt i text més gruixut; en obrir-ne un es mostra al seu espai i també es
+marca com a llegit al servei. Els serveis sense feed no mostren la pestanya Tot.
+
 No llegits enumera les converses no llegides, primer les mencions, cadascuna amb
 els missatges més recents; un missatge que et menciona apareix ressaltat. Una
 conversa mostra els tres primers missatges i **Mostra N missatges més** per a la
@@ -210,15 +260,49 @@ sota el nom de cada espai: primer els que tenen data límit, el més proper aban
 i després els desats més recents. La data límit apareix com una píndola,
 vermella amb **Vençut** quan ja ha passat. **En curs** i **Fet** alternen entre
 elements oberts i completats. Fes clic en un element per obrir-ne el missatge al
-seu propi espai. Els elements es completen al client del proveïdor; Parla encara
-no els marca com a fets.
+seu propi espai. Aquest tauler només llista els elements: marca'ls com a fets, arxiva'ls o
+fixa una data de venciment a la vista **Més tard** del mateix espai.
 
 Els missatges d'aplicacions i bots porten una etiqueta **APP** després del nom de
-l'autor.
+l'autor. Els enllaços i les mencions de les seves targetes es veuen com a
+enllaços, fins i tot en el text que l'aplicació va enviar sense format, i
+caràcters com `&` es veuen tal qual.
 
-Un canal té pestanyes Missatges i Fitxers sota la capçalera. Un missatge directe
+Quan el servei ho admet, els botons, menús i selectors de data d'una aplicació
+en un missatge funcionen al lloc: prem un botó, tria una opció d'un menú o un
+dia del calendari, i l'elecció arriba a l'aplicació. Els estils principal i de
+perill es veuen com a botó ple i vermell. Sense aquest suport, o en un control
+que l'aplicació no ha fet prement, el control es veu atenuat amb un enllaç
+**Obre a** el servei. Una aplicació pot obrir un diàleg amb camps (text, opció,
+data) i marques d'obligatori; **Envia** es desactiva mentre l'aplicació respon,
+**Cancel·la** o Escape el tanca, i un error de l'aplicació apareix sota el seu
+camp. Les dreceres de les aplicacions surten al menú d'accions del missatge sota
+**Dreceres d'apps**, i les globals a la paleta d'ordres com a "nom (app)".
+
+Un canal té pestanyes Missatges i Fitxers sota la capçalera, i una pestanya
+Canvas quan el servei li dona un canvas (la pestanya el mostra de només
+lectura, amb **Obre al navegador** per editar-lo allà). Un missatge directe
 no té fila de pestanyes: obre'n la vista de Fitxers, i torna a Missatges, des del
 menú Més de la seva capçalera.
+
+On el proveïdor admet marcadors, la fila de pestanyes també mostra els marcadors
+d'enllaç del canal, cadascun amb un botó d'editar i un de treure, i **Afegeix un
+marcador** al final. Afegir i editar obren el mateix formulari: un títol i un
+enllaç http, https o mailto, que es desa amb el botó o amb Retorn i es cancel·la
+amb Escape. Els canvis d'altres persones apareixen a l'instant. No es mostren
+les carpetes ni els marcadors de fitxer o canvas; els enllaços dins d'una
+carpeta sí que apareixen a la barra.
+
+## Vés a una data
+
+Fes clic en un separador de dia (la pastilla amb «Avui», «Ahir» o la data) per
+obrir a sota el menú de salt. **Ahir**, **La setmana passada** i **El mes
+passat** salten a l'inici d'aquell dia; a sota hi ha un calendari que comença al
+mes del separador, amb fletxes per al mes anterior i el següent. Fes clic en un
+dia per obrir la conversa al primer missatge, carregant historial més antic si
+encara no és en pantalla. Els dies posteriors a avui no es poden triar. El menú
+es tanca en triar, en prémer `escape` o en fer clic a fora. Amb el teclat, vés
+amb Tab al separador i prem Retorn o Espai.
 
 ## Escriure i enviar
 
@@ -230,7 +314,8 @@ al teu missatge, encara que haguessis pujat per llegir-ne de més antics.
 El peu sota la caixa té les eines a l'esquerra: **+** adjunta fitxers, després el
 selector d'emoji, **@** per a una menció i **/** per a ordres. A la dreta hi ha la
 pista de la tecla d'enviament i un botó **Envia** dividit: la fletxa envia el
-missatge ara i el chevron del costat obre **Envia més tard**.
+missatge ara i el chevron del costat obre **Envia més tard**. Cada eina és una parada de Tab que Retorn o Espai activen, i
+un lector de pantalla anomena cadascuna.
 
 | Tecla         | Acció                                             |
 | ------------- | ------------------------------------------------- |
@@ -242,7 +327,8 @@ missatge ara i el chevron del costat obre **Envia més tard**.
 
 Per editar un missatge teu, selecciona'l i prem `e`, o prem `up` amb el quadre de
 missatge buit per editar l'últim. El missatge es carrega al quadre de missatge,
-sota una franja **Editant el missatge**, i la seva fila a la conversa queda
+sota una franja **Editant el missatge**, amb el seu format (negreta, cursiva,
+subratllat, ratllat, codi, llistes, cites, enllaços i mencions), i la seva fila a la conversa queda
 marcada com a **Editant**: prem `enter` o **Desa** per desar, i `escape` o
 **Cancel·la** per deixar-lo com era (`shift-enter` afegeix una línia). Un
 esborrany que haguessis escrit torna al quadre quan acaba l'edició. En un fil,
@@ -253,7 +339,8 @@ a la conversa. Editar i esborrar només funcionen en missatges que pots canviar.
 
 Parla desa el text del compositor com a esborrany de cada conversa i fil. L'esborrany
 es desa en canviar de conversa, tancar un fil o sortir, no amb un temporitzador.
-Buidar el compositor esborra l'esborrany. **Esborranys** a la barra lateral
+Buidar el compositor esborra l'esborrany. Amb un servei que guarda esborranys,
+et segueixen als altres dispositius. **Esborranys** a la barra lateral
 enumera tots els esborranys, del més recent al més antic. Prem `escape` o obre
 una conversa per sortir de la llista.
 
@@ -313,7 +400,7 @@ vegada per desactivar-lo.
 | ----------------- | --------------- | -------------------------- |
 | `cmd-b`           | Negreta         | `*text*`                   |
 | `cmd-i`           | Cursiva         | `_text_`                   |
-| `cmd-u`           | Subratllat      | sense marques              |
+| `cmd-u`           | Subratllat      | sense marques visibles     |
 | `cmd-shift-x`     | Ratllat         | `~text~`                   |
 | `cmd-e`           | Codi            | `` `text` ``               |
 | `cmd-alt-shift-c` | Bloc de codi    | tres accents greus         |
@@ -358,8 +445,13 @@ escriure un `*` o un `_` literal. Res es converteix dins del codi en línia ni
 d'un bloc de codi. En enganxar, el text es queda tal qual, sense conversió, i en
 copiar text amb estil es copia el seu marcatge.
 
-El subratllat es veu al compositor, però el proveïdor actual no té marcatge de
-subratllat, així que el text s'envia com a text sense format.
+Amb Slack, un missatge surt com a text enriquit, igual que l'envien les apps de
+Slack: les llistes són llistes de debò, les cites i els blocs de codi conserven
+la forma, i la negreta, la cursiva, el ratllat i el subratllat continuen sent
+estils, així que es veuen en qualsevol client de Slack. La versió en text sense
+format del missatge s'envia amb ell. En editar un missatge es conserva el seu
+subratllat. Un missatge amb alguna cosa que el text enriquit no pot dur, com una
+data, s'envia només com a text sense format.
 
 Una menció es dibuixa com una píndola ressaltada i actua com un sol bloc:
 Retrocés o Supr l'esborren sencera, el cursor i les fletxes la salten, i la
@@ -381,9 +473,51 @@ i de nou quan Parla es torna a connectar.
 
 Escriu `/` al principi d'un compositor buit per enumerar ordres. Parla admet
 `/remind`, `/dnd`, `/status`, `/away` i `/active` quan el servei ho fa, a més de
-`/shrug`. Una ordre que Parla no pot executar mostra "/nom no és compatible amb
+`/shrug`. Aquestes funcionen a la conversa oberta:
+
+- `/invite @persona [@persona ...] [#canal]` convida persones a un canal (per
+  defecte, l'obert).
+- `/topic <text>` canvia el tema del canal obert.
+- `/leave` surt del canal obert sense preguntar: escriure-la ja és la
+  confirmació.
+- `/mute` silencia la conversa oberta, o la reactiva si ja està silenciada.
+- `/msg @persona [text]` o `/msg #canal [text]` obre el missatge directe o el
+  canal i, si afegeixes text, l'hi envia. Les mencions i els enllaços del text
+  es conserven.
+- `/me <text>` envia una línia d'acció, com "/me saluda", quan el servei ho
+  admet. Funciona en una conversa, no a la caixa de resposta d'un fil, on el
+  compositor ho indica. El missatge apareix quan el servei el lliura.
+- `/collapse` amaga les previsualitzacions de la conversa oberta (imatges,
+  clips, targetes d'enllaç) darrere d'un clic; `/expand` les torna a mostrar.
+  L'elecció és per conversa, es desa en aquest dispositiu i no s'envia al
+  servei. Cada previsualització s'obre amb un clic o amb una fila "Mostra les
+  previsualitzacions" sota el missatge. El menú del títol de la conversa
+  ofereix el mateix.
+
+`/invite`, `/topic` i `/leave` només funcionen en un canal; en un missatge directe
+el compositor ho indica. Si una ordre falla, un avís diu per què. Una ordre que
+Parla no pot executar mostra "/nom no és compatible amb
 Parla" amb un enllaç per obrir la conversa al client del servei. El nom de l'ordre
 escrita es marca com una etiqueta mentre escrius.
+
+Les ordres que responen les aplicacions de l'espai de treball (`/poll`, per
+exemple) apareixen després de les integrades amb l'etiqueta **Espai de
+treball** i la seva pista d'arguments, i s'executen a Parla: escriu l'ordre i
+el seu text i prem Retorn. La línia es buida quan l'aplicació l'ha rebuda; si
+l'aplicació no respon, o l'ordre no funciona en un fil, un avís ho indica i el
+teu text es queda. La resposta privada d'una aplicació es mostra a la conversa
+amb "Només visible per a tu"; no es desa, així que desapareix en tornar a obrir
+la conversa, i mai compta com a no llegida ni envia una notificació. Les ordres
+que obren un formulari o un diàleg encara no són compatibles.
+Les ordres dels connectors apareixen al mateix menú després de les de Parla, amb
+el nom del connector com a etiqueta. Prem Retorn sobre `/nom args` i el
+connector l'executa al teu dispositiu; no s'envia res al servei. El connector pot
+canviar el text sota la primera línia, mostrar una nota sobre el compositor que
+només veus tu (tanca-la amb el seu botó de descartar, o desapareix en canviar de
+conversa) o obrir el seu propi panell. Si falla, el teu text es queda i una línia
+sota el compositor indica quin connector ha fallat i per què.
+Si una ordre d'una aplicació i una d'un connector tenen el mateix nom,
+s'executa la de l'aplicació i la del connector no apareix a la llista.
 
 ## Reaccions i fils
 
@@ -411,6 +545,17 @@ hora inclou el dia. **Obre en una finestra nova** mou el fil a la seva pròpia
 finestra, la capçalera de la qual mostra els mateixos noms, un botó per tornar a
 la finestra principal, la campana de notificacions i un menú per tancar el fil.
 
+## Reenviar un missatge
+
+Tria **Reenvia** al menú d'un missatge (passa-hi el ratolí i obre **Més**, o fes
+clic dret) per enviar-ne una còpia a una altra conversa. L'entrada només
+apareix si el servei pot reenviar i el missatge ja s'ha enviat. Un diàleg cita
+el missatge (l'autor i l'inici del text, o el nom del fitxer si és un fitxer),
+cerca canals i persones com el selector ràpid i admet una nota opcional.
+**Reenvia** queda desactivat fins que triïs una conversa. Prem Retorn a la nota
+per enviar, o Escape per tancar. La pestanya **Fitxers** té el mateix botó
+**Reenvia** a cada fitxer. Si el servei el rebutja, un avís ho indica.
+
 ## Cerca
 
 Prem `cmd-shift-f` per obrir la cerca al panell dret. Des d'una conversa, el camp
@@ -429,11 +574,19 @@ cerca.
 Els filtres funcionen com a paraules al camp:
 
 - `in:#canal` i `from:@nom`.
-- `before:` i `after:` amb una data com `2026-11-01`.
+- `to:@nom` troba els missatges enviats a aquesta persona en una conversa
+  directa (no els que va escriure ella); `with:@nom` troba tots els missatges de
+  la teva conversa directa amb ella. Usa `me` per a tu.
+- `before:` i `after:` amb una data com `2026-11-01`, `on:` per a un dia
+  (`on:2026-11-01`) i `during:` per a un mes (`during:2026-11`).
 - `has:file`, `has:link`, `has:reaction` o `has:pin`.
+- `is:thread` troba els missatges que inicien un fil amb respostes i les
+  respostes.
+- Una paraula que comença per `-` deixa fora els missatges que la contenen:
+  `-staging`, o `-"rolled back"` per a una frase.
 
-Els botons sota el camp afegeixen `in:`, `from:`, `before:` o `has:` perquè ho
-completis. Un filtre que el camp ja té mostra el seu valor al botó; fes-hi clic
+Els botons sota el camp afegeixen `in:`, `from:`, `before:` (data de fi),
+`after:` (data d'inici) o `has:` perquè ho completis. Un filtre que el camp ja té mostra el seu valor al botó; fes-hi clic
 per treure'l. La **x** del camp el buida. El recompte sobre els resultats indica
 quants vénen del servidor i quants d'aquest dispositiu.
 
@@ -444,6 +597,12 @@ del dispositiu i els del servidor. El servidor retorna els resultats del més
 recent al més antic; quan en té més i no pot aplicar l'ordre triat, el panell
 indica **Ordenat dins dels resultats carregats**: només el que s'ha carregat fins
 ara segueix aquest ordre.
+
+Mentre el camp és buit, el panell llista les teves cerques recents (les deu
+últimes amb què has obert un resultat, la més recent primer) en lloc de la
+pista. Fes clic en una, o selecciona-la amb les fletxes i prem Retorn, per
+repetir-la. **Esborra**, al final de la capçalera, les oblida. Es guarden en
+aquest dispositiu, per espai de treball.
 
 Usa les fletxes per moure't pels resultats i Retorn per obrir-ne un. Un missatge
 obre la seva conversa desplaçada fins a ell. Una persona obre el seu perfil.
@@ -491,6 +650,19 @@ d'escriptori quan en venç un, sempre que Parla estigui obert. Pots ajornar,
 completar, editar o esborrar un recordatori des de la llista. Un recordatori diari o
 setmanal manté la seva hora quan comença o acaba l'horari d'estiu.
 
+En un espai de treball de Slack els recordatoris són els de Slack (elements de
+Més tard amb data), així que apareixen a tots els teus dispositius i, si en
+completes, n'ajornes o n'esborres un aquí, també canvia allà. **Recorda-m'ho**,
+al menú d'un missatge, afegeix un recordatori sobre aquest missatge. Slack no té
+recordatoris repetits ni per a una altra persona, així que Parla els rebutja en un
+espai de Slack i ho diu amb un missatge (a la vista de recordatoris i amb
+`/remind`). Editar un recordatori no està disponible en un espai de Slack.
+Esborrar un recordatori sobre un missatge deixa el missatge a Més tard. Els
+recordatoris que Parla guardava abans pel seu compte passen a Slack una vegada,
+la propera vegada que Parla s'iniciï (un que es repeteix passa com un sol
+recordatori a la seva propera hora); un que Slack rebutgi es queda a Parla i es
+reintenta a l'inici següent.
+
 ## Persones, perfils i estat
 
 **Persones** obre el directori de l'espai de treball. Cada targeta mostra la foto,
@@ -507,6 +679,16 @@ o per darrere teu, i els seus camps de contacte. **Missatge** obre el teu missat
 directe amb aquella persona, i **Trucada** hi inicia una trucada quan el servei té
 trucades.
 Si no es pot carregar un perfil, el tauler ho indica amb un botó **Torna-ho a provar**.
+
+Fes clic en la menció d'un grup d'usuaris (com ara `@design`) per obrir el grup
+al panell dret: el seu identificador, nom, descripció (quan en té), quants
+membres té i els membres, cadascun amb la imatge i el nom. Fes clic en un membre
+per obrir-ne el perfil. El panell mostra un indicador de càrrega mentre es
+carreguen els membres i avisa quan no es poden carregar o el grup ja no existeix.
+La llista és de només lectura: Parla no afegeix ni treu membres. Mentre cerques a
+Persones, els grups el seu identificador o nom dels quals coincideixen amb les
+teves paraules apareixen en una secció **Grups** sobre les persones; fes clic en
+un per obrir-lo.
 
 Quan la persona té imatge, apareix un botó **Vista de la imatge** a dalt a la
 dreta de la coberta en passar-hi el punter o en arribar-hi amb el tabulador. El
@@ -531,6 +713,40 @@ posar-les en pausa els minuts que escriguis. **Posa't com a absent** i
 
 La presència apareix com un punt petit: ple quan algú està actiu, un anell quan està
 absent. Parla només pregunta per la presència de les persones que són a la pantalla.
+
+L'emoji d'estat dels altres apareix just després del seu nom als missatges directes
+de la barra lateral, a les targetes del directori de persones i als suggeriments
+de `@`. Apunta amb el punter per llegir el text de l'estat. Un estat que ja ha
+acabat no es mostra.
+
+### Edita el teu perfil i la teva foto
+
+Si el servei ho permet, **Edita el perfil** apareix al teu propi perfil, al costat
+d'**Edita l'estat**. Obre un diàleg amb el teu nom complet, el teu nom visible, el
+teu càrrec i els teus pronoms, i un camp per a cada camp personalitzat de
+l'espai de treball (apareixen un instant després d'obrir el diàleg). Desa envia
+només el que has canviat; buidar un camp l'esborra. Escape o **Cancel·la** tanca
+el diàleg sense desar. Si el servei rebutja el canvi, el teu perfil mostra "No
+s'ha pogut desar el teu perfil" i ho pots tornar a provar.
+
+Si el servei et deixa canviar la foto, el menú **Vista de la imatge** del teu
+propi perfil també té **Puja una foto** i, quan tens foto, **Treu la foto**. Sense
+foto, **Puja una foto** és a la mateixa portada. Tria un fitxer PNG, JPEG o GIF.
+El perfil diu "Pujant la foto..." fins que el servei respon. **Treu la foto**
+demana confirmació abans; es mostraran les teves inicials en lloc seu.
+
+### Canals compartits i persones d'altres organitzacions
+
+Un canal compartit amb altres organitzacions mostra un petit globus després del
+seu nom a la barra lateral i a la capçalera de la conversa. Apunta amb el punter
+per llegir "Compartit amb altres organitzacions"; un lector de pantalla diu el
+mateix juntament amb el nom del canal.
+
+Una persona d'una altra organització mostra la seva organització després del
+seu nom, en gris, als seus missatges i a la capçalera d'un missatge directe amb
+ella. Quan el servei no indica l'organització, apareix "Extern". El seu perfil
+té una línia **Organització** amb el mateix text. Les persones de la teva
+organització no mostren res.
 
 ## Moure's per Parla
 

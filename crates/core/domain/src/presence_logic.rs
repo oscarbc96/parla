@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 
 use crate::calls::{CallOutput, ProviderCall};
-use crate::ids::UserId;
+use crate::ids::{ConversationId, UserId};
 use crate::model::{ConversationKind, PersistOp, ProviderError};
 use crate::reduce::{Changed, Effect};
 use crate::state::WorkspaceState;
@@ -42,18 +42,88 @@ pub(crate) fn event(state: &mut WorkspaceState, user: UserId, active: bool, fx: 
 }
 
 /// `Input::OpenDirect`: ask the provider unless the direct message is known
-/// (the host then just navigates to it).
-pub(crate) fn open_direct(state: &WorkspaceState, user: UserId, fx: &mut Vec<Effect>) {
-    let known = state
+/// and shown (the host then just navigates to it). A known but closed one is
+/// shown again at once and the provider is asked too, so it reopens there.
+pub(crate) fn open_direct(state: &mut WorkspaceState, user: UserId, fx: &mut Vec<Effect>) {
+    let held = state
         .conversations
-        .values()
-        .any(|c| c.kind == ConversationKind::Direct && c.peer.as_ref() == Some(&user));
-    if !known && state.caps.open_direct {
+        .values_mut()
+        .find(|c| c.kind == ConversationKind::Direct && c.peer.as_ref() == Some(&user));
+    let ask = match held {
+        None => true,
+        Some(c) if !c.is_open => {
+            c.is_open = true;
+            fx.push(Effect::Persist(PersistOp::Conversations(vec![c.clone()])));
+            fx.push(Effect::Changed(Changed::Conversations));
+            true
+        }
+        Some(_) => false,
+    };
+    if ask && state.caps.open_direct {
         fx.push(Effect::Call(ProviderCall::OpenDirect(user)));
     }
 }
 
-/// The answer of `OpenDirect`: the conversation joins the list (shown, as the
+/// `Input::OpenGroup`: the other people sorted, deduplicated and without the
+/// signed-in user; one person is a direct message. A held group with exactly
+/// these people is shown again (the host navigates to
+/// [`WorkspaceState::group_direct_with`]); it needs no call while open, and a
+/// closed one is also reopened at the provider.
+pub(crate) fn open_group(state: &mut WorkspaceState, users: Vec<UserId>, fx: &mut Vec<Effect>) {
+    let mut users: Vec<UserId> = users
+        .into_iter()
+        .filter(|u| state.self_user.as_ref() != Some(u))
+        .collect();
+    users.sort();
+    users.dedup();
+    match users.len() {
+        0 => {}
+        1 => open_direct(state, users.remove(0), fx),
+        _ => {
+            if let Some(id) = state.group_direct_with(&users).map(|c| c.id.clone()) {
+                if let Some(c) = state.conversations.get_mut(&id)
+                    && !c.is_open
+                {
+                    c.is_open = true;
+                    fx.push(Effect::Persist(PersistOp::Conversations(vec![c.clone()])));
+                    fx.push(Effect::Changed(Changed::Conversations));
+                    // Shown again here; the provider reopens it there too.
+                    if state.caps.group_direct {
+                        fx.push(Effect::Call(ProviderCall::OpenGroup(users)));
+                    }
+                }
+            } else if state.caps.group_direct {
+                fx.push(Effect::Call(ProviderCall::OpenGroup(users)));
+            }
+        }
+    }
+}
+
+/// `Input::CloseConversation`: a direct or group conversation is hidden at
+/// once and the provider told; a failure shows it again (`call_finished`).
+pub(crate) fn close_conversation(
+    state: &mut WorkspaceState,
+    id: ConversationId,
+    fx: &mut Vec<Effect>,
+) {
+    if !state.caps.close_direct {
+        return;
+    }
+    let Some(c) = state.conversations.get_mut(&id) else {
+        return;
+    };
+    if !matches!(c.kind, ConversationKind::Direct | ConversationKind::Group) {
+        return;
+    }
+    if c.is_open {
+        c.is_open = false;
+        fx.push(Effect::Persist(PersistOp::Conversations(vec![c.clone()])));
+        fx.push(Effect::Changed(Changed::Conversations));
+    }
+    fx.push(Effect::Call(ProviderCall::CloseConversation(id)));
+}
+
+/// The answer of `OpenDirect` and `OpenGroup`: the conversation joins the list (shown, as the
 /// person just asked for it, and theirs: they are in a direct message they
 /// opened, whatever the answer says). A failure changes nothing here.
 pub(crate) fn call_finished(
@@ -62,13 +132,44 @@ pub(crate) fn call_finished(
     result: &Result<CallOutput, ProviderError>,
     fx: &mut Vec<Effect>,
 ) {
-    let (ProviderCall::OpenDirect(_), Ok(CallOutput::Conversation(c))) = (call, result) else {
+    if let (ProviderCall::CloseConversation(id), Err(_)) = (call, result) {
+        // The provider kept it open: show it again.
+        if let Some(c) = state.conversations.get_mut(id)
+            && !c.is_open
+        {
+            c.is_open = true;
+            fx.push(Effect::Persist(PersistOp::Conversations(vec![c.clone()])));
+            fx.push(Effect::Changed(Changed::Conversations));
+        }
+        return;
+    }
+    let (ProviderCall::OpenDirect(_) | ProviderCall::OpenGroup(_), Ok(CallOutput::Conversation(c))) =
+        (call, result)
+    else {
         return;
     };
-    let mut c = c.clone();
-    c.is_open = true;
-    c.is_member = true;
-    state.conversations.insert(c.id.clone(), c.clone());
+    let c = match state.conversations.get_mut(&c.id) {
+        // Held: keep its read state, counts and mute; only show it and fill
+        // what the held copy lacks.
+        Some(held) => {
+            held.is_open = true;
+            held.is_member = true;
+            if held.member_ids.is_empty() {
+                held.member_ids = c.member_ids.clone();
+            }
+            if held.name.is_empty() {
+                held.name = c.name.clone();
+            }
+            held.clone()
+        }
+        None => {
+            let mut c = c.clone();
+            c.is_open = true;
+            c.is_member = true;
+            state.conversations.insert(c.id.clone(), c.clone());
+            c
+        }
+    };
     fx.push(Effect::Persist(PersistOp::Conversations(vec![c])));
     fx.push(Effect::Changed(Changed::Conversations));
 }

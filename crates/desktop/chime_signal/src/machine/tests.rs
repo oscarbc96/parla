@@ -506,49 +506,228 @@ fn suback_without_an_sdp_answer_fails() {
     assert!(failed(&r.frame(40, suback(None))));
 }
 
+fn stream_info(
+    stream: u32,
+    attendee: Option<&str>,
+    external: Option<&str>,
+    muted: Option<bool>,
+    dropped: Option<bool>,
+) -> SdkAudioStreamIdInfo {
+    SdkAudioStreamIdInfo {
+        audio_stream_id: Some(stream),
+        attendee_id: attendee.map(Into::into),
+        muted,
+        external_user_id: external.map(Into::into),
+        dropped,
+    }
+}
+
+fn stream_frame(streams: Vec<SdkAudioStreamIdInfo>) -> Vec<u8> {
+    let mut f = frame(Type::AudioStreamIdInfo);
+    f.audio_stream_id_info = Some(SdkAudioStreamIdInfoFrame { streams });
+    encode(&f)
+}
+
+fn person(stream: u32, attendee: &str, external: &str, muted: bool) -> Participant {
+    Participant {
+        attendee_id: attendee.into(),
+        external_user_id: external.into(),
+        muted,
+        dropped: false,
+        stream_id: stream,
+    }
+}
+
 #[test]
 fn audio_stream_id_info_reports_participants() {
     let mut r = Rig::new();
     r.join();
-    let mut f = frame(Type::AudioStreamIdInfo);
-    f.audio_stream_id_info = Some(SdkAudioStreamIdInfoFrame {
-        streams: vec![
-            SdkAudioStreamIdInfo {
-                audio_stream_id: Some(7),
-                attendee_id: Some("att-1".into()),
-                muted: Some(true),
-                external_user_id: Some("ext-1".into()),
-                dropped: None,
-            },
-            SdkAudioStreamIdInfo {
-                audio_stream_id: Some(8),
-                attendee_id: Some("att-2".into()),
-                muted: Some(false),
-                external_user_id: None,
-                dropped: Some(true),
-            },
-        ],
-    });
-    let out = r.frame(100, encode(&f));
+    let out = r.frame(
+        100,
+        stream_frame(vec![
+            stream_info(7, Some("att-1"), Some("ext-1"), Some(true), None),
+            stream_info(8, Some("att-2"), None, Some(false), Some(true)),
+        ]),
+    );
+    // The dropped stream was never present, so it is not listed.
     assert_eq!(
         events(&out),
-        vec![&Event::Participants(vec![
-            Participant {
-                attendee_id: "att-1".into(),
-                external_user_id: "ext-1".into(),
-                muted: true,
-                dropped: false,
-                stream_id: 7,
-            },
-            Participant {
-                attendee_id: "att-2".into(),
-                external_user_id: String::new(),
-                muted: false,
-                dropped: true,
-                stream_id: 8,
-            },
-        ])]
+        vec![&Event::Participants(vec![person(
+            7, "att-1", "ext-1", true
+        )])]
     );
+}
+
+#[test]
+fn mute_only_delta_keeps_attendee_and_external_id() {
+    let mut r = Rig::new();
+    r.join();
+    r.frame(
+        100,
+        stream_frame(vec![stream_info(
+            7,
+            Some("att-1"),
+            Some("ext-1"),
+            Some(false),
+            None,
+        )]),
+    );
+    let out = r.frame(
+        110,
+        stream_frame(vec![stream_info(7, None, None, Some(true), None)]),
+    );
+    assert_eq!(
+        events(&out),
+        vec![&Event::Participants(vec![person(
+            7, "att-1", "ext-1", true
+        )])]
+    );
+}
+
+#[test]
+fn dropped_stream_is_removed() {
+    let mut r = Rig::new();
+    r.join();
+    r.frame(
+        100,
+        stream_frame(vec![
+            stream_info(7, Some("att-1"), Some("ext-1"), None, None),
+            stream_info(8, Some("att-2"), Some("ext-2"), None, None),
+        ]),
+    );
+    let out = r.frame(
+        110,
+        stream_frame(vec![stream_info(7, None, None, None, Some(true))]),
+    );
+    assert_eq!(
+        events(&out),
+        vec![&Event::Participants(vec![person(
+            8, "att-2", "ext-2", false
+        )])]
+    );
+}
+
+#[test]
+fn nameless_new_stream_is_not_listed() {
+    let mut r = Rig::new();
+    r.join();
+    let out = r.frame(
+        100,
+        stream_frame(vec![stream_info(7, None, None, Some(true), None)]),
+    );
+    assert!(events(&out).is_empty());
+}
+
+#[test]
+fn same_attendee_on_a_new_stream_replaces_the_old_one() {
+    let mut r = Rig::new();
+    r.join();
+    r.frame(
+        100,
+        stream_frame(vec![stream_info(
+            7,
+            Some("att-1"),
+            Some("ext-1"),
+            None,
+            None,
+        )]),
+    );
+    let out = r.frame(
+        110,
+        stream_frame(vec![stream_info(
+            9,
+            Some("att-1"),
+            Some("ext-1"),
+            None,
+            None,
+        )]),
+    );
+    assert_eq!(
+        events(&out),
+        vec![&Event::Participants(vec![person(
+            9, "att-1", "ext-1", false
+        )])]
+    );
+}
+
+#[test]
+fn unchanged_roster_sends_no_event() {
+    let mut r = Rig::new();
+    r.join();
+    let f = stream_frame(vec![stream_info(
+        7,
+        Some("att-1"),
+        Some("ext-1"),
+        Some(true),
+        None,
+    )]);
+    r.frame(100, f.clone());
+    let out = r.frame(110, f);
+    assert!(events(&out).is_empty());
+}
+
+#[test]
+fn stream_info_before_the_subscribe_ack_is_listed_once_joined() {
+    let mut r = Rig::new();
+    r.feed(0, Input::Opened);
+    r.frame(10, joinack());
+    let early = r.frame(
+        15,
+        stream_frame(vec![stream_info(
+            7,
+            Some("att-1"),
+            Some("ext-1"),
+            None,
+            None,
+        )]),
+    );
+    assert_eq!(
+        events(&early),
+        vec![&Event::Participants(vec![person(
+            7, "att-1", "ext-1", false
+        )])]
+    );
+    r.frame(20, index(1));
+    r.feed(30, Input::LocalOffer { sdp: "o".into() });
+    r.frame(40, suback(Some("answer")));
+    assert_eq!(r.m.state(), State::Joined);
+    // A later mute-only delta still finds the attendee.
+    let out = r.frame(
+        50,
+        stream_frame(vec![stream_info(7, None, None, Some(true), None)]),
+    );
+    assert_eq!(
+        events(&out),
+        vec![&Event::Participants(vec![person(
+            7, "att-1", "ext-1", true
+        )])]
+    );
+}
+
+#[test]
+fn a_rejoin_on_a_full_roster_replaces_the_old_stream() {
+    let mut r = Rig::new();
+    r.join();
+    let many = (0..MAX_TRACKED_STREAMS as u32)
+        .map(|i| stream_info(i + 1, Some(&format!("att-{i}")), Some("e"), None, None))
+        .collect();
+    r.frame(100, stream_frame(many));
+    let out = r.frame(
+        110,
+        stream_frame(vec![stream_info(
+            9_000,
+            Some("att-0"),
+            Some("e"),
+            None,
+            None,
+        )]),
+    );
+    let Event::Participants(list) = events(&out)[0] else {
+        panic!("participants expected");
+    };
+    assert_eq!(list.len(), MAX_TRACKED_STREAMS);
+    assert!(list.iter().any(|p| p.stream_id == 9_000));
+    assert!(!list.iter().any(|p| p.stream_id == 1));
 }
 
 #[test]
@@ -1213,4 +1392,112 @@ fn a_leave_during_a_pending_resubscribe_still_ends_in_left() {
             .any(|e| matches!(e, Event::ResubscribeFailed(_)))
     );
     assert_eq!(r.m.state(), State::Left);
+}
+
+fn data_frame(payloads: Vec<SdkDataMessagePayload>) -> Vec<u8> {
+    let mut f = frame(Type::DataMessage);
+    f.data_message = Some(SdkDataMessageFrame { messages: payloads });
+    encode(&f)
+}
+
+fn payload(topic: &str, data: &[u8]) -> SdkDataMessagePayload {
+    SdkDataMessagePayload {
+        topic: Some(topic.into()),
+        data: Some(data.to_vec()),
+        sender_attendee_id: Some("att-other".into()),
+        sender_external_user_id: Some("ext-other".into()),
+        ..Default::default()
+    }
+}
+
+#[test]
+fn send_data_while_joined_sends_a_data_message_frame_with_topic_and_data_only() {
+    let mut r = Rig::new();
+    r.join();
+    let out = r.feed(
+        100,
+        Input::SendData {
+            topic: "t".into(),
+            data: vec![1, 2, 3],
+        },
+    );
+    let sent: Vec<&Vec<u8>> = out
+        .iter()
+        .filter_map(|o| match o {
+            Output::Send(b) => Some(b),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(sent.len(), 1);
+    let f = decode(sent[0]).unwrap();
+    assert_eq!(f.r#type, Type::DataMessage as i32);
+    let msgs = f.data_message.unwrap().messages;
+    assert_eq!(msgs.len(), 1);
+    assert_eq!(msgs[0].topic.as_deref(), Some("t"));
+    assert_eq!(msgs[0].data.as_deref(), Some(&[1u8, 2, 3][..]));
+    assert_eq!(msgs[0].lifetime_ms, None);
+}
+
+#[test]
+fn send_data_before_joined_or_oversized_is_ignored() {
+    let mut r = Rig::new();
+    let out = r.feed(
+        0,
+        Input::SendData {
+            topic: "t".into(),
+            data: vec![1],
+        },
+    );
+    assert!(out.is_empty());
+    r.join();
+    let out = r.feed(
+        100,
+        Input::SendData {
+            topic: "t".into(),
+            data: vec![0; MAX_DATA_LEN + 1],
+        },
+    );
+    assert!(out.is_empty());
+}
+
+#[test]
+fn incoming_data_messages_become_data_events() {
+    let mut r = Rig::new();
+    r.join();
+    let out = r.frame(100, data_frame(vec![payload("topic-a", &[9, 8])]));
+    assert_eq!(
+        events(&out),
+        vec![&Event::Data(DataMessage {
+            topic: "topic-a".into(),
+            data: vec![9, 8],
+            sender_attendee_id: "att-other".into(),
+            sender_external_user_id: "ext-other".into(),
+        })]
+    );
+}
+
+#[test]
+fn data_messages_are_capped_in_size_and_count_per_frame() {
+    let mut r = Rig::new();
+    r.join();
+    let mut ps = vec![payload("big", &vec![0; MAX_DATA_LEN + 1])];
+    for _ in 0..(MAX_DATA_PER_FRAME + 5) {
+        ps.push(payload("ok", &[1]));
+    }
+    let out = r.frame(100, data_frame(ps));
+    let evs = events(&out);
+    assert_eq!(evs.len(), MAX_DATA_PER_FRAME);
+    assert!(
+        evs.iter()
+            .all(|e| matches!(e, Event::Data(d) if d.topic == "ok"))
+    );
+}
+
+#[test]
+fn data_messages_before_joined_are_not_reported() {
+    let mut r = Rig::new();
+    r.feed(0, Input::Opened);
+    r.frame(10, joinack());
+    let out = r.frame(20, data_frame(vec![payload("t", &[1])]));
+    assert!(events(&out).is_empty());
 }

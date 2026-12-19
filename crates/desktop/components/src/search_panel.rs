@@ -167,6 +167,16 @@ pub trait SearchSource {
     fn message_link(&self, _id: &MessageId) -> Option<String> {
         None
     }
+    /// The queries the user opened a hit with, most recent first (at most
+    /// `store::RECENT_SEARCH_CAP`), shown while the field is blank.
+    fn recent_searches(&self) -> &[Arc<str>] {
+        &[]
+    }
+    /// The user opened a hit found with `query`: remembers it (the newest
+    /// first, no duplicates) and notifies.
+    fn remember_search(&mut self, _query: &str, _cx: &mut App) {}
+    /// Forgets every recent search and notifies.
+    fn clear_recent_searches(&mut self, _cx: &mut App) {}
 }
 
 /// Width of the "In context" pane when `avail` is free right of the sidebar
@@ -346,10 +356,11 @@ fn display_order(r: &SearchResults, sort: SearchSort) -> Vec<usize> {
 
 /// The filter row under the field (board Search): each button adds or
 /// removes one query filter of the local index's syntax.
-pub const FILTERS: [(&str, IconName); 4] = [
+pub const FILTERS: [(&str, IconName); 5] = [
     ("in:", IconName::Hash),
     ("from:", IconName::User),
     ("before:", IconName::Calendar),
+    ("after:", IconName::Calendar),
     ("has:", IconName::Paperclip),
 ];
 
@@ -424,6 +435,16 @@ pub struct SearchPanel<S: SearchSource + 'static> {
     /// The hits in the order shown (indexes into the device's rows, then
     /// the server's), rebuilt when the results or the sort change.
     order: Vec<usize>,
+    /// The recent searches shown while the field is blank, with their
+    /// display text and aria label, rebuilt when the source's list changes.
+    recent: Vec<RecentRow>,
+}
+
+/// One row of the blank state's recent searches.
+struct RecentRow {
+    query: Arc<str>,
+    label: SharedString,
+    aria: SharedString,
 }
 
 impl<S: SearchSource + 'static> EventEmitter<SearchPanelEvent> for SearchPanel<S> {}
@@ -431,6 +452,7 @@ impl<S: SearchSource + 'static> EventEmitter<SearchPanelEvent> for SearchPanel<S
 impl<S: SearchSource + 'static> SearchPanel<S> {
     pub fn new(session: Entity<S>, cx: &mut Context<Self>) -> Self {
         cx.observe(&session, |this, _, cx| {
+            this.sync_recent(cx);
             this.reorder(cx);
             this.reveal_more_error(cx);
             this.settle_more(cx);
@@ -454,7 +476,7 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
                 cx.notify();
             }
         });
-        Self {
+        let mut this = Self {
             session,
             query: String::new(),
             scope: SearchScope::Messages,
@@ -478,6 +500,67 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
             sort: SearchSort::default(),
             sort_open: false,
             order: Vec::new(),
+            recent: Vec::new(),
+        };
+        this.sync_recent(cx);
+        this
+    }
+
+    /// Rebuilds the recent rows when the source's list differs (never per frame).
+    fn sync_recent(&mut self, cx: &mut Context<Self>) {
+        let src = self.session.read(cx).recent_searches();
+        if src.len() == self.recent.len()
+            && src.iter().zip(&self.recent).all(|(a, b)| *a == b.query)
+        {
+            return;
+        }
+        let l = cx.localizer();
+        self.recent = src
+            .iter()
+            .map(|q| RecentRow {
+                query: q.clone(),
+                label: SharedString::from(q.to_string()),
+                aria: t!(l, "search-recent-row", query = &**q).into_owned().into(),
+            })
+            .collect();
+        self.selected = self.selected.min(self.recent.len().saturating_sub(1));
+    }
+
+    /// The recent searches shown while the field is blank, most recent first.
+    pub fn recent(&self) -> Vec<Arc<str>> {
+        self.recent.iter().map(|r| r.query.clone()).collect()
+    }
+
+    /// Whether the blank state lists recent searches (they take the place of
+    /// the hits: Up, Down and Enter work on them).
+    fn showing_recent(&self) -> bool {
+        self.query.trim().is_empty() && !self.recent.is_empty()
+    }
+
+    /// Runs recent search `ix`: puts it in the field and searches at once.
+    pub fn run_recent(&mut self, ix: usize, cx: &mut Context<Self>) {
+        let Some(q) = self.recent.get(ix).map(|r| r.query.to_string()) else {
+            return;
+        };
+        self.selected = 0;
+        self.set_query(q, cx);
+        self.pending = None;
+        self.fire(cx);
+    }
+
+    /// "Clear" in the recent searches header.
+    pub fn clear_recent(&mut self, cx: &mut Context<Self>) {
+        self.session.update(cx, |s, cx| {
+            s.clear_recent_searches(cx);
+            cx.notify();
+        });
+    }
+
+    /// Remembers the current query: the user opened a hit it found.
+    fn remember(&mut self, cx: &mut Context<Self>) {
+        let q = self.query.trim().to_string();
+        if !q.is_empty() {
+            self.session.update(cx, |s, cx| s.remember_search(&q, cx));
         }
     }
 
@@ -729,7 +812,11 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
             self.seen = r.query.clone();
             self.selected = 0;
         }
-        let n = r.rows.len() + r.remote.len();
+        let n = if self.showing_recent() {
+            self.recent.len()
+        } else {
+            r.rows.len() + r.remote.len()
+        };
         self.selected = self.selected.min(n.saturating_sub(1));
     }
 
@@ -843,12 +930,14 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
     /// "Jump to message": opens the selected hit's conversation at it.
     pub fn jump(&mut self, cx: &mut Context<Self>) {
         if let Some(id) = self.preview_for.clone() {
+            self.remember(cx);
             cx.emit(SearchPanelEvent::Open(id));
         }
     }
 
     fn open_selected(&mut self, cx: &mut Context<Self>) {
         if let Some(row) = self.hit_at(self.selected, cx) {
+            self.remember(cx);
             cx.emit(open_event(&row.target));
         }
     }
@@ -860,9 +949,15 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
         if m.platform || m.control || m.alt || m.shift || self.input.read(cx).is_composing() {
             return;
         }
-        let rows = self.hit_count(cx);
+        let recent = self.showing_recent();
+        let rows = if recent {
+            self.recent.len()
+        } else {
+            self.hit_count(cx)
+        };
         match k.key.as_str() {
             "escape" => cx.emit(SearchPanelEvent::Close),
+            "enter" if recent => self.run_recent(self.selected, cx),
             "enter" => self.open_selected(cx),
             "down" => {
                 self.selected = (self.selected + 1).min(rows.saturating_sub(1));
@@ -876,6 +971,7 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
             }
             _ => return,
         }
+        cx.stop_propagation();
         cx.notify();
     }
 }
@@ -926,7 +1022,95 @@ impl<S: SearchSource + 'static> Render for SearchPanel<S> {
             body = body.child(note(&n, colors.text_muted));
         }
         let total = results.rows.len() + results.remote.len();
-        if blank {
+        if blank && !self.recent.is_empty() {
+            let clear_label: SharedString = t!(cx, "search-recent-clear").into_owned().into();
+            let clear_button = crate::controls::on_activate(
+                div()
+                    .id("search-recent-clear")
+                    .debug_selector(|| "search-recent-clear".into())
+                    .role(gpui::Role::Button)
+                    .aria_label(clear_label.clone())
+                    .tab_stop(true)
+                    .focusable()
+                    .focus_visible(crate::controls::focus_style(colors))
+                    .rounded(m::RADIUS_SM)
+                    .px(SPACE_3)
+                    .text_color(colors.text_accent)
+                    .font_weight(FONT_WEIGHT_MEDIUM)
+                    .cursor_pointer()
+                    .child(clear_label),
+                cx,
+                |this, window, cx| {
+                    this.clear_recent(cx);
+                    let f = this.input.read(cx).focus_handle(cx);
+                    window.focus(&f, cx);
+                },
+            );
+            body = body.child(
+                div()
+                    .debug_selector(|| "search-recent-header".into())
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .px(SPACE_6)
+                    .py(SPACE_2)
+                    .text_size(FONT_SIZE_XS)
+                    .text_color(tokens.text_subtle)
+                    .child(t!(cx, "search-recent").into_owned())
+                    .child(clear_button),
+            );
+            for (ix, row) in self.recent.iter().enumerate() {
+                let selected = ix == self.selected;
+                let el = div()
+                    .id(("search-recent", ix))
+                    .debug_selector(move || format!("search-recent-{ix}"))
+                    .role(gpui::Role::Button)
+                    .aria_label(row.aria.clone())
+                    .mx(SPACE_6)
+                    .px(SPACE_6)
+                    .py(SPACE_4)
+                    .flex()
+                    .items_center()
+                    .gap(SPACE_4)
+                    .rounded(m::RADIUS_CONTROL_LG)
+                    .border_1()
+                    .border_color(if selected {
+                        colors.text_accent
+                    } else {
+                        colors.border
+                    })
+                    .bg(colors.surface_background)
+                    .when(selected, |d| {
+                        d.shadow(vec![gpui::BoxShadow {
+                            color: colors.accent_soft,
+                            offset: gpui::point(gpui::px(0.0), gpui::px(0.0)),
+                            blur_radius: gpui::px(0.0),
+                            spread_radius: m::LAYOUT_SELECTION_RING,
+                            inset: false,
+                        }])
+                    })
+                    .text_size(FONT_SIZE_MD)
+                    .cursor_pointer()
+                    .tab_stop(true)
+                    .focusable()
+                    .focus_visible(crate::controls::focus_style(colors))
+                    .child(
+                        Icon::new(IconName::Clock)
+                            .size(m::ICON_SIZE_SM)
+                            .color(tokens.text_subtle),
+                    )
+                    .child(div().flex_1().min_w_0().truncate().child(row.label.clone()));
+                body = body.child(crate::controls::on_activate(
+                    crate::controls::no_focus_on_click(el),
+                    cx,
+                    move |this, window, cx| {
+                        this.run_recent(ix, cx);
+                        let f = this.input.read(cx).focus_handle(cx);
+                        window.focus(&f, cx);
+                    },
+                ));
+            }
+        } else if blank {
             body = body.child(note(&t!(cx, "search-hint"), colors.text_muted));
         } else if total == 0 {
             body = body.child(note(&t!(cx, "search-no-results"), colors.text_muted));
@@ -996,6 +1180,7 @@ impl<S: SearchSource + 'static> Render for SearchPanel<S> {
                     .cursor_pointer()
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.selected = ix;
+                        this.remember(cx);
                         cx.emit(open_event(&target));
                     }))
                     .when(message, |d| {
@@ -1348,36 +1533,13 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
         let l = i18n::gpui::localizer(cx);
         let current = sort_label(self.sort, &l);
         let aria = t!(l, "search-sort-label", sort = current.as_str()).into_owned();
-        let hover = colors.element_hover;
-        let trigger = div()
-            .id("search-sort")
-            .debug_selector(|| "search-sort".into())
-            .role(gpui::Role::Button)
-            .aria_label(aria)
-            .flex()
-            .items_center()
-            .gap(SPACE_3)
-            .h(m::LAYOUT_FILTER_BUTTON)
-            .px(SPACE_5)
-            .rounded(RADIUS_MD)
-            .border_1()
-            .border_color(if self.sort_open {
-                colors.border_focused
-            } else {
-                colors.border_strong
-            })
-            .bg(colors.surface_background)
-            .text_color(colors.text_muted)
-            .text_size(FONT_SIZE_SM)
-            .font_weight(FONT_WEIGHT_MEDIUM)
-            .cursor_pointer()
-            .hover(move |d| d.bg(hover))
-            .child(current)
-            .child(
-                Icon::new(IconName::ChevDown)
-                    .size(m::ICON_SIZE_SM)
-                    .color(colors.text_muted),
-            );
+        let trigger = crate::settings_controls::filter_trigger(
+            "search-sort",
+            current,
+            aria,
+            self.sort_open,
+            &colors,
+        );
         let trigger =
             crate::controls::on_activate(trigger, cx, |this, _, cx| this.toggle_sort_menu(cx));
         let options = self.sort_open.then(|| {
@@ -1626,6 +1788,7 @@ fn filter_label(prefix: &str, on: bool, l: &Localizer) -> String {
         "in:" => t!(l, "search-filter-in"),
         "from:" => t!(l, "search-filter-from"),
         "before:" => t!(l, "search-filter-before"),
+        "after:" => t!(l, "search-filter-after"),
         _ => t!(l, "search-filter-has"),
     };
     if on {

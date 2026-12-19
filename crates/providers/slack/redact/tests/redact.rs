@@ -396,3 +396,109 @@ fn ids_next_to_underscores_are_redacted() {
         assert_eq!(check_text(kept, &rules), vec![], "{kept}");
     }
 }
+
+#[test]
+fn draft_ids_are_redacted_and_keep_their_prefix() {
+    let rules = Rules::default();
+    let raw = r#"{"id":"Dr0ABC12DEF3","draft_id":"Dr0ABC12DEF3"}"#;
+    let leaks = check_text(raw, &rules);
+    assert!(
+        leaks.iter().any(|l| l.kind == LeakKind::RealId),
+        "{leaks:?}"
+    );
+    let mut r = redactor();
+    let out = r.redact_str(raw);
+    assert_eq!(out, r#"{"id":"Dr0000001","draft_id":"Dr0000001"}"#);
+    assert_eq!(check_text(&out, &rules), vec![], "{out}");
+    assert_eq!(r.redact_str(&out), out, "idempotent");
+    // A DM channel ID keeps its own counter.
+    assert_eq!(r.redact_str("D024BE7LH"), "D0000001");
+}
+
+const BLOCK_KIT_IDS: [&str; 7] = [
+    "Aa0CSAV7TSH5",
+    "Ft0CS12AB34C",
+    "Wf0CS12AB34C",
+    "Fn0CS12AB34C",
+    "Fx0CS12AB34CD",
+    "Tr0CS12AB34CD",
+    "V0CS12AB34C",
+];
+
+#[test]
+fn block_kit_ids_redacted_bare_in_json_form_and_url() {
+    let mut r = redactor();
+    for id in BLOCK_KIT_IDS {
+        let mut doc = json!({"action_id": id, "nested": [{"view": {"id": id}}]});
+        r.redact_json(&mut doc);
+        let text = doc.to_string();
+        assert!(!text.contains(id), "{id}: {text}");
+
+        let inner = format!(r#"{{"trigger_id":"{id}"}}"#);
+        let mut form = vec![("payload".to_string(), inner)];
+        r.redact_form(&mut form);
+        assert!(!form[0].1.contains(id), "{id}: {}", form[0].1);
+
+        let url = r.redact_url(&format!("https://app.slack.com/api/x.y?view_id={id}"));
+        assert!(!url.contains(id), "{id}: {url}");
+        let out = r.redact_str(&format!("see {id}, and key_{id}."));
+        assert!(!out.contains(id), "{id}: {out}");
+    }
+}
+
+#[test]
+fn block_kit_ids_are_flagged_by_check_and_synthetics_are_not() {
+    for id in BLOCK_KIT_IDS {
+        let leaks = check_text(&format!(r#"{{"id":"{id}"}}"#), &Rules::default());
+        assert_eq!(leaks.len(), 1, "{id}: {leaks:?}");
+        assert_eq!(leaks[0].kind, LeakKind::RealId, "{id}");
+        let mut r = redactor();
+        let out = r.redact_str(id);
+        assert!(
+            check_text(&out, &Rules::default()).is_empty(),
+            "{id} -> {out}"
+        );
+        assert_eq!(r.redact_str(&out), out, "second pass changes {out}");
+        assert_eq!(r.redact_str(id), out, "mapping not stable for {id}");
+    }
+    let mut r = redactor();
+    assert_eq!(r.redact_str("Ft0CS12AB34C"), "Ft0000001");
+    assert_eq!(r.redact_str("V0CS12AB34C"), "V0000001");
+}
+
+#[test]
+fn block_kit_id_shapes_spare_ordinary_words() {
+    let clean = "Fnord Frequently Transaction Version VERIFICATION Aardvark Trigger Workflow Ft Fn0 Wf12 V1";
+    assert!(
+        check_text(clean, &Rules::default()).is_empty(),
+        "{:?}",
+        check_text(clean, &Rules::default())
+    );
+    let mut r = redactor();
+    assert_eq!(r.redact_str(clean), clean);
+}
+
+#[test]
+fn shortcut_link_code_is_redacted() {
+    let code = "0123456789abcdef0123456789abcdef";
+    for link in [
+        format!("https://slack.com/shortcuts/Ft0CS12AB34C/{code}"),
+        format!(r"https:\/\/slack.com\/shortcuts\/Ft0CS12AB34C\/{code}"),
+    ] {
+        let leaks = check_text(&link, &Rules::default());
+        assert!(!leaks.is_empty(), "{link}");
+        let mut r = redactor();
+        let out = r.redact_str(&link);
+        assert!(!out.contains(code), "{out}");
+        assert!(!out.contains("Ft0CS12AB34C"), "{out}");
+        assert!(out.contains("REDACTED"), "{out}");
+        assert!(
+            check_text(&out, &Rules::default()).is_empty(),
+            "{out}: {:?}",
+            check_text(&out, &Rules::default())
+        );
+        let mut doc = json!({"url": link});
+        r.redact_json(&mut doc);
+        assert!(!doc.to_string().contains(code), "{doc}");
+    }
+}

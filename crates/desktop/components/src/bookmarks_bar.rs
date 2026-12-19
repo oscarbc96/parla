@@ -5,8 +5,8 @@
 
 use domain::{BookmarkId, ConversationId, Input};
 use gpui::{
-    App, Context, Entity, IntoElement, KeyDownEvent, Render, SharedString, Subscription, Window,
-    div, prelude::*,
+    App, Context, Entity, Focusable, IntoElement, KeyDownEvent, Render, SharedString, Subscription,
+    Window, div, prelude::*,
 };
 use themes::ActiveTheme;
 
@@ -28,6 +28,8 @@ pub struct BookmarksBar<S: CollectionsSource + 'static> {
     session: Entity<S>,
     conversation: ConversationId,
     adding: bool,
+    /// The bookmark whose title and link the form is editing.
+    editing: Option<BookmarkId>,
     invalid: bool,
     title: Entity<TextInput>,
     link: Entity<TextInput>,
@@ -41,8 +43,12 @@ impl<S: CollectionsSource + 'static> BookmarksBar<S> {
             t!(cx, "bookmarks-add-title").into_owned(),
             t!(cx, "bookmarks-add-link").into_owned(),
         );
-        title.update(cx, |i, _| i.set_placeholder(th));
-        link.update(cx, |i, _| i.set_placeholder(lh));
+        for (input, ph) in [(&title, th), (&link, lh)] {
+            input.update(cx, |i, _| {
+                i.set_single_line(true);
+                i.set_placeholder(ph);
+            });
+        }
         let subs = vec![
             cx.observe(&session, |_, _, cx| cx.notify()),
             cx.observe(&title, |_, _, cx| cx.notify()),
@@ -54,11 +60,17 @@ impl<S: CollectionsSource + 'static> BookmarksBar<S> {
             session,
             conversation,
             adding: false,
+            editing: None,
             invalid: false,
             title,
             link,
             _subs: subs,
         }
+    }
+
+    fn clear_inputs(&self, cx: &mut Context<Self>) {
+        self.title.update(cx, |i, cx| i.set_text("", cx));
+        self.link.update(cx, |i, cx| i.set_text("", cx));
     }
 
     /// Shows another conversation's bookmarks.
@@ -68,7 +80,9 @@ impl<S: CollectionsSource + 'static> BookmarksBar<S> {
         }
         self.conversation = c.clone();
         self.adding = false;
+        self.editing = None;
         self.invalid = false;
+        self.clear_inputs(cx);
         self.session
             .update(cx, |s, cx| s.dispatch(Input::OpenBookmarks(c), cx));
         cx.notify();
@@ -145,13 +159,96 @@ impl<S: CollectionsSource + 'static> BookmarksBar<S> {
         true
     }
 
+    /// Saves new title and link for a bookmark; false (and the error shown)
+    /// under the same rules as [`Self::add`].
+    pub fn edit(
+        &mut self,
+        id: BookmarkId,
+        title: &str,
+        link: &str,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let (title, link) = (title.trim(), link.trim());
+        if title.is_empty() || !matches!(open_link(link), LinkAction::OpenExternal(_)) {
+            self.invalid = true;
+            cx.notify();
+            return false;
+        }
+        self.invalid = false;
+        self.editing = None;
+        let conversation = self.conversation.clone();
+        let (title, link) = (title.into(), link.into());
+        self.session.update(cx, |s, cx| {
+            s.dispatch(
+                Input::EditBookmark {
+                    conversation,
+                    id,
+                    title,
+                    link,
+                },
+                cx,
+            )
+        });
+        self.title.update(cx, |i, cx| i.set_text("", cx));
+        self.link.update(cx, |i, cx| i.set_text("", cx));
+        cx.notify();
+        true
+    }
+
+    /// Opens the form prefilled with the bookmark's title and link; false when
+    /// the bookmark is not shown.
+    pub fn start_edit(&mut self, id: BookmarkId, cx: &mut Context<Self>) -> bool {
+        let Some((title, link)) = self
+            .session
+            .read(cx)
+            .bookmarks(&self.conversation)
+            .and_then(|l| l.iter().find(|b| b.id == id))
+            .map(|b| (b.title.to_string(), b.link.to_string()))
+        else {
+            return false;
+        };
+        self.adding = false;
+        self.invalid = false;
+        self.editing = Some(id);
+        self.title.update(cx, |i, cx| i.set_text(&title, cx));
+        self.link.update(cx, |i, cx| i.set_text(&link, cx));
+        cx.notify();
+        true
+    }
+
+    /// The title and link currently typed in the form.
+    pub fn input_texts(&self, cx: &App) -> (String, String) {
+        (
+            self.title.read(cx).text().to_string(),
+            self.link.read(cx).text().to_string(),
+        )
+    }
+
+    /// The bookmark being edited, if the form is open for one.
+    pub fn editing(&self) -> Option<&BookmarkId> {
+        self.editing.as_ref()
+    }
+
     pub fn add_invalid(&self) -> bool {
         self.invalid
     }
 
     pub fn toggle_add(&mut self, cx: &mut Context<Self>) {
         self.adding = !self.adding;
+        self.editing = None;
         self.invalid = false;
+        if self.adding {
+            self.clear_inputs(cx);
+        }
+        cx.notify();
+    }
+
+    /// Closes the form (add or edit) without saving.
+    pub fn cancel(&mut self, cx: &mut Context<Self>) {
+        self.adding = false;
+        self.editing = None;
+        self.invalid = false;
+        self.clear_inputs(cx);
         cx.notify();
     }
 
@@ -160,15 +257,18 @@ impl<S: CollectionsSource + 'static> BookmarksBar<S> {
             self.title.read(cx).text().to_string(),
             self.link.read(cx).text().to_string(),
         );
-        self.add(&t, &l, cx);
+        match self.editing.clone() {
+            Some(id) => self.edit(id, &t, &l, cx),
+            None => self.add(&t, &l, cx),
+        };
     }
 
     fn on_key_down(&mut self, ev: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
-        if !self.adding {
+        if !self.adding && self.editing.is_none() {
             return;
         }
         match ev.keystroke.key.as_str() {
-            "escape" => self.toggle_add(cx),
+            "escape" => self.cancel(cx),
             "enter" => self.submit(cx),
             _ => {}
         }
@@ -176,9 +276,23 @@ impl<S: CollectionsSource + 'static> BookmarksBar<S> {
 }
 
 impl<S: CollectionsSource + 'static> Render for BookmarksBar<S> {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
         let colors = theme.colors();
+        let border = themes::parla_tokens(&theme).border_control;
+        // A compact bordered field that fits the tab row's height.
+        let field = |input: &Entity<TextInput>, width: gpui::Pixels, cx: &App| {
+            let focus = input.read(cx).focus_handle(cx);
+            crate::controls::field_frame(focus.is_focused(window), colors, border)
+                .flex_none()
+                .w(width)
+                .min_h(themes::metrics::LAYOUT_MENU_ROW)
+                .py_0()
+                .px(themes::metrics::SPACE_3)
+                .overflow_hidden()
+                .text_size(themes::metrics::FONT_SIZE_XS)
+                .child(input.clone())
+        };
         let hover = colors.element_hover;
         let muted = colors.text_muted;
         let strong = colors.text;
@@ -210,13 +324,41 @@ impl<S: CollectionsSource + 'static> Render for BookmarksBar<S> {
             .items_center()
             .gap(themes::metrics::SPACE_2)
             .on_key_down(cx.listener(Self::on_key_down));
-        for (ix, chip) in self.chips(cx).unwrap_or_default().into_iter().enumerate() {
-            let (open_id, remove_id) = (chip.id.clone(), chip.id.clone());
+        // An open form takes the chips' place so its fields keep their width
+        // in the narrow tab row.
+        let form_open = self.adding || self.editing.is_some();
+        let chips = if form_open {
+            Vec::new()
+        } else {
+            self.chips(cx).unwrap_or_default()
+        };
+        for (ix, chip) in chips.into_iter().enumerate() {
+            let (open_id, remove_id, edit_id) = (chip.id.clone(), chip.id.clone(), chip.id.clone());
+            let group = SharedString::from(format!("bookmark-chip-{ix}"));
+            let (edit_label, remove_label) = (
+                t!(cx, "bookmarks-edit", title = chip.title.as_str()).into_owned(),
+                t!(cx, "bookmarks-remove", title = chip.title.as_str()).into_owned(),
+            );
+            // The edit and remove buttons stay in the tree and focusable but
+            // show only on hover or keyboard focus, overlaid on the chip's
+            // trailing edge so they take no row width.
+            let reveal = {
+                let group = group.clone();
+                move |b: gpui::Stateful<gpui::Div>| {
+                    b.opacity(0.0)
+                        .group_hover(group, |s| s.opacity(1.0))
+                        .focus_visible(move |s| {
+                            crate::controls::focus_style(colors)(s).opacity(1.0)
+                        })
+                }
+            };
             row = row.child(
                 div()
+                    .relative()
                     .flex()
                     .flex_none()
                     .items_center()
+                    .group(group.clone())
                     .child(
                         link(
                             gpui::ElementId::Name(format!("bookmark-{ix}").into()),
@@ -230,35 +372,60 @@ impl<S: CollectionsSource + 'static> Render for BookmarksBar<S> {
                         })),
                     )
                     .child(
-                        crate::controls::icon_button_sized(
-                            ("bookmark-remove", ix),
-                            crate::icon::IconName::X,
-                            t!(cx, "remove-label").into_owned(),
-                            crate::controls::IconButtonSize::Small,
-                            colors,
-                            {
-                                let this = cx.entity();
-                                move |_, cx| {
-                                    this.update(cx, |this, cx| this.remove(remove_id.clone(), cx))
-                                }
-                            },
-                        )
-                        .debug_selector(move || format!("bookmark-remove-{ix}")),
+                        div()
+                            .absolute()
+                            .top_0()
+                            .right_0()
+                            .h_full()
+                            .flex()
+                            .items_center()
+                            // Backed only while revealed, so the idle chip
+                            // title stays fully visible.
+                            .group_hover(group, |s| s.bg(colors.surface_background))
+                            .child(
+                                reveal.clone()(crate::controls::icon_button_sized(
+                                    ("bookmark-edit", ix),
+                                    crate::icon::IconName::Pencil,
+                                    edit_label,
+                                    crate::controls::IconButtonSize::Small,
+                                    colors,
+                                    {
+                                        let this = cx.entity();
+                                        move |_, cx| {
+                                            this.update(cx, |this, cx| {
+                                                this.start_edit(edit_id.clone(), cx);
+                                            })
+                                        }
+                                    },
+                                ))
+                                .debug_selector(move || format!("bookmark-edit-{ix}")),
+                            )
+                            .child(
+                                reveal(crate::controls::icon_button_sized(
+                                    ("bookmark-remove", ix),
+                                    crate::icon::IconName::X,
+                                    remove_label,
+                                    crate::controls::IconButtonSize::Small,
+                                    colors,
+                                    {
+                                        let this = cx.entity();
+                                        move |_, cx| {
+                                            this.update(cx, |this, cx| {
+                                                this.remove(remove_id.clone(), cx)
+                                            })
+                                        }
+                                    },
+                                ))
+                                .debug_selector(move || format!("bookmark-remove-{ix}")),
+                            ),
                     ),
             );
         }
-        if self.adding {
+        let editing = self.editing.is_some();
+        if self.adding || editing {
             row = row
-                .child(
-                    div()
-                        .w(themes::metrics::LAYOUT_FIELD_XS)
-                        .child(self.title.clone()),
-                )
-                .child(
-                    div()
-                        .w(themes::metrics::LAYOUT_FIELD_SM)
-                        .child(self.link.clone()),
-                )
+                .child(field(&self.title, themes::metrics::LAYOUT_FIELD_XS, cx))
+                .child(field(&self.link, themes::metrics::LAYOUT_FIELD_MD, cx))
                 .when(self.invalid, |d| {
                     d.child(
                         div()
@@ -273,7 +440,11 @@ impl<S: CollectionsSource + 'static> Render for BookmarksBar<S> {
                         .debug_selector(|| "bookmarks-save".into())
                         .cursor_pointer()
                         .text_color(colors.text_accent)
-                        .child(t!(cx, "bookmarks-save").into_owned())
+                        .child(if editing {
+                            t!(cx, "bookmarks-save-edit").into_owned()
+                        } else {
+                            t!(cx, "bookmarks-save").into_owned()
+                        })
                         .on_click(cx.listener(|this, _, _, cx| this.submit(cx))),
                 );
         } else {

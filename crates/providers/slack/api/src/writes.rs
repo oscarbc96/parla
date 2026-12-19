@@ -21,6 +21,7 @@ impl WebClient {
         &self,
         channel: &str,
         text: &str,
+        blocks: Option<&str>,
         thread_ts: Option<&str>,
         client_msg_id: &str,
     ) -> Result<PostedMessage, ApiError> {
@@ -29,6 +30,9 @@ impl WebClient {
             ("text", text),
             ("client_msg_id", client_msg_id),
         ];
+        if let Some(b) = blocks {
+            params.push(("blocks", b));
+        }
         if let Some(t) = thread_ts {
             params.push(("thread_ts", t));
         }
@@ -36,15 +40,102 @@ impl WebClient {
             .await
     }
 
+    /// `/me <text>` as the web client runs it: `chat.command` with the internal
+    /// command name `/yo`, what was typed in `disp`, and the text as a
+    /// `rich_text` block (no `text` field): `blocks` when the caller encoded
+    /// one, else `text` as a single text element. No message comes back: it
+    /// arrives on the socket as `subtype=me_message`. Never retried blindly, a
+    /// repeat would post twice.
+    pub async fn me_command(
+        &self,
+        channel: &str,
+        team_id: &str,
+        text: &str,
+        blocks: Option<&str>,
+        client_token: &str,
+    ) -> Result<(), ApiError> {
+        let plain;
+        let blocks = match blocks {
+            Some(b) => b,
+            None => {
+                plain = serde_json::json!([{
+                    "type": "rich_text",
+                    "elements": [{
+                        "type": "rich_text_section",
+                        "elements": [{ "type": "text", "text": text }],
+                    }],
+                }])
+                .to_string();
+                &plain
+            }
+        };
+        self.call_ok(
+            method::CHAT_COMMAND,
+            &[
+                ("command", "/yo"),
+                ("disp", "/me"),
+                ("blocks", blocks),
+                ("channel", channel),
+                ("client_token", client_token),
+                ("team_id", team_id),
+                ("_x_reason", "executeCommand"),
+            ],
+            Priority::User,
+            Retry::Write,
+        )
+        .await
+    }
+
+    /// Forwards message `ts` of `channel` to `share_channel` as the web client
+    /// does (`chat.shareMessage`, 2026-12-15 capture): the note travels as
+    /// `blocks` only (`text` stays empty), and with no note neither is
+    /// `blocks` sent. The shared message arrives on the socket. Never retried
+    /// blindly, a repeat would post twice.
+    pub async fn share_message(
+        &self,
+        channel: &str,
+        ts: &str,
+        share_channel: &str,
+        note_blocks: Option<&str>,
+        client_msg_id: &str,
+    ) -> Result<(), ApiError> {
+        let mut params = vec![
+            ("channel", channel),
+            ("timestamp", ts),
+            ("share_channel", share_channel),
+            ("client_msg_id", client_msg_id),
+            ("text", ""),
+            ("pending_slug_urls", "[]"),
+            ("skip_dlp_user_warning", "false"),
+            ("_x_reason", "sendShareMessage"),
+        ];
+        if let Some(b) = note_blocks {
+            params.push(("blocks", b));
+        }
+        self.call_ok(
+            method::CHAT_SHARE_MESSAGE,
+            &params,
+            Priority::User,
+            Retry::Write,
+        )
+        .await
+    }
+
+    /// `blocks` is the JSON array of Slack blocks the text is also sent as, if any.
     pub async fn update_message(
         &self,
         channel: &str,
         ts: &str,
         text: &str,
+        blocks: Option<&str>,
     ) -> Result<(), ApiError> {
+        let mut params = vec![("channel", channel), ("ts", ts), ("text", text)];
+        if let Some(b) = blocks {
+            params.push(("blocks", b));
+        }
         self.call_ok(
             method::CHAT_UPDATE,
-            &[("channel", channel), ("ts", ts), ("text", text)],
+            &params,
             Priority::User,
             Retry::Idempotent,
         )

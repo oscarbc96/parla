@@ -6,7 +6,7 @@ use std::collections::HashSet;
 
 use components::{
     MemberIndex, NextUnread, Open, SelectNext, SelectPrev, Sidebar, SidebarRow, SidebarSource,
-    build_rows, build_rows_pinned, next_unread,
+    adjacent_conversation, build_rows, build_rows_pinned, next_unread, prev_unread,
 };
 use domain::{
     Conversation, ConversationId, ConversationKind, Member, MessageTs, ProviderExt, UserId,
@@ -36,6 +36,7 @@ fn conv(id: &str, kind: ConversationKind, name: &str) -> Conversation {
         member_count: None,
         purpose: Default::default(),
         ext: ProviderExt::none(),
+        external: false,
     }
 }
 
@@ -116,6 +117,8 @@ fn rows_grouped_and_sorted() {
             tz: None,
             avatar: None,
             ext: ProviderExt::none(),
+            external: false,
+            org: None,
         },
     );
     let rows = rows_for(&s, Some(&ConversationId(Arc::from("C2"))));
@@ -393,6 +396,100 @@ fn next_unread_wraps(cx: &mut TestAppContext) {
     assert_eq!(opened, vec![ConversationId(Arc::from("C1"))]);
 }
 
+fn three_unread_rows(muted_middle: bool) -> Vec<SidebarRow> {
+    let mut b = unread(conv("C2", ConversationKind::Channel, "b"), 0, "2.000001");
+    b.is_muted = muted_middle;
+    let s = state(vec![
+        unread(conv("C1", ConversationKind::Channel, "a"), 0, "1.000001"),
+        b,
+        unread(conv("C3", ConversationKind::Channel, "c"), 0, "3.000001"),
+    ]);
+    let off = SidebarSettings {
+        show_unreads_section: false,
+        ..Default::default()
+    };
+    build_rows(&s, None, &off, &HashSet::new(), &common::en())
+}
+
+#[test]
+fn prev_unread_picks_before_selected_and_wraps() {
+    let id = |x: &str| ConversationId(Arc::from(x));
+    let rows = three_unread_rows(false);
+    assert_eq!(prev_unread(&rows, Some(&id("C3"))), Some(id("C2")));
+    assert_eq!(prev_unread(&rows, Some(&id("C1"))), Some(id("C3")));
+    assert_eq!(prev_unread(&rows, None), Some(id("C3")));
+}
+
+#[test]
+fn prev_unread_skips_muted_and_handles_read_selection() {
+    let id = |x: &str| ConversationId(Arc::from(x));
+    let rows = three_unread_rows(true);
+    assert_eq!(prev_unread(&rows, Some(&id("C3"))), Some(id("C1")));
+    let s = state(vec![
+        unread(conv("C1", ConversationKind::Channel, "a"), 0, "1.000001"),
+        conv("C2", ConversationKind::Channel, "b"),
+        unread(conv("C3", ConversationKind::Channel, "c"), 0, "3.000001"),
+    ]);
+    let off = SidebarSettings {
+        show_unreads_section: false,
+        ..Default::default()
+    };
+    let rows = build_rows(&s, None, &off, &HashSet::new(), &common::en());
+    // A read selection goes to the first unread above it, else the last.
+    assert_eq!(prev_unread(&rows, Some(&id("C2"))), Some(id("C1")));
+    assert_eq!(prev_unread(&rows, Some(&id("C1"))), Some(id("C3")));
+    let only = state(vec![unread(
+        conv("C1", ConversationKind::Channel, "a"),
+        0,
+        "1.000001",
+    )]);
+    let rows = build_rows(&only, None, &off, &HashSet::new(), &common::en());
+    assert_eq!(prev_unread(&rows, Some(&id("C1"))), None);
+    let none = state(vec![conv("C1", ConversationKind::Channel, "a")]);
+    let rows = build_rows(&none, None, &off, &HashSet::new(), &common::en());
+    assert_eq!(prev_unread(&rows, None), None);
+}
+
+#[test]
+fn adjacent_conversation_steps_in_sidebar_order_and_wraps() {
+    let id = |x: &str| ConversationId(Arc::from(x));
+    let mut b = conv("C2", ConversationKind::Channel, "b");
+    b.is_muted = true;
+    let s = state(vec![
+        unread(conv("C1", ConversationKind::Channel, "a"), 0, "1.000001"),
+        b,
+        conv("C3", ConversationKind::Channel, "c"),
+    ]);
+    let rows = rows_for(&s, None);
+    let mut at = Some(id("C1"));
+    let mut order = Vec::new();
+    for _ in 0..3 {
+        at = adjacent_conversation(&rows, at.as_ref(), true);
+        order.push(at.clone().unwrap());
+    }
+    assert_eq!(order, [id("C2"), id("C3"), id("C1")]);
+    assert_eq!(
+        adjacent_conversation(&rows, Some(&id("C1")), false),
+        Some(id("C3"))
+    );
+    assert_eq!(
+        adjacent_conversation(&rows, Some(&id("C3")), false),
+        Some(id("C2"))
+    );
+    assert_eq!(adjacent_conversation(&rows, None, true), Some(id("C1")));
+    assert_eq!(adjacent_conversation(&rows, None, false), Some(id("C3")));
+}
+
+#[test]
+fn adjacent_conversation_is_none_without_another_one() {
+    let id = |x: &str| ConversationId(Arc::from(x));
+    let s = state(vec![conv("C1", ConversationKind::Channel, "a")]);
+    let rows = rows_for(&s, None);
+    assert_eq!(adjacent_conversation(&rows, Some(&id("C1")), true), None);
+    assert_eq!(adjacent_conversation(&rows, Some(&id("C1")), false), None);
+    assert_eq!(adjacent_conversation(&[], None, true), None);
+}
+
 #[test]
 fn sidebar_sections_in_catalan() {
     let ca = common::localizer("ca");
@@ -407,67 +504,6 @@ fn sidebar_sections_in_catalan() {
         .filter(|l| l.starts_with('#'))
         .collect();
     assert_eq!(headers, ["#Sense llegir", "#Canals", "#Missatges directes"]);
-}
-
-fn member_with_handle(id: &str, name: &str, handle: &str) -> Member {
-    let uid = UserId(Arc::from(id));
-    Member {
-        id: uid,
-        display_name: Arc::from(name),
-        real_name: Arc::from(name),
-        handle: Arc::from(handle),
-        is_bot: false,
-        deleted: false,
-        status: None,
-        title: None,
-        tz: None,
-        avatar: None,
-        ext: ProviderExt::none(),
-    }
-}
-
-fn group(id: &str, handles: &[&str]) -> Conversation {
-    let mut g = conv(id, ConversationKind::Group, "mpdm-raw-name-1");
-    g.participants = handles.iter().map(|h| Arc::<str>::from(*h)).collect();
-    g
-}
-
-fn group_label(s: &WorkspaceState) -> String {
-    let rows = rows_for(s, None);
-    labels(&rows)
-        .into_iter()
-        .find(|l| !l.starts_with('#'))
-        .unwrap()
-}
-
-#[test]
-fn group_shows_member_display_names_without_self() {
-    let mut s = state(vec![group("G1", &["amy", "bob", "me"])]);
-    for (id, name, handle) in [
-        ("U1", "Amy A", "amy"),
-        ("U2", "Bob B", "bob"),
-        ("U3", "Me", "me"),
-    ] {
-        let m = member_with_handle(id, name, handle);
-        s.members.insert(m.id.clone(), m);
-    }
-    s.self_user = Some(UserId(Arc::from("U3")));
-    assert_eq!(group_label(&s), "Amy A, Bob B");
-}
-
-#[test]
-fn group_falls_back_to_handles_until_members_arrive() {
-    let mut s = state(vec![group("G1", &["amy", "bob"])]);
-    assert_eq!(group_label(&s), "amy, bob");
-    let m = member_with_handle("U1", "Amy A", "amy");
-    s.members.insert(m.id.clone(), m);
-    assert_eq!(group_label(&s), "Amy A, bob");
-}
-
-#[test]
-fn group_without_participants_keeps_its_name() {
-    let s = state(vec![conv("G1", ConversationKind::Group, "team chat")]);
-    assert_eq!(group_label(&s), "team chat");
 }
 
 fn big_source(cx: &mut TestAppContext, selected: Option<&str>) -> Entity<Src> {
@@ -631,6 +667,8 @@ fn big_account() -> WorkspaceState {
                 tz: None,
                 avatar: None,
                 ext: ProviderExt::none(),
+                external: false,
+                org: None,
             },
         );
     }
@@ -671,57 +709,6 @@ fn build_rows_with_a_member_index_is_fast_on_a_large_account() {
     // Budget 2 ms in release; debug test builds are an order of magnitude slower.
     let budget = std::time::Duration::from_millis(if cfg!(debug_assertions) { 40 } else { 2 });
     assert!(median < budget, "median {median:?} over {budget:?}");
-}
-
-#[test]
-fn group_labels_use_the_member_index() {
-    let s = big_account();
-    let rows = rows_for(&s, None);
-    let group = rows
-        .iter()
-        .find_map(|r| match r {
-            SidebarRow::Conversation {
-                kind: ConversationKind::Group,
-                label,
-                ..
-            } => Some(label),
-            _ => None,
-        })
-        .expect("a group row");
-    assert!(group.starts_with("Member "), "{group}");
-}
-
-#[test]
-fn member_index_patches_one_member_without_a_rebuild() {
-    let s = big_account();
-    let mut index = components::MemberIndex::build(&s);
-    let old = s
-        .members
-        .values()
-        .find(|m| &*m.handle == "member.5")
-        .unwrap();
-    // Same name and handle (a presence or profile update): nothing to redo.
-    assert!(!index.update(Some(old), &old.clone(), false));
-    let mut renamed = old.clone();
-    renamed.display_name = Arc::from("Renamed");
-    assert!(index.update(Some(old), &renamed, false));
-    let mut g = conv("CG", ConversationKind::Group, "g");
-    g.participants = Arc::from([Arc::<str>::from("member.5")]);
-    g.latest = Some(MessageTs(Arc::from("9999999999.000001")));
-    let mut s2 = s.clone();
-    s2.conversations.insert(g.id.clone(), g);
-    let rows = components::build_rows_indexed(
-        &s2,
-        &index,
-        None,
-        &SidebarSettings::default(),
-        &HashSet::new(),
-        &common::en(),
-    );
-    assert!(
-        rows.iter()
-            .any(|r| matches!(r, SidebarRow::Conversation { label, .. } if &**label == "Renamed"))
-    );
 }
 
 #[test]
@@ -785,6 +772,8 @@ fn person(id: &str, handle: &str, display: &str, real: &str) -> Member {
         tz: None,
         avatar: None,
         ext: ProviderExt::none(),
+        external: false,
+        org: None,
     }
 }
 
@@ -812,61 +801,6 @@ fn closed_direct_messages_are_hidden_unless_on_screen() {
     );
     let sel = ConversationId(Arc::from("D2"));
     assert!(labels(&rows_for(&s, Some(&sel))).contains(&"Closed Person".to_string()));
-}
-
-#[test]
-fn unresolved_direct_message_peer_reads_unknown_never_the_raw_id() {
-    // The conversation name carries the raw id (an older cache did).
-    let s = state(vec![dm_with("D1", "U0111Q6G5B4", "U0111Q6G5B4", true)]);
-    assert_eq!(labels(&rows_for(&s, None)), ["#Direct messages", "Unknown"]);
-}
-
-#[test]
-fn people_are_named_display_then_real_then_handle_in_dms_and_groups() {
-    let mut g = conv("G1", ConversationKind::Group, "mpdm-a--b--c--me-1");
-    g.participants = Arc::from([
-        Arc::<str>::from("a.display"),
-        Arc::from("b.real"),
-        Arc::from("c.only"),
-        Arc::from("me.self"),
-    ]);
-    let mut s = state(vec![g, dm_with("D1", "U2", "", true)]);
-    for m in [
-        person("U1", "a.display", "Ann Display", "Ann Real"),
-        person("U2", "b.real", "", "Bea Real"),
-        person("U3", "c.only", "", ""),
-        person("U9", "me.self", "Me", "Me"),
-    ] {
-        s.members.insert(m.id.clone(), m);
-    }
-    s.self_user = Some(UserId(Arc::from("U9")));
-    let l = labels(&rows_for(&s, None));
-    assert!(l.contains(&"Bea Real".to_string()), "{l:?}");
-    assert!(
-        l.contains(&"Ann Display, Bea Real, c.only".to_string()),
-        "{l:?}"
-    );
-}
-
-#[test]
-fn group_members_are_named_by_id_even_without_a_handle() {
-    let mut g = group("G1", &["amy", "bob", "me"]);
-    g.member_ids = ["U1", "U2", "U3"]
-        .iter()
-        .map(|u| UserId(Arc::from(*u)))
-        .collect();
-    let mut s = state(vec![g]);
-    // Bob's handle is empty and Amy's differs from the one in the group name.
-    for (id, name, handle) in [
-        ("U1", "Amy A", "amy.a"),
-        ("U2", "Bob B", ""),
-        ("U3", "Me", ""),
-    ] {
-        let m = member_with_handle(id, name, handle);
-        s.members.insert(m.id.clone(), m);
-    }
-    s.self_user = Some(UserId(Arc::from("U3")));
-    assert_eq!(group_label(&s), "Amy A, Bob B");
 }
 
 /// `n` DMs "dm00".."dm{n-1}", the higher the number the newer.
@@ -1050,6 +984,8 @@ fn channel_and_private_rows_draw_their_icon_and_dms_their_avatar(cx: &mut TestAp
             tz: None,
             avatar: None,
             ext: ProviderExt::none(),
+            external: false,
+            org: None,
         },
     );
     s.presence.insert(uid, true);
@@ -1497,4 +1433,55 @@ fn thread_mentions_badge_the_row_without_making_it_unread() {
     };
     assert_eq!(badge("C1"), Some((false, 2)));
     assert_eq!(badge("D1"), Some((false, 1)));
+}
+
+/// Only a channel shared with other organisations carries the globe after its
+/// name; its row says so in its accessible name.
+#[gpui::test]
+fn a_shared_channel_row_draws_the_shared_mark_after_its_name(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+    });
+    let s = state(vec![
+        conv("C1", ConversationKind::Channel, "general"),
+        Conversation {
+            external: true,
+            ..conv("C2", ConversationKind::Channel, "partners")
+        },
+    ]);
+    let rows = rows_for(&s, None);
+    assert!(
+        rows.iter().any(|r| matches!(
+            r,
+            SidebarRow::Conversation { label, external: true, .. } if &**label == "partners"
+        )),
+        "the row carries the flag"
+    );
+    let src = cx.new(|_| Src {
+        rows,
+        opened: vec![],
+        calls: Default::default(),
+        toggles: 0,
+        workspace_name: None,
+        connection: None,
+    });
+    let (view, vcx) = cx.add_window_view(move |_w, cx| Sidebar::new(src, cx));
+    vcx.run_until_parked();
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    // The rows: Channels header, general, partners.
+    let texts = view.read_with(vcx, |v, _| v.row_texts().to_vec());
+    assert_eq!(&texts[1..], ["general", "partners"]);
+    assert!(
+        vcx.debug_bounds("sidebar-external-1").is_none(),
+        "an ordinary channel has no mark"
+    );
+    assert!(
+        vcx.debug_bounds("sidebar-external-2").is_some(),
+        "a shared channel has the globe"
+    );
+    assert!(
+        vcx.debug_bounds("sidebar-kind-2").is_some(),
+        "the hash stays"
+    );
 }

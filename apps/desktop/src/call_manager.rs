@@ -202,6 +202,12 @@ pub trait NativeHandle: Send {
     fn share_screen(&self, _choice: ShareChoice) {
         self.set_video(VideoKind::Screen, true, &CallDevices::default());
     }
+    /// Raises (`true`) or lowers this person's hand; only called when the
+    /// join had gestures.
+    fn set_hand(&self, _up: bool) {}
+    /// Sends an emoji reaction (a shortcode of [`domain::CALL_REACTIONS`]);
+    /// only called when the join had gestures.
+    fn send_reaction(&self, _shortcode: &str) {}
 }
 
 /// Starts native calls. The app uses [`CpalEngine`]; tests use a fake.
@@ -260,9 +266,9 @@ impl NativeHandle for NativeCall {
         )) && NativeCall::video(self)
     }
     fn camera(&self) -> bool {
-        // Linux and Windows have no camera capture yet; add the platform
-        // here when its camera source lands.
-        cfg!(target_os = "macos") && NativeCall::video(self)
+        // Linux has no camera capture yet; add the platform here when its
+        // camera source lands.
+        cfg!(any(target_os = "macos", target_os = "windows")) && NativeCall::video(self)
     }
     fn system_share_dialog(&self) -> bool {
         calls::video::capture::system_picker()
@@ -280,6 +286,12 @@ impl NativeHandle for NativeCall {
     }
     fn share_screen(&self, choice: ShareChoice) {
         NativeCall::set_video(self, VideoKind::Screen, screen_input(choice));
+    }
+    fn set_hand(&self, up: bool) {
+        NativeCall::set_hand(self, up);
+    }
+    fn send_reaction(&self, shortcode: &str) {
+        NativeCall::send_reaction(self, shortcode);
     }
 }
 
@@ -313,11 +325,11 @@ fn screen_input(choice: ShareChoice) -> Option<calls::video::VideoInput> {
 }
 
 /// What a camera or screen share sends: the chosen camera (the system
-/// default for `None`, macOS only), or the main display (Parla's own windows
+/// default for `None`, macOS and Windows), or the main display (Parla's own windows
 /// left out) or what the system's share dialog gives.
 fn video_input(kind: VideoKind, camera: Option<String>) -> Option<calls::video::VideoInput> {
     match kind {
-        VideoKind::Camera if cfg!(target_os = "macos") => {
+        VideoKind::Camera if cfg!(any(target_os = "macos", target_os = "windows")) => {
             Some(calls::video::VideoInput::camera(camera))
         }
         VideoKind::Camera => None,
@@ -433,10 +445,29 @@ struct Native {
     rejoin_from: Option<std::time::SystemTime>,
     /// The meeting of the first join: a rejoin must land in the same one.
     meeting_id: Option<Arc<str>>,
+    /// This join's own attendee id (a rejoin gets a new one); empty before
+    /// the join answered. Its screen share is this id plus `#content`.
+    own_attendee: String,
+    /// Users already asked for in this call (bounded by the people count),
+    /// so a roster change that names no one new asks for nothing.
+    asked: std::collections::HashSet<UserId>,
     /// The attendees present (not dropped), as the call lists them.
     people: Vec<Participant>,
     /// Attendee ids speaking now.
     speaking: Vec<String>,
+    /// The join had a gesture codec: the hand and reactions work.
+    gestures: bool,
+    /// This person's hand is up.
+    hand_up: bool,
+    /// Attendee ids with a raised hand, in the order they raised it; pruned
+    /// when a person leaves, at most [`MAX_RAISED_HANDS`].
+    hands: Vec<String>,
+    /// The latest reactions, oldest first, at most [`MAX_RECENT_REACTIONS`].
+    reactions: std::collections::VecDeque<CallReaction>,
+    /// The attendee the call window's speaker view keeps large: sticky, it
+    /// moves only when this person is not speaking and someone else starts
+    /// (see [`next_focus`]). Never this user while anyone else is present.
+    focus: Option<String>,
     /// Someone shares a screen (Parla cannot show it without video).
     sharing: bool,
     /// The devices the call uses now.
@@ -486,6 +517,40 @@ struct Native {
     id: u64,
     /// Fetches the join, then reads the call's events.
     _task: Task<()>,
+}
+
+/// How long a reaction stays on its tile.
+pub const REACTION_SHOWN: std::time::Duration = std::time::Duration::from_secs(4);
+
+/// The hands and reactions the stage shows now (see
+/// [`CallManager::stage_gestures`]).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct StageGestures {
+    /// Tile ids with a hand up.
+    pub hands: Vec<SharedString>,
+    /// Tile id and the reaction's shortcode, newest per tile.
+    pub reactions: Vec<(SharedString, SharedString)>,
+    /// Until the first shown reaction leaves; `None` when there is none.
+    pub next_expiry: Option<std::time::Duration>,
+}
+
+/// Reactions kept for the UI to show; older ones are dropped.
+pub const MAX_RECENT_REACTIONS: usize = 8;
+/// Raised hands kept at most (a call has far fewer people).
+const MAX_RAISED_HANDS: usize = 64;
+
+/// An emoji reaction someone sent in the call.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CallReaction {
+    /// Empty for this person's own reaction.
+    pub attendee_id: String,
+    pub external_user_id: String,
+    /// The emoji shortcode (one of [`domain::CALL_REACTIONS`] for this app's
+    /// own, anything the other client sends otherwise).
+    pub emoji: String,
+    /// When it arrived; the UI hides it after a moment (its own one-shot
+    /// timer, nothing here expires it).
+    pub at: std::time::Instant,
 }
 
 /// One audio side (microphone or speaker) of a native call.
@@ -556,6 +621,9 @@ pub struct CallManager {
     /// The call window floats above other apps (the header's Keep on top);
     /// kept for the app session.
     keep_on_top: bool,
+    /// How the call window lays the cameras out (Speaker view or Grid);
+    /// kept for the app session.
+    stage_layout: components::StageLayout,
     /// The mini call window: the active speaker, always on top. It and the
     /// call window are never open together.
     mini_window: Option<WindowHandle<crate::call_mini_window::CallMiniWindow>>,
@@ -578,6 +646,13 @@ pub struct CallManager {
     _settings: Option<Subscription>,
     /// `calls.openh264` as last seen: a change fetches or removes the codec.
     openh264: bool,
+    /// The call whose declines the caller was last told about, and who had
+    /// declined then (one call at a time: bounded).
+    declines_told: Option<(CallKey, Vec<UserId>)>,
+    /// The people this client rang into the running call, from the invite reports
+    /// (one call at a time: bounded). Only they are listed as pending and only their
+    /// declines are announced.
+    rung: Option<(CallKey, Vec<UserId>)>,
 }
 
 /// One counter per region window kind (overlay, border), bumped whenever
@@ -667,6 +742,65 @@ fn call_member<'a, V>(
         })
 }
 
+/// Ends the attendee id of a screen share (the sharer's id plus this).
+const CONTENT_SUFFIX: &str = "#content";
+
+/// The workspace member a call attendee stands for: the provider's own
+/// mapping of its external user id first, then [`call_member`].
+fn attendee_member<'a, V>(
+    provider: &dyn ChatProvider,
+    members: &'a std::collections::HashMap<UserId, V>,
+    external: &str,
+) -> Option<(UserId, &'a V)> {
+    if let Some(u) = provider.call_attendee_user(external)
+        && let Some(v) = members.get(&u)
+    {
+        return Some((u, v));
+    }
+    call_member(members, external)
+}
+
+/// The user an attendee stands for, known as a member or not: the provider's
+/// mapped user when it is a member or `me`, else the member [`call_member`]
+/// finds in a composite id, else the mapped user.
+fn attendee_user<V>(
+    provider: &dyn ChatProvider,
+    members: &std::collections::HashMap<UserId, V>,
+    me: Option<&UserId>,
+    external: &str,
+) -> Option<UserId> {
+    let mapped = provider.call_attendee_user(external);
+    if let Some(u) = &mapped
+        && (members.contains_key(u) || me == Some(u))
+    {
+        return mapped;
+    }
+    call_member(members, external).map(|(id, _)| id).or(mapped)
+}
+
+/// Whether the attendee is this user: this join's own attendee (or its
+/// screen share), or another device of this user.
+fn attendee_is_me<V>(
+    n: &Native,
+    members: Option<&std::collections::HashMap<UserId, V>>,
+    me: Option<&UserId>,
+    attendee: &str,
+    external: &str,
+) -> bool {
+    let own = n.own_attendee.as_str();
+    if !own.is_empty() && (attendee == own || attendee.strip_suffix(CONTENT_SUFFIX) == Some(own)) {
+        return true;
+    }
+    let Some(me) = me else {
+        return false;
+    };
+    let who = match members {
+        Some(m) => attendee_user(n.provider.as_ref(), m, Some(me), external),
+        None => n.provider.call_attendee_user(external),
+    };
+    who.as_ref() == Some(me)
+}
+
 impl CallManager {
     /// Creates the manager over `spawner`, installs it as a global and ends the
     /// call when the app quits.
@@ -709,6 +843,7 @@ impl CallManager {
                 video_window_open: false,
                 video_epoch: 0,
                 keep_on_top: false,
+                stage_layout: components::StageLayout::Speaker,
                 mini_window: None,
                 mini_window_open: false,
                 mini_epoch: 0,
@@ -723,6 +858,8 @@ impl CallManager {
                 openh264: cx
                     .try_global::<SettingsStore>()
                     .is_none_or(|s| s.current().calls.openh264),
+                declines_told: None,
+                rung: None,
             }
         });
         cx.set_global(CallManagerHandle(mgr.clone()));
@@ -816,6 +953,27 @@ impl CallManager {
             .or(window);
         // Leaving blocks for up to two seconds: never on the main thread.
         (native.and_then(|n| n.handle), leave)
+    }
+
+    /// The running native call can raise a hand and send reactions (its join
+    /// had a gesture codec).
+    pub fn gestures_supported(&self) -> bool {
+        self.native.as_ref().is_some_and(|n| n.gestures)
+    }
+
+    /// This person's hand is up in the running native call.
+    pub fn hand_up(&self) -> bool {
+        self.native.as_ref().is_some_and(|n| n.hand_up)
+    }
+
+    /// The attendee ids with a raised hand, earliest first (not this person).
+    pub fn raised_hands(&self) -> &[String] {
+        self.native.as_ref().map_or(&[], |n| n.hands.as_slice())
+    }
+
+    /// The latest reactions, oldest first, each with its arrival time.
+    pub fn recent_reactions(&self) -> impl Iterator<Item = &CallReaction> {
+        self.native.iter().flat_map(|n| n.reactions.iter())
     }
 
     /// A call is being set up or running.
@@ -1040,8 +1198,15 @@ impl CallManager {
             rejoin: None,
             rejoin_from: None,
             meeting_id: None,
+            own_attendee: String::new(),
+            asked: std::collections::HashSet::new(),
             people: Vec::new(),
             speaking: Vec::new(),
+            gestures: false,
+            hand_up: false,
+            hands: Vec::new(),
+            reactions: std::collections::VecDeque::new(),
+            focus: None,
             sharing: false,
             devices,
             input: Side::default(),
@@ -1114,6 +1279,8 @@ impl CallManager {
     ) -> Option<CallEvents> {
         let devices = self.native.as_ref()?.devices.clone();
         let (video_cap, content_cap) = (join.video, join.content);
+        let gestures = join.gestures.is_some();
+        let own_attendee = join.attendee_id.to_string();
         let (handle, events) = engine.join(join, &devices);
         let watch = if rejoin {
             None
@@ -1121,6 +1288,7 @@ impl CallManager {
             self.watch_devices(id, engine.as_ref(), cx)
         };
         let n = self.native.as_mut()?;
+        n.own_attendee = own_attendee;
         // Mute may have been toggled while connecting; that choice stands.
         // A rejoin starts muted (`begin_rejoin` set it, and no click can
         // change it before this engine exists): the engine reads the flag
@@ -1131,6 +1299,7 @@ impl CallManager {
         n.system_dialog = n.video_ok && handle.system_share_dialog();
         n.video_cap = video_cap;
         n.content_cap = content_cap;
+        n.gestures = gestures;
         n.frames = handle.frames();
         n.handle = Some(handle);
         if !rejoin {
@@ -1253,6 +1422,10 @@ impl CallManager {
         n.seen_self = false;
         n.people.clear();
         n.speaking.clear();
+        // The new engine starts with the hand down and no one else's known.
+        n.hand_up = false;
+        n.hands.clear();
+        n.reactions.clear();
         n.sharing = false;
         n.streams.clear();
         n.video_ok = false;
@@ -1288,6 +1461,8 @@ impl CallManager {
             return;
         };
         let ws = n.key.workspace.clone();
+        let refocus = matches!(e, CallEvent::Speaking(_) | CallEvent::Participants(_));
+        let looks_up = matches!(e, CallEvent::Participants(_));
         match e {
             CallEvent::Connecting => {}
             CallEvent::Live => {
@@ -1301,6 +1476,31 @@ impl CallManager {
                 let present = &n.people;
                 n.speaking
                     .retain(|a| present.iter().any(|p| &p.attendee_id == a));
+                n.hands
+                    .retain(|a| present.iter().any(|p| &p.attendee_id == a));
+            }
+            CallEvent::Hand {
+                attendee_id, up, ..
+            } => {
+                n.hands.retain(|a| *a != attendee_id);
+                if up && n.hands.len() < MAX_RAISED_HANDS {
+                    n.hands.push(attendee_id);
+                }
+            }
+            CallEvent::Reaction {
+                attendee_id,
+                external_user_id,
+                emoji,
+            } => {
+                if n.reactions.len() >= MAX_RECENT_REACTIONS {
+                    n.reactions.pop_front();
+                }
+                n.reactions.push_back(CallReaction {
+                    attendee_id,
+                    external_user_id,
+                    emoji,
+                    at: std::time::Instant::now(),
+                });
             }
             CallEvent::Speaking(who) => n.speaking = who,
             CallEvent::ScreenShare(on) => n.sharing = on,
@@ -1436,8 +1636,99 @@ impl CallManager {
             }
             CallEvent::Left => self.drop_native(cx),
         }
+        if refocus {
+            self.refocus(cx);
+        }
+        if looks_up {
+            self.look_up_attendees(cx);
+        }
         self.sync_region(cx);
         cx.notify();
+    }
+
+    /// Asks the workspace for the attendees it does not know as members, so
+    /// their names show once the answer arrives (the directory may hold only
+    /// part of the workspace). The domain bounds and dedupes the request.
+    fn look_up_attendees(&mut self, cx: &mut Context<Self>) {
+        let Some(n) = self.native.as_ref() else {
+            return;
+        };
+        let Some(session) = cx
+            .try_global::<Notifications>()
+            .and_then(|h| h.session(&n.key.workspace))
+        else {
+            return;
+        };
+        let state = session.read(cx).state();
+        if !state.caps.member_lookup || state.lean {
+            return;
+        }
+        let me = state.self_user.as_ref();
+        let mut ids: Vec<UserId> = Vec::new();
+        for p in &n.people {
+            if attendee_is_me(
+                n,
+                Some(&state.members),
+                me,
+                &p.attendee_id,
+                &p.external_user_id,
+            ) {
+                continue;
+            }
+            if let Some(u) =
+                attendee_user(n.provider.as_ref(), &state.members, me, &p.external_user_id)
+                && !state.members.contains_key(&u)
+                && !n.asked.contains(&u)
+                && !ids.contains(&u)
+            {
+                ids.push(u);
+            }
+        }
+        if ids.is_empty() {
+            return;
+        }
+        if let Some(n) = self.native.as_mut() {
+            if n.asked.len() > n.people.len() {
+                n.asked.clear();
+            }
+            n.asked.extend(ids.iter().cloned());
+        }
+        // Deferred: the session may be updating right now.
+        cx.defer(move |cx| {
+            session.update(cx, |s, cx| s.apply(domain::Input::LookUpMembers(ids), cx));
+        });
+    }
+
+    /// Moves the speaker view's focus after the roster or the speakers
+    /// changed.
+    fn refocus(&mut self, cx: &App) {
+        let Some(n) = self.native.as_ref() else {
+            return;
+        };
+        let session = cx
+            .try_global::<Notifications>()
+            .and_then(|h| h.session(&n.key.workspace));
+        let state = session.as_ref().map(|s| s.read(cx).state());
+        let me = state.and_then(|s| s.self_user.as_ref());
+        let others: Vec<String> = n
+            .people
+            .iter()
+            .filter(|p| {
+                !attendee_is_me(
+                    n,
+                    state.map(|s| &s.members),
+                    me,
+                    &p.attendee_id,
+                    &p.external_user_id,
+                )
+            })
+            .map(|p| p.attendee_id.clone())
+            .collect();
+        let others: Vec<&str> = others.iter().map(String::as_str).collect();
+        let focus = next_focus(n.focus.as_deref(), &n.speaking, &others);
+        if let Some(n) = self.native.as_mut() {
+            n.focus = focus;
+        }
     }
 
     /// Native could not join before media: take the next rung, once.
@@ -1575,6 +1866,46 @@ impl CallManager {
         });
     }
 
+    /// An invite report: `added` were rung into the call `key` from this client.
+    pub fn note_rung(&mut self, key: CallKey, added: &[UserId], cx: &mut Context<Self>) {
+        crate::call_invite::note_rung(&mut self.rung, &key, added);
+        cx.notify();
+    }
+
+    /// Who this client rang into the call `key`.
+    pub fn rung_for(&self, key: &CallKey) -> &[UserId] {
+        crate::call_invite::rung_for(&self.rung, key)
+    }
+
+    /// Tells the caller, once each, who declined the running call's ring since
+    /// the last update ("Bob declined the call"). Derived from the call's
+    /// `declined` list as the provider reports it: no timer, no polling. Only the
+    /// people this client rang count: someone else's invite is not this caller's news.
+    fn tell_declines(&mut self, ws: &WorkspaceKey, state: &WorkspaceState, cx: &mut Context<Self>) {
+        let Some(key) = self.call_key(cx).filter(|k| k.workspace == *ws) else {
+            return;
+        };
+        let Some(call) = state.live_calls.get(&key.conversation) else {
+            return;
+        };
+        let mine = crate::call_invite::declines_of_rung(
+            &call.declined,
+            crate::call_invite::rung_for(&self.rung, &key),
+        );
+        let fresh = crate::call_invite::new_declines(&mut self.declines_told, &key, &mine);
+        let l = i18n::gpui::localizer(cx);
+        for u in fresh {
+            let name = components::user_name(state.members.get(&u), &l);
+            components::Toasts::push(
+                cx,
+                components::Toast::new(
+                    components::ToastKind::Info,
+                    t!(l, "call-declined-toast", name = name).into_owned(),
+                ),
+            );
+        }
+    }
+
     /// The workspace's live_calls changed: a call whose live_call ended, or that this
     /// user left from another device, closes its window.
     pub fn live_calls_changed(
@@ -1583,6 +1914,7 @@ impl CallManager {
         state: &WorkspaceState,
         cx: &mut Context<Self>,
     ) {
+        self.tell_declines(ws, state, cx);
         if let Some(n) = self.native.as_mut()
             && n.key.workspace == *ws
         {
@@ -1741,14 +2073,19 @@ impl CallManager {
         n.people
             .iter()
             .filter(|p| {
-                let who = state
-                    .and_then(|s| call_member(&s.members, &p.external_user_id))
-                    .map(|(id, _)| id);
-                me.is_none_or(|me| *me.0 != *p.external_user_id && who.as_ref() != Some(me))
+                !attendee_is_me(
+                    n,
+                    state.map(|s| &s.members),
+                    me,
+                    &p.attendee_id,
+                    &p.external_user_id,
+                )
             })
             .map(|p| {
                 let name = state
-                    .and_then(|s| call_member(&s.members, &p.external_user_id))
+                    .and_then(|s| {
+                        attendee_member(n.provider.as_ref(), &s.members, &p.external_user_id)
+                    })
                     .and_then(|(_, m)| components::sidebar::best_name(m))
                     .map(|n| n.to_string())
                     .unwrap_or_else(someone);
@@ -2044,20 +2381,25 @@ impl CallManager {
             .unwrap_or_default()
     }
 
-    /// The running call is the live_call of `c` in `ws` (the call bar shows it,
-    /// so the conversation offers no Start or Join).
-    /// The call in progress (joining or live), with the name of its
-    /// conversation; `None` when idle.
-    pub fn active(&self, cx: &App) -> Option<(CallKey, String)> {
-        let key = match &self.native {
-            Some(n) => n.key.clone(),
+    /// The workspace and conversation of the call in progress; `None` when idle.
+    pub fn call_key(&self, cx: &App) -> Option<CallKey> {
+        match &self.native {
+            Some(n) => Some(n.key.clone()),
             None => self.controller.as_ref().and_then(|ctl| {
                 let st = ctl.read(cx).state();
                 (st.phase != CallPhase::Idle)
                     .then(|| st.key.clone())
                     .flatten()
-            })?,
-        };
+            }),
+        }
+    }
+
+    /// The running call is the live_call of `c` in `ws` (the call bar shows it,
+    /// so the conversation offers no Start or Join).
+    /// The call in progress (joining or live), with the name of its
+    /// conversation; `None` when idle.
+    pub fn active(&self, cx: &App) -> Option<(CallKey, String)> {
+        let key = self.call_key(cx)?;
         let title = self.title(&key, cx);
         Some((key, title))
     }
@@ -2114,6 +2456,46 @@ impl CallManager {
             return;
         }
         Self::drive(cx, |c, cx| c.toggle_mute(cx));
+    }
+
+    /// Raises or lowers this person's hand in the running native call. Does
+    /// nothing without gestures, or while a rejoin has no engine yet.
+    pub fn toggle_hand(cx: &mut App) {
+        Self::native_action(cx, |m, _| {
+            if let Some(n) = m.native.as_mut()
+                && n.gestures
+                && let Some(h) = &n.handle
+            {
+                n.hand_up = !n.hand_up;
+                h.set_hand(n.hand_up);
+            }
+        });
+    }
+
+    /// Sends an emoji reaction (one of [`domain::CALL_REACTIONS`]; anything
+    /// else is ignored) in the running native call, and shows it on this
+    /// person's own tile: the service does not echo it back.
+    pub fn send_reaction(shortcode: &str, cx: &mut App) {
+        if !domain::CALL_REACTIONS.contains(&shortcode) {
+            return;
+        }
+        Self::native_action(cx, |m, _| {
+            if let Some(n) = m.native.as_mut()
+                && n.gestures
+                && let Some(h) = &n.handle
+            {
+                h.send_reaction(shortcode);
+                if n.reactions.len() >= MAX_RECENT_REACTIONS {
+                    n.reactions.pop_front();
+                }
+                n.reactions.push_back(CallReaction {
+                    attendee_id: String::new(),
+                    external_user_id: String::new(),
+                    emoji: shortcode.to_owned(),
+                    at: std::time::Instant::now(),
+                });
+            }
+        });
     }
 
     /// Turns the camera of the running call on or off
@@ -2517,6 +2899,7 @@ impl CallManager {
         // The windows are pop-ups, already above the menu bar and the Dock
         // (NSPopUpWindowLevel); a floating level would put them under both.
         let _ = h.update(cx, |view, window, cx| {
+            crate::platform::set_window_frameless(window);
             if border {
                 crate::platform::set_window_click_through(window);
             } else if let Ok(v) = view.downcast::<components::RegionOverlay>() {
@@ -2543,41 +2926,54 @@ impl CallManager {
     }
 
     /// Whether the video stage has nothing to show (the call window says so
-    /// instead of an empty grid).
+    /// instead of an empty grid): no video engine, or nobody in the call and
+    /// no stream.
     pub fn video_stage_empty(&self) -> bool {
         let Some(n) = self.native.as_ref().filter(|n| n.video_ok) else {
             return true;
         };
-        let camera = matches!(n.camera, Video::Starting | Video::On)
-            || n.streams.iter().any(|s| s.key.kind == VideoKind::Camera);
-        let screen = n.streams.iter().any(|s| s.key.kind == VideoKind::Screen);
-        !camera && !screen
+        let camera = matches!(n.camera, Video::Starting | Video::On);
+        n.people.is_empty() && n.streams.is_empty() && !camera
     }
 
-    /// The mini window has no camera to show (it shows the speaker's
-    /// initials instead).
+    /// The mini window has nobody to show (it shows the speaker's initials
+    /// instead).
     pub fn mini_stage_empty(&self, cx: &App) -> bool {
         self.video_stage_empty() || self.video_stage(cx).speaker_only().is_empty()
     }
 
-    /// The video stage's tiles: remote cameras (named from the workspace's
-    /// members, with the speaking ring), the self view while the camera is
-    /// on or starting, and the first shared screen.
+    /// The video stage's tiles: everyone in the call (a camera while it
+    /// streams, else their avatar; named from the workspace's members, with
+    /// the speaking ring and the mute), the self view last (always, with this
+    /// user's avatar while the camera is off), and the first shared screen.
     pub fn video_stage(&self, cx: &App) -> VideoStageModel {
-        let Some(n) = self.native.as_ref().filter(|n| n.video_ok) else {
+        if self.video_stage_empty() {
+            return VideoStageModel::default();
+        }
+        let Some(n) = self.native.as_ref() else {
             return VideoStageModel::default();
         };
         let session = cx
             .try_global::<Notifications>()
             .and_then(|h| h.session(&n.key.workspace));
         let state = session.as_ref().map(|s| s.read(cx).state());
+        let me = state.and_then(|s| s.self_user.as_ref());
         let l = i18n::gpui::localizer(cx);
-        let name = |user: &str| {
+        let member = |user: &str| {
             state
-                .and_then(|s| call_member(&s.members, user))
-                .and_then(|(_, m)| components::sidebar::best_name(m))
+                .and_then(|s| attendee_member(n.provider.as_ref(), &s.members, user))
+                .map(|(_, m)| m)
+        };
+        let name = |user: &str| {
+            member(user)
+                .and_then(components::sidebar::best_name)
                 .map(|n| n.to_string())
                 .unwrap_or_else(|| t!(l, "call-person-unknown").into_owned())
+        };
+        let avatar = |user: &str| {
+            member(user)
+                .and_then(|m| m.avatar_for(themes::metrics::LAYOUT_AVATAR_LG.as_f32()))
+                .cloned()
         };
         // The stream list may not say who an attendee is; the roster does.
         let person = |stream: &RemoteVideo| -> String {
@@ -2601,41 +2997,161 @@ impl CallManager {
                 && n.people
                     .iter()
                     .any(|p| p.attendee_id == stream.key.user && p.muted),
+            camera: true,
+            avatar: None,
+            face_name: None,
         };
-        let mut cameras: Vec<VideoTileModel> = n
-            .streams
-            .iter()
-            .filter(|s| s.key.kind == VideoKind::Camera)
-            .map(tile)
-            .collect();
-        if matches!(n.camera, Video::Starting | Video::On) {
-            let me = state.and_then(|s| s.self_user.as_ref());
-            // The self view rings when this user speaks: attendee ids are
-            // what the call reports, user ids are what the workspace knows.
-            let own_attendee = me.and_then(|me| {
-                n.people
-                    .iter()
-                    .find(|p| p.external_user_id == *me.0)
-                    .map(|p| p.attendee_id.clone())
-            });
-            cameras.push(VideoTileModel {
-                id: OWN_TILE.into(),
-                name: t!(l, "call-video-you").into_owned().into(),
-                speaking: own_attendee.is_some_and(|a| n.speaking.contains(&a)),
-                own: true,
-                muted: n.muted,
+        let is_me = |p: &Participant| {
+            attendee_is_me(
+                n,
+                state.map(|s| &s.members),
+                me,
+                &p.attendee_id,
+                &p.external_user_id,
+            )
+        };
+        let camera_stream = |attendee: &str| {
+            n.streams
+                .iter()
+                .find(|s| s.key.kind == VideoKind::Camera && s.key.user == attendee)
+        };
+        let mut cameras: Vec<VideoTileModel> = Vec::new();
+        for p in n.people.iter().filter(|p| !is_me(p)) {
+            let speaking = n.speaking.contains(&p.attendee_id);
+            cameras.push(match camera_stream(&p.attendee_id) {
+                Some(stream) => VideoTileModel {
+                    name: name(&p.external_user_id).into(),
+                    speaking,
+                    muted: p.muted,
+                    ..tile(stream)
+                },
+                None => VideoTileModel {
+                    id: format!("avatar:{}", p.attendee_id).into(),
+                    name: name(&p.external_user_id).into(),
+                    speaking,
+                    own: false,
+                    muted: p.muted,
+                    camera: false,
+                    avatar: avatar(&p.external_user_id),
+                    face_name: None,
+                },
             });
         }
+        // Streams of people the roster does not list (yet) still show.
+        cameras.extend(
+            n.streams
+                .iter()
+                .filter(|s| {
+                    s.key.kind == VideoKind::Camera
+                        && !n.people.iter().any(|p| p.attendee_id == s.key.user)
+                })
+                .map(tile),
+        );
+        // The self view rings when this user speaks: attendee ids are what
+        // the call reports, user ids are what the workspace knows.
+        let own_attendee = Some(n.own_attendee.clone()).filter(|a| !a.is_empty());
+        cameras.push(VideoTileModel {
+            id: OWN_TILE.into(),
+            name: t!(l, "call-video-you").into_owned().into(),
+            speaking: own_attendee.is_some_and(|a| n.speaking.contains(&a)),
+            own: true,
+            muted: n.muted,
+            camera: matches!(n.camera, Video::Starting | Video::On),
+            avatar: me.and_then(|me| avatar(&me.0)),
+            // The avatar's initials come from the real name, not "You".
+            face_name: me
+                .and_then(|me| member(&me.0))
+                .and_then(components::sidebar::best_name)
+                .map(|n| n.to_string().into()),
+        });
         let screen = n
             .streams
             .iter()
             .find(|s| s.key.kind == VideoKind::Screen)
             .map(tile);
+        // The focus as a tile id: the attendee's camera or avatar tile.
+        let focus = n.focus.as_ref().and_then(|a| {
+            cameras
+                .iter()
+                .find(|t| tile_attendee(&t.id).is_some_and(|u| u == a.as_str()) && !t.own)
+                .map(|t| t.id.clone())
+        });
         VideoStageModel {
             cameras,
             screen,
             fill: false,
+            focus,
+            mode: self.stage_layout,
         }
+    }
+
+    /// What the stage's tiles show of hands and reactions at `now`, for the
+    /// tiles of `model`: the tile ids with a hand up (this person's included)
+    /// and the newest reaction still on screen per tile, with the time until
+    /// the first of them leaves ([`REACTION_SHOWN`] after it arrived). The
+    /// view arms one timer for that time, so nothing else expires them.
+    pub fn stage_gestures(
+        &self,
+        model: &VideoStageModel,
+        now: std::time::Instant,
+        cx: &App,
+    ) -> StageGestures {
+        let mut out = StageGestures::default();
+        let Some(n) = self.native.as_ref().filter(|n| n.gestures) else {
+            return out;
+        };
+        let session = cx
+            .try_global::<Notifications>()
+            .and_then(|h| h.session(&n.key.workspace));
+        let state = session.as_ref().map(|s| s.read(cx).state());
+        let me = state.and_then(|s| s.self_user.as_ref());
+        let is_me = |attendee: &str| {
+            let external = n
+                .people
+                .iter()
+                .find(|p| p.attendee_id == attendee)
+                .map_or("", |p| p.external_user_id.as_str());
+            attendee_is_me(n, state.map(|s| &s.members), me, attendee, external)
+        };
+        let tile_of = |attendee: &str| -> Option<SharedString> {
+            // An empty attendee is this person's own reaction (sent here).
+            if attendee.is_empty() || is_me(attendee) {
+                return Some(OWN_TILE.into());
+            }
+            model
+                .cameras
+                .iter()
+                .find(|t| !t.own && tile_attendee(&t.id) == Some(attendee))
+                .map(|t| t.id.clone())
+        };
+        if n.hand_up {
+            out.hands.push(OWN_TILE.into());
+        }
+        for a in &n.hands {
+            if let Some(id) = tile_of(a)
+                && !out.hands.contains(&id)
+            {
+                out.hands.push(id);
+            }
+        }
+        for r in &n.reactions {
+            let left = REACTION_SHOWN.saturating_sub(now.saturating_duration_since(r.at));
+            if left.is_zero() {
+                continue;
+            }
+            out.next_expiry = Some(out.next_expiry.map_or(left, |w| w.min(left)));
+            if let Some(id) = tile_of(&r.attendee_id) {
+                // Oldest first: a newer reaction replaces the tile's.
+                out.reactions.retain(|(t, _)| *t != id);
+                out.reactions.push((id, r.emoji.clone().into()));
+            }
+        }
+        out
+    }
+
+    /// The layout of the call window's cameras.
+    pub fn stage_layout(&self) -> components::StageLayout {
+        self.stage_layout
     }
 
     /// The frame slot a stage tile reads.
@@ -2962,6 +3478,18 @@ impl CallManager {
         });
     }
 
+    /// Switches the call window between the speaker view and the grid
+    /// (`call::ToggleStageLayout`). The choice lasts for the app session.
+    pub fn toggle_stage_layout(cx: &mut App) {
+        let Some(h) = cx.try_global::<CallManagerHandle>().map(|h| h.0.clone()) else {
+            return;
+        };
+        h.update(cx, |m, cx| {
+            m.stage_layout = m.stage_layout.toggled();
+            cx.notify();
+        });
+    }
+
     /// Swaps the call window for the mini window (`call::ShowMiniWindow`).
     pub fn show_mini_window(cx: &mut App) {
         Self::native_action(cx, |m, cx| m.open_mini_window(cx));
@@ -3029,6 +3557,10 @@ impl CallManager {
             E::ToggleCamera => Self::toggle_camera(cx),
             E::ToggleScreen => Self::toggle_screen(cx),
             E::OpenChat => Self::open_chat(cx),
+            // The call window's own Add people: its picker lives there.
+            E::AddPeople => {}
+            E::ToggleHand => Self::toggle_hand(cx),
+            E::React(shortcode) => Self::send_reaction(&shortcode, cx),
             // Only the browser app offers a guest link.
             E::GuestLink => {}
         }
@@ -3338,4 +3870,25 @@ mod region_epoch_tests {
         assert!(!e.adopts(true, 0));
         assert!(e.adopts(false, e.current(false)));
     }
+}
+
+/// The speaker view's next focus. Sticky: the focused person stays while they
+/// are speaking, or while nobody else is; when they are quiet and someone
+/// else speaks, the first of those speakers. Without a focus (or when they
+/// left, `others` no longer lists them) a speaker, else the first of
+/// `others` (everyone but this user, in the call's order).
+fn next_focus(current: Option<&str>, speaking: &[String], others: &[&str]) -> Option<String> {
+    let speaks = |a: &str| speaking.iter().any(|s| s == a);
+    let first_speaker = || others.iter().copied().find(|a| speaks(a));
+    match current.filter(|c| others.contains(c)) {
+        Some(c) if speaks(c) => Some(c),
+        Some(c) => Some(first_speaker().unwrap_or(c)),
+        None => first_speaker().or_else(|| others.first().copied()),
+    }
+    .map(str::to_string)
+}
+
+/// The attendee a camera or avatar tile id names.
+fn tile_attendee(id: &str) -> Option<&str> {
+    id.split_once(':').map(|(_, a)| a)
 }

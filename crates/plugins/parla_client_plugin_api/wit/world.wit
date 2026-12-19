@@ -127,6 +127,7 @@ world plugin {
   import ui;
   import composer;
   import exec;
+  import web;
 
   export lifecycle;
 }

@@ -24,7 +24,7 @@ fn spike(name: &str) -> String {
 
 fn event(text: &str) -> HuddleEvent {
     match parse_frame(text).unwrap() {
-        SlackEvent::Huddle { event, .. } => event,
+        SlackEvent::Huddle { event, .. } => *event,
         other => panic!("{other:?}"),
     }
 }

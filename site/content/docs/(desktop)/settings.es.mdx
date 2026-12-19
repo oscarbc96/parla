@@ -100,6 +100,7 @@ rápido (`cmd-k`, `ctrl-k` en Linux y Windows) para abrirlo en Parla.
 | Tarjetas de tema                 | Elige el tema claro y el oscuro por separado                                                     |
 | Acento                           | Brand, Ember, Amber, Coral o Ink                                                                 |
 | Densidad                         | Compacta o Cómoda                                                                                |
+| Icono de la app                  | Automático, Claro, Oscuro o Con tema                                                             |
 | Tecla de envío                   | Intro envía, o Comando-Intro envía                                                               |
 | Fuente de la interfaz            | Cualquier familia de fuentes instalada                                                           |
 | Tamaño del texto                 | De 10 a 24 px, con el control deslizante o las flechas                                           |
@@ -107,13 +108,54 @@ rápido (`cmd-k`, `ctrl-k` en Linux y Windows) para abrirlo en Parla.
 | Mostrar la sección No leídos     | Añade la sección No leídos a la barra lateral                                                    |
 | Mostrar avatares en los mensajes | Muestra u oculta los avatares junto a los mensajes                                               |
 | Ordenar conversaciones           | A–Z o Recientes                                                                                  |
+| Reducir movimiento               | Seguir el sistema (por defecto), Activado o Desactivado; ver abajo                               |
 
-El tema, el acento, la densidad, la fuente, la tecla de envío y los cambios de la
+Un selector con una lista larga, como las fuentes, tiene un campo de búsqueda arriba: escribe para filtrarla, sin distinguir mayúsculas ni acentos, y pulsa Intro para elegir la primera coincidencia.
+
+**Reducir movimiento** evita que los GIF y los emojis animados se reproduzcan
+solos (muestran su primer fotograma) y deja quietos los indicadores de carga, los
+puntos de escritura y el parpadeo del cursor. Seguir el sistema usa el ajuste de
+tu sistema operativo: Reducir movimiento en macOS, Mostrar animaciones en
+Windows y, en Linux, el ajuste de animaciones del escritorio (el de GNOME, leído
+a través del portal de ajustes, o si no el `settings.ini` de GTK). Activado
+siempre reduce el movimiento y Desactivado nunca lo hace, diga lo que diga el
+sistema. En macOS el cambio sigue al sistema al instante mientras Parla está
+abierta.
+
+El tema, el acento, la densidad, el movimiento, la fuente, la tecla de envío y los cambios de la
 barra lateral se aplican al instante. La vista previa en la página muestra
 una ventana pequeña con el tema, el acento y la densidad actuales. **Restablecer
 valores predeterminados**, al pie de la página, devuelve cada ajuste de
 Apariencia a su valor predeterminado. El acento cambia botones, foco y selección en los
 dos temas. Los temas de alto contraste ignoran el acento.
+
+### Icono de la app
+
+La opción **Icono de la app** elige el icono que Parla muestra mientras se
+ejecuta:
+
+- **Automático** sigue la apariencia clara u oscura del sistema.
+- **Claro** y **Oscuro** usan siempre ese icono.
+- **Con tema** dibuja el logotipo con los colores del tema activo y lo sigue
+  cuando cambias de tema.
+
+En macOS la opción cambia el icono del Dock y el del cambiador de apps
+(Comando-Tab) mientras Parla se ejecuta, y la insignia de pausa se dibuja encima.
+Finder, Launchpad, Spotlight y el icono del Dock cuando Parla no se está
+ejecutando usan siempre el icono del paquete de la app: en macOS 26 es claro u
+oscuro según la apariencia del sistema, y en versiones anteriores de macOS se
+muestra el icono oscuro.
+
+En Windows la opción cambia el icono de la barra de título de cada ventana de
+Parla y el de la barra de tareas mientras Parla se ejecuta, y Auto sigue el modo
+claro u oscuro del sistema. El instalador, la entrada del menú Inicio y el icono
+del archivo `parla.exe` mantienen siempre el icono oscuro por defecto. La ventana de una llamada web mantiene el icono por defecto. En Linux
+con X11 cambia el icono de las ventanas que se abren después del cambio
+(reinicia Parla o vuelve a abrir una ventana para verlo en una existente). En
+Wayland no hay icono por ventana: el escritorio muestra el icono de la app
+instalada de su tema de iconos, elijas lo que elijas. El .deb y el AppImage
+instalan también los iconos `parla-light` y `parla-dark`, para un tema de iconos
+o una entrada de escritorio que quiera uno fijo.
 
 Parla incluye **Parla Light**, **Parla Dark**, **Parla High Contrast Light** y
 **Parla High Contrast Dark**. En macOS, Parla usa los temas de alto contraste
@@ -134,6 +176,11 @@ recargan cuando guardas. **Importar tema…**, tras las tarjetas de tema, copia 
 `themes/` el archivo de tema que elijas y lo carga. Las tarjetas dicen
 **Integrado** o **Tuyo**. Elígelos en Ajustes, Apariencia, o define `theme.light`
 y `theme.dark` en `settings.json` con el `name` del tema.
+
+Mientras un panel carga (el historial, las respuestas de un hilo, los
+archivos), muestra filas de marcador quietas en el color `parla.bg_skeleton` del
+tema. Un tema sin esa clave usa su color de borde fuerte. Los marcadores no se
+animan.
 
 Los controles de fuente y de avatares escriben `ui_font_family`, `ui_font_size`,
 `buffer_font_family` y `messages.show_avatars` en `settings.json`. Inter (Regular, Italic, Medium,
@@ -163,34 +210,34 @@ vuelve a Apariencia.
 
 ## Notificaciones
 
-| Control                               | Qué hace                                                                       |
-| ------------------------------------- | ------------------------------------------------------------------------------ |
-| Notificaciones de escritorio          | Todos los mensajes, Menciones y mensajes directos, o Nada                      |
-| Mostrar vistas previas de mensajes    | Desactivado muestra solo quién escribió y dónde                                |
-| Palabras clave                        | Palabras que avisan como una mención. Escribe una y pulsa Intro                |
-| Mosaicos de sonido                    | Suave, el sonido propio de Parla, o Ninguno. El botón de reproducir lo escucha |
-| Horas de silencio                     | Horas de inicio y fin, y los días en que empieza una ventana de silencio       |
-| Por conversación                      | Cada conversación con su propio nivel o sonido; mira más abajo                 |
-| Tono para llamadas de mensaje directo | Reproduce el tono y muestra Unirse y Rechazar                                  |
-| Selector de tono                      | Elige el tono de las llamadas; la página Llamadas cambia el mismo valor        |
+| Control                               | Qué hace                                                                                                                                      |
+| ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| Notificaciones de escritorio          | Todos los mensajes, Menciones y mensajes directos, o Nada                                                                                     |
+| Mostrar vistas previas de mensajes    | Desactivado muestra solo quién escribió y dónde                                                                                               |
+| Palabras clave                        | Palabras que avisan como una mención. Escribe una y pulsa Intro                                                                               |
+| Mosaicos de sonido                    | Dos selectores (mensajes; menciones y mensajes directos): Suave, Pop, Gota, Cristal, Dúo, Chispa o Ninguno. El botón de reproducir lo escucha |
+| Horas de silencio                     | Horas de inicio y fin, y los días en que empieza una ventana de silencio                                                                      |
+| Por conversación                      | Cada conversación con su propio nivel o sonido; mira más abajo                                                                                |
+| Tono para llamadas de mensaje directo | Reproduce el tono y muestra Unirse y Rechazar                                                                                                 |
+| Selector de tono                      | Elige el tono de las llamadas; la página Llamadas cambia el mismo valor                                                                       |
 
 Consulta [Notificaciones](/parla/es/docs/notifications/) para saber cuándo avisa
 Parla y cómo funcionan los niveles por conversación.
 
 ## Llamadas
 
-| Control                               | Qué hace                                                                            |
-| ------------------------------------- | ----------------------------------------------------------------------------------- |
-| Tono para llamadas de mensaje directo | Suena cuando alguien inicia una llamada contigo                                     |
-| Tono de llamada                       | El tono de Parla, o silencio con solo un aviso                                      |
-| Unirse con                            | Audio de Parla, ventana de Parla, navegador o la app del servicio                   |
-| Silenciar el micrófono al unirse      | Se une silenciado                                                                   |
-| Micrófono y Altavoz                   | Dispositivos de audio para el audio de Parla, o el valor predeterminado del sistema |
-| Sonido de prueba                      | Reproduce una vez el aviso de llamada por la salida del sistema                     |
-| Probar micrófono                      | Muestra el nivel de entrada del micrófono mientras está activo; no se graba nada    |
-| Cámara                                | La cámara que envían las llamadas de Parla, o la predeterminada del sistema         |
-| Vista previa de la cámara             | Muestra la cámara en la página hasta que la detienes o sales                        |
-| Usar OpenH264 para el vídeo           | Solo Linux: descarga el códec de Cisco; desactivado, vídeo solo con VA-API          |
+| Control                               | Qué hace                                                                                                        |
+| ------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| Tono para llamadas de mensaje directo | Suena cuando alguien inicia una llamada contigo                                                                 |
+| Tono de llamada                       | Mosaicos Campanilla, Marimba, Pulso o Carillón, o silencio con solo un aviso; el botón de reproducir lo escucha |
+| Unirse con                            | Audio de Parla, ventana de Parla, navegador o la app del servicio                                               |
+| Silenciar el micrófono al unirse      | Se une silenciado                                                                                               |
+| Micrófono y Altavoz                   | Dispositivos de audio para el audio de Parla, o el valor predeterminado del sistema                             |
+| Sonido de prueba                      | Reproduce una vez el tono elegido por la salida del sistema                                                     |
+| Probar micrófono                      | Muestra el nivel de entrada del micrófono mientras está activo; no se graba nada                                |
+| Cámara                                | La cámara que envían las llamadas de Parla, o la predeterminada del sistema                                     |
+| Vista previa de la cámara             | Muestra la cámara en la página hasta que la detienes o sales                                                    |
+| Usar OpenH264 para el vídeo           | Solo Linux: descarga el códec de Cisco; desactivado, vídeo solo con VA-API                                      |
 
 El audio de Parla se une sin una ventana extra. Si no puede conectar, Parla prueba
 la ventana de llamada en macOS, después el navegador y después la app del

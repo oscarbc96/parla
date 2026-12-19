@@ -1,0 +1,13 @@
+{
+  "data": {
+    "json": {
+      "app_id": "A0000004",
+      "event_ts": "1797339571.014200",
+      "is_uninstall": false,
+      "type": "app_actions_updated"
+    }
+  },
+  "direction": "receive",
+  "opcode": 1,
+  "url": "wss://wss-primary.slack.com/"
+}

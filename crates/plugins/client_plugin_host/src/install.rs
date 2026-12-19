@@ -55,7 +55,7 @@ use crate::lifecycle::{
 };
 use crate::manifest::{
     self, DEFAULT_MEMORY_MB, LocalisedText, Manifest, ManifestSource, NetworkHost, PluginId,
-    ReadArea, WriteArea,
+    ReadArea, WebHost, WriteArea,
 };
 use crate::package::{self, Package, PackageError, PackageSource};
 use crate::registry::InstalledSet;
@@ -146,9 +146,25 @@ pub trait PrecompileQueue: Send + Sync {
 pub trait Blocklist: Send + Sync {
     /// The entry naming this plugin (id, version or package hash), if any.
     fn entry(&self, row: &PluginRow) -> Option<BlockEntry>;
+    /// Whether a `None` from [`Blocklist::entry`] means "not listed". False
+    /// while no signed list is known (no index, or only a local one): then
+    /// silence is not proof, and a plugin that is blocked stays blocked.
+    fn authoritative(&self) -> bool {
+        true
+    }
 }
 
-/// A [`Blocklist`] that names nothing (no index yet).
+/// What [`Installer::enforce_blocklist`] did.
+#[derive(Debug, Default)]
+pub struct Enforced {
+    /// The plugins that were not blocked before and now are.
+    pub newly: Vec<(PluginId, BlockEntry)>,
+    /// The listed plugins that could not be blocked (their row could not
+    /// be written); the others were blocked all the same.
+    pub failed: Vec<(PluginId, InstallError)>,
+}
+
+/// A [`Blocklist`] that names nothing.
 pub struct NoBlocklist;
 
 impl Blocklist for NoBlocklist {
@@ -423,6 +439,10 @@ pub struct Installer {
     /// Rows the last load could not load; they can be uninstalled or
     /// installed over.
     broken: BTreeSet<PluginId>,
+    /// Plugins the last load turned Blocked that were not Blocked in their
+    /// row (bounded by the installed plugins); see
+    /// [`Installer::take_newly_blocked`].
+    newly_blocked: Vec<(PluginId, BlockEntry)>,
     live_staging: LiveStaging,
 }
 
@@ -433,6 +453,7 @@ impl Installer {
             set: InstalledSet::default(),
             plugins: BTreeMap::new(),
             broken: BTreeSet::new(),
+            newly_blocked: Vec::new(),
             live_staging: LiveStaging::default(),
         }
     }
@@ -443,6 +464,15 @@ impl Installer {
     }
     pub fn lifecycle(&self, id: &PluginId) -> Option<&Lifecycle> {
         self.plugins.get(id).map(|p| &p.lifecycle)
+    }
+    /// The install row of a loaded plugin (its source and authors say whose
+    /// data it keeps).
+    pub fn row(&self, id: &PluginId) -> Option<&PluginRow> {
+        self.plugins.get(id).map(|p| &p.row)
+    }
+    /// Every install row in `app.db`, loaded or not.
+    pub async fn rows(&self) -> Result<Vec<PluginRow>, InstallError> {
+        Ok(self.cfg.store.plugins().await?)
     }
     /// The accepted grant of a loaded plugin.
     pub fn grant(&self, id: &PluginId) -> Option<&Grant> {
@@ -866,6 +896,54 @@ impl Installer {
         Ok(host_effects(effects))
     }
 
+    /// Checks every loaded plugin against the blocklist now (a newer index
+    /// arrived) and blocks the listed ones, whatever they are doing. Returns
+    /// the plugins that were not blocked before, with their entry, so the
+    /// caller can stop them and say so once. A plugin already blocked keeps
+    /// its state (its entry is refreshed); a later list that no longer names
+    /// one is read at the next [`Installer::load`], not here.
+    pub async fn enforce_blocklist(&mut self, now: Instant) -> Enforced {
+        let listed: Vec<(PluginId, BlockEntry, bool)> = self
+            .plugins
+            .iter()
+            .filter_map(|(id, p)| {
+                let entry = self.cfg.blocklist.entry(&p.row)?;
+                let was_blocked = p.lifecycle.state == PluginState::Blocked;
+                (!was_blocked || p.lifecycle.block.as_ref() != Some(&entry))
+                    .then(|| (id.clone(), entry, was_blocked))
+            })
+            .collect();
+        // Each plugin on its own: one that fails to apply does not keep the
+        // others from being blocked (and stopped by the caller).
+        let mut out = Enforced::default();
+        for (id, entry, was_blocked) in listed {
+            match self.apply(&id, Event::Blocked(entry.clone()), now).await {
+                Ok(_) => {
+                    if !was_blocked {
+                        out.newly.push((id, entry));
+                    }
+                }
+                Err(e) => out.failed.push((id, e)),
+            }
+        }
+        out
+    }
+
+    /// The plugins the last [`Installer::load`] blocked because the list
+    /// named them and their row did not say so yet, once.
+    pub fn take_newly_blocked(&mut self) -> Vec<(PluginId, BlockEntry)> {
+        std::mem::take(&mut self.newly_blocked)
+    }
+
+    /// The loaded plugins that are Blocked now, with their entry.
+    pub fn blocks(&self) -> Vec<(PluginId, BlockEntry)> {
+        self.plugins
+            .iter()
+            .filter(|(_, p)| p.lifecycle.state == PluginState::Blocked)
+            .filter_map(|(id, p)| Some((id.clone(), p.lifecycle.block.clone()?)))
+            .collect()
+    }
+
     /// Removes a plugin (§8.5), loaded or a row that failed to load: its
     /// folder, row and grant and, unless `keep_data`, its storage, then
     /// its keychain secrets. Returns the host's effects (close views,
@@ -945,6 +1023,7 @@ impl Installer {
         now: Instant,
     ) -> Result<Vec<LoadOutcome>, InstallError> {
         self.broken.clear();
+        self.newly_blocked.clear();
         let mut rows = self.cfg.store.plugins().await?;
         let mut restored = Vec::new();
         for r in rows.iter().filter(|r| &*r.state == INSTALLING_ROW) {
@@ -1127,13 +1206,26 @@ impl Installer {
         lc.quarantined_under_block = &*row.state == crate::lifecycle::BLOCKED_QUARANTINED_ROW;
         let listed = self.cfg.blocklist.entry(&row);
         if state == PluginState::Blocked {
-            lc.block = listed.clone();
-            // The row says blocked but the list no longer does.
-            if listed.is_none() {
-                lc = transition(&lc, Event::Unblocked, now).0;
+            // The row says blocked: only a signed list that omits the plugin
+            // lifts it. Without one the block stays (the reason is not
+            // stored, so it reads as one without a reason).
+            if listed.is_none() && !self.cfg.blocklist.authoritative() {
+                lc.block = Some(BlockEntry {
+                    reason: String::new(),
+                    advisory: None,
+                    malicious: false,
+                });
+            } else {
+                lc.block = listed.clone();
+                if listed.is_none() {
+                    lc = transition(&lc, Event::Unblocked, now).0;
+                }
             }
         } else if let Some(entry) = listed {
-            lc = transition(&lc, Event::Blocked(entry), now).0;
+            lc = transition(&lc, Event::Blocked(entry.clone()), now).0;
+            if lc.state == PluginState::Blocked {
+                self.newly_blocked.push((id.clone(), entry));
+            }
         }
         // `settings.json` may have changed while Parla was closed.
         if lc.state == PluginState::Installed && !enabled {
@@ -1422,6 +1514,9 @@ pub fn grant_rows(g: &Grant, granted_at_ms: i64) -> Vec<GrantRow> {
     for h in &g.network {
         push("network", json(h));
     }
+    for h in &g.web {
+        push("web", json(h));
+    }
     for (cap, on) in [
         ("storage", g.storage),
         ("windows", g.windows),
@@ -1457,6 +1552,7 @@ pub fn grant_from_rows(rows: &[GrantRow]) -> Grant {
             "read" => g.read.extend(parse::<ReadArea>(v)),
             "write" => g.write.extend(parse::<WriteArea>(v)),
             "network" => g.network.extend(parse::<NetworkHost>(v)),
+            "web" => g.web.extend(parse::<WebHost>(v)),
             "storage" => g.storage = true,
             "windows" => g.windows = true,
             "panel" => g.panel = true,

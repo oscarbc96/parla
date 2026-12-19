@@ -51,7 +51,8 @@ use crate::host::exec::ExecOutput;
 use crate::host::http::{Request, Response};
 use crate::host::settings::SettingValue;
 use crate::host::storage::Scope;
-use crate::host::ui::{NotifyTarget, ToastKind, WindowSpec};
+use crate::host::ui::{ImageFormat, NotifyTarget, ToastKind, WindowSpec};
+use crate::host::web::Page;
 use crate::types::*;
 use crate::view::{self, NodeKind, ViewTree};
 
@@ -66,8 +67,13 @@ const MINUTE_MS: i64 = 60_000;
 pub struct Grants {
     pub workspace_read: BTreeSet<String>,
     pub workspace_write: BTreeSet<String>,
-    /// Exact hosts, lower case.
+    /// Hosts the plugin may reach: exact lower-case names, or `*.name` for
+    /// every subdomain of `name` (not `name` itself). One trailing dot on the
+    /// requested host is ignored, as in the real host.
     pub network: BTreeSet<String>,
+    /// Hosts of the web pages the plugin may open: exact lower-case names,
+    /// or `*.name` for every subdomain of `name`.
+    pub web: BTreeSet<String>,
     pub storage: bool,
     pub windows: bool,
     pub panel: bool,
@@ -104,6 +110,7 @@ impl Grants {
             workspace_read: BTreeSet::new(),
             workspace_write: BTreeSet::new(),
             network: BTreeSet::new(),
+            web: BTreeSet::new(),
             storage: false,
             windows: false,
             panel: false,
@@ -125,6 +132,12 @@ impl Grants {
     }
     pub fn network(mut self, host: &str) -> Self {
         self.network.insert(host.to_ascii_lowercase());
+        self
+    }
+    /// A host `web` pages may be opened from: `excalidraw.com`, or
+    /// `*.example.org` for its subdomains.
+    pub fn web(mut self, host: &str) -> Self {
+        self.web.insert(host.to_ascii_lowercase());
         self
     }
     pub fn storage(mut self) -> Self {
@@ -209,6 +222,10 @@ fn parse_manifest(src: &str) -> Result<Declared, String> {
         g.workspace_read = strs(caps.get("workspace_read")).into_iter().collect();
         g.workspace_write = strs(caps.get("workspace_write")).into_iter().collect();
         g.network = strs(caps.get("network"))
+            .into_iter()
+            .map(|h| h.to_ascii_lowercase())
+            .collect();
+        g.web = strs(caps.get("web"))
             .into_iter()
             .map(|h| h.to_ascii_lowercase())
             .collect();
@@ -326,9 +343,33 @@ pub enum UiCall {
         view: ViewId,
         tree: ViewTree,
     },
+    /// `web.open-panel`.
+    OpenWebPanel {
+        panel: String,
+        view: ViewId,
+        page: Page,
+    },
+    /// `web.open-window`.
+    OpenWebWindow {
+        spec: WindowSpec,
+        view: ViewId,
+        page: Page,
+    },
+    /// `web.navigate`.
+    NavigateWeb {
+        view: ViewId,
+        url: String,
+    },
     Update {
         view: ViewId,
         tree: ViewTree,
+    },
+    /// `ui.set-image`.
+    SetImage {
+        view: ViewId,
+        key: String,
+        format: ImageFormat,
+        bytes: Vec<u8>,
     },
     Patch {
         view: ViewId,
@@ -476,6 +517,11 @@ enum ViewKind {
 struct OpenView {
     kind: ViewKind,
     tree: Option<ViewTree>,
+    /// Shows a web page: it has no tree, so `update` and `patch` are
+    /// `unsupported`.
+    web: bool,
+    /// The keys set with `ui.set-image`, at most 8.
+    images: BTreeSet<String>,
 }
 
 type HttpHandler = Box<dyn FnMut(&Request) -> Result<Response, Error>>;
@@ -605,6 +651,7 @@ struct State {
     storage: BTreeMap<(Option<WorkspaceId>, String), Vec<u8>>,
     secrets: BTreeMap<String, String>,
     ui: Vec<UiCall>,
+    web_available: bool,
     views: BTreeMap<ViewId, OpenView>,
     refreshes: BTreeSet<ViewId>,
     next_id: u32,
@@ -651,6 +698,7 @@ impl State {
             storage: BTreeMap::new(),
             secrets: BTreeMap::new(),
             ui: Vec::new(),
+            web_available: true,
             views: BTreeMap::new(),
             refreshes: BTreeSet::new(),
             next_id: 0,
@@ -788,11 +836,30 @@ fn https_host(url: &str) -> Option<String> {
     (!host.is_empty()).then(|| host.to_ascii_lowercase())
 }
 
+/// The host's rule for a `network` entry (a copy of `client_plugin_host`'s
+/// `host_matches`, which this guest crate cannot depend on; a test pins the
+/// cases): exact, or `*.name` for any subdomain of `name` at any depth (not
+/// `name` itself), ignoring one trailing dot on `host`.
+fn network_matches(entry: &str, host: &str) -> bool {
+    let host = host.strip_suffix('.').unwrap_or(host);
+    match entry.strip_prefix("*.") {
+        Some(parent) => host
+            .strip_suffix(parent)
+            .and_then(|head| head.strip_suffix('.'))
+            .is_some_and(|label| !label.is_empty()),
+        None => entry == host,
+    }
+}
+
 fn granted_host(url: &str) -> Result<(), Error> {
     let host =
         https_host(url).ok_or_else(|| Error::Invalid(format!("`{url}` is not an https URL")))?;
     with(|s| {
-        if s.grants.network.contains(&host) {
+        if s.grants
+            .network
+            .iter()
+            .any(|entry| network_matches(entry, &host))
+        {
             Ok(())
         } else {
             Err(Error::Denied(format!("network: {host}")))
@@ -984,6 +1051,8 @@ impl FakeHost {
                 OpenView {
                     kind: ViewKind::Host,
                     tree: None,
+                    web: false,
+                    images: BTreeSet::new(),
                 },
             );
         });
@@ -1021,6 +1090,11 @@ impl FakeHost {
 
     pub fn logs(&self) -> Vec<(LogLevel, String)> {
         self.get(|s| s.logs.clone())
+    }
+    /// Whether `web::available` reports an embedded web view (true by
+    /// default). Without one the open and navigate calls are `unsupported`.
+    pub fn set_web_available(&self, available: bool) {
+        self.set(|s| s.web_available = available);
     }
     pub fn ui_calls(&self) -> Vec<UiCall> {
         self.get(|s| s.ui.clone())
@@ -1607,6 +1681,156 @@ pub mod imp {
         }
     }
 
+    pub mod web {
+        use super::*;
+
+        pub fn available() -> bool {
+            with(|s| s.web_available)
+        }
+
+        /// `https`, a host of the `web` grant, no port, user info or IP
+        /// address.
+        fn page_url(url: &str) -> Result<(), Error> {
+            let invalid = |why: &str| Error::Invalid(format!("web url: {why}"));
+            if url.len() > 8 * 1024 {
+                return Err(invalid("too long"));
+            }
+            let rest = url
+                .strip_prefix("https://")
+                .ok_or_else(|| invalid("https only"))?;
+            let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+            if authority.contains('@') {
+                return Err(invalid("no user info"));
+            }
+            if authority.contains(':') || authority.starts_with('[') {
+                return Err(invalid("no port or IP address"));
+            }
+            let host = authority.trim_end_matches('.').to_ascii_lowercase();
+            let numeric = |l: &str| {
+                !l.is_empty() && (l.bytes().all(|b| b.is_ascii_digit()) || l.starts_with("0x"))
+            };
+            if host.is_empty() || host.rsplit('.').next().is_some_and(numeric) {
+                return Err(invalid("no IP address"));
+            }
+            let granted = with(|s| {
+                s.grants.web.iter().any(|g| match g.strip_prefix("*.") {
+                    Some(parent) => host
+                        .strip_suffix(parent)
+                        .is_some_and(|head| head.len() > 1 && head.ends_with('.')),
+                    None => *g == host,
+                })
+            });
+            if granted {
+                Ok(())
+            } else {
+                Err(Error::Denied(format!("web: {host}")))
+            }
+        }
+
+        /// The page's URL, title (at most 100 bytes) and header.
+        fn check_page(page: &Page) -> Result<(), Error> {
+            page_url(&page.url)?;
+            too_big("page title", page.title.len(), 100)?;
+            if let Some(header) = &page.header {
+                view::validate(&view::column().header(header.clone()).build())?;
+            }
+            Ok(())
+        }
+
+        fn open_view(kind: ViewKind) -> ViewId {
+            with(|s| {
+                s.next_id += 1;
+                let id = format!("view-{}", s.next_id);
+                s.views.insert(
+                    id.clone(),
+                    OpenView {
+                        kind,
+                        tree: None,
+                        web: true,
+                        images: BTreeSet::new(),
+                    },
+                );
+                id
+            })
+        }
+
+        fn count(kind: ViewKind) -> usize {
+            with(|s| s.views.values().filter(|v| v.kind == kind).count())
+        }
+
+        /// Needs `web` and `panel` and a declared panel id; one panel at a
+        /// time.
+        pub fn open_panel(panel_id: &str, page: &Page) -> Result<ViewId, Error> {
+            gate("web.open_panel")?;
+            check_page(page)?;
+            if !with(|s| s.grants.panel) {
+                return Err(denied("panel"));
+            }
+            if with(|s| !s.panels.is_empty() && !s.panels.contains(panel_id)) {
+                return Err(Error::NotFound);
+            }
+            if !available() {
+                return Err(Error::Unsupported);
+            }
+            if count(ViewKind::Panel) >= 1 {
+                return Err(Error::Limit("panel: one per plugin per window".into()));
+            }
+            let view = open_view(ViewKind::Panel);
+            with(|s| {
+                s.ui.push(UiCall::OpenWebPanel {
+                    panel: panel_id.into(),
+                    view: view.clone(),
+                    page: page.clone(),
+                })
+            });
+            Ok(view)
+        }
+
+        /// Needs `web` and `windows`; counts toward the 2 windows.
+        pub fn open_window(spec: &WindowSpec, page: &Page) -> Result<ViewId, Error> {
+            gate("web.open_window")?;
+            check_page(page)?;
+            if !with(|s| s.grants.windows) {
+                return Err(denied("windows"));
+            }
+            too_big("window title", spec.title.len(), 100)?;
+            if !available() {
+                return Err(Error::Unsupported);
+            }
+            if count(ViewKind::Window) >= 2 {
+                return Err(Error::Limit("windows: at most 2 per plugin".into()));
+            }
+            let view = open_view(ViewKind::Window);
+            with(|s| {
+                s.ui.push(UiCall::OpenWebWindow {
+                    spec: spec.clone(),
+                    view: view.clone(),
+                    page: page.clone(),
+                })
+            });
+            Ok(view)
+        }
+
+        /// Only on a web view the plugin opened, to a URL of the same rules.
+        pub fn navigate(view: &str, url: &str) -> Result<(), Error> {
+            gate("web.navigate")?;
+            if !with(|s| s.views.get(view).is_some_and(|v| v.web)) {
+                return Err(denied("not a web view of this plugin"));
+            }
+            page_url(url)?;
+            if !available() {
+                return Err(Error::Unsupported);
+            }
+            with(|s| {
+                s.ui.push(UiCall::NavigateWeb {
+                    view: view.into(),
+                    url: url.into(),
+                })
+            });
+            Ok(())
+        }
+    }
+
     pub mod secrets {
         use super::*;
         pub fn secret_get(key: &str) -> Result<Option<String>, Error> {
@@ -1660,6 +1884,8 @@ pub mod imp {
                     OpenView {
                         kind,
                         tree: Some(tree.clone()),
+                        web: false,
+                        images: BTreeSet::new(),
                     },
                 );
                 id
@@ -1670,6 +1896,14 @@ pub mod imp {
                 Ok(())
             } else {
                 Err(Error::NotFound)
+            }
+        }
+        /// A web page has no tree to replace.
+        fn not_web(view: &str) -> Result<(), Error> {
+            if with(|s| s.views.get(view).is_some_and(|v| v.web)) {
+                Err(Error::Unsupported)
+            } else {
+                Ok(())
             }
         }
         fn count(kind: ViewKind) -> usize {
@@ -1718,6 +1952,7 @@ pub mod imp {
         pub fn update(view: &str, tree: &ViewTree) -> Result<(), Error> {
             gate("ui.update")?;
             open(view)?;
+            not_web(view)?;
             check_tree(tree)?;
             with(|s| s.views.get_mut(view).unwrap().tree = Some(tree.clone()));
             push(UiCall::Update {
@@ -1730,6 +1965,7 @@ pub mod imp {
         pub fn patch(view: &str, node: &str, tree: &ViewTree) -> Result<(), Error> {
             gate("ui.patch")?;
             open(view)?;
+            not_web(view)?;
             check_tree(tree)?;
             let base = with(|s| s.views[view].tree.clone());
             let next = match base {
@@ -1743,6 +1979,40 @@ pub mod imp {
                 view: view.into(),
                 node: node.into(),
                 tree: tree.clone(),
+            });
+            Ok(())
+        }
+        /// A key of 1 to 32 bytes of `[a-z0-9-]`, at most 256 KiB, at most 8
+        /// images per view (a set key is replaced). The fake does not
+        /// decode the bytes.
+        pub fn set_image(
+            view: &str,
+            key: &str,
+            format: ImageFormat,
+            bytes: &[u8],
+        ) -> Result<(), Error> {
+            gate("ui.set_image")?;
+            open(view)?;
+            not_web(view)?;
+            if !view::valid_image_key(key) {
+                return Err(Error::Invalid(
+                    "image key: 1 to 32 bytes of a-z, 0-9 and -".into(),
+                ));
+            }
+            too_big("image", bytes.len(), 256 * 1024)?;
+            with(|s| {
+                let images = &mut s.views.get_mut(view).unwrap().images;
+                if !images.contains(key) && images.len() >= 8 {
+                    return Err(Error::Limit("images: at most 8 per view".into()));
+                }
+                images.insert(key.into());
+                Ok(())
+            })?;
+            push(UiCall::SetImage {
+                view: view.into(),
+                key: key.into(),
+                format,
+                bytes: bytes.to_vec(),
             });
             Ok(())
         }

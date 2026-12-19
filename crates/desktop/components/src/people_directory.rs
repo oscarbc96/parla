@@ -29,8 +29,8 @@ use jiff::tz::TimeZone;
 use themes::ActiveTheme;
 use themes::metrics::{
     FONT_SIZE_LG, FONT_SIZE_SM, FONT_SIZE_XS, FONT_WEIGHT_BOLD, FONT_WEIGHT_SEMIBOLD,
-    ICON_SIZE_BASE, LAYOUT_AVATAR_CARD, LAYOUT_COLLECTION_COLUMN, LAYOUT_HEADER, RADIUS_LG,
-    SPACE_1, SPACE_3, SPACE_4, SPACE_5, SPACE_6,
+    ICON_SIZE_BASE, LAYOUT_AVATAR_CARD, LAYOUT_COLLECTION_COLUMN, LAYOUT_HEADER, LAYOUT_ROW_COZY,
+    RADIUS_LG, SPACE_1, SPACE_3, SPACE_4, SPACE_5, SPACE_6,
 };
 
 use crate::controls::ButtonKind;
@@ -42,6 +42,9 @@ pub const KEY_CONTEXT: &str = "PeopleDirectory";
 
 /// Cards in one row of the grid (the board's three columns).
 pub const CARDS_PER_ROW: usize = 3;
+
+/// Most group matches shown above the people when a search is typed.
+pub const MAX_GROUP_ROWS: usize = 20;
 
 /// Changed members patched in place; more than this rebuilds the index.
 const MAX_PATCH: usize = 64;
@@ -78,6 +81,36 @@ pub struct PersonEntry {
     key: Box<str>,
     /// Lower-cased name, real name, handle and title, one per line.
     hay: Box<str>,
+}
+
+/// One user group as the search lists it: its text is built once per
+/// revision and language, never per frame.
+#[derive(Clone, Debug)]
+pub struct GroupEntry {
+    pub id: Arc<str>,
+    /// "@eng".
+    pub handle: SharedString,
+    pub name: SharedString,
+    /// "View group Engineering", for assistive technology.
+    pub label: SharedString,
+    /// Lower-cased "@handle" and name, one per line.
+    hay: Box<str>,
+}
+
+impl GroupEntry {
+    fn new(g: &domain::UserGroup, l: &i18n::Localizer) -> Self {
+        let handle = format!("@{}", g.handle);
+        let shown: &str = if g.name.is_empty() { &handle } else { &g.name };
+        let label = t!(l, "people-view-group", name = shown).into_owned();
+        let hay = format!("{}\n{}", handle.to_lowercase(), g.name.to_lowercase());
+        Self {
+            id: g.id.clone(),
+            label: label.into(),
+            name: SharedString::from(g.name.to_string()),
+            handle: handle.into(),
+            hay: hay.into_boxed_str(),
+        }
+    }
 }
 
 /// A distinct time zone of the directory, resolved once.
@@ -268,7 +301,12 @@ pub enum PeopleEvent {
     },
     /// Show this person's profile.
     ViewProfile(UserId),
+    /// Show this user group (a row of the Groups section of a search).
+    ViewGroup(Arc<str>),
 }
+
+/// The groups matching a query, by `(members revision, query)`.
+type GroupRows = ((u64, String), Arc<[GroupEntry]>);
 
 #[derive(Clone, PartialEq, Eq)]
 struct RowsKey {
@@ -287,6 +325,7 @@ struct Labels {
     zone: SharedString,
     bots: SharedString,
     partial: SharedString,
+    groups: SharedString,
 }
 
 impl Labels {
@@ -301,6 +340,7 @@ impl Labels {
             zone: s(t!(cx, "people-filter-zone")),
             bots: s(t!(cx, "people-filter-bots")),
             partial: s(t!(cx, "people-partial")),
+            groups: s(t!(cx, "people-groups-title")),
         }
     }
 }
@@ -324,6 +364,11 @@ pub struct PeopleDirectory<S: PeopleSource + 'static> {
     filters: PeopleFilters,
     index: Option<(u64, Arc<PeopleIndex>)>,
     rows: Option<(RowsKey, Arc<[u32]>)>,
+    /// Every group's search entry, and the members revision it was built for.
+    groups: Option<(u64, Vec<GroupEntry>)>,
+    /// The groups matching the query (at most [`MAX_GROUP_ROWS`]), by
+    /// `(revision, query)`.
+    group_rows: Option<GroupRows>,
     labels: Labels,
     times: TimeLines,
     /// `(people, workspace)` and the header count built for them.
@@ -376,6 +421,8 @@ impl<S: PeopleSource + 'static> PeopleDirectory<S> {
             filters: PeopleFilters::default(),
             index: None,
             rows: None,
+            groups: None,
+            group_rows: None,
             labels: Labels::new(cx),
             times: TimeLines::default(),
             count: None,
@@ -394,6 +441,8 @@ impl<S: PeopleSource + 'static> PeopleDirectory<S> {
 
     fn relabel(&mut self, cx: &mut Context<Self>) {
         self.labels = Labels::new(cx);
+        self.groups = None;
+        self.group_rows = None;
         self.times = TimeLines::default();
         self.count = None;
         let placeholder = t!(cx, "people-search").into_owned();
@@ -478,6 +527,146 @@ impl<S: PeopleSource + 'static> PeopleDirectory<S> {
         rows.iter()
             .map(|&i| index.entry(i as usize).id.clone())
             .collect()
+    }
+
+    /// The groups listed above the people for the current search (none
+    /// without a query), in handle order.
+    pub fn group_results(&mut self, cx: &App) -> Vec<Arc<str>> {
+        self.group_matches(cx)
+            .iter()
+            .map(|g| g.id.clone())
+            .collect()
+    }
+
+    /// The groups whose handle or name has every word of the query, cached
+    /// per members revision and query.
+    fn group_matches(&mut self, cx: &App) -> Arc<[GroupEntry]> {
+        let src = self.session.read(cx);
+        let rev = src.members_revision();
+        let query = self.query.trim();
+        if let Some(((r, q), rows)) = &self.group_rows
+            && *r == rev
+            && q == query
+        {
+            return rows.clone();
+        }
+        let rows: Arc<[GroupEntry]> = if query.is_empty() {
+            Arc::from(Vec::new())
+        } else {
+            if self.groups.as_ref().is_none_or(|(r, _)| *r != rev) {
+                let l = i18n::Translate::localizer(cx);
+                let mut all: Vec<GroupEntry> = src
+                    .people_state()
+                    .user_groups
+                    .values()
+                    .map(|g| GroupEntry::new(g, l))
+                    .collect();
+                all.sort_by(|a, b| a.handle.cmp(&b.handle).then_with(|| a.id.cmp(&b.id)));
+                self.groups = Some((rev, all));
+            }
+            let lower = query.to_lowercase();
+            let terms: Vec<&str> = lower.split_whitespace().collect();
+            self.groups
+                .iter()
+                .flat_map(|(_, all)| all.iter())
+                .filter(|g| terms.iter().all(|t| g.hay.contains(t)))
+                .take(MAX_GROUP_ROWS)
+                .cloned()
+                .collect()
+        };
+        self.group_rows = Some(((rev, query.to_string()), rows.clone()));
+        rows
+    }
+
+    fn view_group(&mut self, id: Arc<str>, cx: &mut Context<Self>) {
+        cx.emit(PeopleEvent::ViewGroup(id));
+    }
+
+    /// The Groups section: a title and one row per matching group.
+    fn groups_section(&self, groups: &[GroupEntry], cx: &mut Context<Self>) -> gpui::AnyElement {
+        let theme = cx.theme().clone();
+        let colors = *theme.colors();
+        let tokens = themes::parla_tokens(&theme);
+        let rows = groups.iter().enumerate().map(|(n, g)| {
+            let id = g.id.clone();
+            let row = div()
+                .id(("people-group", n))
+                .debug_selector(move || format!("people-group-{n}"))
+                .flex()
+                .items_center()
+                .gap(SPACE_4)
+                .w_full()
+                .h(LAYOUT_ROW_COZY)
+                .px(SPACE_4)
+                .rounded(RADIUS_LG)
+                .cursor_pointer()
+                .tab_stop(true)
+                .focusable()
+                .focus_visible(crate::controls::focus_style(&colors))
+                .hover(|d| d.bg(colors.element_hover))
+                .role(gpui::Role::Link)
+                .aria_label(g.label.clone())
+                .child(
+                    Icon::new(IconName::At)
+                        .size(ICON_SIZE_BASE)
+                        .color(tokens.text_subtle),
+                )
+                .child(
+                    div()
+                        .flex_none()
+                        .text_size(FONT_SIZE_SM)
+                        .font_weight(FONT_WEIGHT_BOLD)
+                        .child(g.handle.clone()),
+                )
+                .child(
+                    div()
+                        .min_w_0()
+                        .flex_1()
+                        .overflow_hidden()
+                        .whitespace_nowrap()
+                        .text_ellipsis()
+                        .text_size(FONT_SIZE_SM)
+                        .text_color(colors.text_muted)
+                        .child(g.name.clone()),
+                );
+            crate::controls::on_activate(row, cx, move |this, _, cx| {
+                this.view_group(id.clone(), cx)
+            })
+        });
+        div()
+            .flex()
+            .flex_none()
+            .px(SPACE_6)
+            .pb(SPACE_4)
+            .child(
+                div()
+                    .id("people-groups")
+                    .debug_selector(|| "people-groups".to_string())
+                    .flex()
+                    .flex_col()
+                    .w_full()
+                    .max_w(LAYOUT_COLLECTION_COLUMN)
+                    .mx_auto()
+                    .child(
+                        div()
+                            .id("people-groups-title")
+                            .pb(SPACE_3)
+                            .text_size(FONT_SIZE_XS)
+                            .font_weight(FONT_WEIGHT_SEMIBOLD)
+                            .text_color(tokens.text_subtle)
+                            .child(self.labels.groups.clone()),
+                    )
+                    .child(
+                        div()
+                            .id("people-groups-rows")
+                            .flex()
+                            .flex_col()
+                            .max_h(LAYOUT_ROW_COZY * 4.5)
+                            .overflow_y_scroll()
+                            .children(rows),
+                    ),
+            )
+            .into_any_element()
     }
 
     /// The header's count: "42 in Northwind Studio".
@@ -728,8 +917,7 @@ impl<S: PeopleSource + 'static> PeopleDirectory<S> {
                 let name_el = div()
                     .id(("people-profile", n))
                     .debug_selector(move || format!("people-profile-{n}"))
-                    .w_full()
-                    .mt(SPACE_1)
+                    .min_w_0()
                     .overflow_hidden()
                     .whitespace_nowrap()
                     .text_ellipsis()
@@ -748,6 +936,29 @@ impl<S: PeopleSource + 'static> PeopleDirectory<S> {
                 let name_el = crate::controls::on_activate_app(name_el, move |_, cx| {
                     this.update(cx, |v, cx| v.view_profile(n, cx)).ok();
                 });
+                // The status emoji sits right after the name; the name still
+                // cuts with an ellipsis before it.
+                let mark = crate::status_mark::StatusMark::of_user(
+                    self.session.read(cx).people_state(),
+                    &e.id,
+                )
+                .filter(|m| m.visible(crate::now_secs(cx)));
+                let name_line = div()
+                    .w_full()
+                    .mt(SPACE_1)
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .gap(themes::metrics::SPACE_2)
+                    .child(name_el)
+                    .children(mark.map(|m| {
+                        crate::status_mark::status_mark_element(
+                            ("people-status", n),
+                            move || format!("people-status-{n}"),
+                            &m,
+                            colors.text,
+                        )
+                    }));
                 let card = div()
                     .id(("people-card", n))
                     .debug_selector(move || format!("people-card-{n}"))
@@ -776,7 +987,7 @@ impl<S: PeopleSource + 'static> PeopleDirectory<S> {
                         ("people-dot", colors.surface_background),
                         e.avatar.as_ref(),
                     ))
-                    .child(name_el)
+                    .child(name_line)
                     .child(sub(title))
                     .child(sub(time))
                     .child(
@@ -889,7 +1100,13 @@ impl<S: PeopleSource + 'static> Render for PeopleDirectory<S> {
             ));
         }
         let has_rows = !rows.is_empty();
-        let body = if !has_rows {
+        let groups = self.group_matches(cx);
+        let groups_el = (!groups.is_empty()).then(|| self.groups_section(&groups, cx));
+        let body = if !has_rows && !groups.is_empty() {
+            // The groups are the answer; the empty state would contradict them.
+            self.watch(Vec::new(), cx);
+            div().flex_1().min_h_0()
+        } else if !has_rows {
             // Nothing on screen: nobody is watched for the directory.
             self.watch(Vec::new(), cx);
             let (title, hint) = if index.is_empty() {
@@ -1022,6 +1239,7 @@ impl<S: PeopleSource + 'static> Render for PeopleDirectory<S> {
                             .child(chips),
                     ),
             )
+            .children(groups_el)
             .child(body)
             .when(partial, |d| {
                 d.child(

@@ -131,7 +131,9 @@ pub mod settings {
 
 /// Panels, windows, toasts and navigation.
 pub mod ui {
-    pub use crate::bindings::parla::client_plugin::ui::{NotifyTarget, ToastKind, WindowSpec};
+    pub use crate::bindings::parla::client_plugin::ui::{
+        ImageFormat, NotifyTarget, ToastKind, WindowSpec,
+    };
     use crate::types::{Error, ViewId};
     use crate::view::ViewTree;
     wrap!(ui {
@@ -139,6 +141,7 @@ pub mod ui {
         fn open_window(spec: &WindowSpec, tree: &ViewTree) -> ViewId;
         fn update(view: &str, tree: &ViewTree) -> ();
         fn patch(view: &str, node: &str, tree: &ViewTree) -> ();
+        fn set_image(view: &str, key: &str, format: ImageFormat, bytes: &[u8]) -> ();
         fn close(view: &str) -> ();
         fn refresh_after(view: &str, seconds: u32) -> ();
         fn progress(view: &str, step: Option<&str>) -> ();
@@ -166,6 +169,34 @@ pub mod exec {
     use crate::types::Error;
     wrap!(exec {
         fn run(program: &str, args: &[String]) -> ExecOutput;
+    });
+}
+
+/// Web pages in a host-drawn panel or window (capability `web`, plus `panel`
+/// or `windows`). The plugin never sees page content.
+pub mod web {
+    pub use crate::bindings::parla::client_plugin::web::Page;
+    use crate::host::ui::WindowSpec;
+    use crate::types::{Error, ViewId};
+
+    /// `web.available`: whether this host has an embedded web view. When it
+    /// is false the open functions return `unsupported`; offer
+    /// [`ui::open_url`](super::ui::open_url) instead.
+    pub fn available() -> bool {
+        #[cfg(all(feature = "testing", not(target_arch = "wasm32")))]
+        {
+            crate::testing::imp::web::available()
+        }
+        #[cfg(not(all(feature = "testing", not(target_arch = "wasm32"))))]
+        {
+            crate::host::lower::web::available()
+        }
+    }
+
+    wrap!(web {
+        fn open_panel(panel_id: &str, page: &Page) -> ViewId;
+        fn open_window(spec: &WindowSpec, page: &Page) -> ViewId;
+        fn navigate(view: &str, url: &str) -> ();
     });
 }
 
@@ -220,5 +251,7 @@ mod lower {
         );
     }
 
-    pub use crate::bindings::parla::client_plugin::{composer, exec, http, secrets, settings, ui};
+    pub use crate::bindings::parla::client_plugin::{
+        composer, exec, http, secrets, settings, ui, web,
+    };
 }

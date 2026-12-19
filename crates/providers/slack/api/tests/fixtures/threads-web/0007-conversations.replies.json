@@ -1,0 +1,256 @@
+{
+  "method": "POST",
+  "request": {
+    "body": {
+      "form": [
+        [
+          "token",
+          "REDACTED"
+        ],
+        [
+          "channel",
+          "D0000003"
+        ],
+        [
+          "ts",
+          "1797170999.466029"
+        ],
+        [
+          "inclusive",
+          "true"
+        ],
+        [
+          "limit",
+          "100"
+        ],
+        [
+          "latest",
+          "1797171059.886769"
+        ],
+        [
+          "cached_latest_updates",
+          "{\"1797170999.466029\":\"1797170999.466029\",\"1797171037.613299\":\"1797171037.001300\",\"1797171059.886769\":\"1797171060.001600\"}"
+        ],
+        [
+          "_x_reason",
+          "threads-view-load-older"
+        ],
+        [
+          "_x_mode",
+          "online"
+        ],
+        [
+          "_x_app_name",
+          "client"
+        ],
+        [
+          "_x_sonic",
+          "true"
+        ]
+      ]
+    },
+    "headers": [],
+    "query": [
+      [
+        "_x_id",
+        "97fb112e-1797175376.435"
+      ],
+      [
+        "_x_gantry",
+        "true"
+      ],
+      [
+        "_x_desktop_ia",
+        "4"
+      ],
+      [
+        "_x_ia_version",
+        "ia4"
+      ],
+      [
+        "_x_csid",
+        "R0gdAQrC0LA"
+      ],
+      [
+        "slack_route",
+        "T0000001"
+      ],
+      [
+        "_x_version_ts",
+        "1797167857"
+      ],
+      [
+        "_x_foreground",
+        "true"
+      ],
+      [
+        "_x_fg_v2",
+        "true"
+      ],
+      [
+        "_x_fg_src",
+        "focus_event"
+      ],
+      [
+        "_x_fg_chk",
+        "001101000"
+      ],
+      [
+        "_x_frontend_build_type",
+        "next-8e48c84f87f5"
+      ],
+      [
+        "fp",
+        "cf"
+      ],
+      [
+        "_x_num_retries",
+        "0"
+      ]
+    ]
+  },
+  "response": {
+    "body": {
+      "json": {
+        "has_more": false,
+        "latest_updates": {
+          "1797170999.466029": "1797171062.001700",
+          "1797171029.803229": "1797171029.803229",
+          "1797171034.414139": "1797171034.414139",
+          "1797171056.762879": "1797171056.762879"
+        },
+        "messages": [
+          {
+            "blocks": [
+              {
+                "block_id": "Ul1",
+                "elements": [
+                  {
+                    "elements": [
+                      {
+                        "text": "lorem",
+                        "type": "text"
+                      }
+                    ],
+                    "type": "rich_text_section"
+                  }
+                ],
+                "type": "rich_text"
+              }
+            ],
+            "client_msg_id": "d5d58ec3-3d12-47f3-95cc-f3080d4e2a42",
+            "edited": {
+              "ts": "1797171021.000000",
+              "user": "U0000001"
+            },
+            "is_locked": false,
+            "last_read": "1797171062.976269",
+            "latest_reply": "1797171062.976269",
+            "reply_count": 6,
+            "reply_users": [
+              "U0000001"
+            ],
+            "reply_users_count": 1,
+            "subscribed": true,
+            "team": "T0000001",
+            "text": "lorem",
+            "thread_ts": "1797170999.466029",
+            "ts": "1797170999.466029",
+            "type": "message",
+            "user": "U0000001"
+          },
+          {
+            "blocks": [
+              {
+                "block_id": "V8l",
+                "elements": [
+                  {
+                    "elements": [
+                      {
+                        "text": "lorem",
+                        "type": "text"
+                      }
+                    ],
+                    "type": "rich_text_section"
+                  }
+                ],
+                "type": "rich_text"
+              }
+            ],
+            "client_msg_id": "703019f3-1d86-49d9-ac62-6a80877e456c",
+            "parent_user_id": "U0000001",
+            "team": "T0000001",
+            "text": "lorem",
+            "thread_ts": "1797170999.466029",
+            "ts": "1797171029.803229",
+            "type": "message",
+            "user": "U0000001"
+          },
+          {
+            "blocks": [
+              {
+                "block_id": "jvcUQ",
+                "elements": [
+                  {
+                    "elements": [
+                      {
+                        "text": "lorem",
+                        "type": "text"
+                      }
+                    ],
+                    "type": "rich_text_section"
+                  }
+                ],
+                "type": "rich_text"
+              }
+            ],
+            "client_msg_id": "75c57b88-7113-4c45-85b0-36cfd6aef319",
+            "parent_user_id": "U0000001",
+            "team": "T0000001",
+            "text": "lorem",
+            "thread_ts": "1797170999.466029",
+            "ts": "1797171034.414139",
+            "type": "message",
+            "user": "U0000001"
+          },
+          {
+            "blocks": [
+              {
+                "block_id": "gqjVo",
+                "elements": [
+                  {
+                    "elements": [
+                      {
+                        "text": "lorem",
+                        "type": "text"
+                      }
+                    ],
+                    "type": "rich_text_section"
+                  }
+                ],
+                "type": "rich_text"
+              }
+            ],
+            "client_msg_id": "e9751185-5485-467f-b0f5-ace8fb7faad9",
+            "parent_user_id": "U0000001",
+            "team": "T0000001",
+            "text": "lorem",
+            "thread_ts": "1797170999.466029",
+            "ts": "1797171056.762879",
+            "type": "message",
+            "user": "U0000001"
+          }
+        ],
+        "ok": true,
+        "unchanged_messages": [
+          "1797171037.613299",
+          "1797171059.886769"
+        ]
+      }
+    },
+    "headers": [],
+    "mime": "application/json; charset=utf-8",
+    "status": 200
+  },
+  "url": "https://workspace.slack.com/api/conversations.replies?_x_id=97fb112e-1797175376.435&_x_gantry=true&_x_desktop_ia=4&_x_ia_version=ia4&_x_csid=R0gdAQrC0LA&slack_route=T0000001&_x_version_ts=1797167857&_x_foreground=true&_x_fg_v2=true&_x_fg_src=focus_event&_x_fg_chk=001101000&_x_frontend_build_type=next-8e48c84f87f5&fp=cf&_x_num_retries=0"
+}

@@ -25,7 +25,7 @@ url.workspace = true
 zeroize.workspace = true
 sign_in.path = "../../../core/sign_in"
 futures.workspace = true
-wry.workspace = true
+web_view.path = "../../../desktop/web_view"
 
 [features]
 test-support = []

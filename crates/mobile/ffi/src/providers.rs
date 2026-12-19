@@ -1,0 +1,410 @@
+//! The provider registry of the mobile bridge: the only file in this crate that
+//! names a provider (the core boundary test exempts it, like
+//! `apps/desktop/src/providers.rs`). Wired providers come from their
+//! `sign_in::SignIn` impls, the same source as the desktop provider picker;
+//! planned ones are neutral data
+//! (`sign_in::PLANNED_SERVICES`).
+
+use std::path::Path;
+use std::rc::Rc;
+use std::sync::Arc;
+
+use sign_in::SignIn;
+use slack_auth::KeychainStore;
+
+use crate::signin::{KeychainAdapter, PlatformKeychain, ProviderEntry};
+
+/// One service on the "Choose where you chat" screen, ready to show.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct SignInOption {
+    /// A stable id (`slack`, `native`, `teams`...), never shown.
+    pub id: String,
+    /// The brand name, shown as is.
+    pub name: String,
+    /// Two letters for the tile.
+    pub initials: String,
+    /// One line under the name, in the current language.
+    pub description: String,
+    /// Wired providers can be signed in to; planned ones are listed dimmed.
+    pub available: bool,
+    /// Capability chip labels in the current language; empty for planned ones.
+    pub capabilities: Vec<String>,
+}
+
+/// The provider catalogs the descriptions and labels resolve through.
+pub(crate) fn catalogs() -> Vec<&'static i18n::Catalog> {
+    vec![slack::catalog(), native::catalog()]
+}
+
+/// What a wired provider's sign-in says about itself, before localising: read
+/// once per core, then turned into view-ready text on every call so a language
+/// change shows without rebuilding anything.
+pub(crate) struct ProviderMeta {
+    id: &'static str,
+    name: String,
+    initials: String,
+    description: Option<sign_in::SignInText>,
+    capabilities: &'static [sign_in::Capability],
+}
+
+fn meta_of(id: &'static str, sign_in: &dyn SignIn) -> ProviderMeta {
+    let name = sign_in.provider_name();
+    ProviderMeta {
+        id,
+        initials: sign_in::provider_initials(&name),
+        description: sign_in.provider_description(),
+        capabilities: sign_in.provider_capabilities(),
+        name,
+    }
+}
+
+/// The metadata of the wired providers. Only names, descriptions and
+/// capabilities are read: no sign-in runs, so the runtime handle, paths and
+/// stores are never used. The sign-ins are built on a thread of their own with
+/// its own current-thread runtime, so this cannot panic inside the caller's
+/// tokio context, and nothing of them outlives the call.
+pub(crate) fn provider_meta() -> Vec<ProviderMeta> {
+    std::thread::scope(|scope| {
+        scope
+            .spawn(|| {
+                let rt = tokio::runtime::Builder::new_current_thread()
+                    .build()
+                    .expect("a current-thread runtime");
+                let handle = rt.handle().clone();
+                let slack_in = slack::SlackSignIn::new(
+                    handle.clone(),
+                    std::path::PathBuf::new(),
+                    Arc::new(slack_auth::MemoryStore::default()),
+                );
+                let native_in = native::NativeSignIn::new(
+                    handle,
+                    std::path::PathBuf::new(),
+                    Arc::new(native::MemorySecrets::default()),
+                );
+                vec![meta_of("slack", &slack_in), meta_of("native", &native_in)]
+            })
+            .join()
+            .expect("the provider metadata thread")
+    })
+}
+
+/// The sign-in screen's content: what can be picked, what is only planned, and
+/// the service selected when the screen opens.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct SignInSections {
+    /// Wired providers, in order.
+    pub available: Vec<SignInOption>,
+    /// Roadmap services, shown dimmed and never selectable.
+    pub planned: Vec<SignInOption>,
+    /// The first available provider; `None` when nothing is wired.
+    pub default_id: Option<String>,
+}
+
+/// The selection after the user picks `picked`: `Some(picked)` when it is the
+/// id of an available service, otherwise `current` unchanged. A planned or
+/// unknown id never becomes the selection; both apps call this instead of
+/// repeating the rule.
+#[uniffi::export]
+pub fn sign_in_selection(
+    sections: SignInSections,
+    current: Option<String>,
+    picked: String,
+) -> Option<String> {
+    if sections.available.iter().any(|o| o.id == picked) {
+        Some(picked)
+    } else {
+        current
+    }
+}
+
+/// The sections in the language of `l`.
+pub(crate) fn sign_in_sections(meta: &[ProviderMeta], l: &i18n::Localizer) -> SignInSections {
+    let (available, planned): (Vec<_>, Vec<_>) = sign_in_options(meta, l)
+        .into_iter()
+        .partition(|o| o.available);
+    SignInSections {
+        default_id: available.first().map(|o| o.id.clone()),
+        available,
+        planned,
+    }
+}
+
+/// The options in the language of `l`: wired providers first, then the planned.
+fn sign_in_options(meta: &[ProviderMeta], l: &i18n::Localizer) -> Vec<SignInOption> {
+    let mut out: Vec<SignInOption> = meta
+        .iter()
+        .map(|m| SignInOption {
+            id: m.id.into(),
+            name: m.name.clone(),
+            initials: m.initials.clone(),
+            description: m
+                .description
+                .as_ref()
+                .map(|d| d.resolve(l))
+                .unwrap_or_default(),
+            available: true,
+            capabilities: m.capabilities.iter().map(|c| c.label(l)).collect(),
+        })
+        .collect();
+    out.extend(sign_in::PLANNED_SERVICES.iter().map(|p| SignInOption {
+        id: p.id.into(),
+        name: p.name.into(),
+        initials: sign_in::provider_initials(p.name),
+        description: p.description(l),
+        available: false,
+        capabilities: Vec::new(),
+    }));
+    out
+}
+
+/// The wired providers' sign-ins over the app's keychain, with their account
+/// files under `data_dir` (`accounts.json`, `native_accounts.json`, as the
+/// desktop). Built on the bridge thread: the sign-ins are `!Send`.
+pub(crate) fn wired(
+    rt: tokio::runtime::Handle,
+    data_dir: &Path,
+    keychain: Arc<dyn PlatformKeychain>,
+) -> Vec<ProviderEntry> {
+    let adapter = KeychainAdapter::new(keychain);
+    let slack_in = slack::SlackSignIn::new(
+        rt.clone(),
+        data_dir.join("accounts.json"),
+        Arc::new(KeychainStore::new(adapter.clone())),
+    );
+    let native_in = native::NativeSignIn::new(
+        rt,
+        data_dir.join("native_accounts.json"),
+        Arc::new(native::KeychainSecrets::new(adapter)),
+    );
+    let slack_in = Rc::new(slack_in);
+    let slack_web = slack::sign_in::web_sign_in(slack_in.clone());
+    vec![
+        ProviderEntry::new("slack", slack_in as Rc<dyn SignIn>).with_web(slack_web),
+        ProviderEntry::new("native", Rc::new(native_in)),
+    ]
+}
+
+/// The wired providers' factories over the app's keychain, with their account
+/// files under `data_dir`, for the workspace sessions. A workspace whose
+/// credential is not in the keychain is listed as expired
+/// (`ProviderFactory::has_credential`). Same providers and account files as the
+/// desktop `registry_in`; unlike it, no Slack credential backend is given:
+/// that is only what `remove` (sign out) deletes through, and the mobile
+/// sessions never remove a workspace.
+pub(crate) fn session_providers(
+    rt: tokio::runtime::Handle,
+    data_dir: &Path,
+    keychain: Arc<dyn PlatformKeychain>,
+) -> crate::session::SessionProviders {
+    let adapter = KeychainAdapter::new(keychain);
+    let slack_creds = Arc::new(KeychainStore::new(adapter.clone()));
+    let secrets: Arc<dyn native::SecretStore> = Arc::new(native::KeychainSecrets::new(adapter));
+    let mut registry = domain::ProviderRegistry::new();
+    registry.add(slack::SlackFactory::new(
+        rt.clone(),
+        data_dir.join("accounts.json"),
+        slack_creds,
+    ));
+    registry.add(native::NativeFactory::stored(
+        rt,
+        data_dir.join("native_accounts.json"),
+        secrets,
+    ));
+    crate::session::SessionProviders::from_registry(registry)
+}
+
+/// The wired provider and option whose form is a manual entry with fields,
+/// steps, a warning and a copy snippet, so tests outside this file need not
+/// name a provider.
+#[doc(hidden)]
+pub const MANUAL_FORM: (&str, &str) = ("slack", "paste");
+
+/// The native provider's secret store over `keychain`, for tests of its layout.
+#[doc(hidden)]
+pub fn wired_secret_store(keychain: Arc<dyn PlatformKeychain>) -> Arc<dyn native::SecretStore> {
+    Arc::new(native::KeychainSecrets::new(KeychainAdapter::new(keychain)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use futures::channel::mpsc;
+    use sign_in::{
+        CookieSnapshot, EvalOutcome, SignInError, SignInResult, UrlOpener, WebHandle, WebPolicy,
+        WebSignIn,
+    };
+    use std::any::Any;
+    use std::cell::RefCell;
+
+    fn english() -> i18n::Localizer {
+        let mut catalogs = catalogs();
+        catalogs.push(&crate::CATALOG);
+        i18n::Localizer::new(vec!["en".parse().unwrap()], &catalogs).unwrap()
+    }
+
+    #[test]
+    fn available_options_come_from_the_registered_sign_ins() {
+        let options = sign_in_options(&provider_meta(), &english());
+        let slack = options.iter().find(|o| o.id == "slack").expect("slack");
+        assert_eq!(slack.name, "Slack");
+        assert_eq!(slack.description, "Workspaces and Enterprise Grid");
+        assert_eq!(
+            slack.capabilities,
+            ["Messages", "Threads", "Live calls", "Files"]
+        );
+        let native = options.iter().find(|o| o.id == "native").expect("native");
+        assert_eq!(native.name, "Parla Server");
+        assert_eq!(native.initials, "PS");
+        assert_eq!(
+            native.capabilities,
+            ["Messages", "Threads", "Calls", "Files"]
+        );
+    }
+
+    #[test]
+    fn sections_list_wired_providers_then_planned_in_order() {
+        let options = sign_in_options(&provider_meta(), &english());
+        let ids: Vec<&str> = options.iter().map(|o| o.id.as_str()).collect();
+        assert_eq!(ids[..2], ["slack", "native"]);
+        assert_eq!(ids[2], "teams");
+    }
+
+    #[test]
+    fn metadata_builds_inside_a_tokio_runtime() {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        let meta = rt.block_on(async { provider_meta() });
+        assert!(meta.iter().any(|m| m.id == "slack"));
+    }
+
+    #[derive(Default)]
+    struct FakeWeb {
+        loads: RefCell<Vec<String>>,
+    }
+
+    impl WebHandle for FakeWeb {
+        fn load(&self, url: &str) {
+            self.loads.borrow_mut().push(url.into());
+        }
+        fn eval(
+            &self,
+            _script: &str,
+        ) -> std::pin::Pin<Box<dyn std::future::Future<Output = EvalOutcome>>> {
+            Box::pin(std::future::ready(Ok(None)))
+        }
+        fn cookies(&self) -> Rc<CookieSnapshot> {
+            Rc::new(CookieSnapshot::new(Vec::new()))
+        }
+        fn set_visible(&self, _visible: bool) {}
+        fn done(&self) {}
+    }
+
+    fn opener() -> UrlOpener {
+        Arc::new(|_: &str| {})
+    }
+
+    fn slack_web(rt: &tokio::runtime::Runtime) -> Rc<dyn WebSignIn> {
+        slack::sign_in::web_sign_in(Rc::new(slack::SlackSignIn::new(
+            rt.handle().clone(),
+            std::path::PathBuf::new(),
+            Arc::new(slack_auth::MemoryStore::default()),
+        )))
+    }
+
+    /// Runs `web.run` with `policy` over `urls` until the URL queue closes.
+    fn run_to_end(
+        rt: &tokio::runtime::Runtime,
+        web: &Rc<dyn WebSignIn>,
+        policy: Arc<dyn WebPolicy>,
+        fake: Rc<FakeWeb>,
+        urls: Vec<&str>,
+    ) -> Result<SignInResult, SignInError> {
+        let (tx, rx) = mpsc::unbounded();
+        for u in urls {
+            tx.unbounded_send(u.to_string()).unwrap();
+        }
+        drop(tx);
+        let (progress, _progress_rx) = mpsc::unbounded();
+        let host = crate::signin::test_host(Arc::new(english()));
+        let task = web.run("window", policy, fake, rx, progress, &host);
+        rt.block_on(task)
+    }
+
+    #[test]
+    fn two_sessions_keep_their_own_policy_and_a_foreign_one_is_refused() {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let web = slack_web(&rt);
+        let (tx_a, mut rx_a) = mpsc::unbounded();
+        let (tx_b, mut rx_b) = mpsc::unbounded();
+        let a = web.policy(tx_a, opener());
+        let b = web.policy(tx_b, opener());
+        assert!(!Arc::ptr_eq(&a, &b));
+        assert!(a.should_load("https://app.slack.com/signin"));
+        assert!(rx_a.try_recv().is_ok());
+        assert!(rx_b.try_recv().is_err());
+        // A policy of another provider is not one this run can drive.
+        struct Foreign;
+        impl WebPolicy for Foreign {
+            fn as_any(self: Arc<Self>) -> Arc<dyn Any + Send + Sync> {
+                self
+            }
+            fn should_load(&self, _: &str) -> bool {
+                false
+            }
+            fn new_window(&self, _: &str) -> bool {
+                false
+            }
+            fn page_loaded(&self, _: &str) {}
+            fn script_message(&self, _: &str, _: &str) {}
+        }
+        let out = run_to_end(
+            &rt,
+            &web,
+            Arc::new(Foreign),
+            Rc::new(FakeWeb::default()),
+            vec![],
+        );
+        assert!(matches!(out, Err(SignInError::Failed(_))));
+    }
+
+    #[test]
+    fn the_forward_future_drops_unparsable_urls_and_the_run_goes_on_alone() {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let web = slack_web(&rt);
+        let fake = Rc::new(FakeWeb::default());
+        let policy = web.policy(mpsc::unbounded().0, opener());
+        // The queue holds an unparsable URL and a harmless page, then closes:
+        // the forward future ends first and the run is still awaited to its
+        // own end (the capture ends with its URL stream), never cut short.
+        let out = run_to_end(
+            &rt,
+            &web,
+            policy,
+            fake.clone(),
+            vec!["not a url", "https://app.slack.com/signin"],
+        );
+        assert!(matches!(out, Err(SignInError::Failed(_))), "the run ended");
+        // Only the start page: nothing was loaded for the unparsable URL.
+        assert_eq!(*fake.loads.borrow(), ["https://app.slack.com/signin"]);
+    }
+
+    #[test]
+    fn the_setup_mirrors_the_desktop_webview() {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        let web = slack_web(&rt);
+        let s = web.setup();
+        assert_eq!(s.init_scripts.len(), 2);
+        assert!(s.ephemeral);
+        assert_eq!(s.message_handler, "ipc");
+        assert_eq!(web.options()[0].id, "window");
+    }
+}

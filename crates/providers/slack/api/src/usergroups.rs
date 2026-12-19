@@ -1,4 +1,4 @@
-//! User groups (`usergroups.list`). Shaped after the public method; the web
+//! User groups (`usergroups.list`, `usergroups.users.list`). Shaped after the public method; the web
 //! client's own call is not captured yet. Every field tolerates absence.
 
 use serde::Deserialize;
@@ -13,6 +13,8 @@ pub struct UserGroupRaw {
     pub id: String,
     pub handle: String,
     pub name: String,
+    /// What the group is for; empty when none.
+    pub description: String,
     pub user_count: u32,
     /// Member ids (`include_users`); may be empty when the server leaves them out.
     pub users: Vec<String>,
@@ -27,8 +29,17 @@ struct Group {
     handle: String,
     #[serde(deserialize_with = "null_default")]
     name: String,
+    #[serde(deserialize_with = "null_default")]
+    description: String,
     date_delete: Value,
     user_count: Value,
+    #[serde(deserialize_with = "null_default")]
+    users: Vec<String>,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct Members {
     #[serde(deserialize_with = "null_default")]
     users: Vec<String>,
 }
@@ -71,8 +82,22 @@ impl WebClient {
                 id: g.id,
                 handle: g.handle,
                 name: g.name,
+                description: g.description,
                 users: g.users,
             })
             .collect())
+    }
+
+    /// `usergroups.users.list`: the member ids of group `id` (a user opened its
+    /// panel). Empty ids are dropped.
+    pub async fn usergroups_users_list(&self, id: &str) -> Result<Vec<String>, ApiError> {
+        let r: Members = self
+            .call(
+                method::USERGROUPS_USERS_LIST,
+                &[("usergroup", id), ("include_disabled", "false")],
+                Priority::User,
+            )
+            .await?;
+        Ok(r.users.into_iter().filter(|u| !u.is_empty()).collect())
     }
 }

@@ -11,6 +11,7 @@
   "ui_font_size": 14.0,
   "buffer_font_family": "JetBrains Mono", // code blocks
   "density": "compact", // compact | cozy
+  "reduce_motion": "system", // system | on | off; on or system with the OS asking stops GIF and animated emoji autoplay and animations
   "composer": {
     "external_editor": "" // Open in editor: a command such as "zed --wait", "code --wait" or "subl -w" (no shell); empty: a GUI $VISUAL/$EDITOR, else the default text app
   },
@@ -26,7 +27,8 @@
   "notifications": {
     "desktop": "mentions", // all | mentions | none
     "keywords": [],
-    "sound": "subtle",
+    "sound": "subtle", // a sound id or "none": messages in a channel
+    "mention_sound": "subtle", // a sound id or "none": mentions and direct messages
     "quiet_hours": null, // or { "from": "20:00", "to": "08:00", "days": ["mon", "tue"] } (days optional: empty is every day)
     "show_preview": true // false: a notification shows only the sender and the channel
   },
@@ -98,7 +100,7 @@
     "open_in_parla": false // macOS app: send the providers' own app links to Parla; off gives them back
   },
   "plugins": {
-    "auto_update": true, // apply official plugin updates that ask for no new permissions, once per launch when Parla first loads its plugins
+    "auto_update": true, // apply official plugin updates that ask for no new permissions, once per launch, in the background
     "dev_paths": [] // folders loaded as dev plugins
     // "<plugin-id>": { "enabled": true, "workspaces": ["<provider>/<id>"], "channel": "stable", "pin": null, "config": {} }
     // workspaces is optional (absent: every workspace); channel is "stable" or "beta";

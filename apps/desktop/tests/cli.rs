@@ -132,6 +132,29 @@ fn chunk_len() -> usize {
     64 * 1024
 }
 
+/// Built for macOS 11 the linker writes classic rebase opcodes and dyld
+/// rewrites every page of `__DATA_CONST` at launch: about 6 MB resident in
+/// the `parla mcp` shim of a debug build, before it reads a byte. Built for
+/// macOS 14 (the minimum Parla supports) it writes chained fixups, which the
+/// kernel applies only to the pages a process touches.
+#[cfg(target_os = "macos")]
+#[test]
+fn parla_binary_uses_chained_fixups() {
+    let out = Command::new("otool")
+        .args(["-l", env!("CARGO_BIN_EXE_parla")])
+        .output()
+        .unwrap();
+    let load = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        load.contains("LC_DYLD_CHAINED_FIXUPS"),
+        "parla links classic rebase info; set MACOSX_DEPLOYMENT_TARGET (mise.toml)"
+    );
+    assert!(
+        load.contains("minos 14.0"),
+        "deployment target is not macOS 14"
+    );
+}
+
 #[test]
 fn call_window_without_open_line_exits_nonzero_fast() {
     let dir = data_dir();

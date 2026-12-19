@@ -21,7 +21,11 @@ struct Fixture {
 }
 
 fn setup(cx: &mut TestAppContext) -> Fixture {
-    let provider = Arc::new(FakeProvider::new("w1", uid("u1")));
+    setup_with(cx, domain::Capabilities::default())
+}
+
+fn setup_with(cx: &mut TestAppContext, caps: domain::Capabilities) -> Fixture {
+    let provider = Arc::new(FakeProvider::new("w1", uid("u1")).with_capabilities(caps));
     provider.add_conversation(conv("C1", "general"));
     provider.add_conversation(conv("C2", "random"));
     provider.add_member(member("u1", "Me"));
@@ -369,7 +373,7 @@ async fn slash_command_runs_through_the_reducer(cx: &mut TestAppContext) {
         .push_event(ProviderEvent::Connected { reconnect: false });
     cx.run_until_parked();
     let r = f.session.update(cx, |s, cx| {
-        ComposerSource::run_slash(s, domain::SlashCommand::Dnd(Some(30)), cx)
+        ComposerSource::run_slash(s, domain::SlashCommand::Dnd(Some(30)), &cid("C1"), None, cx)
     });
     assert_eq!(r, Ok(()));
     cx.run_until_parked();
@@ -387,6 +391,8 @@ async fn slash_command_runs_through_the_reducer(cx: &mut TestAppContext) {
                 what: "x".into(),
                 when: "in 5 minutes".into(),
             },
+            &cid("C1"),
+            None,
             cx,
         )
     });
@@ -791,4 +797,367 @@ async fn a_failed_catch_up_is_retried_from_where_it_started(cx: &mut TestAppCont
         .collect();
     assert_eq!(afters, vec![ts("1.000000")]);
     drop(session);
+}
+
+/// The app globals (the language) the session reads when an answer arrives.
+fn init_app(cx: &mut TestAppContext) -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = settings::ConfigPaths::at(dir.path());
+    cx.update(|cx| {
+        parla::init_without_watcher(cx, paths);
+        i18n::gpui::set_pref(cx, i18n::LocalePref::Code("en".parse().unwrap()));
+    });
+    dir
+}
+
+fn slash_caps() -> domain::Capabilities {
+    domain::Capabilities {
+        open_direct: true,
+        channel_admin: true,
+        me_messages: true,
+        ..Default::default()
+    }
+}
+
+fn msg_to(person: &str, text: Option<&str>) -> domain::SlashCommand {
+    domain::SlashCommand::Msg {
+        to: domain::MsgTo::Person(person.into()),
+        text: text.unwrap_or_default().into(),
+    }
+}
+
+fn sent(f: &Fixture) -> Vec<(domain::ConversationId, String)> {
+    f.provider
+        .calls()
+        .into_iter()
+        .filter_map(|c| match c {
+            domain::test_support::Call::Send {
+                conversation, text, ..
+            } => Some((conversation, text)),
+            _ => None,
+        })
+        .collect()
+}
+
+#[gpui::test]
+async fn slash_leave_asks_the_provider_to_leave(cx: &mut TestAppContext) {
+    let _dir = init_app(cx);
+    let f = setup_with(cx, slash_caps());
+    f.provider
+        .push_event(ProviderEvent::Connected { reconnect: false });
+    f.session.update(cx, |s, cx| s.open(cid("C1"), cx));
+    cx.run_until_parked();
+    let r = f.session.update(cx, |s, cx| {
+        ComposerSource::run_slash(s, domain::SlashCommand::Leave, &cid("C1"), None, cx)
+    });
+    assert_eq!(r, Ok(()));
+    cx.run_until_parked();
+    assert!(
+        f.provider
+            .calls()
+            .contains(&domain::test_support::Call::Admin(
+                domain::AdminCall::Leave(cid("C1"))
+            ))
+    );
+    // Leaving moves off the channel, as the menu's Leave does.
+    f.session
+        .read_with(cx, |s, _| assert_ne!(s.selected(), Some(&cid("C1"))));
+    assert!(
+        f.events
+            .borrow()
+            .iter()
+            .any(|e| matches!(e, SessionEvent::AdminFinished { result: Ok(()), .. }))
+    );
+}
+
+#[gpui::test]
+async fn slash_me_sends_the_composer_text_as_a_me_message(cx: &mut TestAppContext) {
+    let _dir = init_app(cx);
+    let f = setup_with(cx, slash_caps());
+    f.provider
+        .push_event(ProviderEvent::Connected { reconnect: false });
+    f.session.update(cx, |s, cx| s.open(cid("C1"), cx));
+    cx.run_until_parked();
+    let r = f.session.update(cx, |s, cx| {
+        ComposerSource::run_slash(
+            s,
+            domain::SlashCommand::Me("waves".into()),
+            &cid("C1"),
+            Some("waves *hi*".into()),
+            cx,
+        )
+    });
+    assert_eq!(r, Ok(()));
+    cx.run_until_parked();
+    let calls = f.provider.calls();
+    assert!(calls.contains(&domain::test_support::Call::SendMe {
+        conversation: cid("C1"),
+        text: "waves *hi*".into(),
+    }));
+    // No optimistic row and nothing sent through the outbox.
+    assert!(sent(&f).is_empty());
+}
+
+#[gpui::test]
+async fn forward_encodes_the_note_with_the_provider_encoder(cx: &mut TestAppContext) {
+    let _dir = init_app(cx);
+    let f = setup_with(
+        cx,
+        domain::Capabilities {
+            forward: true,
+            ..Default::default()
+        },
+    );
+    f.provider
+        .push_event(ProviderEvent::Connected { reconnect: false });
+    cx.run_until_parked();
+    f.session.update(cx, |s, cx| {
+        s.set_encoder(Arc::new(Bracket));
+        s.forward(mid("C1", "1.000000"), cid("C2"), " <!channel> ".into(), cx)
+    });
+    cx.run_until_parked();
+    assert!(
+        f.provider
+            .calls()
+            .contains(&domain::test_support::Call::Forward {
+                message: mid("C1", "1.000000"),
+                to: cid("C2"),
+                note: "[<!channel>]".into(),
+            })
+    );
+}
+
+#[gpui::test]
+async fn forward_calls_the_provider_with_the_trimmed_note(cx: &mut TestAppContext) {
+    let _dir = init_app(cx);
+    let f = setup_with(
+        cx,
+        domain::Capabilities {
+            forward: true,
+            ..Default::default()
+        },
+    );
+    f.provider
+        .push_event(ProviderEvent::Connected { reconnect: false });
+    cx.run_until_parked();
+    f.session.update(cx, |s, cx| {
+        assert!(s.can_forward());
+        s.forward(mid("C1", "1.000000"), cid("C2"), "  look  ".into(), cx)
+    });
+    cx.run_until_parked();
+    assert!(
+        f.provider
+            .calls()
+            .contains(&domain::test_support::Call::Forward {
+                message: mid("C1", "1.000000"),
+                to: cid("C2"),
+                note: "look".into(),
+            })
+    );
+}
+
+#[gpui::test]
+async fn forward_without_the_capability_calls_nothing(cx: &mut TestAppContext) {
+    let _dir = init_app(cx);
+    let f = setup_with(cx, domain::Capabilities::default());
+    f.provider
+        .push_event(ProviderEvent::Connected { reconnect: false });
+    cx.run_until_parked();
+    f.session.update(cx, |s, cx| {
+        assert!(!s.can_forward());
+        s.forward(mid("C1", "1.000000"), cid("C2"), "look".into(), cx)
+    });
+    cx.run_until_parked();
+    assert!(
+        f.provider
+            .calls()
+            .iter()
+            .all(|c| !matches!(c, domain::test_support::Call::Forward { .. }))
+    );
+}
+
+#[gpui::test]
+async fn slash_msg_to_someone_without_a_dm_opens_it_then_sends(cx: &mut TestAppContext) {
+    let _dir = init_app(cx);
+    let f = setup_with(cx, slash_caps());
+    f.provider
+        .push_event(ProviderEvent::Connected { reconnect: false });
+    cx.run_until_parked();
+    let r = f.session.update(cx, |s, cx| {
+        ComposerSource::run_slash(
+            s,
+            msg_to("Other", Some("hello")),
+            &cid("C1"),
+            Some("hello".into()),
+            cx,
+        )
+    });
+    assert_eq!(r, Ok(()));
+    cx.run_until_parked();
+    assert!(
+        f.provider
+            .calls()
+            .contains(&domain::test_support::Call::OpenDirect(uid("u2")))
+    );
+    let dm = f
+        .session
+        .read_with(cx, |s, _| s.selected().cloned())
+        .expect("the new direct message is open");
+    assert_ne!(dm, cid("C1"));
+    assert_eq!(sent(&f), [(dm, "hello".to_string())]);
+}
+
+#[gpui::test]
+async fn slash_msg_to_a_channel_opens_it_and_sends(cx: &mut TestAppContext) {
+    let _dir = init_app(cx);
+    let f = setup_with(cx, slash_caps());
+    f.provider
+        .push_event(ProviderEvent::Connected { reconnect: false });
+    cx.run_until_parked();
+    let cmd = domain::SlashCommand::Msg {
+        to: domain::MsgTo::Channel("random".into()),
+        text: "hey".into(),
+    };
+    let r = f.session.update(cx, |s, cx| {
+        ComposerSource::run_slash(s, cmd, &cid("C1"), Some("hey".into()), cx)
+    });
+    assert_eq!(r, Ok(()));
+    cx.run_until_parked();
+    f.session
+        .read_with(cx, |s, _| assert_eq!(s.selected(), Some(&cid("C2"))));
+    assert_eq!(sent(&f), [(cid("C2"), "hey".to_string())]);
+    // A bare form only opens.
+    let bare = domain::SlashCommand::Msg {
+        to: domain::MsgTo::Channel("general".into()),
+        text: String::new(),
+    };
+    f.session
+        .update(cx, |s, cx| {
+            ComposerSource::run_slash(s, bare, &cid("C2"), None, cx)
+        })
+        .unwrap();
+    cx.run_until_parked();
+    f.session
+        .read_with(cx, |s, _| assert_eq!(s.selected(), Some(&cid("C1"))));
+    assert_eq!(sent(&f).len(), 1);
+}
+
+#[gpui::test]
+async fn slash_msg_that_cannot_open_the_dm_sends_nothing(cx: &mut TestAppContext) {
+    let _dir = init_app(cx);
+    let f = setup_with(cx, slash_caps());
+    f.provider
+        .push_event(ProviderEvent::Connected { reconnect: false });
+    cx.run_until_parked();
+    f.provider
+        .fail_next(Op::OpenDirect, ProviderError::Network("down".into()));
+    f.session
+        .update(cx, |s, cx| {
+            ComposerSource::run_slash(
+                s,
+                msg_to("Other", Some("hello")),
+                &cid("C1"),
+                Some("hello".into()),
+                cx,
+            )
+        })
+        .unwrap();
+    cx.run_until_parked();
+    assert!(sent(&f).is_empty());
+    assert!(
+        f.events
+            .borrow()
+            .iter()
+            .any(|e| matches!(e, SessionEvent::DirectFailed(..)))
+    );
+    // The pending text is gone: a later successful open sends nothing.
+    f.session
+        .update(cx, |s, cx| s.open_direct_now(uid("u2"), cx));
+    cx.run_until_parked();
+    assert!(sent(&f).is_empty());
+}
+
+fn uploaded(id: &str) -> domain::FileRef {
+    domain::FileRef {
+        id: domain::FileId(Arc::from(id)),
+        name: Arc::from("notes.txt"),
+        title: None,
+        mime: Arc::from("text/plain"),
+        size: 1,
+        kind: domain::FileKind::Other,
+        thumbs: Arc::from([]),
+        animated: Arc::from([]),
+        download: None,
+        preview: None,
+        lines: None,
+        video: None,
+        tombstone: false,
+        ext: domain::ProviderExt::none(),
+    }
+}
+
+/// A fixture whose provider deletes files and holds one message of the user
+/// with the file `F1`.
+fn with_file(cx: &mut TestAppContext) -> Fixture {
+    let f = setup_with(
+        cx,
+        domain::Capabilities {
+            delete_files: true,
+            ..Default::default()
+        },
+    );
+    let mut m = msg("C1", "2.000000", "see file");
+    m.author = Some(uid("u1"));
+    m.files = Arc::from([uploaded("F1")]);
+    f.provider.add_message(m);
+    f.session.update(cx, |s, cx| s.open(cid("C1"), cx));
+    cx.run_until_parked();
+    f
+}
+
+fn file_is_deleted(f: &Fixture, cx: &mut TestAppContext) -> bool {
+    f.session.read_with(cx, |s, _| {
+        s.state().windows[&cid("C1")]
+            .messages()
+            .iter()
+            .find(|m| m.id == mid("C1", "2.000000"))
+            .is_some_and(|m| m.files[0].tombstone)
+    })
+}
+
+#[gpui::test]
+async fn deleting_a_file_calls_the_provider_and_shows_the_tombstone(cx: &mut TestAppContext) {
+    let f = with_file(cx);
+    assert!(!file_is_deleted(&f, cx));
+    f.session.update(cx, |s, cx| {
+        s.delete_file(domain::FileId(Arc::from("F1")), cx)
+    });
+    cx.run_until_parked();
+    assert!(
+        f.provider
+            .calls()
+            .iter()
+            .any(|c| matches!(c, domain::test_support::Call::DeleteFile(x) if &*x.0 == "F1"))
+    );
+    assert!(file_is_deleted(&f, cx));
+    assert_eq!(notice(&f, cx), None);
+}
+
+#[gpui::test]
+async fn a_failed_file_delete_shows_a_notice_and_changes_nothing(cx: &mut TestAppContext) {
+    let f = with_file(cx);
+    f.provider
+        .fail_next(Op::DeleteFile, ProviderError::NotAllowed("no".into()));
+    f.session.update(cx, |s, cx| {
+        s.delete_file(domain::FileId(Arc::from("F1")), cx)
+    });
+    cx.run_until_parked();
+    assert_eq!(
+        notice(&f, cx),
+        Some(FileNotice::Error(i18n::LocalizedText::new(
+            "parla",
+            "file-delete-failed"
+        )))
+    );
+    assert!(!file_is_deleted(&f, cx));
 }

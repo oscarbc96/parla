@@ -1,4 +1,5 @@
-//! Pins (`pins.*`). The endpoints are unverified against a capture.
+//! Pins (`pins.*`). The endpoints match the 2026-12-13 capture
+//! (docs/providers/slack/web-client/pins.md).
 
 use serde::Deserialize;
 

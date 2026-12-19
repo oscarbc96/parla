@@ -325,3 +325,15 @@ async fn factory_encoder_escapes_and_tokenises() {
     );
     assert_eq!(f.encoder().encode(&t), "<@U1> &lt;b&gt;");
 }
+
+#[tokio::test]
+async fn has_credential_follows_the_store() {
+    let dir = tempfile::tempdir().unwrap();
+    let (f, store) = setup(dir.path(), vec![account("T0000001", None, None)]).await;
+    assert!(f.has_credential(&key("T0000001")));
+    assert!(!f.has_credential(&key("T0000009")));
+    CredentialStore::delete(&*store, &key("T0000001"))
+        .await
+        .unwrap();
+    assert!(!f.has_credential(&key("T0000001")));
+}

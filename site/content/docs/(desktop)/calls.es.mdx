@@ -35,17 +35,33 @@ conversación de la llamada desde cualquier espacio.
 
 ## Vídeo
 
-La cámara se envía solo desde macOS. La pantalla se comparte desde macOS,
+La cámara se envía desde macOS y Windows. La pantalla se comparte desde macOS,
 Windows y Linux, y todos reciben vídeo; en Linux ambos necesitan el OpenH264 de
 Cisco o una tarjeta gráfica que maneje H.264 (ver Vídeo en Linux). Lo que una plataforma no puede enviar, no se envía:
 Parla se une igualmente a la llamada.
 
-Una llamada con vídeo muestra las cámaras en una cuadrícula bajo la barra de
-llamada. Una pantalla compartida ocupa la vista grande sobre las cámaras, que
+Una llamada con vídeo muestra a todos los participantes en una cuadrícula bajo
+la barra de llamada: la cámara mientras emite vídeo y, si no, su foto de perfil
+(sus iniciales si no tiene) con su nombre. Tu propio recuadro siempre está, el
+último, con tu foto mientras tu cámara está apagada. Una pantalla compartida ocupa la vista grande sobre las cámaras, que
 pasan a una tira. La vista propia se llama **Tú**; una cámara que habla tiene un
 anillo y una pequeña marca de altavoz en su etiqueta, y la barra de llamada
-también nombra a quien habla. La cámara de alguien que la llamada indica como
+también nombra a quien habla. El recuadro de alguien que la llamada indica como
 silenciado tiene un micrófono tachado en la esquina superior derecha.
+
+En la ventana de la llamada el vídeo se abre en la **Vista de orador**: quien
+habla se ve grande, y todos los demás, tú incluido, van en una tira debajo
+(cuatro recuadros como máximo, luego "+N más"; quienes hablan van primero). El
+recuadro grande es fijo: pasa a otra persona solo cuando la que se muestra no
+habla y otra empieza a hablar, y nunca a tu propio recuadro mientras haya alguien
+más en la llamada. Antes de que hable nadie es la primera otra persona, y cuando
+esa persona se va pasa a quien esté hablando o, si no, a la primera otra
+persona. El botón **Vista de cuadrícula** / **Vista de orador**, arriba a la
+izquierda del vídeo, cambia a la cuadrícula uniforme y vuelve; la elección dura
+toda la sesión. Puedes asignarle `call::ToggleStageLayout` en `keymap.json` (sin
+atajo predeterminado). El vídeo bajo la barra de llamada siempre es la
+cuadrícula, una pantalla compartida sigue grande en ambas vistas y la ventana
+mini muestra a la misma persona que la Vista de orador.
 
 Los controles de la barra de llamada son **Activar vídeo**, **Compartir
 pantalla** y **Mostrar ventana de la llamada**. **Activar vídeo** y **Compartir
@@ -60,12 +76,25 @@ asignar `call::ToggleVideoWindow` en `keymap.json`.
 
 La ventana de la llamada también dice cuántas personas hay en la llamada (a la
 derecha de la franja del título, en macOS), y su fila de controles tiene
-**Abrir la conversación de la llamada**: las llamadas no tienen chat propio, así
-que muestra la conversación de la llamada en la ventana principal y la trae al
-frente. A la derecha de la fila nombra los atajos de llamada que tienes
+**Mostrar el chat de la llamada** (**Ocultar el chat de la llamada** mientras
+está abierto): abre un panel al lado de la ventana con el hilo de la llamada,
+donde lees y respondes sin salir de la llamada. **Cerrar** en el panel lo oculta
+y su botón de ventana propia abre el hilo en una ventana aparte. En una ventana
+estrecha el panel ocupa el lugar del vídeo mientras está abierto. Si la llamada
+no tiene hilo, el control es **Abrir la conversación de la llamada** y muestra la
+conversación en la ventana principal y la trae al frente, como antes. A la derecha de la fila nombra los atajos de llamada que tienes
 asignados, como el de silenciar (`call::ToggleMute`, `cmd-shift-m` por defecto en macOS).
-Parla no muestra grabación, manos levantadas ni reacciones en una llamada: la
-llamada no los indica.
+Parla no muestra la grabación en una llamada: la llamada no la indica.
+
+En una llamada cuyo servicio los admite, la fila también tiene **Levantar la
+mano** (**Bajar la mano** mientras la tuya está levantada) y **Reaccionar**.
+**Reaccionar** abre un pequeño menú con seis reacciones (aplauso, corazón, risa,
+celebrar, me gusta, sorpresa): elige una para enviarla; Escape o un clic fuera
+cierra el menú. Las manos levantadas de los demás se ven como una insignia de
+mano en la esquina superior izquierda de su recuadro, y una reacción aparece en
+el recuadro de quien la envía durante unos cuatro segundos. Si el servicio de la
+llamada no tiene manos levantadas ni reacciones, no se muestra ninguno de los
+dos controles.
 
 En macOS la franja del título de la ventana de la llamada tiene dos controles
 más. **Mantener en primer plano** mantiene la ventana de la llamada sobre las
@@ -78,6 +107,25 @@ cualquier sitio. Su botón **Volver a la ventana de la llamada** en la esquina l
 cierra y vuelve a abrir la ventana de la llamada. La ventana mini se cierra con
 la llamada. Los dos tienen acciones que puedes asignar: `call::ToggleKeepOnTop` y
 `call::ShowMiniWindow`.
+
+### Añadir personas a una llamada
+
+Donde el espacio de trabajo permite hacer sonar la llamada a otras personas, la
+fila de controles de la ventana de la llamada tiene **Añadir personas a la
+llamada**. Abre un selector con las personas del espacio de trabajo que no están
+en la llamada ni están sonando ya; elige una o varias y confirma. A cada persona
+le suena la llamada, y a quien Parla no pueda llamar se le nombra en un mensaje
+con el motivo. Iniciar una llamada en un mensaje directo hace sonar a la otra
+persona del mismo modo.
+
+Bajo el vídeo, una fila lista a las personas a las que has llamado desde aquí y
+que aún no están en la llamada, cada una con una palabra: **Sonando** hasta que
+responden, **Rechazada** si han rechazado la llamada. Cuando alguien a quien has
+llamado la rechaza, Parla también muestra un mensaje breve ("Bob ha rechazado
+la llamada"), una sola vez. Las personas a las que ha llamado otra persona no
+se listan y sus rechazos no se avisan.
+Puedes volver a añadir a quien la rechazó. Donde el espacio de trabajo no puede
+hacer sonar la llamada, ni el control ni la fila aparecen.
 
 ### Compartir tu pantalla
 
@@ -105,7 +153,8 @@ En la pestaña **Región**, elige la pantalla y pulsa **Seleccionar región**. E
 selector se cierra y esa pantalla se oscurece. Arrastra para dibujar un
 rectángulo; el hueco muestra lo que compartirás y su tamaño en puntos. Arrastra
 dentro del rectángulo para moverlo y arrastra un tirador de sus bordes o
-esquinas para cambiar su tamaño. Con el teclado, las flechas mueven el
+esquinas para cambiar su tamaño. El puntero muestra una mano sobre el
+rectángulo y una flecha de cambio de tamaño sobre cada tirador. Con el teclado, las flechas mueven el
 rectángulo y Mayús con las flechas cambia su tamaño. **Intro** (o el botón
 **Compartir**) empieza a compartir y **Esc** (o **Cancelar**) sale sin
 compartir.
@@ -199,7 +248,7 @@ rechazó o cerró a propósito.
 
 ### Límites
 
-- La cámara se envía solo desde macOS. La pantalla se comparte desde macOS,
+- La cámara se envía desde macOS y Windows. La pantalla se comparte desde macOS,
   Windows y Linux; todas las plataformas reciben vídeo.
 - Compartir una región solo está disponible en macOS y Windows; en Linux el
   diálogo de compartir del sistema elige una pantalla o una ventana.

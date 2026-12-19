@@ -6,6 +6,7 @@ use std::sync::Arc;
 use domain::test_support::{Call, Op, cid, cmid, mid, msg, ts, uid};
 use domain::{
     CallOutput, Effect, EmojiRef, Input, Load, Loaded, PersistOp, ProviderCall, ProviderError,
+    SavedChange, SavedFilter,
 };
 use effects::Settled;
 
@@ -465,6 +466,32 @@ fn delete_ok_and_error() {
 }
 
 #[test]
+fn delete_file_marks_the_file_deleted_on_success_and_fails_with_the_effect() {
+    let r = rig_with(
+        50,
+        domain::Capabilities {
+            delete_files: true,
+            ..Default::default()
+        },
+    );
+    let file = domain::FileId(Arc::from("F1"));
+    let e = Effect::CallDeleteFile { file: file.clone() };
+    let Settled::Input(Input::Provider(domain::ProviderEvent::FileDeleted(done))) =
+        r.run(e.clone())
+    else {
+        panic!("not applied as a deleted file");
+    };
+    assert_eq!(done, file);
+    assert_eq!(r.fake.calls(), vec![Call::DeleteFile(file)]);
+    r.fake.fail_next(Op::DeleteFile, err());
+    let Settled::Failed { effect, error } = r.run(e) else {
+        panic!("not failed");
+    };
+    assert!(matches!(effect, Effect::CallDeleteFile { .. }));
+    assert_eq!(error, Some(err()));
+}
+
+#[test]
 fn mark_thread_read_ok_and_error() {
     let r = rig(50);
     let e = Effect::MarkThreadRead {
@@ -504,6 +531,73 @@ fn custom_emoji_ok_and_error() {
 }
 
 #[test]
+fn app_commands_ok_and_error() {
+    let r = rig_with(
+        50,
+        domain::Capabilities {
+            app_commands: true,
+            ..Default::default()
+        },
+    );
+    r.fake.add_app_command(domain::AppCommand {
+        name: "echo".into(),
+        description: String::new(),
+        usage: String::new(),
+        app: "Echo".into(),
+        key: "A1".into(),
+    });
+    let Settled::Input(Input::AppCommandsLoaded(all)) = r.run(Effect::FetchAppCommands) else {
+        panic!("not loaded");
+    };
+    assert_eq!(all.len(), 1);
+    r.fake.fail_next(Op::AppCommands, err());
+    let Settled::Failed { effect, error } = r.run(Effect::FetchAppCommands) else {
+        panic!("not failed");
+    };
+    assert!(matches!(effect, Effect::FetchAppCommands));
+    assert_eq!(error, Some(err()));
+}
+
+#[test]
+fn running_an_app_command_is_a_direct_call_that_is_not_retried() {
+    let r = rig_with(
+        50,
+        domain::Capabilities {
+            app_commands: true,
+            ..Default::default()
+        },
+    );
+    let cmd = domain::AppCommand {
+        name: "echo".into(),
+        description: String::new(),
+        usage: String::new(),
+        app: "Echo".into(),
+        key: "A1".into(),
+    };
+    r.fake
+        .set_app_command_error(Some(domain::AppCommandError::NoAnswer));
+    let failed = futures::executor::block_on(effects::run_app_command(
+        &*r.fake,
+        &cid("c1"),
+        None,
+        &cmd,
+        "hi",
+    ));
+    assert_eq!(failed, Err(domain::AppCommandError::NoAnswer));
+    assert!(r.fake.calls().is_empty());
+    r.fake.set_app_command_error(None);
+    futures::executor::block_on(effects::run_app_command(
+        &*r.fake,
+        &cid("c1"),
+        None,
+        &cmd,
+        "hi",
+    ))
+    .unwrap();
+    assert_eq!(r.fake.calls().len(), 1);
+}
+
+#[test]
 fn user_groups_ok() {
     // The fake cannot fail this call (no `Op`), so only the answer is checked.
     let r = rig(50);
@@ -521,18 +615,23 @@ fn open() -> Rig {
         domain::Capabilities {
             scheduled_send: true,
             reminders: true,
+            reminder_snooze: true,
             status: true,
             presence: true,
             presence_watch: true,
             open_direct: true,
             dnd: true,
             live_calls: true,
+            live_call_invite: true,
             pins: true,
             saved: true,
+            saved_manage: true,
+            saved_archive: true,
             bookmarks: true,
             thread_follow: true,
             notify_prefs: true,
             channel_admin: true,
+            remove_member: true,
             conversation_stars: true,
             thread_inbox: true,
             member_lookup: true,
@@ -581,12 +680,24 @@ fn every_call_reaches_the_provider_as_that_call() {
             ProviderCall::AddReminder {
                 text: "tea".into(),
                 when: "in 5".into(),
+                due: None,
                 user: Some(uid("u2")),
             },
             Call::AddReminder {
                 text: "tea".into(),
                 when: "in 5".into(),
+                due: None,
                 user: Some(uid("u2")),
+            },
+        ),
+        (
+            ProviderCall::SnoozeReminder {
+                id: domain::ReminderId("r1".into()),
+                until: 900,
+            },
+            Call::SnoozeReminder {
+                id: domain::ReminderId("r1".into()),
+                until: 900,
             },
         ),
         (
@@ -633,6 +744,18 @@ fn every_call_reaches_the_provider_as_that_call() {
             },
         ),
         (
+            ProviderCall::InviteToLiveCall {
+                conversation: cid("c1"),
+                id: domain::LiveCallId("h1".into()),
+                users: vec![uid("u2")],
+            },
+            Call::InviteToLiveCall {
+                conversation: cid("c1"),
+                id: domain::LiveCallId("h1".into()),
+                users: vec![uid("u2")],
+            },
+        ),
+        (
             ProviderCall::SetPinned {
                 id: mid("c1", "1.0"),
                 pinned: true,
@@ -653,6 +776,22 @@ fn every_call_reaches_the_provider_as_that_call() {
             },
         ),
         (
+            ProviderCall::UpdateSaved {
+                id: mid("c1", "1.0"),
+                change: SavedChange {
+                    done: Some(true),
+                    ..Default::default()
+                },
+            },
+            Call::UpdateSaved {
+                id: mid("c1", "1.0"),
+                change: SavedChange {
+                    done: Some(true),
+                    ..Default::default()
+                },
+            },
+        ),
+        (
             ProviderCall::AddBookmark {
                 conversation: cid("c1"),
                 title: "t".into(),
@@ -662,6 +801,20 @@ fn every_call_reaches_the_provider_as_that_call() {
                 conversation: cid("c1"),
                 title: "t".into(),
                 link: "https://example.test".into(),
+            },
+        ),
+        (
+            ProviderCall::EditBookmark {
+                conversation: cid("c1"),
+                id: domain::BookmarkId("b1".into()),
+                title: "t2".into(),
+                link: "https://example.test/2".into(),
+            },
+            Call::EditBookmark {
+                conversation: cid("c1"),
+                id: domain::BookmarkId("b1".into()),
+                title: "t2".into(),
+                link: "https://example.test/2".into(),
             },
         ),
         (
@@ -718,6 +871,7 @@ fn every_admin_call_reaches_the_provider_as_that_call() {
         AdminCall::Join(cid("c1")),
         AdminCall::Leave(cid("c1")),
         AdminCall::Archive(cid("c1")),
+        AdminCall::Unarchive(cid("c1")),
         AdminCall::Rename {
             conversation: cid("c1"),
             name: "renamed".into(),
@@ -733,6 +887,10 @@ fn every_admin_call_reaches_the_provider_as_that_call() {
         AdminCall::Invite {
             conversation: cid("c1"),
             users: vec![uid("u2")],
+        },
+        AdminCall::Remove {
+            conversation: cid("c1"),
+            user: uid("u2"),
         },
     ];
     for a in table {
@@ -771,7 +929,13 @@ fn every_load_asks_the_provider_once_and_answers_as_that_load() {
         (Load::LiveCalls, "LiveCalls("),
         (Load::Pins(cid("c1")), "Pins("),
         (Load::Bookmarks(cid("c1")), "Bookmarks("),
-        (Load::Saved { cursor: None }, "Saved("),
+        (
+            Load::Saved {
+                filter: SavedFilter::InProgress,
+                cursor: None,
+            },
+            "Saved(",
+        ),
         (Load::ThreadInbox { cursor: None }, "ThreadInbox("),
         (Load::Message(mid("c1", "1.0")), "Message("),
         (Load::Conversation(cid("c1")), "Conversation("),
@@ -788,6 +952,7 @@ fn every_load_asks_the_provider_once_and_answers_as_that_load() {
         setup.set_profile(domain::Profile {
             user: uid("u1"),
             display_name: "Ann".into(),
+            own_display_name: Default::default(),
             real_name: "Ann".into(),
             title: None,
             pronouns: None,
@@ -813,4 +978,46 @@ fn every_load_asks_the_provider_once_and_answers_as_that_load() {
         assert!(shown.starts_with(prefix), "{label}: {shown}");
         assert!(r.fake.request_count() > before, "{label}");
     }
+}
+
+#[test]
+fn activity_load_and_mark_read_reach_the_provider() {
+    let r = rig_with(
+        50,
+        domain::Capabilities {
+            activity: true,
+            ..Default::default()
+        },
+    );
+    let item = domain::ActivityItem {
+        key: Arc::from("a"),
+        kind: domain::ActivityKind::Mention,
+        at: ts("1.1"),
+        unread: true,
+        conversation: cid("c1"),
+        message: None,
+        thread: None,
+        actor: None,
+        reaction: None,
+        count: 0,
+    };
+    r.fake.set_activity(vec![item.clone()]);
+    let Settled::Input(Input::Loaded(Ok(Loaded::Activity(page)))) =
+        r.run(Effect::Load(Load::Activity { cursor: None }))
+    else {
+        panic!("not a loaded feed");
+    };
+    assert_eq!(page.items, vec![item.clone()]);
+    let Settled::Input(Input::CallFinished { result, .. }) =
+        r.run(Effect::Call(ProviderCall::MarkActivityRead(item)))
+    else {
+        panic!("not a finished call");
+    };
+    assert!(result.is_ok());
+    assert_eq!(
+        r.fake.calls(),
+        vec![Call::MarkActivityRead {
+            key: Arc::from("a")
+        }]
+    );
 }

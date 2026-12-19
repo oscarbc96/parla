@@ -6,7 +6,7 @@ use domain::test_support::{Call, FakeFactory, FakeProvider, cid, conv, mid, msg,
 use domain::{
     AccountInfo, Block, BookmarkId, CallCard, CallKind, Capabilities, ChatProvider, ComposedSpan,
     ComposedText, ContentEncoder, EmojiRef, InboxThread, Inline, LiveCall, LiveCallId, Page,
-    PlainEncoder, ProviderError, ProviderFactory, RichText, SavedItem,
+    PlainEncoder, ProviderError, ProviderFactory, RichText, SavedFilter, SavedItem,
 };
 use futures::executor::block_on;
 use settings::WorkspaceKey;
@@ -100,6 +100,8 @@ fn all_caps() -> Capabilities {
         pins: true,
         bookmarks: true,
         saved: true,
+        saved_manage: true,
+        saved_archive: true,
         thread_inbox: true,
         ..Default::default()
     }
@@ -122,6 +124,9 @@ async fn fake_scripts_live_calls_and_pins_async() {
         created_by: Some(uid("U2")),
         is_dm: false,
         webinar: None,
+        thread: None,
+        invited: Default::default(),
+        declined: Default::default(),
     };
     p.set_live_calls(vec![h.clone()]);
     assert_eq!(p.live_calls().await.unwrap().len(), 1);
@@ -143,10 +148,16 @@ async fn fake_scripts_live_calls_and_pins_async() {
     assert!(p.bookmarks(&cid("C1")).await.unwrap().is_empty());
 
     p.set_saved(&id, true).await.unwrap();
-    let page = p.saved(None).await.unwrap();
+    let page = p.saved(SavedFilter::InProgress, None).await.unwrap();
     assert_eq!(page.items.len(), 1);
     p.set_saved(&id, false).await.unwrap();
-    assert!(p.saved(None).await.unwrap().items.is_empty());
+    assert!(
+        p.saved(SavedFilter::InProgress, None)
+            .await
+            .unwrap()
+            .items
+            .is_empty()
+    );
 
     p.set_thread_inbox(vec![InboxThread {
         root: id.clone(),
@@ -190,7 +201,10 @@ async fn m3b_unsupported_async() {
         p.live_calls().await.unwrap_err(),
         ProviderError::Unsupported
     );
-    assert_eq!(p.saved(None).await.unwrap_err(), ProviderError::Unsupported);
+    assert_eq!(
+        p.saved(SavedFilter::InProgress, None).await.unwrap_err(),
+        ProviderError::Unsupported
+    );
     assert!(p.live_call_url(&cid("C1")).is_none());
 }
 
@@ -211,6 +225,7 @@ fn factory_stays_object_safe() {
             saved_at: 0,
             due: None,
             done: false,
+            archived: false,
         },
         Page::<SavedItem> {
             items: vec![],
@@ -222,4 +237,92 @@ fn factory_stays_object_safe() {
             skin_tone: None,
         },
     );
+}
+
+#[test]
+fn plain_encoder_strips_the_underline_marker() {
+    let m = domain::UNDERLINE_MARK;
+    let t = ComposedText::plain(&format!("a {m}b{m} c"));
+    assert_eq!(PlainEncoder.encode(&t), "a b c");
+}
+
+#[test]
+fn without_underline_marks_keeps_spans_on_their_text() {
+    let m = domain::UNDERLINE_MARK;
+    let text = format!("{m}x{m} @bob");
+    let start = text.find('@').unwrap();
+    let t = ComposedText::new(
+        &text,
+        vec![domain::ComposedSpan {
+            range: start..start + 4,
+            inline: domain::Inline::User {
+                id: domain::UserId("u2".into()),
+                label: None,
+            },
+        }],
+    );
+    let s = t.without_underline_marks();
+    assert_eq!(&*s.text, "x @bob");
+    assert_eq!(&s.text[s.spans[0].range.clone()], "@bob");
+}
+
+fn invite_call(participants: &[&str]) -> LiveCall {
+    LiveCall {
+        id: LiveCallId(Arc::from("H1")),
+        conversation: cid("C1"),
+        participants: participants.iter().map(|u| uid(u)).collect(),
+        started: 100,
+        created_by: Some(uid("U2")),
+        is_dm: false,
+        webinar: None,
+        thread: None,
+        invited: Default::default(),
+        declined: Default::default(),
+    }
+}
+
+#[test]
+fn fake_invites_to_a_live_call_and_records_who_is_invited() {
+    block_on(async {
+        let p = FakeProvider::new("W1", uid("U1")).with_capabilities(Capabilities {
+            live_calls: true,
+            live_call_invite: true,
+            ..Capabilities::default()
+        });
+        p.set_live_calls(vec![invite_call(&["U2"])]);
+        let id = LiveCallId(Arc::from("H1"));
+        let r = p
+            .invite_to_live_call(&cid("C1"), &id, &[uid("U3"), uid("U2")])
+            .await
+            .unwrap();
+        assert_eq!(r.added, [uid("U3")]);
+        assert_eq!(
+            r.failed.len(),
+            1,
+            "a person already in the call is not rung"
+        );
+        let all = p.live_calls().await.unwrap();
+        assert_eq!(&*all[0].invited, [uid("U3")]);
+        assert!(matches!(
+            p.calls().last(),
+            Some(Call::InviteToLiveCall { users, .. }) if users.len() == 2
+        ));
+        let r = p
+            .invite_to_live_call(&cid("C1"), &LiveCallId(Arc::from("nope")), &[uid("U4")])
+            .await
+            .unwrap();
+        assert!(r.added.is_empty() && r.failed.len() == 1);
+    });
+}
+
+#[test]
+fn fake_live_call_invite_needs_the_capability() {
+    block_on(async {
+        let p = FakeProvider::new("W1", uid("U1"));
+        let e = p
+            .invite_to_live_call(&cid("C1"), &LiveCallId(Arc::from("H1")), &[uid("U3")])
+            .await
+            .unwrap_err();
+        assert!(matches!(e, ProviderError::Unsupported));
+    });
 }

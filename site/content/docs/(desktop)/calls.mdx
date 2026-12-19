@@ -32,16 +32,32 @@ call's conversation from any workspace.
 
 ## Video
 
-Camera video is sent from macOS only. Screen sharing is sent from macOS,
+Camera video is sent from macOS and Windows. Screen sharing is sent from macOS,
 Windows and Linux, and all of them receive video; on Linux, both need Cisco's OpenH264
 or a graphics card that handles H.264 (see Video on Linux). What a platform cannot send is not sent; Parla still joins
 the call.
 
-A call with video shows the cameras in a grid under the call bar. A shared
+A call with video shows everyone in the call in a grid under the call bar:
+a camera while someone's video streams, otherwise their profile picture (their
+initials when they have none) with their name. Your own tile is always there,
+last, with your picture while your camera is off. A shared
 screen takes the large view above the cameras, which move to a strip. The self
 view is named **You**; a speaking camera has a ring and a small speaker mark in
-its name tag, and the call bar names the speaker too. A camera of someone the
+its name tag, and the call bar names the speaker too. A tile of someone the
 call reports muted has a crossed-out microphone in its top right corner.
+
+In the call window the video opens in the **Speaker view**: the person who is
+speaking is large, and everyone else, you included, sits in a strip below (four
+tiles at most, then "+N more"; people who speak come first). The large tile is
+sticky: it moves to someone else only when the person shown is not speaking and
+someone else starts speaking, never to your own tile while anyone else is in the
+call. Before anyone speaks it is the first other person, and when that person
+leaves it moves to whoever is speaking, else the first other person. The
+**Grid view** / **Speaker view** button at the top left of the video switches to
+the equal grid and back; the choice lasts for the session. You can bind
+`call::ToggleStageLayout` to it in `keymap.json` (no default shortcut). The
+stage under the call bar always shows the grid, a shared screen stays large in
+both views, and the mini window shows the same person as the Speaker view.
 
 The call bar's controls are **Start video**, **Share screen** and **Show call
 window**. **Start video** and **Share screen** start and stop what you send;
@@ -54,12 +70,24 @@ is never shown in both places at once. There is no default shortcut for the
 window; you can bind `call::ToggleVideoWindow` in `keymap.json`.
 
 The call window also says how many people are in the call (at the right of the
-title strip, on macOS), and its row of controls has **Open the call's
-conversation**: calls have no chat of their own, so it shows the call's
-conversation in the main window and brings that window forward. At the row's
-right it names the call shortcuts you have bound, such as the mute shortcut
-(`call::ToggleMute`, `cmd-shift-m` by default on macOS). Parla does not show recording,
-raised hands or reactions in a call: the call does not report them.
+title strip, on macOS), and its row of controls has **Show the call's chat**
+(**Hide the call's chat** while it is open): it opens a panel at the window's
+side with the call's thread, where you read and reply without leaving the call.
+**Close** in the panel hides it, and its pop-out button opens the thread in a
+window of its own. In a narrow window the panel takes the place of the video
+while it is open. Where the call has no thread, the control is **Open the call's
+conversation** and shows the conversation in the main window, bringing that
+window forward, as before. At the row's right it names the call shortcuts you have bound, such as the mute shortcut
+(`call::ToggleMute`, `cmd-shift-m` by default on macOS). Parla does not show recording
+in a call: the call does not report it.
+
+In a call whose service supports them, the row also has **Raise hand** (**Lower
+hand** while yours is up) and **React**. **React** opens a small popover with six
+reactions (applause, heart, laugh, celebrate, thumbs up, surprised): pick one to
+send it; Escape or a click outside closes the popover. Other people's raised
+hands show as a hand badge in the top left corner of their tile, and a reaction
+appears on the sender's tile for about four seconds. Where the call's service
+has no raised hands or reactions, neither control is shown.
 
 On macOS the call window's title strip has two more controls. **Keep on top**
 keeps the call window above other apps' windows while it is on; it stays on for
@@ -70,6 +98,22 @@ they have none) with Mute, the camera and Leave under it. Drag it anywhere. Its
 **Back to the call window** button in the corner closes it and opens the call
 window again. The mini window closes with the call. Both have actions you can
 bind: `call::ToggleKeepOnTop` and `call::ShowMiniWindow`.
+
+### Adding people to a call
+
+Where the workspace can ring people into a call, the call window's row of
+controls has **Add people to the call**. It opens a picker with the people of
+the workspace who are not in the call and not already ringing; pick one or more
+and confirm. Each person is rung, and anyone Parla could not ring is named in a
+message with the reason. Starting a call in a direct message rings the other
+person the same way.
+
+Under the video, a row lists the people you rang from here who are not in the
+call yet, each with a word: **Ringing** until they answer, **Declined** if they
+turned the call down. When someone you rang declines, Parla also shows a short
+message ("Bob declined the call"), once. People someone else rang are not
+listed, and their declines are not announced. You can add a person who declined again. Where the
+workspace cannot ring people, the control and the row are not shown.
 
 ### Sharing your screen
 
@@ -96,7 +140,8 @@ call bar, ends the share.
 On the **Region** tab, choose the display, then **Select region**. The picker
 closes and that display dims. Drag to draw a rectangle; the hole shows what you
 will share and its size in points. Drag inside the rectangle to move it and drag
-a handle on its edges or corners to resize it. With the keyboard, the arrow keys
+a handle on its edges or corners to resize it. The pointer shows a hand over the
+rectangle and a resize arrow over each handle. With the keyboard, the arrow keys
 move the rectangle and Shift with the arrow keys resizes it. **Enter** (or the
 **Share** button) starts the share and **Esc** (or **Cancel**) leaves without
 sharing.
@@ -185,7 +230,7 @@ device too), or a call the server ended, refused or closed on purpose.
 
 ### Limits
 
-- Camera video is sent from macOS only. Screen sharing is sent from macOS,
+- Camera video is sent from macOS and Windows. Screen sharing is sent from macOS,
   Windows and Linux; every platform receives video.
 - Sharing a region is available on macOS and Windows only; on Linux the
   system's share dialog picks a display or a window.

@@ -170,3 +170,22 @@ async fn snippet_shows_hit_with_accent() {
         );
     }
 }
+
+#[test]
+fn fts_query_negates_terms() {
+    assert_eq!(
+        fts_query("deploy -staging").as_deref(),
+        Some("\"deploy\" NOT (\"staging\")")
+    );
+    assert_eq!(
+        fts_query("deploy -\"rolled back\" -dep*").as_deref(),
+        Some("\"deploy\" NOT (\"rolled back\" OR \"dep\"*)")
+    );
+    // No positive term: nothing to MATCH on.
+    assert_eq!(fts_query("-staging"), None);
+    // A lone dash or a dash before a non-word is plain text.
+    assert_eq!(fts_query("- deploy").as_deref(), Some("\"-\" \"deploy\""));
+    assert_eq!(fts_query("-").as_deref(), Some("\"-\""));
+    assert_eq!(fts_query("a -").as_deref(), Some("\"a\" \"-\""));
+    assert_eq!(fts_query("-5").as_deref(), None);
+}

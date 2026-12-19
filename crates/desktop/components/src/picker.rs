@@ -2,8 +2,8 @@
 //! The quick switcher is one delegate; others reuse the view.
 
 use gpui::{
-    AnyElement, App, Context, EventEmitter, FocusHandle, Focusable, IntoElement, KeyDownEvent,
-    Render, Window, div, prelude::*,
+    AnyElement, App, Context, Entity, EventEmitter, FocusHandle, Focusable, IntoElement,
+    KeyDownEvent, Render, Window, div, prelude::*,
 };
 use themes::ActiveTheme;
 use themes::metrics::{
@@ -12,6 +12,7 @@ use themes::metrics::{
     SPACE_4, SPACE_5, SPACE_6, SPACE_10,
 };
 
+use crate::caret_bar::CaretBar;
 use crate::emoji_picker::{Confirm, Dismiss, KEY_CONTEXT, SelectNext, SelectPrev};
 use crate::icon::{Icon, IconName};
 
@@ -34,6 +35,10 @@ pub trait PickerDelegate: 'static {
         None
     }
     fn render_item(&self, i: usize, selected: bool, cx: &mut App) -> AnyElement;
+    /// The match highlighted after the matches change (0: the first).
+    fn initial_selected(&self) -> usize {
+        0
+    }
     /// The user chose match `i`.
     fn confirm(&mut self, i: usize, cx: &mut App);
     fn placeholder(&self, _cx: &App) -> String {
@@ -70,6 +75,8 @@ pub struct Picker<D: PickerDelegate> {
     query: String,
     selected: usize,
     focus: FocusHandle,
+    caret: Entity<CaretBar>,
+    renders: usize,
 }
 
 impl<D: PickerDelegate> EventEmitter<PickerEvent> for Picker<D> {}
@@ -77,11 +84,15 @@ impl<D: PickerDelegate> EventEmitter<PickerEvent> for Picker<D> {}
 impl<D: PickerDelegate> Picker<D> {
     pub fn new(mut delegate: D, cx: &mut Context<Self>) -> Self {
         delegate.update_matches("", cx);
+        let focus = cx.focus_handle();
+        let selected = delegate.initial_selected();
         Self {
+            caret: CaretBar::new(focus.clone(), cx),
+            renders: 0,
             delegate,
             query: String::new(),
-            selected: 0,
-            focus: cx.focus_handle(),
+            selected,
+            focus,
         }
     }
 
@@ -102,16 +113,43 @@ impl<D: PickerDelegate> Picker<D> {
         &self.query
     }
 
+    #[doc(hidden)]
+    pub fn caret_opacity_for_test(&self, cx: &App) -> f32 {
+        self.caret.read(cx).opacity_for_test()
+    }
+
+    #[doc(hidden)]
+    pub fn caret_timer_armed_for_test(&self, cx: &App) -> bool {
+        self.caret.read(cx).timer_armed_for_test()
+    }
+
+    #[doc(hidden)]
+    pub fn caret_renders_for_test(&self, cx: &App) -> usize {
+        self.caret.read(cx).renders_for_test()
+    }
+
+    #[doc(hidden)]
+    pub fn renders_for_test(&self) -> usize {
+        self.renders
+    }
+
     /// Index of the highlighted match.
     pub fn selected(&self) -> usize {
         self.selected
     }
 
+    /// Highlights match `i` (clamped to the matches).
+    pub fn select(&mut self, i: usize, cx: &mut Context<Self>) {
+        self.selected = i.min(self.delegate.matches().len().saturating_sub(1));
+        cx.notify();
+    }
+
     /// Replaces the query and recomputes the matches.
     pub fn set_query(&mut self, q: impl Into<String>, cx: &mut Context<Self>) {
         self.query = q.into();
-        self.selected = 0;
+        self.caret.update(cx, |c, cx| c.restart(cx));
         self.delegate.update_matches(&self.query, cx);
+        self.selected = self.delegate.initial_selected();
         cx.notify();
     }
 
@@ -138,6 +176,7 @@ impl<D: PickerDelegate> Picker<D> {
     }
 
     fn on_key_down(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        self.caret.update(cx, |c, cx| c.restart(cx));
         let k = &ev.keystroke;
         let m = &k.modifiers;
         if (m.platform || m.control) && k.key == "v" {
@@ -186,6 +225,7 @@ impl<D: PickerDelegate> Focusable for Picker<D> {
 
 impl<D: PickerDelegate> Render for Picker<D> {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.renders += 1;
         let theme = cx.theme().clone();
         let colors = theme.colors();
         let tokens = themes::parla_tokens(&theme);
@@ -211,7 +251,7 @@ impl<D: PickerDelegate> Render for Picker<D> {
                         .ml(SPACE_1)
                         .w(SPACE_1)
                         .h(ICON_SIZE_XL)
-                        .bg(tokens.signal),
+                        .child(self.caret.clone()),
                 )
         };
         let mut list = div()

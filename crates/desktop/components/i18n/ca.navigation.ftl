@@ -29,6 +29,8 @@ switcher-file-video = Vídeo
 switcher-file-audio = Àudio
 switcher-file-pdf = PDF
 switcher-file-snippet = Fragment
+switcher-file-list = Llista
+switcher-file-canvas = Canvas
 switcher-file-other = Fitxer
 
 ## Command palette
@@ -106,6 +108,10 @@ scheduled-edit-hint = Programat al servidor · els canvis se sincronitzen
 sidebar-scheduled = Programats
 
 timeline-jump-to-latest = Veient missatges antics. Vés a l'últim
+timeline-jump-date = Vés a una data
+timeline-jump-yesterday = Ahir
+timeline-jump-last-week = La setmana passada
+timeline-jump-last-month = El mes passat
 
 search-scope-messages = Missatges
 search-scope-files = Fitxers
@@ -127,10 +133,14 @@ search-more-error = No s'han pogut carregar més resultats. Es mostren els ja ca
 search-more = Mostra més resultats
 search-more-loading = Carregant més resultats…
 search-clear = Esborra la cerca
+search-recent = Cerques recents
+search-recent-clear = Esborra
+search-recent-row = Torna a cercar: { $query }
 search-copy-link = Copia l'enllaç
 search-filter-in = Filtra per conversa
 search-filter-from = Filtra per autor
-search-filter-before = Filtra per data
+search-filter-before = Filtra per data de fi
+search-filter-after = Filtra per data d'inici
 search-filter-has = Filtra per contingut
 search-filter-remove = Treu el filtre: { $filter }
 search-results-sources =
@@ -167,6 +177,36 @@ aggregate-show-more-messages =
 aggregate-scheduled-title = Tots els programats
 aggregate-unreads-empty = No hi ha res per llegir en cap espai de treball.
 aggregate-mentions-empty = No hi ha mencions en cap espai de treball.
+aggregate-tab-all = Tot
+aggregate-activity-empty = Res de nou. Aquí apareixen les reaccions, mencions i invitacions.
+aggregate-activity-reaction = Ha reaccionat { $emoji } al teu missatge
+aggregate-activity-reaction-plain = Ha reaccionat al teu missatge
+aggregate-activity-mention = T'ha mencionat
+aggregate-activity-invite = T'ha afegit a { $conversation }
+aggregate-activity-thread =
+    { $count ->
+        [0] Respostes noves
+        [one] 1 resposta nova
+       *[other] { $count } respostes noves
+    }
+aggregate-activity-direct =
+    { $count ->
+        [0] Missatge nou
+        [one] 1 missatge nou
+       *[other] { $count } missatges nous
+    }
+aggregate-activity-channel =
+    { $count ->
+        [0] Missatges nous
+        [one] 1 missatge nou
+       *[other] { $count } missatges nous
+    }
+aggregate-activity-app = Notificació d'una aplicació
+aggregate-activity-reminder = Recordatori
+aggregate-activity-other = Activitat
+aggregate-activity-place = { $conversation } · { $date } { $time }
+aggregate-activity-label = { $heading }. { $summary }. { $place }. { $workspace }
+aggregate-activity-label-unread = No llegit. { $heading }. { $summary }. { $place }. { $workspace }
 aggregate-open-to-load = obre per carregar
 aggregate-mark-all-read = Marca-ho tot com a llegit
 aggregate-mark-read = Marca com a llegit

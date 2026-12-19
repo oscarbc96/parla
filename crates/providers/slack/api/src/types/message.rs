@@ -15,6 +15,8 @@ pub struct Edited {
 #[serde(default)]
 pub struct BotProfile {
     pub id: Option<String>,
+    /// The workspace the app is installed in (`service_team_id` of a press).
+    pub team_id: Option<String>,
     pub name: Option<String>,
     /// The bot's icons (`image_48`, `image_72`), when the message carries them.
     #[serde(deserialize_with = "crate::people::null_default")]
@@ -63,10 +65,13 @@ pub struct Message {
     pub files: Option<Box<RawValue>>,
     pub attachments: Option<Box<RawValue>>,
     pub reactions: Option<Box<RawValue>>,
-    /// Conversations the message is pinned in (UNVERIFIED: no capture).
+    /// Conversations the message is pinned in (captured 2026-12-13).
     pub pinned_to: Option<Vec<String>>,
     /// Saved for later (`is_starred`; UNVERIFIED: no capture).
     pub is_starred: Option<bool>,
+    /// A reply only the user sees (`is_ephemeral`, an app's private answer;
+    /// 2026-12-15 capture, fixtures/app-commands).
+    pub is_ephemeral: Option<bool>,
     /// Huddle room of a `huddle_thread` message.
     pub room: Option<Box<RawValue>>,
 }

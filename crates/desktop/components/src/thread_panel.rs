@@ -479,7 +479,7 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> ThreadPanel<S>
         let edited_mark = m
             .edited
             .is_some()
-            .then(|| t!(l, "message-edited").into_owned());
+            .then(|| domain::timeline::edited_text(l).into_owned());
         // The root of the thread carries the day before an older time, like the
         // board ("Yesterday 17:05").
         let time = if is_root {
@@ -526,6 +526,10 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> ThreadPanel<S>
             }),
             author,
             status: None,
+            org: crate::external::org_label(
+                m.author.as_ref().and_then(|u| ThreadSource::member(s, u)),
+                l,
+            ),
             is_bot: m
                 .author
                 .as_ref()
@@ -648,7 +652,7 @@ fn replies_divider(count: usize, theme: &Theme, l: &i18n::Localizer, popout: boo
         .text_size(themes::metrics::FONT_SIZE_XS)
         .font_weight(weight)
         .text_color(parla_tokens(theme).text_subtle)
-        .child(t!(l, "thread-replies", count = count as i64).into_owned())
+        .child(domain::timeline::replies_text(count as u32, l).into_owned())
         .child(div().flex_1().h(gpui::px(1.0)).bg(theme.colors().border))
         .into_any_element()
 }

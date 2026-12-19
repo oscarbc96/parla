@@ -106,6 +106,8 @@ code-viewer-lines =
 # Plugins page
 settings-gif-title = Plugins
 settings-gif-subtitle = Sandboxed WebAssembly plugins for GIF search and link previews. Each one gets only the permissions listed on its card.
+settings-plugins-auto-update = Update plugins automatically
+settings-plugins-auto-update-help = Installs a newer version of an official plugin when Parla starts, if it asks for no new permissions.
 settings-open-plugins-folder = Open plugins folder
 settings-gif-providers-title = GIF search
 settings-gif-providers-desc = Nothing leaves your computer until you add a key and turn a provider on. Keys are kept in your system keychain, never in settings.json.
@@ -207,6 +209,7 @@ plugin-install-working = Installing
 settings-plugin-install-program-missing = { $program } was not found. Install it, or set its path below.
 plugin-install-error-not-in-build = This plugin is not available in this build of Parla.
 plugin-install-error-index-unavailable = Could not load the list of official plugins from GitHub. Check your connection and try again.
+plugin-install-error-index-expired = The plugin list is out of date, so Parla can't install or update plugins. Check your connection and your device's date and time, then try again later.
 plugin-install-error-offline = Could not reach GitHub to download the plugin. Check your connection and try again.
 plugin-install-error-not-published = The plugin package for this version of Parla was not found on GitHub.
 plugin-install-error-download = The plugin download failed. Try again later.
@@ -225,6 +228,10 @@ plugin-browser-installed-empty-hint = Install one from Discover.
 plugin-browser-chip-network = { $count ->
     [one] network · 1 host
    *[other] network · { $count } hosts
+}
+plugin-browser-chip-network-wildcard = { $count ->
+    [one] network · any site under 1 domain
+   *[other] network · any site under { $count } domains
 }
 plugin-browser-chip-reads = { $count ->
     [one] reads · 1 area
@@ -256,6 +263,15 @@ plugin-denied-review = Review
 plugin-pin-dropped = { $name } { $pinned } is no longer available; installed { $installed }.
 plugin-auto-updated = { $name } updated to { $version }.
 plugin-update-needs-consent = { $name } { $version } asks for new permissions.
+plugin-blocked = { $name } was turned off. Reason: { $reason }
+plugin-blocked-no-reason = { $name } was turned off because it is no longer considered safe.
+plugin-blocked-malicious = { $name } was turned off because it was flagged as malicious.
+plugin-blocked-learn-more = Learn more
+plugin-blocked-card-title = { $name } was turned off
+plugin-blocked-card-no-reason = It is no longer considered safe.
+plugin-blocked-card-malicious = Flagged as malicious.
+plugin-blocked-card-advisory = Learn more
+plugin-blocked-card-advisory-label = Learn more about why { $name } was turned off
 plugin-window-title = { $title } - { $plugin }
 
 # Plugin install dialog: one row per capability (client_plugin_host card rows)
@@ -286,6 +302,14 @@ plugin-cap-writes-detail = Writes act as you. Parla asks before the first write.
 plugin-cap-network = { $count ->
     [one] Connect to one host
    *[other] Connect to { $count } hosts
+}
+plugin-cap-network-wildcard = { $count ->
+    [one] Connect to any site under { $name }
+   *[other] Connect to any site under { $count } domains
+}
+plugin-cap-web = { $count ->
+    [one] Show web pages from one site in its own panel or window
+   *[other] Show web pages from { $count } sites in its own panel or window
 }
 plugin-cap-storage = Keep its own storage
 plugin-cap-windows = Open its own window

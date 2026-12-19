@@ -54,6 +54,7 @@ fn run_on(
         focused,
         window_active: active,
         user_groups: None,
+        provider_keywords: &[],
         readable: None,
     };
     decide(&ctx, &ws(), c, m, "Ann")
@@ -205,7 +206,7 @@ fn body_truncates_on_char_boundary() {
     assert_eq!((&*n.text, n.file_count), ("", 1));
     let n = run(&s, &dm(), &msg("d1", "1.1", "x"), None, false, at(12, 0)).unwrap();
     assert_eq!((&*n.author, n.channel.as_deref()), ("Ann", None));
-    assert!(!n.silent);
+    assert_eq!(n.sound.as_deref(), Some("subtle"));
 }
 
 #[test]

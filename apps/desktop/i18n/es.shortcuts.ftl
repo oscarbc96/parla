@@ -106,6 +106,8 @@ code-viewer-lines =
 # Búsqueda de GIF (la página Plugins)
 settings-gif-title = Complementos
 settings-gif-subtitle = Complementos WebAssembly aislados para buscar GIF y previsualizar enlaces. Cada uno recibe solo los permisos que indica su tarjeta.
+settings-plugins-auto-update = Actualizar los complementos automáticamente
+settings-plugins-auto-update-help = Instala una versión más reciente de un complemento oficial al iniciar Parla, si no pide permisos nuevos.
 settings-open-plugins-folder = Abrir la carpeta de complementos
 settings-gif-providers-title = Búsqueda de GIF
 settings-gif-providers-desc = Nada sale de tu ordenador hasta que añadas una clave y actives un proveedor. Las claves se guardan en el llavero del sistema, nunca en settings.json.
@@ -207,6 +209,7 @@ plugin-install-working = Instalando
 settings-plugin-install-program-missing = No se ha encontrado { $program }. Instálalo o indica su ruta abajo.
 plugin-install-error-not-in-build = Este complemento no está disponible en esta versión de Parla.
 plugin-install-error-index-unavailable = No se ha podido cargar de GitHub la lista de complementos oficiales. Comprueba la conexión e inténtalo de nuevo.
+plugin-install-error-index-expired = La lista de complementos está desactualizada, así que Parla no puede instalar ni actualizar complementos. Comprueba la conexión y la fecha y hora del dispositivo, e inténtalo de nuevo más tarde.
 plugin-install-error-offline = No se ha podido conectar con GitHub para descargar el complemento. Comprueba la conexión e inténtalo de nuevo.
 plugin-install-error-not-published = No se ha encontrado en GitHub el paquete del complemento para esta versión de Parla.
 plugin-install-error-download = La descarga del complemento ha fallado. Inténtalo más tarde.
@@ -225,6 +228,10 @@ plugin-browser-installed-empty-hint = Instala uno desde Descubrir.
 plugin-browser-chip-network = { $count ->
     [one] red · 1 host
    *[other] red · { $count } hosts
+}
+plugin-browser-chip-network-wildcard = { $count ->
+    [one] red · cualquier sitio bajo 1 dominio
+   *[other] red · cualquier sitio bajo { $count } dominios
 }
 plugin-browser-chip-reads = { $count ->
     [one] lee · 1 área
@@ -256,6 +263,15 @@ plugin-denied-review = Revisar
 plugin-pin-dropped = { $name } { $pinned } ya no está disponible; se instaló { $installed }.
 plugin-auto-updated = { $name } se actualizó a { $version }.
 plugin-update-needs-consent = { $name } { $version } pide permisos nuevos.
+plugin-blocked = { $name } se desactivó. Motivo: { $reason }
+plugin-blocked-no-reason = { $name } se desactivó porque ya no se considera seguro.
+plugin-blocked-malicious = { $name } se desactivó porque se marcó como malicioso.
+plugin-blocked-learn-more = Más información
+plugin-blocked-card-title = { $name } se desactivó
+plugin-blocked-card-no-reason = Ya no se considera seguro.
+plugin-blocked-card-malicious = Marcado como malicioso.
+plugin-blocked-card-advisory = Más información
+plugin-blocked-card-advisory-label = Más información sobre por qué se desactivó { $name }
 plugin-window-title = { $title } - { $plugin }
 
 # Plugin install dialog: one row per capability (client_plugin_host card rows)
@@ -286,6 +302,14 @@ plugin-cap-writes-detail = Las escrituras actúan en tu nombre. Parla pregunta a
 plugin-cap-network = { $count ->
     [one] Conectarse a un servidor
    *[other] Conectarse a { $count } servidores
+}
+plugin-cap-network-wildcard = { $count ->
+    [one] Conectarse a cualquier sitio bajo { $name }
+   *[other] Conectarse a cualquier sitio bajo { $count } dominios
+}
+plugin-cap-web = { $count ->
+    [one] Mostrar páginas web de un sitio en su propio panel o ventana
+   *[other] Mostrar páginas web de { $count } sitios en su propio panel o ventana
 }
 plugin-cap-storage = Tener su propio almacenamiento
 plugin-cap-windows = Abrir su propia ventana

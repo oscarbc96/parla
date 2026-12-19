@@ -28,10 +28,7 @@ fn parses_every_fixture() {
     assert!(names.len() > 20);
     // Explicitly ignorable in M1: they must land in Unknown, never panic or error.
     let ignorable = [
-        "activity",
         "badge_counts_updated",
-        "draft_create",
-        "draft_update",
         "pref_change",
         "subscription_update",
         "thread_subscribed",
@@ -46,6 +43,44 @@ fn parses_every_fixture() {
         if let SlackEvent::Unknown { kind, .. } = &ev {
             assert!(ignorable.contains(&stem), "{n} fell into Unknown({kind})");
         }
+    }
+}
+
+#[test]
+fn activity_updated_carries_the_feed_item() {
+    match parse_frame(&frame("ws-activity.json")).unwrap() {
+        SlackEvent::ActivityUpdated { entry } => {
+            assert_eq!(entry.key, "channel-C0000001");
+            assert_eq!(entry.kind, "channel");
+            assert_eq!(entry.feed_ts, "1794525688.920499");
+            assert!(entry.unread);
+            let c = entry.channel.as_ref().unwrap();
+            assert_eq!((c.channel.as_str(), c.unread), ("C0000001", 1));
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn activity_deleted_carries_the_key() {
+    let f = r#"{"type":"activity","subtype":"activity_deleted","key":"k","entry":{"key":"k","feed_ts":"1.0"}}"#;
+    match parse_frame(f).unwrap() {
+        SlackEvent::ActivityDeleted { key } => assert_eq!(key, "k"),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn activity_deleted_without_a_key_and_other_subtypes_stay_unknown() {
+    for f in [
+        r#"{"type":"activity","subtype":"activity_deleted","entry":{"key":"k","feed_ts":"1.0"}}"#,
+        r#"{"type":"activity","subtype":"activity_deleted","key":""}"#,
+        r#"{"type":"activity","subtype":"activity_other","key":"k"}"#,
+    ] {
+        assert!(matches!(
+            parse_frame(f).unwrap(),
+            SlackEvent::Unknown { .. }
+        ));
     }
 }
 
@@ -442,6 +477,24 @@ fn bookmark_events_parse() {
 }
 
 #[test]
+fn captured_bookmark_events_parse() {
+    // The 2026-12-13 capture: `channel` (not `channel_id`), `bookmark_updated` for an edit.
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/bookmarks-web");
+    for name in [
+        "ws-0007-bookmark_added.json",
+        "ws-0012-bookmark_updated.json",
+        "ws-0016-bookmark_removed.json",
+    ] {
+        let v: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(dir.join(name)).unwrap()).unwrap();
+        match parse_frame(&v["data"]["json"].to_string()).unwrap() {
+            SlackEvent::BookmarksChanged { channel } => assert_eq!(channel, "C0000002", "{name}"),
+            other => panic!("{name}: {other:?}"),
+        }
+    }
+}
+
+#[test]
 fn saved_events_parse() {
     for n in ["saved_added", "saved_removed"] {
         assert!(
@@ -450,6 +503,62 @@ fn saved_events_parse() {
                 SlackEvent::SavedChanged
             ),
             "{n}"
+        );
+    }
+}
+
+/// The inner frame of a Later capture (`reminders-web`, `later-web`).
+fn later_frame(name: &str) -> String {
+    let p = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures")
+        .join(name);
+    let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(p).unwrap()).unwrap();
+    v["data"]["json"].to_string()
+}
+
+#[test]
+fn later_item_frames_parse() {
+    for n in [
+        "reminders-web/ws-0004-saved_updated.json",
+        "reminders-web/ws-0013-saved_added.json",
+        "later-web/ws-0004-saved_added.json",
+        "later-web/ws-0009-saved_updated.json",
+    ] {
+        assert!(
+            matches!(
+                parse_frame(&later_frame(n)).unwrap(),
+                SlackEvent::SavedItemChanged
+            ),
+            "{n}"
+        );
+    }
+    // `saved_deleted` was not captured; it is assumed to name the same kind of change.
+    let deleted = r#"{"type":"saved_deleted","saved":{"item_id":"Sa1","item_type":"reminder"},"event_ts":"1.2"}"#;
+    assert!(matches!(
+        parse_frame(deleted).unwrap(),
+        SlackEvent::SavedItemChanged
+    ));
+}
+
+#[test]
+fn saved_frames_from_the_later_and_reminders_captures() {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    let files = [
+        "later-web/ws-0004-saved_added.json",
+        "later-web/ws-0009-saved_updated.json",
+        "reminders-web/ws-0004-saved_updated.json",
+        "reminders-web/ws-0013-saved_added.json",
+        "reminders-web/ws-0017-saved_updated.json",
+    ];
+    for f in files {
+        let text = std::fs::read_to_string(dir.join(f)).unwrap();
+        let v: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert!(
+            matches!(
+                parse_frame(&v["data"]["json"].to_string()).unwrap(),
+                SlackEvent::SavedItemChanged
+            ),
+            "{f}"
         );
     }
 }
@@ -507,4 +616,69 @@ fn member_frames_parse_for_anyone() {
         }
         other => panic!("{other:?}"),
     }
+}
+
+#[test]
+fn pref_change_of_notification_prefs_and_highlight_words_trigger_a_refresh() {
+    use slack_realtime::event::NOTIFY_PREF_NAMES;
+    assert!(NOTIFY_PREF_NAMES.contains(&"highlight_words"));
+    assert!(NOTIFY_PREF_NAMES.contains(&"all_notifications_prefs"));
+}
+
+#[test]
+fn captured_notification_pref_change_carries_the_prefs_as_a_json_string() {
+    let text = std::fs::read_to_string(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/notify-web/ws-0008-pref_change.json"),
+    )
+    .unwrap();
+    let v: serde_json::Value = serde_json::from_str(&text).unwrap();
+    match parse_frame(&v["data"]["json"].to_string()).unwrap() {
+        SlackEvent::PrefChange { value, .. } => {
+            let s: String = serde_json::from_str(value.get()).unwrap();
+            let all: serde_json::Value = serde_json::from_str(&s).unwrap();
+            assert_eq!(all["channels"]["C0000002"]["desktop"], "everything");
+            assert_eq!(all["global"]["global_keywords"], "");
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+fn interactive_frame(name: &str) -> String {
+    let text = std::fs::read_to_string(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/interactive-blocks")
+            .join(name),
+    )
+    .unwrap();
+    let v: serde_json::Value = serde_json::from_str(&text).unwrap();
+    v["data"]["json"].to_string()
+}
+
+#[test]
+fn view_opened_carries_the_view() {
+    match parse_frame(&interactive_frame("0002-view_opened.json")).unwrap() {
+        SlackEvent::ViewOpened { view, client_token } => {
+            assert_eq!(client_token.as_deref(), Some("REDACTED"));
+            let v: serde_json::Value = serde_json::from_str(view.get()).unwrap();
+            assert_eq!(v["id"], "V0000001");
+            assert_eq!(v["type"], "modal");
+            assert_eq!(v["blocks"].as_array().unwrap().len(), 3);
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn view_updated_has_the_same_shape() {
+    let text = interactive_frame("0002-view_opened.json").replace("view_opened", "view_updated");
+    assert!(matches!(
+        parse_frame(&text).unwrap(),
+        SlackEvent::ViewUpdated { .. }
+    ));
+}
+
+#[test]
+fn a_view_frame_without_a_view_is_an_error() {
+    assert!(parse_frame(r#"{"type":"view_opened"}"#).is_err());
 }

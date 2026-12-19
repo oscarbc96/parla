@@ -19,6 +19,8 @@ Els fitxers compartits en una conversa apareixen com a targetes sota el missatge
   botó de reproduir, la durada i, quan el servei proporciona subtítols, una marca
   **CC**. Un clip d'àudio és en canvi una fila compacta: un botó rodó de
   reproduir, el nom del fitxer i la durada, sense zona d'imatge.
+- **Canvas** (on el servei els té): mostren una targeta amb una icona de canvas,
+  el nom i l'etiqueta **Canvas**.
 - **Altres fitxers**: mostren una icona, el nom i la mida.
 - Els fitxers esborrats mostren un marcador de posició.
 
@@ -41,6 +43,11 @@ fitxer, qui el va enviar, quan i la seva mida.
   canal** són a la barra d'eines. Escape tanca el visor.
 - Un PDF mostra la imatge de la primera pàgina que proporciona el servei, quan
   n'hi ha, amb **Obre a l'app predeterminada** per llegir la resta.
+
+Fes clic en un canvas per llegir-lo a la seva pròpia finestra, de només lectura:
+el títol i el contingut, amb capçaleres, llistes, enllaços i llistes de tasques
+(un element marcat mostra una casella plena amb una marca i ratllat). **Obre al
+navegador** l'edita al servei. Escape tanca la finestra.
 
 Fes clic en un fitxer de codi o text, o a **Obre al visor** d'una targeta de
 fragment, per obrir el visor de codi. Mostra el nom del fitxer, qui el va enviar,
@@ -113,10 +120,31 @@ sistema) a sota. La gravació s'atura sola als 5:00.
 
 La revisió reprodueix el clip, admet un text opcional i ofereix **Torna a
 gravar**, **Descarta** i **Envia el clip**. El clip es desa com un fitxer AAC
-`.m4a` a l'ordinador i s'envia com qualsevol altra pujada, amb el text com a
+`.m4a` a l'ordinador i s'envia com a clip de veu on l'espai de treball en té
+(amb el seu reproductor i la seva transcripció), amb el text com a
 missatge. Si s'ha denegat l'accés al micròfon, la gravadora ho indica i **Obre
-la Configuració del Sistema** porta a Privacitat i seguretat › Micròfon. Els
-clips de vídeo i el retall encara no estan disponibles.
+la Configuració del Sistema** porta, a macOS, al tauler de Privacitat i
+seguretat que correspon. El retall encara no està disponible.
+
+#### Clips de càmera i de pantalla
+
+On la gravadora ofereix més d'un tipus, a baix a l'esquerra apareix l'elecció
+**Àudio / Càmera / Pantalla**; en triar un altre tipus comença una nova
+gravació. Un clip de càmera o de pantalla és un `.mp4` H.264 amb el micròfon com
+a so, mostra el mateix rellotge, nivell i límit de 5 minuts, i s'envia com a clip
+de vídeo (la revisió reprodueix el so; encara no hi ha vista prèvia mentre es
+grava). La càmera és la triada a Paràmetres › Trucades.
+
+- **macOS** grava àudio, càmera i pantalla. El primer ús de cadascuna demana
+  accés (Privacitat i seguretat › Micròfon, Càmera o Gravació de pantalla i
+  àudio del sistema). Després de permetre la gravació de pantalla, reinicia
+  Parla abans de tornar-ho a provar.
+- **Windows** grava la càmera i la pantalla. Si no es poden capturar, revisa
+  Configuració › Privadesa i seguretat › Càmera (també "Permet que les
+  aplicacions d'escriptori accedeixin a la càmera").
+- **Linux** grava la pantalla: el selector del sistema (portal) pregunta quina
+  pantalla o finestra gravar, i tancar-lo només tanca la gravadora. H.264
+  necessita OpenH264 de Cisco (Paràmetres › Trucades).
 
 ## Baixades
 
@@ -174,10 +202,47 @@ Cada fila mostra el tipus, el nom, la mida, qui el va compartir i quan.
 
 Fes clic en una fila, o mou-te amb les fletxes i prem Retorn o Espai, per obrir-la:
 les imatges i els PDF al visor multimèdia, els fragments i fitxers de codi al visor
-de codi, i els altres fitxers com a baixades. La llista es carrega per pàgines en
+de codi, els canvas al visor de canvas, i els altres fitxers com a baixades. La llista es carrega per pàgines en
 desplaçar-te, fins a 500 fitxers. **Missatges** torna a la conversa.
 
 La pestanya enumera els fitxers dels missatges que Parla té desats, així que els
 fitxers antics apareixen quan es carreguen els seus missatges.
+
+## Llistes
+
+Quan el servei té Llistes, un fitxer de llista s'obre en una finestra pròpia com
+una taula de només lectura. Fes clic a la seva targeta en un missatge o a la
+seva fila de la pestanya **Fitxers**. Si el servei no té Llistes, el fitxer es
+baixa com sempre.
+
+Desplaça la taula per veure totes les columnes. Fes clic a la capçalera d'una
+columna, o enfoca-la i prem Retorn o Espai, per ordenar-hi: una vegada en ordre
+ascendent, una altra en descendent i una tercera per treure l'ordre. Escriu a
+**Filtra les files** per conservar només les files amb una cel·la que coincideixi;
+el recompte sobre la taula indica quantes files coincideixen. Les caselles es
+mostren marcades o no marcades, les dates es mostren com AAAA-MM-DD i els nombres com a nombres simples,
+les persones es mostren pel nom i els enllaços s'obren al navegador.
+
+Parla mostra les primeres 5000 files d'una llista. Una llista més llarga ho
+indica sota la taula. Una llista massa gran per carregar-la ho indica; fes servir
+l'aplicació del propi servei per veure-la. El botó **Obre al navegador** de la
+capçalera de la finestra obre la llista on el servei ofereix un enllaç. Les
+edicions es fan al servei, no a Parla.
+
+## La pàgina Fitxers
+
+L'entrada **Fitxers** de la barra lateral, al costat de **Persones**, obre una
+pàgina amb tots els fitxers compartits a l'espai de treball que pots veure, del
+més recent al més antic. Només apareix on el servei pot enumerar fitxers.
+
+Amb el menú **Tipus** mostres només imatges, vídeos, àudio, PDF, fragments o
+altres fitxers, i amb el menú **Persona** només els fitxers que va pujar una
+persona: tria **Tu**, o escriu un nom i tria una coincidència (el menú llista les persones de l'espai de treball que Parla ja coneix). **Qualsevol** i
+**Tots els tipus** treuen un filtre. Cada fila mostra el tipus, el nom, la mida,
+qui el va compartir i la data. Les files s'obren com les de la pestanya Fitxers:
+les imatges i els PDF al visor multimèdia, els fragments i fitxers de codi al
+visor de codi, i els altres fitxers com a baixades. La llista es carrega per
+pàgines en desplaçar-te, fins a 500 fitxers. Prem Escape per tancar un menú, i
+una altra vegada per tancar la pàgina.
 
 Següent: [Notificacions](/parla/ca/docs/notifications/).

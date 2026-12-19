@@ -95,6 +95,7 @@ pub struct ParlaOverrides {
     pub bg_sunken: Option<Hsla>,
     pub bg_overlay: Option<Hsla>,
     pub bg_broadcast: Option<Hsla>,
+    pub bg_skeleton: Option<Hsla>,
     pub code_text: Option<Hsla>,
     pub code_border: Option<Hsla>,
     pub viewer_bg: Option<Hsla>,
@@ -304,6 +305,13 @@ impl Global for GlobalTheme {}
 /// Makes `theme` the active one.
 pub(crate) fn set_active(cx: &mut App, theme: Arc<Theme>) {
     cx.set_global(GlobalTheme(theme));
+}
+
+/// Runs `f` each time the active theme is replaced (a theme or appearance
+/// change, an accent preset), for the life of the app. Event-driven: the
+/// global's own change notification, no polling.
+pub fn observe_theme(cx: &mut App, mut f: impl FnMut(&mut App) + 'static) {
+    cx.observe_global::<GlobalTheme>(move |cx| f(cx)).detach();
 }
 
 /// Whether [`crate::init`] has activated a theme yet.

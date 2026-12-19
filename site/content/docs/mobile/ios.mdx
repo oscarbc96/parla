@@ -31,20 +31,65 @@ identifier `com.justparla.parla`. The Xcode project is generated from
 
 ## Sign in
 
-Not available yet. The app has no sign-in screen and cannot connect to a
-workspace.
+After the splash the app shows a Welcome screen and a "Choose where you chat"
+screen that lists the services Parla supports, with the ones that are not ready
+dimmed. Continuing opens the Sign in screen for the service you picked. It shows
+the numbered steps, the fields to fill in and, when a service offers more than
+one way to sign in, a switch between them. Fields are checked as you type, and
+the Sign in button starts the sign-in and shows the latest progress line under
+it. The keyboard fits the field: a web address, an email address, or a masked
+field for a secret. For a Parla server, the app
+opens the server's page in a sheet and waits for it to hand back; closing the
+sheet cancels. If something fails, a message appears above the fields and you
+can try again. When it works you choose which workspaces to add: tick the
+ones you want and confirm. A workspace that needs you to sign in again can be
+skipped, and Cancel takes you back to the sign-in form without adding anything
+more. The credentials are kept in the iOS Keychain, on this device only.
+
+Some services also offer to sign in inside the app, in a browser window of its
+own. Pick that method and Sign in opens the window: sign in there as you would
+in a browser, and it closes by itself when the app has what it needs. Closing
+it yourself cancels. Nothing from that window is kept once the sign-in ends.
+
+## Your workspaces
+
+After signing in, the app opens the workspace you just added. When you open the
+app later it opens the first workspace that is still signed in. A plain progress
+screen shows the first sync, then the sidebar: Unreads, Starred, your own
+sections, Channels and Direct messages, in the order and with the names the
+desktop app uses. Sections can be folded, and a section that has more rows than
+it shows ends with a "Show more" row (and "Show fewer" once open). Unread rows
+are bold, a badge counts mentions, muted rows use the quieter text colour, and a
+row shows a marker for a live call or a channel shared with other organisations.
+A person's status shows beside their name, as the emoji and its text, until it
+ends. Presence is a filled dot for active and a ring for away. VoiceOver reads
+each row as the core words it. Tapping a row selects it; there is no message
+view yet. When the app goes to the background the connection is suspended, and
+it catches up when you come back.
+
+If something goes wrong after the sidebar is showing, a banner appears above it
+with the reason and a "Try again" button, and the sidebar keeps updating. If
+the sign-in has expired, the banner (or, before the first sync ends, the whole
+screen) offers "Sign in again", which takes you back to choosing a service.
 
 ## What works
 
 - The animated Parla splash plays once, in light and dark, while the Rust core
   starts. The app waits at least 2.2 seconds before moving on.
+- The Welcome and Choose service screens follow the system language (English,
+  Spanish or Catalan), light and dark mode and larger text sizes.
 - The core starts with its data in the app's Application Support folder, and the
-  placeholder screen shows the core's name, version and a check that it
-  responds, or the error if it failed to start.
+  Welcome screen introduces Parla: a promise, three reasons (light on battery,
+  encrypted on the phone, every workspace in one inbox) and a Get started button.
+- The Choose where you chat screen lists the services: Slack and Parla Server
+  are available, with chips for what each does, and the planned ones (Microsoft
+  Teams, Google Chat, Mattermost, Matrix, Discord) are dimmed and cannot be
+  picked. Continue with the selected service opens the Sign in screen, which lets you
+  choose the workspaces to add once the sign-in works.
 
 ## Limits
 
-- No sign-in, no workspaces, no messages, no calls and no notifications.
+- No messages, no calls and no notifications.
 - No plugins; see [Plugins](/parla/docs/plugins/) for the desktop app.
 - No App Store listing. A maintainer can upload a build to TestFlight by
   dispatching the **iOS release** workflow with the store option on an `ios-v*`

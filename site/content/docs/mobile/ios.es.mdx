@@ -32,22 +32,71 @@ partir de `apps/ios/project.yml`, así que no está incluido en el repositorio.
 
 ## Iniciar sesión
 
-Todavía no está disponible. La app no tiene pantalla de inicio de sesión y no
-puede conectarse a un espacio de trabajo.
+Tras la presentación, la app muestra una pantalla de bienvenida y otra, "Elige
+dónde chateas", con los servicios compatibles con Parla; los que aún no están
+listos aparecen atenuados. Continuar abre la pantalla de inicio de sesión del
+servicio elegido. Muestra los pasos numerados, los campos que hay que rellenar
+y, cuando un servicio ofrece más de una forma de entrar, un selector entre
+ellas. Los campos se comprueban mientras escribes y el botón Iniciar sesión
+inicia el proceso y muestra la última línea de progreso debajo. El teclado se
+adapta al campo: una dirección web, un correo o un campo oculto para un secreto. Con un servidor Parla, la app abre la página del
+servidor en una hoja y espera a que devuelva el control; cerrar la hoja
+cancela. Si algo falla, aparece un mensaje sobre los campos y puedes volver a
+intentarlo. Si todo va bien, eliges qué espacios de trabajo añadir: marca los que quieras
+y confirma. Un espacio que necesita que vuelvas a iniciar sesión se puede
+omitir, y Cancelar te devuelve al formulario sin añadir nada más.
+Las credenciales se guardan en el llavero de iOS, solo en este dispositivo.
+
+Algunos servicios también ofrecen iniciar sesión dentro de la app, en una
+ventana de navegador propia. Elige ese método y Iniciar sesión abre la ventana:
+inicia sesión ahí como en un navegador y se cierra sola cuando la app tiene lo
+que necesita. Si la cierras tú, se cancela. Nada de esa ventana se conserva al
+terminar el inicio de sesión.
+
+## Tus espacios de trabajo
+
+Tras iniciar sesión, la app abre el espacio de trabajo que acabas de añadir.
+Cuando abres la app más tarde, abre el primero que sigue con la sesión iniciada.
+Una pantalla de progreso sencilla muestra la primera sincronización y después la
+barra lateral: Sin leer, Destacados, tus propias secciones, Canales y Mensajes
+directos, en el orden y con los nombres de la app de escritorio. Las secciones se
+pueden plegar, y una sección con más filas de las que muestra termina con una fila
+"Mostrar más" (y "Mostrar menos" una vez abierta). Las filas sin leer van en
+negrita, una insignia cuenta las menciones, las silenciadas usan el color de texto
+más suave y una fila muestra una marca para una llamada en directo o un canal
+compartido con otras organizaciones. El estado de una persona aparece junto a su
+nombre, con el emoji y su texto, hasta que termina. La presencia es un punto lleno
+para activo y un anillo para ausente. VoiceOver lee cada fila con las palabras del
+núcleo. Tocar una fila la selecciona; aún no hay vista de mensajes. Cuando la app
+pasa a segundo plano la conexión se suspende, y se pone al día al volver.
+
+Si algo falla cuando la barra lateral ya se muestra, aparece un aviso encima con el
+motivo y un botón "Reintentar", y la barra lateral sigue actualizándose. Si el
+inicio de sesión ha caducado, el aviso (o, antes de terminar la primera
+sincronización, toda la pantalla) ofrece "Iniciar sesión de nuevo", que te lleva de
+vuelta a elegir un servicio.
 
 ## Qué funciona
 
 - La animación de presentación de Parla se reproduce una vez, en claro y oscuro,
   mientras arranca el núcleo Rust. La app espera al menos 2,2 segundos antes de
   continuar.
+- Las pantallas de bienvenida y de elección de servicio siguen el idioma del
+  sistema (inglés, español o catalán), el modo claro y oscuro y los tamaños de
+  texto grandes.
 - El núcleo arranca con sus datos en la carpeta Application Support de la app, y
-  la pantalla provisional muestra el nombre y la versión del núcleo y una
-  comprobación de que responde, o el error si no pudo arrancar.
+  la pantalla de bienvenida presenta Parla: una promesa, tres razones (ligera con
+  la batería, cifrada en el móvil, todos los espacios de trabajo en una bandeja)
+  y un botón Empezar.
+- La pantalla "Elige dónde chateas" lista los servicios: Slack y Parla Server
+  están disponibles, con etiquetas de lo que hace cada uno, y los previstos
+  (Microsoft Teams, Google Chat, Mattermost, Matrix, Discord) aparecen atenuados
+  y no se pueden elegir. Continuar con el servicio elegido abre la pantalla de inicio de
+  sesión, en la que eliges los espacios de trabajo que añadir cuando funciona.
 
 ## Límites
 
-- Sin inicio de sesión, espacios de trabajo, mensajes, llamadas ni
-  notificaciones.
+- Sin mensajes, llamadas ni notificaciones.
 - Sin complementos; consulta [Complementos](/parla/es/docs/plugins/) para la app
   de escritorio.
 - Sin ficha en la App Store. Un mantenedor puede subir una compilación a

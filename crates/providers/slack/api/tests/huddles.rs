@@ -171,6 +171,112 @@ async fn info_entry_shape_parses_a_ringing_dm_huddle() {
     assert_eq!(r.channels, ["D0000012"]);
     assert!(r.is_dm_call && r.is_active());
     assert_eq!(r.pending_invitees, ["U0000013"]);
+    assert_eq!(r.invite_status["U0000013"], "pending");
+    assert!(r.declined_invitees().is_empty());
+}
+
+#[test]
+fn invite_status_tolerates_odd_shapes_and_flags_declines() {
+    let room = |extra: serde_json::Value| {
+        let mut v = serde_json::json!({"id": "R1"});
+        v["last_invite_status_by_user"] = extra;
+        slack_api::Room::parse(&v).unwrap()
+    };
+    for odd in [
+        serde_json::json!(null),
+        serde_json::json!([]),
+        serde_json::json!("x"),
+        serde_json::json!({}),
+    ] {
+        assert!(room(odd).invite_status.is_empty());
+    }
+    let r = room(serde_json::json!({
+        "U1": "pending", "U2": "declined", "U3": "REJECTED", "U4": null, "U5": 3, "": "declined"
+    }));
+    assert_eq!(r.invite_status.len(), 3);
+    assert_eq!(r.declined_invitees(), ["U2", "U3"]);
+}
+
+/// Every `name=value` form field of the one request the server got, in a map.
+async fn form_of(server: &MockServer) -> std::collections::BTreeMap<String, String> {
+    let reqs = server.received_requests().await.unwrap();
+    assert_eq!(reqs.len(), 1);
+    let body = String::from_utf8_lossy(&reqs[0].body).to_string();
+    body.split("name=\"")
+        .skip(1)
+        .filter_map(|p| {
+            let (k, rest) = p.split_once("\"\r\n\r\n")?;
+            let (v, _) = rest.split_once("\r\n")?;
+            Some((k.to_string(), v.to_string()))
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn rooms_notify_member_sends_the_web_client_params() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/rooms.notifyMember"))
+        .respond_with(json(r#"{"ok":true}"#.into()))
+        .expect(1)
+        .mount(&server)
+        .await;
+    client(&server)
+        .rooms_notify_member("C0000005", "U0000002")
+        .await
+        .unwrap();
+    let f = form_of(&server).await;
+    for (k, v) in [
+        ("channel_id", "C0000005"),
+        ("user_id", "U0000002"),
+        ("_x_reason", "huddle-notify-member"),
+        ("_x_mode", "online"),
+        ("_x_app_name", "client"),
+        ("_x_sonic", "true"),
+    ] {
+        assert_eq!(f.get(k).map(String::as_str), Some(v), "param {k}");
+    }
+}
+
+#[tokio::test]
+async fn rooms_notify_member_surfaces_a_slack_error() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/rooms.notifyMember"))
+        .respond_with(json(
+            r#"{"ok":false,"error":"user_is_external_guest"}"#.into(),
+        ))
+        .mount(&server)
+        .await;
+    let e = client(&server)
+        .rooms_notify_member("C0000005", "U0000002")
+        .await
+        .unwrap_err();
+    assert!(format!("{e:?}").contains("user_is_external_guest"), "{e:?}");
+}
+
+#[tokio::test]
+async fn rooms_invite_response_sends_the_decline_params() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/rooms.inviteResponse"))
+        .respond_with(json(r#"{"ok":true}"#.into()))
+        .expect(1)
+        .mount(&server)
+        .await;
+    client(&server)
+        .rooms_invite_response("D0000012", "R0000011", "decline")
+        .await
+        .unwrap();
+    let f = form_of(&server).await;
+    for (k, v) in [
+        ("response", "decline"),
+        ("channel_id", "D0000012"),
+        ("room_id", "R0000011"),
+        ("_x_reason", "respond-to-huddle-invite"),
+    ] {
+        assert_eq!(f.get(k).map(String::as_str), Some(v), "param {k}");
+    }
 }
 
 #[tokio::test]
@@ -328,4 +434,54 @@ async fn rooms_start_sends_the_web_client_start_params() {
         let part = format!("name=\"{k}\"\r\n\r\n{v}\r\n");
         assert!(body.contains(&part), "missing param {k}");
     }
+}
+
+#[tokio::test]
+async fn get_reads_the_threads_root_from_the_room() {
+    let ex = active_exchange("0054-huddles.get.json");
+    let body = ex["response"]["body"]["json"].clone();
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/huddles.get"))
+        .respond_with(json(body.to_string()))
+        .mount(&server)
+        .await;
+    let r = client(&server)
+        .huddles_get("R0000012")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(r.thread_root_ts.as_deref(), Some("1794994794.922689"));
+
+    let r = slack_api::Room::parse(&join_body()["huddle"]).unwrap();
+    assert_eq!(r.thread_root_ts.as_deref(), Some("1790000000.000100"));
+
+    let none = serde_json::json!({"id":"R1","thread_root_ts":""});
+    assert_eq!(slack_api::Room::parse(&none).unwrap().thread_root_ts, None);
+    let missing = serde_json::json!({"id":"R1"});
+    assert_eq!(
+        slack_api::Room::parse(&missing).unwrap().thread_root_ts,
+        None
+    );
+
+    // Zeros and a dot are no thread either.
+    let zeros = serde_json::json!({"id":"R1","thread_root_ts":"0000000000.000000"});
+    assert_eq!(slack_api::Room::parse(&zeros).unwrap().thread_root_ts, None);
+}
+
+#[tokio::test]
+async fn rooms_join_reads_the_room_id() {
+    let server = MockServer::start().await;
+    let body = std::fs::read_to_string(format!(
+        "{}/tests/fixtures/huddles/rooms-join-native.json",
+        env!("CARGO_MANIFEST_DIR")
+    ))
+    .unwrap();
+    Mock::given(method("POST"))
+        .and(path("/api/rooms.join"))
+        .respond_with(json(body))
+        .mount(&server)
+        .await;
+    let j = client(&server).rooms_join("C0000005").await.unwrap();
+    assert_eq!(j.room_id.as_deref(), Some("R0000040"));
 }

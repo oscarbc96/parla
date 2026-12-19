@@ -58,7 +58,7 @@ fn a_memory_limit_stop_is_recorded_and_restart_clears_it() {
     assert_eq!(m.last_stop("github"), None);
 }
 
-fn window(cx: &mut TestAppContext) -> (tempfile::TempDir, &mut VisualTestContext) {
+pub(crate) fn window(cx: &mut TestAppContext) -> (tempfile::TempDir, &mut VisualTestContext) {
     let dir = tempfile::tempdir().unwrap();
     let paths = ConfigPaths::at(dir.path());
     cx.update(|cx| {
@@ -77,12 +77,12 @@ fn window(cx: &mut TestAppContext) -> (tempfile::TempDir, &mut VisualTestContext
     (dir, vcx)
 }
 
-fn draw(cx: &mut VisualTestContext) {
+pub(crate) fn draw(cx: &mut VisualTestContext) {
     cx.run_until_parked();
     cx.update(|window, cx| window.draw(cx).clear(cx));
 }
 
-fn titles(cx: &mut VisualTestContext) -> Vec<String> {
+pub(crate) fn titles(cx: &mut VisualTestContext) -> Vec<String> {
     cx.update(|_, cx| {
         Toasts::target(cx)
             .map(|s| {

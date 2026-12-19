@@ -738,6 +738,120 @@ async fn send_maps_to_post_message() {
     assert_eq!(&*m.text, "hello");
 }
 
+/// A multipart text field's value, for a check on its content.
+struct FieldWith(&'static str, fn(&str) -> bool);
+
+impl Match for FieldWith {
+    fn matches(&self, r: &Request) -> bool {
+        let b = String::from_utf8_lossy(&r.body);
+        let head = format!("name=\"{}\"\r\n\r\n", self.0);
+        b.split_once(&head)
+            .and_then(|(_, rest)| rest.split_once("\r\n--"))
+            .is_some_and(|(v, _)| (self.1)(v))
+    }
+}
+
+const U: &str = domain::UNDERLINE_MARK;
+
+fn wire() -> String {
+    format!("see {U}this{U}\n- one\n- two")
+}
+
+fn plain_text_no_marker(v: &str) -> bool {
+    v == "see this\n- one\n- two" && !v.contains('\u{2}')
+}
+
+fn blocks_with_list_and_underline(v: &str) -> bool {
+    let Ok(b) = serde_json::from_str::<serde_json::Value>(v) else {
+        return false;
+    };
+    let els = &b[0]["elements"];
+    b[0]["type"] == "rich_text"
+        && els[0]["type"] == "rich_text_section"
+        && els[0]["elements"][1]["text"] == "this"
+        && els[0]["elements"][1]["style"]["underline"] == true
+        && els[1]["type"] == "rich_text_list"
+        && els[1]["style"] == "bullet"
+        && els[1]["elements"].as_array().is_some_and(|a| a.len() == 2)
+        && !v.contains('\u{2}')
+}
+
+#[tokio::test]
+async fn send_carries_rich_text_blocks_and_plain_text_fallback() {
+    let server = MockServer::start().await;
+    base_mocks(&server).await;
+    Mock::given(method("POST"))
+        .and(path("/api/chat.postMessage"))
+        .and(FieldWith("text", plain_text_no_marker))
+        .and(FieldWith("blocks", blocks_with_list_and_underline))
+        .respond_with(json(
+            r#"{"ok":true,"channel":"C1","ts":"1700000007.000100","message":{"type":"message","user":"U0000001","text":"see this\n- one\n- two","ts":"1700000007.000100","blocks":[{"type":"rich_text","elements":[{"type":"rich_text_section","elements":[{"type":"text","text":"see "},{"type":"text","text":"this","style":{"underline":true}}]}]}]}}"#,
+        ))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let ws_server = FakeServer::start(vec![]).await;
+    let p = SlackProvider::start_with(
+        creds(&server),
+        cfg(&server),
+        ws(Some(&ws_server)),
+        &tokio::runtime::Handle::current(),
+    );
+    let m = p
+        .send(
+            &ConversationId("C1".into()),
+            &wire(),
+            None,
+            ClientMsgId("cmid-1".into()),
+        )
+        .await
+        .unwrap();
+    // Editing the echo keeps the underline.
+    assert!(m.text.contains(U), "{:?}", m.text);
+}
+
+#[tokio::test]
+async fn edit_and_schedule_carry_blocks_too() {
+    let server = MockServer::start().await;
+    base_mocks(&server).await;
+    Mock::given(method("POST"))
+        .and(path("/api/chat.update"))
+        .and(FieldWith("text", plain_text_no_marker))
+        .and(FieldWith("blocks", blocks_with_list_and_underline))
+        .respond_with(json(r#"{"ok":true}"#))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api/chat.scheduleMessage"))
+        .and(FieldWith("text", plain_text_no_marker))
+        .and(FieldWith("blocks", blocks_with_list_and_underline))
+        .respond_with(json(&sched_fx("schedule_ok.json")))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let ws_server = FakeServer::start(vec![]).await;
+    let p = SlackProvider::start_with(
+        creds(&server),
+        cfg(&server),
+        ws(Some(&ws_server)),
+        &tokio::runtime::Handle::current(),
+    );
+    let id = domain::MessageId {
+        conversation: ConversationId("C1".into()),
+        ts: domain::MessageTs("1700000007.000100".into()),
+    };
+    p.edit(&id, &wire()).await.unwrap();
+    p.schedule(
+        &ConversationId("C0000001".into()),
+        None,
+        &wire(),
+        1_800_000_000,
+    )
+    .await
+    .unwrap();
+}
+
 #[tokio::test]
 async fn edit_delete_mark_and_foreign_fetch_refused() {
     let server = MockServer::start().await;
@@ -1027,6 +1141,23 @@ async fn react_sends_the_slack_name_of_a_picker_emoji() {
     p.react(&id, &shrug, false).await.unwrap();
 }
 
+fn bold_italic_message(user: &str) -> slack_api::Message {
+    serde_json::from_str(&format!(
+        r#"{{"type":"message","user":"{user}","ts":"1700000000.000300","text":"_*bi*_",
+"blocks":[{{"type":"rich_text","elements":[{{"type":"rich_text_section","elements":[
+{{"type":"text","text":"bi","style":{{"bold":true,"italic":true}}}}]}}]}}]}}"#
+    ))
+    .unwrap()
+}
+
+#[test]
+fn own_messages_edit_from_their_blocks_in_the_composers_form() {
+    let mine = slack::map_message_as("C1", bold_italic_message("U3"), Some("U3"));
+    assert_eq!(&*mine.text, "*_bi_*");
+    let theirs = slack::map_message_as("C1", bold_italic_message("U4"), Some("U3"));
+    assert_eq!(&*theirs.text, "_*bi*_");
+}
+
 #[test]
 fn two_slack_names_for_one_emoji_make_one_reaction() {
     let m: slack_api::Message = serde_json::from_str(
@@ -1148,6 +1279,12 @@ fn map_reaction_and_thread_events() {
         ev(r#"{"type":"emoji_changed","subtype":"add","name":"x"}"#).as_slice(),
         [ProviderEvent::CustomEmojiChanged]
     ));
+    for kind in ["apps_changed", "app_actions_updated", "apps_installed"] {
+        assert!(matches!(
+            ev(&format!(r#"{{"type":"{kind}","event_ts":"1.0"}}"#)).as_slice(),
+            [ProviderEvent::AppCommandsChanged]
+        ));
+    }
 }
 
 #[tokio::test]
@@ -1558,4 +1695,119 @@ async fn unfollow_falls_back_to_the_thread_ts_when_the_subscription_read_fails()
     p.set_thread_followed(&follow_root(), false, None)
         .await
         .unwrap();
+}
+
+/// The first expiry event, ignoring the rest; `None` after a quiet spell.
+async fn until_expiry(ev: &mut BoxStream<'static, ProviderEvent>) -> Option<Option<i64>> {
+    loop {
+        match tokio::time::timeout(Duration::from_secs(3), ev.next()).await {
+            Ok(Some(ProviderEvent::SessionExpiresAt(at))) => return Some(at),
+            Ok(Some(ProviderEvent::SessionExpired)) => panic!("an expiry notice must not expire"),
+            Ok(Some(_)) => {}
+            _ => return None,
+        }
+    }
+}
+
+async fn connect_with_megaphone(body: Option<&str>) -> Option<Option<i64>> {
+    let server = MockServer::start().await;
+    base_mocks(&server).await;
+    if let Some(b) = body {
+        mount(&server, "megaphone.notifications.list", b).await;
+    }
+    let ws_server = FakeServer::start(vec![Script {
+        steps: vec![hello(), Step::Sleep(Duration::from_secs(5))],
+        ..Script::default()
+    }])
+    .await;
+    let p = SlackProvider::start_with(
+        creds(&server),
+        cfg(&server),
+        ws(Some(&ws_server)),
+        &tokio::runtime::Handle::current(),
+    );
+    let mut ev = p.events();
+    until_expiry(&mut ev).await
+}
+
+fn now_secs() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64
+}
+
+#[tokio::test]
+async fn connect_reports_when_the_session_ends() {
+    let before = now_secs();
+    let at = connect_with_megaphone(Some(
+        r#"{"ok":true,"notifications":{"message_input":{"name":"session_expiry_warning_banner_15","data":{}}}}"#,
+    ))
+    .await
+    .expect("an event")
+    .expect("a deadline");
+    assert!((before + 900..=now_secs() + 900).contains(&at), "{at}");
+}
+
+#[tokio::test]
+async fn connect_without_a_warning_reports_no_deadline() {
+    let got = connect_with_megaphone(Some(r#"{"ok":true,"notifications":{}}"#)).await;
+    assert_eq!(got, Some(None));
+}
+
+#[tokio::test]
+async fn a_failed_megaphone_call_is_silent() {
+    // Not mounted: the server answers 404; connecting still works, no event, no expiry.
+    assert_eq!(connect_with_megaphone(None).await, None);
+}
+
+fn forwarded(name: &str) -> slack_api::Message {
+    let p = format!(
+        "{}/../api/tests/fixtures/forward/{name}",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(p).unwrap()).unwrap();
+    serde_json::from_value(v["response"]["body"]["json"]["messages"][0].clone()).unwrap()
+}
+
+#[test]
+fn a_forward_shows_the_original_files_as_message_files() {
+    let d = slack::map_message("C1", forwarded("history_shared_files.json"));
+    assert_eq!(d.files.len(), 5);
+    assert!(d.files.iter().all(|f| !f.id.0.is_empty()));
+}
+
+#[test]
+fn a_forward_of_text_has_no_files() {
+    let d = slack::map_message("C1", forwarded("history_shared_text.json"));
+    assert!(d.files.is_empty());
+}
+
+#[test]
+fn a_message_with_its_own_files_and_no_forward_keeps_only_those() {
+    let m: slack_api::Message = serde_json::from_str(
+        r#"{"type":"message","ts":"1.2","text":"x","files":[{"id":"F1"}],"attachments":[{"text":"a","files":[{"id":"F2"}]}]}"#,
+    )
+    .unwrap();
+    assert_eq!(slack::map_message("C1", m).files.len(), 1);
+}
+
+#[test]
+fn an_ephemeral_reply_maps_to_an_ephemeral_message() {
+    let private = slack::map_message(
+        "C0000002",
+        serde_json::from_str(
+            r#"{"type":"message","subtype":"bot_message","bot_id":"B0000002","is_ephemeral":true,"ts":"1797339567.000600","text":"lorem ipsum dolor"}"#,
+        )
+        .unwrap(),
+    );
+    assert!(private.ephemeral);
+    let public = slack::map_message(
+        "C0000002",
+        serde_json::from_str(
+            r#"{"type":"message","subtype":"bot_message","bot_id":"B0000002","ts":"1797339582.152649","text":"hi"}"#,
+        )
+        .unwrap(),
+    );
+    assert!(!public.ephemeral);
 }

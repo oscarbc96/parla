@@ -12,8 +12,8 @@ use std::collections::HashSet;
 use std::fmt;
 
 use crate::{
-    HeaderSpec, MAX_BYTES, MAX_HEADER_ACTIONS, MAX_HEADER_MENU, MAX_NODES, Node, NodeKind,
-    SelectInput, TextInput, ViewTree,
+    HeaderSpec, MAX_BYTES, MAX_HEADER_ACTIONS, MAX_HEADER_MENU, MAX_IMAGE_KEY_BYTES, MAX_NODES,
+    Node, NodeKind, SelectInput, TextInput, ViewTree,
 };
 
 /// Bytes every node counts (rule 8).
@@ -156,9 +156,22 @@ fn accessible_label(kind: &NodeKind) -> Option<&str> {
     })
 }
 
+/// Whether `key` names an image the plugin set with `ui.set-image`: 1 to
+/// [`MAX_IMAGE_KEY_BYTES`] bytes of `[a-z0-9-]`.
+pub fn valid_image_key(key: &str) -> bool {
+    !key.is_empty()
+        && key.len() <= MAX_IMAGE_KEY_BYTES
+        && key
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
+
 /// Rule 10 without the grant: a bundled `assets/` path with no `.` or `..`
-/// segment, or an `https://` URL.
+/// segment, an `https://` URL, or `view:<key>` with a valid key.
 fn image_source_ok(src: &str) -> bool {
+    if let Some(key) = src.strip_prefix("view:") {
+        return valid_image_key(key);
+    }
     if let Some(rest) = src.strip_prefix("https://") {
         return !rest.is_empty();
     }
@@ -433,7 +446,7 @@ pub fn validate(tree: &ViewTree) -> Result<(), ViewError> {
         {
             return fail(
                 10,
-                format!("node {i} image is not an assets/ path or https URL"),
+                format!("node {i} image is not an assets/ path, https URL or view:<key>"),
             );
         }
     }

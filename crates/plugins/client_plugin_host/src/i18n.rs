@@ -102,7 +102,7 @@ mod tests {
 
     #[test]
     fn each_client_plugin_has_a_catalog() {
-        for id in ["giphy", "klipy", "github"] {
+        for id in ["giphy", "klipy", "github", "linear", "notion"] {
             let catalog = catalog(id).unwrap_or_else(|| panic!("{id} catalog"));
             assert_eq!(catalog.namespace(), id);
         }

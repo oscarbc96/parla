@@ -132,7 +132,7 @@ Not created by, affiliated with, or supported by Slack Technologies, LLC.
   unprefixed snake_case under `crates/` in role groups: `crates/core`
   (provider-neutral: `domain`, `store`, `store_sqlite`, `store_indexeddb`, `effects`, `settings`, `i18n`,
   `redact`, `ai`, `write_confirm`, `sign_in` (the GPUI-free sign-in contract: data types, the SignIn and WorkspaceAdder traits, the host interface)), `crates/desktop` (GPUI UI:
-  `app_core`, `plugin_runtime` (the plugin runtime), `settings_window` (the Settings window), `components`, `media` (the image pipeline: fetch, decode, caches), `sign_in_api` (the GPUI adapter of the sign-in contract; re-exports `sign_in`), `themes`, `calls`, `chime_signal`, `vaapi` (VA-API loaded at run time: GPU H.264 on Linux), `mcp`, `ui_testing`), `crates/plugins`
+  `app_core`, `plugin_runtime` (the plugin runtime), `settings_window` (the Settings window), `components`, `media` (the image pipeline: fetch, decode, caches), `sign_in_api` (the GPUI adapter of the sign-in contract; re-exports `sign_in`), `themes`, `calls`, `chime_signal`, `vaapi` (VA-API loaded at run time: GPU H.264 on Linux), `web_view` (the shared embedded web view), `mcp`, `ui_testing`), `crates/plugins`
   (client plugin host, view and API), `crates/mobile` (`ffi`, the UniFFI
   bridge), `crates/tools` (`recon`) and `crates/providers`. Only globally named
   things keep the `parla_` prefix (plugin API/SDK, `PARLA_*` env vars,
@@ -198,6 +198,8 @@ Not created by, affiliated with, or supported by Slack Technologies, LLC.
   real files in vendor paths; an hk check enforces this.
 - Use the `design-system` skill before any UI change.
 - Use the `app-screenshot` skill to see the running Parla window (macOS).
+- Use the `app-qa` skill (and the `app-qa` subagent for long sweeps) to drive
+  the real window: reproduce a bug or sweep features, plugins and resources.
 - Use the `web-client-recon` skill to learn or change anything about Slack's web
   client endpoints or events.
 - Use the `ship-pr` skill to land a change (gates, PR body, signed commit, merge).

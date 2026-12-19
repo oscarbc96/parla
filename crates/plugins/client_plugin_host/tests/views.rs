@@ -984,3 +984,78 @@ fn close_closes_window() {
         click(&engine, &mut plugin, "window").await.unwrap();
     });
 }
+
+/// Runs the click `node` and answers its outcome and what reached the backend.
+fn set_image(node: &str) -> (Result<(), GuestError>, Vec<UiRequest>) {
+    common::runtime().block_on(async {
+        let engine = PluginEngine::new();
+        let backend = backend();
+        let mut plugin = instance(&engine, &backend, ALL).await;
+        let result = click(&engine, &mut plugin, node).await;
+        (result, backend.ui_requests())
+    })
+}
+
+#[test]
+fn set_image_reaches_the_backend_with_a_good_key() {
+    let (result, requests) = set_image("image:scene-1:png:16");
+    result.unwrap();
+    assert_eq!(
+        requests,
+        [UiRequest::SetImage {
+            view: "view-1".to_owned(),
+            key: "scene-1".to_owned(),
+            format: client_plugin_host::backend::ImageFormat::Png,
+            bytes: vec![0; 16],
+        }]
+    );
+    let (result, requests) = set_image("image:scene:svg:262144");
+    result.unwrap();
+    assert_eq!(requests.len(), 1, "exactly 256 KiB is allowed");
+}
+
+#[test]
+fn set_image_refuses_a_bad_key_or_too_many_bytes() {
+    for node in [
+        "image::svg:4",
+        "image:Scene:svg:4",
+        "image:a_b:svg:4",
+        &format!("image:{}:svg:4", "k".repeat(33)),
+    ] {
+        let (result, requests) = set_image(node);
+        assert!(
+            matches!(result, Err(GuestError::Invalid(_))),
+            "{node}: {result:?}"
+        );
+        assert!(requests.is_empty(), "{node}");
+    }
+    let (result, requests) = set_image("image:scene:svg:262145");
+    assert!(matches!(result, Err(GuestError::Limit(_))), "{result:?}");
+    assert!(requests.is_empty());
+}
+
+#[test]
+fn a_view_holds_at_most_eight_images_and_a_set_key_is_replaced() {
+    let (result, requests) = set_image("images-9");
+    assert!(matches!(result, Err(GuestError::Limit(_))), "{result:?}");
+    assert_eq!(requests.len(), 8, "the ninth never reaches the backend");
+
+    common::runtime().block_on(async {
+        let engine = PluginEngine::new();
+        let backend = backend();
+        let mut plugin = instance(&engine, &backend, ALL).await;
+        for _ in 0..3 {
+            click(&engine, &mut plugin, "image:same:svg:4")
+                .await
+                .unwrap();
+        }
+        assert_eq!(backend.ui_requests().len(), 3);
+    });
+}
+
+#[test]
+fn set_image_is_refused_for_a_view_the_plugin_does_not_own() {
+    let (result, requests) = set_image("image-foreign");
+    assert_eq!(denied(result), "not this plugin's view");
+    assert!(requests.is_empty());
+}

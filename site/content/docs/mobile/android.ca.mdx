@@ -33,21 +33,68 @@ emuladors `aarch64`, `armv7`, `x86_64` i `i686`.
 
 ## Iniciar sessió
 
-Encara no està disponible. L'app no té pantalla d'inici de sessió i no es pot
-connectar a un espai de treball.
+Després de l'animació de presentació, l'app mostra una pantalla de benvinguda i
+una altra, "Tria on xateges", amb els serveis que admet Parla; els que encara
+no estan llestos apareixen atenuats. Continuar obre la pantalla d'inici de
+sessió del servei triat.
+
+La pantalla mostra el formulari del propi servei: les maneres d'iniciar sessió
+com a opcions quan n'hi ha més d'una, els passos, un avís, un enllaç a una guia
+pas a pas i, quan cal un fragment de consola, un botó Copia. Iniciar sessió
+amb el navegador obre la pàgina del servei en una pestanya personalitzada de
+Chrome. Iniciar sessió dins de l'app, quan la vista web del dispositiu ho
+permet, mostra la pròpia pàgina d'inici de sessió del servei a pantalla
+completa amb un botó de tancar; tancar-la atura l'inici de sessió i res del que
+ha desat roman al dispositiu. Enganxar valors fa servir camps amb el teclat adequat a cadascun
+(els secrets s'emmascaren), amb una línia a sota de cadascun que indica quan
+sembla correcte. Mentre s'inicia la sessió, la pantalla mostra l'última línia de
+progrés i Cancel·la l'atura. Si el servei no pot iniciar
+sessió d'aquella manera, l'app et porta a la que funciona i diu per què; si
+falla, la pantalla mostra el motiu i ho tornes a provar amb el botó. Les
+credencials es xifren amb una clau guardada al Keystore d'Android i
+s'emmagatzemen als fitxers privats de l'app. Després d'iniciar
+sessió tries quins espais de treball afegir: marca els que vulguis i
+confirma. Un espai que necessita que tornis a iniciar sessió es pot ometre, i
+Cancel·lar et porta de nou al formulari sense afegir res més.
+
+Cada espai de treball afegit mostra després una pantalla de preparació: una
+barra de progrés i una llista de passos, cadascun marcat com a pendent, en curs
+o fet. Els altres espais de treball afegits apareixen a sota com a pendents o
+fets. Si la preparació s'atura, la pantalla diu per què i Torna-ho a provar la
+reprèn; si la sessió ha caducat, ofereix tornar a iniciar sessió. Si l'app passa
+a segon pla abans que acabi la preparació, aquesta torna a començar en
+tornar. Enrere passa al següent espai de treball afegit; el que
+saltes continua afegit. En acabar s'obre Inici.
 
 ## Què funciona
 
 - L'animació de presentació de Parla es reprodueix una vegada, en clar i fosc,
   mentre arrenca el nucli Rust. L'app espera almenys 2,2 segons abans de
   continuar.
-- El nucli arrenca amb les seves dades a la carpeta privada de fitxers de l'app, i
-  la pantalla provisional mostra el nom i la versió del nucli i una comprovació
-  que respon, o l'error si no ha pogut arrencar.
+- Les pantalles de benvinguda i de triar servei segueixen l'idioma del sistema
+  (anglès, espanyol o català) i el mode clar i fosc.
+- El nucli arrenca amb les seves dades a la carpeta privada de fitxers de l'app.
+  La pantalla de benvinguda presenta Parla: una promesa, tres raons (lleugera
+  amb la bateria, xifrada al telèfon, tots els espais de treball en una safata)
+  i un botó per començar. Només es desplaça quan el text no hi cap.
+- La pantalla "Tria on xateges" llista els serveis: Slack i Parla Server estan
+  disponibles, amb etiquetes del que fa cadascun, i els previstos (Microsoft
+  Teams, Google Chat, Mattermost, Matrix, Discord) apareixen atenuats i no es
+  poden triar. Continuar amb el servei triat obre la
+  pantalla d'inici de sessió; la fletxa de tornar retorna a la pantalla
+  anterior.
+- Inici llista les converses de l'espai de treball actual tal com les dona el
+  nucli: seccions plegables, insígnies de no llegits i mencions, silenciat,
+  presència, trucada en curs i estat, i cada fila es llegeix com una sola frase.
+  Tocar una conversa només la ressalta de moment. L'app obre Inici quan hi ha un
+  espai desat, en l'últim que vas fer servir, el nom de l'espai obre el selector i un de caducat ofereix tornar a
+  iniciar sessió. La llista s'actualitza quan el nucli avisa d'un canvi, amb un sol
+  temporitzador per a un estat que acaba i sense sondeig. Les actualitzacions de
+  presència encara no estan connectades.
 
 ## Límits
 
-- Sense inici de sessió, espais de treball, missatges, trucades ni notificacions.
+- Encara sense missatges, trucades ni notificacions.
 - Sense connectors; consulta [Connectors](/parla/ca/docs/plugins/) per a l'app
   d'escriptori.
 - Sense fitxa a Google Play. Un mantenidor pot pujar un paquet signat a una pista

@@ -1,0 +1,291 @@
+{
+  "method": "POST",
+  "request": {
+    "body": {
+      "form": [
+        [
+          "token",
+          "REDACTED"
+        ],
+        [
+          "thread_counts_by_channel",
+          "true"
+        ],
+        [
+          "org_wide_aware",
+          "true"
+        ],
+        [
+          "include_file_channels",
+          "true"
+        ],
+        [
+          "include_all_unreads",
+          "true"
+        ],
+        [
+          "dry_run_last_fetched",
+          "1797175310"
+        ],
+        [
+          "_x_reason",
+          "pollClientCountsAfterTimeout"
+        ],
+        [
+          "_x_mode",
+          "online"
+        ],
+        [
+          "_x_app_name",
+          "client"
+        ],
+        [
+          "_x_sonic",
+          "true"
+        ]
+      ]
+    },
+    "headers": [],
+    "query": [
+      [
+        "_x_id",
+        "97fb112e-1797175372.874"
+      ],
+      [
+        "_x_gantry",
+        "true"
+      ],
+      [
+        "_x_desktop_ia",
+        "4"
+      ],
+      [
+        "_x_ia_version",
+        "ia4"
+      ],
+      [
+        "_x_csid",
+        "R0gdAQrC0LA"
+      ],
+      [
+        "slack_route",
+        "T0000001"
+      ],
+      [
+        "_x_version_ts",
+        "1797167857"
+      ],
+      [
+        "_x_foreground",
+        "true"
+      ],
+      [
+        "_x_fg_v2",
+        "true"
+      ],
+      [
+        "_x_fg_src",
+        "focus_event"
+      ],
+      [
+        "_x_fg_chk",
+        "001101000"
+      ],
+      [
+        "_x_frontend_build_type",
+        "next-8e48c84f87f5"
+      ],
+      [
+        "fp",
+        "cf"
+      ],
+      [
+        "_x_num_retries",
+        "0"
+      ]
+    ]
+  },
+  "response": {
+    "body": {
+      "json": {
+        "activity_v2": {
+          "at_channel": 0,
+          "at_everyone": 0,
+          "at_user": 0,
+          "at_user_group": 0,
+          "bot_dm_bundle": 0,
+          "channel": 0,
+          "code_review_requested": 0,
+          "dm": 0,
+          "external_channel_invite": 0,
+          "external_dm_invite": 0,
+          "internal_channel_invite": 0,
+          "keyword": 0,
+          "list_approval_request": 0,
+          "list_approval_reviewed": 0,
+          "list_record_assigned": 0,
+          "list_record_edited": 0,
+          "list_todo_notification": 0,
+          "list_user_mentioned": 0,
+          "message_reaction": 0,
+          "prejoin_dm_welcome_party_alert": 0,
+          "quietly_added_to_channel": 0,
+          "saved_reminder": 0,
+          "shared_workspace_invite": 0,
+          "team_joiner_invite": 0,
+          "thread_v2": 0,
+          "unjoined_channel_mention": 0
+        },
+        "alerts": {
+          "calendar_upcoming_event": 0,
+          "code_review_requested": 0,
+          "external_channel_invite": 0,
+          "external_dm_invite": 0,
+          "generic_system_alert": 0,
+          "huddles_missed_huddle": 0,
+          "lists_approval_request": 0,
+          "lists_approval_reviewed": 0,
+          "lists_record_assigned": 0,
+          "lists_record_edited": 0,
+          "lists_todo_notification": 0,
+          "lists_user_mentioned": 0,
+          "prejoin_dm_welcome_party_alert": 0,
+          "quietly_added_to_channel": 0,
+          "sales_home_notification": 0,
+          "shared_workspace_invite": 0,
+          "unjoined_channel_mention": 0
+        },
+        "channel_badges": {
+          "app_dms": 0,
+          "channels": 0,
+          "dms": 0,
+          "thread_mentions": 0,
+          "thread_unreads": 0
+        },
+        "channels": [
+          {
+            "has_unreads": false,
+            "history_invalid": "0000000000.000000",
+            "id": "C0000001",
+            "last_read": "1795874867.218769",
+            "latest": "1795874867.218769",
+            "mention_count": 0,
+            "updated": "1795365665.000100"
+          },
+          {
+            "has_unreads": false,
+            "history_invalid": "1795315228.007600",
+            "id": "C0000004",
+            "last_read": "1795365197.908369",
+            "latest": "1795365197.908369",
+            "mention_count": 0,
+            "updated": "1795315228.007500"
+          },
+          {
+            "has_unreads": false,
+            "history_invalid": "0000000000.000000",
+            "id": "C0000005",
+            "last_read": "1795283407.560809",
+            "latest": "0000000000.000000",
+            "mention_count": 0,
+            "updated": "0000000000.000000"
+          },
+          {
+            "has_unreads": false,
+            "history_invalid": "1796957128.000400",
+            "id": "C0000003",
+            "last_read": "1795481861.439529",
+            "latest": "0000000000.000000",
+            "mention_count": 0,
+            "updated": "1796957127.000300"
+          },
+          {
+            "has_unreads": false,
+            "history_invalid": "0000000000.000000",
+            "id": "C0000002",
+            "last_read": "1797175362.522439",
+            "latest": "1797175347.642239",
+            "mention_count": 0,
+            "updated": "1797175362.001900"
+          }
+        ],
+        "counts_last_fetched": 1797175373,
+        "file_channels": {
+          "list": {
+            "mention_count_by_channel": {}
+          },
+          "quip": {
+            "mention_count_by_channel": {}
+          }
+        },
+        "ims": [
+          {
+            "has_unreads": false,
+            "history_invalid": "0000000000.000000",
+            "id": "D0000002",
+            "last_read": "1795283407.742549",
+            "latest": "1795283407.742549",
+            "mention_count": 0,
+            "updated": "0000000000.000000"
+          },
+          {
+            "has_unreads": false,
+            "history_invalid": "0000000000.000000",
+            "id": "D0000001",
+            "last_read": "1797172635.976669",
+            "latest": "1797172635.976669",
+            "mention_count": 0,
+            "updated": "0000000000.000000"
+          },
+          {
+            "has_unreads": false,
+            "history_invalid": "1797171115.002200",
+            "id": "D0000003",
+            "last_read": "1797171778.416419",
+            "latest": "1797171778.416419",
+            "mention_count": 0,
+            "updated": "1797171231.002900"
+          },
+          {
+            "has_unreads": false,
+            "history_invalid": "0000000000.000000",
+            "id": "D0000004",
+            "last_read": "0000000000.000000",
+            "latest": "0000000000.000000",
+            "mention_count": 0,
+            "updated": "0000000000.000000"
+          }
+        ],
+        "mpims": [
+          {
+            "has_unreads": false,
+            "history_invalid": "0000000000.000000",
+            "id": "C0000006",
+            "last_read": "0000000000.000000",
+            "latest": "0000000000.000000",
+            "mention_count": 0,
+            "updated": "0000000000.000000"
+          }
+        ],
+        "ok": true,
+        "saved": {
+          "archived_count": 0,
+          "completed_count": 0,
+          "total_count": 0,
+          "uncompleted_count": 0,
+          "uncompleted_overdue_count": 0
+        },
+        "threads": {
+          "has_unreads": false,
+          "mention_count": 0,
+          "mention_count_by_channel": {},
+          "unread_count_by_channel": {}
+        }
+      }
+    },
+    "headers": [],
+    "mime": "application/json; charset=utf-8",
+    "status": 200
+  },
+  "url": "https://workspace.slack.com/api/client.counts?_x_id=97fb112e-1797175372.874&_x_gantry=true&_x_desktop_ia=4&_x_ia_version=ia4&_x_csid=R0gdAQrC0LA&slack_route=T0000001&_x_version_ts=1797167857&_x_foreground=true&_x_fg_v2=true&_x_fg_src=focus_event&_x_fg_chk=001101000&_x_frontend_build_type=next-8e48c84f87f5&fp=cf&_x_num_retries=0"
+}

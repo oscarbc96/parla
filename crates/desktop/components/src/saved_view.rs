@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use domain::{
     Bookmark, ContentParser, ConversationId, InboxThread, Input, Member, Message, MessageId,
-    MessageTs, Page, Pin, PlainParser, SavedItem, UserId,
+    MessageTs, Page, Pin, PlainParser, SavedChange, SavedFilter, SavedItem, UserId,
 };
 use gpui::{
     App, Context, Entity, EventEmitter, FocusHandle, Focusable, IntoElement, KeyDownEvent, Render,
@@ -19,6 +19,7 @@ use themes::{ActiveTheme, parla_tokens};
 
 use crate::message_row::{author_name, format_date_time};
 use crate::send_later::SendLaterConfig;
+use crate::text_input::TextInput;
 
 /// Key context of the collection views.
 pub const KEY_CONTEXT: &str = "CollectionView";
@@ -34,6 +35,19 @@ pub trait CollectionsSource {
     fn bookmarks(&self, c: &ConversationId) -> Option<&[Bookmark]>;
     fn saved(&self) -> Option<&Page<SavedItem>>;
     fn thread_inbox(&self) -> Option<&Page<InboxThread>>;
+    /// Saved items can be marked done and given a due date
+    /// (`Capabilities::saved_manage`): the tabs and row actions show.
+    fn saved_manage(&self) -> bool {
+        false
+    }
+    /// Saved items can be archived (`Capabilities::saved_archive`).
+    fn saved_archive(&self) -> bool {
+        false
+    }
+    /// The tab the Later list shows.
+    fn saved_filter(&self) -> SavedFilter {
+        SavedFilter::default()
+    }
     /// A message fetched for one of the lists (or held by a window).
     fn referenced(&self, id: &MessageId) -> Option<&Message>;
     fn member(&self, u: &UserId) -> Option<&Member>;
@@ -145,6 +159,7 @@ pub struct SavedRow {
     /// danger ground.
     pub overdue: bool,
     pub done: bool,
+    pub archived: bool,
 }
 
 /// The due pill of a saved item and whether it is overdue (past due and
@@ -177,12 +192,57 @@ pub(crate) fn due_label(
     (text, overdue)
 }
 
+/// What a row of the due date menu does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DueChoice {
+    /// Due at this time (unix seconds).
+    At(i64),
+    /// Open the custom date and time fields.
+    Custom,
+    /// Remove the due date.
+    Clear,
+}
+
+/// One row of the due date menu: the send-later presets, "Custom...", and
+/// "Clear" when the item has a due date.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DueRow {
+    pub label: String,
+    pub icon: crate::icon::IconName,
+    /// The date or time at the right of a preset.
+    pub detail: Option<String>,
+    pub choice: DueChoice,
+}
+
+/// The open due date menu of one item.
+struct DueMenu {
+    id: MessageId,
+    has_due: bool,
+    custom: Option<DueCustom>,
+}
+
+/// The custom date and time fields of the due date menu.
+struct DueCustom {
+    date: Entity<TextInput>,
+    time: Entity<TextInput>,
+    /// The month the calendar draws.
+    view: (i16, i8),
+    _subs: Vec<Subscription>,
+}
+
 pub struct SavedView<S: CollectionsSource + 'static> {
     session: Entity<S>,
+    due_menu: Option<DueMenu>,
+    /// The first row of the open due date menu: it takes the focus on open.
+    due_first: FocusHandle,
+    /// The menu of this item was closed by the press now going on, so the
+    /// clock button of the same item must not reopen it.
+    due_just_closed: crate::menu_toggle::JustClosed<MessageId>,
     scroll: ScrollHandle,
     focus: FocusHandle,
     previews: PreviewCache,
     _observe: Subscription,
+    _release: Subscription,
 }
 
 impl<S: CollectionsSource + 'static> EventEmitter<CollectionEvent> for SavedView<S> {}
@@ -190,9 +250,25 @@ impl<S: CollectionsSource + 'static> EventEmitter<CollectionEvent> for SavedView
 impl<S: CollectionsSource + 'static> SavedView<S> {
     pub fn new(session: Entity<S>, cx: &mut Context<Self>) -> Self {
         let observe = cx.observe(&session, |_, _, cx| cx.notify());
-        session.update(cx, |s, cx| s.dispatch(Input::OpenSaved, cx));
+        // The tabs read one filter at a time; the aggregate views count what
+        // is open and done, so the view hands the filter back when it goes.
+        session.update(cx, |s, cx| {
+            if s.saved_manage() {
+                s.dispatch(Input::SavedFilter(SavedFilter::InProgress), cx);
+            }
+            s.dispatch(Input::OpenSaved, cx)
+        });
+        let release = cx.on_release(|this, cx| {
+            this.session.update(cx, |s, cx| {
+                s.dispatch(Input::SavedFilter(SavedFilter::Active), cx)
+            });
+        });
         Self {
             session,
+            due_menu: None,
+            due_first: cx.focus_handle().tab_stop(true),
+            due_just_closed: Default::default(),
+            _release: release,
             scroll: ScrollHandle::new(),
             focus: cx.focus_handle(),
             previews: PreviewCache::default(),
@@ -221,6 +297,7 @@ impl<S: CollectionsSource + 'static> SavedView<S> {
                         due,
                         overdue,
                         done: i.done,
+                        archived: i.archived,
                     },
                 )
             })
@@ -252,6 +329,254 @@ impl<S: CollectionsSource + 'static> SavedView<S> {
         });
     }
 
+    /// The tabs over the list, in order; none when the provider cannot manage
+    /// saved items. Archived shows only where items can be archived.
+    pub fn tabs(&self, cx: &App) -> Vec<SavedFilter> {
+        let s = self.session.read(cx);
+        if !s.saved_manage() {
+            return Vec::new();
+        }
+        let mut tabs = vec![SavedFilter::InProgress, SavedFilter::Completed];
+        if s.saved_archive() {
+            tabs.push(SavedFilter::Archived);
+        }
+        tabs
+    }
+
+    /// Shows another tab; the tab already shown asks for nothing.
+    pub fn select_filter(&mut self, f: SavedFilter, cx: &mut Context<Self>) {
+        if self.session.read(cx).saved_filter() == f {
+            return;
+        }
+        self.due_menu = None;
+        self.session
+            .update(cx, |s, cx| s.dispatch(Input::SavedFilter(f), cx));
+    }
+
+    /// The line shown when the tab holds nothing.
+    pub fn empty_text(&self, cx: &App) -> String {
+        let s = self.session.read(cx);
+        match s.saved_filter() {
+            SavedFilter::Active | SavedFilter::InProgress => t!(cx, "saved-empty"),
+            SavedFilter::Completed => t!(cx, "saved-empty-completed"),
+            SavedFilter::Archived => t!(cx, "saved-empty-archived"),
+        }
+        .into_owned()
+    }
+
+    fn update(&mut self, id: MessageId, change: SavedChange, cx: &mut Context<Self>) {
+        self.session.update(cx, |s, cx| {
+            s.dispatch(Input::UpdateSaved { id, change }, cx)
+        });
+    }
+
+    /// Marks the item done or not done.
+    pub fn set_done(&mut self, id: MessageId, done: bool, cx: &mut Context<Self>) {
+        self.update(
+            id,
+            SavedChange {
+                done: Some(done),
+                ..Default::default()
+            },
+            cx,
+        );
+    }
+
+    /// Archives or unarchives the item.
+    pub fn set_archived(&mut self, id: MessageId, archived: bool, cx: &mut Context<Self>) {
+        self.update(
+            id,
+            SavedChange {
+                archived: Some(archived),
+                ..Default::default()
+            },
+            cx,
+        );
+    }
+
+    /// Opens the due date menu of the item; a second call closes it.
+    pub fn open_due_menu(&mut self, id: MessageId, cx: &mut Context<Self>) {
+        if self.due_menu.as_ref().is_some_and(|m| m.id == id) {
+            self.due_menu = None;
+        } else {
+            let has_due = self
+                .session
+                .read(cx)
+                .saved()
+                .and_then(|p| p.items.iter().find(|i| i.message == id))
+                .is_some_and(|i| i.due.is_some());
+            self.due_menu = Some(DueMenu {
+                id,
+                has_due,
+                custom: None,
+            });
+        }
+        cx.notify();
+    }
+
+    /// The clock button: opens the menu with the first row focused, or
+    /// closes it.
+    fn toggle_due_menu(&mut self, id: MessageId, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_due_menu(id, cx);
+        if self.due_menu.is_some() {
+            window.focus(&self.due_first, cx);
+        } else {
+            window.focus(&self.focus, cx);
+        }
+    }
+
+    pub fn close_due_menu(&mut self, cx: &mut Context<Self>) -> bool {
+        let was = self.due_menu.take().is_some();
+        if was {
+            cx.notify();
+        }
+        was
+    }
+
+    /// The rows of the open due date menu: the send-later presets with their
+    /// times, "Custom...", and "Clear" when the item has a due date.
+    pub fn due_rows(&self, cx: &App) -> Option<Vec<DueRow>> {
+        let menu = self.due_menu.as_ref()?;
+        let cfg = self.session.read(cx).time_config(cx);
+        let now = crate::now(cx).to_zoned_datetime(cfg.zone.clone());
+        let l = cx.localizer();
+        let mut rows: Vec<DueRow> = crate::send_later::preset_choices(&cfg.presets, &now)
+            .into_iter()
+            .map(|c| DueRow {
+                label: crate::send_later::preset_label(&c.preset),
+                icon: crate::send_later::preset_icon(&c.preset),
+                detail: if crate::send_later::preset_names_time(&c.preset) {
+                    crate::send_later::date_label(c.at, &cfg, l)
+                } else {
+                    Some(crate::send_later::time_label(c.at, &cfg, l))
+                },
+                choice: DueChoice::At(c.at),
+            })
+            .collect();
+        rows.push(DueRow {
+            label: t!(l, "send-later-custom").into_owned(),
+            icon: crate::icon::IconName::Calendar,
+            detail: None,
+            choice: DueChoice::Custom,
+        });
+        if menu.has_due {
+            rows.push(DueRow {
+                label: t!(l, "saved-due-clear").into_owned(),
+                icon: crate::icon::IconName::X,
+                detail: None,
+                choice: DueChoice::Clear,
+            });
+        }
+        Some(rows)
+    }
+
+    fn set_due(&mut self, at: Option<i64>, cx: &mut Context<Self>) {
+        if let Some(menu) = self.due_menu.take() {
+            self.update(
+                menu.id,
+                SavedChange {
+                    due: Some(at),
+                    ..Default::default()
+                },
+                cx,
+            );
+            cx.notify();
+        }
+    }
+
+    /// Acts on row `ix` of the due date menu: sets a preset, opens the custom
+    /// fields, or clears the date.
+    pub fn choose_due(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(row) = self.due_rows(cx).and_then(|r| r.into_iter().nth(ix)) else {
+            return;
+        };
+        match row.choice {
+            DueChoice::At(at) => self.set_due(Some(at), cx),
+            DueChoice::Clear => self.set_due(None, cx),
+            DueChoice::Custom => self.begin_due_custom(window, cx),
+        }
+    }
+
+    fn begin_due_custom(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let cfg = self.session.read(cx).time_config(cx);
+        let now = crate::now(cx).to_zoned_datetime(cfg.zone);
+        let (d, t) = crate::datetime_picker::default_fields(&now);
+        let date = cx.new(TextInput::new);
+        let time = cx.new(TextInput::new);
+        date.update(cx, |i, cx| i.set_text(&d, cx));
+        time.update(cx, |i, cx| i.set_text(&t, cx));
+        let view = crate::datetime_picker::view_month(&d, now.date());
+        let subs = vec![
+            cx.observe(&date, |_, _, cx| cx.notify()),
+            cx.observe(&time, |_, _, cx| cx.notify()),
+        ];
+        let l = cx.localizer();
+        let (dp, tp) = (
+            t!(l, "send-later-date-placeholder").into_owned(),
+            t!(l, "send-later-time-placeholder").into_owned(),
+        );
+        date.update(cx, |i, _| i.set_placeholder(dp));
+        time.update(cx, |i, _| i.set_placeholder(tp));
+        let focus = time.read(cx).focus_handle(cx);
+        if let Some(menu) = &mut self.due_menu {
+            menu.custom = Some(DueCustom {
+                date,
+                time,
+                view,
+                _subs: subs,
+            });
+        }
+        window.focus(&focus, cx);
+        cx.notify();
+    }
+
+    /// What the custom fields say, while they are open.
+    pub fn due_custom_check(&self, cx: &App) -> Option<crate::CustomCheck> {
+        let c = self.due_menu.as_ref()?.custom.as_ref()?;
+        let cfg = self.session.read(cx).time_config(cx);
+        let now = crate::now(cx).to_zoned_datetime(cfg.zone);
+        Some(crate::check_custom(
+            c.date.read(cx).text(),
+            c.time.read(cx).text(),
+            &now,
+        ))
+    }
+
+    /// Replaces the custom date and time fields.
+    pub fn set_due_custom(&mut self, date: &str, time: &str, cx: &mut Context<Self>) {
+        let view = crate::datetime_picker::parse_date(date).map(|d| (d.year(), d.month()));
+        if let Some(c) = self.due_menu.as_mut().and_then(|m| m.custom.as_mut()) {
+            c.date.update(cx, |i, cx| i.set_text(date, cx));
+            c.time.update(cx, |i, cx| i.set_text(time, cx));
+            if let Some(v) = view {
+                c.view = v;
+            }
+        }
+    }
+
+    /// Sets the custom time when it is valid; otherwise the fields stay open
+    /// with the reason shown.
+    pub fn submit_due_custom(&mut self, cx: &mut Context<Self>) {
+        if let Some(crate::CustomCheck::Ok(at)) = self.due_custom_check(cx) {
+            self.set_due(Some(at), cx);
+        }
+    }
+
+    fn pick_due_day(&mut self, date: jiff::civil::Date, cx: &mut Context<Self>) {
+        if let Some(c) = self.due_menu.as_mut().and_then(|m| m.custom.as_mut()) {
+            c.date.update(cx, |i, cx| i.set_text(&date.to_string(), cx));
+            c.view = (date.year(), date.month());
+            cx.notify();
+        }
+    }
+
+    fn shift_due_calendar(&mut self, delta: i8, cx: &mut Context<Self>) {
+        if let Some(c) = self.due_menu.as_mut().and_then(|m| m.custom.as_mut()) {
+            c.view = crate::datetime_picker::shift_month(c.view.0, c.view.1, delta);
+            cx.notify();
+        }
+    }
+
     pub fn open(&mut self, id: MessageId, cx: &mut Context<Self>) {
         cx.emit(CollectionEvent::OpenMessage(id));
     }
@@ -262,7 +587,7 @@ impl<S: CollectionsSource + 'static> SavedView<S> {
     }
 
     fn on_key_down(&mut self, ev: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
-        if ev.keystroke.key == "escape" {
+        if ev.keystroke.key == "escape" && !self.close_due_menu(cx) {
             cx.emit(CollectionEvent::Close);
         }
     }
@@ -420,6 +745,12 @@ impl<S: CollectionsSource + 'static> Render for SavedView<S> {
         let subtle = parla_tokens(&theme).text_subtle;
         let rows = self.rows(cx);
         let has_more = self.has_more(cx);
+        let manage = self.session.read(cx).saved_manage();
+        let archive = self.session.read(cx).saved_archive();
+        let filter = self.session.read(cx).saved_filter();
+        let tabs = self.tabs(cx);
+        let open_due = self.due_menu.as_ref().map(|m| m.id.clone());
+        let this = cx.entity();
         let mut body = list_ground("saved-list", colors)
             .debug_selector(|| "saved-list".into())
             .track_scroll(&self.scroll)
@@ -437,14 +768,19 @@ impl<S: CollectionsSource + 'static> Render for SavedView<S> {
             }
             Some(rows) if rows.is_empty() => {
                 body = body.child(
-                    list_note(t!(cx, "saved-empty").into_owned(), colors)
-                        .debug_selector(|| "saved-empty".into()),
+                    list_note(self.empty_text(cx), colors).debug_selector(|| "saved-empty".into()),
                 );
+                // A client-filtered page can be empty with more behind it.
+                if has_more {
+                    body = body.child(self.render_more(colors, cx));
+                }
             }
             Some(rows) => {
                 for (ix, r) in rows.into_iter().enumerate() {
                     let id = r.preview.message.clone();
                     let remove_id = id.clone();
+                    let remove_label = t!(cx, "saved-remove").into_owned();
+                    let (done, archived) = (r.done, r.archived);
                     let meta = r.conversation.clone();
                     // The due date as the board's pill: danger-soft when
                     // overdue, the sunken ground otherwise.
@@ -495,34 +831,135 @@ impl<S: CollectionsSource + 'static> Render for SavedView<S> {
                             )
                             .child(
                                 div()
-                                    .id(("saved-remove", ix))
-                                    .debug_selector(move || format!("saved-remove-{ix}"))
+                                    .flex()
                                     .flex_none()
-                                    .text_xs()
-                                    .text_color(colors.text_accent)
-                                    .child(t!(cx, "saved-remove").into_owned())
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        cx.stop_propagation();
-                                        this.remove(remove_id.clone(), cx)
-                                    })),
+                                    .items_start()
+                                    .gap(themes::metrics::SPACE_2)
+                                    .when(manage, |d| {
+                                        let (done_id, due_id, arch_id) =
+                                            (id.clone(), id.clone(), id.clone());
+                                        let (t_done, t_arch) = (this.clone(), this.clone());
+                                        let t_due = this.clone();
+                                        let done_label = if done {
+                                            t!(cx, "saved-mark-not-done")
+                                        } else {
+                                            t!(cx, "saved-mark-done")
+                                        }
+                                        .into_owned();
+                                        let arch_label = if archived {
+                                            t!(cx, "saved-unarchive")
+                                        } else {
+                                            t!(cx, "saved-archive")
+                                        }
+                                        .into_owned();
+                                        let menu_open = open_due.as_ref() == Some(&due_id);
+                                        d.child(
+                                            crate::controls::icon_button_styled(
+                                                ("saved-done", ix),
+                                                crate::icon::IconName::CheckCircle,
+                                                done_label.clone(),
+                                                crate::controls::IconButtonSize::Large,
+                                                done.then_some(colors.text_accent),
+                                                done,
+                                                colors,
+                                                move |_, cx| {
+                                                    cx.stop_propagation();
+                                                    let id = done_id.clone();
+                                                    t_done.update(cx, |v, cx| {
+                                                        v.set_done(id, !done, cx)
+                                                    });
+                                                },
+                                            )
+                                            .debug_selector(move || format!("saved-done-{ix}"))
+                                            .aria_label(done_label),
+                                        )
+                                        .child(
+                                            div()
+                                                .relative()
+                                                .child(
+                                                    crate::controls::icon_button_styled(
+                                                        ("saved-due-menu", ix),
+                                                        crate::icon::IconName::Clock,
+                                                        t!(cx, "saved-due-menu").into_owned(),
+                                                        crate::controls::IconButtonSize::Large,
+                                                        None,
+                                                        menu_open,
+                                                        colors,
+                                                        move |w, cx| {
+                                                            cx.stop_propagation();
+                                                            let id = due_id.clone();
+                                                            t_due.update(cx, |v, cx| {
+                                                                // This press just closed the menu: leave it closed.
+                                                                if !v.due_just_closed.take(&id) {
+                                                                    v.toggle_due_menu(id, w, cx)
+                                                                }
+                                                            });
+                                                        },
+                                                    )
+                                                    .debug_selector(move || {
+                                                        format!("saved-due-menu-{ix}")
+                                                    })
+                                                    .aria_label(
+                                                        t!(cx, "saved-due-menu").into_owned(),
+                                                    ),
+                                                )
+                                                .when(menu_open, |d| {
+                                                    d.child(self.render_due_menu(&theme, cx))
+                                                }),
+                                        )
+                                        .when(
+                                            archive,
+                                            |d| {
+                                                let a = crate::controls::icon_button_styled(
+                                                    ("saved-archive", ix),
+                                                    crate::icon::IconName::Archive,
+                                                    arch_label.clone(),
+                                                    crate::controls::IconButtonSize::Large,
+                                                    archived.then_some(colors.text_accent),
+                                                    archived,
+                                                    colors,
+                                                    move |_, cx| {
+                                                        cx.stop_propagation();
+                                                        let id = arch_id.clone();
+                                                        t_arch.update(cx, |v, cx| {
+                                                            v.set_archived(id, !archived, cx)
+                                                        });
+                                                    },
+                                                )
+                                                .debug_selector(move || {
+                                                    format!("saved-archive-{ix}")
+                                                })
+                                                .aria_label(arch_label);
+                                                d.child(a)
+                                            },
+                                        )
+                                    })
+                                    .child(crate::controls::on_activate(
+                                        div()
+                                            .id(("saved-remove", ix))
+                                            .debug_selector(move || format!("saved-remove-{ix}"))
+                                            .flex_none()
+                                            .text_xs()
+                                            .text_color(colors.text_accent)
+                                            .cursor_pointer()
+                                            .tab_stop(true)
+                                            .focusable()
+                                            .focus_visible(crate::controls::focus_style(colors))
+                                            .role(gpui::Role::Button)
+                                            .aria_label(remove_label.clone())
+                                            .child(remove_label),
+                                        cx,
+                                        move |this, _, cx| {
+                                            cx.stop_propagation();
+                                            this.remove(remove_id.clone(), cx)
+                                        },
+                                    )),
                             )
                             .on_click(cx.listener(move |this, _, _, cx| this.open(id.clone(), cx))),
                     );
                 }
                 if has_more {
-                    body = body.child(
-                        div()
-                            .id("saved-more")
-                            .debug_selector(|| "saved-more".into())
-                            .px(themes::metrics::SPACE_7)
-                            .pt(themes::metrics::SPACE_5)
-                            .text_size(themes::metrics::FONT_SIZE_SM)
-                            .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
-                            .text_color(colors.text_accent)
-                            .cursor_pointer()
-                            .child(t!(cx, "collections-more").into_owned())
-                            .on_click(cx.listener(|this, _, _, cx| this.more(cx))),
-                    );
+                    body = body.child(self.render_more(colors, cx));
                 }
             }
         }
@@ -530,6 +967,10 @@ impl<S: CollectionsSource + 'static> Render for SavedView<S> {
             .key_context(KEY_CONTEXT)
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::on_key_down))
+            // Runs before the due menu's press-outside (crate::menu_toggle).
+            .capture_any_mouse_down(cx.listener(|this, _, _, _| {
+                this.due_just_closed.clear();
+            }))
             .size_full()
             .flex()
             .flex_col()
@@ -544,6 +985,345 @@ impl<S: CollectionsSource + 'static> Render for SavedView<S> {
                     move |_, cx| this.update(cx, |_, cx| cx.emit(CollectionEvent::Close))
                 },
             ))
+            .when(!tabs.is_empty(), |d| {
+                d.child(self.render_tabs(&tabs, filter, &theme, cx))
+            })
             .child(body)
+    }
+}
+
+impl<S: CollectionsSource + 'static> SavedView<S> {
+    /// The "more" control under the list.
+    fn render_more(&self, colors: &themes::ThemeColors, cx: &mut Context<Self>) -> gpui::Div {
+        let label = t!(cx, "collections-more").into_owned();
+        div().child(crate::controls::on_activate(
+            div()
+                .id("saved-more")
+                .debug_selector(|| "saved-more".into())
+                .mx(themes::metrics::SPACE_7)
+                .mt(themes::metrics::SPACE_5)
+                .text_size(themes::metrics::FONT_SIZE_SM)
+                .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                .text_color(colors.text_accent)
+                .cursor_pointer()
+                .tab_stop(true)
+                .focusable()
+                .focus_visible(crate::controls::focus_style(colors))
+                .role(gpui::Role::Button)
+                .aria_label(label.clone())
+                .child(label),
+            cx,
+            |this, _, cx| this.more(cx),
+        ))
+    }
+
+    /// The In progress, Completed and Archived tabs over the list.
+    fn render_tabs(
+        &self,
+        tabs: &[SavedFilter],
+        current: SavedFilter,
+        theme: &themes::Theme,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
+        let colors = theme.colors();
+        let segments: Vec<_> = tabs
+            .iter()
+            .map(|&f| {
+                let (id, label) = match f {
+                    SavedFilter::Active | SavedFilter::InProgress => (
+                        "saved-tab-in-progress",
+                        t!(cx, "saved-tab-in-progress").into_owned(),
+                    ),
+                    SavedFilter::Completed => (
+                        "saved-tab-completed",
+                        t!(cx, "saved-tab-completed").into_owned(),
+                    ),
+                    SavedFilter::Archived => (
+                        "saved-tab-archived",
+                        t!(cx, "saved-tab-archived").into_owned(),
+                    ),
+                };
+                crate::controls::on_activate(
+                    crate::settings_controls::segment(id, label.clone(), f == current, colors)
+                        .debug_selector(move || id.to_string())
+                        .role(gpui::Role::RadioButton)
+                        .aria_label(label),
+                    cx,
+                    move |this, _, cx| this.select_filter(f, cx),
+                )
+            })
+            .collect();
+        div()
+            .flex()
+            .flex_none()
+            .px(themes::metrics::SPACE_7)
+            .pt(themes::metrics::SPACE_5)
+            .bg(colors.background)
+            .child(crate::settings_controls::segmented_group(
+                "saved-tabs",
+                t!(cx, "saved-tabs-label").into_owned(),
+                segments,
+                colors,
+            ))
+    }
+
+    /// The due date menu under the row's clock button: presets, Custom (a
+    /// calendar and a time), Clear.
+    fn render_due_menu(&self, theme: &themes::Theme, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let colors = theme.colors();
+        let tokens = parla_tokens(theme);
+        let l = cx.localizer();
+        let menu_id = self.due_menu.as_ref().map(|m| m.id.clone());
+        let frame = div()
+            .id("saved-due-menu-frame")
+            .role(gpui::Role::Menu)
+            .aria_label(t!(l, "saved-due-menu").into_owned())
+            .debug_selector(|| "saved-due-menu".into())
+            .flex()
+            .flex_col()
+            .w(themes::metrics::LAYOUT_POPOVER_SEND_LATER)
+            .py(themes::metrics::SPACE_2)
+            .rounded(themes::metrics::RADIUS_LG)
+            .border_1()
+            .border_color(colors.border)
+            .bg(colors.elevated_surface_background)
+            .text_color(colors.text)
+            .shadow_lg()
+            .occlude()
+            .on_mouse_down_out(cx.listener(move |this, _, _, cx| {
+                // Kept until the clock button's click: the view root clears
+                // it at the start of every press.
+                if this.close_due_menu(cx)
+                    && let Some(id) = &menu_id
+                {
+                    this.due_just_closed.closed(id.clone());
+                }
+            }));
+        let menu = if let Some(c) = self.due_menu.as_ref().and_then(|m| m.custom.as_ref()) {
+            let cfg = self.session.read(cx).time_config(cx);
+            let check = self.due_custom_check(cx);
+            let l = cx.localizer();
+            let today = crate::now(cx).to_zoned_datetime(cfg.zone.clone()).date();
+            let selected = c.date.read(cx).text().parse::<jiff::civil::Date>().ok();
+            let (vy, vm) = c.view;
+            let message = match check {
+                Some(crate::CustomCheck::Past) => Some(t!(l, "send-later-past").into_owned()),
+                Some(crate::CustomCheck::TooFar) => {
+                    Some(t!(l, "send-later-too-far", days = domain::MAX_AHEAD_DAYS).into_owned())
+                }
+                Some(crate::CustomCheck::Invalid) => Some(t!(l, "send-later-invalid").into_owned()),
+                _ => None,
+            };
+            let weekdays = crate::datetime_picker::weekday_head("saved-due", &tokens, l);
+            let (prev_label, next_label) = (
+                t!(l, "send-later-prev-month").into_owned(),
+                t!(l, "send-later-next-month").into_owned(),
+            );
+            let heading = t!(
+                l,
+                "send-later-month",
+                month = crate::datetime_picker::month_name(vm, l),
+                year = vy.to_string()
+            )
+            .into_owned();
+            let nav = |id: &'static str, icon, label: String, delta: i8, cx: &mut Context<Self>| {
+                crate::controls::on_activate(
+                    div()
+                        .id(id)
+                        .debug_selector(move || id.to_string())
+                        .flex()
+                        .flex_none()
+                        .items_center()
+                        .justify_center()
+                        .size(themes::metrics::LAYOUT_ICON_BUTTON_SM)
+                        .rounded(themes::metrics::RADIUS_SM)
+                        .cursor_pointer()
+                        .tab_stop(true)
+                        .focusable()
+                        .focus_visible(crate::controls::focus_style(colors))
+                        .role(gpui::Role::Button)
+                        .aria_label(label)
+                        .child(
+                            crate::icon::Icon::new(icon)
+                                .size(themes::metrics::ICON_SIZE_BASE)
+                                .color(tokens.text_subtle),
+                        ),
+                    cx,
+                    move |this, _, cx| this.shift_due_calendar(delta, cx),
+                )
+            };
+            frame.child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .py(themes::metrics::SPACE_3)
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .px(themes::metrics::SPACE_4)
+                            .child(nav(
+                                "saved-due-prev-month",
+                                crate::icon::IconName::ChevLeft,
+                                prev_label,
+                                -1,
+                                cx,
+                            ))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .truncate()
+                                    .text_center()
+                                    .text_size(themes::metrics::FONT_SIZE_SM)
+                                    .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                                    .child(heading),
+                            )
+                            .child(nav(
+                                "saved-due-next-month",
+                                crate::icon::IconName::ChevRight,
+                                next_label,
+                                1,
+                                cx,
+                            )),
+                    )
+                    .child(weekdays)
+                    .child(crate::datetime_picker::calendar_grid(
+                        "saved-due",
+                        (vy, vm),
+                        selected,
+                        today,
+                        None,
+                        colors,
+                        &tokens,
+                        cx,
+                        |this: &mut Self, date, cx| this.pick_due_day(date, cx),
+                    ))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(themes::metrics::SPACE_3)
+                            .px(themes::metrics::SPACE_4)
+                            .pt(themes::metrics::SPACE_3)
+                            .child(
+                                div()
+                                    .id("saved-due-time")
+                                    .debug_selector(|| "saved-due-time".into())
+                                    .flex()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .items_center()
+                                    .gap(themes::metrics::SPACE_2)
+                                    .h(themes::metrics::LAYOUT_INPUT_MIN)
+                                    .px(themes::metrics::SPACE_4)
+                                    .rounded(themes::metrics::RADIUS_MD)
+                                    .border_1()
+                                    .border_color(tokens.border_control)
+                                    .bg(colors.surface_background)
+                                    .child(
+                                        crate::icon::Icon::new(crate::icon::IconName::Clock)
+                                            .size(themes::metrics::ICON_SIZE_SM)
+                                            .color(tokens.text_subtle),
+                                    )
+                                    .child(div().flex_1().min_w_0().child(c.time.clone())),
+                            )
+                            .child(crate::controls::on_activate(
+                                crate::controls::button(
+                                    "saved-due-set",
+                                    t!(cx, "saved-due-set").into_owned(),
+                                    crate::controls::ButtonKind::Primary,
+                                    matches!(check, Some(crate::CustomCheck::Ok(_))),
+                                    colors,
+                                )
+                                .debug_selector(|| "saved-due-set".into())
+                                .flex_none()
+                                .min_h(themes::metrics::LAYOUT_INPUT_MIN)
+                                .px(themes::metrics::SPACE_5)
+                                .text_size(themes::metrics::FONT_SIZE_SM),
+                                cx,
+                                |this, _, cx| this.submit_due_custom(cx),
+                            )),
+                    )
+                    .when_some(message, |d, m| {
+                        d.child(
+                            div()
+                                .debug_selector(|| "saved-due-error".into())
+                                .px(themes::metrics::SPACE_4)
+                                .pt(themes::metrics::SPACE_2)
+                                .text_color(theme.status().error)
+                                .text_size(themes::metrics::FONT_SIZE_2XS)
+                                .child(m),
+                        )
+                    }),
+            )
+        } else {
+            let mut list = frame.child(
+                div()
+                    .px(themes::metrics::SPACE_5)
+                    .pb(themes::metrics::SPACE_2)
+                    .text_size(themes::metrics::FONT_SIZE_2XS)
+                    .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                    .text_color(tokens.text_subtle)
+                    .child(t!(l, "saved-due-menu").into_owned().to_uppercase()),
+            );
+            for (i, r) in self
+                .due_rows(cx)
+                .unwrap_or_default()
+                .into_iter()
+                .enumerate()
+            {
+                list = list.child(crate::controls::on_activate(
+                    div()
+                        .id(("saved-due-row", i))
+                        .when(i == 0, |d| d.track_focus(&self.due_first))
+                        .debug_selector(move || format!("saved-due-row-{i}"))
+                        .flex()
+                        .items_center()
+                        .gap(themes::metrics::SPACE_3)
+                        .mx(themes::metrics::SPACE_2)
+                        .px(themes::metrics::SPACE_4)
+                        .h(themes::metrics::SPACE_9)
+                        .rounded(themes::metrics::RADIUS_SM)
+                        .text_size(themes::metrics::FONT_SIZE_SM)
+                        .text_color(colors.text)
+                        .cursor_pointer()
+                        .hover(move |d| d.bg(colors.element_hover))
+                        .tab_stop(true)
+                        .focusable()
+                        .focus_visible(crate::controls::focus_style(colors))
+                        .role(gpui::Role::MenuItem)
+                        .aria_label(r.label.clone())
+                        .child(
+                            crate::icon::Icon::new(r.icon)
+                                .size(themes::metrics::ICON_SIZE_MD)
+                                .color(tokens.text_subtle),
+                        )
+                        .child(div().flex_1().min_w_0().truncate().child(r.label))
+                        .when_some(r.detail, |d, detail| {
+                            d.child(
+                                div()
+                                    .flex_none()
+                                    .text_size(themes::metrics::FONT_SIZE_XS)
+                                    .text_color(tokens.text_subtle)
+                                    .child(detail),
+                            )
+                        }),
+                    cx,
+                    move |this, w, cx| this.choose_due(i, w, cx),
+                ));
+            }
+            list
+        };
+        gpui::deferred(
+            div()
+                .absolute()
+                .top_full()
+                .right_0()
+                .mt(themes::metrics::SPACE_2)
+                .child(menu),
+        )
+        .into_any_element()
     }
 }

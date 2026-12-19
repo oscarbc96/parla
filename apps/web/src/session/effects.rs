@@ -139,9 +139,10 @@ impl WebSession {
             }
             Effect::FetchCustomEmoji if self.caps.custom_emoji => self.fetch_custom_emoji(cx),
             Effect::OpenLiveCall { conversation } => self.open_call(conversation, false, cx),
-            Effect::CallEdit { .. } | Effect::CallDelete { .. } | Effect::CallReact { .. } => {
-                self.run_message_effect(e, cx)
-            }
+            Effect::CallEdit { .. }
+            | Effect::CallDelete { .. }
+            | Effect::CallDeleteFile { .. }
+            | Effect::CallReact { .. } => self.run_message_effect(e, cx),
             Effect::FetchReplies { .. }
             | Effect::CallReply { .. }
             | Effect::Call(domain::ProviderCall::SetThreadFollowed { .. }) => {

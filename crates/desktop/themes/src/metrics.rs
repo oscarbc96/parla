@@ -267,6 +267,9 @@ pub const LAYOUT_SEARCH_FIELD: Pixels = px(44.0);
 /// Token `layout.filter-button`.
 pub const LAYOUT_FILTER_BUTTON: Pixels = px(30.0);
 
+/// Token `layout.filter-button-max`.
+pub const LAYOUT_FILTER_BUTTON_MAX: Pixels = px(200.0);
+
 /// Token `layout.group-header`.
 pub const LAYOUT_GROUP_HEADER: Pixels = px(44.0);
 
@@ -459,6 +462,9 @@ pub const LAYOUT_CALL_WINDOW_MIN_HEIGHT: Pixels = px(320.0);
 
 /// Token `layout.call-bar-height`.
 pub const LAYOUT_CALL_BAR_HEIGHT: Pixels = px(68.0);
+
+/// Token `layout.call-pending-height`.
+pub const LAYOUT_CALL_PENDING_HEIGHT: Pixels = px(32.0);
 
 /// Token `layout.call-button`.
 pub const LAYOUT_CALL_BUTTON: Pixels = px(34.0);
@@ -955,6 +961,9 @@ pub const LAYOUT_CODE_HEAD: Pixels = px(36.0);
 /// Token `layout.code-max-w`.
 pub const LAYOUT_CODE_MAX_W: Pixels = px(760.0);
 
+/// Token `layout.canvas-max-w`.
+pub const LAYOUT_CANVAS_MAX_W: Pixels = px(720.0);
+
 /// Token `layout.clip-volume`.
 pub const LAYOUT_CLIP_VOLUME: Pixels = px(64.0);
 
@@ -1023,6 +1032,12 @@ pub const LAYOUT_SKELETON_IMAGE_HEIGHT: Pixels = px(90.0);
 
 /// Token `layout.code-fade`.
 pub const LAYOUT_CODE_FADE: Pixels = px(56.0);
+
+/// Token `layout.list-column-w`.
+pub const LAYOUT_LIST_COLUMN_W: Pixels = px(176.0);
+
+/// Token `layout.list-filter-w`.
+pub const LAYOUT_LIST_FILTER_W: Pixels = px(264.0);
 
 /// Token `layout.paste-preview-h`.
 pub const LAYOUT_PASTE_PREVIEW_H: Pixels = px(128.0);

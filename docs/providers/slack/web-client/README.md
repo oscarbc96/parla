@@ -7,7 +7,12 @@ with Slack Technologies, LLC.
 One page per area: [auth](auth.md), [boot](boot.md),
 [conversations](conversations.md), [messages](messages.md), [people](people.md),
 [realtime](realtime.md), [huddles](huddles.md), [files](files.md),
-[sections](sections.md). The index of every method and event is the
+[sections](sections.md), [canvas](canvas.md), [lists](lists.md),
+[channel settings](channel-settings.md), [threads](threads.md), [pins](pins.md),
+[bookmarks](bookmarks.md), [saved items](saved.md) (Later, reminders as due dates, Guardados),
+[stars](stars.md), [megaphone](megaphone.md), [drafts](drafts.md), [activity](activity.md), [interactivity](interactivity.md) (app buttons, forms, shortcuts). Removing a member, adding a
+person to a DM ([conversations](conversations.md)) and the profile pane
+([people](people.md)) have sections in those pages. The index of every method and event is the
 [catalogue](catalogue.md).
 
 ## Page format

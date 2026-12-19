@@ -33,6 +33,11 @@ pub const SPEAKING_HOLD: Duration = Duration::from_millis(800);
 /// Streams whose speaking state is kept; more are ignored (a live_call has far
 /// fewer attendees).
 pub const MAX_TRACKED_STREAMS: usize = 256;
+/// Largest data message payload sent or accepted, bytes. Gestures (a hand, a
+/// reaction) are a few dozen bytes; anything bigger is dropped.
+pub const MAX_DATA_LEN: usize = 2048;
+/// Data messages reported from one frame; the rest are dropped.
+pub const MAX_DATA_PER_FRAME: usize = 8;
 
 /// Who the client says it is in the join frame.
 #[derive(Debug, Clone, Default)]
@@ -144,12 +149,27 @@ pub enum Input {
         paused: bool,
     },
     SetMuted(bool),
+    /// Sends one data message (a topic and its payload) while joined; ignored
+    /// in any other state or when the payload exceeds [`MAX_DATA_LEN`].
+    SendData {
+        topic: String,
+        data: Vec<u8>,
+    },
     Leave,
     /// The socket closed abnormally or without a close frame.
     Closed,
     /// The server closed the socket with close code 1000: a clean end once
     /// joined. Code 1001 and every other code is [`Input::Closed`].
     ClosedNormally,
+}
+
+/// One data message another attendee sent (or the server relayed).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DataMessage {
+    pub topic: String,
+    pub data: Vec<u8>,
+    pub sender_attendee_id: String,
+    pub sender_external_user_id: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -162,6 +182,10 @@ pub enum Event {
         /// The tracks the server mapped in the ack.
         tracks: Vec<Track>,
     },
+    /// The attendees present now, in stream id order, with no dropped entry.
+    /// The wire frames are deltas (a later entry for a stream may carry only
+    /// `muted`); the machine merges them and sends the list only when it
+    /// changed.
     Participants(Vec<Participant>),
     Index {
         num_participants: u32,
@@ -186,6 +210,9 @@ pub enum Event {
     /// frame carries none) and the owner treats every one as the server
     /// speaking about the audio session, not as a lost connection.
     AudioStatus(u32),
+    /// A data message, at most [`MAX_DATA_PER_FRAME`] per frame, each at most
+    /// [`MAX_DATA_LEN`] bytes. Reported only while joined.
+    Data(DataMessage),
     Left,
     Failed(String),
 }
@@ -234,6 +261,9 @@ pub struct Machine {
     levels: std::collections::BTreeMap<u32, Level>,
     /// Streams speaking as last reported.
     speaking: Vec<u32>,
+    /// The attendees present, per audio stream id, merged from the audio
+    /// stream id deltas; bounded by [`MAX_TRACKED_STREAMS`].
+    roster: std::collections::BTreeMap<u32, Participant>,
 }
 
 /// One stream's level state.
@@ -276,6 +306,7 @@ impl Machine {
             stale_subacks: 0,
             levels: std::collections::BTreeMap::new(),
             speaking: Vec::new(),
+            roster: std::collections::BTreeMap::new(),
         }
     }
 
@@ -314,6 +345,7 @@ impl Machine {
                 self.on_video_paused(now, stream_ids, paused, &mut out)
             }
             Input::SetMuted(muted) => self.on_mute(muted, now, &mut out),
+            Input::SendData { topic, data } => self.on_send_data(now, topic, data, &mut out),
             Input::Leave => self.on_leave(now, &mut out),
             Input::Closed => self.on_closed(&mut out),
             Input::ClosedNormally => self.on_closed_normally(&mut out),
@@ -511,27 +543,91 @@ impl Machine {
                 }
             }
             Type::SubscribeAck => self.on_suback(now, frame.suback, out),
-            Type::AudioStreamIdInfo if self.state == State::Joined => {
+            // Frames are deltas, so one that arrives between the join ack and
+            // the subscribe ack is merged too, or its people would be lost.
+            Type::AudioStreamIdInfo
+                if matches!(
+                    self.state,
+                    State::AwaitIndex
+                        | State::AwaitOffer
+                        | State::AwaitSubscribeAck
+                        | State::Joined
+                ) =>
+            {
                 let streams = frame
                     .audio_stream_id_info
                     .map(|i| i.streams)
                     .unwrap_or_default();
-                let people = streams
-                    .into_iter()
-                    .map(|s| Participant {
-                        attendee_id: s.attendee_id.unwrap_or_default(),
-                        external_user_id: s.external_user_id.unwrap_or_default(),
-                        muted: s.muted.unwrap_or(false),
-                        dropped: s.dropped.unwrap_or(false),
-                        stream_id: s.audio_stream_id.unwrap_or(0),
-                    })
-                    .collect::<Vec<_>>();
-                // A dropped stream stops speaking and is forgotten.
-                for p in people.iter().filter(|p| p.dropped) {
-                    self.levels.remove(&p.stream_id);
+                let mut changed = false;
+                for st in streams {
+                    let stream = st.audio_stream_id.unwrap_or(0);
+                    // A dropped stream stops speaking and is forgotten.
+                    if st.dropped.unwrap_or(false) {
+                        self.levels.remove(&stream);
+                        changed |= self.roster.remove(&stream).is_some();
+                        continue;
+                    }
+                    let attendee = st.attendee_id.filter(|a| !a.is_empty());
+                    let external = st.external_user_id.filter(|e| !e.is_empty());
+                    if let Some(p) = self.roster.get_mut(&stream) {
+                        if let Some(m) = st.muted
+                            && p.muted != m
+                        {
+                            p.muted = m;
+                            changed = true;
+                        }
+                        if let Some(a) = attendee
+                            && p.attendee_id != a
+                        {
+                            p.attendee_id = a;
+                            changed = true;
+                        }
+                        if let Some(e) = external
+                            && p.external_user_id != e
+                        {
+                            p.external_user_id = e;
+                            changed = true;
+                        }
+                        continue;
+                    }
+                    // A new stream without an attendee is not a person yet.
+                    let Some(attendee) = attendee else { continue };
+                    // The same attendee on a new stream is a rejoin: the old
+                    // streams go first, so a full roster still takes it.
+                    let old: Vec<u32> = self
+                        .roster
+                        .iter()
+                        .filter(|(_, p)| p.attendee_id == attendee)
+                        .map(|(k, _)| *k)
+                        .collect();
+                    for k in old {
+                        self.roster.remove(&k);
+                        self.levels.remove(&k);
+                        changed = true;
+                    }
+                    if self.roster.len() >= MAX_TRACKED_STREAMS {
+                        continue;
+                    }
+                    self.roster.insert(
+                        stream,
+                        Participant {
+                            attendee_id: attendee,
+                            external_user_id: external.unwrap_or_default(),
+                            muted: st.muted.unwrap_or(false),
+                            dropped: false,
+                            stream_id: stream,
+                        },
+                    );
+                    changed = true;
                 }
-                out.push(Output::Event(Event::Participants(people)));
-                self.update_speaking(now, out);
+                if changed {
+                    out.push(Output::Event(Event::Participants(
+                        self.roster.values().cloned().collect(),
+                    )));
+                }
+                if self.state == State::Joined {
+                    self.update_speaking(now, out);
+                }
             }
             Type::AudioMetadata if self.state == State::Joined => {
                 let states = frame
@@ -566,6 +662,22 @@ impl Machine {
             Type::AudioStatus => {
                 let status = frame.audio_status.and_then(|a| a.audio_status).unwrap_or(0);
                 out.push(Output::Event(Event::AudioStatus(status)));
+            }
+            Type::DataMessage if self.state == State::Joined => {
+                let Some(dm) = frame.data_message else { return };
+                for m in dm
+                    .messages
+                    .into_iter()
+                    .filter(|m| m.data.as_deref().map_or(0, <[u8]>::len) <= MAX_DATA_LEN)
+                    .take(MAX_DATA_PER_FRAME)
+                {
+                    out.push(Output::Event(Event::Data(DataMessage {
+                        topic: m.topic.unwrap_or_default(),
+                        data: m.data.unwrap_or_default(),
+                        sender_attendee_id: m.sender_attendee_id.unwrap_or_default(),
+                        sender_external_user_id: m.sender_external_user_id.unwrap_or_default(),
+                    })));
+                }
             }
             Type::LeaveAck if self.state == State::Leaving => {
                 self.state = State::Left;
@@ -797,6 +909,26 @@ impl Machine {
         if self.state == State::Joined {
             self.send_mute(now, out);
         }
+    }
+
+    fn on_send_data(&mut self, now: Instant, topic: String, data: Vec<u8>, out: &mut Vec<Output>) {
+        if self.state != State::Joined || data.len() > MAX_DATA_LEN {
+            return;
+        }
+        self.send(
+            now,
+            Type::DataMessage,
+            |f| {
+                f.data_message = Some(SdkDataMessageFrame {
+                    messages: vec![SdkDataMessagePayload {
+                        topic: Some(topic),
+                        data: Some(data),
+                        ..Default::default()
+                    }],
+                });
+            },
+            out,
+        );
     }
 
     fn send_mute(&mut self, now: Instant, out: &mut Vec<Output>) {

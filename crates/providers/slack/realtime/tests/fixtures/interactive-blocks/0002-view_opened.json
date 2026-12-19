@@ -1,0 +1,165 @@
+{
+  "data": {
+    "json": {
+      "app_id": null,
+      "app_installed_team_id": null,
+      "channel_id": null,
+      "client_token": "REDACTED",
+      "close": {
+        "emoji": true,
+        "text": "lorem",
+        "type": "plain_text"
+      },
+      "event_ts": "1797340879.011200",
+      "previous_view_id": null,
+      "root_view_id": "V0000001",
+      "submit": {
+        "emoji": true,
+        "text": "lorem",
+        "type": "plain_text"
+      },
+      "timeout_range": 10000,
+      "title": {
+        "emoji": true,
+        "text": "lorem ipsum",
+        "type": "plain_text"
+      },
+      "type": "view_opened",
+      "view": {
+        "app_id": "A0000002",
+        "app_installed_team_id": null,
+        "blocks": [
+          {
+            "block_id": "iy29",
+            "dispatch_action": false,
+            "element": {
+              "action_id": "76b4f556-5e31-4485-8cf0-969fe5fc6e2a",
+              "dispatch_action_config": {
+                "trigger_actions_on": [
+                  "on_enter_pressed"
+                ]
+              },
+              "multiline": false,
+              "type": "plain_text_input"
+            },
+            "label": {
+              "emoji": true,
+              "text": "lorem ipsum",
+              "type": "plain_text"
+            },
+            "optional": false,
+            "type": "input"
+          },
+          {
+            "block_id": "DrJbw",
+            "dispatch_action": false,
+            "element": {
+              "action_id": "1911aa22-61ef-489b-a134-1c29b1b9e066",
+              "options": [
+                {
+                  "text": {
+                    "block_id": "53e433e8-80ed-43b2-ab43-3b65e173b260",
+                    "elements": [
+                      {
+                        "elements": [
+                          {
+                            "text": "lorem",
+                            "type": "text"
+                          }
+                        ],
+                        "type": "rich_text_section"
+                      }
+                    ],
+                    "type": "rich_text"
+                  },
+                  "value": "Alpha"
+                },
+                {
+                  "text": {
+                    "block_id": "cc5ea4b9-a9a0-4f64-b7e4-8a4615b8274a",
+                    "elements": [
+                      {
+                        "elements": [
+                          {
+                            "text": "lorem",
+                            "type": "text"
+                          }
+                        ],
+                        "type": "rich_text_section"
+                      }
+                    ],
+                    "type": "rich_text"
+                  },
+                  "value": "Beta"
+                }
+              ],
+              "placeholder": {
+                "emoji": true,
+                "text": "lorem ipsum dolor",
+                "type": "plain_text"
+              },
+              "type": "static_select"
+            },
+            "label": {
+              "emoji": true,
+              "text": "lorem ipsum",
+              "type": "plain_text"
+            },
+            "optional": false,
+            "type": "input"
+          },
+          {
+            "block_id": "piI0i",
+            "dispatch_action": false,
+            "element": {
+              "action_id": "ddefc12c-6411-413a-8806-3d8d9601352d",
+              "type": "datepicker"
+            },
+            "label": {
+              "emoji": true,
+              "text": "lorem",
+              "type": "plain_text"
+            },
+            "optional": false,
+            "type": "input"
+          }
+        ],
+        "bot_id": "BSLACKBOT",
+        "callback_id": "hermes_form",
+        "clear_on_close": false,
+        "close": {
+          "emoji": true,
+          "text": "lorem",
+          "type": "plain_text"
+        },
+        "external_id": "",
+        "hash": "1797340879.SultC6Ai",
+        "id": "V0000001",
+        "notify_on_close": true,
+        "previous_view_id": null,
+        "private_metadata": "",
+        "root_view_id": "V0000001",
+        "state": {
+          "values": {}
+        },
+        "submit": {
+          "emoji": true,
+          "text": "lorem",
+          "type": "plain_text"
+        },
+        "team_id": "T0000001",
+        "title": {
+          "emoji": true,
+          "text": "lorem ipsum",
+          "type": "plain_text"
+        },
+        "type": "modal"
+      },
+      "view_id": "V0000001",
+      "view_type": "modal"
+    }
+  },
+  "direction": "receive",
+  "opcode": 1,
+  "url": "wss://wss-primary.slack.com/?token=REDACTED&sync_desync=1&slack_client=desktop&start_args=%3Fagent%3Dclient%26org_wide_aware%3Dtrue%26agent_version%3D1797336453%26eac_cache_ts%3Dtrue%26cache_ts%3D0%26name_tagging%3Dtrue%26only_self_subteams%3Dtrue%26connect_only%3Dtrue%26ms_latest%3Dtrue&no_query_on_subscribe=1&flannel=3&lazy_channels=1&gateway_server=T0000001-4&batch_presence_aware=1"
+}

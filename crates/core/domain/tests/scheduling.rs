@@ -52,6 +52,7 @@ fn upload() -> Upload {
         mime: Arc::from("image/png"),
         size: 1,
         filetype: None,
+        clip: None,
     }
 }
 fn local(id: &str, post_at: i64, state: LocalScheduleState) -> LocalSchedule {
@@ -741,6 +742,7 @@ fn state_with_profile_tz(tz: Option<&str>) -> WorkspaceState {
         domain::Profile {
             user: me,
             display_name: "me".into(),
+            own_display_name: Default::default(),
             real_name: "Me".into(),
             title: None,
             pronouns: None,

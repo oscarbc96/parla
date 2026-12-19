@@ -4,7 +4,6 @@
 //! its own workspace data into [`WorkspaceChoice`] and supplies a
 //! [`WorkspaceAdder`] for the selected ids.
 
-use std::collections::BTreeSet;
 use std::rc::Rc;
 
 use crate::truncate::Ellipsize as _;
@@ -25,210 +24,7 @@ pub use sign_in_api::{
     AddState, AddStep, RefreshOutcome, RefreshStep, WorkspaceAdder, WorkspaceChoice,
 };
 
-/// What the picker is doing.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Phase {
-    #[default]
-    Choosing,
-    Adding,
-}
-
-/// The picker's state: rows, ticks and progress. No GPUI here, so it can be
-/// tested on its own.
-pub struct WorkspacePickerModel {
-    workspaces: Vec<WorkspaceChoice>,
-    selected: Vec<bool>,
-    states: Vec<AddState>,
-    phase: Phase,
-}
-
-impl WorkspacePickerModel {
-    /// Rows for `workspaces`; every workspace that is not already added and
-    /// not signed out starts ticked.
-    pub fn new(workspaces: Vec<WorkspaceChoice>) -> Self {
-        let selected = workspaces
-            .iter()
-            .map(|w| !w.added && !w.signed_out)
-            .collect();
-        let states = vec![AddState::Waiting; workspaces.len()];
-        Self {
-            workspaces,
-            selected,
-            states,
-            phase: Phase::Choosing,
-        }
-    }
-
-    pub fn workspaces(&self) -> &[WorkspaceChoice] {
-        &self.workspaces
-    }
-
-    pub fn phase(&self) -> Phase {
-        self.phase
-    }
-
-    fn index(&self, id: &str) -> Option<usize> {
-        self.workspaces.iter().position(|w| w.id == id)
-    }
-
-    /// Whether the row can be ticked: a workspace already in Parla cannot, unless
-    /// it needs the user to sign in, so the user can finish it through the add.
-    pub fn selectable(&self, id: &str) -> bool {
-        self.index(id)
-            .is_some_and(|i| !self.workspaces[i].added || self.workspaces[i].needs_sign_in)
-    }
-
-    pub fn is_selected(&self, id: &str) -> bool {
-        self.index(id).is_some_and(|i| self.selected[i])
-    }
-
-    pub fn set_selected(&mut self, id: &str, on: bool) {
-        if let Some(i) = self.index(id).filter(|_| self.selectable(id)) {
-            self.selected[i] = on;
-        }
-    }
-
-    pub fn toggle(&mut self, id: &str) {
-        let on = !self.is_selected(id);
-        self.set_selected(id, on);
-    }
-
-    pub fn selected_ids(&self) -> Vec<String> {
-        self.workspaces
-            .iter()
-            .zip(&self.selected)
-            .filter(|(_, on)| **on)
-            .map(|(w, _)| w.id.clone())
-            .collect()
-    }
-
-    /// Starts adding the ticked workspaces and returns their ids. While
-    /// choosing, every ticked row goes to [`AddState::Waiting`].
-    pub fn begin_add(&mut self) -> Vec<String> {
-        if self.phase != Phase::Choosing {
-            return Vec::new();
-        }
-        let ids = self.selected_ids();
-        if ids.is_empty() {
-            return ids;
-        }
-        for (w, on) in self.workspaces.iter().zip(&self.selected) {
-            if *on && let Some(i) = self.index(&w.id) {
-                self.states[i] = AddState::Waiting;
-            }
-        }
-        self.phase = Phase::Adding;
-        ids
-    }
-
-    /// Records one row's progress. Ignored unless adding and the row is ticked.
-    pub fn progress(&mut self, id: &str, state: AddState) {
-        if self.phase != Phase::Adding {
-            return;
-        }
-        if let Some(i) = self.index(id).filter(|i| self.selected[*i]) {
-            self.states[i] = state;
-        }
-    }
-
-    /// Name of the workspace that waits for the user to sign in, if any.
-    pub fn needs_user(&self) -> Option<&str> {
-        self.workspaces
-            .iter()
-            .zip(&self.states)
-            .find(|(_, s)| **s == AddState::NeedsUser)
-            .map(|(w, _)| w.name.as_str())
-    }
-
-    /// Marks the workspace waiting for the user as skipped. Returns whether
-    /// there was one.
-    pub fn skip_waiting(&mut self) -> bool {
-        if self.phase != Phase::Adding {
-            return false;
-        }
-        match self.states.iter_mut().find(|s| **s == AddState::NeedsUser) {
-            Some(s) => {
-                *s = AddState::Skipped;
-                true
-            }
-            None => false,
-        }
-    }
-
-    /// Whether any ticked row ended without being added.
-    pub fn has_unfinished(&self) -> bool {
-        self.selected
-            .iter()
-            .zip(&self.states)
-            .any(|(on, s)| *on && *s != AddState::Done)
-    }
-
-    pub fn state(&self, id: &str) -> Option<AddState> {
-        self.index(id).map(|i| self.states[i])
-    }
-
-    /// Marks an added workspace as being refreshed in the background.
-    pub fn set_updating(&mut self, id: &str, updating: bool) {
-        if let Some(i) = self.index(id) {
-            self.workspaces[i].updating = updating;
-        }
-    }
-
-    /// The background refresh captured this added workspace.
-    pub fn refresh_updated(&mut self, id: &str) {
-        if let Some(i) = self.index(id) {
-            self.workspaces[i].updating = false;
-            self.workspaces[i].update_error = false;
-            self.workspaces[i].needs_sign_in = false;
-            self.workspaces[i].updated = true;
-        }
-    }
-
-    /// The background refresh needs the user to sign in to this workspace.
-    pub fn refresh_needs_user(&mut self, id: &str) {
-        if let Some(i) = self.index(id) {
-            self.workspaces[i].updating = false;
-            self.workspaces[i].update_error = false;
-            self.workspaces[i].updated = false;
-            self.workspaces[i].needs_sign_in = true;
-        }
-    }
-
-    /// The background refresh failed for this added workspace.
-    pub fn refresh_failed(&mut self, id: &str) {
-        if let Some(i) = self.index(id) {
-            self.workspaces[i].updating = false;
-            self.workspaces[i].needs_sign_in = false;
-            self.workspaces[i].update_error = true;
-        }
-    }
-
-    /// Ends a run: `added` are done, and any other ticked row that did not
-    /// finish (the run stopped early) is failed. Back to choosing.
-    pub fn finish_add(&mut self, added: &[String]) {
-        if self.phase != Phase::Adding {
-            return;
-        }
-        let added: BTreeSet<&String> = added.iter().collect();
-        for (i, on) in self.selected.iter().enumerate() {
-            if !*on {
-                continue;
-            }
-            if added.contains(&self.workspaces[i].id) {
-                self.states[i] = AddState::Done;
-                self.workspaces[i].needs_sign_in = false;
-                self.workspaces[i].update_error = false;
-                self.workspaces[i].updated = true;
-            } else if !matches!(
-                self.states[i],
-                AddState::Done | AddState::Failed | AddState::Skipped
-            ) {
-                self.states[i] = AddState::Failed;
-            }
-        }
-        self.phase = Phase::Choosing;
-    }
-}
+pub use sign_in_api::picker::{Phase, PickerRow, WorkspacePickerModel};
 
 /// What the picker reports to its host.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -418,7 +214,9 @@ impl WorkspacePicker {
                 let ids: Vec<String> = keys.iter().map(|k| k.id.0.to_string()).collect();
                 self.model.finish_add(&ids);
                 if keys.is_empty() {
-                    self.error = Some(t!(cx, "workspace-picker-nothing-added").into_owned().into());
+                    self.error = Some(
+                        sign_in_api::picker::nothing_added_text(&i18n::gpui::localizer(cx)).into(),
+                    );
                 } else if self.model.has_unfinished() {
                     // Keep the failed rows in view; Close reports the rest.
                     self.pending = Some(keys);
@@ -472,47 +270,32 @@ impl Render for WorkspacePicker {
             let mut marks = Vec::new();
             if w.sso {
                 marks.push(
-                    chip(t!(cx, "workspace-picker-sso").into_owned(), &colors).into_any_element(),
+                    chip(
+                        sign_in_api::picker::text(&loc, "signin-picker-sso"),
+                        &colors,
+                    )
+                    .into_any_element(),
                 );
             }
             if w.two_factor {
                 marks.push(
-                    chip(t!(cx, "workspace-picker-2fa").into_owned(), &colors).into_any_element(),
+                    chip(
+                        sign_in_api::picker::text(&loc, "signin-picker-2fa"),
+                        &colors,
+                    )
+                    .into_any_element(),
                 );
             }
             if w.signed_out {
                 marks.push(
-                    chip(t!(cx, "workspace-picker-signed-out").into_owned(), &colors)
-                        .into_any_element(),
+                    chip(
+                        sign_in_api::picker::text(&loc, "signin-picker-signed-out"),
+                        &colors,
+                    )
+                    .into_any_element(),
                 );
             }
-            let status = if adding {
-                Some(
-                    match state {
-                        AddState::Waiting => t!(cx, "workspace-picker-state-waiting"),
-                        AddState::SigningIn => t!(cx, "workspace-picker-state-signing-in"),
-                        AddState::Done => t!(cx, "workspace-picker-state-done"),
-                        AddState::NeedsUser => t!(cx, "workspace-picker-state-needs-user"),
-                        AddState::Failed => t!(cx, "workspace-picker-state-failed"),
-                        AddState::Skipped => t!(cx, "workspace-picker-state-skipped"),
-                    }
-                    .into_owned(),
-                )
-            } else if w.updating {
-                Some(t!(cx, "workspace-picker-updating").into_owned())
-            } else if w.needs_sign_in {
-                // An already-added workspace whose refresh asked the user to sign
-                // in: the row waits for them, and the user can tick it to run its
-                // capture with the webview shown for that workspace.
-                Some(t!(cx, "workspace-picker-state-needs-user").into_owned())
-            } else if w.update_error {
-                Some(t!(cx, "workspace-picker-state-failed").into_owned())
-            } else if w.updated {
-                Some(t!(cx, "workspace-picker-updated").into_owned())
-            } else {
-                // An added workspace shows the "Already added" chip below.
-                None
-            };
+            let status = self.model.row_status(&id, &loc);
             // An added workspace is dimmed, but its status text stays at full
             // contrast. Dim each colour, not the row: GPUI Fast multiplies
             // element opacity into every paint, so the badge's initials faded
@@ -661,7 +444,7 @@ impl Render for WorkspacePicker {
                                 .size(metrics::ICON_SIZE_SM)
                                 .color(themes::color::faded(success, ground, DIM)),
                         )
-                        .child(t!(cx, "workspace-picker-added").into_owned()),
+                        .child(sign_in_api::picker::added_text(&loc)),
                 );
             }
             rows.push(on_activate(row, cx, move |this, _, cx| {
@@ -727,7 +510,7 @@ impl Render for WorkspacePicker {
                         .child(on_activate(
                             arrow(
                                 "skip",
-                                t!(cx, "workspace-picker-skip").into_owned(),
+                                sign_in_api::picker::skip_label(&loc),
                                 ButtonKind::Secondary,
                                 true,
                                 None,
@@ -738,7 +521,7 @@ impl Render for WorkspacePicker {
                         .child(on_activate(
                             arrow(
                                 "cancel",
-                                t!(cx, "workspace-picker-cancel").into_owned(),
+                                sign_in_api::picker::cancel_label(&loc),
                                 ButtonKind::Secondary,
                                 true,
                                 None,
@@ -751,7 +534,7 @@ impl Render for WorkspacePicker {
         }
         let closing = self.pending.is_some();
         let (hover, text) = (colors.element_hover, colors.text);
-        let add_label = t!(cx, "workspace-picker-add", count = selected).into_owned();
+        let add_label = self.model.confirm_label(&loc);
         // Board footer: Back, a ghost "Use another account", the count, then the
         // primary Add with a trailing arrow.
         let mut footer = div()
@@ -798,7 +581,7 @@ impl Render for WorkspacePicker {
             footer = footer.child(on_activate(
                 arrow(
                     "close",
-                    t!(cx, "workspace-picker-close").into_owned(),
+                    sign_in_api::picker::close_label(&loc),
                     ButtonKind::Primary,
                     true,
                     None,
@@ -867,7 +650,10 @@ impl Render for WorkspacePicker {
                         div()
                             .text_size(metrics::FONT_SIZE_3XL)
                             .font_weight(metrics::FONT_WEIGHT_BOLD)
-                            .child(t!(cx, "workspace-picker-title").into_owned()),
+                            .child(sign_in_api::picker::text(
+                                &i18n::gpui::localizer(cx),
+                                "signin-picker-title",
+                            )),
                     )
                     .child(
                         div()

@@ -13,3 +13,4 @@ signin-error-save = L'inici de sessió ha funcionat, però Parla no ha pogut des
 signin-error-failed = No s'ha pogut iniciar la sessió: { $detail }
 error-calls-not-encrypted = Aquest servidor no admet trucades xifrades, així que la trucada no pot començar.
 error-call-key-changed = Aquest dispositiu ja té una altra clau de trucades al servidor. Tanca la sessió i torna-la a iniciar per fer trucades xifrades.
+signin-provider-description = Missatges, trucades i fitxers al teu propi servidor

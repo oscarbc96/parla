@@ -5,6 +5,8 @@
 
 pub use ::plugin_runtime::*;
 
+pub mod slash;
+
 use std::sync::Arc;
 
 use gpui::App;
@@ -17,11 +19,12 @@ fn hooks() -> HostHooks {
             crate::app_state::open_settings_page(cx, crate::settings_window::Page::Plugins)
         },
         decline_plugin: crate::write_confirm_window::decline_plugin,
+        plugins_changed: slash::sync_after_load,
     }
 }
 
-/// Installs the manager and the picker's source. Does no work until the first
-/// picker or Settings call; the catalog is the only thing this build knows.
+/// Installs the manager and the picker's source, and starts the launch's
+/// background load of the installed plugins (no engine, no plugin runs).
 pub fn install(cx: &mut App, paths: &ConfigPaths) {
     let sqlite = cx
         .try_global::<crate::root_view::SqliteHandle>()
@@ -38,6 +41,7 @@ pub fn install(cx: &mut App, paths: &ConfigPaths) {
             sqlite,
         },
     );
+    slash::watch(cx);
 }
 
 /// The plugin UI bridge; installing it also lends the runtime the app's

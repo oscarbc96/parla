@@ -106,6 +106,8 @@ code-viewer-lines =
 # Cerca de GIF (la pàgina Connectors)
 settings-gif-title = Connectors
 settings-gif-subtitle = Connectors WebAssembly aïllats per cercar GIF i previsualitzar enllaços. Cadascun rep només els permisos que indica la seva targeta.
+settings-plugins-auto-update = Actualitza els connectors automàticament
+settings-plugins-auto-update-help = Instal·la una versió més recent d'un connector oficial en iniciar Parla, si no demana permisos nous.
 settings-open-plugins-folder = Obre la carpeta de connectors
 settings-gif-providers-title = Cerca de GIF
 settings-gif-providers-desc = Res surt del teu ordinador fins que afegeixis una clau i activis un proveïdor. Les claus es guarden a la clau del sistema, mai a settings.json.
@@ -207,6 +209,7 @@ plugin-install-working = S'està instal·lant
 settings-plugin-install-program-missing = No s'ha trobat { $program }. Instal·la'l o indica'n la ruta a continuació.
 plugin-install-error-not-in-build = Aquest connector no està disponible en aquesta versió de Parla.
 plugin-install-error-index-unavailable = No s'ha pogut carregar de GitHub la llista de connectors oficials. Comprova la connexió i torna-ho a provar.
+plugin-install-error-index-expired = La llista de connectors està desactualitzada, així que Parla no pot instal·lar ni actualitzar connectors. Comprova la connexió i la data i l'hora del dispositiu, i torna-ho a provar més tard.
 plugin-install-error-offline = No s'ha pogut connectar amb GitHub per baixar el connector. Comprova la connexió i torna-ho a provar.
 plugin-install-error-not-published = No s'ha trobat a GitHub el paquet del connector per a aquesta versió de Parla.
 plugin-install-error-download = La baixada del connector ha fallat. Torna-ho a provar més tard.
@@ -225,6 +228,10 @@ plugin-browser-installed-empty-hint = Instal·la'n un des de Descobreix.
 plugin-browser-chip-network = { $count ->
     [one] xarxa · 1 amfitrió
    *[other] xarxa · { $count } amfitrions
+}
+plugin-browser-chip-network-wildcard = { $count ->
+    [one] xarxa · qualsevol lloc sota 1 domini
+   *[other] xarxa · qualsevol lloc sota { $count } dominis
 }
 plugin-browser-chip-reads = { $count ->
     [one] llegeix · 1 àrea
@@ -256,6 +263,15 @@ plugin-denied-review = Revisa
 plugin-pin-dropped = { $name } { $pinned } ja no està disponible; s'ha instal·lat { $installed }.
 plugin-auto-updated = { $name } s'ha actualitzat a { $version }.
 plugin-update-needs-consent = { $name } { $version } demana permisos nous.
+plugin-blocked = { $name } s'ha desactivat. Motiu: { $reason }
+plugin-blocked-no-reason = { $name } s'ha desactivat perquè ja no es considera segur.
+plugin-blocked-malicious = { $name } s'ha desactivat perquè s'ha marcat com a maliciós.
+plugin-blocked-learn-more = Més informació
+plugin-blocked-card-title = { $name } s'ha desactivat
+plugin-blocked-card-no-reason = Ja no es considera segur.
+plugin-blocked-card-malicious = Marcat com a maliciós.
+plugin-blocked-card-advisory = Més informació
+plugin-blocked-card-advisory-label = Més informació sobre per què s'ha desactivat { $name }
 plugin-window-title = { $title } - { $plugin }
 
 # Plugin install dialog: one row per capability (client_plugin_host card rows)
@@ -286,6 +302,14 @@ plugin-cap-writes-detail = Les escriptures actuen en el teu nom. Parla pregunta 
 plugin-cap-network = { $count ->
     [one] Connectar-se a un servidor
    *[other] Connectar-se a { $count } servidors
+}
+plugin-cap-network-wildcard = { $count ->
+    [one] Connectar-se a qualsevol lloc sota { $name }
+   *[other] Connectar-se a qualsevol lloc sota { $count } dominis
+}
+plugin-cap-web = { $count ->
+    [one] Mostrar pàgines web d'un lloc al seu propi panell o finestra
+   *[other] Mostrar pàgines web de { $count } llocs al seu propi panell o finestra
 }
 plugin-cap-storage = Tenir el seu propi emmagatzematge
 plugin-cap-windows = Obrir la seva pròpia finestra

@@ -15,17 +15,23 @@
 //!   `crates/server/*`) depends on no provider, desktop or plugin-host crate and
 //!   names no third-party provider brand, and `plugins/client` has no path
 //!   dependency into `crates/`;
-//! - names: no core source, test or catalog names a provider.
+//! - names: no core source, test or catalog names a provider, except the
+//!   registry files below.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::OnceLock;
 
-/// Crates allowed to depend on provider crates (the registry only).
-const WIRING: [&str; 2] = ["parla", "parla_web"];
+/// Crates allowed to depend on provider crates (the registry only; `ffi` is the
+/// mobile bridge, which wires the providers like the desktop binary).
+const WIRING: [&str; 3] = ["parla", "parla_web", "ffi"];
 /// Files allowed to name a provider (paths relative to the repository root).
-const REGISTRY_FILES: [&str; 1] = ["apps/desktop/src/providers.rs"];
+const REGISTRY_FILES: [&str; 2] = [
+    "apps/desktop/src/providers.rs",
+    // The mobile bridge's registry: the services the native apps offer at sign-in.
+    "crates/mobile/ffi/src/providers.rs",
+];
 
 fn workspace_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))

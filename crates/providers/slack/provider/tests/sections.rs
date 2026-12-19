@@ -161,6 +161,28 @@ async fn the_list_keeps_only_the_users_own_sections_in_order() {
 }
 
 #[tokio::test]
+async fn starred_conversations_are_the_stars_section_channels() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/users.channelSections.list"))
+        .respond_with(json(api_fixture("hand-built-list-starred.json")))
+        .mount(&server)
+        .await;
+    let (p, _ws, _gate) = provider(&server, vec![]).await;
+    let ids: Vec<_> = p.starred_conversations().await.unwrap();
+    let ids: Vec<_> = ids.iter().map(|c| &*c.0).collect();
+    assert_eq!(ids, ["C0000002", "D0000001"]);
+}
+
+#[tokio::test]
+async fn no_stars_section_means_no_stars() {
+    let server = MockServer::start().await;
+    list_mock(&server).await;
+    let (p, _ws, _gate) = provider(&server, vec![]).await;
+    assert!(p.starred_conversations().await.unwrap().is_empty());
+}
+
+#[tokio::test]
 async fn moving_to_last_goes_above_the_section_after_the_last_custom_one() {
     let server = MockServer::start().await;
     list_mock(&server).await;

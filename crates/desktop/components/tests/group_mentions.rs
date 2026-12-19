@@ -13,6 +13,7 @@ fn groups() -> UserGroups {
         name: "Engineering".into(),
         member_count: 3,
         is_member: true,
+        description: "".into(),
     }]
     .into_iter()
     .map(|g| (g.id.clone(), g))

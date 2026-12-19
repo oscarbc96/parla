@@ -58,6 +58,8 @@ pub struct Conversation {
     /// What the channel is for (its description); empty when none or not
     /// known yet. Not persisted: the provider refills it.
     pub purpose: Arc<str>,
+    /// Shared with people from another organisation. Persisted.
+    pub external: bool,
     pub ext: ProviderExt,
 }
 
@@ -80,6 +82,10 @@ pub struct ConversationMeta {
     pub member_count: Option<u32>,
     /// The description (what the channel is for).
     pub purpose: Option<Arc<str>>,
+    /// Shared with people from another organisation.
+    pub external: Option<bool>,
+    /// Shown in the sidebar (a direct or group conversation opened or closed).
+    pub is_open: Option<bool>,
 }
 
 impl ConversationMeta {
@@ -93,6 +99,8 @@ impl ConversationMeta {
             is_member: None,
             member_count: None,
             purpose: None,
+            external: None,
+            is_open: None,
         }
     }
 }
@@ -128,6 +136,9 @@ pub struct Message {
     pub saved: bool,
     /// A provider notice such as 'X started a call': no author header.
     pub notice: bool,
+    /// Only the user sees it (an app's private reply): shown while the
+    /// conversation is open, never stored, never unread or notified.
+    pub ephemeral: bool,
 }
 
 impl Message {
@@ -153,6 +164,7 @@ impl Message {
             pinned: false,
             saved: false,
             notice: false,
+            ephemeral: false,
         }
     }
 }
@@ -175,6 +187,11 @@ pub struct Member {
     /// The profile picture, sized for list rows (`None` when the person has
     /// none): shown in place of the initials once loaded.
     pub avatar: Option<Arc<Avatar>>,
+    /// From another organisation than the signed-in user. Persisted.
+    pub external: bool,
+    /// That organisation's name when known; `None` for own people or not
+    /// known yet. Persisted.
+    pub org: Option<Arc<str>>,
     pub ext: ProviderExt,
 }
 
@@ -243,6 +260,9 @@ pub enum ProviderEvent {
     },
     Disconnected,
     SessionExpired,
+    /// When the provider says the session ends (Unix seconds), or `None` when
+    /// it reports no deadline. Sent after each connect; never polled.
+    SessionExpiresAt(Option<i64>),
     MessagePosted(Message),
     MessageEdited {
         id: MessageId,
@@ -278,6 +298,10 @@ pub enum ProviderEvent {
         user: UserId,
         active: bool,
     },
+    /// An app opened a dialog for the user; it replaces any open one.
+    FormOpened(crate::interact::Form),
+    /// The open dialog with the same id changed.
+    FormUpdated(crate::interact::Form),
     /// Full replacement (unfurls, file changes).
     MessageUpdated(Message),
     ReactionChanged {
@@ -301,12 +325,38 @@ pub enum ProviderEvent {
     /// message carrying it and keeps the rest of the message.
     FileChanged(FileRef),
     CustomEmojiChanged,
+    /// Apps were installed, removed or changed what they offer: the app
+    /// command list is stale.
+    AppCommandsChanged,
+    /// A user group was created or updated (`is_member` as the provider says).
+    UserGroupChanged(crate::user_groups::UserGroup),
+    /// A user group's name, handle, description or count changed, where the
+    /// provider cannot say whether the signed-in user is in it: the held
+    /// `is_member` is kept (false for a group not held yet).
+    UserGroupDetailsChanged(crate::user_groups::UserGroup),
+    /// A user group was deleted.
+    UserGroupRemoved(Arc<str>),
+    /// People joined or left a user group.
+    UserGroupMembersChanged {
+        id: Arc<str>,
+        added: Vec<UserId>,
+        removed: Vec<UserId>,
+    },
     DndChanged {
         user: UserId,
         status: DndStatus,
     },
     ProfileChanged(UserId),
     NotifyPrefsChanged(std::collections::HashMap<ConversationId, ConversationPrefs>),
+    /// A conversation was starred or unstarred elsewhere (another device or the
+    /// provider's own client); a local change's echo arrives here too.
+    StarredChanged {
+        conversation: ConversationId,
+        starred: bool,
+    },
+    /// The highlight keywords the provider keeps for the user (a true snapshot).
+    /// They notify next to Parla's own keyword list.
+    NotifyKeywordsChanged(Vec<Arc<str>>),
     /// Reserved: no bundled provider emits it yet; a provider with
     /// reminders may, and tests drive it directly.
     RemindersChanged,
@@ -339,6 +389,12 @@ pub enum ProviderEvent {
     },
     BookmarksChanged(ConversationId),
     SavedChanged,
+    /// One activity feed item appeared or changed (new, or read elsewhere).
+    ActivityChanged(crate::activity::ActivityItem),
+    /// One activity feed item is gone (deleted or archived): drop it.
+    ActivityRemoved {
+        key: Arc<str>,
+    },
     ThreadInboxChanged,
     /// Unread thread mentions per conversation, the provider's whole current
     /// state: a conversation missing from the map has none.
@@ -355,6 +411,14 @@ pub enum ProviderEvent {
     /// (`Capabilities::sidebar_sections`). The reducer ignores it; the host
     /// applies it to its custom sections.
     SectionChanged(crate::SectionChange),
+    /// A draft changed on the provider (`Capabilities::drafts_sync`): `text`
+    /// is its wire text, `None` when it was deleted or sent elsewhere;
+    /// `updated` is Unix seconds. The reducer ignores it; the host applies it.
+    DraftChanged {
+        key: crate::DraftKey,
+        text: Option<Arc<str>>,
+        updated: i64,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, thiserror::Error)]
@@ -452,14 +516,60 @@ pub enum PersistOp {
         conversation: ConversationId,
         extras: crate::people::NotifyExtras,
     },
-    /// Stars or unstars a conversation (Parla's own, the provider keeps none).
+    /// Stars or unstars a conversation in Parla's own mirror of the starred set
+    /// (the provider's set, when it keeps one, wins over it when read back).
     LocalStarredPut {
         conversation: ConversationId,
         starred: bool,
+    },
+    /// Collapses or expands the link previews and images of a conversation
+    /// (kept by Parla only; the provider never hears of it).
+    LocalPreviewsCollapsedPut {
+        conversation: ConversationId,
+        collapsed: bool,
     },
     /// Adds or replaces a reminder kept by Parla itself (the provider keeps none).
     LocalReminderPut(crate::reminder::Reminder),
     LocalReminderRemove(crate::reminder::ReminderId),
     /// Replaces the workspace's user groups (already bounded).
     UserGroups(Vec<crate::user_groups::UserGroup>),
+    /// Adds or replaces one user group (a live change; the set stays bounded).
+    UserGroupUpsert(crate::user_groups::UserGroup),
+    /// Removes one user group by id.
+    UserGroupRemove(Arc<str>),
+}
+
+impl PersistOp {
+    /// A stable snake_case name of the operation, for logs. It carries no
+    /// ids, names or text.
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Self::Conversations(..) => "conversations",
+            Self::Members(..) => "members",
+            Self::DeleteConversation(..) => "delete_conversation",
+            Self::Messages { .. } => "messages",
+            Self::EditMessage { .. } => "edit_message",
+            Self::DeleteMessage(..) => "delete_message",
+            Self::ReadMarker { .. } => "read_marker",
+            Self::ReplaceMessage(..) => "replace_message",
+            Self::Reactions { .. } => "reactions",
+            Self::ThreadSummary { .. } => "thread_summary",
+            Self::Page { .. } => "page",
+            Self::AddGap(..) => "add_gap",
+            Self::CloseGap(..) => "close_gap",
+            Self::Opened { .. } => "opened",
+            Self::FileDeleted(..) => "file_deleted",
+            Self::LocalSchedulePut(..) => "local_schedule_put",
+            Self::LocalScheduleRemove(..) => "local_schedule_remove",
+            Self::LocalNotifyPrefsPut { .. } => "local_notify_prefs_put",
+            Self::LocalNotifyExtrasPut { .. } => "local_notify_extras_put",
+            Self::LocalStarredPut { .. } => "local_starred_put",
+            Self::LocalPreviewsCollapsedPut { .. } => "local_previews_collapsed_put",
+            Self::LocalReminderPut(..) => "local_reminder_put",
+            Self::LocalReminderRemove(..) => "local_reminder_remove",
+            Self::UserGroups(..) => "user_groups",
+            Self::UserGroupUpsert(..) => "user_group_upsert",
+            Self::UserGroupRemove(..) => "user_group_remove",
+        }
+    }
 }

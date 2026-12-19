@@ -509,6 +509,18 @@ fn calls_controls_write_their_keys_and_apply_live(cx: &mut TestAppContext) {
     let (_dir, paths) = setup(cx);
     let (_view, vcx) = open_on(cx, &paths, Page::Calls);
     click(vcx, "settings-calls-ring");
+    click(vcx, "settings-calls-ringtone-marimba");
+    reload(vcx);
+    assert_eq!(live(vcx).calls.ringtone, "marimba");
+    assert!(
+        vcx.debug_bounds("settings-calls-ringtone-play-none")
+            .is_none(),
+        "Silent has no play button"
+    );
+    assert!(
+        vcx.debug_bounds("settings-calls-ringtone-play-carillon")
+            .is_some()
+    );
     click(vcx, "settings-calls-ringtone-none");
     click(vcx, "settings-calls-join-browser");
     click(vcx, "settings-calls-mute");
@@ -536,6 +548,33 @@ fn calls_openh264_switch_is_linux_only_and_writes_its_key(cx: &mut TestAppContex
     } else {
         assert!(vcx.debug_bounds("settings-calls-openh264").is_none());
     }
+}
+
+#[gpui::test]
+fn a_long_device_list_is_filtered_by_typing(cx: &mut TestAppContext) {
+    let (_dir, paths) = setup(cx);
+    cx.update(|cx| {
+        cx.set_global(parla::call_manager::DeviceLister(std::sync::Arc::new(
+            || {
+                let mut mics: Vec<String> = (0..14).map(|i| format!("Microphone {i}")).collect();
+                mics.push("USB Café Mic".into());
+                (mics, vec!["Built-in Speakers".into()])
+            },
+        )))
+    });
+    let (_view, vcx) = open_on(cx, &paths, Page::Calls);
+    click(vcx, "settings-calls-input");
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("settings-calls-input-search").is_some());
+    assert!(vcx.debug_bounds("settings-calls-input-0").is_some());
+    // The field has the focus on open: typing filters, ignoring case and accents.
+    vcx.simulate_input("usb cafe");
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("settings-calls-input-0").is_none());
+    assert!(vcx.debug_bounds("settings-calls-input-14").is_some());
+    // The short speaker list has no field.
+    click(vcx, "settings-calls-output");
+    assert!(vcx.debug_bounds("settings-calls-output-search").is_none());
 }
 
 #[gpui::test]
@@ -1410,6 +1449,78 @@ fn a_stopped_plugin_card_offers_view_log_disable_and_restart(cx: &mut TestAppCon
     );
     draw(vcx);
     assert!(vcx.debug_bounds("settings-plugin-github-stopped").is_none());
+}
+
+/// A plugin the signed index turned off shows its blocked block on the card:
+/// the reason and the advisory link, with no switch to turn it back on.
+#[gpui::test]
+fn a_blocked_plugin_card_shows_the_reason_and_no_switch(cx: &mut TestAppContext) {
+    use parla::plugins::PluginBlock;
+    use parla::settings_window::PinnedPluginBlocks;
+
+    let (_dir, paths) = setup(cx);
+    std::fs::write(
+        &paths.settings,
+        serde_json::json!({ "plugins": { "github": { "enabled": true } } }).to_string(),
+    )
+    .unwrap();
+    empty_plugin_manager(cx, &paths);
+    cx.update(|cx| {
+        cx.global_mut::<SettingsStore>().reload();
+        cx.set_global(GithubExecState {
+            detected: Some(PathBuf::from("/usr/local/bin/gh")),
+            user_path: String::new(),
+            path_problem: None,
+            installed: true,
+            enabled: true,
+        });
+    });
+    let (_view, vcx) = open_on(cx, &paths, Page::Plugins);
+    draw(vcx);
+    assert!(vcx.debug_bounds("settings-plugin-github-enabled").is_some());
+    assert!(vcx.debug_bounds("settings-plugin-github-blocked").is_none());
+
+    vcx.update(|_, cx| {
+        cx.set_global(PinnedPluginBlocks(vec![(
+            "github".into(),
+            PluginBlock {
+                reason: "it leaks tokens".into(),
+                advisory: Some("https://example.org/advisory".into()),
+                malicious: false,
+            },
+        )]));
+        cx.refresh_windows();
+    });
+    draw(vcx);
+    assert!(vcx.debug_bounds("settings-plugin-github-blocked").is_some());
+    assert!(
+        vcx.debug_bounds("settings-plugin-github-blocked-advisory")
+            .is_some(),
+        "the advisory link is drawn"
+    );
+    assert!(
+        vcx.debug_bounds("settings-plugin-github-enabled").is_none(),
+        "no switch for a blocked plugin"
+    );
+
+    // Without an advisory the link goes; the block stays.
+    vcx.update(|_, cx| {
+        cx.set_global(PinnedPluginBlocks(vec![(
+            "github".into(),
+            PluginBlock {
+                reason: String::new(),
+                advisory: None,
+                malicious: true,
+            },
+        )]));
+        cx.refresh_windows();
+    });
+    draw(vcx);
+    assert!(vcx.debug_bounds("settings-plugin-github-blocked").is_some());
+    assert!(
+        vcx.debug_bounds("settings-plugin-github-blocked-advisory")
+            .is_none()
+    );
 }
 
 /// The Calls page has "Test sound" under the output device (board

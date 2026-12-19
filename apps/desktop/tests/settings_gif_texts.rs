@@ -30,6 +30,7 @@ fn install_failures_say_why() {
     for f in [
         InstallFailure::NotInBuild,
         InstallFailure::IndexUnavailable,
+        InstallFailure::IndexExpired,
         InstallFailure::Offline,
         InstallFailure::NotPublished,
         InstallFailure::Download,

@@ -4,7 +4,7 @@
 
 use parla_client_plugin_sdk::host::settings::SettingValue;
 use parla_client_plugin_sdk::host::{
-    self, composer, exec, http, secrets, settings, storage, ui, workspace,
+    self, composer, exec, http, secrets, settings, storage, ui, web, workspace,
 };
 use parla_client_plugin_sdk::testing::{FakeHost, Grants, Invocation, UiCall, WriteCall};
 use parla_client_plugin_sdk::types::{Content, Context, Inline, MessagePage, MessageRef};
@@ -451,6 +451,42 @@ fn http_follows_its_grant_and_rules() {
     limit(http::fetch(&get("https://api.example.com/x", &[])));
 }
 
+/// The fake host matches `network` entries as the real one does (case, one
+/// trailing dot, `*.name` for subdomains only).
+#[test]
+fn network_matching_follows_the_real_host() {
+    let fake = FakeHost::with_grants(
+        Grants::none()
+            .network("api.example.com")
+            .network("*.atlassian.net"),
+    );
+    fake.on_http(|_| {
+        Ok(http::Response {
+            status: 200,
+            headers: vec![],
+            body: vec![],
+        })
+    });
+    for ok in [
+        "https://api.example.com./x",
+        "https://API.example.com/x",
+        "https://acme.atlassian.net/x",
+        "https://acme.atlassian.net./x",
+        "https://a.b.atlassian.net/x",
+    ] {
+        http::fetch(&get(ok, &[])).unwrap_or_else(|e| panic!("{ok}: {e:?}"));
+    }
+    for bad in [
+        "https://atlassian.net/x",
+        "https://atlassian.net./x",
+        "https://evilatlassian.net/x",
+        "https://acme.atlassian.net.evil.test/x",
+        "https://x.api.example.com/x",
+    ] {
+        denied(http::fetch(&get(bad, &[])));
+    }
+}
+
 #[test]
 fn errors_can_be_injected_per_call() {
     let fake = FakeHost::with_grants(Grants::none().network("api.example.com"));
@@ -668,4 +704,135 @@ fn fetch_all_takes_at_most_eight_and_counts_the_rate_limit() {
     let out = http::fetch_all(&nine[..2]).unwrap();
     limit(out[0].clone());
     limit(out[1].clone());
+}
+
+fn board(url: &str) -> web::Page {
+    web::Page {
+        url: url.to_owned(),
+        title: "Board".to_owned(),
+        header: None,
+    }
+}
+
+fn win() -> ui::WindowSpec {
+    ui::WindowSpec {
+        title: "Board".to_owned(),
+        width: None,
+        height: None,
+    }
+}
+
+#[test]
+fn web_pages_need_the_web_grant_and_a_listed_https_host() {
+    let _none = FakeHost::with_grants(Grants::none().panel().windows());
+    assert!(web::available(), "available needs no capability");
+    denied(web::open_panel("main", &board("https://excalidraw.com/")));
+    denied(web::open_window(&win(), &board("https://excalidraw.com/")));
+
+    let fake = FakeHost::with_grants(
+        Grants::none()
+            .panel()
+            .windows()
+            .web("excalidraw.com")
+            .web("*.example.org"),
+    );
+    let view = web::open_panel("main", &board("https://excalidraw.com/b")).unwrap();
+    web::open_window(&win(), &board("https://app.example.org/")).unwrap();
+    denied(web::open_panel(
+        "main",
+        &board("https://evil.example.test/"),
+    ));
+    denied(web::open_panel("main", &board("https://example.org/")));
+    for bad in [
+        "http://excalidraw.com/",
+        "https://excalidraw.com:8443/",
+        "https://127.0.0.1/",
+        "https://user@excalidraw.com/",
+    ] {
+        assert!(
+            web::open_window(&win(), &board(bad)).is_err(),
+            "{bad} accepted"
+        );
+    }
+    web::navigate(&view, "https://excalidraw.com/c").unwrap();
+    denied(web::navigate(&view, "https://evil.example.test/"));
+    denied(web::navigate("someone-elses", "https://excalidraw.com/c"));
+    // A web view has no tree.
+    is(ui::update(&view, &column().build()), |e| {
+        matches!(e, Error::Unsupported)
+    });
+    ui::close(&view).unwrap();
+    assert!(
+        fake.ui_calls()
+            .iter()
+            .any(|c| matches!(c, UiCall::NavigateWeb { .. }))
+    );
+}
+
+#[test]
+fn web_pages_need_panel_or_windows_too() {
+    let _fake = FakeHost::with_grants(Grants::none().web("excalidraw.com"));
+    denied(web::open_panel("main", &board("https://excalidraw.com/")));
+    denied(web::open_window(&win(), &board("https://excalidraw.com/")));
+}
+
+#[test]
+fn web_is_unsupported_where_the_host_has_no_web_view() {
+    let fake = FakeHost::with_grants(Grants::none().panel().web("excalidraw.com"));
+    fake.set_web_available(false);
+    assert!(!web::available());
+    is(
+        web::open_panel("main", &board("https://excalidraw.com/")),
+        |e| matches!(e, Error::Unsupported),
+    );
+}
+
+#[test]
+fn web_windows_count_toward_two() {
+    let _fake = FakeHost::with_grants(Grants::none().windows().web("excalidraw.com"));
+    web::open_window(&win(), &board("https://excalidraw.com/a")).unwrap();
+    web::open_window(&win(), &board("https://excalidraw.com/b")).unwrap();
+    limit(web::open_window(&win(), &board("https://excalidraw.com/c")));
+}
+
+#[test]
+fn set_image_checks_the_key_the_size_and_the_count() {
+    let fake = FakeHost::with_grants(Grants::none().panel());
+    let v = ui::open_panel(
+        "main",
+        &column().child(image("view:scene", "Scene")).build(),
+    )
+    .unwrap();
+    let png = ui::ImageFormat::Png;
+    not_found(ui::set_image("nope", "scene", png, b"x"));
+    for key in ["", "Scene", "a_b", &"k".repeat(33)] {
+        invalid(ui::set_image(&v, key, png, b"x"));
+    }
+    limit(ui::set_image(&v, "scene", png, &vec![0; 256 * 1024 + 1]));
+    ui::set_image(&v, "scene", png, &vec![0; 256 * 1024]).unwrap();
+    // Setting a key again replaces it; eight different keys fit, a ninth does not.
+    ui::set_image(&v, "scene", ui::ImageFormat::Svg, b"<svg/>").unwrap();
+    for n in 1..8 {
+        ui::set_image(&v, &format!("k{n}"), png, b"x").unwrap();
+    }
+    limit(ui::set_image(&v, "k8", png, b"x"));
+    ui::set_image(&v, "k1", png, b"y").unwrap();
+    assert!(matches!(
+        fake.ui_calls().last(),
+        Some(UiCall::SetImage { key, bytes, .. }) if key == "k1" && bytes == b"y"
+    ));
+}
+
+#[test]
+fn a_view_source_needs_a_valid_key() {
+    let _fake = FakeHost::with_grants(Grants::none().panel());
+    let v = ui::open_panel(
+        "main",
+        &column().child(image("view:scene-1", "Scene")).build(),
+    )
+    .unwrap();
+    invalid(ui::update(
+        &v,
+        &column().child(image("view:Bad", "Scene")).build(),
+    ));
 }

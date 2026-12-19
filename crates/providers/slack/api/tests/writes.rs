@@ -52,6 +52,7 @@ async fn post_sends_client_msg_id_and_thread() {
         .post_message(
             "C0000001",
             "hello",
+            None,
             Some("1700000000.000100"),
             "11111111-2222-3333-4444-555555555555",
         )
@@ -70,7 +71,7 @@ async fn post_omits_thread_when_none() {
         .mount(&server)
         .await;
     client(&server)
-        .post_message("C0000001", "hello", None, "id-1")
+        .post_message("C0000001", "hello", None, None, "id-1")
         .await
         .unwrap();
 }
@@ -84,7 +85,7 @@ async fn post_returns_ts_and_echo() {
         .mount(&server)
         .await;
     let p = client(&server)
-        .post_message("C0000001", "hello", None, "id-1")
+        .post_message("C0000001", "hello", None, None, "id-1")
         .await
         .unwrap();
     assert_eq!(p.channel, "C0000001");
@@ -105,7 +106,7 @@ async fn edit_error_surfaces() {
         .mount(&server)
         .await;
     let e = client(&server)
-        .update_message("C0000001", "1700000100.000200", "x")
+        .update_message("C0000001", "1700000100.000200", "x", None)
         .await
         .unwrap_err();
     assert!(matches!(e, ApiError::Slack { ref error, .. } if error == "cant_update_message"));
@@ -126,7 +127,7 @@ async fn edit_sends_ts_and_text() {
         .mount(&server)
         .await;
     client(&server)
-        .update_message("C0000001", "1700000100.000200", "edited")
+        .update_message("C0000001", "1700000100.000200", "edited", None)
         .await
         .unwrap();
 }
@@ -183,6 +184,53 @@ async fn delete_retried_after_a_lost_reply_is_success() {
     )
     .unwrap();
     c.delete_message("C0000001", "1700000100.000200")
+        .await
+        .unwrap();
+}
+
+const BLOCKS: &str = r#"[{"type":"rich_text","elements":[{"type":"rich_text_section","elements":[{"type":"text","text":"hi","style":{"underline":true}}]}]}]"#;
+
+#[tokio::test]
+async fn post_sends_blocks_when_given_and_omits_them_otherwise() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/chat.postMessage"))
+        .and(|r: &Request| field(r, "text", "with") && field(r, "blocks", BLOCKS))
+        .respond_with(json(fixture("post_ok.json")))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api/chat.postMessage"))
+        .and(|r: &Request| {
+            field(r, "text", "without")
+                && !String::from_utf8_lossy(&r.body).contains("name=\"blocks\"")
+        })
+        .respond_with(json(fixture("post_ok.json")))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let c = client(&server);
+    c.post_message("C0000001", "with", Some(BLOCKS), None, "id-1")
+        .await
+        .unwrap();
+    c.post_message("C0000001", "without", None, None, "id-2")
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn edit_sends_blocks_when_given() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/chat.update"))
+        .and(|r: &Request| field(r, "text", "edited") && field(r, "blocks", BLOCKS))
+        .respond_with(json(fixture("update_ok.json")))
+        .expect(1)
+        .mount(&server)
+        .await;
+    client(&server)
+        .update_message("C0000001", "1700000100.000200", "edited", Some(BLOCKS))
         .await
         .unwrap();
 }

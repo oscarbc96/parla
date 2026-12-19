@@ -57,6 +57,16 @@ impl ClientConfig {
     }
 }
 
+/// One file part of a multipart call.
+#[derive(Clone, Debug)]
+pub struct FilePart {
+    /// The form field name.
+    pub name: &'static str,
+    pub file_name: String,
+    pub mime: String,
+    pub bytes: bytes::Bytes,
+}
+
 /// Retry policy of [`WebClient::call_ok`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Retry {
@@ -574,10 +584,43 @@ impl WebClient {
         self.finish(resp, method, &tap).await
     }
 
+    /// [`call_write`](Self::call_write) with one file part next to the form fields
+    /// (the web client's photo upload). The bytes are shared, not copied per attempt.
+    pub(crate) async fn call_write_file<R: DeserializeOwned>(
+        &self,
+        method: Method,
+        params: &[(&str, &str)],
+        file: &FilePart,
+        prio: Priority,
+    ) -> Result<R, ApiError> {
+        (|| async {
+            self.limiter
+                .acquire(method.name, method.tier, None, prio)
+                .await;
+            self.send_with(method, params, Some(file))
+                .await
+                .inspect_err(|e| self.note_rate_limit(method, None, e))
+        })
+        .retry(retry::backoff(self.cfg.retry_base_delay))
+        .when(|e| matches!(e, ApiError::RateLimited { .. }))
+        .adjust(retry::delay_for)
+        .sleep(tokio::time::sleep)
+        .await
+    }
+
     async fn send<R: DeserializeOwned>(
         &self,
         method: Method,
         params: &[(&str, &str)],
+    ) -> Result<R, ApiError> {
+        self.send_with(method, params, None).await
+    }
+
+    async fn send_with<R: DeserializeOwned>(
+        &self,
+        method: Method,
+        params: &[(&str, &str)],
+        file: Option<&FilePart>,
     ) -> Result<R, ApiError> {
         let url = self
             .cfg
@@ -601,6 +644,16 @@ impl WebClient {
         let mut form = reqwest::multipart::Form::new();
         for (k, v) in fields {
             form = form.text(k, v);
+        }
+        if let Some(f) = file {
+            let part = reqwest::multipart::Part::stream_with_length(
+                reqwest::Body::from(f.bytes.clone()),
+                f.bytes.len() as u64,
+            )
+            .file_name(f.file_name.clone())
+            .mime_str(&f.mime)
+            .map_err(|_| ApiError::Config("bad mime".to_string()))?;
+            form = form.part(f.name, part);
         }
         let req = req.multipart(form);
         let resp = req.send().await.map_err(transport)?;

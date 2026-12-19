@@ -5,6 +5,7 @@ use futures::{FutureExt, Stream, StreamExt};
 use url::Url;
 
 use super::capture::{CaptureFailure, UrlKind, WebviewDriver, classify_url, cookie_from_jar};
+use super::policy::client_url;
 use slack_api::validate::is_team_id;
 
 use crate::{DiscoveredWorkspace, READ_TOKENS_SCRIPT, parse_local_config};
@@ -62,7 +63,7 @@ pub async fn capture_team<S: Stream<Item = Url> + Unpin>(
     if !is_team_id(team_id) {
         return TeamOutcome::Failed(CaptureFailure::NoTeams);
     }
-    let Ok(target) = Url::parse(&format!("https://app.slack.com/client/{team_id}")) else {
+    let Some(target) = client_url(team_id) else {
         return TeamOutcome::Failed(CaptureFailure::NoTeams);
     };
     let mut via_link = false;

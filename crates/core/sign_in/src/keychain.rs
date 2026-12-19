@@ -37,3 +37,12 @@ pub trait Keychain {
     /// Removes the entry under `url`.
     fn delete(&self, url: &str) -> impl Future<Output = Result<(), KeychainError>>;
 }
+
+/// A [`Keychain`] that is `Send + Sync` and answers without ever suspending:
+/// each call is a plain synchronous platform call wrapped in an `async fn`
+/// (the mobile bridge's callback keychain). [`Keychain`] futures are not `Send`,
+/// so a provider store behind a `Send` future
+/// can only sit over a keychain that promises this;
+/// it polls each call once and treats a pending one as a failure. A keychain
+/// that hops to another thread (the desktop's GPUI one) does not implement it.
+pub trait ImmediateKeychain: Keychain + Send + Sync {}

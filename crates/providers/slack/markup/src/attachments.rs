@@ -4,21 +4,25 @@ use domain::{Block, Card, ImageRef, Inline, Style};
 use serde_json::Value;
 use serde_json::value::RawValue;
 
-use crate::blocks::flatten;
+use crate::blocks::{Ctx, blocks_from_value, flatten};
 use crate::mrkdwn;
 
 pub fn parse_attachments(json: &RawValue) -> Vec<Block> {
     match serde_json::from_str::<Value>(json.get()) {
-        Ok(v) => crate::tidy::blocks(attachments_from_value(&v)),
+        Ok(v) => crate::tidy::blocks(attachments_from_value(&v, None, None)),
         Err(_) => Vec::new(),
     }
 }
 
-pub(crate) fn attachments_from_value(v: &Value) -> Vec<Block> {
+pub(crate) fn attachments_from_value(
+    v: &Value,
+    bot_id: Option<&str>,
+    bot_team_id: Option<&str>,
+) -> Vec<Block> {
     let mut out = Vec::new();
     for a in v.as_array().into_iter().flatten() {
         if a.is_object() {
-            attachment(a, &mut out);
+            attachment(a, &mut out, bot_id, bot_team_id);
         }
     }
     out
@@ -39,11 +43,9 @@ fn color(v: &Value) -> Option<u32> {
     }
 }
 
+/// Unformatted text: links, mentions and entities still decode.
 fn plain(t: &str) -> Vec<Inline> {
-    vec![Inline::Text {
-        text: t.into(),
-        style: Style::default(),
-    }]
+    crate::entities::literal(t)
 }
 
 fn rich(t: &str, md: bool) -> Vec<Inline> {
@@ -55,14 +57,15 @@ fn rich(t: &str, md: bool) -> Vec<Inline> {
 }
 
 fn linked(label: &str, url: Option<&str>) -> Inline {
+    let label = crate::entities::decode(label);
     match url {
         Some(u) => Inline::Link {
             url: u.into(),
-            label: Some(label.into()),
+            label: Some(label.as_str().into()),
             style: Style::default(),
         },
         None => Inline::Text {
-            text: label.into(),
+            text: label.as_str().into(),
             style: Style::default(),
         },
     }
@@ -73,7 +76,13 @@ fn is_placeholder(t: &str) -> bool {
     t.trim().eq_ignore_ascii_case("[no preview available]")
 }
 
-fn attachment(a: &Value, out: &mut Vec<Block>) {
+/// An attachment's controls belong to its own `bot_id` when it has one, else to
+/// the message's app; with neither they stay inert.
+fn attachment(a: &Value, out: &mut Vec<Block>, bot_id: Option<&str>, bot_team_id: Option<&str>) {
+    let (bot_id, bot_team_id) = match s(a, "bot_id") {
+        Some(own) if Some(own) != bot_id => (Some(own), None),
+        _ => (bot_id, bot_team_id),
+    };
     // Without `mrkdwn_in`, text, pretext and fields are parsed as mrkdwn.
     let md: Vec<&str> = a
         .get("mrkdwn_in")
@@ -88,7 +97,18 @@ fn attachment(a: &Value, out: &mut Vec<Block>) {
     let author = s(a, "author_name").map(|n| vec![linked(n, s(a, "author_link"))]);
     let title = s(a, "title").map(|t| linked(t, s(a, "title_link")));
     let mut body = Vec::new();
-    if let Some(t) = s(a, "text") {
+    // A forwarded message carries the original's rich text in `blocks`; it
+    // shows in place of the flattened `text`.
+    let shared = a.get("is_share").and_then(Value::as_bool) == Some(true);
+    if shared && let Some(b) = a.get("blocks") {
+        body = crate::tidy::blocks(crate::blocks::blocks_from_value(
+            b,
+            &crate::blocks::Ctx::inert(),
+        ));
+    }
+    if body.is_empty()
+        && let Some(t) = s(a, "text")
+    {
         if in_md("text") {
             body = mrkdwn::parse(t).blocks.to_vec();
         } else {
@@ -111,7 +131,16 @@ fn attachment(a: &Value, out: &mut Vec<Block>) {
     let image = s(a, "image_url").map(|u| ImageRef::Web(u.into()));
     let thumb = s(a, "thumb_url").map(|u| ImageRef::Web(u.into()));
     let footer = s(a, "footer").map(|f| flatten(&mrkdwn::parse(f).blocks));
-    if author.is_none()
+    // Block Kit blocks of the attachment; they replace its fallback text.
+    let inner = a
+        .get("blocks")
+        .map(|b| {
+            let ctx = Ctx::attachment(a.get("id").and_then(Value::as_u64), bot_id, bot_team_id);
+            blocks_from_value(b, &ctx)
+        })
+        .unwrap_or_default();
+    if inner.is_empty()
+        && author.is_none()
         && title.is_none()
         && body.is_empty()
         && fields.is_empty()
@@ -129,6 +158,7 @@ fn attachment(a: &Value, out: &mut Vec<Block>) {
         && thumb.is_none()
         && footer.is_none()
     {
+        out.extend(inner);
         return;
     }
     out.push(Block::Card(Card {
@@ -141,4 +171,5 @@ fn attachment(a: &Value, out: &mut Vec<Block>) {
         thumb,
         footer,
     }));
+    out.extend(inner);
 }

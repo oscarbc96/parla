@@ -24,6 +24,39 @@ dedupes on `client_msg_id`; only a 429 is retried.
 channel" (the result has subtype `thread_broadcast`). Hand-written fixture, not
 captured yet.
 
+## Rich text `blocks` (`chat.postMessage`, `chat.update`, `chat.scheduleMessage`)
+
+Verified live from the web client in the test workspace on 2026-12-15 (`chat.postMessage` and
+`chat.update`): the web client sends `blocks` only, with no `text` field, and the server writes
+the mrkdwn `text` itself. `chat.update` sends `channel`, `ts`, `blocks`, `client_context_team_id`
+and `skip_dlp_user_warning`; its answer carries `channel`, `ts`, `text` and `message` (`user`,
+`type`, `edited`, `client_msg_id`, `text`, `team`, `blocks`). Parla's builder is
+`crates/providers/slack/markup/src/outgoing.rs`. No fixture is kept: the capture held message
+text only from the private test channel.
+
+All three methods take the optional form field `blocks`, a JSON array with one `rich_text`
+block, next to `text`, which stays the mrkdwn version of the same message (the fallback for
+notifications and clients that ignore blocks). It is sent only when every part of the message
+has a rich text form; a date token, an unknown `<!command>` or a skin-toned emoji sends `text`
+only. An empty message has no `blocks`.
+
+- `rich_text_section`: `elements` of `text` (with `style` `bold`, `italic`, `strike`,
+  `underline`, `code`), `link` (`url`, optional `text`, `style`; a bare `http(s)://` address
+  becomes a `link`), `user` (`user_id`), `channel` (`channel_id`), `usergroup`
+  (`usergroup_id`), `broadcast` (`range` `here`, `channel` or `everyone`) and `emoji` (`name`).
+  Paragraphs that follow each other are one section, a `"\n\n"` text apart.
+- `rich_text_list`: `style` `bullet` or `ordered`, `indent` (nesting depth), `offset` (first
+  number minus one, only when above 0), `border` 0, and one `rich_text_section` per item.
+- `rich_text_quote` and `rich_text_preformatted`: `elements` and `border` 0.
+
+An incoming `style.underline` shows as underline. The server-written `text` loses formatting
+the composer needs: it drops underline, writes bold italic as `_*x*_` (italic outside), a
+nested bullet as `    ◦ x`, a quote as `&gt; x` and a code block on one line
+(```` ```x``` ````). So editing your own message rebuilds the edit text from its `blocks`
+(`crates/providers/slack/markup/src/edit_text.rs`) in the composer's own marker order, and
+falls back to `text` only when a block or element has no composer form (a date, a colour, a
+non-`rich_text` block).
+
 ## Reactions (`reactions.add`, `reactions.remove`)
 
 Form `channel`, `timestamp`, `name` (skin tone as `name::skin-tone-N`, N 2 to 6: Parla's tone 1 to 5 plus one). Errors
@@ -75,8 +108,8 @@ followed and error replies are synthetic).
 Unverified: written from the public method docs, tested against synthetic fixtures
 (`crates/providers/slack/api/tests/fixtures/scheduled/`), no capture yet.
 
-- `chat.scheduleMessage`: form `channel`, `text`, `post_at` (unix seconds), `thread_ts`
-  only for a thread reply. Response `channel`, `scheduled_message_id`, `post_at`,
+- `chat.scheduleMessage`: form `channel`, `text`, optional `blocks`, `post_at` (unix seconds),
+  `thread_ts` only for a thread reply. Response `channel`, `scheduled_message_id`, `post_at`,
   `message.text`. Errors seen in the docs: `time_too_far` (past the 120 day limit) and
   `time_in_past`; both surface with the code kept.
 - `chat.scheduledMessages.list`: optional `cursor`. Response `scheduled_messages[]`
@@ -88,14 +121,19 @@ Unverified: written from the public method docs, tested against synthetic fixtur
 - No websocket event for scheduled changes has been captured, so none is mapped; the
   domain refetches the list after its own schedule and delete calls.
 
-## Pins, bookmarks, saved items, Threads view and single message (UNVERIFIED)
+## Pins, bookmarks, saved items, Threads view and single message (bookmarks verified, rest UNVERIFIED)
 
-None of these was captured, so the shapes come from the documented API and the web client's
-known behaviour, the fixtures are synthetic (`crates/providers/slack/api/tests/fixtures/{pins,bookmarks,saved,inbox,messages}/`)
-and the `pins`, `bookmarks`, `saved` and `thread_inbox` capabilities stay `false` until a
-capture confirms the routes. A capture of pin and unpin, a bookmark add and remove, save and
-unsave, opening Later and the Threads view and a permalink to an old message flips each to
-`true` (or changes the client to what the capture shows).
+Bookmarks are verified: the 2026-12-13 capture is in [bookmarks](bookmarks.md) (id params
+`channel` and `bookmark`, list, add, edit and remove, events `bookmark_added`,
+`bookmark_updated`, `bookmark_removed`) and the `bookmarks` capability is on. Superseded in part
+by captures too: [pins](pins.md), [saved](saved.md) and [threads](threads.md).
+
+The rest was not captured, so the shapes come from the documented API and the web client's
+known behaviour, the fixtures are synthetic (`crates/providers/slack/api/tests/fixtures/{pins,saved,messages}/`)
+and the `saved` capability stays `false` until a capture confirms the routes. A capture of save
+and unsave, opening Later and a permalink to an old message flips it to `true` (or changes the
+client to what the capture shows). Pins are captured and on (`pins`); see [pins](pins.md). The
+Threads view is captured and on (`thread_inbox`); see [threads](threads.md).
 
 - `pins.list`: form `channel`. Response `items[]` with `type` (`message` or `file`; files are
   skipped), `created`, `created_by`, `message.ts`.
@@ -103,21 +141,18 @@ unsave, opening Later and the Threads view and a permalink to an old message fli
   state the caller wanted and map to success. Never resent after a timeout or 5xx; only a 429 is
   retried (same for `saved.add`/`saved.delete`, `bookmarks.remove`, `reminders.complete`/
   `reminders.delete`, `chat.deleteScheduledMessage` and `files.completeUploadExternal`).
-- `bookmarks.list`: form `channel_id`. Response `bookmarks[]` with `id`, `channel_id`, `title`,
-  `link`, `emoji` (`:shortcode:`); an entry without an id is dropped.
-- `bookmarks.add`: form `channel_id`, `title`, `type=link`, `link`. Response `bookmark`. Never
-  resent after a timeout or 5xx; only a 429 is retried. `bookmarks.remove`: form `channel_id`,
-  `bookmark_id`.
+- Bookmarks (see [bookmarks](bookmarks.md)): `bookmarks.list` sends `channel`,
+  `include_folders=true`, `include_legacy_workflows=true`; only `type=link` entries are kept
+  (a missing type counts as a link; links inside a folder are shown flat; folders and other
+  types are skipped, as is an entry without an id). `bookmarks.add` (`channel`, `title`,
+  `type=link`, `link`) and `bookmarks.edit` (`channel`, `bookmark`, `title`, `link`) answer
+  `{bookmark}` and are never resent after a timeout or 5xx; only a 429 is retried.
+  `bookmarks.remove`: `channel`, `bookmark`.
 - `saved.list`: form `filter=saved`, `limit`, `cursor`. Response `saved_items[]` with
   `item_type` (only `message` is kept), `item_id` (the channel), `ts`, `date_created`,
   `date_due` (`0` or `null` for none), `state` (`completed` is done) and
   `response_metadata.next_cursor`. `saved.add`, `saved.delete`: form `item_type=message`,
   `item_id`, `ts`. The classic `stars.*` family is the alternative if the capture shows it.
-- `subscriptions.thread.getView` (the Threads view): form `limit`, `cursor`. Response
-  `threads[]` with `root_msg` (`channel`, `ts`, `latest_reply`) and `unread_replies[]`
-  (messages), `response_metadata.next_cursor`. Unread is the length of `unread_replies`,
-  mentions the unread replies that name the signed-in user. The first captures'
-  `subscriptions.thread.getTimestamps` (captured) only carries read cursors, no counts.
 - Message flags: `pinned_to` (conversation ids; pinned when it holds the message's own
   conversation) and `is_starred` (saved).
 - Single message (`message_get`): `conversations.history` with `latest=<ts>`,
@@ -164,3 +199,102 @@ wait up to 5.6 s; no 429 was ever seen). The server's own limit still applies: a
 `chat.postMessage` holds only that channel's posts, and the outbox resends a rate-limited post at
 once (the limiter's hold is the only wait), falling back to its retry timer only after three rate
 limits in a row.
+
+## /me (`chat.command`)
+
+Captured 2026-12-13: typing `/me waves` in a test channel. Fixtures
+`crates/providers/slack/api/tests/fixtures/me-command/0004-chat.command.json` and
+`crates/providers/slack/realtime/tests/fixtures/me-command/ws-0005-message.json`.
+
+`chat.command` (form POST, `_x_reason=executeCommand`) params: `command=/yo` (the internal
+name of `/me`), `disp=/me` (what the user typed), `blocks` (JSON `rich_text` of the text after
+the command; there is no `text` field), `channel` (required), `client_token`, `team_id`.
+Response `{ok, keep_input}` (`keep_input=false`: clear the composer). No message body comes back:
+the message arrives on the socket, a `message` frame with `subtype=me_message`, `user`, `channel`,
+`text`, `blocks`, `ts`, `team`, `source_team`.
+
+UNVERIFIED: the history served in the same capture came from the client cache, so no
+`conversations.history` response holds the message. That history also returns
+`subtype=me_message` is expected, not seen.
+
+## Forward (`chat.shareMessage`)
+
+Captured and verified 2026-12-15 in the test workspace: forwarding a text message and a message
+with files, with and without a note. Fixtures in
+`crates/providers/slack/api/tests/fixtures/forward/`: `share_with_note.json`,
+`share_no_note.json` (the calls) and `history_shared_text.json`, `history_shared_files.json`
+(`conversations.history` of the destination, one message each).
+
+`chat.shareMessage` (form POST, `_x_reason=sendShareMessage`) params:
+
+- `channel` (required): the SOURCE conversation.
+- `timestamp` (required): `ts` of the source message.
+- `share_channel` (required): the DESTINATION conversation.
+- `client_msg_id`: a fresh uuid per call.
+- `text`: always sent, empty.
+- `blocks`: the note as a `rich_text` block array. Not sent at all when there is no note.
+- `pending_slug_urls=[]`, `skip_dlp_user_warning=false`, plus the `_x_*` client tags (ignored).
+
+Response `{ok, channel, ts}`: `channel` is the destination, `ts` the new message. Parla encodes the
+note with the same outgoing rich-text encoder as sends and `/me`, so mentions and links stay
+rich. A forward is never retried blindly (a repeat would post twice).
+
+How it arrives: a normal message in the destination with `text` = the note (empty with no note),
+and one attachment with `is_share: true`, `is_msg_unfurl: true`, `author_name`, `author_subname`,
+`author_icon`, `author_link`, `from_url` (permalink of the original), `channel_id`, `ts` (of the
+original), `footer`, `color`, `fallback`, `text` (mrkdwn) and `blocks` (the original's rich text).
+When the original had files the attachment also carries their full file objects in `files`
+(the forward message has no top-level `files`). Parla shows the card body from the attachment's
+`blocks` when present (else `text`), and maps the attachment's `files` like top-level message
+files so a forwarded file is visible.
+
+Legacy attachments (bots, app notifications): `text`, `pretext` and `fields` are mrkdwn unless
+`mrkdwn_in` is present and leaves them out. A field left out, and `fallback`, get no formatting
+but still decode `<url|label>` links, mentions and `&amp;` `&lt;` `&gt;`; `title` and
+`author_name` decode the entities. Standard markdown (`[text](url)`, tables) is not mrkdwn and
+stays literal: mrkdwn has neither (not verified against a capture).
+
+## App slash commands (`commands.list`, `chat.command`)
+
+Verified 2026-12-15 with a test app installed in a test workspace. Fixtures in
+`crates/providers/slack/api/tests/fixtures/app-commands/` (`0001-commands.list.json`,
+`0002-chat.command.json`, `0003-chat.command-dispatch_failed.json`,
+`0004-chat.command-restricted_in_threads.json`, `0005-chat.command-unknown_command.json`) and
+`crates/providers/slack/realtime/tests/fixtures/app-commands/` (`ws-0001-ephemeral-reply.json`,
+`ws-0002-in-channel-reply.json`, `ws-0003-apps_changed.json`, `ws-0004-app_actions_updated.json`,
+`ws-0005-apps_installed.json`).
+
+`commands.list` (form POST, `token`) returns `{ok, commands: {<name>: {...}}, cache_ts}`, keyed by
+the name as typed (localized for core commands). Core entries: `canonical_name`, `desc`, `usage`,
+`name_normalized`, `name`, `type` `core`, `is_workspace_agnostic`, `alias_of`,
+`alias_of_normalized`; the names are localized (for example `/yo` has canonical name `/me`).
+App entries: `usage`, `desc`, `name`, `type` `app`, `app` (the app id), `app_name` and `icons`
+(`image_32`, `image_48`, `image_64`, `image_72`). Parla lists only `type != core`: its built-in
+commands are its own.
+
+`chat.command` for an app command (form POST, `_x_reason=executeCommand`) params: `command` (the
+name), `disp` (what the user typed), `blocks` (JSON `rich_text` of the text after the command, styles
+kept; there is no `text` field), `channel`, `client_token` (`web-<ms>`), `team_id`, `app_id` and,
+inside a thread, `thread_ts`. Response `{ok: true, keep_input: false}`. Errors:
+
+- `dispatch_failed`: the app did not answer within about 3 s. The web client shows a local notice and
+  keeps the input.
+- `restricted_in_threads`: the web client refuses app commands in threads locally and keeps the
+  input.
+- `unknown_command`.
+
+Parla never retries `chat.command`.
+
+Replies arrive on the socket, never in the response:
+
+- An ephemeral reply is a `message` frame with `subtype=bot_message`, `is_ephemeral=true`, `bot_id`,
+  `channel`, `text`, `blocks`, `ts` and `event_ts`; it has no `user` and no `team`.
+- An in-channel reply posts the user's command line as a normal user message, then a `bot_message`
+  with `bot_profile`.
+- A silent acknowledgement shows nothing.
+
+Invalidation events: `apps_changed`, `app_actions_updated` (`app_id`, `is_uninstall`) and
+`apps_installed` (also seen with `bot_added` and `subscription_update`). Parla refetches the list at
+connect, on reconnect and on these events; it does not poll.
+
+Out of scope: modals opened from a command, until interactive Block Kit lands (PAR-082).

@@ -183,6 +183,8 @@ pub(crate) fn message_from_row(r: &Row, codec: &Codec) -> Result<Message, StoreE
         pinned: false,
         saved: false,
         notice: r.get::<_, i64>(16).map_err(db)? != 0,
+        // Ephemeral messages are never stored.
+        ephemeral: false,
     })
 }
 
@@ -350,6 +352,7 @@ fn conversation_from_row(r: &Row, codec: &Codec) -> Result<Conversation, StoreEr
         topic: os(13)?.map(Arc::<str>::from).unwrap_or_default(),
         member_count: r.get::<_, Option<u32>>(14).map_err(db)?,
         purpose: os(16)?.map(Arc::<str>::from).unwrap_or_default(),
+        external: flag(18).map_err(db)?,
         ext: store::rows::decode_ext(codec, ExtKind::Conversation, r.get(11).map_err(db)?),
     })
 }
@@ -382,6 +385,8 @@ fn member_from_row(r: &Row, codec: &Codec) -> Result<Member, StoreError> {
             };
             domain::Avatar::new(get(9)?, get(10)?)
         },
+        external: flag(11).map_err(db)?,
+        org: opt(12).map_err(db)?,
         ext: store::rows::decode_ext(codec, ExtKind::Member, r.get(5).map_err(db)?),
     })
 }
@@ -407,8 +412,8 @@ fn apply_op(c: &Connection, codec: &Codec, op: PersistOp) -> Result<(), StoreErr
                 .prepare_cached(
                     "INSERT INTO conversations (id, kind, name, peer, is_member, is_archived, \
                      is_muted, last_read, latest, unread, mentions, ext, participants, topic, \
-                     member_count, is_open, purpose, thread_mentions) \
-                     VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18) \
+                     member_count, is_open, purpose, thread_mentions, external) \
+                     VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19) \
                      ON CONFLICT (id) DO UPDATE SET kind = excluded.kind, name = excluded.name, \
                      peer = excluded.peer, is_member = excluded.is_member, \
                      is_archived = excluded.is_archived, is_muted = excluded.is_muted, \
@@ -416,7 +421,8 @@ fn apply_op(c: &Connection, codec: &Codec, op: PersistOp) -> Result<(), StoreErr
                      unread = excluded.unread, mentions = excluded.mentions, ext = excluded.ext, \
                      participants = excluded.participants, topic = excluded.topic, \
                      member_count = excluded.member_count, is_open = excluded.is_open, \
-                     purpose = excluded.purpose, thread_mentions = excluded.thread_mentions",
+                     purpose = excluded.purpose, thread_mentions = excluded.thread_mentions, \
+                     external = excluded.external",
                 )
                 .map_err(db)?;
             for v in cs {
@@ -439,6 +445,7 @@ fn apply_op(c: &Connection, codec: &Codec, op: PersistOp) -> Result<(), StoreErr
                     v.is_open,
                     &*v.purpose,
                     v.thread_mentions,
+                    v.external,
                 ])
                 .map_err(db)?;
             }
@@ -447,8 +454,8 @@ fn apply_op(c: &Connection, codec: &Codec, op: PersistOp) -> Result<(), StoreErr
             let mut st = c
                 .prepare_cached(
                     "INSERT OR REPLACE INTO members \
-                     (id, display_name, real_name, is_bot, deleted, ext, handle, title, tz, avatar, avatar_lg) \
-                     VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",
+                     (id, display_name, real_name, is_bot, deleted, ext, handle, title, tz, avatar, avatar_lg, external, org) \
+                     VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)",
                 )
                 .map_err(db)?;
             for m in ms {
@@ -468,6 +475,8 @@ fn apply_op(c: &Connection, codec: &Codec, op: PersistOp) -> Result<(), StoreErr
                     m.avatar
                         .as_ref()
                         .map(|a| store::rows::encode_avatar(&a.large)),
+                    m.external,
+                    m.org.as_deref(),
                 ])
                 .map_err(db)?;
             }
@@ -510,6 +519,7 @@ fn apply_op(c: &Connection, codec: &Codec, op: PersistOp) -> Result<(), StoreErr
                 "DELETE FROM local_notify_prefs WHERE conversation_id = ?1",
                 "DELETE FROM local_notify_extras WHERE conversation_id = ?1",
                 "DELETE FROM local_starred WHERE conversation_id = ?1",
+                "DELETE FROM local_previews_collapsed WHERE conversation_id = ?1",
                 "DELETE FROM opened WHERE conversation_id = ?1",
                 "DELETE FROM conversations WHERE id = ?1",
             ] {
@@ -664,26 +674,34 @@ fn apply_op(c: &Connection, codec: &Codec, op: PersistOp) -> Result<(), StoreErr
             conversation,
             starred,
         } => crate::notify_prefs::put_starred(c, &conversation, starred)?,
+        PersistOp::LocalPreviewsCollapsedPut {
+            conversation,
+            collapsed,
+        } => crate::notify_prefs::put_previews_collapsed(c, &conversation, collapsed)?,
         PersistOp::LocalReminderPut(r) => crate::reminders::put_reminder(c, &r)?,
         PersistOp::LocalReminderRemove(id) => crate::reminders::remove_reminder(c, &id)?,
         PersistOp::UserGroups(all) => {
             c.execute("DELETE FROM user_groups", []).map_err(db)?;
-            let mut st = c
-                .prepare_cached(
-                    "INSERT OR REPLACE INTO user_groups \
-                     (id, handle, name, member_count, is_member) VALUES (?1,?2,?3,?4,?5)",
+            for g in all.iter().take(domain::MAX_USER_GROUPS) {
+                put_user_group(c, g)?;
+            }
+        }
+        PersistOp::UserGroupUpsert(g) => {
+            let known: i64 = c
+                .query_row(
+                    "SELECT COUNT(*) FROM user_groups WHERE id != ?1",
+                    [&*g.id],
+                    |r| r.get(0),
                 )
                 .map_err(db)?;
-            for g in all.iter().take(domain::MAX_USER_GROUPS) {
-                st.execute(params![
-                    &*g.id,
-                    &*g.handle,
-                    &*g.name,
-                    g.member_count,
-                    g.is_member
-                ])
-                .map_err(db)?;
+            // The bound holds for single changes too: a new group past it is dropped.
+            if (known as usize) < domain::MAX_USER_GROUPS {
+                put_user_group(c, &g)?;
             }
+        }
+        PersistOp::UserGroupRemove(id) => {
+            c.execute("DELETE FROM user_groups WHERE id = ?1", [&*id])
+                .map_err(db)?;
         }
         PersistOp::FileDeleted(file) => {
             // `message_files` lists the messages holding the file by primary key, so
@@ -743,7 +761,7 @@ impl Store for SqliteStore {
                 .prepare_cached(
                     "SELECT id, kind, name, peer, is_member, is_archived, is_muted, last_read, \
                      latest, unread, mentions, ext, participants, topic, member_count, is_open, \
-                     purpose, thread_mentions FROM conversations ORDER BY id",
+                     purpose, thread_mentions, external FROM conversations ORDER BY id",
                 )
                 .map_err(db)?;
             let mut rows = st.query([]).map_err(db)?;
@@ -759,7 +777,7 @@ impl Store for SqliteStore {
         self.read(ws, |c, codec| {
             let mut st = c
                 .prepare_cached(
-                    "SELECT id, display_name, real_name, is_bot, deleted, ext, handle, title, tz, avatar, avatar_lg \
+                    "SELECT id, display_name, real_name, is_bot, deleted, ext, handle, title, tz, avatar, avatar_lg, external, org \
                      FROM members ORDER BY id",
                 )
                 .map_err(db)?;
@@ -1120,6 +1138,38 @@ impl Store for SqliteStore {
         self.read(ws, |c, _| crate::notify_prefs::load_notify_prefs(c))
     }
 
+    fn drafts_synced_at(
+        &self,
+        ws: &WorkspaceKey,
+    ) -> BoxFuture<'_, Result<Option<i64>, StoreError>> {
+        self.read(ws, |c, _| {
+            use rusqlite::OptionalExtension;
+            c.query_row(
+                "SELECT synced_at FROM local_drafts_synced WHERE id = 0",
+                [],
+                |r| r.get::<_, i64>(0),
+            )
+            .optional()
+            .map_err(db)
+        })
+    }
+
+    fn drafts_synced_at_put(
+        &self,
+        ws: &WorkspaceKey,
+        secs: i64,
+    ) -> BoxFuture<'_, Result<(), StoreError>> {
+        self.write(ws, move |c, _| {
+            c.execute(
+                "INSERT INTO local_drafts_synced (id, synced_at) VALUES (0, ?1) \
+                 ON CONFLICT (id) DO UPDATE SET synced_at = excluded.synced_at",
+                [secs],
+            )
+            .map(|_| ())
+            .map_err(db)
+        })
+    }
+
     fn last_open(
         &self,
         ws: &WorkspaceKey,
@@ -1172,6 +1222,13 @@ impl Store for SqliteStore {
         self.read(ws, |c, _| crate::notify_prefs::load_starred(c))
     }
 
+    fn local_previews_collapsed(
+        &self,
+        ws: &WorkspaceKey,
+    ) -> BoxFuture<'_, Result<std::collections::HashSet<ConversationId>, StoreError>> {
+        self.read(ws, |c, _| crate::notify_prefs::load_previews_collapsed(c))
+    }
+
     fn local_reminders(
         &self,
         ws: &WorkspaceKey,
@@ -1194,6 +1251,27 @@ impl Store for SqliteStore {
         at_ms: i64,
     ) -> BoxFuture<'_, Result<(), StoreError>> {
         self.write(ws, move |c, _| crate::emoji::emoji_used(c, &e, at_ms))
+    }
+
+    fn recent_searches(
+        &self,
+        ws: &WorkspaceKey,
+        limit: usize,
+    ) -> BoxFuture<'_, Result<Vec<Arc<str>>, StoreError>> {
+        self.read(ws, move |c, _| crate::emoji::recent_searches(c, limit))
+    }
+
+    fn search_used(
+        &self,
+        ws: &WorkspaceKey,
+        query: Arc<str>,
+        at_ms: i64,
+    ) -> BoxFuture<'_, Result<(), StoreError>> {
+        self.write(ws, move |c, _| crate::emoji::search_used(c, &query, at_ms))
+    }
+
+    fn clear_recent_searches(&self, ws: &WorkspaceKey) -> BoxFuture<'_, Result<(), StoreError>> {
+        self.write(ws, |c, _| crate::emoji::clear_recent_searches(c))
     }
 
     fn search_filtered(
@@ -1221,7 +1299,7 @@ impl Store for SqliteStore {
         self.read(ws, |c, _| {
             let mut st = c
                 .prepare_cached(
-                    "SELECT id, handle, name, member_count, is_member FROM user_groups \
+                    "SELECT id, handle, name, member_count, is_member, description FROM user_groups \
                      ORDER BY handle, id LIMIT ?1",
                 )
                 .map_err(db)?;
@@ -1233,6 +1311,7 @@ impl Store for SqliteStore {
                         name: r.get::<_, String>(2)?.into(),
                         member_count: r.get(3)?,
                         is_member: r.get(4)?,
+                        description: r.get::<_, String>(5)?.into(),
                     })
                 })
                 .map_err(db)?;
@@ -1263,13 +1342,31 @@ impl Store for SqliteStore {
             c.execute_batch(
                 "DELETE FROM messages; DELETE FROM conversations; DELETE FROM members; \
                  DELETE FROM gaps; DELETE FROM outbox; DELETE FROM drafts; \
-                 DELETE FROM opened; DELETE FROM local_schedules; DELETE FROM recent_emoji; \
-                 DELETE FROM local_notify_prefs; DELETE FROM local_notify_extras; DELETE FROM local_starred; \
-                 DELETE FROM local_sidebar_collapsed; DELETE FROM local_last_open; \
+                 DELETE FROM opened; DELETE FROM local_schedules; DELETE FROM recent_emoji; DELETE FROM recent_searches; \
+                 DELETE FROM local_notify_prefs; DELETE FROM local_notify_extras; DELETE FROM local_starred; DELETE FROM local_previews_collapsed; \
+                 DELETE FROM local_sidebar_collapsed; DELETE FROM local_last_open; DELETE FROM local_drafts_synced; \
                  DELETE FROM local_reminders; \
                  DELETE FROM user_groups;",
             )
             .map_err(db)
         })
     }
+}
+
+fn put_user_group(c: &rusqlite::Connection, g: &domain::UserGroup) -> Result<(), StoreError> {
+    c.prepare_cached(
+        "INSERT OR REPLACE INTO user_groups \
+         (id, handle, name, member_count, is_member, description) VALUES (?1,?2,?3,?4,?5,?6)",
+    )
+    .map_err(db)?
+    .execute(params![
+        &*g.id,
+        &*g.handle,
+        &*g.name,
+        g.member_count,
+        g.is_member,
+        &*g.description
+    ])
+    .map_err(db)?;
+    Ok(())
 }

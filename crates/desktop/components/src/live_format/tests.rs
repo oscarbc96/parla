@@ -260,9 +260,37 @@ fn serialize_inline_markers() {
 }
 
 #[test]
-fn serialize_underline_has_no_marker() {
-    assert_eq!(ser("abc", &st(&[(Underline, 0..3)])), "abc");
-    assert_eq!(MARKUP.underline, None);
+fn serialize_underline_writes_the_neutral_marker() {
+    let m = domain::UNDERLINE_MARK;
+    assert_eq!(ser("abc", &st(&[(Underline, 0..3)])), format!("{m}abc{m}"));
+    assert_eq!(MARKUP.underline, Some(m));
+}
+
+#[test]
+fn underline_round_trips() {
+    let m = domain::UNDERLINE_MARK;
+    let cases: [(&str, Vec<(StyleKind, Range<usize>)>, String); 5] = [
+        ("one two", vec![(Underline, 0..3)], format!("{m}one{m} two")),
+        (
+            "one two",
+            vec![(Underline, 0..7), (Bold, 0..3)],
+            format!("{m}*one* two{m}"),
+        ),
+        ("- a b", vec![(Underline, 2..3)], format!("- {m}a{m} b")),
+        ("hello", vec![(Underline, 1..4)], format!("h{m}ell{m}o")),
+        (
+            "a b",
+            vec![(Underline, 0..3), (Italic, 2..3)],
+            format!("{m}a _b_{m}"),
+        ),
+    ];
+    for (text, items, want_out) in cases {
+        let styles = st(&items);
+        let (out, _) = serialize(text, &styles, &[]);
+        assert_eq!(out, want_out);
+        let (o, s, _) = parse(&out, &[]);
+        assert_eq!((o.as_str(), &s), (text, &styles), "{out:?}");
+    }
 }
 
 #[test]
@@ -546,8 +574,7 @@ fn well_formed_input_survives_parse_of_serialize() {
         let styles = st(&items);
         let (out, _) = serialize(text, &styles, &[]);
         let (o, s, _) = parse(&out, &[]);
-        let mut want = styles.clone();
-        want.remove(0..text.len(), Underline);
+        let want = styles.clone();
         assert_eq!((o.as_str(), &s), (text, &want), "{out:?}");
     }
 }
@@ -590,8 +617,7 @@ fn random_styled_text_round_trips() {
         canon.normalize(&text);
         let (out, osp) = serialize(&text, &canon, &spans);
         let (o, s, sp) = parse(&out, &osp);
-        let mut want = canon.clone();
-        want.remove(0..text.len(), Underline);
+        let want = canon.clone();
         assert_eq!(
             (o.as_str(), &s, &sp),
             (text.as_str(), &want, &spans),

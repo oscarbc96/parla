@@ -19,6 +19,7 @@ fn defaults_match_spec() {
     assert_eq!(s.gifs.send_as, GifSendAs::Upload);
     assert_eq!(s.theme.mode, ThemeMode::System);
     assert_eq!(s.density, Density::Compact);
+    assert_eq!(s.reduce_motion, ReduceMotion::System);
     assert!(s.calls.ring && s.calls.mute_on_join && !s.calls.camera_on_join);
     assert_eq!(s.calls.ringtone, "parla-chime");
     assert_eq!(s.calls.join_with, JoinWith::Native);
@@ -31,6 +32,8 @@ fn defaults_match_spec() {
     assert!(!s.launch_at_login);
     assert!(s.windows.restore);
     assert!(s.notifications.show_preview);
+    assert_eq!(s.notifications.sound, "subtle");
+    assert_eq!(s.notifications.mention_sound, "subtle");
     assert!(!s.links.open_in_parla, "the link handler is opt-in");
 }
 
@@ -549,4 +552,78 @@ fn the_section_id_high_water_mark_round_trips_and_is_not_written_when_unset() {
             .unwrap()
             .contains("next_section_id")
     );
+}
+
+#[test]
+fn app_icon_defaults_to_auto_and_reads_lowercase_names() {
+    let s = parse_layers(&[default_layer()]).unwrap();
+    assert_eq!(s.app_icon, AppIconStyle::Auto);
+    for (name, want) in [
+        ("auto", AppIconStyle::Auto),
+        ("light", AppIconStyle::Light),
+        ("dark", AppIconStyle::Dark),
+        ("themed", AppIconStyle::Themed),
+    ] {
+        let text = format!(r#"{{"app_icon":"{name}"}}"#);
+        let s = parse_layers(&[default_layer(), user(&text)]).unwrap();
+        assert_eq!(s.app_icon, want);
+        assert_eq!(want.as_str(), name);
+        assert_eq!(serde_json::to_string(&want).unwrap(), format!("\"{name}\""));
+    }
+    assert_eq!(AppIconStyle::ALL.len(), 4);
+}
+
+#[test]
+fn reduce_motion_parses_and_resolves() {
+    let on = parse_layers(&[default_layer(), user(r#"{"reduce_motion": "on"}"#)]).unwrap();
+    assert_eq!(on.reduce_motion, ReduceMotion::On);
+    let off = parse_layers(&[default_layer(), user(r#"{"reduce_motion": "off"}"#)]).unwrap();
+    assert_eq!(off.reduce_motion, ReduceMotion::Off);
+    for os in [false, true] {
+        assert_eq!(ReduceMotion::System.resolve(os), os);
+        assert!(ReduceMotion::On.resolve(os));
+        assert!(!ReduceMotion::Off.resolve(os));
+    }
+}
+#[test]
+fn mention_sound_defaults_for_old_files_and_loads_when_set() {
+    let old = parse_layers(&[
+        default_layer(),
+        user(r#"{"notifications": {"sound": "pop"}}"#),
+    ])
+    .unwrap();
+    assert_eq!(old.notifications.sound, "pop");
+    assert_eq!(old.notifications.mention_sound, "subtle");
+    let set = parse_layers(&[
+        default_layer(),
+        user(r#"{"notifications": {"mention_sound": "none"}}"#),
+    ])
+    .unwrap();
+    assert_eq!(set.notifications.mention_sound, "none");
+    assert_eq!(set.notifications.sound, "subtle");
+}
+
+#[test]
+fn an_old_file_with_sound_off_keeps_every_sound_off() {
+    // Before per-event sounds, `sound: "none"` silenced messages, mentions and
+    // the ring. A file from then keeps all three silent.
+    let old = parse_layers(&[
+        default_layer(),
+        user(r#"{"notifications": {"sound": "none"}}"#),
+    ])
+    .unwrap();
+    assert_eq!(old.notifications.sound, "none");
+    assert_eq!(old.notifications.mention_sound, "none");
+    assert_eq!(old.calls.ringtone, "none");
+    // A choice made in the new pickers wins.
+    let chosen = parse_layers(&[
+        default_layer(),
+        user(
+            r#"{"notifications": {"sound": "none", "mention_sound": "pop"},
+                "calls": {"ringtone": "marimba"}}"#,
+        ),
+    ])
+    .unwrap();
+    assert_eq!(chosen.notifications.mention_sound, "pop");
+    assert_eq!(chosen.calls.ringtone, "marimba");
 }

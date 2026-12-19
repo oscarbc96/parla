@@ -3,12 +3,15 @@
 mod attachments;
 mod blocks;
 mod calls;
+mod canvas_html;
+mod edit_text;
 mod emoji;
 mod emoji_table;
 mod encode;
 mod entities;
 mod message;
 mod mrkdwn;
+mod outgoing;
 mod rich_text;
 mod tidy;
 
@@ -16,11 +19,14 @@ use domain::{Mention, RichText};
 use serde_json::value::RawValue;
 
 pub use attachments::parse_attachments;
-pub use blocks::parse_blocks;
+pub use blocks::{element_options, parse_blocks};
 pub use calls::huddle_card;
+pub use canvas_html::canvas_to_rich;
+pub use edit_text::{blocks_to_wire, edit_text};
 pub use emoji::{emoji_ref, reaction_ref, slack_emoji_name};
 pub use encode::SlackEncoder;
-pub use message::parse_message;
+pub use message::{parse_message, parse_message_from};
+pub use outgoing::{Outgoing, outgoing};
 
 /// Parse Slack mrkdwn into neutral rich text. Never panics.
 pub fn parse_mrkdwn(text: &str) -> RichText {
@@ -63,7 +69,19 @@ impl ParsedText {
         attachments: Option<&RawValue>,
         room: Option<&RawValue>,
     ) -> RichText {
-        message::combine(|| self.0, blocks, attachments, room)
+        self.into_message_from(blocks, attachments, room, None, None)
+    }
+
+    /// As [`parse_message_from`] with the same text.
+    pub fn into_message_from(
+        self,
+        blocks: Option<&RawValue>,
+        attachments: Option<&RawValue>,
+        room: Option<&RawValue>,
+        bot_id: Option<&str>,
+        bot_team_id: Option<&str>,
+    ) -> RichText {
+        message::combine(|| self.0, blocks, attachments, room, bot_id, bot_team_id)
     }
 }
 

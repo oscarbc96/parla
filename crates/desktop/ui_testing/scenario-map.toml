@@ -23,6 +23,10 @@ glob = "crates/desktop/components/src/{clip_recorder,composer/recorder}.rs"
 scenarios = ["composer_record_button", "composer_clip_*"]
 
 [[map]]
+glob = "crates/desktop/components/src/plugin_slash.rs"
+scenarios = ["composer_plugin_slash_note"]
+
+[[map]]
 glob = "crates/desktop/components/src/presend.rs"
 scenarios = ["composer_presend_check"]
 
@@ -56,11 +60,11 @@ scenarios = ["gif_picker_*"]
 
 [[map]]
 glob = "crates/desktop/components/src/{timeline,message_row,rich_text,reactions,message_actions}.rs"
-scenarios = ["timeline_*", "plugin_link_previews", "reactions", "message_actions_menu", "long_names", "unresolved_names", "thread_open", "thread_broadcast_channel", "dm_header", "dm_intro", "dm_group_intro", "people_directory*"]
+scenarios = ["timeline_*", "plugin_link_previews", "jira_preview_cards", "excalidraw_preview_cards", "reactions", "message_actions_menu", "long_names", "unresolved_names", "thread_open", "thread_broadcast_channel", "dm_header", "dm_intro", "dm_group_intro", "people_directory*", "shared_channel", "app_controls"]
 
 [[map]]
 glob = "crates/desktop/components/src/{plugin_view,plugin_panel}.rs"
-scenarios = ["plugin_link_previews", "plugin_link_preview_loading", "plugin_panel", "plugin_panel_conversation", "plugin_panel_issue", "plugin_panel_markdown", "plugin_panel_loading", "plugin_panel_slow", "plugin_panel_error", "plugin_window"]
+scenarios = ["plugin_link_previews", "plugin_link_preview_loading", "plugin_linear_previews", "plugin_linear_panel", "plugin_linear_panel_confirm", "jira_preview_cards", "excalidraw_preview_cards", "jira_issue_panel", "jira_create_confirm", "plugin_notion_previews", "plugin_notion_panel", "plugin_notion_panel_confirm", "plugin_panel", "plugin_panel_conversation", "plugin_panel_issue", "plugin_panel_markdown", "plugin_panel_loading", "plugin_panel_slow", "plugin_panel_error", "plugin_window"]
 
 [[map]]
 glob = "crates/desktop/components/src/{thread_panel,thread_summary,threads_view}.rs"
@@ -100,7 +104,7 @@ scenarios = ["call_video_*", "call_window_*", "call_mini_window", "call_share_*"
 
 [[map]]
 glob = "crates/desktop/components/src/{sidebar,sidebar_sections,rail,header,badge}.rs"
-scenarios = ["rail_*", "sidebar_busy", "dm_section_*", "presence_dots", "conversation_menu_open", "notify_menu_open", "sidebar_starred", "sidebar_timed_mute", "sidebar_sections_collapsed", "sidebar_custom_sections", "sidebar_organise", "sidebar_section_menu", "sidebar_settings_popover", "drafts_view", "live_call_awareness", "dm_header", "dm_intro", "dm_group_intro", "people_directory*", "files_tab*", "title_menu_*"]
+scenarios = ["rail_*", "sidebar_busy", "dm_section_*", "presence_dots", "conversation_menu_open", "notify_menu_open", "sidebar_starred", "sidebar_timed_mute", "sidebar_sections_collapsed", "sidebar_custom_sections", "sidebar_organise", "sidebar_section_menu", "sidebar_settings_popover", "drafts_view", "live_call_awareness", "dm_header", "dm_intro", "dm_group_intro", "people_directory*", "files_tab*", "title_menu_*", "shared_channel"]
 
 [[map]]
 glob = "crates/desktop/components/src/people_directory.rs"
@@ -108,11 +112,15 @@ scenarios = ["people_directory*"]
 
 [[map]]
 glob = "crates/desktop/components/src/{aggregate_views,saved_view,scheduled_view,reminders_view,drafts_view}.rs"
-scenarios = ["all_*", "later_view", "scheduled_*", "reminders_*", "reminder_*", "drafts_*"]
+scenarios = ["all_*", "later_view*", "scheduled_*", "reminders_*", "reminder_*", "drafts_*"]
 
 [[map]]
 glob = "crates/desktop/components/src/aggregate_views/later.rs"
 scenarios = ["all_unreads*", "later_view"]
+
+[[map]]
+glob = "crates/desktop/components/src/list_view.rs"
+scenarios = ["list_view"]
 
 [[map]]
 glob = "crates/desktop/components/src/files_tab.rs"
@@ -139,6 +147,10 @@ glob = "crates/desktop/components/src/onboarding.rs"
 scenarios = ["onboarding_welcome", "onboarding_provider", "onboarding_language_open", "onboarding_first_sync", "onboarding_transition"]
 
 [[map]]
+glob = "crates/desktop/components/src/{app_controls,app_form,month_picker,datetime_picker}.rs"
+scenarios = ["app_controls", "app_form"]
+
+[[map]]
 glob = "crates/desktop/components/src/nav_stack.rs"
 scenarios = ["onboarding_transition"]
 
@@ -147,16 +159,16 @@ glob = "crates/desktop/components/src/tour.rs"
 scenarios = ["onboarding_tour"]
 
 [[map]]
-glob = "crates/desktop/components/src/{status_dialog,profile_panel,dnd_menu,notify_menu}.rs"
-scenarios = ["status_dialog", "status_dialog_custom", "status_presets", "profile_panel", "profile_panel_photo_*", "profile_load_error", "pause_menu_*", "notify_controls", "notify_menu_open", "notify_menu_extras", "notify_menu_sound_open", "sidebar_timed_mute", "conversation_menu_open", "title_menu_*"]
+glob = "crates/desktop/components/src/{status_dialog,profile_editor,profile_panel,dnd_menu,notify_menu}.rs"
+scenarios = ["status_dialog", "profile_editor", "status_dialog_custom", "status_presets", "profile_panel", "profile_panel_photo_*", "profile_panel_own_photo_menu", "profile_load_error", "pause_menu_*", "notify_controls", "notify_menu_open", "notify_menu_extras", "notify_menu_sound_open", "sidebar_timed_mute", "conversation_menu_open", "title_menu_*"]
 
 [[map]]
 glob = "crates/desktop/components/src/channel_admin.rs"
-scenarios = ["channel_create*", "channel_browser*", "channel_edit", "channel_invite", "channel_*_confirm", "workspace_remove_confirm", "delete_all_confirm", "channel_details_about_admin", "channel_details_settings_admin"]
+scenarios = ["channel_create*", "channel_browser*", "channel_edit", "channel_invite", "new_message_group", "group_add_people", "channel_*_confirm", "workspace_remove_confirm", "delete_all_confirm", "channel_details_about_admin", "channel_details_settings_admin"]
 
 [[map]]
 glob = "crates/desktop/components/src/{pins_popover,bookmarks_bar}.rs"
-scenarios = ["pins_popover", "bookmarks_bar"]
+scenarios = ["pins_popover", "bookmarks_bar", "bookmarks_bar_editing"]
 
 [[map]]
 glob = "crates/desktop/components/src/audit_log.rs"
@@ -179,7 +191,7 @@ glob = "crates/desktop/mcp/src/confirm.rs"
 scenarios = ["confirm_write"]
 
 [[map]]
-glob = "apps/desktop/src/{expiry_banner,store_banner}.rs"
+glob = "apps/desktop/src/{expiry_banner,expiring_banner,store_banner}.rs"
 scenarios = ["banner_*", "composer_session_expired"]
 
 [[map]]
@@ -325,3 +337,7 @@ scenarios = ["sidebar_width_*", "sidebar_collapsed", "sidebar_busy", "rail_*"]
 [[map]]
 glob = "crates/desktop/ui_testing/src/stage.rs"
 scenarios = ["*"]
+
+[[map]]
+glob = "crates/desktop/components/src/external.rs"
+scenarios = ["shared_channel"]

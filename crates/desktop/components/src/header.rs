@@ -50,10 +50,7 @@ pub struct HeaderInfo {
 
 /// The peer's presence for a direct message (`None` for other kinds or unknown).
 pub fn dm_presence(state: &WorkspaceState, c: &Conversation) -> Option<bool> {
-    match (&c.kind, &c.peer) {
-        (ConversationKind::Direct, Some(p)) => state.presence.get(p).copied(),
-        _ => None,
-    }
+    domain::sidebar::peer_presence(state, c).map(|p| p == domain::sidebar::Presence::Active)
 }
 
 /// The line under a direct message's name: the peer's presence, their local
@@ -173,6 +170,7 @@ fn topic_element(
     );
     rcx.on_open_conversation = actions.conversation.clone();
     rcx.on_open_user = actions.user.clone();
+    rcx.on_open_group = actions.group.clone();
     if media::has_image_cache(cx) {
         rcx.emoji = Some(&media::emoji_hook);
     }
@@ -196,6 +194,8 @@ fn topic_element(
 pub struct HeaderActions {
     pub conversation: Option<OpenConversation>,
     pub user: Option<OpenUser>,
+    /// A group mention in the topic was clicked.
+    pub group: Option<crate::rich_text::OpenGroup>,
     /// The bell: opens the notification controls (level and mute) of the
     /// conversation under the button.
     pub notify_menu: Option<NotifyMenuFn>,
@@ -237,6 +237,9 @@ pub struct HeaderActions {
     pub tab: ConversationTab,
     /// Switches the tab. Without it only the Messages tab is drawn.
     pub switch_tab: Option<TabFn>,
+    /// The open conversation has a canvas: the Canvas tab is drawn after
+    /// Files (needs `switch_tab`).
+    pub canvas: bool,
     /// The conversation's bookmarks, drawn as plain links after the tabs (the
     /// Main board keeps them in the tab row, past a divider). Built lazily so
     /// the header owns no bookmarks state.
@@ -282,6 +285,8 @@ pub enum ConversationTab {
     Messages,
     /// The files shared in the conversation.
     Files,
+    /// The conversation's canvas, read-only (only where it has one).
+    Canvas,
 }
 
 /// Shows a tab of the open conversation.
@@ -460,7 +465,17 @@ fn title_name(
                 .text_size(themes::metrics::FONT_SIZE_XL)
                 .font_weight(themes::metrics::FONT_WEIGHT_BOLD)
                 .child(name.to_string()),
-        );
+        )
+        // A channel shared with other organisations: the globe after the name.
+        .when(c.external && kind_icon.is_some(), |d| {
+            d.child(crate::external::shared_mark(
+                "header-external",
+                || "header-external".to_string(),
+                crate::external::shared_label(l),
+                themes::metrics::ICON_SIZE_MD,
+                colors.text_muted,
+            ))
+        });
     let Some(open) = actions.title_menu.clone() else {
         return parts.into_any_element();
     };
@@ -555,6 +570,9 @@ pub fn conversation_header(
             &l,
         )
     });
+    let dm_org = peer
+        .as_ref()
+        .and_then(|p| crate::external::org_label(state.members.get(p), &l));
     let in_titlebar = actions.titlebar.is_some();
     let mut title = div()
         .flex()
@@ -569,7 +587,22 @@ pub fn conversation_header(
                 tokens.presence_away,
             ))
         })
-        .child(title_name(c, kind_icon, name, colors, &tokens, actions, &l));
+        .child(title_name(c, kind_icon, name, colors, &tokens, actions, &l))
+        // A direct message with someone from another organisation: theirs,
+        // muted, after the name.
+        .when_some(dm_org, |d, org| {
+            d.child(
+                div()
+                    .debug_selector(|| "header-dm-org".into())
+                    .min_w_0()
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .text_ellipsis()
+                    .text_size(themes::metrics::FONT_SIZE_SM)
+                    .text_color(colors.text_muted)
+                    .child(org),
+            )
+        });
     if let Some(toggle) = actions.star.clone() {
         let id = c.id.clone();
         let label = if actions.starred {
@@ -809,6 +842,7 @@ pub fn conversation_header(
                         colors,
                     )
                     .debug_selector(|| "header-live-call".into())
+                    .aria_label(label.clone())
                     .flex_none()
                     .items_center()
                     .gap(themes::metrics::SPACE_3)
@@ -1036,6 +1070,14 @@ pub fn conversation_header(
             t!(&l, "header-tab-files").into_owned(),
         ));
     }
+    if actions.switch_tab.is_some() && actions.canvas {
+        tabs = tabs.child(tab(
+            ConversationTab::Canvas,
+            "header-tab-canvas",
+            IconName::File,
+            t!(&l, "header-tab-canvas").into_owned(),
+        ));
+    }
     if let Some(bookmarks) = &actions.bookmarks {
         // The board puts the conversation's bookmarks in the tab row, past a
         // short rule, as plain links rather than chips.
@@ -1119,6 +1161,7 @@ mod tests {
             member_count: None,
             purpose: Default::default(),
             ext: ProviderExt::none(),
+            external: false,
         }
     }
 
@@ -1181,6 +1224,8 @@ mod tests {
                 tz: None,
                 avatar: None,
                 ext: domain::ProviderExt::none(),
+                external: false,
+                org: None,
             },
         );
         assert_eq!(
@@ -1192,6 +1237,7 @@ mod tests {
             domain::Profile {
                 user: peer.clone(),
                 display_name: Arc::from("Aiko"),
+                own_display_name: Default::default(),
                 real_name: Arc::from("Aiko Tanaka"),
                 title: None,
                 pronouns: None,
@@ -1283,6 +1329,8 @@ mod tests {
                 tz: None,
                 avatar: None,
                 ext: domain::ProviderExt::none(),
+                external: false,
+                org: None,
             },
         );
         st.self_user = Some(uid);

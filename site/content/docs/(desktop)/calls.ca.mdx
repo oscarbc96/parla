@@ -35,17 +35,33 @@ trucada des de qualsevol espai.
 
 ## Vídeo
 
-La càmera s'envia només des de macOS. La pantalla es comparteix des de macOS,
+La càmera s'envia des de macOS i Windows. La pantalla es comparteix des de macOS,
 Windows i Linux, i tots reben vídeo; a Linux ambdós necessiten l'OpenH264 de
 Cisco o una targeta gràfica que gestioni H.264 (vegeu Vídeo a Linux). Allò que una plataforma no pot enviar, no s'envia:
 Parla s'uneix igualment a la trucada.
 
-Una trucada amb vídeo mostra les càmeres en una graella sota la barra de
-trucada. Una pantalla compartida ocupa la vista gran sobre les càmeres, que
+Una trucada amb vídeo mostra tots els participants en una graella sota la
+barra de trucada: la càmera mentre emet vídeo i, si no, la seva foto de perfil
+(les seves inicials si no en té) amb el seu nom. El teu propi requadre sempre hi
+és, l'últim, amb la teva foto mentre la teva càmera és apagada. Una pantalla compartida ocupa la vista gran sobre les càmeres, que
 passen a una tira. La vista pròpia es diu **Tu**; una càmera que parla té un
 anell i una petita marca d'altaveu a la seva etiqueta, i la barra de trucada
-també nomena qui parla. La càmera d'algú que la trucada indica com a silenciat
+també nomena qui parla. El requadre d'algú que la trucada indica com a silenciat
 té un micròfon ratllat a la cantonada superior dreta.
+
+A la finestra de la trucada el vídeo s'obre a la **Vista d'orador**: qui parla
+es veu gran, i tots els altres, tu inclòs, van en una tira a sota (quatre
+requadres com a màxim, després "+N més"; qui parla va primer). El requadre gran
+és fix: passa a una altra persona només quan la que es mostra no parla i una
+altra comença a parlar, i mai al teu propi requadre mentre hi hagi algú més a la
+trucada. Abans que parli ningú és la primera altra persona, i quan aquesta
+persona se'n va passa a qui estigui parlant o, si no, a la primera altra
+persona. El botó **Vista de graella** / **Vista d'orador**, a dalt a l'esquerra
+del vídeo, canvia a la graella uniforme i torna; l'elecció dura tota la sessió.
+Pots assignar-li `call::ToggleStageLayout` a `keymap.json` (sense drecera
+predeterminada). El vídeo sota la barra de trucada sempre és la graella, una
+pantalla compartida continua gran a totes dues vistes i la finestra mini mostra
+la mateixa persona que la Vista d'orador.
 
 Els controls de la barra de trucada són **Activa el vídeo**, **Comparteix la
 pantalla** i **Mostra la finestra de la trucada**. **Activa el vídeo** i
@@ -59,12 +75,26 @@ vídeo no es mostra mai als dos llocs alhora. Aquesta finestra no té drecera
 predeterminada; pots assignar `call::ToggleVideoWindow` a `keymap.json`.
 
 La finestra de la trucada també diu quantes persones hi ha a la trucada (a la
-dreta de la franja del títol, a macOS), i la seva fila de controls té **Obre la
-conversa de la trucada**: les trucades no tenen xat propi, així que mostra la
-conversa de la trucada a la finestra principal i la porta al davant. A la dreta de
+dreta de la franja del títol, a macOS), i la seva fila de controls té **Mostra el
+xat de la trucada** (**Amaga el xat de la trucada** mentre és obert): obre un
+tauler al costat de la finestra amb el fil de la trucada, on llegeixes i respons
+sense sortir de la trucada. **Tanca** al tauler l'amaga i el seu botó de finestra
+pròpia obre el fil en una finestra a part. En una finestra estreta el tauler ocupa
+el lloc del vídeo mentre és obert. Si la trucada no té fil, el control és **Obre
+la conversa de la trucada** i mostra la conversa a la finestra principal i la
+porta al davant, com abans. A la dreta de
 la fila nomena les dreceres de trucada que tens assignades, com la de silenciar
-(`call::ToggleMute`, `cmd-shift-m` per defecte a macOS). Parla no mostra enregistrament,
-mans aixecades ni reaccions en una trucada: la trucada no els indica.
+(`call::ToggleMute`, `cmd-shift-m` per defecte a macOS). Parla no mostra l'enregistrament
+en una trucada: la trucada no l'indica.
+
+En una trucada el servei de la qual les admet, la fila també té **Aixeca la mà**
+(**Abaixa la mà** mentre la teva és aixecada) i **Reacciona**. **Reacciona** obre
+un petit menú amb sis reaccions (aplaudiment, cor, riure, celebra, m'agrada,
+sorpresa): tria'n una per enviar-la; Escape o un clic fora tanca el menú. Les
+mans aixecades dels altres es veuen com una insígnia de mà a l'extrem superior
+esquerre del seu requadre, i una reacció apareix al requadre de qui l'envia
+durant uns quatre segons. Si el servei de la trucada no té mans aixecades ni
+reaccions, no es mostra cap dels dos controls.
 
 A macOS la franja del títol de la finestra de la trucada té dos controls més.
 **Mantén en primer pla** manté la finestra de la trucada sobre les finestres
@@ -77,6 +107,25 @@ botó **Torna a la finestra de la trucada** a la cantonada la tanca i torna a
 obrir la finestra de la trucada. La finestra mini es tanca amb la trucada. Tots
 dos tenen accions que pots assignar: `call::ToggleKeepOnTop` i
 `call::ShowMiniWindow`.
+
+### Afegir persones a una trucada
+
+On l'espai de treball pot fer sonar la trucada a altres persones, la fila de
+controls de la finestra de la trucada té **Afegeix persones a la trucada**.
+Obre un selector amb les persones de l'espai de treball que no són a la trucada
+ni ja hi estan sonant; tria'n una o diverses i confirma. A cada persona li sona
+la trucada, i a qui Parla no pugui trucar se'l nomena en un missatge amb el
+motiu. Iniciar una trucada en un missatge directe fa sonar l'altra persona de la
+mateixa manera.
+
+Sota el vídeo, una fila llista les persones a qui has trucat des d'aquí i que
+encara no són a la trucada, cadascuna amb una paraula: **Sonant** fins que
+responen, **Rebutjada** si han rebutjat la trucada. Quan algú a qui has trucat la
+rebutja, Parla també mostra un missatge breu ("Bob ha rebutjat la trucada"),
+una sola vegada. Les persones a qui ha trucat una altra persona no es llisten i
+els seus rebuigs no s'avisen. Pots
+tornar a afegir qui l'ha rebutjada. On l'espai de treball no pot fer sonar la
+trucada, ni el control ni la fila apareixen.
 
 ### Compartir la pantalla
 
@@ -105,7 +154,8 @@ A la pestanya **Regió**, tria la pantalla i prem **Selecciona la regió**. El
 selector es tanca i aquella pantalla s'enfosqueix. Arrossega per dibuixar un
 rectangle; el buit mostra el que compartiràs i la seva mida en punts. Arrossega
 dins del rectangle per moure'l i arrossega una nansa de les vores o cantons per
-canviar-ne la mida. Amb el teclat, les fletxes mouen el rectangle i Majúscules
+canviar-ne la mida. El punter mostra una mà sobre el rectangle i una fletxa de
+canvi de mida sobre cada nansa. Amb el teclat, les fletxes mouen el rectangle i Majúscules
 amb les fletxes en canvia la mida. **Retorn** (o el botó **Comparteix**) comença
 a compartir i **Esc** (o **Cancel·la**) surt sense compartir.
 
@@ -197,7 +247,7 @@ servidor ha acabat, rebutjat o tancat a propòsit.
 
 ### Límits
 
-- La càmera s'envia només des de macOS. La pantalla es comparteix des de macOS,
+- La càmera s'envia des de macOS i Windows. La pantalla es comparteix des de macOS,
   Windows i Linux; totes les plataformes reben vídeo.
 - Compartir una regió només està disponible a macOS i Windows; a Linux el diàleg
   de compartir del sistema tria una pantalla o una finestra.

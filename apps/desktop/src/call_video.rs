@@ -16,15 +16,15 @@ use std::sync::Arc;
 
 use calls::frames::{TileKey, VideoFrames};
 use components::{
-    ScreenFit, ScreenViewer, ScreenViewerEvent, VideoStageContent, VideoStageModel, frame_image,
-    video_stage_with,
+    LayoutToggle, ScreenFit, ScreenViewer, ScreenViewerEvent, StageLayout, VideoStageContent,
+    VideoStageModel, frame_image, video_stage_full,
 };
 use futures::StreamExt as _;
 use gpui::{
     App, Context, IntoElement, Render, RenderImage, SharedString, Subscription, Task, Window, div,
 };
 
-use crate::call_manager::{CallManagerHandle, VideoPlace};
+use crate::call_manager::{CallManagerHandle, StageGestures, VideoPlace};
 
 pub struct CallVideoView {
     /// The prepared tiles and labels; rebuilt when the call changes, never in
@@ -37,15 +37,24 @@ pub struct CallVideoView {
     retired: Vec<Arc<RenderImage>>,
     frames: Option<Arc<VideoFrames>>,
     _wake: Option<Task<()>>,
+    /// The one-shot to the moment the first reaction on screen leaves; armed
+    /// only while one is shown, dropped (cancelled) when none remain.
+    _expiry: Option<Task<()>>,
     _manager: Option<Subscription>,
     /// Fills the call window instead of sitting under the call bar.
     fill: bool,
+    /// Room under the stage besides the call bar (the pending row).
+    bottom_room: gpui::Pixels,
     /// Where this stage is: it is active while the call's video is shown there.
     place: VideoPlace,
     /// How a shared screen is drawn (the viewer's Fit / Actual size).
     fit: ScreenFit,
     /// Runs the viewer's controls; made once, not per paint.
     on_viewer: ViewerHandler,
+    /// The layout the call window shows now (for its Speaker / Grid switch).
+    mode: StageLayout,
+    /// Runs the switch; made once, not per paint.
+    on_toggle: components::OnLayoutToggle,
 }
 
 type ViewerHandler = std::rc::Rc<dyn Fn(ScreenViewerEvent, &mut Window, &mut gpui::App)>;
@@ -60,6 +69,15 @@ impl CallVideoView {
     /// notifies it (the window is created inside a manager update).
     pub fn new_fill(cx: &mut Context<Self>) -> Self {
         Self::build(VideoPlace::Window, false, cx)
+    }
+
+    /// Room the call window keeps under the stage besides its bar, so the
+    /// tiles fit above it.
+    pub fn set_bottom_room(&mut self, room: gpui::Pixels, cx: &mut Context<Self>) {
+        if self.bottom_room != room {
+            self.bottom_room = room;
+            cx.notify();
+        }
     }
 
     /// The mini window's stage: the active speaker's camera alone.
@@ -80,10 +98,16 @@ impl CallVideoView {
             retired: Vec::new(),
             frames: None,
             _wake: None,
+            _expiry: None,
             _manager: manager,
             fill,
+            bottom_room: gpui::px(0.0),
             place,
             fit: ScreenFit::Fit,
+            mode: StageLayout::default(),
+            on_toggle: std::rc::Rc::new(|_, cx| {
+                crate::call_manager::CallManager::toggle_stage_layout(cx)
+            }),
             on_viewer: {
                 let this = cx.entity().downgrade();
                 std::rc::Rc::new(move |e, window, cx| {
@@ -153,26 +177,64 @@ impl CallVideoView {
             self.deactivate(cx);
             return;
         }
-        let (mut model, frames, keys) = match cx.try_global::<CallManagerHandle>() {
+        let fill = self.fill;
+        let (model, frames, keys, gestures) = match cx.try_global::<CallManagerHandle>() {
             Some(h) => {
                 let m = h.0.read(cx);
                 let model = m.video_stage(cx);
-                let model = if self.place == VideoPlace::Mini {
+                let mut model = if self.place == VideoPlace::Mini {
                     model.speaker_only()
                 } else {
                     model
                 };
+                // Before visible_ids: the fill decides the layout, so the
+                // frames asked for are the tiles this view paints.
+                model.fill = fill;
                 let keys: Vec<(SharedString, TileKey)> = model
                     .visible_ids()
                     .into_iter()
                     .filter_map(|id| m.tile_key(&id).map(|k| (id, k)))
                     .collect();
-                (model, m.frames(), keys)
+                let gestures = m.stage_gestures(&model, std::time::Instant::now(), cx);
+                (model, m.frames(), keys, gestures)
             }
-            None => (VideoStageModel::default(), None, Vec::new()),
+            None => (
+                VideoStageModel {
+                    fill,
+                    ..VideoStageModel::default()
+                },
+                None,
+                Vec::new(),
+                StageGestures::default(),
+            ),
         };
-        model.fill = self.fill;
-        let content = model.content(cx);
+        self.mode = model.mode;
+        let mut content = model.content(cx);
+        content.set_gestures(
+            |id| gestures.hands.iter().any(|h| h == id),
+            |id| {
+                gestures
+                    .reactions
+                    .iter()
+                    .find(|(t, _)| t == id)
+                    .map(|(_, c)| c.clone())
+            },
+            cx,
+        );
+        // The first reaction to leave repaints the tiles once; the next sync
+        // arms the one after, and none shown means no timer at all.
+        self._expiry = gestures.next_expiry.map(|wait| {
+            cx.spawn(async move |this, cx| {
+                cx.background_executor()
+                    .timer(wait + std::time::Duration::from_millis(10))
+                    .await;
+                this.update(cx, |v, cx| {
+                    v._expiry = None;
+                    v.sync(cx);
+                })
+                .ok();
+            })
+        });
         let same = match (&self.frames, &frames) {
             (Some(a), Some(b)) => Arc::ptr_eq(a, b),
             (None, None) => true,
@@ -218,7 +280,10 @@ impl CallVideoView {
         let changed = self.shown != keys || self.content != content;
         self.shown = keys;
         self.content = content;
-        if self.content.tiles.is_empty() && self.content.screen.is_none() {
+        if self.content.tiles.is_empty()
+            && self.content.focus.is_none()
+            && self.content.screen.is_none()
+        {
             // Nothing left to paint: do not park textures for a paint that
             // may never happen.
             self.drop_images(cx);
@@ -239,7 +304,11 @@ impl CallVideoView {
         self.shown.clear();
         self.frames = None;
         self._wake = None;
-        if !self.content.tiles.is_empty() || self.content.screen.is_some() {
+        self._expiry = None;
+        if !self.content.tiles.is_empty()
+            || self.content.focus.is_some()
+            || self.content.screen.is_some()
+        {
             self.content = VideoStageContent::default();
             self.content.fill = self.fill;
         }
@@ -289,7 +358,10 @@ impl Render for CallVideoView {
         for old in self.retired.drain(..) {
             let _ = window.drop_image(old);
         }
-        if self.content.tiles.is_empty() && self.content.screen.is_none() {
+        if self.content.tiles.is_empty()
+            && self.content.focus.is_none()
+            && self.content.screen.is_none()
+        {
             return div().into_any_element();
         }
         let (shown, images) = (&self.shown, &self.images);
@@ -305,7 +377,8 @@ impl Render for CallVideoView {
                 viewport.width,
                 viewport.height
                     - themes::metrics::LAYOUT_MAC_TOP_INSET
-                    - themes::metrics::LAYOUT_CALL_BAR_HEIGHT,
+                    - themes::metrics::LAYOUT_CALL_BAR_HEIGHT
+                    - self.bottom_room,
             )
         } else {
             window.viewport_size()
@@ -319,7 +392,16 @@ impl Render for CallVideoView {
                 on: self.on_viewer.clone(),
             }
         });
-        video_stage_with(
+        // The call window's switch between the speaker view and the grid; a
+        // shared screen is large in both, so it has nothing to switch.
+        let toggle =
+            (self.place == VideoPlace::Window && self.content.screen.is_none()).then(|| {
+                LayoutToggle {
+                    mode: self.mode,
+                    on: self.on_toggle.clone(),
+                }
+            });
+        video_stage_full(
             self.content.clone(),
             |id| {
                 shown
@@ -330,6 +412,7 @@ impl Render for CallVideoView {
             },
             available,
             viewer,
+            toggle,
             cx,
         )
         .into_any_element()

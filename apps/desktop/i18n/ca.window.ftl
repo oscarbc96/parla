@@ -7,7 +7,6 @@ shell-start-failed = No s'ha pogut iniciar l'espai de treball.
 shell-load-failed = No s'ha pogut carregar l'espai de treball: { $reason }
 shell-unknown-provider = Aquest compte pertany a un proveïdor desconegut ({ $provider }).
 shell-unknown-sign-in-option = Aquesta opció d'inici de sessió no està disponible.
-shell-bootstrap-timeout = el servidor no ha respost a temps
 shell-remove-title = Vols treure { $name } de Parla?
 shell-remove-detail = Tanca la teva sessió en aquest espai de treball només en aquest dispositiu. No s'esborra res del servidor.
 shell-remove-confirm = Treu l'espai de treball
@@ -46,9 +45,12 @@ menu-unstar = Treu dels destacats
 menu-star-channel = Destaca el canal
 menu-unstar-channel = Treu el canal dels destacats
 menu-mark-read = Marca-ho tot com a llegit
+menu-collapse-previews = Replega les previsualitzacions
+menu-expand-previews = Desplega les previsualitzacions
 menu-copy-link = Copia l'enllaç
 menu-edit-channel = Edita el canal…
 menu-add-people = Afegeix persones…
+menu-close-conversation = Tanca la conversa
 menu-leave-channel = Surt del canal
 menu-archive-channel = Arxiva el canal
 shell-pop-out = Obre en una finestra nova
@@ -64,11 +66,8 @@ thread-close-window = Tanca el fil
 expiry-message = La sessió ({ $workspace }) ha caducat.
 expiry-detail = Encara pots llegir els missatges de la memòria cau.
 expiry-sign-in-again = Torna a iniciar la sessió
-offline-queued = { $count ->
-    [0] Estàs sense connexió. Els missatges que enviïs sortiran quan tornis a estar en línia.
-    [one] Estàs sense connexió. 1 missatge s'enviarà quan tornis a estar en línia.
-   *[other] Estàs sense connexió. { $count } missatges s'enviaran quan tornis a estar en línia.
-}
+expiring-message = La sessió ({ $workspace }) acabarà aviat.
+expiring-detail = Torna a iniciar la sessió ara per no perdre el teu lloc.
 offline-retry-now = Reintenta ara
 store-banner-unreadable = No es pot obrir la memòria cau local d'aquest espai de treball. Els missatges tornaran a carregar-se des de { $provider }. Els missatges en cua i els esborranys desats en aquest dispositiu no es poden recuperar.
 store-banner-rebuild = Reconstrueix la memòria cau
@@ -87,3 +86,6 @@ mcp-notice-audit-unavailable = MCP: no s'ha pogut obrir el registre d'auditoria 
 warning-keymap = mapa de tecles: { $detail }
 warning-keymap-bad-keystrokes = mapa de tecles: tecles no vàlides { $keystrokes }
 warning-keymap-bad-context = mapa de tecles: context no vàlid "{ $context }" per a { $keystrokes }, enllaç ignorat
+shell-photo-remove-title = Vols treure la teva foto de perfil?
+shell-photo-remove-detail = Es mostraran les teves inicials en lloc seu.
+shell-photo-remove-confirm = Treu la foto

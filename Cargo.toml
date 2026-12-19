@@ -19,7 +19,7 @@ members = [
 exclude = ["third_party"]
 
 [workspace.package]
-version = "0.0.10"
+version = "0.0.30"
 edition = "2024"
 license = "MPL-2.0"
 
@@ -41,6 +41,9 @@ gpui_base = { package = "gpui-base", version = "=0.13.0", default-features = fal
 serde_json_lenient = "0.2"
 anyhow = "1"
 image = { version = "0.25.10", default-features = false, features = ["png"] }
+# No fonts, no raster `<image>`, no gzip: the window icons and the pictures plugins
+# draw (`plugin_runtime::plugin_image`). gpui-fast uses an older resvg, so this is a second copy.
+resvg = { version = "0.51.0", default-features = false }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = { version = "1.0", features = ["raw_value"] }
 serde_path_to_error = "0.1.17"
@@ -53,6 +56,8 @@ thiserror = "2"
 regex = "1.13.1"
 clap = { version = "4", features = ["derive"] }
 semver = "1"
+# Public Suffix List, compiled in: refuses a `*.` host entry over a public suffix.
+psl = "2"
 url = "2"
 minisign-verify = "0.3"
 wry = "0.58.0"

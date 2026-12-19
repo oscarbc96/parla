@@ -124,6 +124,8 @@ struct UiState {
     split_width: HashMap<usize, Pixels>,
     on_change: Option<OnUiChange>,
     on_event: Option<OnViewEvent>,
+    /// The id of the view drawn: where its `view:<key>` pictures live.
+    view: Option<SharedString>,
     open_url: Option<OpenUrl>,
     links: LinkGate,
     /// The button the user pressed whose call has not finished: drawn busy.
@@ -139,6 +141,16 @@ pub struct ViewUi(Rc<RefCell<UiState>>);
 impl ViewUi {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// The id of the view this state draws. An `image` node whose `src` is
+    /// `view:<key>` shows the picture the plugin set under `key` for it.
+    pub fn set_view(&self, view: &str) {
+        self.0.borrow_mut().view = Some(SharedString::from(view.to_owned()));
+    }
+
+    fn view(&self) -> Option<SharedString> {
+        self.0.borrow().view.clone()
     }
 
     /// `f` runs after the state changed (a tab was picked, a list opened):
@@ -719,7 +731,7 @@ impl Renderer<'_> {
                     None,
                 ))
                 .into_any_element(),
-            NodeKind::Image(image) => self.image(ix, image).into_any_element(),
+            NodeKind::Image(image) => self.image(ix, image, window, cx).into_any_element(),
             NodeKind::Icon(icon) => self.icon(ix, icon).into_any_element(),
             NodeKind::Input(field) => {
                 block(self.field(ix, id?, field, true, window, cx)).into_any_element()
@@ -750,7 +762,7 @@ impl Renderer<'_> {
             )
             .color(self.colors.text_muted)
             .into_any_element(),
-            NodeKind::Skeleton => block(skeleton(&self.colors)).into_any_element(),
+            NodeKind::Skeleton => block(skeleton(self.tokens.bg_skeleton)).into_any_element(),
         };
         // A control or a pill keeps to its content; blocks and text take the line.
         let hug = !is_block(&node.kind) && !is_text(&node.kind);
@@ -1841,13 +1853,54 @@ impl Renderer<'_> {
             .debug_selector(|| "pv-badge".into())
     }
 
-    /// The alt text in a placeholder box (pictures are not loaded yet).
-    fn image(&self, ix: usize, image: &ImageBlock) -> Stateful<Div> {
+    /// The picture the plugin set for a `view:<key>` source; the alt text in a
+    /// placeholder box otherwise (bundled and https pictures are not loaded).
+    fn image(&self, ix: usize, image: &ImageBlock, window: &Window, cx: &App) -> Stateful<Div> {
+        let picture = image
+            .src
+            .strip_prefix("view:")
+            .zip(self.ui.view())
+            .and_then(|(key, view)| crate::plugin_images::get(cx, &view, key));
+        if let Some(picture) = picture {
+            // The pixels of the picture over the display's scale: its own size
+            // in layout pixels.
+            let scale = window.scale_factor().max(1.0);
+            // design: allow the picture's own size in pixels, kept inside the media box
+            let (w, h) = crate::plugin_images::picture_size(
+                image.width,
+                image.height,
+                (picture.width as f32 / scale, picture.height as f32 / scale),
+                (
+                    metrics::LAYOUT_MEDIA_WIDTH.as_f32(),
+                    metrics::LAYOUT_MEDIA_HEIGHT.as_f32(),
+                ),
+                metrics::SPACE_8.as_f32(),
+            );
+            return div()
+                .id(("pv-image", ix))
+                .role(Role::Image)
+                .aria_label(SharedString::from(image.alt.clone()))
+                .flex_none()
+                .max_w_full()
+                // design: allow the picture's own size in pixels, kept inside the media box
+                .w(px(w))
+                // design: allow the picture's own size in pixels, kept inside the media box
+                .h(px(h))
+                .rounded(metrics::RADIUS_MD)
+                .overflow_hidden()
+                .child(
+                    gpui::img(gpui::ImageSource::Render(picture.image))
+                        .debug_selector(|| "pv-image-picture".to_string())
+                        .size_full()
+                        .object_fit(gpui::ObjectFit::Contain),
+                );
+        }
         let side = |v: Option<u32>, max: gpui::Pixels| {
             v.map(|v| (v as f32).clamp(metrics::SPACE_8.as_f32(), max.as_f32()))
         };
         div()
             .id(("pv-image", ix))
+            .debug_selector(|| "pv-image-placeholder".to_string())
             .role(Role::Image)
             .aria_label(SharedString::from(image.alt.clone()))
             .flex()
@@ -2550,7 +2603,12 @@ pub(crate) fn link_preview_card(
                     )
                     .color(colors.text_muted),
                 )
-                .child(div().flex_1().min_w_0().child(skeleton(colors))),
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .child(skeleton(parla_tokens(theme).bg_skeleton)),
+                ),
         ),
         LinkPreviewState::Failed(why) => body.child(
             div()
@@ -2649,14 +2707,9 @@ fn small(el: Stateful<Div>) -> Stateful<Div> {
 }
 
 /// Placeholder bars for content that is on its way.
-pub(crate) fn skeleton(colors: &ThemeColors) -> Div {
-    let bar = |width: f32| {
-        div()
-            .h(metrics::SPACE_5)
-            .w(relative(width))
-            .rounded(metrics::RADIUS_SM)
-            .bg(colors.element_selected)
-    };
+/// The bars are the loading skeleton's (`load_state`), in `bg.skeleton`.
+pub(crate) fn skeleton(fill: gpui::Hsla) -> Div {
+    let bar = |width: f32| crate::load_state::bar(width, metrics::SPACE_5, fill);
     div()
         .debug_selector(|| "pv-skeleton".into())
         .flex()

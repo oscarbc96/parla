@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use domain::{ChatProvider, Effect, Input, ProviderError};
+use domain::{ChatProvider, Effect, Input, ProviderError, ProviderEvent};
 use futures::future::{BoxFuture, FutureExt};
 use settings::WorkspaceKey;
 use store::Store;
@@ -180,6 +180,14 @@ impl Runner {
                 }
             }
             .boxed(),
+            Effect::CallDeleteFile { file } => async move {
+                match messages::delete_file(&*p, &file).await {
+                    // The file shows as deleted as for a live deletion.
+                    Ok(()) => Settled::Input(Input::Provider(ProviderEvent::FileDeleted(file))),
+                    Err(e) => failed(Effect::CallDeleteFile { file }, e),
+                }
+            }
+            .boxed(),
             Effect::MarkThreadRead { root, ts } => async move {
                 match messages::mark_thread_read(&*p, &root, &ts).await {
                     Ok(()) => Settled::Done,
@@ -194,10 +202,25 @@ impl Runner {
                 }
             }
             .boxed(),
+            Effect::FetchAppCommands => async move {
+                match messages::app_commands(&*p).await {
+                    Ok(all) => Settled::Input(Input::AppCommandsLoaded(all)),
+                    Err(e) => failed(Effect::FetchAppCommands, e),
+                }
+            }
+            .boxed(),
             Effect::FetchUserGroups => async move {
                 match messages::user_groups(&*p).await {
                     Ok(all) => Settled::Input(Input::UserGroupsLoaded(all)),
                     Err(e) => failed(Effect::FetchUserGroups, e),
+                }
+            }
+            .boxed(),
+            Effect::FetchUserGroupMembers(id) => async move {
+                match messages::user_group_members(&*p, &id).await {
+                    Ok(members) => Settled::Input(Input::UserGroupMembersLoaded { id, members }),
+                    // The slot says it could not load; nothing to retry.
+                    Err(_) => Settled::Input(Input::UserGroupMembersFailed(id)),
                 }
             }
             .boxed(),

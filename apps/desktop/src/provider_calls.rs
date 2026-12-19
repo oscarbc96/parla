@@ -4,6 +4,7 @@
 use domain::{AdminCall, CallOutput, Input, Load, Loaded, ProviderCall, ProviderError};
 use gpui::Context;
 
+use crate::call_manager::CallManagerHandle;
 use crate::session::WorkspaceSession;
 
 impl WorkspaceSession {
@@ -31,6 +32,26 @@ impl WorkspaceSession {
         );
     }
 
+    /// "Bob: not allowed; Cleo: ..." for the people an invite could not add.
+    fn invite_failures(&self, r: &domain::InviteReport, cx: &Context<Self>) -> String {
+        let l = i18n::gpui::localizer(cx);
+        r.failed
+            .iter()
+            .map(|(u, e)| {
+                let who = components::user_name(self.state.members.get(u), &l);
+                let why = l.text(&crate::error_text::provider_error(e));
+                t!(
+                    l,
+                    "shell-invite-person-failed",
+                    person = who,
+                    reason = why.into_owned()
+                )
+                .into_owned()
+            })
+            .collect::<Vec<_>>()
+            .join("; ")
+    }
+
     fn feed_back(&mut self, input: Input, cx: &mut Context<Self>) {
         #[cfg(feature = "fixture")]
         {
@@ -53,7 +74,77 @@ impl WorkspaceSession {
             )),
             _ => None,
         };
+        // The group conversation the person asked for exists now: go to it.
+        let group = match &input {
+            Input::CallFinished {
+                call: ProviderCall::OpenGroup(_),
+                result,
+            } => Some(match result {
+                Ok(CallOutput::Conversation(c)) => Ok(c.id.clone()),
+                Ok(_) => Err(crate::error_text::provider_error(
+                    &ProviderError::Unsupported,
+                )),
+                Err(e) => Err(crate::error_text::provider_error(e)),
+            }),
+            _ => None,
+        };
         // A channel admin answer: the host closes or updates its dialog.
+        // A me-message or forward the provider refused: nothing comes, so say why.
+        if let Input::CallFinished {
+            call: ProviderCall::SendMe { .. } | ProviderCall::Forward { .. },
+            result: Err(e),
+        } = &input
+        {
+            let l = i18n::gpui::localizer(cx);
+            let why = l.text(&crate::error_text::provider_error(e)).into_owned();
+            components::Toasts::push(
+                cx,
+                components::Toast::new(
+                    components::ToastKind::Error,
+                    t!(l, "shell-admin-failed", reason = why).into_owned(),
+                ),
+            );
+        }
+        // People the live call could not ring: say who and why. A failed call
+        // as a whole says why too.
+        if let Input::CallFinished {
+            call: ProviderCall::InviteToLiveCall { conversation, .. },
+            result,
+        } = &input
+        {
+            // Who this client rang: only they are listed as pending and only their
+            // declines are announced.
+            if let Ok(CallOutput::Invite(r)) = result
+                && let Some(m) = cx.try_global::<CallManagerHandle>().map(|h| h.0.clone())
+            {
+                let key = calls::CallKey {
+                    workspace: self.provider.workspace().clone(),
+                    conversation: conversation.clone(),
+                };
+                m.update(cx, |m, cx| m.note_rung(key, &r.added, cx));
+            }
+            let why = match result {
+                Ok(CallOutput::Invite(r)) if !r.failed.is_empty() => {
+                    Some(self.invite_failures(r, cx))
+                }
+                Ok(_) => None,
+                Err(e) => Some(
+                    i18n::gpui::localizer(cx)
+                        .text(&crate::error_text::provider_error(e))
+                        .into_owned(),
+                ),
+            };
+            if let Some(why) = why {
+                let l = i18n::gpui::localizer(cx);
+                components::Toasts::push(
+                    cx,
+                    components::Toast::new(
+                        components::ToastKind::Error,
+                        t!(l, "shell-admin-failed", reason = why).into_owned(),
+                    ),
+                );
+            }
+        }
         let admin = match &input {
             Input::CallFinished {
                 call: ProviderCall::Admin(a),
@@ -64,23 +155,7 @@ impl WorkspaceSession {
                     Ok(CallOutput::Conversation(c)) => Ok(Some(c.id.clone())),
                     // Some people could not be added: say who and why.
                     Ok(CallOutput::Invite(r)) if !r.failed.is_empty() => {
-                        let l = i18n::gpui::localizer(cx);
-                        Err(r
-                            .failed
-                            .iter()
-                            .map(|(u, e)| {
-                                let who = components::user_name(self.state.members.get(u), &l);
-                                let why = l.text(&crate::error_text::provider_error(e));
-                                t!(
-                                    l,
-                                    "shell-invite-person-failed",
-                                    person = who,
-                                    reason = why.into_owned()
-                                )
-                                .into_owned()
-                            })
-                            .collect::<Vec<_>>()
-                            .join("; "))
+                        Err(self.invite_failures(r, cx))
                     }
                     Ok(_) => Ok(None),
                     Err(e) => Err(i18n::gpui::localizer(cx)
@@ -109,13 +184,41 @@ impl WorkspaceSession {
                 result: result.map(|_| ()),
             });
         }
+        match group {
+            Some(Ok(id)) => {
+                self.open(id.clone(), cx);
+                cx.emit(crate::session::SessionEvent::GroupOpened(id));
+            }
+            Some(Err(why)) => {
+                let why = i18n::gpui::localizer(cx).text(&why).into_owned();
+                cx.emit(crate::session::SessionEvent::GroupFailed(why));
+            }
+            None => {}
+        }
         match opened {
             Some((u, Ok(id))) => {
-                self.open(id, cx);
+                self.open(id.clone(), cx);
+                // A `/msg` that waited for this direct message goes out now.
+                if let Some(text) = self.pending_msg.remove(&u) {
+                    self.send(id, text, cx);
+                }
                 cx.emit(crate::session::SessionEvent::DirectOpened(u));
             }
             Some((u, Err(why))) => {
                 let why = i18n::gpui::localizer(cx).text(&why).into_owned();
+                // A `/msg` text is dropped with the error, not kept.
+                if self.pending_msg.remove(&u).is_some() {
+                    let l = i18n::gpui::localizer(cx);
+                    let person = components::user_name(self.state.members.get(&u), &l);
+                    components::Toasts::push(
+                        cx,
+                        components::Toast::new(
+                            components::ToastKind::Error,
+                            t!(l, "shell-dm-failed", person = person, reason = why.clone())
+                                .into_owned(),
+                        ),
+                    );
+                }
                 cx.emit(crate::session::SessionEvent::DirectFailed(u, why));
             }
             None => {}

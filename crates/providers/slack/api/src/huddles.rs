@@ -1,6 +1,9 @@
 //! Huddles. `huddles.get` and `huddles.history` match the 2026-11-13 capture and the edge
-//! calls `huddles/list` and `huddles/info` (the running huddles) the 2026-11-18 one; the decline call is
-//! unverified (docs/providers/slack/web-client/huddles.md).
+//! calls `huddles/list` and `huddles/info` (the running huddles) the 2026-11-18 one;
+//! `rooms.notifyMember` was verified live, `rooms.inviteResponse` is from the web client's code
+//! (docs/providers/slack/web-client/huddles.md).
+
+use std::collections::BTreeMap;
 
 use serde::Deserialize;
 use serde_json::Value;
@@ -27,6 +30,11 @@ pub struct Room {
     pub huddle_link: Option<String>,
     /// The keys of the object form seen in captures (a plain list is accepted too).
     pub pending_invitees: Vec<String>,
+    /// `last_invite_status_by_user`: user id to the status string of their last invite
+    /// (`"pending"` seen; the declined value was never captured).
+    pub invite_status: BTreeMap<String, String>,
+    /// The `ts` of the message the huddle's thread hangs from (empty on the wire = `None`).
+    pub thread_root_ts: Option<String>,
 }
 
 fn strings(v: Option<&Value>) -> Vec<String> {
@@ -48,7 +56,33 @@ fn keys_or_strings(v: Option<&Value>) -> Vec<String> {
     }
 }
 
+/// An object of user id to string; entries with an empty key or a non-string value are
+/// dropped, any other shape is empty.
+fn string_map(v: Option<&Value>) -> BTreeMap<String, String> {
+    match v {
+        Some(Value::Object(o)) => o
+            .iter()
+            .filter(|(k, _)| !k.is_empty())
+            .filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_string())))
+            .collect(),
+        _ => BTreeMap::new(),
+    }
+}
+
 impl Room {
+    /// Users whose last invite status says they declined. The declined value was never
+    /// captured, so any status containing `declin` or `reject` counts (unverified).
+    pub fn declined_invitees(&self) -> Vec<String> {
+        self.invite_status
+            .iter()
+            .filter(|(_, s)| {
+                let s = s.to_ascii_lowercase();
+                s.contains("declin") || s.contains("reject")
+            })
+            .map(|(u, _)| u.clone())
+            .collect()
+    }
+
     /// `None` when the value is not an object or its id is missing or empty (such a room
     /// could never be matched to a later event).
     pub fn parse(v: &Value) -> Option<Room> {
@@ -75,6 +109,10 @@ impl Room {
                 .unwrap_or(false),
             huddle_link: str_of("huddle_link"),
             pending_invitees: keys_or_strings(o.get("pending_invitees")),
+            invite_status: string_map(o.get("last_invite_status_by_user")),
+            // An all-zero ts ("0000000000.000000") is Slack's "no thread".
+            thread_root_ts: str_of("thread_root_ts")
+                .filter(|t| t.chars().any(|c| c != '0' && c != '.')),
         })
     }
 
@@ -135,6 +173,8 @@ pub struct RoomsJoin {
     /// Screen shares.
     pub content: Capability,
     pub turn_control_url: Option<String>,
+    /// The huddle (room) id, `huddle.id`; the hand and reaction messages carry it.
+    pub room_id: Option<String>,
 }
 
 impl RoomsJoin {
@@ -164,6 +204,7 @@ impl RoomsJoin {
             video: Capability::parse(v.pointer(&format!("{base}/attendee/Capabilities/Video"))),
             content: Capability::parse(v.pointer(&format!("{base}/attendee/Capabilities/Content"))),
             turn_control_url: at(&format!("{base}/meeting/MediaPlacement/TurnControlUrl")).ok(),
+            room_id: at("/huddle/id").or_else(|_| at("/call/call_id")).ok(),
         })
     }
 }
@@ -197,6 +238,8 @@ impl Room {
             has_ended: false,
             huddle_link: None,
             pending_invitees: keys_or_strings(o.get("pending_invitees")),
+            invite_status: string_map(o.get("last_invite_status_by_user")),
+            thread_root_ts: None,
         })
     }
 }
@@ -300,12 +343,41 @@ impl WebClient {
         RoomsJoin::parse(&r)
     }
 
-    /// `huddles.decline` (unverified). Never resent after a timeout or 5xx; only a 429 is
-    /// retried.
-    pub async fn huddles_decline(&self, channel: &str, id: &str) -> Result<(), ApiError> {
+    /// `rooms.notifyMember`: rings one user into the huddle of a channel (observed live in
+    /// the web client on 2026-12-15, no committed fixture). A write that notifies someone: only a 429 is retried.
+    pub async fn rooms_notify_member(&self, channel: &str, user: &str) -> Result<(), ApiError> {
         self.call_ok(
-            method::HUDDLES_DECLINE,
-            &[("huddle_id", id), ("channel_id", channel)],
+            method::ROOMS_NOTIFY_MEMBER,
+            &[
+                ("channel_id", channel),
+                ("user_id", user),
+                ("_x_reason", "huddle-notify-member"),
+                ("_x_mode", "online"),
+                ("_x_app_name", "client"),
+                ("_x_sonic", "true"),
+            ],
+            Priority::User,
+            Retry::Write,
+        )
+        .await
+    }
+
+    /// `rooms.inviteResponse` (from the web client's code, not verified live): answers a
+    /// ring with `accept`, `decline` or `joining_soon`. Only a 429 is retried.
+    pub async fn rooms_invite_response(
+        &self,
+        channel: &str,
+        room: &str,
+        response: &str,
+    ) -> Result<(), ApiError> {
+        self.call_ok(
+            method::ROOMS_INVITE_RESPONSE,
+            &[
+                ("response", response),
+                ("channel_id", channel),
+                ("room_id", room),
+                ("_x_reason", "respond-to-huddle-invite"),
+            ],
             Priority::User,
             Retry::Write,
         )

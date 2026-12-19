@@ -50,6 +50,8 @@ fn open<'a>(cx: &'a mut TestAppContext, e: &support::Env) -> &'a mut VisualTestC
     let (_view, vcx) = cx.add_window_view(move |_, _| {
         parla::settings_window::view_on(path, "1.2.3".into(), Page::Notifications)
     });
+    // Tall enough for both sound pickers to be on screen.
+    vcx.simulate_resize(gpui::size(gpui::px(1200.0), gpui::px(2600.0)));
     settle(vcx);
     vcx
 }
@@ -132,7 +134,7 @@ async fn the_table_lists_what_the_bell_menu_set_and_edits_it_back(cx: &mut TestA
     click(vcx, "settings-override-0-sound-none");
     assert!(extras(vcx, &w2).sound_off);
     click(vcx, "settings-override-0-sound");
-    click(vcx, "settings-override-0-sound-subtle");
+    click(vcx, "settings-override-0-sound-on");
     assert!(!extras(vcx, &w2).sound_off);
 
     // Remove goes back to the defaults: the row and the bell's marks go.
@@ -169,11 +171,12 @@ async fn a_sound_only_override_is_listed(cx: &mut TestAppContext) {
 }
 
 #[derive(Clone, Default)]
-struct Plays(Rc<RefCell<usize>>);
+struct Plays(Rc<RefCell<usize>>, Rc<RefCell<Vec<String>>>);
 
 impl parla::notifications::NotificationSound for Plays {
-    fn play(&self) {
+    fn play(&self, id: &str) {
         *self.0.borrow_mut() += 1;
+        self.1.borrow_mut().push(id.to_string());
     }
 }
 
@@ -190,19 +193,71 @@ async fn sound_tiles_pick_the_sound_and_play_only_on_a_press(cx: &mut TestAppCon
     let vcx = open(cx, &e);
     assert_eq!(*plays.0.borrow(), 0, "no sound plays on its own");
     click(vcx, "settings-sound-play-subtle");
-    assert_eq!(*plays.0.borrow(), 1, "the press previews the sound once");
+    click(vcx, "settings-sound-play-glass");
+    click(vcx, "settings-mention-sound-play-spark");
+    assert_eq!(
+        *plays.1.borrow(),
+        ["subtle", "glass", "spark"],
+        "each play button previews its own sound, once per press"
+    );
 
-    click(vcx, "settings-sound-none");
     let stored = |e: &support::Env| {
         let paths = settings::ConfigPaths::at(&e.config);
-        settings::SettingsStore::load(paths)
-            .current()
-            .notifications
-            .sound
-            .clone()
+        let s = settings::SettingsStore::load(paths).current().clone();
+        (s.notifications.sound, s.notifications.mention_sound)
     };
-    assert_eq!(stored(&e), "none");
+    click(vcx, "settings-sound-none");
+    assert_eq!(stored(&e), ("none".into(), "subtle".into()));
+    click(vcx, "settings-sound-pop");
+    assert_eq!(stored(&e), ("pop".into(), "subtle".into()));
+    click(vcx, "settings-mention-sound-drop");
+    assert_eq!(stored(&e), ("pop".into(), "drop".into()));
+    click(vcx, "settings-mention-sound-none");
+    assert_eq!(stored(&e), ("pop".into(), "none".into()));
+    assert_eq!(plays.1.borrow().len(), 3, "picking a tile does not play it");
+    assert!(
+        vcx.debug_bounds("settings-mention-sound-play-none")
+            .is_none(),
+        "None has no play button"
+    );
+}
+
+#[gpui::test]
+async fn an_unknown_stored_sound_still_draws_every_tile(cx: &mut TestAppContext) {
+    let e = support::env(
+        cx,
+        r#"{"notifications":{"sound":"gone","mention_sound":"gone"}}"#,
+    );
+    let vcx = open(cx, &e);
+    for id in ["subtle", "pop", "drop", "glass", "duet", "spark", "none"] {
+        for prefix in ["settings-sound", "settings-mention-sound"] {
+            let sel = format!("{prefix}-{id}");
+            assert!(
+                vcx.debug_bounds(Box::leak(sel.clone().into_boxed_str()))
+                    .is_some(),
+                "{sel} is drawn"
+            );
+        }
+    }
+}
+
+#[gpui::test]
+async fn the_play_button_is_a_tab_stop_and_enter_and_space_play(cx: &mut TestAppContext) {
+    let (e, _root) = running(cx);
+    let plays = Plays::default();
+    let p = plays.clone();
+    cx.update(|cx| {
+        Notifications::new(Rc::new(NoopNotifier))
+            .with_sound(Rc::new(p))
+            .install(cx)
+    });
+    let vcx = open(cx, &e);
+    // The Subtle tile takes the focus on a press; the next tab stop is its
+    // play button.
     click(vcx, "settings-sound-subtle");
-    assert_eq!(stored(&e), "subtle");
-    assert_eq!(*plays.0.borrow(), 1, "picking a tile does not play it");
+    assert_eq!(*plays.0.borrow(), 0, "picking does not play");
+    vcx.simulate_keystrokes("tab enter");
+    assert_eq!(*plays.0.borrow(), 1, "Enter on the play button plays");
+    vcx.simulate_keystrokes("space");
+    assert_eq!(*plays.0.borrow(), 2, "Space plays again (a restart)");
 }

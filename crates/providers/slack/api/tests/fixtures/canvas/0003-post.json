@@ -1,0 +1,24 @@
+{
+  "method": "POST",
+  "request": {
+    "body": {
+      "text": "lorem"
+    },
+    "headers": [],
+    "query": [
+      [
+        "_x_version_ts",
+        "1797167857"
+      ]
+    ]
+  },
+  "response": {
+    "body": {
+      "text": "lorem ipsum dolor sit amet consectetur elit sed lorem ipsum dolor sit amet consectetur elit sed lorem ipsum dolor sit amet consectetur elit sed lorem ipsum dolor sit amet consectetur elit sed lorem ipsum dolor sit amet consectetur elit sed lorem ipsum dolor sit amet consectetur"
+    },
+    "headers": [],
+    "mime": "application/protobuf",
+    "status": 200
+  },
+  "url": "https://workspace.slack.com/canvas/-/edit-document?_x_version_ts=1797167857"
+}

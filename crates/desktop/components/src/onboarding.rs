@@ -19,6 +19,7 @@ use crate::controls::{ButtonKind, button_frame, error_banner, on_activate, on_ac
 use crate::icon::{Icon, IconName};
 use crate::nav_stack::NavStack;
 use crate::sign_in::{Capability, SignInScreen, SignInText, Step};
+use i18n::Translate as _;
 
 /// Where the onboarding footer's Privacy link goes. Keep in step with
 /// `apps/desktop/src/about.rs`.
@@ -56,49 +57,8 @@ pub struct ProviderCard {
     pub capabilities: &'static [Capability],
 }
 
-/// How far one workspace's first sync got, from its session's own events: the
-/// local store opened, the bootstrap answered, and the catch-up jobs ran.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct SyncProgress {
-    pub store_ready: bool,
-    /// Conversations and people the bootstrap brought.
-    pub directory: Option<(usize, usize)>,
-    /// Catch-up jobs done and planned, once the counts answered.
-    pub catch_up: Option<(usize, usize)>,
-    /// The bootstrap failed or the session could not start.
-    pub failed: bool,
-}
-
-impl SyncProgress {
-    /// Whole percent: the store is a tenth, the bootstrap half, catch-up the rest.
-    pub fn percent(&self) -> u8 {
-        let mut p = 0usize;
-        if self.store_ready {
-            p += 10;
-        }
-        if self.directory.is_some() {
-            p += 50;
-        }
-        if let Some((done, total)) = self.catch_up {
-            p += (40 * done.min(total)).checked_div(total).unwrap_or(40);
-        }
-        p.min(100) as u8
-    }
-
-    /// Finished, or stopped by a failure the main window shows.
-    pub fn done(&self) -> bool {
-        self.failed
-            || (self.directory.is_some()
-                && matches!(self.catch_up, Some((done, total)) if done >= total))
-    }
-}
-
-/// One workspace in the first sync.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct WorkspaceSync {
-    pub name: String,
-    pub progress: SyncProgress,
-}
+use domain::first_sync::{self, FirstSyncList, SyncStepKind};
+pub use domain::first_sync::{SyncProgress, WorkspaceSync};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum OnboardingEvent {
@@ -127,7 +87,7 @@ pub struct Onboarding {
     sign_in: Entity<SignInScreen>,
     _sign_in_changed: Subscription,
     _nav_changed: Subscription,
-    sync: Vec<WorkspaceSync>,
+    sync: FirstSyncList,
     focus: FocusHandle,
     /// The interface language the select shows (the `locale` setting).
     language_setting: settings::LocaleSetting,
@@ -177,7 +137,7 @@ impl Onboarding {
             sign_in,
             _sign_in_changed: sub,
             _nav_changed: nav_sub,
-            sync: Vec::new(),
+            sync: FirstSyncList::default(),
             focus: cx.focus_handle(),
             language_setting: settings::LocaleSetting::System,
             added: false,
@@ -358,15 +318,9 @@ impl Onboarding {
     }
 
     /// The sign-in added these workspaces: show their first sync.
-    pub fn start_first_sync(&mut self, names: Vec<String>, cx: &mut Context<Self>) {
+    pub fn start_first_sync(&mut self, rows: Vec<WorkspaceSync>, cx: &mut Context<Self>) {
         self.step = OnboardingStep::FirstSync;
-        self.sync = names
-            .into_iter()
-            .map(|name| WorkspaceSync {
-                name,
-                progress: SyncProgress::default(),
-            })
-            .collect();
+        self.sync = FirstSyncList::new(rows);
         crate::nav_stack::push(&self.nav, self.first_sync.clone(), cx);
         self.first_sync.update(cx, |_, cx| cx.notify());
         self.focus_next_page = true;
@@ -375,20 +329,20 @@ impl Onboarding {
 
     /// The latest progress of every workspace being synced.
     pub fn set_sync(&mut self, sync: Vec<WorkspaceSync>, cx: &mut Context<Self>) {
-        if self.sync != sync {
-            self.sync = sync;
+        if self.sync.rows() != sync.as_slice() {
+            self.sync = FirstSyncList::new(sync);
             self.first_sync.update(cx, |_, cx| cx.notify());
             cx.notify();
         }
     }
 
     pub fn workspaces(&self) -> &[WorkspaceSync] {
-        &self.sync
+        self.sync.rows()
     }
 
     /// Every workspace finished (or failed, which the main window shows).
     pub fn can_finish(&self) -> bool {
-        self.step == OnboardingStep::FirstSync && self.sync.iter().all(|w| w.progress.done())
+        self.step == OnboardingStep::FirstSync && self.sync.can_finish()
     }
 
     /// "Open Parla": ends the flow once the first sync is done.
@@ -679,12 +633,16 @@ impl Render for WelcomePage {
             ))
             .child(prop(
                 IconName::Shield,
-                t!(cx, "onboarding-value-encrypted-title").into_owned(),
+                cx.localizer()
+                    .format("i18n", "onboarding-value-encrypted-title", None)
+                    .into_owned(),
                 t!(cx, "onboarding-value-encrypted-body").into_owned(),
             ))
             .child(prop(
                 IconName::Layers,
-                t!(cx, "onboarding-value-workspaces-title").into_owned(),
+                cx.localizer()
+                    .format("i18n", "onboarding-value-workspaces-title", None)
+                    .into_owned(),
                 t!(cx, "onboarding-value-workspaces-body").into_owned(),
             ))
             .child(prop(
@@ -695,7 +653,9 @@ impl Render for WelcomePage {
         let start = on_activate(
             arrow_button(
                 "onboarding-next",
-                t!(cx, "onboarding-get-started").into_owned(),
+                cx.localizer()
+                    .format("i18n", "onboarding-get-started", None)
+                    .into_owned(),
                 ButtonKind::Primary,
                 true,
                 false,
@@ -711,7 +671,10 @@ impl Render for WelcomePage {
         );
         // The add-workspace window has no earlier screen: a visible way out.
         let cancel = added.then(|| {
-            let label = t!(cx, "sign-in-cancel").into_owned();
+            let label = cx
+                .localizer()
+                .format("i18n", "sign-in-cancel", None)
+                .into_owned();
             on_activate(
                 button_frame("onboarding-cancel", ButtonKind::Secondary, true, &colors)
                     .debug_selector(|| "onboarding-cancel".into())
@@ -830,7 +793,9 @@ impl Render for WelcomePage {
                     ),
             )
             .child(footer(
-                t!(cx, "onboarding-footer").into_owned(),
+                cx.localizer()
+                    .format("i18n", "onboarding-footer", None)
+                    .into_owned(),
                 Some(self.version.clone()),
                 metrics::LAYOUT_WELCOME_INSET,
                 cx,
@@ -915,7 +880,11 @@ impl Render for ProviderPage {
         let mut grid = div()
             .id("provider-cards")
             .role(gpui::Role::RadioGroup)
-            .aria_label(t!(cx, "onboarding-provider-title").into_owned())
+            .aria_label(
+                cx.localizer()
+                    .format("i18n", "onboarding-provider-title", None)
+                    .into_owned(),
+            )
             .flex()
             .flex_col()
             .gap(metrics::SPACE_5)
@@ -942,7 +911,7 @@ impl Render for ProviderPage {
                             .text_color(colors.text_muted)
                             .text_size(metrics::FONT_SIZE_2XS)
                             .font_weight(metrics::FONT_WEIGHT_MEDIUM)
-                            .child(capability_label(*capability, &loc)),
+                            .child(capability.label(&loc)),
                     );
                 }
                 let card = div()
@@ -976,7 +945,11 @@ impl Render for ProviderPage {
                             .flex()
                             .items_start()
                             .gap(metrics::SPACE_5)
-                            .child(mono(initials(&p.name), metrics::LAYOUT_WORKSPACE_BADGE, cx))
+                            .child(mono(
+                                sign_in_api::provider_initials(&p.name),
+                                metrics::LAYOUT_WORKSPACE_BADGE,
+                                cx,
+                            ))
                             .child(
                                 div()
                                     .flex()
@@ -1018,7 +991,12 @@ impl Render for ProviderPage {
                                             .text_size(metrics::FONT_SIZE_2XS)
                                             .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
                                             .child(
-                                                t!(cx, "onboarding-provider-available")
+                                                cx.localizer()
+                                                    .format(
+                                                        "i18n",
+                                                        "onboarding-provider-available",
+                                                        None,
+                                                    )
                                                     .into_owned(),
                                             ),
                                     )
@@ -1072,7 +1050,9 @@ impl Render for ProviderPage {
         let back = on_activate(
             arrow_button(
                 "onboarding-back",
-                t!(cx, "onboarding-back").into_owned(),
+                cx.localizer()
+                    .format("i18n", "onboarding-back", None)
+                    .into_owned(),
                 ButtonKind::Secondary,
                 true,
                 true,
@@ -1084,7 +1064,13 @@ impl Render for ProviderPage {
         let next = on_activate(
             arrow_button(
                 "onboarding-next",
-                t!(cx, "onboarding-continue", provider = name).into_owned(),
+                {
+                    let mut args = i18n::FluentArgs::new();
+                    args.set("provider", name.as_str());
+                    cx.localizer()
+                        .format("i18n", "onboarding-continue", Some(&args))
+                        .into_owned()
+                },
                 ButtonKind::Primary,
                 !providers.is_empty(),
                 false,
@@ -1111,13 +1097,21 @@ impl Render for ProviderPage {
                         div()
                             .text_size(metrics::FONT_SIZE_TITLE)
                             .font_weight(metrics::FONT_WEIGHT_BOLD)
-                            .child(t!(cx, "onboarding-provider-title").into_owned()),
+                            .child(
+                                cx.localizer()
+                                    .format("i18n", "onboarding-provider-title", None)
+                                    .into_owned(),
+                            ),
                     )
                     .child(
                         div()
                             .text_size(metrics::FONT_SIZE_MD)
                             .text_color(colors.text_muted)
-                            .child(t!(cx, "onboarding-provider-body").into_owned()),
+                            .child(
+                                cx.localizer()
+                                    .format("i18n", "onboarding-provider-body", None)
+                                    .into_owned(),
+                            ),
                     ),
             )
             .child(grid)
@@ -1149,7 +1143,11 @@ impl Render for ProviderPage {
                                     // a very narrow slot breaks it letter by letter.
                                     .truncate()
                                     .debug_selector(|| "onboarding-provider-later".into())
-                                    .child(t!(cx, "onboarding-provider-later").into_owned()),
+                                    .child(
+                                        cx.localizer()
+                                            .format("i18n", "onboarding-provider-later", None)
+                                            .into_owned(),
+                                    ),
                             ),
                     )
                     .child(
@@ -1211,7 +1209,9 @@ impl Render for ProviderPage {
             ))
             .child(main)
             .child(footer(
-                t!(cx, "onboarding-provider-footer").into_owned(),
+                cx.localizer()
+                    .format("i18n", "onboarding-provider-footer", None)
+                    .into_owned(),
                 None,
                 metrics::SPACE_12,
                 cx,
@@ -1300,7 +1300,9 @@ impl Render for SignInPage {
             on_activate(
                 arrow_button(
                     "onboarding-back",
-                    t!(cx, "onboarding-back").into_owned(),
+                    cx.localizer()
+                        .format("i18n", "onboarding-back", None)
+                        .into_owned(),
                     ButtonKind::Secondary,
                     true,
                     true,
@@ -1448,7 +1450,11 @@ fn sign_in_aside(offers_manual: bool, cx: &mut Context<SignInPage>) -> Div {
                     .size(metrics::ICON_SIZE_SM)
                     .color(colors.text),
             )
-            .child(t!(cx, "onboarding-back").into_owned()),
+            .child(
+                cx.localizer()
+                    .format("i18n", "onboarding-back", None)
+                    .into_owned(),
+            ),
         cx,
         |page, _, cx| page.leave_sign_in(cx),
     );
@@ -1634,16 +1640,11 @@ impl Render for FirstSyncPage {
         let tokens = parla_tokens(cx.theme());
         let error = cx.theme().status().error;
         let success = cx.theme().status().success;
-        let current = sync.iter().position(|w| !w.progress.done()).unwrap_or(0);
-        let ws = sync.get(current).cloned().unwrap_or_default();
+        let current = sync.current();
+        let ws = sync.rows().get(current).cloned().unwrap_or_default();
         let p = &ws.progress;
         let pct = p.percent();
-        #[derive(Clone, Copy, PartialEq)]
-        enum State {
-            Done,
-            Now,
-            Todo,
-        }
+        use domain::first_sync::SyncStepState as State;
         let row = |state: State, icon: IconName, label: String, detail: String, last: bool| {
             let (ground, fg) = match state {
                 State::Done => (tokens.success_soft, success),
@@ -1704,46 +1705,16 @@ impl Render for FirstSyncPage {
                         .child(detail),
                 )
         };
-        let store = if p.store_ready {
-            State::Done
-        } else {
-            State::Now
+        let l = cx.localizer();
+        let steps_list = p.steps();
+        let icon_of = |kind: SyncStepKind| match kind {
+            SyncStepKind::Channels => IconName::Hash,
+            SyncStepKind::People => IconName::Users,
+            SyncStepKind::Messages => IconName::Refresh,
+            SyncStepKind::Store => IconName::Lock,
         };
-        let directory = match (p.directory, p.store_ready && !p.failed) {
-            (Some(_), _) => State::Done,
-            (None, true) => State::Now,
-            (None, false) => State::Todo,
-        };
-        let messages = match (p.catch_up, p.directory.is_some() && !p.failed) {
-            (Some((d, t)), _) if d >= t => State::Done,
-            (_, true) => State::Now,
-            _ => State::Todo,
-        };
-        let waiting = t!(cx, "onboarding-sync-waiting").into_owned();
-        let encrypt_detail = if p.store_ready {
-            t!(cx, "onboarding-sync-encrypt-detail").into_owned()
-        } else {
-            t!(cx, "onboarding-sync-store-opening").into_owned()
-        };
-        let channels_detail = match p.directory {
-            Some((c, _)) => t!(cx, "onboarding-sync-channels-count", count = c).into_owned(),
-            None => waiting.clone(),
-        };
-        let people_detail = match p.directory {
-            Some((_, m)) => t!(cx, "onboarding-sync-people-count", count = m).into_owned(),
-            None => waiting.clone(),
-        };
-        let messages_detail = match p.catch_up {
-            Some((d, t)) => t!(
-                cx,
-                "onboarding-sync-messages-count",
-                done = d.min(t),
-                total = t
-            )
-            .into_owned(),
-            None => waiting.clone(),
-        };
-        let steps = div()
+        let last = steps_list.len() - 1;
+        let mut steps = div()
             .flex()
             .flex_col()
             .px(metrics::SPACE_6)
@@ -1752,35 +1723,16 @@ impl Render for FirstSyncPage {
             .border_1()
             .border_color(colors.border)
             .bg(colors.surface_background)
-            .text_size(metrics::FONT_SIZE_MD)
-            .child(row(
-                directory,
-                IconName::Hash,
-                t!(cx, "onboarding-sync-channels").into_owned(),
-                channels_detail,
-                false,
-            ))
-            .child(row(
-                directory,
-                IconName::Users,
-                t!(cx, "onboarding-sync-people").into_owned(),
-                people_detail,
-                false,
-            ))
-            .child(row(
-                messages,
-                IconName::Refresh,
-                t!(cx, "onboarding-sync-messages").into_owned(),
-                messages_detail,
-                false,
-            ))
-            .child(row(
-                store,
-                IconName::Lock,
-                t!(cx, "onboarding-sync-store").into_owned(),
-                encrypt_detail,
-                true,
+            .text_size(metrics::FONT_SIZE_MD);
+        for (i, (kind, state)) in steps_list.into_iter().enumerate() {
+            steps = steps.child(row(
+                state,
+                icon_of(kind),
+                first_sync::step_label(l, kind),
+                first_sync::step_detail(l, kind, p),
+                i == last,
             ));
+        }
         let bar = |fraction: f32, tall: bool| {
             div()
                 .flex_1()
@@ -1826,20 +1778,13 @@ impl Render for FirstSyncPage {
                                     .text_size(metrics::FONT_SIZE_3XL)
                                     .font_weight(metrics::FONT_WEIGHT_BOLD)
                                     .truncate()
-                                    .child(
-                                        t!(
-                                            cx,
-                                            "onboarding-sync-title",
-                                            workspace = ws.name.clone()
-                                        )
-                                        .into_owned(),
-                                    ),
+                                    .child(first_sync::title(cx.localizer(), &ws.name)),
                             )
                             .child(
                                 div()
                                     .text_size(metrics::FONT_SIZE_SM)
                                     .text_color(colors.text_muted)
-                                    .child(t!(cx, "onboarding-sync-body").into_owned()),
+                                    .child(first_sync::body(cx.localizer())),
                             ),
                     ),
             )
@@ -1854,23 +1799,23 @@ impl Render for FirstSyncPage {
                             .text_size(metrics::FONT_SIZE_3XL)
                             .line_height(relative(1.2))
                             .font_weight(metrics::FONT_WEIGHT_BOLD)
-                            .child(t!(cx, "onboarding-sync-percent", percent = pct).into_owned()),
+                            .child(first_sync::percent_text(cx.localizer(), pct)),
                     )
                     .child(div().flex().child(bar(f32::from(pct) / 100.0, true))),
             );
         if p.failed {
             col = col.child(error_banner(
-                t!(cx, "onboarding-sync-failed", workspace = ws.name.clone()).into_owned(),
+                first_sync::failed_text(cx.localizer(), &ws.name),
                 error,
                 &colors,
             ));
         }
         col = col.child(steps);
-        let others: Vec<&WorkspaceSync> = sync
+        let others: Vec<(usize, &WorkspaceSync)> = sync
+            .rows()
             .iter()
             .enumerate()
             .filter(|(i, _)| *i != current)
-            .map(|(_, w)| w)
             .collect();
         if !others.is_empty() {
             let mut list = div().flex().flex_col().gap(metrics::SPACE_5).child(
@@ -1878,21 +1823,10 @@ impl Render for FirstSyncPage {
                     .text_size(metrics::FONT_SIZE_2XS)
                     .font_weight(metrics::FONT_WEIGHT_BOLD)
                     .text_color(tokens.text_subtle)
-                    .child(t!(cx, "onboarding-sync-next").into_owned()),
+                    .child(first_sync::next_text(cx.localizer())),
             );
-            for w in others {
-                let status = if w.progress.done() {
-                    t!(cx, "onboarding-sync-done").into_owned()
-                } else if w.progress.percent() == 0 {
-                    waiting.clone()
-                } else {
-                    t!(
-                        cx,
-                        "onboarding-sync-percent",
-                        percent = w.progress.percent()
-                    )
-                    .into_owned()
-                };
+            for (i, w) in others {
+                let status = sync.row_status(cx.localizer(), i);
                 list = list.child(
                     div()
                         .flex()
@@ -1963,7 +1897,7 @@ impl Render for FirstSyncPage {
                             div()
                                 .flex_1()
                                 .min_w_0()
-                                .child(t!(cx, "onboarding-sync-note").into_owned()),
+                                .child(first_sync::note_text(cx.localizer())),
                         ),
                 )
                 .child(open),
@@ -2048,18 +1982,6 @@ fn stepper_with(current: usize, total: usize, label: String, cx: &App) -> Div {
                 .child(name),
         )
         .child(segs)
-}
-
-/// The chip label of a capability on a provider card.
-fn capability_label(capability: Capability, l: &i18n::Localizer) -> String {
-    match capability {
-        Capability::Messages => t!(l, "onboarding-capability-messages"),
-        Capability::Threads => t!(l, "onboarding-capability-threads"),
-        Capability::LiveCalls => t!(l, "onboarding-capability-live-calls"),
-        Capability::Calls => t!(l, "onboarding-capability-calls"),
-        Capability::Files => t!(l, "onboarding-capability-files"),
-    }
-    .into_owned()
 }
 
 /// A button with a label and a trailing or leading arrow.
@@ -2201,24 +2123,6 @@ pub fn signature(cx: &App) -> Div {
         .child(div().flex_1().bg(logo.accent_3))
 }
 
-/// Two letters for a provider or workspace tile.
-fn initials(name: &str) -> String {
-    let mut words = name.split_whitespace();
-    match (words.next(), words.next()) {
-        (Some(a), Some(b)) => a.chars().take(1).chain(b.chars().take(1)).collect(),
-        (Some(a), None) => {
-            let mut c = a.chars();
-            let first: String = c.next().into_iter().collect();
-            let second: String = c
-                .next()
-                .map(|c| c.to_lowercase().collect())
-                .unwrap_or_default();
-            first + &second
-        }
-        _ => String::new(),
-    }
-}
-
 /// A square tile with initials on the sunken ground.
 fn mono(text: String, size: gpui::Pixels, cx: &App) -> Div {
     let colors = cx.theme().colors();
@@ -2307,39 +2211,4 @@ pub fn welcome_pane(workspace: &str, channels: usize, direct: usize, cx: &App) -
                 .text_color(tokens.text_subtle)
                 .child(t!(l, "welcome-pick").into_owned()),
         )
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn initials_take_two_letters() {
-        assert_eq!(initials("Example"), "Ex");
-        assert_eq!(initials("North Wind"), "NW");
-        assert_eq!(initials(""), "");
-    }
-
-    #[test]
-    fn percent_weights_each_stage() {
-        let mut p = SyncProgress::default();
-        assert_eq!(p.percent(), 0);
-        p.store_ready = true;
-        assert_eq!(p.percent(), 10);
-        p.directory = Some((1, 1));
-        assert_eq!(p.percent(), 60);
-        p.catch_up = Some((1, 2));
-        assert_eq!(p.percent(), 80);
-        assert!(!p.done());
-        p.catch_up = Some((2, 2));
-        assert_eq!(p.percent(), 100);
-        assert!(p.done());
-        assert!(
-            SyncProgress {
-                failed: true,
-                ..Default::default()
-            }
-            .done()
-        );
-    }
 }

@@ -29,6 +29,8 @@ pub struct SearchFile {
     pub channel: Option<String>,
     pub user: Option<String>,
     pub ts: Option<String>,
+    /// When the file was uploaded, in epoch seconds (`created`).
+    pub created: Option<i64>,
 }
 
 #[derive(Deserialize, Default)]
@@ -72,15 +74,47 @@ struct MessagesResp {
     pagination: Pagination,
 }
 
-#[derive(Deserialize)]
+/// One `search.modules.files` item. The web client's Files browser answers
+/// flat file objects (no `file` wrapper, channel or ts); the older synthetic
+/// shape wraps the file next to `channel`, `user` and `ts`. Both are read.
 struct FileItem {
     file: File,
-    #[serde(default)]
     channel: Option<ChannelRef>,
-    #[serde(default)]
     user: Option<String>,
-    #[serde(default)]
     ts: Option<String>,
+    created: Option<i64>,
+}
+
+impl<'de> Deserialize<'de> for FileItem {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        use serde::de::Error;
+        let v = serde_json::Value::deserialize(d)?;
+        let text =
+            |v: &serde_json::Value, k: &str| v.get(k).and_then(|x| x.as_str()).map(str::to_owned);
+        let created = |v: &serde_json::Value| v.get("created").and_then(|x| x.as_i64());
+        if let Some(inner) = v.get("file").filter(|f| f.is_object()) {
+            let file = File::deserialize(inner).map_err(D::Error::custom)?;
+            let channel = v
+                .get("channel")
+                .filter(|c| c.is_object())
+                .and_then(|c| text(c, "id"))
+                .map(|id| ChannelRef { id });
+            return Ok(FileItem {
+                file,
+                channel,
+                user: text(&v, "user").or_else(|| text(inner, "user")),
+                ts: text(&v, "ts"),
+                created: created(&v).or_else(|| created(inner)),
+            });
+        }
+        Ok(FileItem {
+            file: File::deserialize(&v).map_err(D::Error::custom)?,
+            channel: None,
+            user: text(&v, "user"),
+            ts: None,
+            created: created(&v),
+        })
+    }
 }
 
 #[derive(Deserialize, Default)]
@@ -88,6 +122,25 @@ struct FileItem {
 struct FilesResp {
     items: Vec<FileItem>,
     pagination: Pagination,
+}
+
+impl FilesResp {
+    fn into_results(self) -> SearchResults<SearchFile> {
+        SearchResults {
+            items: self
+                .items
+                .into_iter()
+                .map(|i| SearchFile {
+                    file: i.file,
+                    channel: i.channel.map(|c| c.id).filter(|c| !c.is_empty()),
+                    user: i.user,
+                    ts: i.ts,
+                    created: i.created,
+                })
+                .collect(),
+            next_cursor: self.pagination.next(),
+        }
+    }
 }
 
 #[derive(Deserialize, Default)]
@@ -105,6 +158,10 @@ struct ChannelsResp {
 
 /// Most results the server returns per call; larger requests are clamped.
 pub const MAX_COUNT: u32 = 100;
+
+/// The `channel_type` the browser sends for the archived channels. A best
+/// guess, awaiting a live capture of the web client's archived filter.
+const BROWSE_ARCHIVED: &str = "archived";
 
 impl WebClient {
     async fn search<R: serde::de::DeserializeOwned>(
@@ -190,19 +247,34 @@ impl WebClient {
                 &[],
             )
             .await?;
-        Ok(SearchResults {
-            items: r
-                .items
-                .into_iter()
-                .map(|i| SearchFile {
-                    file: i.file,
-                    channel: i.channel.map(|c| c.id).filter(|c| !c.is_empty()),
-                    user: i.user,
-                    ts: i.ts,
-                })
-                .collect(),
-            next_cursor: r.pagination.next(),
-        })
+        Ok(r.into_results())
+    }
+
+    /// The workspace Files page: every file, newest first. `query` is only
+    /// `type:` and `creator:` operators (an empty query fails with
+    /// `no_query`). Pages are numbered from 1 (`cursor` "2", "3", ...);
+    /// sends the params the web client's Files browser sends (2026-12-15).
+    pub async fn list_files(
+        &self,
+        query: &str,
+        cursor: Option<&str>,
+        count: u32,
+    ) -> Result<SearchResults<SearchFile>, ApiError> {
+        let r: FilesResp = self
+            .search(
+                method::SEARCH_MODULES_FILES,
+                "files",
+                query,
+                cursor,
+                count,
+                &[
+                    ("sort", "timestamp"),
+                    ("sort_dir", "desc"),
+                    ("search_context", "desktop_files_browser"),
+                ],
+            )
+            .await?;
+        Ok(r.into_results())
     }
 
     pub async fn search_people(&self, query: &str, count: u32) -> Result<Vec<User>, ApiError> {
@@ -240,12 +312,13 @@ impl WebClient {
     /// The channel browser: every channel the user can see, members or not,
     /// by name, with the params the web client's browser sends (2026-11-24
     /// capture). A blank query lists them all. Pages are numbered from 1
-    /// (`cursor` "2", "3", ...).
+    /// (`cursor` "2", "3", ...). `archived` lists only the archived channels.
     pub async fn browse_channels(
         &self,
         query: &str,
         cursor: Option<&str>,
         count: u32,
+        archived: bool,
     ) -> Result<SearchResults<Conversation>, ApiError> {
         let r: ChannelsResp = self
             .search(
@@ -256,7 +329,10 @@ impl WebClient {
                 count,
                 &[
                     ("sort", "recommended"),
-                    ("channel_type", "all"),
+                    (
+                        "channel_type",
+                        if archived { BROWSE_ARCHIVED } else { "all" },
+                    ),
                     ("exclude_my_channels", "0"),
                     ("search_only_my_channels", "false"),
                     ("search_context", "desktop_channel_browser"),

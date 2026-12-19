@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 use domain::{
     Block, ChatProvider, ClientMsgId, ComposedSpan, ComposedText, ConversationId, ConversationKind,
     ExtKind, Inline, Message, MessageId, MessageTs, ProviderError, ProviderEvent, ProviderFactory,
-    UserId,
+    SavedChange, SavedFilter, UserId,
 };
 use futures::StreamExt;
 use futures::stream::BoxStream;
@@ -1039,6 +1039,7 @@ async fn upload_sends_a_file_in_three_steps_and_download_and_fetch_read_it_back(
                 mime: "text/plain".into(),
                 size: 23,
                 filetype: None,
+                clip: None,
             }],
             Some("see the file"),
             cm(),
@@ -1113,6 +1114,7 @@ async fn search_finds_messages_files_and_conversations() {
                 mime: "text/plain".into(),
                 size: 7,
                 filetype: None,
+                clip: None,
             }],
             None,
             cm(),
@@ -1300,7 +1302,7 @@ async fn reminders_are_added_listed_completed_and_deleted() {
     connected(&mut ev).await;
     let me = alice.bootstrap().await.unwrap().self_user;
     let r = alice
-        .add_reminder("buy milk", "in 1 hour", None)
+        .add_reminder("buy milk", "in 1 hour", None, None)
         .await
         .unwrap();
     assert_eq!(&*r.text, "buy milk");
@@ -1314,7 +1316,12 @@ async fn reminders_are_added_listed_completed_and_deleted() {
     assert_eq!(list[0].id, r.id);
     assert!(bob.reminders().await.unwrap().is_empty());
     // A phrase nobody can read is refused, not guessed.
-    assert!(alice.add_reminder("x", "whenever", None).await.is_err());
+    assert!(
+        alice
+            .add_reminder("x", "whenever", None, None)
+            .await
+            .is_err()
+    );
     alice.complete_reminder(&r.id).await.unwrap();
     assert!(alice.reminders().await.unwrap()[0].completed);
     alice.delete_reminder(&r.id).await.unwrap();
@@ -1328,7 +1335,7 @@ async fn a_daily_reminder_recurs() {
     };
     let alice = srv.provider("alice").await;
     let r = alice
-        .add_reminder("stretch", "every day", None)
+        .add_reminder("stretch", "every day", None, None)
         .await
         .unwrap();
     assert!(r.recurring);
@@ -1341,22 +1348,138 @@ async fn saved_items_are_set_listed_and_cleared() {
         return;
     };
     let (alice, bob) = (srv.provider("alice").await, srv.provider("bob").await);
-    assert!(alice.capabilities().saved);
+    assert!(
+        alice.capabilities().saved
+            && alice.capabilities().saved_manage
+            && alice.capabilities().saved_archive
+    );
     let general = conv(&alice, "general").await;
     let m = alice.send(&general, "keep this", None, cm()).await.unwrap();
     let mut ev = alice.events();
     connected(&mut ev).await;
     alice.set_saved(&m.id, true).await.unwrap();
     next(&mut ev, |e| matches!(e, ProviderEvent::SavedChanged)).await;
-    let page = alice.saved(None).await.unwrap();
+    let page = alice.saved(SavedFilter::InProgress, None).await.unwrap();
     assert_eq!(page.items.len(), 1);
     assert_eq!(page.items[0].message, m.id);
     assert!(!page.items[0].done);
     assert!(page.items[0].saved_at > 0);
     assert!(alice.message(&m.id).await.unwrap().saved);
-    assert!(bob.saved(None).await.unwrap().items.is_empty());
+    assert!(
+        bob.saved(SavedFilter::InProgress, None)
+            .await
+            .unwrap()
+            .items
+            .is_empty()
+    );
+    // Due date, done, archived and back, each read under its own tab.
+    alice
+        .update_saved(
+            &m.id,
+            SavedChange {
+                due: Some(Some(2_000_000_000)),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    let page = alice.saved(SavedFilter::InProgress, None).await.unwrap();
+    assert_eq!(page.items[0].due, Some(2_000_000_000));
+    alice
+        .update_saved(
+            &m.id,
+            SavedChange {
+                done: Some(true),
+                due: Some(None),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    assert!(
+        alice
+            .saved(SavedFilter::InProgress, None)
+            .await
+            .unwrap()
+            .items
+            .is_empty()
+    );
+    let done = alice.saved(SavedFilter::Completed, None).await.unwrap();
+    assert!(done.items[0].done && done.items[0].due.is_none());
+    // Active lists open and done items together.
+    assert_eq!(
+        alice
+            .saved(SavedFilter::Active, None)
+            .await
+            .unwrap()
+            .items
+            .len(),
+        1
+    );
+    alice
+        .update_saved(
+            &m.id,
+            SavedChange {
+                archived: Some(true),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    assert!(
+        alice
+            .saved(SavedFilter::Completed, None)
+            .await
+            .unwrap()
+            .items
+            .is_empty()
+    );
+    assert!(
+        alice
+            .saved(SavedFilter::Archived, None)
+            .await
+            .unwrap()
+            .items[0]
+            .archived
+    );
+    // The archived item is not Active: the unfiltered listing is cut client side.
+    assert!(
+        alice
+            .saved(SavedFilter::Active, None)
+            .await
+            .unwrap()
+            .items
+            .is_empty()
+    );
+    alice
+        .update_saved(
+            &m.id,
+            SavedChange {
+                archived: Some(false),
+                done: Some(false),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        alice
+            .saved(SavedFilter::InProgress, None)
+            .await
+            .unwrap()
+            .items
+            .len(),
+        1
+    );
     alice.set_saved(&m.id, false).await.unwrap();
-    assert!(alice.saved(None).await.unwrap().items.is_empty());
+    assert!(
+        alice
+            .saved(SavedFilter::InProgress, None)
+            .await
+            .unwrap()
+            .items
+            .is_empty()
+    );
     // Clearing what is not saved is harmless.
     alice.set_saved(&m.id, false).await.unwrap();
 }
@@ -1389,6 +1512,13 @@ async fn bookmarks_are_added_listed_and_removed() {
     let list = bob.bookmarks(&general).await.unwrap();
     assert_eq!(list.len(), 1);
     assert_eq!(list[0].id, b.id);
+    let e = alice
+        .edit_bookmark(&general, &b.id, "Wiki", "https://example.org/wiki")
+        .await
+        .unwrap();
+    assert_eq!(e.id, b.id);
+    assert_eq!(&*e.title, "Wiki");
+    assert_eq!(&*e.link, "https://example.org/wiki");
     alice.remove_bookmark(&general, &b.id).await.unwrap();
     assert!(alice.bookmarks(&general).await.unwrap().is_empty());
 }
@@ -2366,4 +2496,30 @@ async fn renewed_tokens_that_cannot_be_saved_keep_the_session_working() {
     assert_ne!(p.tokens().access, t.access);
     assert!(p.tokens_unsaved());
     p.bootstrap().await.unwrap();
+}
+
+#[tokio::test]
+async fn open_group_and_close_conversation() {
+    let Some(srv) = Srv::start().await else {
+        return;
+    };
+    let alice = srv.provider("alice").await;
+    let caps = alice.capabilities();
+    assert!(caps.group_direct && caps.close_direct);
+    let (bob, carol) = (user(&alice, "bob").await, user(&alice, "carol").await);
+    let g = alice
+        .open_group(&[bob.clone(), carol.clone()])
+        .await
+        .unwrap();
+    assert_eq!(g.kind, ConversationKind::Group);
+    let again = alice.open_group(&[carol, bob]).await.unwrap();
+    assert_eq!(g.id, again.id);
+    alice.close_conversation(&g.id).await.unwrap();
+    let b = alice.bootstrap().await.unwrap();
+    assert!(
+        b.conversations
+            .iter()
+            .find(|c| c.id == g.id)
+            .is_none_or(|c| !c.is_open)
+    );
 }

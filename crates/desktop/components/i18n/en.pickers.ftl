@@ -40,6 +40,7 @@ gif-install-retry = Retry
 gif-install-hosts = Talks to: { $hosts }
 gif-install-verified = Downloaded from the Parla release and verified before it is installed.
 gif-install-failed = Could not install { $title }. Check your connection and try again.
+gif-install-failed-index-expired = The plugin list is out of date, so Parla can't install plugins. Check your connection and your device's date and time, then try again later.
 gif-unavailable = This GIF provider is not available in this build.
 gif-my-gifs = My GIFs
 gif-folder-title = Choose a folder for My GIFs
@@ -63,3 +64,8 @@ search-results =
         [one] 1 result
        *[other] { $count } results
     }
+
+## Select search
+select-search-placeholder = Search
+select-search-label = Search options
+select-no-matches = No matches

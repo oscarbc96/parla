@@ -226,6 +226,29 @@ fn row(l: &Localizer, r: &CardRow) -> CapabilityRow {
                 t!(l, "plugin-cap-network", count = args.len()).into_owned(),
                 code("network", args),
             ),
+            "plugin-cap-network-wildcard" => {
+                // `*.name` entries read as the domain they cover.
+                let name = args
+                    .first()
+                    .map(|h| h.strip_prefix("*.").unwrap_or(h).to_owned())
+                    .unwrap_or_default();
+                (
+                    IconName::Globe,
+                    t!(
+                        l,
+                        "plugin-cap-network-wildcard",
+                        count = args.len(),
+                        name = name
+                    )
+                    .into_owned(),
+                    code("network", args),
+                )
+            }
+            "plugin-cap-web" => (
+                IconName::Globe,
+                t!(l, "plugin-cap-web", count = args.len()).into_owned(),
+                code("web", args),
+            ),
             "plugin-cap-storage" => (
                 IconName::Server,
                 t!(l, "plugin-cap-storage").into_owned(),

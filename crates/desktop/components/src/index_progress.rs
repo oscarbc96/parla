@@ -133,7 +133,7 @@ pub fn index_progress_card(
                         div()
                             .flex_none()
                             .text_color(if r.state == IndexRowState::Failed {
-                                tokens.danger_text
+                                status.error
                             } else {
                                 tokens.text_subtle
                             })

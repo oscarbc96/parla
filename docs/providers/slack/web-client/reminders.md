@@ -1,5 +1,9 @@
 # Reminders (`reminders.add`, `reminders.list`, `reminders.complete`, `reminders.delete`)
 
+Not used by Parla. The web client sends none of these calls: a reminder there is a saved item
+with a due date, and Parla uses that ([saved](saved.md)). The notes below are the unverified
+public method docs, kept for reference; the client for these routes was removed.
+
 Unverified: written from the public method docs, tested against synthetic fixtures
 (`crates/providers/slack/api/tests/fixtures/reminders/`), no capture yet. Whether the web
 client's session may call these routes is not confirmed, so the provider keeps

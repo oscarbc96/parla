@@ -1,13 +1,10 @@
-use std::borrow::Cow;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::ops::Range;
 use std::sync::Arc;
 
 use crate::conversation_menu::level_mark;
-use domain::{
-    Conversation, ConversationId, ConversationKind, DIRECT_MESSAGES_SHOWN, Member, NotifyLevel,
-    WorkspaceState,
-};
+use domain::sidebar::{Presence, SectionTitle, SidebarQuery};
+use domain::{Conversation, ConversationId, ConversationKind, NotifyLevel, WorkspaceState};
 use gpui::{
     App, Context, Entity, FocusHandle, Focusable, IntoElement, KeyBinding, MouseButton,
     MouseDownEvent, Render, SharedString, UniformListScrollHandle, Window, actions, div,
@@ -18,7 +15,18 @@ use settings::{SettingsStore, SidebarSettings, SidebarSort};
 use themes::ActiveTheme;
 use themes::parla_tokens;
 
-actions!(sidebar, [SelectNext, SelectPrev, Open, NextUnread]);
+actions!(
+    sidebar,
+    [
+        SelectNext,
+        SelectPrev,
+        Open,
+        NextUnread,
+        PrevUnread,
+        NextConversation,
+        PrevConversation
+    ]
+);
 
 /// Key context of the sidebar view.
 pub const KEY_CONTEXT: &str = "Sidebar";
@@ -78,6 +86,7 @@ pub enum SidebarView {
     Later,
     Drafts,
     People,
+    Files,
 }
 
 impl SidebarEntry {
@@ -126,61 +135,9 @@ impl Render for DragPreview {
     }
 }
 
-/// A titled group of sidebar rows the user can collapse (per workspace).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub enum SidebarSection {
-    Starred,
-    Unreads,
-    /// One of the user's own sections (`sidebar.sections`), by its id.
-    Custom(u32),
-    Channels,
-    DirectMessages,
-}
-
-impl SidebarSection {
-    /// The built-in sections (custom ones come from the settings).
-    pub const ALL: &'static [SidebarSection] = &[
-        SidebarSection::Starred,
-        SidebarSection::Unreads,
-        SidebarSection::Channels,
-        SidebarSection::DirectMessages,
-    ];
-
-    /// Whether the user can fold it. Unreads cannot: folding it would hide
-    /// exactly what it is for.
-    pub fn collapsible(self) -> bool {
-        self != SidebarSection::Unreads
-    }
-
-    /// The header's test selector.
-    pub fn selector(self) -> Cow<'static, str> {
-        match self {
-            SidebarSection::Starred => "sidebar-section-starred".into(),
-            SidebarSection::Unreads => "sidebar-section-unreads".into(),
-            SidebarSection::Custom(id) => format!("sidebar-section-custom-{id}").into(),
-            SidebarSection::Channels => "sidebar-section-channels".into(),
-            SidebarSection::DirectMessages => "sidebar-section-direct_messages".into(),
-        }
-    }
-
-    /// The stable name the store keeps for a collapsed section.
-    pub fn key(self) -> Cow<'static, str> {
-        match self {
-            SidebarSection::Starred => "starred".into(),
-            SidebarSection::Unreads => "unreads".into(),
-            SidebarSection::Custom(id) => format!("section:{id}").into(),
-            SidebarSection::Channels => "channels".into(),
-            SidebarSection::DirectMessages => "direct_messages".into(),
-        }
-    }
-
-    pub fn from_key(key: &str) -> Option<Self> {
-        if let Some(id) = key.strip_prefix("section:") {
-            return id.parse().ok().map(SidebarSection::Custom);
-        }
-        Self::ALL.iter().copied().find(|s| s.key() == key)
-    }
-}
+// A titled group of sidebar rows the user can collapse (per workspace): the
+// domain's `SectionKey`, under the name the callers use.
+pub use domain::sidebar::SectionKey as SidebarSection;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum SidebarRow {
@@ -210,9 +167,14 @@ pub enum SidebarRow {
         members: u32,
         /// A live call is live here: the number of people in it.
         live_call: Option<u32>,
+        /// A direct message's peer's status mark (their custom status emoji),
+        /// before expiry is checked at render.
+        status: Option<crate::status_mark::StatusMark>,
+        /// The channel is shared with other organisations (a globe after the name).
+        external: bool,
     },
     /// Ends the "Direct messages" section when it holds more than
-    /// [`DIRECT_MESSAGES_SHOWN`]: expands the rest, or collapses it again.
+    /// [`domain::DIRECT_MESSAGES_SHOWN`]: expands the rest, or collapses it again.
     ShowMore {
         label: SharedString,
         /// Rows the collapsed section leaves out.
@@ -228,6 +190,9 @@ struct RowBadges {
     avatar: SharedString,
     mentions: SharedString,
     calls: SharedString,
+    /// A shared channel: the globe's label and tooltip, "Shared with other
+    /// organisations", localised once per rows change.
+    shared: Option<SharedString>,
 }
 
 /// What the sidebar needs from the session, so `components` does not depend on `parla`.
@@ -251,6 +216,12 @@ pub trait SidebarSource {
     }
     /// Opens the workspace's People directory.
     fn open_people(&mut self, _cx: &mut App) {}
+    /// The "Files" entry is shown (the provider can list every file).
+    fn files_entry(&self) -> bool {
+        false
+    }
+    /// Opens the workspace's Files page.
+    fn open_files(&mut self, _cx: &mut App) {}
     /// The workspace on screen; shown at the top of the sidebar when present.
     fn workspace_name(&self, _cx: &App) -> Option<SharedString> {
         None
@@ -327,97 +298,8 @@ pub enum SidebarEvent {
     WorkspaceMenu { position: gpui::Point<gpui::Pixels> },
 }
 
-/// Handle to display-name lookup for group labels, built once per member
-/// update instead of scanning every member for every participant of every row.
-#[derive(Default, Debug, Clone)]
-pub struct MemberIndex {
-    /// Handle to display name (members with an empty display name are left out).
-    names: HashMap<Arc<str>, Arc<str>>,
-    /// The signed-in user's handle, left out of group labels.
-    me: Option<Arc<str>>,
-}
-
-/// The one name rule for people: display name, else real name, else handle.
-/// `None` only when the member has none of them.
-pub fn best_name(m: &Member) -> Option<Arc<str>> {
-    [&m.display_name, &m.real_name, &m.handle]
-        .into_iter()
-        .find(|n| !n.is_empty())
-        .cloned()
-}
-
-impl MemberIndex {
-    pub fn build(state: &WorkspaceState) -> Self {
-        let me = state
-            .self_user
-            .as_ref()
-            .and_then(|u| state.members.get(u))
-            .map(|m| m.handle.clone())
-            .filter(|h| !h.is_empty());
-        let names = state
-            .members
-            .values()
-            .filter(|m| !m.handle.is_empty())
-            .filter_map(|m| best_name(m).map(|n| (m.handle.clone(), n)))
-            .collect();
-        Self { names, me }
-    }
-}
-
-impl MemberIndex {
-    /// Applies one member update in place. Returns true when a label can change
-    /// (display name or handle changed, or it is the signed-in user), so
-    /// profile and presence updates that touch neither leave the rows alone.
-    pub fn update(&mut self, old: Option<&Member>, new: &Member, is_self: bool) -> bool {
-        let before = old.map(|m| (&m.handle, &m.display_name, &m.real_name));
-        if before == Some((&new.handle, &new.display_name, &new.real_name)) && !is_self {
-            return false;
-        }
-        if let Some(o) = old
-            && !o.handle.is_empty()
-        {
-            self.names.remove(&o.handle);
-        }
-        if !new.handle.is_empty()
-            && let Some(n) = best_name(new)
-        {
-            self.names.insert(new.handle.clone(), n);
-        }
-        if is_self {
-            self.me = Some(new.handle.clone()).filter(|h| !h.is_empty());
-        }
-        true
-    }
-}
-
-/// A group's other participants as a comma-separated list of display names.
-/// A participant whose member is not loaded yet shows its handle (never a raw
-/// id), and the label updates when the member arrives. The signed-in user is left out.
-fn group_label(index: &MemberIndex, participants: &[Arc<str>]) -> Arc<str> {
-    let names: Vec<&str> = participants
-        .iter()
-        .filter(|h| Some(*h) != index.me.as_ref())
-        .map(|h| match index.names.get(h) {
-            Some(n) => &**n,
-            None => &**h,
-        })
-        .collect();
-    names.join(", ").into()
-}
-
-/// A group's other members by id, as a comma-separated list of names. `None`
-/// when the provider gave no ids or none of them is loaded yet (the handles in
-/// the group's name serve until then). Members still being looked up are left
-/// out and join the label when they arrive.
-pub(crate) fn group_member_names(state: &WorkspaceState, c: &Conversation) -> Option<Arc<str>> {
-    let names: Vec<Arc<str>> = c
-        .member_ids
-        .iter()
-        .filter(|u| state.self_user.as_ref() != Some(*u))
-        .filter_map(|u| state.members.get(u).and_then(best_name))
-        .collect();
-    (!names.is_empty()).then(|| names.join(", ").into())
-}
+pub(crate) use domain::sidebar::group_member_names;
+pub use domain::sidebar::{MemberIndex, best_name};
 
 /// The display name of a conversation: group participants, a DM's peer, else
 /// the conversation name. A DM whose peer is not resolved reads as the neutral
@@ -428,37 +310,15 @@ pub fn conversation_label(
     c: &Conversation,
     l: &Localizer,
 ) -> Arc<str> {
-    // Members by id: a member with no handle (or one that differs from the
-    // handle in the group's internal name) still gets its name.
-    if matches!(c.kind, ConversationKind::Group)
-        && let Some(names) = group_member_names(state, c)
-    {
-        return names;
-    }
-    match (&c.kind, &c.peer) {
-        (ConversationKind::Group, _) if !c.participants.is_empty() => {
-            group_label(index, &c.participants)
-        }
-        (ConversationKind::Direct, Some(p)) => state
-            .members
-            .get(p)
-            .and_then(best_name)
-            .unwrap_or_else(|| Arc::from(t!(l, "author-unknown").into_owned())),
-        (ConversationKind::Direct | ConversationKind::Group, _) if c.name.is_empty() => {
-            Arc::from(t!(l, "author-unknown").into_owned())
-        }
-        _ => c.name.clone(),
-    }
+    domain::sidebar::label_text(
+        &domain::sidebar::conversation_label(state, index, c),
+        &domain::sidebar::unknown_name(l),
+    )
 }
 
-/// The mute flag in force: the user's own (provider or Parla), else the conversation's.
-fn is_muted(state: &WorkspaceState, c: &Conversation) -> bool {
-    // A timed mute shows the mark until its timer ends it.
-    state.is_muted(c)
-        || state
-            .local_notify_extras
-            .get(&c.id)
-            .is_some_and(|e| e.mute_until.is_some())
+/// The text of a section title (a core catalog id, or the user's own name).
+fn title_text(title: SectionTitle, l: &Localizer) -> SharedString {
+    domain::sidebar::title_text(&title, l).into()
 }
 
 /// The small presence mark: a filled dot when active, a hollow ring when away
@@ -484,43 +344,32 @@ pub fn presence_dot(
     }
 }
 
+/// The GPUI row of a domain row: adds the open row, the draft and the status mark.
 fn row(
     state: &WorkspaceState,
-    index: &MemberIndex,
-    c: &Conversation,
+    r: domain::sidebar::SidebarRow,
     selected: Option<&ConversationId>,
     drafts: &HashSet<ConversationId>,
-    l: &Localizer,
+    unknown: &str,
 ) -> SidebarRow {
-    let label = conversation_label(state, index, c, l);
-    let prefs = state.prefs_for(&c.id);
     SidebarRow::Conversation {
-        id: c.id.clone(),
-        label: SharedString::from(label.to_string()),
-        kind: c.kind,
-        unread: c.unread,
-        // Thread mentions badge the row; they never make it unread (bold).
-        mentions: c.badge(),
-        selected: selected == Some(&c.id),
-        muted: is_muted(state, c),
-        draft: drafts.contains(&c.id),
-        level: prefs.map(|p| p.level).unwrap_or_default(),
-        presence: crate::header::dm_presence(state, c),
-        members: match c.kind {
-            ConversationKind::Group => {
-                let n = if c.participants.is_empty() {
-                    c.member_ids.len()
-                } else {
-                    c.participants.len()
-                };
-                u32::try_from(n).unwrap_or(u32::MAX)
-            }
-            _ => 0,
-        },
-        live_call: state
-            .live_calls
-            .get(&c.id)
-            .map(|h| u32::try_from(h.participants.len()).unwrap_or(u32::MAX)),
+        selected: selected == Some(&r.id),
+        draft: drafts.contains(&r.id),
+        label: domain::sidebar::label_text(&r.label, unknown).into(),
+        status: r
+            .peer
+            .as_ref()
+            .and_then(|p| crate::status_mark::StatusMark::of_user(state, p)),
+        presence: r.presence.map(|p| p == Presence::Active),
+        id: r.id,
+        kind: r.kind,
+        unread: r.unread,
+        mentions: r.mentions,
+        muted: r.muted,
+        level: r.level,
+        members: r.members,
+        live_call: r.live_call,
+        external: r.external,
     }
 }
 
@@ -576,7 +425,7 @@ pub fn build_rows_pinned(
 }
 
 /// [`build_rows_pinned`] with the "Direct messages" section expanded
-/// (`dms_expanded`) or collapsed to the [`DIRECT_MESSAGES_SHOWN`] most recent
+/// (`dms_expanded`) or collapsed to the [`domain::DIRECT_MESSAGES_SHOWN`] most recent
 /// plus unread and open ones.
 #[allow(clippy::too_many_arguments)]
 pub fn build_rows_with(
@@ -616,206 +465,40 @@ pub fn build_rows_sections(
     dms_expanded: bool,
     collapsed: &BTreeSet<SidebarSection>,
 ) -> Vec<SidebarRow> {
-    let visible = || {
-        state
-            .conversations
-            .values()
-            // Direct messages are the user's own, joined or not.
-            .filter(|c| {
-                (c.is_member
-                    || matches!(c.kind, ConversationKind::Direct | ConversationKind::Group))
-                    && !c.is_archived
-            })
-    };
-    // Starred conversations leave their own section for "Starred" (the user's
-    // own list, kept by Parla), listed by name.
-    let mut starred: Vec<&Conversation> = visible()
-        .filter(|c| state.starred.contains(&c.id))
-        // Closed DMs stay hidden here too, except the one on screen.
-        .filter(|c| {
-            !matches!(c.kind, ConversationKind::Direct | ConversationKind::Group)
-                || c.is_open
-                || selected == Some(&c.id)
-        })
-        .collect();
-    starred.sort_by_cached_key(|c| {
-        (
-            conversation_label(state, index, c, l).to_lowercase(),
-            c.id.clone(),
-        )
-    });
-    // The user's own sections claim their conversations (the first section
-    // wins a conversation listed twice); a starred one stays in Starred.
-    let mut claimed: HashMap<&str, usize> = HashMap::new();
-    for (i, sec) in settings.sections.iter().enumerate() {
-        for c in &sec.conversations {
-            claimed.entry(c.as_str()).or_insert(i);
-        }
-    }
-    let mut customs: Vec<Vec<&Conversation>> = vec![Vec::new(); settings.sections.len()];
-    if !claimed.is_empty() {
-        for c in visible().filter(|c| !state.starred.contains(&c.id)) {
-            let Some(&i) = claimed.get(&*c.id.0) else {
-                continue;
-            };
-            // Closed DMs stay hidden here too, except the one on screen.
-            if matches!(c.kind, ConversationKind::Direct | ConversationKind::Group)
-                && !c.is_open
-                && selected != Some(&c.id)
-            {
-                continue;
-            }
-            customs[i].push(c);
-        }
-        for list in &mut customs {
-            match settings.sort {
-                SidebarSort::Alphabetical => list.sort_by_cached_key(|c| {
-                    (
-                        conversation_label(state, index, c, l).to_lowercase(),
-                        c.id.clone(),
-                    )
-                }),
-                SidebarSort::Recent => {
-                    list.sort_by(|a, b| b.latest.cmp(&a.latest).then_with(|| a.id.cmp(&b.id)))
-                }
-            }
-        }
-    }
-    let mut channels: Vec<&Conversation> = visible()
-        .filter(|c| !state.starred.contains(&c.id))
-        .filter(|c| !claimed.contains_key(&*c.id.0))
-        .filter(|c| {
-            matches!(
-                c.kind,
-                ConversationKind::Channel | ConversationKind::PrivateChannel
-            )
-        })
-        .collect();
-    match settings.sort {
-        SidebarSort::Alphabetical => {
-            channels.sort_by_cached_key(|c| (c.name.to_lowercase(), c.id.clone()))
-        }
-        SidebarSort::Recent => channels.sort_by_cached_key(|c| {
-            (
-                std::cmp::Reverse(c.latest.clone()),
-                c.name.to_lowercase(),
-                c.id.clone(),
-            )
-        }),
-    }
-    // Closed DMs stay hidden (until a new message opens them), except the one
-    // on screen.
-    let mut dms: Vec<&Conversation> = visible()
-        .filter(|c| !state.starred.contains(&c.id))
-        .filter(|c| !claimed.contains_key(&*c.id.0))
-        .filter(|c| matches!(c.kind, ConversationKind::Direct | ConversationKind::Group))
-        .filter(|c| c.is_open || selected == Some(&c.id))
-        .collect();
-    dms.sort_by(|a, b| b.latest.cmp(&a.latest).then_with(|| a.id.cmp(&b.id)));
-    let total_dms = dms.len();
-    if !dms_expanded && total_dms > DIRECT_MESSAGES_SHOWN {
-        // The most recent stay, and so do unread ones and the open one.
-        let mut rank = 0;
-        dms.retain(|c| {
-            rank += 1;
-            rank <= DIRECT_MESSAGES_SHOWN || c.unread || c.badge() > 0 || selected == Some(&c.id)
-        });
-    }
-    let hidden_dms = total_dms - dms.len();
-
-    let mut unreads: Vec<&Conversation> = if settings.show_unreads_section {
-        visible()
-            .filter(|c| c.is_open || selected == Some(&c.id))
-            .filter(|c| {
-                (c.unread && !is_muted(state, c)) || (pinned == Some(&c.id) && selected == pinned)
-            })
-            .collect()
-    } else {
-        Vec::new()
-    };
-    unreads.sort_by(|a, b| {
-        (b.mentions > 0)
-            .cmp(&(a.mentions > 0))
-            .then_with(|| b.latest.cmp(&a.latest))
-            .then_with(|| a.id.cmp(&b.id))
-    });
-
-    let custom_rows: usize = customs.iter().map(|c| c.len() + 1).sum();
-    let mut rows = Vec::with_capacity(
-        starred.len() + unreads.len() + custom_rows + channels.len() + dms.len() + 4,
+    let unknown = domain::sidebar::unknown_name(l);
+    let secs = domain::sidebar::sections(
+        state,
+        index,
+        &SidebarQuery {
+            selected,
+            pinned,
+            dms_expanded,
+            collapsed,
+            settings,
+            unknown_name: &unknown,
+        },
     );
-    // A collapsed section keeps what still asks for attention: unread rows
-    // and the conversation on screen.
-    let keep = |c: &&Conversation| {
-        selected == Some(&c.id) || (c.unread && !is_muted(state, c)) || c.badge() > 0
-    };
-    let section = |rows: &mut Vec<SidebarRow>,
-                   s: SidebarSection,
-                   label: std::borrow::Cow<'_, str>,
-                   list: Vec<&Conversation>| {
-        // The user's own sections show while empty, to drop rows into.
-        if list.is_empty() && !matches!(s, SidebarSection::Custom(_)) {
-            return false;
-        }
-        let folded = s.collapsible() && collapsed.contains(&s);
+    let total: usize = secs
+        .iter()
+        .map(|s| 1 + s.rows.len() + usize::from(s.more.is_some()))
+        .sum();
+    let mut rows = Vec::with_capacity(total);
+    for sec in secs {
         rows.push(SidebarRow::Header {
-            section: s,
-            label: label.into_owned().into(),
-            collapsed: folded,
+            section: sec.key,
+            label: title_text(sec.title, l),
+            collapsed: sec.collapsed,
         });
         rows.extend(
-            list.into_iter()
-                .filter(|c| !folded || keep(c))
-                .map(|c| row(state, index, c, selected, drafts, l)),
+            sec.rows
+                .into_iter()
+                .map(|r| row(state, r, selected, drafts, &unknown)),
         );
-        !folded
-    };
-    section(
-        &mut rows,
-        SidebarSection::Starred,
-        t!(l, "sidebar-starred"),
-        starred,
-    );
-    section(
-        &mut rows,
-        SidebarSection::Unreads,
-        t!(l, "sidebar-unreads"),
-        unreads,
-    );
-    for (sec, list) in settings.sections.iter().zip(customs) {
-        section(
-            &mut rows,
-            SidebarSection::Custom(sec.id),
-            Cow::Borrowed(sec.name.as_str()),
-            list,
-        );
-    }
-    section(
-        &mut rows,
-        SidebarSection::Channels,
-        t!(l, "sidebar-channels"),
-        channels,
-    );
-    let open = section(
-        &mut rows,
-        SidebarSection::DirectMessages,
-        t!(l, "sidebar-direct-messages"),
-        dms,
-    );
-    if open {
-        if hidden_dms > 0 {
+        if let Some(m) = sec.more {
             rows.push(SidebarRow::ShowMore {
-                label: t!(l, "sidebar-show-more", count = hidden_dms)
-                    .into_owned()
-                    .into(),
-                hidden: hidden_dms,
-                expanded: false,
-            });
-        } else if dms_expanded && total_dms > DIRECT_MESSAGES_SHOWN {
-            rows.push(SidebarRow::ShowMore {
-                label: t!(l, "sidebar-show-fewer").into_owned().into(),
-                hidden: 0,
-                expanded: true,
+                label: domain::sidebar::show_more_text(&m, l).into(),
+                hidden: if m.expanded { 0 } else { m.hidden },
+                expanded: m.expanded,
             });
         }
     }
@@ -862,6 +545,72 @@ pub fn next_unread(
     next.filter(|id| Some(*id) != selected).cloned()
 }
 
+/// The unread, non-muted conversation to open before `selected` (in row
+/// order, wrapping). `None` when nothing is unread or only `selected` is.
+pub fn prev_unread(
+    rows: &[SidebarRow],
+    selected: Option<&ConversationId>,
+) -> Option<ConversationId> {
+    let mut order: Vec<&ConversationId> = Vec::new();
+    for r in rows {
+        if let SidebarRow::Conversation {
+            id, unread, muted, ..
+        } = r
+            && *unread
+            && !*muted
+            && !order.contains(&id)
+        {
+            order.push(id);
+        }
+    }
+    let prev = match selected.and_then(|s| order.iter().position(|id| *id == s)) {
+        Some(i) => order.get((i + order.len() - 1) % order.len()).copied(),
+        None => {
+            // Not itself unread: the last unread row above it, else the last.
+            let at = selected.and_then(|s| {
+                rows.iter()
+                    .position(|r| matches!(r, SidebarRow::Conversation { id, .. } if id == s))
+            });
+            let before = at.and_then(|a| {
+                rows[..a].iter().rev().find_map(|r| match r {
+                    SidebarRow::Conversation {
+                        id, unread, muted, ..
+                    } if *unread && !*muted => Some(id),
+                    _ => None,
+                })
+            });
+            before.or_else(|| order.last().copied())
+        }
+    };
+    prev.filter(|id| Some(*id) != selected).cloned()
+}
+
+/// The conversation after (`forward`) or before `selected` in sidebar order,
+/// wrapping; muted ones count. Nothing selected: the first (or the last).
+/// `None` when there is no other conversation.
+pub fn adjacent_conversation(
+    rows: &[SidebarRow],
+    selected: Option<&ConversationId>,
+    forward: bool,
+) -> Option<ConversationId> {
+    let mut order: Vec<&ConversationId> = Vec::new();
+    for r in rows {
+        if let SidebarRow::Conversation { id, .. } = r
+            && !order.contains(&id)
+        {
+            order.push(id);
+        }
+    }
+    let n = order.len();
+    let next = match selected.and_then(|s| order.iter().position(|id| *id == s)) {
+        Some(i) if forward => order[(i + 1) % n],
+        Some(i) => order[(i + n - 1) % n],
+        None if forward => *order.first()?,
+        None => *order.last()?,
+    };
+    Some(next).filter(|id| Some(*id) != selected).cloned()
+}
+
 pub struct Sidebar<S: SidebarSource + 'static> {
     session: Entity<S>,
     rows: Vec<SidebarRow>,
@@ -878,6 +627,8 @@ pub struct Sidebar<S: SidebarSource + 'static> {
     drafts: Option<usize>,
     /// The "People" entry is shown.
     people: bool,
+    /// The "Files" entry is shown.
+    files: bool,
     /// The view open in the centre column: its row is selected and no
     /// conversation row is.
     open_view: Option<SidebarView>,
@@ -942,6 +693,8 @@ pub struct Sidebar<S: SidebarSource + 'static> {
     /// Set until the list has had rows, so the first fill scrolls to the top
     /// (or to the selected conversation).
     placed: bool,
+    /// The earliest peer status expiry and the timer that repaints at it.
+    status_wake: Option<(i64, gpui::Task<()>)>,
 }
 
 /// The popover's options as the app-wide settings hold them: show Unreads, sort.
@@ -968,6 +721,54 @@ enum RowTone {
     Strong,
     Muted,
     Normal,
+}
+
+/// A quick-link row of the sidebar (People, Files): its icon and label, a tab
+/// stop with the focus ring; the caller wires the activation.
+#[allow(clippy::too_many_arguments)]
+fn quick_link(
+    id: &'static str,
+    icon: crate::icon::IconName,
+    label: String,
+    selected: bool,
+    row_h: gpui::Pixels,
+    outlined: bool,
+    tokens: &themes::ParlaTokens,
+    colors: &themes::ThemeColors,
+) -> gpui::Stateful<gpui::Div> {
+    div()
+        .id(id)
+        .debug_selector(|| id.to_string())
+        .w_full()
+        .flex_none()
+        .h(row_h)
+        .px(themes::metrics::SPACE_4)
+        .cursor_pointer()
+        .tab_stop(true)
+        .focusable()
+        .rounded(themes::metrics::RADIUS_SM)
+        .focus_visible(crate::controls::focus_style(colors))
+        .child(
+            quick_link_tone(
+                div()
+                    .size_full()
+                    .px(themes::metrics::SPACE_5)
+                    .flex()
+                    .items_center()
+                    .gap(themes::metrics::SPACE_4)
+                    .rounded(themes::metrics::RADIUS_SM)
+                    .text_size(themes::metrics::FONT_SIZE_MD),
+                selected,
+                outlined,
+                tokens,
+            )
+            .child(
+                crate::icon::Icon::new(icon)
+                    .size(themes::metrics::ICON_SIZE_MD)
+                    .color(tokens.sidebar_muted),
+            )
+            .child(label),
+        )
 }
 
 /// The look of a quick-link row's inner box: a selected one (its view is
@@ -1015,12 +816,14 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
     pub fn new(session: Entity<S>, cx: &mut Context<Self>) -> Self {
         cx.observe(&session, |this, _, cx| {
             if this.refresh(cx) {
+                this.arm_status_wake(cx);
                 cx.notify();
             }
         })
         .detach();
         cx.observe_global::<SettingsStore>(|this, cx| {
             if this.refresh(cx) {
+                this.arm_status_wake(cx);
                 cx.notify();
             }
         })
@@ -1028,6 +831,7 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
         // A language switch rebuilds the section headers.
         cx.observe_global::<i18n::gpui::I18n>(|this, cx| {
             if this.refresh(cx) {
+                this.arm_status_wake(cx);
                 cx.notify();
             }
         })
@@ -1040,6 +844,7 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
         let later = session.read(cx).later_entry();
         let drafts = session.read(cx).drafts_entry();
         let people = session.read(cx).people_entry();
+        let files = session.read(cx).files_entry();
         let connection = session.read(cx).connection(cx);
         let paused = session.read(cx).paused_label(cx);
         let options = session.read(cx).sidebar_options(cx);
@@ -1053,6 +858,7 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
             later,
             drafts,
             people,
+            files,
             open_view: None,
             connection,
             texts: Vec::new(),
@@ -1088,11 +894,58 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
             first_rendered: 0,
             renders: 0,
             placed: false,
+            status_wake: None,
         };
-        this.rebuild_texts();
+        this.rebuild_texts(cx);
         this.sync_sections(cx);
         this.place();
+        this.arm_status_wake(cx);
         this
+    }
+
+    /// The earliest expiry among the visible peer statuses of the rows.
+    fn next_status_expiry(&self, now: i64) -> Option<i64> {
+        crate::status_mark::earliest_expiry(
+            self.rows.iter().filter_map(|r| match r {
+                SidebarRow::Conversation { status, .. } => status.as_ref(),
+                _ => None,
+            }),
+            now,
+        )
+    }
+
+    /// Keeps one timer on the earliest peer status expiry: when it fires the
+    /// rows draw again without that status. Re-armed only when the rows
+    /// change or it fires; nothing runs while no status expires (and nothing
+    /// in frozen screenshots).
+    fn arm_status_wake(&mut self, cx: &mut Context<Self>) {
+        let now = crate::now_secs(cx);
+        let next = if crate::motion(cx) == crate::Motion::Frozen {
+            None
+        } else {
+            self.next_status_expiry(now)
+        };
+        if self.status_wake.as_ref().map(|(at, _)| *at) == next {
+            return;
+        }
+        self.status_wake = next.map(|at| {
+            let wait = std::time::Duration::from_secs(u64::try_from(at - now).unwrap_or(0));
+            (
+                at,
+                cx.spawn(async move |this, cx| {
+                    cx.background_executor().timer(wait).await;
+                    this.update(cx, |t, cx| {
+                        t.status_wake = None;
+                        t.arm_status_wake(cx);
+                        // Draw only when the deadline really passed.
+                        if at <= crate::now_secs(cx) {
+                            cx.notify();
+                        }
+                    })
+                    .ok();
+                }),
+            )
+        });
     }
 
     /// Marks the view open in the centre column (`None`: a conversation).
@@ -1410,6 +1263,7 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
         let later = self.session.read(cx).later_entry();
         let drafts = self.session.read(cx).drafts_entry();
         let people = self.session.read(cx).people_entry();
+        let files = self.session.read(cx).files_entry();
         let connection = self.session.read(cx).connection(cx);
         let rows = self.session.read(cx).rows(cx);
         let paused = self.session.read(cx).paused_label(cx);
@@ -1426,6 +1280,7 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
             && later == self.later
             && drafts == self.drafts
             && people == self.people
+            && files == self.files
             && connection == self.connection
             && paused == self.paused
         {
@@ -1441,13 +1296,14 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
         self.later = later;
         self.drafts = drafts;
         self.people = people;
+        self.files = files;
         self.connection = connection;
         self.entry = entry;
         // The cursor's row and section before the rows move under it.
         let cursor_was = self.cursor_row.filter(|_| self.cursor.is_some());
         let cursor_section_was = cursor_was.and_then(|i| self.row_section.get(i).copied());
         self.rows = rows;
-        self.rebuild_texts();
+        self.rebuild_texts(cx);
         if let Some(was) = cursor_was {
             self.cursor_row = self.relocate_cursor(was, cursor_section_was);
         }
@@ -1494,7 +1350,7 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
     }
 
     /// Rebuilds the row texts: built once per rows change, not per frame.
-    fn rebuild_texts(&mut self) {
+    fn rebuild_texts(&mut self, cx: &App) {
         let mut current = SidebarSection::Channels;
         self.row_section = self
             .rows
@@ -1524,6 +1380,7 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
                     mentions,
                     members,
                     live_call,
+                    external,
                     ..
                 } => RowBadges {
                     avatar: match kind {
@@ -1542,6 +1399,12 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
                         SharedString::default()
                     },
                     calls: live_call.map_or_else(SharedString::default, |n| n.to_string().into()),
+                    shared: (*external
+                        && matches!(
+                            kind,
+                            ConversationKind::Channel | ConversationKind::PrivateChannel
+                        ))
+                    .then(|| t!(cx, "shared-channel-label").into_owned().into()),
                 },
                 _ => RowBadges::default(),
             })
@@ -2011,6 +1874,8 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
                     presence,
                     members: _,
                     live_call,
+                    status: peer_status,
+                    external: _,
                 } => {
                     let cursor = ring_ix == Some(ix);
                     // A view open in the centre column holds the selection.
@@ -2145,20 +2010,55 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
                                 )
                             },
                         )
-                        .child(
-                            // One line, cut with an ellipsis at the column edge.
-                            div()
+                        .child({
+                            // One line, cut with an ellipsis at the column edge;
+                            // a peer's status emoji follows the name. Rows without
+                            // a status keep a single element (redraw allocations).
+                            let now = crate::now_secs(cx);
+                            let label_el = div()
                                 .id(("sidebar-label", ix))
-                                .debug_selector(|| format!("sidebar-label-{ix}"))
-                                .flex_1()
+                                .debug_selector(move || format!("sidebar-label-{ix}"))
                                 .min_w_0()
                                 .overflow_hidden()
                                 .whitespace_nowrap()
                                 .text_ellipsis()
                                 .child(
                                     self.texts.get(ix).cloned().unwrap_or_else(|| label.clone()),
-                                ),
-                        );
+                                );
+                            match peer_status.as_ref().filter(|m| m.visible(now)) {
+                                None => label_el.flex_1().into_any_element(),
+                                Some(mark) => div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .flex()
+                                    .items_center()
+                                    .gap(themes::metrics::SPACE_2)
+                                    .child(label_el)
+                                    .child(crate::status_mark::status_mark_element(
+                                        ("sidebar-status", ix),
+                                        move || format!("sidebar-status-{ix}"),
+                                        mark,
+                                        fg,
+                                    ))
+                                    .into_any_element(),
+                            }
+                        });
+                    // A shared channel: the globe after the name, with its own label.
+                    if let Some(mark) = self.badges.get(ix).and_then(|b| b.shared.clone()) {
+                        el = el.child(crate::external::shared_mark(
+                            ("sidebar-external", ix),
+                            move || format!("sidebar-external-{ix}"),
+                            mark,
+                            themes::metrics::ICON_SIZE_SM,
+                            // Same tone as the leading hash: strong on the
+                            // selected or unread row.
+                            if strong {
+                                tokens.sidebar_text_strong
+                            } else {
+                                tokens.sidebar_muted
+                            },
+                        ));
+                    }
                     if *draft {
                         el = el.child(
                             div()
@@ -2626,47 +2526,37 @@ impl<S: SidebarSource + 'static> Render for Sidebar<S> {
                     this.session.update(cx, |s, cx| s.open_drafts(cx));
                 }))
         });
-        // "People" with its icon, a tab stop that Enter and Space open.
+        // "People" and "Files" with their icons, tab stops that Enter and Space open.
         let people = self.people.then(|| {
             crate::controls::on_activate(
-                div()
-                    .id("sidebar-people")
-                    .debug_selector(|| "sidebar-people".to_string())
-                    .w_full()
-                    .flex_none()
-                    .h(row_h)
-                    .px(themes::metrics::SPACE_4)
-                    .cursor_pointer()
-                    .tab_stop(true)
-                    .focusable()
-                    .rounded(themes::metrics::RADIUS_SM)
-                    .focus_visible(crate::controls::focus_style(&colors))
-                    .child(
-                        div()
-                            .size_full()
-                            .px(themes::metrics::SPACE_5)
-                            .flex()
-                            .items_center()
-                            .gap(themes::metrics::SPACE_4)
-                            .rounded(themes::metrics::RADIUS_SM)
-                            .text_size(themes::metrics::FONT_SIZE_MD)
-                            .map(|d| {
-                                quick_link_tone(
-                                    d,
-                                    open_view == Some(SidebarView::People),
-                                    outlined,
-                                    &tokens,
-                                )
-                            })
-                            .child(
-                                crate::icon::Icon::new(crate::icon::IconName::Users)
-                                    .size(themes::metrics::ICON_SIZE_MD)
-                                    .color(tokens.sidebar_muted),
-                            )
-                            .child(t!(cx, "sidebar-people").into_owned()),
-                    ),
+                quick_link(
+                    "sidebar-people",
+                    crate::icon::IconName::Users,
+                    t!(cx, "sidebar-people").into_owned(),
+                    open_view == Some(SidebarView::People),
+                    row_h,
+                    outlined,
+                    &tokens,
+                    &colors,
+                ),
                 cx,
                 |this, _, cx| this.session.update(cx, |s, cx| s.open_people(cx)),
+            )
+        });
+        let files = self.files.then(|| {
+            crate::controls::on_activate(
+                quick_link(
+                    "sidebar-files",
+                    crate::icon::IconName::File,
+                    t!(cx, "sidebar-files").into_owned(),
+                    open_view == Some(SidebarView::Files),
+                    row_h,
+                    outlined,
+                    &tokens,
+                    &colors,
+                ),
+                cx,
+                |this, _, cx| this.session.update(cx, |s, cx| s.open_files(cx)),
             )
         });
         let paused = self.paused.clone().map(|label| {
@@ -2725,6 +2615,13 @@ impl<S: SidebarSource + 'static> Render for Sidebar<S> {
                 )
                 .child(label.into_owned())
         });
+        let pinned_rows = entry.is_some()
+            || reminders.is_some()
+            || threads.is_some()
+            || later.is_some()
+            || drafts.is_some()
+            || people.is_some()
+            || files.is_some();
         div()
             .key_context(KEY_CONTEXT)
             .track_focus(&self.focus)
@@ -2745,18 +2642,27 @@ impl<S: SidebarSource + 'static> Render for Sidebar<S> {
             .child(search)
             .children(paused)
             .child(
+                // The pinned rows end in a hairline, as the footer starts
+                // with one: the list scrolls between the two, and a row cut
+                // at its top edge does not read as tucked under Files (PAR-127).
                 div()
                     .flex()
                     .flex_col()
                     .w_full()
                     .flex_none()
                     .pt(themes::metrics::SPACE_3)
+                    .when(pinned_rows, |d| {
+                        d.pb(themes::metrics::SPACE_3)
+                            .border_b_1()
+                            .border_color(tokens.sidebar_border)
+                    })
                     .children(entry)
                     .children(reminders)
                     .children(threads)
                     .children(later)
                     .children(drafts)
-                    .children(people),
+                    .children(people)
+                    .children(files),
             )
             .child({
                 let organising = self.new_section.is_some();
@@ -3219,6 +3125,8 @@ mod tests {
                 presence: None,
                 members: 0,
                 live_call: None,
+                status: None,
+                external: false,
             };
             let SidebarRow::Conversation { label, .. } = row else {
                 unreachable!()

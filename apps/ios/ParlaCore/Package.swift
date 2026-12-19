@@ -12,6 +12,15 @@ let package = Package(
     ],
     targets: [
         .binaryTarget(name: "ParlaFFI", path: "ParlaFFI.xcframework"),
-        .target(name: "ParlaKit", dependencies: ["ParlaFFI"], path: "Sources/ParlaKit"),
+        .target(name: "ParlaKit", dependencies: ["ParlaFFI"], path: "Sources/ParlaKit",
+            // The static Rust library pulls these in (security-framework,
+            // core-foundation, objc2-foundation, objc2-ui-kit, objc2-web-kit).
+            linkerSettings: [
+                .linkedFramework("Security"),
+                .linkedFramework("CoreFoundation"),
+                .linkedFramework("Foundation"),
+                .linkedFramework("UIKit"),
+                .linkedFramework("WebKit"),
+            ]),
     ]
 )

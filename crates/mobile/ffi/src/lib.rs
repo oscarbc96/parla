@@ -1,9 +1,11 @@
 //! UniFFI bridge for the native Parla clients.
 //!
 //! The mobile apps (Swift/SwiftUI and Kotlin/Jetpack Compose) call the
-//! provider-neutral core through this crate: settings, workspace resolution and
-//! the values the first native screens need. It deliberately depends on no
-//! provider crate and no GPUI, so it compiles for iOS and Android unchanged.
+//! provider-neutral core through this crate: settings, workspace resolution,
+//! the shared screen strings and the values the first native screens need.
+//! It depends on no GPUI, so it compiles for iOS and Android unchanged. Like
+//! `apps/desktop`, it keeps provider names in one registry file
+//! (`src/providers.rs`); everything else here stays provider-neutral.
 //!
 //! The exported surface is generated into Swift and Kotlin by `uniffi-bindgen`
 //! (see `scripts/mobile.ts`). Add new records and methods here; the mobile
@@ -15,7 +17,45 @@ use std::sync::{Arc, Mutex};
 
 use settings::{ConfigPaths, Settings, SettingsStore, WorkspaceKey};
 
+#[cfg(feature = "fixture")]
+mod fixture;
+mod providers;
+mod session;
+mod sidebar;
+mod signin;
+mod web;
+mod welcome;
+pub use providers::{
+    MANUAL_FORM, SignInOption, SignInSections, sign_in_selection, wired_secret_store,
+};
+pub use session::{
+    ChangeKind, FirstSyncList, FirstSyncListView, FirstSyncPhase, FirstSyncRowView, FirstSyncView,
+    Session, SessionFailure, SessionListener, SessionProviders, SessionSource, SyncStepKind,
+    SyncStepState, SyncStepView, WorkspaceEntry, WorkspaceStatus, Workspaces, sidebar_affected,
+};
+pub use sidebar::{
+    SidebarKind, SidebarLevel, SidebarPresence, SidebarRequest, SidebarRowView, SidebarSectionKey,
+    SidebarSectionView, SidebarShowMore, SidebarStatus, SidebarView,
+};
+#[cfg(feature = "test-support")]
+pub use sidebar::{sidebar_select_for, sidebar_view_for};
+pub use sign_in::{
+    CookieHeader, CookieSnapshot, EvalOutcome, UrlOpener, WebCookie, WebHandle, WebPolicy,
+    WebSignIn, WebViewSetup,
+};
+pub use signin::{AddStateView, PickerListener, WorkspacePicker, WorkspaceRowView};
+pub use signin::{
+    CandidateView, KeychainAdapter, KeychainEntry, KeychainFailure, PlatformHost, PlatformKeychain,
+    ProviderEntry, ProviderFactory, SignInChoice, SignInFieldKind, SignInForm, SignInFormField,
+    SignInListener, SignInService, SignInSession,
+};
+pub use web::{CookiesResult, EvalResult, SignInWebView, WebFailure};
+pub use welcome::{MobilePlatform, WelcomeFeature};
+
 uniffi::setup_scaffolding!("parla");
+
+// The strings both apps share (`i18n/{en,es,ca}.ftl`, ids prefixed `mobile-`).
+i18n::namespace!("mobile");
 
 /// Errors crossing the FFI boundary. `uniffi` turns each variant into a native
 /// exception (`ParlaException` in Kotlin, `ParlaError` in Swift).
@@ -53,6 +93,26 @@ pub struct WorkspaceSummary {
 pub struct ParlaCore {
     paths: ConfigPaths,
     settings: Mutex<SettingsStore>,
+    localizer: Mutex<i18n::Localizer>,
+    /// The code `localizer` was built for, shared with sign-in services so
+    /// their strings follow `set_locale`.
+    locale: Arc<Mutex<String>>,
+    /// The wired providers' name, description and capabilities, read on the
+    /// first `sign_in_sections` and kept (they never change in a run).
+    providers: std::sync::OnceLock<Vec<providers::ProviderMeta>>,
+}
+
+/// The localizer for a locale code: the code negotiated against the shipped
+/// locales, ending in English. An unparsable code gives English.
+pub(crate) fn localizer_for(code: &str) -> i18n::Localizer {
+    let pref = code
+        .replace('_', "-")
+        .parse::<i18n::LanguageIdentifier>()
+        .map_or(i18n::LocalePref::System, i18n::LocalePref::Code);
+    let chain = i18n::chain(&pref, &[], i18n::LocaleSet::embedded());
+    let mut catalogs: Vec<&'static i18n::Catalog> = vec![&CATALOG];
+    catalogs.extend(providers::catalogs());
+    i18n::Localizer::new(chain, &catalogs).expect("the mobile catalog has an English source")
 }
 
 impl ParlaCore {
@@ -92,6 +152,9 @@ impl ParlaCore {
         Ok(Arc::new(Self {
             paths,
             settings: Mutex::new(settings),
+            localizer: Mutex::new(localizer_for("en")),
+            locale: Arc::new(Mutex::new("en".to_string())),
+            providers: std::sync::OnceLock::new(),
         }))
     }
 
@@ -109,6 +172,90 @@ impl ParlaCore {
     /// the core are alive.
     pub fn ping(&self) -> String {
         format!("pong from Parla {}", env!("CARGO_PKG_VERSION"))
+    }
+
+    /// The services the sign-in flow offers, view-ready in the current
+    /// language: the wired ones (built from the registered sign-ins), the
+    /// planned ones (not available yet) and the id selected by default. Names
+    /// are brand names.
+    pub fn sign_in_sections(&self) -> SignInSections {
+        let l = self.localizer.lock().unwrap_or_else(|p| p.into_inner());
+        providers::sign_in_sections(self.providers.get_or_init(providers::provider_meta), &l)
+    }
+
+    /// The Welcome screen's reasons, in the current language, with the wording
+    /// of `platform` (where the keys live).
+    pub fn welcome_features(&self, platform: MobilePlatform) -> Vec<WelcomeFeature> {
+        let l = self.localizer.lock().unwrap_or_else(|p| p.into_inner());
+        welcome::features(&l, platform)
+    }
+
+    /// Switches the language of `localize` to `code` (`en`, `es-ES`, `ca`...).
+    /// A language Parla does not ship, or a malformed code, gives English.
+    pub fn set_locale(&self, code: String) {
+        *self.localizer.lock().unwrap_or_else(|p| p.into_inner()) = localizer_for(&code);
+        *self.locale.lock().unwrap_or_else(|p| p.into_inner()) = code;
+    }
+
+    /// The shared mobile string `id` in the current language, with the Fluent
+    /// `args` filled in. An id the catalog lacks comes back as the id itself.
+    pub fn localize(&self, id: String, args: std::collections::HashMap<String, String>) -> String {
+        let localizer = self.localizer.lock().unwrap_or_else(|p| p.into_inner());
+        // Phone-specific wording first, then the strings shared with the desktop.
+        let ns = ["mobile", "i18n"]
+            .into_iter()
+            .find(|ns| localizer.has(ns, &id));
+        let Some(ns) = ns else {
+            return id;
+        };
+        let mut fluent = i18n::FluentArgs::with_capacity(args.len());
+        for (name, value) in &args {
+            // A value that is a number is passed as one, so plural ids select.
+            match value.parse::<f64>() {
+                Ok(n) if n.is_finite() => fluent.set(name.as_str(), n),
+                _ => fluent.set(name.as_str(), value.as_str()),
+            }
+        }
+        localizer.format(ns, &id, Some(&fluent)).into_owned()
+    }
+
+    /// A sign-in service over the wired providers, with their accounts under
+    /// the data directory and their secrets in `keychain`. Each call makes a
+    /// service with its own bridge thread; keep one for the sign-in screen.
+    /// `Io` when the thread cannot start. `web_view` (default false) says the
+    /// app can host an in-app web view: only then are web sign-in options
+    /// listed (`SignInChoice.web`), to start with `start_web`.
+    #[uniffi::method(default(web_view = false))]
+    pub fn sign_in(
+        &self,
+        host: Arc<dyn PlatformHost>,
+        keychain: Arc<dyn PlatformKeychain>,
+        web_view: bool,
+    ) -> Result<Arc<SignInService>, ParlaError> {
+        let data_dir = self.paths.root.clone();
+        SignInService::with_providers_web(
+            self.locale.clone(),
+            host,
+            Box::new(move |rt| providers::wired(rt, &data_dir, keychain)),
+            web_view,
+        )
+    }
+
+    /// The saved workspaces of the wired providers, with their accounts under
+    /// the data directory and their secrets in `keychain`. Each call makes a
+    /// service with its own session thread; keep one for the app's lifetime.
+    /// `Io` when the thread cannot start.
+    pub fn workspaces(
+        &self,
+        keychain: Arc<dyn PlatformKeychain>,
+    ) -> Result<Arc<Workspaces>, ParlaError> {
+        let data_dir = self.paths.root.clone();
+        let state_dir = data_dir.clone();
+        Workspaces::with_providers_at(
+            self.locale.clone(),
+            Box::new(move |rt| providers::session_providers(rt, &data_dir, keychain)),
+            Some(state_dir),
+        )
     }
 
     /// The effective settings as JSON, matching `settings.json`.

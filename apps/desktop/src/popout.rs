@@ -198,6 +198,18 @@ pub enum PopoutKind {
     },
 }
 
+impl crate::forward::ForwardHost for PopoutView {
+    fn forward_slot(&mut self) -> &mut Option<crate::forward::ForwardPane> {
+        &mut self.forward
+    }
+    fn forward_return_focus(&self, cx: &App) -> Option<gpui::FocusHandle> {
+        match &self.kind {
+            PopoutKind::Conversation { composer, .. } => Some(composer.read(cx).focus_handle(cx)),
+            PopoutKind::Thread { .. } => None,
+        }
+    }
+}
+
 impl crate::delete_confirm::DeleteConfirmHost for PopoutView {
     fn delete_confirm_slot(&mut self) -> &mut Option<crate::delete_confirm::DeleteConfirm> {
         &mut self.delete_confirm
@@ -210,6 +222,7 @@ pub struct PopoutView {
     session: Entity<WorkspaceSession>,
     kind: PopoutKind,
     delete_confirm: Option<crate::delete_confirm::DeleteConfirm>,
+    forward: Option<crate::forward::ForwardPane>,
     _session_obs: Subscription,
     /// Takes an editor result that outlived the composer of this draft, even
     /// while the main window shows another workspace.
@@ -255,6 +268,11 @@ impl PopoutView {
 
     #[doc(hidden)]
     /// The open delete confirmation, if any.
+    /// The open forward dialog, if any.
+    pub fn forward_dialog(&self) -> Option<&Entity<components::ForwardDialog>> {
+        self.forward.as_ref().map(|p| p.dialog())
+    }
+
     pub fn delete_confirm(&self) -> Option<&crate::delete_confirm::DeleteConfirm> {
         self.delete_confirm.as_ref()
     }
@@ -321,6 +339,7 @@ impl PopoutView {
         let session = self.session.clone();
         let star_session = session.clone();
         let user_session = session.clone();
+        let group_session = session.clone();
         let view = cx.entity().downgrade();
         let notify: components::NotifyMenuFn = std::rc::Rc::new(move |id, at, window, cx| {
             view.update(cx, |this, cx| this.press_bell(id.clone(), at, window, cx))
@@ -370,6 +389,11 @@ impl PopoutView {
             user: Some(std::rc::Rc::new(move |user, _, cx| {
                 user_session.update(cx, |s, cx| {
                     components::TimelineSource::open_profile(s, user, cx)
+                })
+            })),
+            group: Some(std::rc::Rc::new(move |id, _, cx| {
+                group_session.update(cx, |s, cx| {
+                    components::TimelineSource::open_user_group(s, id, cx)
                 })
             })),
             bookmarks,
@@ -839,6 +863,11 @@ impl Render for PopoutView {
                     .as_ref()
                     .map(|p| crate::delete_confirm::render_scrim(p, cx)),
             )
+            .children(
+                self.forward
+                    .as_ref()
+                    .map(|p| crate::forward::render_scrim(p, cx)),
+            )
             .on_action(cx.listener(|this, _: &PopOutConversation, _, cx| {
                 if let PopoutKind::Conversation { conversation, .. } = &this.kind {
                     let target =
@@ -1103,6 +1132,7 @@ impl PopoutView {
         &mut self,
         session: &Entity<WorkspaceSession>,
         late: &crate::session::LateDraft,
+        claim: bool,
         cx: &mut Context<Self>,
     ) {
         let (key, composer) = match &self.kind {
@@ -1125,9 +1155,17 @@ impl PopoutView {
         if key != late.key {
             return;
         }
-        session.update(cx, |s, _| s.claim_late_draft(key));
+        if claim {
+            session.update(cx, |s, _| s.claim_late_draft(key));
+        }
         composer.update(cx, |c, cx| {
-            c.take_late_edit(&late.baseline, &late.text, cx);
+            // `claim` marks a late editor result; otherwise another device
+            // changed the draft, which must not drop a pending editor result.
+            if claim {
+                c.take_late_edit(&late.baseline, &late.text, cx);
+            } else {
+                c.take_remote_edit(&late.baseline, &late.text, cx);
+            }
         });
     }
 }
@@ -1144,8 +1182,15 @@ fn build_view(
         let late_sub = cx.subscribe(
             &session,
             |this: &mut PopoutView, session, ev: &crate::session::SessionEvent, cx| {
-                if let crate::session::SessionEvent::LateEditorDraft(late) = ev {
-                    this.take_late_editor_draft(&session, late, cx);
+                match ev {
+                    crate::session::SessionEvent::LateEditorDraft(late) => {
+                        this.take_late_editor_draft(&session, late, true, cx);
+                    }
+                    // Another device changed the draft: an untouched composer takes it.
+                    crate::session::SessionEvent::DraftChanged(late) => {
+                        this.take_late_editor_draft(&session, late, false, cx);
+                    }
+                    _ => {}
                 }
             },
         );
@@ -1249,6 +1294,7 @@ fn build_view(
             session,
             kind,
             delete_confirm: None,
+            forward: None,
             _session_obs: session_obs,
             _late_sub: late_sub,
             last_title: Default::default(),

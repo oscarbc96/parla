@@ -170,7 +170,14 @@ fn sync_participants(
     changed
 }
 
-fn upsert(state: &mut WorkspaceState, h: LiveCall) -> bool {
+fn upsert(state: &mut WorkspaceState, mut h: LiveCall) -> bool {
+    // An update that names no thread keeps the one known for the same call.
+    if h.thread.is_none()
+        && let Some(known) = state.live_calls.get(&h.conversation)
+        && known.id == h.id
+    {
+        h.thread = known.thread.clone();
+    }
     let old = state.live_calls.insert(h.conversation.clone(), h.clone());
     let changed = old.as_ref() != Some(&h);
     sync_participants(state, old.as_ref(), Some(&h)) | changed
@@ -316,6 +323,37 @@ pub(crate) fn start(state: &mut WorkspaceState, c: ConversationId, fx: &mut Vec<
     } else {
         fx.push(Effect::StartLiveCall { conversation: c });
     }
+}
+
+/// Rings `users` into the running live call of `c`. Nobody is rung twice, and
+/// nothing goes out where the provider cannot ring or no call runs.
+pub(crate) fn invite(
+    state: &mut WorkspaceState,
+    c: ConversationId,
+    users: Vec<UserId>,
+    fx: &mut Vec<Effect>,
+) {
+    let Some(call) = state
+        .live_calls
+        .get(&c)
+        .filter(|_| state.caps.live_call_invite)
+    else {
+        return;
+    };
+    let mut seen = Vec::new();
+    for u in users {
+        if !seen.contains(&u) {
+            seen.push(u);
+        }
+    }
+    if seen.is_empty() {
+        return;
+    }
+    fx.push(Effect::Call(ProviderCall::InviteToLiveCall {
+        conversation: c,
+        id: call.id.clone(),
+        users: seen,
+    }));
 }
 
 /// Run after every input: a DND that starts ends a ring.

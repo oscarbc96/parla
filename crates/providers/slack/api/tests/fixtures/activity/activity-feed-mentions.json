@@ -1,0 +1,119 @@
+{
+  "method": "POST",
+  "request": {
+    "body": {
+      "form": [
+        [
+          "token",
+          "REDACTED"
+        ],
+        [
+          "limit",
+          "20"
+        ],
+        [
+          "types",
+          "at_user,unjoined_channel_mention,code_review_requested,at_user_group,at_channel,at_everyone,keyword"
+        ],
+        [
+          "mode",
+          "chrono_v1"
+        ],
+        [
+          "archive_only",
+          "false"
+        ],
+        [
+          "unread_only",
+          "false"
+        ],
+        [
+          "priority_only",
+          "false"
+        ],
+        [
+          "only_salesforce_channels",
+          "false"
+        ],
+        [
+          "exclude_automations",
+          "false"
+        ],
+        [
+          "automations_only",
+          "false"
+        ],
+        [
+          "is_activity_inbox",
+          "true"
+        ],
+        [
+          "_x_reason",
+          "fetchActivityFeed"
+        ],
+        [
+          "_x_mode",
+          "online"
+        ],
+        [
+          "_x_app_name",
+          "client"
+        ],
+        [
+          "_x_sonic",
+          "true"
+        ]
+      ]
+    },
+    "headers": [],
+    "query": []
+  },
+  "response": {
+    "body": {
+      "json": {
+        "items": [
+          {
+            "feed_ts": "1797339840.876699",
+            "is_archived": false,
+            "is_bot": false,
+            "is_unread": true,
+            "item": {
+              "message": {
+                "author_user_id": "U0000003",
+                "channel": "C0000008",
+                "is_broadcast": true,
+                "thread_ts": "1797339810.429649",
+                "ts": "1797339840.876699"
+              },
+              "type": "at_user"
+            },
+            "key": "at_user-C0000008-1797339840.876699-1797339810.429649",
+            "version": "e945934a62ae0f8b092331ad70cec0c07d9ccdca9a0a53811abc8b94ac9f45f1"
+          },
+          {
+            "feed_ts": "1797339810.429649",
+            "is_archived": false,
+            "is_bot": false,
+            "is_unread": true,
+            "item": {
+              "message": {
+                "author_user_id": "U0000003",
+                "channel": "C0000008",
+                "is_broadcast": false,
+                "ts": "1797339810.429649"
+              },
+              "type": "at_user"
+            },
+            "key": "at_user-C0000008-1797339810.429649",
+            "version": "6e87bf9ed9e0da594a46558e4e7ad7a8ed791271d758e0e6f699b82e57e79613"
+          }
+        ],
+        "ok": true
+      }
+    },
+    "headers": [],
+    "mime": "application/json",
+    "status": 200
+  },
+  "url": "https://workspace.slack.com/api/activity.feed"
+}

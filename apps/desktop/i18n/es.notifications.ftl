@@ -2,7 +2,6 @@
 notification-action-reply = Responder
 notification-action-mark-read = Marcar como leído
 notification-title-channel = { $author } en #{ $channel }
-notification-unknown-author = Desconocido
 notification-body-file = Envió un archivo: { $name }
 notification-body-files = Envió { $count } archivos
 notification-reminder-title = Recordatorio
@@ -32,6 +31,7 @@ action-workspace-pop-out-thread = Abrir hilo en una ventana nueva
 action-workspace-new-window = Ventana nueva
 message-edit-failed = No se pudo editar el mensaje. Se dejó como estaba.
 message-delete-failed = No se pudo eliminar el mensaje. Sigue ahí.
+file-delete-failed = No se pudo eliminar el archivo. Sigue ahí.
 live-call-open-in = Abre esta llamada en { $provider }
 live-call-start-failed = No se ha podido iniciar una llamada aquí.
 call-fallback-browser = No se pudo abrir la ventana de la llamada; se abrió en tu navegador
@@ -50,6 +50,8 @@ call-switch-stay = Quedarme
 call-window-title = Llamada en { $name }
 call-window-title-empty = Llamada
 call-window-empty = Nadie tiene la cámara activada
+call-invite-title = Añadir personas a la llamada
+call-declined-toast = { $name } ha rechazado la llamada
 call-video-you = Tú
 call-video-unavailable = No se ha podido activar la cámara
 call-screen-unavailable = No se ha podido compartir la pantalla
@@ -60,6 +62,7 @@ action-call-leave = Salir de la llamada
 action-call-show-window = Mostrar la ventana de la llamada
 action-call-toggle-video-window = Mostrar u ocultar la ventana de la llamada
 action-call-toggle-keep-on-top = Mantener o no la ventana de la llamada en primer plano
+action-call-toggle-stage-layout = Cambiar la ventana de la llamada entre la vista de orador y la cuadrícula
 action-call-show-mini-window = Mostrar la ventana mini de la llamada
 
 ## Llamadas
