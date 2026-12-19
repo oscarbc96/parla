@@ -6,11 +6,11 @@ use std::thread::ThreadId;
 use std::time::{Duration, Instant};
 
 use domain::test_support::{Call, FakeFactory, FakeProvider, Op, member, uid};
-use domain::{AccountInfo, ProviderError, ProviderEvent};
+use domain::{AccountInfo, Conversation, ProviderError, ProviderEvent};
 use parla_ffi::{
-    CandidateView, ChangeKind, FirstSyncList, FirstSyncPhase, FirstSyncView, ParlaError, Session,
-    SessionFailure, SessionListener, SessionProviders, SyncStepKind, SyncStepState,
-    WorkspaceStatus, Workspaces,
+    CandidateView, ChangeKind, FirstSyncList, FirstSyncPhase, FirstSyncView, ParlaCore, ParlaError,
+    Session, SessionFailure, SessionListener, SessionProviders, SidebarRequest, SidebarSectionKey,
+    SyncStepKind, SyncStepState, WorkspaceStatus, Workspaces, sidebar_affected,
 };
 use settings::WorkspaceKey;
 
@@ -144,6 +144,19 @@ fn fixture_with(timeout: Option<Duration>) -> Fixture {
 
 /// A fixture whose "last opened" record lives in `dir` (in memory when none).
 fn fixture_in(timeout: Option<Duration>, dir: Option<&std::path::Path>) -> Fixture {
+    let (providers, acme, globex) = fake_providers(timeout);
+    let ws = Workspaces::with_providers_at(
+        Arc::new(Mutex::new("en".to_string())),
+        Box::new(move |_rt| providers),
+        dir.map(std::path::Path::to_path_buf),
+    )
+    .expect("the session thread starts");
+    Fixture { ws, acme, globex }
+}
+
+fn fake_providers(
+    timeout: Option<Duration>,
+) -> (SessionProviders, Arc<FakeProvider>, Arc<FakeProvider>) {
     let acme = fake("acme");
     let globex = fake("globex");
     let factory = FakeFactory::default()
@@ -173,13 +186,7 @@ fn fixture_in(timeout: Option<Duration>, dir: Option<&std::path::Path>) -> Fixtu
     if let Some(t) = timeout {
         providers = providers.with_bootstrap_timeout(t);
     }
-    let ws = Workspaces::with_providers_at(
-        Arc::new(Mutex::new("en".to_string())),
-        Box::new(move |_rt| providers),
-        dir.map(std::path::Path::to_path_buf),
-    )
-    .expect("the session thread starts");
-    Fixture { ws, acme, globex }
+    (providers, acme, globex)
 }
 
 fn fixture() -> Fixture {
@@ -769,4 +776,108 @@ fn list_sign_in_again_skips_when_another_account_signed_in() {
     assert_eq!(v.others[0].key, "fake/globex");
     assert!(v.others[0].done);
     assert!(v.ready_names.is_empty());
+}
+
+/// A core over `dir` (its settings files) whose saved workspaces are the
+/// fakes'; acme has a second, unread channel so "Unreads" has something.
+fn core_fixture(dir: &std::path::Path) -> (Arc<ParlaCore>, Fixture) {
+    let core = ParlaCore::new(dir.display().to_string()).unwrap();
+    let (providers, acme, globex) = fake_providers(None);
+    acme.add_conversation(Conversation {
+        unread: true,
+        ..domain::test_support::conv("C2", "alpha")
+    });
+    let ws = core
+        .workspaces_with(Box::new(move |_rt| providers), None)
+        .expect("the session thread starts");
+    (core, Fixture { ws, acme, globex })
+}
+
+fn write_acme_settings(dir: &std::path::Path, text: &str) {
+    let ws = dir.join("workspaces").join("fake");
+    std::fs::create_dir_all(&ws).unwrap();
+    std::fs::write(ws.join("acme.json"), text).unwrap();
+}
+
+fn section_keys(s: &Session) -> Vec<SidebarSectionKey> {
+    s.sidebar(SidebarRequest::default())
+        .sections
+        .iter()
+        .map(|s| s.key)
+        .collect()
+}
+
+fn is_settings_changed(e: &Ev) -> bool {
+    matches!(e, Ev::Changed(k) if k.contains(&ChangeKind::SidebarSettings))
+}
+
+#[test]
+fn the_sidebar_follows_the_stored_sidebar_settings() {
+    let dir = tempfile::tempdir().unwrap();
+    write_acme_settings(
+        dir.path(),
+        r#"{ "sidebar": { "show_unreads_section": false,
+             "sections": [{ "id": 1, "name": "Team", "conversations": ["C1"] }] } }"#,
+    );
+    let (_core, f) = core_fixture(dir.path());
+    let (s, _rec) = ready(&f, "fake/acme");
+    let view = s.sidebar(SidebarRequest::default());
+    let team = view
+        .sections
+        .iter()
+        .find(|s| s.key == SidebarSectionKey::Custom { id: 1 })
+        .expect("the stored section");
+    assert_eq!(team.title, "Team");
+    assert_eq!(
+        team.rows.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(),
+        ["C1"]
+    );
+    assert!(!section_keys(&s).contains(&SidebarSectionKey::Unreads));
+}
+
+#[test]
+fn a_sidebar_settings_change_is_reported_once_and_applied() {
+    let dir = tempfile::tempdir().unwrap();
+    let (core, f) = core_fixture(dir.path());
+    let (s, rec) = ready(&f, "fake/acme");
+    assert!(section_keys(&s).contains(&SidebarSectionKey::Unreads));
+    core.set_setting("/sidebar/show_unreads_section".into(), "false".into())
+        .unwrap();
+    rec.wait(is_settings_changed);
+    assert!(!section_keys(&s).contains(&SidebarSectionKey::Unreads));
+    assert!(sidebar_affected(vec![ChangeKind::SidebarSettings]));
+
+    // A workspace file edited outside the app counts from the next reload.
+    let from = rec.len();
+    write_acme_settings(
+        dir.path(),
+        r#"{ "sidebar": { "sections": [{ "id": 2, "name": "Ops", "conversations": [] }] } }"#,
+    );
+    core.reload().unwrap();
+    rec.wait_after(from, is_settings_changed);
+    assert!(section_keys(&s).contains(&SidebarSectionKey::Custom { id: 2 }));
+
+    // Nothing the sidebar reads changed: no report.
+    let from = rec.len();
+    core.set_setting("/theme/mode".into(), r#""dark""#.into())
+        .unwrap();
+    core.reload().unwrap();
+    std::thread::sleep(QUIET);
+    assert!(!rec.all().iter().skip(from).any(is_settings_changed));
+}
+
+#[test]
+fn a_sidebar_settings_change_while_paused_is_reported_on_resume() {
+    let dir = tempfile::tempdir().unwrap();
+    let (core, f) = core_fixture(dir.path());
+    let (s, rec) = ready(&f, "fake/acme");
+    s.pause();
+    std::thread::sleep(QUIET);
+    let from = rec.len();
+    core.set_setting("/sidebar/sort".into(), r#""recent""#.into())
+        .unwrap();
+    std::thread::sleep(QUIET);
+    assert!(!rec.all().iter().skip(from).any(is_changed));
+    s.resume();
+    rec.wait_after(from, is_settings_changed);
 }

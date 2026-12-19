@@ -186,6 +186,7 @@ fn conv(id: &str) -> ConversationId {
 pub(crate) fn view(
     state: &WorkspaceState,
     request: &SidebarRequest,
+    settings: &SidebarSettings,
     l: &i18n::Localizer,
 ) -> SidebarView {
     let selected = request.selected.as_deref().map(conv);
@@ -194,7 +195,6 @@ pub(crate) fn view(
         request.collapsed.iter().copied().map(Into::into).collect();
     let unknown = core::unknown_name(l);
     let now = request.now.unwrap_or_else(unix_now);
-    let settings = SidebarSettings::default();
     let sections = core::sections(
         state,
         &MemberIndex::build(state),
@@ -203,7 +203,7 @@ pub(crate) fn view(
             pinned: pinned.as_ref(),
             dms_expanded: request.dms_expanded,
             collapsed: &collapsed,
-            settings: &settings,
+            settings,
             unknown_name: &unknown,
         },
     );
@@ -340,5 +340,10 @@ pub fn sidebar_view_for(
     request: &SidebarRequest,
     locale: &str,
 ) -> SidebarView {
-    view(state, request, &crate::localizer_for(locale))
+    view(
+        state,
+        request,
+        &SidebarSettings::default(),
+        &crate::localizer_for(locale),
+    )
 }
