@@ -1633,14 +1633,8 @@ fn preview(state: &mut WorkspaceState, mut c: crate::model::Conversation, fx: &m
     fx.push(Effect::Changed(Changed::Conversations));
 }
 
-/// An older page (`Input::OlderLoaded`): joined to the row the window asks
-/// older pages below ([`crate::MessageWindow::older_anchor`]). If the window
-/// moved since (a newest page with a hole replaced it, a live post pushed its
-/// oldest row out, that row was deleted), the page does not touch it: the rows
-/// stay in the store, the timeline is told (it may be waiting on this page) and
-/// the page below the window's current oldest row is asked once, if there is
-/// history before it. One ask per answer: the answer to that ask joins, or asks
-/// again in turn; nothing asks without an answer.
+/// Load more: asks the page below the window's oldest row once, unless one is
+/// in flight, nothing is held before it or no window is open.
 fn load_older(state: &mut WorkspaceState, conversation: ConversationId, fx: &mut Vec<Effect>) {
     let Some(w) = state.windows.get(&conversation) else {
         return;
@@ -1658,6 +1652,14 @@ fn load_older(state: &mut WorkspaceState, conversation: ConversationId, fx: &mut
     });
 }
 
+/// An older page (`Input::OlderLoaded`): joined to the row the window asks
+/// older pages below ([`crate::MessageWindow::older_anchor`]). If the window
+/// moved since (a newest page with a hole replaced it, a live post pushed its
+/// oldest row out, that row was deleted), the page does not touch it: the rows
+/// stay in the store, the timeline is told (it may be waiting on this page) and
+/// the page below the window's current oldest row is asked once, if there is
+/// history before it. One ask per answer: the answer to that ask joins, or asks
+/// again in turn; nothing asks without an answer.
 fn older_loaded(
     state: &mut WorkspaceState,
     conversation: ConversationId,
