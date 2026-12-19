@@ -220,27 +220,3 @@ private fun ActionButton(text: String, onClick: () -> Unit) {
         Text(text = text, fontSize = ParlaTokens.mobileFontBody, fontWeight = FontWeight.SemiBold)
     }
 }
-
-/** What follows a finished first sync until the home screens exist. */
-@Composable
-internal fun HomePlaceholder(strings: Strings, names: List<String>) {
-    val colors = ParlaThemeTokens.colors
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(colors.bgApp)
-            .safeDrawingPadding()
-            .padding(ParlaTokens.mobileCardMargin)
-            .semantics { liveRegion = LiveRegionMode.Polite },
-        verticalArrangement = Arrangement.spacedBy(ParlaTokens.space4),
-    ) {
-        Text(
-            text = strings("mobile-signin-done"),
-            color = colors.textDefault,
-            fontSize = ParlaTokens.fontSize3xl,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.semantics { heading() },
-        )
-        names.forEach { Text(text = it, color = colors.textMuted, fontSize = ParlaTokens.mobileFontBody) }
-    }
-}
