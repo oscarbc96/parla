@@ -639,7 +639,10 @@ pub struct Timeline<S: TimelineSource + 'static> {
     status_seen: Option<(Option<u64>, u64)>,
     /// Dividers and grouping of each row, computed when the window changes.
     layout: Vec<RowLayout>,
-    /// What sits above the first row (the intro at the start of history).
+    /// What sits above the first row. Only [`TopEdge::Intro`] is meaningful
+    /// here: the timeline passes `pending: false` and `loading_older: false`,
+    /// and `history_failed` changes outside the sync gate, so the loading,
+    /// failed and empty panes keep their per-render checks.
     top: TopEdge,
     /// The read marker when the conversation was opened (`None` inside: nothing
     /// unread then). It stays put while reading; `None` outside: not captured yet.
@@ -1958,6 +1961,11 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         self.layout.iter().map(|r| r.lead).collect()
     }
 
+    /// Whether each row renders grouped under the one above (a test hook).
+    pub fn grouped(&self) -> Vec<bool> {
+        self.layout.iter().map(|r| r.grouped).collect()
+    }
+
     /// Number of rows built by the virtualised list since the last render.
     pub fn rendered_rows(&self) -> usize {
         self.rendered
@@ -2841,7 +2849,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
     }
 
     /// Dividers, grouping and the top edge for the loaded window (once per
-    /// window change). Whether the top edge changed.
+    /// window change). Whether the top edge or the "New" divider moved.
     fn recompute_layout(&mut self, cx: &App) -> bool {
         let now = crate::now_secs(cx);
         // Also without a window, so an empty pane is not mirrored on every
@@ -2862,8 +2870,13 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             &self.tz,
             now,
         );
+        // The top edge (it follows `has_more_before`) or the "New" divider
+        // (it appears once the window reaches the marker) moved: rows measured
+        // before are stale.
+        let new_at = |rows: &[RowLayout]| rows.iter().position(|r| r.lead.new);
+        let moved = new_at(&self.layout) != new_at(&layout);
         self.layout = layout;
-        std::mem::replace(&mut self.top, top) != top
+        std::mem::replace(&mut self.top, top) != top || moved
     }
 
     /// The floating bar at the row's top right: React, Reply in thread, Save
