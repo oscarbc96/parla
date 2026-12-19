@@ -141,7 +141,7 @@ fn wait_marks(p: &FakeProvider, n: usize) {
 
 #[test]
 fn open_emits_timeline_for_that_conversation_only() {
-    let Up { s, rec, .. } = start(3);
+    let Up { s, rec, _ws, .. } = start(3);
     s.open("C1".into());
     // The open itself, then the first page.
     rec.wait_timeline("C1", 2);
@@ -169,7 +169,7 @@ fn timeline_affected_filters_by_conversation() {
 
 #[test]
 fn focus_at_bottom_while_resumed_marks_read_once() {
-    let Up { p, s, rec, .. } = start(3);
+    let Up { p, s, rec, _ws, .. } = start(3);
     s.open("C1".into());
     rec.wait_timeline("C1", 2);
     s.focus("C1".into(), true);
@@ -181,7 +181,7 @@ fn focus_at_bottom_while_resumed_marks_read_once() {
 
 #[test]
 fn focus_while_paused_does_not_mark_read_until_resume() {
-    let Up { p, s, rec, .. } = start(3);
+    let Up { p, s, rec, _ws, .. } = start(3);
     s.pause();
     s.open("C1".into());
     s.focus("C1".into(), true);
@@ -197,7 +197,7 @@ fn focus_while_paused_does_not_mark_read_until_resume() {
 #[test]
 fn load_older_fetches_a_page_and_emits_timeline() {
     // The first page holds 50 messages; 10 more are older.
-    let Up { s, rec, .. } = start(60);
+    let Up { s, rec, _ws, .. } = start(60);
     s.open("C1".into());
     rec.wait_timeline("C1", 2);
     std::thread::sleep(QUIET);
@@ -208,7 +208,7 @@ fn load_older_fetches_a_page_and_emits_timeline() {
 
 #[test]
 fn a_failed_first_page_waits_for_retry_history() {
-    let Up { p, s, rec, .. } = start(3);
+    let Up { p, s, rec, _ws, .. } = start(3);
     p.fail_next(Op::History, ProviderError::Other("offline".into()));
     s.open("C1".into());
     // The open, then the failure.
@@ -223,7 +223,7 @@ fn a_failed_first_page_waits_for_retry_history() {
 
 #[test]
 fn retry_history_without_a_failure_does_nothing() {
-    let Up { p, s, rec, .. } = start(3);
+    let Up { p, s, rec, _ws, .. } = start(3);
     s.open("C1".into());
     rec.wait_timeline("C1", 2);
     std::thread::sleep(QUIET);
@@ -262,7 +262,7 @@ fn open_while_paused_sends_its_read_marker_on_resume() {
 
 #[test]
 fn load_older_reports_when_it_starts_and_when_the_page_arrives() {
-    let Up { s, rec, .. } = start(60);
+    let Up { s, rec, _ws, .. } = start(60);
     s.open("C1".into());
     rec.wait_timeline("C1", 2);
     let before = rec.timeline_batches("C1");
@@ -276,7 +276,7 @@ fn paging_past_the_window_returns_it_live_so_the_bottom_reads() {
     // Five pages of 50: the fourth older page pushes the newest rows out of
     // the 200-row window, which the core brings back with a newer fetch once
     // the focus is at the bottom.
-    let Up { p, s, rec, .. } = start(260);
+    let Up { p, s, rec, _ws, .. } = start(260);
     s.open("C1".into());
     rec.wait_timeline("C1", 2);
     for _ in 0..4 {
