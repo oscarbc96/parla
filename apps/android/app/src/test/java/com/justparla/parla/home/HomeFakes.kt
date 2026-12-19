@@ -15,6 +15,7 @@ import com.justparla.parla.core.SidebarStatus
 import com.justparla.parla.core.SidebarView
 import com.justparla.parla.core.TimelineRequest
 import com.justparla.parla.core.TimelineView
+import com.justparla.parla.core.TopEdgeView
 import com.justparla.parla.core.WorkspaceEntry
 import com.justparla.parla.core.WorkspaceStatus
 
@@ -56,12 +57,22 @@ internal class FakeSession(val key: String = "demo/1") : SessionInterface, AutoC
     override fun end() { ends++ }
     val watched = mutableListOf<List<String>>()
     override fun watchVisible(conversationIds: List<String>) { watched += conversationIds }
-    override fun open(conversation: String) {}
-    override fun focus(conversation: String, atBottom: Boolean) {}
-    override fun blur() {}
-    override fun loadOlder(conversation: String) {}
-    override fun retryHistory(conversation: String) {}
-    override fun timeline(request: TimelineRequest): TimelineView = error("unused")
+    val opens = mutableListOf<String>()
+    val focuses = mutableListOf<Pair<String, Boolean>>()
+    var blurs = 0
+    val olders = mutableListOf<String>()
+    val historyRetries = mutableListOf<String>()
+    val timelineRequests = mutableListOf<TimelineRequest>()
+    var timelineView: TimelineView? = null
+    override fun open(conversation: String) { opens += conversation }
+    override fun focus(conversation: String, atBottom: Boolean) { focuses += conversation to atBottom }
+    override fun blur() { blurs++ }
+    override fun loadOlder(conversation: String) { olders += conversation }
+    override fun retryHistory(conversation: String) { historyRetries += conversation }
+    override fun timeline(request: TimelineRequest): TimelineView {
+        timelineRequests += request
+        return timelineView ?: TimelineView(request.conversation, TopEdgeView.None, emptyList(), true, null)
+    }
     override fun close() { closes++ }
     override fun sidebar(request: SidebarRequest): SidebarView { pulls += request; return view }
     override fun nextUnread(request: SidebarRequest): String? = error("unused")
@@ -108,6 +119,8 @@ internal class FakePort(var entries: List<WorkspaceEntry> = emptyList()) : HomeP
     }
     override fun errorText(error: Exception) = "failed"
     override fun sidebarAffected(kinds: List<ChangeKind>) = affected(kinds)
+    override fun timelineAffected(kinds: List<ChangeKind>, conversation: String) =
+        kinds.any { it is ChangeKind.Timeline && it.conversation == conversation }
 }
 
 internal class FakeScheduler : Scheduler {

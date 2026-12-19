@@ -13,6 +13,8 @@ import com.justparla.parla.core.SidebarRequest
 import com.justparla.parla.core.SidebarSectionKey
 import com.justparla.parla.core.SidebarView
 import com.justparla.parla.core.sidebarAffected as coreSidebarAffected
+import com.justparla.parla.core.timelineAffected as coreTimelineAffected
+import com.justparla.parla.conversation.TimelineController
 import com.justparla.parla.core.WorkspaceEntry
 import com.justparla.parla.core.WorkspacesInterface
 import com.justparla.parla.firstsync.SessionPort
@@ -30,6 +32,9 @@ internal interface HomePort : SessionPort {
 
     /** The core's rule for which change kinds can alter the sidebar. */
     fun sidebarAffected(kinds: List<ChangeKind>): Boolean
+
+    /** The core's rule for whether a batch changed [conversation]'s timeline. */
+    fun timelineAffected(kinds: List<ChangeKind>, conversation: String): Boolean
 }
 
 internal class WorkspacesHomePort(
@@ -43,6 +48,9 @@ internal class WorkspacesHomePort(
         (workspaces() ?: throw ParlaException.Io("the session bridge did not start")).launchKey()
 
     override fun sidebarAffected(kinds: List<ChangeKind>): Boolean = coreSidebarAffected(kinds)
+
+    override fun timelineAffected(kinds: List<ChangeKind>, conversation: String): Boolean =
+        coreTimelineAffected(kinds, conversation)
 }
 
 /** One delayed task on the main thread; the result cancels it. */
@@ -101,6 +109,14 @@ internal class HomeController(
     private var pullWhenBound = false
     private var generation = 0
     private var cancelExpiry: (() -> Unit)? = null
+
+    /** The conversation on screen, over this session; null on the sidebar. */
+    var timeline by mutableStateOf<TimelineController?>(null)
+        private set
+
+    /** The open conversation's id, read by the listener on the bridge thread. */
+    @Volatile
+    private var openConversation: String? = null
 
     fun start() {
         if (ended || started) return
@@ -188,6 +204,28 @@ internal class HomeController(
         }
     }
 
+    /**
+     * Shows the conversation [id] ([title] is its row's label) over this session. The
+     * rows only exist once the session is bound; before that nothing opens.
+     */
+    fun openTimeline(id: String, title: String) {
+        val s = session
+        if (ended || s == null) return
+        timeline?.leave()
+        val next = TimelineController(s, id, title, post, background, scheduler, nowMillis, { java.util.TimeZone.getDefault().id })
+        if (paused) next.pause()
+        openConversation = id
+        timeline = next
+        next.start()
+    }
+
+    /** Back to the sidebar: blurs the conversation. */
+    fun closeTimeline() {
+        openConversation = null
+        timeline?.leave()
+        timeline = null
+    }
+
     /** Folds or unfolds a section: a view choice the app keeps. */
     fun toggleSection(section: SidebarSectionKey) {
         if (ended) return
@@ -219,6 +257,7 @@ internal class HomeController(
         if (ended || paused) return
         paused = true
         cancelTimer()
+        timeline?.pause()
         val current = session ?: return
         submit { guarded { current.pause() } }
     }
@@ -227,6 +266,7 @@ internal class HomeController(
     fun resume() {
         if (ended || !paused) return
         paused = false
+        timeline?.resume()
         val current = session
         if (current != null) {
             submit { guarded { current.resume() } }
@@ -249,6 +289,7 @@ internal class HomeController(
         if (ended) return
         ended = true
         cancelTimer()
+        closeTimeline()
         val current = session
         session = null
         if (current != null) submit { finish(current) }
@@ -289,6 +330,8 @@ internal class HomeController(
         override fun onFailed(failure: SessionFailure) = onMain { state = state.copy(failure = failure) }
         override fun onChanged(kinds: List<ChangeKind>) {
             if (port.sidebarAffected(kinds)) onMain { pull() }
+            val open = openConversation
+            if (open != null && port.timelineAffected(kinds, open)) onMain { timeline?.takeIf { it.conversation == open }?.pull() }
         }
     }
 }
