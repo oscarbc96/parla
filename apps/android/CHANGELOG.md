@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.0.47](https://github.com/oscarbc96/parla/compare/android-v0.0.46...android-v0.0.47) (2026-12-19)
+
+
+### Features
+
+* **android:** open your last workspace on its sidebar ([#833](https://github.com/oscarbc96/parla/issues/833)) ([27dab41](https://github.com/oscarbc96/parla/commit/27dab41ffc9b9da0ce6fb6cb004b2a2be56b57a1))
+* **android:** reopen the last workspace and sign in again to an expired one ([#828](https://github.com/oscarbc96/parla/issues/828)) ([afb4795](https://github.com/oscarbc96/parla/commit/afb4795adaf047de6779d0d3633d935569273b03))
+* **ios:** show the workspace sidebar after sign-in ([#819](https://github.com/oscarbc96/parla/issues/819)) ([e7cf4c3](https://github.com/oscarbc96/parla/commit/e7cf4c37db0102ea0839ddaa862f84db2e9e4e43))
+
 ## [0.0.46](https://github.com/oscarbc96/parla/compare/android-v0.0.45...android-v0.0.46) (2026-12-19)
 
 
