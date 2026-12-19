@@ -106,6 +106,11 @@ Home is a thin Compose view over the session bridge (`apps/android/.../home/`):
   and keeps the folds the user holds when the answer arrives. A change the core marks
   with `sidebar_affected` pulls again; the only timer is one one-shot re-pull at
   `SidebarView.next_expiry`, replaced on every pull and cancelled by a pause. After `end` or a shut-down thread nothing runs.
+- The Home list reports the conversation ids of the visible rows
+  (`LazyListState.layoutInfo`, distinct, `snapshotFlow`) to `HomeController.visible(ids)`,
+  which forwards the whole set to `Session.watch_visible` on the bridge thread; the core
+  debounces and dedupes, so there is no Kotlin timer or diff. Presence changes arrive as
+  `on_changed(Presence)`, which `sidebar_affected` already pulls on. Nothing is sent after `end`.
 - The activity pauses the session on stop and resumes it on start, except during a
   rotation; a controller bound while the app is stopped starts paused.
 - A failure after the sidebar loaded shows a banner with Try again above it; an
