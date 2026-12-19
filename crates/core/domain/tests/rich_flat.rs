@@ -3,8 +3,8 @@
 
 use std::sync::Arc;
 
-use domain::Style;
 use domain::rich_view::{Flat, FlatKind, Node, Role, TextNode, append_suffix, flatten};
+use domain::{ImageRef, Style};
 
 fn text(s: &str) -> TextNode {
     let mut t = TextNode::default();
@@ -17,7 +17,7 @@ fn kinds(flat: &[Flat]) -> Vec<&FlatKind> {
 }
 
 #[test]
-fn quotes_raise_the_depth_and_cards_set_the_colour() {
+fn quotes_and_cards_count_separately_and_a_card_has_its_own_colour() {
     let flat = flatten(vec![
         Node::Text(text("top")),
         Node::Quote(vec![
@@ -32,15 +32,15 @@ fn quotes_raise_the_depth_and_cards_set_the_colour() {
             ],
         },
     ]);
-    let got: Vec<(u8, Option<u32>)> = flat.iter().map(|f| (f.depth, f.color)).collect();
+    let got: Vec<(u8, u8, Option<u32>)> = flat.iter().map(|f| (f.quote, f.card, f.color)).collect();
     assert_eq!(
         got,
         vec![
-            (0, None),
-            (1, None),
-            (2, None),
-            (1, Some(0x112233)),
-            (2, Some(0x112233)),
+            (0, 0, None),
+            (1, 0, None),
+            (2, 0, None),
+            (0, 1, Some(0x112233)),
+            (1, 1, Some(0x112233)),
         ]
     );
     assert!(matches!(flat[2].kind, FlatKind::Divider));
@@ -163,4 +163,62 @@ fn a_suffix_after_a_block_gets_its_own_line() {
     };
     assert_eq!(t.text, "(edited)");
     assert_eq!(t.spans[0].role, Some(Role::Subtle));
+}
+
+fn web(u: &str) -> ImageRef {
+    ImageRef::Web(u.into())
+}
+
+#[test]
+fn images_keep_their_source_also_as_a_section_accessory() {
+    let flat = flatten(vec![
+        Node::Image {
+            source: web("a"),
+            alt: "A".into(),
+        },
+        Node::Section {
+            text: vec![],
+            fields: vec![],
+            accessory: Some(Box::new(Node::Image {
+                source: web("b"),
+                alt: "B".into(),
+            })),
+        },
+    ]);
+    assert_eq!(flat.len(), 2);
+    assert!(
+        matches!(&flat[0].kind, FlatKind::Image { source, alt } if *source == web("a") && alt == "A")
+    );
+    assert!(matches!(&flat[1].kind, FlatKind::Image { source, .. } if *source == web("b")));
+}
+
+#[test]
+fn a_nested_card_without_colour_does_not_inherit_the_outer_one() {
+    let flat = flatten(vec![Node::Card {
+        color: Some(0xff0000),
+        children: vec![Node::Card {
+            color: None,
+            children: vec![Node::Divider],
+        }],
+    }]);
+    assert_eq!((flat[0].card, flat[0].color), (2, None));
+}
+
+#[test]
+fn context_spans_shift_past_a_multibyte_prefix_and_empty_parts_add_no_gap() {
+    let mut b = TextNode::default();
+    b.push("b", Style::default(), Some(Role::Code));
+    let flat = flatten(vec![Node::Context(vec![
+        Node::Text(text("né")),
+        Node::Image {
+            source: web("x"),
+            alt: String::new(),
+        },
+        Node::Text(b),
+    ])]);
+    let FlatKind::Context(t) = &flat[0].kind else {
+        panic!("a context line");
+    };
+    assert_eq!(t.text, "né b");
+    assert_eq!(&t.text[t.spans[0].range.clone()], "b");
 }

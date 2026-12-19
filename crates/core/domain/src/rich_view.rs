@@ -437,9 +437,13 @@ pub fn append_suffix(nodes: &mut Vec<Node>, suffix: &str) {
 /// bridge has no recursive types.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Flat {
-    /// How many quotes and cards enclose it.
-    pub depth: u8,
-    /// The colour of the innermost enclosing card.
+    /// How many quotes enclose it (a host draws a quote border per level).
+    pub quote: u8,
+    /// How many cards enclose it (a host draws a card box per level).
+    pub card: u8,
+    /// The colour of the innermost enclosing card itself; `None` when that
+    /// card has none (an outer card's colour is not inherited) or there is no
+    /// card.
     pub color: Option<u32>,
     pub kind: FlatKind,
 }
@@ -475,43 +479,65 @@ pub enum FlatKind {
         cells: Vec<TextNode>,
     },
     Image {
+        source: ImageRef,
         alt: String,
     },
     Call(CallCard),
     Fallback(String),
 }
 
-/// The tree as a flat list in reading order. A quote or card raises the depth
-/// of what it holds (a card also sets the colour); a section is its text then
-/// its fields; a context becomes one line. App controls are dropped. Moves the
-/// text nodes, nothing is copied.
+/// What encloses a node while flattening.
+#[derive(Clone, Copy)]
+struct Around {
+    quote: u8,
+    card: u8,
+    color: Option<u32>,
+}
+
+/// The tree as a flat list in reading order. A quote raises `quote` and a
+/// card raises `card` and sets the colour (its own, never an outer card's) of
+/// what it holds; a section is its text, its fields, then its accessory; a
+/// context becomes one line. App controls are dropped. Moves the text nodes,
+/// nothing is copied.
 pub fn flatten(nodes: Vec<Node>) -> Vec<Flat> {
     let mut out = Vec::with_capacity(nodes.len());
-    flatten_into(nodes, 0, None, &mut out);
+    let around = Around {
+        quote: 0,
+        card: 0,
+        color: None,
+    };
+    flatten_into(nodes, around, &mut out);
     out
 }
 
-fn emit(out: &mut Vec<Flat>, depth: u8, color: Option<u32>, kind: FlatKind) {
-    out.push(Flat { depth, color, kind });
+fn emit(out: &mut Vec<Flat>, a: Around, kind: FlatKind) {
+    out.push(Flat {
+        quote: a.quote,
+        card: a.card,
+        color: a.color,
+        kind,
+    });
 }
 
-fn flatten_into(nodes: Vec<Node>, depth: u8, color: Option<u32>, out: &mut Vec<Flat>) {
+fn flatten_into(nodes: Vec<Node>, a: Around, out: &mut Vec<Flat>) {
     for node in nodes {
         match node {
-            Node::Text(t) => emit(out, depth, color, FlatKind::Text(t)),
-            Node::CardTitle(t) => emit(out, depth, color, FlatKind::CardTitle(t)),
-            Node::Heading(t) => emit(out, depth, color, FlatKind::Heading(t)),
-            Node::Code { lang, text } => emit(out, depth, color, FlatKind::Code { lang, text }),
+            Node::Text(t) => emit(out, a, FlatKind::Text(t)),
+            Node::CardTitle(t) => emit(out, a, FlatKind::CardTitle(t)),
+            Node::Heading(t) => emit(out, a, FlatKind::Heading(t)),
+            Node::Code { lang, text } => emit(out, a, FlatKind::Code { lang, text }),
             Node::Quote(children) => {
-                flatten_into(children, depth.saturating_add(1), color, out);
-                continue;
+                let inner = Around {
+                    quote: a.quote.saturating_add(1),
+                    ..a
+                };
+                flatten_into(children, inner, out);
             }
             Node::List { indent, items } => {
                 for (marker, text) in items {
                     emit(
                         out,
-                        depth,
-                        color,
+                        a,
                         FlatKind::ListItem {
                             marker,
                             indent,
@@ -528,8 +554,7 @@ fn flatten_into(nodes: Vec<Node>, depth: u8, color: Option<u32>, out: &mut Vec<F
                 for text in items {
                     emit(
                         out,
-                        depth,
-                        color,
+                        a,
                         FlatKind::CheckItem {
                             indent,
                             checked,
@@ -538,8 +563,8 @@ fn flatten_into(nodes: Vec<Node>, depth: u8, color: Option<u32>, out: &mut Vec<F
                     );
                 }
             }
-            Node::Divider => emit(out, depth, color, FlatKind::Divider),
-            Node::Image { alt, .. } => emit(out, depth, color, FlatKind::Image { alt }),
+            Node::Divider => emit(out, a, FlatKind::Divider),
+            Node::Image { source, alt } => emit(out, a, FlatKind::Image { source, alt }),
             Node::Context(items) => {
                 let mut line = TextNode::default();
                 for item in items {
@@ -552,6 +577,9 @@ fn flatten_into(nodes: Vec<Node>, depth: u8, color: Option<u32>, out: &mut Vec<F
                         }
                         _ => continue,
                     };
+                    if part.text.is_empty() {
+                        continue;
+                    }
                     if !line.text.is_empty() {
                         line.push(" ", Style::default(), None);
                     }
@@ -562,38 +590,32 @@ fn flatten_into(nodes: Vec<Node>, depth: u8, color: Option<u32>, out: &mut Vec<F
                         s
                     }));
                 }
-                emit(out, depth, color, FlatKind::Context(line));
+                emit(out, a, FlatKind::Context(line));
             }
             Node::Section {
                 text,
                 fields,
                 accessory,
             } => {
-                flatten_into(text, depth, color, out);
+                flatten_into(text, a, out);
                 for f in fields {
-                    out.push(Flat {
-                        depth,
-                        color,
-                        kind: FlatKind::Text(f),
-                    });
+                    emit(out, a, FlatKind::Text(f));
                 }
-                if let Some(a) = accessory {
-                    flatten_into(vec![*a], depth, color, out);
+                if let Some(acc) = accessory {
+                    flatten_into(vec![*acc], a, out);
                 }
-                continue;
             }
             Node::Actions(_) => {}
             Node::Fields(pairs) => {
                 for (label, value) in pairs {
-                    emit(out, depth, color, FlatKind::Field { label, value });
+                    emit(out, a, FlatKind::Field { label, value });
                 }
             }
             Node::Table { header, rows } => {
                 for (i, cells) in rows.into_iter().enumerate() {
                     emit(
                         out,
-                        depth,
-                        color,
+                        a,
                         FlatKind::TableRow {
                             header: header && i == 0,
                             cells,
@@ -601,12 +623,16 @@ fn flatten_into(nodes: Vec<Node>, depth: u8, color: Option<u32>, out: &mut Vec<F
                     );
                 }
             }
-            Node::Card { color: c, children } => {
-                flatten_into(children, depth.saturating_add(1), c.or(color), out);
-                continue;
+            Node::Card { color, children } => {
+                let inner = Around {
+                    card: a.card.saturating_add(1),
+                    color,
+                    ..a
+                };
+                flatten_into(children, inner, out);
             }
-            Node::Call(c) => emit(out, depth, color, FlatKind::Call(c)),
-            Node::Fallback(s) => emit(out, depth, color, FlatKind::Fallback(s)),
+            Node::Call(c) => emit(out, a, FlatKind::Call(c)),
+            Node::Fallback(s) => emit(out, a, FlatKind::Fallback(s)),
         }
     }
 }

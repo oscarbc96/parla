@@ -6,11 +6,11 @@ use std::sync::Arc;
 
 use domain::test_support::{cid, cmid, conv, member, msg, ts, uid};
 use domain::timeline::{
-    DayLabel, Item, history_status, items, layout, load_error_hint, load_error_title, next_change,
-    retry_text,
+    DayLabel, Item, Lead, RowLayout, history_status, items, layout, load_error_hint,
+    load_error_title, next_change, retry_text,
 };
 use domain::{
-    Bootstrap, DeliveryState, HistoryPage, Input, Message, MessageTs, Status, WorkspaceState,
+    Bootstrap, HistoryPage, Input, Message, MessageTs, ProviderEvent, Status, WorkspaceState,
     reduce,
 };
 use i18n::Localizer;
@@ -187,25 +187,62 @@ fn no_new_divider_before_the_window_reaches_the_marker() {
 }
 
 #[test]
-fn a_sent_row_keeps_its_client_key_when_confirmed() {
-    let mut sending = msg("C1", &at(NOON), "a");
-    sending.client_msg_id = Some(cmid("c-1"));
-    sending.state = DeliveryState::Pending;
-    let mut confirmed = msg("C1", &at(NOON + 5), "a");
-    confirmed.client_msg_id = Some(cmid("c-1"));
-    let tz = TimeZone::UTC;
-    let key = |m: &Message| {
-        let list = items(std::slice::from_ref(m), &[Default::default()], &tz);
-        list[0].key().to_string()
+fn a_sent_row_keeps_its_client_key_through_the_reducer_echo() {
+    let mut s = WorkspaceState::new(WorkspaceKey::new("fake", "w1"), 200);
+    s.self_user = Some(uid("me"));
+    reduce(
+        &mut s,
+        Input::Provider(ProviderEvent::Connected { reconnect: false }),
+    );
+    reduce(
+        &mut s,
+        Input::Send {
+            conversation: cid("C1"),
+            text: Arc::from("hello"),
+            thread: None,
+            id: cmid("c-1"),
+            now: ts(&at(NOON)),
+            now_ms: NOON * 1000,
+        },
+    );
+    let message_keys = |s: &WorkspaceState| -> Vec<String> {
+        keys(s, None, NOON)
+            .into_iter()
+            .filter(|k| !k.starts_with("d/"))
+            .collect()
     };
-    assert_eq!(key(&sending), "c/c-1");
-    assert_eq!(key(&confirmed), "c/c-1");
+    assert_eq!(message_keys(&s), vec!["c/c-1".to_string()]);
+    // The server's copy arrives under its own ts, without our client id.
+    let mut echo = msg("C1", &at(NOON + 5), "hello");
+    echo.author = Some(uid("me"));
+    reduce(&mut s, Input::Provider(ProviderEvent::MessagePosted(echo)));
+    assert_eq!(message_keys(&s), vec!["c/c-1".to_string()]);
 }
 
 #[test]
-fn items_without_rows_is_empty() {
+fn a_day_key_is_the_local_civil_day_in_the_zone() {
+    // 23:30 UTC on 2023-11-14 is already the 15th in Tokyo (UTC+9).
+    let secs = MIDNIGHT + 23 * 3600 + 1800;
+    let m = msg("C1", &at(secs), "a");
+    let tokyo = TimeZone::get("Asia/Tokyo").unwrap();
+    let rows = [RowLayout {
+        lead: Lead {
+            day: Some(DayLabel::Today),
+            new: false,
+        },
+        grouped: false,
+    }];
+    let list = items(std::slice::from_ref(&m), &rows, &tokyo);
+    assert_eq!(list[0].key().to_string(), "d/2023-11-15");
+    let list = items(std::slice::from_ref(&m), &rows, &TimeZone::UTC);
+    assert_eq!(list[0].key().to_string(), "d/2023-11-14");
+}
+
+#[test]
+fn a_message_without_a_row_gets_the_default_layout() {
     let m = msg("C1", &at(NOON), "a");
-    assert!(items(&[m], &[], &TimeZone::UTC).is_empty());
+    let list = items(&[m], &[], &TimeZone::UTC);
+    assert_eq!(shape(&list), "M");
 }
 
 fn status_member(expires: Option<i64>) -> domain::Member {

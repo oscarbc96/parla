@@ -432,15 +432,18 @@ impl std::fmt::Display for ItemKey {
 }
 
 /// The flat timeline of `msgs` from their `rows` (see [`layout`]): above each
-/// message its day divider, then its "New" divider, then the row itself.
-/// Borrows the messages.
+/// message its day divider, then its "New" divider, then the row itself. A
+/// message without a row (the layout is not yet recomputed) gets the default
+/// one. The conversation intro and the top edge are not items: the host adds
+/// them. Borrows the messages.
 pub fn items<'a>(msgs: &'a [Message], rows: &[RowLayout], tz: &TimeZone) -> Vec<Item<'a>> {
     let dividers = rows
         .iter()
         .filter(|r| r.lead.day.is_some() || r.lead.new)
         .count();
-    let mut out = Vec::with_capacity(msgs.len().min(rows.len()) + dividers);
-    for (m, row) in msgs.iter().zip(rows) {
+    let mut out = Vec::with_capacity(msgs.len() + dividers);
+    for (ix, m) in msgs.iter().enumerate() {
+        let row = rows.get(ix).copied().unwrap_or_default();
         if let Some(label) = row.lead.day
             && let Some(date) = secs(&m.id.ts).and_then(|s| local_day(s, tz))
         {
@@ -449,8 +452,15 @@ pub fn items<'a>(msgs: &'a [Message], rows: &[RowLayout], tz: &TimeZone) -> Vec<
         if row.lead.new {
             out.push(Item::New);
         }
-        out.push(Item::Message { m, layout: *row });
+        out.push(Item::Message { m, layout: row });
     }
+    debug_assert!(
+        {
+            let mut seen = std::collections::HashSet::with_capacity(out.len());
+            out.iter().all(|i| seen.insert(i.key()))
+        },
+        "timeline item keys must be unique"
+    );
     out
 }
 
