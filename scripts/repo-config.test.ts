@@ -885,6 +885,9 @@ describe("vendored GPUI Fast (third_party/gpui)", () => {
     const vendored = read("third_party/gpui/gpui-fast/Cargo.toml").match(/\[dependencies\.accesskit\]\nversion = "(\d+\.\d+)/)![1];
     const a11y = read("apps/web/a11y_dom/Cargo.toml").match(/^accesskit = "([^"]+)"/m)![1];
     expect(a11y).toBe(vendored);
+    // The web platform hands the same TreeUpdate type to a11y_dom.
+    const web = read("third_party/gpui/gpui-fast-web/Cargo.toml").match(/dependencies\.accesskit\]\nversion = "(\d+\.\d+)/)![1];
+    expect(web).toBe(vendored);
   });
   test("renovate titles are chore(deps), not the preset's fix(deps), except ci(deps) for actions", () => {
     const rules = (JSON.parse(read("renovate.json")) as { packageRules: any[] }).packageRules;
