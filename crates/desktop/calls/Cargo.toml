@@ -60,6 +60,8 @@ objc2-core-audio-types = { version = "0.3", default-features = false, features =
 objc2-video-toolbox = { version = "0.3", default-features = false, features = ["std", "VTSession", "VTCompressionSession", "VTCompressionProperties", "VTDecompressionSession", "VTErrors", "objc2-core-media", "objc2-core-video"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
+# H.264 encode on the GPU through VA-API (libva is loaded at run time, never linked).
+vaapi = { path = "../vaapi" }
 # H.264 through Cisco's prebuilt OpenH264, loaded at run time from a library
 # downloaded from Cisco (never bundled or built from source).
 openh264 = { version = "0.9", default-features = false, features = ["libloading"] }

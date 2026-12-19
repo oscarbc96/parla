@@ -34,7 +34,7 @@ call's conversation from any workspace.
 
 Camera video is sent from macOS and Windows. Screen sharing is sent from macOS,
 Windows and Linux, and all of them receive video; on Linux, both need Cisco's OpenH264
-(see Video on Linux). What a platform cannot send is not sent; Parla still joins
+or a graphics card that handles H.264 (see Video on Linux). What a platform cannot send is not sent; Parla still joins
 the call.
 
 A call with video shows everyone in the call in a grid under the call bar:
@@ -196,9 +196,19 @@ share dialog, where you pick a display or a window; Parla has no picker of its
 own there, and sharing a region is available on macOS and Windows only. Sending
 your camera is not available on Linux yet. Until the
 library arrives, and if you turn **Use OpenH264 for video** off in
-Settings > Calls, calls are audio only on this computer. Turning it off takes
-effect for the next call you join, so a call in progress is not cut; the
-library is deleted the next time Parla starts.
+Settings > Calls, Parla does not download or use OpenH264, and video then works
+only when the graphics card handles H.264 through VA-API (below); otherwise
+calls are audio only on this computer. Turning it off takes effect for the next
+call you join, so a call in progress is not cut; the library is deleted the next
+time Parla starts.
+
+When the graphics card's driver supports H.264 through VA-API, Parla encodes the
+video you send and decodes the video you receive on the graphics card, which
+takes less processor time. Encoding and decoding are checked separately, so a
+driver that does only one of them still helps with that one, but only when
+OpenH264 supplies the other (with OpenH264 off, video needs a driver that does
+both). If the graphics card cannot do one of them, or fails during a call, Parla
+uses OpenH264 for it when it is available.
 
 OpenH264 Video Codec provided by Cisco Systems, Inc.
 
