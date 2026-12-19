@@ -52,6 +52,7 @@ mod reminders;
 mod reminders_local;
 mod remote_drafts;
 mod rich;
+mod rich_view;
 mod scheduling;
 mod search_query;
 mod sidebar_nav;

@@ -49,6 +49,7 @@ mod remind_when;
 mod reminder;
 mod reminders_logic;
 mod rich;
+pub mod rich_view;
 mod saved;
 mod schedule;
 mod scheduling;

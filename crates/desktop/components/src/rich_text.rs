@@ -5,26 +5,24 @@
 
 use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
-use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use domain::{
-    Block, Broadcast, ContextItem, ConversationId, ImageRef, Inline, ListStyle, MessageId,
-    RichText, Style, UserId,
-};
+pub use domain::rich_view::{Node, Role, Span, TextNode};
+use domain::rich_view::{SpanCx, SpanSource, block_node};
+use domain::{Block, ConversationId, ImageRef, Inline, MessageId, RichText, Style, UserId};
 use gpui::{
     AnyElement, App, FontStyle, FontWeight, HighlightStyle, Hsla, InteractiveText, IntoElement,
     SharedString, StrikethroughStyle, StyledText, UnderlineStyle, Window, div, prelude::*, px,
     relative,
 };
 use i18n::Localizer;
-use jiff::{Timestamp, tz::TimeZone};
+use jiff::tz::TimeZone;
 use settings::Clock;
 use themes::Theme;
 use themes::{color, parla_tokens};
 
-use crate::call_card::{CallAction, CallNode, call_node, render_call};
+use crate::call_card::{CallAction, call_node, render_call};
 use crate::links::{LinkAction, open_link};
 use crate::timeline::TimelineSource;
 
@@ -185,10 +183,6 @@ pub type ImageHook<'a> = &'a dyn Fn(&ImageRef, &str) -> AnyElement;
 /// Code font family until the code font setting sets another ([`RichTextCx::code_font`]).
 pub const DEFAULT_CODE_FONT: &str = "JetBrains Mono";
 
-/// Hair spaces inside an inline code span. A text highlight paints only the
-/// glyphs its range covers, so these give the chip small horizontal padding.
-const CODE_PAD: &str = "\u{2009}";
-
 pub struct RichTextCx<'a> {
     pub source: &'a dyn TimelineSource,
     /// The message being rendered, for provider links.
@@ -264,54 +258,6 @@ impl<'a> RichTextCx<'a> {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
-pub enum Role {
-    Code,
-    Link(Arc<str>),
-    Mention {
-        me: bool,
-        /// The mentioned person; `None` for broadcasts.
-        user: Option<UserId>,
-    },
-    /// A mention of a user group; a click opens the group.
-    Group {
-        me: bool,
-        id: Arc<str>,
-    },
-    Conversation(ConversationId),
-    /// A custom emoji whose image is known; the text is `:shortcode:`.
-    CustomEmoji(ImageRef),
-    /// The "(edited)" mark appended to a message, in the subtle colour.
-    Subtle,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct Span {
-    pub range: Range<usize>,
-    pub style: Style,
-    pub role: Option<Role>,
-}
-
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct TextNode {
-    pub text: String,
-    pub spans: Vec<Span>,
-}
-
-impl TextNode {
-    fn push(&mut self, s: &str, style: Style, role: Option<Role>) {
-        let start = self.text.len();
-        self.text.push_str(s);
-        if style != Style::default() || role.is_some() {
-            self.spans.push(Span {
-                range: start..self.text.len(),
-                style,
-                role,
-            });
-        }
-    }
-}
-
 /// The syntax spans of one code line: byte ranges and their class.
 pub type SyntaxSpans = Vec<(std::ops::Range<usize>, crate::snippet_highlight::Class)>;
 
@@ -359,180 +305,42 @@ impl CodeHighlights {
     }
 }
 
-/// One control of an [`Node::Actions`] row.
-#[derive(Clone, Debug, PartialEq)]
-pub struct ControlNode {
-    pub label: String,
-    pub kind: domain::ControlKind,
-    pub style: domain::ControlStyle,
-    pub options: Vec<domain::ControlOption>,
-    pub initial: Option<Arc<str>>,
-    pub action: Option<Arc<domain::ControlRef>>,
+/// Runs `f` with the span context of `cx`: its source bridged to the
+/// workspace names the domain resolves (no allocation).
+fn with_span_cx<R>(cx: &RichTextCx, f: impl FnOnce(&SpanCx) -> R) -> R {
+    let bridge = Bridge(cx.source);
+    f(&SpanCx {
+        source: &bridge,
+        localizer: &cx.localizer,
+        tz: &cx.tz,
+        clock: cx.clock,
+        custom_emoji_images: cx.emoji.is_some(),
+    })
 }
 
-#[derive(Clone, Debug, PartialEq)]
-pub enum Node {
-    Text(TextNode),
-    /// The title line of a link unfurl or attachment card.
-    CardTitle(TextNode),
-    Heading(TextNode),
-    Code(CodeBlock),
-    Quote(Vec<Node>),
-    List {
-        indent: u8,
-        items: Vec<(String, TextNode)>,
-    },
-    /// Read-only check list items (a canvas checklist), each drawn as a check
-    /// box then its text; `checked` is the state of all of `items`.
-    Check {
-        indent: u8,
-        checked: bool,
-        items: Vec<TextNode>,
-    },
-    Divider,
-    Image {
-        source: ImageRef,
-        alt: String,
-    },
-    /// Muted single line of context items.
-    Context(Vec<Node>),
-    Section {
-        text: Vec<Node>,
-        fields: Vec<TextNode>,
-        accessory: Option<Box<Node>>,
-    },
-    /// An app's controls plus a link to the same message in the provider. A
-    /// control with an action is live when `interactive`, else drawn disabled.
-    Actions {
-        controls: Vec<ControlNode>,
-        interactive: bool,
-        open_label: String,
-        open_url: Option<String>,
-    },
-    /// A card's fields, a label over its value in a two-column grid.
-    Fields(Vec<(TextNode, TextNode)>),
-    Table {
-        header: bool,
-        rows: Vec<Vec<TextNode>>,
-    },
-    Card {
-        color: Option<u32>,
-        children: Vec<Node>,
-    },
-    /// A live call or third-party call card.
-    Call(CallNode),
-    Fallback(String),
+/// A [`TimelineSource`] as the domain's [`SpanSource`].
+struct Bridge<'a>(&'a dyn TimelineSource);
+
+impl SpanSource for Bridge<'_> {
+    fn member(&self, id: &UserId) -> Option<&domain::Member> {
+        self.0.member(id)
+    }
+    fn self_user(&self) -> Option<&UserId> {
+        self.0.self_user()
+    }
+    fn conversation(&self, id: &ConversationId) -> Option<&domain::Conversation> {
+        self.0.conversation(id)
+    }
+    fn user_group(&self, id: &str) -> Option<&domain::UserGroup> {
+        self.0.user_group(id)
+    }
+    fn custom_emoji_image(&self, shortcode: &str) -> Option<ImageRef> {
+        self.0.custom_emoji_image(shortcode)
+    }
 }
 
 pub(crate) fn mention_name(cx: &RichTextCx, id: &domain::UserId, label: Option<&str>) -> String {
-    cx.source
-        .member(id)
-        .and_then(crate::sidebar::best_name)
-        .map(|n| n.to_string())
-        .or_else(|| label.filter(|l| !l.is_empty()).map(str::to_string))
-        .unwrap_or_else(|| domain::sidebar::unknown_name(&cx.localizer))
-}
-
-fn format_date(unix: i64, fallback: &str, cx: &RichTextCx) -> String {
-    let Ok(t) = Timestamp::from_second(unix) else {
-        return fallback.to_string();
-    };
-    cx.localizer
-        .date_time(t, &cx.tz, crate::message_row::hour_cycle(cx.clock))
-}
-
-fn text_node(items: &[Inline], cx: &RichTextCx) -> TextNode {
-    let mut out = TextNode::default();
-    let plain = Style::default();
-    let custom_images = cx.emoji.is_some();
-    for i in items {
-        match i {
-            Inline::Text { text, style } => out.push(text, *style, None),
-            Inline::Code(t) => {
-                out.push(&format!("{CODE_PAD}{t}{CODE_PAD}"), plain, Some(Role::Code))
-            }
-            Inline::Link { url, label, style } => out.push(
-                label.as_deref().unwrap_or(url),
-                *style,
-                Some(Role::Link(url.clone())),
-            ),
-            Inline::User { id, label } => {
-                let me = cx.source.self_user() == Some(id);
-                let name = mention_name(cx, id, label.as_deref());
-                out.push(
-                    &format!("@{name}"),
-                    plain,
-                    Some(Role::Mention {
-                        me,
-                        user: Some(id.clone()),
-                    }),
-                );
-            }
-            Inline::Conversation { id, label } => {
-                let name = cx
-                    .source
-                    .conversation(id)
-                    .map(|c| c.name.to_string())
-                    .filter(|n| !n.is_empty())
-                    .or_else(|| label.as_deref().map(str::to_string))
-                    .unwrap_or_else(|| id.0.to_string());
-                out.push(
-                    &format!("#{name}"),
-                    plain,
-                    Some(Role::Conversation(id.clone())),
-                );
-            }
-            Inline::Group { id, label } => {
-                // The workspace's current handle wins over the label the message carried.
-                let group = cx.source.user_group(id);
-                let l = group
-                    .map(|g| &*g.handle)
-                    .filter(|h| !h.is_empty())
-                    .or(label.as_deref())
-                    .unwrap_or(id);
-                let s = if l.starts_with('@') {
-                    l.to_string()
-                } else {
-                    format!("@{l}")
-                };
-                out.push(
-                    &s,
-                    plain,
-                    Some(Role::Group {
-                        me: group.is_some_and(|g| g.is_member),
-                        id: id.clone(),
-                    }),
-                );
-            }
-            Inline::Broadcast(b) => out.push(
-                match b {
-                    Broadcast::Here => "@here",
-                    Broadcast::Channel => "@channel",
-                    Broadcast::Everyone => "@everyone",
-                },
-                plain,
-                Some(Role::Mention {
-                    me: false,
-                    user: None,
-                }),
-            ),
-            Inline::Emoji(e) => match &e.unicode {
-                Some(u) => out.push(u, plain, None),
-                None => {
-                    let image = custom_images
-                        .then(|| cx.source.custom_emoji_image(&e.shortcode))
-                        .flatten()
-                        .map(Role::CustomEmoji);
-                    out.push(&format!(":{}:", e.shortcode), plain, image)
-                }
-            },
-            Inline::Date { unix, fallback } => {
-                out.push(&format_date(*unix, fallback, cx), plain, None)
-            }
-            Inline::LineBreak => out.push("\n", plain, None),
-        }
-    }
-    out
+    with_span_cx(cx, |s| domain::rich_view::mention_name(s, id, label))
 }
 
 thread_local! {
@@ -549,7 +357,8 @@ pub fn code_block_builds() -> usize {
 /// A code block's lines with their syntax spans. The language comes from the
 /// fence when known, else from the text's first lines (the board's inline `pre`
 /// is highlighted too).
-fn code_block(lang: Option<&str>, text: &str) -> CodeBlock {
+#[doc(hidden)]
+pub fn code_block(lang: Option<&str>, text: &str) -> CodeBlock {
     CODE_BLOCK_BUILDS.with(|n| n.set(n.get() + 1));
     let language = match lang {
         Some(id) => crate::snippet::language_by_id(id),
@@ -568,150 +377,39 @@ fn code_block(lang: Option<&str>, text: &str) -> CodeBlock {
     }
 }
 
-fn card_node(c: &domain::Card, cx: &RichTextCx) -> Node {
-    let mut children = Vec::new();
-    if let Some(t) = &c.thumb {
-        children.push(image_node(t, ""));
-    }
-    if let Some(a) = &c.author {
-        children.push(Node::Text(text_node(a, cx)));
-    }
-    if let Some(t) = &c.title {
-        children.push(Node::CardTitle(text_node(std::slice::from_ref(t), cx)));
-    }
-    children.extend(c.body.iter().map(|b| block_node(b, cx)));
-    // The card's fields: a label over each value, in two columns.
-    if !c.fields.is_empty() {
-        children.push(Node::Fields(
-            c.fields
-                .iter()
-                .map(|(k, v)| {
-                    let mut key = TextNode::default();
-                    key.push(k, Style::default(), None);
-                    (key, text_node(v, cx))
-                })
-                .collect(),
-        ));
-    }
-    if let Some(i) = &c.image {
-        children.push(image_node(i, ""));
-    }
-    if let Some(f) = &c.footer {
-        children.push(Node::Context(vec![Node::Text(text_node(f, cx))]));
-    }
-    Node::Card {
-        color: c.color,
-        children,
-    }
+/// What an app controls row needs from the session: whether its controls are
+/// live, and the "Open in <provider>" link under it.
+#[doc(hidden)]
+pub struct ActionsContext {
+    pub interactive: bool,
+    pub open_label: String,
+    pub open_url: Option<String>,
 }
 
-fn image_node(source: &ImageRef, alt: &str) -> Node {
-    Node::Image {
-        source: source.clone(),
-        alt: alt.to_string(),
-    }
-}
-
-fn block_node(b: &Block, cx: &RichTextCx) -> Node {
-    match b {
-        Block::Paragraph(i) => Node::Text(text_node(i, cx)),
-        Block::Heading(i) => Node::Heading(text_node(i, cx)),
-        Block::Quote(bs) => Node::Quote(bs.iter().map(|b| block_node(b, cx)).collect()),
-        Block::Code { lang, text } => Node::Code(match cx.code {
-            Some(cache) => cache.get_or_build(lang, text),
-            None => code_block(lang.as_deref(), text),
-        }),
-        Block::List {
-            style: ListStyle::Check { checked },
-            indent,
-            items,
-        } => Node::Check {
-            indent: *indent,
-            checked: *checked,
-            items: items.iter().map(|it| text_node(it, cx)).collect(),
-        },
-        Block::List {
-            style,
-            indent,
-            items,
-        } => Node::List {
-            indent: *indent,
-            items: items
-                .iter()
-                .enumerate()
-                .map(|(i, it)| {
-                    let marker = match style {
-                        ListStyle::Bullet => "\u{2022}".to_string(),
-                        ListStyle::Ordered { start } => format!("{}.", *start as usize + i),
-                        // Handled above (a check box, not a marker).
-                        ListStyle::Check { .. } => String::new(),
-                    };
-                    (marker, text_node(it, cx))
-                })
-                .collect(),
-        },
-        Block::Divider => Node::Divider,
-        Block::Image { source, alt, .. } => image_node(source, alt),
-        Block::Context(items) => Node::Context(
-            items
-                .iter()
-                .map(|i| match i {
-                    ContextItem::Text(t) => Node::Text(text_node(t, cx)),
-                    ContextItem::Image { source, alt } => image_node(source, alt),
-                })
-                .collect(),
-        ),
-        Block::Section {
-            text,
-            fields,
-            accessory,
-        } => Node::Section {
-            text: text.iter().map(|b| block_node(b, cx)).collect(),
-            fields: fields.iter().map(|f| text_node(f, cx)).collect(),
-            accessory: accessory.as_ref().map(|a| Box::new(block_node(a, cx))),
-        },
-        Block::Actions(controls) => Node::Actions {
-            controls: controls
-                .iter()
-                .map(|c| ControlNode {
-                    label: c.label.to_string(),
-                    kind: c.kind,
-                    style: c.style,
-                    options: c.options.clone(),
-                    initial: c.initial.clone(),
-                    action: c.action.clone(),
-                })
-                .collect(),
-            interactive: cx.controls_enabled && cx.on_control.is_some() && cx.message.is_some(),
-            open_label: t!(
-                cx.localizer,
-                "rich-open-in",
-                provider = cx.source.provider_name()
-            )
-            .into_owned(),
-            open_url: cx.message.as_ref().and_then(|id| cx.source.web_url(id)),
-        },
-        Block::Table { header, rows } => Node::Table {
-            header: *header,
-            rows: rows
-                .iter()
-                .map(|r| r.iter().map(|c| text_node(c, cx)).collect())
-                .collect(),
-        },
-        Block::Card(c) => card_node(c, cx),
-        Block::Call(c) => Node::Call(call_node(c, cx)),
-        Block::Unsupported { fallback } => Node::Fallback(fallback.to_string()),
+#[doc(hidden)]
+pub fn actions_context(cx: &RichTextCx) -> ActionsContext {
+    ActionsContext {
+        interactive: cx.controls_enabled && cx.on_control.is_some() && cx.message.is_some(),
+        open_label: t!(
+            cx.localizer,
+            "rich-open-in",
+            provider = cx.source.provider_name()
+        )
+        .into_owned(),
+        open_url: cx.message.as_ref().and_then(|id| cx.source.web_url(id)),
     }
 }
 
 /// Resolves `rt` against the session into a [`Node`] tree.
 pub fn build_nodes(rt: &RichText, cx: &RichTextCx) -> Vec<Node> {
-    rt.blocks
-        .iter()
-        .filter(|b| !(cx.hide_cards && is_preview_block(b)))
-        .filter(|b| !card_is_replaced(b, cx.replaced_cards))
-        .map(|b| block_node(b, cx))
-        .collect()
+    with_span_cx(cx, |s| {
+        rt.blocks
+            .iter()
+            .filter(|b| !(cx.hide_cards && is_preview_block(b)))
+            .filter(|b| !card_is_replaced(b, cx.replaced_cards))
+            .map(|b| block_node(b, s))
+            .collect()
+    })
 }
 
 /// A block that collapsing previews hides: a link card or an image.
@@ -1147,25 +845,31 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement {
             .text_lg()
             .child(text_element(t, cx, ids))
             .into_any_element(),
-        Node::Code(t) => div()
-            .w_full()
-            .py(themes::metrics::SPACE_4)
-            .px(themes::metrics::SPACE_5)
-            .my_1()
-            .rounded(themes::metrics::RADIUS_MD)
-            .border_1()
-            .border_color(c.code_border)
-            .bg(c.code_bg)
-            .text_color(c.text)
-            .font_family(cx.code_font.clone())
-            .text_sm()
-            .line_height(relative(1.6))
-            .children(
-                t.lines
-                    .iter()
-                    .map(|(line, spans)| div().child(syntax_line(line, spans, &c))),
-            )
-            .into_any_element(),
+        Node::Code { lang, text } => {
+            let t = match cx.code {
+                Some(cache) => cache.get_or_build(lang, text),
+                None => code_block(lang.as_deref(), text),
+            };
+            div()
+                .w_full()
+                .py(themes::metrics::SPACE_4)
+                .px(themes::metrics::SPACE_5)
+                .my_1()
+                .rounded(themes::metrics::RADIUS_MD)
+                .border_1()
+                .border_color(c.code_border)
+                .bg(c.code_bg)
+                .text_color(c.text)
+                .font_family(cx.code_font.clone())
+                .text_sm()
+                .line_height(relative(1.6))
+                .children(
+                    t.lines
+                        .iter()
+                        .map(|(line, spans)| div().child(syntax_line(line, spans, &c))),
+                )
+                .into_any_element()
+        }
         Node::Quote(children) => div()
             .flex()
             .flex_col()
@@ -1280,19 +984,19 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement {
                     )
             }))
             .into_any_element(),
-        Node::Actions {
-            controls,
-            interactive,
-            open_label,
-            open_url,
-        } => {
+        Node::Actions(controls) => {
+            let ActionsContext {
+                interactive,
+                open_label,
+                open_url,
+            } = actions_context(cx);
             let hint: SharedString = t!(cx.localizer, "rich-actions-disabled")
                 .into_owned()
                 .into();
             let mut row = div().flex().flex_wrap().gap_2().items_center();
             let mut disabled = false;
             for (i, ctl) in controls.iter().enumerate() {
-                let live = (*interactive && ctl.action.is_some())
+                let live = (interactive && ctl.action.is_some())
                     .then(|| cx.message.clone().zip(cx.on_control.clone()))
                     .flatten();
                 if let Some((message, on_control)) = live {
@@ -1336,7 +1040,7 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement {
                     // .55: it opens in the provider.
                     .opacity(0.55)
                     .tooltip(crate::reactions::tooltip_shared(hint.clone()))
-                    .child(ctl.label.clone());
+                    .child(SharedString::from(ctl.label.clone()));
                 row = row.child(match kind {
                     domain::ControlKind::Select | domain::ControlKind::DatePicker => button
                         .child(
@@ -1448,7 +1152,8 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement {
             }
             card.into_any_element()
         }
-        Node::Call(n) => {
+        Node::Call(card) => {
+            let n = &call_node(card, cx);
             let join = cx.on_join_live_call.clone();
             let open_url = cx.on_open_url.clone();
             render_call(n, c, next_id(cx, ids), move |a, w, app| match a {
@@ -1493,7 +1198,10 @@ mod tests {
 
     #[test]
     fn a_suffix_after_a_block_gets_its_own_line() {
-        let mut nodes = vec![Node::Code(code_block(None, "let x = 1;"))];
+        let mut nodes = vec![Node::Code {
+            lang: None,
+            text: "let x = 1;".into(),
+        }];
         append_inline_suffix(&mut nodes, "(edited)");
         assert_eq!(nodes.len(), 2);
         let Node::Text(t) = &nodes[1] else {
