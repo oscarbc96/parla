@@ -1,8 +1,12 @@
 package com.justparla.parla.home
 
 import com.justparla.parla.core.ChangeKind
+import com.justparla.parla.core.ComposerRequest
+import com.justparla.parla.core.ComposerState
+import com.justparla.parla.core.ComposerView
 import com.justparla.parla.core.FirstSyncView
 import com.justparla.parla.core.ParlaException
+import com.justparla.parla.core.SendOutcome
 import com.justparla.parla.core.SessionInterface
 import com.justparla.parla.core.SessionListener
 import com.justparla.parla.core.SidebarKind
@@ -72,6 +76,12 @@ internal class FakeSession(val key: String = "demo/1") : SessionInterface, AutoC
     override fun blur() { blurs++; events += "blur" }
     override fun loadOlder(conversation: String) { olders += conversation }
     override fun retryHistory(conversation: String) { historyRetries += conversation }
+    override fun composer(request: ComposerRequest): ComposerView = error("unused")
+    override fun setDraft(request: ComposerRequest, text: String): ComposerState = error("unused")
+    override fun leaveComposer(request: ComposerRequest) {}
+    override fun send(request: ComposerRequest, text: String): SendOutcome = error("unused")
+    override fun retrySend(clientId: String) {}
+    override fun discardSend(clientId: String) {}
     override fun timeline(request: TimelineRequest): TimelineView {
         timelineRequests += request
         if (failTimeline) throw ParlaException.Io("down")

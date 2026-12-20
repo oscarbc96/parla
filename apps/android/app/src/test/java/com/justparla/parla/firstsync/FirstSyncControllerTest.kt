@@ -1,8 +1,12 @@
 package com.justparla.parla.firstsync
 
+import com.justparla.parla.core.ComposerRequest
+import com.justparla.parla.core.ComposerState
+import com.justparla.parla.core.ComposerView
 import com.justparla.parla.core.FirstSyncPhase
 import com.justparla.parla.core.FirstSyncView
 import com.justparla.parla.core.ParlaException
+import com.justparla.parla.core.SendOutcome
 import com.justparla.parla.core.SessionFailure
 import com.justparla.parla.core.SessionInterface
 import com.justparla.parla.core.SessionListener
@@ -50,6 +54,12 @@ class FirstSyncControllerTest {
         override fun blur() {}
         override fun loadOlder(conversation: String) {}
         override fun retryHistory(conversation: String) {}
+        override fun composer(request: ComposerRequest): ComposerView = error("unused")
+        override fun setDraft(request: ComposerRequest, text: String): ComposerState = error("unused")
+        override fun leaveComposer(request: ComposerRequest) {}
+        override fun send(request: ComposerRequest, text: String): SendOutcome = error("unused")
+        override fun retrySend(clientId: String) {}
+        override fun discardSend(clientId: String) {}
         override fun timeline(request: TimelineRequest): TimelineView = error("unused")
         override fun nextUnread(request: SidebarRequest): String? = error("unused")
         override fun prevUnread(request: SidebarRequest): String? = error("unused")

@@ -1,0 +1,351 @@
+//! The composer: drafts, sends, replies, typing, retry and discard, all
+//! decided by the core over a fake provider and the sessions' store.
+
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::{Duration, Instant};
+
+use domain::test_support::{Call, FakeFactory, FakeProvider, Op, conv, member, uid};
+use domain::{
+    AccountInfo, Capabilities, ComposedText, Conversation, ConversationId, ConversationKind,
+    DraftKey, MessageTs, ProviderError, ProviderEvent,
+};
+use parla_ffi::{
+    ChangeKind, ComposerRequest, Delivery, FirstSyncView, SendOutcome, Session, SessionFailure,
+    SessionListener, SessionProviders, TimelineItemKind, TimelineRequest, Workspaces,
+};
+use settings::WorkspaceKey;
+
+const WAIT: Duration = Duration::from_secs(5);
+const QUIET: Duration = Duration::from_millis(300);
+
+#[derive(Default)]
+struct Ready {
+    ready: Mutex<bool>,
+    cv: Condvar,
+}
+
+struct L(Arc<Ready>);
+
+impl SessionListener for L {
+    fn on_first_sync(&self, _: FirstSyncView) {}
+    fn on_ready(&self) {
+        *self.0.ready.lock().unwrap() = true;
+        self.0.cv.notify_all();
+    }
+    fn on_failed(&self, _: SessionFailure) {}
+    fn on_changed(&self, _: Vec<ChangeKind>) {}
+}
+
+struct Up {
+    p: Arc<FakeProvider>,
+    s: Arc<Session>,
+    ws: Arc<Workspaces>,
+}
+
+fn start() -> Up {
+    let p = FakeProvider::new("acme", uid("U1")).with_capabilities(Capabilities {
+        typing: true,
+        threads: true,
+        ..Capabilities::default()
+    });
+    p.add_conversation(conv("C1", "general"));
+    p.add_conversation(Conversation {
+        kind: ConversationKind::Direct,
+        ..conv("D1", "Bo")
+    });
+    p.add_member(member("U1", "Ann"));
+    p.add_member(member("U2", "Bo"));
+    let p = Arc::new(p);
+    let factory = FakeFactory::default().with_provider(p.clone());
+    factory.set_accounts(vec![AccountInfo {
+        key: WorkspaceKey::new("fake", "acme"),
+        name: Arc::from("Acme"),
+        org: None,
+        icon: None,
+    }]);
+    let providers =
+        SessionProviders::new(vec![Arc::new(factory) as Arc<dyn domain::ProviderFactory>]);
+    let ws = Workspaces::with_providers(
+        Arc::new(Mutex::new("en".to_string())),
+        Box::new(move |_| providers),
+    )
+    .unwrap();
+    let ready = Arc::new(Ready::default());
+    let s = ws
+        .open("fake/acme".into(), Arc::new(L(ready.clone())))
+        .unwrap();
+    let deadline = Instant::now() + WAIT;
+    let mut g = ready.ready.lock().unwrap();
+    while !*g {
+        let left = deadline.saturating_duration_since(Instant::now());
+        assert!(!left.is_zero(), "timed out waiting for ready");
+        g = ready.cv.wait_timeout(g, left).unwrap().0;
+    }
+    drop(g);
+    p.push_event(ProviderEvent::Connected { reconnect: false });
+    std::thread::sleep(QUIET);
+    Up { p, s, ws }
+}
+
+fn chan() -> ComposerRequest {
+    ComposerRequest {
+        conversation: "C1".into(),
+        thread: None,
+    }
+}
+
+fn thread() -> ComposerRequest {
+    ComposerRequest {
+        conversation: "C1".into(),
+        thread: Some("1000000001.000000".into()),
+    }
+}
+
+fn key(r: &ComposerRequest) -> DraftKey {
+    DraftKey {
+        conversation: ConversationId(Arc::from(r.conversation.as_str())),
+        thread: r.thread.as_deref().map(|t| MessageTs(Arc::from(t))),
+    }
+}
+
+fn stored(u: &Up, r: &ComposerRequest) -> Option<(ComposedText, i64)> {
+    let all = futures::executor::block_on(u.ws.store().drafts(&WorkspaceKey::new("fake", "acme")))
+        .unwrap();
+    all.into_iter()
+        .find(|(k, _, _)| *k == key(r))
+        .map(|(_, b, at)| (b, at))
+}
+
+fn eventually(what: &str, mut f: impl FnMut() -> bool) {
+    let deadline = Instant::now() + WAIT;
+    while !f() {
+        assert!(Instant::now() < deadline, "timed out waiting for {what}");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+fn calls(u: &Up) -> Vec<Call> {
+    u.p.calls()
+}
+
+fn rows(u: &Up) -> Vec<parla_ffi::MessageRow> {
+    u.s.timeline(TimelineRequest {
+        conversation: "C1".into(),
+        now: 1_000_000_100,
+        tz: "UTC".into(),
+    })
+    .items
+    .into_iter()
+    .filter_map(|i| match i.kind {
+        TimelineItemKind::Message { row } => Some(row),
+        _ => None,
+    })
+    .collect()
+}
+
+#[test]
+fn the_placeholder_names_the_conversation_and_the_thread() {
+    let u = start();
+    assert_eq!(u.s.composer(chan()).placeholder, "Message #general");
+    let dm = ComposerRequest {
+        conversation: "D1".into(),
+        thread: None,
+    };
+    assert_eq!(u.s.composer(dm).placeholder, "Message Bo");
+    assert_eq!(u.s.composer(thread()).placeholder, "Reply in thread");
+}
+
+#[test]
+fn a_blank_draft_cannot_be_sent() {
+    let u = start();
+    assert!(!u.s.composer(chan()).can_send);
+    assert!(!u.s.set_draft(chan(), " \n ".into()).can_send);
+    assert!(u.s.set_draft(chan(), " hi ".into()).can_send);
+    let SendOutcome::Rejected { text } = u.s.send(chan(), "  ".into()) else {
+        panic!("a blank text is not sent");
+    };
+    assert_eq!(text, "Write a message first");
+    std::thread::sleep(QUIET);
+    assert!(!calls(&u).iter().any(|c| matches!(c, Call::Send { .. })));
+}
+
+#[test]
+fn a_draft_survives_leaving_the_composer() {
+    let u = start();
+    assert!(u.s.set_draft(chan(), "half a thought".into()).can_send);
+    assert_eq!(stored(&u, &chan()), None, "nothing is written while typing");
+    assert_eq!(u.s.composer(chan()).draft, "half a thought");
+    u.s.leave_composer(chan());
+    let (body, _) = stored(&u, &chan()).expect("saved on leave");
+    assert_eq!(&*body.text, "half a thought");
+    let v = u.s.composer(chan());
+    assert_eq!((v.draft.as_str(), v.can_send), ("half a thought", true));
+    // The thread's composer is another draft.
+    assert_eq!(u.s.composer(thread()).draft, "");
+}
+
+#[test]
+fn a_blank_text_deletes_the_saved_draft() {
+    let u = start();
+    u.s.set_draft(chan(), "keep".into());
+    u.s.leave_composer(chan());
+    assert!(stored(&u, &chan()).is_some());
+    assert!(!u.s.set_draft(chan(), "   ".into()).can_send);
+    u.s.leave_composer(chan());
+    assert_eq!(stored(&u, &chan()), None);
+}
+
+#[test]
+fn an_unchanged_body_keeps_its_edit_time() {
+    let u = start();
+    let ws = WorkspaceKey::new("fake", "acme");
+    futures::executor::block_on(u.ws.store().draft_put(
+        &ws,
+        key(&chan()),
+        Some(ComposedText::plain("same")),
+        1,
+    ))
+    .unwrap();
+    assert_eq!(u.s.composer(chan()).draft, "same");
+    // Typed away and back: the body is the saved one when the composer ends.
+    u.s.set_draft(chan(), "same!".into());
+    u.s.set_draft(chan(), "same".into());
+    u.s.leave_composer(chan());
+    assert_eq!(stored(&u, &chan()).unwrap().1, 1);
+    // A real change takes the current time.
+    u.s.set_draft(chan(), "other".into());
+    u.s.leave_composer(chan());
+    assert!(stored(&u, &chan()).unwrap().1 > 1);
+}
+
+#[test]
+fn pause_and_end_save_the_unsaved_drafts() {
+    let u = start();
+    u.s.set_draft(chan(), "one".into());
+    u.s.pause();
+    assert_eq!(&*stored(&u, &chan()).unwrap().0.text, "one");
+    u.s.set_draft(thread(), "two".into());
+    u.s.end();
+    assert_eq!(&*stored(&u, &thread()).unwrap().0.text, "two");
+}
+
+#[test]
+fn typing_is_told_only_for_a_changed_non_blank_text() {
+    let u = start();
+    let ws = WorkspaceKey::new("fake", "acme");
+    futures::executor::block_on(u.ws.store().draft_put(
+        &ws,
+        key(&chan()),
+        Some(ComposedText::plain("saved")),
+        1,
+    ))
+    .unwrap();
+    let typing = |u: &Up| {
+        calls(u)
+            .iter()
+            .filter(|c| matches!(c, Call::Typing { .. }))
+            .count()
+    };
+    // The text the composer already holds, and a blank one: nothing.
+    u.s.set_draft(chan(), "saved".into());
+    u.s.set_draft(chan(), "  ".into());
+    std::thread::sleep(QUIET);
+    assert_eq!(typing(&u), 0);
+    // A changed one: told.
+    u.s.set_draft(chan(), "saved more".into());
+    eventually("the typing call", || typing(&u) == 1);
+}
+
+#[test]
+fn a_plain_message_goes_out_and_clears_the_draft() {
+    let u = start();
+    u.s.set_draft(chan(), " hello ".into());
+    u.s.leave_composer(chan());
+    assert!(stored(&u, &chan()).is_some());
+    let SendOutcome::Sent { client_id } = u.s.send(chan(), " hello ".into()) else {
+        panic!("sent");
+    };
+    eventually("the send", || {
+        calls(&u).iter().any(|c| {
+            matches!(c, Call::Send { conversation, text, thread: None, id }
+                if conversation.0.as_ref() == "C1" && text == "hello" && id.0.as_ref() == client_id)
+        })
+    });
+    assert_eq!(stored(&u, &chan()), None, "the draft is deleted");
+    assert_eq!(u.s.composer(chan()).draft, "");
+}
+
+#[test]
+fn a_reply_goes_to_the_thread() {
+    let u = start();
+    let SendOutcome::Sent { client_id } = u.s.send(thread(), "in thread".into()) else {
+        panic!("sent");
+    };
+    eventually("the reply", || {
+        calls(&u).iter().any(|c| {
+            matches!(c, Call::Reply { root, text, broadcast: false, id, .. }
+                if root.0.as_ref() == "1000000001.000000" && text == "in thread" && id.0.as_ref() == client_id)
+        })
+    });
+}
+
+#[test]
+fn a_slash_command_is_rejected_and_keeps_the_draft() {
+    let u = start();
+    u.s.set_draft(chan(), "/dnd 20m".into());
+    let SendOutcome::Rejected { text } = u.s.send(chan(), "/dnd 20m".into()) else {
+        panic!("a command is not sent as a message");
+    };
+    assert_eq!(text, "/dnd is not supported in Parla");
+    let SendOutcome::Rejected { text } = u.s.send(chan(), "/nope".into()) else {
+        panic!("unknown");
+    };
+    assert_eq!(text, "/nope is not supported in Parla");
+    assert_eq!(u.s.composer(chan()).draft, "/dnd 20m");
+    std::thread::sleep(QUIET);
+    assert!(!calls(&u).iter().any(|c| matches!(c, Call::Send { .. })));
+}
+
+#[test]
+fn a_sending_row_carries_its_client_id_and_a_failed_one_can_retry_or_go() {
+    let u = start();
+    u.p.fail_next(Op::Send, ProviderError::Other("boom".into()));
+    let SendOutcome::Sent { client_id } = u.s.send(chan(), "will fail".into()) else {
+        panic!("sent");
+    };
+    eventually("the failed row", || {
+        rows(&u).iter().any(|r| {
+            r.client_id.as_deref() == Some(client_id.as_str())
+                && matches!(r.delivery, Delivery::Failed { .. })
+        })
+    });
+    u.s.retry_send(client_id.clone());
+    eventually("the second send", || {
+        calls(&u)
+            .iter()
+            .filter(|c| matches!(c, Call::Send { id, .. } if id.0.as_ref() == client_id))
+            .count()
+            == 1
+    });
+    eventually("the delivered row", || {
+        rows(&u)
+            .iter()
+            .any(|r| r.client_id.is_none() && matches!(r.delivery, Delivery::Sent))
+    });
+    // Discard: a failed send leaves the timeline.
+    u.p.fail_next(Op::Send, ProviderError::Other("boom".into()));
+    let SendOutcome::Sent { client_id } = u.s.send(chan(), "never mind".into()) else {
+        panic!("sent");
+    };
+    eventually("the second failure", || {
+        rows(&u)
+            .iter()
+            .any(|r| r.client_id.as_deref() == Some(client_id.as_str()))
+    });
+    u.s.discard_send(client_id.clone());
+    eventually("the row gone", || {
+        !rows(&u)
+            .iter()
+            .any(|r| r.client_id.as_deref() == Some(client_id.as_str()))
+    });
+}

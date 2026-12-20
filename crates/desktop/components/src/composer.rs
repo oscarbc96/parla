@@ -7109,15 +7109,7 @@ const INPUT_INSET_X: gpui::Pixels = metrics::SPACE_5;
 /// The name the draft placeholder shows for a conversation: `#name` for a
 /// channel (public or private), the plain name otherwise.
 pub fn placeholder_conversation(kind: domain::ConversationKind, name: &str) -> Option<String> {
-    if name.is_empty() {
-        return None;
-    }
-    Some(match kind {
-        domain::ConversationKind::Channel | domain::ConversationKind::PrivateChannel => {
-            format!("#{name}")
-        }
-        _ => name.to_string(),
-    })
+    domain::placeholder_conversation(kind, name)
 }
 
 /// The draft placeholder: the conversation's name when the host knows it (the

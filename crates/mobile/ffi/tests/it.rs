@@ -1,6 +1,7 @@
 //! One integration test binary: add new files here as modules.
 
 mod bridge;
+mod composer;
 #[cfg(feature = "fixture")]
 mod fixture;
 mod localize;
