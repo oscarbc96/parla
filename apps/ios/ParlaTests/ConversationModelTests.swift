@@ -57,23 +57,23 @@ final class ConversationModelTests: XCTestCase {
 
     func testOpensThenFocusesAtTheBottomThenPullsOnce() async {
         let model = await started()
-        XCTAssertEqual(session.log, ["open C1", "focus C1 true"])
+        XCTAssertEqual(session.conversationLog, ["open C1", "focus C1 true"])
         XCTAssertEqual(session.timelineAsks.count, 1)
         XCTAssertNotNil(model.view)
         model.start()
         await model.idle()
-        XCTAssertEqual(session.log, ["open C1", "focus C1 true"], "starting twice changes nothing")
+        XCTAssertEqual(session.conversationLog, ["open C1", "focus C1 true"], "starting twice changes nothing")
     }
 
     func testNothingOpensBeforeTheSessionIsReady() async {
         let model = model(ready: false)
         model.start()
         await model.idle()
-        XCTAssertTrue(session.log.isEmpty)
+        XCTAssertTrue(session.conversationLog.isEmpty)
         XCTAssertTrue(session.timelineAsks.isEmpty)
         model.sessionReady()
         await model.idle()
-        XCTAssertEqual(session.log, ["open C1", "focus C1 true"])
+        XCTAssertEqual(session.conversationLog, ["open C1", "focus C1 true"])
         XCTAssertEqual(session.timelineAsks.count, 1)
     }
 
@@ -82,7 +82,47 @@ final class ConversationModelTests: XCTestCase {
         model.setAtBottom(false)
         model.start()
         await model.idle()
-        XCTAssertEqual(session.log, ["open C1", "focus C1 false"])
+        XCTAssertEqual(session.conversationLog, ["open C1", "focus C1 false"])
+    }
+
+    // MARK: Composer
+
+    func testTheComposerStartsOnlyOnceTheSessionIsReady() async {
+        let model = model(ready: false)
+        model.start()
+        await model.idle()
+        XCTAssertTrue(session.log.isEmpty)
+        XCTAssertFalse(model.composer.ready)
+        model.sessionReady()
+        await model.idle()
+        XCTAssertEqual(session.log.filter { $0 == "composer C1" }.count, 1)
+        XCTAssertTrue(model.composer.ready)
+    }
+
+    func testPauseAndLeaveReachTheComposer() async {
+        let model = await started()
+        model.pause()
+        await model.idle()
+        XCTAssertEqual(session.log.filter { $0 == "leave-composer C1" }.count, 1)
+        model.resume()
+        model.leave()
+        await model.idle()
+        XCTAssertEqual(session.log.filter { $0 == "leave-composer C1" }.count, 2)
+    }
+
+    func testSendingBumpsTheSendCountOnlyWhenTheCoreTookTheMessage() async {
+        let model = await started()
+        model.composer.edit("hi")
+        await model.idle()
+        session.sendOutcome = .rejected(text: "No")
+        model.send()
+        await model.idle()
+        XCTAssertEqual(model.sendCount, 0)
+        session.sendOutcome = .sent(clientId: "k1")
+        model.send()
+        await model.idle()
+        XCTAssertEqual(model.sendCount, 1)
+        XCTAssertEqual(session.log.filter { $0 == "send C1 hi false" }.count, 2)
     }
 
     // MARK: Pulling
@@ -186,7 +226,7 @@ final class ConversationModelTests: XCTestCase {
         model.retry()
         await model.idle()
         XCTAssertEqual(session.timelineAsks.count, 1)
-        XCTAssertEqual(session.log, ["open C1", "focus C1 true"])
+        XCTAssertEqual(session.conversationLog, ["open C1", "focus C1 true"])
     }
 
     func testLeaveWhileAPullIsInFlightPublishesNothing() async {
@@ -210,18 +250,18 @@ final class ConversationModelTests: XCTestCase {
         model.setAtBottom(false)
         model.setAtBottom(false)
         model.setAtBottom(true)
-        XCTAssertEqual(session.log, ["open C1", "focus C1 true", "focus C1 false", "focus C1 true"])
+        XCTAssertEqual(session.conversationLog, ["open C1", "focus C1 true", "focus C1 false", "focus C1 true"])
     }
 
     func testLoadOlderOnlyWhileTheCoreOffersIt() async {
         session.timelineScript = [1: timelineView(top: .loadingOlder), 2: timelineView(top: .loadOlder)]
         let model = await started()
         model.loadOlder()
-        XCTAssertFalse(session.log.contains("older C1"))
+        XCTAssertFalse(session.conversationLog.contains("older C1"))
         model.changed([.members])
         await model.idle()
         model.loadOlder()
-        XCTAssertEqual(session.log.last, "older C1")
+        XCTAssertEqual(session.conversationLog.last, "older C1")
     }
 
     func testTheAutomaticLoadWaitsForTheFirstPositionAtTheBottom() async {
@@ -229,11 +269,11 @@ final class ConversationModelTests: XCTestCase {
         let model = await started()
         XCTAssertFalse(model.positioned)
         model.autoLoadOlder()
-        XCTAssertFalse(session.log.contains("older C1"), "the list is still going to the newest")
+        XCTAssertFalse(session.conversationLog.contains("older C1"), "the list is still going to the newest")
         model.setAtBottom(true)
         XCTAssertTrue(model.positioned)
         model.autoLoadOlder()
-        XCTAssertEqual(session.log.filter { $0 == "older C1" }.count, 1)
+        XCTAssertEqual(session.conversationLog.filter { $0 == "older C1" }.count, 1)
     }
 
     func testTheAutomaticLoadAsksOncePerPageOfRowsButTheButtonAlwaysAsks() async {
@@ -250,20 +290,20 @@ final class ConversationModelTests: XCTestCase {
         model.changed([.members])
         await model.idle()
         model.autoLoadOlder()
-        XCTAssertEqual(session.log.filter { $0 == "older C1" }.count, 1)
+        XCTAssertEqual(session.conversationLog.filter { $0 == "older C1" }.count, 1)
         model.loadOlder()
-        XCTAssertEqual(session.log.filter { $0 == "older C1" }.count, 2)
+        XCTAssertEqual(session.conversationLog.filter { $0 == "older C1" }.count, 2)
         // A page landed: the next one is asked once more.
         model.changed([.members])
         await model.idle()
         model.autoLoadOlder()
-        XCTAssertEqual(session.log.filter { $0 == "older C1" }.count, 3)
+        XCTAssertEqual(session.conversationLog.filter { $0 == "older C1" }.count, 3)
     }
 
     func testRetryIsForwarded() async {
         let model = await started()
         model.retry()
-        XCTAssertEqual(session.log.last, "retry C1")
+        XCTAssertEqual(session.conversationLog.last, "retry C1")
     }
 
     func testTheNewestRowIsFollowedOnlyWhileLiveAndAtTheBottom() async {
@@ -275,11 +315,11 @@ final class ConversationModelTests: XCTestCase {
         XCTAssertTrue(model.followNewest())
         // The insert pushes the viewport off the bottom: that is not "scrolled away".
         model.setAtBottom(false)
-        XCTAssertEqual(session.log.filter { $0.hasPrefix("focus") }.count, 1)
+        XCTAssertEqual(session.conversationLog.filter { $0.hasPrefix("focus") }.count, 1)
         // The scroll to the new row brings the bottom back: that ends the shift.
         model.setAtBottom(true)
         model.setAtBottom(false)
-        XCTAssertEqual(session.log.last, "focus C1 false")
+        XCTAssertEqual(session.conversationLog.last, "focus C1 false")
         XCTAssertFalse(model.followNewest(), "the person scrolled away")
     }
 
@@ -292,7 +332,7 @@ final class ConversationModelTests: XCTestCase {
         // The person then drags the list up.
         model.userScrolled()
         model.setAtBottom(false)
-        XCTAssertEqual(session.log.last, "focus C1 false")
+        XCTAssertEqual(session.conversationLog.last, "focus C1 false")
         XCTAssertFalse(model.followNewest())
     }
 
@@ -351,7 +391,7 @@ final class ConversationModelTests: XCTestCase {
         await sessionModel.idle()
         XCTAssertEqual(sessionModel.request.selected, "C1")
         XCTAssertEqual(conversation.title, "general")
-        XCTAssertEqual(session.log, ["open C1", "focus C1 true"])
+        XCTAssertEqual(session.conversationLog, ["open C1", "focus C1 true"])
         // The same row again is the same model.
         XCTAssertTrue(sessionModel.conversation(for: row("C1", label: "general")) === conversation)
     }
@@ -364,11 +404,11 @@ final class ConversationModelTests: XCTestCase {
         let conversation = try XCTUnwrap(model.conversation(id: "C1", title: "C1"))
         conversation.start()
         await drain()
-        XCTAssertTrue(session.log.isEmpty)
+        XCTAssertTrue(session.conversationLog.isEmpty)
         box.listener?.onReady()
         await drain()
         await conversation.idle()
-        XCTAssertEqual(session.log, ["open C1", "focus C1 true"])
+        XCTAssertEqual(session.conversationLog, ["open C1", "focus C1 true"])
     }
 
     func testChangesPauseAndResumeReachTheOpenConversation() async throws {
@@ -412,19 +452,19 @@ final class ConversationModelTests: XCTestCase {
         await second.idle()
         // The first one is popped after the second took the focus: no blur.
         sessionModel.close(first)
-        XCTAssertFalse(session.log.contains("blur"))
+        XCTAssertFalse(session.conversationLog.contains("blur"))
         XCTAssertTrue(first.ended)
         sessionModel.close(second)
-        XCTAssertEqual(session.log.filter { $0 == "blur" }.count, 1)
+        XCTAssertEqual(session.conversationLog.filter { $0 == "blur" }.count, 1)
         sessionModel.close(second)
-        XCTAssertEqual(session.log.filter { $0 == "blur" }.count, 1)
+        XCTAssertEqual(session.conversationLog.filter { $0 == "blur" }.count, 1)
     }
 
     func testClosingOneThatNeverOpenedDoesNotBlur() async throws {
         let sessionModel = await sessionModel()
         let conversation = try XCTUnwrap(sessionModel.conversation(id: "C1", title: "one"))
         sessionModel.close(conversation)
-        XCTAssertTrue(session.log.isEmpty)
+        XCTAssertTrue(session.conversationLog.isEmpty)
     }
 
     func testLeavingTheSessionEndsItsConversation() async throws {
