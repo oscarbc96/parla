@@ -2,7 +2,8 @@ import Foundation
 
 /// A debug-only way to start the first-run flow deeper than Welcome, for
 /// screenshots: `-ParlaStartRoute service`, `-ParlaStartRoute signin:<providerId>` or
-/// `-ParlaStartRoute picker` or `-ParlaStartRoute sidebar`.
+/// `-ParlaStartRoute picker`, `-ParlaStartRoute sidebar`, `-ParlaStartRoute channel`
+/// (the demo's first conversation) or `-ParlaStartRoute channel:<id>`.
 /// Release builds never read it.
 enum StartRoute: Equatable {
     case service
@@ -11,6 +12,11 @@ enum StartRoute: Equatable {
     case picker
     /// The sidebar over a fixed fake session, for screenshots.
     case sidebar
+    /// A conversation of the demo workspace, for screenshots.
+    case channel(String)
+
+    /// The conversation `-ParlaStartRoute channel` opens.
+    static let defaultChannel = "C1"
 
     static func parse(_ arguments: [String]) -> StartRoute? {
         #if DEBUG
@@ -21,6 +27,10 @@ enum StartRoute: Equatable {
             if value == "service" { return .service }
             if value == "picker" { return .picker }
             if value == "sidebar" { return .sidebar }
+            if value == "channel" { return .channel(defaultChannel) }
+            if value.hasPrefix("channel:"), value.count > "channel:".count {
+                return .channel(String(value.dropFirst("channel:".count)))
+            }
             if value.hasPrefix("signin:"), value.count > "signin:".count {
                 return .signIn(String(value.dropFirst("signin:".count)))
             }

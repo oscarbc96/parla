@@ -26,6 +26,8 @@ enum Route: Hashable {
     case signIn(String)
     case pick(WorkspacePickerModel)
     case session(SessionModel)
+    /// A conversation of that session.
+    case conversation(SessionModel, ConversationModel)
     case signedIn([String])
 }
 
@@ -65,6 +67,8 @@ struct RootView: View {
     @State private var sessions: SessionEnvironment?
     /// The sessions on the route stack, to end the ones that left it.
     @State private var shown: [SessionModel] = []
+    /// The conversations on the route stack, to blur the ones that left it.
+    @State private var openConversations: [OpenConversation] = []
     @Environment(\.scenePhase) private var scenePhase
     @State private var path: [Route] = RootView.startPath(StartRoute.parse(ProcessInfo.processInfo.arguments))
 
@@ -79,7 +83,7 @@ struct RootView: View {
         switch start {
         case .service: [.service]
         case .signIn(let id): [.service, .signIn(id)]
-        case .picker, .sidebar: []  // set once the core is up, see `start()`
+        case .picker, .sidebar, .channel: []  // set once the core is up, see `start()`
         case nil: []
         }
     }
@@ -101,8 +105,13 @@ struct RootView: View {
         .task { await start() }
         .onChange(of: path) { path in
             let live = RootView.sessions(in: path)
+            let open = RootView.conversations(in: path)
+            for (session, conversation) in RootView.removedConversations(openConversations, from: path) {
+                session.close(conversation)
+            }
             for model in RootView.removed(shown, from: path) { model.leave() }
             shown = live
+            openConversations = open
         }
         .onChange(of: scenePhase) { phase in
             for model in shown {
@@ -124,6 +133,38 @@ struct RootView: View {
     static func removed(_ shown: [SessionModel], from path: [Route]) -> [SessionModel] {
         let live = sessions(in: path)
         return shown.filter { model in !live.contains(model) }
+    }
+
+    typealias OpenConversation = (session: SessionModel, conversation: ConversationModel)
+
+    /// The conversations on a route stack, with their sessions.
+    static func conversations(in path: [Route]) -> [OpenConversation] {
+        path.compactMap {
+            if case .conversation(let session, let conversation) = $0 { (session, conversation) } else { nil }
+        }
+    }
+
+    /// The conversations of `shown` that `path` no longer holds: they close.
+    static func removedConversations(_ shown: [OpenConversation], from path: [Route]) -> [OpenConversation] {
+        let live = conversations(in: path)
+        return shown.filter { entry in !live.contains { $0.conversation === entry.conversation } }
+    }
+
+    /// The stack without the conversations of `session`.
+    static func removingConversations(of session: SessionModel, from path: [Route]) -> [Route] {
+        path.filter { route in
+            if case .conversation(let owner, _) = route { owner !== session } else { true }
+        }
+    }
+
+    /// A tapped sidebar row: its conversation goes on the stack (once).
+    private func open(_ row: SidebarRowView, in session: SessionModel) {
+        guard let conversation = session.conversation(for: row) else { return }
+        session.dismissConversation = { [session] in
+            path = RootView.removingConversations(of: session, from: path)
+        }
+        if case .conversation(_, let last)? = path.last, last === conversation { return }
+        path.append(.conversation(session, conversation))
     }
 
     private func flow(_ core: ParlaCore) -> some View {
@@ -175,7 +216,11 @@ struct RootView: View {
                             strings: strings, model: picker,
                             applyLocale: { core.followSystemLanguage() })
                     case .session(let model):
-                        SidebarScreen(strings: strings, model: model) { path = [.service] }
+                        SidebarScreen(
+                            strings: strings, model: model, signInAgain: { path = [.service] },
+                            onOpen: { open($0, in: model) })
+                    case .conversation(_, let conversation):
+                        ConversationScreen(strings: strings, model: conversation)
                     case .signedIn(let names):
                         SignInResultView(strings: strings, names: names)
                     }
@@ -230,6 +275,16 @@ struct RootView: View {
                     if let (demo, entry) = try? SidebarFixture.environment(core: opened) {
                         sessions = demo
                         path = [.session(demo.model(for: entry))]
+                    }
+                }
+                if case .channel(let id)? = StartRoute.parse(ProcessInfo.processInfo.arguments) {
+                    if let (demo, entry) = try? SidebarFixture.environment(core: opened) {
+                        sessions = demo
+                        let session = demo.model(for: entry)
+                        await session.opened()
+                        if let conversation = session.conversation(id: id, title: id) {
+                            path = [.session(session), .conversation(session, conversation)]
+                        }
                     }
                 }
             #endif

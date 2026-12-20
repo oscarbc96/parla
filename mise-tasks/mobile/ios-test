@@ -1,0 +1,22 @@
+#!/bin/sh
+#MISE description="Compile the iOS unit tests (ParlaTests) for the simulator, without running them"
+#MISE depends=["mobile:ios"]
+set -eu
+root=$(git rev-parse --show-toplevel)
+cd "$root"
+version=$(tr -d "[:space:]" < apps/ios/version.txt)
+cd apps/ios
+xcodegen generate
+# mise exports MACOSX_DEPLOYMENT_TARGET=14.0 (mise.toml, for the Rust macOS
+# builds). xcodebuild reads it too and then tries a macOS 14 deployment target
+# against the iOS simulator SDK for the compile steps, so it is unset here.
+env -u MACOSX_DEPLOYMENT_TARGET xcodebuild \
+  -project Parla.xcodeproj \
+  -scheme Parla \
+  -sdk iphonesimulator \
+  -destination 'generic/platform=iOS Simulator' \
+  -configuration Debug \
+  "MARKETING_VERSION=$version" \
+  "CURRENT_PROJECT_VERSION=${PARLA_BUILD_NUMBER:-1}" \
+  CODE_SIGNING_ALLOWED=NO \
+  build-for-testing
