@@ -592,26 +592,6 @@ fn window_signature(msgs: &[Message]) -> u64 {
     h.finish()
 }
 
-/// The intro of a direct message or group: its name as the header shows it,
-/// and the line under it (a self DM has its own).
-pub fn intro_copy(
-    state: &domain::WorkspaceState,
-    c: &Conversation,
-    l: &i18n::Localizer,
-) -> (String, String) {
-    let name = crate::header::header_info(state, c, l).title;
-    let own =
-        c.kind == domain::ConversationKind::Direct && c.peer.is_some() && c.peer == state.self_user;
-    let line = if own {
-        domain::timeline::self_intro_line(l).into_owned()
-    } else if c.kind == domain::ConversationKind::Group {
-        domain::timeline::group_intro_line(&name, l).into_owned()
-    } else {
-        domain::timeline::direct_intro_line(&name, l).into_owned()
-    };
-    (name, line)
-}
-
 /// The open "Jump to a date" menu of a day divider.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct DateMenu {
@@ -4302,27 +4282,16 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             return None;
         }
         let l = i18n::gpui::localizer(cx);
+        let intro = domain::timeline::intro_text(s.workspace_state(), c, &l);
         if let Some(private) = channel {
-            // The board writes the channel as "#brand-assets"; the header's
-            // title keeps a space after the hash.
-            let title = format!("#{}", c.name);
-            let heading = domain::timeline::channel_intro_heading(&title, &l).into_owned();
-            let line = domain::timeline::channel_intro_detail(&l).into_owned();
             return Some(IntroSubject {
-                name: heading,
-                line,
+                name: intro.title,
+                line: intro.line,
                 peer: None,
                 channel: Some(private),
             });
         }
-        let (name, line) = match s.workspace_state() {
-            Some(state) => intro_copy(state, c, &l),
-            None => {
-                let name = c.name.to_string();
-                let line = domain::timeline::direct_intro_line(&name, &l).into_owned();
-                (name, line)
-            }
-        };
+        let (name, line) = (intro.title, intro.line);
         let own = c.peer.is_some() && c.peer.as_ref() == s.self_user();
         let peer = c.peer.clone().filter(|_| !own);
         Some(IntroSubject {

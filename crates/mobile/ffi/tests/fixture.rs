@@ -7,7 +7,8 @@ use std::time::{Duration, Instant};
 
 use parla_ffi::{
     ChangeKind, FirstSyncView, ParlaCore, SessionFailure, SessionListener, SidebarKind,
-    SidebarRequest, SidebarSectionKey, SidebarView,
+    SidebarRequest, SidebarSectionKey, SidebarView, TimelineItemKind, TimelineRequest,
+    TimelineView, TopEdgeView,
 };
 
 #[derive(Default)]
@@ -25,7 +26,12 @@ impl SessionListener for Listener {
     fn on_changed(&self, _: Vec<ChangeKind>) {}
 }
 
-fn open() -> (Arc<parla_ffi::Session>, tempfile::TempDir) {
+/// The session and what must outlive it (its data directory and the service
+/// that runs its thread).
+fn open() -> (
+    Arc<parla_ffi::Session>,
+    (tempfile::TempDir, Arc<parla_ffi::Workspaces>),
+) {
     let dir = tempfile::tempdir().unwrap();
     let core = ParlaCore::new(dir.path().display().to_string()).unwrap();
     let workspaces = core.fixture_workspaces().unwrap();
@@ -42,7 +48,7 @@ fn open() -> (Arc<parla_ffi::Session>, tempfile::TempDir) {
         g = ready.1.wait_timeout(g, left).unwrap().0;
     }
     drop(g);
-    (session, dir)
+    (session, (dir, workspaces))
 }
 
 /// The realtime events the demo queues (stars, presence, a live call) land
@@ -128,4 +134,107 @@ fn selecting_in_the_fixture_session_pins_an_unread_row() {
     assert_eq!(next.pinned.as_deref(), Some(unread.id.as_str()));
     // Opening it again changes nothing.
     assert_eq!(session.select(next.clone(), unread.id.clone()), next);
+}
+
+/// Opens `c` and waits for the timeline the first page gives (not the
+/// loading edge).
+fn opened(session: &parla_ffi::Session, c: &str) -> TimelineView {
+    session.open(c.into());
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        let view = session.timeline(TimelineRequest {
+            conversation: c.into(),
+            now: 1_741_700_000,
+            tz: "UTC".into(),
+        });
+        if !matches!(view.top, TopEdgeView::Loading { .. }) {
+            return view;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "{c} never loaded: {:?}",
+            view.top
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+fn count(v: &TimelineView, f: impl Fn(&TimelineItemKind) -> bool) -> usize {
+    v.items.iter().filter(|i| f(&i.kind)).count()
+}
+
+#[test]
+fn the_fixture_general_channel_has_history_for_every_timeline_state() {
+    let (session, _dir) = open();
+    let v = opened(&session, "C1");
+    assert_eq!(v.top, TopEdgeView::LoadOlder);
+    assert!(count(&v, |k| matches!(k, TimelineItemKind::Day { .. })) >= 1);
+    assert_eq!(count(&v, |k| matches!(k, TimelineItemKind::New { .. })), 1);
+    let rows: Vec<_> = v
+        .items
+        .iter()
+        .filter_map(|i| match &i.kind {
+            TimelineItemKind::Message { row } => Some(row),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(rows.len(), 50, "the first page");
+    assert!(rows.iter().any(|r| r.mentions_me));
+    assert!(rows.iter().any(|r| r.edited));
+    assert!(rows.iter().any(|r| r.reactions.iter().any(|x| x.mine)));
+    assert!(rows.iter().any(|r| r.reactions.iter().any(|x| !x.mine)));
+    assert!(
+        rows.iter()
+            .any(|r| r.thread.as_ref().is_some_and(|t| t.reply_count > 0))
+    );
+    assert!(rows.iter().any(|r| r.files.iter().any(|f| f.removed)));
+    assert!(rows.iter().any(|r| r.files.len() >= 2));
+    assert!(rows.iter().any(|r| r.notice));
+    let blocks: Vec<_> = rows.iter().flat_map(|r| &r.blocks).collect();
+    assert!(
+        blocks
+            .iter()
+            .any(|b| matches!(b.kind, parla_ffi::RunBlockKind::Code { .. }))
+    );
+    assert!(blocks.iter().any(|b| b.quote > 0));
+    assert!(
+        blocks
+            .iter()
+            .any(|b| matches!(&b.kind, parla_ffi::RunBlockKind::Text { runs }
+        if runs.iter().any(|r| matches!(r.target, Some(parla_ffi::RunTarget::Link { .. })))))
+    );
+    // The older page adds the first day's start.
+    session.load_older("C1".into());
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        let v = session.timeline(TimelineRequest {
+            conversation: "C1".into(),
+            now: 1_741_700_000,
+            tz: "UTC".into(),
+        });
+        if matches!(v.top, TopEdgeView::Intro { .. }) {
+            assert_eq!(count(&v, |k| matches!(k, TimelineItemKind::Day { .. })), 2);
+            break;
+        }
+        assert!(Instant::now() < deadline, "the older page never arrived");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[test]
+fn the_fixture_roadmap_is_empty_and_the_direct_message_starts_with_its_intro() {
+    let (session, _dir) = open();
+    let v = opened(&session, "C6");
+    assert!(matches!(v.top, TopEdgeView::Empty { .. }));
+    assert!(v.items.is_empty());
+    let v = opened(&session, "D0");
+    let TopEdgeView::Intro { title, line } = &v.top else {
+        panic!("the start of history: {:?}", v.top);
+    };
+    assert_eq!(title, "Ada Lovelace");
+    assert!(line.contains("Ada Lovelace"), "{line}");
+    assert_eq!(
+        count(&v, |k| matches!(k, TimelineItemKind::Message { .. })),
+        3
+    );
 }

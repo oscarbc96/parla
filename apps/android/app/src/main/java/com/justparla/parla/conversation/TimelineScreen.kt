@@ -263,7 +263,7 @@ private fun TopEdge(
             contentAlignment = Alignment.Center,
         ) { Spinner(strings("mobile-home-loading")) }
         // TODO(7a): render TopEdgeView.Intro title and line once the core gives them.
-        TopEdgeView.Intro -> Spacer(Modifier.fillMaxWidth().height(ParlaTokens.mobileCardMargin))
+        is TopEdgeView.Intro -> Spacer(Modifier.fillMaxWidth().height(ParlaTokens.mobileCardMargin))
     }
 }
 

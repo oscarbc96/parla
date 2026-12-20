@@ -49,8 +49,8 @@ pub enum TopEdgeView {
     LoadOlder,
     /// An older page is being fetched.
     LoadingOlder,
-    /// The start of the conversation: draw its intro.
-    Intro,
+    /// The start of the conversation: draw its intro, `title` over `line`.
+    Intro { title: String, line: String },
 }
 
 /// Where a message stands in being sent.
@@ -192,6 +192,8 @@ pub struct FilePart {
     pub kind: FilePartKind,
     /// Localised: "Image", "PDF", ... or "Removed file".
     pub kind_label: String,
+    /// The text a screen reader says for it: "PDF: plan.pdf".
+    pub a11y_label: String,
     /// The file was deleted.
     pub removed: bool,
 }
@@ -203,6 +205,8 @@ pub struct ReactionView {
     pub count: u32,
     /// The signed-in user reacted.
     pub mine: bool,
+    /// The text a screen reader says for it: "🎉 2".
+    pub a11y_label: String,
 }
 
 /// The "N replies" row under a thread root.
@@ -375,14 +379,19 @@ pub(crate) fn view(
     });
     TimelineView {
         conversation: request.conversation.clone(),
-        top: top_edge(top, l),
+        top: top_edge(top, state, &c, l),
         items,
         live: window.is_none_or(MessageWindow::is_live),
         refresh_at,
     }
 }
 
-fn top_edge(top: TopEdge, l: &i18n::Localizer) -> TopEdgeView {
+fn top_edge(
+    top: TopEdge,
+    state: &WorkspaceState,
+    conversation: &ConversationId,
+    l: &i18n::Localizer,
+) -> TopEdgeView {
     match top {
         TopEdge::None => TopEdgeView::None,
         TopEdge::Loading => TopEdgeView::Loading {
@@ -398,7 +407,19 @@ fn top_edge(top: TopEdge, l: &i18n::Localizer) -> TopEdgeView {
         },
         TopEdge::LoadOlder => TopEdgeView::LoadOlder,
         TopEdge::LoadingOlder => TopEdgeView::LoadingOlder,
-        TopEdge::Intro => TopEdgeView::Intro,
+        TopEdge::Intro => {
+            let intro = state
+                .conversations
+                .get(conversation)
+                .map(|c| core::intro_text(Some(state), c, l));
+            match intro {
+                Some(i) => TopEdgeView::Intro {
+                    title: i.title,
+                    line: i.line,
+                },
+                None => TopEdgeView::None,
+            }
+        }
     }
 }
 
@@ -432,10 +453,17 @@ fn row(
     let files: Vec<FilePart> = m.files.iter().map(|f| file(f, l)).collect();
     let reactions: Vec<ReactionView> = domain::reactions::pills_of(m, |_| None)
         .into_iter()
-        .map(|p| ReactionView {
-            emoji: domain::reactions::glyph(&p.emoji),
-            count: p.count,
-            mine: p.me,
+        .map(|p| {
+            let emoji = domain::reactions::glyph(&p.emoji);
+            let mut a = i18n::FluentArgs::new();
+            a.set("emoji", emoji.clone());
+            a.set("count", i64::from(p.count));
+            ReactionView {
+                a11y_label: text(l, "mobile-timeline-a11y-reaction", Some(&a)),
+                emoji,
+                count: p.count,
+                mine: p.me,
+            }
         })
         .collect();
     let thread = state
@@ -559,18 +587,8 @@ fn a11y(
             parts.extend(note.clone());
         }
     }
-    for f in extras.files {
-        let mut a = i18n::FluentArgs::new();
-        a.set("kind", f.kind_label.clone());
-        a.set("name", f.name.clone());
-        parts.push(text(l, "mobile-timeline-a11y-file", Some(&a)));
-    }
-    for r in extras.reactions {
-        let mut a = i18n::FluentArgs::new();
-        a.set("emoji", r.emoji.clone());
-        a.set("count", i64::from(r.count));
-        parts.push(text(l, "mobile-timeline-a11y-reaction", Some(&a)));
-    }
+    parts.extend(extras.files.iter().map(|f| f.a11y_label.clone()));
+    parts.extend(extras.reactions.iter().map(|r| r.a11y_label.clone()));
     if let Some(t) = extras.thread {
         parts.push(t.text.clone());
     }
@@ -598,10 +616,16 @@ fn file(f: &domain::FileRef, l: &i18n::Localizer) -> FilePart {
     } else {
         id
     };
+    let name = f.display_name().to_string();
+    let kind_label = text(l, id, None);
+    let mut a = i18n::FluentArgs::new();
+    a.set("kind", kind_label.clone());
+    a.set("name", name.clone());
     FilePart {
-        name: f.display_name().to_string(),
+        a11y_label: text(l, "mobile-timeline-a11y-file", Some(&a)),
+        name,
         kind,
-        kind_label: text(l, id, None),
+        kind_label,
         removed: f.tombstone,
     }
 }
