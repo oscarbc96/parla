@@ -28,6 +28,7 @@ mod initials;
 mod interact;
 mod jump;
 mod lean;
+pub mod links;
 mod list_doc;
 mod live_call;
 mod live_calls_logic;

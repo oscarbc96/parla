@@ -108,7 +108,7 @@ class HomeTimelineTest {
 
     private fun refreshing(at: Long = 1_005L) {
         port.sessions.getOrPut("demo/1") { FakeSession("demo/1") }.timelineView =
-            TimelineView("C1", TopEdgeView.None, emptyList(), true, at)
+            TimelineView("C1", TopEdgeView.None, emptyList(), true, at, null)
     }
 
     @Test

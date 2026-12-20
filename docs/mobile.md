@@ -711,7 +711,7 @@ encrypted store and the sidebar snapshot come later.
     `Session.retry_history(conversation)` is `Input::RetryHistory` after a
     failed first page.
   - `Session.timeline(TimelineRequest { conversation, now, tz })` returns the
-    ready-to-draw `TimelineView { conversation, top, items, live, refresh_at }`
+    ready-to-draw `TimelineView { conversation, top, items, live, refresh_at, scroll_to }`
     (`now` in unix seconds, `tz` an IANA zone; an unknown zone reads as UTC and
     the last parsed zone is the only one kept). Pull it off the main thread when
     `timeline_affected(kinds, conversation)` says so and at `refresh_at`; that
@@ -760,6 +760,49 @@ encrypted store and the sidebar snapshot come later.
     Known gaps against the desktop timeline: status emoji next to a name, the
     bot or app tag, the external organisation label and rich call cards
     (calls are a line of text).
+  - Taps. `TextRun.action_label` is the localised accessibility action name
+    of a run a tap acts on ("Open link example.com", "Show Ana", "Open
+    #general"; `mobile-timeline-action-*`), `None` for `@here`, a user group,
+    a link the core refuses (`javascript:`) and plain text; the apps add it as the run's custom action and keep no rule
+    of their own. `Workspaces.tap(key, target)` says what a tap on a run's
+    `RunTarget` does, as a `TapAction`: `OpenUrl { url }` (hand it to the
+    system: only `https`, `http` and `mailto` pass; `javascript:`, `file:` and
+    the like give `None`), `OpenConversation { workspace, conversation,
+    message }` (then `Session.focus_message` when `message` is set),
+    `OpenThread { workspace, conversation, root, reply }` (ts values),
+    `ShowPerson { workspace, user }` and `None`. A link to a message or thread
+    of any workspace opened in this run opens in the app (the rule is
+    `domain::links`, shared with the desktop and run through each provider's
+    `parse_permalink`; the workspace is matched by id or by the provider's web
+    origin, kept when its session starts); any other allowed link opens
+    outside. A user opens their profile, a user group only when its id is a
+    known member, `@here` does nothing, a conversation name opens the
+    conversation. `Workspaces.open_link(url)` answers the same for an incoming
+    `parla://` link or a provider app link (an unknown workspace gives `None`).
+    Both are synchronous and read memory only (no store, no network), so the
+    main thread may call them.
+  - `Session.focus_message(conversation, ts)` shows a conversation at a
+    message, as the desktop's `navigate` with a message does: the core sends
+    `Input::OpenAt` (the conversation opens around the message, fetched when
+    not loaded, keeping its New marker) and reports `Timeline`. The next
+    `TimelineView.scroll_to { key, seq }` names the row to bring into view
+    (`key` is a `TimelineItem.key`, built by the core, so the apps never build
+    `m/<ts>`); it is `None` until the row is in `items`. `seq` is one more per
+    `focus_message`, so a repeated jump to the same row scrolls again: scroll
+    when `seq` is not the one handled (the counter is shared by every session of
+    the `Workspaces`, so a reopened session never repeats a `seq`). The jump
+    stays through repeated `focus` calls of the same conversation (the
+    at-bottom changes) and ends at `blur` or at the `open` or `focus` of
+    another conversation, so `focus_message` may be called before or after the
+    screen's own `open` and `focus`. Before `on_ready` the call is ignored. A
+    message outside the loaded window is fetched around: `scroll_to` is `None`
+    until its row arrives, then a `Timeline` change follows. A message that is
+    a reply in a thread and not broadcast to the channel is no row of the
+    channel: open the thread instead (`TapAction::OpenThread`), and the
+    channel's `scroll_to` stays `None`. The core seeds nothing from a store
+    yet (the bridge keeps none). After `Session.end` (or a session that
+    stopped), `tap` and `open_link` no longer resolve to that workspace: a
+    permalink of it opens outside.
   - `pause()` focuses as inactive (nothing is marked read in the background,
     and round trips wait) and `resume()` as active; what changed meanwhile is
     reported on resume.

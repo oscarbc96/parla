@@ -8,7 +8,7 @@ private func timelineView(
     _ conversation: String = "C1", top: TopEdgeView = .none, items: [TimelineItem] = [], live: Bool = true,
     refreshAt: Int64? = nil
 ) -> ParlaKit.TimelineView {
-    ParlaKit.TimelineView(conversation: conversation, top: top, items: items, live: live, refreshAt: refreshAt)
+    ParlaKit.TimelineView(conversation: conversation, top: top, items: items, live: live, refreshAt: refreshAt, scrollTo: nil)
 }
 
 private func row(_ id: String, label: String) -> SidebarRowView {

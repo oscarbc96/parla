@@ -74,6 +74,8 @@ internal class FakeSession(val key: String = "demo/1") : SessionInterface, AutoC
     override fun open(conversation: String) { opens += conversation; events += "open:$conversation" }
     override fun focus(conversation: String, atBottom: Boolean) { focuses += conversation to atBottom; events += "focus:$conversation:$atBottom" }
     override fun blur() { blurs++; events += "blur" }
+    val focusedMessages = mutableListOf<Pair<String, String>>()
+    override fun focusMessage(conversation: String, ts: String) { focusedMessages += conversation to ts; events += "focusMessage:$conversation:$ts" }
     override fun loadOlder(conversation: String) { olders += conversation }
     override fun retryHistory(conversation: String) { historyRetries += conversation }
     val composerRequests = mutableListOf<ComposerRequest>()
@@ -101,7 +103,7 @@ internal class FakeSession(val key: String = "demo/1") : SessionInterface, AutoC
     override fun timeline(request: TimelineRequest): TimelineView {
         timelineRequests += request
         if (failTimeline) throw ParlaException.Io("down")
-        return timelineView ?: TimelineView(request.conversation, TopEdgeView.None, emptyList(), true, null)
+        return timelineView ?: TimelineView(request.conversation, TopEdgeView.None, emptyList(), true, null, null)
     }
     override fun close() { closes++ }
     override fun sidebar(request: SidebarRequest): SidebarView { pulls += request; return view }

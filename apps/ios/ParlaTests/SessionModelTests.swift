@@ -147,6 +147,9 @@ final class FakeWorkspaceSession: SessionProtocol, @unchecked Sendable {
         lock.withLock { recordedCalls.append("focus \(conversation) \(atBottom)") }
     }
     func blur() { lock.withLock { recordedCalls.append("blur") } }
+    func focusMessage(conversation: String, ts: String) {
+        lock.withLock { recordedCalls.append("jump \(conversation) \(ts)") }
+    }
     func loadOlder(conversation: String) { lock.withLock { recordedCalls.append("older \(conversation)") } }
     func retryHistory(conversation: String) { lock.withLock { recordedCalls.append("retry \(conversation)") } }
     func timeline(request: TimelineRequest) -> ParlaKit.TimelineView {
@@ -164,7 +167,7 @@ final class FakeWorkspaceSession: SessionProtocol, @unchecked Sendable {
         }
         lock.withLock { timelineInFlight -= 1 }
         return lock.withLock { timelineScript[n] }
-            ?? ParlaKit.TimelineView(conversation: request.conversation, top: .none, items: [], live: true, refreshAt: nil)
+            ?? ParlaKit.TimelineView(conversation: request.conversation, top: .none, items: [], live: true, refreshAt: nil, scrollTo: nil)
     }
 
     func waitUntilTimelineEntered() async {

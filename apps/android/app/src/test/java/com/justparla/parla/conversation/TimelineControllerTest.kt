@@ -30,7 +30,7 @@ class TimelineControllerTest {
         }
     }
 
-    private fun view(refreshAt: Long? = null) = TimelineView("C1", TopEdgeView.None, emptyList(), true, refreshAt)
+    private fun view(refreshAt: Long? = null) = TimelineView("C1", TopEdgeView.None, emptyList(), true, refreshAt, null)
 
     @Test
     fun enterOpensFocusesAndPulls() {

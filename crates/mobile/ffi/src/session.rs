@@ -20,16 +20,16 @@ use std::future::Future;
 use std::path::PathBuf;
 use std::pin::Pin;
 use std::str::FromStr;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::ThreadId;
 use std::time::Duration;
 
 use domain::first_sync as fs;
 use domain::{
-    Bootstrap, Capabilities, Changed, ChatProvider, ConversationId, Effect, Input, ProviderCall,
-    ProviderError, ProviderEvent, ProviderFactory, ProviderRegistry, Session as SessionState,
-    UserId, WorkspaceState, reduce,
+    Bootstrap, Capabilities, Changed, ChatProvider, ConversationId, Effect, Input, MessageId,
+    ProviderCall, ProviderError, ProviderEvent, ProviderFactory, ProviderRegistry,
+    Session as SessionState, UserId, WorkspaceState, reduce,
 };
 use effects::{Runner, Settled};
 use futures::future::BoxFuture;
@@ -53,7 +53,7 @@ use crate::{ParlaError, localizer_for};
 /// The providers' registry and what the bridge asks of it besides starting a
 /// workspace.
 pub struct SessionProviders {
-    registry: ProviderRegistry,
+    pub(crate) registry: ProviderRegistry,
     bootstrap_timeout: Duration,
     presence_debounce: Duration,
 }
@@ -266,7 +266,7 @@ fn sidebar_settings(settings: Option<&SharedSettings>, key: &WorkspaceKey) -> Si
     })
 }
 
-fn locked<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+pub(crate) fn locked<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|p| p.into_inner())
 }
 
@@ -285,6 +285,8 @@ struct Shared {
     /// session has not ended. Set and cleared by the loop (and by `end`); a
     /// send reads it before it clears a draft.
     connected: AtomicBool,
+    /// The first bootstrap is done (`on_ready` is due or delivered).
+    ready: AtomicBool,
 }
 
 impl Shared {
@@ -407,7 +409,7 @@ impl LastOpened {
 
 // ---------- the service ----------
 
-enum SessionCmd {
+pub(crate) enum SessionCmd {
     Retry,
     Pause,
     Resume,
@@ -421,6 +423,8 @@ enum SessionCmd {
     /// The app's focus: which conversation, and whether it is scrolled to the
     /// bottom. `None` is `blur`.
     Focus(Option<(ConversationId, bool)>),
+    /// The app shows this message of its conversation (`Input::OpenAt`).
+    OpenAt(MessageId),
     LoadOlder(ConversationId),
     RetryHistory(ConversationId),
     /// A composer input (a send, a reply, a retry, a discard, typing).
@@ -442,23 +446,65 @@ struct Run {
     settings: Option<SharedSettings>,
     /// The sidebar settings the app was last told of.
     seen: SidebarSettings,
+    /// The web origin of each started workspace, for matching links to it.
+    origins: Origins,
+    /// The open sessions, to leave when this one stops.
+    current: Arc<Mutex<HashMap<String, OpenSession>>>,
 }
 
+/// The web origin of each workspace whose provider is running, by key, with
+/// the session (its gate) that started it.
+pub(crate) type Origins = Arc<Mutex<HashMap<String, (Arc<RunGate>, String)>>>;
+
 /// An open session's callback gate and command channel, by key.
-type OpenSession = (Arc<RunGate>, UnboundedSender<SessionCmd>, Arc<Composer>);
+pub(crate) type OpenSession = (Arc<RunGate>, UnboundedSender<SessionCmd>, Arc<Composer>);
+
+/// Forgets the origin of `key` when `gate`'s session is the one that set it.
+fn drop_origin(origins: &Origins, key: &str, gate: &Arc<RunGate>) {
+    let mut o = locked(origins);
+    if o.get(key).is_some_and(|(g, _)| Arc::ptr_eq(g, gate)) {
+        o.remove(key);
+    }
+}
+
+/// Takes the session of `gate` out of the open ones (a newer session of the
+/// same key stays) and forgets its origin.
+fn release(
+    current: &Mutex<HashMap<String, OpenSession>>,
+    origins: &Origins,
+    key: &str,
+    gate: &Arc<RunGate>,
+) {
+    let removed = {
+        let mut c = locked(current);
+        if c.get(key).is_some_and(|(g, _, _)| Arc::ptr_eq(g, gate)) {
+            c.remove(key)
+        } else {
+            None
+        }
+    };
+    drop(removed);
+    drop_origin(origins, key, gate);
+}
 /// The saved workspaces of the wired providers and their sessions. Keep one
 /// for the app's lifetime.
 #[derive(uniffi::Object)]
 pub struct Workspaces {
-    providers: Arc<SessionProviders>,
+    pub(crate) providers: Arc<SessionProviders>,
     locale: Arc<Mutex<String>>,
     /// The state of the latest session of each key (its `session` says whether
     /// the session expired in this run).
-    states: Mutex<HashMap<String, SharedState>>,
+    pub(crate) states: Mutex<HashMap<String, SharedState>>,
     tx: UnboundedSender<Box<Run>>,
     thread: ThreadId,
     /// The latest session of each key: reopening silences the one before.
-    current: Mutex<HashMap<String, OpenSession>>,
+    pub(crate) current: Arc<Mutex<HashMap<String, OpenSession>>>,
+    /// The web origin of each workspace whose provider runs, by key (one
+    /// entry per workspace): what a permalink's host is matched against.
+    pub(crate) origins: Origins,
+    /// Counts the jumps of every session, so a reopened session never repeats
+    /// a `seq` the app already handled.
+    jumps: Arc<AtomicU64>,
     /// The workspace opened last, for `launch_key`.
     last: Arc<LastOpened>,
     /// None for a service without a core (sidebar defaults).
@@ -521,7 +567,9 @@ impl Workspaces {
             states: Mutex::new(HashMap::new()),
             tx,
             thread: thread.thread().id(),
-            current: Mutex::new(HashMap::new()),
+            current: Arc::new(Mutex::new(HashMap::new())),
+            origins: Arc::new(Mutex::new(HashMap::new())),
+            jumps: Arc::new(AtomicU64::new(0)),
             last: Arc::new(LastOpened::new(state_dir)),
             settings,
             store: Arc::new(MemoryStore::default()),
@@ -632,6 +680,7 @@ impl Workspaces {
             localizer: Mutex::new(None),
             parser: factory.content_parser(),
             connected: AtomicBool::new(false),
+            ready: AtomicBool::new(false),
         });
         let seen = sidebar_settings(self.settings.as_ref(), &parsed);
         let run = Box::new(Run {
@@ -647,6 +696,8 @@ impl Workspaces {
             timeout: self.providers.bootstrap_timeout,
             debounce: self.providers.presence_debounce,
             last: self.last.clone(),
+            origins: self.origins.clone(),
+            current: self.current.clone(),
         });
         // The old entry is released before it is cancelled: cancelling waits
         // for a callback in flight, which may call back into `open`.
@@ -677,6 +728,10 @@ impl Workspaces {
             cmds: cmd_tx,
             bridge: self.thread,
             closed: AtomicBool::new(false),
+            reveal: Mutex::new(Reveal::default()),
+            jumps: self.jumps.clone(),
+            current: self.current.clone(),
+            origins: self.origins.clone(),
         }))
     }
 
@@ -856,11 +911,38 @@ pub struct Session {
     cmds: UnboundedSender<SessionCmd>,
     bridge: ThreadId,
     closed: AtomicBool,
+    /// The jump `focus_message` asked for.
+    reveal: Mutex<Reveal>,
+    jumps: Arc<AtomicU64>,
+    current: Arc<Mutex<HashMap<String, OpenSession>>>,
+    origins: Origins,
+}
+
+/// The message the app was sent to, and how many jumps there were.
+#[derive(Default)]
+struct Reveal {
+    /// The number of the jump to `target`.
+    seq: u64,
+    /// The message to scroll to, until `blur` or the focus of another
+    /// conversation.
+    target: Option<MessageId>,
 }
 
 impl Session {
     fn send_cmd(&self, cmd: SessionCmd) {
         let _ = self.cmds.send(cmd);
+    }
+
+    /// Ends the jump unless it is to `conversation`.
+    fn keep_jump_for(&self, conversation: Option<&str>) {
+        let mut reveal = locked(&self.reveal);
+        if reveal
+            .target
+            .as_ref()
+            .is_some_and(|t| conversation != Some(t.conversation.0.as_ref()))
+        {
+            reveal.target = None;
+        }
     }
 }
 
@@ -926,7 +1008,26 @@ impl Session {
             localizer: &l,
             clock,
         };
-        timeline::view(&locked(&self.state), &request, &tz, &cx)
+        let mut view = timeline::view(&locked(&self.state), &request, &tz, &cx);
+        let reveal = locked(&self.reveal);
+        if let Some(target) = reveal
+            .target
+            .as_ref()
+            .filter(|t| t.conversation.0.as_ref() == request.conversation)
+        {
+            view.scroll_to = view
+                .items
+                .iter()
+                .find(|i| {
+                    matches!(&i.kind, timeline::TimelineItemKind::Message { row }
+                        if row.ts == *target.ts.0)
+                })
+                .map(|i| timeline::ScrollTo {
+                    key: i.key.clone(),
+                    seq: reveal.seq,
+                });
+        }
+        view
     }
 
     /// `request` after the user opened conversation `id`: the new selection,
@@ -1094,7 +1195,36 @@ impl Session {
     /// (see `focus`). Call it after `on_ready`; calls before it are ignored.
     /// The core keeps nothing on disk for it.
     pub fn open(&self, conversation: String) {
+        self.keep_jump_for(Some(&conversation));
         self.send_cmd(SessionCmd::Open(ConversationId(Arc::from(conversation))));
+    }
+
+    /// The app shows `conversation` at the message `ts`, as a tap on a
+    /// message link does (`TapAction::OpenConversation` with a message): the
+    /// core opens the conversation around that message, fetching it when it
+    /// is not loaded, and keeps the conversation's New marker. The next
+    /// `timeline` of the conversation carries `scroll_to` with the row's key
+    /// once the row is there, and a `seq` that is one more per call, so a
+    /// repeated jump to the same message scrolls again. `scroll_to` stays
+    /// through repeated `focus` calls of the same conversation and ends at
+    /// `blur` or at the focus or open of another conversation, so the call may
+    /// come before or after the screen's own `open` and `focus`.
+    /// `on_changed(Timeline)` follows. Call it after `on_ready`; before it,
+    /// the call is ignored.
+    pub fn focus_message(&self, conversation: String, ts: String) {
+        if !self.shared.ready.load(Ordering::SeqCst) {
+            return;
+        }
+        let id = MessageId {
+            conversation: ConversationId(Arc::from(conversation)),
+            ts: domain::MessageTs(Arc::from(ts)),
+        };
+        {
+            let mut reveal = locked(&self.reveal);
+            reveal.seq = self.jumps.fetch_add(1, Ordering::SeqCst) + 1;
+            reveal.target = Some(id.clone());
+        }
+        self.send_cmd(SessionCmd::OpenAt(id));
     }
 
     /// The app's focus is `conversation`, scrolled to the bottom or not. While
@@ -1103,6 +1233,7 @@ impl Session {
     /// arrives later. A paused session marks nothing read through the focus:
     /// `pause` and `resume` re-apply it as inactive and active.
     pub fn focus(&self, conversation: String, at_bottom: bool) {
+        self.keep_jump_for(Some(&conversation));
         self.send_cmd(SessionCmd::Focus(Some((
             ConversationId(Arc::from(conversation)),
             at_bottom,
@@ -1111,6 +1242,7 @@ impl Session {
 
     /// Nothing is focused any more (the conversation was closed).
     pub fn blur(&self) {
+        self.keep_jump_for(None);
         self.send_cmd(SessionCmd::Focus(None));
     }
 
@@ -1140,6 +1272,7 @@ impl Session {
         }
         self.shared.connected.store(false, Ordering::SeqCst);
         self.composer.flush_all();
+        release(&self.current, &self.origins, &self.key, &self.gate);
         self.gate.cancel(std::thread::current().id() == self.bridge);
         self.send_cmd(SessionCmd::Close);
     }
@@ -1329,6 +1462,7 @@ impl Driver {
                     | Effect::FetchHistory { .. }
                     | Effect::FetchOlder { .. }
                     | Effect::FetchBetween { .. }
+                    | Effect::FetchAround { .. }
                     | Effect::FetchNewer { .. }
                     | Effect::CallSend { .. }
                     | Effect::CallReply { .. }
@@ -1357,6 +1491,7 @@ impl Driver {
             e @ (Effect::FetchHistory { .. }
             | Effect::FetchOlder { .. }
             | Effect::FetchBetween { .. }
+            | Effect::FetchAround { .. }
             | Effect::FetchNewer { .. }
             | Effect::CallSend { .. }
             | Effect::CallReply { .. }) => {
@@ -1623,6 +1758,16 @@ async fn run_session(mut r: Run) {
                         r.report_cmd(paused, &mut held, kinds);
                     }
                 }
+                Some(SessionCmd::OpenAt(id)) => {
+                    if ready && drv.runner.is_some() {
+                        focus = Some((id.conversation.clone(), false));
+                        let mut kinds = BTreeSet::new();
+                        kinds.insert(ChangeKind::Timeline { conversation: id.conversation.0.to_string() });
+                        apply(&r.state, Input::OpenAt(id), &mut kinds, &mut drv);
+                        apply_focus(&r.state, focus.as_ref(), !paused, &mut kinds, &mut drv);
+                        r.report_cmd(paused, &mut held, kinds);
+                    }
+                }
                 Some(SessionCmd::Focus(f)) => {
                     focus = f;
                     if ready && drv.runner.is_some() {
@@ -1717,6 +1862,9 @@ async fn run_session(mut r: Run) {
                         events = Some(started.events);
                         drv.started(started.provider.clone(), r.key.clone());
                         r.shared.connected.store(true, Ordering::SeqCst);
+                        if let Some(origin) = started.provider.web_origin() {
+                            locked(&r.origins).insert(r.key.to_string(), (r.gate.clone(), origin));
+                        }
                         provider = Some(started.provider);
                         let mut kinds = BTreeSet::new();
                         {
@@ -1739,6 +1887,7 @@ async fn run_session(mut r: Run) {
                             });
                             r.first_sync_callback();
                             ready = true;
+                            r.shared.ready.store(true, Ordering::SeqCst);
                             // Only a bootstrap whose ready is delivered is
                             // remembered.
                             r.gate.deliver(|| {
@@ -1751,6 +1900,7 @@ async fn run_session(mut r: Run) {
                         failed = true;
                         events = None;
                         provider = None;
+                        drop_origin(&r.origins, &r.key.to_string(), &r.gate);
                         r.shared.connected.store(false, Ordering::SeqCst);
                         drv.stopped();
                         if !ready {
@@ -1815,6 +1965,7 @@ async fn run_session(mut r: Run) {
     }
     // The session ended: a send after this is refused, not dropped.
     r.shared.connected.store(false, Ordering::SeqCst);
+    release(&r.current, &r.origins, &r.key.to_string(), &r.gate);
 }
 
 #[cfg(test)]
