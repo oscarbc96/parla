@@ -793,6 +793,21 @@ encrypted store and the sidebar snapshot come later.
   initials, status }`. `status` is `Expired` when the credential is missing or
   the session expired in this process, else `Ready`. It reads account files:
   call it off the main thread.
+- `Workspaces.entry(key)` is the same `WorkspaceEntry` from the snapshot
+  below, synchronously (memory only, main thread allowed), so an app can switch
+  to a saved workspace without an async `list()`. `None` for a key the snapshot
+  does not hold (not saved, or no `list()` or `open()` yet).
+- The core keeps a snapshot of the saved workspaces (key, entry and the web
+  origin of the saved account, `ProviderFactory::account_web_origin`): each
+  `list()` replaces it wholesale and `open(key)` updates that key's row. It is
+  bounded by the saved accounts, refreshed by no timer, and is what `tap` and
+  `open_link` match links against, so call `list()` once at launch. It
+  refreshes on `list()` and `open()` only: a workspace added, removed or
+  expired elsewhere is seen at the next `list()`, and `entry(key)` keeps the
+  row (status included) the last of those saw. A saved origin matches with its host in any case and a trailing
+  slash (the link's team is compared as written); when two saved workspaces share an origin,
+  the first in `list()` order answers (a running workspace's own origin wins
+  over any saved one).
 - `Workspaces.launch_key()` is the workspace to open at launch: the one whose
   session was ready last while it is still saved, else the first saved one
   (`domain::launch_key`, the rule desktop uses; no "first ready"), or `None`
@@ -984,14 +999,22 @@ encrypted store and the sidebar snapshot come later.
     message }` (then `Session.focus_message` when `message` is set),
     `OpenThread { workspace, conversation, root, reply }` (ts values),
     `ShowPerson { workspace, user }` and `None`. A link to a message or thread
-    of any workspace opened in this run opens in the app (the rule is
-    `domain::links`, shared with the desktop and run through each provider's
-    `parse_permalink`; the workspace is matched by id or by the provider's web
-    origin, kept when its session starts); any other allowed link opens
-    outside. A user opens their profile, a user group only when its id is a
+    of any saved workspace opens in the app (the rule is `domain::links`,
+    shared with the desktop and run through each provider's `parse_permalink`;
+    the workspace is matched by id, then by the web origin of its running
+    provider, then by the saved account's origin, so a workspace that is not
+    open, or whose credential expired, still matches); any other allowed link
+    opens outside. `TapAction.workspace` may therefore name a saved workspace
+    that is not open: the app switches to it (`Workspaces.entry(key)` gives its
+    row), then applies the same action once that session is ready, never before
+    `on_ready`. A newer tap replaces a pending one, a `None` entry means
+    nothing happens, and an expired workspace lands on its sign-in-again
+    state. A user opens their profile, a user group only when its id is a
     known member, `@here` does nothing, a conversation name opens the
-    conversation. `Workspaces.open_link(url)` answers the same for an incoming
-    `parla://` link or a provider app link (an unknown workspace gives `None`).
+    conversation whatever its id (as on the desktop, an id the loaded state
+    does not know still opens). `Workspaces.open_link(url)` answers the same for an incoming
+    `parla://` link or a provider app link (a workspace that is not saved gives
+    `None`).
     Both are synchronous and read memory only (no store, no network), so the
     main thread may call them.
   - `Session.focus_message(conversation, ts)` shows a conversation at a
@@ -1014,8 +1037,9 @@ encrypted store and the sidebar snapshot come later.
     channel: open the thread instead (`TapAction::OpenThread`), and the
     channel's `scroll_to` stays `None`. The core seeds nothing from a store
     yet (the bridge keeps none). After `Session.end` (or a session that
-    stopped), `tap` and `open_link` no longer resolve to that workspace: a
-    permalink of it opens outside.
+    stopped), the workspace stays saved, so `tap` and `open_link` still
+    resolve it (by id or its saved origin); only its live origin is forgotten.
+    A workspace removed from the accounts stops matching at the next `list()`.
   - `pause()` focuses as inactive (nothing is marked read in the background,
     and round trips wait) and `resume()` as active; what changed meanwhile is
     reported on resume.

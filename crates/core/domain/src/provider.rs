@@ -1069,4 +1069,11 @@ pub trait ProviderFactory: Send + Sync {
     fn has_credential(&self, _ws: &WorkspaceKey) -> bool {
         true
     }
+    /// The web origin (scheme and host, no trailing slash) of the saved
+    /// account `ws`, known without starting it, for matching a permalink's
+    /// host to a workspace that is not running. Reads the saved account, so
+    /// call it off the main thread. Default: unknown.
+    fn account_web_origin(&self, _ws: &WorkspaceKey) -> Option<String> {
+        None
+    }
 }
