@@ -3,7 +3,8 @@ import Foundation
 /// A debug-only way to start the first-run flow deeper than Welcome, for
 /// screenshots: `-ParlaStartRoute service`, `-ParlaStartRoute signin:<providerId>` or
 /// `-ParlaStartRoute picker`, `-ParlaStartRoute sidebar`, `-ParlaStartRoute channel`
-/// (the demo's first conversation) or `-ParlaStartRoute channel:<id>`.
+/// (the demo's first conversation) or `-ParlaStartRoute channel:<id>`, `-ParlaStartRoute thread` (the first thread of the demo's first
+/// conversation).
 /// Release builds never read it.
 enum StartRoute: Equatable {
     case service
@@ -14,6 +15,8 @@ enum StartRoute: Equatable {
     case sidebar
     /// A conversation of the demo workspace, for screenshots.
     case channel(String)
+    /// The first thread of the demo's first conversation (`-ParlaStartRoute thread`).
+    case thread
 
     /// The conversation `-ParlaStartRoute channel` opens.
     static let defaultChannel = "C1"
@@ -28,6 +31,7 @@ enum StartRoute: Equatable {
             if value == "picker" { return .picker }
             if value == "sidebar" { return .sidebar }
             if value == "channel" { return .channel(defaultChannel) }
+            if value == "thread" { return .thread }
             if value.hasPrefix("channel:"), value.count > "channel:".count {
                 return .channel(String(value.dropFirst("channel:".count)))
             }

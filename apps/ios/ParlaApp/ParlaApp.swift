@@ -28,6 +28,8 @@ enum Route: Hashable {
     case session(SessionModel)
     /// A conversation of that session.
     case conversation(SessionModel, ConversationModel)
+    /// A thread of that session, over its conversation.
+    case thread(SessionModel, ThreadModel)
     case signedIn([String])
 }
 
@@ -37,6 +39,9 @@ enum TapStep {
     case openURL(URL)
     /// Show `conversation` of the session with this route stack, then jump to the message (a ts).
     case show(SessionModel, ConversationModel, path: [Route], jump: String?)
+    /// Show `thread` over `conversation`; `jump` is a reply (a ts) for a thread
+    /// already open (a new one takes it when it opens).
+    case showThread(SessionModel, ConversationModel, ThreadModel, path: [Route], jump: String?)
     case none
 }
 
@@ -78,6 +83,8 @@ struct RootView: View {
     @State private var shown: [SessionModel] = []
     /// The conversations on the route stack, to blur the ones that left it.
     @State private var openConversations: [OpenConversation] = []
+    /// The threads on the route stack, to close the ones that left it.
+    @State private var openThreads: [OpenThread] = []
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.openURL) private var openURL
     @State private var path: [Route] = RootView.startPath(StartRoute.parse(ProcessInfo.processInfo.arguments))
@@ -89,8 +96,7 @@ struct RootView: View {
         return path
     }
 
-    /// Where a core `TapAction` takes the stack (pure but for taking the conversation's model). `OpenThread`, `ShowPerson` and
-    /// `None` do nothing yet. A conversation replaces the session's conversation
+    /// Where a core `TapAction` takes the stack (pure but for taking the conversation's model). `ShowPerson` and `None` do nothing yet. A conversation replaces the session's conversation
     /// on top, so stacking links never grows the stack; it is titled by the
     /// sidebar's label, else its id.
     static func follow(_ action: TapAction, shown: [SessionModel], path: [Route]) -> TapStep {
@@ -107,7 +113,23 @@ struct RootView: View {
             let route = Route.conversation(session, conversation)
             let next = kept.contains(.session(session)) ? kept + [route] : [.session(session), route]
             return .show(session, conversation, path: next, jump: message)
-        case .openThread, .showPerson, .none:
+        case .openThread(let workspace, let id, let root, let reply):
+            guard let session = shown.first(where: { $0.key == workspace }) else { return .none }
+            if case .thread(let owner, let open)? = path.last, owner === session,
+                open.shows(conversation: id, root: root),
+                case .conversation(_, let conversation)? = path.dropLast().last
+            {
+                return .showThread(session, conversation, open, path: path, jump: reply)
+            }
+            guard let conversation = session.conversation(id: id, title: session.label(of: id) ?? id),
+                let thread = session.thread(conversation: id, root: root, reply: reply)
+            else { return .none }
+            let kept = removingConversations(of: session, from: path, keeping: conversation)
+            let base = kept.contains(.session(session)) ? kept : [.session(session)]
+            let route = Route.conversation(session, conversation)
+            let next = (base.contains(route) ? base : base + [route]) + [.thread(session, thread)]
+            return .showThread(session, conversation, thread, path: next, jump: nil)
+        case .showPerson, .none:
             return .none
         }
     }
@@ -129,6 +151,11 @@ struct RootView: View {
             owner.dismissConversation = { [owner] in dismiss(owner) }
             if let jump { conversation.jump(to: jump) }
             return next
+        case .showThread(let owner, let conversation, let thread, let next, let jump):
+            owner.select(id: conversation.id)
+            owner.dismissConversation = { [owner] in dismiss(owner) }
+            if let jump { thread.jump(to: jump) }
+            return next
         case .none:
             return path
         }
@@ -143,11 +170,22 @@ struct RootView: View {
         }
     }
 
+    /// A tap on a thread summary of `conversation`: the same step as a link to it.
+    private func openThread(_ root: String, of conversation: ConversationModel, in session: SessionModel) {
+        guard !path.isEmpty else { return }
+        let step = RootView.follow(
+            .openThread(workspace: session.key, conversation: conversation.id, root: root, reply: nil),
+            shown: shown, path: path)
+        path = RootView.perform(step, path: path, openURL: { openURL($0) }) { owner in
+            path = RootView.removingConversations(of: owner, from: path)
+        }
+    }
+
     private static func startPath(_ start: StartRoute?) -> [Route] {
         switch start {
         case .service: [.service]
         case .signIn(let id): [.service, .signIn(id)]
-        case .picker, .sidebar, .channel: []  // set once the core is up, see `start()`
+        case .picker, .sidebar, .channel, .thread: []  // set once the core is up, see `start()`
         case nil: []
         }
     }
@@ -170,12 +208,17 @@ struct RootView: View {
         .onChange(of: path) { path in
             let live = RootView.sessions(in: path)
             let open = RootView.conversations(in: path)
+            let threads = RootView.threads(in: path)
+            for (session, thread) in RootView.removedThreads(openThreads, from: path) {
+                session.close(thread)
+            }
             for (session, conversation) in RootView.removedConversations(openConversations, from: path) {
                 session.close(conversation)
             }
             for model in RootView.removed(shown, from: path) { model.leave() }
             shown = live
             openConversations = open
+            openThreads = threads
         }
         .onChange(of: scenePhase) { phase in
             for model in shown {
@@ -214,11 +257,31 @@ struct RootView: View {
         return shown.filter { entry in !live.contains { $0.conversation === entry.conversation } }
     }
 
-    /// The stack without the conversations of `session`.
-    static func removingConversations(of session: SessionModel, from path: [Route]) -> [Route] {
+    /// The stack without the conversations and threads of `session`, except the
+    /// conversation `keeping` (the one already on the stack that a link shows).
+    static func removingConversations(
+        of session: SessionModel, from path: [Route], keeping: ConversationModel? = nil
+    ) -> [Route] {
         path.filter { route in
-            if case .conversation(let owner, _) = route { owner !== session } else { true }
+            switch route {
+            case .conversation(let owner, let model): owner !== session || model === keeping
+            case .thread(let owner, _): owner !== session
+            default: true
+            }
         }
+    }
+
+    typealias OpenThread = (session: SessionModel, thread: ThreadModel)
+
+    /// The threads on a route stack, with their sessions.
+    static func threads(in path: [Route]) -> [OpenThread] {
+        path.compactMap { if case .thread(let session, let thread) = $0 { (session, thread) } else { nil } }
+    }
+
+    /// The threads of `shown` that `path` no longer holds: they close.
+    static func removedThreads(_ shown: [OpenThread], from path: [Route]) -> [OpenThread] {
+        let live = threads(in: path)
+        return shown.filter { entry in !live.contains { $0.thread === entry.thread } }
     }
 
     /// A tapped sidebar row: its conversation goes on the stack (once).
@@ -286,6 +349,11 @@ struct RootView: View {
                     case .conversation(let session, let conversation):
                         ConversationScreen(
                             strings: strings, model: conversation,
+                            onTap: { tapped($0, in: session) },
+                            onThread: { openThread($0, of: conversation, in: session) })
+                    case .thread(let session, let thread):
+                        ThreadScreen(
+                            strings: strings, model: thread,
                             onTap: { tapped($0, in: session) })
                     case .signedIn(let names):
                         SignInResultView(strings: strings, names: names)
@@ -341,6 +409,21 @@ struct RootView: View {
                     if let (demo, entry) = try? SidebarFixture.environment(core: opened) {
                         sessions = demo
                         path = [.session(demo.model(for: entry))]
+                    }
+                }
+                if StartRoute.parse(ProcessInfo.processInfo.arguments) == .thread {
+                    if let (demo, entry) = try? SidebarFixture.environment(core: opened) {
+                        sessions = demo
+                        let session = demo.model(for: entry)
+                        await session.opened()
+                        let id = StartRoute.defaultChannel
+                        if let conversation = session.conversation(id: id, title: id) {
+                            // The fixture's "Kicking off the roadmap thread" (C1's 50th message).
+                            let root = "1741687500.000100"
+                            if let thread = session.thread(conversation: id, root: root, reply: nil) {
+                                path = [.session(session), .conversation(session, conversation), .thread(session, thread)]
+                            }
+                        }
                     }
                 }
                 if case .channel(let id)? = StartRoute.parse(ProcessInfo.processInfo.arguments) {
