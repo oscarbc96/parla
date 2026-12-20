@@ -155,7 +155,29 @@ internal class ThreadController(
     fun atBottom(value: Boolean) {
         if (left || !reporting || value == atBottom) return
         atBottom = value
+        // A profile over this thread owns the focus: the position is kept for [refocus].
+        if (covered) return
         submit { guarded { session.focusThread(conversation, root, value) } }
+    }
+
+    private var covered = false
+
+    /**
+     * A profile is shown over this thread (it stays composed, hidden): the core is told it is not
+     * at the bottom, it reports nothing meanwhile and a resume keeps it so, until `cover(false)`
+     * and [refocus]. It never blurs.
+     */
+    fun cover(value: Boolean) {
+        if (left) return
+        covered = value
+        if (value) submit { guarded { session.focusThread(conversation, root, false) } }
+    }
+
+    /** The profile over this thread went away: it is the focused one again, at its kept position. */
+    fun refocus() {
+        if (left) return
+        val bottom = atBottom
+        submit { guarded { session.focusThread(conversation, root, bottom) } }
     }
 
     /** After a failed first page. */
@@ -177,7 +199,7 @@ internal class ThreadController(
     fun resume() {
         if (left || !paused) return
         paused = false
-        val bottom = atBottom
+        val bottom = atBottom && !covered
         submit { guarded { session.focusThread(conversation, root, bottom) } }
         pull()
     }

@@ -106,13 +106,20 @@ internal fun HomeScreen(
     val timeline = controller?.timeline
     val thread = controller?.thread
     val profile = controller?.profile
-    if (controller != null && (thread != null || profile != null)) {
-        BackHandler { if (profile != null) controller.closeProfile() else controller.closeThread() }
-        // What is under stays composed, so Back finds its scroll position; each layer under the top
-        // one is hidden from accessibility and covered by the one above, which reports nothing for it.
+    if (controller != null && (timeline != null || thread != null || profile != null)) {
+        BackHandler {
+            when {
+                profile != null -> controller.closeProfile()
+                thread != null -> controller.closeThread()
+                else -> controller.closeTimeline()
+            }
+        }
+        // One call site for every layer, so the timeline keeps its scroll state (its LazyListState)
+        // whatever is opened over it. What is under stays composed, hidden from accessibility and
+        // covered by the layer above, which reports nothing for it.
         Box(Modifier.fillMaxSize()) {
             if (timeline != null) {
-                Box(Modifier.fillMaxSize().clearAndSetSemantics {}) {
+                Box(Modifier.fillMaxSize().then(if (thread != null || profile != null) Modifier.clearAndSetSemantics {} else Modifier)) {
                     TimelineScreen(strings, timeline) { controller.closeTimeline() }
                 }
             }
@@ -123,11 +130,6 @@ internal fun HomeScreen(
             }
             if (profile != null) ProfileScreen(strings, profile) { controller.closeProfile() }
         }
-        return
-    }
-    if (controller != null && timeline != null) {
-        BackHandler { controller.closeTimeline() }
-        TimelineScreen(strings, timeline) { controller.closeTimeline() }
         return
     }
     Column(

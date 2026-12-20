@@ -115,15 +115,17 @@ internal class ProfileController(
     fun message() {
         if (left || messaging) return
         rejected = null
+        // Disabled from the tap itself, not after the core's answer.
+        messaging = true
         submit {
             val outcome = try { session.messagePerson(user) } catch (_: Throwable) { null }
             post(Runnable {
                 if (left) return@Runnable
                 when (outcome) {
-                    is MessageOutcome.Open -> openConversation(outcome.conversation)
-                    MessageOutcome.Pending -> messaging = true
-                    is MessageOutcome.Rejected -> rejected = outcome.text
-                    null -> Unit
+                    is MessageOutcome.Open -> { messaging = false; openConversation(outcome.conversation) }
+                    MessageOutcome.Pending -> Unit
+                    is MessageOutcome.Rejected -> { messaging = false; rejected = outcome.text }
+                    null -> messaging = false
                 }
             })
         }

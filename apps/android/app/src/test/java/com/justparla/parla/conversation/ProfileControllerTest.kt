@@ -235,4 +235,41 @@ class ProfileControllerTest {
         drain()
         assertFalse(c.messaging)
     }
+
+    @Test
+    fun messageIsGuardedFromTheTapWhileMessaging() {
+        session.profileView = view()
+        session.messageOutcome = MessageOutcome.Pending
+        val c = controller()
+        c.start()
+        drain()
+        c.message()
+        assertTrue(c.messaging)
+        c.message()
+        drain()
+        c.message()
+        drain()
+        assertEquals(listOf("U1"), session.messaged)
+    }
+
+    @Test
+    fun messagingEndsWithARefusal() {
+        session.profileView = view()
+        session.messageOutcome = MessageOutcome.Rejected("Not yet")
+        val c = controller()
+        c.start()
+        drain()
+        c.message()
+        drain()
+        assertFalse(c.messaging)
+    }
+
+    @Test
+    fun aRefreshAlreadyDueFiresWithoutDelay() {
+        session.profileView = view(refreshAt = 900)
+        val c = controller()
+        c.start()
+        drain()
+        assertEquals(0L, scheduler.live.single().delayMillis)
+    }
 }

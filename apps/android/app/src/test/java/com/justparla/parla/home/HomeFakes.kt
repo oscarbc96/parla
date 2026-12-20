@@ -192,7 +192,10 @@ internal class FakePort(var entries: List<WorkspaceEntry> = emptyList()) : HomeP
     override fun threadAffected(kinds: List<ChangeKind>, conversation: String, root: String) =
         kinds.any { (it is ChangeKind.Thread && it.conversation == conversation && it.root == root) || it == ChangeKind.Members }
     override fun profileAffected(kinds: List<ChangeKind>, user: String) =
-        kinds.any { (it is ChangeKind.Profile && it.user == user) || it == ChangeKind.Members }
+        kinds.any {
+            (it is ChangeKind.Profile && it.user == user) ||
+                it == ChangeKind.Members || it == ChangeKind.Presence || it == ChangeKind.Conversations
+        }
     override fun sidebarAffected(kinds: List<ChangeKind>) = affected(kinds)
     override fun timelineAffected(kinds: List<ChangeKind>, conversation: String) =
         kinds.any { (it is ChangeKind.Timeline && it.conversation == conversation) || it == ChangeKind.Members }

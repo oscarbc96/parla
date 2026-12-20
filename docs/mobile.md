@@ -346,7 +346,7 @@ update: the core's jump wins over following the newest reply.
 
 ## Profiles
 
-The shared core of a person's profile (no app screen yet). A person is named by
+The shared core of a person's profile. A person is named by
 their user id.
 
 - `Session.open_profile(user)` and `Session.close_profile(user)`: one viewer per
@@ -395,8 +395,12 @@ their user id.
 
 `ProfileController` (`conversation/`) and `ProfileScreen` show one profile over
 the conversation or thread it was opened from; `HomeController.profile` holds
-it and `TapAction.ShowPerson` for the open workspace opens it (Back returns,
-keeping the scroll of what is under). Each open calls `open_profile` and each
+it and `TapAction.ShowPerson` for the open workspace opens it over the conversation
+or thread (a profile opened from a profile replaces it, no stack). Back returns to
+the conversation or thread underneath, keeping its scroll. The layers under stay
+composed in one `Box` (one call site, so scroll state survives), covered: the
+profile swallows every touch, and each layer under is told `focus(false)` /
+`focus_thread(false)` on open (never `blur`) and re-sends its kept position on close. Each open calls `open_profile` and each
 leave `close_profile` (a same-person reopen opens the new one first). It pulls
 `profile(ProfileRequest)` on `ChangeKind` batches where `profile_affected` is
 true and at `refresh_at` (one one-shot, dropped by a pause; no polling). Failed

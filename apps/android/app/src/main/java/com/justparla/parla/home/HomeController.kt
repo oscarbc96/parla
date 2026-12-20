@@ -252,9 +252,10 @@ internal class HomeController(
         if (ended || s == null) return
         closeThread(refocus = false)
         timeline?.leave()
-        val next = TimelineController(
+        lateinit var next: TimelineController
+        next = TimelineController(
             s, id, title, post, background, scheduler, nowMillis, { java.util.TimeZone.getDefault().id },
-            tap = ::tap,
+            tap = { target, openUrl -> tap(target, openUrl, next) },
             openThread = { root -> openThread(id, root, null) },
         )
         if (paused) next.pause()
@@ -273,10 +274,11 @@ internal class HomeController(
         val s = session
         if (ended || s == null) return
         val old = thread
-        val next = ThreadController(
+        lateinit var next: ThreadController
+        next = ThreadController(
             s, conversation, root, reply, post, background, scheduler, nowMillis,
             { java.util.TimeZone.getDefault().id },
-            tap = ::tap,
+            tap = { target, openUrl -> tap(target, openUrl, next) },
         )
         if (paused) next.pause()
         openThread = conversation to root
@@ -305,27 +307,35 @@ internal class HomeController(
         val s = session
         if (ended || s == null) return
         val old = profile
-        val next = ProfileController(
+        lateinit var next: ProfileController
+        next = ProfileController(
             s, user, post, background, scheduler, nowMillis,
             { java.util.TimeZone.getDefault().id },
-            tap = ::tap,
+            tap = { target, openUrl -> tap(target, openUrl, next) },
             openConversation = { id -> showConversation(id) },
         )
         if (paused) next.pause()
         openProfile = user
         profile = next
-        timeline?.cover(true)
+        // The layers under are covered: they keep their place but mark nothing read (no blur).
+        if (old == null) {
+            timeline?.hide()
+            thread?.cover(true)
+        }
         next.start()
         old?.leave()
     }
 
-    /** Back from the profile: it closes and what is under it shows again. */
+    /** Back from the profile: it closes and what is under it is focused again at its kept position. */
     fun closeProfile() {
         openProfile = null
         val p = profile ?: return
         profile = null
         p.leave()
         if (thread == null) timeline?.cover(false)
+        thread?.cover(false)
+        timeline?.refocus()
+        thread?.refocus()
     }
 
     /** The profile's "Message": leave the profile (and any thread) for the direct message. */
@@ -341,10 +351,14 @@ internal class HomeController(
      * After [end], or once the user has left or switched the conversation or thread,
      * nothing happens.
      */
-    fun tap(target: RunTarget, openUrl: (String) -> Unit) {
+    fun tap(target: RunTarget, openUrl: (String) -> Unit) = tap(target, openUrl, null)
+
+    /** [from] is the layer that made the tap: one under another layer is covered, so its taps are dropped. */
+    private fun tap(target: RunTarget, openUrl: (String) -> Unit, from: Any?) {
         if (ended) return
         // The conversation the tap was made in: a result for one the user has left is dropped.
         val origin: Any? = profile ?: thread ?: timeline
+        if (from != null && from !== origin) return
         submit {
             val action = try { port.tap(key, target) } catch (_: Throwable) { null } ?: return@submit
             post(Runnable { if (!ended && (profile ?: thread ?: timeline) === origin) act(action, openUrl) })

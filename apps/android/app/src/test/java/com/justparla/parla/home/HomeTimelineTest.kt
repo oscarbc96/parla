@@ -7,6 +7,7 @@ import com.justparla.parla.core.TapAction
 import com.justparla.parla.core.TimelineView
 import com.justparla.parla.core.TopEdgeView
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -540,5 +541,134 @@ class HomeTimelineTest {
         drain()
         assertNull(c.timeline)
         assertTrue(!port.sessions.getValue("demo/1").opens.contains("C2"))
+    }
+
+    private fun profileOver(dm: String? = null): Pair<HomeController, FakeSession> {
+        val (c, s) = opened()
+        s.profileView = profileView(dm)
+        c.openTimeline("C1", "general")
+        drain()
+        return c to s
+    }
+
+    @Test
+    fun pendingMessageThenAConversationsChangeOpensTheDirectMessage() {
+        val (c, s) = profileOver()
+        s.messageOutcome = com.justparla.parla.core.MessageOutcome.Pending
+        c.openProfile("U1")
+        drain()
+        c.profile!!.message()
+        drain()
+        assertTrue(c.profile!!.messaging)
+        s.profileView = profileView(dm = "D1")
+        port.listener!!.onChanged(listOf(ChangeKind.Conversations))
+        drain()
+        assertNull(c.profile)
+        assertEquals("D1", c.timeline?.conversation)
+        assertEquals(listOf("U1"), s.closedProfiles)
+    }
+
+    @Test
+    fun aFailedSessionClosesTheProfile() {
+        val (c, s) = profileOver()
+        c.openProfile("U1")
+        drain()
+        port.listener!!.onFailed(SessionFailure("down", expired = false, canRetry = true))
+        drain()
+        assertNull(c.profile)
+        assertNull(c.timeline)
+        assertEquals(listOf("U1"), s.closedProfiles)
+    }
+
+    @Test
+    fun closingTheTimelineWithAProfileOpenClosesTheProfileOnce() {
+        val (c, s) = profileOver()
+        c.openProfile("U1")
+        drain()
+        c.closeTimeline()
+        drain()
+        assertNull(c.profile)
+        assertNull(c.timeline)
+        assertEquals(listOf("U1"), s.closedProfiles)
+        assertEquals(1, s.blurs)
+    }
+
+    @Test
+    fun pauseAndResumeReachTheProfile() {
+        val (c, s) = profileOver()
+        c.openProfile("U1")
+        drain()
+        c.pause()
+        drain()
+        val base = s.profileRequests.size
+        c.resume()
+        drain()
+        assertEquals(base + 1, s.profileRequests.size)
+    }
+
+    @Test
+    fun aProfileReplacesTheOneOpenAndBackReturnsToTheConversation() {
+        val (c, s) = profileOver()
+        c.openProfile("U1")
+        c.openProfile("U2")
+        drain()
+        assertEquals("U2", c.profile?.user)
+        assertEquals(listOf("U1"), s.closedProfiles)
+        c.closeProfile()
+        drain()
+        assertNull(c.profile)
+        assertEquals("C1", c.timeline?.conversation)
+        assertEquals(listOf("U1", "U2"), s.closedProfiles)
+    }
+
+    @Test
+    fun aTapFromACoveredLayerIsDropped() {
+        val (c, _) = profileOver()
+        val covered = c.timeline!!
+        c.openProfile("U1")
+        drain()
+        port.tapResult = { TapAction.OpenUrl("https://example.com") }
+        val urls = mutableListOf<String>()
+        covered.tap(RunTarget.Link("https://example.com")) { urls += it }
+        drain()
+        assertTrue(urls.isEmpty())
+        assertTrue(port.taps.isEmpty())
+        c.profile!!.tap(RunTarget.Link("https://example.com")) { urls += it }
+        drain()
+        assertEquals(listOf("https://example.com"), urls)
+    }
+
+    @Test
+    fun openingAProfileUnfocusesTheLayersUnderAndClosingItRefocuses() {
+        val (c, s) = profileOver()
+        c.openThread("C1", "2.0", null)
+        drain()
+        s.events.clear()
+        c.openProfile("U1")
+        drain()
+        assertTrue(s.events.contains("focus:C1:false"))
+        assertTrue(s.events.contains("focusThread:C1:2.0:false"))
+        assertFalse(s.events.contains("blur"))
+        s.events.clear()
+        c.closeProfile()
+        drain()
+        assertTrue(s.events.contains("focus:C1:true"))
+        assertTrue(s.events.contains("focusThread:C1:2.0:false"))
+        assertFalse(s.events.contains("blur"))
+    }
+
+    @Test
+    fun resumeKeepsTheCoveredLayersUnfocused() {
+        val (c, s) = profileOver()
+        c.openThread("C1", "2.0", null)
+        c.openProfile("U1")
+        drain()
+        c.pause()
+        drain()
+        s.events.clear()
+        c.resume()
+        drain()
+        assertTrue(s.events.contains("focus:C1:false"))
+        assertTrue(s.events.contains("focusThread:C1:2.0:false"))
     }
 }

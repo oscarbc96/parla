@@ -18,13 +18,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
@@ -59,6 +59,8 @@ internal fun ProfileScreen(strings: Strings, controller: ProfileController, onBa
         modifier = Modifier
             .fillMaxSize()
             .background(colors.bgApp)
+            // Swallows every touch in every state: taps and drags never reach the layers under.
+            .pointerInput(Unit) {}
             .safeDrawingPadding(),
     ) {
         val view = controller.view
@@ -129,8 +131,8 @@ private fun ProfileBody(strings: Strings, controller: ProfileController, view: P
                     ActionButton(messageLabel(strings, view), controller::message)
                 }
             }
-            // The core's error for the last Message, or its refusal text.
-            (controller.rejected ?: view.messageError)?.let {
+            // The core's error for the last Message, or its refusal text; not while a Message is under way.
+            (if (controller.messaging) null else controller.rejected ?: view.messageError)?.let {
                 Text(
                     it,
                     color = colors.statusDanger,
@@ -142,39 +144,47 @@ private fun ProfileBody(strings: Strings, controller: ProfileController, view: P
     }
 }
 
-/** Avatar initials, names, title, pronouns, presence and status: one phrase for a screen reader. */
+/**
+ * Avatar initials, names, title, pronouns, presence and status text: one node for a screen
+ * reader, read as the core's `accessibilityLabel`. The status end ("until ...") and the custom
+ * fields are their own nodes outside it.
+ */
 @Composable
 private fun Identity(view: ProfileView) {
     val colors = ParlaThemeTokens.colors
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .semantics(mergeDescendants = true) { contentDescription = view.accessibilityLabel },
-        horizontalArrangement = Arrangement.spacedBy(ParlaTokens.space5),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
+    Column(verticalArrangement = Arrangement.spacedBy(ParlaTokens.space1)) {
+        Row(
             modifier = Modifier
-                .size(ParlaTokens.space12)
-                .background(colors.accentSoft, RoundedCornerShape(ParlaTokens.radiusAvatar)),
-            contentAlignment = Alignment.Center,
+                .fillMaxWidth()
+                .semantics(mergeDescendants = true) { contentDescription = view.accessibilityLabel },
+            horizontalArrangement = Arrangement.spacedBy(ParlaTokens.space5),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(view.avatar, color = colors.accentSoftText, fontSize = ParlaTokens.fontSize2xl, fontWeight = FontWeight.SemiBold)
-        }
-        Column(verticalArrangement = Arrangement.spacedBy(ParlaTokens.space1)) {
-            Text(view.name, color = colors.textDefault, fontSize = ParlaTokens.fontSize2xl, fontWeight = FontWeight.SemiBold)
-            view.secondaryName?.let { Line(it) }
-            view.title?.let { Line(it) }
-            view.pronouns?.let { Line(it) }
-            Row(horizontalArrangement = Arrangement.spacedBy(ParlaTokens.space3), verticalAlignment = Alignment.CenterVertically) {
-                PresenceShape(view.presence.kind)
-                Text(view.presence.label, color = colors.textDefault, fontSize = ParlaTokens.fontSizeMd)
+            Box(
+                modifier = Modifier
+                    .size(ParlaTokens.space12)
+                    .background(colors.accentSoft, RoundedCornerShape(ParlaTokens.radiusAvatar)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(view.avatar, color = colors.accentSoftText, fontSize = ParlaTokens.fontSize2xl, fontWeight = FontWeight.SemiBold)
             }
-            view.status?.let { status ->
-                val line = listOfNotNull(status.emoji, status.text.ifBlank { null }, status.untilLabel).joinToString(" ")
-                Line(line)
+            Column(verticalArrangement = Arrangement.spacedBy(ParlaTokens.space1)) {
+                Text(view.name, color = colors.textDefault, fontSize = ParlaTokens.fontSize2xl, fontWeight = FontWeight.SemiBold)
+                view.secondaryName?.let { Line(it) }
+                view.title?.let { Line(it) }
+                view.pronouns?.let { Line(it) }
+                Row(horizontalArrangement = Arrangement.spacedBy(ParlaTokens.space3), verticalAlignment = Alignment.CenterVertically) {
+                    PresenceShape(view.presence.kind)
+                    Text(view.presence.label, color = colors.textDefault, fontSize = ParlaTokens.fontSizeMd)
+                }
+                view.status?.let { status ->
+                    val line = listOfNotNull(status.emoji, status.text.ifBlank { null }).joinToString(" ")
+                    if (line.isNotEmpty()) Line(line)
+                }
             }
         }
+        // Outside the merged block, as its own node.
+        view.status?.untilLabel?.takeIf { it.isNotEmpty() }?.let { Line(it) }
     }
 }
 
