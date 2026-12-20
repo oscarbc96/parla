@@ -84,6 +84,7 @@ internal class FakeSession(val key: String = "demo/1") : SessionInterface, AutoC
     val discardedSends = mutableListOf<String>()
     var composerView = ComposerView("", "Write a message", false)
     var sendOutcome: SendOutcome = SendOutcome.Sent("c1")
+    var sendThrows = false
     override fun composer(request: ComposerRequest): ComposerView { composerRequests += request; return composerView }
     override fun setDraft(request: ComposerRequest, text: String): ComposerState {
         drafts += request to text
@@ -92,6 +93,7 @@ internal class FakeSession(val key: String = "demo/1") : SessionInterface, AutoC
     override fun leaveComposer(request: ComposerRequest) { leftComposers += request }
     override fun send(request: ComposerRequest, text: String, broadcast: Boolean): SendOutcome {
         sends += Triple(request, text, broadcast)
+        if (sendThrows) throw IllegalStateException("send failed")
         return sendOutcome
     }
     override fun retrySend(clientId: String) { retriedSends += clientId }

@@ -203,4 +203,30 @@ class TimelineControllerTest {
         c.leave()
         assertEquals(1, session.timelineRequests.size)
     }
+
+    @Test
+    fun pauseAndLeaveReachTheComposer() {
+        val c = controller()
+        c.start()
+        drain()
+        c.pause()
+        drain()
+        assertEquals(1, session.leftComposers.size)
+        c.leave()
+        drain()
+        assertEquals(2, session.leftComposers.size)
+    }
+
+    @Test
+    fun sendBumpsTheSendCount() {
+        val c = controller()
+        c.start()
+        drain()
+        c.composer.onTextChange("hi")
+        drain()
+        assertEquals(0, c.sendCount)
+        c.send()
+        drain()
+        assertEquals(1, c.sendCount)
+    }
 }

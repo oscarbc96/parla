@@ -16,20 +16,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.automirrored.filled.Send
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -38,6 +32,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -59,10 +55,12 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
@@ -320,7 +318,6 @@ private fun NewMarker(text: String) {
 
 @Composable
 private fun MessageItem(strings: Strings, row: MessageRow, composer: ComposerController) {
-    val colors = ParlaThemeTokens.colors
     Column {
         MessageBody(strings, row)
         val id = row.clientId
@@ -413,8 +410,8 @@ private fun Composer(strings: Strings, controller: TimelineController) {
                 textStyle = TextStyle(fontSize = ParlaTokens.mobileFontBody),
                 maxLines = COMPOSER_MAX_LINES,
                 shape = RoundedCornerShape(ParlaTokens.radiusXl),
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Send),
-                keyboardActions = KeyboardActions(onSend = { send() }),
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                readOnly = !composer.ready,
                 colors = TextFieldDefaults.colors(
                     focusedTextColor = colors.textDefault,
                     unfocusedTextColor = colors.textDefault,
@@ -437,16 +434,19 @@ private fun Composer(strings: Strings, controller: TimelineController) {
                 )
             }
         }
-        composer.rejection?.let {
-            Text(
-                it,
-                color = colors.statusDanger,
-                fontSize = ParlaTokens.fontSizeSm,
-                modifier = Modifier
-                    .padding(horizontal = ParlaTokens.mobileCardMargin, vertical = ParlaTokens.space2)
-                    .semantics { liveRegion = LiveRegionMode.Assertive },
-            )
-        }
+        // Always composed, so a repeated line is announced again; no height while empty.
+        val line = composer.rejection ?: if (composer.sendFailed) strings("mobile-composer-send-failed") else ""
+        Text(
+            line,
+            color = colors.statusDanger,
+            fontSize = ParlaTokens.fontSizeSm,
+            modifier = Modifier
+                .then(
+                    if (line.isEmpty()) Modifier
+                    else Modifier.padding(horizontal = ParlaTokens.mobileCardMargin, vertical = ParlaTokens.space2),
+                )
+                .semantics { liveRegion = LiveRegionMode.Assertive },
+        )
     }
 }
 

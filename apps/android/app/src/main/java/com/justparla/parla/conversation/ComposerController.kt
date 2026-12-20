@@ -34,9 +34,16 @@ internal class ComposerController(
     var rejection by mutableStateOf<String?>(null)
         private set
 
+    /** The send threw: the screen shows its own "could not send" line, since the core gave none. */
+    var sendFailed by mutableStateOf(false)
+        private set
+
+    /** False until the saved draft has been read; the field is read-only until then. */
+    var ready by mutableStateOf(false)
+        private set
+
     private var started = false
     private var left = false
-    private var typed = false
     private var generation = 0
     private var sending = false
 
@@ -45,24 +52,25 @@ internal class ComposerController(
         if (left || started) return
         started = true
         submit {
-            val view = try { session.composer(request) } catch (_: Throwable) { null } ?: return@submit
+            val view = try { session.composer(request) } catch (_: Throwable) { null }
             post(Runnable {
                 if (left) return@Runnable
-                placeholder = view.placeholder
-                // What the user typed while the draft loaded wins over the saved one.
-                if (!typed) {
+                if (view != null) {
+                    placeholder = view.placeholder
                     text = view.draft
                     canSend = view.canSend
                 }
+                // A failed load opens an empty field rather than a locked one.
+                ready = true
             })
         }
     }
 
     fun onTextChange(value: String) {
-        if (left || value == text) return
+        if (left || !ready || value == text) return
         text = value
-        typed = true
         rejection = null
+        sendFailed = false
         val mine = ++generation
         submit {
             val state = try { session.setDraft(request, value) } catch (_: Throwable) { null } ?: return@submit
@@ -77,11 +85,17 @@ internal class ComposerController(
         val sentText = text
         if (left || sending || sentText.isBlank()) return
         sending = true
+        rejection = null
+        sendFailed = false
         submit {
             val outcome = try { session.send(request, sentText, false) } catch (_: Throwable) { null }
             post(Runnable {
                 sending = false
-                if (left || outcome == null) return@Runnable
+                if (left) return@Runnable
+                if (outcome == null) {
+                    sendFailed = true
+                    return@Runnable
+                }
                 when (outcome) {
                     is SendOutcome.Sent -> {
                         // Keep anything typed after the tap.
@@ -89,6 +103,8 @@ internal class ComposerController(
                             generation++
                             text = ""
                             canSend = false
+                            // The core's pending text must not save the sent text later.
+                            submit { guarded { session.setDraft(request, "") } }
                         }
                         rejection = null
                         onSent()

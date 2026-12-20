@@ -158,4 +158,108 @@ class ComposerControllerTest {
         c.leave()
         drain()
     }
+
+    @Test
+    fun sendClearsThePreviousRejection() {
+        session.sendOutcome = SendOutcome.Rejected("Not connected yet")
+        val c = controller()
+        c.start()
+        drain()
+        c.onTextChange("hi")
+        drain()
+        c.send {}
+        drain()
+        assertEquals("Not connected yet", c.rejection)
+        session.sendOutcome = SendOutcome.Rejected("Not connected yet")
+        c.send {}
+        assertNull(c.rejection)
+        drain()
+        assertEquals("Not connected yet", c.rejection)
+    }
+
+    @Test
+    fun theFieldIsNotReadyUntilTheDraftLoadedAndTypingBeforeIsIgnored() {
+        session.composerView = ComposerView("saved", "Hint", true)
+        val c = controller()
+        assertFalse(c.ready)
+        c.start()
+        c.onTextChange("typed early")
+        assertEquals("", c.text)
+        drain()
+        assertTrue(c.ready)
+        assertEquals("saved", c.text)
+        assertTrue(session.drafts.isEmpty())
+    }
+
+    @Test
+    fun textTypedAfterTheTapIsKeptOnSent() {
+        val c = controller()
+        c.start()
+        drain()
+        c.onTextChange("hi")
+        drain()
+        var sent = 0
+        c.send { sent++ }
+        c.onTextChange("hi again")
+        drain()
+        assertEquals("hi again", c.text)
+        assertEquals(1, sent)
+    }
+
+    @Test
+    fun clearingTheFieldOnSentAlsoClearsTheDraft() {
+        val c = controller()
+        c.start()
+        drain()
+        c.onTextChange("hi")
+        drain()
+        c.send {}
+        drain()
+        assertEquals(req to "", session.drafts.last())
+    }
+
+    @Test
+    fun aSecondSendIsIgnoredWhileSending() {
+        val c = controller()
+        c.start()
+        drain()
+        c.onTextChange("hi")
+        drain()
+        c.send {}
+        c.send {}
+        drain()
+        assertEquals(1, session.sends.size)
+    }
+
+    @Test
+    fun aStaleDraftResultIsDropped() {
+        val c = controller()
+        c.start()
+        drain()
+        c.onTextChange("hello")
+        drain()
+        assertTrue(c.canSend)
+        c.onTextChange(" ")
+        bg.runAll()
+        // A newer edit lands before the blank's result is applied: that result is stale.
+        c.onTextChange("again")
+        main.runAll()
+        assertTrue(c.canSend)
+    }
+
+    @Test
+    fun aSendThatThrowsShowsTheFallbackLine() {
+        session.sendThrows = true
+        val c = controller()
+        c.start()
+        drain()
+        c.onTextChange("hi")
+        drain()
+        c.send {}
+        drain()
+        assertTrue(c.sendFailed)
+        assertEquals("hi", c.text)
+        c.onTextChange("hi!")
+        assertFalse(c.sendFailed)
+    }
 }
