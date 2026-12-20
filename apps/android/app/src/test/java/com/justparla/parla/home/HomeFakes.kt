@@ -106,7 +106,8 @@ internal class FakeSession(val key: String = "demo/1") : SessionInterface, AutoC
     override fun closeProfile(user: String) { closedProfiles += user }
     override fun retryProfile(user: String) { profileRetries += user }
     override fun profile(request: ProfileRequest): ProfileView { profileRequests += request; return profileView ?: error("no profile view set") }
-    override fun messagePerson(user: String): MessageOutcome { messaged += user; return messageOutcome }
+    var failMessage = false
+    override fun messagePerson(user: String): MessageOutcome { messaged += user; if (failMessage) throw ParlaException.Io("down"); return messageOutcome }
     override fun thread(request: ThreadRequest): ThreadView {
         threadRequests += request
         if (failThread) throw ParlaException.Io("down")

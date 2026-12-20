@@ -231,6 +231,7 @@ class ProfileControllerTest {
         c.start()
         drain()
         assertNull(c.view)
+        session.failMessage = true
         c.message()
         drain()
         assertFalse(c.messaging)
