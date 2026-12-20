@@ -20,8 +20,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -30,6 +32,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -51,10 +55,12 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
@@ -82,8 +88,8 @@ private sealed interface Entry {
 }
 
 /**
- * The conversation (read only): a header with Back, then the core's timeline exactly as
- * given, newest at the bottom. Every text came from the core.
+ * The conversation: a header with Back, the core's timeline exactly as given, newest at the
+ * bottom, and the composer. Every text came from the core.
  */
 @Composable
 internal fun TimelineScreen(strings: Strings, controller: TimelineController, onBack: () -> Unit) {
@@ -97,12 +103,13 @@ internal fun TimelineScreen(strings: Strings, controller: TimelineController, on
         Header(strings, controller.title, onBack)
         val view = controller.view
         if (view == null) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 Spinner(strings("mobile-home-loading"))
             }
         } else {
-            Body(strings, controller, view)
+            Box(Modifier.weight(1f).fillMaxWidth()) { Body(strings, controller, view) }
         }
+        Composer(strings, controller)
     }
 }
 
@@ -162,6 +169,10 @@ private fun Body(strings: Strings, controller: TimelineController, view: Timelin
         if (follow) listState.scrollToItem(0)
         tracker.settled()
     }
+    // The user's own send: show it, even when they had scrolled up.
+    LaunchedEffect(controller.sendCount) {
+        if (controller.sendCount > 0) listState.scrollToItem(0)
+    }
     // The automatic load asks once per page of rows, so a failing page is not asked again in a loop.
     var requestedAt by remember { mutableIntStateOf(-1) }
     LazyColumn(state = listState, reverseLayout = true, modifier = Modifier.fillMaxSize()) {
@@ -175,7 +186,7 @@ private fun Body(strings: Strings, controller: TimelineController, view: Timelin
                 is Entry.Item -> when (val kind = entry.item.kind) {
                     is TimelineItemKind.Day -> DayDivider(kind.label)
                     is TimelineItemKind.New -> NewMarker(kind.text)
-                    is TimelineItemKind.Message -> MessageItem(strings, kind.row)
+                    is TimelineItemKind.Message -> MessageItem(strings, kind.row, controller.composer)
                 }
             }
         }
@@ -305,9 +316,37 @@ private fun NewMarker(text: String) {
     }
 }
 
+@Composable
+private fun MessageItem(strings: Strings, row: MessageRow, composer: ComposerController) {
+    Column {
+        MessageBody(strings, row)
+        val id = row.clientId
+        if (id != null && row.delivery is Delivery.Failed) FailedActions(strings, id, composer)
+    }
+}
+
+/** Retry and Discard for a send that failed; outside the row's merged description so TalkBack reaches them. */
+@Composable
+private fun FailedActions(strings: Strings, clientId: String, composer: ComposerController) {
+    val colors = ParlaThemeTokens.colors
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(start = ParlaTokens.mobileCardMargin + ParlaTokens.space10 + ParlaTokens.space5),
+        horizontalArrangement = Arrangement.spacedBy(ParlaTokens.space4),
+    ) {
+        TextButton(
+            onClick = { composer.retrySend(clientId) },
+            modifier = Modifier.heightIn(min = ParlaTokens.mobileTapTarget),
+        ) { Text(strings("mobile-composer-retry"), color = colors.textLink, fontSize = ParlaTokens.fontSizeMd) }
+        TextButton(
+            onClick = { composer.discardSend(clientId) },
+            modifier = Modifier.heightIn(min = ParlaTokens.mobileTapTarget),
+        ) { Text(strings("mobile-composer-discard"), color = colors.statusDanger, fontSize = ParlaTokens.fontSizeMd) }
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun MessageItem(strings: Strings, row: MessageRow) {
+private fun MessageBody(strings: Strings, row: MessageRow) {
     val colors = ParlaThemeTokens.colors
     val ground = when {
         row.mentionsMe -> colors.mentionRow
@@ -349,6 +388,69 @@ private fun MessageItem(strings: Strings, row: MessageRow) {
         }
     }
 }
+
+/** The text field and the send button; the text, the hint and the rejection line are the core's. */
+@Composable
+private fun Composer(strings: Strings, controller: TimelineController) {
+    val colors = ParlaThemeTokens.colors
+    val composer = controller.composer
+    val send = { if (composer.canSend) controller.send() }
+    Column(Modifier.fillMaxWidth().background(colors.bgSurface)) {
+        HorizontalDivider(color = colors.borderDefault)
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = ParlaTokens.space4, vertical = ParlaTokens.space2),
+            verticalAlignment = Alignment.Bottom,
+            horizontalArrangement = Arrangement.spacedBy(ParlaTokens.space2),
+        ) {
+            TextField(
+                value = composer.text,
+                onValueChange = composer::onTextChange,
+                modifier = Modifier.weight(1f),
+                placeholder = { Text(composer.placeholder, color = colors.textSubtle, fontSize = ParlaTokens.mobileFontBody) },
+                textStyle = TextStyle(fontSize = ParlaTokens.mobileFontBody),
+                maxLines = COMPOSER_MAX_LINES,
+                shape = RoundedCornerShape(ParlaTokens.radiusXl),
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                readOnly = !composer.ready,
+                colors = TextFieldDefaults.colors(
+                    focusedTextColor = colors.textDefault,
+                    unfocusedTextColor = colors.textDefault,
+                    focusedContainerColor = colors.bgSunken,
+                    unfocusedContainerColor = colors.bgSunken,
+                    cursorColor = colors.accentDefault,
+                    focusedIndicatorColor = Color.Transparent,
+                    unfocusedIndicatorColor = Color.Transparent,
+                ),
+            )
+            IconButton(
+                onClick = { send() },
+                enabled = composer.canSend,
+                modifier = Modifier.size(ParlaTokens.mobileTapTarget),
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.Send,
+                    contentDescription = strings("mobile-composer-send"),
+                    tint = if (composer.canSend) colors.accentDefault else colors.textSubtle,
+                )
+            }
+        }
+        // Always composed, so a repeated line is announced again; no height while empty.
+        val line = composer.rejection ?: if (composer.sendFailed) strings("mobile-composer-send-failed") else ""
+        Text(
+            line,
+            color = colors.statusDanger,
+            fontSize = ParlaTokens.fontSizeSm,
+            modifier = Modifier
+                .then(
+                    if (line.isEmpty()) Modifier
+                    else Modifier.padding(horizontal = ParlaTokens.mobileCardMargin, vertical = ParlaTokens.space2),
+                )
+                .semantics { liveRegion = LiveRegionMode.Assertive },
+        )
+    }
+}
+
+private const val COMPOSER_MAX_LINES = 5
 
 @Composable
 private fun Avatar(initials: String) {

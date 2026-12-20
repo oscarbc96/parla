@@ -746,6 +746,11 @@ encrypted store and the sidebar snapshot come later.
     and the timeline). A send that failed on the network stays queued and goes
     on the next connect, and one that failed on the network while online is
     retried after the core's backoff (`RetryOutbox`, above).
+  - Android (`ComposerController`, shown under `TimelineScreen`): `composer` on
+    open, `set_draft` on each change, `leave_composer` on Back, a switch and
+    pause, `send(request, text, false)` from the button or the IME action, and
+    Retry and Discard on a failed row (`MessageRow.client_id`). Threads are not
+    wired yet. The strings are `mobile-composer-send`, `-retry` and `-discard`.
 - Demo workspace for screenshots: with the cargo feature `fixture`,
   `ParlaCore.fixture_workspaces()` returns a `Workspaces` whose one saved
   workspace, "Northwind" (`fake/northwind`), runs on the domain's
