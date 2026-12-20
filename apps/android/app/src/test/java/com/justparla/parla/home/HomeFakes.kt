@@ -86,6 +86,7 @@ internal class FakeSession(val key: String = "demo/1") : SessionInterface, AutoC
     val threadFocuses = mutableListOf<Triple<String, String, Boolean>>()
     val threadRetries = mutableListOf<Pair<String, String>>()
     val threadRequests = mutableListOf<ThreadRequest>()
+    var failThread = false
     var threadView: ThreadView? = null
     override fun openThread(conversation: String, root: String, reply: String?) { openedThreads += Triple(conversation, root, reply); events += "openThread:$conversation:$root:$reply" }
     override fun closeThread(conversation: String, root: String) { closedThreads += conversation to root; events += "closeThread:$conversation:$root" }
@@ -93,6 +94,7 @@ internal class FakeSession(val key: String = "demo/1") : SessionInterface, AutoC
     override fun retryThread(conversation: String, root: String) { threadRetries += conversation to root }
     override fun thread(request: ThreadRequest): ThreadView {
         threadRequests += request
+        if (failThread) throw ParlaException.Io("down")
         return threadView ?: ThreadView(null, TopEdgeView.None, emptyList(), null, "Thread", null, true)
     }
     override fun loadOlder(conversation: String) { olders += conversation }
@@ -172,6 +174,8 @@ internal class FakePort(var entries: List<WorkspaceEntry> = emptyList()) : HomeP
     val taps = mutableListOf<Pair<String, RunTarget>>()
     var tapResult: (RunTarget) -> TapAction = { TapAction.None }
     override fun tap(key: String, target: RunTarget): TapAction { taps += key to target; return tapResult(target) }
+    override fun threadAffected(kinds: List<ChangeKind>, conversation: String, root: String) =
+        kinds.any { (it is ChangeKind.Thread && it.conversation == conversation && it.root == root) || it == ChangeKind.Members }
     override fun sidebarAffected(kinds: List<ChangeKind>) = affected(kinds)
     override fun timelineAffected(kinds: List<ChangeKind>, conversation: String) =
         kinds.any { (it is ChangeKind.Timeline && it.conversation == conversation) || it == ChangeKind.Members }

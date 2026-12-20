@@ -10,7 +10,7 @@ import java.util.concurrent.Executor
 import java.util.concurrent.RejectedExecutionException
 
 /**
- * The composer of the open conversation (not a thread yet) over Home's session. The app
+ * The composer of the open conversation, or of one of its threads ([thread] is the root's ts), over Home's session. The app
  * holds the text field and nothing else: the draft, the send rules and every text come from
  * the core. Bridge calls run on [background] one at a time; results are posted to the main
  * thread with [post]. No timers. After [leave] nothing happens.
@@ -20,14 +20,19 @@ internal class ComposerController(
     conversation: String,
     private val post: (Runnable) -> Unit,
     private val background: Executor,
+    thread: String? = null,
 ) {
-    private val request = ComposerRequest(conversation, null)
+    private val request = ComposerRequest(conversation, thread)
 
     var text by mutableStateOf("")
         private set
     var placeholder by mutableStateOf("")
         private set
     var canSend by mutableStateOf(false)
+        private set
+
+    /** The label of the "also send to the conversation" choice: the core gives one only for a thread. */
+    var alsoSendLabel by mutableStateOf<String?>(null)
         private set
 
     /** The core's line for a send it refused; cleared by the next edit. */
@@ -59,6 +64,7 @@ internal class ComposerController(
                     placeholder = view.placeholder
                     text = view.draft
                     canSend = view.canSend
+                    alsoSendLabel = view.alsoSendLabel
                 }
                 // A failed load opens an empty field rather than a locked one.
                 ready = true
@@ -80,8 +86,11 @@ internal class ComposerController(
         }
     }
 
-    /** Sends the field's text. [onSent] runs on the main thread once the core took it. */
-    fun send(onSent: () -> Unit) {
+    /**
+     * Sends the field's text; [broadcast] also sends a thread reply to the conversation.
+     * [onSent] runs on the main thread once the core took it.
+     */
+    fun send(broadcast: Boolean = false, onSent: () -> Unit) {
         val sentText = text
         // The core's canSend is the only gate; its send refuses a blank text itself.
         if (left || sending || !canSend) return
@@ -89,7 +98,7 @@ internal class ComposerController(
         rejection = null
         sendFailed = false
         submit {
-            val outcome = try { session.send(request, sentText, false) } catch (_: Throwable) { null }
+            val outcome = try { session.send(request, sentText, broadcast) } catch (_: Throwable) { null }
             post(Runnable {
                 sending = false
                 if (left) return@Runnable
