@@ -219,6 +219,15 @@ the core's, the screen is a thin view over `Session.timeline` and the composer c
   `seq` (`pendingScroll()`), centred, with no timers. `OpenThread`, `ShowPerson`
   and links arriving from outside the app (`open_link`, a URL scheme) are not
   wired yet; those taps do nothing.
+- Cross-workspace taps (iOS): `RootView.follow` takes an `entry` lookup
+  (`SessionEnvironment.entry(key:)`, the core's memory-only snapshot). An action
+  whose workspace is not shown but is saved gives `TapStep.switchTo(entry,
+  action)`: `RootView.apply` makes the stack `[.session(model)]` (the old session
+  leaves it and ends as today), awaits `opened()`, and replays the same action
+  when `RootView.shouldReplay` holds: no newer tap (a generation counter), the
+  stack still starts with that session, and the workspace is not expired (it
+  stays on its sign-in-again state). No entry: nothing (the core sent the
+  browser case as `OpenUrl`). No prompt and no way back to the previous workspace.
 - The composer (`ComposerModel`, owned by `ConversationModel`, the iOS peer of
   Android's `ComposerController`; the thread composer is not wired yet) holds the
   text field and nothing else. Every bridge call runs on one private serial queue,
