@@ -803,6 +803,22 @@ class HomeTimelineTest {
     }
 
     @Test
+    fun aSidebarPullThatThrowsAfterReadyDropsThePendingAction() {
+        val c = coordinator(entry("demo/1"), entry("demo/2"))
+        val s = FakeSession("demo/2").apply { failSidebar = true }
+        port.sessions["demo/2"] = s
+        tapIn(c, TapAction.OpenConversation("demo/2", "C9", null))
+        ready()
+        assertTrue(s.opens.isEmpty())
+        s.failSidebar = false
+        port.listener!!.onChanged(listOf(ChangeKind.Sidebar))
+        drain()
+        assertNotNull(c.controller?.state?.sidebar)
+        assertTrue(s.opens.isEmpty())
+        assertNull(c.controller?.timeline)
+    }
+
+    @Test
     fun endDropsThePendingAction() {
         val c = coordinator(entry("demo/1"), entry("demo/2"))
         tapIn(c, TapAction.OpenConversation("demo/2", "C9", null))

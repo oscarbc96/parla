@@ -218,7 +218,12 @@ internal class HomeController(
         val mine = ++generation
         val request = state.request
         submit {
-            val view = try { s.sidebar(request) } catch (_: Throwable) { null } ?: return@submit
+            val view = try { s.sidebar(request) } catch (_: Throwable) { null }
+            if (view == null) {
+                // A link still waiting for the first sidebar is dropped, not applied by a much later pull.
+                post(Runnable { if (!ended && !reported) sessionFailed(this) })
+                return@submit
+            }
             post(Runnable {
                 if (ended || mine != generation) return@Runnable
                 state = state.copy(sidebar = view)
