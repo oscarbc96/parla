@@ -407,6 +407,19 @@ their user id.
   `Members`, `Presence` and `Conversations`.
 - Strings: `mobile-profile-*`.
 
+## Cross-workspace links (Android)
+
+A tap that opens a conversation, a thread or a person in another saved workspace
+(`TapAction` naming a workspace other than the shown one) switches to it. The
+controller looks the key up with `Workspaces.entry(key)` (memory only, called on the
+bridge thread after `tap`); `null` does nothing. Otherwise `HomeCoordinator.follow`
+switches the way the picker does and keeps that one action as its pending action; it
+is applied once the new session reports ready and is bound (never before
+`on_ready`). A newer link replaces it; a switch elsewhere, a failed session or `end`
+drops it, and an expired workspace lands on sign in again with the action dropped. An
+unknown conversation id still opens (the core's `OpenConversation` stands). Back does
+not return to the previous workspace. No timer and no queue: one optional value.
+
 ## Profile (Android)
 
 `ProfileController` (`conversation/`) and `ProfileScreen` show one profile over

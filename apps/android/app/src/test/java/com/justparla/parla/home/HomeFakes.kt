@@ -187,6 +187,7 @@ internal class FakePort(var entries: List<WorkspaceEntry> = emptyList()) : HomeP
         return session
     }
     override fun errorText(error: Exception) = "failed"
+    override fun entry(key: String): WorkspaceEntry? = entries.firstOrNull { it.key == key }
     val taps = mutableListOf<Pair<String, RunTarget>>()
     var tapResult: (RunTarget) -> TapAction = { TapAction.None }
     override fun tap(key: String, target: RunTarget): TapAction { taps += key to target; return tapResult(target) }
