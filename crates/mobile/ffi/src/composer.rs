@@ -3,17 +3,19 @@
 //! send rules and the texts around them.
 //!
 //! A draft lives in two places. While the user types it is only in memory
-//! (`Composer::pending`, the keys touched since the last flush); the store gets
+//! (`Inner::pending`, the keys touched since the last flush); the store gets
 //! it when the composer is left, the session pauses or ends, never on a timer
 //! (the desktop's rule, `domain::draft_write`). A sent message clears and
-//! deletes its draft.
+//! deletes its draft. Drafts stay on the device: they are not synced to the
+//! provider yet.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use domain::{
     ClientMsgId, ComposedText, ContentEncoder, ConversationId, DraftKey, Input, MessageId,
-    MessageTs, WorkspaceState, can_send, draft_write, parse_slash, placeholder_conversation,
+    MessageTs, WorkspaceState, can_send, draft_write, expand_shrug, parse_slash,
+    placeholder_conversation,
 };
 use settings::WorkspaceKey;
 use store::Store;
@@ -65,13 +67,29 @@ pub(crate) fn draft_key(req: &ComposerRequest) -> DraftKey {
 
 /// The unsaved drafts of one session, over the store that keeps the saved
 /// ones.
+///
+/// One lock covers the unsaved texts and every store write of a draft, so a
+/// flush and a send are never interleaved: a flush that starts first finishes
+/// before the send clears the draft, and one that starts later finds nothing.
 pub(crate) struct Composer {
     store: Arc<dyn Store>,
     workspace: WorkspaceKey,
     encoder: Arc<dyn ContentEncoder>,
+    inner: Mutex<Inner>,
+}
+
+#[derive(Default)]
+struct Inner {
     /// The latest text of each composer touched since its last flush. Bounded
     /// by the composers the user typed in; flushing empties it.
-    pending: Mutex<HashMap<DraftKey, String>>,
+    pending: HashMap<DraftKey, String>,
+    /// The text a composer last sent, kept until that composer's text changes
+    /// to something else. A `set_draft` that arrives late with the very text
+    /// that was just sent (the app's change event raced the send) is ignored
+    /// instead of bringing the sent draft back. One entry per composer the
+    /// user sent from, replaced by the next send and dropped by the next
+    /// different text.
+    sent: HashMap<DraftKey, String>,
 }
 
 fn locked<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -92,7 +110,7 @@ impl Composer {
             store,
             workspace,
             encoder,
-            pending: Mutex::new(HashMap::new()),
+            inner: Mutex::new(Inner::default()),
         }
     }
 
@@ -104,9 +122,8 @@ impl Composer {
             .map(|(_, body, at)| (body, at))
     }
 
-    /// What the field starts with: the unsaved text, else the saved draft.
-    pub(crate) fn draft(&self, key: &DraftKey) -> String {
-        if let Some(t) = locked(&self.pending).get(key) {
+    fn draft_in(&self, inner: &Inner, key: &DraftKey) -> String {
+        if let Some(t) = inner.pending.get(key) {
             return t.clone();
         }
         self.saved(key)
@@ -114,33 +131,46 @@ impl Composer {
             .unwrap_or_default()
     }
 
+    /// What the field starts with: the unsaved text, else the saved draft.
+    pub(crate) fn draft(&self, key: &DraftKey) -> String {
+        let inner = locked(&self.inner);
+        self.draft_in(&inner, key)
+    }
+
     /// Keeps `text` as the latest of `key`; true when it differs from what the
-    /// composer held before.
+    /// composer held before. The text a send just took out of the composer
+    /// does not come back (see `Inner::sent`).
     pub(crate) fn set(&self, key: &DraftKey, text: &str) -> bool {
-        let before = self.draft(key);
-        if before == text {
+        let mut inner = locked(&self.inner);
+        if inner.sent.get(key).is_some_and(|s| s == text) {
             return false;
         }
-        locked(&self.pending).insert(key.clone(), text.to_string());
+        inner.sent.remove(key);
+        if self.draft_in(&inner, key) == text {
+            return false;
+        }
+        inner.pending.insert(key.clone(), text.to_string());
         true
     }
 
     /// Writes the unsaved text of `key` to the store and forgets it.
     pub(crate) fn flush(&self, key: &DraftKey) {
-        let Some(text) = locked(&self.pending).remove(key) else {
-            return;
-        };
-        self.write(key, &text);
+        let mut inner = locked(&self.inner);
+        if let Some(text) = inner.pending.remove(key) {
+            self.write(key, &text);
+        }
     }
 
     /// Writes every unsaved draft.
     pub(crate) fn flush_all(&self) {
-        let all: Vec<(DraftKey, String)> = locked(&self.pending).drain().collect();
+        let mut inner = locked(&self.inner);
+        let all: Vec<(DraftKey, String)> = inner.pending.drain().collect();
         for (key, text) in all {
             self.write(&key, &text);
         }
     }
 
+    /// Called with the lock held.
     fn write(&self, key: &DraftKey, text: &str) {
         let saved = self.saved(key);
         let w = draft_write(
@@ -159,9 +189,12 @@ impl Composer {
         ));
     }
 
-    /// Forgets the draft of `key`, in memory and in the store.
-    pub(crate) fn clear(&self, key: &DraftKey) {
-        locked(&self.pending).remove(key);
+    /// The input of `key` was accepted: forgets its draft, in memory and in
+    /// the store, and remembers `text` as the one just sent.
+    pub(crate) fn sent(&self, key: &DraftKey, text: &str) {
+        let mut inner = locked(&self.inner);
+        inner.pending.remove(key);
+        inner.sent.insert(key.clone(), text.to_string());
         let _ = futures::executor::block_on(self.store.draft_put(
             &self.workspace,
             key.clone(),
@@ -172,13 +205,25 @@ impl Composer {
 
     /// The input that sends `text` under `key`, or why it cannot be sent.
     /// `text` is trimmed and encoded as the provider writes messages.
-    pub(crate) fn input(&self, key: &DraftKey, text: &str) -> Result<(Input, String), Refusal> {
+    /// `broadcast` also posts a thread reply to the conversation; it is
+    /// ignored outside a thread.
+    pub(crate) fn input(
+        &self,
+        key: &DraftKey,
+        text: &str,
+        broadcast: bool,
+    ) -> Result<(Input, String), Refusal> {
         if !can_send(text) {
             return Err(Refusal::Blank);
         }
-        if let Some(parsed) = parse_slash(text) {
-            // The mobile bridge runs none of the commands yet (they need the
-            // provider calls it does not serve): every one is refused.
+        let mut body = ComposedText::plain(text.trim());
+        // `/shrug [text]` is the text with a shrug after it, as on the desktop.
+        if let Some(shrug) = expand_shrug(&body) {
+            body = shrug;
+        } else if let Some(parsed) = parse_slash(text) {
+            // The mobile bridge runs none of the other commands yet (they
+            // need the provider calls it does not serve): every one is
+            // refused; a bare "/" is an unknown command with no name.
             let name = match parsed {
                 Err(domain::SlashError::Unknown(n)) => n,
                 _ => text
@@ -191,7 +236,7 @@ impl Composer {
             };
             return Err(Refusal::Slash(name));
         }
-        let encoded = self.encoder.encode(&ComposedText::plain(text.trim()));
+        let encoded = self.encoder.encode(&body);
         let id = ClientMsgId(Arc::from(uuid::Uuid::new_v4().hyphenated().to_string()));
         let (now, now_ms) = now_pair();
         let client_id = id.0.to_string();
@@ -203,7 +248,7 @@ impl Composer {
                     ts: ts.clone(),
                 },
                 text,
-                broadcast: false,
+                broadcast,
                 id,
                 now,
                 now_ms,
@@ -226,6 +271,8 @@ pub(crate) enum Refusal {
     Blank,
     /// A slash command, by its name.
     Slash(String),
+    /// The session is not ready, or it ended: the input would be dropped.
+    NotConnected,
 }
 
 /// The placeholder of the composer `key`.
@@ -261,6 +308,9 @@ pub(crate) fn refusal_text(refusal: &Refusal, l: &i18n::Localizer) -> String {
     match refusal {
         Refusal::Blank => l
             .format("mobile", "mobile-composer-blank", None)
+            .into_owned(),
+        Refusal::NotConnected => l
+            .format("mobile", "mobile-composer-not-connected", None)
             .into_owned(),
         Refusal::Slash(name) => {
             let mut a = i18n::FluentArgs::new();

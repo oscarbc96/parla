@@ -281,6 +281,10 @@ struct Shared {
     localizer: Mutex<Option<(String, Arc<i18n::Localizer>)>>,
     /// The provider's message parser (the factory's).
     parser: Arc<dyn domain::ContentParser>,
+    /// The session loop takes composer inputs: the provider started and the
+    /// session has not ended. Set and cleared by the loop (and by `end`); a
+    /// send reads it before it clears a draft.
+    connected: AtomicBool,
 }
 
 impl Shared {
@@ -441,7 +445,7 @@ struct Run {
 }
 
 /// An open session's callback gate and command channel, by key.
-type OpenSession = (Arc<RunGate>, UnboundedSender<SessionCmd>);
+type OpenSession = (Arc<RunGate>, UnboundedSender<SessionCmd>, Arc<Composer>);
 /// The saved workspaces of the wired providers and their sessions. Keep one
 /// for the app's lifetime.
 #[derive(uniffi::Object)]
@@ -526,7 +530,7 @@ impl Workspaces {
 
     /// Tells every session to look at its settings again.
     pub(crate) fn settings_changed(&self) {
-        for (_, tx) in locked(&self.current).values() {
+        for (_, tx, _) in locked(&self.current).values() {
             let _ = tx.send(SessionCmd::Settings);
         }
     }
@@ -627,6 +631,7 @@ impl Workspaces {
             progress: Mutex::new(fs::SyncProgress::default()),
             localizer: Mutex::new(None),
             parser: factory.content_parser(),
+            connected: AtomicBool::new(false),
         });
         let seen = sidebar_settings(self.settings.as_ref(), &parsed);
         let run = Box::new(Run {
@@ -645,8 +650,14 @@ impl Workspaces {
         });
         // The old entry is released before it is cancelled: cancelling waits
         // for a callback in flight, which may call back into `open`.
-        let old = locked(&self.current).insert(key.clone(), (gate.clone(), cmd_tx.clone()));
-        if let Some((old_gate, old_tx)) = old {
+        let composer = Arc::new(Composer::new(self.store.clone(), parsed.clone(), encoder));
+        let old = locked(&self.current).insert(
+            key.clone(),
+            (gate.clone(), cmd_tx.clone(), composer.clone()),
+        );
+        if let Some((old_gate, old_tx, old_composer)) = old {
+            // The old session's unsaved drafts reach the store before it goes.
+            old_composer.flush_all();
             old_gate.cancel(self.on_bridge_thread());
             let _ = old_tx.send(SessionCmd::Close);
         }
@@ -655,7 +666,6 @@ impl Workspaces {
                 detail: "the session bridge is not running".into(),
             });
         }
-        let composer = Composer::new(self.store.clone(), parsed.clone(), encoder);
         Ok(Arc::new(Session {
             composer,
             settings: self.settings.clone(),
@@ -836,7 +846,7 @@ impl FirstSyncList {
 /// it closes it.
 #[derive(uniffi::Object)]
 pub struct Session {
-    composer: Composer,
+    composer: Arc<Composer>,
     key: String,
     workspace: WorkspaceKey,
     settings: Option<SharedSettings>,
@@ -996,15 +1006,28 @@ impl Session {
     /// writes messages; the message joins the outbox at once (`on_changed`
     /// reports the timeline; its row has a `client_id` while it is not sent)
     /// and goes out when the connection allows, in order. The draft is
-    /// cleared and deleted. A blank text and a slash command (the bridge runs
-    /// none yet) are `Rejected` with a line to show, and the draft stays.
+    /// cleared and deleted only once the session took the message. `broadcast`
+    /// also posts a thread reply to the conversation; it is ignored for a
+    /// message outside a thread. `/shrug [text]` sends the text with a shrug
+    /// after it, as on the desktop. A blank text, any other slash command (the
+    /// bridge runs none yet) and a session that is not connected (not ready
+    /// yet, or ended) are `Rejected` with a line to show, and the draft stays.
     /// Call it after `on_ready`, off the main thread.
-    pub fn send(&self, request: ComposerRequest, text: String) -> SendOutcome {
+    pub fn send(&self, request: ComposerRequest, text: String, broadcast: bool) -> SendOutcome {
         let key = draft_key(&request);
-        match self.composer.input(&key, &text) {
+        match self.composer.input(&key, &text, broadcast) {
             Ok((input, client_id)) => {
-                self.composer.clear(&key);
-                self.send_cmd(SessionCmd::Apply(Box::new(input)));
+                let accepted = self.shared.connected.load(Ordering::SeqCst)
+                    && self.cmds.send(SessionCmd::Apply(Box::new(input))).is_ok();
+                if !accepted {
+                    return SendOutcome::Rejected {
+                        text: composer::refusal_text(
+                            &composer::Refusal::NotConnected,
+                            &self.shared.localizer(),
+                        ),
+                    };
+                }
+                self.composer.sent(&key, &text);
                 SendOutcome::Sent { client_id }
             }
             Err(refusal) => SendOutcome::Rejected {
@@ -1115,6 +1138,7 @@ impl Session {
         if self.closed.swap(true, Ordering::SeqCst) {
             return;
         }
+        self.shared.connected.store(false, Ordering::SeqCst);
         self.composer.flush_all();
         self.gate.cancel(std::thread::current().id() == self.bridge);
         self.send_cmd(SessionCmd::Close);
@@ -1271,6 +1295,9 @@ struct Driver {
     runner: Option<Runner>,
     mark_read: domain::MarkReadQueue,
     inflight: FuturesUnordered<BoxFuture<'static, Done>>,
+    /// The one-shot timer of `Effect::RetryOutbox`: at most one, replaced by a
+    /// newer effect, `None` while nothing waits.
+    retry: Option<Pin<Box<tokio::time::Sleep>>>,
 }
 
 impl Driver {
@@ -1288,10 +1315,12 @@ impl Driver {
         self.runner = None;
         self.mark_read = domain::MarkReadQueue::default();
         self.inflight.clear();
+        self.retry = None;
     }
 
     /// Whether this bridge runs `e`: history pages, older and newer pages,
-    /// gap fills, read markers, sends and replies, and typing. The rest are dropped, as before this slice.
+    /// gap fills, read markers, sends and replies, typing and the outbox
+    /// retry timer. The rest are dropped, as before this slice.
     fn serves(&self, e: &Effect) -> bool {
         self.runner.is_some()
             && matches!(
@@ -1304,6 +1333,7 @@ impl Driver {
                     | Effect::CallSend { .. }
                     | Effect::CallReply { .. }
                     | Effect::SendTyping { .. }
+                    | Effect::RetryOutbox { .. }
             )
     }
 
@@ -1319,6 +1349,11 @@ impl Driver {
                 conversation,
                 thread,
             } => runner.provider.typing(&conversation, thread.as_ref()),
+            Effect::RetryOutbox { after_secs } => {
+                self.retry = Some(Box::pin(tokio::time::sleep(Duration::from_secs(
+                    u64::from(after_secs),
+                ))));
+            }
             e @ (Effect::FetchHistory { .. }
             | Effect::FetchOlder { .. }
             | Effect::FetchBetween { .. }
@@ -1681,6 +1716,7 @@ async fn run_session(mut r: Run) {
                         let name = started.boot.workspace_name.to_string();
                         events = Some(started.events);
                         drv.started(started.provider.clone(), r.key.clone());
+                        r.shared.connected.store(true, Ordering::SeqCst);
                         provider = Some(started.provider);
                         let mut kinds = BTreeSet::new();
                         {
@@ -1715,6 +1751,7 @@ async fn run_session(mut r: Run) {
                         failed = true;
                         events = None;
                         provider = None;
+                        r.shared.connected.store(false, Ordering::SeqCst);
                         drv.stopped();
                         if !ready {
                             r.shared.note(|p| p.failed = true);
@@ -1729,6 +1766,14 @@ async fn run_session(mut r: Run) {
                 let mut kinds = BTreeSet::new();
                 watch_people(&r.state, &provider, &visible, &mut kinds, &mut drv);
                 r.changed_callback(kinds.into_iter().collect());
+            },
+            () = async { drv.retry.as_mut().expect("guarded").as_mut().await }, if drv.retry.is_some() && !paused => {
+                drv.retry = None;
+                let mut kinds = BTreeSet::new();
+                apply(&r.state, Input::OutboxRetry, &mut kinds, &mut drv);
+                if ready {
+                    r.changed_callback(kinds.into_iter().collect());
+                }
             },
             done = async { drv.inflight.next().await.expect("guarded") }, if !drv.inflight.is_empty() && !paused => {
                 let mut kinds = BTreeSet::new();
@@ -1768,6 +1813,8 @@ async fn run_session(mut r: Run) {
             },
         }
     }
+    // The session ended: a send after this is refused, not dropped.
+    r.shared.connected.store(false, Ordering::SeqCst);
 }
 
 #[cfg(test)]

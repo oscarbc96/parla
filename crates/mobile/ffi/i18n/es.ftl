@@ -45,4 +45,5 @@ mobile-composer-placeholder = Escribe un mensaje
 mobile-composer-placeholder-conversation = Mensaje para { $conversation }
 mobile-composer-placeholder-reply = Responder en el hilo
 mobile-composer-blank = Escribe primero un mensaje
+mobile-composer-not-connected = Sin conexión todavía. Inténtalo de nuevo en un momento.
 mobile-composer-slash-unsupported = /{ $name } no es compatible con Parla

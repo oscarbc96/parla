@@ -615,8 +615,12 @@ encrypted store and the sidebar snapshot come later.
   store that is never written (`Persist` is not served, so it stays empty),
   a `MarkReadQueue` that coalesces read markers per conversation, and an
   in-flight set polled by one more arm of the session loop (a `FuturesUnordered`,
-  so there is no polling and no timer). Only history pages, older and newer
-  pages, gap fills and read markers are run (a window pushed past its capacity
+  so there is no polling and no idle timer). Only history pages, older and
+  newer pages, gap fills, read markers, sends and replies (`CallSend`,
+  `CallReply`), typing (`SendTyping`) and the outbox retry (`RetryOutbox`: one
+  one-shot sleep on the session loop, replaced by a newer effect, never
+  repeating; it fires `Input::OutboxRetry`, so a send that failed on the
+  network while online goes again without a resume) are run (a window pushed past its capacity
   comes back live through a newer fetch; `begin_effect` marks the fetches
   pending so a first page is never asked twice, and a failed older page lets
   load more ask again); every other effect is still dropped. The
@@ -711,26 +715,37 @@ encrypted store and the sidebar snapshot come later.
     (`Input::Typed`, throttled by the core) only when the text changed and is
     not blank.
   - `Session.leave_composer(request)` saves that text to the store. `pause()`
-    and `end()` save every unsaved draft. The save rule is
+    and `end()` save every unsaved draft, and so does `Workspaces.open` of a key
+    that is already open (the old session's drafts are saved before it closes). The save rule is
     `domain::draft_write`, the desktop's too: a blank text deletes the draft
     and an unchanged text keeps its edit time. The map of unsaved texts holds
     only the composers touched since the last save. The store is in memory
     until the persistent one lands, so drafts last as long as the `Workspaces`.
-  - `Session.send(request, text)` returns `SendOutcome`. `Sent { client_id }`:
+  - `Session.send(request, text, broadcast)` returns `SendOutcome`. `Sent { client_id }`:
     the trimmed text, encoded by the provider's `ContentEncoder`, is an
     `Input::Send` (or `Input::Reply` with a `thread`) in the outbox with a new
     client id, shows at once in the timeline as `Sending` (`on_changed`
     `Timeline`) and goes out in order when the connection is up; the draft is
-    cleared and deleted. `Rejected { text }`: nothing was sent, the draft stays
-    and `text` says why in the current language (a blank text, or a slash
-    command: the bridge serves none of them yet, so every `/command` reads
-    "/name is not supported in Parla"). Call it after `on_ready`.
+    cleared and deleted once the session took the message. `broadcast` also
+    posts a thread reply to the conversation (`Input::Reply.broadcast`); it is
+    ignored outside a thread. `/shrug [text]` is the text with a shrug after
+    it, as on the desktop (`domain::expand_shrug`, shared). `Rejected { text }`:
+    nothing was sent, the draft stays and `text` says why in the current
+    language: a blank text, any other slash command (the bridge serves none
+    of them yet, so every `/command`, and a bare `/`, reads "/name is not
+    supported in Parla"), or a session that is not connected (not ready yet,
+    or ended: "Not connected yet"). Call it after `on_ready`. A late
+    `set_draft` with the text that was just sent is ignored, and a flush never
+    runs between a send and its clear (one lock covers the unsaved text and
+    the store writes), so a sent draft does not come back. Drafts are kept on
+    the device only: they are not synced to the provider yet.
   - `MessageRow.client_id` is `Some` while a message is in the outbox (sending
     or failed) and is what the two calls below take. `Session.retry_send(client_id)`
     is `Input::Retry` (a failed send goes again) and
     `Session.discard_send(client_id)` is `Input::Discard` (it leaves the outbox
     and the timeline). A send that failed on the network stays queued and goes
-    on the next connect; the outbox retry timer is not served on mobile yet.
+    on the next connect, and one that failed on the network while online is
+    retried after the core's backoff (`RetryOutbox`, above).
 - Demo workspace for screenshots: with the cargo feature `fixture`,
   `ParlaCore.fixture_workspaces()` returns a `Workspaces` whose one saved
   workspace, "Northwind" (`fake/northwind`), runs on the domain's

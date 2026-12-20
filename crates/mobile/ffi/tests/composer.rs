@@ -40,9 +40,59 @@ struct Up {
     p: Arc<FakeProvider>,
     s: Arc<Session>,
     ws: Arc<Workspaces>,
+    ready: Arc<Ready>,
+}
+
+/// Holds `on_first_sync` (so the session loop) until released.
+#[derive(Default)]
+struct Held {
+    open: Mutex<bool>,
+    cv: Condvar,
+}
+
+impl Held {
+    fn release(&self) {
+        *self.open.lock().unwrap() = true;
+        self.cv.notify_all();
+    }
+}
+
+struct HeldListener(Arc<Ready>, Arc<Held>);
+
+impl SessionListener for HeldListener {
+    fn on_first_sync(&self, _: FirstSyncView) {
+        let mut g = self.1.open.lock().unwrap();
+        while !*g {
+            g = self.1.cv.wait(g).unwrap();
+        }
+    }
+    fn on_ready(&self) {
+        L(self.0.clone()).on_ready();
+    }
+    fn on_failed(&self, _: SessionFailure) {}
+    fn on_changed(&self, _: Vec<ChangeKind>) {}
+}
+
+fn wait_ready(ready: &Ready) {
+    let deadline = Instant::now() + WAIT;
+    let mut g = ready.ready.lock().unwrap();
+    while !*g {
+        let left = deadline.saturating_duration_since(Instant::now());
+        assert!(!left.is_zero(), "timed out waiting for ready");
+        g = ready.cv.wait_timeout(g, left).unwrap().0;
+    }
 }
 
 fn start() -> Up {
+    let u = start_with(|ready| Arc::new(L(ready)));
+    wait_ready(&u.ready);
+    u.p.push_event(ProviderEvent::Connected { reconnect: false });
+    std::thread::sleep(QUIET);
+    u
+}
+
+/// A session opened with the listener `listener` builds; it may not be ready.
+fn start_with(listener: impl FnOnce(Arc<Ready>) -> Arc<dyn SessionListener>) -> Up {
     let p = FakeProvider::new("acme", uid("U1")).with_capabilities(Capabilities {
         typing: true,
         threads: true,
@@ -72,19 +122,9 @@ fn start() -> Up {
     .unwrap();
     let ready = Arc::new(Ready::default());
     let s = ws
-        .open("fake/acme".into(), Arc::new(L(ready.clone())))
+        .open("fake/acme".into(), listener(ready.clone()))
         .unwrap();
-    let deadline = Instant::now() + WAIT;
-    let mut g = ready.ready.lock().unwrap();
-    while !*g {
-        let left = deadline.saturating_duration_since(Instant::now());
-        assert!(!left.is_zero(), "timed out waiting for ready");
-        g = ready.cv.wait_timeout(g, left).unwrap().0;
-    }
-    drop(g);
-    p.push_event(ProviderEvent::Connected { reconnect: false });
-    std::thread::sleep(QUIET);
-    Up { p, s, ws }
+    Up { p, s, ws, ready }
 }
 
 fn chan() -> ComposerRequest {
@@ -161,7 +201,7 @@ fn a_blank_draft_cannot_be_sent() {
     assert!(!u.s.composer(chan()).can_send);
     assert!(!u.s.set_draft(chan(), " \n ".into()).can_send);
     assert!(u.s.set_draft(chan(), " hi ".into()).can_send);
-    let SendOutcome::Rejected { text } = u.s.send(chan(), "  ".into()) else {
+    let SendOutcome::Rejected { text } = u.s.send(chan(), "  ".into(), false) else {
         panic!("a blank text is not sent");
     };
     assert_eq!(text, "Write a message first");
@@ -259,16 +299,16 @@ fn typing_is_told_only_for_a_changed_non_blank_text() {
 #[test]
 fn a_plain_message_goes_out_and_clears_the_draft() {
     let u = start();
-    u.s.set_draft(chan(), " hello ".into());
+    u.s.set_draft(chan(), " a < b & c ".into());
     u.s.leave_composer(chan());
     assert!(stored(&u, &chan()).is_some());
-    let SendOutcome::Sent { client_id } = u.s.send(chan(), " hello ".into()) else {
+    let SendOutcome::Sent { client_id } = u.s.send(chan(), " a < b & c ".into(), false) else {
         panic!("sent");
     };
     eventually("the send", || {
         calls(&u).iter().any(|c| {
             matches!(c, Call::Send { conversation, text, thread: None, id }
-                if conversation.0.as_ref() == "C1" && text == "hello" && id.0.as_ref() == client_id)
+                if conversation.0.as_ref() == "C1" && text == "a < b & c" && id.0.as_ref() == client_id)
         })
     });
     assert_eq!(stored(&u, &chan()), None, "the draft is deleted");
@@ -278,7 +318,7 @@ fn a_plain_message_goes_out_and_clears_the_draft() {
 #[test]
 fn a_reply_goes_to_the_thread() {
     let u = start();
-    let SendOutcome::Sent { client_id } = u.s.send(thread(), "in thread".into()) else {
+    let SendOutcome::Sent { client_id } = u.s.send(thread(), "in thread".into(), false) else {
         panic!("sent");
     };
     eventually("the reply", || {
@@ -293,11 +333,11 @@ fn a_reply_goes_to_the_thread() {
 fn a_slash_command_is_rejected_and_keeps_the_draft() {
     let u = start();
     u.s.set_draft(chan(), "/dnd 20m".into());
-    let SendOutcome::Rejected { text } = u.s.send(chan(), "/dnd 20m".into()) else {
+    let SendOutcome::Rejected { text } = u.s.send(chan(), "/dnd 20m".into(), false) else {
         panic!("a command is not sent as a message");
     };
     assert_eq!(text, "/dnd is not supported in Parla");
-    let SendOutcome::Rejected { text } = u.s.send(chan(), "/nope".into()) else {
+    let SendOutcome::Rejected { text } = u.s.send(chan(), "/nope".into(), false) else {
         panic!("unknown");
     };
     assert_eq!(text, "/nope is not supported in Parla");
@@ -310,15 +350,15 @@ fn a_slash_command_is_rejected_and_keeps_the_draft() {
 fn a_sending_row_carries_its_client_id_and_a_failed_one_can_retry_or_go() {
     let u = start();
     u.p.fail_next(Op::Send, ProviderError::Other("boom".into()));
-    let SendOutcome::Sent { client_id } = u.s.send(chan(), "will fail".into()) else {
+    let SendOutcome::Sent { client_id } = u.s.send(chan(), "will fail".into(), false) else {
         panic!("sent");
     };
-    eventually("the failed row", || {
-        rows(&u).iter().any(|r| {
-            r.client_id.as_deref() == Some(client_id.as_str())
-                && matches!(r.delivery, Delivery::Failed { .. })
+    let failed = |u: &Up, id: &str| {
+        rows(u).iter().any(|r| {
+            r.client_id.as_deref() == Some(id) && matches!(r.delivery, Delivery::Failed { .. })
         })
-    });
+    };
+    eventually("the failed row", || failed(&u, &client_id));
     u.s.retry_send(client_id.clone());
     eventually("the second send", || {
         calls(&u)
@@ -327,25 +367,133 @@ fn a_sending_row_carries_its_client_id_and_a_failed_one_can_retry_or_go() {
             .count()
             == 1
     });
+    // The retried message itself is delivered: its row loses the client id
+    // and shows the text it was sent with.
     eventually("the delivered row", || {
-        rows(&u)
-            .iter()
-            .any(|r| r.client_id.is_none() && matches!(r.delivery, Delivery::Sent))
+        rows(&u).iter().any(|r| {
+            r.client_id.is_none()
+                && matches!(r.delivery, Delivery::Sent)
+                && format!("{:?}", r.blocks).contains("will fail")
+        })
     });
     // Discard: a failed send leaves the timeline.
     u.p.fail_next(Op::Send, ProviderError::Other("boom".into()));
-    let SendOutcome::Sent { client_id } = u.s.send(chan(), "never mind".into()) else {
+    let SendOutcome::Sent { client_id } = u.s.send(chan(), "never mind".into(), false) else {
         panic!("sent");
     };
-    eventually("the second failure", || {
-        rows(&u)
-            .iter()
-            .any(|r| r.client_id.as_deref() == Some(client_id.as_str()))
-    });
+    eventually("the second failure", || failed(&u, &client_id));
     u.s.discard_send(client_id.clone());
     eventually("the row gone", || {
         !rows(&u)
             .iter()
             .any(|r| r.client_id.as_deref() == Some(client_id.as_str()))
     });
+}
+
+#[test]
+fn a_send_that_is_not_taken_keeps_the_draft() {
+    // Held in `on_first_sync`, the session loop is not ready yet.
+    let held = Arc::new(Held::default());
+    let u = start_with(|ready| Arc::new(HeldListener(ready, held.clone())));
+    u.s.set_draft(chan(), "wait for me".into());
+    let SendOutcome::Rejected { text } = u.s.send(chan(), "wait for me".into(), false) else {
+        panic!("a session that is not ready takes no message");
+    };
+    assert_eq!(text, "Not connected yet. Try again in a moment.");
+    assert_eq!(u.s.composer(chan()).draft, "wait for me");
+    held.release();
+    wait_ready(&u.ready);
+    std::thread::sleep(QUIET);
+    assert!(!calls(&u).iter().any(|c| matches!(c, Call::Send { .. })));
+    // Ended: nothing is taken either.
+    u.s.end();
+    let SendOutcome::Rejected { .. } = u.s.send(chan(), "wait for me".into(), false) else {
+        panic!("an ended session takes no message");
+    };
+    assert_eq!(u.s.composer(chan()).draft, "wait for me");
+}
+
+#[test]
+fn a_flush_or_late_draft_does_not_bring_a_sent_draft_back() {
+    let u = start();
+    u.s.set_draft(chan(), "gone".into());
+    let SendOutcome::Sent { .. } = u.s.send(chan(), "gone".into(), false) else {
+        panic!("sent");
+    };
+    // The app's last change event and its leave arrive after the send.
+    u.s.set_draft(chan(), "gone".into());
+    u.s.leave_composer(chan());
+    u.s.pause();
+    assert_eq!(stored(&u, &chan()), None);
+    assert_eq!(u.s.composer(chan()).draft, "");
+    // Typing something else, even the same words later, is a new draft.
+    assert!(u.s.set_draft(chan(), "new".into()).can_send);
+    u.s.leave_composer(chan());
+    assert_eq!(&*stored(&u, &chan()).unwrap().0.text, "new");
+}
+
+#[test]
+fn a_shrug_is_sent_with_its_text_and_a_bare_slash_is_refused() {
+    let u = start();
+    let SendOutcome::Sent { .. } = u.s.send(chan(), "/shrug no idea".into(), false) else {
+        panic!("/shrug is a message");
+    };
+    let SendOutcome::Sent { .. } = u.s.send(chan(), "/SHRUG".into(), false) else {
+        panic!("/shrug alone is a message");
+    };
+    let shrug = "\u{af}\\_(\u{30c4})_/\u{af}";
+    eventually("both shrugs", || {
+        let sent: Vec<String> = calls(&u)
+            .iter()
+            .filter_map(|c| match c {
+                Call::Send { text, .. } => Some(text.clone()),
+                _ => None,
+            })
+            .collect();
+        sent.contains(&format!("no idea {shrug}")) && sent.contains(&shrug.to_string())
+    });
+    let SendOutcome::Rejected { text } = u.s.send(chan(), "/".into(), false) else {
+        panic!("a bare slash is not a message");
+    };
+    assert_eq!(text, "/ is not supported in Parla");
+}
+
+#[test]
+fn a_reply_can_also_go_to_the_conversation() {
+    let u = start();
+    let SendOutcome::Sent { client_id } = u.s.send(thread(), "both".into(), true) else {
+        panic!("sent");
+    };
+    eventually("the broadcast reply", || {
+        calls(&u).iter().any(|c| {
+            matches!(c, Call::Reply { text, broadcast: true, id, .. }
+                if text == "both" && id.0.as_ref() == client_id)
+        })
+    });
+    // Outside a thread the flag is ignored.
+    let SendOutcome::Sent { client_id } = u.s.send(chan(), "plain".into(), true) else {
+        panic!("sent");
+    };
+    eventually("the plain send", || {
+        calls(&u).iter().any(|c| {
+            matches!(c, Call::Send { text, id, .. } if text == "plain" && id.0.as_ref() == client_id)
+        })
+    });
+}
+
+#[test]
+fn a_network_failure_while_online_is_retried_without_a_resume() {
+    let u = start();
+    u.p.fail_next(Op::Send, ProviderError::Network("down".into()));
+    let SendOutcome::Sent { client_id } = u.s.send(chan(), "later".into(), false) else {
+        panic!("sent");
+    };
+    // The retry timer waits the core's backoff (5 s for the first attempt).
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !calls(&u).iter().any(|c| {
+        matches!(c, Call::Send { id, text, .. } if id.0.as_ref() == client_id && text == "later")
+    }) {
+        assert!(Instant::now() < deadline, "the outbox was not retried");
+        std::thread::sleep(Duration::from_millis(50));
+    }
 }

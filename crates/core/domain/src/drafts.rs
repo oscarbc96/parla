@@ -2,7 +2,7 @@
 //! saved and the name a draft's placeholder shows. Pure; the shells own the
 //! clock, the store and the text.
 
-use crate::compose::ComposedText;
+use crate::compose::{ComposedSpan, ComposedText};
 use crate::model::ConversationKind;
 
 /// Whether `text` can be sent: it holds something besides whitespace.
@@ -53,4 +53,54 @@ pub fn placeholder_conversation(kind: ConversationKind, name: &str) -> Option<St
         ConversationKind::Channel | ConversationKind::PrivateChannel => format!("#{name}"),
         _ => name.to_string(),
     })
+}
+
+/// The command that appends [`SHRUG_TEXT`] to a message.
+pub const SHRUG: &str = "shrug";
+
+/// What `/shrug` appends.
+pub const SHRUG_TEXT: &str = "\u{af}\\_(\u{30c4})_/\u{af}";
+
+/// The text of `body` after its first `words` whitespace-separated words,
+/// trimmed, with the spans inside it moved back by the removed prefix (those
+/// in the prefix are dropped). `None` when `body` has fewer words.
+pub fn words_after(body: &ComposedText, words: usize) -> Option<ComposedText> {
+    let mut rest = body.text.as_ref();
+    for _ in 0..words {
+        rest = rest.trim_start();
+        if rest.is_empty() {
+            return None;
+        }
+        rest = &rest[rest.find(char::is_whitespace).unwrap_or(rest.len())..];
+    }
+    let arg = rest.trim_start();
+    let removed = body.text.len() - arg.len();
+    let arg = arg.trim_end();
+    let spans = body
+        .spans
+        .iter()
+        .filter(|s| s.range.start >= removed && s.range.end <= removed + arg.len())
+        .map(|s| ComposedSpan {
+            range: s.range.start - removed..s.range.end - removed,
+            inline: s.inline.clone(),
+        })
+        .collect();
+    Some(ComposedText::new(arg, spans))
+}
+
+/// `body` of a `/shrug [text]` line with the shrug appended, or `None` when
+/// the line is another command. The text after the name keeps its spans.
+pub fn expand_shrug(body: &ComposedText) -> Option<ComposedText> {
+    let rest = body.text.strip_prefix('/')?;
+    let name_len = rest.find(char::is_whitespace).unwrap_or(rest.len());
+    if !rest[..name_len].eq_ignore_ascii_case(SHRUG) {
+        return None;
+    }
+    let arg = words_after(body, 1)?;
+    let mut text = arg.text.to_string();
+    if !text.is_empty() {
+        text.push(' ');
+    }
+    text.push_str(SHRUG_TEXT);
+    Some(ComposedText::new(&text, arg.spans))
 }

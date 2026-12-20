@@ -79,7 +79,7 @@ internal class FakeSession(val key: String = "demo/1") : SessionInterface, AutoC
     override fun composer(request: ComposerRequest): ComposerView = error("unused")
     override fun setDraft(request: ComposerRequest, text: String): ComposerState = error("unused")
     override fun leaveComposer(request: ComposerRequest) {}
-    override fun send(request: ComposerRequest, text: String): SendOutcome = error("unused")
+    override fun send(request: ComposerRequest, text: String, broadcast: Boolean): SendOutcome = error("unused")
     override fun retrySend(clientId: String) {}
     override fun discardSend(clientId: String) {}
     override fun timeline(request: TimelineRequest): TimelineView {

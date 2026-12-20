@@ -106,7 +106,10 @@ pub use compose::{
 pub use content::{ContentParser, ExtCodec, ExtKind, NoExtCodec, PlainParser};
 pub use dnd_logic::{DndDay, DndEnds, dnd_ends, dnd_starts};
 pub use dnd_logic::{NotifyOverride, next_mute_deadline, notify_overrides};
-pub use drafts::{DraftWrite, can_send, draft_write, placeholder_conversation};
+pub use drafts::{
+    DraftWrite, SHRUG, SHRUG_TEXT, can_send, draft_write, expand_shrug, placeholder_conversation,
+    words_after,
+};
 pub use ext::ProviderExt;
 pub use files::{
     ClipKind, FileKind, FileRef, Rendition, Upload, UploadSource, VideoInfo,

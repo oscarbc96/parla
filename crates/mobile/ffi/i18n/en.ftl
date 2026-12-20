@@ -45,4 +45,5 @@ mobile-composer-placeholder = Write a message
 mobile-composer-placeholder-conversation = Message { $conversation }
 mobile-composer-placeholder-reply = Reply in thread
 mobile-composer-blank = Write a message first
+mobile-composer-not-connected = Not connected yet. Try again in a moment.
 mobile-composer-slash-unsupported = /{ $name } is not supported in Parla
