@@ -2,6 +2,8 @@
 #MISE description="Build the FFI bridge and generate Swift and Kotlin bindings (no SDKs)"
 set -eu
 cd "$(git rev-parse --show-toplevel)"
+# Cargo output honours CARGO_TARGET_DIR (shared or remote build targets).
+target=${CARGO_TARGET_DIR:-target}
 
 profile=${PARLA_MOBILE_PROFILE:-mobile}
 case "$profile" in
@@ -15,7 +17,7 @@ case "$(uname -s)" in
 esac
 
 cargo build -p ffi --lib --profile "$dir"
-lib="target/$dir/libparla_ffi.$ext"
+lib="$target/$dir/libparla_ffi.$ext"
 rm -rf target/mobile/bindings/swift target/mobile/bindings/kotlin
 mkdir -p target/mobile/bindings/swift target/mobile/bindings/kotlin
 
