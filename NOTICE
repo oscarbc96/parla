@@ -62,6 +62,10 @@ gpui-base on gpui-pre-macros, also Apache-2.0 Zed-derived crates. No other Zed
 crate is a dependency and no code is copied from Zed. Zed's theme and keymap file
 formats are implemented from their documented shape.
 
+The notify crate (CC0-1.0) is vendored in third_party/notify at the exact
+version pinned in Cargo.toml; Parla's changes to it are patches in
+third_party/notify/patches.
+
 The app statically links these native libraries, each under a permissive
 licence:
 

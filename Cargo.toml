@@ -62,7 +62,7 @@ url = "2"
 minisign-verify = "0.3"
 wry = "0.58.0"
 dirs = "7.0.0"
-notify = "9.0.0"
+notify = "=9.0.0"
 tempfile = "3"
 toml = "1"
 
@@ -145,6 +145,9 @@ governor = { version = "0.10.4", default-features = false, features = [
 [patch.crates-io]
 gpui-fast = { path = "third_party/gpui/gpui-fast" }
 gpui-fast-web = { path = "third_party/gpui/gpui-fast-web" }
+# notify 9.0.0, vendored with one patch under third_party/notify (see its README):
+# its FSEvents thread no longer wakes twice a second while idle (PAR-138).
+notify = { path = "third_party/notify/notify" }
 
 # Keep debug builds small on disk: line tables keep backtraces readable,
 # dependencies carry no debug info.

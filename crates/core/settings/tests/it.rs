@@ -4,6 +4,7 @@
 //! its own `[[test]]` entry in Cargo.toml).
 
 mod edit;
+mod idle_wakeups;
 mod keymap;
 mod load;
 mod mcp;
