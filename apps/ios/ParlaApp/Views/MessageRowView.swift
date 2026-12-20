@@ -349,7 +349,7 @@ private struct FileChip: View {
 extension View {
     /// Sends a tap on one of `runs` up as its target; the core decides what it
     /// does, and the system opens nothing by itself.
-    fileprivate func runLinks(_ runs: [TextRun], _ onTap: @escaping (RunTarget) -> Void) -> some View {
+    func runLinks(_ runs: [TextRun], _ onTap: @escaping (RunTarget) -> Void) -> some View {
         tint(ParlaTokens.textLink).environment(
             \.openURL,
             OpenURLAction { url in

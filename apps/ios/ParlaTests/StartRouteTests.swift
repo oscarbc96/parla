@@ -7,6 +7,10 @@ final class StartRouteTests: XCTestCase {
         XCTAssertEqual(StartRoute.parse(["Parla", "-ParlaStartRoute", "thread"]), .thread)
     }
 
+    func testProfileParses() {
+        XCTAssertEqual(StartRoute.parse(["Parla", "-ParlaStartRoute", "profile"]), .profile)
+    }
+
     func testNoArgumentStartsOnWelcome() {
         XCTAssertNil(StartRoute.parse(["Parla"]))
     }

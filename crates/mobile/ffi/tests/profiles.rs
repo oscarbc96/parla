@@ -254,7 +254,7 @@ fn a_profile_is_loading_then_loaded() {
     assert!(v.can_message);
     assert_eq!(v.dm_conversation.as_deref(), Some("D2"));
     assert_eq!(v.presence.kind, PresenceKind::Unknown);
-    assert_eq!(v.accessibility_label, "Bo");
+    assert_eq!(v.accessibility_label, "Bo, Bo Real, Engineer, they/them");
 }
 
 #[test]
@@ -271,10 +271,13 @@ fn a_failed_profile_is_retried() {
         matches!(v.top, ProfileTop::Failed { .. })
     });
     assert_eq!(v.name, "Di");
-    let ProfileTop::Failed { line } = v.top else {
+    assert_eq!(v.message_label, "Message");
+    assert_eq!(v.message_busy_label, "Opening the conversation");
+    let ProfileTop::Failed { line, retry_label } = v.top else {
         unreachable!()
     };
     assert_eq!(line, "Could not load this profile.");
+    assert_eq!(retry_label, "Try again");
     p.set_profile(profile("U4", "Di"));
     // Not failed: ignored.
     s.retry_profile("U2".into());
@@ -736,4 +739,142 @@ fn a_rejected_message_clears_an_old_message_error() {
     wait_view(&s, req("U3", NOW, "UTC"), "cleared", |v| {
         v.message_error.is_none()
     });
+}
+
+fn profile_events(rec: &Rec, user: &str) -> usize {
+    rec.kinds
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|k| **k == ChangeKind::Profile { user: user.into() })
+        .count()
+}
+
+fn wait_profile_event(rec: &Rec, user: &str, after: usize) {
+    let deadline = Instant::now() + WAIT;
+    while profile_events(rec, user) <= after {
+        assert!(Instant::now() < deadline, "no Profile event for {user}");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+#[test]
+fn message_pending_is_set_when_message_person_returns_and_cleared_by_the_dm() {
+    let Up { p, s, rec, _ws } = start();
+    s.open_profile("U3".into());
+    assert!(!loaded(&s, "U3").message_pending);
+    p.hold(Op::OpenDirect);
+    assert_eq!(s.message_person("U3".into()), MessageOutcome::Pending);
+    // Synchronously, before the core has seen the command.
+    assert!(s.profile(req("U3", NOW, "UTC")).message_pending);
+    // The flip is told.
+    let n = profile_events(&rec, "U3");
+    s.profile(req("U3", NOW, "UTC"));
+    p.release();
+    let v = wait_view(&s, req("U3", NOW, "UTC"), "dm", |v| {
+        v.dm_conversation.is_some()
+    });
+    assert!(!v.message_pending);
+    wait_profile_event(&rec, "U3", n);
+}
+
+#[test]
+fn a_failed_open_replaces_message_pending_with_the_error() {
+    let Up { p, s, rec, _ws } = start();
+    s.open_profile("U3".into());
+    loaded(&s, "U3");
+    p.hold(Op::OpenDirect);
+    p.fail_next(Op::OpenDirect, ProviderError::Network("down".into()));
+    assert_eq!(s.message_person("U3".into()), MessageOutcome::Pending);
+    assert!(s.profile(req("U3", NOW, "UTC")).message_pending);
+    let n = profile_events(&rec, "U3");
+    p.release();
+    let v = wait_view(&s, req("U3", NOW, "UTC"), "error", |v| {
+        v.message_error.is_some()
+    });
+    assert!(!v.message_pending);
+    wait_profile_event(&rec, "U3", n);
+}
+
+#[test]
+fn a_later_message_person_clears_an_old_error_at_once() {
+    let Up { p, s, _ws, .. } = start();
+    s.open_profile("U3".into());
+    loaded(&s, "U3");
+    p.fail_next(Op::OpenDirect, ProviderError::Network("down".into()));
+    assert_eq!(s.message_person("U3".into()), MessageOutcome::Pending);
+    wait_view(&s, req("U3", NOW, "UTC"), "error", |v| {
+        v.message_error.is_some()
+    });
+    p.hold(Op::OpenDirect);
+    assert_eq!(s.message_person("U3".into()), MessageOutcome::Pending);
+    let v = s.profile(req("U3", NOW, "UTC"));
+    assert!(v.message_pending);
+    assert_eq!(v.message_error, None);
+    // Still so once the core has seen the command.
+    std::thread::sleep(QUIET);
+    let v = s.profile(req("U3", NOW, "UTC"));
+    assert!(v.message_pending);
+    assert_eq!(v.message_error, None);
+    p.release();
+}
+
+#[test]
+fn closing_the_profile_clears_message_pending() {
+    let Up { p, s, rec, _ws } = start();
+    s.open_profile("U3".into());
+    loaded(&s, "U3");
+    p.hold(Op::OpenDirect);
+    assert_eq!(s.message_person("U3".into()), MessageOutcome::Pending);
+    std::thread::sleep(QUIET);
+    assert!(s.profile(req("U3", NOW, "UTC")).message_pending);
+    let n = profile_events(&rec, "U3");
+    s.close_profile("U3".into());
+    wait_view(&s, req("U3", NOW, "UTC"), "cleared", |v| !v.message_pending);
+    wait_profile_event(&rec, "U3", n);
+    p.release();
+}
+
+#[test]
+fn another_profile_opening_clears_message_pending() {
+    let Up { p, s, rec, _ws } = start();
+    s.open_profile("U3".into());
+    loaded(&s, "U3");
+    p.hold(Op::OpenDirect);
+    assert_eq!(s.message_person("U3".into()), MessageOutcome::Pending);
+    std::thread::sleep(QUIET);
+    let n = profile_events(&rec, "U3");
+    s.open_profile("U2".into());
+    wait_view(&s, req("U3", NOW, "UTC"), "cleared", |v| !v.message_pending);
+    wait_profile_event(&rec, "U3", n);
+    p.release();
+}
+
+fn direct_calls(p: &FakeProvider) -> usize {
+    p.calls()
+        .iter()
+        .filter(|c| matches!(c, Call::OpenDirect(_)))
+        .count()
+}
+
+#[test]
+fn an_ask_while_an_older_one_is_in_flight_arms_onto_it() {
+    let Up { p, s, _ws, .. } = start();
+    s.open_profile("U3".into());
+    loaded(&s, "U3");
+    p.hold(Op::OpenDirect);
+    p.fail_next(Op::OpenDirect, ProviderError::Network("down".into()));
+    assert_eq!(s.message_person("U3".into()), MessageOutcome::Pending);
+    std::thread::sleep(QUIET);
+    // The person leaves the screen and comes back, and asks again.
+    s.close_profile("U3".into());
+    s.open_profile("U3".into());
+    loaded(&s, "U3");
+    assert_eq!(s.message_person("U3".into()), MessageOutcome::Pending);
+    std::thread::sleep(QUIET);
+    p.release();
+    let v = wait_view(&s, req("U3", NOW, "UTC"), "settled", |v| !v.message_pending);
+    assert!(v.message_error.is_some(), "{v:?}");
+    std::thread::sleep(QUIET);
+    assert_eq!(direct_calls(&p), 0);
 }
