@@ -46,7 +46,7 @@ internal class ThreadController(
     var alsoSend by mutableStateOf(false)
         private set
 
-    fun setAlsoSend(value: Boolean) {
+    fun chooseAlsoSend(value: Boolean) {
         if (left) return
         alsoSend = value
     }

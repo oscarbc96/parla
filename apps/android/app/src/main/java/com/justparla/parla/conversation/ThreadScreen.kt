@@ -144,7 +144,7 @@ private fun AlsoSend(controller: ThreadController) {
             .toggleable(
                 value = controller.alsoSend,
                 role = Role.Checkbox,
-                onValueChange = controller::setAlsoSend,
+                onValueChange = controller::chooseAlsoSend,
             )
             .padding(horizontal = ParlaTokens.space4)
             .testTag("mobile-thread-also-send"),
