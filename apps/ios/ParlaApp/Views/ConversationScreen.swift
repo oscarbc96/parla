@@ -9,11 +9,13 @@ struct ConversationScreen: View {
     @ObservedObject var model: ConversationModel
     /// A tap on a link, mention or conversation name in a message.
     let onTap: (RunTarget) -> Void
+    /// A tap on a thread summary: the root's ts.
+    let onThread: (String) -> Void
 
     var body: some View {
         Group {
             if let view = model.view {
-                TimelineList(strings: strings, model: model, view: view, onTap: onTap)
+                TimelineList(strings: strings, model: model, view: view, onTap: onTap, onThread: onThread)
             } else {
                 ProgressView().tint(ParlaTokens.accentDefault)
                     .accessibilityLabel(strings("mobile-home-loading"))
@@ -34,6 +36,7 @@ private struct TimelineList: View {
     @ObservedObject var model: ConversationModel
     let view: ParlaKit.TimelineView
     let onTap: (RunTarget) -> Void
+    let onThread: (String) -> Void
     /// The first message last shown: older rows landing above it keep it in place.
     @State private var shownAnchor: String?
 
@@ -60,7 +63,7 @@ private struct TimelineList: View {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     TopEdge(strings: strings, edge: view.top, model: model)
                     ForEach(view.items, id: \.key) { item in
-                        ItemView(strings: strings, item: item, model: model, onTap: onTap)
+                        ItemView(strings: strings, item: item, composer: model.composer, onTap: onTap, onThread: onThread)
                     }
                     Color.clear.frame(height: 1).id(bottomId)
                         .onAppear { model.setAtBottom(true) }
@@ -112,7 +115,7 @@ extension View {
     /// Starts at the newest message from iOS 17; earlier systems scroll there
     /// once (see `TimelineList`).
     @ViewBuilder
-    fileprivate func parlaBottomAnchor() -> some View {
+    func parlaBottomAnchor() -> some View {
         if #available(iOS 17, *) {
             self.defaultScrollAnchor(.bottom)
         } else {
@@ -124,7 +127,7 @@ extension View {
     /// the scroll phase; earlier systems watch the drag alongside the scroll
     /// (on iOS 18 such a drag can block the scroll, so it is not used there).
     @ViewBuilder
-    fileprivate func parlaOnUserScroll(_ action: @escaping () -> Void) -> some View {
+    func parlaOnUserScroll(_ action: @escaping () -> Void) -> some View {
         if #available(iOS 18, *) {
             self.onScrollPhaseChange { _, phase in
                 if phase == .interacting { action() }
@@ -214,11 +217,13 @@ private struct TopEdge: View {
     }
 }
 
-private struct ItemView: View {
+struct ItemView: View {
     let strings: Strings
     let item: TimelineItem
-    let model: ConversationModel
+    let composer: ComposerModel
     let onTap: (RunTarget) -> Void
+    /// A tap on a thread summary; `nil` where the thread is already open.
+    var onThread: ((String) -> Void)?
 
     var body: some View {
         switch item.kind {
@@ -228,10 +233,10 @@ private struct ItemView: View {
             LabelledRule(label: text, color: ParlaTokens.signalText, line: ParlaTokens.signalDefault)
         case .message(let row):
             VStack(alignment: .leading, spacing: 0) {
-                MessageRowView(strings: strings, row: row, onTap: onTap)
+                MessageRowView(strings: strings, row: row, onTap: onTap, onThread: onThread)
                 // Siblings of the row, not inside it: its children are not read.
                 if case .failed = row.delivery, let clientId = row.clientId {
-                    FailedActions(strings: strings, clientId: clientId, composer: model.composer)
+                    FailedActions(strings: strings, clientId: clientId, composer: composer)
                 }
             }
         }
@@ -265,7 +270,7 @@ private struct FailedActions: View {
 
 /// The message field and its send button. The core words the hint, decides what
 /// can be sent and says why a send was refused.
-private struct ComposerBar: View {
+struct ComposerBar: View {
     let strings: Strings
     @ObservedObject var composer: ComposerModel
     let send: () -> Void
@@ -277,6 +282,17 @@ private struct ComposerBar: View {
                     .parlaFont(ParlaTokens.fontSizeSm, relativeTo: .footnote)
                     .foregroundStyle(ParlaTokens.statusDanger)
                     .padding(.horizontal, ParlaTokens.space5)
+            }
+            if let label = composer.alsoSendLabel {
+                Toggle(
+                    label,
+                    isOn: Binding(get: { composer.alsoSend }, set: { composer.setAlsoSend($0) })
+                )
+                .parlaFont(ParlaTokens.fontSizeSm, relativeTo: .footnote)
+                .foregroundStyle(ParlaTokens.textMuted)
+                .tint(ParlaTokens.accentDefault)
+                .padding(.horizontal, ParlaTokens.space5)
+                .accessibilityIdentifier("mobile-thread-also-send")
             }
             HStack(alignment: .bottom, spacing: ParlaTokens.space4) {
                 TextField(
@@ -322,7 +338,7 @@ private struct ComposerBar: View {
 }
 
 /// A line with a centred label: a day, or where the unread messages start.
-private struct LabelledRule: View {
+struct LabelledRule: View {
     let label: String
     let color: Color
     let line: Color

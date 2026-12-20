@@ -40,11 +40,10 @@ final class TapRouteTests: XCTestCase {
         }
     }
 
-    func testThePartsNotYetShownDoNothing() async {
+    func testThePartsNotShownDoNothing() async {
         let s = await readySession()
         for action in [
-            TapAction.openThread(workspace: "W1", conversation: "C1", root: "1", reply: nil),
-            .showPerson(workspace: "W1", user: "U1"), .none,
+            TapAction.showPerson(workspace: "W1", user: "U1"), .none,
         ] {
             guard case .none = RootView.follow(action, shown: [s], path: [.session(s)]) else {
                 return XCTFail("\(action)")
@@ -162,5 +161,108 @@ final class TapRouteTests: XCTestCase {
         }
         XCTAssertEqual(title("C2"), "random")
         XCTAssertEqual(title("C3"), "C3")
+    }
+
+    // MARK: Threads
+
+    private func thread(
+        _ root: String, conversation: String = "C1", reply: String? = nil, workspace: String = "W1"
+    ) -> TapAction {
+        .openThread(workspace: workspace, conversation: conversation, root: root, reply: reply)
+    }
+
+    func testAThreadOpensOnItsConversationOnItsSession() async {
+        let s = await readySession()
+        let step = RootView.follow(thread("5.1", reply: "5.3"), shown: [s], path: [.session(s)])
+        guard case .showThread(let owner, let conversation, let model, let path, let jump) = step else {
+            return XCTFail("\(step)")
+        }
+        XCTAssertTrue(owner === s)
+        XCTAssertEqual(conversation.id, "C1")
+        XCTAssertEqual(model.root, "5.1")
+        XCTAssertNil(jump, "the reply rides the open of a new thread")
+        XCTAssertEqual(path, [.session(s), .conversation(s, conversation), .thread(s, model)])
+    }
+
+    func testAThreadOverItsOpenConversationKeepsTheConversation() async {
+        let s = await readySession()
+        let c = s.conversation(id: "C1", title: "one")!
+        let step = RootView.follow(thread("5.1"), shown: [s], path: [.session(s), .conversation(s, c)])
+        guard case .showThread(_, let same, let model, let path, _) = step else { return XCTFail("\(step)") }
+        XCTAssertTrue(same === c)
+        XCTAssertEqual(path, [.session(s), .conversation(s, c), .thread(s, model)])
+    }
+
+    func testAThreadOfAnotherConversationReplacesTheConversationAndTheThread() async {
+        let s = await readySession()
+        let c = s.conversation(id: "C1", title: "one")!
+        let old = s.thread(conversation: "C1", root: "1.1", reply: nil)!
+        let step = RootView.follow(
+            thread("9.1", conversation: "C2"), shown: [s],
+            path: [.session(s), .conversation(s, c), .thread(s, old)])
+        guard case .showThread(_, let other, let model, let path, _) = step else { return XCTFail("\(step)") }
+        XCTAssertEqual(other.id, "C2")
+        XCTAssertEqual(path, [.session(s), .conversation(s, other), .thread(s, model)])
+    }
+
+    func testAnotherThreadOfTheSameConversationReplacesTheOneOnTop() async {
+        let s = await readySession()
+        let c = s.conversation(id: "C1", title: "one")!
+        let old = s.thread(conversation: "C1", root: "1.1", reply: nil)!
+        let step = RootView.follow(
+            thread("2.2"), shown: [s], path: [.session(s), .conversation(s, c), .thread(s, old)])
+        guard case .showThread(_, _, let model, let path, _) = step else { return XCTFail("\(step)") }
+        XCTAssertEqual(path, [.session(s), .conversation(s, c), .thread(s, model)])
+        XCTAssertFalse(path.contains(.thread(s, old)))
+    }
+
+    func testTheThreadAlreadyOnTopJumpsInsteadOfOpeningAgain() async {
+        let s = await readySession()
+        let c = s.conversation(id: "C1", title: "one")!
+        let open = s.thread(conversation: "C1", root: "5.1", reply: nil)!
+        let before: [Route] = [.session(s), .conversation(s, c), .thread(s, open)]
+        let step = RootView.follow(thread("5.1", reply: "5.4"), shown: [s], path: before)
+        guard case .showThread(_, _, let same, let path, let jump) = step else { return XCTFail("\(step)") }
+        XCTAssertTrue(same === open)
+        XCTAssertEqual(path, before)
+        XCTAssertEqual(jump, "5.4")
+    }
+
+    func testAThreadOfAnUnknownWorkspaceDoesNothing() async {
+        let s = await readySession()
+        guard case .none = RootView.follow(thread("5.1", workspace: "W9"), shown: [s], path: [.session(s)]) else {
+            return XCTFail("expected none")
+        }
+    }
+
+    func testPerformShowsTheThreadAndJumpsOnTheOpenOne() async {
+        let s = await readySession()
+        let c = s.conversation(id: "C1", title: "one")!
+        let open = s.thread(conversation: "C1", root: "5.1", reply: nil)!
+        open.start()
+        await open.idle()
+        let path: [Route] = [.session(s), .conversation(s, c), .thread(s, open)]
+        let step = RootView.follow(thread("5.1", reply: "5.4"), shown: [s], path: path)
+        let next = RootView.perform(step, path: path, openURL: { _ in }) { _ in }
+        XCTAssertEqual(next, path)
+        XCTAssertTrue(session.log.suffix(2) == ["open-thread C1 5.1 5.4", "close-thread C1 5.1"])
+    }
+
+    func testAConversationLinkDropsTheThreadsOfItsSession() async {
+        let s = await readySession()
+        let c = s.conversation(id: "C1", title: "one")!
+        let t = s.thread(conversation: "C1", root: "5.1", reply: nil)!
+        let step = RootView.follow(open("C2"), shown: [s], path: [.session(s), .conversation(s, c), .thread(s, t)])
+        guard case .show(_, let second, let path, _) = step else { return XCTFail("\(step)") }
+        XCTAssertEqual(path, [.session(s), .conversation(s, second)])
+    }
+
+    func testThreadsThatLeftTheStackAreTheRemovedOnes() async {
+        let s = await readySession()
+        let t = s.thread(conversation: "C1", root: "5.1", reply: nil)!
+        let shown = RootView.threads(in: [.session(s), .thread(s, t)])
+        XCTAssertEqual(shown.count, 1)
+        XCTAssertEqual(RootView.removedThreads(shown, from: [.session(s)]).count, 1)
+        XCTAssertTrue(RootView.removedThreads(shown, from: [.session(s), .thread(s, t)]).isEmpty)
     }
 }

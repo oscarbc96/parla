@@ -239,13 +239,14 @@ the core's, the screen is a thin view over `Session.timeline` and the composer c
   sends). No timers, no polling.
 - Debug builds: `-ParlaStartRoute channel` (the demo's C1) or
   `channel:<id>` (`C6` empty, `D0` direct message).
+  `-ParlaStartRoute thread` opens the demo's "Kicking off the roadmap thread".
 - `ParlaTests` runs on a simulator with `xcodebuild test`; CI compiles it with
   `mise run mobile:ios-test`.
 
 ## Threads
 
-The shared core of thread replies (Android has the screen, see "Thread (Android)"; iOS has none yet). A thread is named by its
-conversation id and the root's ts.
+The shared core of thread replies (the screens are "Thread screen (iOS)" and
+"Thread (Android)" below). A thread is named by its conversation id and the root's ts.
 
 - `Session.open_thread(conversation, root, reply)` opens it
   (`Input::OpenThread`): the core fetches the replies and `on_changed` reports
@@ -289,6 +290,46 @@ conversation id and the root's ts.
 - Composer: see `ComposerView.also_send_label` and the thread placeholder
   above. Strings: `mobile-thread-title`, `mobile-thread-placeholder`,
   `mobile-thread-also-send`.
+
+### Thread screen (iOS)
+
+`ThreadModel` (shaped like `ConversationModel`, sharing `ScrollState` with it)
+and `ThreadScreen`. Opened by a tap on a message's thread summary (the row is one
+accessibility element, so VoiceOver reaches the thread through an accessibility
+action named by the core's text) or by
+`TapAction::OpenThread`; both go through `RootView.follow`, which pushes the
+conversation if it is not on the stack, replaces any thread of the session
+already there, and pushes `Route.thread`. A link to a reply of the thread
+already on top calls `ThreadModel.jump(to:)` (`open_thread` with the reply,
+then `close_thread`, so the viewer count holds); a new thread takes the reply
+with its own `open_thread`.
+
+- `begin` (after `on_ready`): `open_thread(conversation, root, reply)`, then
+  `focus_thread(.., false)` always, then the composer and the first `thread`
+  pull, off the main thread. `thread_affected` decides each later pull;
+  `refresh_at` is one `OneShotTimer`, cancelled on pause.
+- The tracker reports the bottom marker to `focus_thread(at_bottom)` only when
+  it changes; the background is the session's `pause`, which marks nothing.
+  Marker reports are gated: they are ignored until the first published view
+  whose top is not `Loading` and, when the thread opened at a reply (or
+  `jump(to:)` moved it), until `scrollStep` returned `.jump` for that reply's
+  `scroll_to`. A non-loading view with no unhandled `scroll_to` (the core never
+  found the reply) opens the gate too, so it never stays shut. A `jump(to:)`
+  on an open thread closes the gate again; an unrelated publish without a
+  target before the core answers can open it early. The screen re-keys its
+  marker when the gate opens (`markerEpoch`), so a marker already on screen
+  reports its real state.
+- The thread list has no bottom anchor: it starts at the root, and a growing
+  composer can push the newest reply up; reading pauses until the person scrolls.
+- `leave` (route popped, session ended) sends the one `close_thread`; a thread
+  that never opened sends none.
+- The screen: title from `ThreadView.title`, the root row, a rule, the top edge
+  (`Loading` with its text, `Failed` with the core's retry button calling
+  `retry_thread`, id `mobile-thread-retry`), the replies as the timeline's
+  `ItemView`, the bottom marker, and the composer (`ComposerRequest.thread`).
+  `ComposerView.also_send_label` becomes a switch (id `mobile-thread-also-send`)
+  whose state goes to `send(..., broadcast)` and resets after a send.
+  No reply paging.
 
 ### Thread (Android)
 

@@ -19,12 +19,15 @@ enum FileGlyph {
 }
 
 /// One message of the timeline, drawn as the core describes it. Read only:
-/// pictures and files are placeholders, reactions and threads do not open yet.
+/// pictures and files are placeholders, reactions do not open yet.
 struct MessageRowView: View {
     let strings: Strings
     let row: MessageRow
     /// A tap on a link, mention or conversation name: the screen's owner asks the core what it does.
     let onTap: (RunTarget) -> Void
+    /// A tap on the thread summary, with the root's ts; `nil` where the row is
+    /// not a way into a thread (the thread's own root).
+    var onThread: ((String) -> Void)?
     @ScaledMetric(relativeTo: .footnote) private var avatar = ParlaTokens.mobileTimelineAvatar
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -66,6 +69,9 @@ struct MessageRowView: View {
             // as actions, named by the core.
             ForEach(Array(actions.enumerated()), id: \.offset) { _, action in
                 Button(action.label) { onTap(action.target) }
+            }
+            if let thread = row.thread, let onThread {
+                Button(thread.text) { onThread(thread.rootTs) }
             }
         }
     }
@@ -129,7 +135,19 @@ struct MessageRowView: View {
         }
     }
 
+    @ViewBuilder
     private func threadSummary(_ thread: ThreadSummaryView) -> some View {
+        if let onThread {
+            Button { onThread(thread.rootTs) } label: { threadLine(thread) }
+                .buttonStyle(.plain)
+                .frame(minHeight: ParlaTokens.mobileTapTarget, alignment: .leading)
+                .accessibilityIdentifier("mobile-thread-summary")
+        } else {
+            threadLine(thread)
+        }
+    }
+
+    private func threadLine(_ thread: ThreadSummaryView) -> some View {
         HStack(spacing: ParlaTokens.space3) {
             Text(thread.text)
                 .parlaFont(ParlaTokens.fontSizeSm, .medium, relativeTo: .footnote)

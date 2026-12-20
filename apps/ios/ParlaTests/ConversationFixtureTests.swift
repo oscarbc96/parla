@@ -103,7 +103,7 @@ final class ConversationFixtureTests: XCTestCase {
         for id in ["C1", "C6", "D0"] {
             let conversation = try await opened(id)
             let host = UIHostingController(
-                rootView: NavigationStack { ConversationScreen(strings: strings, model: conversation, onTap: { _ in }) })
+                rootView: NavigationStack { ConversationScreen(strings: strings, model: conversation, onTap: { _ in }, onThread: { _ in }) })
             host.view.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
             host.view.layoutIfNeeded()
             XCTAssertGreaterThan(host.sizeThatFits(in: CGSize(width: 390, height: 844)).height, 0, id)

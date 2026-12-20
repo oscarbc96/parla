@@ -32,7 +32,7 @@ final class ConversationModel: ObservableObject, Hashable {
     private(set) var begun = false
     private(set) var ended = false
     private var paused = false
-    private var tracker = BottomTracker()
+    private var scroll = ScrollState()
     private var lastFocus: Bool?
     private var pending: Task<Void, Never>?
     /// A pull is in flight; a change meanwhile sets `dirty` and the pull runs
@@ -41,12 +41,8 @@ final class ConversationModel: ObservableObject, Hashable {
     private var dirty = false
     /// A message to jump to, waiting for the conversation to begin.
     private var wantedJump: String?
-    /// The `seq` of the last scroll target the screen handled.
-    private var handledSeq: UInt64?
-    /// The screen jumped for the latest published timeline. Every list handler
-    /// of that one update sees it, in whatever order SwiftUI runs them; the
-    /// next publish clears it.
-    private(set) var jumpedThisUpdate = false
+    /// The screen jumped for the latest published timeline (see `ScrollState`).
+    var jumpedThisUpdate: Bool { scroll.jumpedThisUpdate }
     /// The one pending re-pull, for the next time a text on show changes.
     private let refresh = OneShotTimer()
 
@@ -93,7 +89,7 @@ final class ConversationModel: ObservableObject, Hashable {
     private func begin() {
         guard requested, ready, !begun, !ended else { return }
         begun = true
-        let bottom = tracker.atBottom
+        let bottom = scroll.atBottom
         session.open(conversation: id)
         session.focus(conversation: id, atBottom: bottom)
         lastFocus = bottom
@@ -130,7 +126,7 @@ final class ConversationModel: ObservableObject, Hashable {
             let next = await Task.detached { session.timeline(request: request) }.value
             guard !ended else { return }
             if !dirty && next.conversation == id {
-                jumpedThisUpdate = false
+                scroll.published()
                 view = next
                 scheduleRefresh(next.refreshAt)
             }
@@ -218,30 +214,13 @@ final class ConversationModel: ObservableObject, Hashable {
     }
 
     /// The row to scroll to, once per `seq` of the core's scroll target.
-    func pendingScroll() -> String? {
-        guard let target = view?.scrollTo, target.seq != handledSeq else { return nil }
-        handledSeq = target.seq
-        return target.key
-    }
+    func pendingScroll() -> String? { scroll.pending(view?.scrollTo) }
 
-    /// What the list does after new rows or a new scroll target, one decision
-    /// so the cases cannot race: a jump beats following the newest row.
-    enum ScrollStep: Equatable {
-        case jump(String)
-        case newest
-        case none
-    }
+    typealias ScrollStep = Parla.ScrollStep
 
-    /// `newestChanged`: a new last row came. A pending jump wins and clears the
-    /// bottom state; otherwise the newest row is followed when the list sat there.
+    /// What the list does after new rows or a new scroll target.
     func scrollStep(newestChanged: Bool) -> ScrollStep {
-        if let key = pendingScroll() {
-            tracker.jumped()
-            jumpedThisUpdate = true
-            return .jump(key)
-        }
-        if newestChanged, !jumpedThisUpdate, followNewest() { return .newest }
-        return .none
+        scroll.step(target: view?.scrollTo, live: view?.live ?? false, newestChanged: newestChanged)
     }
 
     /// Whether the newest message is on screen; the core hears it only when it
@@ -249,7 +228,7 @@ final class ConversationModel: ObservableObject, Hashable {
     func setAtBottom(_ value: Bool) {
         guard !ended else { return }
         if value && !positioned { positioned = true }
-        guard let reported = tracker.report(value) else { return }
+        guard let reported = scroll.report(value) else { return }
         guard begun, lastFocus != reported else { return }
         lastFocus = reported
         session.focus(conversation: id, atBottom: reported)
@@ -257,17 +236,16 @@ final class ConversationModel: ObservableObject, Hashable {
 
     /// A new last row came: whether the screen scrolls to it.
     func followNewest() -> Bool {
-        guard let view, view.live else { return false }
-        return tracker.onNewest()
+        scroll.followNewest(live: view?.live ?? false)
     }
 
     /// The person started scrolling the list.
     func userScrolled() {
-        tracker.userScrolled()
+        scroll.userScrolled()
     }
 
     /// Whether the list sits at its newest message.
-    var atBottom: Bool { tracker.atBottom }
+    var atBottom: Bool { scroll.atBottom }
 
     /// The person asked for the page before the first row (the button).
     func loadOlder() {
