@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { abMarkdown, diffMetrics, flagRegression } from "./perf-ab";
+import { abMarkdown, diffMetrics, flagRegression, medians } from "./perf-ab";
+import { summarize, type Run } from "./perf-suite";
 
 describe("flagRegression", () => {
   test("more than 10 percent worse is a regression", () => {
@@ -47,5 +48,59 @@ describe("abMarkdown", () => {
   test("says so when nothing is flagged", () => {
     const rows = diffMetrics({ idle: { cpu: 1 } }, { idle: { cpu: 1 } }, {});
     expect(abMarkdown(rows, "a", "b")).toContain("No regression");
+  });
+});
+
+describe("absolute floor", () => {
+  test("a delta below the floor is never a regression", () => {
+    const cases = [
+      ["cpu_pct", 0.008, 0.013],
+      ["wakeups_per_s", 0.1, 0.15],
+      ["frames", 0, 0.5],
+    ] as const;
+    for (const [metric, b, a] of cases) {
+      const [row] = diffMetrics({ idle: { [metric]: b } }, { idle: { [metric]: a } }, {});
+      expect(row.regression).toBe(false);
+    }
+  });
+  test("a delta at or above the floor is still judged", () => {
+    const [frames] = diffMetrics({ idle: { frames: 0 } }, { idle: { frames: 1 } }, {});
+    expect(frames.regression).toBe(true);
+    const [cpu] = diffMetrics({ idle: { cpu_pct: 1 } }, { idle: { cpu_pct: 1.2 } }, {});
+    expect(cpu.regression).toBe(true);
+  });
+  test("the floor does not hide a value over budget", () => {
+    const [row] = diffMetrics({ idle: { frames: 0 } }, { idle: { frames: 0.5 } }, { "idle.frames": 0 });
+    expect(row.overBudget).toBe(true);
+  });
+});
+
+describe("noisy runs", () => {
+  const run = (cpu_pct: number, noisy: boolean): Run => ({ scenario: "scroll", noisy, metrics: { cpu_pct } });
+  const quiet = medians(summarize([run(10, false), run(99, true)]));
+  const noisy = medians(summarize([run(20, true)]));
+
+  test("medians use quiet runs and record the noisy-only ones", () => {
+    expect(quiet.values.scroll.cpu_pct).toBe(10);
+    expect(quiet.noisyOnly.has("scroll.cpu_pct")).toBe(false);
+    expect(noisy.values.scroll.cpu_pct).toBe(20);
+    expect(noisy.noisyOnly.has("scroll.cpu_pct")).toBe(true);
+  });
+  test("a noisy side is not judged as a regression", () => {
+    for (const [b, a] of [[quiet, noisy], [noisy, quiet]]) {
+      const [row] = diffMetrics(b.values, a.values, {}, { before: b.noisyOnly, after: a.noisyOnly });
+      expect(row.regression).toBe(false);
+      const md = abMarkdown([row], "a", "b");
+      expect(md).toContain("noisy, not judged");
+      expect(md).not.toContain("No regression beyond 10% and nothing over budget.");
+    }
+  });
+  test("the budget is only judged on a quiet after side", () => {
+    const limits = { "scroll.cpu_pct": 5 };
+    const [bad] = diffMetrics(quiet.values, noisy.values, limits, { before: quiet.noisyOnly, after: noisy.noisyOnly });
+    expect(bad.overBudget).toBe(false);
+    const [over] = diffMetrics(noisy.values, quiet.values, limits, { before: noisy.noisyOnly, after: quiet.noisyOnly });
+    expect(over.overBudget).toBe(true);
+    expect(abMarkdown([over], "a", "b")).toContain("| OVER BUDGET, noisy, not judged |");
   });
 });
