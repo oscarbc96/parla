@@ -15,8 +15,10 @@ import com.justparla.parla.core.SidebarSectionKey
 import com.justparla.parla.core.SidebarView
 import com.justparla.parla.core.TapAction
 import com.justparla.parla.core.sidebarAffected as coreSidebarAffected
+import com.justparla.parla.core.profileAffected as coreProfileAffected
 import com.justparla.parla.core.threadAffected as coreThreadAffected
 import com.justparla.parla.core.timelineAffected as coreTimelineAffected
+import com.justparla.parla.conversation.ProfileController
 import com.justparla.parla.conversation.ThreadController
 import com.justparla.parla.conversation.TimelineController
 import com.justparla.parla.core.WorkspaceEntry
@@ -43,6 +45,9 @@ internal interface HomePort : SessionPort {
     /** The core's rule for whether a batch changed the thread under [root] of [conversation]. */
     fun threadAffected(kinds: List<ChangeKind>, conversation: String, root: String): Boolean
 
+    /** The core's rule for whether a batch changed the profile of [user]. */
+    fun profileAffected(kinds: List<ChangeKind>, user: String): Boolean
+
     /** What a tap on [target] does in the workspace [key]. Cheap, but call it off the main thread. */
     fun tap(key: String, target: RunTarget): TapAction
 }
@@ -64,6 +69,8 @@ internal class WorkspacesHomePort(
 
     override fun threadAffected(kinds: List<ChangeKind>, conversation: String, root: String): Boolean =
         coreThreadAffected(kinds, conversation, root)
+
+    override fun profileAffected(kinds: List<ChangeKind>, user: String): Boolean = coreProfileAffected(kinds, user)
 
     override fun tap(key: String, target: RunTarget): TapAction =
         (workspaces() ?: throw ParlaException.Io("the session bridge did not start")).tap(key, target)
@@ -133,6 +140,14 @@ internal class HomeController(
     /** The thread on screen, over the conversation (or the sidebar); null when none is open. */
     var thread by mutableStateOf<ThreadController?>(null)
         private set
+
+    /** The profile on screen, over the conversation or thread (or the sidebar); null when none is open. */
+    var profile by mutableStateOf<ProfileController?>(null)
+        private set
+
+    /** The open profile's user, read by the listener on the bridge thread. */
+    @Volatile
+    private var openProfile: String? = null
 
     /** The open conversation's id, read by the listener on the bridge thread. */
     @Volatile
@@ -237,9 +252,10 @@ internal class HomeController(
         if (ended || s == null) return
         closeThread(refocus = false)
         timeline?.leave()
-        val next = TimelineController(
+        lateinit var next: TimelineController
+        next = TimelineController(
             s, id, title, post, background, scheduler, nowMillis, { java.util.TimeZone.getDefault().id },
-            tap = ::tap,
+            tap = { target, openUrl -> tap(target, openUrl, next) },
             openThread = { root -> openThread(id, root, null) },
         )
         if (paused) next.pause()
@@ -258,10 +274,11 @@ internal class HomeController(
         val s = session
         if (ended || s == null) return
         val old = thread
-        val next = ThreadController(
+        lateinit var next: ThreadController
+        next = ThreadController(
             s, conversation, root, reply, post, background, scheduler, nowMillis,
             { java.util.TimeZone.getDefault().id },
-            tap = ::tap,
+            tap = { target, openUrl -> tap(target, openUrl, next) },
         )
         if (paused) next.pause()
         openThread = conversation to root
@@ -282,18 +299,75 @@ internal class HomeController(
     }
 
     /**
+     * Shows the profile of [user] over whatever is on screen. A profile already open is left after
+     * the new one opens (so the same person never drops their viewers to zero); every open pairs
+     * with one close.
+     */
+    fun openProfile(user: String) {
+        val s = session
+        if (ended || s == null) return
+        val old = profile
+        lateinit var next: ProfileController
+        next = ProfileController(
+            s, user, post, background, scheduler, nowMillis,
+            { java.util.TimeZone.getDefault().id },
+            tap = { target, openUrl -> tap(target, openUrl, next) },
+            openConversation = { id -> showConversation(id) },
+        )
+        if (paused) next.pause()
+        openProfile = user
+        profile = next
+        // The layers under are covered: they keep their place but mark nothing read (no blur).
+        if (old == null) {
+            timeline?.hide()
+            thread?.cover(true)
+        }
+        next.start()
+        old?.leave()
+    }
+
+    /**
+     * Back from the profile: it closes and what is under it is focused again at its kept position.
+     * [refocus] is false when the layers under are about to be left too: a refocus at the bottom
+     * would reach the core first and mark unseen messages read.
+     */
+    fun closeProfile(refocus: Boolean = true) {
+        openProfile = null
+        val p = profile ?: return
+        profile = null
+        p.leave()
+        if (thread == null) timeline?.cover(false)
+        thread?.cover(false)
+        if (refocus) {
+            timeline?.refocus()
+            thread?.refocus()
+        }
+    }
+
+    /** The profile's "Message": leave the profile (and any thread) for the direct message. */
+    private fun showConversation(conversation: String) {
+        closeProfile(refocus = false)
+        closeThread(refocus = false)
+        show(key, conversation, null)
+    }
+
+    /**
      * A tap on a run: the core's answer, off the main thread, is carried out on the main
-     * one. [openUrl] opens a url. A person, another workspace and "nothing" do nothing yet.
+     * one. [openUrl] opens a url. A person opens their profile; another workspace and "nothing" do nothing yet.
      * After [end], or once the user has left or switched the conversation or thread,
      * nothing happens.
      */
-    fun tap(target: RunTarget, openUrl: (String) -> Unit) {
+    fun tap(target: RunTarget, openUrl: (String) -> Unit) = tap(target, openUrl, null)
+
+    /** [from] is the layer that made the tap: one under another layer is covered, so its taps are dropped. */
+    private fun tap(target: RunTarget, openUrl: (String) -> Unit, from: Any?) {
         if (ended) return
         // The conversation the tap was made in: a result for one the user has left is dropped.
-        val origin: Any? = thread ?: timeline
+        val origin: Any? = profile ?: thread ?: timeline
+        if (from != null && from !== origin) return
         submit {
             val action = try { port.tap(key, target) } catch (_: Throwable) { null } ?: return@submit
-            post(Runnable { if (!ended && (thread ?: timeline) === origin) act(action, openUrl) })
+            post(Runnable { if (!ended && (profile ?: thread ?: timeline) === origin) act(action, openUrl) })
         }
     }
 
@@ -301,14 +375,21 @@ internal class HomeController(
         when (action) {
             is TapAction.OpenUrl -> openUrl(action.url)
             is TapAction.OpenConversation -> {
-                if (action.workspace == key) closeThread()
+                if (action.workspace == key) { closeProfile(refocus = false); closeThread(refocus = false) }
                 show(action.workspace, action.conversation, action.message)
             }
             is TapAction.OpenThread -> {
                 // Another workspace has no path from here yet.
-                if (action.workspace == key) openThread(action.conversation, action.root, action.reply)
+                if (action.workspace == key) {
+                    closeProfile(refocus = false)
+                    openThread(action.conversation, action.root, action.reply)
+                }
             }
-            is TapAction.ShowPerson, TapAction.None -> Unit
+            is TapAction.ShowPerson -> {
+                // Another workspace has no path from here yet.
+                if (action.workspace == key) openProfile(action.user)
+            }
+            TapAction.None -> Unit
         }
     }
 
@@ -319,12 +400,16 @@ internal class HomeController(
         if (timeline?.conversation != conversation) {
             val title = state.sidebar?.sections?.flatMap { it.rows }?.firstOrNull { it.id == conversation }?.label.orEmpty()
             openTimeline(conversation, title)
+        } else {
+            // Still the conversation on screen: it was left unfocused under the layers just closed.
+            timeline?.refocus()
         }
         if (message != null) submit { guarded { s.focusMessage(conversation, message) } }
     }
 
     /** Back to the sidebar: blurs the conversation. */
     fun closeTimeline() {
+        closeProfile(refocus = false)
         closeThread(refocus = false)
         openConversation = null
         timeline?.leave()
@@ -362,6 +447,7 @@ internal class HomeController(
         if (ended || paused) return
         paused = true
         cancelTimer()
+        profile?.pause()
         thread?.pause()
         timeline?.pause()
         val current = session ?: return
@@ -372,6 +458,7 @@ internal class HomeController(
     fun resume() {
         if (ended || !paused) return
         paused = false
+        profile?.resume()
         thread?.resume()
         timeline?.resume()
         val current = session
@@ -443,6 +530,10 @@ internal class HomeController(
             if (port.sidebarAffected(kinds)) onMain { pull() }
             val open = openConversation
             if (open != null && port.timelineAffected(kinds, open)) onMain { timeline?.takeIf { it.conversation == open }?.pull() }
+            val person = openProfile
+            if (person != null && port.profileAffected(kinds, person)) {
+                onMain { profile?.takeIf { it.user == person }?.pull() }
+            }
             val shown = openThread
             if (shown != null && port.threadAffected(kinds, shown.first, shown.second)) {
                 onMain { thread?.takeIf { it.conversation == shown.first && it.root == shown.second }?.pull() }

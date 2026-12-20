@@ -643,7 +643,7 @@ private fun BlockBody(kind: RunBlockKind, muted: Boolean) {
 }
 
 @Composable
-private fun RunsText(
+internal fun RunsText(
     runs: List<TextRun>,
     color: Color,
     size: androidx.compose.ui.unit.TextUnit = ParlaTokens.mobileFontBody,

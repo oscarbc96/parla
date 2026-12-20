@@ -131,9 +131,23 @@ internal class TimelineController(
         covered = value
     }
 
-    /** A thread over this conversation went away: it is the focused one again. */
+    private var unfocused = false
+
+    /**
+     * A profile is shown over this conversation: it is told it is not at the bottom (so nothing is
+     * marked read under the cover) and stays so across a resume, until [refocus]. It never blurs.
+     */
+    fun hide() {
+        if (left) return
+        covered = true
+        unfocused = true
+        submit { guarded { session.focus(conversation, false) } }
+    }
+
+    /** A layer over this conversation went away: it is the focused one again, at its kept position. */
     fun refocus() {
         if (left) return
+        unfocused = false
         val bottom = atBottom
         submit { guarded { session.focus(conversation, bottom) } }
     }
@@ -160,6 +174,7 @@ internal class TimelineController(
     fun resume() {
         if (left || !paused) return
         paused = false
+        if (unfocused) submit { guarded { session.focus(conversation, false) } }
         pull()
     }
 

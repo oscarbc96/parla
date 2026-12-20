@@ -101,11 +101,13 @@ internal class FakeSession(val key: String = "demo/1") : SessionInterface, AutoC
     val messaged = mutableListOf<String>()
     var messageOutcome: MessageOutcome = MessageOutcome.Pending
     var profileView: ProfileView? = null
+    val profileRequests = mutableListOf<ProfileRequest>()
     override fun openProfile(user: String) { openedProfiles += user }
     override fun closeProfile(user: String) { closedProfiles += user }
     override fun retryProfile(user: String) { profileRetries += user }
-    override fun profile(request: ProfileRequest): ProfileView = profileView ?: error("no profile view set")
-    override fun messagePerson(user: String): MessageOutcome { messaged += user; return messageOutcome }
+    override fun profile(request: ProfileRequest): ProfileView { profileRequests += request; return profileView ?: error("no profile view set") }
+    var failMessage = false
+    override fun messagePerson(user: String): MessageOutcome { messaged += user; if (failMessage) throw ParlaException.Io("down"); return messageOutcome }
     override fun thread(request: ThreadRequest): ThreadView {
         threadRequests += request
         if (failThread) throw ParlaException.Io("down")
@@ -190,6 +192,11 @@ internal class FakePort(var entries: List<WorkspaceEntry> = emptyList()) : HomeP
     override fun tap(key: String, target: RunTarget): TapAction { taps += key to target; return tapResult(target) }
     override fun threadAffected(kinds: List<ChangeKind>, conversation: String, root: String) =
         kinds.any { (it is ChangeKind.Thread && it.conversation == conversation && it.root == root) || it == ChangeKind.Members }
+    override fun profileAffected(kinds: List<ChangeKind>, user: String) =
+        kinds.any {
+            (it is ChangeKind.Profile && it.user == user) ||
+                it == ChangeKind.Members || it == ChangeKind.Presence || it == ChangeKind.Conversations
+        }
     override fun sidebarAffected(kinds: List<ChangeKind>) = affected(kinds)
     override fun timelineAffected(kinds: List<ChangeKind>, conversation: String) =
         kinds.any { (it is ChangeKind.Timeline && it.conversation == conversation) || it == ChangeKind.Members }

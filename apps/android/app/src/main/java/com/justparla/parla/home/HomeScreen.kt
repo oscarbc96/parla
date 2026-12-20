@@ -48,6 +48,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.activity.compose.BackHandler
 import com.justparla.parla.Strings
+import com.justparla.parla.conversation.ProfileScreen
 import com.justparla.parla.conversation.ThreadScreen
 import com.justparla.parla.conversation.TimelineScreen
 import com.justparla.parla.core.SidebarKind
@@ -104,23 +105,31 @@ internal fun HomeScreen(
     // An open conversation takes the screen; Back (system or header) returns to the sidebar and blurs.
     val timeline = controller?.timeline
     val thread = controller?.thread
-    if (controller != null && thread != null) {
-        BackHandler { controller.closeThread() }
-        // The conversation stays composed under the thread, so Back finds its scroll position;
-        // it is hidden from accessibility and covered by the thread, which reports nothing for it.
+    val profile = controller?.profile
+    if (controller != null && (timeline != null || thread != null || profile != null)) {
+        BackHandler {
+            when {
+                profile != null -> controller.closeProfile()
+                thread != null -> controller.closeThread()
+                else -> controller.closeTimeline()
+            }
+        }
+        // One call site for every layer, so the timeline keeps its scroll state (its LazyListState)
+        // whatever is opened over it. What is under stays composed, hidden from accessibility and
+        // covered by the layer above, which reports nothing for it.
         Box(Modifier.fillMaxSize()) {
             if (timeline != null) {
-                Box(Modifier.fillMaxSize().clearAndSetSemantics {}) {
+                Box(Modifier.fillMaxSize().then(if (thread != null || profile != null) Modifier.clearAndSetSemantics {} else Modifier)) {
                     TimelineScreen(strings, timeline) { controller.closeTimeline() }
                 }
             }
-            ThreadScreen(strings, thread) { controller.closeThread() }
+            if (thread != null) {
+                Box(Modifier.fillMaxSize().then(if (profile != null) Modifier.clearAndSetSemantics {} else Modifier)) {
+                    ThreadScreen(strings, thread) { controller.closeThread() }
+                }
+            }
+            if (profile != null) ProfileScreen(strings, profile) { controller.closeProfile() }
         }
-        return
-    }
-    if (controller != null && timeline != null) {
-        BackHandler { controller.closeTimeline() }
-        TimelineScreen(strings, timeline) { controller.closeTimeline() }
         return
     }
     Column(
