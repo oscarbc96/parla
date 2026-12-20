@@ -1116,10 +1116,14 @@ impl Session {
         let key = draft_key(&request);
         let l = self.shared.localizer();
         let draft = self.composer.draft(&key);
+        let state = locked(&self.state);
+        let placeholder = composer::placeholder(&state, &key, &l);
+        let also_send_label = composer::also_send_label(&state, &key, &l);
+        drop(state);
         ComposerView {
             can_send: domain::can_send(&draft),
-            placeholder: composer::placeholder(&locked(&self.state), &key, &l),
-            also_send_label: composer::also_send_label(&locked(&self.state), &key, &l),
+            placeholder,
+            also_send_label,
             draft,
         }
     }

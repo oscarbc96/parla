@@ -122,7 +122,9 @@ pub(crate) fn view(
         top,
         items,
         scroll_to: None,
-        title: crate::timeline::text(l, "mobile-thread-title", Some(&a)),
+        title: l
+            .format("mobile", "mobile-thread-title", Some(&a))
+            .into_owned(),
         refresh_at,
         live: replies.is_none_or(MessageWindow::is_live),
     }
