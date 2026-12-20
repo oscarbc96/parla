@@ -61,8 +61,10 @@ export function isBusy(s: { load1: number; cpus: number; procs: string[] }): str
   if (s.load1 > s.cpus * 0.5) {
     why.push(`load ${s.load1.toFixed(1)} on ${s.cpus} cpus`);
   }
+  // Only the executable (argv[0]) counts: ssh, rex or shell wrappers that
+  // merely mention cargo in their arguments are idle.
   const other = s.procs.filter((p) =>
-    /(^|[\/\s])(cargo|rustc)(\s|$)|--perf-scenario|target\/release\/parla/.test(p),
+    /(^|\/)(cargo|rustc)$|(^|\/)target\/release\/parla$/.test(p.split(/\s/, 1)[0]),
   );
   if (other.length) why.push(`${other.length} other cargo/rustc/perf process(es)`);
   return why;
