@@ -30,6 +30,8 @@ enum Route: Hashable {
     case conversation(SessionModel, ConversationModel)
     /// A thread of that session, over its conversation.
     case thread(SessionModel, ThreadModel)
+    /// A person's profile of that session.
+    case profile(SessionModel, ProfileModel)
     case signedIn([String])
 }
 
@@ -42,6 +44,8 @@ enum TapStep {
     /// Show `thread` over `conversation`; `jump` is a reply (a ts) for a thread
     /// already open (a new one takes it when it opens).
     case showThread(SessionModel, ConversationModel, ThreadModel, path: [Route], jump: String?)
+    /// Show `profile` with this route stack.
+    case showProfile(SessionModel, ProfileModel, path: [Route])
     case none
 }
 
@@ -85,6 +89,8 @@ struct RootView: View {
     @State private var openConversations: [OpenConversation] = []
     /// The threads on the route stack, to close the ones that left it.
     @State private var openThreads: [OpenThread] = []
+    /// The profiles on the route stack, to close the ones that left it.
+    @State private var openProfiles: [OpenProfile] = []
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.openURL) private var openURL
     @State private var path: [Route] = RootView.startPath(StartRoute.parse(ProcessInfo.processInfo.arguments))
@@ -96,7 +102,7 @@ struct RootView: View {
         return path
     }
 
-    /// Where a core `TapAction` takes the stack (pure but for taking the conversation's model). `ShowPerson` and `None` do nothing yet. A conversation replaces the session's conversation
+    /// Where a core `TapAction` takes the stack (pure but for taking the conversation's model). `None` does nothing. A conversation replaces the session's conversation
     /// on top, so stacking links never grows the stack; it is titled by the
     /// sidebar's label, else its id.
     static func follow(_ action: TapAction, shown: [SessionModel], path: [Route]) -> TapStep {
@@ -129,7 +135,18 @@ struct RootView: View {
             let route = Route.conversation(session, conversation)
             let next = (base.contains(route) ? base : base + [route]) + [.thread(session, thread)]
             return .showThread(session, conversation, thread, path: next, jump: nil)
-        case .showPerson, .none:
+        case .showPerson(let workspace, let user):
+            guard let session = shown.first(where: { $0.key == workspace }) else { return .none }
+            if case .profile(let owner, let open)? = path.last, owner === session, open.user == user {
+                return .showProfile(session, open, path: path)
+            }
+            guard let model = session.profile(user: user) else { return .none }
+            // A profile on top is replaced, so stacking people never grows the stack.
+            var base = path
+            if case .profile(let owner, _)? = base.last, owner === session { base.removeLast() }
+            let next = base.contains(.session(session)) ? base : [.session(session)]
+            return .showProfile(session, model, path: next + [.profile(session, model)])
+        case .none:
             return .none
         }
     }
@@ -156,6 +173,10 @@ struct RootView: View {
             owner.dismissConversation = { [owner] in dismiss(owner) }
             if let jump { thread.jump(to: jump) }
             return next
+        case .showProfile(let owner, _, let next):
+            // A session failure pops the profile with the rest of its stack.
+            owner.dismissConversation = { [owner] in dismiss(owner) }
+            return next
         case .none:
             return path
         }
@@ -181,11 +202,21 @@ struct RootView: View {
         }
     }
 
+    /// A conversation a profile's "Message" opens: the same step as a link to it.
+    private func openConversation(_ id: String, in session: SessionModel) {
+        guard !path.isEmpty else { return }
+        let step = RootView.follow(
+            .openConversation(workspace: session.key, conversation: id, message: nil), shown: shown, path: path)
+        path = RootView.perform(step, path: path, openURL: { openURL($0) }) { owner in
+            path = RootView.removingConversations(of: owner, from: path)
+        }
+    }
+
     private static func startPath(_ start: StartRoute?) -> [Route] {
         switch start {
         case .service: [.service]
         case .signIn(let id): [.service, .signIn(id)]
-        case .picker, .sidebar, .channel, .thread: []  // set once the core is up, see `start()`
+        case .picker, .sidebar, .channel, .thread, .profile: []  // set once the core is up, see `start()`
         case nil: []
         }
     }
@@ -209,6 +240,8 @@ struct RootView: View {
             let live = RootView.sessions(in: path)
             let open = RootView.conversations(in: path)
             let threads = RootView.threads(in: path)
+            let profiles = RootView.profiles(in: path)
+            RootView.switchProfiles(from: openProfiles, to: path)
             for (session, thread) in RootView.removedThreads(openThreads, from: path) {
                 session.close(thread)
             }
@@ -219,6 +252,7 @@ struct RootView: View {
             shown = live
             openConversations = open
             openThreads = threads
+            openProfiles = profiles
         }
         .onChange(of: scenePhase) { phase in
             for model in shown {
@@ -266,6 +300,7 @@ struct RootView: View {
             switch route {
             case .conversation(let owner, let model): owner !== session || model === keeping
             case .thread(let owner, _): owner !== session
+            case .profile(let owner, _): owner !== session
             default: true
             }
         }
@@ -282,6 +317,26 @@ struct RootView: View {
     static func removedThreads(_ shown: [OpenThread], from path: [Route]) -> [OpenThread] {
         let live = threads(in: path)
         return shown.filter { entry in !live.contains { $0.thread === entry.thread } }
+    }
+
+    typealias OpenProfile = (session: SessionModel, profile: ProfileModel)
+
+    /// The profiles on a route stack, with their sessions.
+    static func profiles(in path: [Route]) -> [OpenProfile] {
+        path.compactMap { if case .profile(let session, let profile) = $0 { (session, profile) } else { nil } }
+    }
+
+    /// The stack changed: a profile it gained opens before the ones it lost
+    /// close, so the core never sits with no open profile in between.
+    static func switchProfiles(from shown: [OpenProfile], to path: [Route]) {
+        for (_, profile) in profiles(in: path) { profile.start() }
+        for (session, profile) in removedProfiles(shown, from: path) { session.close(profile) }
+    }
+
+    /// The profiles of `shown` that `path` no longer holds: they close.
+    static func removedProfiles(_ shown: [OpenProfile], from path: [Route]) -> [OpenProfile] {
+        let live = profiles(in: path)
+        return shown.filter { entry in !live.contains { $0.profile === entry.profile } }
     }
 
     /// A tapped sidebar row: its conversation goes on the stack (once).
@@ -355,6 +410,11 @@ struct RootView: View {
                         ThreadScreen(
                             strings: strings, model: thread,
                             onTap: { tapped($0, in: session) })
+                    case .profile(let session, let profile):
+                        ProfileScreen(
+                            strings: strings, model: profile,
+                            onTap: { tapped($0, in: session) },
+                            onOpenConversation: { openConversation($0, in: session) })
                     case .signedIn(let names):
                         SignInResultView(strings: strings, names: names)
                     }
@@ -423,6 +483,19 @@ struct RootView: View {
                             if let thread = session.thread(conversation: id, root: root, reply: nil) {
                                 path = [.session(session), .conversation(session, conversation), .thread(session, thread)]
                             }
+                        }
+                    }
+                }
+                if StartRoute.parse(ProcessInfo.processInfo.arguments) == .profile {
+                    if let (demo, entry) = try? SidebarFixture.environment(core: opened) {
+                        sessions = demo
+                        let session = demo.model(for: entry)
+                        await session.opened()
+                        if let profile = session.profile(user: StartRoute.defaultPerson) {
+                            session.dismissConversation = { [session] in
+                                path = RootView.removingConversations(of: session, from: path)
+                            }
+                            path = [.session(session), .profile(session, profile)]
                         }
                     }
                 }

@@ -10,7 +10,7 @@ use domain::test_support::{FakeFactory, FakeProvider, conv, member, msg, ts, uid
 use domain::{
     AccountInfo, Block, Capabilities, ContentParser, Conversation, ConversationId,
     ConversationKind, EmojiRef, FileKind, FileRef, Inline, LiveCall, LiveCallId, Mention, Message,
-    ProviderEvent, Reaction, RichText, Status, Style,
+    Profile, ProfileField, ProviderEvent, Reaction, RichText, Status, Style,
 };
 use settings::WorkspaceKey;
 
@@ -260,10 +260,25 @@ impl ContentParser for DemoContent {
     }
 }
 
+/// The status of the first person (P0), also on their profile.
+fn heads_down(now: i64) -> Status {
+    Status {
+        emoji: Some(EmojiRef {
+            shortcode: "headphones".into(),
+            unicode: Some("\u{1F3A7}".into()),
+            skin_tone: None,
+        }),
+        text: Arc::from("Heads down"),
+        expires: Some(now + 3 * 3600),
+    }
+}
+
 fn demo(now: i64) -> (Arc<FakeProvider>, Vec<ProviderEvent>) {
     let p = Arc::new(
         FakeProvider::new("northwind", uid("U1")).with_capabilities(Capabilities {
             threads: true,
+            status: true,
+            open_direct: true,
             ..Capabilities::default()
         }),
     );
@@ -272,18 +287,33 @@ fn demo(now: i64) -> (Arc<FakeProvider>, Vec<ProviderEvent>) {
     for (i, name) in PEOPLE.iter().enumerate() {
         let mut m = member(&format!("P{i}"), name);
         if i == 0 {
-            m.status = Some(Status {
-                emoji: Some(EmojiRef {
-                    shortcode: "headphones".into(),
-                    unicode: Some("\u{1F3A7}".into()),
-                    skin_tone: None,
-                }),
-                text: Arc::from("Heads down"),
-                expires: Some(now + 3 * 3600),
-            });
+            m.status = Some(heads_down(now));
         }
         p.add_member(m);
     }
+    // The profile `-ParlaStartRoute profile` shows.
+    p.set_profile(Profile {
+        user: uid("P0"),
+        display_name: "Ada Lovelace".into(),
+        own_display_name: "Ada Lovelace".into(),
+        real_name: "Ada Lovelace".into(),
+        title: Some("Analyst".into()),
+        pronouns: Some("she/her".into()),
+        tz: Some("Asia/Tokyo".into()),
+        // The member's own status: opening a profile copies it onto the
+        // member, so a different one would replace "Heads down".
+        status: Some(heads_down(now)),
+        email: None,
+        phone: None,
+        fields: vec![ProfileField {
+            id: "Xf_team".into(),
+            label: "Team".into(),
+            value: "Engines".into(),
+        }],
+        image: None,
+        is_bot: false,
+        deleted: false,
+    });
     p.add_conversation(Conversation {
         unread: true,
         mentions: 3,

@@ -138,7 +138,7 @@ final class FakeWorkspaceSession: SessionProtocol, @unchecked Sendable {
     var log: [String] { lock.withLock { recordedCalls } }
     /// `log` without the composer calls (the conversation tests that predate the composer).
     var conversationLog: [String] {
-        let composerWords = ["composer ", "draft ", "leave-composer ", "send ", "retry-send ", "discard-send ", "open-thread ", "close-thread ", "focus-thread ", "retry-thread ", "thread "]
+        let composerWords = ["composer ", "draft ", "leave-composer ", "send ", "retry-send ", "discard-send ", "open-thread ", "close-thread ", "focus-thread ", "retry-thread ", "thread ", "open-profile ", "close-profile ", "retry-profile ", "profile ", "message-person "]
         return log.filter { call in !composerWords.contains { call.hasPrefix($0) } }
     }
     var timelineAsks: [TimelineRequest] { lock.withLock { timelineRequests } }
@@ -167,13 +167,34 @@ final class FakeWorkspaceSession: SessionProtocol, @unchecked Sendable {
     func openProfile(user: String) { lock.withLock { recordedCalls.append("open-profile \(user)") } }
     func closeProfile(user: String) { lock.withLock { recordedCalls.append("close-profile \(user)") } }
     func retryProfile(user: String) { lock.withLock { recordedCalls.append("retry-profile \(user)") } }
+    /// Scripts the nth profile call (1-based); the default is a loaded profile of the asked person.
+    var profileScript: [Int: ParlaKit.ProfileView] = [:]
+    private var profileCalls = 0
+    private var profileRequests: [ProfileRequest] = []
+    var profileAsks: [ProfileRequest] { lock.withLock { profileRequests } }
     func profile(request: ProfileRequest) -> ParlaKit.ProfileView {
-        lock.withLock { recordedCalls.append("profile \(request.user)") }
-        fatalError("unused")
+        let n = lock.withLock { () -> Int in
+            recordedCalls.append("profile \(request.user)")
+            profileRequests.append(request)
+            profileCalls += 1
+            return profileCalls
+        }
+        // A held call (the nth) waits here, so a view can land late.
+        lock.withLock { profileGate[n] }?.wait()
+        return lock.withLock { profileScript[n] } ?? sampleProfile(name: request.user)
     }
+    /// Makes the nth profile call wait until the test signals the semaphore.
+    var profileGate: [Int: DispatchSemaphore] = [:]
+    /// Makes `messagePerson` wait until the test signals the semaphore.
+    var messageGate: DispatchSemaphore?
+    /// What `messagePerson` answers.
+    var messageOutcome = MessageOutcome.pending
     func messagePerson(user: String) -> MessageOutcome {
-        lock.withLock { recordedCalls.append("message-person \(user)") }
-        return .pending
+        messageGate?.wait()
+        return lock.withLock {
+            recordedCalls.append("message-person \(user)")
+            return messageOutcome
+        }
     }
     /// Scripts the nth thread call (1-based); the default is an empty view titled "Thread".
     var threadScript: [Int: ParlaKit.ThreadView] = [:]

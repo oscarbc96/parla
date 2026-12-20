@@ -414,6 +414,10 @@
       "badge-min": { "$value": "{space.7}", "$description": "Smallest side of a mentions badge on a sidebar row." },
       "presence-dot": { "$value": "{layout.indicator-dot}", "$description": "Side of a sidebar row's presence mark." }
     },
+    "profile": {
+      "avatar": { "$value": "{layout.avatar-lg}", "$description": "Side of the avatar on a profile screen." },
+      "presence-ring": { "$value": "{space.1}", "$description": "Stroke of the profile presence mark's ring and bar (away, do not disturb, offline), so the shape reads beside a filled dot." }
+    },
     "timeline": {
       "avatar": { "$value": "36px", "$description": "Side of the initials avatar on a message row of the phone timeline (it scales with the text size)." },
       "indent": { "$value": "{space.6}", "$description": "One level of indent: a list item's depth, a quote's bar spacing." },

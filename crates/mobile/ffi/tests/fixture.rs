@@ -238,3 +238,35 @@ fn the_fixture_roadmap_is_empty_and_the_direct_message_starts_with_its_intro() {
         3
     );
 }
+
+/// The demo person `-ParlaStartRoute profile` opens (P0, Ada): a loaded
+/// profile with a title, a custom field, a status and a message button.
+#[test]
+fn the_fixture_has_a_profile_to_show() {
+    let (session, _dir) = open();
+    session.open_profile("P0".into());
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        let v = session.profile(parla_ffi::ProfileRequest {
+            user: "P0".into(),
+            now: 1_741_700_000,
+            tz: "UTC".into(),
+        });
+        if matches!(v.top, parla_ffi::ProfileTop::Loaded) {
+            assert_eq!(v.name, "Ada Lovelace");
+            assert!(v.title.is_some());
+            assert!(!v.fields.is_empty());
+            assert!(v.can_message);
+            // Their own status stays on show (opening the profile copies
+            // the profile's onto the member).
+            assert_eq!(
+                v.status.as_ref().map(|s| s.text.as_str()),
+                Some("Heads down")
+            );
+            break;
+        }
+        assert!(Instant::now() < deadline, "the profile never loaded");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    session.close_profile("P0".into());
+}

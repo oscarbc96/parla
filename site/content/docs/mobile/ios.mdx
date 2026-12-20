@@ -83,7 +83,7 @@ page offers "Try again". The start of a conversation shows its introduction.
 Messages show the author's initials, name and time, then the text with bold,
 italic, strikethrough, code, quotes, lists, links and mentions as the core words
 them; messages from the same person in a row share one header. Pictures and files
-are placeholders with their name and kind (nothing is downloaded), and reactions are shown but do not open yet. You cannot react from the phone yet. Tapping a thread summary ("3 replies") opens the thread: its title, the root message, then the replies, with a Reply field under them. A thread that is still loading says so, and one that failed has a Try again button. When the thread allows it, an "Also send to #channel" switch above the field also posts your reply in the conversation; it is off again after each send. A link to a reply opens the thread at that reply. Tapping a link opens it in the system (web and mail links only); tapping a channel name or a link to a message in the same workspace opens that conversation, scrolled to the message when the link names one. Tapping a person does nothing yet (VoiceOver offers the action for a mention, but it opens the profile only in a later version), and links from other apps do not open Parla yet. A message that is sending or
+are placeholders with their name and kind (nothing is downloaded), and reactions are shown but do not open yet. You cannot react from the phone yet. Tapping a thread summary ("3 replies") opens the thread: its title, the root message, then the replies, with a Reply field under them. A thread that is still loading says so, and one that failed has a Try again button. When the thread allows it, an "Also send to #channel" switch above the field also posts your reply in the conversation; it is off again after each send. A link to a reply opens the thread at that reply. Tapping a link opens it in the system (web and mail links only); tapping a channel name or a link to a message in the same workspace opens that conversation, scrolled to the message when the link names one. Tapping a person opens their profile (see below), and links from other apps do not open Parla yet. A message that is sending or
 could not be sent says so. Relative times ("2 minutes ago") and "Today" update
 by themselves, without polling. VoiceOver reads each message as one phrase:
 author, time, text, attachments, reactions and replies, and offers each link and
@@ -96,6 +96,10 @@ says where it goes, the draft is kept for each conversation (also when you go
 back or switch app), and a message that cannot be sent keeps your text and says
 why. A message that failed to send shows Retry sending and Discard message under
 it.
+
+## Profile
+
+Tapping a person (a mention, or a person in a profile field) opens their profile: name, the real name when it differs, title and pronouns, then whether they are active, away, in do not disturb or offline (shown as a shape and a word, never colour alone), their status with when it ends, their local time when it differs from yours, "In a call" while they are in one, and their custom fields, whose links and people you can tap. A profile that is still loading says so, and one that failed has a Try again button. A Message button opens your direct message with them (it is hidden on your own profile and dimmed when you cannot message them); if the conversation has to be created first, the profile shows a spinner on the button, waits and opens it when it exists, and says what went wrong if it cannot. Times and statuses update by themselves when they change, without polling. VoiceOver reads the header as one phrase: name, real name, title, pronouns, presence and status. It announces a message that could not be opened, and each custom field is one item whose links and people are actions.
 
 ## What works
 

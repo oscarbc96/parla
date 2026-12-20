@@ -43,6 +43,8 @@ final class SessionModel: ObservableObject, Hashable {
     private weak var current: ConversationModel?
     /// The thread on screen, if any (the screen holds it).
     private weak var currentThread: ThreadModel?
+    /// The profile on screen, if any (the screen holds it).
+    private weak var currentProfile: ProfileModel?
     /// Set by the screen that owns the route stack: pops this session's
     /// conversation when a failure arrives after the sidebar was shown, so the
     /// sidebar with its banner is what the person sees (as on Android).
@@ -193,6 +195,26 @@ final class SessionModel: ObservableObject, Hashable {
         if currentThread === model { currentThread = nil }
     }
 
+    /// The model of `user`'s profile, the one on screen when it is that person
+    /// (a repeat tap must not open a second viewer).
+    func profile(user: String) -> ProfileModel? {
+        guard !ended, let session else { return nil }
+        if let currentProfile, !currentProfile.ended, currentProfile.user == user { return currentProfile }
+        var ready = false
+        if case .ready = phase { ready = true }
+        let model = ProfileModel(user: user, session: session, ready: ready, now: now, sleep: sleep)
+        if paused { model.pause() }
+        currentProfile = model
+        return model
+    }
+
+    /// The profile screen left the route stack: it ends and the core hears its
+    /// one `close_profile`.
+    func close(_ model: ProfileModel) {
+        model.leave()
+        if currentProfile === model { currentProfile = nil }
+    }
+
     func retry() {
         guard !ended else { return }
         banner = nil
@@ -206,6 +228,7 @@ final class SessionModel: ObservableObject, Hashable {
         expiry.cancel()
         current?.pause()
         currentThread?.pause()
+        currentProfile?.pause()
         session?.pause()
     }
 
@@ -216,6 +239,7 @@ final class SessionModel: ObservableObject, Hashable {
         session?.resume()
         current?.resume()
         currentThread?.resume()
+        currentProfile?.resume()
         // A status may have ended while in the background.
         pull()
     }
@@ -230,6 +254,8 @@ final class SessionModel: ObservableObject, Hashable {
         current = nil
         currentThread?.leave()
         currentThread = nil
+        currentProfile?.leave()
+        currentProfile = nil
         session?.end()
     }
 
@@ -314,6 +340,7 @@ final class SessionModel: ObservableObject, Hashable {
         phase = .ready
         current?.sessionReady()
         currentThread?.sessionReady()
+        currentProfile?.sessionReady()
         pull()
     }
 
@@ -331,6 +358,7 @@ final class SessionModel: ObservableObject, Hashable {
         guard !ended else { return }
         current?.changed(kinds)
         currentThread?.changed(kinds)
+        currentProfile?.changed(kinds)
         guard sidebarAffected(kinds: kinds) else { return }
         pull()
     }

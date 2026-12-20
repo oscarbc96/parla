@@ -32,8 +32,8 @@ pub enum ProfileTop {
     /// The profile is in flight (only the directory's name is known).
     Loading,
     /// Loading failed and nothing is cached: show `line` and a retry button
-    /// calling `Session.retry_profile`.
-    Failed { line: String },
+    /// calling `Session.retry_profile`, labelled `retry_label`.
+    Failed { line: String, retry_label: String },
     /// The profile is held; every field of the view is set.
     Loaded,
 }
@@ -108,15 +108,29 @@ pub struct ProfileView {
     /// "Message" can be offered: not the own profile, not a deactivated
     /// account, and a direct message exists or the provider can open one.
     pub can_message: bool,
+    /// The label of the "Message" button ("Message").
+    pub message_label: String,
     /// "Deactivated" for a deactivated account; `None` otherwise.
     pub deactivated_label: Option<String>,
     /// Why the last "Message" from this profile did not open a conversation
     /// (the provider refused or the call failed); cleared by the next
     /// `message_person`. `None` otherwise.
     pub message_error: Option<String>,
+    /// `Session.message_person` returned `Pending` and the direct message
+    /// is not there yet and has not failed. Set before that call returns
+    /// (and an older `message_error` is hidden from then on); cleared when
+    /// the direct message exists, the error lands, the provider stops, the
+    /// app closes the profile or shows another one. Every change of it
+    /// fires `ChangeKind::Profile`. Drive a spinner from this alone, and
+    /// give it `message_busy_label` as its accessibility value.
+    pub message_pending: bool,
+    /// Localised, what the spinner of a pending "Message" tells a screen
+    /// reader ("Opening the conversation"); always set.
+    pub message_busy_label: String,
     /// The direct message with them, once it exists.
     pub dm_conversation: Option<String>,
-    /// Localised, one phrase for a screen reader: name, presence, status.
+    /// Localised, one phrase for a screen reader: name, secondary name,
+    /// title, pronouns, presence, status.
     pub accessibility_label: String,
     /// Unix seconds when a text on show next changes (the next minute of the
     /// local time, a status ending, the next local midnight while a status
@@ -320,6 +334,7 @@ pub(crate) fn view(
     request: &ProfileRequest,
     tz: &TimeZone,
     cx: &Cx,
+    asked: bool,
 ) -> ProfileView {
     let l = cx.localizer;
     let user = user_id(&request.user);
@@ -331,6 +346,7 @@ pub(crate) fn view(
     } else if state.profile_load_failed(&user) {
         ProfileTop::Failed {
             line: text(l, "mobile-profile-failed", None),
+            retry_label: text(l, "mobile-profile-retry", None),
         }
     } else {
         ProfileTop::Loading
@@ -380,12 +396,18 @@ pub(crate) fn view(
     let can_message =
         !own && (dm_conversation.is_some() || (!deactivated && state.caps.open_direct));
     let deactivated_label = deactivated.then(|| text(l, "mobile-profile-deactivated", None));
-    let message_error = (dm_conversation.is_none() && state.open_direct_failed(&user))
-        .then(|| text(l, "mobile-profile-message-failed", None));
+    // The ask is over once the direct message exists.
+    let message_pending = asked && dm_conversation.is_none();
+    let message_error =
+        (dm_conversation.is_none() && !message_pending && state.open_direct_failed(&user))
+            .then(|| text(l, "mobile-profile-message-failed", None));
     let secondary_name = p
         .filter(|p| !p.real_name.is_empty() && *p.real_name != *name)
         .map(|p| p.real_name.to_string());
     let mut parts = vec![name.clone()];
+    parts.extend(secondary_name.clone());
+    parts.extend(p.and_then(|p| nonempty(&p.title)));
+    parts.extend(p.and_then(|p| nonempty(&p.pronouns)));
     if presence.kind != PresenceKind::Unknown {
         parts.push(presence.label.clone());
     }
@@ -421,8 +443,11 @@ pub(crate) fn view(
         fields,
         is_own: own,
         can_message,
+        message_label: text(l, "mobile-profile-message", None),
         deactivated_label,
         message_error,
+        message_pending,
+        message_busy_label: text(l, "mobile-profile-message-opening", None),
         dm_conversation,
         accessibility_label: parts.join(", "),
         refresh_at,

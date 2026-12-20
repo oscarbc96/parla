@@ -337,9 +337,32 @@ struct Shared {
     /// The threads whose replies could not be fetched and have not been
     /// asked again; set by the session loop, read by `thread`.
     replies_failed: Arc<Mutex<HashSet<MessageId>>>,
+    /// The person `message_person` last returned `Pending` for, until it
+    /// settles (see `ProfileView.message_pending`). At most one.
+    message_pending: Arc<Mutex<Option<MessagePending>>>,
+}
+
+/// A "Message" ask in flight.
+#[derive(Clone)]
+struct MessagePending {
+    user: UserId,
+    /// The core has taken the command (its older failure is forgotten), so
+    /// a failure now is this ask's.
+    armed: bool,
 }
 
 impl Shared {
+    /// Ends the "Message" ask when its person is not `keep`, the profile the
+    /// app shows from now on. Synchronous, so an ask made after the app
+    /// changed the profile is never taken for an older one; the command that
+    /// follows tells the profiles (it names the one that was open).
+    fn end_ask_unless(&self, keep: Option<&UserId>) {
+        let mut pending = locked(&self.message_pending);
+        if pending.as_ref().is_some_and(|m| Some(&m.user) != keep) {
+            *pending = None;
+        }
+    }
+
     fn localizer(&self) -> Arc<i18n::Localizer> {
         let code = locked(&self.locale).clone();
         let mut cached = locked(&self.localizer);
@@ -748,6 +771,7 @@ impl Workspaces {
             connected: AtomicBool::new(false),
             ready: AtomicBool::new(false),
             replies_failed: Arc::new(Mutex::new(HashSet::new())),
+            message_pending: Arc::new(Mutex::new(None)),
         });
         let seen = sidebar_settings(self.settings.as_ref(), &parsed);
         let run = Box::new(Run {
@@ -1476,6 +1500,7 @@ impl Session {
         }
         *viewers.counts.entry(user.clone()).or_insert(0) += 1;
         viewers.bump(&user);
+        self.shared.end_ask_unless(Some(&user));
         self.send_cmd(SessionCmd::Profile(Some(user)));
         drop(viewers);
     }
@@ -1500,6 +1525,7 @@ impl Session {
         }
         let after = viewers.latest();
         if after != before {
+            self.shared.end_ask_unless(after.as_ref());
             self.send_cmd(SessionCmd::Profile(after));
         }
         drop(viewers);
@@ -1524,7 +1550,10 @@ impl Session {
             localizer: &l,
             clock,
         };
-        profile::view(&locked(&self.state), &request, &tz, &cx)
+        let asked = locked(&self.shared.message_pending)
+            .as_ref()
+            .is_some_and(|m| m.user.0.as_ref() == request.user);
+        profile::view(&locked(&self.state), &request, &tz, &cx, asked)
     }
 
     /// The profile of `user` failed to load: asks again (and makes it the
@@ -1556,7 +1585,12 @@ impl Session {
         let rejected = |id: &str| MessageOutcome::Rejected {
             text: timeline::text(&l, id, None),
         };
-        if !self.shared.ready.load(Ordering::SeqCst) || self.closed.load(Ordering::SeqCst) {
+        // Not connected is not ready: a provider that is down would never
+        // take the ask, so it would stay pending.
+        if !self.shared.ready.load(Ordering::SeqCst)
+            || !self.shared.connected.load(Ordering::SeqCst)
+            || self.closed.load(Ordering::SeqCst)
+        {
             return rejected("mobile-profile-message-not-ready");
         }
         let user = profile::user_id(&user);
@@ -1588,6 +1622,11 @@ impl Session {
             return rejected("mobile-profile-message-unavailable");
         }
         drop(state);
+        // Pending from here on, and an older failure no longer shows.
+        *locked(&self.shared.message_pending) = Some(MessagePending {
+            user: user.clone(),
+            armed: false,
+        });
         self.send_cmd(SessionCmd::OpenDirect(user));
         MessageOutcome::Pending
     }
@@ -1806,12 +1845,50 @@ struct Driver {
     retry: Option<Pin<Box<tokio::time::Sleep>>>,
     /// The threads whose replies failed to load (shared with the session).
     replies_failed: Arc<Mutex<HashSet<MessageId>>>,
+    /// The "Message" ask in flight (shared with the session).
+    message_pending: Arc<Mutex<Option<MessagePending>>>,
+    /// The people whose `OpenDirect` call is in flight: a second ask for one
+    /// arms onto that call instead of starting another, so an older call's
+    /// failure cannot settle a newer ask. Bounded by the calls in flight.
+    open_direct_inflight: HashSet<UserId>,
     /// The thread the app has at the bottom while the session is resumed:
     /// the only one that is read (`Input::ThreadSeen`).
     thread_read_ok: Option<MessageId>,
 }
 
 impl Driver {
+    /// Ends the "Message" ask when its answer is in: the direct message
+    /// exists, or it failed, or its profile is no longer the open one.
+    /// Tells the profile.
+    fn settle_message(&self, state: &SharedState, kinds: &mut BTreeSet<ChangeKind>) {
+        let mut pending = locked(&self.message_pending);
+        let Some(m) = pending.as_ref() else { return };
+        if !m.armed {
+            return;
+        }
+        let st = locked(state);
+        let done = profile::dm_with(&st, &m.user).is_some()
+            || st.open_direct_failed(&m.user)
+            || st.open_profile.as_ref() != Some(&m.user);
+        drop(st);
+        if done {
+            kinds.insert(ChangeKind::Profile {
+                user: m.user.0.to_string(),
+            });
+            *pending = None;
+        }
+    }
+
+    /// Ends the "Message" ask whatever its state (nothing is left to answer
+    /// it) and tells the profile.
+    fn end_message(&self, kinds: &mut BTreeSet<ChangeKind>) {
+        if let Some(m) = locked(&self.message_pending).take() {
+            kinds.insert(ChangeKind::Profile {
+                user: m.user.0.to_string(),
+            });
+        }
+    }
+
     fn started(&mut self, provider: Arc<dyn ChatProvider>, key: WorkspaceKey) {
         self.runner = Some(Runner {
             provider,
@@ -1825,11 +1902,15 @@ impl Driver {
     ///
     /// Profile loads among them are settled as failed by the caller
     /// (`Input::ProfileLoadsDropped`), so the open profile offers a retry.
-    fn stopped(&mut self) {
+    ///
+    /// A "Message" ask among them ends (its call will never answer).
+    fn stopped(&mut self, kinds: &mut BTreeSet<ChangeKind>) {
         self.runner = None;
         self.mark_read = domain::MarkReadQueue::default();
         self.inflight.clear();
+        self.open_direct_inflight.clear();
         self.retry = None;
+        self.end_message(kinds);
     }
 
     /// Whether this bridge runs `e`: history pages, older and newer pages,
@@ -1900,9 +1981,14 @@ impl Driver {
     /// Runs a provider write the session asked for; its answer reaches the
     /// reducer as `Input::CallFinished`.
     fn start_call(&mut self, call: ProviderCall) {
+        let direct = match &call {
+            ProviderCall::OpenDirect(u) => Some(u.clone()),
+            _ => None,
+        };
         if let Some(runner) = &self.runner
             && let Ok(f) = runner.start(Effect::Call(call))
         {
+            self.open_direct_inflight.extend(direct);
             self.inflight
                 .push(async move { Done::Settled(Box::new(f.await)) }.boxed());
         }
@@ -1945,6 +2031,13 @@ fn settle_done(
         },
         Done::Settled(settled) => match *settled {
             Settled::Input(i) => {
+                if let Input::CallFinished {
+                    call: ProviderCall::OpenDirect(u),
+                    ..
+                } = &i
+                {
+                    drv.open_direct_inflight.remove(u);
+                }
                 let loaded = match &i {
                     Input::RepliesLoaded { root, .. } => Some(root.clone()),
                     _ => None,
@@ -2071,6 +2164,7 @@ fn apply(
             }
         }
     }
+    drv.settle_message(state, kinds);
     for u in dropped {
         let failed = Input::Loaded(Err((
             domain::Load::Profile(u),
@@ -2199,6 +2293,7 @@ async fn run_session(mut r: Run) {
     // The round trips of the reducer's effects (history, read markers).
     let mut drv = Driver {
         replies_failed: r.shared.replies_failed.clone(),
+        message_pending: r.shared.message_pending.clone(),
         ..Driver::default()
     };
     // The app's focus: the conversation and whether it is at the bottom.
@@ -2340,6 +2435,9 @@ async fn run_session(mut r: Run) {
                         };
                         apply(&r.state, input, &mut kinds, &mut drv);
                         let after = locked(&r.state).open_profile.clone();
+                        // An ask for a profile no longer open ended when the
+                        // app closed or changed it (`end_ask_unless`); the
+                        // kinds below tell the profiles that changed.
                         for u in before.into_iter().chain(after) {
                             kinds.insert(ChangeKind::Profile { user: u.0.to_string() });
                         }
@@ -2351,9 +2449,29 @@ async fn run_session(mut r: Run) {
                     }
                 }
                 Some(SessionCmd::OpenDirect(user)) => {
+                    if ready && drv.runner.is_none() {
+                        // Nothing will answer it: the ask ends.
+                        let mut kinds = BTreeSet::new();
+                        drv.end_message(&mut kinds);
+                        r.report_cmd(paused, &mut held, kinds);
+                    }
                     if ready && drv.runner.is_some() {
                         let mut kinds = BTreeSet::new();
-                        for call in apply(&r.state, Input::OpenDirect(user), &mut kinds, &mut drv) {
+                        // The reducer forgets an older failure of this
+                        // person; from here a failure is this ask's.
+                        if let Some(m) = locked(&r.shared.message_pending).as_mut()
+                            && m.user == user
+                        {
+                            m.armed = true;
+                            kinds.insert(ChangeKind::Profile { user: user.0.to_string() });
+                        }
+                        // One already in flight for them answers this ask too.
+                        let calls = if drv.open_direct_inflight.contains(&user) {
+                            Vec::new()
+                        } else {
+                            apply(&r.state, Input::OpenDirect(user), &mut kinds, &mut drv)
+                        };
+                        for call in calls {
                             if matches!(call, ProviderCall::OpenDirect(_)) {
                                 drv.start_call(call);
                             }
@@ -2469,9 +2587,9 @@ async fn run_session(mut r: Run) {
                         provider = None;
                         drop_origin(&r.origins, &r.key.to_string(), &r.gate);
                         r.shared.connected.store(false, Ordering::SeqCst);
-                        drv.stopped();
                         {
                             let mut kinds = BTreeSet::new();
+                            drv.stopped(&mut kinds);
                             apply(&r.state, Input::ProfileLoadsDropped, &mut kinds, &mut drv);
                             if ready {
                                 r.changed_callback(kinds.into_iter().collect());
@@ -2545,6 +2663,51 @@ async fn run_session(mut r: Run) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn asked(user: &str, armed: bool) -> Driver {
+        let d = Driver::default();
+        *locked(&d.message_pending) = Some(MessagePending {
+            user: UserId(Arc::from(user)),
+            armed,
+        });
+        d
+    }
+
+    fn profile_of(user: &str) -> ChangeKind {
+        ChangeKind::Profile { user: user.into() }
+    }
+
+    #[test]
+    fn a_stopped_provider_ends_an_armed_ask() {
+        let mut d = asked("U3", true);
+        let mut kinds = BTreeSet::new();
+        d.stopped(&mut kinds);
+        assert!(locked(&d.message_pending).is_none());
+        assert!(kinds.contains(&profile_of("U3")));
+    }
+
+    #[test]
+    fn a_stopped_provider_forgets_the_calls_in_flight() {
+        let mut d = asked("U3", false);
+        d.open_direct_inflight.insert(UserId(Arc::from("U3")));
+        d.stopped(&mut BTreeSet::new());
+        assert!(d.open_direct_inflight.is_empty());
+    }
+
+    #[test]
+    fn an_ask_dropped_for_want_of_a_runner_ends() {
+        // What the session loop does with `OpenDirect` or a close while the
+        // provider is down.
+        let d = asked("U3", false);
+        let mut kinds = BTreeSet::new();
+        d.end_message(&mut kinds);
+        assert!(locked(&d.message_pending).is_none());
+        assert!(kinds.contains(&profile_of("U3")));
+        // Nothing to end: nothing to tell.
+        let mut kinds = BTreeSet::new();
+        d.end_message(&mut kinds);
+        assert!(kinds.is_empty());
+    }
 
     #[test]
     fn presence_notify_and_live_call_changes_have_their_own_kinds() {
