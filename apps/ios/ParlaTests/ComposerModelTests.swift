@@ -27,7 +27,7 @@ final class ComposerModelTests: XCTestCase {
     }
 
     func testOpenLoadsTheDraftAndThePlaceholderOnce() async {
-        session.composerView = ComposerView(draft: "hello", placeholder: "Message #general", canSend: true)
+        session.composerView = ComposerView(draft: "hello", placeholder: "Message #general", canSend: true, alsoSendLabel: nil)
         let model = model()
         XCTAssertFalse(model.ready)
         model.start()

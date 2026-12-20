@@ -25,6 +25,7 @@ mod session;
 mod sidebar;
 mod signin;
 mod taps;
+mod thread;
 mod timeline;
 mod web;
 mod welcome;
@@ -36,7 +37,7 @@ pub use session::{
     ChangeKind, FirstSyncList, FirstSyncListView, FirstSyncPhase, FirstSyncRowView, FirstSyncView,
     Session, SessionFailure, SessionListener, SessionProviders, SessionSource, SyncStepKind,
     SyncStepState, SyncStepView, WorkspaceEntry, WorkspaceStatus, Workspaces, sidebar_affected,
-    timeline_affected,
+    thread_affected, timeline_affected,
 };
 pub use sidebar::{
     SidebarKind, SidebarLevel, SidebarPresence, SidebarRequest, SidebarRowView, SidebarSectionKey,
@@ -55,6 +56,7 @@ pub use signin::{
     SignInListener, SignInService, SignInSession,
 };
 pub use taps::TapAction;
+pub use thread::{ThreadRequest, ThreadView};
 pub use timeline::{
     BroadcastContext, Delivery, FilePart, FilePartKind, MessageRow, ReactionView, RunBlock,
     RunBlockKind, RunTarget, ScrollTo, TextRun, ThreadSummaryView, TimelineItem, TimelineItemKind,

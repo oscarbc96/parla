@@ -12,6 +12,7 @@ mod session;
 mod sidebar;
 mod signin;
 mod taps;
+mod threads;
 mod timeline;
 mod web;
 mod welcome;

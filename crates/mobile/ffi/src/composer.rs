@@ -37,6 +37,10 @@ pub struct ComposerView {
     pub placeholder: String,
     /// The draft can be sent (it is not blank).
     pub can_send: bool,
+    /// The label of the "also send to the conversation" switch of a thread
+    /// reply ("Also send to #general"); `Some` only for a thread's composer.
+    /// The switch's value is `send`'s `broadcast`.
+    pub also_send_label: Option<String>,
 }
 
 /// What the app shows after a change of the text.
@@ -279,7 +283,7 @@ pub(crate) enum Refusal {
 pub(crate) fn placeholder(state: &WorkspaceState, key: &DraftKey, l: &i18n::Localizer) -> String {
     if key.thread.is_some() {
         return l
-            .format("mobile", "mobile-composer-placeholder-reply", None)
+            .format("mobile", "mobile-thread-placeholder", None)
             .into_owned();
     }
     let name = state
@@ -301,6 +305,24 @@ pub(crate) fn placeholder(state: &WorkspaceState, key: &DraftKey, l: &i18n::Loca
             .format("mobile", "mobile-composer-placeholder", None)
             .into_owned(),
     }
+}
+
+/// The label of the "also send to the conversation" switch of a thread.
+pub(crate) fn also_send_label(
+    state: &WorkspaceState,
+    key: &DraftKey,
+    l: &i18n::Localizer,
+) -> Option<String> {
+    key.thread.as_ref()?;
+    let mut a = i18n::FluentArgs::new();
+    a.set(
+        "conversation",
+        crate::thread::conversation_name(state, &key.conversation),
+    );
+    Some(
+        l.format("mobile", "mobile-thread-also-send", Some(&a))
+            .into_owned(),
+    )
 }
 
 /// The line that says why `refusal` stopped a send.

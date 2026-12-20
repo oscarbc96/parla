@@ -373,23 +373,7 @@ pub(crate) fn view(
         request.now,
     );
     let msgs = window.map_or(&[][..], MessageWindow::messages);
-    let items = core::items(msgs, &layout, tz)
-        .into_iter()
-        .map(|item| TimelineItem {
-            key: item.key().to_string(),
-            kind: match item {
-                Item::Day { label, .. } => TimelineItemKind::Day {
-                    label: core::day_text(label, tz, l),
-                },
-                Item::New => TimelineItemKind::New {
-                    text: core::new_divider_text(l).into_owned(),
-                },
-                Item::Message { m, layout } => TimelineItemKind::Message {
-                    row: row(state, msgs, m, layout.grouped, request.now, tz, cx),
-                },
-            },
-        })
-        .collect();
+    let items = items(state, msgs, &layout, request.now, tz, cx);
     let refresh_at = window.and_then(|w| {
         core::next_change(
             w,
@@ -409,7 +393,37 @@ pub(crate) fn view(
     }
 }
 
-fn top_edge(
+/// The rows of `msgs` with their dividers: the one builder of the timeline
+/// and of a thread's replies.
+pub(crate) fn items(
+    state: &WorkspaceState,
+    msgs: &[Message],
+    layout: &[core::RowLayout],
+    now: i64,
+    tz: &TimeZone,
+    cx: &Cx,
+) -> Vec<TimelineItem> {
+    let l = cx.localizer;
+    core::items(msgs, layout, tz)
+        .into_iter()
+        .map(|item| TimelineItem {
+            key: item.key().to_string(),
+            kind: match item {
+                Item::Day { label, .. } => TimelineItemKind::Day {
+                    label: core::day_text(label, tz, l),
+                },
+                Item::New => TimelineItemKind::New {
+                    text: core::new_divider_text(l).into_owned(),
+                },
+                Item::Message { m, layout } => TimelineItemKind::Message {
+                    row: row(state, msgs, m, layout.grouped, now, tz, cx),
+                },
+            },
+        })
+        .collect()
+}
+
+pub(crate) fn top_edge(
     top: TopEdge,
     state: &WorkspaceState,
     conversation: &ConversationId,
@@ -446,11 +460,11 @@ fn top_edge(
     }
 }
 
-fn text(l: &i18n::Localizer, id: &str, args: Option<&i18n::FluentArgs>) -> String {
+pub(crate) fn text(l: &i18n::Localizer, id: &str, args: Option<&i18n::FluentArgs>) -> String {
     l.format("mobile", id, args).into_owned()
 }
 
-fn row(
+pub(crate) fn row(
     state: &WorkspaceState,
     msgs: &[Message],
     m: &Message,

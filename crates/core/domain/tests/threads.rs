@@ -427,3 +427,88 @@ fn reconnect_refetches_open_threads_only() {
     );
     assert!(!fx.iter().any(|e| matches!(e, Effect::FetchReplies { .. })));
 }
+
+fn mention_reply(t: &str) -> Message {
+    let mut m = reply_msg(t, false);
+    m.mentions = vec![domain::Mention::User(uid("me"))].into();
+    m
+}
+
+fn load_mentions(s: &mut WorkspaceState) -> Vec<Effect> {
+    reduce(
+        s,
+        Input::RepliesLoaded {
+            root: root(),
+            page: HistoryPage {
+                messages: vec![
+                    msg("c1", "1.000000", "root"),
+                    mention_reply("2.000000"),
+                    mention_reply("3.000000"),
+                ],
+                has_more: false,
+                thread_read: None,
+            },
+        },
+    )
+}
+
+fn marks(fx: &[Effect]) -> usize {
+    fx.iter()
+        .filter(|e| matches!(e, Effect::MarkThreadRead { .. }))
+        .count()
+}
+
+fn thread_mentions(s: &WorkspaceState) -> u32 {
+    s.conversations[&cid("c1")].thread_mentions
+}
+
+#[test]
+fn flag_off_open_and_load_read_the_thread_as_before() {
+    let mut s = state(true);
+    s.conversations.get_mut(&cid("c1")).unwrap().thread_mentions = 2;
+    open(&mut s);
+    let fx = load_mentions(&mut s);
+    assert_eq!(marks(&fx), 1);
+    assert_eq!(thread_mentions(&s), 0);
+}
+
+#[test]
+fn flag_on_open_and_load_leave_the_thread_unread() {
+    let mut s = state(true);
+    s.thread_reads_by_focus = true;
+    s.conversations.get_mut(&cid("c1")).unwrap().thread_mentions = 2;
+    open(&mut s);
+    let fx = load_mentions(&mut s);
+    assert_eq!(marks(&fx), 0);
+    assert_eq!(thread_mentions(&s), 2);
+    // Opening again with replies held does not mark either.
+    let fx = open(&mut s);
+    assert_eq!(marks(&fx), 0);
+    assert_eq!(thread_mentions(&s), 2);
+}
+
+#[test]
+fn thread_seen_lowers_the_count_and_marks_once() {
+    let mut s = state(true);
+    s.thread_reads_by_focus = true;
+    s.conversations.get_mut(&cid("c1")).unwrap().thread_mentions = 2;
+    open(&mut s);
+    load_mentions(&mut s);
+    let seen = |s: &mut WorkspaceState| {
+        reduce(
+            s,
+            Input::ThreadSeen {
+                root: root(),
+                ts: ts("3.000000"),
+            },
+        )
+    };
+    let fx = seen(&mut s);
+    assert_eq!(marks(&fx), 1);
+    assert!(fx.iter().any(|e| matches!(
+        e,
+        Effect::MarkThreadRead { ts: t, .. } if *t == ts("3.000000")
+    )));
+    assert_eq!(thread_mentions(&s), 0);
+    assert_eq!(marks(&seen(&mut s)), 0);
+}

@@ -10,6 +10,8 @@ import com.justparla.parla.core.SendOutcome
 import com.justparla.parla.core.RunTarget
 import com.justparla.parla.core.SessionInterface
 import com.justparla.parla.core.SessionListener
+import com.justparla.parla.core.ThreadRequest
+import com.justparla.parla.core.ThreadView
 import com.justparla.parla.core.SidebarKind
 import com.justparla.parla.core.SidebarLevel
 import com.justparla.parla.core.SidebarRequest
@@ -78,6 +80,21 @@ internal class FakeSession(val key: String = "demo/1") : SessionInterface, AutoC
     override fun blur() { blurs++; events += "blur" }
     val focusedMessages = mutableListOf<Pair<String, String>>()
     override fun focusMessage(conversation: String, ts: String) { focusedMessages += conversation to ts; events += "focusMessage:$conversation:$ts" }
+    /** The thread calls as (conversation, root, reply or at-bottom). */
+    val openedThreads = mutableListOf<Triple<String, String, String?>>()
+    val closedThreads = mutableListOf<Pair<String, String>>()
+    val threadFocuses = mutableListOf<Triple<String, String, Boolean>>()
+    val threadRetries = mutableListOf<Pair<String, String>>()
+    val threadRequests = mutableListOf<ThreadRequest>()
+    var threadView: ThreadView? = null
+    override fun openThread(conversation: String, root: String, reply: String?) { openedThreads += Triple(conversation, root, reply); events += "openThread:$conversation:$root:$reply" }
+    override fun closeThread(conversation: String, root: String) { closedThreads += conversation to root; events += "closeThread:$conversation:$root" }
+    override fun focusThread(conversation: String, root: String, atBottom: Boolean) { threadFocuses += Triple(conversation, root, atBottom); events += "focusThread:$conversation:$root:$atBottom" }
+    override fun retryThread(conversation: String, root: String) { threadRetries += conversation to root }
+    override fun thread(request: ThreadRequest): ThreadView {
+        threadRequests += request
+        return threadView ?: ThreadView(null, TopEdgeView.None, emptyList(), null, "Thread", null, true)
+    }
     override fun loadOlder(conversation: String) { olders += conversation }
     override fun retryHistory(conversation: String) { historyRetries += conversation }
     val composerRequests = mutableListOf<ComposerRequest>()
@@ -86,7 +103,7 @@ internal class FakeSession(val key: String = "demo/1") : SessionInterface, AutoC
     val sends = mutableListOf<Triple<ComposerRequest, String, Boolean>>()
     val retriedSends = mutableListOf<String>()
     val discardedSends = mutableListOf<String>()
-    var composerView = ComposerView("", "Write a message", false)
+    var composerView = ComposerView("", "Write a message", false, null)
     var sendOutcome: SendOutcome = SendOutcome.Sent("c1")
     var sendThrows = false
     override fun composer(request: ComposerRequest): ComposerView { composerRequests += request; return composerView }

@@ -98,6 +98,9 @@ pub struct WorkspaceState {
     pub session_expires_at: Option<i64>,
     /// Lean mode: no message windows held, counts and notifications only.
     pub lean: bool,
+    /// The app reports where a thread is read (`Input::ThreadSeen`): opening
+    /// a thread or landing its replies marks nothing read. Off on the desktop.
+    pub thread_reads_by_focus: bool,
     /// Conversations asked for by id and not yet answered (a live change to one
     /// the app does not hold), with what the change said (at most
     /// `MAX_CONVERSATION_FETCHES`).
@@ -425,6 +428,7 @@ impl WorkspaceState {
             session: Session::Valid,
             session_expires_at: None,
             lean: false,
+            thread_reads_by_focus: false,
             opened: None,
             open_marker: None,
             refetching: None,
