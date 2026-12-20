@@ -4,7 +4,7 @@ import Foundation
 /// screenshots: `-ParlaStartRoute service`, `-ParlaStartRoute signin:<providerId>` or
 /// `-ParlaStartRoute picker`, `-ParlaStartRoute sidebar`, `-ParlaStartRoute channel`
 /// (the demo's first conversation) or `-ParlaStartRoute channel:<id>`, `-ParlaStartRoute thread` (the first thread of the demo's first
-/// conversation).
+/// conversation), `-ParlaStartRoute profile` (the demo's first person).
 /// Release builds never read it.
 enum StartRoute: Equatable {
     case service
@@ -17,6 +17,10 @@ enum StartRoute: Equatable {
     case channel(String)
     /// The first thread of the demo's first conversation (`-ParlaStartRoute thread`).
     case thread
+    /// The profile of the demo's first person (`-ParlaStartRoute profile`).
+    case profile
+    /// The person `-ParlaStartRoute profile` shows (the demo's Ada).
+    static let defaultPerson = "P0"
 
     /// The conversation `-ParlaStartRoute channel` opens.
     static let defaultChannel = "C1"
@@ -32,6 +36,7 @@ enum StartRoute: Equatable {
             if value == "sidebar" { return .sidebar }
             if value == "channel" { return .channel(defaultChannel) }
             if value == "thread" { return .thread }
+            if value == "profile" { return .profile }
             if value.hasPrefix("channel:"), value.count > "channel:".count {
                 return .channel(String(value.dropFirst("channel:".count)))
             }

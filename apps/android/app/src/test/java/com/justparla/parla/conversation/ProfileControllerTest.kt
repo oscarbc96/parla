@@ -41,9 +41,10 @@ class ProfileControllerTest {
         top: ProfileTop = ProfileTop.Loaded,
         dm: String? = null,
         error: String? = null,
+        pending: Boolean = false,
     ) = ProfileView(
         top, "Ana", null, null, null, "A", PresenceView(PresenceKind.ACTIVE, "Active"), null, null, null,
-        emptyList(), false, true, null, error, dm, "Ana, Active", refreshAt,
+        emptyList(), false, true, "Message", null, error, pending, "Opening the conversation", dm, "Ana, Active", refreshAt,
     )
 
     @Test
@@ -147,7 +148,7 @@ class ProfileControllerTest {
 
     @Test
     fun retryAsksTheCore() {
-        session.profileView = view(top = ProfileTop.Failed("no"))
+        session.profileView = view(top = ProfileTop.Failed("no", "Try again"))
         val c = controller()
         c.start()
         drain()
@@ -167,7 +168,7 @@ class ProfileControllerTest {
         drain()
         assertEquals(listOf("U1"), session.messaged)
         assertEquals(listOf("D1"), shown)
-        assertFalse(c.messaging)
+        assertFalse(c.asking)
     }
 
     @Test
@@ -179,16 +180,18 @@ class ProfileControllerTest {
         drain()
         c.message()
         drain()
-        assertTrue(c.messaging)
+        assertFalse(c.asking)
         assertTrue(shown.isEmpty())
+        session.profileView = view(pending = true)
         c.pull()
         drain()
-        assertTrue(c.messaging)
+        assertTrue(c.view!!.messagePending)
+        assertTrue(shown.isEmpty())
         session.profileView = view(dm = "D2")
         c.pull()
         drain()
         assertEquals(listOf("D2"), shown)
-        assertFalse(c.messaging)
+        assertFalse(c.asking)
     }
 
     @Test
@@ -203,9 +206,13 @@ class ProfileControllerTest {
         session.profileView = view(error = "Could not open")
         c.pull()
         drain()
-        assertFalse(c.messaging)
+        assertFalse(c.asking)
         assertTrue(shown.isEmpty())
         assertEquals("Could not open", c.view?.messageError)
+        session.profileView = view(dm = "D3")
+        c.pull()
+        drain()
+        assertTrue(shown.isEmpty())
     }
 
     @Test
@@ -234,7 +241,7 @@ class ProfileControllerTest {
         session.failMessage = true
         c.message()
         drain()
-        assertFalse(c.messaging)
+        assertFalse(c.asking)
     }
 
     @Test
@@ -245,7 +252,7 @@ class ProfileControllerTest {
         c.start()
         drain()
         c.message()
-        assertTrue(c.messaging)
+        assertTrue(c.asking)
         c.message()
         drain()
         c.message()
@@ -262,7 +269,7 @@ class ProfileControllerTest {
         drain()
         c.message()
         drain()
-        assertFalse(c.messaging)
+        assertFalse(c.asking)
     }
 
     @Test

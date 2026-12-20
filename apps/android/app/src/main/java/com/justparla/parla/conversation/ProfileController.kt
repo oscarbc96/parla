@@ -34,9 +34,15 @@ internal class ProfileController(
     var view by mutableStateOf<ProfileView?>(null)
         private set
 
-    /** "Message" was asked and the core is opening the conversation. */
-    var messaging by mutableStateOf(false)
+    /**
+     * "Message" was tapped and the core has not answered yet: disables the button from the tap
+     * itself. Once it answers `Pending` the view's `messagePending` carries the wait.
+     */
+    var asking by mutableStateOf(false)
         private set
+
+    /** The core answered `Pending`: the first view with a direct message goes there. */
+    private var awaitingDm = false
 
     /** The core's text when "Message" was rejected. */
     var rejected by mutableStateOf<String?>(null)
@@ -75,13 +81,14 @@ internal class ProfileController(
 
     /** A pending "Message" ends with the direct message (go there) or the core's error. */
     private fun settleMessage(next: ProfileView) {
-        if (!messaging) return
+        if (!awaitingDm) return
         val dm = next.dmConversation
         if (dm != null) {
-            messaging = false
+            awaitingDm = false
             openConversation(dm)
-        } else if (next.messageError != null) {
-            messaging = false
+        } else if (!next.messagePending) {
+            // The core stopped waiting (its error is in the view).
+            awaitingDm = false
         }
     }
 
@@ -113,19 +120,20 @@ internal class ProfileController(
 
     /** The "Message" button: the core answers with a conversation, a wait or a refusal. */
     fun message() {
-        if (left || messaging) return
+        if (left || asking || awaitingDm || view?.messagePending == true) return
         rejected = null
         // Disabled from the tap itself, not after the core's answer.
-        messaging = true
+        asking = true
         submit {
             val outcome = try { session.messagePerson(user) } catch (_: Throwable) { null }
             post(Runnable {
                 if (left) return@Runnable
+                asking = false
                 when (outcome) {
-                    is MessageOutcome.Open -> { messaging = false; openConversation(outcome.conversation) }
-                    MessageOutcome.Pending -> Unit
-                    is MessageOutcome.Rejected -> { messaging = false; rejected = outcome.text }
-                    null -> messaging = false
+                    is MessageOutcome.Open -> openConversation(outcome.conversation)
+                    MessageOutcome.Pending -> awaitingDm = true
+                    is MessageOutcome.Rejected -> rejected = outcome.text
+                    null -> Unit
                 }
             })
         }

@@ -408,10 +408,10 @@ class HomeTimelineTest {
         assertEquals(base + 1, s.threadRequests.size)
     }
 
-    private fun profileView(dm: String? = null) = com.justparla.parla.core.ProfileView(
+    private fun profileView(dm: String? = null, pending: Boolean = false) = com.justparla.parla.core.ProfileView(
         com.justparla.parla.core.ProfileTop.Loaded, "Ana", null, null, null, "A",
         com.justparla.parla.core.PresenceView(com.justparla.parla.core.PresenceKind.ACTIVE, "Active"),
-        null, null, null, emptyList(), false, true, null, null, dm, "Ana", null,
+        null, null, null, emptyList(), false, true, "Message", null, null, pending, "Opening the conversation", dm, "Ana", null,
     )
 
     @Test
@@ -559,7 +559,7 @@ class HomeTimelineTest {
         drain()
         c.profile!!.message()
         drain()
-        assertTrue(c.profile!!.messaging)
+        assertEquals(listOf("U1"), s.messaged)
         s.profileView = profileView(dm = "D1")
         port.listener!!.onChanged(listOf(ChangeKind.Conversations))
         drain()

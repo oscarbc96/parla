@@ -346,7 +346,7 @@ update: the core's jump wins over following the newest reply.
 
 ## Profiles
 
-The shared core of a person's profile. A person is named by
+The shared core of a person's profile (the iOS screen follows). A person is named by
 their user id.
 
 - `Session.open_profile(user)` and `Session.close_profile(user)`: one viewer per
@@ -356,11 +356,12 @@ their user id.
 - `Session.profile(ProfileRequest { user, now, tz })` returns `ProfileView { top,
   name, secondary_name, title, pronouns, avatar, presence, status,
   local_time_label, in_live_call_label, fields, is_own, can_message,
-  deactivated_label, message_error, dm_conversation, accessibility_label,
-  refresh_at }`. `ProfileRequest.tz` is the viewer's zone (the local time
+  deactivated_label, message_label, message_error, message_pending,
+  message_busy_label, dm_conversation, accessibility_label, refresh_at }`. `accessibility_label` is one
+  phrase: name, secondary name, title, pronouns, presence, status. `message_label` is the "Message" button's text and `message_busy_label` what a screen reader hears for its spinner while `message_pending`. `ProfileRequest.tz` is the viewer's zone (the local time
   shows only when the person's differs). `secondary_name` is the real name when
   it differs from the shown `name`. `top` is `Loading` until
-  the profile lands, `Failed { line }` (draw a retry button calling
+  the profile lands, `Failed { line, retry_label }` (draw a retry button labelled `retry_label` calling
   `Session.retry_profile`, which takes effect once the provider is connected
   again) when the load failed, else `Loaded`. `avatar` is the
   initials only.
@@ -381,7 +382,13 @@ their user id.
   one is opened (the answer reports `Conversations`; if the provider fails it
   reports `Profile` and `message_error` is set until the next call, which
   clears it whatever it answers; it is also hidden once the direct message
-  exists), `Rejected { text }` when not ready, for the own user, for a
+  exists). Before `Pending` returns, `message_pending` is true (and an older
+  `message_error` is hidden); it clears when the direct message exists, the
+  error lands, the provider stops, or the app closes the profile or shows
+  another one (the close or open call ends it before it returns), and every
+  flip reports `Profile`. An ask for a person whose direct message is already
+  being opened waits for that call instead of starting another. While the
+  provider is not connected the call is `Rejected` (not ready). Apps draw their wait from it alone, `Rejected { text }` when not ready, for the own user, for a
   deactivated person with no direct message (`can_message` is false and
   `deactivated_label` is set; with one, `Open` as on the desktop) or when the
   provider cannot open one.
@@ -404,10 +411,50 @@ profile swallows every touch, and each layer under is told `focus(false)` /
 leave `close_profile` (a same-person reopen opens the new one first). It pulls
 `profile(ProfileRequest)` on `ChangeKind` batches where `profile_affected` is
 true and at `refresh_at` (one one-shot, dropped by a pause; no polling). Failed
-shows the core's line with Retry (`retry_profile`). Message: `Open` closes the
-profile (and thread) and shows the conversation; `Pending` shows a spinner until
-a profile view carries `dm_conversation` (go there) or `message_error`;
-`Rejected` shows its text. Presence is a shape plus the core's label.
+shows the core's line with Retry (`retry_profile`, the core's `retry_label`). Message
+(`message_label`) is disabled from the tap itself; `Open` closes the profile (and
+thread) and shows the conversation; `Pending` shows a spinner (`message_busy_label`)
+driven by `message_pending` until a profile view carries `dm_conversation` (go there);
+the core's `message_error` is hidden meanwhile; `Rejected` shows its text. Presence is a shape plus the core's label.
+
+### Profile screen (iOS)
+
+`ProfileModel` (shaped like `ThreadModel`) and `ProfileScreen`. Opened by
+`TapAction::ShowPerson`, through `RootView.follow`: the session is pushed if it
+is not on the stack, a profile of the session already on top is replaced (a
+profile of the same person is kept as it is), and `Route.profile` is pushed;
+a link to a conversation drops the session's profiles as it does its threads.
+
+- `begin` (after `on_ready`): `open_profile(user)` and the first `profile`
+  pull, off the main thread. `profile_affected` decides each later pull;
+  `refresh_at` is one `OneShotTimer`, cancelled on pause.
+- `SessionModel.profile(user:)` hands back the model on screen for the same
+  person, so a repeat tap never opens a second viewer. `leave` (route popped,
+  session ended) sends the one `close_profile`; a profile that never opened
+  sends none, and a profile never blurs the session's conversation.
+- `retry()` calls `retry_profile` (the core's button, id `mobile-profile-retry`,
+  from `ProfileTop::Failed { retry_label }`).
+- `message()` calls `message_person`: `Open` navigates like a link to the
+  conversation; `Pending` is remembered by this screen (`awaitingDM`) and the
+  first view that carries `dm_conversation` navigates (a direct message that
+  appears without this screen asking opens nothing); a view that shows
+  `!message_pending` and no `dm_conversation` ends the wait; `Rejected { text }`
+  shows its text inline until the next try. The button (id
+  `mobile-profile-message`, text `message_label`) is hidden for the own profile
+  and disabled when `can_message` is false or this screen is opening or
+  `message_pending` is true; then a spinner (labelled `message_busy_label`)
+  shows beside the label. A
+  `message_error` or a `Rejected` text is announced to VoiceOver.
+- The screen draws only what the core carries: avatar initials, `name`,
+  `secondary_name`, `title`, `pronouns`, the presence as a shape and its label
+  (never colour alone), `status` with `until_label`, `local_time_label`,
+  `in_live_call_label`, `deactivated_label`, and the `fields` as tappable runs
+  through the same `Workspaces.tap` path as messages. The header is one
+  accessibility element read with `accessibility_label` (the presence and
+  status rows inside it are hidden from VoiceOver as duplicates); each field is
+  one element (label and value) with the links as custom actions. At
+  accessibility text sizes the header stacks vertically.
+- `-ParlaStartRoute profile` (debug) opens the demo workspace's first person.
 
 ## Sign-in bridge
 

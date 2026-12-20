@@ -133,6 +133,11 @@ export interface Finding {
   noisyOnly: boolean;
 }
 
+/** The stat a metric is judged on: quiet runs, or all runs (noisy only, not judged). */
+export function basisOf(st: { quiet: Stat | null; all: Stat }): { stat: Stat; noisyOnly: boolean } {
+  return { stat: st.quiet ?? st.all, noisyOnly: st.quiet === null };
+}
+
 export function compare(
   s: Record<string, ScenarioSummary>,
   limits: Record<string, number>,
@@ -142,8 +147,8 @@ export function compare(
     for (const [m, st] of Object.entries(sum.metrics)) {
       const limit = limits[`${sc}.${m}`];
       if (limit === undefined) continue;
-      const noisyOnly = st.quiet === null;
-      const value = (st.quiet ?? st.all).median;
+      const { stat, noisyOnly } = basisOf(st);
+      const value = stat.median;
       out.push({ key: `${sc}.${m}`, value, limit, ok: noisyOnly || value <= limit, noisyOnly });
     }
   }
@@ -159,13 +164,13 @@ export function suiteMarkdown(
   const rows: string[] = [];
   for (const [sc, sum] of Object.entries(s)) {
     for (const [m, st] of Object.entries(sum.metrics)) {
-      const basis = st.quiet ?? st.all;
+      const { stat: basis, noisyOnly } = basisOf(st);
       const fi = findings.find((x) => x.key === `${sc}.${m}`);
       const limit = fi ? `<= ${f(fi.limit)}` : "-";
       const verdict = !fi ? "-" : fi.noisyOnly ? "noisy, not judged" : fi.ok ? "ok" : "OVER";
       const quiet = st.quiet?.n ?? 0;
       rows.push(
-        `| ${sc} | ${m} | ${f(basis.median)}${st.quiet ? "" : "*"} | ${f(basis.min)} to ${f(basis.max)} | ${quiet}/${sum.runs} | ${limit} | ${verdict} |`,
+        `| ${sc} | ${m} | ${f(basis.median)}${noisyOnly ? "*" : ""} | ${f(basis.min)} to ${f(basis.max)} | ${quiet}/${sum.runs} | ${limit} | ${verdict} |`,
       );
     }
   }

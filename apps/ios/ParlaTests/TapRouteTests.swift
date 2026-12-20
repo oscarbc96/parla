@@ -40,10 +40,10 @@ final class TapRouteTests: XCTestCase {
         }
     }
 
-    func testThePartsNotShownDoNothing() async {
+    func testNoneDoesNothing() async {
         let s = await readySession()
         for action in [
-            TapAction.showPerson(workspace: "W1", user: "U1"), .none,
+            TapAction.none
         ] {
             guard case .none = RootView.follow(action, shown: [s], path: [.session(s)]) else {
                 return XCTFail("\(action)")
@@ -264,5 +264,104 @@ final class TapRouteTests: XCTestCase {
         XCTAssertEqual(shown.count, 1)
         XCTAssertEqual(RootView.removedThreads(shown, from: [.session(s)]).count, 1)
         XCTAssertTrue(RootView.removedThreads(shown, from: [.session(s), .thread(s, t)]).isEmpty)
+    }
+
+    // MARK: People
+
+    private func person(_ user: String, workspace: String = "W1") -> TapAction {
+        .showPerson(workspace: workspace, user: user)
+    }
+
+    func testAPersonOpensTheirProfileOnTheSession() async {
+        let s = await readySession()
+        let step = RootView.follow(person("U2"), shown: [s], path: [.session(s)])
+        guard case .showProfile(let owner, let model, let path) = step else { return XCTFail("\(step)") }
+        XCTAssertTrue(owner === s)
+        XCTAssertEqual(model.user, "U2")
+        XCTAssertEqual(path, [.session(s), .profile(s, model)])
+    }
+
+    func testAPersonOverAThreadKeepsTheScreensUnderIt() async {
+        let s = await readySession()
+        let c = s.conversation(id: "C1", title: "one")!
+        let t = s.thread(conversation: "C1", root: "5.1", reply: nil)!
+        let before: [Route] = [.session(s), .conversation(s, c), .thread(s, t)]
+        let step = RootView.follow(person("U2"), shown: [s], path: before)
+        guard case .showProfile(_, let model, let path) = step else { return XCTFail("\(step)") }
+        XCTAssertEqual(path, before + [.profile(s, model)])
+    }
+
+    func testAnotherPersonReplacesTheProfileOnTop() async {
+        let s = await readySession()
+        let a = s.profile(user: "U2")!
+        let step = RootView.follow(person("U3"), shown: [s], path: [.session(s), .profile(s, a)])
+        guard case .showProfile(_, let b, let path) = step else { return XCTFail("\(step)") }
+        XCTAssertEqual(path, [.session(s), .profile(s, b)])
+    }
+
+    func testTheSamePersonAlreadyOnTopKeepsItsModelAndTheStack() async {
+        let s = await readySession()
+        let a = s.profile(user: "U2")!
+        let before: [Route] = [.session(s), .profile(s, a)]
+        let step = RootView.follow(person("U2"), shown: [s], path: before)
+        guard case .showProfile(_, let same, let path) = step else { return XCTFail("\(step)") }
+        XCTAssertTrue(same === a)
+        XCTAssertEqual(path, before)
+    }
+
+    func testAPersonOfAnUnknownWorkspaceDoesNothing() async {
+        let s = await readySession()
+        guard case .none = RootView.follow(person("U2", workspace: "W9"), shown: [s], path: [.session(s)]) else {
+            return XCTFail("expected none")
+        }
+    }
+
+    func testAConversationLinkDropsTheProfilesOfItsSession() async {
+        let s = await readySession()
+        let a = s.profile(user: "U2")!
+        let step = RootView.follow(open("C2"), shown: [s], path: [.session(s), .profile(s, a)])
+        guard case .show(_, let c, let path, _) = step else { return XCTFail("\(step)") }
+        XCTAssertEqual(path, [.session(s), .conversation(s, c)])
+    }
+
+    func testPerformShowsTheProfileAndReturnsItsStack() async {
+        let s = await readySession()
+        let step = RootView.follow(person("U2"), shown: [s], path: [.session(s)])
+        let next = RootView.perform(step, path: [.session(s)], openURL: { _ in }) { _ in }
+        guard case .profile(_, let model)? = next.last else { return XCTFail("\(next)") }
+        XCTAssertEqual(model.user, "U2")
+    }
+
+    func testProfilesThatLeftTheStackAreTheRemovedOnes() async {
+        let s = await readySession()
+        let a = s.profile(user: "U2")!
+        let shown = RootView.profiles(in: [.session(s), .profile(s, a)])
+        XCTAssertEqual(shown.count, 1)
+        XCTAssertEqual(RootView.removedProfiles(shown, from: [.session(s)]).count, 1)
+        XCTAssertTrue(RootView.removedProfiles(shown, from: [.session(s), .profile(s, a)]).isEmpty)
+    }
+
+    func testPerformGivesTheProfileTheSessionsWayOut() async {
+        let s = await readySession()
+        var dismissed = 0
+        let step = RootView.follow(person("U2"), shown: [s], path: [.session(s)])
+        _ = RootView.perform(step, path: [.session(s)], openURL: { _ in }) { _ in dismissed += 1 }
+        s.dismissConversation?()
+        XCTAssertEqual(dismissed, 1, "a session failure pops the profile")
+    }
+
+    func testANewProfileOpensBeforeTheOldOneCloses() async {
+        let s = await readySession()
+        let a = s.profile(user: "U2")!
+        a.start()
+        await a.idle()
+        let shown = RootView.profiles(in: [.session(s), .profile(s, a)])
+        let step = RootView.follow(person("U3"), shown: [s], path: [.session(s), .profile(s, a)])
+        guard case .showProfile(_, let b, let path) = step else { return XCTFail("\(step)") }
+        RootView.switchProfiles(from: shown, to: path)
+        await b.idle()
+        let profileCalls = session.log.filter { $0.hasSuffix("U2") || $0.hasSuffix("U3") }
+            .filter { $0.contains("-profile ") }
+        XCTAssertEqual(profileCalls, ["open-profile U2", "open-profile U3", "close-profile U2"])
     }
 }

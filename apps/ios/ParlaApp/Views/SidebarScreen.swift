@@ -183,25 +183,6 @@ struct SidebarRow: View {
     }
 }
 
-/// Active is a filled dot, away a ring: the shape says it, not only the colour.
-struct PresenceMark: View {
-    let presence: SidebarPresence
-    @ScaledMetric private var side = ParlaTokens.mobileSidebarPresenceDot
-
-    var body: some View {
-        Group {
-            switch presence {
-            case .active:
-                Circle().fill(ParlaTokens.presenceActive)
-            case .away:
-                Circle().strokeBorder(ParlaTokens.presenceAway, lineWidth: ParlaTokens.mobileBorderWidth)
-            }
-        }
-        .frame(width: side, height: side)
-        .accessibilityHidden(true)
-    }
-}
-
 /// A failure over the sidebar: the data on screen stays, the banner says what
 /// went wrong and what to do (try again, or sign in again once expired).
 struct FailureBanner: View {

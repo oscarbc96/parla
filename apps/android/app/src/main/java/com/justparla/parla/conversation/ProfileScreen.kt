@@ -39,14 +39,6 @@ import com.justparla.parla.core.RunTarget
 import com.justparla.parla.theme.ParlaThemeTokens
 import com.justparla.parla.theme.ParlaTokens
 
-// The two button labels live here, in one place. They come from the core's view once the
-// shared bridge carries them (`ProfileTop::Failed.retry_label`, `ProfileView.message_label`);
-// until then they use ids that already exist.
-private fun retryLabel(strings: Strings): String = strings("mobile-signin-retry")
-
-private fun messageLabel(strings: Strings, view: ProfileView): String =
-    strings("mobile-timeline-action-conversation", mapOf("name" to view.name))
-
 /**
  * A person's profile, over the conversation or thread it was opened from: a header with Back,
  * then everything the core gives (names, presence, status, local time, fields) and a Message
@@ -67,7 +59,7 @@ internal fun ProfileScreen(strings: Strings, controller: ProfileController, onBa
         Header(strings, view?.name.orEmpty(), onBack)
         when {
             view == null -> Loading(strings)
-            view.top is ProfileTop.Failed -> Failed(strings, (view.top as ProfileTop.Failed).line, controller::retry)
+            view.top is ProfileTop.Failed -> Failed((view.top as ProfileTop.Failed).line, (view.top as ProfileTop.Failed).retryLabel, controller::retry)
             view.top == ProfileTop.Loading -> Loading(strings)
             else -> ProfileBody(strings, controller, view)
         }
@@ -82,7 +74,7 @@ private fun Loading(strings: Strings) {
 }
 
 @Composable
-private fun Failed(strings: Strings, line: String, onRetry: () -> Unit) {
+private fun Failed(line: String, retryLabel: String, onRetry: () -> Unit) {
     val colors = ParlaThemeTokens.colors
     Column(
         modifier = Modifier
@@ -93,7 +85,7 @@ private fun Failed(strings: Strings, line: String, onRetry: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(ParlaTokens.space4, Alignment.CenterVertically),
     ) {
         Text(line, color = colors.textDefault, fontSize = ParlaTokens.mobileFontBody)
-        ActionButton(retryLabel(strings), onRetry)
+        ActionButton(retryLabel, onRetry)
     }
 }
 
@@ -101,6 +93,8 @@ private fun Failed(strings: Strings, line: String, onRetry: () -> Unit) {
 private fun ProfileBody(strings: Strings, controller: ProfileController, view: ProfileView) {
     val colors = ParlaThemeTokens.colors
     val context = LocalContext.current
+    // From the tap itself, then from the core's own flag.
+    val busy = controller.asking || view.messagePending
     val onTap = remember(controller, context) {
         { target: RunTarget -> controller.tap(target) { url -> openInBrowser(context, url) } }
     }
@@ -123,16 +117,16 @@ private fun ProfileBody(strings: Strings, controller: ProfileController, view: P
                 }
             }
             if (view.canMessage) {
-                if (controller.messaging) {
+                if (busy) {
                     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        Spinner(strings("mobile-home-loading"))
+                        Spinner(view.messageBusyLabel)
                     }
                 } else {
-                    ActionButton(messageLabel(strings, view), controller::message)
+                    ActionButton(view.messageLabel, controller::message)
                 }
             }
             // The core's error for the last Message, or its refusal text; not while a Message is under way.
-            (if (controller.messaging) null else controller.rejected ?: view.messageError)?.let {
+            (if (busy) null else controller.rejected ?: view.messageError)?.let {
                 Text(
                     it,
                     color = colors.statusDanger,
@@ -162,7 +156,7 @@ private fun Identity(view: ProfileView) {
         ) {
             Box(
                 modifier = Modifier
-                    .size(ParlaTokens.space12)
+                    .size(ParlaTokens.mobileProfileAvatar)
                     .background(colors.accentSoft, RoundedCornerShape(ParlaTokens.radiusAvatar)),
                 contentAlignment = Alignment.Center,
             ) {
@@ -200,9 +194,9 @@ private fun PresenceShape(kind: PresenceKind) {
     val base = Modifier.size(ParlaTokens.space4)
     when (kind) {
         PresenceKind.ACTIVE -> Box(base.background(colors.presenceActive, CircleShape))
-        PresenceKind.AWAY -> Box(base.border(ParlaTokens.mobileCardRing, colors.presenceAway, CircleShape))
+        PresenceKind.AWAY -> Box(base.border(ParlaTokens.mobileProfilePresenceRing, colors.presenceAway, CircleShape))
         PresenceKind.DND -> Box(base.background(colors.presenceDnd, RoundedCornerShape(ParlaTokens.radiusXs)))
-        PresenceKind.OFFLINE -> Box(base.border(ParlaTokens.mobileCardRing, colors.textSubtle, RoundedCornerShape(ParlaTokens.radiusXs)))
+        PresenceKind.OFFLINE -> Box(base.border(ParlaTokens.mobileProfilePresenceRing, colors.textSubtle, RoundedCornerShape(ParlaTokens.radiusXs)))
         PresenceKind.UNKNOWN -> Box(Modifier.size(width = ParlaTokens.space4, height = ParlaTokens.space1).background(colors.textSubtle))
     }
 }
