@@ -346,7 +346,7 @@ update: the core's jump wins over following the newest reply.
 
 ## Profiles
 
-The shared core of a person's profile (the iOS screen follows). A person is named by
+The shared core of a person's profile. A person is named by
 their user id.
 
 - `Session.open_profile(user)` and `Session.close_profile(user)`: one viewer per
@@ -397,6 +397,25 @@ their user id.
 - `profile_affected(kinds, user)` is true for that user's `Profile` kind and for
   `Members`, `Presence` and `Conversations`.
 - Strings: `mobile-profile-*`.
+
+## Profile (Android)
+
+`ProfileController` (`conversation/`) and `ProfileScreen` show one profile over
+the conversation or thread it was opened from; `HomeController.profile` holds
+it and `TapAction.ShowPerson` for the open workspace opens it over the conversation
+or thread (a profile opened from a profile replaces it, no stack). Back returns to
+the conversation or thread underneath, keeping its scroll. The layers under stay
+composed in one `Box` (one call site, so scroll state survives), covered: the
+profile swallows every touch, and each layer under is told `focus(false)` /
+`focus_thread(false)` on open (never `blur`) and re-sends its kept position on close. Each open calls `open_profile` and each
+leave `close_profile` (a same-person reopen opens the new one first). It pulls
+`profile(ProfileRequest)` on `ChangeKind` batches where `profile_affected` is
+true and at `refresh_at` (one one-shot, dropped by a pause; no polling). Failed
+shows the core's line with Retry (`retry_profile`, the core's `retry_label`). Message
+(`message_label`) is disabled from the tap itself; `Open` closes the profile (and
+thread) and shows the conversation; `Pending` shows a spinner (`message_busy_label`)
+driven by `message_pending` until a profile view carries `dm_conversation` (go there);
+the core's `message_error` is hidden meanwhile; `Rejected` shows its text. Presence is a shape plus the core's label.
 
 ### Profile screen (iOS)
 
