@@ -101,7 +101,10 @@ pub fn local_time_line(
     a.set("time", time);
     a.set("place", zone_place(name));
     a.set("offset", offset);
-    Some(l.format("i18n", "profile-local-time", Some(&a)).into_owned())
+    Some(
+        l.format("i18n", "profile-local-time", Some(&a))
+            .into_owned(),
+    )
 }
 
 impl WorkspaceState {

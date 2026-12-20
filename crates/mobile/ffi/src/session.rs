@@ -43,9 +43,9 @@ use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use crate::composer::{
     self, Composer, ComposerRequest, ComposerState, ComposerView, SendOutcome, draft_key,
 };
+use crate::profile::{self, MessageOutcome, ProfileRequest, ProfileView};
 use crate::sidebar::{self, SidebarRequest, SidebarView};
 use crate::signin::{CandidateView, RunGate};
-use crate::profile::{self, MessageOutcome, ProfileRequest, ProfileView};
 use crate::thread::{self, ThreadRequest, ThreadView};
 use crate::timeline::{self, TimelineRequest, TimelineView};
 use crate::{ParlaError, localizer_for};

@@ -5,9 +5,9 @@
 
 use std::sync::Arc;
 
+use domain::rich_view;
 use domain::timeline::hour_cycle;
 use domain::{DndStatus, PresenceSetting, Profile, UserId, WorkspaceState};
-use domain::rich_view;
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 
@@ -176,12 +176,15 @@ fn presence(
         PresenceKind::Away => "mobile-profile-presence-away",
         PresenceKind::Dnd => "mobile-profile-presence-dnd",
         PresenceKind::Offline => "mobile-profile-presence-offline",
-        PresenceKind::Unknown => "mobile-profile-presence-unknown",
+        PresenceKind::Unknown => "",
     };
-    PresenceView {
-        kind,
-        label: text(l, id, None),
-    }
+    // "Unknown" is the core's own string, shared with the sidebar.
+    let label = if id.is_empty() {
+        l.format("i18n", "name-unknown", None).into_owned()
+    } else {
+        text(l, id, None)
+    };
+    PresenceView { kind, label }
 }
 
 /// The next moment a do-not-disturb on show starts or ends after `now`.
@@ -193,12 +196,7 @@ fn dnd_change(d: &DndStatus, now: i64) -> Option<i64> {
         .min()
 }
 
-fn status_view(
-    p: &Profile,
-    now: i64,
-    tz: &TimeZone,
-    cx: &Cx,
-) -> Option<(StatusView, Option<i64>)> {
+fn status_view(p: &Profile, now: i64, tz: &TimeZone, cx: &Cx) -> Option<(StatusView, Option<i64>)> {
     let s = p
         .status
         .as_ref()
@@ -209,7 +207,9 @@ fn status_view(
         .expires
         .and_then(|e| Timestamp::from_second(e).ok())
         .map(|end| {
-            let today = Timestamp::from_second(now).ok().map(|t| t.to_zoned_datetime(tz.clone()).date());
+            let today = Timestamp::from_second(now)
+                .ok()
+                .map(|t| t.to_zoned_datetime(tz.clone()).date());
             let mut a = i18n::FluentArgs::new();
             if today == Some(end.to_zoned_datetime(tz.clone()).date()) {
                 a.set("when", l.time(end, tz, hour_cycle(cx.clock)));

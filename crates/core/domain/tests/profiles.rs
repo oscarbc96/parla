@@ -583,5 +583,8 @@ fn the_local_time_line_names_the_offset_in_each_language() {
     );
     assert_eq!(line(None, "UTC", "en", h24), None);
     assert_eq!(line(Some("Not/AZone"), "UTC", "en", h24), None);
-    assert_eq!(domain::zone_place("America/Argentina/Buenos_Aires"), "Buenos Aires");
+    assert_eq!(
+        domain::zone_place("America/Argentina/Buenos_Aires"),
+        "Buenos Aires"
+    );
 }

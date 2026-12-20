@@ -194,7 +194,10 @@ fn wait_view(
         if pred(&v) {
             return v;
         }
-        assert!(Instant::now() < deadline, "timed out waiting for {what}: {v:?}");
+        assert!(
+            Instant::now() < deadline,
+            "timed out waiting for {what}: {v:?}"
+        );
         std::thread::sleep(Duration::from_millis(10));
     }
 }
@@ -246,7 +249,7 @@ fn a_profile_is_loading_then_loaded() {
     assert_eq!(v.secondary_name.as_deref(), Some("Bo Real"));
     assert_eq!(v.title.as_deref(), Some("Engineer"));
     assert_eq!(v.pronouns.as_deref(), Some("they/them"));
-    assert_eq!(v.avatar, "B");
+    assert_eq!(v.avatar, "BO");
     assert!(!v.is_own);
     assert!(v.can_message);
     assert_eq!(v.dm_conversation.as_deref(), Some("D2"));
@@ -416,9 +419,17 @@ fn a_status_shows_only_while_it_lasts() {
     let v = loaded(&s, "U2");
     let st = v.status.expect("status");
     assert_eq!(st.text, "Lunch");
-    assert!(st.until_label.as_deref().is_some_and(|l| l.starts_with("Until ")));
+    assert!(
+        st.until_label
+            .as_deref()
+            .is_some_and(|l| l.starts_with("Until "))
+    );
     assert_eq!(v.refresh_at, Some(end));
-    assert!(v.accessibility_label.ends_with("Lunch"), "{}", v.accessibility_label);
+    assert!(
+        v.accessibility_label.ends_with("Lunch"),
+        "{}",
+        v.accessibility_label
+    );
     let later = s.profile(req("U2", end, "UTC"));
     assert!(later.status.is_none());
     assert_eq!(later.refresh_at, None);

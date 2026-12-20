@@ -41,8 +41,8 @@ pub use providers::{
 pub use session::{
     ChangeKind, FirstSyncList, FirstSyncListView, FirstSyncPhase, FirstSyncRowView, FirstSyncView,
     Session, SessionFailure, SessionListener, SessionProviders, SessionSource, SyncStepKind,
-    SyncStepState, SyncStepView, WorkspaceEntry, WorkspaceStatus, Workspaces, sidebar_affected,
-    profile_affected, thread_affected, timeline_affected,
+    SyncStepState, SyncStepView, WorkspaceEntry, WorkspaceStatus, Workspaces, profile_affected,
+    sidebar_affected, thread_affected, timeline_affected,
 };
 pub use sidebar::{
     SidebarKind, SidebarLevel, SidebarPresence, SidebarRequest, SidebarRowView, SidebarSectionKey,

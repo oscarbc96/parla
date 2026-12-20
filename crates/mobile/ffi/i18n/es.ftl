@@ -61,7 +61,6 @@ mobile-profile-presence-active = Activo
 mobile-profile-presence-away = Ausente
 mobile-profile-presence-dnd = No molestar
 mobile-profile-presence-offline = Desconectado
-mobile-profile-presence-unknown = Desconocido
 mobile-profile-in-call = En una llamada
 mobile-profile-status-until = Hasta { $when }
 mobile-profile-message-not-ready = Aún no hay conexión. Inténtalo de nuevo en un momento.
