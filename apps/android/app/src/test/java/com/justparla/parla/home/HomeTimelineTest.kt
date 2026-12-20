@@ -227,10 +227,184 @@ class HomeTimelineTest {
     }
 
     @Test
-    fun openThreadOpensTheConversationAtItsRoot() {
-        val (c, _) = tapped(TapAction.OpenThread("demo/1", "C2", "3.0", null))
+    fun openThreadOpensTheThreadWithTheReplyAndKeepsTheConversationUnderIt() {
+        val (c, _) = tapped(TapAction.OpenThread("demo/1", "C2", "3.0", "3.5"))
+        val s = port.sessions.getValue("demo/1")
+        assertEquals("C1", c.timeline?.conversation)
+        assertEquals("C2", c.thread?.conversation)
+        assertEquals("3.0", c.thread?.root)
+        assertEquals(listOf(Triple("C2", "3.0", "3.5" as String?)), s.openedThreads)
+        assertTrue(s.focusedMessages.isEmpty())
+    }
+
+    @Test
+    fun openThreadInAnotherWorkspaceDoesNothing() {
+        val (c, _) = tapped(TapAction.OpenThread("other/9", "C2", "3.0", null))
+        assertNull(c.thread)
+        assertTrue(port.sessions.getValue("demo/1").openedThreads.isEmpty())
+    }
+
+    @Test
+    fun theRepliesRowOpensTheThreadWithoutAReply() {
+        val (c, s) = opened()
+        c.openTimeline("C1", "general")
+        drain()
+        c.timeline!!.openThread("2.0")
+        drain()
+        assertEquals("2.0", c.thread?.root)
+        assertEquals(listOf(Triple("C1", "2.0", null as String?)), s.openedThreads)
+    }
+
+    @Test
+    fun closingTheThreadClosesItOnceAndRefocusesTheConversation() {
+        val (c, s) = opened()
+        c.openTimeline("C1", "general")
+        c.timeline!!.atBottom(false)
+        drain()
+        c.openThread("C1", "2.0", null)
+        drain()
+        c.closeThread()
+        c.closeThread()
+        drain()
+        assertNull(c.thread)
+        assertEquals(listOf("C1" to "2.0"), s.closedThreads)
+        assertEquals(listOf("C1" to true, "C1" to false, "C1" to false), s.focuses)
+        assertNotNull(c.timeline)
+    }
+
+    @Test
+    fun openingAnotherThreadClosesTheFirstSoOpensAndClosesPair() {
+        val (c, s) = opened()
+        c.openThread("C1", "2.0", null)
+        c.openThread("C1", "3.0", "3.1")
+        drain()
+        assertEquals(listOf("C1" to "2.0"), s.closedThreads)
+        c.end()
+        drain()
+        assertEquals(listOf("C1" to "2.0", "C1" to "3.0"), s.closedThreads)
+        assertEquals(2, s.openedThreads.size)
+    }
+
+    @Test
+    fun openingAnotherThreadKeepsTheThreadFocusedNotBlurred() {
+        val (c, s) = opened()
+        c.openTimeline("C1", "general")
+        c.openThread("C1", "2.0", null)
+        drain()
+        val blursBefore = s.blurs
+        c.openThread("C1", "3.0", null)
+        drain()
+        assertEquals(blursBefore, s.blurs)
+        assertEquals("openThread:C1:3.0:null", s.events.last { it.startsWith("openThread") })
+        assertTrue(s.events.indexOf("closeThread:C1:2.0") > s.events.indexOf("openThread:C1:3.0:null"))
+    }
+
+    @Test
+    fun theSameThreadNeverDropsToZeroViewers() {
+        val (c, s) = opened()
+        c.openThread("C1", "2.0", null)
+        c.openThread("C1", "2.0", "2.5")
+        drain()
+        var viewers = 0
+        var min = Int.MAX_VALUE
+        for (e in s.events) {
+            if (e.startsWith("openThread:C1:2.0")) viewers++
+            if (e == "closeThread:C1:2.0") { viewers--; min = minOf(min, viewers) }
+        }
+        assertEquals(1, viewers)
+        assertTrue(min >= 1)
+        c.closeThread()
+        drain()
+        assertEquals(s.openedThreads.size, s.closedThreads.size)
+    }
+
+    @Test
+    fun aCoveredConversationDoesNotReportItsBottomUntilTheThreadCloses() {
+        val (c, s) = opened()
+        c.openTimeline("C1", "general")
+        c.timeline!!.atBottom(true)
+        drain()
+        val before = s.focuses.size
+        c.openThread("C1", "2.0", null)
+        c.timeline!!.atBottom(false)
+        drain()
+        assertEquals(before, s.focuses.size)
+        c.closeThread()
+        drain()
+        assertEquals("C1" to false, s.focuses.last())
+    }
+
+    @Test
+    fun theListenerPullsTheThreadOnlyForItsThread() {
+        val (c, s) = opened()
+        c.openThread("C1", "2.0", null)
+        drain()
+        val base = s.threadRequests.size
+        port.listener!!.onChanged(listOf(ChangeKind.Thread("C1", "9.0")))
+        port.listener!!.onChanged(listOf(ChangeKind.Timeline("C1")))
+        drain()
+        assertEquals(base, s.threadRequests.size)
+        port.listener!!.onChanged(listOf(ChangeKind.Thread("C1", "2.0")))
+        drain()
+        assertEquals(base + 1, s.threadRequests.size)
+        port.listener!!.onChanged(listOf(ChangeKind.Members))
+        drain()
+        assertEquals(base + 2, s.threadRequests.size)
+    }
+
+    @Test
+    fun leavingTheConversationOrFailingClosesTheThread() {
+        val (c, s) = opened()
+        c.openTimeline("C1", "general")
+        c.openThread("C1", "2.0", null)
+        drain()
+        port.listener!!.onFailed(SessionFailure("down", expired = false, canRetry = true))
+        drain()
+        assertNull(c.thread)
+        assertEquals(listOf("C1" to "2.0"), s.closedThreads)
+    }
+
+    @Test
+    fun aTapInTheThreadThatArrivesAfterItClosedIsDropped() {
+        val (c, s) = opened()
+        c.openTimeline("C1", "general")
+        c.openThread("C1", "2.0", null)
+        drain()
+        port.tapResult = { TapAction.OpenThread("demo/1", "C2", "5.0", null) }
+        c.thread!!.tap(RunTarget.Link("https://example.com")) {}
+        bg.runAll()
+        c.closeThread()
+        drain()
+        assertNull(c.thread)
+        assertTrue(s.openedThreads.none { it.second == "5.0" })
+    }
+
+    @Test
+    fun aTapInTheThreadCanOpenAConversationAndLeavesTheThread() {
+        val (c, s) = opened()
+        c.openTimeline("C1", "general")
+        c.openThread("C1", "2.0", null)
+        drain()
+        port.tapResult = { TapAction.OpenConversation("demo/1", "C2", null) }
+        c.thread!!.tap(RunTarget.Link("https://example.com")) {}
+        drain()
+        assertNull(c.thread)
         assertEquals("C2", c.timeline?.conversation)
-        assertEquals(listOf("C2" to "3.0"), port.sessions.getValue("demo/1").focusedMessages)
+        assertEquals(listOf("C1" to "2.0"), s.closedThreads)
+    }
+
+    @Test
+    fun pauseAndResumeReachTheThread() {
+        val (c, s) = opened()
+        c.openThread("C1", "2.0", null)
+        drain()
+        c.pause()
+        drain()
+        assertEquals(1, s.blurs)
+        val base = s.threadRequests.size
+        c.resume()
+        drain()
+        assertEquals(base + 1, s.threadRequests.size)
     }
 
     @Test

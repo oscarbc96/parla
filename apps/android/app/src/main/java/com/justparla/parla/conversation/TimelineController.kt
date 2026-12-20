@@ -31,6 +31,8 @@ internal class TimelineController(
     private val timeZone: () -> String,
     /** Home's tap seam: the core decides what a tap does; the second argument opens a url. */
     private val tap: (RunTarget, (String) -> Unit) -> Unit = { _, _ -> },
+    /** Home's seam to open the thread under a root ts (a tap on its "N replies" row). */
+    private val openThread: (String) -> Unit = {},
 ) {
     var view by mutableStateOf<TimelineView?>(null)
         private set
@@ -49,6 +51,12 @@ internal class TimelineController(
     fun tap(target: RunTarget, openUrl: (String) -> Unit) {
         if (left) return
         tap.invoke(target, openUrl)
+    }
+
+    /** A tap on a message's "N replies" row. */
+    fun openThread(root: String) {
+        if (left) return
+        openThread.invoke(root)
     }
 
     private var handledScroll: ULong? = null
@@ -111,7 +119,23 @@ internal class TimelineController(
     fun atBottom(value: Boolean) {
         if (left || value == atBottom) return
         atBottom = value
+        // A thread over this conversation owns the focus: the position is kept for [refocus].
+        if (covered) return
         submit { guarded { session.focus(conversation, value) } }
+    }
+
+    private var covered = false
+
+    /** A thread is shown over this conversation (it stays composed, hidden): it reports nothing meanwhile. */
+    fun cover(value: Boolean) {
+        covered = value
+    }
+
+    /** A thread over this conversation went away: it is the focused one again. */
+    fun refocus() {
+        if (left) return
+        val bottom = atBottom
+        submit { guarded { session.focus(conversation, bottom) } }
     }
 
     fun loadOlder() {

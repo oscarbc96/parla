@@ -244,7 +244,7 @@ the core's, the screen is a thin view over `Session.timeline` and the composer c
 
 ## Threads
 
-The shared core of thread replies (no screens yet). A thread is named by its
+The shared core of thread replies (Android has the screen, see "Thread (Android)"; iOS has none yet). A thread is named by its
 conversation id and the root's ts.
 
 - `Session.open_thread(conversation, root, reply)` opens it
@@ -289,6 +289,19 @@ conversation id and the root's ts.
 - Composer: see `ComposerView.also_send_label` and the thread placeholder
   above. Strings: `mobile-thread-title`, `mobile-thread-placeholder`,
   `mobile-thread-also-send`.
+
+### Thread (Android)
+
+`ThreadController` and `ThreadScreen` show one open thread over Home's session. Home
+opens the new controller before leaving the old one (a link to the open thread keeps
+its viewers above zero) and the leave does not blur, so the new thread keeps the
+focus. The thread opens with `focus_thread(false)`; position reports reach the core
+only once the first page has landed and a requested jump to a reply has been scrolled
+to (or the page has no row for it; a failed page keeps waiting), so nothing is marked
+read early. A cancelled scroll still releases the jump. The conversation stays
+composed, hidden, under the thread so Back finds its scroll position; it reports
+nothing meanwhile, and Back calls `refocus` on it. `ScrollPlan` picks one scroll per
+update: the core's jump wins over following the newest reply.
 
 ## Sign-in bridge
 
@@ -931,9 +944,11 @@ encrypted store and the sidebar snapshot come later.
     retried after the core's backoff (`RetryOutbox`, above).
   - Android (`ComposerController`, shown under `TimelineScreen`): `composer` on
     open, `set_draft` on each change, `leave_composer` on Back, a switch and
-    pause, `send(request, text, false)` from the button or the IME action, and
-    Retry and Discard on a failed row (`MessageRow.client_id`). Thread screens are not
-    wired yet (the core side is in "Threads"). The strings are `mobile-composer-send`, `-retry` and `-discard`.
+    pause, `send(request, text, broadcast)` from the button or the IME action (`broadcast`
+    is `false` in a conversation; in a thread it is the "also send" choice, only when
+    `also_send_label` is given), and
+    Retry and Discard on a failed row (`MessageRow.client_id`). The thread composer is
+    the same controller with a `thread` root (see "Thread (Android)"). The strings are `mobile-composer-send`, `-retry` and `-discard`.
   - iOS (`ComposerModel`, see "Conversation (iOS)"): the same calls, from the
     send button and Command-Return, with Retry and Discard under a failed row.
 - Demo workspace for screenshots: with the cargo feature `fixture`,
