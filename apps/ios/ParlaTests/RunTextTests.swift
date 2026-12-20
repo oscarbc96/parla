@@ -10,7 +10,7 @@ private func textRun(
 ) -> TextRun {
     TextRun(
         text: text, bold: bold, italic: italic, strike: strike, underline: underline, code: code,
-        subtle: subtle, target: target)
+        subtle: subtle, target: target, actionLabel: nil)
 }
 
 final class RunTextTests: XCTestCase {
