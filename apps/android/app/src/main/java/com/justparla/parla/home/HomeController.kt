@@ -15,7 +15,9 @@ import com.justparla.parla.core.SidebarSectionKey
 import com.justparla.parla.core.SidebarView
 import com.justparla.parla.core.TapAction
 import com.justparla.parla.core.sidebarAffected as coreSidebarAffected
+import com.justparla.parla.core.threadAffected as coreThreadAffected
 import com.justparla.parla.core.timelineAffected as coreTimelineAffected
+import com.justparla.parla.conversation.ThreadController
 import com.justparla.parla.conversation.TimelineController
 import com.justparla.parla.core.WorkspaceEntry
 import com.justparla.parla.core.WorkspacesInterface
@@ -38,6 +40,9 @@ internal interface HomePort : SessionPort {
     /** The core's rule for whether a batch changed [conversation]'s timeline. */
     fun timelineAffected(kinds: List<ChangeKind>, conversation: String): Boolean
 
+    /** The core's rule for whether a batch changed the thread under [root] of [conversation]. */
+    fun threadAffected(kinds: List<ChangeKind>, conversation: String, root: String): Boolean
+
     /** What a tap on [target] does in the workspace [key]. Cheap, but call it off the main thread. */
     fun tap(key: String, target: RunTarget): TapAction
 }
@@ -56,6 +61,9 @@ internal class WorkspacesHomePort(
 
     override fun timelineAffected(kinds: List<ChangeKind>, conversation: String): Boolean =
         coreTimelineAffected(kinds, conversation)
+
+    override fun threadAffected(kinds: List<ChangeKind>, conversation: String, root: String): Boolean =
+        coreThreadAffected(kinds, conversation, root)
 
     override fun tap(key: String, target: RunTarget): TapAction =
         (workspaces() ?: throw ParlaException.Io("the session bridge did not start")).tap(key, target)
@@ -122,9 +130,17 @@ internal class HomeController(
     var timeline by mutableStateOf<TimelineController?>(null)
         private set
 
+    /** The thread on screen, over the conversation (or the sidebar); null when none is open. */
+    var thread by mutableStateOf<ThreadController?>(null)
+        private set
+
     /** The open conversation's id, read by the listener on the bridge thread. */
     @Volatile
     private var openConversation: String? = null
+
+    /** The open thread's conversation and root, read by the listener on the bridge thread. */
+    @Volatile
+    private var openThread: Pair<String, String>? = null
 
     fun start() {
         if (ended || started) return
@@ -219,10 +235,12 @@ internal class HomeController(
     fun openTimeline(id: String, title: String) {
         val s = session
         if (ended || s == null) return
+        closeThread(refocus = false)
         timeline?.leave()
         val next = TimelineController(
             s, id, title, post, background, scheduler, nowMillis, { java.util.TimeZone.getDefault().id },
             tap = ::tap,
+            openThread = { root -> openThread(id, root, null) },
         )
         if (paused) next.pause()
         openConversation = id
@@ -231,27 +249,60 @@ internal class HomeController(
     }
 
     /**
+     * Shows the thread under [root] of [conversation], over whatever is on screen; [reply] is a
+     * reply to scroll to. A thread already open is closed first, so every open pairs with one close.
+     */
+    fun openThread(conversation: String, root: String, reply: String?) {
+        val s = session
+        if (ended || s == null) return
+        thread?.leave()
+        val next = ThreadController(
+            s, conversation, root, reply, post, background, scheduler, nowMillis,
+            { java.util.TimeZone.getDefault().id },
+            tap = ::tap,
+        )
+        if (paused) next.pause()
+        openThread = conversation to root
+        thread = next
+        next.start()
+    }
+
+    /** Back from the thread: it closes, and the conversation under it (if any) gets its focus back. */
+    fun closeThread(refocus: Boolean = true) {
+        openThread = null
+        val t = thread ?: return
+        thread = null
+        t.leave()
+        if (refocus) timeline?.refocus()
+    }
+
+    /**
      * A tap on a run: the core's answer, off the main thread, is carried out on the main
-     * one. [openUrl] opens a url. A person, a thread's own view, another workspace and
-     * "nothing" do nothing yet. After [end], or once the user has left or switched
-     * the conversation, nothing happens.
+     * one. [openUrl] opens a url. A person, another workspace and "nothing" do nothing yet.
+     * After [end], or once the user has left or switched the conversation or thread,
+     * nothing happens.
      */
     fun tap(target: RunTarget, openUrl: (String) -> Unit) {
         if (ended) return
         // The conversation the tap was made in: a result for one the user has left is dropped.
-        val origin = timeline
+        val origin: Any? = thread ?: timeline
         submit {
             val action = try { port.tap(key, target) } catch (_: Throwable) { null } ?: return@submit
-            post(Runnable { if (!ended && timeline === origin) act(action, openUrl) })
+            post(Runnable { if (!ended && (thread ?: timeline) === origin) act(action, openUrl) })
         }
     }
 
     private fun act(action: TapAction, openUrl: (String) -> Unit) {
         when (action) {
             is TapAction.OpenUrl -> openUrl(action.url)
-            is TapAction.OpenConversation -> show(action.workspace, action.conversation, action.message)
-            // Threads are not built yet: the conversation, at the thread's root message.
-            is TapAction.OpenThread -> show(action.workspace, action.conversation, action.root)
+            is TapAction.OpenConversation -> {
+                if (action.workspace == key) closeThread()
+                show(action.workspace, action.conversation, action.message)
+            }
+            is TapAction.OpenThread -> {
+                // Another workspace has no path from here yet.
+                if (action.workspace == key) openThread(action.conversation, action.root, action.reply)
+            }
             is TapAction.ShowPerson, TapAction.None -> Unit
         }
     }
@@ -269,6 +320,7 @@ internal class HomeController(
 
     /** Back to the sidebar: blurs the conversation. */
     fun closeTimeline() {
+        closeThread(refocus = false)
         openConversation = null
         timeline?.leave()
         timeline = null
@@ -305,6 +357,7 @@ internal class HomeController(
         if (ended || paused) return
         paused = true
         cancelTimer()
+        thread?.pause()
         timeline?.pause()
         val current = session ?: return
         submit { guarded { current.pause() } }
@@ -314,6 +367,7 @@ internal class HomeController(
     fun resume() {
         if (ended || !paused) return
         paused = false
+        thread?.resume()
         timeline?.resume()
         val current = session
         if (current != null) {
@@ -384,6 +438,10 @@ internal class HomeController(
             if (port.sidebarAffected(kinds)) onMain { pull() }
             val open = openConversation
             if (open != null && port.timelineAffected(kinds, open)) onMain { timeline?.takeIf { it.conversation == open }?.pull() }
+            val shown = openThread
+            if (shown != null && port.threadAffected(kinds, shown.first, shown.second)) {
+                onMain { thread?.takeIf { it.conversation == shown.first && it.root == shown.second }?.pull() }
+            }
         }
     }
 }

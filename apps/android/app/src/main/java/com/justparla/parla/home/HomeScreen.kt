@@ -48,6 +48,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.activity.compose.BackHandler
 import com.justparla.parla.Strings
+import com.justparla.parla.conversation.ThreadScreen
 import com.justparla.parla.conversation.TimelineScreen
 import com.justparla.parla.core.SidebarKind
 import com.justparla.parla.core.SidebarPresence
@@ -102,6 +103,12 @@ internal fun HomeScreen(
     val listState = rememberLazyListState()
     // An open conversation takes the screen; Back (system or header) returns to the sidebar and blurs.
     val timeline = controller?.timeline
+    val thread = controller?.thread
+    if (controller != null && thread != null) {
+        BackHandler { controller.closeThread() }
+        ThreadScreen(strings, thread) { controller.closeThread() }
+        return
+    }
     if (controller != null && timeline != null) {
         BackHandler { controller.closeTimeline() }
         TimelineScreen(strings, timeline) { controller.closeTimeline() }

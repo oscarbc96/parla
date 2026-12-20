@@ -4,6 +4,7 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -82,6 +83,7 @@ import com.justparla.parla.core.RunBlock
 import com.justparla.parla.core.RunBlockKind
 import com.justparla.parla.core.RunTarget
 import com.justparla.parla.core.TextRun
+import com.justparla.parla.core.ThreadSummaryView
 import com.justparla.parla.core.TimelineItem
 import com.justparla.parla.core.TimelineItemKind
 import com.justparla.parla.core.TimelineView
@@ -92,9 +94,12 @@ import com.justparla.parla.theme.ParlaTokens
 import kotlinx.coroutines.flow.distinctUntilChanged
 
 /** A tap on a run with a target; provided by the open conversation, so no row threads it. */
-private val LocalRunTap = staticCompositionLocalOf<(RunTarget) -> Unit> { {} }
+internal val LocalRunTap = staticCompositionLocalOf<(RunTarget) -> Unit> { {} }
 
-private fun openInBrowser(context: android.content.Context, url: String) {
+/** A tap on a message's "N replies" row (given its thread root); null where the row is not a link, as in a thread. */
+internal val LocalThreadOpen = staticCompositionLocalOf<((String) -> Unit)?> { null }
+
+internal fun openInBrowser(context: android.content.Context, url: String) {
     try {
         context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
     } catch (_: ActivityNotFoundException) {
@@ -135,12 +140,12 @@ internal fun TimelineScreen(strings: Strings, controller: TimelineController, on
         } else {
             Box(Modifier.weight(1f).fillMaxWidth()) { Body(strings, controller, view) }
         }
-        Composer(strings, controller)
+        Composer(strings, controller.composer, controller::send)
     }
 }
 
 @Composable
-private fun Header(strings: Strings, title: String, onBack: () -> Unit) {
+internal fun Header(strings: Strings, title: String, onBack: () -> Unit) {
     val colors = ParlaThemeTokens.colors
     Row(
         modifier = Modifier
@@ -172,7 +177,7 @@ private fun Header(strings: Strings, title: String, onBack: () -> Unit) {
 private fun Body(strings: Strings, controller: TimelineController, view: TimelineView) {
     if (view.items.isEmpty()) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            TopEdge(strings, view.top, controller = controller, auto = false)
+            TopEdge(strings, view.top, controller::retry, controller::loadOlder, auto = false)
         }
         return
     }
@@ -186,6 +191,7 @@ private fun Body(strings: Strings, controller: TimelineController, view: Timelin
     val onTap = remember(controller, context) {
         { target: RunTarget -> controller.tap(target) { url -> openInBrowser(context, url) } }
     }
+    val onThread = remember(controller) { { root: String -> controller.openThread(root) } }
     // Read while composing, before the insert shifts the list: was the user at the bottom?
     val follow = remember(view) { tracker.onView() }
     // Index 0 is the newest message (reverse layout): the bottom is where it is fully in view.
@@ -194,16 +200,13 @@ private fun Body(strings: Strings, controller: TimelineController, view: Timelin
             .distinctUntilChanged()
             .collect { at -> tracker.report(at)?.let { shownController.value.atBottom(it) } }
     }
-    // A new message lands at index 0: keep it in view when the user was at the bottom.
+    // One scroll per update: the core's jump to a message (once per seq, the row's key is the
+    // core's) wins; otherwise a new message at index 0 stays in view when the user was at the bottom.
     LaunchedEffect(view) {
-        if (follow) listState.scrollToItem(0)
+        val key = controller.scrollTarget(view.scrollTo)
+        val jump = key?.let { k -> entries.indexOfFirst { it.key == k } }
+        listState.perform(scrollPlan(follow, jump))
         tracker.settled()
-    }
-    // The core's jump to a message (once per seq): the row's key is the core's.
-    LaunchedEffect(view) {
-        val key = controller.scrollTarget(view.scrollTo) ?: return@LaunchedEffect
-        val at = entries.indexOfFirst { it.key == key }
-        if (at >= 0) listState.scrollToItem(at)
     }
     // The user's own send: show it, even when they had scrolled up.
     LaunchedEffect(controller.sendCount) {
@@ -211,12 +214,12 @@ private fun Body(strings: Strings, controller: TimelineController, view: Timelin
     }
     // The automatic load asks once per page of rows, so a failing page is not asked again in a loop.
     var requestedAt by remember { mutableIntStateOf(-1) }
-    CompositionLocalProvider(LocalRunTap provides onTap) {
+    CompositionLocalProvider(LocalRunTap provides onTap, LocalThreadOpen provides onThread) {
         LazyColumn(state = listState, reverseLayout = true, modifier = Modifier.fillMaxSize()) {
             items(entries, key = { it.key }, contentType = { it::class }) { entry ->
                 when (entry) {
                     is Entry.Top -> TopEdge(
-                        strings, entry.edge, controller,
+                        strings, entry.edge, controller::retry, controller::loadOlder,
                         auto = requestedAt != view.items.size,
                         onAuto = { requestedAt = view.items.size },
                     )
@@ -232,7 +235,7 @@ private fun Body(strings: Strings, controller: TimelineController, view: Timelin
 }
 
 @Composable
-private fun Spinner(label: String) {
+internal fun Spinner(label: String) {
     CircularProgressIndicator(
         color = ParlaThemeTokens.colors.accentDefault,
         modifier = Modifier.semantics {
@@ -244,10 +247,11 @@ private fun Spinner(label: String) {
 
 /** One composable per case of the core's top edge. */
 @Composable
-private fun TopEdge(
+internal fun TopEdge(
     strings: Strings,
     edge: TopEdgeView,
-    controller: TimelineController,
+    onRetry: () -> Unit,
+    onLoadOlder: () -> Unit,
     auto: Boolean,
     onAuto: () -> Unit = {},
 ) {
@@ -280,7 +284,7 @@ private fun TopEdge(
             Text(edge.hint, color = colors.textMuted, fontSize = ParlaTokens.fontSizeMd)
             if (edge.retry.isNotEmpty()) {
                 Button(
-                    onClick = controller::retry,
+                    onClick = onRetry,
                     modifier = Modifier.heightIn(min = ParlaTokens.mobileTapTarget),
                     shape = RoundedCornerShape(ParlaTokens.mobileButtonRadius),
                     colors = ButtonDefaults.buttonColors(containerColor = colors.accentDefault, contentColor = colors.accentText),
@@ -297,10 +301,10 @@ private fun TopEdge(
         )
         TopEdgeView.LoadOlder -> {
             // Seen on screen: ask for the older page (once per page), and keep a button for TalkBack.
-            if (auto) LaunchedEffect(Unit) { onAuto(); controller.loadOlder() }
+            if (auto) LaunchedEffect(Unit) { onAuto(); onLoadOlder() }
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                 TextButton(
-                    onClick = controller::loadOlder,
+                    onClick = onLoadOlder,
                     modifier = Modifier.heightIn(min = ParlaTokens.mobileTapTarget),
                 ) {
                     Text(strings("mobile-timeline-load-older"), color = colors.textLink, fontSize = ParlaTokens.fontSizeMd)
@@ -322,7 +326,7 @@ private fun TopEdge(
 }
 
 @Composable
-private fun DayDivider(label: String) {
+internal fun DayDivider(label: String) {
     val colors = ParlaThemeTokens.colors
     Row(
         modifier = Modifier
@@ -339,7 +343,7 @@ private fun DayDivider(label: String) {
 }
 
 @Composable
-private fun NewMarker(text: String) {
+internal fun NewMarker(text: String) {
     val colors = ParlaThemeTokens.colors
     Row(
         modifier = Modifier
@@ -355,7 +359,7 @@ private fun NewMarker(text: String) {
 }
 
 @Composable
-private fun MessageItem(strings: Strings, row: MessageRow, composer: ComposerController) {
+internal fun MessageItem(strings: Strings, row: MessageRow, composer: ComposerController) {
     Column {
         MessageBody(strings, row)
         val id = row.clientId
@@ -387,13 +391,18 @@ private fun FailedActions(strings: Strings, clientId: String, composer: Composer
 private fun MessageBody(strings: Strings, row: MessageRow) {
     val colors = ParlaThemeTokens.colors
     val tap = LocalRunTap.current
-    val actions = remember(row.blocks, tap) {
-        row.blocks.flatMap { blockRuns(it.kind) }.mapNotNull { run ->
+    val openThread = LocalThreadOpen.current
+    val actions = remember(row.blocks, row.thread, tap, openThread) {
+        val runs = row.blocks.flatMap { blockRuns(it.kind) }.mapNotNull { run ->
             val label = run.actionLabel
             val target = run.target
             if (label == null || target == null) null
             else CustomAccessibilityAction(label) { tap(target); true }
         }
+        // The "N replies" row opens the thread; the core's text names the action.
+        val summary = row.thread
+        if (summary != null && openThread != null) runs + CustomAccessibilityAction(summary.text) { openThread(summary.rootTs); true }
+        else runs
     }
     val ground = when {
         row.mentionsMe -> colors.mentionRow
@@ -435,19 +444,41 @@ private fun MessageBody(strings: Strings, row: MessageRow) {
                     row.reactions.forEach { r -> Chip("${r.emoji} ${r.count}", selected = r.mine) }
                 }
             }
-            row.thread?.let { Text(it.text, color = colors.textLink, fontSize = ParlaTokens.fontSizeSm, fontWeight = FontWeight.SemiBold) }
+            row.thread?.let { ThreadSummary(it, openThread) }
         }
     }
 }
 
-/** The text field and the send button; the text, the hint and the rejection line are the core's. */
+/** The "N replies" row: a tap target that opens the thread where the screen allows it. */
 @Composable
-private fun Composer(strings: Strings, controller: TimelineController) {
+private fun ThreadSummary(summary: ThreadSummaryView, open: ((String) -> Unit)?) {
     val colors = ParlaThemeTokens.colors
-    val composer = controller.composer
-    val send = { if (composer.canSend) controller.send() }
+    Box(
+        modifier = Modifier
+            .heightIn(min = ParlaTokens.mobileTapTarget)
+            .then(if (open != null) Modifier.clickable { open(summary.rootTs) } else Modifier),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Text(summary.text, color = colors.textLink, fontSize = ParlaTokens.fontSizeSm, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+/**
+ * The text field and the send button; the text, the hint and the rejection line are the core's.
+ * [aboveField] is the thread's "also send" choice.
+ */
+@Composable
+internal fun Composer(
+    strings: Strings,
+    composer: ComposerController,
+    onSend: () -> Unit,
+    aboveField: @Composable () -> Unit = {},
+) {
+    val colors = ParlaThemeTokens.colors
+    val send = { if (composer.canSend) onSend() }
     Column(Modifier.fillMaxWidth().background(colors.bgSurface)) {
         HorizontalDivider(color = colors.borderDefault)
+        aboveField()
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = ParlaTokens.space4, vertical = ParlaTokens.space2),
             verticalAlignment = Alignment.Bottom,
@@ -686,3 +717,12 @@ private fun mention(style: SpanStyle, colors: ParlaColors, me: Boolean): SpanSty
     fontWeight = FontWeight.SemiBold,
     background = if (me) colors.mentionBg else Color.Unspecified,
 )
+
+/** Runs [action] on the list: the newest message is index 0 (the list is drawn reversed). */
+internal suspend fun androidx.compose.foundation.lazy.LazyListState.perform(action: ScrollAction) {
+    when (action) {
+        ScrollAction.None -> Unit
+        ScrollAction.Newest -> scrollToItem(0)
+        is ScrollAction.ToIndex -> scrollToItem(action.index)
+    }
+}
