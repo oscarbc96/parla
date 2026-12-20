@@ -125,13 +125,15 @@ internal class HomeController(
     private val post: (Runnable) -> Unit,
     private val background: Executor,
     private val scheduler: Scheduler,
-    private val nowMillis: () -> Long,
     /** A tap named another saved workspace: the coordinator switches to it and applies the action once it is ready. */
     private val crossWorkspace: (WorkspaceEntry, TapAction) -> Unit = { _, _ -> },
-    /** The session reported ready (and is bound). */
+    /** The session is ready, bound and its first sidebar has landed: the coordinator applies its pending action. */
     private val sessionReady: (HomeController) -> Unit = {},
-    /** The session failed. */
+    /** The session failed (it could not open, or it reported a failure). */
     private val sessionFailed: (HomeController) -> Unit = {},
+    /** The user selected or opened something here: the coordinator drops a pending action. */
+    private val userActed: (HomeController) -> Unit = {},
+    private val nowMillis: () -> Long,
 ) {
     var state by mutableStateOf(HomeState())
         private set
@@ -142,11 +144,8 @@ internal class HomeController(
     private var ended = false
     private var paused = false
     private var pullWhenBound = false
-    private var readyWhenBound = false
-
-    /** True once the session reported ready. */
-    var ready = false
-        private set
+    private var ready = false
+    private var reported = false
     private var generation = 0
     private var cancelExpiry: (() -> Unit)? = null
 
@@ -193,14 +192,16 @@ internal class HomeController(
                         session = opened
                         if (paused) submit { guarded { opened.pause() } }
                         if (pullWhenBound) { pullWhenBound = false; pull() }
-                        if (readyWhenBound) { readyWhenBound = false; sessionReady(this) }
                     }
                 })
             } catch (e: Throwable) {
                 val text = try { port.errorText(e as? Exception ?: ParlaException.Io("")) } catch (_: Throwable) { "" }
                 post(Runnable {
                     opening = false
-                    if (!ended) state = state.copy(failure = SessionFailure(text, expired = false, canRetry = true))
+                    if (!ended) {
+                        state = state.copy(failure = SessionFailure(text, expired = false, canRetry = true))
+                        sessionFailed(this)
+                    }
                 })
             }
         }
@@ -222,6 +223,7 @@ internal class HomeController(
                 if (ended || mine != generation) return@Runnable
                 state = state.copy(sidebar = view)
                 scheduleExpiry(view)
+                reportReady()
             })
         }
     }
@@ -248,6 +250,7 @@ internal class HomeController(
     fun select(id: String) {
         val s = session
         if (ended || s == null) return
+        userActed(this)
         val request = state.request
         submit {
             val next = try { s.select(request, id) } catch (_: Throwable) { null } ?: return@submit
@@ -268,6 +271,7 @@ internal class HomeController(
     fun openTimeline(id: String, title: String) {
         val s = session
         if (ended || s == null) return
+        userActed(this)
         closeThread(refocus = false)
         timeline?.leave()
         lateinit var next: TimelineController
@@ -291,6 +295,7 @@ internal class HomeController(
     fun openThread(conversation: String, root: String, reply: String?) {
         val s = session
         if (ended || s == null) return
+        userActed(this)
         val old = thread
         lateinit var next: ThreadController
         next = ThreadController(
@@ -324,6 +329,7 @@ internal class HomeController(
     fun openProfile(user: String) {
         val s = session
         if (ended || s == null) return
+        userActed(this)
         val old = profile
         lateinit var next: ProfileController
         next = ProfileController(
@@ -390,6 +396,13 @@ internal class HomeController(
             val saved = if (other == null) null else try { port.entry(other) } catch (_: Throwable) { null }
             post(Runnable { if (!ended && (profile ?: thread ?: timeline) === origin) act(action, saved, openUrl) })
         }
+    }
+
+    /** Tells the coordinator once: ready, bound and the first sidebar shown, so a link's conversation has its title. */
+    private fun reportReady() {
+        if (reported || !ready || session == null || state.sidebar == null) return
+        reported = true
+        sessionReady(this)
     }
 
     /** Carries out a link's action in this workspace; used for the pending action once the session is ready. */
@@ -547,11 +560,12 @@ internal class HomeController(
             state = state.copy(syncing = null, failure = null)
             ready = true
             pull()
-            if (session == null) readyWhenBound = true else sessionReady(this@HomeController)
+            reportReady()
         }
         override fun onFailed(failure: SessionFailure) = onMain {
             state = state.copy(failure = failure)
             ready = false
+            reported = false
             sessionFailed(this@HomeController)
             // The notice and sign-in again live on the sidebar screen.
             closeTimeline()

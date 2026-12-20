@@ -114,16 +114,12 @@ internal class HomeCoordinator(
     }
 
     /**
-     * A link to another saved workspace: switches to [target] and applies [action] once its
-     * session is ready (at once if it already is). An expired one lands on sign-in again.
+     * A link to another saved workspace: switches to [target] the way the picker does and
+     * applies [action] once its session is ready and its sidebar has loaded. An expired
+     * workspace lands on Home's expired notice (Sign in again) and the action is dropped.
      */
     fun follow(target: WorkspaceEntry, action: TapAction) {
         if (entries.none { it.key == target.key }) entries = entries + target
-        val open = controller
-        if (current?.key == target.key && open != null) {
-            if (open.ready) open.apply(action) else pending = action
-            return
-        }
         enter(target, action)
     }
 
@@ -135,10 +131,12 @@ internal class HomeCoordinator(
         if (target.status == WorkspaceStatus.READY) {
             pending = action
             controller = HomeController(
-                port, target.key, post, background, scheduler, nowMillis,
+                port, target.key, post, background, scheduler,
                 crossWorkspace = ::follow,
                 sessionReady = { c -> takePending(c.key)?.let { c.apply(it) } },
                 sessionFailed = { c -> if (c.key == current?.key) pending = null },
+                userActed = { c -> if (c.key == current?.key) pending = null },
+                nowMillis = nowMillis,
             ).also {
                 it.start()
                 if (!foreground) it.pause()
