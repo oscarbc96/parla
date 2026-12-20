@@ -39,7 +39,6 @@ import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -47,6 +46,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -91,18 +91,20 @@ import com.justparla.parla.theme.ParlaThemeTokens
 import com.justparla.parla.theme.ParlaTokens
 import kotlinx.coroutines.flow.distinctUntilChanged
 
-/** One line of the list, newest first (the list is drawn reversed, newest at the bottom). */
 /** A tap on a run with a target; provided by the open conversation, so no row threads it. */
-private val LocalRunTap = compositionLocalOf<(RunTarget) -> Unit> { {} }
+private val LocalRunTap = staticCompositionLocalOf<(RunTarget) -> Unit> { {} }
 
 private fun openInBrowser(context: android.content.Context, url: String) {
     try {
         context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
     } catch (_: ActivityNotFoundException) {
         // No app handles it: nothing to show.
+    } catch (_: SecurityException) {
+        // The system refused it: nothing to show.
     }
 }
 
+/** One line of the list, newest first (the list is drawn reversed, newest at the bottom). */
 private sealed interface Entry {
     val key: String
     data class Top(val edge: TopEdgeView) : Entry { override val key = "top" }
@@ -122,8 +124,10 @@ internal fun TimelineScreen(strings: Strings, controller: TimelineController, on
             .background(colors.bgApp)
             .safeDrawingPadding(),
     ) {
-        Header(strings, controller.title, onBack)
         val view = controller.view
+        // A conversation with no sidebar row has no title yet: the core's, once the view has it.
+        val title = controller.title.ifBlank { (view?.top as? TopEdgeView.Intro)?.title.orEmpty() }
+        Header(strings, title, onBack)
         if (view == null) {
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 Spinner(strings("mobile-home-loading"))
@@ -159,7 +163,7 @@ private fun Header(strings: Strings, title: String, onBack: () -> Unit) {
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f).semantics { heading() },
+            modifier = Modifier.weight(1f).then(if (title.isBlank()) Modifier.clearAndSetSemantics {} else Modifier.semantics { heading() }),
         )
     }
 }
@@ -208,22 +212,22 @@ private fun Body(strings: Strings, controller: TimelineController, view: Timelin
     // The automatic load asks once per page of rows, so a failing page is not asked again in a loop.
     var requestedAt by remember { mutableIntStateOf(-1) }
     CompositionLocalProvider(LocalRunTap provides onTap) {
-    LazyColumn(state = listState, reverseLayout = true, modifier = Modifier.fillMaxSize()) {
-        items(entries, key = { it.key }, contentType = { it::class }) { entry ->
-            when (entry) {
-                is Entry.Top -> TopEdge(
-                    strings, entry.edge, controller,
-                    auto = requestedAt != view.items.size,
-                    onAuto = { requestedAt = view.items.size },
-                )
-                is Entry.Item -> when (val kind = entry.item.kind) {
-                    is TimelineItemKind.Day -> DayDivider(kind.label)
-                    is TimelineItemKind.New -> NewMarker(kind.text)
-                    is TimelineItemKind.Message -> MessageItem(strings, kind.row, controller.composer)
+        LazyColumn(state = listState, reverseLayout = true, modifier = Modifier.fillMaxSize()) {
+            items(entries, key = { it.key }, contentType = { it::class }) { entry ->
+                when (entry) {
+                    is Entry.Top -> TopEdge(
+                        strings, entry.edge, controller,
+                        auto = requestedAt != view.items.size,
+                        onAuto = { requestedAt = view.items.size },
+                    )
+                    is Entry.Item -> when (val kind = entry.item.kind) {
+                        is TimelineItemKind.Day -> DayDivider(kind.label)
+                        is TimelineItemKind.New -> NewMarker(kind.text)
+                        is TimelineItemKind.Message -> MessageItem(strings, kind.row, controller.composer)
+                    }
                 }
             }
         }
-    }
     }
 }
 

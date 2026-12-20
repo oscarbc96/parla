@@ -7,8 +7,8 @@ import com.justparla.parla.core.ComposerView
 import com.justparla.parla.core.FirstSyncView
 import com.justparla.parla.core.ParlaException
 import com.justparla.parla.core.SendOutcome
-import com.justparla.parla.core.SessionInterface
 import com.justparla.parla.core.RunTarget
+import com.justparla.parla.core.SessionInterface
 import com.justparla.parla.core.SessionListener
 import com.justparla.parla.core.SidebarKind
 import com.justparla.parla.core.SidebarLevel

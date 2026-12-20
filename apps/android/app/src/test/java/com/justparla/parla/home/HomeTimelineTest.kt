@@ -280,4 +280,18 @@ class HomeTimelineTest {
         drain()
         assertTrue(urls.isEmpty())
     }
+
+    @Test
+    fun aResultThatArrivesAfterLeavingTheConversationIsDropped() {
+        val (c, _) = opened()
+        c.openTimeline("C1", "general")
+        drain()
+        port.tapResult = { TapAction.OpenConversation("demo/1", "C2", null) }
+        c.timeline!!.tap(RunTarget.Link("https://example.com")) {}
+        bg.runAll()
+        c.closeTimeline()
+        drain()
+        assertNull(c.timeline)
+        assertTrue(!port.sessions.getValue("demo/1").opens.contains("C2"))
+    }
 }

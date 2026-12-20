@@ -233,13 +233,16 @@ internal class HomeController(
     /**
      * A tap on a run: the core's answer, off the main thread, is carried out on the main
      * one. [openUrl] opens a url. A person, a thread's own view, another workspace and
-     * "nothing" do nothing yet. After [end] nothing happens.
+     * "nothing" do nothing yet. After [end], or once the user has left or switched
+     * the conversation, nothing happens.
      */
     fun tap(target: RunTarget, openUrl: (String) -> Unit) {
         if (ended) return
+        // The conversation the tap was made in: a result for one the user has left is dropped.
+        val origin = timeline
         submit {
             val action = try { port.tap(key, target) } catch (_: Throwable) { null } ?: return@submit
-            post(Runnable { if (!ended) act(action, openUrl) })
+            post(Runnable { if (!ended && timeline === origin) act(action, openUrl) })
         }
     }
 
