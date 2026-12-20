@@ -391,6 +391,20 @@ their user id.
   `Members`, `Presence` and `Conversations`.
 - Strings: `mobile-profile-*`.
 
+## Profile (Android)
+
+`ProfileController` (`conversation/`) and `ProfileScreen` show one profile over
+the conversation or thread it was opened from; `HomeController.profile` holds
+it and `TapAction.ShowPerson` for the open workspace opens it (Back returns,
+keeping the scroll of what is under). Each open calls `open_profile` and each
+leave `close_profile` (a same-person reopen opens the new one first). It pulls
+`profile(ProfileRequest)` on `ChangeKind` batches where `profile_affected` is
+true and at `refresh_at` (one one-shot, dropped by a pause; no polling). Failed
+shows the core's line with Retry (`retry_profile`). Message: `Open` closes the
+profile (and thread) and shows the conversation; `Pending` shows a spinner until
+a profile view carries `dm_conversation` (go there) or `message_error`;
+`Rejected` shows its text. Presence is a shape plus the core's label.
+
 ## Sign-in bridge
 
 `ParlaCore::sign_in(host, keychain, web_view = false)` returns a `SignInService` that drives the

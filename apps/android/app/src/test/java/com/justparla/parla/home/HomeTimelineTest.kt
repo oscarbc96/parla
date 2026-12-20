@@ -407,11 +407,84 @@ class HomeTimelineTest {
         assertEquals(base + 1, s.threadRequests.size)
     }
 
+    private fun profileView(dm: String? = null) = com.justparla.parla.core.ProfileView(
+        com.justparla.parla.core.ProfileTop.Loaded, "Ana", null, null, null, "A",
+        com.justparla.parla.core.PresenceView(com.justparla.parla.core.PresenceKind.ACTIVE, "Active"),
+        null, null, null, emptyList(), false, true, null, null, dm, "Ana", null,
+    )
+
+    @Test
+    fun showPersonOpensTheProfileOverTheConversationAndBackKeepsIt() {
+        val (c, s) = opened()
+        s.profileView = profileView()
+        c.openTimeline("C1", "general")
+        port.tapResult = { TapAction.ShowPerson("demo/1", "U1") }
+        c.timeline!!.tap(RunTarget.User("U1", false)) {}
+        drain()
+        assertEquals("U1", c.profile?.user)
+        assertEquals("C1", c.timeline?.conversation)
+        assertEquals(listOf("U1"), s.openedProfiles)
+        c.closeProfile()
+        drain()
+        assertNull(c.profile)
+        assertEquals("C1", c.timeline?.conversation)
+        assertEquals(listOf("U1"), s.closedProfiles)
+    }
+
+    @Test
+    fun profileChangesPullOnlyTheOpenPerson() {
+        val (c, s) = opened()
+        s.profileView = profileView()
+        c.openTimeline("C1", "general")
+        c.openProfile("U1")
+        drain()
+        val base = s.profileRequests.size
+        port.listener!!.onChanged(listOf(ChangeKind.Profile("U2")))
+        port.listener!!.onChanged(listOf(ChangeKind.Timeline("C1")))
+        drain()
+        assertEquals(base, s.profileRequests.size)
+        port.listener!!.onChanged(listOf(ChangeKind.Profile("U1")))
+        drain()
+        assertEquals(base + 1, s.profileRequests.size)
+    }
+
+    @Test
+    fun reopeningTheSamePersonKeepsViewersBalanced() {
+        val (c, s) = opened()
+        s.profileView = profileView()
+        c.openProfile("U1")
+        drain()
+        c.openProfile("U1")
+        drain()
+        assertEquals(listOf("U1", "U1"), s.openedProfiles)
+        assertEquals(listOf("U1"), s.closedProfiles)
+        c.end()
+        drain()
+        assertEquals(listOf("U1", "U1"), s.closedProfiles)
+    }
+
+    @Test
+    fun messageFromTheProfileClosesItAndShowsTheConversation() {
+        val (c, s) = opened()
+        s.profileView = profileView()
+        s.messageOutcome = com.justparla.parla.core.MessageOutcome.Open("D1")
+        c.openTimeline("C1", "general")
+        c.openThread("C1", "2.0", null)
+        c.openProfile("U1")
+        drain()
+        c.profile!!.message()
+        drain()
+        assertNull(c.profile)
+        assertNull(c.thread)
+        assertEquals("D1", c.timeline?.conversation)
+        assertEquals(listOf("U1"), s.closedProfiles)
+    }
+
     @Test
     fun anotherWorkspaceShowPersonAndNoneDoNothing() {
         for (action in listOf(
             TapAction.OpenConversation("other/9", "C2", "1.5"),
-            TapAction.ShowPerson("demo/1", "U1"),
+            TapAction.ShowPerson("other/9", "U1"),
             TapAction.None,
         )) {
             val (c, urls) = tapped(action)
