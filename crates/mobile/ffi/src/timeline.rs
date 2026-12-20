@@ -261,6 +261,9 @@ pub struct MessageRow {
     pub mentions_me: bool,
     pub edited: bool,
     pub delivery: Delivery,
+    /// The client id of a message still in the outbox (sending or failed):
+    /// what `retry_send` and `discard_send` take. `None` once it is sent.
+    pub client_id: Option<String>,
     /// Localised, one phrase for a screen reader: author, time, text, state,
     /// attachments, reactions, replies. Read it as is.
     pub a11y_name: String,
@@ -511,6 +514,10 @@ fn row(
         broadcast_context,
         mentions_me: core::mentions_user(m, state.self_user.as_ref()),
         edited,
+        client_id: match &m.state {
+            DeliveryState::Delivered => None,
+            _ => m.client_msg_id.as_ref().map(|c| c.0.to_string()),
+        },
         delivery,
         a11y_name,
         blocks,

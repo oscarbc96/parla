@@ -170,6 +170,13 @@ final class FakeWorkspaceSession: SessionProtocol, @unchecked Sendable {
             }
         }
     }
+
+    func composer(request: ComposerRequest) -> ComposerView { fatalError("unused") }
+    func setDraft(request: ComposerRequest, text: String) -> ComposerState { fatalError("unused") }
+    func leaveComposer(request: ComposerRequest) {}
+    func send(request: ComposerRequest, text: String, broadcast: Bool) -> SendOutcome { fatalError("unused") }
+    func retrySend(clientId: String) {}
+    func discardSend(clientId: String) {}
 }
 
 /// A wait the test releases by hand: records each requested duration, and

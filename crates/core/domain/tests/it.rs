@@ -13,6 +13,7 @@ mod caps;
 mod channel_admin;
 mod collections;
 mod draft_spans;
+mod drafts;
 mod fake_provider;
 mod forward;
 mod group_direct;
