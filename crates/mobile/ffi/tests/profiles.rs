@@ -618,19 +618,19 @@ fn a_deactivated_person_cannot_be_messaged() {
         |p| {
             p.set_profile(Profile {
                 deleted: true,
-                ..profile("U2", "Bo")
+                ..profile("U3", "Cy")
             });
         },
         true,
     );
-    s.open_profile("U2".into());
-    let v = wait_view(&s, req("U2", NOW, "UTC"), "deactivated", |v| {
+    s.open_profile("U3".into());
+    let v = wait_view(&s, req("U3", NOW, "UTC"), "deactivated", |v| {
         v.deactivated_label.is_some()
     });
     assert_eq!(v.deactivated_label.as_deref(), Some("Deactivated"));
     assert!(!v.can_message);
     assert_eq!(
-        s.message_person("U2".into()),
+        s.message_person("U3".into()),
         MessageOutcome::Rejected {
             text: "Deactivated".into()
         }

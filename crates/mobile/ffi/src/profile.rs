@@ -380,7 +380,8 @@ pub(crate) fn view(
     let can_message =
         !own && (dm_conversation.is_some() || (!deactivated && state.caps.open_direct));
     let deactivated_label = deactivated.then(|| text(l, "mobile-profile-deactivated", None));
-    let message_error = (dm_conversation.is_none() && state.open_direct_failed(&user)).then(|| text(l, "mobile-profile-message-failed", None));
+    let message_error = (dm_conversation.is_none() && state.open_direct_failed(&user))
+        .then(|| text(l, "mobile-profile-message-failed", None));
     let secondary_name = p
         .filter(|p| !p.real_name.is_empty() && *p.real_name != *name)
         .map(|p| p.real_name.to_string());
