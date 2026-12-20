@@ -22,7 +22,7 @@ private func messageRow() -> MessageRow {
     MessageRow(
         ts: "1", author: "Ann", authorId: nil, initials: "A", timeText: "10:00", grouped: false, notice: false,
         broadcast: false, ephemeral: false, ephemeralText: nil, broadcastContext: nil, mentionsMe: false,
-        edited: false, delivery: .sent, a11yName: "Ann", blocks: [], files: [], reactions: [], thread: nil)
+        edited: false, delivery: .sent, clientId: nil, a11yName: "Ann", blocks: [], files: [], reactions: [], thread: nil)
 }
 
 @MainActor
