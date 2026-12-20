@@ -56,6 +56,18 @@ describe("busy check", () => {
         .length,
     ).toBe(1);
   });
+  test("only the executable counts, not the arguments", () => {
+    const wrappers = [
+      "ssh host cargo build",
+      "rex run -- cargo build",
+      "sh -c 'cargo build'",
+      "ssh host target/release/parla --perf-scenario idle",
+    ];
+    expect(isBusy({ ...quiet, procs: wrappers })).toEqual([]);
+    for (const p of ["cargo build", "/Users/x/.cargo/bin/cargo build", "/x/bin/rustc -vV"]) {
+      expect(isBusy({ ...quiet, procs: [p] }).length).toBe(1);
+    }
+  });
 });
 
 const run = (scenario: string, m: Record<string, number>, noisy = false): Run => ({
