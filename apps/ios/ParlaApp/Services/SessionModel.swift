@@ -26,6 +26,8 @@ final class SessionModel: ObservableObject, Hashable {
     @Published private(set) var banner: SessionFailure?
     /// The workspace's name, for the screen title.
     let title: String
+    /// The workspace key (`WorkspaceEntry.key`): what a tap action names.
+    let key: String
 
     private var session: SessionProtocol?
     private(set) var ended = false
@@ -53,12 +55,14 @@ final class SessionModel: ObservableObject, Hashable {
     /// A failed open shows as a failure. `now` and `sleep` are the clock and the
     /// wait the status expiry uses (tests replace them).
     init(
+        key: String = "",
         title: String,
         open: @escaping @Sendable (SessionListener) throws -> SessionProtocol,
         failureText: @escaping (Error) -> String,
         now: @escaping @Sendable () -> Date = Date.init,
         sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     ) {
+        self.key = key
         self.title = title
         self.now = now
         self.sleep = sleep
@@ -116,10 +120,18 @@ final class SessionModel: ObservableObject, Hashable {
 
     /// Opens a row: the core says what the request becomes (the selection and
     /// the pin), and it is asked off the main thread with the next pull.
-    func select(_ row: SidebarRowView) {
+    func select(_ row: SidebarRowView) { select(id: row.id) }
+
+    /// Selects a conversation by id (a tap on a link to it).
+    func select(id: String) {
         guard !ended else { return }
-        wantedSelection = row.id
+        wantedSelection = id
         pull()
+    }
+
+    /// The sidebar's label of conversation `id`, when the sidebar has the row.
+    func label(of id: String) -> String? {
+        sidebar?.sections.lazy.flatMap(\.rows).first { $0.id == id }?.label
     }
 
     /// Opens a row: selects it (the core's pin rule) and returns the model of

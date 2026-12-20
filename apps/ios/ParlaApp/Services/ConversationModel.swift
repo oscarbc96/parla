@@ -39,6 +39,14 @@ final class ConversationModel: ObservableObject, Hashable {
     /// again with a fresh request.
     private var pulling = false
     private var dirty = false
+    /// A message to jump to, waiting for the conversation to begin.
+    private var wantedJump: String?
+    /// The `seq` of the last scroll target the screen handled.
+    private var handledSeq: UInt64?
+    /// The screen jumped for the latest published timeline. Every list handler
+    /// of that one update sees it, in whatever order SwiftUI runs them; the
+    /// next publish clears it.
+    private(set) var jumpedThisUpdate = false
     /// The one pending re-pull, for the next time a text on show changes.
     private let refresh = OneShotTimer()
 
@@ -89,6 +97,10 @@ final class ConversationModel: ObservableObject, Hashable {
         session.open(conversation: id)
         session.focus(conversation: id, atBottom: bottom)
         lastFocus = bottom
+        if let ts = wantedJump {
+            wantedJump = nil
+            session.focusMessage(conversation: id, ts: ts)
+        }
         composer.start()
         pull()
     }
@@ -118,6 +130,7 @@ final class ConversationModel: ObservableObject, Hashable {
             let next = await Task.detached { session.timeline(request: request) }.value
             guard !ended else { return }
             if !dirty && next.conversation == id {
+                jumpedThisUpdate = false
                 view = next
                 scheduleRefresh(next.refreshAt)
             }
@@ -190,6 +203,45 @@ final class ConversationModel: ObservableObject, Hashable {
     func send() {
         guard !ended else { return }
         composer.send { [weak self] in self?.sendCount += 1 }
+    }
+
+    /// Show the message `ts` (a tap on a link to it): the core opens the
+    /// conversation around it and the timeline then carries `scroll_to`. Sent
+    /// after `open` and `focus` when the conversation has not begun yet.
+    func jump(to ts: String) {
+        guard !ended else { return }
+        if begun {
+            session.focusMessage(conversation: id, ts: ts)
+        } else {
+            wantedJump = ts
+        }
+    }
+
+    /// The row to scroll to, once per `seq` of the core's scroll target.
+    func pendingScroll() -> String? {
+        guard let target = view?.scrollTo, target.seq != handledSeq else { return nil }
+        handledSeq = target.seq
+        return target.key
+    }
+
+    /// What the list does after new rows or a new scroll target, one decision
+    /// so the cases cannot race: a jump beats following the newest row.
+    enum ScrollStep: Equatable {
+        case jump(String)
+        case newest
+        case none
+    }
+
+    /// `newestChanged`: a new last row came. A pending jump wins and clears the
+    /// bottom state; otherwise the newest row is followed when the list sat there.
+    func scrollStep(newestChanged: Bool) -> ScrollStep {
+        if let key = pendingScroll() {
+            tracker.jumped()
+            jumpedThisUpdate = true
+            return .jump(key)
+        }
+        if newestChanged, !jumpedThisUpdate, followNewest() { return .newest }
+        return .none
     }
 
     /// Whether the newest message is on screen; the core hears it only when it

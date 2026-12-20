@@ -46,6 +46,8 @@ final class FakeWorkspaceSession: SessionProtocol, @unchecked Sendable {
     private(set) var maxInFlight = 0
     private(set) var ranOnMain: [Bool] = []
     private(set) var selects: [String] = []
+    /// The rows the sidebar view carries (one channels section).
+    var sidebarRows: [SidebarRowView] = []
     /// The rows that are unread: the core's pin rule needs to know.
     var unreadIds: Set<String> = ["a"]
     /// When set, a `sidebar` call signals `entered` and waits for `gate`.
@@ -86,7 +88,7 @@ final class FakeWorkspaceSession: SessionProtocol, @unchecked Sendable {
         let title =
             "\(request.selected ?? "-")|\(request.pinned ?? "-")|\(request.collapsed.count)|\(request.dmsExpanded)|\(n)"
         return SidebarView(
-            sections: [section(.channels, rows: [], more: nil).with(title: title)],
+            sections: [section(.channels, rows: sidebarRows, more: nil).with(title: title)],
             nextExpiry: expiries[n])
     }
 
@@ -333,6 +335,16 @@ final class SessionModelTests: XCTestCase {
     }
 
     private var title: (SessionModel) -> String? { { $0.sidebar?.sections.first?.title } }
+
+    // MARK: Selecting by id
+
+    func testSelectingAConversationByIdAsksTheCore() async {
+        let model = await readyModel()
+        model.select(id: "b")
+        await model.idle()
+        XCTAssertEqual(session.selects, ["b"])
+        XCTAssertEqual(model.request.selected, "b")
+    }
 
     // MARK: Opening
 

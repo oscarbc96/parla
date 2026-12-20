@@ -23,9 +23,10 @@ enum FileGlyph {
 struct MessageRowView: View {
     let strings: Strings
     let row: MessageRow
+    /// A tap on a link, mention or conversation name: the screen's owner asks the core what it does.
+    let onTap: (RunTarget) -> Void
     @ScaledMetric(relativeTo: .footnote) private var avatar = ParlaTokens.mobileTimelineAvatar
     @Environment(\.dynamicTypeSize) private var typeSize
-    @Environment(\.openURL) private var openURL
 
     var body: some View {
         HStack(alignment: .top, spacing: ParlaTokens.space5) {
@@ -39,7 +40,7 @@ struct MessageRowView: View {
                         .foregroundStyle(ParlaTokens.textMuted)
                 }
                 ForEach(Array(row.blocks.enumerated()), id: \.offset) { _, block in
-                    BlockView(block: block, notice: row.notice)
+                    BlockView(block: block, notice: row.notice, onTap: onTap)
                 }
                 ForEach(Array(row.files.enumerated()), id: \.offset) { _, file in
                     FileChip(file: file)
@@ -61,15 +62,16 @@ struct MessageRowView: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(row.a11yName)
         .accessibilityActions {
-            // The row reads as one element: its links stay reachable as actions.
-            ForEach(Array(links.enumerated()), id: \.offset) { _, link in
-                Button(link.name) { openURL(link.url) }
+            // The row reads as one element: its links and mentions stay reachable
+            // as actions, named by the core.
+            ForEach(Array(actions.enumerated()), id: \.offset) { _, action in
+                Button(action.label) { onTap(action.target) }
             }
         }
     }
 
-    private var links: [(name: String, url: URL)] {
-        row.blocks.flatMap { RunText.links(RunText.runs(of: $0.kind)) }
+    private var actions: [(label: String, target: RunTarget)] {
+        row.blocks.flatMap { RunText.actions(RunText.runs(of: $0.kind)) }
     }
 
     private var ground: Color {
@@ -164,6 +166,7 @@ struct MessageRowView: View {
 private struct BlockView: View {
     let block: RunBlock
     let notice: Bool
+    let onTap: (RunTarget) -> Void
     @ScaledMetric private var indent = ParlaTokens.mobileTimelineIndent
     @ScaledMetric private var quotePad = ParlaTokens.mobileTimelineQuotePad
     @ScaledMetric private var bar = ParlaTokens.mobileTimelineBar
@@ -207,6 +210,7 @@ private struct BlockView: View {
             .parlaFont(size, weight)
             .foregroundStyle(notice ? ParlaTokens.textMuted : ParlaTokens.textDefault)
             .frame(maxWidth: .infinity, alignment: .leading)
+            .runLinks(runs, onTap)
     }
 
     @ViewBuilder
@@ -221,6 +225,7 @@ private struct BlockView: View {
                 .parlaFont(ParlaTokens.fontSizeSm, relativeTo: .footnote)
                 .foregroundStyle(ParlaTokens.textMuted)
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .runLinks(runs, onTap)
         case .listItem(let marker, let level, let runs):
             HStack(alignment: .firstTextBaseline, spacing: ParlaTokens.space3) {
                 Text(marker)
@@ -256,6 +261,7 @@ private struct BlockView: View {
                 Text(RunText.attributed(label))
                     .parlaFont(ParlaTokens.fontSizeSm, .semibold, relativeTo: .footnote)
                     .foregroundStyle(ParlaTokens.textMuted)
+                    .runLinks(label, onTap)
                 text(value)
             }
         case .tableRow(let header, let cells):
@@ -265,6 +271,7 @@ private struct BlockView: View {
                         .parlaFont(ParlaTokens.fontSizeMd, header ? .semibold : .regular)
                         .foregroundStyle(ParlaTokens.textDefault)
                         .frame(maxWidth: .infinity, alignment: .leading)
+                        .runLinks(cell, onTap)
                 }
             }
         case .image(let alt, let label):
@@ -318,5 +325,18 @@ private struct FileChip: View {
         .foregroundStyle(file.removed ? ParlaTokens.textMuted : ParlaTokens.textDefault)
         .padding(ParlaTokens.space4)
         .background(ParlaTokens.bgSunken, in: RoundedRectangle(cornerRadius: ParlaTokens.radiusMd))
+    }
+}
+
+extension View {
+    /// Sends a tap on one of `runs` up as its target; the core decides what it
+    /// does, and the system opens nothing by itself.
+    fileprivate func runLinks(_ runs: [TextRun], _ onTap: @escaping (RunTarget) -> Void) -> some View {
+        tint(ParlaTokens.textLink).environment(
+            \.openURL,
+            OpenURLAction { url in
+                if let target = RunText.target(for: url, in: runs) { onTap(target) }
+                return .handled
+            })
     }
 }

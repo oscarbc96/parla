@@ -31,6 +31,15 @@ enum Route: Hashable {
     case signedIn([String])
 }
 
+/// What the app does for a tap, once the core has answered.
+enum TapStep {
+    /// Hand the address to the system.
+    case openURL(URL)
+    /// Show `conversation` of the session with this route stack, then jump to the message (a ts).
+    case show(SessionModel, ConversationModel, path: [Route], jump: String?)
+    case none
+}
+
 /// The app's one sign-in service, its browser sheet and keychain, created the
 /// first time the Sign in screen needs them.
 @MainActor
@@ -70,6 +79,7 @@ struct RootView: View {
     /// The conversations on the route stack, to blur the ones that left it.
     @State private var openConversations: [OpenConversation] = []
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.openURL) private var openURL
     @State private var path: [Route] = RootView.startPath(StartRoute.parse(ProcessInfo.processInfo.arguments))
 
     /// The route stack once a picker ended: its screen goes, whatever else
@@ -77,6 +87,60 @@ struct RootView: View {
     static func removingPick(_ path: [Route]) -> [Route] {
         if case .pick = path.last { return Array(path.dropLast()) }
         return path
+    }
+
+    /// Where a core `TapAction` takes the stack (pure but for taking the conversation's model). `OpenThread`, `ShowPerson` and
+    /// `None` do nothing yet. A conversation replaces the session's conversation
+    /// on top, so stacking links never grows the stack; it is titled by the
+    /// sidebar's label, else its id.
+    static func follow(_ action: TapAction, shown: [SessionModel], path: [Route]) -> TapStep {
+        switch action {
+        case .openUrl(let url):
+            guard let url = URL(string: url) else { return .none }
+            return .openURL(url)
+        case .openConversation(let workspace, let id, let message):
+            guard let session = shown.first(where: { $0.key == workspace }) else { return .none }
+            guard let conversation = session.conversation(id: id, title: session.label(of: id) ?? id) else {
+                return .none
+            }
+            let kept = removingConversations(of: session, from: path)
+            let route = Route.conversation(session, conversation)
+            let next = kept.contains(.session(session)) ? kept + [route] : [.session(session), route]
+            return .show(session, conversation, path: next, jump: message)
+        case .openThread, .showPerson, .none:
+            return .none
+        }
+    }
+
+    /// Carries out a step: the address goes to the system; a conversation selects
+    /// its row, is told how to pop itself, takes the new stack and jumps to its
+    /// message. Returns the stack. The replaced conversation is closed by the
+    /// stack's change, after the new model took the session's focus, so it does
+    /// not blur.
+    static func perform(
+        _ step: TapStep, path: [Route], openURL: (URL) -> Void, dismiss: @escaping (SessionModel) -> Void
+    ) -> [Route] {
+        switch step {
+        case .openURL(let url):
+            openURL(url)
+            return path
+        case .show(let owner, let conversation, let next, let jump):
+            owner.select(id: conversation.id)
+            owner.dismissConversation = { [owner] in dismiss(owner) }
+            if let jump { conversation.jump(to: jump) }
+            return next
+        case .none:
+            return path
+        }
+    }
+
+    /// A tap in a message of `session`: the core says what it does.
+    private func tapped(_ target: RunTarget, in session: SessionModel) {
+        guard let sessions else { return }
+        let step = RootView.follow(sessions.tap(key: session.key, target: target), shown: shown, path: path)
+        path = RootView.perform(step, path: path, openURL: { openURL($0) }) { owner in
+            path = RootView.removingConversations(of: owner, from: path)
+        }
     }
 
     private static func startPath(_ start: StartRoute?) -> [Route] {
@@ -219,8 +283,10 @@ struct RootView: View {
                         SidebarScreen(
                             strings: strings, model: model, signInAgain: { path = [.service] },
                             onOpen: { open($0, in: model) })
-                    case .conversation(_, let conversation):
-                        ConversationScreen(strings: strings, model: conversation)
+                    case .conversation(let session, let conversation):
+                        ConversationScreen(
+                            strings: strings, model: conversation,
+                            onTap: { tapped($0, in: session) })
                     case .signedIn(let names):
                         SignInResultView(strings: strings, names: names)
                     }

@@ -6,17 +6,36 @@ import SwiftUI
 /// attributes and picks colours from the tokens; what is bold, a mention or a
 /// link is the core's.
 enum RunText {
-    /// The schemes a tapped link may open. Anything else draws as a link but
-    /// does not open (a message must not start another app).
-    static let openable: Set<String> = ["http", "https", "mailto"]
+    /// Every run with a target links to `x-parla-run:<index>` (its place in the
+    /// block's runs): the view maps a tapped address back to the run's target
+    /// and hands it to the core, which decides what the tap does.
+    private static let scheme = "x-parla-run"
 
     static func attributed(_ runs: [TextRun]) -> AttributedString {
         var out = AttributedString()
-        for run in runs { out.append(piece(run)) }
+        for (index, run) in runs.enumerated() { out.append(piece(run, index: index)) }
         return out
     }
 
-    private static func piece(_ run: TextRun) -> AttributedString {
+    /// The target of the run a tapped address names; `nil` for an address
+    /// that is not one of these (or names a run without a target).
+    static func target(for url: URL, in runs: [TextRun]) -> RunTarget? {
+        guard url.scheme == scheme, let index = Int(url.absoluteString.dropFirst(scheme.count + 1)),
+            runs.indices.contains(index)
+        else { return nil }
+        return runs[index].target
+    }
+
+    /// The accessibility actions of a block: each run whose tap has a name
+    /// from the core, in reading order.
+    static func actions(_ runs: [TextRun]) -> [(label: String, target: RunTarget)] {
+        runs.compactMap { run in
+            guard let label = run.actionLabel, let target = run.target else { return nil }
+            return (label, target)
+        }
+    }
+
+    private static func piece(_ run: TextRun, index: Int) -> AttributedString {
         var text = AttributedString(run.text)
         var intent: InlinePresentationIntent = []
         if run.bold { intent.insert(.stronglyEmphasized) }
@@ -31,11 +50,8 @@ enum RunText {
             text.backgroundColor = ParlaTokens.codeBg
         }
         switch run.target {
-        case .link(let url):
+        case .link:
             text.foregroundColor = ParlaTokens.textLink
-            if let parsed = URL(string: url), let scheme = parsed.scheme?.lowercased(), openable.contains(scheme) {
-                text.link = parsed
-            }
         case .user(_, let me), .group(_, let me):
             if me { mention(&text) } else { text.foregroundColor = ParlaTokens.textLink }
         case .broadcast:
@@ -45,6 +61,7 @@ enum RunText {
         case nil:
             break
         }
+        if run.target != nil { text.link = URL(string: "\(scheme):\(index)") }
         return text
     }
 
@@ -62,17 +79,6 @@ enum RunText {
         case .field(let label, let value): label + value
         case .tableRow(_, let cells): cells.flatMap { $0 }
         case .code, .divider, .image, .call, .fallback: []
-        }
-    }
-
-    /// The links a screen reader can open from a row: their text and address,
-    /// only for the schemes `openable` allows.
-    static func links(_ runs: [TextRun]) -> [(name: String, url: URL)] {
-        runs.compactMap { run in
-            guard case .link(let url)? = run.target, let parsed = URL(string: url),
-                let scheme = parsed.scheme?.lowercased(), openable.contains(scheme)
-            else { return nil }
-            return (run.text, parsed)
         }
     }
 

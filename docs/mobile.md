@@ -194,13 +194,31 @@ the core's, the screen is a thin view over `Session.timeline` and the composer c
   scrolls once), follows the newest row while live and at the bottom, and keeps
   the first message (by item kind, not the day divider) in place when older rows
   are added above while reading up. A message is one accessibility element
-  reading `a11y_name`, with one action per openable link. The avatar and code
+  reading `a11y_name`, with one action per tappable run (the core's `action_label`). The avatar and code
   text scale with Dynamic Type, and the avatar column is dropped at accessibility
   sizes.
 - `RunText` turns `TextRun`s into an `AttributedString` (bold, italic, code,
-  strike, underline, muted, mention colours). Only `http`, `https` and `mailto`
-  links open. Pictures and files are placeholders, reactions and threads do not
-  open yet.
+  strike, underline, muted, mention colours). There is no scheme list in Swift:
+  every run with a target links to `x-parla-run:<index>` (its place in the
+  block's runs); `RunText.target(for:in:)` maps a tapped address back, and
+  `RunText.actions` lists the VoiceOver actions from `action_label` (a person's
+  action is offered but opens nothing yet: `ShowPerson` is not wired). Pictures
+  and files are placeholders, reactions do not open yet.
+- Taps: the block's `OpenURLAction` hands the run's `RunTarget` up
+  (`ConversationScreen` -> `MessageRowView` -> `onTap`) to `RootView`, which asks
+  `Workspaces.tap(key, target)` (`SessionEnvironment.tap`, synchronous) and routes
+  the `TapAction` with `RootView.follow` (no side effects but taking the
+  conversation's model; `RootView.perform` selects the row, jumps and opens
+  addresses): `OpenUrl` goes to the system
+  (`openURL`); `OpenConversation` takes the conversation's model
+  (title: the sidebar label, else the id), drops the
+  session's conversation routes and pushes the new one (so stacking never leaves
+  two), and with a message calls `ConversationModel.jump(to:)`. `jump` calls
+  `Session.focus_message` at once when the conversation began, else after its
+  `open` and `focus`. The screen scrolls to `TimelineView.scroll_to` once per
+  `seq` (`pendingScroll()`), centred, with no timers. `OpenThread`, `ShowPerson`
+  and links arriving from outside the app (`open_link`, a URL scheme) are not
+  wired yet; those taps do nothing.
 - The composer (`ComposerModel`, owned by `ConversationModel`, the iOS peer of
   Android's `ComposerController`; the thread composer is not wired yet) holds the
   text field and nothing else. Every bridge call runs on one private serial queue,

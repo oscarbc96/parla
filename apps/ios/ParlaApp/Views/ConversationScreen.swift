@@ -7,11 +7,13 @@ import SwiftUI
 struct ConversationScreen: View {
     let strings: Strings
     @ObservedObject var model: ConversationModel
+    /// A tap on a link, mention or conversation name in a message.
+    let onTap: (RunTarget) -> Void
 
     var body: some View {
         Group {
             if let view = model.view {
-                TimelineList(strings: strings, model: model, view: view)
+                TimelineList(strings: strings, model: model, view: view, onTap: onTap)
             } else {
                 ProgressView().tint(ParlaTokens.accentDefault)
                     .accessibilityLabel(strings("mobile-home-loading"))
@@ -31,10 +33,26 @@ private struct TimelineList: View {
     let strings: Strings
     @ObservedObject var model: ConversationModel
     let view: ParlaKit.TimelineView
+    let onTap: (RunTarget) -> Void
     /// The first message last shown: older rows landing above it keep it in place.
     @State private var shownAnchor: String?
 
     private var keys: [String] { view.items.map(\.key) }
+
+    /// Does what the model decides; whether it jumped.
+    @discardableResult
+    private func scroll(_ proxy: ScrollViewProxy, newestChanged: Bool) -> Bool {
+        switch model.scrollStep(newestChanged: newestChanged) {
+        case .jump(let key):
+            proxy.scrollTo(key, anchor: .center)
+            return true
+        case .newest:
+            proxy.scrollTo(bottomId, anchor: .bottom)
+            return false
+        case .none:
+            return false
+        }
+    }
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -42,7 +60,7 @@ private struct TimelineList: View {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     TopEdge(strings: strings, edge: view.top, model: model)
                     ForEach(view.items, id: \.key) { item in
-                        ItemView(strings: strings, item: item, model: model)
+                        ItemView(strings: strings, item: item, model: model, onTap: onTap)
                     }
                     Color.clear.frame(height: 1).id(bottomId)
                         .onAppear { model.setAtBottom(true) }
@@ -57,21 +75,29 @@ private struct TimelineList: View {
             .parlaOnUserScroll { model.userScrolled() }
             .onAppear {
                 shownAnchor = TimelineAnchor.firstMessageKey(view.items)
-                // Before iOS 17 the list starts at the top: go to the newest.
-                if view.live { proxy.scrollTo(bottomId, anchor: .bottom) }
+                // A jump to a message (a tapped link) wins over the newest row.
+                if case .jump(let key) = model.scrollStep(newestChanged: false) {
+                    proxy.scrollTo(key, anchor: .center)
+                } else if view.live {
+                    // Before iOS 17 the list starts at the top: go to the newest.
+                    proxy.scrollTo(bottomId, anchor: .bottom)
+                }
+            }
+            .onChange(of: view.scrollTo?.seq) { _ in
+                scroll(proxy, newestChanged: false)
             }
             .onChange(of: model.sendCount) { _ in
                 proxy.scrollTo(bottomId, anchor: .bottom)
             }
             .onChange(of: keys.last) { _ in
-                if model.followNewest() {
-                    // The bottom marker coming back into view ends the insert shift
-                    // (`BottomTracker.report`).
-                    proxy.scrollTo(bottomId, anchor: .bottom)
-                }
+                // The bottom marker coming back into view ends the insert shift
+                // (`BottomTracker.report`).
+                scroll(proxy, newestChanged: true)
             }
             .onChange(of: keys) { next in
                 defer { shownAnchor = TimelineAnchor.firstMessageKey(view.items) }
+                // A jump in this update (from any handler) is where the list goes, not the old anchor.
+                if scroll(proxy, newestChanged: false) || model.jumpedThisUpdate { return }
                 // Older rows landed above while reading up: keep the first message in place.
                 // At the bottom the list stays at the newest.
                 if !model.atBottom, let anchor = shownAnchor, TimelineAnchor.shifted(from: anchor, in: next) {
@@ -192,6 +218,7 @@ private struct ItemView: View {
     let strings: Strings
     let item: TimelineItem
     let model: ConversationModel
+    let onTap: (RunTarget) -> Void
 
     var body: some View {
         switch item.kind {
@@ -201,7 +228,7 @@ private struct ItemView: View {
             LabelledRule(label: text, color: ParlaTokens.signalText, line: ParlaTokens.signalDefault)
         case .message(let row):
             VStack(alignment: .leading, spacing: 0) {
-                MessageRowView(strings: strings, row: row)
+                MessageRowView(strings: strings, row: row, onTap: onTap)
                 // Siblings of the row, not inside it: its children are not read.
                 if case .failed = row.delivery, let clientId = row.clientId {
                     FailedActions(strings: strings, clientId: clientId, composer: model.composer)

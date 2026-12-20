@@ -6,9 +6,10 @@ import XCTest
 
 private func timelineView(
     _ conversation: String = "C1", top: TopEdgeView = .none, items: [TimelineItem] = [], live: Bool = true,
-    refreshAt: Int64? = nil
+    refreshAt: Int64? = nil, scrollTo: ScrollTo? = nil
 ) -> ParlaKit.TimelineView {
-    ParlaKit.TimelineView(conversation: conversation, top: top, items: items, live: live, refreshAt: refreshAt, scrollTo: nil)
+    ParlaKit.TimelineView(
+        conversation: conversation, top: top, items: items, live: live, refreshAt: refreshAt, scrollTo: scrollTo)
 }
 
 private func row(_ id: String, label: String) -> SidebarRowView {
@@ -51,6 +52,104 @@ final class ConversationModelTests: XCTestCase {
         let deadline = ContinuousClock.now + .seconds(5)
         while !condition() && ContinuousClock.now < deadline { await Task.yield() }
         XCTAssertTrue(condition(), what)
+    }
+
+    // MARK: Jumping to a message
+
+    func testAJumpBeforeTheConversationBeganIsSentAfterItOpens() async {
+        let model = model(ready: false)
+        model.start()
+        model.jump(to: "123.4")
+        await model.idle()
+        XCTAssertTrue(session.conversationLog.isEmpty)
+        model.sessionReady()
+        await model.idle()
+        XCTAssertEqual(session.conversationLog, ["open C1", "focus C1 true", "jump C1 123.4"])
+    }
+
+    func testAJumpAfterTheConversationBeganIsSentAtOnce() async {
+        let model = await started()
+        model.jump(to: "123.4")
+        XCTAssertEqual(session.conversationLog, ["open C1", "focus C1 true", "jump C1 123.4"])
+    }
+
+    func testNoJumpAfterLeaving() async {
+        let model = await started()
+        model.leave()
+        model.jump(to: "1")
+        XCTAssertEqual(session.conversationLog, ["open C1", "focus C1 true"])
+    }
+
+    func testAScrollTargetScrollsOncePerSeq() async {
+        let model = model()
+        session.timelineScript = [1: timelineView(scrollTo: ScrollTo(key: "m:5", seq: 1))]
+        model.start()
+        await model.idle()
+        XCTAssertEqual(model.pendingScroll(), "m:5")
+        XCTAssertNil(model.pendingScroll(), "the same seq scrolls once")
+        session.timelineScript = [2: timelineView(scrollTo: ScrollTo(key: "m:5", seq: 2))]
+        model.changed([.timeline(conversation: "C1")])
+        await model.idle()
+        XCTAssertEqual(model.pendingScroll(), "m:5", "a new seq scrolls again")
+    }
+
+    func testAPendingScrollSuppressesFollowNewest() async {
+        let model = model()
+        session.timelineScript = [1: timelineView(scrollTo: ScrollTo(key: "m:5", seq: 1))]
+        model.start()
+        await model.idle()
+        XCTAssertEqual(model.scrollStep(newestChanged: true), .jump("m:5"))
+    }
+
+    func testFollowNewestStillWorksWithoutAJump() async {
+        let model = await started()
+        XCTAssertEqual(model.scrollStep(newestChanged: true), .newest)
+        XCTAssertEqual(model.scrollStep(newestChanged: false), .none)
+    }
+
+    func testAJumpClearsSettlingSoLeavingTheBottomIsReported() async {
+        let model = model()
+        session.timelineScript = [1: timelineView(scrollTo: ScrollTo(key: "m:5", seq: 1))]
+        model.start()
+        await model.idle()
+        model.setAtBottom(true)
+        _ = model.followNewest()  // a new row arms the settling
+        XCTAssertEqual(model.scrollStep(newestChanged: false), .jump("m:5"))
+        model.setAtBottom(false)  // the jump moved the list off the bottom
+        XCTAssertEqual(session.conversationLog.last, "focus C1 false")
+    }
+
+    func testAJumpBeatsFollowNewestInTheSameUpdateWhateverTheOrder() async {
+        let model = await started()
+        model.setAtBottom(true)
+        session.timelineScript = [2: timelineView(scrollTo: ScrollTo(key: "m:5", seq: 1))]
+        model.changed([.timeline(conversation: "C1")])
+        await model.idle()
+        XCTAssertEqual(model.scrollStep(newestChanged: false), .jump("m:5"), "the seq handler runs first")
+        XCTAssertEqual(model.scrollStep(newestChanged: true), .none, "the newest row handler must not pull to the bottom")
+        XCTAssertTrue(model.jumpedThisUpdate, "the keys handler skips the prepend anchor")
+    }
+
+    func testAJumpOnlyHoldsItsOwnUpdate() async {
+        let items = [TimelineItem(key: "d:1", kind: .day(label: "Today"))]
+        let model = model()
+        session.timelineScript = [1: timelineView(items: items, scrollTo: ScrollTo(key: "d:1", seq: 1))]
+        model.start()
+        await model.idle()
+        XCTAssertFalse(model.jumpedThisUpdate)
+        XCTAssertEqual(model.scrollStep(newestChanged: false), .jump("d:1"))
+        XCTAssertTrue(model.jumpedThisUpdate)
+        let older = [TimelineItem(key: "d:0", kind: .day(label: "b"))] + items
+        session.timelineScript = [2: timelineView(items: older, scrollTo: ScrollTo(key: "d:1", seq: 1))]
+        model.changed([.timeline(conversation: "C1")])
+        await model.idle()
+        XCTAssertFalse(model.jumpedThisUpdate, "a later prepend keeps its anchor")
+        XCTAssertEqual(model.scrollStep(newestChanged: false), .none)
+    }
+
+    func testNoScrollTargetDoesNothing() async {
+        let model = await started()
+        XCTAssertNil(model.pendingScroll())
     }
 
     // MARK: Entering

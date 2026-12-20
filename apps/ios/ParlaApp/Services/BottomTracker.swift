@@ -18,6 +18,13 @@ struct BottomTracker {
         settling = false
     }
 
+    /// The list jumped to a message: no insert is settling (the next report is
+    /// the jump's, not an insert's). Whether it is at the bottom is the marker's
+    /// next report, so a jump to a row near the newest keeps following.
+    mutating func jumped() {
+        settling = false
+    }
+
     /// A position report: the value to tell the core, or `nil` while the
     /// insert settles. The scroll to the new row brings the bottom marker back
     /// into view, which ends the settling.
