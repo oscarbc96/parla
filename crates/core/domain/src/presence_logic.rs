@@ -80,6 +80,10 @@ pub(crate) fn open_direct(state: &mut WorkspaceState, user: UserId, fx: &mut Vec
         Some(_) => false,
     };
     if ask && state.caps.open_direct {
+        if state.open_direct_failed.as_ref() == Some(&user) {
+            state.open_direct_failed = None;
+            fx.push(Effect::Changed(Changed::Profile(user.clone())));
+        }
         fx.push(Effect::Call(ProviderCall::OpenDirect(user)));
     }
 }
@@ -145,7 +149,8 @@ pub(crate) fn close_conversation(
 
 /// The answer of `OpenDirect` and `OpenGroup`: the conversation joins the list (shown, as the
 /// person just asked for it, and theirs: they are in a direct message they
-/// opened, whatever the answer says). A failure changes nothing here.
+/// opened, whatever the answer says). A failed `OpenDirect` for the open
+/// profile is flagged on it; any other failure changes nothing here.
 pub(crate) fn call_finished(
     state: &mut WorkspaceState,
     call: &ProviderCall,
@@ -160,6 +165,15 @@ pub(crate) fn call_finished(
             c.is_open = true;
             fx.push(Effect::Persist(PersistOp::Conversations(vec![c.clone()])));
             fx.push(Effect::Changed(Changed::Conversations));
+        }
+        return;
+    }
+    // A direct message opened from the profile on show that failed: the
+    // profile says so, as nothing else changes.
+    if let (ProviderCall::OpenDirect(u), Err(_)) = (call, result) {
+        if state.open_profile.as_ref() == Some(u) {
+            state.open_direct_failed = Some(u.clone());
+            fx.push(Effect::Changed(Changed::Profile(u.clone())));
         }
         return;
     }

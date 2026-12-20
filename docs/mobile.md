@@ -356,25 +356,34 @@ their user id.
 - `Session.profile(ProfileRequest { user, now, tz })` returns `ProfileView { top,
   name, secondary_name, title, pronouns, avatar, presence, status,
   local_time_label, in_live_call_label, fields, is_own, can_message,
-  dm_conversation, accessibility_label, refresh_at }`. `top` is `Loading` until
+  deactivated_label, message_error, dm_conversation, accessibility_label,
+  refresh_at }`. `ProfileRequest.tz` is the viewer's zone (the local time
+  shows only when the person's differs). `secondary_name` is the real name when
+  it differs from the shown `name`. `top` is `Loading` until
   the profile lands, `Failed { line }` (draw a retry button calling
   `Session.retry_profile`) when the load failed, else `Loaded`. `avatar` is the
   initials only.
-- `presence` is a `PresenceView { kind, label }`: `Dnd` wins over everything,
-  `Offline` is a deactivated account, `Unknown` when the provider has not said,
-  else `Active` or `Away`.
+- `presence` is a `PresenceView { kind, label }`, first match wins: `Offline` for
+  a deactivated account (it wins over everything), then `Dnd`, then `Unknown`
+  when the provider has not said, else `Active` or `Away`.
 - `status` is `Some` only while it is visible (not expired); `until_label` is
   "Until ...". `local_time_label` is `None` when the person's offset equals the
   request's `tz` or their zone is unknown (text from `domain::local_time_line`,
   shared with the desktop panel; its ids live in the core i18n catalog).
 - `fields` are `ProfileFieldView { label, value }` with `value` as tappable
   `TextRun`s.
-- `refresh_at` is the earliest of the next local-time minute, the status expiry
-  and the next do-not-disturb change.
+- `refresh_at` is the earliest of the next local-time minute, the status expiry,
+  the next local midnight while the status end shows its date (it then reads
+  time-only) and the next do-not-disturb change.
 - `Session.message_person(user)` returns `MessageOutcome`: `Open { conversation }`
-  when a direct message exists, `Pending` while one is opened (the answer reports
-  `Conversations`), `Rejected { text }` when not ready, for the own user, or when
-  the provider cannot open one.
+  when a direct message exists (a closed one is reopened first), `Pending` while
+  one is opened (the answer reports `Conversations`; if the provider fails it
+  reports `Profile` and `message_error` is set until the next call),
+  `Rejected { text }` when not ready, for the own user, for a deactivated person
+  (`can_message` is false and `deactivated_label` is set) or when the provider
+  cannot open one.
+- A profile load dropped because the provider went away settles as failed, so
+  `Failed` with a retry shows instead of loading forever.
 - `profile_affected(kinds, user)` is true for that user's `Profile` kind and for
   `Members`, `Presence` and `Conversations`.
 - Strings: `mobile-profile-*`.

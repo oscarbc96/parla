@@ -1543,8 +1543,11 @@ impl Session {
     /// "Message" on a profile: `Open` with the direct message when the core
     /// holds one; `Pending` when it asks the provider to open it (the
     /// profile's `dm_conversation` turns `Some` and `on_changed(Conversations)`
-    /// fires); `Rejected` with a localised line when the session is not ready,
-    /// the person is you, or the provider cannot open one.
+    /// fires; if the provider fails, `on_changed(Profile)` fires and the
+    /// profile's `message_error` is set until the next call); `Rejected` with
+    /// a localised line when the session is not ready, the person is you or
+    /// deactivated, or the provider cannot open one. A closed direct message
+    /// is reopened and returned as `Open`.
     pub fn message_person(&self, user: String) -> MessageOutcome {
         let l = self.shared.localizer();
         let rejected = |id: &str| MessageOutcome::Rejected {
@@ -1558,7 +1561,16 @@ impl Session {
         if state.self_user.as_ref() == Some(&user) {
             return rejected("mobile-profile-message-unavailable");
         }
+        if state.profiles.get(&user).is_some_and(|p| p.deleted) {
+            return rejected("mobile-profile-deactivated");
+        }
         if let Some(conversation) = profile::dm_with(&state, &user) {
+            // A closed one is shown again, as the desktop does.
+            let closed = profile::dm_closed(&state, &user);
+            drop(state);
+            if closed {
+                self.send_cmd(SessionCmd::OpenDirect(user));
+            }
             return MessageOutcome::Open { conversation };
         }
         if !state.caps.open_direct {
@@ -1799,6 +1811,9 @@ impl Driver {
     }
 
     /// The provider is gone: what was in flight is dropped.
+    ///
+    /// Profile loads among them are settled as failed by the caller
+    /// (`Input::ProfileLoadsDropped`), so the open profile offers a retry.
     fn stopped(&mut self) {
         self.runner = None;
         self.mark_read = domain::MarkReadQueue::default();
@@ -2007,6 +2022,8 @@ fn apply(
 ) -> Vec<ProviderCall> {
     let effects = reduce(&mut locked(state), input);
     let mut calls = Vec::new();
+    // Profile loads no runner is there to run: settled as failed below.
+    let mut dropped = Vec::new();
     for e in effects {
         match e {
             Effect::Changed(c) => {
@@ -2023,6 +2040,12 @@ fn apply(
             }
             Effect::Call(c) => calls.push(c),
             e => {
+                if let Effect::Load(domain::Load::Profile(u)) = &e
+                    && drv.runner.is_none()
+                {
+                    dropped.push(u.clone());
+                    continue;
+                }
                 // A first page already in flight is not asked twice.
                 if drv.serves(&e) && !locked(state).begin_effect(&e) {
                     continue;
@@ -2036,6 +2059,13 @@ fn apply(
                 drv.start(e);
             }
         }
+    }
+    for u in dropped {
+        let failed = Input::Loaded(Err((
+            domain::Load::Profile(u),
+            domain::ProviderError::Network("no provider".into()),
+        )));
+        calls.extend(apply(state, failed, kinds, drv));
     }
     calls
 }
@@ -2429,6 +2459,13 @@ async fn run_session(mut r: Run) {
                         drop_origin(&r.origins, &r.key.to_string(), &r.gate);
                         r.shared.connected.store(false, Ordering::SeqCst);
                         drv.stopped();
+                        {
+                            let mut kinds = BTreeSet::new();
+                            apply(&r.state, Input::ProfileLoadsDropped, &mut kinds, &mut drv);
+                            if ready {
+                                r.changed_callback(kinds.into_iter().collect());
+                            }
+                        }
                         if !ready {
                             r.shared.note(|p| p.failed = true);
                             r.first_sync_callback();

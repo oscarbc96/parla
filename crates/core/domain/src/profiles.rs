@@ -113,6 +113,12 @@ impl WorkspaceState {
         self.profile_failed.contains(u)
     }
 
+    /// Opening a direct message with `u` from the open profile failed, until
+    /// the next try or until another profile is shown.
+    pub fn open_direct_failed(&self, u: &UserId) -> bool {
+        self.open_direct_failed.as_ref() == Some(u)
+    }
+
     /// A profile save is in flight.
     pub fn profile_saving(&self) -> bool {
         self.profile_book.save.is_some()
@@ -186,7 +192,22 @@ pub(crate) fn open(state: &mut WorkspaceState, user: UserId, fx: &mut Vec<Effect
     if state.caps.dnd {
         fx.push(Effect::Load(Load::DndUsers(vec![user.clone()])));
     }
+    if state.open_direct_failed.as_ref() != Some(&user) {
+        state.open_direct_failed = None;
+    }
     state.open_profile = Some(user);
+}
+
+/// The host dropped every profile load in flight: each is answered as failed.
+pub(crate) fn loads_dropped(state: &mut WorkspaceState, fx: &mut Vec<Effect>) {
+    state.profile_inflight.clear();
+    let Some(u) = state.open_profile.clone() else {
+        return;
+    };
+    if !state.profiles.contains_key(&u) && !state.profile_failed.contains(&u) {
+        remember(&mut state.profile_failed, &u);
+        fx.push(Effect::Changed(Changed::Profile(u)));
+    }
 }
 
 /// Opening a direct message: load the peer's profile (its time zone gives the

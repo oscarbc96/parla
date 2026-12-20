@@ -20,7 +20,9 @@ pub struct ProfileRequest {
     pub user: String,
     /// Unix seconds "now": status expiry and the local time read from it.
     pub now: i64,
-    /// The IANA zone the person is in. An unknown one reads as UTC.
+    /// The IANA zone of the viewer (the person looking at the profile), not of
+    /// the one shown: their local time shows only when it differs from this.
+    /// An unknown one reads as UTC.
     pub tz: String,
 }
 
@@ -36,9 +38,9 @@ pub enum ProfileTop {
     Loaded,
 }
 
-/// How present a person is. The core decides:
-/// `Dnd` when their do-not-disturb is on now (it wins over the rest);
-/// `Offline` for a deactivated account; `Active` or `Away` from the
+/// How present a person is. The core decides, first match wins:
+/// `Offline` for a deactivated account (it wins over everything);
+/// `Dnd` when their do-not-disturb is on now; `Active` or `Away` from the
 /// provider's presence (for the signed-in user, from their own setting:
 /// auto is active); `Unknown` when it is not known (the provider does not
 /// report presence, or nothing came yet).
@@ -103,16 +105,23 @@ pub struct ProfileView {
     pub fields: Vec<ProfileFieldView>,
     /// The profile is the signed-in user's.
     pub is_own: bool,
-    /// "Message" can be offered: not the own profile, and a direct message
-    /// exists or the provider can open one.
+    /// "Message" can be offered: not the own profile, not a deactivated
+    /// account, and a direct message exists or the provider can open one.
     pub can_message: bool,
+    /// "Deactivated" for a deactivated account; `None` otherwise.
+    pub deactivated_label: Option<String>,
+    /// Why the last "Message" from this profile did not open a conversation
+    /// (the provider refused or the call failed); cleared by the next
+    /// `message_person`. `None` otherwise.
+    pub message_error: Option<String>,
     /// The direct message with them, once it exists.
     pub dm_conversation: Option<String>,
     /// Localised, one phrase for a screen reader: name, presence, status.
     pub accessibility_label: String,
     /// Unix seconds when a text on show next changes (the next minute of the
-    /// local time, a status ending, a do-not-disturb starting or ending);
-    /// pull the view again then. `None` when nothing changes by itself.
+    /// local time, a status ending, the next local midnight while a status
+    /// end shows its date, a do-not-disturb starting or ending);
+    /// pull the view again then. `None when nothing changes by itself.
     pub refresh_at: Option<i64>,
 }
 
@@ -122,7 +131,8 @@ pub enum MessageOutcome {
     /// The direct message exists: open this conversation.
     Open { conversation: String },
     /// The core is opening it: `ProfileView.dm_conversation` turns `Some`
-    /// and `ChangeKind::Conversations` fires when it is there.
+    /// and `ChangeKind::Conversations` fires when it is there; when it fails,
+    /// `ChangeKind::Profile` fires and `ProfileView.message_error` is set.
     Pending,
     /// It cannot be done now; show `text`.
     Rejected { text: String },
@@ -139,6 +149,14 @@ pub(crate) fn dm_with(state: &WorkspaceState, user: &UserId) -> Option<String> {
         .values()
         .find(|c| c.kind == domain::ConversationKind::Direct && c.peer.as_ref() == Some(user))
         .map(|c| c.id.0.to_string())
+}
+
+/// A direct message with `user` is held but not shown (closed): "Message"
+/// reopens it.
+pub(crate) fn dm_closed(state: &WorkspaceState, user: &UserId) -> bool {
+    state.conversations.values().any(|c| {
+        c.kind == domain::ConversationKind::Direct && c.peer.as_ref() == Some(user) && !c.is_open
+    })
 }
 
 fn nonempty(s: &Option<Arc<str>>) -> Option<String> {
@@ -196,13 +214,18 @@ fn dnd_change(d: &DndStatus, now: i64) -> Option<i64> {
         .min()
 }
 
-fn status_view(p: &Profile, now: i64, tz: &TimeZone, cx: &Cx) -> Option<(StatusView, Option<i64>)> {
+/// A status on show, when it ends and the next local midnight when its
+/// "until" shows a date (the label then reads time-only).
+type StatusShown = (StatusView, Option<i64>, Option<i64>);
+
+fn status_view(p: &Profile, now: i64, tz: &TimeZone, cx: &Cx) -> Option<StatusShown> {
     let s = p
         .status
         .as_ref()
         .filter(|s| domain::status_visible(s, now))
         .filter(|s| s.emoji.is_some() || !s.text.is_empty())?;
     let l = cx.localizer;
+    let mut midnight = None;
     let until_label = s
         .expires
         .and_then(|e| Timestamp::from_second(e).ok())
@@ -215,6 +238,10 @@ fn status_view(p: &Profile, now: i64, tz: &TimeZone, cx: &Cx) -> Option<(StatusV
                 a.set("when", l.time(end, tz, hour_cycle(cx.clock)));
             } else {
                 a.set("when", l.date_time(end, tz, hour_cycle(cx.clock)));
+                midnight = today
+                    .and_then(|d| d.tomorrow().ok())
+                    .and_then(|d| d.to_zoned(tz.clone()).ok())
+                    .map(|z| z.timestamp().as_second());
             }
             text(l, "mobile-profile-status-until", Some(&a))
         });
@@ -225,6 +252,7 @@ fn status_view(p: &Profile, now: i64, tz: &TimeZone, cx: &Cx) -> Option<(StatusV
             until_label,
         },
         s.expires,
+        midnight,
     ))
 }
 
@@ -319,9 +347,9 @@ pub(crate) fn view(
     }
     .unwrap_or_else(|| domain::sidebar::unknown_name(l));
     let presence = presence(state, &user, p, now, l);
-    let (status, status_end) = p
+    let (status, status_end, status_midnight) = p
         .and_then(|p| status_view(p, now, tz, cx))
-        .map_or((None, None), |(s, e)| (Some(s), e));
+        .map_or((None, None, None), |(s, e, m)| (Some(s), e, m));
     let at = Timestamp::from_second(now).unwrap_or(Timestamp::UNIX_EPOCH);
     let local_time_label = p
         .filter(|p| {
@@ -347,10 +375,16 @@ pub(crate) fn view(
         })
         .unwrap_or_default();
     let dm_conversation = dm_with(state, &user);
-    let can_message = !own && (dm_conversation.is_some() || state.caps.open_direct);
+    let deactivated = p.is_some_and(|p| p.deleted);
+    let can_message =
+        !own && !deactivated && (dm_conversation.is_some() || state.caps.open_direct);
+    let deactivated_label = deactivated.then(|| text(l, "mobile-profile-deactivated", None));
+    let message_error = state
+        .open_direct_failed(&user)
+        .then(|| text(l, "mobile-profile-message-failed", None));
     let secondary_name = p
-        .filter(|p| p.display_name != p.real_name)
-        .and_then(|p| nonempty(&Some(p.real_name.clone())));
+        .filter(|p| !p.real_name.is_empty() && *p.real_name != *name)
+        .map(|p| p.real_name.to_string());
     let mut parts = vec![name.clone()];
     if presence.kind != PresenceKind::Unknown {
         parts.push(presence.label.clone());
@@ -367,6 +401,7 @@ pub(crate) fn view(
     let refresh_at = [
         minute,
         status_end.filter(|&e| e > now),
+        status_midnight.filter(|&m| m > now),
         state.dnd.get(&user).and_then(|d| dnd_change(d, now)),
     ]
     .into_iter()
@@ -386,6 +421,8 @@ pub(crate) fn view(
         fields,
         is_own: own,
         can_message,
+        deactivated_label,
+        message_error,
         dm_conversation,
         accessibility_label: parts.join(", "),
         refresh_at,

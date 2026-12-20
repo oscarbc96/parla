@@ -588,3 +588,24 @@ fn the_local_time_line_names_the_offset_in_each_language() {
         "Buenos Aires"
     );
 }
+
+#[test]
+fn dropped_profile_loads_settle_as_failed_so_a_retry_works() {
+    let mut st = state();
+    reduce(&mut st, Input::OpenProfile(uid("u2")));
+    // The provider went away with the load in flight.
+    let fx = reduce(&mut st, Input::ProfileLoadsDropped);
+    assert!(st.profile_load_failed(&uid("u2")));
+    assert!(
+        fx.iter()
+            .any(|e| matches!(e, Effect::Changed(Changed::Profile(u)) if *u == uid("u2")))
+    );
+    // Reopen asks again; its failure is recorded (the count is back to one).
+    let fx = reduce(&mut st, Input::OpenProfile(uid("u2")));
+    assert!(loads_profile(&fx, "u2"));
+    assert!(!st.profile_load_failed(&uid("u2")));
+    fail_load(&mut st, "u2");
+    assert!(st.profile_load_failed(&uid("u2")));
+    // Nothing left to drop: a second drop changes nothing.
+    assert!(reduce(&mut st, Input::ProfileLoadsDropped).is_empty());
+}

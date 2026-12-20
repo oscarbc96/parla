@@ -563,6 +563,122 @@ fn message_person_is_rejected_when_the_provider_cannot_open_one() {
 }
 
 #[test]
+fn a_failed_message_open_is_reported_on_the_profile_until_the_next_try() {
+    let Up { p, s, rec, _ws } = start();
+    s.open_profile("U3".into());
+    loaded(&s, "U3");
+    p.fail_next(Op::OpenDirect, ProviderError::Network("down".into()));
+    assert_eq!(s.message_person("U3".into()), MessageOutcome::Pending);
+    let v = wait_view(&s, req("U3", NOW, "UTC"), "message error", |v| {
+        v.message_error.is_some()
+    });
+    assert_eq!(
+        v.message_error.as_deref(),
+        Some("Could not open the conversation. Try again.")
+    );
+    assert_eq!(v.dm_conversation, None);
+    assert!(rec.has(&ChangeKind::Profile { user: "U3".into() }));
+    // The next try clears it and succeeds.
+    assert_eq!(s.message_person("U3".into()), MessageOutcome::Pending);
+    let v = wait_view(&s, req("U3", NOW, "UTC"), "dm", |v| {
+        v.dm_conversation.is_some()
+    });
+    assert_eq!(v.message_error, None);
+}
+
+#[test]
+fn a_closed_direct_message_is_reopened_and_returned() {
+    let Up { p, s, _ws, .. } = start_with(
+        |p| {
+            p.add_member(member("U4", "Di"));
+            p.set_profile(profile("U4", "Di"));
+            p.add_conversation(Conversation {
+                is_open: false,
+                ..dm("D4", "U4")
+            });
+        },
+        true,
+    );
+    assert_eq!(
+        s.message_person("U4".into()),
+        MessageOutcome::Open {
+            conversation: "D4".into()
+        }
+    );
+    let deadline = Instant::now() + WAIT;
+    while !p.calls().contains(&Call::OpenDirect(uid("U4"))) {
+        assert!(Instant::now() < deadline, "no OpenDirect for a closed DM");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+#[test]
+fn a_deactivated_person_cannot_be_messaged() {
+    let Up { s, _ws, .. } = start_with(
+        |p| {
+            p.set_profile(Profile {
+                deleted: true,
+                ..profile("U2", "Bo")
+            });
+        },
+        true,
+    );
+    s.open_profile("U2".into());
+    let v = wait_view(&s, req("U2", NOW, "UTC"), "deactivated", |v| {
+        v.deactivated_label.is_some()
+    });
+    assert_eq!(v.deactivated_label.as_deref(), Some("Deactivated"));
+    assert!(!v.can_message);
+    assert_eq!(
+        s.message_person("U2".into()),
+        MessageOutcome::Rejected {
+            text: "Deactivated".into()
+        }
+    );
+}
+
+#[test]
+fn a_status_ending_another_day_refreshes_at_the_next_local_midnight() {
+    let end = NOW + 2 * 86_400;
+    let Up { s, _ws, .. } = start_with(
+        |p| {
+            p.set_profile(Profile {
+                status: Some(Status {
+                    emoji: None,
+                    text: "Away".into(),
+                    expires: Some(end),
+                }),
+                ..profile("U2", "Bo")
+            });
+        },
+        true,
+    );
+    s.open_profile("U2".into());
+    let v = loaded(&s, "U2");
+    // 2023-11-15 00:00 UTC.
+    assert_eq!(v.refresh_at, Some(1_700_006_400));
+}
+
+#[test]
+fn the_secondary_name_compares_with_the_shown_name() {
+    let Up { s, _ws, .. } = start_with(
+        |p| {
+            // No display name: the real name is shown, so it is not repeated.
+            p.set_profile(Profile {
+                display_name: "".into(),
+                real_name: "Bo Real".into(),
+                ..profile("U2", "Bo")
+            });
+        },
+        true,
+    );
+    s.open_profile("U2".into());
+    let v = loaded(&s, "U2");
+    assert_eq!(v.name, "Bo Real");
+    assert_eq!(v.secondary_name, None);
+}
+
+#[test]
 fn nothing_works_before_ready() {
     let Up { p, s, _ws, .. } = start_with(
         |p| p.fail_next(Op::Bootstrap, ProviderError::Network("down".into())),

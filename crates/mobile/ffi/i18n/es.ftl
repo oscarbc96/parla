@@ -65,3 +65,5 @@ mobile-profile-in-call = En una llamada
 mobile-profile-status-until = Hasta { $when }
 mobile-profile-message-not-ready = Aún no hay conexión. Inténtalo de nuevo en un momento.
 mobile-profile-message-unavailable = No puedes escribir a esta persona desde aquí.
+mobile-profile-message-failed = No se pudo abrir la conversación. Inténtalo de nuevo.
+mobile-profile-deactivated = Desactivado
