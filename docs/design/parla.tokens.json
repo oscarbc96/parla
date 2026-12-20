@@ -414,6 +414,13 @@
       "badge-min": { "$value": "{space.7}", "$description": "Smallest side of a mentions badge on a sidebar row." },
       "presence-dot": { "$value": "{layout.indicator-dot}", "$description": "Side of a sidebar row's presence mark." }
     },
+    "timeline": {
+      "avatar": { "$value": "36px", "$description": "Side of the initials avatar on a message row of the phone timeline (it scales with the text size)." },
+      "indent": { "$value": "{space.6}", "$description": "One level of indent: a list item's depth, a quote's bar spacing." },
+      "bar": { "$value": "3px", "$description": "Width of a quote bar or the colour bar of a card on a message." },
+      "quote-pad": { "$value": "{space.4}", "$description": "Space between a quote bar and the quoted text." },
+      "image-tile": { "$value": "120px", "$description": "Height of the placeholder drawn for a picture on a message (pictures are not fetched yet)." }
+    },
     "step-circle": { "$value": "26px", "$description": "Diameter of a numbered step's circle on the iOS Sign in screen (board IosSignIn)." },
     "android": {
       "welcome-top-padding": { "$value": "88px", "$description": "Space above the logo on the Android Welcome screen (board AndroidWelcome)." },

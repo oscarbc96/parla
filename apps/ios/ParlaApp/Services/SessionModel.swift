@@ -37,8 +37,14 @@ final class SessionModel: ObservableObject, Hashable {
     private var pulling = false
     private var dirty = false
     private var wantedSelection: String?
+    /// The conversation on screen, if any (the screen holds it).
+    private weak var current: ConversationModel?
+    /// Set by the screen that owns the route stack: pops this session's
+    /// conversation when a failure arrives after the sidebar was shown, so the
+    /// sidebar with its banner is what the person sees (as on Android).
+    var dismissConversation: (() -> Void)?
     /// The one pending re-pull, for the earliest status that ends on screen.
-    private let expiry = ExpiryTimer()
+    private let expiry = OneShotTimer()
     private let now: @Sendable () -> Date
     private let sleep: @Sendable (Duration) async throws -> Void
 
@@ -116,6 +122,39 @@ final class SessionModel: ObservableObject, Hashable {
         pull()
     }
 
+    /// Opens a row: selects it (the core's pin rule) and returns the model of
+    /// its conversation. `nil` while the session is not open yet.
+    func conversation(for row: SidebarRowView) -> ConversationModel? {
+        guard !ended, session != nil else { return nil }
+        select(row)
+        return conversation(id: row.id, title: row.label)
+    }
+
+    /// The model of conversation `id`, the one on screen when it is that one.
+    /// The title follows the sidebar's label once a pull carries it.
+    func conversation(id: String, title: String) -> ConversationModel? {
+        guard !ended, let session else { return nil }
+        if let current, !current.ended, current.id == id { return current }
+        var ready = false
+        if case .ready = phase { ready = true }
+        let model = ConversationModel(
+            id: id, title: title, session: session, ready: ready,
+            now: now, sleep: sleep)
+        if paused { model.pause() }
+        current = model
+        return model
+    }
+
+    /// The conversation screen left the route stack: it ends, and the core
+    /// hears the blur unless another conversation took the focus meanwhile.
+    func close(_ model: ConversationModel) {
+        let wasBegun = model.begun
+        model.leave()
+        guard current === model else { return }
+        current = nil
+        if wasBegun, !ended { session?.blur() }
+    }
+
     func retry() {
         guard !ended else { return }
         banner = nil
@@ -127,6 +166,7 @@ final class SessionModel: ObservableObject, Hashable {
         guard !ended else { return }
         paused = true
         expiry.cancel()
+        current?.pause()
         session?.pause()
     }
 
@@ -135,6 +175,7 @@ final class SessionModel: ObservableObject, Hashable {
         guard !ended else { return }
         paused = false
         session?.resume()
+        current?.resume()
         // A status may have ended while in the background.
         pull()
     }
@@ -145,6 +186,8 @@ final class SessionModel: ObservableObject, Hashable {
         guard !ended else { return }
         ended = true
         expiry.cancel()
+        current?.leave()
+        current = nil
         session?.end()
     }
 
@@ -181,6 +224,11 @@ final class SessionModel: ObservableObject, Hashable {
             guard !ended else { return }
             if !dirty {
                 sidebar = view
+                if let open = self.current,
+                    let row = view.sections.lazy.flatMap(\.rows).first(where: { $0.id == open.id })
+                {
+                    open.rename(row.label)
+                }
                 scheduleExpiry(view.nextExpiry)
             }
         } while dirty && !ended
@@ -222,6 +270,7 @@ final class SessionModel: ObservableObject, Hashable {
         guard !ended else { return }
         banner = nil
         phase = .ready
+        current?.sessionReady()
         pull()
     }
 
@@ -229,25 +278,18 @@ final class SessionModel: ObservableObject, Hashable {
         guard !ended else { return }
         if case .ready = phase {
             banner = failure
+            dismissConversation?()
         } else {
             phase = .failed(failure)
         }
     }
 
     fileprivate func changed(_ kinds: [ChangeKind]) {
-        guard !ended, sidebarAffected(kinds: kinds) else { return }
+        guard !ended else { return }
+        current?.changed(kinds)
+        guard sidebarAffected(kinds: kinds) else { return }
         pull()
     }
-}
-
-/// Holds the pending expiry wait and cancels it when the model goes away.
-private final class ExpiryTimer: @unchecked Sendable {
-    var task: Task<Void, Never>?
-    func cancel() {
-        task?.cancel()
-        task = nil
-    }
-    deinit { task?.cancel() }
 }
 
 /// Receives the session's callbacks on a bridge thread and hands them to the

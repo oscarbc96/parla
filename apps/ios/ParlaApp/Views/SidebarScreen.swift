@@ -20,6 +20,8 @@ struct SidebarScreen: View {
     @ObservedObject var model: SessionModel
     /// The expired session's way out: back to choosing a service to sign in.
     var signInAgain: () -> Void = {}
+    /// A row was tapped: the app opens its conversation.
+    var onOpen: (SidebarRowView) -> Void = { _ in }
 
     var body: some View {
         Group {
@@ -51,7 +53,7 @@ struct SidebarScreen: View {
                 Section {
                     ForEach(section.rows, id: \.key) { row in
                         SidebarRow(row: row, selected: model.request.selected == row.id) {
-                            model.select(row)
+                            onOpen(row)
                         }
                     }
                     if let more = section.more {
