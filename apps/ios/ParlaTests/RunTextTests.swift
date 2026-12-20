@@ -47,24 +47,41 @@ final class RunTextTests: XCTestCase {
         XCTAssertEqual(code.backgroundColor, ParlaTokens.codeBg)
     }
 
-    func testLinkActionsListOnlyTheOpenableLinksByTheirText() {
-        let links = RunText.links([
-            textRun("see "), textRun("the docs", target: .link(url: "https://example.com/a")),
-            textRun("mail", target: .link(url: "mailto:a@b.c")),
-            textRun("bad", target: .link(url: "tel:123")), textRun("@x", target: .broadcast),
-        ])
-        XCTAssertEqual(links.map(\.name), ["the docs", "mail"])
-        XCTAssertEqual(links.map(\.url.absoluteString), ["https://example.com/a", "mailto:a@b.c"])
+    func testEveryTargetedRunLinksToItsIndex() {
+        let runs = [
+            textRun("see "), textRun("docs", target: .link(url: "https://example.com/a")),
+            textRun("tel", target: .link(url: "tel:123")), textRun("js", target: .link(url: "javascript:alert(1)")),
+            textRun("@x", target: .broadcast), textRun("#c", target: .conversation(id: "C1")),
+        ]
+        let links = RunText.attributed(runs).runs.map(\.link)
+        XCTAssertEqual(
+            links.map { $0?.absoluteString },
+            [nil, "x-parla-run:1", "x-parla-run:2", "x-parla-run:3", "x-parla-run:4", "x-parla-run:5"])
+        XCTAssertEqual(Array(RunText.attributed(runs).runs)[1].foregroundColor, ParlaTokens.textLink)
     }
 
-    func testLinksOpenOnlyWebAndMailAddresses() {
-        let web = only([textRun("site", target: .link(url: "https://example.com/a?b=1"))])
-        XCTAssertEqual(web.link, URL(string: "https://example.com/a?b=1"))
-        XCTAssertEqual(web.foregroundColor, ParlaTokens.textLink)
-        XCTAssertEqual(only([textRun("m", target: .link(url: "mailto:a@b.c"))]).link, URL(string: "mailto:a@b.c"))
-        XCTAssertNil(only([textRun("x", target: .link(url: "tel:123"))]).link)
-        XCTAssertNil(only([textRun("x", target: .link(url: "javascript:alert(1)"))]).link)
-        XCTAssertNil(only([textRun("x", target: .link(url: "not a url"))]).link)
+    func testAnIndexURLMapsBackToItsTarget() {
+        let runs = [textRun("a"), textRun("docs", target: .link(url: "https://example.com/a")), textRun("@x", target: .broadcast)]
+        XCTAssertEqual(RunText.target(for: URL(string: "x-parla-run:1")!, in: runs), .link(url: "https://example.com/a"))
+        XCTAssertEqual(RunText.target(for: URL(string: "x-parla-run:2")!, in: runs), .broadcast)
+        XCTAssertNil(RunText.target(for: URL(string: "x-parla-run:0")!, in: runs), "an untargeted run")
+        XCTAssertNil(RunText.target(for: URL(string: "x-parla-run:9")!, in: runs))
+        XCTAssertNil(RunText.target(for: URL(string: "https://example.com")!, in: runs), "a foreign address")
+        XCTAssertNil(RunText.target(for: URL(string: "x-parla-run:abc")!, in: runs))
+    }
+
+    func testActionsFollowTheCoresLabelsInOrder() {
+        func labelled(_ text: String, _ target: RunTarget?, _ label: String?) -> TextRun {
+            TextRun(
+                text: text, bold: false, italic: false, strike: false, underline: false, code: false,
+                subtle: false, target: target, actionLabel: label)
+        }
+        let actions = RunText.actions([
+            textRun("plain"), labelled("docs", .link(url: "https://e.c"), "Open link docs"),
+            labelled("@here", .broadcast, nil), labelled("#c", .conversation(id: "C1"), "Open #c"),
+        ])
+        XCTAssertEqual(actions.map(\.label), ["Open link docs", "Open #c"])
+        XCTAssertEqual(actions.map(\.target), [.link(url: "https://e.c"), .conversation(id: "C1")])
     }
 
     func testMentionsOfMeAndBroadcastsUseTheMentionColours() {
@@ -75,12 +92,11 @@ final class RunTextTests: XCTestCase {
         }
     }
 
-    func testOtherTargetsReadAsLinksWithoutAnAddress() {
+    func testOtherTargetsReadAsLinks() {
         for target in [RunTarget.user(id: "U2", me: false), .group(id: "G2", me: false), .conversation(id: "C1")] {
             let element = only([textRun("x", target: target)])
             XCTAssertEqual(element.foregroundColor, ParlaTokens.textLink)
             XCTAssertNil(element.backgroundColor)
-            XCTAssertNil(element.link)
         }
     }
 

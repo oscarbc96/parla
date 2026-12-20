@@ -86,7 +86,7 @@ final class ConversationFixtureTests: XCTestCase {
         let conversation = try await opened("C1")
         let all = rows(try XCTUnwrap(conversation.view))
         for row in all {
-            let drawn = try render(MessageRowView(strings: strings, row: row))
+            let drawn = try render(MessageRowView(strings: strings, row: row, onTap: { _ in }))
             XCTAssertGreaterThan(drawn.height, 0, row.ts)
             if !row.blocks.isEmpty { XCTAssertGreaterThan(drawn.distinct, 1, "\(row.ts) drew nothing") }
         }
@@ -95,15 +95,15 @@ final class ConversationFixtureTests: XCTestCase {
         var grouped = first
         grouped.grouped = true
         XCTAssertLessThan(
-            try render(MessageRowView(strings: strings, row: grouped)).height,
-            try render(MessageRowView(strings: strings, row: first)).height)
+            try render(MessageRowView(strings: strings, row: grouped, onTap: { _ in })).height,
+            try render(MessageRowView(strings: strings, row: first, onTap: { _ in })).height)
     }
 
     func testTheScreenBuildsOverEveryTopEdge() async throws {
         for id in ["C1", "C6", "D0"] {
             let conversation = try await opened(id)
             let host = UIHostingController(
-                rootView: NavigationStack { ConversationScreen(strings: strings, model: conversation) })
+                rootView: NavigationStack { ConversationScreen(strings: strings, model: conversation, onTap: { _ in }) })
             host.view.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
             host.view.layoutIfNeeded()
             XCTAssertGreaterThan(host.sizeThatFits(in: CGSize(width: 390, height: 844)).height, 0, id)
