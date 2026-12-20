@@ -240,7 +240,8 @@ fn status_view(p: &Profile, now: i64, tz: &TimeZone, cx: &Cx) -> Option<StatusSh
                 a.set("when", l.date_time(end, tz, hour_cycle(cx.clock)));
                 midnight = today
                     .and_then(|d| d.tomorrow().ok())
-                    .and_then(|d| d.to_zoned(tz.clone()).ok())
+                    .and_then(|d| d.to_zoned_datetime(tz.clone()).ok())
+                    .and_then(|z| z.start_of_day().ok())
                     .map(|z| z.timestamp().as_second());
             }
             text(l, "mobile-profile-status-until", Some(&a))
@@ -376,8 +377,7 @@ pub(crate) fn view(
         .unwrap_or_default();
     let dm_conversation = dm_with(state, &user);
     let deactivated = p.is_some_and(|p| p.deleted);
-    let can_message =
-        !own && !deactivated && (dm_conversation.is_some() || state.caps.open_direct);
+    let can_message = !own && !deactivated && (dm_conversation.is_some() || state.caps.open_direct);
     let deactivated_label = deactivated.then(|| text(l, "mobile-profile-deactivated", None));
     let message_error = state
         .open_direct_failed(&user)
