@@ -1,6 +1,9 @@
 package com.justparla.parla.firstsync
 
 import com.justparla.parla.core.ComposerRequest
+import com.justparla.parla.core.MessageOutcome
+import com.justparla.parla.core.ProfileRequest
+import com.justparla.parla.core.ProfileView
 import com.justparla.parla.core.ComposerState
 import com.justparla.parla.core.ComposerView
 import com.justparla.parla.core.FirstSyncPhase
@@ -59,6 +62,11 @@ class FirstSyncControllerTest {
         override fun closeThread(conversation: String, root: String) {}
         override fun focusThread(conversation: String, root: String, atBottom: Boolean) {}
         override fun retryThread(conversation: String, root: String) {}
+        override fun openProfile(user: String) {}
+        override fun closeProfile(user: String) {}
+        override fun retryProfile(user: String) {}
+        override fun profile(request: ProfileRequest): ProfileView = error("unused")
+        override fun messagePerson(user: String): MessageOutcome = error("unused")
         override fun thread(request: ThreadRequest): ThreadView = error("unused")
         override fun loadOlder(conversation: String) {}
         override fun retryHistory(conversation: String) {}

@@ -701,7 +701,7 @@ fn blocks(
         .collect()
 }
 
-fn block(f: Flat, l: &i18n::Localizer) -> RunBlock {
+pub(crate) fn block(f: Flat, l: &i18n::Localizer) -> RunBlock {
     let kind = match f.kind {
         FlatKind::Text(t) => RunBlockKind::Text { runs: runs(&t, l) },
         FlatKind::Heading(t) => RunBlockKind::Heading { runs: runs(&t, l) },

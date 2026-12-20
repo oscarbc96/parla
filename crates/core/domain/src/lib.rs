@@ -142,7 +142,7 @@ pub use people::{
 pub use presence_logic::{PRESENCE_DEBOUNCE, direct_peers};
 #[cfg(feature = "test-support")]
 pub use profiles::PROFILE_CACHE;
-pub use profiles::{local_time, status_visible};
+pub use profiles::{local_time, local_time_line, status_visible, zone_place};
 pub use provider::{AROUND_MAX_PAGES, ChatProvider, ParsedPermalink, ProviderFactory};
 pub use reactions::{CustomEmoji, Reaction};
 pub use reduce::{Changed, Effect, Input, reduce};

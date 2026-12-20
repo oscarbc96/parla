@@ -1201,6 +1201,11 @@ impl FakeProvider {
         self.lock().dnd = d;
     }
 
+    /// Another person's do-not-disturb state (`dnd_users`).
+    pub fn set_dnd_user(&self, user: UserId, d: DndStatus) {
+        self.lock().dnd_users.insert(user, d);
+    }
+
     pub fn set_live_calls(&self, all: Vec<LiveCall>) {
         self.lock().live_calls = all;
     }

@@ -7,6 +7,7 @@ mod fixture;
 mod localize;
 mod picker;
 mod presence;
+mod profiles;
 mod providers;
 mod session;
 mod sidebar;

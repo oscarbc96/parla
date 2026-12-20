@@ -186,3 +186,16 @@ offline-queued = { $count ->
     [one] Estàs sense connexió. 1 missatge s'enviarà quan tornis a estar en línia.
    *[other] Estàs sense connexió. { $count } missatges s'enviaran quan tornis a estar en línia.
 }
+
+# A person's local time on their profile (read through domain::local_time_line), shared by the desktop and the phone apps.
+profile-local-time = { $time } · { $place } ({ $offset })
+profile-offset-same = mateixa hora
+profile-offset-ahead = { $amount } per davant
+profile-offset-behind = { $amount } per darrere
+profile-amount-min = { $m } min
+profile-amount-h =
+    { $h ->
+        [one] 1 hora
+       *[other] { $h } hores
+    }
+profile-amount-hm = { $h } h { $m } min

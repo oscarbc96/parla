@@ -164,6 +164,17 @@ final class FakeWorkspaceSession: SessionProtocol, @unchecked Sendable {
     func retryThread(conversation: String, root: String) {
         lock.withLock { recordedCalls.append("retry-thread \(conversation) \(root)") }
     }
+    func openProfile(user: String) { lock.withLock { recordedCalls.append("open-profile \(user)") } }
+    func closeProfile(user: String) { lock.withLock { recordedCalls.append("close-profile \(user)") } }
+    func retryProfile(user: String) { lock.withLock { recordedCalls.append("retry-profile \(user)") } }
+    func profile(request: ProfileRequest) -> ParlaKit.ProfileView {
+        lock.withLock { recordedCalls.append("profile \(request.user)") }
+        fatalError("unused")
+    }
+    func messagePerson(user: String) -> MessageOutcome {
+        lock.withLock { recordedCalls.append("message-person \(user)") }
+        return .pending
+    }
     func thread(request: ThreadRequest) -> ParlaKit.ThreadView {
         lock.withLock { recordedCalls.append("thread \(request.conversation) \(request.root)") }
         return ParlaKit.ThreadView(root: nil, top: .none, items: [], scrollTo: nil, title: "Thread", refreshAt: nil, live: true)

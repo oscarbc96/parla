@@ -45,6 +45,7 @@ use crate::composer::{
 };
 use crate::sidebar::{self, SidebarRequest, SidebarView};
 use crate::signin::{CandidateView, RunGate};
+use crate::profile::{self, MessageOutcome, ProfileRequest, ProfileView};
 use crate::thread::{self, ThreadRequest, ThreadView};
 use crate::timeline::{self, TimelineRequest, TimelineView};
 use crate::{ParlaError, localizer_for};
@@ -209,6 +210,12 @@ pub enum ChangeKind {
         conversation: String,
         root: String,
     },
+    /// What the profile of `user` shows changed: it loaded, failed or was
+    /// asked again, their status, do-not-disturb or live call moved. Check a
+    /// batch with `profile_affected`.
+    Profile {
+        user: String,
+    },
 }
 
 /// Whether `kinds` (one `on_changed` batch) says the timeline of
@@ -243,6 +250,19 @@ pub fn thread_affected(kinds: Vec<ChangeKind>, conversation: String, root: Strin
         // Author names and mentions come from the members; a renamed
         // conversation is in the title.
         ChangeKind::Members | ChangeKind::Conversations => true,
+        _ => false,
+    })
+}
+
+/// Whether `kinds` (one `on_changed` batch) says the profile of `user`
+/// changed: a `Profile` of them, or `Members` (names, status), `Presence`
+/// (their dot) or `Conversations` (the direct message with them). Apps call it
+/// instead of copying the rule.
+#[uniffi::export]
+pub fn profile_affected(kinds: Vec<ChangeKind>, user: String) -> bool {
+    kinds.iter().any(|k| match k {
+        ChangeKind::Profile { user: u } => *u == user,
+        ChangeKind::Members | ChangeKind::Presence | ChangeKind::Conversations => true,
         _ => false,
     })
 }
@@ -464,6 +484,13 @@ pub(crate) enum SessionCmd {
     /// the bottom. `None` is `blur`.
     FocusThread(Option<(MessageId, bool)>),
     RetryThread(MessageId),
+    /// The person whose profile the app shows now (the latest one still
+    /// viewed), or `None` when none is (`Input::OpenProfile` or
+    /// `CloseProfile`).
+    Profile(Option<UserId>),
+    /// The app asks for the direct message with this person
+    /// (`Input::OpenDirect`).
+    OpenDirect(UserId),
     /// A composer input (a send, a reply, a retry, a discard, typing).
     Apply(Box<Input>),
 }
@@ -771,6 +798,7 @@ impl Workspaces {
             reveal: Mutex::new(Reveal::default()),
             viewers: Mutex::new(HashMap::new()),
             thread_reveal: Mutex::new(HashMap::new()),
+            profile_viewers: Mutex::new(ProfileViewers::default()),
             jumps: self.jumps.clone(),
             current: self.current.clone(),
             origins: self.origins.clone(),
@@ -961,9 +989,32 @@ pub struct Session {
     /// The reply each open thread was asked to scroll to, with its jump
     /// number; ends with the thread, its blur or another thread's focus.
     thread_reveal: Mutex<HashMap<MessageId, (MessageId, u64)>>,
+    /// The profiles the app has open; see `open_profile`.
+    profile_viewers: Mutex<ProfileViewers>,
     jumps: Arc<AtomicU64>,
     current: Arc<Mutex<HashMap<String, OpenSession>>>,
     origins: Origins,
+}
+
+/// The profiles the app shows: how many viewers each has, and the order they
+/// were opened in. The core holds one open profile; it is the latest one that
+/// is still viewed. Bounded by what the app has open.
+#[derive(Default)]
+struct ProfileViewers {
+    counts: HashMap<UserId, u32>,
+    /// Viewed people, the most recently opened last.
+    order: Vec<UserId>,
+}
+
+impl ProfileViewers {
+    fn latest(&self) -> Option<UserId> {
+        self.order.last().cloned()
+    }
+
+    fn bump(&mut self, user: &UserId) {
+        self.order.retain(|u| u != user);
+        self.order.push(user.clone());
+    }
 }
 
 /// The message the app was sent to, and how many jumps there were.
@@ -1405,6 +1456,119 @@ impl Session {
         self.send_cmd(SessionCmd::FocusThread(Some((id, at_bottom))));
     }
 
+    /// The app shows the profile of `user`: the core loads it (and their
+    /// do-not-disturb) unless it holds a fresh copy, and watches their
+    /// presence while it is the latest profile opened. Every call is one
+    /// viewer and pairs with one `close_profile` (`end` releases what is
+    /// left). The core keeps one open profile: the latest one still viewed,
+    /// so closing a profile on top of another shows the one below again.
+    /// `on_changed(Profile)` follows. Call it after `on_ready`; before it,
+    /// the call is ignored.
+    pub fn open_profile(&self, user: String) {
+        if !self.shared.ready.load(Ordering::SeqCst) {
+            return;
+        }
+        let user = profile::user_id(&user);
+        // The count and the command change together, as in `open_thread`.
+        let mut viewers = locked(&self.profile_viewers);
+        if self.closed.load(Ordering::SeqCst) {
+            return;
+        }
+        *viewers.counts.entry(user.clone()).or_insert(0) += 1;
+        viewers.bump(&user);
+        self.send_cmd(SessionCmd::Profile(Some(user)));
+        drop(viewers);
+    }
+
+    /// The app no longer shows the profile of `user`: one viewer fewer. With
+    /// the last one the core drops its open profile, or goes back to the
+    /// latest one still viewed. A close without an open is ignored.
+    pub fn close_profile(&self, user: String) {
+        let user = profile::user_id(&user);
+        let mut viewers = locked(&self.profile_viewers);
+        let before = viewers.latest();
+        match viewers.counts.get_mut(&user) {
+            Some(n) if *n > 1 => {
+                *n -= 1;
+                return;
+            }
+            Some(_) => {
+                viewers.counts.remove(&user);
+                viewers.order.retain(|u| *u != user);
+            }
+            None => return,
+        }
+        let after = viewers.latest();
+        if after != before {
+            self.send_cmd(SessionCmd::Profile(after));
+        }
+        drop(viewers);
+    }
+
+    /// The profile of `request.user` as it stands now: names, title,
+    /// pronouns, avatar letters, presence, the status while it lasts, the
+    /// local time (only when their zone differs from `request.tz`), the live
+    /// call, custom fields as tappable runs, whether "Message" is offered and
+    /// the direct message, a phrase for a screen reader and `refresh_at`, all
+    /// from the core's rules and in the current language. Pull it when
+    /// `on_changed` says `profile_affected`, and at `refresh_at`, never on a
+    /// timer. Call it off the main thread, like `thread`.
+    pub fn profile(&self, request: ProfileRequest) -> ProfileView {
+        let l = self.shared.localizer();
+        let clock = self.settings.as_ref().map_or(settings::Clock::H24, |s| {
+            locked(s).for_workspace(&self.workspace).messages.clock
+        });
+        let tz = timeline::zone(&request.tz);
+        let cx = timeline::Cx {
+            parser: self.shared.parser.as_ref(),
+            localizer: &l,
+            clock,
+        };
+        profile::view(&locked(&self.state), &request, &tz, &cx)
+    }
+
+    /// The profile of `user` failed to load: asks again (and makes it the
+    /// open one). Ignored when it did not fail or is not shown.
+    /// `on_changed(Profile)` follows.
+    pub fn retry_profile(&self, user: String) {
+        let user = profile::user_id(&user);
+        let mut viewers = locked(&self.profile_viewers);
+        if viewers.counts.contains_key(&user) && locked(&self.state).profile_load_failed(&user) {
+            viewers.bump(&user);
+            self.send_cmd(SessionCmd::Profile(Some(user)));
+        }
+        drop(viewers);
+    }
+
+    /// "Message" on a profile: `Open` with the direct message when the core
+    /// holds one; `Pending` when it asks the provider to open it (the
+    /// profile's `dm_conversation` turns `Some` and `on_changed(Conversations)`
+    /// fires); `Rejected` with a localised line when the session is not ready,
+    /// the person is you, or the provider cannot open one.
+    pub fn message_person(&self, user: String) -> MessageOutcome {
+        let l = self.shared.localizer();
+        let rejected = |id: &str| MessageOutcome::Rejected {
+            text: timeline::text(&l, id, None),
+        };
+        if !self.shared.ready.load(Ordering::SeqCst) || self.closed.load(Ordering::SeqCst) {
+            return rejected("mobile-profile-message-not-ready");
+        }
+        let user = profile::user_id(&user);
+        let state = locked(&self.state);
+        if state.self_user.as_ref() == Some(&user) {
+            return rejected("mobile-profile-message-unavailable");
+        }
+        if let Some(conversation) = profile::dm_with(&state, &user) {
+            return MessageOutcome::Open { conversation };
+        }
+        if !state.caps.open_direct {
+            return rejected("mobile-profile-message-unavailable");
+        }
+        drop(state);
+        self.send_cmd(SessionCmd::OpenDirect(user));
+        MessageOutcome::Pending
+    }
+
     /// Loads the page before the oldest message of `conversation`; ignored
     /// when there is none or one is already loading. `on_changed(Timeline)`
     /// follows.
@@ -1434,6 +1598,14 @@ impl Session {
         for (id, n) in locked(&self.viewers).drain() {
             for _ in 0..n {
                 self.send_cmd(SessionCmd::CloseThread(id.clone()));
+            }
+        }
+        {
+            let mut viewers = locked(&self.profile_viewers);
+            if !viewers.counts.is_empty() {
+                viewers.counts.clear();
+                viewers.order.clear();
+                self.send_cmd(SessionCmd::Profile(None));
             }
         }
         release(&self.current, &self.origins, &self.key, &self.gate);
@@ -1562,6 +1734,9 @@ fn change_kind(c: &Changed) -> Vec<ChangeKind> {
             conversation: root.conversation.0.to_string(),
             root: root.ts.0.to_string(),
         }],
+        Changed::Profile(u) => vec![ChangeKind::Profile {
+            user: u.0.to_string(),
+        }],
         Changed::Members => vec![ChangeKind::Members],
         Changed::Connection => vec![ChangeKind::Connection],
         Changed::Session => vec![ChangeKind::Session],
@@ -1650,6 +1825,7 @@ impl Driver {
                     | Effect::MarkThreadRead { .. }
                     | Effect::SendTyping { .. }
                     | Effect::RetryOutbox { .. }
+                    | Effect::Load(domain::Load::Profile(_) | domain::Load::DndUsers(_))
             )
     }
 
@@ -1684,13 +1860,25 @@ impl Driver {
             | Effect::FetchNewer { .. }
             | Effect::CallSend { .. }
             | Effect::CallReply { .. }
-            | Effect::MarkThreadRead { .. }) => {
+            | Effect::MarkThreadRead { .. }
+            | Effect::Load(domain::Load::Profile(_) | domain::Load::DndUsers(_))) => {
                 if let Ok(f) = runner.start(e) {
                     self.inflight
                         .push(async move { Done::Settled(Box::new(f.await)) }.boxed());
                 }
             }
             _ => {}
+        }
+    }
+
+    /// Runs a provider write the session asked for; its answer reaches the
+    /// reducer as `Input::CallFinished`.
+    fn start_call(&mut self, call: ProviderCall) {
+        if let Some(runner) = &self.runner
+            && let Ok(f) = runner.start(Effect::Call(call))
+        {
+            self.inflight
+                .push(async move { Done::Settled(Box::new(f.await)) }.boxed());
         }
     }
 
@@ -1821,7 +2009,18 @@ fn apply(
     let mut calls = Vec::new();
     for e in effects {
         match e {
-            Effect::Changed(c) => kinds.extend(change_kind(&c)),
+            Effect::Changed(c) => {
+                kinds.extend(change_kind(&c));
+                // A do-not-disturb or a live call changes the open profile's
+                // text; neither names a person.
+                if matches!(c, Changed::Dnd | Changed::LiveCalls)
+                    && let Some(u) = locked(state).open_profile.clone()
+                {
+                    kinds.insert(ChangeKind::Profile {
+                        user: u.0.to_string(),
+                    });
+                }
+            }
             Effect::Call(c) => calls.push(c),
             e => {
                 // A first page already in flight is not asked twice.
@@ -1852,9 +2051,14 @@ fn watch_people(
     drv: &mut Driver,
 ) {
     let Some(provider) = provider else { return };
-    let users: Vec<UserId> = domain::direct_peers(&locked(state), ids)
-        .into_iter()
-        .collect();
+    // The people behind the rows, and the profile on show.
+    let users: Vec<UserId> = {
+        let st = locked(state);
+        let mut set = domain::direct_peers(&st, ids);
+        set.extend(st.open_profile.clone());
+        set.retain(|u| st.self_user.as_ref() != Some(u));
+        set.into_iter().collect()
+    };
     for call in apply(state, Input::WatchPresence(users), kinds, drv) {
         if let ProviderCall::WatchPresence(users) = call {
             let p = provider.clone();
@@ -2082,6 +2286,37 @@ async fn run_session(mut r: Run) {
                         let mut kinds = BTreeSet::new();
                         kinds.insert(thread_kind(&root));
                         drv.start(Effect::FetchReplies { root, after });
+                        r.report_cmd(paused, &mut held, kinds);
+                    }
+                }
+                Some(SessionCmd::Profile(user)) => {
+                    if ready && drv.runner.is_some() {
+                        let mut kinds = BTreeSet::new();
+                        let before = locked(&r.state).open_profile.clone();
+                        let input = match user {
+                            Some(u) => Input::OpenProfile(u),
+                            None => Input::CloseProfile,
+                        };
+                        apply(&r.state, input, &mut kinds, &mut drv);
+                        let after = locked(&r.state).open_profile.clone();
+                        for u in before.into_iter().chain(after) {
+                            kinds.insert(ChangeKind::Profile { user: u.0.to_string() });
+                        }
+                        // The watched people include the open profile.
+                        if !paused {
+                            settle = Some(Box::pin(tokio::time::sleep(r.debounce)));
+                        }
+                        r.report_cmd(paused, &mut held, kinds);
+                    }
+                }
+                Some(SessionCmd::OpenDirect(user)) => {
+                    if ready && drv.runner.is_some() {
+                        let mut kinds = BTreeSet::new();
+                        for call in apply(&r.state, Input::OpenDirect(user), &mut kinds, &mut drv) {
+                            if matches!(call, ProviderCall::OpenDirect(_)) {
+                                drv.start_call(call);
+                            }
+                        }
                         r.report_cmd(paused, &mut held, kinds);
                     }
                 }

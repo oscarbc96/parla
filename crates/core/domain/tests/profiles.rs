@@ -548,3 +548,40 @@ fn the_stale_mark_goes_when_the_profile_is_evicted() {
     assert!(!st.profiles.contains_key(&uid("u2")));
     assert!(!st.profile_is_stale(&uid("u2")));
 }
+
+fn line(tz: Option<&str>, mine: &str, code: &str, clock: settings::Clock) -> Option<String> {
+    let mut p = profile("u2");
+    p.tz = tz.map(Arc::from);
+    let l = i18n::Localizer::new(vec![code.parse().unwrap(), "en".parse().unwrap()], &[]).unwrap();
+    domain::local_time_line(
+        &p,
+        jiff::Timestamp::from_second(NOW).unwrap(),
+        &jiff::tz::TimeZone::get(mine).unwrap(),
+        clock,
+        &l,
+    )
+}
+
+#[test]
+fn the_local_time_line_names_the_offset_in_each_language() {
+    let h24 = settings::Clock::H24;
+    assert_eq!(
+        line(Some("America/New_York"), "Europe/Madrid", "en", h24).as_deref(),
+        Some("17:13 \u{b7} New York (6 hours behind)")
+    );
+    assert_eq!(
+        line(Some("Asia/Kolkata"), "Europe/London", "en", h24).as_deref(),
+        Some("03:43 \u{b7} Kolkata (5 h 30 min ahead)")
+    );
+    assert_eq!(
+        line(Some("Europe/Madrid"), "Europe/Paris", "en", h24).as_deref(),
+        Some("23:13 \u{b7} Madrid (same time)")
+    );
+    assert_eq!(
+        line(Some("Europe/Madrid"), "Europe/London", "es", h24).as_deref(),
+        Some("23:13 \u{b7} Madrid (1 hora por delante)")
+    );
+    assert_eq!(line(None, "UTC", "en", h24), None);
+    assert_eq!(line(Some("Not/AZone"), "UTC", "en", h24), None);
+    assert_eq!(domain::zone_place("America/Argentina/Buenos_Aires"), "Buenos Aires");
+}

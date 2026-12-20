@@ -190,3 +190,16 @@ offline-queued = { $count ->
     [one] You are offline. 1 message will send when you are back online.
    *[other] You are offline. { $count } messages will send when you are back online.
 }
+
+# A person's local time on their profile (read through domain::local_time_line), shared by the desktop and the phone apps.
+profile-local-time = { $time } · { $place } ({ $offset })
+profile-offset-same = same time
+profile-offset-ahead = { $amount } ahead
+profile-offset-behind = { $amount } behind
+profile-amount-min = { $m } min
+profile-amount-h =
+    { $h ->
+        [one] 1 hour
+       *[other] { $h } hours
+    }
+profile-amount-hm = { $h } h { $m } min

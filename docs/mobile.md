@@ -303,6 +303,41 @@ composed, hidden, under the thread so Back finds its scroll position; it reports
 nothing meanwhile, and Back calls `refocus` on it. `ScrollPlan` picks one scroll per
 update: the core's jump wins over following the newest reply.
 
+## Profiles
+
+The shared core of a person's profile (no app screen yet). A person is named by
+their user id.
+
+- `Session.open_profile(user)` and `Session.close_profile(user)`: one viewer per
+  open, one release per close (a close without an open is ignored; `end` releases
+  all). The core holds one open profile, so the latest one still viewed is the
+  core's `open_profile`, and only that person has presence watched.
+- `Session.profile(ProfileRequest { user, now, tz })` returns `ProfileView { top,
+  name, secondary_name, title, pronouns, avatar, presence, status,
+  local_time_label, in_live_call_label, fields, is_own, can_message,
+  dm_conversation, accessibility_label, refresh_at }`. `top` is `Loading` until
+  the profile lands, `Failed { line }` (draw a retry button calling
+  `Session.retry_profile`) when the load failed, else `Loaded`. `avatar` is the
+  initials only.
+- `presence` is a `PresenceView { kind, label }`: `Dnd` wins over everything,
+  `Offline` is a deactivated account, `Unknown` when the provider has not said,
+  else `Active` or `Away`.
+- `status` is `Some` only while it is visible (not expired); `until_label` is
+  "Until ...". `local_time_label` is `None` when the person's offset equals the
+  request's `tz` or their zone is unknown (text from `domain::local_time_line`,
+  shared with the desktop panel; its ids live in the core i18n catalog).
+- `fields` are `ProfileFieldView { label, value }` with `value` as tappable
+  `TextRun`s.
+- `refresh_at` is the earliest of the next local-time minute, the status expiry
+  and the next do-not-disturb change.
+- `Session.message_person(user)` returns `MessageOutcome`: `Open { conversation }`
+  when a direct message exists, `Pending` while one is opened (the answer reports
+  `Conversations`), `Rejected { text }` when not ready, for the own user, or when
+  the provider cannot open one.
+- `profile_affected(kinds, user)` is true for that user's `Profile` kind and for
+  `Members`, `Presence` and `Conversations`.
+- Strings: `mobile-profile-*`.
+
 ## Sign-in bridge
 
 `ParlaCore::sign_in(host, keychain, web_view = false)` returns a `SignInService` that drives the

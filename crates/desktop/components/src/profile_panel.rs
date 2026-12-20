@@ -182,20 +182,10 @@ pub struct ProfileModel {
     pub can_call: bool,
 }
 
-/// "1 h", "1 h 30 min" or "45 min" for a positive span in minutes.
-fn amount(minutes: i64, l: &Localizer) -> String {
-    let (h, m) = (minutes / 60, minutes % 60);
-    match (h, m) {
-        (0, m) => t!(l, "profile-amount-min", m = m).into_owned(),
-        (h, 0) => t!(l, "profile-amount-h", h = h).into_owned(),
-        (h, m) => t!(l, "profile-amount-hm", h = h, m = m).into_owned(),
-    }
-}
-
 /// The place a time zone is named after: "Asia/Tokyo" is "Tokyo",
 /// "America/Argentina/Buenos_Aires" is "Buenos Aires", "UTC" stays "UTC".
 pub fn zone_place(tz: &str) -> String {
-    tz.rsplit('/').next().unwrap_or(tz).replace('_', " ")
+    domain::zone_place(tz)
 }
 
 /// The person's wall clock, their zone's place and how far it is from
@@ -208,27 +198,7 @@ pub fn local_time_line(
     clock: Clock,
     l: &Localizer,
 ) -> Option<String> {
-    let name = p.tz.as_deref()?;
-    let tz = TimeZone::get(name).ok()?;
-    let theirs = now.to_zoned_datetime(tz.clone());
-    let time = l.time(now, &tz, crate::message_row::hour_cycle(clock));
-    let diff =
-        (i64::from(theirs.offset().seconds()) - i64::from(mine.to_offset(now).seconds())) / 60;
-    let offset = match diff {
-        0 => t!(l, "profile-offset-same").into_owned(),
-        d if d > 0 => t!(l, "profile-offset-ahead", amount = amount(d, l)).into_owned(),
-        d => t!(l, "profile-offset-behind", amount = amount(-d, l)).into_owned(),
-    };
-    Some(
-        t!(
-            l,
-            "profile-local-time",
-            time = time,
-            place = zone_place(name),
-            offset = offset
-        )
-        .into_owned(),
-    )
+    domain::local_time_line(p, now, mine, clock, l)
 }
 
 /// The model of `user`'s profile at `now`, as `mine` sees it.
