@@ -1,5 +1,8 @@
 package com.justparla.parla.conversation
 
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,6 +38,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -47,13 +52,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -63,6 +73,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 import com.justparla.parla.Strings
 import com.justparla.parla.core.Delivery
@@ -81,6 +92,17 @@ import com.justparla.parla.theme.ParlaTokens
 import kotlinx.coroutines.flow.distinctUntilChanged
 
 /** One line of the list, newest first (the list is drawn reversed, newest at the bottom). */
+/** A tap on a run with a target; provided by the open conversation, so no row threads it. */
+private val LocalRunTap = compositionLocalOf<(RunTarget) -> Unit> { {} }
+
+private fun openInBrowser(context: android.content.Context, url: String) {
+    try {
+        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+    } catch (_: ActivityNotFoundException) {
+        // No app handles it: nothing to show.
+    }
+}
+
 private sealed interface Entry {
     val key: String
     data class Top(val edge: TopEdgeView) : Entry { override val key = "top" }
@@ -156,6 +178,10 @@ private fun Body(strings: Strings, controller: TimelineController, view: Timelin
     val listState = rememberLazyListState()
     val shownController = rememberUpdatedState(controller)
     val tracker = remember { BottomTracker() }
+    val context = LocalContext.current
+    val onTap = remember(controller, context) {
+        { target: RunTarget -> controller.tap(target) { url -> openInBrowser(context, url) } }
+    }
     // Read while composing, before the insert shifts the list: was the user at the bottom?
     val follow = remember(view) { tracker.onView() }
     // Index 0 is the newest message (reverse layout): the bottom is where it is fully in view.
@@ -169,12 +195,19 @@ private fun Body(strings: Strings, controller: TimelineController, view: Timelin
         if (follow) listState.scrollToItem(0)
         tracker.settled()
     }
+    // The core's jump to a message (once per seq): the row's key is the core's.
+    LaunchedEffect(view) {
+        val key = controller.scrollTarget(view.scrollTo) ?: return@LaunchedEffect
+        val at = entries.indexOfFirst { it.key == key }
+        if (at >= 0) listState.scrollToItem(at)
+    }
     // The user's own send: show it, even when they had scrolled up.
     LaunchedEffect(controller.sendCount) {
         if (controller.sendCount > 0) listState.scrollToItem(0)
     }
     // The automatic load asks once per page of rows, so a failing page is not asked again in a loop.
     var requestedAt by remember { mutableIntStateOf(-1) }
+    CompositionLocalProvider(LocalRunTap provides onTap) {
     LazyColumn(state = listState, reverseLayout = true, modifier = Modifier.fillMaxSize()) {
         items(entries, key = { it.key }, contentType = { it::class }) { entry ->
             when (entry) {
@@ -190,6 +223,7 @@ private fun Body(strings: Strings, controller: TimelineController, view: Timelin
                 }
             }
         }
+    }
     }
 }
 
@@ -335,11 +369,11 @@ private fun FailedActions(strings: Strings, clientId: String, composer: Composer
     ) {
         TextButton(
             onClick = { composer.retrySend(clientId) },
-            modifier = Modifier.heightIn(min = ParlaTokens.mobileTapTarget),
+            modifier = Modifier.heightIn(min = ParlaTokens.mobileTapTarget).testTag("mobile-composer-retry"),
         ) { Text(strings("mobile-composer-retry"), color = colors.textLink, fontSize = ParlaTokens.fontSizeMd) }
         TextButton(
             onClick = { composer.discardSend(clientId) },
-            modifier = Modifier.heightIn(min = ParlaTokens.mobileTapTarget),
+            modifier = Modifier.heightIn(min = ParlaTokens.mobileTapTarget).testTag("mobile-composer-discard"),
         ) { Text(strings("mobile-composer-discard"), color = colors.statusDanger, fontSize = ParlaTokens.fontSizeMd) }
     }
 }
@@ -348,6 +382,15 @@ private fun FailedActions(strings: Strings, clientId: String, composer: Composer
 @Composable
 private fun MessageBody(strings: Strings, row: MessageRow) {
     val colors = ParlaThemeTokens.colors
+    val tap = LocalRunTap.current
+    val actions = remember(row.blocks, tap) {
+        row.blocks.flatMap { blockRuns(it.kind) }.mapNotNull { run ->
+            val label = run.actionLabel
+            val target = run.target
+            if (label == null || target == null) null
+            else CustomAccessibilityAction(label) { tap(target); true }
+        }
+    }
     val ground = when {
         row.mentionsMe -> colors.mentionRow
         row.broadcast -> colors.bgBroadcast
@@ -359,7 +402,11 @@ private fun MessageBody(strings: Strings, row: MessageRow) {
             .background(ground)
             .padding(horizontal = ParlaTokens.mobileCardMargin, vertical = ParlaTokens.space2)
             // The core's phrase is the whole description; the parts below are decoration.
-            .clearAndSetSemantics { contentDescription = row.a11yName },
+            // Each tappable run is an action named by the core's text.
+            .clearAndSetSemantics {
+                contentDescription = row.a11yName
+                if (actions.isNotEmpty()) customActions = actions
+            },
         horizontalArrangement = Arrangement.spacedBy(ParlaTokens.space5),
     ) {
         if (row.grouped) Spacer(Modifier.width(ParlaTokens.space10)) else Avatar(row.initials)
@@ -405,7 +452,7 @@ private fun Composer(strings: Strings, controller: TimelineController) {
             TextField(
                 value = composer.text,
                 onValueChange = composer::onTextChange,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).testTag("mobile-composer-field"),
                 placeholder = { Text(composer.placeholder, color = colors.textSubtle, fontSize = ParlaTokens.mobileFontBody) },
                 textStyle = TextStyle(fontSize = ParlaTokens.mobileFontBody),
                 maxLines = COMPOSER_MAX_LINES,
@@ -425,7 +472,7 @@ private fun Composer(strings: Strings, controller: TimelineController) {
             IconButton(
                 onClick = { send() },
                 enabled = composer.canSend,
-                modifier = Modifier.size(ParlaTokens.mobileTapTarget),
+                modifier = Modifier.size(ParlaTokens.mobileTapTarget).testTag("mobile-composer-send"),
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.Send,
@@ -566,17 +613,44 @@ private fun RunsText(
     weight: FontWeight = FontWeight.Normal,
 ) {
     val colors = ParlaThemeTokens.colors
+    val tap = LocalRunTap.current
     Text(
-        text = remember(runs, colors) { annotated(runs, colors) },
+        text = remember(runs, colors, tap) { annotated(runs, colors, tap) },
         color = color,
         fontSize = size,
         fontWeight = weight,
     )
 }
 
-/** The runs as one string, each with the style flags the core gave it. */
-internal fun annotated(runs: List<TextRun>, colors: ParlaColors): AnnotatedString = buildAnnotatedString {
-    for (run in runs) withStyle(runStyle(run, colors)) { append(run.text) }
+/** The runs as one string, each with the style flags the core gave it; a run with a target is a link that calls [onTap]. */
+internal fun annotated(
+    runs: List<TextRun>,
+    colors: ParlaColors,
+    onTap: (RunTarget) -> Unit = {},
+): AnnotatedString = buildAnnotatedString {
+    for (run in runs) {
+        val target = run.target
+        if (target == null) {
+            withStyle(runStyle(run, colors)) { append(run.text) }
+        } else {
+            withLink(LinkAnnotation.Clickable(tag = run.actionLabel.orEmpty(), styles = null) { onTap(target) }) {
+                withStyle(runStyle(run, colors)) { append(run.text) }
+            }
+        }
+    }
+}
+
+/** Every run of a block, for the row's accessibility actions. */
+internal fun blockRuns(kind: RunBlockKind): List<TextRun> = when (kind) {
+    is RunBlockKind.Text -> kind.runs
+    is RunBlockKind.Heading -> kind.runs
+    is RunBlockKind.CardTitle -> kind.runs
+    is RunBlockKind.Context -> kind.runs
+    is RunBlockKind.ListItem -> kind.runs
+    is RunBlockKind.CheckItem -> kind.runs
+    is RunBlockKind.Field -> kind.label + kind.value
+    is RunBlockKind.TableRow -> kind.cells.flatten()
+    else -> emptyList()
 }
 
 internal fun runStyle(run: TextRun, colors: ParlaColors): SpanStyle {

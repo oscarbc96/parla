@@ -6,12 +6,14 @@ import androidx.compose.runtime.setValue
 import com.justparla.parla.core.ChangeKind
 import com.justparla.parla.core.FirstSyncView
 import com.justparla.parla.core.ParlaException
+import com.justparla.parla.core.RunTarget
 import com.justparla.parla.core.SessionFailure
 import com.justparla.parla.core.SessionInterface
 import com.justparla.parla.core.SessionListener
 import com.justparla.parla.core.SidebarRequest
 import com.justparla.parla.core.SidebarSectionKey
 import com.justparla.parla.core.SidebarView
+import com.justparla.parla.core.TapAction
 import com.justparla.parla.core.sidebarAffected as coreSidebarAffected
 import com.justparla.parla.core.timelineAffected as coreTimelineAffected
 import com.justparla.parla.conversation.TimelineController
@@ -35,6 +37,9 @@ internal interface HomePort : SessionPort {
 
     /** The core's rule for whether a batch changed [conversation]'s timeline. */
     fun timelineAffected(kinds: List<ChangeKind>, conversation: String): Boolean
+
+    /** What a tap on [target] does in the workspace [key]. Cheap, but call it off the main thread. */
+    fun tap(key: String, target: RunTarget): TapAction
 }
 
 internal class WorkspacesHomePort(
@@ -51,6 +56,9 @@ internal class WorkspacesHomePort(
 
     override fun timelineAffected(kinds: List<ChangeKind>, conversation: String): Boolean =
         coreTimelineAffected(kinds, conversation)
+
+    override fun tap(key: String, target: RunTarget): TapAction =
+        (workspaces() ?: throw ParlaException.Io("the session bridge did not start")).tap(key, target)
 }
 
 /** One delayed task on the main thread; the result cancels it. */
@@ -212,11 +220,48 @@ internal class HomeController(
         val s = session
         if (ended || s == null) return
         timeline?.leave()
-        val next = TimelineController(s, id, title, post, background, scheduler, nowMillis, { java.util.TimeZone.getDefault().id })
+        val next = TimelineController(
+            s, id, title, post, background, scheduler, nowMillis, { java.util.TimeZone.getDefault().id },
+            tap = ::tap,
+        )
         if (paused) next.pause()
         openConversation = id
         timeline = next
         next.start()
+    }
+
+    /**
+     * A tap on a run: the core's answer, off the main thread, is carried out on the main
+     * one. [openUrl] opens a url. A person, a thread's own view, another workspace and
+     * "nothing" do nothing yet. After [end] nothing happens.
+     */
+    fun tap(target: RunTarget, openUrl: (String) -> Unit) {
+        if (ended) return
+        submit {
+            val action = try { port.tap(key, target) } catch (_: Throwable) { null } ?: return@submit
+            post(Runnable { if (!ended) act(action, openUrl) })
+        }
+    }
+
+    private fun act(action: TapAction, openUrl: (String) -> Unit) {
+        when (action) {
+            is TapAction.OpenUrl -> openUrl(action.url)
+            is TapAction.OpenConversation -> show(action.workspace, action.conversation, action.message)
+            // Threads are not built yet: the conversation, at the thread's root message.
+            is TapAction.OpenThread -> show(action.workspace, action.conversation, action.root)
+            is TapAction.ShowPerson, TapAction.None -> Unit
+        }
+    }
+
+    private fun show(workspace: String, conversation: String, message: String?) {
+        val s = session
+        // Another workspace has no path from here yet.
+        if (s == null || workspace != key) return
+        if (timeline?.conversation != conversation) {
+            val title = state.sidebar?.sections?.flatMap { it.rows }?.firstOrNull { it.id == conversation }?.label.orEmpty()
+            openTimeline(conversation, title)
+        }
+        if (message != null) submit { guarded { s.focusMessage(conversation, message) } }
     }
 
     /** Back to the sidebar: blurs the conversation. */

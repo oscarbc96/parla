@@ -4,6 +4,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.justparla.parla.core.RunTarget
+import com.justparla.parla.core.ScrollTo
 import com.justparla.parla.core.SessionInterface
 import com.justparla.parla.core.TimelineRequest
 import com.justparla.parla.core.TimelineView
@@ -27,6 +29,8 @@ internal class TimelineController(
     private val scheduler: Scheduler,
     private val nowMillis: () -> Long,
     private val timeZone: () -> String,
+    /** Home's tap seam: the core decides what a tap does; the second argument opens a url. */
+    private val tap: (RunTarget, (String) -> Unit) -> Unit = { _, _ -> },
 ) {
     var view by mutableStateOf<TimelineView?>(null)
         private set
@@ -40,6 +44,21 @@ internal class TimelineController(
 
     /** Sends the composer's text and keeps the timeline pinned to the bottom. */
     fun send() = composer.send { sendCount++ }
+
+    /** A tap on a link or mention run: the core says what it does ([openUrl] runs on the main thread). */
+    fun tap(target: RunTarget, openUrl: (String) -> Unit) {
+        if (left) return
+        tap.invoke(target, openUrl)
+    }
+
+    private var handledScroll: ULong? = null
+
+    /** The row key to scroll to for [scrollTo], once per `seq`; null when there is nothing new. */
+    fun scrollTarget(scrollTo: ScrollTo?): String? {
+        if (scrollTo == null || scrollTo.seq == handledScroll) return null
+        handledScroll = scrollTo.seq
+        return scrollTo.key
+    }
 
     private var started = false
     private var left = false

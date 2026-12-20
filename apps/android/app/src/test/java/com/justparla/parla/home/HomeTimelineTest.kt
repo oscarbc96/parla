@@ -1,7 +1,9 @@
 package com.justparla.parla.home
 
 import com.justparla.parla.core.ChangeKind
+import com.justparla.parla.core.RunTarget
 import com.justparla.parla.core.SessionFailure
+import com.justparla.parla.core.TapAction
 import com.justparla.parla.core.TimelineView
 import com.justparla.parla.core.TopEdgeView
 import org.junit.Assert.assertEquals
@@ -173,5 +175,109 @@ class HomeTimelineTest {
             assertEquals("down", c.state.failure?.text)
             assertTrue(s.events.last() == "blur")
         }
+    }
+
+    private fun tapped(action: TapAction): Pair<HomeController, MutableList<String>> {
+        val (c, _) = opened()
+        c.openTimeline("C1", "general")
+        drain()
+        port.tapResult = { action }
+        val urls = mutableListOf<String>()
+        c.timeline!!.tap(RunTarget.Link("https://example.com")) { urls += it }
+        drain()
+        return c to urls
+    }
+
+    @Test
+    fun aTapAsksTheCoreWithTheWorkspaceKey() {
+        tapped(TapAction.None)
+        assertEquals(listOf("demo/1" to RunTarget.Link("https://example.com")), port.taps)
+    }
+
+    @Test
+    fun openUrlHandsTheUrlToTheOpener() {
+        val (_, urls) = tapped(TapAction.OpenUrl("https://example.com"))
+        assertEquals(listOf("https://example.com"), urls)
+    }
+
+    @Test
+    fun openConversationInThisWorkspaceOpensItAndFocusesTheMessage() {
+        val (c, urls) = tapped(TapAction.OpenConversation("demo/1", "C2", "1.5"))
+        val s = port.sessions.getValue("demo/1")
+        assertEquals("C2", c.timeline?.conversation)
+        assertTrue(s.opens.contains("C2"))
+        assertEquals(listOf("C2" to "1.5"), s.focusedMessages)
+        assertTrue(urls.isEmpty())
+    }
+
+    @Test
+    fun openConversationWithoutAMessageOnlyOpens() {
+        val (c, _) = tapped(TapAction.OpenConversation("demo/1", "C2", null))
+        assertEquals("C2", c.timeline?.conversation)
+        assertTrue(port.sessions.getValue("demo/1").focusedMessages.isEmpty())
+    }
+
+    @Test
+    fun openConversationAlreadyOpenOnlyFocusesTheMessage() {
+        val (c, _) = tapped(TapAction.OpenConversation("demo/1", "C1", "2.0"))
+        val s = port.sessions.getValue("demo/1")
+        assertEquals(1, s.opens.count { it == "C1" })
+        assertEquals("C1", c.timeline?.conversation)
+        assertEquals(listOf("C1" to "2.0"), s.focusedMessages)
+    }
+
+    @Test
+    fun openThreadOpensTheConversationAtItsRoot() {
+        val (c, _) = tapped(TapAction.OpenThread("demo/1", "C2", "3.0", null))
+        assertEquals("C2", c.timeline?.conversation)
+        assertEquals(listOf("C2" to "3.0"), port.sessions.getValue("demo/1").focusedMessages)
+    }
+
+    @Test
+    fun anotherWorkspaceShowPersonAndNoneDoNothing() {
+        for (action in listOf(
+            TapAction.OpenConversation("other/9", "C2", "1.5"),
+            TapAction.ShowPerson("demo/1", "U1"),
+            TapAction.None,
+        )) {
+            val (c, urls) = tapped(action)
+            assertEquals("C1", c.timeline?.conversation)
+            assertTrue(urls.isEmpty())
+            assertTrue(port.sessions.getValue("demo/1").focusedMessages.isEmpty())
+            c.end()
+            drain()
+            port.sessions.clear()
+            port.opened.clear()
+            port.taps.clear()
+        }
+    }
+
+    @Test
+    fun aTapAfterEndIsIgnored() {
+        val (c, _) = opened()
+        c.openTimeline("C1", "general")
+        drain()
+        val t = c.timeline!!
+        port.tapResult = { TapAction.OpenUrl("https://example.com") }
+        c.end()
+        val urls = mutableListOf<String>()
+        t.tap(RunTarget.Link("https://example.com")) { urls += it }
+        drain()
+        assertTrue(port.taps.isEmpty())
+        assertTrue(urls.isEmpty())
+    }
+
+    @Test
+    fun aResultThatArrivesAfterEndIsDropped() {
+        val (c, _) = opened()
+        c.openTimeline("C1", "general")
+        drain()
+        port.tapResult = { TapAction.OpenUrl("https://example.com") }
+        val urls = mutableListOf<String>()
+        c.timeline!!.tap(RunTarget.Link("https://example.com")) { urls += it }
+        bg.runAll()
+        c.end()
+        drain()
+        assertTrue(urls.isEmpty())
     }
 }
