@@ -75,7 +75,7 @@ screen) offers "Sign in again", which takes you back to choosing a service.
 
 ## Conversations
 
-Tapping a row opens the conversation's messages, read only. Days are separated by
+Tapping a row opens the conversation's messages. Days are separated by
 a divider (Today, Yesterday or the date), and a "New" divider marks where the
 unread messages start. The newest message is at the bottom and the list starts
 there; when you scroll up to the top it loads the older page, and a failed first
@@ -84,13 +84,19 @@ Messages show the author's initials, name and time, then the text with bold,
 italic, strikethrough, code, quotes, lists, links and mentions as the core words
 them; messages from the same person in a row share one header. Pictures and files
 are placeholders with their name and kind (nothing is downloaded), reactions and
-thread summaries are shown but do not open yet, and there is no composer: you
-cannot send, react or reply from the phone yet. A message that is sending or
+thread summaries are shown but do not open yet, and you cannot react or reply in a thread from the phone yet. A message that is sending or
 could not be sent says so. Relative times ("2 minutes ago") and "Today" update
 by themselves, without polling. VoiceOver reads each message as one phrase:
 author, time, text, attachments, reactions and replies, and offers each link of
 the message as an action. A "Load older messages" button at the top does the same as
 scrolling there, for VoiceOver users.
+
+At the bottom a field lets you write a message (the send button sends it, and so
+does Command-Return on a keyboard; the field grows up to five lines): its hint
+says where it goes, the draft is kept for each conversation (also when you go
+back or switch app), and a message that cannot be sent keeps your text and says
+why. A message that failed to send shows Retry sending and Discard message under
+it.
 
 ## What works
 
@@ -109,8 +115,8 @@ scrolling there, for VoiceOver users.
 
 ## Limits
 
-- Read only: no composer, threads, reactions, pictures or file downloads; no
-  calls and no notifications.
+- No threads, reactions, pictures or file downloads; no calls and no
+  notifications.
 - No plugins; see [Plugins](/parla/docs/plugins/) for the desktop app.
 - No App Store listing. A maintainer can upload a build to TestFlight by
   dispatching the **iOS release** workflow with the store option on an `ios-v*`

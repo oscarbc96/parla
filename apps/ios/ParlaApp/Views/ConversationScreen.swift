@@ -2,8 +2,8 @@ import ParlaKit
 import SwiftUI
 
 /// A conversation's timeline: the core's top edge, day and "New" dividers and
-/// message rows, drawn as given. Read only for now: no composer, threads or
-/// reactions to tap.
+/// message rows, drawn as given, and the composer under them. No threads or
+/// reactions to tap yet.
 struct ConversationScreen: View {
     let strings: Strings
     @ObservedObject var model: ConversationModel
@@ -42,7 +42,7 @@ private struct TimelineList: View {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     TopEdge(strings: strings, edge: view.top, model: model)
                     ForEach(view.items, id: \.key) { item in
-                        ItemView(strings: strings, item: item)
+                        ItemView(strings: strings, item: item, model: model)
                     }
                     Color.clear.frame(height: 1).id(bottomId)
                         .onAppear { model.setAtBottom(true) }
@@ -50,11 +50,18 @@ private struct TimelineList: View {
                 }
             }
             .parlaBottomAnchor()
+            .scrollDismissesKeyboard(.interactively)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                ComposerBar(strings: strings, composer: model.composer) { model.send() }
+            }
             .parlaOnUserScroll { model.userScrolled() }
             .onAppear {
                 shownAnchor = TimelineAnchor.firstMessageKey(view.items)
                 // Before iOS 17 the list starts at the top: go to the newest.
                 if view.live { proxy.scrollTo(bottomId, anchor: .bottom) }
+            }
+            .onChange(of: model.sendCount) { _ in
+                proxy.scrollTo(bottomId, anchor: .bottom)
             }
             .onChange(of: keys.last) { _ in
                 if model.followNewest() {
@@ -184,6 +191,7 @@ private struct TopEdge: View {
 private struct ItemView: View {
     let strings: Strings
     let item: TimelineItem
+    let model: ConversationModel
 
     var body: some View {
         switch item.kind {
@@ -192,7 +200,96 @@ private struct ItemView: View {
         case .new(let text):
             LabelledRule(label: text, color: ParlaTokens.signalText, line: ParlaTokens.signalDefault)
         case .message(let row):
-            MessageRowView(strings: strings, row: row)
+            VStack(alignment: .leading, spacing: 0) {
+                MessageRowView(strings: strings, row: row)
+                // Siblings of the row, not inside it: its children are not read.
+                if case .failed = row.delivery, let clientId = row.clientId {
+                    FailedActions(strings: strings, clientId: clientId, composer: model.composer)
+                }
+            }
+        }
+    }
+}
+
+/// Retry and Discard under a message that could not be sent, indented like the
+/// text column of the row above.
+private struct FailedActions: View {
+    let strings: Strings
+    let clientId: String
+    let composer: ComposerModel
+    @ScaledMetric(relativeTo: .footnote) private var avatar = ParlaTokens.mobileTimelineAvatar
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        HStack(spacing: ParlaTokens.space5) {
+            Button(strings("mobile-composer-retry")) { composer.retrySend(clientId) }
+                .accessibilityIdentifier("mobile-composer-retry")
+            Button(strings("mobile-composer-discard")) { composer.discardSend(clientId) }
+                .foregroundStyle(ParlaTokens.statusDanger)
+                .accessibilityIdentifier("mobile-composer-discard")
+        }
+        .parlaFont(ParlaTokens.mobileFontBody, .medium)
+        .foregroundStyle(ParlaTokens.textLink)
+        .frame(minHeight: ParlaTokens.mobileTapTarget)
+        .padding(.leading, typeSize.isAccessibilitySize ? 0 : avatar + ParlaTokens.space5)
+        .padding(.horizontal, ParlaTokens.mobileCardMargin)
+    }
+}
+
+/// The message field and its send button. The core words the hint, decides what
+/// can be sent and says why a send was refused.
+private struct ComposerBar: View {
+    let strings: Strings
+    @ObservedObject var composer: ComposerModel
+    let send: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: ParlaTokens.space2) {
+            if let line = composer.rejection {
+                Text(line)
+                    .parlaFont(ParlaTokens.fontSizeSm, relativeTo: .footnote)
+                    .foregroundStyle(ParlaTokens.statusDanger)
+                    .padding(.horizontal, ParlaTokens.space5)
+            }
+            HStack(alignment: .bottom, spacing: ParlaTokens.space4) {
+                TextField(
+                    composer.placeholder,
+                    text: Binding(get: { composer.text }, set: { composer.edit($0) }),
+                    axis: .vertical
+                )
+                .lineLimit(1...5)
+                .parlaFont(ParlaTokens.mobileFontBody)
+                .foregroundStyle(ParlaTokens.textDefault)
+                .disabled(!composer.ready)
+                .padding(.horizontal, ParlaTokens.space5)
+                .padding(.vertical, ParlaTokens.space4)
+                .background(ParlaTokens.bgSunken, in: RoundedRectangle(cornerRadius: ParlaTokens.radiusXl))
+                .overlay(
+                    RoundedRectangle(cornerRadius: ParlaTokens.radiusXl)
+                        .strokeBorder(ParlaTokens.borderDefault, lineWidth: ParlaTokens.mobileBorderWidth)
+                )
+                .accessibilityIdentifier("mobile-composer-field")
+                Button(action: send) {
+                    Image(systemName: "arrow.up.circle.fill")
+                        .parlaFont(ParlaTokens.fontSize3xl)
+                        .foregroundStyle(composer.canSend ? ParlaTokens.accentDefault : ParlaTokens.textSubtle)
+                        .frame(minWidth: ParlaTokens.mobileTapTarget, minHeight: ParlaTokens.mobileTapTarget)
+                }
+                .disabled(!composer.canSend)
+                .keyboardShortcut(.return, modifiers: .command)
+                .accessibilityLabel(strings("mobile-composer-send"))
+                .accessibilityIdentifier("mobile-composer-send")
+            }
+        }
+        .padding(.horizontal, ParlaTokens.space5)
+        .padding(.vertical, ParlaTokens.space4)
+        .background(ParlaTokens.bgSurface)
+        .overlay(alignment: .top) {
+            Rectangle().fill(ParlaTokens.borderDefault).frame(height: ParlaTokens.mobileBorderWidth)
+        }
+        .onChange(of: composer.rejection) { line in
+            // The line appears under the field: say it too.
+            if let line { UIAccessibility.post(notification: .announcement, argument: line) }
         }
     }
 }
