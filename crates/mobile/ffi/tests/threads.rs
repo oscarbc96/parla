@@ -8,8 +8,8 @@ use domain::test_support::{Call, FakeFactory, FakeProvider, Op, conv, member, ms
 use domain::{AccountInfo, Capabilities, Message, MessageTs, ProviderError, ProviderEvent};
 use parla_ffi::{
     ChangeKind, ComposerRequest, FirstSyncView, ScrollTo, Session, SessionFailure, SessionListener,
-    SessionProviders, ThreadRequest, ThreadView, TimelineItemKind, TimelineRequest, TopEdgeView,
-    Workspaces, thread_affected,
+    SessionProviders, SidebarRequest, ThreadRequest, ThreadView, TimelineItemKind, TimelineRequest,
+    TopEdgeView, Workspaces, thread_affected,
 };
 use settings::WorkspaceKey;
 
@@ -199,6 +199,11 @@ fn thread_affected_matches_its_thread_and_members_only() {
         ROOT.into()
     ));
     assert!(thread_affected(
+        vec![ChangeKind::Conversations],
+        "C1".into(),
+        ROOT.into()
+    ));
+    assert!(thread_affected(
         vec![ChangeKind::Members],
         "C1".into(),
         ROOT.into()
@@ -226,7 +231,7 @@ fn a_reply_jump_scrolls_once_per_seq_and_the_viewers_stay_balanced() {
     );
     // Pulling again does not move the seq.
     assert_eq!(u.s.thread(req()).scroll_to.map(|s| s.seq), Some(1));
-    // A second jump within the open thread counts again and adds no viewer.
+    // A second jump within the open thread counts again; each call is a viewer.
     u.s.open_thread("C1".into(), ROOT.into(), Some("0000000002.000000".into()));
     let v = u.s.thread(req());
     assert_eq!(
@@ -236,7 +241,15 @@ fn a_reply_jump_scrolls_once_per_seq_and_the_viewers_stay_balanced() {
             seq: 2
         })
     );
-    // One close ends the thread: the core dropped it.
+    // A call without a jump leaves the pending jump alone, and blur too.
+    u.s.open_thread("C1".into(), ROOT.into(), None);
+    u.s.blur();
+    assert_eq!(u.s.thread(req()).scroll_to.map(|s| s.seq), Some(2));
+    // One close per open ends the thread: the core dropped it.
+    u.s.close_thread("C1".into(), ROOT.into());
+    u.s.close_thread("C1".into(), ROOT.into());
+    std::thread::sleep(QUIET);
+    assert_eq!(texts(&u.s.thread(req())).len(), 2);
     u.s.close_thread("C1".into(), ROOT.into());
     wait_view(&u.s, "the thread dropped", |v| {
         v.root.is_none() && v.items.is_empty()
@@ -300,26 +313,108 @@ fn focus_thread_marks_read_only_at_the_bottom_and_once() {
     assert_eq!(thread_marks(&u.p).len(), 1);
 }
 
+fn wait_marks(p: &FakeProvider, n: usize) {
+    let deadline = Instant::now() + WAIT;
+    while thread_marks(p).len() < n {
+        assert!(Instant::now() < deadline, "no thread mark: {:?}", p.calls());
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+fn badge(s: &Session) -> i32 {
+    s.sidebar(SidebarRequest::default())
+        .sections
+        .iter()
+        .flat_map(|sec| sec.rows.iter())
+        .find(|r| r.id == "C1")
+        .map_or(0, |r| r.mentions)
+}
+
 #[test]
 fn blur_ends_the_thread_focus() {
     let u = start();
     u.s.open_thread("C1".into(), ROOT.into(), None);
     wait_view(&u.s, "the replies", |v| texts(v).len() == 2);
     u.s.focus_thread("C1".into(), ROOT.into(), true);
-    let deadline = Instant::now() + WAIT;
-    while thread_marks(&u.p).is_empty() {
-        assert!(Instant::now() < deadline, "no thread mark");
-        std::thread::sleep(Duration::from_millis(10));
-    }
+    wait_marks(&u.p, 1);
     u.s.blur();
-    // A reply landing after the blur is not marked read.
-    u.p.push_event(ProviderEvent::MessagePosted(reply(
-        "0000000004.000000",
-        "third",
-    )));
+    // A page with a newer reply lands after the blur: not marked read.
+    u.p.add_message(reply("0000000004.000000", "third"));
+    u.s.open_thread("C1".into(), ROOT.into(), None);
     wait_view(&u.s, "the new reply", |v| texts(v).len() == 3);
     std::thread::sleep(QUIET);
-    assert_eq!(thread_marks(&u.p).len(), 1);
+    assert_eq!(thread_marks(&u.p).len(), 1, "{:?}", u.p.calls());
+}
+
+#[test]
+fn a_paused_session_marks_nothing_until_it_resumes() {
+    let u = start();
+    u.s.open_thread("C1".into(), ROOT.into(), None);
+    wait_view(&u.s, "the replies", |v| texts(v).len() == 2);
+    u.s.pause();
+    u.s.focus_thread("C1".into(), ROOT.into(), true);
+    std::thread::sleep(QUIET);
+    assert!(thread_marks(&u.p).is_empty(), "{:?}", u.p.calls());
+    u.s.resume();
+    wait_marks(&u.p, 1);
+}
+
+#[test]
+fn end_releases_every_viewer() {
+    let u = start();
+    u.s.open_thread("C1".into(), ROOT.into(), None);
+    u.s.open_thread("C1".into(), ROOT.into(), None);
+    wait_view(&u.s, "the replies", |v| texts(v).len() == 2);
+    u.s.end();
+    wait_view(&u.s, "the thread dropped", |v| {
+        v.root.is_none() && v.items.is_empty()
+    });
+}
+
+#[test]
+fn a_failed_page_arriving_after_close_does_not_set_failed() {
+    let u = start_with(|p| {
+        p.hold(Op::Replies);
+        p.fail_next(Op::Replies, ProviderError::Network("down".into()));
+    });
+    u.s.open_thread("C1".into(), ROOT.into(), None);
+    std::thread::sleep(QUIET);
+    u.s.close_thread("C1".into(), ROOT.into());
+    std::thread::sleep(QUIET);
+    u.p.release();
+    std::thread::sleep(QUIET);
+    let v = u.s.thread(req());
+    assert!(!matches!(v.top, TopEdgeView::Failed { .. }), "{:?}", v.top);
+}
+
+#[test]
+fn at_bottom_false_leaves_the_thread_mentions_alone_and_true_clears_them() {
+    let u = start_with(|p| {
+        let mut c = conv("C1", "general");
+        c.thread_mentions = 2;
+        p.add_conversation(c);
+        for t in ["0000000002.000000", "0000000003.000000"] {
+            p.add_message(Message {
+                mentions: vec![domain::Mention::User(uid("U1"))].into(),
+                author: Some(uid("U2")),
+                ..reply(t, "hi @Ann")
+            });
+        }
+    });
+    assert_eq!(badge(&u.s), 2);
+    u.s.open_thread("C1".into(), ROOT.into(), None);
+    wait_view(&u.s, "the replies", |v| texts(v).len() == 2);
+    u.s.focus_thread("C1".into(), ROOT.into(), false);
+    std::thread::sleep(QUIET);
+    assert_eq!(badge(&u.s), 2);
+    assert!(thread_marks(&u.p).is_empty());
+    u.s.focus_thread("C1".into(), ROOT.into(), true);
+    wait_marks(&u.p, 1);
+    let deadline = Instant::now() + WAIT;
+    while badge(&u.s) != 0 {
+        assert!(Instant::now() < deadline, "badge stays {}", badge(&u.s));
+        std::thread::sleep(Duration::from_millis(10));
+    }
 }
 
 #[test]

@@ -179,6 +179,13 @@ pub enum Input {
     },
     OpenThread(MessageId),
     CloseThread(MessageId),
+    /// The user saw the thread under `root` up to `ts` (the app's focus, with
+    /// `WorkspaceState::thread_reads_by_focus`): its mentions up to `ts`
+    /// leave the badge and the provider is told, once per newest reply.
+    ThreadSeen {
+        root: MessageId,
+        ts: MessageTs,
+    },
     /// Ascending, root first when it was requested without `after`.
     RepliesLoaded {
         root: MessageId,
@@ -1192,6 +1199,7 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
             crate::thread_follow::set(state, root, follow, &mut fx)
         }
         Input::CloseThread(root) => threads::close(state, &root, &mut fx),
+        Input::ThreadSeen { root, ts } => threads::seen(state, root, ts, &mut fx),
         Input::RepliesLoaded { root, page } => threads::loaded(state, root, page, &mut fx),
         Input::React { id, emoji, add } => reactions_logic::react(state, id, emoji, add, &mut fx),
         Input::ReactFinished {

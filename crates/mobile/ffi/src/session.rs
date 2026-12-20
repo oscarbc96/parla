@@ -229,8 +229,8 @@ pub fn timeline_affected(kinds: Vec<ChangeKind>, conversation: String) -> bool {
 }
 
 /// Whether `kinds` (one `on_changed` batch) says the thread under `root` of
-/// `conversation` changed: a `Thread` of it or `Members` (names, mentions).
-/// A reply also changes the root's reply count in the conversation's own
+/// `conversation` changed: a `Thread` of it, `Members` (names, mentions) or
+/// `Conversations` (the title after a rename). A reply also changes the root's reply count in the conversation's own
 /// timeline, which reports a `Timeline` as usual. Apps call it instead of
 /// copying the rule.
 #[uniffi::export]
@@ -240,7 +240,9 @@ pub fn thread_affected(kinds: Vec<ChangeKind>, conversation: String, root: Strin
             conversation: c,
             root: r,
         } => *c == conversation && *r == root,
-        ChangeKind::Members => true,
+        // Author names and mentions come from the members; a renamed
+        // conversation is in the title.
+        ChangeKind::Members | ChangeKind::Conversations => true,
         _ => false,
     })
 }
@@ -455,12 +457,8 @@ pub(crate) enum SessionCmd {
     OpenAt(MessageId),
     LoadOlder(ConversationId),
     RetryHistory(ConversationId),
-    /// The app shows this thread; `viewer` is false for a jump within a
-    /// thread it already shows (no new viewer for the core).
-    OpenThread {
-        root: MessageId,
-        viewer: bool,
-    },
+    /// The app shows this thread: one more viewer for the core.
+    OpenThread(MessageId),
     CloseThread(MessageId),
     /// The app's thread focus: which thread, and whether it is scrolled to
     /// the bottom. `None` is `blur`.
@@ -703,6 +701,8 @@ impl Workspaces {
             parsed.clone(),
             (settings::Settings::default().performance.message_window as usize).max(1),
         );
+        // The app reports where a thread is read (`focus_thread`).
+        state.thread_reads_by_focus = true;
         if let Some(old) = locked(&self.states).get(&key) {
             state.session = locked(old).session;
         }
@@ -1109,7 +1109,7 @@ impl Session {
 
     /// The composer of `request`: its draft (the unsaved text, else the saved
     /// draft, plain), its placeholder ("Message #general", the person's name
-    /// in a direct message, "Reply in thread") in the current language, and
+    /// in a direct message, "Reply…") in the current language, and
     /// whether the draft can be sent. Call it when the composer opens, off
     /// the main thread (it reads the store).
     pub fn composer(&self, request: ComposerRequest) -> ComposerView {
@@ -1296,7 +1296,6 @@ impl Session {
     /// Nothing is focused any more (the conversation was closed).
     pub fn blur(&self) {
         self.keep_jump_for(None);
-        locked(&self.thread_reveal).clear();
         self.send_cmd(SessionCmd::Focus(None));
         self.send_cmd(SessionCmd::FocusThread(None));
     }
@@ -1306,40 +1305,36 @@ impl Session {
     /// nothing read until `focus_thread` says the replies are at the bottom.
     /// With `reply` (a ts) the next `thread` carries `scroll_to` for that
     /// reply's row once it is there, as `focus_message` does for the timeline;
-    /// calling it again for an open thread only moves that jump. Each call
-    /// without a jump counts as one viewer: close it with `close_thread`;
-    /// `end` closes what is left. `on_changed(Thread)` follows. Call it after
+    /// calling it again for an open thread moves that jump; a call without
+    /// `reply` leaves a pending jump alone. Every call counts as one viewer
+    /// and pairs with one `close_thread` (`end` closes what is left); the jump
+    /// ends with the last close or when another thread is focused, not at
+    /// `blur`. Call order: `open_thread`, then `focus_thread`; `close_thread`
+    /// when the screen goes. `on_changed(Thread)` follows. Call it after
     /// `on_ready`; before it, the call is ignored.
     pub fn open_thread(&self, conversation: String, root: String, reply: Option<String>) {
         if !self.shared.ready.load(Ordering::SeqCst) {
             return;
         }
         let id = thread::root_id(&conversation, &root);
-        let viewer = {
-            let mut viewers = locked(&self.viewers);
-            let open = viewers.get(&id).is_some_and(|n| *n > 0);
-            let viewer = reply.is_none() || !open;
-            if viewer {
-                *viewers.entry(id.clone()).or_insert(0) += 1;
-            }
-            viewer
-        };
-        let mut reveals = locked(&self.thread_reveal);
-        match reply {
-            Some(ts) => {
-                let seq = self.jumps.fetch_add(1, Ordering::SeqCst) + 1;
-                let reply_id = MessageId {
-                    conversation: id.conversation.clone(),
-                    ts: domain::MessageTs(Arc::from(ts)),
-                };
-                reveals.insert(id.clone(), (reply_id, seq));
-            }
-            None => {
-                reveals.remove(&id);
-            }
+        // The count and the command change together: another call cannot
+        // slip its command between them. `end` sets `closed` before it takes
+        // this lock, so a call that sees it open here is drained by `end`.
+        let mut viewers = locked(&self.viewers);
+        if self.closed.load(Ordering::SeqCst) {
+            return;
         }
-        drop(reveals);
-        self.send_cmd(SessionCmd::OpenThread { root: id, viewer });
+        *viewers.entry(id.clone()).or_insert(0) += 1;
+        if let Some(ts) = reply {
+            let seq = self.jumps.fetch_add(1, Ordering::SeqCst) + 1;
+            let reply_id = MessageId {
+                conversation: id.conversation.clone(),
+                ts: domain::MessageTs(Arc::from(ts)),
+            };
+            locked(&self.thread_reveal).insert(id.clone(), (reply_id, seq));
+        }
+        self.send_cmd(SessionCmd::OpenThread(id));
+        drop(viewers);
     }
 
     /// The app no longer shows the thread under `root`: one viewer fewer, and
@@ -1347,18 +1342,17 @@ impl Session {
     /// is ignored.
     pub fn close_thread(&self, conversation: String, root: String) {
         let id = thread::root_id(&conversation, &root);
-        {
-            let mut viewers = locked(&self.viewers);
-            match viewers.get_mut(&id) {
-                Some(n) if *n > 1 => *n -= 1,
-                Some(_) => {
-                    viewers.remove(&id);
-                    locked(&self.thread_reveal).remove(&id);
-                }
-                None => return,
+        let mut viewers = locked(&self.viewers);
+        match viewers.get_mut(&id) {
+            Some(n) if *n > 1 => *n -= 1,
+            Some(_) => {
+                viewers.remove(&id);
+                locked(&self.thread_reveal).remove(&id);
             }
+            None => return,
         }
         self.send_cmd(SessionCmd::CloseThread(id));
+        drop(viewers);
     }
 
     /// The thread under `root` as it stands now: the root row, the replies
@@ -1615,10 +1609,8 @@ struct Driver {
     /// The threads whose replies failed to load (shared with the session).
     replies_failed: Arc<Mutex<HashSet<MessageId>>>,
     /// The thread the app has at the bottom while the session is resumed:
-    /// the only one read marks are sent for.
+    /// the only one that is read (`Input::ThreadSeen`).
     thread_read_ok: Option<MessageId>,
-    /// The newest reply marked read per open thread; dropped with the thread.
-    thread_marked: HashMap<MessageId, domain::MessageTs>,
 }
 
 impl Driver {
@@ -1678,13 +1670,6 @@ impl Driver {
                     u64::from(after_secs),
                 ))));
             }
-            // The core marks a thread read when it opens and when a page
-            // lands; here only a thread the app has at the bottom is.
-            Effect::MarkThreadRead { root, ts } => {
-                if self.thread_read_ok.as_ref() == Some(&root) {
-                    self.mark_thread(root, ts);
-                }
-            }
             Effect::FetchReplies { root, after } => {
                 locked(&self.replies_failed).remove(&root);
                 if let Ok(f) = runner.start(Effect::FetchReplies { root, after }) {
@@ -1698,27 +1683,14 @@ impl Driver {
             | Effect::FetchAround { .. }
             | Effect::FetchNewer { .. }
             | Effect::CallSend { .. }
-            | Effect::CallReply { .. }) => {
+            | Effect::CallReply { .. }
+            | Effect::MarkThreadRead { .. }) => {
                 if let Ok(f) = runner.start(e) {
                     self.inflight
                         .push(async move { Done::Settled(Box::new(f.await)) }.boxed());
                 }
             }
             _ => {}
-        }
-    }
-
-    /// Marks the thread read up to `ts` at the provider, once per newest
-    /// reply.
-    fn mark_thread(&mut self, root: MessageId, ts: domain::MessageTs) {
-        if self.thread_marked.get(&root).is_some_and(|m| *m >= ts) {
-            return;
-        }
-        let Some(runner) = &self.runner else { return };
-        self.thread_marked.insert(root.clone(), ts.clone());
-        if let Ok(f) = runner.start(Effect::MarkThreadRead { root, ts }) {
-            self.inflight
-                .push(async move { Done::Settled(Box::new(f.await)) }.boxed());
         }
     }
 
@@ -1759,10 +1731,19 @@ fn settle_done(
         },
         Done::Settled(settled) => match *settled {
             Settled::Input(i) => {
-                if let Input::RepliesLoaded { root, .. } = &i {
+                let loaded = match &i {
+                    Input::RepliesLoaded { root, .. } => Some(root.clone()),
+                    _ => None,
+                };
+                if let Some(root) = &loaded {
                     locked(&drv.replies_failed).remove(root);
                 }
                 apply(state, i, kinds, drv);
+                // A page that lands under the thread the app has at the
+                // bottom is seen at once.
+                if loaded.is_some_and(|r| drv.thread_read_ok.as_ref() == Some(&r)) {
+                    mark_focused_thread(state, kinds, drv);
+                }
             }
             Settled::Inputs(v) => {
                 for i in v {
@@ -1912,25 +1893,32 @@ fn apply_focus(
 }
 
 /// Tells the driver where the app's thread focus is; `active` is false while
-/// the session is paused. A thread at the bottom is marked read up to its
-/// newest delivered reply.
+/// the session is paused. A thread at the bottom is seen up to its newest
+/// delivered reply (`Input::ThreadSeen`); one that is not marks nothing.
 fn apply_thread_focus(
     state: &SharedState,
     focus: Option<&(MessageId, bool)>,
     active: bool,
+    kinds: &mut BTreeSet<ChangeKind>,
     drv: &mut Driver,
 ) {
     drv.thread_read_ok = focus
         .filter(|(_, bottom)| *bottom && active)
         .map(|(r, _)| r.clone());
-    if let Some(root) = drv.thread_read_ok.clone() {
-        let newest = locked(state)
-            .threads
-            .get(&root)
-            .and_then(|t| t.replies.newest_delivered_ts().cloned());
-        if let Some(ts) = newest {
-            drv.mark_thread(root, ts);
-        }
+    mark_focused_thread(state, kinds, drv);
+}
+
+/// The thread at the bottom has seen the newest reply the core holds.
+fn mark_focused_thread(state: &SharedState, kinds: &mut BTreeSet<ChangeKind>, drv: &mut Driver) {
+    let Some(root) = drv.thread_read_ok.clone() else {
+        return;
+    };
+    let newest = locked(state)
+        .threads
+        .get(&root)
+        .and_then(|t| t.replies.newest_delivered_ts().cloned());
+    if let Some(ts) = newest {
+        apply(state, Input::ThreadSeen { root, ts }, kinds, drv);
     }
 }
 
@@ -2055,13 +2043,11 @@ async fn run_session(mut r: Run) {
                         r.report_cmd(paused, &mut held, kinds);
                     }
                 }
-                Some(SessionCmd::OpenThread { root, viewer }) => {
+                Some(SessionCmd::OpenThread(root)) => {
                     if ready && drv.runner.is_some() {
                         let mut kinds = BTreeSet::new();
                         kinds.insert(thread_kind(&root));
-                        if viewer {
-                            apply(&r.state, Input::OpenThread(root), &mut kinds, &mut drv);
-                        }
+                        apply(&r.state, Input::OpenThread(root), &mut kinds, &mut drv);
                         r.report_cmd(paused, &mut held, kinds);
                     }
                 }
@@ -2071,10 +2057,9 @@ async fn run_session(mut r: Run) {
                         apply(&r.state, Input::CloseThread(root.clone()), &mut kinds, &mut drv);
                         if !locked(&r.state).threads.contains_key(&root) {
                             locked(&r.shared.replies_failed).remove(&root);
-                            drv.thread_marked.remove(&root);
                             if thread_focus.as_ref().is_some_and(|(f, _)| *f == root) {
                                 thread_focus = None;
-                                apply_thread_focus(&r.state, None, !paused, &mut drv);
+                                apply_thread_focus(&r.state, None, !paused, &mut kinds, &mut drv);
                             }
                         }
                         r.report_cmd(paused, &mut held, kinds);
@@ -2083,7 +2068,9 @@ async fn run_session(mut r: Run) {
                 Some(SessionCmd::FocusThread(f)) => {
                     thread_focus = f;
                     if ready && drv.runner.is_some() {
-                        apply_thread_focus(&r.state, thread_focus.as_ref(), !paused, &mut drv);
+                        let mut kinds = BTreeSet::new();
+                        apply_thread_focus(&r.state, thread_focus.as_ref(), !paused, &mut kinds, &mut drv);
+                        r.report_cmd(paused, &mut held, kinds);
                     }
                 }
                 Some(SessionCmd::RetryThread(root)) => {
@@ -2112,7 +2099,7 @@ async fn run_session(mut r: Run) {
                         if ready && drv.runner.is_some() {
                             // A window in the background reads nothing.
                             apply_focus(&r.state, focus.as_ref(), false, &mut BTreeSet::new(), &mut drv);
-                            apply_thread_focus(&r.state, thread_focus.as_ref(), false, &mut drv);
+                            apply_thread_focus(&r.state, thread_focus.as_ref(), false, &mut BTreeSet::new(), &mut drv);
                         }
                         match &provider {
                             // Started: drop the realtime connection, keep the
@@ -2140,7 +2127,7 @@ async fn run_session(mut r: Run) {
                             );
                             if ready && drv.runner.is_some() {
                                 apply_focus(&r.state, focus.as_ref(), true, &mut kinds, &mut drv);
-                                apply_thread_focus(&r.state, thread_focus.as_ref(), true, &mut drv);
+                                apply_thread_focus(&r.state, thread_focus.as_ref(), true, &mut kinds, &mut drv);
                             }
                             watch_people(&r.state, &provider, &visible, &mut kinds, &mut drv);
                             if ready {

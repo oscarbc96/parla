@@ -379,7 +379,9 @@ pub(crate) fn open_as(
         root: root.clone(),
         after: after.clone(),
     });
-    if let Some(ts) = after {
+    if let Some(ts) = after
+        && !state.thread_reads_by_focus
+    {
         crate::unread::thread_read(state, &root, &ts, fx);
         fx.push(Effect::MarkThreadRead {
             root: root.clone(),
@@ -406,6 +408,24 @@ pub(crate) fn refetch_open(state: &WorkspaceState, fx: &mut Vec<Effect>) {
             after: None,
         });
     }
+}
+
+/// The user saw the thread up to `ts`: reads it locally and at the provider
+/// unless it was already read that far.
+pub(crate) fn seen(
+    state: &mut WorkspaceState,
+    root: MessageId,
+    ts: MessageTs,
+    fx: &mut Vec<Effect>,
+) {
+    let Some(t) = state.threads.get(&root) else {
+        return;
+    };
+    if t.read_to.as_ref().is_some_and(|r| *r >= ts) {
+        return;
+    }
+    crate::unread::thread_read(state, &root, &ts, fx);
+    fx.push(Effect::MarkThreadRead { root, ts });
 }
 
 pub(crate) fn close(state: &mut WorkspaceState, root: &MessageId, fx: &mut Vec<Effect>) {
@@ -458,6 +478,7 @@ pub(crate) fn loaded(
     }));
     if let Some(ts) = after
         && before.as_ref() != Some(&ts)
+        && !state.thread_reads_by_focus
     {
         crate::unread::thread_read(state, &root, &ts, fx);
         fx.push(Effect::MarkThreadRead {

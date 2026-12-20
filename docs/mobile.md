@@ -235,11 +235,14 @@ conversation id and the root's ts.
   `thread` carries `scroll_to` for that reply, with the timeline's semantics:
   `ScrollTo { key, seq }`, `seq` from the session counter shared with
   `focus_message`, set once the row is in `items`, scroll when `seq` differs
-  from the one last handled; apps never build keys. Calling it again with a
-  `reply` for an open thread only moves the jump (no extra viewer); a call
-  without `reply` is one viewer. `Session.close_thread` releases one viewer
-  (a close without an open is ignored) and `end` releases all that are open,
-  so opens and closes stay balanced. `TapAction::OpenThread` stays as is: apps
+  from the one last handled; apps never build keys. Every `open_thread` call
+  is one viewer and pairs with one `Session.close_thread` (a close without an
+  open is ignored; `end` releases all that are open). A call with `reply` moves
+  the jump; one without leaves a pending jump alone. The jump ends with the
+  last close or when another thread is focused, not at `blur`. Call order:
+  `open_thread`, then `focus_thread`; `close_thread` when the screen goes. A
+  reconnect fetches every open thread again (a fetch in flight when the
+  connection stopped is dropped). `TapAction::OpenThread` stays as is: apps
   call `open_thread` with its `reply`.
 - `Session.thread(ThreadRequest { conversation, root, now, tz })` returns
   `ThreadView { root, top, items, scroll_to, title, refresh_at, live }`. The
@@ -255,13 +258,16 @@ conversation id and the root's ts.
   works the same). So `thread` returns every reply the core holds and has no
   load-older edge or `load_older_thread`.
 - `thread_affected(kinds, conversation, root)` is true for that thread's
-  `Thread` kind and for `Members`. A reply also changes the root's reply count
+  `Thread` kind and for `Members` and `Conversations` (the title after a
+  rename). A reply also changes the root's reply count
   in the conversation, which reports its usual `Timeline` kind.
 - `Session.focus_thread(conversation, root, at_bottom)`: with `at_bottom` the
-  thread is marked read at the provider up to its newest reply, once per newest
-  reply (the desktop's `MarkThreadRead`); with `false` nothing is marked, and
-  the core's automatic mark at open is not sent. A paused session marks
-  nothing. `blur` ends the thread focus as well as the timeline's.
+  thread is read up to its newest held reply, once per newest reply: the
+  conversation's thread mentions drop and the provider is told (`Input::ThreadSeen`,
+  `MarkThreadRead`). With `false` nothing is marked, locally or at the
+  provider: the session sets `WorkspaceState::thread_reads_by_focus`, so
+  opening a thread or landing its page marks nothing (the desktop keeps its
+  mark at open). A paused session marks nothing; `resume` applies the focus. `blur` ends the thread focus as well as the timeline's.
 - Composer: see `ComposerView.also_send_label` and the thread placeholder
   above. Strings: `mobile-thread-title`, `mobile-thread-placeholder`,
   `mobile-thread-also-send`.
