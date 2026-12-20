@@ -121,7 +121,7 @@ pub struct ProfileView {
     /// Unix seconds when a text on show next changes (the next minute of the
     /// local time, a status ending, the next local midnight while a status
     /// end shows its date, a do-not-disturb starting or ending);
-    /// pull the view again then. `None when nothing changes by itself.
+    /// pull the view again then. `None` when nothing changes by itself.
     pub refresh_at: Option<i64>,
 }
 
@@ -377,11 +377,10 @@ pub(crate) fn view(
         .unwrap_or_default();
     let dm_conversation = dm_with(state, &user);
     let deactivated = p.is_some_and(|p| p.deleted);
-    let can_message = !own && !deactivated && (dm_conversation.is_some() || state.caps.open_direct);
+    let can_message =
+        !own && (dm_conversation.is_some() || (!deactivated && state.caps.open_direct));
     let deactivated_label = deactivated.then(|| text(l, "mobile-profile-deactivated", None));
-    let message_error = state
-        .open_direct_failed(&user)
-        .then(|| text(l, "mobile-profile-message-failed", None));
+    let message_error = (dm_conversation.is_none() && state.open_direct_failed(&user)).then(|| text(l, "mobile-profile-message-failed", None));
     let secondary_name = p
         .filter(|p| !p.real_name.is_empty() && *p.real_name != *name)
         .map(|p| p.real_name.to_string());

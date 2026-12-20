@@ -1528,7 +1528,8 @@ impl Session {
     }
 
     /// The profile of `user` failed to load: asks again (and makes it the
-    /// open one). Ignored when it did not fail or is not shown.
+    /// open one). Ignored when it did not fail or is not shown; takes
+    /// effect once the provider is connected again.
     /// `on_changed(Profile)` follows.
     pub fn retry_profile(&self, user: String) {
         let user = profile::user_id(&user);
@@ -1546,8 +1547,10 @@ impl Session {
     /// fires; if the provider fails, `on_changed(Profile)` fires and the
     /// profile's `message_error` is set until the next call); `Rejected` with
     /// a localised line when the session is not ready, the person is you or
-    /// deactivated, or the provider cannot open one. A closed direct message
-    /// is reopened and returned as `Open`.
+    /// deactivated with no direct message, or the provider cannot open one.
+    /// A direct message that exists is returned as `Open` (a closed one is
+    /// reopened first), even for a deactivated person. Every call clears a
+    /// `message_error` left by an earlier one.
     pub fn message_person(&self, user: String) -> MessageOutcome {
         let l = self.shared.localizer();
         let rejected = |id: &str| MessageOutcome::Rejected {
@@ -1558,13 +1561,21 @@ impl Session {
         }
         let user = profile::user_id(&user);
         let state = locked(&self.state);
+        // Every call forgets an earlier failure: showing the open profile
+        // again clears its flag whatever this call answers.
+        if let Some(open) = state.open_profile.clone()
+            && state.open_direct_failed(&open)
+        {
+            self.send_cmd(SessionCmd::Profile(Some(open)));
+        }
+        let existing = profile::dm_with(&state, &user);
         if state.self_user.as_ref() == Some(&user) {
             return rejected("mobile-profile-message-unavailable");
         }
-        if state.profiles.get(&user).is_some_and(|p| p.deleted) {
+        if existing.is_none() && state.profiles.get(&user).is_some_and(|p| p.deleted) {
             return rejected("mobile-profile-deactivated");
         }
-        if let Some(conversation) = profile::dm_with(&state, &user) {
+        if let Some(conversation) = existing {
             // A closed one is shown again, as the desktop does.
             let closed = profile::dm_closed(&state, &user);
             drop(state);

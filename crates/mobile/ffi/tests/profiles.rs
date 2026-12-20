@@ -693,3 +693,47 @@ fn nothing_works_before_ready() {
     std::thread::sleep(QUIET);
     assert!(watches(&p).is_empty());
 }
+
+#[test]
+fn a_deactivated_person_with_a_direct_message_opens_it() {
+    let Up { s, _ws, .. } = start_with(
+        |p| {
+            p.set_profile(Profile {
+                deleted: true,
+                ..profile("U4", "Di")
+            });
+            p.add_member(member("U4", "Di"));
+            p.add_conversation(dm("D4", "U4"));
+        },
+        true,
+    );
+    s.open_profile("U4".into());
+    let v = wait_view(&s, req("U4", NOW, "UTC"), "dm", |v| {
+        v.deactivated_label.is_some() && v.dm_conversation.is_some()
+    });
+    assert!(v.can_message);
+    assert!(matches!(
+        s.message_person("U4".into()),
+        MessageOutcome::Open { .. }
+    ));
+}
+
+#[test]
+fn a_rejected_message_clears_an_old_message_error() {
+    let Up { p, s, _ws, .. } = start();
+    s.open_profile("U3".into());
+    loaded(&s, "U3");
+    p.fail_next(Op::OpenDirect, ProviderError::Network("down".into()));
+    assert_eq!(s.message_person("U3".into()), MessageOutcome::Pending);
+    wait_view(&s, req("U3", NOW, "UTC"), "message error", |v| {
+        v.message_error.is_some()
+    });
+    // Any later call clears it, a rejected one too (`U1` is the signed-in user).
+    assert!(matches!(
+        s.message_person("U1".into()),
+        MessageOutcome::Rejected { .. }
+    ));
+    wait_view(&s, req("U3", NOW, "UTC"), "cleared", |v| {
+        v.message_error.is_none()
+    });
+}

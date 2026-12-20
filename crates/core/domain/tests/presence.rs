@@ -195,3 +195,14 @@ fn a_failed_open_for_a_profile_not_on_show_is_not_kept() {
     reduce(&mut st, Input::CloseProfile);
     assert!(!st.open_direct_failed(&uid("u2")));
 }
+
+#[test]
+fn reopening_the_same_profile_clears_a_failed_open_flag() {
+    let mut st = state();
+    reduce(&mut st, Input::OpenProfile(uid("u2")));
+    reduce(&mut st, open_failed("u2"));
+    assert!(st.open_direct_failed(&uid("u2")));
+    let fx = reduce(&mut st, Input::OpenProfile(uid("u2")));
+    assert!(!st.open_direct_failed(&uid("u2")));
+    assert!(profile_changed(&fx, "u2"), "{fx:?}");
+}

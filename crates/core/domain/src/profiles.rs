@@ -192,8 +192,11 @@ pub(crate) fn open(state: &mut WorkspaceState, user: UserId, fx: &mut Vec<Effect
     if state.caps.dnd {
         fx.push(Effect::Load(Load::DndUsers(vec![user.clone()])));
     }
-    if state.open_direct_failed.as_ref() != Some(&user) {
-        state.open_direct_failed = None;
+    // Showing a profile again, the same one too, forgets a failed "Message".
+    if let Some(failed) = state.open_direct_failed.take()
+        && failed == user
+    {
+        fx.push(Effect::Changed(Changed::Profile(user.clone())));
     }
     state.open_profile = Some(user);
 }

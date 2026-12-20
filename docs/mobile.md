@@ -361,7 +361,8 @@ their user id.
   shows only when the person's differs). `secondary_name` is the real name when
   it differs from the shown `name`. `top` is `Loading` until
   the profile lands, `Failed { line }` (draw a retry button calling
-  `Session.retry_profile`) when the load failed, else `Loaded`. `avatar` is the
+  `Session.retry_profile`, which takes effect once the provider is connected
+  again) when the load failed, else `Loaded`. `avatar` is the
   initials only.
 - `presence` is a `PresenceView { kind, label }`, first match wins: `Offline` for
   a deactivated account (it wins over everything), then `Dnd`, then `Unknown`
@@ -378,10 +379,12 @@ their user id.
 - `Session.message_person(user)` returns `MessageOutcome`: `Open { conversation }`
   when a direct message exists (a closed one is reopened first), `Pending` while
   one is opened (the answer reports `Conversations`; if the provider fails it
-  reports `Profile` and `message_error` is set until the next call),
-  `Rejected { text }` when not ready, for the own user, for a deactivated person
-  (`can_message` is false and `deactivated_label` is set) or when the provider
-  cannot open one.
+  reports `Profile` and `message_error` is set until the next call, which
+  clears it whatever it answers; it is also hidden once the direct message
+  exists), `Rejected { text }` when not ready, for the own user, for a
+  deactivated person with no direct message (`can_message` is false and
+  `deactivated_label` is set; with one, `Open` as on the desktop) or when the
+  provider cannot open one.
 - A profile load dropped because the provider went away settles as failed, so
   `Failed` with a retry shows instead of loading forever.
 - `profile_affected(kinds, user)` is true for that user's `Profile` kind and for
