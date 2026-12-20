@@ -24,6 +24,7 @@ mod providers;
 mod session;
 mod sidebar;
 mod signin;
+mod taps;
 mod timeline;
 mod web;
 mod welcome;
@@ -53,9 +54,10 @@ pub use signin::{
     ProviderEntry, ProviderFactory, SignInChoice, SignInFieldKind, SignInForm, SignInFormField,
     SignInListener, SignInService, SignInSession,
 };
+pub use taps::TapAction;
 pub use timeline::{
     BroadcastContext, Delivery, FilePart, FilePartKind, MessageRow, ReactionView, RunBlock,
-    RunBlockKind, RunTarget, TextRun, ThreadSummaryView, TimelineItem, TimelineItemKind,
+    RunBlockKind, RunTarget, ScrollTo, TextRun, ThreadSummaryView, TimelineItem, TimelineItemKind,
     TimelineRequest, TimelineView, TopEdgeView,
 };
 pub use web::{CookiesResult, EvalResult, SignInWebView, WebFailure};

@@ -27,9 +27,9 @@ use std::time::Duration;
 
 use domain::first_sync as fs;
 use domain::{
-    Bootstrap, Capabilities, Changed, ChatProvider, ConversationId, Effect, Input, ProviderCall,
-    ProviderError, ProviderEvent, ProviderFactory, ProviderRegistry, Session as SessionState,
-    UserId, WorkspaceState, reduce,
+    Bootstrap, Capabilities, Changed, ChatProvider, ConversationId, Effect, Input, MessageId,
+    ProviderCall, ProviderError, ProviderEvent, ProviderFactory, ProviderRegistry,
+    Session as SessionState, UserId, WorkspaceState, reduce,
 };
 use effects::{Runner, Settled};
 use futures::future::BoxFuture;
@@ -53,7 +53,7 @@ use crate::{ParlaError, localizer_for};
 /// The providers' registry and what the bridge asks of it besides starting a
 /// workspace.
 pub struct SessionProviders {
-    registry: ProviderRegistry,
+    pub(crate) registry: ProviderRegistry,
     bootstrap_timeout: Duration,
     presence_debounce: Duration,
 }
@@ -266,7 +266,7 @@ fn sidebar_settings(settings: Option<&SharedSettings>, key: &WorkspaceKey) -> Si
     })
 }
 
-fn locked<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+pub(crate) fn locked<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|p| p.into_inner())
 }
 
@@ -421,6 +421,8 @@ enum SessionCmd {
     /// The app's focus: which conversation, and whether it is scrolled to the
     /// bottom. `None` is `blur`.
     Focus(Option<(ConversationId, bool)>),
+    /// The app shows this message of its conversation (`Input::OpenAt`).
+    OpenAt(MessageId),
     LoadOlder(ConversationId),
     RetryHistory(ConversationId),
     /// A composer input (a send, a reply, a retry, a discard, typing).
@@ -442,6 +444,8 @@ struct Run {
     settings: Option<SharedSettings>,
     /// The sidebar settings the app was last told of.
     seen: SidebarSettings,
+    /// The web origin of each started workspace, for matching links to it.
+    origins: Arc<Mutex<HashMap<String, String>>>,
 }
 
 /// An open session's callback gate and command channel, by key.
@@ -450,15 +454,18 @@ type OpenSession = (Arc<RunGate>, UnboundedSender<SessionCmd>, Arc<Composer>);
 /// for the app's lifetime.
 #[derive(uniffi::Object)]
 pub struct Workspaces {
-    providers: Arc<SessionProviders>,
+    pub(crate) providers: Arc<SessionProviders>,
     locale: Arc<Mutex<String>>,
     /// The state of the latest session of each key (its `session` says whether
     /// the session expired in this run).
-    states: Mutex<HashMap<String, SharedState>>,
+    pub(crate) states: Mutex<HashMap<String, SharedState>>,
     tx: UnboundedSender<Box<Run>>,
     thread: ThreadId,
     /// The latest session of each key: reopening silences the one before.
-    current: Mutex<HashMap<String, OpenSession>>,
+    pub(crate) current: Mutex<HashMap<String, OpenSession>>,
+    /// The web origin of each workspace whose provider started, by key (one
+    /// entry per workspace): what a permalink's host is matched against.
+    pub(crate) origins: Arc<Mutex<HashMap<String, String>>>,
     /// The workspace opened last, for `launch_key`.
     last: Arc<LastOpened>,
     /// None for a service without a core (sidebar defaults).
@@ -522,6 +529,7 @@ impl Workspaces {
             tx,
             thread: thread.thread().id(),
             current: Mutex::new(HashMap::new()),
+            origins: Arc::new(Mutex::new(HashMap::new())),
             last: Arc::new(LastOpened::new(state_dir)),
             settings,
             store: Arc::new(MemoryStore::default()),
@@ -647,6 +655,7 @@ impl Workspaces {
             timeout: self.providers.bootstrap_timeout,
             debounce: self.providers.presence_debounce,
             last: self.last.clone(),
+            origins: self.origins.clone(),
         });
         // The old entry is released before it is cancelled: cancelling waits
         // for a callback in flight, which may call back into `open`.
@@ -677,6 +686,7 @@ impl Workspaces {
             cmds: cmd_tx,
             bridge: self.thread,
             closed: AtomicBool::new(false),
+            reveal: Mutex::new(Reveal::default()),
         }))
     }
 
@@ -856,6 +866,17 @@ pub struct Session {
     cmds: UnboundedSender<SessionCmd>,
     bridge: ThreadId,
     closed: AtomicBool,
+    /// The jump `focus_message` asked for.
+    reveal: Mutex<Reveal>,
+}
+
+/// The message the app was sent to, and how many jumps there were.
+#[derive(Default)]
+struct Reveal {
+    /// Counts the jumps of the session.
+    seq: u64,
+    /// The message to scroll to, until the next `focus` or `blur`.
+    target: Option<MessageId>,
 }
 
 impl Session {
@@ -926,7 +947,26 @@ impl Session {
             localizer: &l,
             clock,
         };
-        timeline::view(&locked(&self.state), &request, &tz, &cx)
+        let mut view = timeline::view(&locked(&self.state), &request, &tz, &cx);
+        let reveal = locked(&self.reveal);
+        if let Some(target) = reveal
+            .target
+            .as_ref()
+            .filter(|t| t.conversation.0.as_ref() == request.conversation)
+        {
+            view.scroll_to = view
+                .items
+                .iter()
+                .find(|i| {
+                    matches!(&i.kind, timeline::TimelineItemKind::Message { row }
+                        if row.ts == *target.ts.0)
+                })
+                .map(|i| timeline::ScrollTo {
+                    key: i.key.clone(),
+                    seq: reveal.seq,
+                });
+        }
+        view
     }
 
     /// `request` after the user opened conversation `id`: the new selection,
@@ -1097,12 +1137,35 @@ impl Session {
         self.send_cmd(SessionCmd::Open(ConversationId(Arc::from(conversation))));
     }
 
+    /// The app shows `conversation` at the message `ts`, as a tap on a
+    /// message link does (`TapAction::OpenConversation` with a message): the
+    /// core opens the conversation around that message, fetching it when it
+    /// is not loaded, and keeps the conversation's New marker. The next
+    /// `timeline` of the conversation carries `scroll_to` with the row's key
+    /// once the row is there, and a `seq` that is one more per call, so a
+    /// repeated jump to the same message scrolls again. `scroll_to` ends at
+    /// the next `focus` or `blur`. `on_changed(Timeline)` follows. Call it
+    /// after `on_ready`; before it, the call is ignored.
+    pub fn focus_message(&self, conversation: String, ts: String) {
+        let id = MessageId {
+            conversation: ConversationId(Arc::from(conversation)),
+            ts: domain::MessageTs(Arc::from(ts)),
+        };
+        {
+            let mut reveal = locked(&self.reveal);
+            reveal.seq += 1;
+            reveal.target = Some(id.clone());
+        }
+        self.send_cmd(SessionCmd::OpenAt(id));
+    }
+
     /// The app's focus is `conversation`, scrolled to the bottom or not. While
     /// the session is resumed and the conversation is at the bottom, the core
     /// marks it read (once per newest message), including a newest page that
     /// arrives later. A paused session marks nothing read through the focus:
     /// `pause` and `resume` re-apply it as inactive and active.
     pub fn focus(&self, conversation: String, at_bottom: bool) {
+        locked(&self.reveal).target = None;
         self.send_cmd(SessionCmd::Focus(Some((
             ConversationId(Arc::from(conversation)),
             at_bottom,
@@ -1111,6 +1174,7 @@ impl Session {
 
     /// Nothing is focused any more (the conversation was closed).
     pub fn blur(&self) {
+        locked(&self.reveal).target = None;
         self.send_cmd(SessionCmd::Focus(None));
     }
 
@@ -1329,6 +1393,7 @@ impl Driver {
                     | Effect::FetchHistory { .. }
                     | Effect::FetchOlder { .. }
                     | Effect::FetchBetween { .. }
+                    | Effect::FetchAround { .. }
                     | Effect::FetchNewer { .. }
                     | Effect::CallSend { .. }
                     | Effect::CallReply { .. }
@@ -1357,6 +1422,7 @@ impl Driver {
             e @ (Effect::FetchHistory { .. }
             | Effect::FetchOlder { .. }
             | Effect::FetchBetween { .. }
+            | Effect::FetchAround { .. }
             | Effect::FetchNewer { .. }
             | Effect::CallSend { .. }
             | Effect::CallReply { .. }) => {
@@ -1623,6 +1689,16 @@ async fn run_session(mut r: Run) {
                         r.report_cmd(paused, &mut held, kinds);
                     }
                 }
+                Some(SessionCmd::OpenAt(id)) => {
+                    if ready && drv.runner.is_some() {
+                        focus = Some((id.conversation.clone(), false));
+                        let mut kinds = BTreeSet::new();
+                        kinds.insert(ChangeKind::Timeline { conversation: id.conversation.0.to_string() });
+                        apply(&r.state, Input::OpenAt(id), &mut kinds, &mut drv);
+                        apply_focus(&r.state, focus.as_ref(), !paused, &mut kinds, &mut drv);
+                        r.report_cmd(paused, &mut held, kinds);
+                    }
+                }
                 Some(SessionCmd::Focus(f)) => {
                     focus = f;
                     if ready && drv.runner.is_some() {
@@ -1717,6 +1793,9 @@ async fn run_session(mut r: Run) {
                         events = Some(started.events);
                         drv.started(started.provider.clone(), r.key.clone());
                         r.shared.connected.store(true, Ordering::SeqCst);
+                        if let Some(origin) = started.provider.web_origin() {
+                            locked(&r.origins).insert(r.key.to_string(), origin);
+                        }
                         provider = Some(started.provider);
                         let mut kinds = BTreeSet::new();
                         {

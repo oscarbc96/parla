@@ -79,6 +79,11 @@ pub struct TextRun {
     /// The quiet "(edited)" mark: draw it in the muted colour.
     pub subtle: bool,
     pub target: Option<RunTarget>,
+    /// The localized name of the tap's accessibility action ("Open link
+    /// example.com", "Show Ana", "Open #general"); `Some` for a link, a person
+    /// and a conversation (what `Workspaces.tap` acts on without more context).
+    /// Apps add it as the run's custom action and keep no rule of their own.
+    pub action_label: Option<String>,
 }
 
 /// What a tap on a run opens.
@@ -313,6 +318,20 @@ pub struct TimelineView {
     /// timeline again then (one deadline, no timer to repeat); `None` when
     /// nothing changes by itself.
     pub refresh_at: Option<i64>,
+    /// Where to scroll after `Session.focus_message`: set once the message's
+    /// row is in `items`, until the conversation is focused or blurred again.
+    /// Scroll when `seq` differs from the one you last handled.
+    pub scroll_to: Option<ScrollTo>,
+}
+
+/// A jump to one row of the timeline.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ScrollTo {
+    /// The `key` of the row to bring into view; built by the core.
+    pub key: String,
+    /// Counts the jumps of the session, so jumping to the same row again
+    /// scrolls again.
+    pub seq: u64,
 }
 
 /// The zone `name` names; UTC for one nobody knows.
@@ -386,6 +405,7 @@ pub(crate) fn view(
         items,
         live: window.is_none_or(MessageWindow::is_live),
         refresh_at,
+        scroll_to: None,
     }
 }
 
@@ -669,10 +689,10 @@ fn blocks(
 
 fn block(f: Flat, l: &i18n::Localizer) -> RunBlock {
     let kind = match f.kind {
-        FlatKind::Text(t) => RunBlockKind::Text { runs: runs(&t) },
-        FlatKind::Heading(t) => RunBlockKind::Heading { runs: runs(&t) },
-        FlatKind::CardTitle(t) => RunBlockKind::CardTitle { runs: runs(&t) },
-        FlatKind::Context(t) => RunBlockKind::Context { runs: runs(&t) },
+        FlatKind::Text(t) => RunBlockKind::Text { runs: runs(&t, l) },
+        FlatKind::Heading(t) => RunBlockKind::Heading { runs: runs(&t, l) },
+        FlatKind::CardTitle(t) => RunBlockKind::CardTitle { runs: runs(&t, l) },
+        FlatKind::Context(t) => RunBlockKind::Context { runs: runs(&t, l) },
         FlatKind::ListItem {
             marker,
             indent,
@@ -680,7 +700,7 @@ fn block(f: Flat, l: &i18n::Localizer) -> RunBlock {
         } => RunBlockKind::ListItem {
             marker,
             indent,
-            runs: runs(&text),
+            runs: runs(&text, l),
         },
         FlatKind::CheckItem {
             indent,
@@ -689,7 +709,7 @@ fn block(f: Flat, l: &i18n::Localizer) -> RunBlock {
         } => RunBlockKind::CheckItem {
             indent,
             checked,
-            runs: runs(&text),
+            runs: runs(&text, l),
         },
         FlatKind::Code { lang, text } => RunBlockKind::Code {
             lang: lang.map(|l| l.to_string()),
@@ -697,12 +717,12 @@ fn block(f: Flat, l: &i18n::Localizer) -> RunBlock {
         },
         FlatKind::Divider => RunBlockKind::Divider,
         FlatKind::Field { label, value } => RunBlockKind::Field {
-            label: runs(&label),
-            value: runs(&value),
+            label: runs(&label, l),
+            value: runs(&value, l),
         },
         FlatKind::TableRow { header, cells } => RunBlockKind::TableRow {
             header,
-            cells: cells.iter().map(runs).collect(),
+            cells: cells.iter().map(|c| runs(c, l)).collect(),
         },
         FlatKind::Image { alt, .. } => RunBlockKind::Image {
             alt,
@@ -728,20 +748,49 @@ fn block(f: Flat, l: &i18n::Localizer) -> RunBlock {
     }
 }
 
-fn runs(t: &TextNode) -> Vec<TextRun> {
+fn runs(t: &TextNode, l: &i18n::Localizer) -> Vec<TextRun> {
     t.runs()
         .into_iter()
-        .map(|(text, style, role)| TextRun {
-            text: text.to_string(),
-            bold: style.bold,
-            italic: style.italic,
-            strike: style.strike,
-            underline: style.underline,
-            code: matches!(role, Some(Role::Code)),
-            subtle: matches!(role, Some(Role::Subtle)),
-            target: role.and_then(target),
+        .map(|(text, style, role)| {
+            let target = role.and_then(target);
+            TextRun {
+                action_label: target.as_ref().and_then(|t| action_label(t, text, l)),
+                target,
+                text: text.to_string(),
+                bold: style.bold,
+                italic: style.italic,
+                strike: style.strike,
+                underline: style.underline,
+                code: matches!(role, Some(Role::Code)),
+                subtle: matches!(role, Some(Role::Subtle)),
+            }
         })
         .collect()
+}
+
+/// The accessibility action name of a tap on the run `text` with `target`;
+/// `None` for a target whose tap does nothing (`@here`, a user group).
+fn action_label(target: &RunTarget, run_text: &str, l: &i18n::Localizer) -> Option<String> {
+    let (id, name) = match target {
+        RunTarget::Link { url } => {
+            let host = url::Url::parse(url)
+                .ok()
+                .and_then(|u| u.host_str().map(str::to_string));
+            let shown = host.unwrap_or_else(|| url.trim_start_matches("mailto:").to_string());
+            ("mobile-timeline-action-link", shown)
+        }
+        RunTarget::User { .. } => (
+            "mobile-timeline-action-user",
+            run_text.trim_start_matches('@').to_string(),
+        ),
+        RunTarget::Conversation { .. } => {
+            ("mobile-timeline-action-conversation", run_text.to_string())
+        }
+        RunTarget::Broadcast | RunTarget::Group { .. } => return None,
+    };
+    let mut a = i18n::FluentArgs::new();
+    a.set("name", name);
+    Some(text(l, id, Some(&a)))
 }
 
 fn target(r: &Role) -> Option<RunTarget> {

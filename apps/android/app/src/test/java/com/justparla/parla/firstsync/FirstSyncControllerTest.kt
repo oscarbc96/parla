@@ -52,6 +52,7 @@ class FirstSyncControllerTest {
         override fun open(conversation: String) {}
         override fun focus(conversation: String, atBottom: Boolean) {}
         override fun blur() {}
+        override fun focusMessage(conversation: String, ts: String) {}
         override fun loadOlder(conversation: String) {}
         override fun retryHistory(conversation: String) {}
         override fun composer(request: ComposerRequest): ComposerView = error("unused")

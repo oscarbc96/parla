@@ -51,3 +51,6 @@ mobile-composer-send = Enviar mensaje
 mobile-composer-retry = Reintentar el envío
 mobile-composer-discard = Descartar mensaje
 mobile-composer-send-failed = No se pudo enviar. Inténtalo de nuevo.
+mobile-timeline-action-link = Abrir enlace { $name }
+mobile-timeline-action-user = Mostrar a { $name }
+mobile-timeline-action-conversation = Abrir { $name }

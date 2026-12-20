@@ -122,6 +122,7 @@ final class FakeWorkspaceSession: SessionProtocol, @unchecked Sendable {
     func open(conversation: String) {}
     func focus(conversation: String, atBottom: Bool) {}
     func blur() {}
+    func focusMessage(conversation: String, ts: String) {}
     func loadOlder(conversation: String) {}
     func retryHistory(conversation: String) {}
     func composer(request: ComposerRequest) -> ComposerView { fatalError("unused") }

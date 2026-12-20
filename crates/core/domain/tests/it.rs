@@ -21,6 +21,7 @@ mod history_state;
 mod interact;
 mod jump;
 mod lean;
+mod links;
 mod list_doc;
 mod list_files;
 mod live_calls;
