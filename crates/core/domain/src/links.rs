@@ -8,7 +8,7 @@ use std::sync::Arc;
 use settings::{ProviderId, WorkspaceKey};
 use url::Url;
 
-use crate::{ConversationId, MessageId, MessageTs, ParsedPermalink, ProviderFactory};
+use crate::{ConversationId, MessageId, MessageTs, ProviderFactory};
 
 /// What to do with a link the user clicked.
 #[derive(Clone, Debug, PartialEq, Eq)]

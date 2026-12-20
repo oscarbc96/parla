@@ -691,8 +691,8 @@ encrypted store and the sidebar snapshot come later.
     (calls are a line of text).
   - Taps. `TextRun.action_label` is the localised accessibility action name
     of a run a tap acts on ("Open link example.com", "Show Ana", "Open
-    #general"; `mobile-timeline-action-*`), `None` for `@here`, a user group
-    and plain text; the apps add it as the run's custom action and keep no rule
+    #general"; `mobile-timeline-action-*`), `None` for `@here`, a user group,
+    a link the core refuses (`javascript:`) and plain text; the apps add it as the run's custom action and keep no rule
     of their own. `Workspaces.tap(key, target)` says what a tap on a run's
     `RunTarget` does, as a `TapAction`: `OpenUrl { url }` (hand it to the
     system: only `https`, `http` and `mailto` pass; `javascript:`, `file:` and
@@ -718,8 +718,20 @@ encrypted store and the sidebar snapshot come later.
     (`key` is a `TimelineItem.key`, built by the core, so the apps never build
     `m/<ts>`); it is `None` until the row is in `items`. `seq` is one more per
     `focus_message`, so a repeated jump to the same row scrolls again: scroll
-    when `seq` is not the one handled. The jump ends at the next `focus` or
-    `blur`. The core seeds nothing from a store yet (the bridge keeps none).
+    when `seq` is not the one handled (the counter is shared by every session of
+    the `Workspaces`, so a reopened session never repeats a `seq`). The jump
+    stays through repeated `focus` calls of the same conversation (the
+    at-bottom changes) and ends at `blur` or at the `open` or `focus` of
+    another conversation, so `focus_message` may be called before or after the
+    screen's own `open` and `focus`. Before `on_ready` the call is ignored. A
+    message outside the loaded window is fetched around: `scroll_to` is `None`
+    until its row arrives, then a `Timeline` change follows. A message that is
+    a reply in a thread and not broadcast to the channel is no row of the
+    channel: open the thread instead (`TapAction::OpenThread`), and the
+    channel's `scroll_to` stays `None`. The core seeds nothing from a store
+    yet (the bridge keeps none). After `Session.end` (or a session that
+    stopped), `tap` and `open_link` no longer resolve to that workspace: a
+    permalink of it opens outside.
   - `pause()` focuses as inactive (nothing is marked read in the background,
     and round trips wait) and `resume()` as active; what changed meanwhile is
     reported on resume.

@@ -769,10 +769,26 @@ fn runs(t: &TextNode, l: &i18n::Localizer) -> Vec<TextRun> {
 }
 
 /// The accessibility action name of a tap on the run `text` with `target`;
-/// `None` for a target whose tap does nothing (`@here`, a user group).
+/// `None` for a target whose tap does nothing (`@here`, a user group, a
+/// link the core refuses such as `javascript:`).
 fn action_label(target: &RunTarget, run_text: &str, l: &i18n::Localizer) -> Option<String> {
     let (id, name) = match target {
         RunTarget::Link { url } => {
+            let openable = match domain::links::classify(url) {
+                domain::links::Link::Parla(_) => true,
+                domain::links::Link::Web(_) | domain::links::Link::External(_) => {
+                    matches!(
+                        domain::links::open_link(url),
+                        domain::links::LinkAction::OpenExternal(_)
+                    )
+                }
+                // A provider's own app link opens only when a workspace
+                // matches it, which a run cannot tell.
+                domain::links::Link::Scheme(_) | domain::links::Link::Ignored => false,
+            };
+            if !openable {
+                return None;
+            }
             let host = url::Url::parse(url)
                 .ok()
                 .and_then(|u| u.host_str().map(str::to_string));

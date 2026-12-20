@@ -4,7 +4,7 @@
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
-use domain::test_support::{FakeFactory, FakeProvider, conv, member, msg, uid};
+use domain::test_support::{FakeFactory, FakeProvider, Op, conv, member, msg, uid};
 use domain::{
     AccountInfo, Block, ContentParser, ConversationId, Inline, Message, MessageTs, ParsedPermalink,
     RichText, Style,
@@ -89,6 +89,8 @@ impl ContentParser for Script {
                     label: None,
                 },
                 t(" "),
+                link("javascript:alert(1)"),
+                t(" "),
                 link("https://example.com/page"),
                 t(" "),
                 link("mailto:ann@example.com"),
@@ -101,10 +103,29 @@ struct Up {
     s: Arc<Session>,
     rec: Arc<Rec>,
     ws: Arc<Workspaces>,
+    p: Arc<FakeProvider>,
 }
 
 fn start(count: usize) -> Up {
+    let (ws, p) = build(count, None);
+    let (s, rec) = open(&ws);
+    rec.wait("ready", |ready, _| ready);
+    Up { s, rec, ws, p }
+}
+
+fn open(ws: &Workspaces) -> (Arc<Session>, Arc<Rec>) {
+    let rec = Arc::new(Rec::default());
+    let s = ws
+        .open("fake/acme".into(), Arc::new(L(rec.clone())))
+        .unwrap();
+    (s, rec)
+}
+
+fn build(count: usize, origin: Option<&str>) -> (Arc<Workspaces>, Arc<FakeProvider>) {
     let p = FakeProvider::new("acme", uid("U1"));
+    if let Some(o) = origin {
+        p.set_web_origin(o);
+    }
     p.add_conversation(conv("C1", "general"));
     p.add_conversation(conv("C3", "quiet"));
     p.add_member(member("U1", "Ann"));
@@ -117,7 +138,7 @@ fn start(count: usize) -> Up {
     }
     let p = Arc::new(p);
     let factory = FakeFactory::default()
-        .with_provider(p)
+        .with_provider(p.clone())
         .with_parser(Arc::new(Script))
         .with_permalink_parser(|url| {
             if url.host_str() != Some("chat.example.test") {
@@ -147,12 +168,7 @@ fn start(count: usize) -> Up {
         Box::new(move |_| providers),
     )
     .unwrap();
-    let rec = Arc::new(Rec::default());
-    let s = ws
-        .open("fake/acme".into(), Arc::new(L(rec.clone())))
-        .unwrap();
-    rec.wait("ready", |ready, _| ready);
-    Up { s, rec, ws }
+    (ws, p)
 }
 
 fn req() -> TimelineRequest {
@@ -341,10 +357,12 @@ fn runs_with_a_tap_carry_a_localized_action_label() {
     assert!(label("ann@example.com").is_some());
     // `@here` has no tap, so no action; plain text has none either.
     assert_eq!(label("here"), None);
+    // A scheme the core refuses has no action either.
+    assert_eq!(label("javascript"), None);
     for r in &runs {
         assert_eq!(
             r.target.is_some() && r.action_label.is_none(),
-            r.text.contains("here")
+            r.text.contains("here") || r.text.contains("javascript")
         );
     }
 }
@@ -372,14 +390,138 @@ fn focus_message_scrolls_to_the_row_and_each_jump_counts() {
     u.rec.wait("the second jump", |_, n| n > seen);
     assert_eq!(u.s.timeline(req()).scroll_to.map(|s| s.seq), Some(2));
 
-    // Another conversation's timeline has no jump; a focus ends it.
+    // Another conversation's timeline has no jump.
     let other = TimelineRequest {
         conversation: "C3".into(),
         ..req()
     };
     assert_eq!(u.s.timeline(other).scroll_to, None);
+}
+
+#[test]
+fn focusing_the_same_conversation_keeps_the_jump_and_another_ends_it() {
+    let u = start(3);
+    u.s.open("C1".into());
+    u.rec.wait("history", |_, n| n >= 2);
+    let seen = *u.rec.timelines.lock().unwrap();
+    u.s.focus_message("C1".into(), "0000000002.000000".into());
+    u.rec.wait("the jump", |_, n| n > seen);
+    // The screen's own focus, again at another scroll position.
+    u.s.focus("C1".into(), false);
     u.s.focus("C1".into(), true);
+    u.s.open("C1".into());
+    assert_eq!(u.s.timeline(req()).scroll_to.map(|s| s.seq), Some(1));
+    u.s.focus("C3".into(), true);
     assert_eq!(u.s.timeline(req()).scroll_to, None);
+}
+
+fn wait_scroll(s: &Session) -> ScrollTo {
+    let deadline = Instant::now() + WAIT;
+    loop {
+        if let Some(t) = s.timeline(req()).scroll_to {
+            return t;
+        }
+        assert!(Instant::now() < deadline, "timed out waiting for scroll_to");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+#[test]
+fn a_jump_outside_the_loaded_window_scrolls_once_the_row_arrives() {
+    // More than one history page: the oldest message is not loaded.
+    let u = start(120);
+    u.s.open("C1".into());
+    u.rec.wait("history", |_, n| n >= 2);
+    assert!(
+        !u.s.timeline(req())
+            .items
+            .iter()
+            .any(|i| i.key == "m/0000000001.000000"),
+        "the oldest row is outside the window"
+    );
+    u.p.hold(Op::History);
+    u.s.focus_message("C1".into(), "0000000001.000000".into());
+    // The around-fetch is waiting: no row, so no scroll.
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(u.s.timeline(req()).scroll_to, None);
+    let seen = *u.rec.timelines.lock().unwrap();
+    u.p.release();
+    u.rec.wait("the row arriving", |_, n| n > seen);
+    let t = wait_scroll(&u.s);
+    assert_eq!(t.key, "m/0000000001.000000");
+    assert_eq!(t.seq, 1);
+}
+
+#[test]
+fn a_permalink_resolves_by_the_web_origin_and_not_after_the_session_ends() {
+    let (ws, _p) = build(1, Some("https://chat.example.test"));
+    let (s, rec) = open(&ws);
+    rec.wait("ready", |ready, _| ready);
+    let url = "https://chat.example.test/p?team=chat.example.test&c=C3";
+    assert_eq!(
+        ws.open_link(url.into()),
+        TapAction::OpenConversation {
+            workspace: "fake/acme".into(),
+            conversation: "C3".into(),
+            message: None,
+        }
+    );
+    // A tap names the workspace in the stored form.
+    assert_eq!(
+        ws.tap(
+            "fake/acme".into(),
+            RunTarget::Conversation { id: "C3".into() }
+        ),
+        TapAction::OpenConversation {
+            workspace: "fake/acme".into(),
+            conversation: "C3".into(),
+            message: None,
+        }
+    );
+    s.end();
+    assert_eq!(ws.open_link(url.into()), open_url(url));
+    assert_eq!(ws.tap("fake/acme".into(), link(url)), open_url(url));
+}
+
+#[test]
+fn a_session_that_ended_resolves_no_workspace() {
+    let u = start(1);
+    let url = "https://chat.example.test/p?team=acme&c=C1";
+    assert!(matches!(
+        u.ws.open_link(url.into()),
+        TapAction::OpenConversation { .. }
+    ));
+    u.s.end();
+    assert_eq!(u.ws.open_link(url.into()), open_url(url));
+    assert_eq!(
+        u.ws.open_link("parla://fake/acme/conversation/C1".into()),
+        TapAction::None
+    );
+}
+
+#[test]
+fn focus_message_before_ready_is_ignored_and_seq_never_repeats() {
+    let (ws, p) = build(2, None);
+    p.hang_bootstrap();
+    let (a, _rec) = open(&ws);
+    a.focus_message("C1".into(), "0000000001.000000".into());
+    assert_eq!(a.timeline(req()).scroll_to, None);
+    // A reopened session starts where the counter is: the ignored call took
+    // no number.
+    p.release_bootstrap();
+    let (b, rec) = open(&ws);
+    rec.wait("ready", |ready, _| ready);
+    b.open("C1".into());
+    rec.wait("history", |_, n| n >= 2);
+    b.focus_message("C1".into(), "0000000001.000000".into());
+    assert_eq!(wait_scroll(&b).seq, 1);
+    // Another session of the same workspace continues the count.
+    let (c, rec) = open(&ws);
+    rec.wait("ready", |ready, _| ready);
+    c.open("C1".into());
+    rec.wait("history", |_, n| n >= 2);
+    c.focus_message("C1".into(), "0000000002.000000".into());
+    assert_eq!(wait_scroll(&c).seq, 2);
 }
 
 #[test]

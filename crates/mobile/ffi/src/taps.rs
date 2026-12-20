@@ -72,6 +72,11 @@ impl LinkWorkspaces for OpenWorkspaces {
     }
 }
 
+/// The key as the sessions store it, or `key` itself when it is malformed.
+fn canonical_key(key: &str) -> String {
+    WorkspaceKey::from_str(key).map_or_else(|_| key.to_string(), |k| k.to_string())
+}
+
 impl Workspaces {
     fn resolve_link(&self, url: &str) -> TapAction {
         let world = OpenWorkspaces {
@@ -80,7 +85,10 @@ impl Workspaces {
                 .keys()
                 .filter_map(|k| WorkspaceKey::from_str(k).ok())
                 .collect(),
-            origins: locked(&self.origins).clone(),
+            origins: locked(&self.origins)
+                .iter()
+                .map(|(k, (_, o))| (k.clone(), o.clone()))
+                .collect(),
         };
         match links::resolve_url(url, Some(&world)) {
             ResolvedLink::Jump {
@@ -108,9 +116,7 @@ impl Workspaces {
 
     /// Whether `user` is a member the session of `key` knows.
     fn knows_member(&self, key: &str, user: &str) -> bool {
-        let canonical =
-            WorkspaceKey::from_str(key).map_or_else(|_| key.to_string(), |k| k.to_string());
-        let Some(state) = locked(&self.states).get(&canonical).cloned() else {
+        let Some(state) = locked(&self.states).get(&canonical_key(key)).cloned() else {
             return false;
         };
         locked(&state)
@@ -129,6 +135,7 @@ impl Workspaces {
     /// conversation, `@here` and the like do nothing. Cheap and synchronous:
     /// it reads memory only, so it may run on the main thread.
     pub fn tap(&self, key: String, target: RunTarget) -> TapAction {
+        let key = canonical_key(&key);
         match target {
             RunTarget::Link { url } => self.resolve_link(&url),
             RunTarget::User { id, .. } => TapAction::ShowPerson {
