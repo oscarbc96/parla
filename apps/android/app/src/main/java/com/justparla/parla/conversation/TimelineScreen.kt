@@ -262,8 +262,13 @@ private fun TopEdge(
             Modifier.fillMaxWidth().heightIn(min = ParlaTokens.mobileTapTarget),
             contentAlignment = Alignment.Center,
         ) { Spinner(strings("mobile-home-loading")) }
-        // TODO(7a): render TopEdgeView.Intro title and line once the core gives them.
-        is TopEdgeView.Intro -> Spacer(Modifier.fillMaxWidth().height(ParlaTokens.mobileCardMargin))
+        is TopEdgeView.Intro -> Column(
+            Modifier.fillMaxWidth().padding(ParlaTokens.mobileCardMargin),
+            verticalArrangement = Arrangement.spacedBy(ParlaTokens.space2),
+        ) {
+            Text(edge.title, color = colors.textDefault, fontSize = ParlaTokens.mobileFontBody, fontWeight = FontWeight.Bold, modifier = Modifier.semantics { heading() })
+            Text(edge.line, color = colors.textMuted, fontSize = ParlaTokens.fontSizeSm)
+        }
     }
 }
 
@@ -335,8 +340,8 @@ private fun MessageItem(strings: Strings, row: MessageRow) {
                     horizontalArrangement = Arrangement.spacedBy(ParlaTokens.space3),
                     verticalArrangement = Arrangement.spacedBy(ParlaTokens.space3),
                 ) {
-                    // TODO(7a): use FilePart.a11y_label / ReactionView.a11y_label
-                    row.files.forEach { f -> Chip(if (f.removed) f.kindLabel else "${f.kindLabel}: ${f.name}") }
+                    // Each chip's spoken text is in the row's merged a11y_name (core).
+                    row.files.forEach { f -> Chip(if (f.removed) f.kindLabel else f.a11yLabel) }
                     row.reactions.forEach { r -> Chip("${r.emoji} ${r.count}", selected = r.mine) }
                 }
             }
