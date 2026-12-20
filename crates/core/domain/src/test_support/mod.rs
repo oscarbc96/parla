@@ -3652,7 +3652,9 @@ pub struct FakeFactory {
     permalink: Option<PermalinkParser>,
     link_schemes: &'static [&'static str],
     /// Accounts whose credential is reported missing.
-    missing_credentials: Vec<WorkspaceKey>,
+    missing_credentials: Mutex<Vec<WorkspaceKey>>,
+    /// Saved web origins by account (`account_web_origin`).
+    account_origins: Vec<(WorkspaceKey, String)>,
 }
 
 type PermalinkParser = Arc<dyn Fn(&url::Url) -> Option<crate::ParsedPermalink> + Send + Sync>;
@@ -3667,16 +3669,31 @@ impl Default for FakeFactory {
             removed: Mutex::new(Vec::new()),
             permalink: None,
             link_schemes: &[],
-            missing_credentials: Vec::new(),
+            missing_credentials: Mutex::new(Vec::new()),
+            account_origins: Vec::new(),
         }
     }
 }
 
 impl FakeFactory {
-    /// Reports the stored credential of `ws` as missing (`has_credential`).
-    pub fn with_missing_credential(mut self, ws: WorkspaceKey) -> Self {
-        self.missing_credentials.push(ws);
+    /// The saved web origin of `ws` (`account_web_origin`).
+    pub fn with_account_origin(mut self, ws: WorkspaceKey, origin: &str) -> Self {
+        self.account_origins.push((ws, origin.to_string()));
         self
+    }
+
+    /// Reports the stored credential of `ws` as missing (`has_credential`).
+    pub fn with_missing_credential(self, ws: WorkspaceKey) -> Self {
+        self.remove_credential(ws);
+        self
+    }
+
+    /// Drops the stored credential of `ws` from now on (`has_credential`).
+    pub fn remove_credential(&self, ws: WorkspaceKey) {
+        self.missing_credentials
+            .lock()
+            .expect("fake factory lock")
+            .push(ws);
     }
 
     pub fn with_provider(mut self, p: Arc<FakeProvider>) -> Self {
@@ -3749,6 +3766,13 @@ impl ProviderFactory for FakeFactory {
             .collect()
     }
 
+    fn account_web_origin(&self, ws: &WorkspaceKey) -> Option<String> {
+        self.account_origins
+            .iter()
+            .find(|(k, _)| k == ws)
+            .map(|(_, o)| o.clone())
+    }
+
     fn remove(&self, ws: &WorkspaceKey) -> BoxFuture<'_, Result<(), ProviderError>> {
         if let Some(a) = &mut *self.accounts.lock().expect("fake factory lock") {
             a.retain(|i| &i.key != ws);
@@ -3796,6 +3820,10 @@ impl ProviderFactory for FakeFactory {
     }
 
     fn has_credential(&self, ws: &WorkspaceKey) -> bool {
-        !self.missing_credentials.contains(ws)
+        !self
+            .missing_credentials
+            .lock()
+            .expect("fake factory lock")
+            .contains(ws)
     }
 }

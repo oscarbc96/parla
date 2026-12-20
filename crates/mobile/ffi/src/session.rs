@@ -27,8 +27,8 @@ use std::time::Duration;
 
 use domain::first_sync as fs;
 use domain::{
-    Bootstrap, Capabilities, Changed, ChatProvider, ConversationId, Effect, Input, MessageId,
-    ProviderCall, ProviderError, ProviderEvent, ProviderFactory, ProviderRegistry,
+    AccountInfo, Bootstrap, Capabilities, Changed, ChatProvider, ConversationId, Effect, Input,
+    MessageId, ProviderCall, ProviderError, ProviderEvent, ProviderFactory, ProviderRegistry,
     Session as SessionState, UserId, WorkspaceState, reduce,
 };
 use effects::{Runner, Settled};
@@ -119,6 +119,16 @@ pub struct WorkspaceEntry {
     pub org: Option<String>,
     pub initials: String,
     pub status: WorkspaceStatus,
+}
+
+/// A saved workspace as the last `Workspaces.list` or `open` saw it: what a
+/// link is matched to without starting the workspace.
+#[derive(Debug, Clone)]
+pub(crate) struct SavedWorkspace {
+    pub key: WorkspaceKey,
+    /// The web origin of the saved account, when the provider knows it.
+    pub origin: Option<String>,
+    pub entry: WorkspaceEntry,
 }
 
 /// A row of the first-sync list.
@@ -589,6 +599,9 @@ pub struct Workspaces {
     /// The web origin of each workspace whose provider runs, by key (one
     /// entry per workspace): what a permalink's host is matched against.
     pub(crate) origins: Origins,
+    /// The saved workspaces as the last `list` (replaced wholesale) and
+    /// `open` (its key) saw them: one entry per saved account, never more.
+    pub(crate) saved: Mutex<Vec<SavedWorkspace>>,
     /// Counts the jumps of every session, so a reopened session never repeats
     /// a `seq` the app already handled.
     jumps: Arc<AtomicU64>,
@@ -656,6 +669,7 @@ impl Workspaces {
             thread: thread.thread().id(),
             current: Arc::new(Mutex::new(HashMap::new())),
             origins: Arc::new(Mutex::new(HashMap::new())),
+            saved: Mutex::new(Vec::new()),
             jumps: Arc::new(AtomicU64::new(0)),
             last: Arc::new(LastOpened::new(state_dir)),
             settings,
@@ -676,6 +690,51 @@ impl Workspaces {
         self.store.clone()
     }
 
+    /// Puts the account `info` into the snapshot (replacing its key's entry),
+    /// keeping the origin an earlier `list` read.
+    fn remember_saved(&self, factory: &dyn ProviderFactory, info: AccountInfo) {
+        let known = locked(&self.saved)
+            .iter()
+            .find(|w| w.key == info.key)
+            .map(|w| w.origin.clone());
+        let origin = known.unwrap_or_else(|| factory.account_web_origin(&info.key));
+        let w = self.saved_workspace(factory, info, origin);
+        let mut saved = locked(&self.saved);
+        match saved.iter_mut().find(|s| s.key == w.key) {
+            Some(slot) => *slot = w,
+            None => saved.push(w),
+        }
+    }
+
+    fn saved_workspace(
+        &self,
+        factory: &dyn ProviderFactory,
+        info: AccountInfo,
+        origin: Option<String>,
+    ) -> SavedWorkspace {
+        let key = info.key.to_string();
+        let expired = locked(&self.states)
+            .get(&key)
+            .is_some_and(|s| locked(s).session == SessionState::Expired);
+        let status = if expired || !factory.has_credential(&info.key) {
+            WorkspaceStatus::Expired
+        } else {
+            WorkspaceStatus::Ready
+        };
+        SavedWorkspace {
+            entry: WorkspaceEntry {
+                provider: info.key.provider.0.clone(),
+                initials: domain::initials(&info.name),
+                name: info.name.to_string(),
+                org: info.org.map(|o| o.name.to_string()),
+                key,
+                status,
+            },
+            key: info.key,
+            origin,
+        }
+    }
+
     fn on_bridge_thread(&self) -> bool {
         std::thread::current().id() == self.thread
     }
@@ -686,29 +745,27 @@ impl Workspaces {
     /// The saved workspaces, in the providers' order. Reads account files: call
     /// it off the main thread.
     pub fn list(&self) -> Vec<WorkspaceEntry> {
-        let mut out = Vec::new();
+        let mut saved = Vec::new();
         for factory in self.providers.registry.factories() {
             for info in factory.account_info() {
-                let key = info.key.to_string();
-                let expired = locked(&self.states)
-                    .get(&key)
-                    .is_some_and(|s| locked(s).session == SessionState::Expired);
-                let status = if expired || !factory.has_credential(&info.key) {
-                    WorkspaceStatus::Expired
-                } else {
-                    WorkspaceStatus::Ready
-                };
-                out.push(WorkspaceEntry {
-                    provider: info.key.provider.0.clone(),
-                    initials: domain::initials(&info.name),
-                    name: info.name.to_string(),
-                    org: info.org.map(|o| o.name.to_string()),
-                    key,
-                    status,
-                });
+                let origin = factory.account_web_origin(&info.key);
+                saved.push(self.saved_workspace(factory.as_ref(), info, origin));
             }
         }
+        let out = saved.iter().map(|w| w.entry.clone()).collect();
+        *locked(&self.saved) = saved;
         out
+    }
+
+    /// The saved workspace `key` as the last `list` or `open` saw it.
+    /// Memory only, so it may run on the main thread; `None` for a key the
+    /// snapshot does not hold (not saved, or no `list` or `open` yet).
+    pub fn entry(&self, key: String) -> Option<WorkspaceEntry> {
+        let key = WorkspaceKey::from_str(&key).ok()?;
+        locked(&self.saved)
+            .iter()
+            .find(|w| w.key == key)
+            .map(|w| w.entry.clone())
     }
 
     /// The workspace to open at launch: the one whose session was ready last
@@ -746,6 +803,7 @@ impl Workspaces {
         };
         let name = info.name.to_string();
         let key = parsed.to_string();
+        self.remember_saved(factory.as_ref(), info);
         // A session starts from what the one before it knew of the expiry.
         let mut state = WorkspaceState::new(
             parsed.clone(),

@@ -41,34 +41,59 @@ pub enum TapAction {
     None,
 }
 
-/// The workspaces opened in this run, seen by the link rules.
-struct OpenWorkspaces {
+/// The workspaces the link rules know: the saved ones and the open ones.
+struct LinkWorld {
     factories: Vec<Arc<dyn ProviderFactory>>,
+    /// The saved workspaces with their saved web origin.
+    saved: Vec<(WorkspaceKey, Option<String>)>,
     open: Vec<WorkspaceKey>,
+    /// The live web origin of each started workspace, by key.
     origins: HashMap<String, String>,
 }
 
-impl LinkWorkspaces for OpenWorkspaces {
+impl LinkWorld {
+    /// Every known key once: the saved ones, then open ones not saved.
+    fn keys(&self) -> impl Iterator<Item = &WorkspaceKey> {
+        self.saved.iter().map(|(k, _)| k).chain(
+            self.open
+                .iter()
+                .filter(|k| !self.saved.iter().any(|(s, _)| s == *k)),
+        )
+    }
+}
+
+impl LinkWorkspaces for LinkWorld {
     fn factories(&self) -> &[Arc<dyn ProviderFactory>] {
         &self.factories
     }
 
+    /// By id, then the live origin (what the provider reports), then the
+    /// saved origin (known before the session starts).
     fn match_workspace(&self, provider: &ProviderId, hint: &str) -> Option<WorkspaceKey> {
-        self.open
-            .iter()
-            .find(|k| {
-                k.provider == *provider
-                    && (k.id.0 == hint
-                        || self
-                            .origins
-                            .get(&k.to_string())
+        let of_provider = || self.keys().filter(|k| k.provider == *provider);
+        of_provider()
+            .find(|k| k.id.0 == hint)
+            .or_else(|| {
+                of_provider().find(|k| {
+                    self.origins
+                        .get(&k.to_string())
+                        .is_some_and(|o| links::origin_matches_hint(o, hint))
+                })
+            })
+            .or_else(|| {
+                self.saved.iter().find_map(|(k, origin)| {
+                    (k.provider == *provider
+                        && origin
+                            .as_deref()
                             .is_some_and(|o| links::origin_matches_hint(o, hint)))
+                    .then_some(k)
+                })
             })
             .cloned()
     }
 
     fn is_signed_in(&self, ws: &WorkspaceKey) -> bool {
-        self.open.contains(ws)
+        self.keys().any(|k| k == ws)
     }
 }
 
@@ -79,8 +104,12 @@ fn canonical_key(key: &str) -> String {
 
 impl Workspaces {
     fn resolve_link(&self, url: &str) -> TapAction {
-        let world = OpenWorkspaces {
+        let world = LinkWorld {
             factories: self.providers.registry.factories().to_vec(),
+            saved: locked(&self.saved)
+                .iter()
+                .map(|w| (w.key.clone(), w.origin.clone()))
+                .collect(),
             open: locked(&self.current)
                 .keys()
                 .filter_map(|k| WorkspaceKey::from_str(k).ok())
@@ -128,8 +157,9 @@ impl Workspaces {
 #[uniffi::export]
 impl Workspaces {
     /// What a tap on a run with `target` does in the workspace `key`. A link
-    /// to a conversation or message of any workspace opened in this run opens
-    /// in the app; any other `https`, `http` or `mailto` link goes to the
+    /// to a conversation or message of any saved workspace opens in the app
+    /// (`workspace` may name one that is not open: the app switches to it
+    /// first); any other `https`, `http` or `mailto` link goes to the
     /// system; the rest does nothing. A person opens their profile (a user
     /// group only when it names a member), a conversation name opens the
     /// conversation, `@here` and the like do nothing. Cheap and synchronous:
@@ -156,9 +186,9 @@ impl Workspaces {
     }
 
     /// What an incoming `parla://` link or provider app link opens, by the
-    /// same rules as a tap on a link. Only workspaces opened in this run
-    /// count, so call it once the sessions are open; an unknown workspace
-    /// gives `None`.
+    /// same rules as a tap on a link. Saved workspaces count (as `list` or
+    /// `open` last saw them, so call `list` first); an unknown workspace gives
+    /// `None`.
     pub fn open_link(&self, url: String) -> TapAction {
         self.resolve_link(&url)
     }
