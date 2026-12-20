@@ -671,4 +671,31 @@ class HomeTimelineTest {
         assertTrue(s.events.contains("focus:C1:false"))
         assertTrue(s.events.contains("focusThread:C1:2.0:false"))
     }
+
+    @Test
+    fun messageOpenFromAProfileNeverRefocusesTheLayersItLeaves() {
+        val (c, s) = profileOver()
+        s.messageOutcome = com.justparla.parla.core.MessageOutcome.Open("D1")
+        c.openThread("C1", "2.0", null)
+        c.openProfile("U1")
+        drain()
+        s.events.clear()
+        c.profile!!.message()
+        drain()
+        assertEquals("D1", c.timeline?.conversation)
+        assertFalse(s.events.contains("focus:C1:true"))
+        assertFalse(s.events.any { it.startsWith("focusThread:") && it.endsWith(":true") })
+        assertFalse(s.events.contains("focusThread:C1:2.0:false"))
+    }
+
+    @Test
+    fun closingTheTimelineWithAProfileOpenNeverRefocusesIt() {
+        val (c, s) = profileOver()
+        c.openProfile("U1")
+        drain()
+        s.events.clear()
+        c.closeTimeline()
+        drain()
+        assertFalse(s.events.contains("focus:C1:true"))
+    }
 }

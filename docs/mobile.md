@@ -346,7 +346,7 @@ update: the core's jump wins over following the newest reply.
 
 ## Profiles
 
-The shared core of a person's profile (the iOS screen follows). A person is named by
+The shared core of a person's profile. A person is named by
 their user id.
 
 - `Session.open_profile(user)` and `Session.close_profile(user)`: one viewer per

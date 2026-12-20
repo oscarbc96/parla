@@ -326,22 +326,28 @@ internal class HomeController(
         old?.leave()
     }
 
-    /** Back from the profile: it closes and what is under it is focused again at its kept position. */
-    fun closeProfile() {
+    /**
+     * Back from the profile: it closes and what is under it is focused again at its kept position.
+     * [refocus] is false when the layers under are about to be left too: a refocus at the bottom
+     * would reach the core first and mark unseen messages read.
+     */
+    fun closeProfile(refocus: Boolean = true) {
         openProfile = null
         val p = profile ?: return
         profile = null
         p.leave()
         if (thread == null) timeline?.cover(false)
         thread?.cover(false)
-        timeline?.refocus()
-        thread?.refocus()
+        if (refocus) {
+            timeline?.refocus()
+            thread?.refocus()
+        }
     }
 
     /** The profile's "Message": leave the profile (and any thread) for the direct message. */
     private fun showConversation(conversation: String) {
-        closeProfile()
-        closeThread()
+        closeProfile(refocus = false)
+        closeThread(refocus = false)
         show(key, conversation, null)
     }
 
@@ -369,13 +375,13 @@ internal class HomeController(
         when (action) {
             is TapAction.OpenUrl -> openUrl(action.url)
             is TapAction.OpenConversation -> {
-                if (action.workspace == key) { closeProfile(); closeThread() }
+                if (action.workspace == key) { closeProfile(refocus = false); closeThread(refocus = false) }
                 show(action.workspace, action.conversation, action.message)
             }
             is TapAction.OpenThread -> {
                 // Another workspace has no path from here yet.
                 if (action.workspace == key) {
-                    closeProfile()
+                    closeProfile(refocus = false)
                     openThread(action.conversation, action.root, action.reply)
                 }
             }
@@ -394,13 +400,16 @@ internal class HomeController(
         if (timeline?.conversation != conversation) {
             val title = state.sidebar?.sections?.flatMap { it.rows }?.firstOrNull { it.id == conversation }?.label.orEmpty()
             openTimeline(conversation, title)
+        } else {
+            // Still the conversation on screen: it was left unfocused under the layers just closed.
+            timeline?.refocus()
         }
         if (message != null) submit { guarded { s.focusMessage(conversation, message) } }
     }
 
     /** Back to the sidebar: blurs the conversation. */
     fun closeTimeline() {
-        closeProfile()
+        closeProfile(refocus = false)
         closeThread(refocus = false)
         openConversation = null
         timeline?.leave()
