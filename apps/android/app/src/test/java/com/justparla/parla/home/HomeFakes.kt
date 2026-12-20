@@ -76,12 +76,26 @@ internal class FakeSession(val key: String = "demo/1") : SessionInterface, AutoC
     override fun blur() { blurs++; events += "blur" }
     override fun loadOlder(conversation: String) { olders += conversation }
     override fun retryHistory(conversation: String) { historyRetries += conversation }
-    override fun composer(request: ComposerRequest): ComposerView = error("unused")
-    override fun setDraft(request: ComposerRequest, text: String): ComposerState = error("unused")
-    override fun leaveComposer(request: ComposerRequest) {}
-    override fun send(request: ComposerRequest, text: String, broadcast: Boolean): SendOutcome = error("unused")
-    override fun retrySend(clientId: String) {}
-    override fun discardSend(clientId: String) {}
+    val composerRequests = mutableListOf<ComposerRequest>()
+    val drafts = mutableListOf<Pair<ComposerRequest, String>>()
+    val leftComposers = mutableListOf<ComposerRequest>()
+    val sends = mutableListOf<Triple<ComposerRequest, String, Boolean>>()
+    val retriedSends = mutableListOf<String>()
+    val discardedSends = mutableListOf<String>()
+    var composerView = ComposerView("", "Write a message", false)
+    var sendOutcome: SendOutcome = SendOutcome.Sent("c1")
+    override fun composer(request: ComposerRequest): ComposerView { composerRequests += request; return composerView }
+    override fun setDraft(request: ComposerRequest, text: String): ComposerState {
+        drafts += request to text
+        return ComposerState(text.isNotBlank())
+    }
+    override fun leaveComposer(request: ComposerRequest) { leftComposers += request }
+    override fun send(request: ComposerRequest, text: String, broadcast: Boolean): SendOutcome {
+        sends += Triple(request, text, broadcast)
+        return sendOutcome
+    }
+    override fun retrySend(clientId: String) { retriedSends += clientId }
+    override fun discardSend(clientId: String) { discardedSends += clientId }
     override fun timeline(request: TimelineRequest): TimelineView {
         timelineRequests += request
         if (failTimeline) throw ParlaException.Io("down")

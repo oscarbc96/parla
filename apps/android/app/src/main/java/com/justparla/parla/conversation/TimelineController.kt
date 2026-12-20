@@ -1,6 +1,7 @@
 package com.justparla.parla.conversation
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.justparla.parla.core.SessionInterface
@@ -30,6 +31,16 @@ internal class TimelineController(
     var view by mutableStateOf<TimelineView?>(null)
         private set
 
+    /** The composer of this conversation; it starts, pauses and ends with it. */
+    val composer = ComposerController(session, conversation, post, background)
+
+    /** Counts the user's sends: the screen scrolls to the newest message on each. */
+    var sendCount by mutableIntStateOf(0)
+        private set
+
+    /** Sends the composer's text and keeps the timeline pinned to the bottom. */
+    fun send() = composer.send { sendCount++ }
+
     private var started = false
     private var left = false
     private var paused = false
@@ -44,6 +55,7 @@ internal class TimelineController(
         val bottom = atBottom
         submit { guarded { session.open(conversation); session.focus(conversation, bottom) } }
         pull()
+        composer.start()
     }
 
     /** Asks the core for the timeline again, off the main thread; a newer ask wins. */
@@ -98,6 +110,7 @@ internal class TimelineController(
         if (left || paused) return
         paused = true
         cancelTimer()
+        composer.pause()
     }
 
     /** Foreground again: texts may have moved while the timer was off, so it pulls once. */
@@ -112,6 +125,7 @@ internal class TimelineController(
         if (left) return
         left = true
         cancelTimer()
+        composer.leave()
         submit { guarded { session.blur() } }
     }
 
