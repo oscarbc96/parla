@@ -3,6 +3,10 @@ import XCTest
 @testable import Parla
 
 final class StartRouteTests: XCTestCase {
+    func testThreadParses() {
+        XCTAssertEqual(StartRoute.parse(["Parla", "-ParlaStartRoute", "thread"]), .thread)
+    }
+
     func testNoArgumentStartsOnWelcome() {
         XCTAssertNil(StartRoute.parse(["Parla"]))
     }

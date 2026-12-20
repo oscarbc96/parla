@@ -164,9 +164,20 @@ final class FakeWorkspaceSession: SessionProtocol, @unchecked Sendable {
     func retryThread(conversation: String, root: String) {
         lock.withLock { recordedCalls.append("retry-thread \(conversation) \(root)") }
     }
+    /// Scripts the nth thread call (1-based); the default is an empty view titled "Thread".
+    var threadScript: [Int: ParlaKit.ThreadView] = [:]
+    private var threadCalls = 0
+    private var threadRequests: [ThreadRequest] = []
+    var threadAsks: [ThreadRequest] { lock.withLock { threadRequests } }
     func thread(request: ThreadRequest) -> ParlaKit.ThreadView {
-        lock.withLock { recordedCalls.append("thread \(request.conversation) \(request.root)") }
-        return ParlaKit.ThreadView(root: nil, top: .none, items: [], scrollTo: nil, title: "Thread", refreshAt: nil, live: true)
+        let n = lock.withLock { () -> Int in
+            recordedCalls.append("thread \(request.conversation) \(request.root)")
+            threadRequests.append(request)
+            threadCalls += 1
+            return threadCalls
+        }
+        return lock.withLock { threadScript[n] }
+            ?? ParlaKit.ThreadView(root: nil, top: .none, items: [], scrollTo: nil, title: "Thread", refreshAt: nil, live: true)
     }
     func loadOlder(conversation: String) { lock.withLock { recordedCalls.append("older \(conversation)") } }
     func retryHistory(conversation: String) { lock.withLock { recordedCalls.append("retry \(conversation)") } }
@@ -210,8 +221,11 @@ final class FakeWorkspaceSession: SessionProtocol, @unchecked Sendable {
     let sendEntered = DispatchSemaphore(value: 0)
     let sendGate = DispatchSemaphore(value: 0)
 
+    private var composerRequests: [ComposerRequest] = []
+    var composerAsks: [ComposerRequest] { lock.withLock { composerRequests } }
     func composer(request: ComposerRequest) -> ComposerView {
         lock.withLock {
+            composerRequests.append(request)
             recordedCalls.append("composer \(request.conversation)")
             return composerView
         }
