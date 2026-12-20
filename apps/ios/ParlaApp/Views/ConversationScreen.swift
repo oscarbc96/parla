@@ -1,0 +1,226 @@
+import ParlaKit
+import SwiftUI
+
+/// A conversation's timeline: the core's top edge, day and "New" dividers and
+/// message rows, drawn as given. Read only for now: no composer, threads or
+/// reactions to tap.
+struct ConversationScreen: View {
+    let strings: Strings
+    @ObservedObject var model: ConversationModel
+
+    var body: some View {
+        Group {
+            if let view = model.view {
+                TimelineList(strings: strings, model: model, view: view)
+            } else {
+                ProgressView().tint(ParlaTokens.accentDefault)
+                    .accessibilityLabel(strings("mobile-home-loading"))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .background(ParlaTokens.bgApp.ignoresSafeArea())
+        .navigationTitle(model.title)
+        .navigationBarTitleDisplayMode(.inline)
+        .task { model.start() }
+    }
+}
+
+private let bottomId = "parla.timeline.bottom"
+
+private struct TimelineList: View {
+    let strings: Strings
+    @ObservedObject var model: ConversationModel
+    let view: ParlaKit.TimelineView
+    /// The first message last shown: older rows landing above it keep it in place.
+    @State private var shownAnchor: String?
+
+    private var keys: [String] { view.items.map(\.key) }
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    TopEdge(strings: strings, edge: view.top, model: model)
+                    ForEach(view.items, id: \.key) { item in
+                        ItemView(strings: strings, item: item)
+                    }
+                    Color.clear.frame(height: 1).id(bottomId)
+                        .onAppear { model.setAtBottom(true) }
+                        .onDisappear { model.setAtBottom(false) }
+                }
+            }
+            .parlaBottomAnchor()
+            .parlaOnUserScroll { model.userScrolled() }
+            .onAppear {
+                shownAnchor = TimelineAnchor.firstMessageKey(view.items)
+                // Before iOS 17 the list starts at the top: go to the newest.
+                if view.live { proxy.scrollTo(bottomId, anchor: .bottom) }
+            }
+            .onChange(of: keys.last) { _ in
+                if model.followNewest() {
+                    // The bottom marker coming back into view ends the insert shift
+                    // (`BottomTracker.report`).
+                    proxy.scrollTo(bottomId, anchor: .bottom)
+                }
+            }
+            .onChange(of: keys) { next in
+                defer { shownAnchor = TimelineAnchor.firstMessageKey(view.items) }
+                // Older rows landed above while reading up: keep the first message in place.
+                // At the bottom the list stays at the newest.
+                if !model.atBottom, let anchor = shownAnchor, TimelineAnchor.shifted(from: anchor, in: next) {
+                    proxy.scrollTo(anchor, anchor: .top)
+                }
+            }
+        }
+    }
+}
+
+extension View {
+    /// Starts at the newest message from iOS 17; earlier systems scroll there
+    /// once (see `TimelineList`).
+    @ViewBuilder
+    fileprivate func parlaBottomAnchor() -> some View {
+        if #available(iOS 17, *) {
+            self.defaultScrollAnchor(.bottom)
+        } else {
+            self
+        }
+    }
+
+    /// Calls `action` when the person starts moving the list. iOS 18 reports
+    /// the scroll phase; earlier systems watch the drag alongside the scroll
+    /// (on iOS 18 such a drag can block the scroll, so it is not used there).
+    @ViewBuilder
+    fileprivate func parlaOnUserScroll(_ action: @escaping () -> Void) -> some View {
+        if #available(iOS 18, *) {
+            self.onScrollPhaseChange { _, phase in
+                if phase == .interacting { action() }
+            }
+        } else {
+            self.simultaneousGesture(DragGesture().onChanged { _ in action() })
+        }
+    }
+}
+
+/// What sits above the first row, or in its place while there are none.
+private struct TopEdge: View {
+    let strings: Strings
+    let edge: TopEdgeView
+    @ObservedObject var model: ConversationModel
+
+    var body: some View {
+        switch edge {
+        case .none:
+            EmptyView()
+        case .loading(let text):
+            HStack(spacing: ParlaTokens.space4) {
+                // The text beside it is the announcement.
+                ProgressView().tint(ParlaTokens.accentDefault).accessibilityHidden(true)
+                note(text)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(ParlaTokens.mobileCardMargin)
+        case .failed(let title, let hint, let retry):
+            VStack(spacing: ParlaTokens.space4) {
+                Text(title)
+                    .parlaFont(ParlaTokens.mobileFontBody, .semibold)
+                    .foregroundStyle(ParlaTokens.textDefault)
+                note(hint)
+                if !retry.isEmpty {
+                    Button(retry) { model.retry() }
+                        .parlaFont(ParlaTokens.mobileFontBody, .medium)
+                        .foregroundStyle(ParlaTokens.textLink)
+                        .frame(minHeight: ParlaTokens.mobileTapTarget)
+                }
+            }
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
+            .padding(ParlaTokens.mobileCardMargin)
+        case .empty(let text):
+            note(text)
+                .frame(maxWidth: .infinity)
+                .padding(ParlaTokens.mobileCardMargin)
+        case .loadOlder:
+            VStack(spacing: 0) {
+                // Scrolling to the top asks for the page before it (once per
+                // page), once the list has reached the newest message.
+                if model.positioned {
+                    Color.clear.frame(height: 1).onAppear { model.autoLoadOlder() }
+                }
+                // And a button, for VoiceOver and for a page that failed.
+                Button(strings("mobile-timeline-load-older")) { model.loadOlder() }
+                    .parlaFont(ParlaTokens.mobileFontBody, .medium)
+                    .foregroundStyle(ParlaTokens.textLink)
+                    .frame(maxWidth: .infinity, minHeight: ParlaTokens.mobileTapTarget)
+                    .accessibilityIdentifier("mobile-timeline-load-older")
+            }
+        case .loadingOlder:
+            ProgressView().tint(ParlaTokens.accentDefault)
+                .accessibilityLabel(strings("mobile-home-loading"))
+                .frame(maxWidth: .infinity)
+                .padding(ParlaTokens.space6)
+        case .intro(let title, let line):
+            VStack(alignment: .leading, spacing: ParlaTokens.space2) {
+                Text(title)
+                    .parlaFont(ParlaTokens.fontSize2xl, .semibold, relativeTo: .title2)
+                    .foregroundStyle(ParlaTokens.textDefault)
+                Text(line)
+                    .parlaFont(ParlaTokens.mobileFontBody)
+                    .foregroundStyle(ParlaTokens.textMuted)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(ParlaTokens.mobileCardMargin)
+            .accessibilityElement(children: .combine)
+        }
+    }
+
+    private func note(_ text: String) -> some View {
+        Text(text)
+            .parlaFont(ParlaTokens.mobileFontBody)
+            .foregroundStyle(ParlaTokens.textMuted)
+    }
+}
+
+private struct ItemView: View {
+    let strings: Strings
+    let item: TimelineItem
+
+    var body: some View {
+        switch item.kind {
+        case .day(let label):
+            LabelledRule(label: label, color: ParlaTokens.textMuted, line: ParlaTokens.borderDefault)
+        case .new(let text):
+            LabelledRule(label: text, color: ParlaTokens.signalText, line: ParlaTokens.signalDefault)
+        case .message(let row):
+            MessageRowView(strings: strings, row: row)
+        }
+    }
+}
+
+/// A line with a centred label: a day, or where the unread messages start.
+private struct LabelledRule: View {
+    let label: String
+    let color: Color
+    let line: Color
+
+    var body: some View {
+        HStack(spacing: ParlaTokens.space5) {
+            rule
+            Text(label)
+                .parlaFont(ParlaTokens.fontSizeXs, .semibold, relativeTo: .caption)
+                .foregroundStyle(color)
+                .lineLimit(1)
+                .layoutPriority(1)
+            rule
+        }
+        .padding(.horizontal, ParlaTokens.mobileCardMargin)
+        .padding(.vertical, ParlaTokens.space4)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(label)
+        .accessibilityAddTraits(.isHeader)
+    }
+
+    private var rule: some View {
+        Rectangle().fill(line).frame(height: ParlaTokens.mobileBorderWidth)
+    }
+}

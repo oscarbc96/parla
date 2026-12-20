@@ -153,6 +153,59 @@ Tapping a Home row opens the conversation over Home's one session
   and a failed pull keeps the refresh timer; a session failure closes the open
   conversation so Home shows the notice.
 
+## Conversation (iOS)
+
+Tapping a sidebar row opens the conversation over the workspace's one session
+(`apps/ios/ParlaApp/Views/ConversationScreen.swift`); the row's selection (the
+core's pin rule) still runs. It is read only, and the Android screen above is its
+peer: every rule is the core's, the screen is a thin view over `Session.timeline`.
+
+- `SessionModel.conversation(for:)` returns a `ConversationModel` (one per open
+  conversation, Hashable by identity, held weakly by the session model); the route
+  stack holds it as `Route.conversation`. Popping the screen calls
+  `SessionModel.close(_:)`, which ends the model and calls `blur` only while it is
+  still the current one (a conversation opened meanwhile keeps the focus). Ending
+  the session ends it too, and a session failure after the sidebar was shown pops
+  the conversation (`SessionModel.dismissConversation`, as on Android) so the
+  sidebar shows its banner.
+- `start()` (from the screen's `.task`) calls `open(conversation)`, then
+  `focus(conversation, at_bottom)`, then pulls, but only once the session called
+  `on_ready` (`open` is ignored before it): a model made earlier waits for
+  `sessionReady()`.
+- A pull builds a fresh `TimelineRequest` (the injected clock and
+  `TimeZone.current.identifier`) and runs `Session.timeline` off the main thread:
+  one in flight, a change meanwhile pulls again, and a result is published only if
+  nothing changed since and it names this conversation. `on_changed` fans out from
+  `SessionModel`; the core's `timeline_affected(kinds, conversation)` decides.
+- The only timer is one `OneShotTimer` wait until `refresh_at` (the same type the
+  sidebar's status expiry uses), replaced on every pull, dropped by a pause or
+  leaving; resume pulls once. No polling.
+- `setAtBottom` calls `focus` only when the value changes. A `BottomTracker`
+  ignores the shift a new last row causes (as Android's); the bottom marker
+  coming back into view ends it. `loadOlder()` (the "Load older messages" button,
+  id `mobile-timeline-load-older`) forwards only while the top edge is
+  `LoadOlder`; `autoLoadOlder()` (the top marker) also waits until the list first
+  reached the newest message (`positioned`, so iOS 16's first scroll is not
+  yanked) and asks once per row count, like Android's `requestedAt`, so a failed
+  page is not asked again in a loop. `retry()` forwards `retry_history`, and its
+  button is drawn only when the core sends a text for it.
+- The screen is a `ScrollView` and `LazyVStack` keyed by `TimelineItem.key`. It
+  starts at the newest row (`defaultScrollAnchor(.bottom)` from iOS 17; earlier it
+  scrolls once), follows the newest row while live and at the bottom, and keeps
+  the first message (by item kind, not the day divider) in place when older rows
+  are added above while reading up. A message is one accessibility element
+  reading `a11y_name`, with one action per openable link. The avatar and code
+  text scale with Dynamic Type, and the avatar column is dropped at accessibility
+  sizes.
+- `RunText` turns `TextRun`s into an `AttributedString` (bold, italic, code,
+  strike, underline, muted, mention colours). Only `http`, `https` and `mailto`
+  links open. Pictures and files are placeholders, reactions and threads do not
+  open yet, and there is no composer.
+- Debug builds: `-ParlaStartRoute channel` (the demo's C1) or
+  `channel:<id>` (`C6` empty, `D0` direct message).
+- `ParlaTests` runs on a simulator with `xcodebuild test`; CI compiles it with
+  `mise run mobile:ios-test`.
+
 ## Sign-in bridge
 
 `ParlaCore::sign_in(host, keychain, web_view = false)` returns a `SignInService` that drives the

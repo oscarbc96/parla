@@ -65,14 +65,32 @@ are bold, a badge counts mentions, muted rows use the quieter text colour, and a
 row shows a marker for a live call or a channel shared with other organisations.
 A person's status shows beside their name, as the emoji and its text, until it
 ends. Presence is a filled dot for active and a ring for away. VoiceOver reads
-each row as the core words it. Tapping a row selects it; there is no message
-view yet. When the app goes to the background the connection is suspended, and
+each row as the core words it. Tapping a row opens its conversation (see below). When the app goes to the background the connection is suspended, and
 it catches up when you come back.
 
 If something goes wrong after the sidebar is showing, a banner appears above it
 with the reason and a "Try again" button, and the sidebar keeps updating. If
 the sign-in has expired, the banner (or, before the first sync ends, the whole
 screen) offers "Sign in again", which takes you back to choosing a service.
+
+## Conversations
+
+Tapping a row opens the conversation's messages, read only. Days are separated by
+a divider (Today, Yesterday or the date), and a "New" divider marks where the
+unread messages start. The newest message is at the bottom and the list starts
+there; when you scroll up to the top it loads the older page, and a failed first
+page offers "Try again". The start of a conversation shows its introduction.
+Messages show the author's initials, name and time, then the text with bold,
+italic, strikethrough, code, quotes, lists, links and mentions as the core words
+them; messages from the same person in a row share one header. Pictures and files
+are placeholders with their name and kind (nothing is downloaded), reactions and
+thread summaries are shown but do not open yet, and there is no composer: you
+cannot send, react or reply from the phone yet. A message that is sending or
+could not be sent says so. Relative times ("2 minutes ago") and "Today" update
+by themselves, without polling. VoiceOver reads each message as one phrase:
+author, time, text, attachments, reactions and replies, and offers each link of
+the message as an action. A "Load older messages" button at the top does the same as
+scrolling there, for VoiceOver users.
 
 ## What works
 
@@ -91,7 +109,8 @@ screen) offers "Sign in again", which takes you back to choosing a service.
 
 ## Limits
 
-- No messages, no calls and no notifications.
+- Read only: no composer, threads, reactions, pictures or file downloads; no
+  calls and no notifications.
 - No plugins; see [Plugins](/parla/docs/plugins/) for the desktop app.
 - No App Store listing. A maintainer can upload a build to TestFlight by
   dispatching the **iOS release** workflow with the store option on an `ios-v*`

@@ -119,12 +119,57 @@ final class FakeWorkspaceSession: SessionProtocol, @unchecked Sendable {
     func resume() { lock.withLock { resumes += 1 } }
     func end() { lock.withLock { ends += 1 } }
     func watchVisible(conversationIds: [String]) {}
-    func open(conversation: String) {}
-    func focus(conversation: String, atBottom: Bool) {}
-    func blur() {}
-    func loadOlder(conversation: String) {}
-    func retryHistory(conversation: String) {}
-    func timeline(request: TimelineRequest) -> TimelineView { fatalError("unused") }
+
+    // The conversation calls, recorded in order as short words ("open C1", "focus C1 true", "blur").
+    private var recordedCalls: [String] = []
+    private var timelineRequests: [TimelineRequest] = []
+    private var timelineRanOnMain: [Bool] = []
+    /// Scripts the nth timeline call (1-based); the default is an empty view of the asked conversation.
+    var timelineScript: [Int: ParlaKit.TimelineView] = [:]
+    /// When set, a `timeline` call signals `timelineEntered` and waits for `timelineGate`.
+    var timelineBlocking = false
+    let timelineEntered = DispatchSemaphore(value: 0)
+    let timelineGate = DispatchSemaphore(value: 0)
+    private var timelineCalls = 0
+    private var timelineInFlight = 0
+    private(set) var timelineMaxInFlight = 0
+    var log: [String] { lock.withLock { recordedCalls } }
+    var timelineAsks: [TimelineRequest] { lock.withLock { timelineRequests } }
+    var timelineOnMain: [Bool] { lock.withLock { timelineRanOnMain } }
+
+    func open(conversation: String) { lock.withLock { recordedCalls.append("open \(conversation)") } }
+    func focus(conversation: String, atBottom: Bool) {
+        lock.withLock { recordedCalls.append("focus \(conversation) \(atBottom)") }
+    }
+    func blur() { lock.withLock { recordedCalls.append("blur") } }
+    func loadOlder(conversation: String) { lock.withLock { recordedCalls.append("older \(conversation)") } }
+    func retryHistory(conversation: String) { lock.withLock { recordedCalls.append("retry \(conversation)") } }
+    func timeline(request: TimelineRequest) -> ParlaKit.TimelineView {
+        let (block, n): (Bool, Int) = lock.withLock {
+            timelineRequests.append(request)
+            timelineRanOnMain.append(Thread.isMainThread)
+            timelineInFlight += 1
+            timelineMaxInFlight = max(timelineMaxInFlight, timelineInFlight)
+            timelineCalls += 1
+            return (timelineBlocking, timelineCalls)
+        }
+        if block {
+            timelineEntered.signal()
+            timelineGate.wait()
+        }
+        lock.withLock { timelineInFlight -= 1 }
+        return lock.withLock { timelineScript[n] }
+            ?? ParlaKit.TimelineView(conversation: request.conversation, top: .none, items: [], live: true, refreshAt: nil)
+    }
+
+    func waitUntilTimelineEntered() async {
+        await withCheckedContinuation { c in
+            DispatchQueue.global().async {
+                self.timelineEntered.wait()
+                c.resume()
+            }
+        }
+    }
 }
 
 /// A wait the test releases by hand: records each requested duration, and
@@ -417,6 +462,25 @@ final class SessionModelTests: XCTestCase {
         XCTAssertEqual(model.banner?.text, "Offline")
         model.retry()
         XCTAssertNil(model.banner)
+    }
+
+    func testFailureAfterReadyDismissesTheOpenConversationOnly() async {
+        let model = await readyModel()
+        var dismissed = 0
+        model.dismissConversation = { dismissed += 1 }
+        box.listener?.onFailed(failure: SessionFailure(text: "Offline", expired: false, canRetry: true))
+        await drain()
+        XCTAssertEqual(dismissed, 1)
+        XCTAssertEqual(model.banner?.text, "Offline")
+    }
+
+    func testFailureBeforeReadyDoesNotDismissAnything() async {
+        let model = await openedModel()
+        var dismissed = 0
+        model.dismissConversation = { dismissed += 1 }
+        box.listener?.onFailed(failure: SessionFailure(text: "No network", expired: false, canRetry: true))
+        await drain()
+        XCTAssertEqual(dismissed, 0)
     }
 
     func testAFirstSyncCallbackAfterReadyDoesNotReplaceTheSidebar() async {
