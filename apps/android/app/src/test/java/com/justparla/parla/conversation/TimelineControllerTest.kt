@@ -1,5 +1,7 @@
 package com.justparla.parla.conversation
 
+import com.justparla.parla.core.RunTarget
+import com.justparla.parla.core.ScrollTo
 import com.justparla.parla.core.TimelineView
 import com.justparla.parla.core.TopEdgeView
 import com.justparla.parla.home.FakeScheduler
@@ -228,5 +230,30 @@ class TimelineControllerTest {
         c.send()
         drain()
         assertEquals(1, c.sendCount)
+    }
+
+    @Test
+    fun scrollTargetIsEmittedOncePerSeq() {
+        val c = controller()
+        assertNull(c.scrollTarget(null))
+        val first = ScrollTo("m/1", 1uL)
+        assertEquals("m/1", c.scrollTarget(first))
+        assertNull(c.scrollTarget(first))
+        assertEquals("m/1", c.scrollTarget(ScrollTo("m/1", 2uL)))
+        assertNull(c.scrollTarget(ScrollTo("m/1", 2uL)))
+        assertNull(c.scrollTarget(null))
+    }
+
+    @Test
+    fun tapsGoToTheHomeSeamUntilLeft() {
+        val seen = mutableListOf<RunTarget>()
+        val c = TimelineController(
+            session, "C1", "general", { main.execute(it) }, bg, scheduler, { nowMillis }, { "UTC" },
+            tap = { t, _ -> seen += t },
+        )
+        c.tap(RunTarget.Broadcast) {}
+        c.leave()
+        c.tap(RunTarget.Broadcast) {}
+        assertEquals(listOf<RunTarget>(RunTarget.Broadcast), seen)
     }
 }

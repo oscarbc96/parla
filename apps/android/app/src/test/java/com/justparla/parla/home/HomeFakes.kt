@@ -7,6 +7,7 @@ import com.justparla.parla.core.ComposerView
 import com.justparla.parla.core.FirstSyncView
 import com.justparla.parla.core.ParlaException
 import com.justparla.parla.core.SendOutcome
+import com.justparla.parla.core.RunTarget
 import com.justparla.parla.core.SessionInterface
 import com.justparla.parla.core.SessionListener
 import com.justparla.parla.core.SidebarKind
@@ -17,6 +18,7 @@ import com.justparla.parla.core.SidebarSectionKey
 import com.justparla.parla.core.SidebarSectionView
 import com.justparla.parla.core.SidebarStatus
 import com.justparla.parla.core.SidebarView
+import com.justparla.parla.core.TapAction
 import com.justparla.parla.core.TimelineRequest
 import com.justparla.parla.core.TimelineView
 import com.justparla.parla.core.TopEdgeView
@@ -150,6 +152,9 @@ internal class FakePort(var entries: List<WorkspaceEntry> = emptyList()) : HomeP
         return session
     }
     override fun errorText(error: Exception) = "failed"
+    val taps = mutableListOf<Pair<String, RunTarget>>()
+    var tapResult: (RunTarget) -> TapAction = { TapAction.None }
+    override fun tap(key: String, target: RunTarget): TapAction { taps += key to target; return tapResult(target) }
     override fun sidebarAffected(kinds: List<ChangeKind>) = affected(kinds)
     override fun timelineAffected(kinds: List<ChangeKind>, conversation: String) =
         kinds.any { (it is ChangeKind.Timeline && it.conversation == conversation) || it == ChangeKind.Members }

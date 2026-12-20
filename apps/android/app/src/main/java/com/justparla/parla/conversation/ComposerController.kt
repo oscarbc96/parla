@@ -83,7 +83,8 @@ internal class ComposerController(
     /** Sends the field's text. [onSent] runs on the main thread once the core took it. */
     fun send(onSent: () -> Unit) {
         val sentText = text
-        if (left || sending || sentText.isBlank()) return
+        // The core's canSend is the only gate; its send refuses a blank text itself.
+        if (left || sending || !canSend) return
         sending = true
         rejection = null
         sendFailed = false

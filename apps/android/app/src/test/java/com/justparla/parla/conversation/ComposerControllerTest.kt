@@ -98,6 +98,29 @@ class ComposerControllerTest {
     }
 
     @Test
+    fun theCoresCanSendAloneGatesASend() {
+        // No Kotlin blank rule: the core said canSend, so the core's send decides.
+        session.composerView = ComposerView("  ", "Message", true)
+        val c = controller()
+        c.start()
+        drain()
+        c.send {}
+        drain()
+        assertEquals(listOf(Triple(req, "  ", false)), session.sends)
+    }
+
+    @Test
+    fun aTextTheCoreWillNotSendIsNotSent() {
+        session.composerView = ComposerView("hi", "Message", false)
+        val c = controller()
+        c.start()
+        drain()
+        c.send {}
+        drain()
+        assertTrue(session.sends.isEmpty())
+    }
+
+    @Test
     fun leaveSavesTheDraftOnce() {
         val c = controller()
         c.start()
