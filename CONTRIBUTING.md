@@ -23,7 +23,8 @@ Never copy code from GPL-licensed projects such as Zed.
    and paste `target/perf/suite.md` into the Performance section;
    `mise run perf:ab` measures the merge base and your branch with the same
    arguments and writes a before/after table to `target/perf/ab.md` (flags
-   more than 10% worse or over budget). `mise run test:affected` runs nextest
+   more than 10% worse, past a per-metric absolute floor, or over budget;
+   medians from noisy runs only are not judged). `mise run test:affected` runs nextest
    for only the changed crates and their dependents. Set `PARLA_SCCACHE=1`
    (with `sccache` installed) to opt in to sccache as the rustc wrapper; it
    is off by default. `mise run check:windows` compile-checks and lints the
