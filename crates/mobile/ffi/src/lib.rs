@@ -17,6 +17,7 @@ use std::sync::{Arc, Mutex, Weak};
 
 use settings::{ConfigPaths, Settings, SettingsStore, WorkspaceKey};
 
+mod composer;
 #[cfg(feature = "fixture")]
 mod fixture;
 mod providers;
@@ -26,6 +27,7 @@ mod signin;
 mod timeline;
 mod web;
 mod welcome;
+pub use composer::{ComposerRequest, ComposerState, ComposerView, SendOutcome};
 pub use providers::{
     MANUAL_FORM, SignInOption, SignInSections, sign_in_selection, wired_secret_store,
 };

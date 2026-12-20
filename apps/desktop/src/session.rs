@@ -1636,27 +1636,20 @@ impl WorkspaceSession {
         {
             body = text.clone();
         }
-        let body = (!body.text.trim().is_empty()).then_some(body);
-        if body.is_some() {
+        // A blank body deletes; an unchanged body keeps its edit time.
+        let w = domain::draft_write(
+            self.drafts.get(&key).map(|(b, at)| (b, *at)),
+            body,
+            components::now_secs(cx),
+        );
+        let (body, edited, changed) = (w.body, w.edited, w.changed);
+        if let Some(b) = &body {
             self.drafts_deleted.remove(&key);
+            self.drafts.insert(key.clone(), (b.clone(), edited));
         } else {
             self.drafts_deleted.insert(key.clone());
+            self.drafts.remove(&key);
         }
-        // An unchanged body keeps its edit time.
-        let edited = match (&body, self.drafts.get(&key)) {
-            (Some(b), Some((old, at))) if old == b => *at,
-            _ => components::now_secs(cx),
-        };
-        let changed = match &body {
-            Some(b) => {
-                self.drafts
-                    .insert(key.clone(), (b.clone(), edited))
-                    .map(|(old, _)| old)
-                    .as_ref()
-                    != Some(b)
-            }
-            None => self.drafts.remove(&key).is_some(),
-        };
         if changed {
             self.sidebar_cache.borrow_mut().rows = None;
             cx.notify();

@@ -615,8 +615,12 @@ encrypted store and the sidebar snapshot come later.
   store that is never written (`Persist` is not served, so it stays empty),
   a `MarkReadQueue` that coalesces read markers per conversation, and an
   in-flight set polled by one more arm of the session loop (a `FuturesUnordered`,
-  so there is no polling and no timer). Only history pages, older and newer
-  pages, gap fills and read markers are run (a window pushed past its capacity
+  so there is no polling and no idle timer). Only history pages, older and
+  newer pages, gap fills, read markers, sends and replies (`CallSend`,
+  `CallReply`), typing (`SendTyping`) and the outbox retry (`RetryOutbox`: one
+  one-shot sleep on the session loop, replaced by a newer effect, never
+  repeating; it fires `Input::OutboxRetry`, so a send that failed on the
+  network while online goes again without a resume) are run (a window pushed past its capacity
   comes back live through a newer fetch; `begin_effect` marks the fetches
   pending so a first page is never asked twice, and a failed older page lets
   load more ask again); every other effect is still dropped. The
@@ -656,7 +660,7 @@ encrypted store and the sidebar snapshot come later.
     `grouped` (draw it without a header), `notice`, `broadcast`, `ephemeral`,
     `ephemeral_text` (the muted line under a private reply), `broadcast_context`
     (`{ root_ts, text }`: the line above a reply also sent to the channel),
-    `mentions_me` (draw it on the mention ground), `edited`, `delivery`
+    `mentions_me` (draw it on the mention ground), `edited`, `client_id` (outbox rows only), `delivery`
     (`Sent`, `Sending`, `Failed { text, note }`: `text` is "Not sent." and
     `note` the "may have been sent" warning after a quit, never the raw
     reason), `a11y_name`
@@ -694,6 +698,54 @@ encrypted store and the sidebar snapshot come later.
   sidebar settings are the defaults for now (the stored settings are PAR-133).
   The words come from the core
   catalog (`sidebar-*` ids, `sidebar-a11y-*` and `name-unknown`), shared with the desktop.
+- Composer: the apps hold the text field and nothing else; the core owns the
+  draft, the send rules and the texts. A composer is named by
+  `ComposerRequest { conversation, thread }` (`thread` is the root's ts for a
+  thread reply). Call these off the main thread: they read or write the store.
+  - `Session.composer(request)` returns `ComposerView { draft, placeholder,
+    can_send }` when the composer opens: `draft` is the unsaved text, else the
+    saved draft, as plain text; `placeholder` is "Message #general" (the
+    person's name in a direct message, `domain::placeholder_conversation`, the
+    desktop's rule; "Write a message" without a name) or "Reply in thread",
+    from `mobile-composer-placeholder*`.
+  - `Session.set_draft(request, text)` is called on each change and returns
+    `ComposerState { can_send }` (`domain::can_send`: not blank after a trim).
+    The latest text is kept in memory per conversation and thread, with no
+    timer and no store write. It tells the provider the user is typing
+    (`Input::Typed`, throttled by the core) only when the text changed and is
+    not blank.
+  - `Session.leave_composer(request)` saves that text to the store. `pause()`
+    and `end()` save every unsaved draft, and so does `Workspaces.open` of a key
+    that is already open (the old session's drafts are saved before it closes). The save rule is
+    `domain::draft_write`, the desktop's too: a blank text deletes the draft
+    and an unchanged text keeps its edit time. The map of unsaved texts holds
+    only the composers touched since the last save. The store is in memory
+    until the persistent one lands, so drafts last as long as the `Workspaces`.
+  - `Session.send(request, text, broadcast)` returns `SendOutcome`. `Sent { client_id }`:
+    the trimmed text, encoded by the provider's `ContentEncoder`, is an
+    `Input::Send` (or `Input::Reply` with a `thread`) in the outbox with a new
+    client id, shows at once in the timeline as `Sending` (`on_changed`
+    `Timeline`) and goes out in order when the connection is up; the draft is
+    cleared and deleted once the session took the message. `broadcast` also
+    posts a thread reply to the conversation (`Input::Reply.broadcast`); it is
+    ignored outside a thread. `/shrug [text]` is the text with a shrug after
+    it, as on the desktop (`domain::expand_shrug`, shared). `Rejected { text }`:
+    nothing was sent, the draft stays and `text` says why in the current
+    language: a blank text, any other slash command (the bridge serves none
+    of them yet, so every `/command`, and a bare `/`, reads "/name is not
+    supported in Parla"), or a session that is not connected (not ready yet,
+    or ended: "Not connected yet"). Call it after `on_ready`. A late
+    `set_draft` with the text that was just sent is ignored, and a flush never
+    runs between a send and its clear (one lock covers the unsaved text and
+    the store writes), so a sent draft does not come back. Drafts are kept on
+    the device only: they are not synced to the provider yet.
+  - `MessageRow.client_id` is `Some` while a message is in the outbox (sending
+    or failed) and is what the two calls below take. `Session.retry_send(client_id)`
+    is `Input::Retry` (a failed send goes again) and
+    `Session.discard_send(client_id)` is `Input::Discard` (it leaves the outbox
+    and the timeline). A send that failed on the network stays queued and goes
+    on the next connect, and one that failed on the network while online is
+    retried after the core's backoff (`RetryOutbox`, above).
 - Demo workspace for screenshots: with the cargo feature `fixture`,
   `ParlaCore.fixture_workspaces()` returns a `Workspaces` whose one saved
   workspace, "Northwind" (`fake/northwind`), runs on the domain's
