@@ -233,6 +233,9 @@ pub struct WorkspaceState {
     pub(crate) profile_stale: VecDeque<UserId>,
     /// Profile loads asked and not yet answered, per person.
     pub(crate) profile_inflight: HashMap<UserId, u32>,
+    /// The person whose direct message failed to open from the open profile
+    /// (at most one: only the profile on show keeps it).
+    pub(crate) open_direct_failed: Option<UserId>,
     /// In-flight optimistic own status and presence writes.
     pub(crate) profile_book: ProfileBook,
     pub(crate) member_book: crate::members_logic::MemberBook,
@@ -487,6 +490,7 @@ impl WorkspaceState {
             profile_failed: VecDeque::new(),
             profile_stale: VecDeque::new(),
             profile_inflight: HashMap::new(),
+            open_direct_failed: None,
             profile_book: ProfileBook::default(),
             member_book: Default::default(),
             sched: SchedBook::default(),

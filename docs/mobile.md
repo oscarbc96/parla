@@ -344,6 +344,53 @@ composed, hidden, under the thread so Back finds its scroll position; it reports
 nothing meanwhile, and Back calls `refocus` on it. `ScrollPlan` picks one scroll per
 update: the core's jump wins over following the newest reply.
 
+## Profiles
+
+The shared core of a person's profile (no app screen yet). A person is named by
+their user id.
+
+- `Session.open_profile(user)` and `Session.close_profile(user)`: one viewer per
+  open, one release per close (a close without an open is ignored; `end` releases
+  all). The core holds one open profile, so the latest one still viewed is the
+  core's `open_profile`, and only that person has presence watched.
+- `Session.profile(ProfileRequest { user, now, tz })` returns `ProfileView { top,
+  name, secondary_name, title, pronouns, avatar, presence, status,
+  local_time_label, in_live_call_label, fields, is_own, can_message,
+  deactivated_label, message_error, dm_conversation, accessibility_label,
+  refresh_at }`. `ProfileRequest.tz` is the viewer's zone (the local time
+  shows only when the person's differs). `secondary_name` is the real name when
+  it differs from the shown `name`. `top` is `Loading` until
+  the profile lands, `Failed { line }` (draw a retry button calling
+  `Session.retry_profile`, which takes effect once the provider is connected
+  again) when the load failed, else `Loaded`. `avatar` is the
+  initials only.
+- `presence` is a `PresenceView { kind, label }`, first match wins: `Offline` for
+  a deactivated account (it wins over everything), then `Dnd`, then `Unknown`
+  when the provider has not said, else `Active` or `Away`.
+- `status` is `Some` only while it is visible (not expired); `until_label` is
+  "Until ...". `local_time_label` is `None` when the person's offset equals the
+  request's `tz` or their zone is unknown (text from `domain::local_time_line`,
+  shared with the desktop panel; its ids live in the core i18n catalog).
+- `fields` are `ProfileFieldView { label, value }` with `value` as tappable
+  `TextRun`s.
+- `refresh_at` is the earliest of the next local-time minute, the status expiry,
+  the next local midnight while the status end shows its date (it then reads
+  time-only) and the next do-not-disturb change.
+- `Session.message_person(user)` returns `MessageOutcome`: `Open { conversation }`
+  when a direct message exists (a closed one is reopened first), `Pending` while
+  one is opened (the answer reports `Conversations`; if the provider fails it
+  reports `Profile` and `message_error` is set until the next call, which
+  clears it whatever it answers; it is also hidden once the direct message
+  exists), `Rejected { text }` when not ready, for the own user, for a
+  deactivated person with no direct message (`can_message` is false and
+  `deactivated_label` is set; with one, `Open` as on the desktop) or when the
+  provider cannot open one.
+- A profile load dropped because the provider went away settles as failed, so
+  `Failed` with a retry shows instead of loading forever.
+- `profile_affected(kinds, user)` is true for that user's `Profile` kind and for
+  `Members`, `Presence` and `Conversations`.
+- Strings: `mobile-profile-*`.
+
 ## Sign-in bridge
 
 `ParlaCore::sign_in(host, keychain, web_view = false)` returns a `SignInService` that drives the

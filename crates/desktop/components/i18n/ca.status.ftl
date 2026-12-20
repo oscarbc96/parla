@@ -82,17 +82,6 @@ profile-loading = Carregant el perfil...
 profile-load-error-title = No s'ha pogut carregar aquest perfil
 profile-load-error-hint = Torna-ho a provar d'aquí a un moment.
 profile-local-time-label = Hora local
-profile-local-time = { $time } · { $place } ({ $offset })
-profile-offset-same = mateixa hora
-profile-offset-ahead = { $amount } per davant
-profile-offset-behind = { $amount } per darrere
-profile-amount-min = { $m } min
-profile-amount-h =
-    { $h ->
-        [one] 1 hora
-       *[other] { $h } hores
-    }
-profile-amount-hm = { $h } h { $m } min
 profile-presence-active = Actiu
 profile-presence-away = Absent
 profile-dnd = Notificacions

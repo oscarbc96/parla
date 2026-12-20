@@ -149,3 +149,60 @@ fn direct_peers_names_the_peers_of_the_direct_messages_on_screen() {
     // d3 is not on screen.
     assert_eq!(peers, vec![uid("u2")]);
 }
+
+fn profile_changed(fx: &[Effect], u: &str) -> bool {
+    fx.iter()
+        .any(|e| matches!(e, Effect::Changed(Changed::Profile(x)) if *x == uid(u)))
+}
+
+fn open_failed(u: &str) -> Input {
+    Input::CallFinished {
+        call: ProviderCall::OpenDirect(uid(u)),
+        result: Err(domain::ProviderError::Other("offline".into())),
+    }
+}
+
+#[test]
+fn a_failed_open_from_the_open_profile_is_flagged_until_the_next_try() {
+    let mut st = state();
+    reduce(&mut st, Input::OpenProfile(uid("u2")));
+    reduce(&mut st, Input::OpenDirect(uid("u2")));
+    assert!(!st.open_direct_failed(&uid("u2")));
+    let fx = reduce(&mut st, open_failed("u2"));
+    assert!(st.open_direct_failed(&uid("u2")));
+    assert!(profile_changed(&fx, "u2"), "{fx:?}");
+    // The next try clears it and tells the view.
+    let fx = reduce(&mut st, Input::OpenDirect(uid("u2")));
+    assert!(!st.open_direct_failed(&uid("u2")));
+    assert!(profile_changed(&fx, "u2"), "{fx:?}");
+}
+
+#[test]
+fn a_failed_open_for_a_profile_not_on_show_is_not_kept() {
+    let mut st = state();
+    reduce(&mut st, Input::OpenProfile(uid("u3")));
+    let fx = reduce(&mut st, open_failed("u2"));
+    assert!(!st.open_direct_failed(&uid("u2")));
+    assert!(!profile_changed(&fx, "u2"));
+    // Closing or switching the profile drops the flag.
+    reduce(&mut st, Input::OpenProfile(uid("u2")));
+    reduce(&mut st, open_failed("u2"));
+    assert!(st.open_direct_failed(&uid("u2")));
+    reduce(&mut st, Input::OpenProfile(uid("u3")));
+    assert!(!st.open_direct_failed(&uid("u2")));
+    reduce(&mut st, Input::OpenProfile(uid("u2")));
+    reduce(&mut st, open_failed("u2"));
+    reduce(&mut st, Input::CloseProfile);
+    assert!(!st.open_direct_failed(&uid("u2")));
+}
+
+#[test]
+fn reopening_the_same_profile_clears_a_failed_open_flag() {
+    let mut st = state();
+    reduce(&mut st, Input::OpenProfile(uid("u2")));
+    reduce(&mut st, open_failed("u2"));
+    assert!(st.open_direct_failed(&uid("u2")));
+    let fx = reduce(&mut st, Input::OpenProfile(uid("u2")));
+    assert!(!st.open_direct_failed(&uid("u2")));
+    assert!(profile_changed(&fx, "u2"), "{fx:?}");
+}

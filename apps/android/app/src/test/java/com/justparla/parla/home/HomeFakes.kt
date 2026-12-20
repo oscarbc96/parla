@@ -2,6 +2,9 @@ package com.justparla.parla.home
 
 import com.justparla.parla.core.ChangeKind
 import com.justparla.parla.core.ComposerRequest
+import com.justparla.parla.core.MessageOutcome
+import com.justparla.parla.core.ProfileRequest
+import com.justparla.parla.core.ProfileView
 import com.justparla.parla.core.ComposerState
 import com.justparla.parla.core.ComposerView
 import com.justparla.parla.core.FirstSyncView
@@ -92,6 +95,17 @@ internal class FakeSession(val key: String = "demo/1") : SessionInterface, AutoC
     override fun closeThread(conversation: String, root: String) { closedThreads += conversation to root; events += "closeThread:$conversation:$root" }
     override fun focusThread(conversation: String, root: String, atBottom: Boolean) { threadFocuses += Triple(conversation, root, atBottom); events += "focusThread:$conversation:$root:$atBottom" }
     override fun retryThread(conversation: String, root: String) { threadRetries += conversation to root }
+    val openedProfiles = mutableListOf<String>()
+    val closedProfiles = mutableListOf<String>()
+    val profileRetries = mutableListOf<String>()
+    val messaged = mutableListOf<String>()
+    var messageOutcome: MessageOutcome = MessageOutcome.Pending
+    var profileView: ProfileView? = null
+    override fun openProfile(user: String) { openedProfiles += user }
+    override fun closeProfile(user: String) { closedProfiles += user }
+    override fun retryProfile(user: String) { profileRetries += user }
+    override fun profile(request: ProfileRequest): ProfileView = profileView ?: error("no profile view set")
+    override fun messagePerson(user: String): MessageOutcome { messaged += user; return messageOutcome }
     override fun thread(request: ThreadRequest): ThreadView {
         threadRequests += request
         if (failThread) throw ParlaException.Io("down")

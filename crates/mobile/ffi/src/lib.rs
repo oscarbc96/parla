@@ -20,6 +20,7 @@ use settings::{ConfigPaths, Settings, SettingsStore, WorkspaceKey};
 mod composer;
 #[cfg(feature = "fixture")]
 mod fixture;
+mod profile;
 mod providers;
 mod session;
 mod sidebar;
@@ -30,14 +31,18 @@ mod timeline;
 mod web;
 mod welcome;
 pub use composer::{ComposerRequest, ComposerState, ComposerView, SendOutcome};
+pub use profile::{
+    MessageOutcome, PresenceKind, PresenceView, ProfileFieldView, ProfileRequest, ProfileTop,
+    ProfileView, StatusView,
+};
 pub use providers::{
     MANUAL_FORM, SignInOption, SignInSections, sign_in_selection, wired_secret_store,
 };
 pub use session::{
     ChangeKind, FirstSyncList, FirstSyncListView, FirstSyncPhase, FirstSyncRowView, FirstSyncView,
     Session, SessionFailure, SessionListener, SessionProviders, SessionSource, SyncStepKind,
-    SyncStepState, SyncStepView, WorkspaceEntry, WorkspaceStatus, Workspaces, sidebar_affected,
-    thread_affected, timeline_affected,
+    SyncStepState, SyncStepView, WorkspaceEntry, WorkspaceStatus, Workspaces, profile_affected,
+    sidebar_affected, thread_affected, timeline_affected,
 };
 pub use sidebar::{
     SidebarKind, SidebarLevel, SidebarPresence, SidebarRequest, SidebarRowView, SidebarSectionKey,

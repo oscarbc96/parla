@@ -539,6 +539,9 @@ pub enum Input {
     OpenProfile(crate::ids::UserId),
     /// The profile view closed.
     CloseProfile,
+    /// The host dropped the profile loads in flight (the provider went away):
+    /// each settles as failed, so the open profile offers a retry.
+    ProfileLoadsDropped,
     /// Wall and monotonic time, sent before each batch of provider events.
     Clock {
         unix: i64,
@@ -1425,7 +1428,11 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
         }
         Input::DismissInteractFailure => crate::interact::dismiss_failure(state, &mut fx),
         Input::OpenProfile(u) => profiles::open(state, u, &mut fx),
-        Input::CloseProfile => state.open_profile = None,
+        Input::CloseProfile => {
+            state.open_profile = None;
+            state.open_direct_failed = None;
+        }
+        Input::ProfileLoadsDropped => profiles::loads_dropped(state, &mut fx),
         Input::Edit { id, text } => fx.push(Effect::CallEdit { id, text }),
         Input::Delete(id) => fx.push(Effect::CallDelete { id }),
         Input::DeleteFile(file) => {
