@@ -95,7 +95,8 @@ private fun ThreadBody(strings: Strings, controller: ThreadController, view: Thr
     }
     // Read while composing, before the insert shifts the list: was the user at the bottom?
     val follow = remember(view) { tracker.onView() }
-    LaunchedEffect(listState) {
+    // Restarts when reports start counting, so the position then is told to the core.
+    LaunchedEffect(listState, controller.reporting) {
         snapshotFlow { listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0 }
             .distinctUntilChanged()
             .collect { at -> tracker.report(at)?.let { shownController.value.atBottom(it) } }
@@ -106,6 +107,7 @@ private fun ThreadBody(strings: Strings, controller: ThreadController, view: Thr
         val jump = key?.let { k -> entries.indexOfFirst { it.key == k } }
         listState.perform(scrollPlan(follow, jump))
         tracker.settled()
+        if (key != null) controller.jumpDone()
     }
     // The user's own send: show it, even when they had scrolled up.
     LaunchedEffect(controller.sendCount) {

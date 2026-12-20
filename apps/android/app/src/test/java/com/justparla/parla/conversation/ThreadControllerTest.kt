@@ -43,7 +43,7 @@ class ThreadControllerTest {
         c.start()
         drain()
         assertEquals(listOf(Triple("C1", "1.0", "1.5" as String?)), session.openedThreads)
-        assertEquals(listOf("openThread:C1:1.0:1.5", "focusThread:C1:1.0:true"), session.events)
+        assertEquals(listOf("openThread:C1:1.0:1.5", "focusThread:C1:1.0:false"), session.events)
         val r = session.threadRequests.single()
         assertEquals("C1", r.conversation)
         assertEquals("1.0", r.root)
@@ -89,7 +89,7 @@ class ThreadControllerTest {
         c.leave()
         drain()
         assertEquals(
-            listOf("openThread:C1:1.0:null", "focusThread:C1:1.0:true", "closeThread:C1:1.0", "blur"),
+            listOf("openThread:C1:1.0:null", "focusThread:C1:1.0:false", "closeThread:C1:1.0", "blur"),
             session.events,
         )
     }
@@ -135,22 +135,77 @@ class ThreadControllerTest {
         assertEquals(2, session.threadRequests.size)
     }
 
+    private fun loaded() = ThreadView(null, TopEdgeView.None, emptyList(), null, "T", null, true)
+
     @Test
-    fun atBottomRefocusesOnlyWhenItChanges() {
+    fun openSendsFocusFalseNeverTrue() {
+        val c = controller()
+        c.start()
+        drain()
+        assertEquals(listOf(Triple("C1", "1.0", false)), session.threadFocuses)
+    }
+
+    @Test
+    fun aBottomReportWhileLoadingIsIgnored() {
+        session.threadView = ThreadView(null, TopEdgeView.Loading("..."), emptyList(), null, "T", null, false)
         val c = controller()
         c.start()
         drain()
         c.atBottom(true)
         drain()
+        assertEquals(listOf(Triple("C1", "1.0", false)), session.threadFocuses)
+        assertFalse(c.reporting)
+        session.threadView = loaded()
+        c.pull()
+        drain()
+        assertTrue(c.reporting)
+        c.atBottom(true)
+        drain()
+        assertEquals(Triple("C1", "1.0", true), session.threadFocuses.last())
+    }
+
+    @Test
+    fun aBottomReportBeforeTheJumpHasScrolledIsIgnored() {
+        session.threadView = loaded()
+        val c = controller(reply = "1.5")
+        c.start()
+        drain()
+        assertFalse(c.reporting)
+        c.atBottom(true)
+        drain()
         assertEquals(1, session.threadFocuses.size)
+        c.jumpDone()
+        assertTrue(c.reporting)
+        c.atBottom(true)
+        drain()
+        assertEquals(listOf(false, true), session.threadFocuses.map { it.third })
+    }
+
+    @Test
+    fun theJumpAloneDoesNotStartReportingBeforeThePageLands() {
+        session.threadView = ThreadView(null, TopEdgeView.Loading("..."), emptyList(), null, "T", null, false)
+        val c = controller(reply = "1.5")
+        c.start()
+        drain()
+        c.jumpDone()
+        assertFalse(c.reporting)
+    }
+
+    @Test
+    fun atBottomRefocusesOnlyWhenItChanges() {
+        session.threadView = loaded()
+        val c = controller()
+        c.start()
+        drain()
         c.atBottom(false)
+        drain()
+        assertEquals(1, session.threadFocuses.size)
+        c.atBottom(true)
+        c.atBottom(true)
         c.atBottom(false)
         c.atBottom(true)
         drain()
-        assertEquals(
-            listOf(Triple("C1", "1.0", true), Triple("C1", "1.0", false), Triple("C1", "1.0", true)),
-            session.threadFocuses,
-        )
+        assertEquals(listOf(false, true, false, true), session.threadFocuses.map { it.third })
     }
 
     @Test
@@ -177,13 +232,13 @@ class ThreadControllerTest {
         c.pause()
         drain()
         assertEquals(1, session.blurs)
-        c.atBottom(false)
+        c.atBottom(true)
         drain()
         val pulls = session.threadRequests.size
         c.resume()
         drain()
         assertEquals(pulls + 1, session.threadRequests.size)
-        assertEquals(Triple("C1", "1.0", false), session.threadFocuses.last())
+        assertEquals(Triple("C1", "1.0", true), session.threadFocuses.last())
         assertEquals(1, scheduler.live.size)
         // A pause with the thread still open does not close it.
         assertTrue(session.closedThreads.isEmpty())

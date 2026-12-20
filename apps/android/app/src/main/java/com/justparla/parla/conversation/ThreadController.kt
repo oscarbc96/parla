@@ -9,6 +9,7 @@ import com.justparla.parla.core.ScrollTo
 import com.justparla.parla.core.SessionInterface
 import com.justparla.parla.core.ThreadRequest
 import com.justparla.parla.core.ThreadView
+import com.justparla.parla.core.TopEdgeView
 import com.justparla.parla.home.Scheduler
 import java.util.concurrent.Executor
 import java.util.concurrent.RejectedExecutionException
@@ -78,10 +79,28 @@ internal class ThreadController(
         return scrollTo.key
     }
 
+    /**
+     * Whether position reports reach the core. The thread opens with focus `false`, so landing
+     * the page marks nothing; reports count only once the first page has landed (a view whose
+     * top edge is not loading) and a requested jump to a reply has been scrolled to.
+     */
+    var reporting by mutableStateOf(false)
+        private set
+    private var loaded = false
+    private var jumpPending = reply != null
+
+    /** The screen scrolled to the requested reply (or has no row for it). */
+    fun jumpDone() {
+        if (left || !jumpPending) return
+        jumpPending = false
+        reporting = loaded
+    }
+
     private var started = false
     private var left = false
     private var paused = false
-    private var atBottom = true
+    /** The last value the core was told. */
+    private var atBottom = false
     private var generation = 0
     private var cancelRefresh: (() -> Unit)? = null
 
@@ -105,6 +124,10 @@ internal class ThreadController(
             post(Runnable {
                 if (left || mine != generation) return@Runnable
                 view = next
+                if (next.top !is TopEdgeView.Loading) {
+                    loaded = true
+                    reporting = !jumpPending
+                }
                 cancelTimer()
                 scheduleRefresh(next)
             })
@@ -127,7 +150,7 @@ internal class ThreadController(
 
     /** Whether the newest reply is on screen; the core hears it only when it changes. */
     fun atBottom(value: Boolean) {
-        if (left || value == atBottom) return
+        if (left || !reporting || value == atBottom) return
         atBottom = value
         submit { guarded { session.focusThread(conversation, root, value) } }
     }
