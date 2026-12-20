@@ -58,6 +58,7 @@ class ComposerControllerTest {
     fun sentClearsTheField() {
         val c = controller()
         c.start()
+        drain()
         c.onTextChange("hi")
         drain()
         var sent = 0
@@ -75,6 +76,7 @@ class ComposerControllerTest {
         session.sendOutcome = SendOutcome.Rejected("Not connected yet")
         val c = controller()
         c.start()
+        drain()
         c.onTextChange("hi")
         drain()
         c.send {}
