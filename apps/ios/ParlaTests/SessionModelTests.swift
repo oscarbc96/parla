@@ -134,6 +134,11 @@ final class FakeWorkspaceSession: SessionProtocol, @unchecked Sendable {
     private var timelineInFlight = 0
     private(set) var timelineMaxInFlight = 0
     var log: [String] { lock.withLock { recordedCalls } }
+    /// `log` without the composer calls (the conversation tests that predate the composer).
+    var conversationLog: [String] {
+        let composerWords = ["composer ", "draft ", "leave-composer ", "send ", "retry-send ", "discard-send "]
+        return log.filter { call in !composerWords.contains { call.hasPrefix($0) } }
+    }
     var timelineAsks: [TimelineRequest] { lock.withLock { timelineRequests } }
     var timelineOnMain: [Bool] { lock.withLock { timelineRanOnMain } }
 
@@ -174,12 +179,57 @@ final class FakeWorkspaceSession: SessionProtocol, @unchecked Sendable {
         }
     }
 
-    func composer(request: ComposerRequest) -> ComposerView { fatalError("unused") }
-    func setDraft(request: ComposerRequest, text: String) -> ComposerState { fatalError("unused") }
-    func leaveComposer(request: ComposerRequest) {}
-    func send(request: ComposerRequest, text: String, broadcast: Bool) -> SendOutcome { fatalError("unused") }
-    func retrySend(clientId: String) {}
-    func discardSend(clientId: String) {}
+    // The composer calls, recorded in `log`: "composer C1", "draft C1 hi", "leave-composer C1",
+    // "send C1 hi false", "retry-send x", "discard-send x".
+    /// What `composer` answers.
+    var composerView = ComposerView(draft: "", placeholder: "Message #general", canSend: false)
+    /// What `setDraft` answers for a text; the default can send any non-empty text.
+    var draftState: @Sendable (String) -> ComposerState = { ComposerState(canSend: !$0.isEmpty) }
+    /// What `send` answers.
+    var sendOutcome = SendOutcome.sent(clientId: "k1")
+    /// When set, a `send` call signals `sendEntered` and waits for `sendGate`.
+    var sendBlocking = false
+    let sendEntered = DispatchSemaphore(value: 0)
+    let sendGate = DispatchSemaphore(value: 0)
+
+    func composer(request: ComposerRequest) -> ComposerView {
+        lock.withLock {
+            recordedCalls.append("composer \(request.conversation)")
+            return composerView
+        }
+    }
+    func setDraft(request: ComposerRequest, text: String) -> ComposerState {
+        let answer = lock.withLock { () -> @Sendable (String) -> ComposerState in
+            recordedCalls.append("draft \(request.conversation) \(text)")
+            return draftState
+        }
+        return answer(text)
+    }
+    func leaveComposer(request: ComposerRequest) {
+        lock.withLock { recordedCalls.append("leave-composer \(request.conversation)") }
+    }
+    func send(request: ComposerRequest, text: String, broadcast: Bool) -> SendOutcome {
+        let (block, outcome) = lock.withLock { () -> (Bool, SendOutcome) in
+            recordedCalls.append("send \(request.conversation) \(text) \(broadcast)")
+            return (sendBlocking, sendOutcome)
+        }
+        if block {
+            sendEntered.signal()
+            sendGate.wait()
+        }
+        return outcome
+    }
+    func retrySend(clientId: String) { lock.withLock { recordedCalls.append("retry-send \(clientId)") } }
+    func discardSend(clientId: String) { lock.withLock { recordedCalls.append("discard-send \(clientId)") } }
+
+    func waitUntilSendEntered() async {
+        await withCheckedContinuation { c in
+            DispatchQueue.global().async {
+                self.sendEntered.wait()
+                c.resume()
+            }
+        }
+    }
 }
 
 /// A wait the test releases by hand: records each requested duration, and

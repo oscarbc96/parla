@@ -157,8 +157,8 @@ Tapping a Home row opens the conversation over Home's one session
 
 Tapping a sidebar row opens the conversation over the workspace's one session
 (`apps/ios/ParlaApp/Views/ConversationScreen.swift`); the row's selection (the
-core's pin rule) still runs. It is read only, and the Android screen above is its
-peer: every rule is the core's, the screen is a thin view over `Session.timeline`.
+core's pin rule) still runs. The Android screen above is its peer: every rule is
+the core's, the screen is a thin view over `Session.timeline` and the composer calls.
 
 - `SessionModel.conversation(for:)` returns a `ConversationModel` (one per open
   conversation, Hashable by identity, held weakly by the session model); the route
@@ -200,7 +200,25 @@ peer: every rule is the core's, the screen is a thin view over `Session.timeline
 - `RunText` turns `TextRun`s into an `AttributedString` (bold, italic, code,
   strike, underline, muted, mention colours). Only `http`, `https` and `mailto`
   links open. Pictures and files are placeholders, reactions and threads do not
-  open yet, and there is no composer.
+  open yet.
+- The composer (`ComposerModel`, owned by `ConversationModel`, the iOS peer of
+  Android's `ComposerController`; the thread composer is not wired yet) holds the
+  text field and nothing else. Every bridge call runs on one private serial queue,
+  so a `set_draft` queued before a pause stays ahead of its `leave_composer`.
+  `begin()` (after `on_ready`) calls `composer` once for the draft, the placeholder
+  and `can_send`; the field is disabled until then. Each edit calls `set_draft`
+  (ignored before ready or after leaving; only the latest edit may set `can_send`)
+  and clears the core's rejection line. `send` ignores a tap while sending or while
+  `can_send` is false (the blank rule is the core's, none in Swift) and calls
+  `send(request, text, false)`: `Sent` clears the field only if the text is still
+  what was sent (text typed after the tap stays), queues `set_draft("")`, and the
+  screen scrolls to the newest row (`sendCount`); `Rejected` keeps the draft and
+  shows the core's line (announced to VoiceOver). `pause()` and `leave()` call
+  `leave_composer` (`leave` once, nothing after). A failed row (`MessageRow.client_id`)
+  gets Retry and Discard buttons below it (`retry_send`, `discard_send`; ids
+  `mobile-composer-retry`, `mobile-composer-discard`); the field is
+  `mobile-composer-field` and the send button `mobile-composer-send` (Command-Return
+  sends). No timers, no polling.
 - Debug builds: `-ParlaStartRoute channel` (the demo's C1) or
   `channel:<id>` (`C6` empty, `D0` direct message).
 - `ParlaTests` runs on a simulator with `xcodebuild test`; CI compiles it with
@@ -847,6 +865,8 @@ encrypted store and the sidebar snapshot come later.
     pause, `send(request, text, false)` from the button or the IME action, and
     Retry and Discard on a failed row (`MessageRow.client_id`). Threads are not
     wired yet. The strings are `mobile-composer-send`, `-retry` and `-discard`.
+  - iOS (`ComposerModel`, see "Conversation (iOS)"): the same calls, from the
+    send button and Command-Return, with Retry and Discard under a failed row.
 - Demo workspace for screenshots: with the cargo feature `fixture`,
   `ParlaCore.fixture_workspaces()` returns a `Workspaces` whose one saved
   workspace, "Northwind" (`fake/northwind`), runs on the domain's

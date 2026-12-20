@@ -15,6 +15,10 @@ final class ConversationModel: ObservableObject, Hashable {
     /// the top) the top marker is not armed, or loading older rows would
     /// yank the first scroll.
     @Published private(set) var positioned = false
+    /// The composer of this conversation; the core owns its rules.
+    let composer: ComposerModel
+    /// Messages the core took from the composer: the screen scrolls to the newest.
+    @Published private(set) var sendCount = 0
     /// The row count the automatic load of older rows last asked at: a page
     /// that failed brings the same count back and is not asked again in a loop.
     private var requestedAt: Int?
@@ -52,6 +56,7 @@ final class ConversationModel: ObservableObject, Hashable {
         self.id = id
         self.title = title
         self.session = session
+        self.composer = ComposerModel(session: session, conversation: id)
         self.ready = ready
         self.now = now
         self.zone = zone
@@ -84,6 +89,7 @@ final class ConversationModel: ObservableObject, Hashable {
         session.open(conversation: id)
         session.focus(conversation: id, atBottom: bottom)
         lastFocus = bottom
+        composer.start()
         pull()
     }
 
@@ -134,6 +140,7 @@ final class ConversationModel: ObservableObject, Hashable {
 
     /// Resolves once every pull asked for so far has published (tests).
     func idle() async {
+        await composer.idle()
         while let task = pending {
             await task.value
             if !pulling { return }
@@ -152,6 +159,7 @@ final class ConversationModel: ObservableObject, Hashable {
         guard !ended, !paused else { return }
         paused = true
         refresh.cancel()
+        composer.pause()
     }
 
     /// Texts may have moved while the wait was off: pull once.
@@ -173,9 +181,16 @@ final class ConversationModel: ObservableObject, Hashable {
         guard !ended else { return }
         ended = true
         refresh.cancel()
+        composer.leave()
     }
 
     // MARK: From the screen
+
+    /// The send button: the composer sends its text; the list follows it down.
+    func send() {
+        guard !ended else { return }
+        composer.send { [weak self] in self?.sendCount += 1 }
+    }
 
     /// Whether the newest message is on screen; the core hears it only when it
     /// changes.
