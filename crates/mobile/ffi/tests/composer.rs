@@ -192,7 +192,7 @@ fn the_placeholder_names_the_conversation_and_the_thread() {
         thread: None,
     };
     assert_eq!(u.s.composer(dm).placeholder, "Message Bo");
-    assert_eq!(u.s.composer(thread()).placeholder, "Reply in thread");
+    assert_eq!(u.s.composer(thread()).placeholder, "Reply…");
 }
 
 #[test]

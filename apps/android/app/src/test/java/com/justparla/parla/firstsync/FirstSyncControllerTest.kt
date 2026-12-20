@@ -10,6 +10,8 @@ import com.justparla.parla.core.SendOutcome
 import com.justparla.parla.core.SessionFailure
 import com.justparla.parla.core.SessionInterface
 import com.justparla.parla.core.SessionListener
+import com.justparla.parla.core.ThreadRequest
+import com.justparla.parla.core.ThreadView
 import com.justparla.parla.core.SidebarRequest
 import com.justparla.parla.core.SidebarView
 import com.justparla.parla.core.TimelineRequest
@@ -53,6 +55,11 @@ class FirstSyncControllerTest {
         override fun focus(conversation: String, atBottom: Boolean) {}
         override fun blur() {}
         override fun focusMessage(conversation: String, ts: String) {}
+        override fun openThread(conversation: String, root: String, reply: String?) {}
+        override fun closeThread(conversation: String, root: String) {}
+        override fun focusThread(conversation: String, root: String, atBottom: Boolean) {}
+        override fun retryThread(conversation: String, root: String) {}
+        override fun thread(request: ThreadRequest): ThreadView = error("unused")
         override fun loadOlder(conversation: String) {}
         override fun retryHistory(conversation: String) {}
         override fun composer(request: ComposerRequest): ComposerView = error("unused")

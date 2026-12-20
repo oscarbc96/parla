@@ -224,6 +224,48 @@ the core's, the screen is a thin view over `Session.timeline` and the composer c
 - `ParlaTests` runs on a simulator with `xcodebuild test`; CI compiles it with
   `mise run mobile:ios-test`.
 
+## Threads
+
+The shared core of thread replies (no screens yet). A thread is named by its
+conversation id and the root's ts.
+
+- `Session.open_thread(conversation, root, reply)` opens it
+  (`Input::OpenThread`): the core fetches the replies and `on_changed` reports
+  `ChangeKind::Thread { conversation, root }`. With `reply` the next
+  `thread` carries `scroll_to` for that reply, with the timeline's semantics:
+  `ScrollTo { key, seq }`, `seq` from the session counter shared with
+  `focus_message`, set once the row is in `items`, scroll when `seq` differs
+  from the one last handled; apps never build keys. Calling it again with a
+  `reply` for an open thread only moves the jump (no extra viewer); a call
+  without `reply` is one viewer. `Session.close_thread` releases one viewer
+  (a close without an open is ignored) and `end` releases all that are open,
+  so opens and closes stay balanced. `TapAction::OpenThread` stays as is: apps
+  call `open_thread` with its `reply`.
+- `Session.thread(ThreadRequest { conversation, root, now, tz })` returns
+  `ThreadView { root, top, items, scroll_to, title, refresh_at, live }`. The
+  root row and the replies come from the timeline's own row builder, with its
+  day dividers and the same `MessageRow`/`TimelineItem` records. `title` is
+  "Thread in #general" (`mobile-thread-title`). `top` is `Loading` until the
+  first page lands, `Failed` (draw the retry button calling
+  `Session.retry_thread`) when it failed, else `None`. `refresh_at` and `live`
+  read as in `TimelineView`.
+- Paging: the core fetches one page of replies per thread (`FetchReplies`
+  with an `after` cursor for what is newer than the newest held reply; the
+  reducer never asks for a following or an older page, and the desktop panel
+  works the same). So `thread` returns every reply the core holds and has no
+  load-older edge or `load_older_thread`.
+- `thread_affected(kinds, conversation, root)` is true for that thread's
+  `Thread` kind and for `Members`. A reply also changes the root's reply count
+  in the conversation, which reports its usual `Timeline` kind.
+- `Session.focus_thread(conversation, root, at_bottom)`: with `at_bottom` the
+  thread is marked read at the provider up to its newest reply, once per newest
+  reply (the desktop's `MarkThreadRead`); with `false` nothing is marked, and
+  the core's automatic mark at open is not sent. A paused session marks
+  nothing. `blur` ends the thread focus as well as the timeline's.
+- Composer: see `ComposerView.also_send_label` and the thread placeholder
+  above. Strings: `mobile-thread-title`, `mobile-thread-placeholder`,
+  `mobile-thread-also-send`.
+
 ## Sign-in bridge
 
 `ParlaCore::sign_in(host, keychain, web_view = false)` returns a `SignInService` that drives the
@@ -817,11 +859,14 @@ encrypted store and the sidebar snapshot come later.
   `ComposerRequest { conversation, thread }` (`thread` is the root's ts for a
   thread reply). Call these off the main thread: they read or write the store.
   - `Session.composer(request)` returns `ComposerView { draft, placeholder,
-    can_send }` when the composer opens: `draft` is the unsaved text, else the
+    can_send, also_send_label }` when the composer opens: `draft` is the unsaved text, else the
     saved draft, as plain text; `placeholder` is "Message #general" (the
     person's name in a direct message, `domain::placeholder_conversation`, the
-    desktop's rule; "Write a message" without a name) or "Reply in thread",
-    from `mobile-composer-placeholder*`.
+    desktop's rule; "Write a message" without a name) or "Reply…" in a
+    thread (`mobile-thread-placeholder`), from `mobile-composer-placeholder*`.
+    `also_send_label` is `Some("Also send to #general")`
+    (`mobile-thread-also-send`) only for a thread's composer: the label of the
+    switch whose value is `send`'s `broadcast`.
   - `Session.set_draft(request, text)` is called on each change and returns
     `ComposerState { can_send }` (`domain::can_send`: not blank after a trim).
     The latest text is kept in memory per conversation and thread, with no
@@ -863,8 +908,8 @@ encrypted store and the sidebar snapshot come later.
   - Android (`ComposerController`, shown under `TimelineScreen`): `composer` on
     open, `set_draft` on each change, `leave_composer` on Back, a switch and
     pause, `send(request, text, false)` from the button or the IME action, and
-    Retry and Discard on a failed row (`MessageRow.client_id`). Threads are not
-    wired yet. The strings are `mobile-composer-send`, `-retry` and `-discard`.
+    Retry and Discard on a failed row (`MessageRow.client_id`). Thread screens are not
+    wired yet (the core side is in "Threads"). The strings are `mobile-composer-send`, `-retry` and `-discard`.
   - iOS (`ComposerModel`, see "Conversation (iOS)"): the same calls, from the
     send button and Command-Return, with Retry and Discard under a failed row.
 - Demo workspace for screenshots: with the cargo feature `fixture`,

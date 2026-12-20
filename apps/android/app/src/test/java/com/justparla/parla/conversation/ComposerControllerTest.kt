@@ -29,7 +29,7 @@ class ComposerControllerTest {
 
     @Test
     fun openLoadsDraftAndPlaceholder() {
-        session.composerView = ComposerView("hello", "Message #general", true)
+        session.composerView = ComposerView("hello", "Message #general", true, null)
         val c = controller()
         c.start()
         drain()
@@ -100,7 +100,7 @@ class ComposerControllerTest {
     @Test
     fun theCoresCanSendAloneGatesASend() {
         // No Kotlin blank rule: the core said canSend, so the core's send decides.
-        session.composerView = ComposerView("  ", "Message", true)
+        session.composerView = ComposerView("  ", "Message", true, null)
         val c = controller()
         c.start()
         drain()
@@ -111,7 +111,7 @@ class ComposerControllerTest {
 
     @Test
     fun aTextTheCoreWillNotSendIsNotSent() {
-        session.composerView = ComposerView("hi", "Message", false)
+        session.composerView = ComposerView("hi", "Message", false, null)
         val c = controller()
         c.start()
         drain()
@@ -204,7 +204,7 @@ class ComposerControllerTest {
 
     @Test
     fun theFieldIsNotReadyUntilTheDraftLoadedAndTypingBeforeIsIgnored() {
-        session.composerView = ComposerView("saved", "Hint", true)
+        session.composerView = ComposerView("saved", "Hint", true, null)
         val c = controller()
         assertFalse(c.ready)
         c.start()

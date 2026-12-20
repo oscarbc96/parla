@@ -136,7 +136,7 @@ final class FakeWorkspaceSession: SessionProtocol, @unchecked Sendable {
     var log: [String] { lock.withLock { recordedCalls } }
     /// `log` without the composer calls (the conversation tests that predate the composer).
     var conversationLog: [String] {
-        let composerWords = ["composer ", "draft ", "leave-composer ", "send ", "retry-send ", "discard-send "]
+        let composerWords = ["composer ", "draft ", "leave-composer ", "send ", "retry-send ", "discard-send ", "open-thread ", "close-thread ", "focus-thread ", "retry-thread ", "thread "]
         return log.filter { call in !composerWords.contains { call.hasPrefix($0) } }
     }
     var timelineAsks: [TimelineRequest] { lock.withLock { timelineRequests } }
@@ -149,6 +149,22 @@ final class FakeWorkspaceSession: SessionProtocol, @unchecked Sendable {
     func blur() { lock.withLock { recordedCalls.append("blur") } }
     func focusMessage(conversation: String, ts: String) {
         lock.withLock { recordedCalls.append("jump \(conversation) \(ts)") }
+    }
+    func openThread(conversation: String, root: String, reply: String?) {
+        lock.withLock { recordedCalls.append("open-thread \(conversation) \(root) \(reply ?? "-")") }
+    }
+    func closeThread(conversation: String, root: String) {
+        lock.withLock { recordedCalls.append("close-thread \(conversation) \(root)") }
+    }
+    func focusThread(conversation: String, root: String, atBottom: Bool) {
+        lock.withLock { recordedCalls.append("focus-thread \(conversation) \(root) \(atBottom)") }
+    }
+    func retryThread(conversation: String, root: String) {
+        lock.withLock { recordedCalls.append("retry-thread \(conversation) \(root)") }
+    }
+    func thread(request: ThreadRequest) -> ParlaKit.ThreadView {
+        lock.withLock { recordedCalls.append("thread \(request.conversation) \(request.root)") }
+        return ParlaKit.ThreadView(root: nil, top: .none, items: [], scrollTo: nil, title: "Thread", refreshAt: nil, live: true)
     }
     func loadOlder(conversation: String) { lock.withLock { recordedCalls.append("older \(conversation)") } }
     func retryHistory(conversation: String) { lock.withLock { recordedCalls.append("retry \(conversation)") } }
@@ -182,7 +198,7 @@ final class FakeWorkspaceSession: SessionProtocol, @unchecked Sendable {
     // The composer calls, recorded in `log`: "composer C1", "draft C1 hi", "leave-composer C1",
     // "send C1 hi false", "retry-send x", "discard-send x".
     /// What `composer` answers.
-    var composerView = ComposerView(draft: "", placeholder: "Message #general", canSend: false)
+    var composerView = ComposerView(draft: "", placeholder: "Message #general", canSend: false, alsoSendLabel: nil)
     /// What `setDraft` answers for a text; the default can send any non-empty text.
     var draftState: @Sendable (String) -> ComposerState = { ComposerState(canSend: !$0.isEmpty) }
     /// What `send` answers.
