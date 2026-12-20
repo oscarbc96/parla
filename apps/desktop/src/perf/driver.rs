@@ -330,13 +330,24 @@ fn cpu_pct(a: Sample, b: Sample, secs: f64) -> f64 {
 /// window. Such a window is measured again.
 const IDLE_ATTEMPTS: usize = 3;
 
-/// Input-free time before an idle window starts: covers the display link's
-/// idle grace and the window server's follow-up (occlusion, key window) after
-/// the last input.
+/// Time without input and without a drawn frame before an idle window
+/// starts: covers the display link's idle grace and the window server's
+/// follow-up (occlusion, key window) after the last input.
 const IDLE_SETTLE: Duration = Duration::from_secs(2);
 
-/// Settle periods that may see input before the window starts anyway.
+/// Settle periods that may see input or frames before the window starts
+/// anyway. Twenty seconds outlast the caret blink after a focus change
+/// (`components::caret::IDLE_STOP`, rounded up to a whole cycle), which
+/// draws without any input: a window that becomes key at launch blinks the
+/// focused composer's caret for about ten seconds.
 const IDLE_SETTLE_TRIES: usize = 10;
+
+/// Whether a settle period was quiet: no input and no frame drawn. Frames
+/// that follow input with no input of their own (the caret blinking after a
+/// focus change) are the app's answer to that input, not idle work.
+fn idle_settled(inputs: u64, frames: u64) -> bool {
+    inputs == 0 && frames == 0
+}
 
 /// Whether the idle scenario measures another window, given the input events
 /// each window so far saw: only after input, and at most `attempts` windows.
@@ -389,11 +400,17 @@ async fn idle(env: &mut Env, opts: &Options, hidden: bool) -> Result<Report, Str
     let mut windows: Vec<IdleWindow> = Vec::new();
     loop {
         for _ in 0..IDLE_SETTLE_TRIES {
-            let before = inputs();
+            let (n, f) = (inputs(), frames_drawn());
             env.sleep(IDLE_SETTLE).await;
-            if inputs() == before {
+            let (n, f) = (inputs() - n, frames_drawn() - f);
+            if idle_settled(n, f) {
                 break;
             }
+            eprintln!(
+                "{}: settling ({f} frames, {n} input events in {} s)",
+                opts.scenario,
+                IDLE_SETTLE.as_secs()
+            );
         }
         let (a, f0, i0, n0, t0) = (
             sample().ok_or("no process sampler on this OS")?,
@@ -942,6 +959,28 @@ mod tests {
     fn idle_with_input_in_every_window_reports_the_least_disturbed() {
         assert_eq!(pick_idle_window(&[3, 1, 2]), 1);
         assert_eq!(pick_idle_window(&[2, 2]), 0);
+    }
+
+    #[test]
+    fn idle_settles_only_without_input_and_frames() {
+        assert!(idle_settled(0, 0));
+        assert!(!idle_settled(1, 0), "input");
+        assert!(
+            !idle_settled(0, 13),
+            "the caret still blinks after a focus change"
+        );
+    }
+
+    #[test]
+    fn idle_settle_outlasts_the_caret_blink() {
+        let rate = components::caret::BlinkRate::DEFAULT;
+        let cycle = rate.on + rate.off;
+        let stop = cycle
+            * components::caret::IDLE_STOP
+                .as_nanos()
+                .div_ceil(cycle.as_nanos()) as u32;
+        assert_eq!(components::caret::frame(rate, stop).next, None);
+        assert!(IDLE_SETTLE * (IDLE_SETTLE_TRIES as u32 - 1) > stop);
     }
 
     #[test]
