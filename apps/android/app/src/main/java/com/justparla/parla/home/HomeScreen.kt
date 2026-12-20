@@ -106,7 +106,16 @@ internal fun HomeScreen(
     val thread = controller?.thread
     if (controller != null && thread != null) {
         BackHandler { controller.closeThread() }
-        ThreadScreen(strings, thread) { controller.closeThread() }
+        // The conversation stays composed under the thread, so Back finds its scroll position;
+        // it is hidden from accessibility and covered by the thread, which reports nothing for it.
+        Box(Modifier.fillMaxSize()) {
+            if (timeline != null) {
+                Box(Modifier.fillMaxSize().clearAndSetSemantics {}) {
+                    TimelineScreen(strings, timeline) { controller.closeTimeline() }
+                }
+            }
+            ThreadScreen(strings, thread) { controller.closeThread() }
+        }
         return
     }
     if (controller != null && timeline != null) {

@@ -19,11 +19,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -105,9 +102,13 @@ private fun ThreadBody(strings: Strings, controller: ThreadController, view: Thr
     LaunchedEffect(view) {
         val key = controller.scrollTarget(view.scrollTo)
         val jump = key?.let { k -> entries.indexOfFirst { it.key == k } }
-        listState.perform(scrollPlan(follow, jump))
-        tracker.settled()
-        if (key != null) controller.jumpDone()
+        // A cancelled scroll still settles the tracker and releases the jump, or reporting would wedge.
+        try {
+            listState.perform(scrollPlan(follow, jump))
+        } finally {
+            tracker.settled()
+            if (key != null) controller.jumpDone()
+        }
     }
     // The user's own send: show it, even when they had scrolled up.
     LaunchedEffect(controller.sendCount) {
@@ -143,7 +144,7 @@ private fun AlsoSend(controller: ThreadController) {
             .toggleable(
                 value = controller.alsoSend,
                 role = Role.Checkbox,
-                onValueChange = controller::alsoSend,
+                onValueChange = controller::setAlsoSend,
             )
             .padding(horizontal = ParlaTokens.space4)
             .testTag("mobile-thread-also-send"),

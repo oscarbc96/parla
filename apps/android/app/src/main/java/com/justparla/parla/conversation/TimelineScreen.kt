@@ -205,8 +205,11 @@ private fun Body(strings: Strings, controller: TimelineController, view: Timelin
     LaunchedEffect(view) {
         val key = controller.scrollTarget(view.scrollTo)
         val jump = key?.let { k -> entries.indexOfFirst { it.key == k } }
-        listState.perform(scrollPlan(follow, jump))
-        tracker.settled()
+        try {
+            listState.perform(scrollPlan(follow, jump))
+        } finally {
+            tracker.settled()
+        }
     }
     // The user's own send: show it, even when they had scrolled up.
     LaunchedEffect(controller.sendCount) {
@@ -455,8 +458,7 @@ private fun ThreadSummary(summary: ThreadSummaryView, open: ((String) -> Unit)?)
     val colors = ParlaThemeTokens.colors
     Box(
         modifier = Modifier
-            .heightIn(min = ParlaTokens.mobileTapTarget)
-            .then(if (open != null) Modifier.clickable { open(summary.rootTs) } else Modifier),
+            .then(if (open != null) Modifier.heightIn(min = ParlaTokens.mobileTapTarget).clickable { open(summary.rootTs) } else Modifier),
         contentAlignment = Alignment.CenterStart,
     ) {
         Text(summary.text, color = colors.textLink, fontSize = ParlaTokens.fontSizeSm, fontWeight = FontWeight.SemiBold)

@@ -166,7 +166,7 @@ class ThreadControllerTest {
 
     @Test
     fun aBottomReportBeforeTheJumpHasScrolledIsIgnored() {
-        session.threadView = loaded()
+        session.threadView = ThreadView(null, TopEdgeView.None, emptyList(), ScrollTo("m/1", 1uL), "T", null, true)
         val c = controller(reply = "1.5")
         c.start()
         drain()
@@ -179,6 +179,47 @@ class ThreadControllerTest {
         c.atBottom(true)
         drain()
         assertEquals(listOf(false, true), session.threadFocuses.map { it.third })
+    }
+
+    @Test
+    fun aReplyThatNeverAppearsDoesNotWedgeReporting() {
+        session.threadView = loaded()
+        val c = controller(reply = "1.5")
+        c.start()
+        drain()
+        assertTrue(c.reporting)
+        c.atBottom(true)
+        drain()
+        assertEquals(Triple("C1", "1.0", true), session.threadFocuses.last())
+    }
+
+    @Test
+    fun aFailedPageKeepsWaitingForTheReply() {
+        session.threadView = ThreadView(null, TopEdgeView.Failed("t", "h", "r"), emptyList(), null, "T", null, false)
+        val c = controller(reply = "1.5")
+        c.start()
+        drain()
+        assertFalse(c.reporting)
+        c.atBottom(true)
+        drain()
+        assertEquals(1, session.threadFocuses.size)
+        session.threadView = ThreadView(null, TopEdgeView.None, emptyList(), ScrollTo("m/1", 1uL), "T", null, true)
+        c.pull()
+        drain()
+        assertFalse(c.reporting)
+        c.jumpDone()
+        assertTrue(c.reporting)
+    }
+
+    @Test
+    fun leavingWithoutBlurKeepsTheNewFocus() {
+        val c = controller()
+        c.start()
+        drain()
+        c.leave(blur = false)
+        drain()
+        assertEquals(0, session.blurs)
+        assertEquals(listOf("C1" to "1.0"), session.closedThreads)
     }
 
     @Test
@@ -295,7 +336,7 @@ class ThreadControllerTest {
         assertEquals(listOf(ComposerRequest("C1", "1.0")), session.composerRequests)
         assertEquals("Also send to #general", c.composer.alsoSendLabel)
         c.composer.onTextChange("hi")
-        c.alsoSend(true)
+        c.setAlsoSend(true)
         drain()
         c.send()
         drain()
@@ -316,7 +357,7 @@ class ThreadControllerTest {
         val c = controller()
         c.start()
         drain()
-        c.alsoSend(true)
+        c.setAlsoSend(true)
         c.composer.onTextChange("hi")
         drain()
         c.send()

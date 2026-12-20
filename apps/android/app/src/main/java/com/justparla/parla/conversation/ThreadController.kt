@@ -46,7 +46,7 @@ internal class ThreadController(
     var alsoSend by mutableStateOf(false)
         private set
 
-    fun alsoSend(value: Boolean) {
+    fun setAlsoSend(value: Boolean) {
         if (left) return
         alsoSend = value
     }
@@ -126,6 +126,9 @@ internal class ThreadController(
                 view = next
                 if (next.top !is TopEdgeView.Loading) {
                     loaded = true
+                    // A reply that has no row to jump to (or no jump asked) must not hold reporting back;
+                    // a failed page keeps waiting for the retry.
+                    if (jumpPending && next.scrollTo == null && next.top !is TopEdgeView.Failed) jumpPending = false
                     reporting = !jumpPending
                 }
                 cancelTimer()
@@ -179,13 +182,16 @@ internal class ThreadController(
         pull()
     }
 
-    /** Leaving the thread: close it (once) and blur, and nothing after. */
-    fun leave() {
+    /**
+     * Leaving the thread: close it (once) and blur, and nothing after. [blur] is false when
+     * another thread took over, whose focus the blur would drop.
+     */
+    fun leave(blur: Boolean = true) {
         if (left) return
         left = true
         cancelTimer()
         composer.leave()
-        if (started) submit { guarded { session.closeThread(conversation, root) }; guarded { session.blur() } }
+        if (started) submit { guarded { session.closeThread(conversation, root) }; if (blur) guarded { session.blur() } }
     }
 
     private fun submit(block: () -> Unit) {

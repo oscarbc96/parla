@@ -32,8 +32,9 @@ class ScrollPlanTest {
     }
 
     @Test
-    fun theSuppressionLastsOneUpdate() {
+    fun theJumpDoesNotCarryOverToTheNextUpdate() {
         assertEquals(ScrollAction.ToIndex(3), scrollPlan(follow = true, jumpIndex = 3))
         assertEquals(ScrollAction.Newest, scrollPlan(follow = true, jumpIndex = null))
+        assertEquals(ScrollAction.None, scrollPlan(follow = false, jumpIndex = null))
     }
 }

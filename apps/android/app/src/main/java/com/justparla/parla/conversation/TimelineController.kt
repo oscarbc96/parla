@@ -119,7 +119,16 @@ internal class TimelineController(
     fun atBottom(value: Boolean) {
         if (left || value == atBottom) return
         atBottom = value
+        // A thread over this conversation owns the focus: the position is kept for [refocus].
+        if (covered) return
         submit { guarded { session.focus(conversation, value) } }
+    }
+
+    private var covered = false
+
+    /** A thread is shown over this conversation (it stays composed, hidden): it reports nothing meanwhile. */
+    fun cover(value: Boolean) {
+        covered = value
     }
 
     /** A thread over this conversation went away: it is the focused one again. */

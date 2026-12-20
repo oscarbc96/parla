@@ -286,6 +286,55 @@ class HomeTimelineTest {
     }
 
     @Test
+    fun openingAnotherThreadKeepsTheThreadFocusedNotBlurred() {
+        val (c, s) = opened()
+        c.openTimeline("C1", "general")
+        c.openThread("C1", "2.0", null)
+        drain()
+        val blursBefore = s.blurs
+        c.openThread("C1", "3.0", null)
+        drain()
+        assertEquals(blursBefore, s.blurs)
+        assertEquals("openThread:C1:3.0:null", s.events.last { it.startsWith("openThread") })
+        assertTrue(s.events.indexOf("closeThread:C1:2.0") > s.events.indexOf("openThread:C1:3.0:null"))
+    }
+
+    @Test
+    fun theSameThreadNeverDropsToZeroViewers() {
+        val (c, s) = opened()
+        c.openThread("C1", "2.0", null)
+        c.openThread("C1", "2.0", "2.5")
+        drain()
+        var viewers = 0
+        var min = Int.MAX_VALUE
+        for (e in s.events) {
+            if (e.startsWith("openThread:C1:2.0")) viewers++
+            if (e == "closeThread:C1:2.0") { viewers--; min = minOf(min, viewers) }
+        }
+        assertEquals(1, viewers)
+        assertTrue(min >= 1)
+        c.closeThread()
+        drain()
+        assertEquals(s.openedThreads.size, s.closedThreads.size)
+    }
+
+    @Test
+    fun aCoveredConversationDoesNotReportItsBottomUntilTheThreadCloses() {
+        val (c, s) = opened()
+        c.openTimeline("C1", "general")
+        c.timeline!!.atBottom(true)
+        drain()
+        val before = s.focuses.size
+        c.openThread("C1", "2.0", null)
+        c.timeline!!.atBottom(false)
+        drain()
+        assertEquals(before, s.focuses.size)
+        c.closeThread()
+        drain()
+        assertEquals("C1" to false, s.focuses.last())
+    }
+
+    @Test
     fun theListenerPullsTheThreadOnlyForItsThread() {
         val (c, s) = opened()
         c.openThread("C1", "2.0", null)

@@ -250,12 +250,14 @@ internal class HomeController(
 
     /**
      * Shows the thread under [root] of [conversation], over whatever is on screen; [reply] is a
-     * reply to scroll to. A thread already open is closed first, so every open pairs with one close.
+     * reply to scroll to. A thread already open is left after the new one opens (so a link to the
+     * open thread never drops its viewers to zero), without a blur that would drop the new focus;
+     * every open pairs with one close.
      */
     fun openThread(conversation: String, root: String, reply: String?) {
         val s = session
         if (ended || s == null) return
-        thread?.leave()
+        val old = thread
         val next = ThreadController(
             s, conversation, root, reply, post, background, scheduler, nowMillis,
             { java.util.TimeZone.getDefault().id },
@@ -264,7 +266,9 @@ internal class HomeController(
         if (paused) next.pause()
         openThread = conversation to root
         thread = next
+        timeline?.cover(true)
         next.start()
+        old?.leave(blur = false)
     }
 
     /** Back from the thread: it closes, and the conversation under it (if any) gets its focus back. */
@@ -273,6 +277,7 @@ internal class HomeController(
         val t = thread ?: return
         thread = null
         t.leave()
+        timeline?.cover(false)
         if (refocus) timeline?.refocus()
     }
 
