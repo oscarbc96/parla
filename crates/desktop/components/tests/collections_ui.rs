@@ -1,5 +1,7 @@
 use std::sync::Arc;
 
+use crate::common;
+
 use components::{
     BookmarksBar, CollectionEvent, CollectionsSource, DueChoice, MessageAction, PinsPopover,
     SavedView, SendLaterConfig, ThreadsView, Timeline, TimelineSource, actions_for,
@@ -1380,4 +1382,36 @@ fn forward_action_is_ignored_without_the_capability(cx: &mut TestAppContext) {
         })
     });
     assert!(events.borrow().is_empty());
+}
+
+/// The thread cards and the close button are named, pressable buttons for
+/// assistive technology (PAR-149).
+#[gpui::test]
+fn threads_view_cards_and_close_are_named_buttons(cx: &mut TestAppContext) {
+    init(cx);
+    let s = src(cx, |s| {
+        s.inbox = Some(Page {
+            items: vec![InboxThread {
+                root: mid("2000.000001"),
+                unread_replies: 3,
+                mentions: 0,
+                latest: domain::test_support::ts("4000.000001"),
+            }],
+            next: None,
+        });
+        s.held = vec![m("2000.000001", "u2", "root with replies")];
+    });
+    let (v, vcx) = cx.add_window_view(move |_w, cx| ThreadsView::new(s, cx));
+    let row = vcx.update(|_, cx| v.read(cx).rows(cx)).expect("loaded")[0].clone();
+    let card = format!(
+        "{}, {} \u{b7} 3 unread replies",
+        row.root.author, row.conversation
+    );
+    let buttons = common::a11y_buttons(vcx);
+    for name in ["Close", card.as_str()] {
+        assert!(
+            buttons.contains(&(name.to_string(), true)),
+            "no pressable button {name:?} in {buttons:?}"
+        );
+    }
 }
