@@ -139,7 +139,7 @@ png = "0.18"
 gpui_platform = { workspace = true, features = ["windows-manifest-provided-by-host"] }
 # Keeps the share border window out of captures and clicks (the HWND behind a GPUI window).
 raw-window-handle = "0.6"
-windows = { version = "0.101", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # The tray icon as a StatusNotifierItem over D-Bus, in pure Rust. `async-io`

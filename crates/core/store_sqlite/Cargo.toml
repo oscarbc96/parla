@@ -34,10 +34,10 @@ libc = "0.2"
 windows = { version = "0.101", features = ["Win32_Foundation", "Win32_Storage_FileSystem"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-rusqlite = { version = "0.44.0", features = ["bundled-sqlcipher"] }
+rusqlite = { version = "0.43.0", features = ["bundled-sqlcipher"] }
 
 [target.'cfg(not(target_os = "macos"))'.dependencies]
-rusqlite = { version = "0.44.0", features = ["bundled-sqlcipher-vendored-openssl"] }
+rusqlite = { version = "0.43.0", features = ["bundled-sqlcipher-vendored-openssl"] }
 
 [dev-dependencies]
 store_sqlite = { path = ".", features = ["test-support"] }
