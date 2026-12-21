@@ -6599,6 +6599,21 @@ fn composer_live_formatting() -> Scenario {
     )
 }
 
+/// A draft taller than the composer, scrolled to its caret with the scrollbar.
+fn composer_scrolled() -> Scenario {
+    let text = (1..=24)
+        .map(|n| format!("Release checklist, step {n}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    composer(
+        "composer_scrolled",
+        Some(Draft {
+            text,
+            ..Default::default()
+        }),
+    )
+}
+
 /// The composer's emoji button picker on the Custom tab, over many custom emoji.
 fn emoji_picker_custom() -> Scenario {
     let mut s = composer(
@@ -7943,6 +7958,7 @@ pub fn all() -> Vec<Scenario> {
         ),
         composer_custom_emoji(),
         composer_live_formatting(),
+        composer_scrolled(),
         composer_presend_check(),
         composer_plugin_slash_note(),
         composer_open_in_editor(),
