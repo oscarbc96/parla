@@ -3,6 +3,7 @@ package com.justparla.parla.home
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.justparla.parla.core.TapAction
 import com.justparla.parla.core.WorkspaceEntry
 import com.justparla.parla.core.WorkspaceStatus
 import java.util.concurrent.Executor
@@ -53,6 +54,12 @@ internal class HomeCoordinator(
     var foreground = true
 
     private var epoch = 0
+
+    /**
+     * The one link action waiting for the workspace being opened to report ready. A newer
+     * link replaces it; a switch elsewhere, a failure or [end] drops it. No timer.
+     */
+    private var pending: TapAction? = null
 
     /** Runs [block] on the bridge thread; once that thread is shut down (the ViewModel is gone) there is nothing left to do. */
     private fun submit(block: () -> Unit) {
@@ -106,17 +113,39 @@ internal class HomeCoordinator(
         enter(target)
     }
 
-    private fun enter(target: WorkspaceEntry) {
+    /**
+     * A link to another saved workspace: switches to [target] the way the picker does and
+     * applies [action] once its session is ready and its sidebar has loaded. An expired
+     * workspace lands on Home's expired notice (Sign in again) and the action is dropped.
+     */
+    fun follow(target: WorkspaceEntry, action: TapAction) {
+        if (entries.none { it.key == target.key }) entries = entries + target
+        enter(target, action)
+    }
+
+    private fun enter(target: WorkspaceEntry, action: TapAction? = null) {
         controller?.end()
         controller = null
         current = target
+        pending = null
         if (target.status == WorkspaceStatus.READY) {
-            controller = HomeController(port, target.key, post, background, scheduler, nowMillis).also {
+            pending = action
+            controller = HomeController(
+                port, target.key, post, background, scheduler,
+                crossWorkspace = ::follow,
+                sessionReady = { c -> takePending(c.key)?.let { c.apply(it) } },
+                sessionFailed = { c -> if (c.key == current?.key) pending = null },
+                userActed = { c -> if (c.key == current?.key) pending = null },
+                nowMillis = nowMillis,
+            ).also {
                 it.start()
                 if (!foreground) it.pause()
             }
         }
     }
+
+    private fun takePending(key: String): TapAction? =
+        if (current?.key == key) pending.also { pending = null } else null
 
     /** Home shows its error and Try again, as when the saved workspaces cannot be read. */
     fun fail() {
@@ -128,6 +157,7 @@ internal class HomeCoordinator(
     fun end() {
         epoch++
         loading = false
+        pending = null
         controller?.end()
         controller = null
         current = null

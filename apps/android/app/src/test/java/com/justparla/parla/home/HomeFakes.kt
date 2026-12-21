@@ -143,7 +143,8 @@ internal class FakeSession(val key: String = "demo/1") : SessionInterface, AutoC
         return timelineView ?: TimelineView(request.conversation, TopEdgeView.None, emptyList(), true, null, null)
     }
     override fun close() { closes++ }
-    override fun sidebar(request: SidebarRequest): SidebarView { pulls += request; return view }
+    var failSidebar = false
+    override fun sidebar(request: SidebarRequest): SidebarView { pulls += request; if (failSidebar) throw ParlaException.Io("down"); return view }
     override fun nextUnread(request: SidebarRequest): String? = error("unused")
     override fun prevUnread(request: SidebarRequest): String? = error("unused")
     override fun adjacentConversation(request: SidebarRequest, forward: Boolean): String? = error("unused")
@@ -187,6 +188,7 @@ internal class FakePort(var entries: List<WorkspaceEntry> = emptyList()) : HomeP
         return session
     }
     override fun errorText(error: Exception) = "failed"
+    override fun entry(key: String): WorkspaceEntry? = entries.firstOrNull { it.key == key }
     val taps = mutableListOf<Pair<String, RunTarget>>()
     var tapResult: (RunTarget) -> TapAction = { TapAction.None }
     override fun tap(key: String, target: RunTarget): TapAction { taps += key to target; return tapResult(target) }
