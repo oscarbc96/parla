@@ -82,7 +82,10 @@ fn subcommand(spec: &ToolSpec, tool: &Tool) -> clap::Command {
         .visible_aliases(spec.aliases.iter().copied());
     for (field, property) in properties(tool) {
         let kind = kind(property);
-        let help = property["description"].as_str().unwrap_or_default().to_string();
+        let help = property["description"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string();
         let name = field.replace('_', "-");
         let position = spec.positional.iter().position(|p| p == field);
         let mut option = typed(Arg::new(field.clone()).long(name.clone()), kind)
