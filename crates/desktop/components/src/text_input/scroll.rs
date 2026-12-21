@@ -5,7 +5,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use gpui::{Bounds, Pixels, Point, Size, point, px, size};
-use gpui_base::scrollbar::ScrollbarHandle;
+use gpui_base::ScrollbarHandle;
 use themes::metrics;
 
 /// The last painted geometry and how far down the text is scrolled.

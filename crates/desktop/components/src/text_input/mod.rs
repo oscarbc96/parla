@@ -17,7 +17,7 @@ use gpui::{
     Focusable, IntoElement, KeyBinding, Pixels, Point, Render, SharedString, UTF16Selection,
     Window, actions, div, prelude::*, px,
 };
-use gpui_base::scrollbar::{Scrollbar, ScrollbarMode};
+use gpui_base::{Scrollbar, ScrollbarMode};
 use themes::ActiveTheme;
 
 use crate::keys::binding;
