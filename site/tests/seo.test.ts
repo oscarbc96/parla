@@ -3,6 +3,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { gzipSync } from "node:zlib";
 import config from "../src/i18n/config.json";
+import { isVersionSegment } from "../src/lib/docs-versions";
 
 /**
  * Parses the built HTML in `dist/` (run `bun run build` first) and asserts the
@@ -86,6 +87,13 @@ function loadPages(): Page[] {
 }
 
 const pages = loadPages();
+// Pages of a non-default docs version (`/docs/.../next/`, `/v0.1/`) are
+// `noindex`: no canonical, hreflang or sitemap entry, and their titles repeat
+// the default version's. `versions.test.ts` covers them.
+const indexed = pages.filter(
+  (p) =>
+    !(p.path.startsWith("/docs/") && p.path.split("/").some(isVersionSegment)),
+);
 const url = (locale: string, path: string) =>
   `${origin}${base}${locale === defaultLocale ? "" : `/${locale}`}${path}`;
 const meta = (p: Page, key: "name" | "property", value: string) =>
@@ -139,7 +147,7 @@ describe("built pages", () => {
 
   test("unique title and description per locale, within search-result length", () => {
     for (const code of codes) {
-      const own = pages.filter((p) => p.locale === code);
+      const own = indexed.filter((p) => p.locale === code);
       const titles = own.map(title);
       const descriptions = own.map((p) =>
         decode(meta(p, "name", "description") ?? ""),
@@ -158,7 +166,7 @@ describe("built pages", () => {
   });
 
   test("canonical URL is absolute and points at the page itself", () => {
-    for (const p of pages) {
+    for (const p of indexed) {
       const links = tags(p.html, ["link"]).filter(
         (t) => t.attrs.rel === "canonical",
       );
@@ -168,7 +176,7 @@ describe("built pages", () => {
   });
 
   test("hreflang lists every locale plus x-default and is reciprocal", () => {
-    for (const p of pages) {
+    for (const p of indexed) {
       const set = hreflangs(p);
       expect(Object.keys(set).sort()).toEqual([...codes, "x-default"].sort());
       expect(set["x-default"]).toBe(url(defaultLocale, p.path));
@@ -185,7 +193,7 @@ describe("built pages", () => {
   });
 
   test("Open Graph and Twitter card tags", () => {
-    for (const p of pages) {
+    for (const p of indexed) {
       const desc = meta(p, "name", "description");
       expect(meta(p, "property", "og:title")).toBe(
         meta(p, "name", "twitter:title"),
@@ -275,7 +283,7 @@ describe("site files", () => {
   test("sitemap lists every page with xhtml alternates for every locale and x-default", () => {
     const xml = readFileSync(join(dist, "sitemap.xml"), "utf8");
     expect(xml).toContain('xmlns:xhtml="http://www.w3.org/1999/xhtml"');
-    for (const p of pages) {
+    for (const p of indexed) {
       const loc = `<loc>${url(p.locale, p.path)}</loc>`;
       const block = xml.split("<url>").find((b) => b.includes(loc));
       expect(block).toBeDefined();
