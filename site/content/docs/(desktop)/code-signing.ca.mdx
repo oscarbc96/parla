@@ -1,0 +1,44 @@
+---
+title: Política de signatura de codi
+description: Com se signen les versions de Parla per a Windows, qui aprova cada signatura i quines dades envia Parla.
+---
+
+**Estat:** Parla està demanant el programa de SignPath Foundation. Les versions
+per a Windows encara no estan signades. La frase següent s'aplicarà a les
+versions per a Windows quan s'aprovi la sol·licitud i la signatura funcioni.
+
+> Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org)
+
+## Què se signa
+
+- L'app de Windows (`parla.exe`) i els instal·ladors de Windows (`setup.exe`),
+  per a x86_64 i arm64.
+- Només fitxers compilats des del
+  [repositori públic](https://github.com/oscarbc96/parla) per GitHub Actions en
+  executors allotjats per GitHub.
+- Cada sol·licitud de signatura s'aprova a mà.
+
+Les signatures de macOS, Linux i les actualitzacions no fan servir aquest
+certificat.
+
+## Equip
+
+Tot l'equip ha de fer servir autenticació multifactor a GitHub i a SignPath.
+
+| Rol | Qui |
+| --- | --- |
+| Autors (poden canviar el codi font) | [@oscarbc96](https://github.com/oscarbc96) |
+| Revisors (revisen els canvis de la resta de persones) | [@oscarbc96](https://github.com/oscarbc96) |
+| Aprovadors (aproven cada sol·licitud de signatura) | [@oscarbc96](https://github.com/oscarbc96) |
+
+## Privadesa
+
+Parla no envia telemetria. Només es connecta a altres sistemes tal com descriu la
+[pàgina de privadesa](/parla/ca/docs/privacy/), per exemple el servei de xat on
+inicies la sessió, la cerca d'actualitzacions a GitHub i les funcions que
+activis. Aquests serveis tenen les seves pròpies polítiques de privadesa.
+
+## Informar d'un problema
+
+Per informar d'un fitxer signat que incompleixi aquesta política, segueix
+[SECURITY.md](https://github.com/oscarbc96/parla/blob/main/SECURITY.md).
