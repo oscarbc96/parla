@@ -6,6 +6,7 @@
 mod common;
 
 mod audit;
+mod cli;
 mod cli_install;
 mod confirm_adapter;
 mod docs;
