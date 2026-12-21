@@ -1,6 +1,6 @@
 # Split view: panes in one window
 
-Status: approved (PAR-159). No product code yet; implementation follows the plan below.
+Status: design, awaiting the owner's review (PAR-159). No product code yet.
 
 Parla's main window shows one thing in its centre: a conversation, or a
 screen such as Threads or Reminders, with an optional right panel. This
@@ -505,7 +505,7 @@ refactor and deserves a reviewer before anything builds on it.
 
 ## Decisions
 
-The owner approved this design with these choices (PAR-159):
+The three choices this design takes (PAR-159), pending the owner's review of the whole design:
 
 1. **⌘⇧D splits down.** On macOS, Pause notifications moves from ⌘⇧D to
    ⌘⌥⇧D, in the same PR as the split keys (T4), with the keymap docs and the
