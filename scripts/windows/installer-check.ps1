@@ -49,6 +49,7 @@ public static class W {
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
   [DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr h, uint f);
   [DllImport("user32.dll")] public static extern IntPtr GetWindow(IntPtr h, uint c);
+  [DllImport("user32.dll")] public static extern void keybd_event(byte k, byte s, uint f, UIntPtr e);
   [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X; public int Y; }
   [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L; public int T; public int R; public int B; }
   [StructLayout(LayoutKind.Sequential)] public struct LASTINPUTINFO { public uint cbSize; public uint dwTime; }
@@ -93,6 +94,15 @@ function Shot($hwnd, $name) {
   $file = Join-Path $OutDir ("{0:D2}-{1}.png" -f $script:shot, $name)
   $bmp.Save($file, [System.Drawing.Imaging.ImageFormat]::Png)
   $g.Dispose(); $bmp.Dispose()
+  $script:lastShot = $file
+}
+
+# A hash of what a screenshot shows (equal hashes: the window did not repaint).
+function ShotHash($hwnd, $name) {
+  $script:lastShot = $null
+  Shot $hwnd $name
+  if (-not $script:lastShot) { return "" }
+  return (Get-FileHash $script:lastShot -Algorithm SHA256).Hash
 }
 
 # The top-level window of $proc with a non-empty title, or $null.
@@ -363,6 +373,26 @@ if (-not $SkipApp -and (Test-Path (Join-Path (InstallDir) "parla.exe"))) {
     Log "app: pid $($ap.Id), window '$($el.Current.Name)'"
     Shot $hwnd "app-open"
     if (AssertResponsive $hwnd "app idle" 20) { Log "app: responsive for 20 s with no input" }
+
+    # Render stall probe: one key press (Tab moves the focus ring on the
+    # welcome page), then no input. The frame must change on its own; a frame
+    # that changes only once the mouse moves is the "frozen until I move the
+    # mouse" report.
+    [W]::SetForegroundWindow($hwnd) | Out-Null
+    Start-Sleep 1
+    $h0 = ShotHash $hwnd "stall-before"
+    [W]::keybd_event(0x09, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 50
+    [W]::keybd_event(0x09, 0, 2, [UIntPtr]::Zero)
+    Start-Sleep 3
+    $h1 = ShotHash $hwnd "stall-after-key"
+    $r = New-Object W+RECT; [W]::GetWindowRect($hwnd, [ref]$r) | Out-Null
+    [W]::SetCursorPos([int]($r.R - 20), [int]($r.B - 20)) | Out-Null
+    [W]::mouse_event(0x1, 2, 2, 0, [UIntPtr]::Zero)
+    Start-Sleep 3
+    $h2 = ShotHash $hwnd "stall-after-mouse"
+    if ($h1 -ne $h0) { Log "app: repainted after a key press with no further input" }
+    elseif ($h2 -ne $h1) { Fail "app: a key press repainted only after the mouse moved (render stall)" }
+    else { Log "app: render stall probe inconclusive (Tab changed nothing on screen)" }
     Shot ([IntPtr]::Zero) "app-idle-screen"
 
     # A box from setup other than the wizard ("Parla is running"): it must be
