@@ -58,6 +58,20 @@ public static class W {
     // WM_NULL, SMTO_ABORTIFHUNG
     return SendMessageTimeout(h, 0, IntPtr.Zero, IntPtr.Zero, 2, ms, out r) != IntPtr.Zero;
   }
+  public delegate bool EnumProc(IntPtr h, IntPtr l);
+  [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc f, IntPtr l);
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  // The visible top-level windows of a process, owned ones included (UI
+  // Automation lists a box under the window that owns it).
+  public static IntPtr[] TopWindows(int pid) {
+    var found = new System.Collections.Generic.List<IntPtr>();
+    EnumWindows((h, l) => {
+      uint p; GetWindowThreadProcessId(h, out p);
+      if (p == (uint)pid && IsWindowVisible(h)) found.Add(h);
+      return true;
+    }, IntPtr.Zero);
+    return found.ToArray();
+  }
   public static uint LastInput() {
     var i = new LASTINPUTINFO(); i.cbSize = (uint)Marshal.SizeOf(i); GetLastInputInfo(ref i); return i.dwTime;
   }
@@ -285,46 +299,6 @@ else {
   if (-not (Test-Path (Join-Path (InstallDir) "parla.exe"))) { Fail "interactive: no parla.exe in $(InstallDir)" }
 }
 
-# 3. Cancel and close on every page before the install starts. Page 1 is the
-# welcome page; the reinstall page shows now that Parla is installed.
-foreach ($how in @("cancel", "close")) {
-  for ($stop = 1; $stop -le 4; $stop++) {
-    $p = Start-Process $Setup -PassThru
-    $el = MainWindow $p 60
-    if ($null -eq $el) { Fail "$how@$stop`: no installer window"; continue }
-    $hwnd = [IntPtr]$el.Current.NativeWindowHandle
-    $ok = $true
-    for ($i = 1; $i -lt $stop -and $ok; $i++) {
-      $text = PageText $el
-      # Never start the install here: stop before the page whose Next installs.
-      $next = Button $el 1
-      if ($null -eq $next) { $ok = $false; break }
-      if ($text -match "Install" -and $next.Current.Name -match "Install") { $ok = $false; break }
-      $ok = Advance $p $el 1 "$how@$stop page $i"
-    }
-    if ($p.HasExited) { continue }
-    Shot $hwnd "$how-at-$stop"
-    $label = "$how on page $stop"
-    if ($how -eq "cancel") {
-      $c = Button $el 2
-      if ($null -eq $c -or -not $c.Current.IsEnabled) { Fail "$label`: Cancel is missing or disabled"; Stop-Process -Id $p.Id -Force; continue }
-      Invoke $c
-    } else {
-      [W]::PostMessage($hwnd, $WM_SYSCOMMAND, $SC_CLOSE, [IntPtr]::Zero) | Out-Null
-    }
-    # MUI may ask "Are you sure you want to quit?": answer Yes.
-    Start-Sleep -Milliseconds 700
-    if (-not $p.HasExited) {
-      $cond = New-Object System.Windows.Automation.PropertyCondition($UIA::ProcessIdProperty, $p.Id)
-      foreach ($w in $UIA::RootElement.FindAll($Tree::Children, $cond)) {
-        $yes = Button $w 6
-        if ($null -ne $yes) { Shot ([IntPtr]$w.Current.NativeWindowHandle) "$how-at-$stop-confirm"; Invoke $yes }
-      }
-    }
-    if (WaitExit $p 15 $label) { Log "$label`: closed" }
-  }
-}
-
 # 4. The installed app: the one the finish page started (or a fresh launch)
 # opens a window that keeps answering messages with no input.
 function AppWindow([int]$sec) {
@@ -401,10 +375,9 @@ if (-not $SkipApp -and (Test-Path (Join-Path (InstallDir) "parla.exe"))) {
     # wizard button until it is found and answered. Answer it with OK.
     function RerunBoxes($p, $iel, $label) {
       $wiz = [IntPtr]$iel.Current.NativeWindowHandle
-      $cond = New-Object System.Windows.Automation.PropertyCondition($UIA::ProcessIdProperty, $p.Id)
-      foreach ($w in $UIA::RootElement.FindAll($Tree::Children, $cond)) {
-        $h = [IntPtr]$w.Current.NativeWindowHandle
+      foreach ($h in [W]::TopWindows($p.Id)) {
         if ($h -eq $wiz) { continue }
+        $w = $UIA::FromHandle($h)
         Log "$label`: box '$((PageText $w) -replace "`n", " / ")'"
         Shot $h "rerun-box"
         $cancel = Button $iel 2
@@ -459,6 +432,49 @@ if (-not $SkipApp -and (Test-Path (Join-Path (InstallDir) "parla.exe"))) {
   }
   Get-Process parla -ErrorAction SilentlyContinue | Stop-Process -Force
 }
+
+# 3. Cancel and close on every page before the install starts, with Parla
+# installed and not running (after steps 4 and 5, which need the app the
+# finish page started). Page 1 is the welcome page; the reinstall page shows
+# now that Parla is installed.
+foreach ($how in @("cancel", "close")) {
+  for ($stop = 1; $stop -le 4; $stop++) {
+    $p = Start-Process $Setup -PassThru
+    $el = MainWindow $p 60
+    if ($null -eq $el) { Fail "$how@$stop`: no installer window"; continue }
+    $hwnd = [IntPtr]$el.Current.NativeWindowHandle
+    $ok = $true
+    for ($i = 1; $i -lt $stop -and $ok; $i++) {
+      $text = PageText $el
+      # Never start the install here: stop before the page whose Next installs.
+      $next = Button $el 1
+      if ($null -eq $next) { $ok = $false; break }
+      if ($text -match "Install" -and $next.Current.Name -match "Install") { $ok = $false; break }
+      $ok = Advance $p $el 1 "$how@$stop page $i"
+    }
+    if ($p.HasExited) { continue }
+    Shot $hwnd "$how-at-$stop"
+    $label = "$how on page $stop"
+    if ($how -eq "cancel") {
+      $c = Button $el 2
+      if ($null -eq $c -or -not $c.Current.IsEnabled) { Fail "$label`: Cancel is missing or disabled"; Stop-Process -Id $p.Id -Force; continue }
+      Invoke $c
+    } else {
+      [W]::PostMessage($hwnd, $WM_SYSCOMMAND, $SC_CLOSE, [IntPtr]::Zero) | Out-Null
+    }
+    # MUI may ask "Are you sure you want to quit?": answer Yes.
+    Start-Sleep -Milliseconds 700
+    if (-not $p.HasExited) {
+      $cond = New-Object System.Windows.Automation.PropertyCondition($UIA::ProcessIdProperty, $p.Id)
+      foreach ($w in $UIA::RootElement.FindAll($Tree::Children, $cond)) {
+        $yes = Button $w 6
+        if ($null -ne $yes) { Shot ([IntPtr]$w.Current.NativeWindowHandle) "$how-at-$stop-confirm"; Invoke $yes }
+      }
+    }
+    if (WaitExit $p 15 $label) { Log "$label`: closed" }
+  }
+}
+
 
 Uninstall
 
