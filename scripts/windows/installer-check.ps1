@@ -1,11 +1,12 @@
-# Drives the Windows setup .exe the way a user does, with no mouse or keyboard
-# input, and fails on a hang (PAR-177). Run by `mise run release:installer-check`
+# Drives the Windows setup .exe the way a user does, one mouse click per step
+# and no other input, and fails on a hang (PAR-177). Run by `mise run release:installer-check`
 # on windows-latest (release-build.yml, job windows-installer-check).
 #
 #   1. Silent: `setup.exe /S` installs and exits, `uninstall.exe /S` removes it.
 #   2. Interactive (UI Automation): Next through every page to Finish. After
 #      each click the page must change and the window must answer messages
-#      within the timeout without any input; the cursor never moves.
+#      within the timeout with no further input (a stuck page that a mouse
+#      move releases is the PAR-177 hang).
 #   3. Cancel and close: on every page before the install, both Cancel and the
 #      title bar close end the installer process.
 #   4. The installed app: parla.exe opens a window that keeps answering
@@ -17,7 +18,10 @@ param(
   [Parameter(Mandatory = $true)][string]$Setup,
   [string]$OutDir = "target/installer-check",
   [int]$StepTimeoutSec = 20,
-  [switch]$SkipApp
+  [switch]$SkipApp,
+  # mouse: a real click (SendInput at the button), what a user does.
+  # message: BM_CLICK posted to the button, no input at all.
+  [ValidateSet("mouse", "message")][string]$ClickMode = "mouse"
 )
 
 $ErrorActionPreference = "Stop"
@@ -35,6 +39,11 @@ public static class W {
   [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr h, int id);
   [DllImport("user32.dll")] public static extern bool IsWindowEnabled(IntPtr h);
   [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] public static extern void mouse_event(uint f, int x, int y, uint d, UIntPtr e);
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+  [DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr h, uint f);
   [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X; public int Y; }
   [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L; public int T; public int R; public int B; }
   [StructLayout(LayoutKind.Sequential)] public struct LASTINPUTINFO { public uint cbSize; public uint dwTime; }
@@ -49,6 +58,7 @@ public static class W {
 }
 "@
 
+[W]::SetProcessDPIAware() | Out-Null
 $UIA = [System.Windows.Automation.AutomationElement]
 $Tree = [System.Windows.Automation.TreeScope]
 $WM_CLOSE = 0x10
@@ -106,8 +116,20 @@ function Button($el, [int]$id) {
 }
 
 function Invoke($btn) {
-  # BM_CLICK, posted: a click that opens a modal box never blocks the driver.
-  [W]::PostMessage([IntPtr]$btn.Current.NativeWindowHandle, 0xF5, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
+  $h = [IntPtr]$btn.Current.NativeWindowHandle
+  if ($ClickMode -eq "message") {
+    # BM_CLICK, posted: a click that opens a modal box never blocks the driver.
+    [W]::PostMessage($h, 0xF5, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
+    return
+  }
+  $r = New-Object W+RECT
+  [W]::GetWindowRect($h, [ref]$r) | Out-Null
+  [W]::SetForegroundWindow([W]::GetAncestor($h, 2)) | Out-Null
+  [W]::SetCursorPos([int](($r.L + $r.R) / 2), [int](($r.T + $r.B) / 2)) | Out-Null
+  Start-Sleep -Milliseconds 100
+  [W]::mouse_event(0x2, 0, 0, 0, [UIntPtr]::Zero) # left down
+  Start-Sleep -Milliseconds 60
+  [W]::mouse_event(0x4, 0, 0, 0, [UIntPtr]::Zero) # left up
 }
 
 # Fails when the window stops answering messages during $sec seconds.
@@ -130,8 +152,10 @@ function Advance($proc, $el, [int]$id, $label) {
   if ($null -eq $btn) { Fail "$label`: no button $id"; return $false }
   $sw = [Diagnostics.Stopwatch]::StartNew()
   Invoke $btn
+  $clicked = [W]::LastInput()
   $hwnd = [IntPtr]$el.Current.NativeWindowHandle
   while ($sw.Elapsed.TotalSeconds -lt $StepTimeoutSec) {
+    if ([W]::LastInput() -ne $clicked) { Log "$label`: note: input arrived after the click" }
     if ($proc.HasExited) { return $true }
     if (-not [W]::Responds($hwnd, 2000)) { Fail "$label`: hung after the click"; Shot $hwnd "$label-hung"; return $false }
     $now = PageText $el
@@ -165,6 +189,13 @@ function Diagnose($proc, $el, $before, $label) {
   Start-Sleep 5
   $after = PageText $el
   Log "$label`: after one posted WM_NULL the page changed: $($after -ne $before)"
+  # What the tester did: move the mouse.
+  $p = New-Object W+POINT; [W]::GetCursorPos([ref]$p) | Out-Null
+  [W]::SetCursorPos($p.X + 40, $p.Y + 40) | Out-Null
+  [W]::mouse_event(0x1, 5, 5, 0, [UIntPtr]::Zero) # relative move
+  Start-Sleep 5
+  $after = PageText $el
+  Log "$label`: after a mouse move the page changed: $($after -ne $before)"
 }
 
 function WaitExit($proc, [int]$sec, $label) {
@@ -191,8 +222,7 @@ function Uninstall {
 
 $Setup = (Resolve-Path $Setup).Path
 Log "setup: $Setup"
-$cursor0 = New-Object W+POINT; [W]::GetCursorPos([ref]$cursor0) | Out-Null
-$input0 = [W]::LastInput()
+Log "click mode: $ClickMode"
 
 # 1. Silent install and uninstall.
 Uninstall
@@ -302,9 +332,6 @@ if (-not $SkipApp -and (Test-Path (Join-Path (InstallDir) "parla.exe"))) {
 
 Uninstall
 
-$cursor1 = New-Object W+POINT; [W]::GetCursorPos([ref]$cursor1) | Out-Null
-if ($cursor0.X -ne $cursor1.X -or $cursor0.Y -ne $cursor1.Y) { Fail "the cursor moved during the run: the check must not need input" }
-if ([W]::LastInput() -ne $input0) { Log "note: the session saw input during the run (last input tick changed)" }
 
 if ($script:failures.Count -gt 0) {
   Log "$($script:failures.Count) failure(s):"
