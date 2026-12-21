@@ -79,13 +79,13 @@ pub fn store_dir(data_dir: &Path, backend: Backend) -> PathBuf {
     })
 }
 
-/// The log line naming where this launch keeps its store keys. No path.
-pub fn store_keys_notice(backend: Backend) -> &'static str {
+/// Logs where this launch keeps its store keys. No path.
+pub fn log_store_keys(backend: Backend) {
     match backend {
-        Backend::Keychain => "store keys in the keychain, store dir \"store\"",
-        Backend::DevFile => {
-            "store keys in the development credentials file, store dir \"store-dev\""
-        }
+        Backend::Keychain => crate::log::info("store keys in the keychain, store dir \"store\""),
+        Backend::DevFile => crate::log::info(
+            "store keys in the development credentials file, store dir \"store-dev\"",
+        ),
     }
 }
 
