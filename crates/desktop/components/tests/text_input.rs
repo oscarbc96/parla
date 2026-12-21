@@ -647,9 +647,29 @@ fn wheel(vcx: &mut VisualTestContext, at: gpui::Point<Pixels>, dy: f32) {
     vcx.run_until_parked();
 }
 
+/// An input inside a scrolling parent, with room above and beside it. A root
+/// view would fill the window and be far taller than its text box.
+fn hosted(cx: &mut TestAppContext) -> (Entity<InScroller>, &mut VisualTestContext) {
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+    });
+    let (host, vcx) = cx.add_window_view(|_w, cx| InScroller {
+        input: components::text_input::new(cx),
+        outer: gpui::ScrollHandle::new(),
+    });
+    vcx.update(|w, cx| {
+        let handle = host.read(cx).input.read(cx).focus_handle_for_test();
+        w.focus(&handle, cx);
+    });
+    vcx.run_until_parked();
+    (host, vcx)
+}
+
 /// A full input, caret at the end, so scrolled to the bottom.
 fn full(cx: &mut TestAppContext) -> (Entity<TextInput>, &mut VisualTestContext, Pixels) {
-    let (i, vcx) = setup(cx);
+    let (host, vcx) = hosted(cx);
+    let i = host.read_with(vcx, |h, _| h.input.clone());
     i.update(vcx, |t, cx| t.set_text(&long_text(), cx));
     vcx.run_until_parked();
     let bottom = scroll_y(&i, vcx);
@@ -750,11 +770,16 @@ impl gpui::Render for InScroller {
         use gpui::prelude::*;
         gpui::div()
             .id("outer")
-            .h(px(300.))
+            .h(px(500.))
             .w(px(400.))
             .overflow_y_scroll()
             .track_scroll(&self.outer)
-            .child(self.input.clone())
+            .child(
+                gpui::div()
+                    .pt(px(80.))
+                    .pr(px(20.))
+                    .child(self.input.clone()),
+            )
             .child(gpui::div().h(px(600.)))
     }
 }
@@ -762,16 +787,8 @@ impl gpui::Render for InScroller {
 /// The message list around an inline editor must not move under a full input.
 #[gpui::test]
 fn wheel_over_a_full_input_does_not_scroll_its_parent(cx: &mut TestAppContext) {
-    cx.update(|cx| {
-        themes::init_default(cx);
-        components::init(cx);
-    });
-    let (host, vcx) = cx.add_window_view(|_w, cx| InScroller {
-        input: components::text_input::new(cx),
-        outer: gpui::ScrollHandle::new(),
-    });
+    let (host, vcx) = hosted(cx);
     let (input, outer) = host.read_with(vcx, |h, _| (h.input.clone(), h.outer.clone()));
-    vcx.run_until_parked();
     // A short input leaves the wheel to the parent.
     let at = input_bounds(vcx).center();
     wheel(vcx, at, -10.);
