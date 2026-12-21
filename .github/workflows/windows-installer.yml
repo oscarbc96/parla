@@ -49,7 +49,7 @@ jobs:
         run: |
           if [ -z "$TAG" ]; then
             TAG=$(gh release list -R "$GITHUB_REPOSITORY" -L 40 --exclude-drafts --json tagName -q '.[].tagName' | grep '^desktop-v' | while read -r t; do
-              if gh release view "$t" -R "$GITHUB_REPOSITORY" --json assets -q '.assets[].name' | grep -q 'windows-x86_64-setup.exe$'; then echo "$t"; break; fi
+              if grep -q 'windows-x86_64-setup.exe$' <<<"$(gh release view "$t" -R "$GITHUB_REPOSITORY" --json assets -q '.assets[].name')"; then echo "$t"; break; fi
             done)
           fi
           echo "release: $TAG"

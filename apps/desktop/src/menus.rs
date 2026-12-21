@@ -255,10 +255,11 @@ pub fn close_plan(
     }
 }
 
-/// Whether any account is signed in.
+/// Whether any account is signed in. With no workspaces state yet it is not
+/// known, and it answers yes: only a known empty account list quits on close.
 pub fn signed_in(cx: &App) -> bool {
     cx.try_global::<crate::workspaces::WorkspacesHandle>()
-        .is_some_and(|h| !h.0.read(cx).accounts().is_empty())
+        .is_none_or(|h| !h.0.read(cx).accounts().is_empty())
 }
 
 /// Close Window: the focused window, by [`close_plan`].
