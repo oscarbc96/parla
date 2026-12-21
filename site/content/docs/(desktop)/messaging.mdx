@@ -407,7 +407,14 @@ turn into pictures. Type the closing marker and the text between becomes styled:
 - `` `text` `` is inline code.
 - `> ` at the start of a line starts a quote. A new line stays in the quote; a new line on an
   empty quoted line, or Backspace at the start of a quoted line, ends it.
-- Three backticks and Enter start a code block.
+- Three backticks and Enter start a code block. Name a language after the
+  backticks (` ```json `) and the block is coloured as that language.
+
+A code block, sent or still being written, has a header with its language and a
+**Copy** button. Without a tag the language is guessed, or the block stays plain
+text. The first 400 lines are coloured. Rust, Python, JavaScript, TypeScript,
+Go, Java, C, C++, C#, Ruby, Shell, SQL, JSON, YAML, TOML, Kotlin, Swift, PHP,
+HTML and CSS are known, with short names such as `rs`, `py`, `js` and `sh`.
 
 The toolbar buttons and the shortcuts above toggle the same styles on the
 selection, or on what you type next, without writing any markers.
