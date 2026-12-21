@@ -1,6 +1,7 @@
 //! Installing the `parla` command never needs elevation and never replaces a
 //! command the user already owns.
 
+#[cfg(unix)]
 use mcp::cli_install::{InstallStatus, Installer};
 
 #[cfg(unix)]
