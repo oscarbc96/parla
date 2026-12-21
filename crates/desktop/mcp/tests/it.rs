@@ -6,6 +6,7 @@
 mod common;
 
 mod audit;
+mod cli_install;
 mod confirm_adapter;
 mod docs;
 mod global_limits;
