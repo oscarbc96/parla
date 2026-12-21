@@ -264,8 +264,8 @@ impl SettingsView {
         } else {
             ("settings-mcp-cli-install", "settings-mcp-cli-install")
         };
-        let action_enabled = installer.is_some()
-            && install_status != mcp::cli_install::InstallStatus::Occupied;
+        let action_enabled =
+            installer.is_some() && install_status != mcp::cli_install::InstallStatus::Occupied;
         let action_installer = installer.clone();
         let action = self.wire(
             compact(button(
