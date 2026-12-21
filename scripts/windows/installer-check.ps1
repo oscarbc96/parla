@@ -71,6 +71,7 @@ $WM_SYSCOMMAND = 0x112
 $SC_CLOSE = [IntPtr]0xF060
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 $script:failures = @()
+$script:OnTick = $null
 $script:shot = 0
 
 function Log($msg) { Write-Host "[installer-check] $msg" }
@@ -166,6 +167,8 @@ function Advance($proc, $el, [int]$id, $label) {
   while ($sw.Elapsed.TotalSeconds -lt $StepTimeoutSec) {
     if ([W]::LastInput() -ne $clicked) { Log "$label`: note: input arrived after the click" }
     if ($proc.HasExited) { return $true }
+    # Setup over a running app: a box the click opened ("Parla is running").
+    if ($null -ne $script:OnTick) { & $script:OnTick }
     if (-not [W]::Responds($hwnd, 5000)) { Fail "$label`: hung after the click"; Shot $hwnd "$label-hung"; return $false }
     $now = PageText $el
     if ($now -ne $before -and $now -ne "") {
@@ -390,6 +393,8 @@ if (-not $SkipApp -and (Test-Path (Join-Path (InstallDir) "parla.exe"))) {
     $iel = MainWindow $p 60
     if ($null -eq $iel) { Fail "setup over a running app: no installer window" }
     else {
+      # Script scope: the block sees this $p and $iel when Advance runs it.
+      $script:OnTick = { RerunBoxes $p $iel "setup over a running app" }
       $page = 0
       while (-not $p.HasExited -and $page -lt 12) {
         $page++
@@ -404,6 +409,7 @@ if (-not $SkipApp -and (Test-Path (Join-Path (InstallDir) "parla.exe"))) {
         if ($p.HasExited) { break }
         if (-not (Advance $p $iel 1 "rerun page $page")) { break }
       }
+      $script:OnTick = $null
       if (WaitExit $p 60 "setup over a running app") { Log "setup over a running app: finished after $page pages" }
     }
     $found = AppWindow 60
