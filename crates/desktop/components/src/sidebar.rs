@@ -1,9 +1,9 @@
-use crate::icon::IconName;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::ops::Range;
 use std::sync::Arc;
 
 use crate::conversation_menu::level_mark;
+use crate::icon::IconName;
 use domain::sidebar::{NavRow, Presence, SectionTitle, SidebarQuery};
 use domain::{Conversation, ConversationId, ConversationKind, NotifyLevel, WorkspaceState};
 use gpui::{
