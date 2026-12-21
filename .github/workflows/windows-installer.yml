@@ -2,9 +2,11 @@
 # PAR-177) against a published Windows setup .exe: silent install and
 # uninstall, Next through every page, Cancel and close on every page, then the
 # installed app, all with no mouse or keyboard input. It fails on a hang.
-# release-build.yml runs the same check on the installer it builds; this one
-# needs no build, so it takes minutes. A dispatch picks the release tag (empty:
-# the newest desktop release with a Windows installer).
+# release-build.yml runs the same check on the installer it builds (job
+# windows-installer-check, on every pull request that changes the driver or
+# the installer); this one needs no build, so it takes minutes, and checks a
+# release users already have. A dispatch picks the release tag (empty: the
+# newest desktop release with a Windows installer).
 name: Windows installer
 
 on:
@@ -13,11 +15,6 @@ on:
       tag:
         description: "Desktop release tag (desktop-v...); empty for the newest"
         default: ""
-  pull_request:
-    paths:
-      - scripts/windows/**
-      - mise-tasks/release/installer-check
-      - .github/workflows/windows-installer.yml
 
 permissions: {}
 
