@@ -29,7 +29,7 @@ domain = { path = "../../core/domain" }
 store = { path = "../../core/store" }
 settings = { path = "../../core/settings", default-features = false, features = ["fs"] }
 write_confirm = { path = "../../core/write_confirm" }
-rmcp = { version = "=3.12.1", default-features = false, features = ["server", "schemars", "transport-async-rw", "transport-io", "base64"] }
+rmcp = { version = "=3.16.0", default-features = false, features = ["server", "schemars", "transport-async-rw", "transport-io", "base64"] }
 base64 = "0.23"
 futures.workspace = true
 governor.workspace = true
@@ -54,6 +54,6 @@ windows = { version = "0.101", features = ["Win32_Foundation", "Win32_Security",
 domain = { path = "../../core/domain", features = ["test-support"] }
 store = { path = "../../core/store", features = ["test-support"] }
 mcp = { path = ".", features = ["test-support"] }
-rmcp = { version = "=3.12.1", default-features = false, features = ["server", "schemars", "transport-async-rw", "transport-io", "client"] }
+rmcp = { version = "=3.16.0", default-features = false, features = ["server", "schemars", "transport-async-rw", "transport-io", "client"] }
 tempfile.workspace = true
 insta.workspace = true
