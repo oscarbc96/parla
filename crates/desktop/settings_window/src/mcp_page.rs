@@ -264,17 +264,25 @@ impl SettingsView {
         } else {
             ("settings-mcp-cli-install", "settings-mcp-cli-install")
         };
+        let action_enabled = installer.is_some()
+            && install_status != mcp::cli_install::InstallStatus::Occupied;
         let action_installer = installer.clone();
         let action = self.wire(
             compact(button(
                 action_id,
                 l.format("parla", action_label, None).into_owned(),
                 ButtonKind::Secondary,
-                installer.is_some() && install_status != mcp::cli_install::InstallStatus::Occupied,
+                action_enabled,
                 &colors,
             ))
             .when(self.a11y, |el| {
-                el.a11y_button(true, || l.format("parla", action_label, None).into_owned())
+                el.a11y_button(true, || {
+                    components::a11y::disabled_label(
+                        l.format("parla", action_label, None).into_owned(),
+                        !action_enabled,
+                        l,
+                    )
+                })
             })
             .debug_selector(move || action_id.into()),
             cx,
@@ -327,7 +335,7 @@ impl SettingsView {
                 div()
                     .debug_selector(|| "settings-mcp-cli-path".into())
                     .truncate()
-                    .font_family("JetBrains Mono")
+                    .font_family(components::live_settings::code_font(cx))
                     .text_size(metrics::FONT_SIZE_XS)
                     .text_color(colors.text)
                     .child(cli_path),
