@@ -740,6 +740,7 @@ fn text_element(t: &TextNode, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement 
 }
 
 /// The theme colour of a syntax class (`code.*` tokens).
+// design: allow return type, not a colour literal
 pub(crate) fn class_color(class: crate::snippet_highlight::Class, c: &RichColors) -> gpui::Hsla {
     use crate::snippet_highlight::Class;
     match class {
