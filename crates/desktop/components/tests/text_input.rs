@@ -639,7 +639,7 @@ fn scroll_y(i: &Entity<TextInput>, vcx: &mut VisualTestContext) -> Pixels {
 }
 
 fn wheel(vcx: &mut VisualTestContext, at: gpui::Point<Pixels>, dy: f32) {
-    vcx.simulate_event(gpui::ScrollWheelEvent {
+    vcx.simulate_event(gpui::ScrollEvent {
         position: at,
         delta: gpui::ScrollDelta::Pixels(point(px(0.), px(dy))),
         ..Default::default()

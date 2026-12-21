@@ -8,7 +8,7 @@ use gpui::{
     AnyElement, App, AvailableSpace, Bounds, ContentMask, CursorStyle, Element, ElementId,
     ElementInputHandler, Entity, GlobalElementId, Hitbox, HitboxBehavior, InspectorElementId,
     IntoElement, LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels,
-    Point, ScrollWheelEvent, SharedString, Size, Style, TextAlign, TextRun, UnderlineStyle, Window,
+    Point, ScrollEvent, SharedString, Size, Style, TextAlign, TextRun, UnderlineStyle, Window,
     WrappedLine, fill, point, px, relative, size,
 };
 use themes::ActiveTheme;
@@ -1388,7 +1388,7 @@ impl Element for TextElement {
 
         let hit = pre.hitbox.clone();
         let input = self.input.clone();
-        window.on_mouse_event(move |e: &ScrollWheelEvent, phase, window, cx| {
+        window.on_mouse_event(move |e: &ScrollEvent, phase, window, cx| {
             if phase.bubble() && hit.should_handle_scroll(window) {
                 let d = e.delta.pixel_delta(line_height);
                 if d.y.abs() >= d.x.abs() && input.update(cx, |i, cx| i.wheel(d.y, cx)) {
