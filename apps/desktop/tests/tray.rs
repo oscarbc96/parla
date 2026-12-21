@@ -556,6 +556,7 @@ async fn tray_true_keeps_the_window_for_the_icon(cx: &mut TestAppContext) {
 async fn closing_before_sign_in_closes_instead_of_hiding(cx: &mut TestAppContext) {
     // No account: nothing for the icon to keep running, so the window closes
     // and the app quits (PAR-177: a first run left a hidden process).
+    use gpui::AppContext as _;
     let (_e, port) = setup(cx, r#"{ "locale": "en" }"#);
     let registry = parla::providers::ProviderRegistry::new();
     let w = cx.new(|cx| {
