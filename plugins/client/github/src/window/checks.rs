@@ -156,13 +156,16 @@ pub fn body(data: &PanelData, repo: &Repo, number: &str, state: &WindowState) ->
             } else {
                 main.child(code(annotation_text(&detail.annotations), None))
             };
-            main = main.child(
-                button(
-                    ids::rerun_job(repo, number, job),
-                    strings::t("pr-rerun-job"),
-                )
-                .look(ButtonLook::Default),
-            );
+            // GitHub re-runs only a finished job.
+            if data.allowed().rerun && item.state != CheckState::Running {
+                main = main.child(
+                    button(
+                        ids::rerun_job(repo, number, job),
+                        strings::t("pr-rerun-job"),
+                    )
+                    .look(ButtonLook::Default),
+                );
+            }
         }
         _ => main = main.child(caption(strings::t("pr-check-no-details"))),
     }
