@@ -147,15 +147,15 @@ Idle wakeups per second were 0.0 to 0.1 for both apps in every window.
 |---|---:|---:|
 | App bundle (MB) | 92 | 312 |
 | Data and caches (MB) | 44 | 2420 |
-| Start to first window (ms, 3 runs) | 1332, 1276, 411 (median 1276) | not measured |
+| Start to first window (ms, 3 runs) | 1332, 1276, 411 (median 1276) | 2103, 1694, 2934 (median 2103) |
 
 Notes:
 
 - Parla was restarted for the start measurement before its switching
   window, so that window shows a freshly started process (footprint 79 MB
   against 111 to 120 MB for the instance that had run for days). The
-  official client was not restarted: quitting it was out of scope for this
-  run, so its start time is missing.
+  official client's start was measured later the same day, after the
+  sampled windows.
 - A first Parla switching run did not reach the app (0.1 % CPU); it was
   rerun with a `ps` CPU-time cross-check (3.95 s of CPU over the 60 s
   window, 6.6 %, against 5.4 % from the samples).
