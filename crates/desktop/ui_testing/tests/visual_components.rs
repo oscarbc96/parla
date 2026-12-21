@@ -3688,6 +3688,51 @@ fn settings_accounts() {
     }
 }
 
+/// Two connected workspaces, the second running without its cache.
+struct StoreNotOpenHost;
+
+impl parla::settings_window::SettingsHost for StoreNotOpenHost {
+    fn accounts(&self, _: &gpui::App) -> Vec<parla::settings_window::AccountRow> {
+        use parla::settings_window::{AccountRow, AccountStatus, StoreStatus};
+        [
+            ("W1", "Northwind Studio", StoreStatus::Open),
+            ("W2", "Fieldwork", StoreStatus::NotOpen),
+        ]
+        .into_iter()
+        .map(|(id, name, store)| AccountRow {
+            info: domain::AccountInfo {
+                key: settings::WorkspaceKey::new("fake", id),
+                name: std::sync::Arc::from(name),
+                org: None,
+                icon: None,
+            },
+            status: AccountStatus::Connected,
+            user: None,
+            store,
+        })
+        .collect()
+    }
+}
+
+/// The Workspaces and privacy page while one workspace's cache could not be
+/// opened: the Local store card says Not open, not Encrypted (PAR-148).
+#[test]
+fn settings_accounts_store_not_open() {
+    for v in Variant::defaults("settings_accounts_store_not_open") {
+        settings_capture_sized(
+            &v,
+            "settings_accounts_store_not_open",
+            false,
+            true,
+            parla::settings_window::Page::Workspaces,
+            None,
+            |cx| {
+                parla::settings_window::install(cx, std::sync::Arc::new(StoreNotOpenHost));
+            },
+        );
+    }
+}
+
 /// The Advanced page's "Right now" readout pinned to `readings`: no timer
 /// runs and nothing is read from this machine.
 fn pin_readout(readings: parla::settings_window::Readings) -> impl FnOnce(&mut gpui::App) {

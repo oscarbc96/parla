@@ -62,7 +62,7 @@ use themes::{ActiveTheme as _, Appearance, ThemeKind, ThemeRegistry, metrics};
 mod host;
 pub use host::{
     AccountRow, AccountStatus, DeviceLister, IndexState, OnChange, OnSignal, SettingsHost,
-    SettingsHostHandle, WorkspaceIndex, WorkspaceSignal, host, install,
+    SettingsHostHandle, StoreStatus, WorkspaceIndex, WorkspaceSignal, host, install,
 };
 
 mod accounts_page;
