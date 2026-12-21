@@ -2338,6 +2338,13 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         self.select(Some(id), cx);
     }
 
+    /// Puts the pointer on message `id`, for a host with no pointer (the
+    /// visual baselines).
+    pub fn hover(&mut self, id: MessageId, cx: &mut Context<Self>) {
+        self.hovered = Some(id);
+        cx.notify();
+    }
+
     /// The message whose actions menu is open, if one is.
     pub fn menu_open_for(&self) -> Option<&MessageId> {
         self.menu.as_ref()
@@ -3530,6 +3537,9 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             .as_ref()
             .filter(|_| self.editing.as_ref() == Some(&m.id))
             .map(|(e, _)| e.clone().into_any_element());
+        let gutter_tip = (grouped && self.hovered.as_ref() == Some(&m.id)).then(|| {
+            crate::message_row::format_date_time(&m.id.ts, self.clock, &self.tz, &l).into()
+        });
         let row = MessageRow {
             rich: Some(inline.unwrap_or_else(|| {
                 let el = render_rich_text(&rich, &rcx);
@@ -3565,6 +3575,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             bot,
             inset: themes::metrics::SPACE_7,
             pad_y: None,
+            gutter_tip,
         }
         .render(&theme, &l);
         let colors = theme.colors();

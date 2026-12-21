@@ -427,6 +427,8 @@ pub struct Scenario {
     pub replies: LoadStage,
     /// Message selected in the timeline (as after a click on it).
     pub selected: Option<MessageTs>,
+    /// Message under the pointer in the timeline.
+    pub hovered: Option<MessageTs>,
     pub draft: Option<Draft>,
     pub uploads: Vec<(String, UploadState)>,
     /// Snippet cards (by file id) shown expanded.
@@ -682,6 +684,7 @@ fn scenario(name: &'static str, provider: FakeProvider) -> Scenario {
         history: LoadStage::Loaded,
         replies: LoadStage::Loaded,
         selected: None,
+        hovered: None,
         draft: None,
         uploads: Vec::new(),
         expanded_snippets: Vec::new(),
@@ -4741,6 +4744,26 @@ fn timeline_selected() -> Scenario {
     s
 }
 
+/// The pointer on a grouped follow-up: its time shows in the avatar gutter.
+fn timeline_hover_grouped() -> Scenario {
+    let pointed = at(T0 + 120, 1);
+    let mut s = general(
+        "timeline_hover_grouped",
+        vec![
+            from("C1", &at(T0, 1), "u2", "Is the release branch cut yet?"),
+            from("C1", &at(T0 + 60, 1), "u2", "I can start the notes."),
+            from(
+                "C1",
+                &pointed,
+                "u2",
+                "Ping me when it is, I will run the smoke tests.",
+            ),
+        ],
+    );
+    s.hovered = Some(ts(&pointed));
+    s
+}
+
 fn reactions() -> Scenario {
     let mut m = from("C1", &at(T0, 1), "u2", "Shipped the new onboarding flow.");
     m.reactions = Arc::from([
@@ -7827,6 +7850,7 @@ pub fn all() -> Vec<Scenario> {
         timeline_offline(),
         composer_session_expired(),
         timeline_selected(),
+        timeline_hover_grouped(),
         plugin_link_previews(),
         plugin_link_preview_loading(),
         plugin_linear_previews(),
