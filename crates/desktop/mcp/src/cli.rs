@@ -1,104 +1,20 @@
-//! The shell adapter for the MCP tools. It parses command-line arguments with
-//! each tool's own JSON schema, then calls the running app as an ordinary MCP
-//! client over the same authenticated IPC as `parla mcp`.
+//! The shell adapter for the MCP tools. clap subcommands are built from the
+//! tool registry and each tool's JSON schema, then the running app is called as
+//! an ordinary MCP client over the same authenticated IPC as `parla mcp`.
 
 use std::ffi::OsString;
 
+use clap::error::ErrorKind;
+use clap::{Arg, ArgAction, ArgMatches, value_parser};
 use rmcp::ServiceExt;
 use rmcp::model::{
-    CallToolRequestParams, CallToolResult, ClientCapabilities, ClientConfig, Implementation,
+    CallToolRequestParams, CallToolResult, ClientCapabilities, ClientConfig, Implementation, Tool,
 };
 use serde_json::{Map, Value};
 use tokio::io::{AsyncRead, AsyncWrite};
 
 use crate::ipc::IpcError;
-
-/// The command's positional arguments, in order. All other arguments, and all
-/// optional values, come from the MCP tool's input schema.
-pub struct Command {
-    tool: &'static str,
-    aliases: &'static [&'static str],
-    positional: &'static [&'static str],
-}
-
-const COMMANDS: &[Command] = &[
-    Command {
-        tool: "list_workspaces",
-        aliases: &[],
-        positional: &[],
-    },
-    Command {
-        tool: "list_channels",
-        aliases: &[],
-        positional: &[],
-    },
-    Command {
-        tool: "get_unreads",
-        aliases: &[],
-        positional: &[],
-    },
-    Command {
-        tool: "read_channel",
-        aliases: &["read"],
-        positional: &["conversation"],
-    },
-    Command {
-        tool: "read_thread",
-        aliases: &[],
-        positional: &["conversation", "ts"],
-    },
-    Command {
-        tool: "search_messages",
-        aliases: &["search"],
-        positional: &["query"],
-    },
-    Command {
-        tool: "get_user",
-        aliases: &[],
-        positional: &["user"],
-    },
-    Command {
-        tool: "search_users",
-        aliases: &[],
-        positional: &["query"],
-    },
-    Command {
-        tool: "list_scheduled",
-        aliases: &[],
-        positional: &[],
-    },
-    Command {
-        tool: "send_message",
-        aliases: &[],
-        positional: &["conversation", "text"],
-    },
-    Command {
-        tool: "schedule_message",
-        aliases: &[],
-        positional: &["conversation", "at", "text"],
-    },
-    Command {
-        tool: "add_reaction",
-        aliases: &[],
-        positional: &["conversation", "ts", "emoji"],
-    },
-    Command {
-        tool: "set_status",
-        aliases: &[],
-        positional: &["text"],
-    },
-];
-
-/// The CLI command registered for an MCP tool, if one exists.
-pub fn command_for_tool(tool: &str) -> Option<&'static Command> {
-    COMMANDS.iter().find(|command| command.tool == tool)
-}
-
-fn command_named(name: &str) -> Option<&'static Command> {
-    COMMANDS
-        .iter()
-        .find(|command| command.tool == name || command.aliases.contains(&name))
-}
+use crate::registry::{self, ToolSpec};
 
 /// One parsed tool invocation.
 #[derive(Clone, Debug)]
@@ -109,157 +25,179 @@ pub struct Invocation {
     infer_workspace: bool,
 }
 
-fn schema(command: &Command) -> serde_json::Map<String, Value> {
-    let tool = crate::server::tools()
-        .into_iter()
-        .find(|tool| tool.name == command.tool)
-        .expect("every CLI command names a backend tool");
-    (*tool.input_schema).clone()
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum OptionKind {
+#[derive(Clone, Copy)]
+enum Kind {
     String,
     Integer,
     Boolean,
 }
 
-fn option_kind(schema: &Map<String, Value>, field: &str) -> Option<OptionKind> {
-    let property = schema.get("properties")?.get(field)?;
-    let boolean = match property.get("type") {
-        Some(Value::String(kind)) => kind == "boolean",
-        Some(Value::Array(kinds)) => kinds.iter().any(|kind| kind == "boolean"),
+fn kind(property: &Value) -> Kind {
+    let is = |name: &str| match property.get("type") {
+        Some(Value::String(kind)) => kind == name,
+        Some(Value::Array(kinds)) => kinds.iter().any(|kind| kind == name),
         _ => false,
     };
-    if boolean {
-        return Some(OptionKind::Boolean);
-    }
-    let integer = match property.get("type") {
-        Some(Value::String(kind)) => kind == "integer",
-        Some(Value::Array(kinds)) => kinds.iter().any(|kind| kind == "integer"),
-        _ => false,
-    };
-    Some(if integer {
-        OptionKind::Integer
+    if is("boolean") {
+        Kind::Boolean
+    } else if is("integer") {
+        Kind::Integer
     } else {
-        OptionKind::String
-    })
+        Kind::String
+    }
 }
 
-fn option_value(field: &str, text: &str, kind: OptionKind) -> Result<Value, String> {
+fn typed(arg: Arg, kind: Kind) -> Arg {
     match kind {
-        OptionKind::String => Ok(Value::String(text.to_string())),
-        OptionKind::Integer => text
-            .parse::<u64>()
-            .map(|number| Value::Number(number.into()))
-            .map_err(|_| {
-                format!(
-                    "--{} expects a non-negative integer",
-                    field.replace('_', "-")
-                )
-            }),
-        OptionKind::Boolean => text
-            .parse::<bool>()
-            .map(Value::Bool)
-            .map_err(|_| format!("--{} expects true or false", field.replace('_', "-"))),
+        Kind::String => arg,
+        Kind::Integer => arg.value_parser(value_parser!(u64)),
+        Kind::Boolean => arg.value_parser(value_parser!(bool)),
     }
 }
 
-/// Parses arguments after the executable name. `Ok(None)` means the first
-/// argument is not a CLI command and the desktop app should start normally.
-pub fn parse(args: &[String]) -> Result<Option<Invocation>, String> {
-    let mut index = 0;
-    let mut json = false;
-    while args.get(index).is_some_and(|arg| arg == "--json") {
-        json = true;
-        index += 1;
-    }
-    let Some(name) = args.get(index) else {
-        return Ok(None);
-    };
-    let Some(command) = command_named(name) else {
-        return Ok(None);
-    };
-    index += 1;
-    let schema = schema(command);
-    let mut arguments = Map::new();
-    let mut positional = Vec::new();
-    let mut only_positional = false;
-    while index < args.len() {
-        let arg = &args[index];
-        index += 1;
-        if only_positional {
-            positional.push(arg.clone());
-            continue;
-        }
-        if arg == "--" {
-            only_positional = true;
-            continue;
-        }
-        if arg == "--json" {
-            json = true;
-            continue;
-        }
-        if let Some(option) = arg.strip_prefix("--") {
-            let (option, inline) = option
-                .split_once('=')
-                .map_or((option, None), |(name, value)| (name, Some(value)));
-            let field = option.replace('-', "_");
-            let kind = option_kind(&schema, &field)
-                .ok_or_else(|| format!("unknown option --{option} for {}", command.tool))?;
-            let text = if kind == OptionKind::Boolean && inline.is_none() {
-                "true"
-            } else if let Some(value) = inline {
-                value
-            } else {
-                let Some(value) = args.get(index) else {
-                    return Err(format!("--{option} needs a value"));
-                };
-                index += 1;
-                value
-            };
-            if arguments.contains_key(&field) {
-                return Err(format!("argument {field} was given more than once"));
-            }
-            arguments.insert(field.clone(), option_value(&field, text, kind)?);
-        } else {
-            positional.push(arg.clone());
-        }
-    }
-    if positional.len() > command.positional.len() {
-        return Err(format!(
-            "too many positional arguments for {}",
-            command.tool
-        ));
-    }
-    for (field, text) in command.positional.iter().zip(positional) {
-        let kind = option_kind(&schema, field)
-            .ok_or_else(|| format!("CLI positional {field} is not in the tool schema"))?;
-        if arguments.contains_key(*field) {
-            return Err(format!("argument {field} was given more than once"));
-        }
-        arguments.insert((*field).to_string(), option_value(field, &text, kind)?);
-    }
-    let required = schema
+/// The id of the positional form of `field`; its `--` form has the field's
+/// own name.
+fn position_id(field: &str) -> String {
+    format!("@{field}")
+}
+
+fn properties(tool: &Tool) -> impl Iterator<Item = (&String, &Value)> {
+    tool.input_schema
+        .get("properties")
+        .and_then(Value::as_object)
+        .into_iter()
+        .flatten()
+}
+
+fn is_required(tool: &Tool, field: &str) -> bool {
+    tool.input_schema
         .get("required")
         .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default();
-    let mut infer_workspace = false;
-    for field in required.iter().filter_map(Value::as_str) {
-        if arguments.contains_key(field) {
-            continue;
+        .is_some_and(|required| required.iter().any(|name| name == field))
+}
+
+fn subcommand(spec: &ToolSpec, tool: &Tool) -> clap::Command {
+    let mut command = clap::Command::new(spec.name)
+        .about(spec.description)
+        .visible_aliases(spec.aliases.iter().copied());
+    for (field, property) in properties(tool) {
+        let kind = kind(property);
+        let help = property["description"].as_str().map(str::to_string);
+        let name = field.replace('_', "-");
+        let position = spec.positional.iter().position(|p| p == field);
+        let mut option = typed(Arg::new(field.clone()).long(name.clone()), kind)
+            .value_name(name.to_uppercase())
+            .help(help.clone());
+        option = match kind {
+            // Bare `--flag` means true; a value needs `=`.
+            Kind::Boolean => option
+                .num_args(0..=1)
+                .require_equals(true)
+                .default_missing_value("true"),
+            Kind::String => option.allow_hyphen_values(true),
+            Kind::Integer => option,
+        };
+        // `workspace` may be left out: `call` infers it. Positional fields are
+        // listed once in the help, in their positional form.
+        if let Some(index) = position {
+            option = option.hide(true);
+            let mut argument = typed(Arg::new(position_id(field)).index(index + 1), kind)
+                .value_name(name.to_uppercase())
+                .help(help)
+                .conflicts_with(field.clone());
+            if is_required(tool, field) {
+                argument = argument.required_unless_present(field.clone());
+            }
+            command = command.arg(argument);
+        } else if is_required(tool, field) && field != "workspace" {
+            option = option.required(true);
         }
-        if field == "workspace" {
-            infer_workspace = true;
-        } else {
-            return Err(format!("missing required argument {field}"));
+        command = command.arg(option);
+    }
+    command
+}
+
+/// The `parla` command line: one subcommand per tool.
+pub fn app() -> clap::Command {
+    let mut app = clap::Command::new("parla")
+        .bin_name("parla")
+        .no_binary_name(true)
+        .about(registry::INSTRUCTIONS)
+        .subcommand_required(true)
+        .arg(
+            Arg::new("json")
+                .long("json")
+                .global(true)
+                .action(ArgAction::SetTrue)
+                .help("Print the structured tool result"),
+        );
+    for (spec, tool) in registry::TOOLS.iter().zip(crate::server::tools()) {
+        app = app.subcommand(subcommand(spec, &tool));
+    }
+    app
+}
+
+/// Whether the arguments are for the command line rather than the desktop app:
+/// a tool command or a request for help, optionally after `--json`.
+fn is_cli<S: AsRef<std::ffi::OsStr>>(args: &[S]) -> bool {
+    args.iter()
+        .map(AsRef::as_ref)
+        .find(|arg| *arg != "--json")
+        .and_then(|arg| arg.to_str())
+        .is_some_and(|first| {
+            matches!(first, "-h" | "--help" | "help")
+                || registry::TOOLS
+                    .iter()
+                    .any(|spec| spec.name == first || spec.aliases.contains(&first))
+        })
+}
+
+fn value(matches: &ArgMatches, id: &str, kind: Kind) -> Option<Value> {
+    match kind {
+        Kind::String => matches.get_one::<String>(id).cloned().map(Value::String),
+        Kind::Integer => matches.get_one::<u64>(id).map(|n| Value::from(*n)),
+        Kind::Boolean => matches.get_one::<bool>(id).map(|b| Value::Bool(*b)),
+    }
+}
+
+/// Parses arguments after the executable name. `Ok(None)` means they are not
+/// for the command line and the desktop app should start normally. A help
+/// request is an error of kind [`ErrorKind::DisplayHelp`], as clap reports it.
+pub fn parse(args: &[String]) -> Result<Option<Invocation>, clap::Error> {
+    if !is_cli(args) {
+        return Ok(None);
+    }
+    let mut app = app();
+    let matches = app.try_get_matches_from_mut(args)?;
+    let Some((name, matches)) = matches.subcommand() else {
+        return Err(app.error(ErrorKind::MissingSubcommand, "a command is required"));
+    };
+    let tool = crate::server::tools()
+        .into_iter()
+        .find(|tool| tool.name == name)
+        .expect("every subcommand is a tool");
+    let spec = registry::TOOLS
+        .iter()
+        .find(|spec| spec.name == name)
+        .expect("every subcommand is a tool");
+    let mut arguments = Map::new();
+    for (field, property) in properties(&tool) {
+        let kind = kind(property);
+        let given = value(matches, field, kind).or_else(|| {
+            spec.positional
+                .contains(&field.as_str())
+                .then(|| value(matches, &position_id(field), kind))
+                .flatten()
+        });
+        if let Some(given) = given {
+            arguments.insert(field.clone(), given);
         }
     }
+    let infer_workspace = is_required(&tool, "workspace") && !arguments.contains_key("workspace");
     Ok(Some(Invocation {
-        tool: command.tool.to_string(),
+        tool: name.to_string(),
         arguments,
-        json,
+        json: matches.get_flag("json"),
         infer_workspace,
     }))
 }
@@ -392,19 +330,6 @@ fn result_value(result: &CallToolResult) -> Result<Value, CliError> {
     Ok(serde_json::from_str(text).unwrap_or_else(|_| Value::String(text.to_string())))
 }
 
-fn usage(command: &Command) -> String {
-    let mut out = format!("Usage: parla {}", command.tool);
-    for field in command.positional {
-        out.push_str(&format!(" <{field}>"));
-    }
-    out.push_str(" [--json] [OPTIONS]\n");
-    if !command.aliases.is_empty() {
-        out.push_str(&format!("Aliases: {}\n", command.aliases.join(", ")));
-    }
-    out.push_str("Options use the MCP tool argument names with hyphens, for example --workspace, --limit and --thread-ts.\n--json prints the structured tool result.");
-    out
-}
-
 fn connection_error(error: &IpcError) -> String {
     match error {
         IpcError::McpOff => "Parla's MCP server is off. Turn it on in Settings, MCP.".to_string(),
@@ -464,11 +389,12 @@ fn run(invocation: Invocation) -> u8 {
     code
 }
 
-/// Dispatches a recognized tool command. `None` leaves every other invocation
-/// on the normal desktop startup path.
+/// Dispatches a tool command or a help request. `None` leaves every other
+/// invocation on the normal desktop startup path.
 pub fn dispatch(args: Vec<OsString>) -> Option<u8> {
-    let command_index = usize::from(args.first().is_some_and(|arg| arg == "--json"));
-    let command = args.get(command_index)?.to_str().and_then(command_named)?;
+    if !is_cli(&args) {
+        return None;
+    }
     let args = match args
         .into_iter()
         .map(|arg| arg.into_string())
@@ -480,20 +406,13 @@ pub fn dispatch(args: Vec<OsString>) -> Option<u8> {
             return Some(2);
         }
     };
-    if args
-        .iter()
-        .skip(command_index + 1)
-        .any(|arg| arg == "--help")
-    {
-        println!("{}", usage(command));
-        return Some(0);
-    }
     match parse(&args) {
         Ok(Some(invocation)) => Some(run(invocation)),
         Ok(None) => None,
         Err(error) => {
-            eprintln!("{error}\n{}", usage(command));
-            Some(2)
+            // Help goes to stdout, usage errors to stderr.
+            let _ = error.print();
+            Some(u8::try_from(error.exit_code()).unwrap_or(2))
         }
     }
 }
