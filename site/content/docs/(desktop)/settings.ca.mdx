@@ -420,8 +420,11 @@ l'enllaç gestionat per aquesta còpia de Parla.
 Cada eina de sota té una ordre amb el mateix nom. `search` és un àlies de
 `search_messages`, i `read` ho és de `read_channel`. Els valors obligatoris poden
 ser posicionals; tots els arguments també estan disponibles com a opcions amb
-guionets, com ara `--thread-ts` i `--unread-only`. `--help` mostra els arguments
-d'una ordre.
+guionets, com ara `--thread-ts` i `--unread-only`. Un interruptor queda activat si
+s'indica sol; desactiva'l amb `=`, com a `--remote=false`. Escriu `--` abans d'un
+valor posicional que comenci amb un guionet. `parla --help` llista les ordres i
+`parla <command> --help` mostra els arguments d'una ordre, amb les mateixes
+descripcions que veuen els clients MCP.
 
 ```sh
 parla search "hello"

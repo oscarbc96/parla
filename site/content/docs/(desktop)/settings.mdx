@@ -401,8 +401,11 @@ a new terminal after installing or uninstalling. On macOS and Linux, make sure
 Every tool below has a command with the same name. `search` is an alias for
 `search_messages`, and `read` is an alias for `read_channel`. Required values
 can be positional; all arguments are also available as options whose names use
-hyphens, such as `--thread-ts` and `--unread-only`. A command's `--help` shows
-its arguments.
+hyphens, such as `--thread-ts` and `--unread-only`. A switch is on when given
+bare; turn one off with `=`, as in `--remote=false`. Put `--` before a positional
+value that starts with a hyphen. `parla --help` lists the commands and
+`parla <command> --help` shows a command's arguments, with the same descriptions
+that MCP clients see.
 
 ```sh
 parla search "hello"
