@@ -1,3 +1,5 @@
+use crate::common;
+
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -1073,4 +1075,26 @@ fn preview_lines_by_one_author_have_unique_accessibility_ids(cx: &mut TestAppCon
         .filter(|(role, label)| role == "Image" && label == "Ana Reyes")
         .count();
     assert_eq!(avatars, 2, "one avatar node per preview line");
+}
+
+#[gpui::test]
+fn the_workspace_menu_items_are_named(cx: &mut TestAppContext) {
+    let src = Src {
+        unreads: vec![
+            unread("w1", "Alpha", "C1", 0, "8.000001"),
+            unread("w2", "Beta", "C2", 0, "7.000001"),
+        ],
+        ..Default::default()
+    };
+    let (_s, _v, _e, vcx) = setup(cx, AggregateKind::Unreads, src);
+    vcx.run_until_parked();
+    let chip = vcx
+        .debug_bounds("aggregate-chip-workspaces")
+        .expect("All workspaces");
+    vcx.simulate_click(chip.center(), gpui::Modifiers::none());
+    vcx.run_until_parked();
+    assert_eq!(
+        common::menu_item_names(vcx),
+        ["All workspaces", "Alpha", "Beta"]
+    );
 }
