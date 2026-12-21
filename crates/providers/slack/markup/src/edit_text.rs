@@ -116,11 +116,16 @@ fn write_block(b: &Block, out: &mut String) -> Option<()> {
             out.push_str(&body.replace('\n', "\n> "));
             Some(())
         }
-        Block::Code { lang: None, text } => {
-            if text.contains("```") {
+        Block::Code { lang, text } => {
+            let tag = lang.as_deref().unwrap_or("");
+            // A tag that would not read back as itself would change the code.
+            let known = tag.is_empty() || domain::code_fence::language_id(tag) == Some(tag);
+            if !known || text.contains("```") {
                 return None;
             }
-            out.push_str("```\n");
+            out.push_str("```");
+            out.push_str(tag);
+            out.push('\n');
             escape_into(out, text);
             out.push_str("\n```");
             Some(())

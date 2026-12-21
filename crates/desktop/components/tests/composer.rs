@@ -807,3 +807,17 @@ fn the_cancel_button_and_the_send_button_while_editing(cx: &mut TestAppContext) 
     assert_eq!(text(&v, vcx), "draft");
     assert_eq!(ev.borrow().last(), Some(&ComposerEvent::Cancel));
 }
+
+#[gpui::test]
+fn a_code_block_in_the_draft_has_its_header(cx: &mut TestAppContext) {
+    let (view, _events, vcx) = setup(cx, edit_caps());
+    view.update(vcx, |c, cx| {
+        c.input()
+            .clone()
+            .update(cx, |i, cx| i.set_composed_markup("```json\n{}\n```", &[], cx));
+    });
+    vcx.run_until_parked();
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    assert!(vcx.debug_bounds("code-language-json").is_some());
+    assert!(vcx.debug_bounds("code-copy").is_some());
+}

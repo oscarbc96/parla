@@ -25,11 +25,11 @@ pub fn parse(text: &str) -> RichText {
             break;
         };
         blocks_of(&rest[..open], &mut out);
-        let mut code = &after[..close];
+        let (lang, mut code) = domain::code_fence::split(&after[..close]);
         code = code.strip_prefix('\n').unwrap_or(code);
         code = code.strip_suffix('\n').unwrap_or(code);
         out.push(Block::Code {
-            lang: None,
+            lang: lang.map(Into::into),
             text: decode(code).replace('\u{2}', "").into(),
         });
         rest = &after[close + 3..];

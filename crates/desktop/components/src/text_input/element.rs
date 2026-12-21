@@ -556,6 +556,8 @@ enum Look {
     Style(StyleKind),
     /// A mention or group: painted as a pill.
     Mention,
+    /// A token of a code block.
+    Syntax(crate::snippet_highlight::Class),
 }
 
 /// A look over a range of the painted text.
@@ -676,6 +678,25 @@ impl Format {
                 });
             }
         }
+        // After the block's own look, so a token's colour wins.
+        for r in i.styles().ranges(StyleKind::CodeBlock) {
+            let block = &i.text()[r.clone()];
+            let language = match i.styles().language(r.start) {
+                Some(id) => crate::snippet::fence_language(id),
+                None => Some(crate::snippet::detect_language(block)),
+            };
+            let Some(language) = language else { continue };
+            let mut at = r.start;
+            for line in block.split('\n').take(crate::snippet::MAX_LINES) {
+                for (s, class) in crate::snippet_highlight::highlight(language, line) {
+                    looks.push(LookRange {
+                        range: display.disp(at + s.start)..display.disp(at + s.end),
+                        look: Look::Syntax(class),
+                    });
+                }
+                at += line.len() + 1;
+            }
+        }
         if looks.is_empty() {
             return None;
         }
@@ -727,6 +748,7 @@ impl Format {
                 Look::Style(StyleKind::CodeBlock) => code = true,
                 Look::Style(StyleKind::Quote) => run.color = c.muted,
                 Look::Mention => mention = true,
+                Look::Syntax(class) => run.color = crate::rich_text::class_color(class, c),
             }
         }
         if code {

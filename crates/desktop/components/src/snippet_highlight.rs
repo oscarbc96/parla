@@ -237,6 +237,39 @@ fn spec(id: &str) -> Option<Spec> {
                 false,
             )
         },
+        "kotlin" => s(
+            &[
+                "as", "break", "class", "continue", "do", "else", "false", "for", "fun", "if",
+                "import", "in", "interface", "is", "null", "object", "package", "return",
+                "super", "this", "throw", "true", "try", "val", "var", "when", "while",
+            ],
+            C_LIKE,
+            true,
+            true,
+        ),
+        "swift" => s(
+            &[
+                "as", "break", "case", "class", "continue", "defer", "else", "enum",
+                "extension", "false", "for", "func", "guard", "if", "import", "in", "init",
+                "let", "nil", "protocol", "return", "self", "static", "struct", "switch",
+                "throw", "true", "try", "var", "where", "while",
+            ],
+            C_LIKE,
+            true,
+            true,
+        ),
+        "php" => s(
+            &[
+                "as", "break", "case", "class", "const", "continue", "echo", "else",
+                "elseif", "extends", "false", "for", "foreach", "function", "if",
+                "namespace", "new", "null", "private", "protected", "public", "return",
+                "static", "switch", "true", "use", "while",
+            ],
+            &["//", "#"],
+            true,
+            true,
+        ),
+        "html" | "css" => s(&[], &[], false, false),
         "json" => s(&["true", "false", "null"], &[], false, false),
         "yaml" | "toml" => s(&["true", "false", "null"], HASH, false, false),
         _ => return None,
