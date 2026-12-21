@@ -2556,9 +2556,9 @@ checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 
 [[package]]
 name = "openmls"
-version = "0.10.0-rc.2"
+version = "0.10.0-rc.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b14e060486439ab29cc92828546d63cf2f35453e11e4bba58c392f14603f08e5"
+checksum = "10c13c64238215febc0655af0b8145a427da65fe6bb163490910ba3ef32f3b15"
 dependencies = [
  "getrandom 0.4.4",
  "log",
@@ -2575,9 +2575,9 @@ dependencies = [
 
 [[package]]
 name = "openmls_basic_credential"
-version = "0.7.0-rc.2"
+version = "0.7.0-rc.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "368c6434f3fe5260030472f4d7a69aed858c44307ad3e99d3c37afa895edca99"
+checksum = "f3ee37802fc143b3aea6060a5fd6492dacd6fa83f937d78d0c5276a51cf0f0b1"
 dependencies = [
  "ed25519-dalek",
  "getrandom 0.4.4",
@@ -2592,9 +2592,9 @@ dependencies = [
 
 [[package]]
 name = "openmls_memory_storage"
-version = "0.7.0-rc.2"
+version = "0.7.0-rc.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5425e14a085a2a3b8ff5fafab2f5c50725bd12f574121bbbfb304d1340ca44e7"
+checksum = "d4aa4a64fcbf010b12053b2941b280da02cef1e91b90aa47b2dce00973808665"
 dependencies = [
  "log",
  "openmls_traits",
@@ -2605,9 +2605,9 @@ dependencies = [
 
 [[package]]
 name = "openmls_rust_crypto"
-version = "0.7.0-rc.2"
+version = "0.7.0-rc.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "443ae26da42577b47c9625322e0655609d7b491202f37e3ff962028c1f1ca0f8"
+checksum = "2b6198bde6f2746fe595c65e41230b054a33c5406ec6a4559cad7727910cf55f"
 dependencies = [
  "aes-gcm",
  "chacha20poly1305",
@@ -2631,9 +2631,9 @@ dependencies = [
 
 [[package]]
 name = "openmls_serialization_helpers"
-version = "0.1.1-rc.2"
+version = "0.1.1-rc.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2dc71b32afe21a963fd11c70cf8b2265d2f7f0a38fd6c17137725824e9a73d89"
+checksum = "5c93dbb1f174d010030dff20e9599d16a595887b01063a2479c29c092848b5ac"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -2643,9 +2643,9 @@ dependencies = [
 
 [[package]]
 name = "openmls_traits"
-version = "0.7.0-rc.2"
+version = "0.7.0-rc.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "065e969f6363bb9bed0e7a58f63f7af9f2bf72030194a175eaf91d751b7c33bb"
+checksum = "de82498bf48138dde3d90f13c71b35f0a075135c3777648000196cdeee7a1cac"
 dependencies = [
  "maybe-async",
  "serde",
@@ -3505,9 +3505,9 @@ dependencies = [
 
 [[package]]
 name = "rustls"
-version = "0.23.48"
+version = "0.23.49"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "86c8de8f13bac4bb046743409c751e2343621c0293a805c143ede57c5c95c3f8"
+checksum = "4f50569e424c72a5b49c9f321ca3ecde65f8eb362d4e4c97d651575eb6bec11f"
 dependencies = [
  "log",
  "once_cell",
@@ -4369,9 +4369,9 @@ dependencies = [
 
 [[package]]
 name = "tokio"
-version = "1.54.1"
+version = "1.54.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b52fd3255258d26fac7264ab5a76b53c13367136dc011d3d6ad4f8ed070396a3"
+checksum = "f7702d3d4e86c25d85d951165f46c3ca888d603a63ed730268bec62f60d67312"
 dependencies = [
  "bytes",
  "libc",
@@ -5391,9 +5391,9 @@ dependencies = [
 
 [[package]]
 name = "zip"
-version = "9.9.0"
+version = "9.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "07db37dec4a7c468df4723fba4cadb4822d1d0f10dbea367100b6a6881b2a9c9"
+checksum = "9fffaf455379727f22cc7e9c3cbb53957829e61d7d92d8462d626e7f9114d304"
 dependencies = [
  "constant_time_eq",
  "crc32fast",

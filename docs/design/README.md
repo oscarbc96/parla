@@ -19,6 +19,9 @@ reference and are not published; the tokens, the built-in themes, the
   into `mobile*` constants.
 - `tokens.css`: CSS variables from the tokens, for the site and for mockups.
   No generator exists: keep it in step by hand, in the same change as the tokens.
+- `motion.md`: the motion plan: what animates, the `motion.*` tokens, the
+  GPUI approach (run on a state change, then stop), the reduced-motion
+  fallback of each place, and the tickets that build it.
 
 ## Built-in themes
 

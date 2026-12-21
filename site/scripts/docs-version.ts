@@ -119,11 +119,14 @@ export function createSnapshot(
     const list = key === section ? ids : lists[key];
     if (list && list.length > 0) next[key] = list;
   }
+  const file = join(root, VERSIONS_FILE);
   writeFileSync(
-    join(root, VERSIONS_FILE),
+    file,
     `${JSON.stringify({ sections: next }, null, 2)}\n`,
     "utf8",
   );
+  // The site lint runs `bun fmt --check` on the committed file.
+  run([process.execPath, "fmt", file], { cwd: root });
   return ids;
 }
 

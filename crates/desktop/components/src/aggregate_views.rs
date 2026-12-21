@@ -1428,6 +1428,9 @@ impl<S: AggregateSource + 'static> Render for AggregateView<S> {
                     let spans = mention_spans(&p.text);
                     block = block.child(
                         div()
+                            // Each line's avatar needs its own accessibility
+                            // id: the lines are often by one person (PAR-147).
+                            .id(("aggregate-preview", n))
                             .debug_selector(move || format!("aggregate-preview-{i}-{n}"))
                             .flex()
                             .gap(m::SPACE_5)

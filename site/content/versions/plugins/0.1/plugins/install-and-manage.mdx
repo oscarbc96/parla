@@ -1,0 +1,156 @@
+---
+title: Install and manage plugins
+description: Find, install, update, turn off and remove plugins in Settings, and what the signed plugin index protects.
+---
+
+Everything happens in **Settings, Plugins**.
+
+## Find a plugin
+
+**Open plugins folder** shows where plugins are installed, beside
+`settings.json`. **Browse plugins** opens the plugin store in place of the page.
+Its left column has:
+
+- **Discover**: every official plugin this version of Parla can install.
+- **Installed**: the ones you have.
+- **Updates**: installed plugins with a newer version that works with this
+  version of Parla.
+
+The categories (GIF search, Link previews) show how many plugins each holds, and
+the search field matches names and descriptions. Each card shows what the plugin
+may use (network hosts, programs it runs, a panel), who made it, its category and
+**Install**, **Installed** or **Update**. The back arrow beside the **Plugins**
+heading returns to the page.
+
+## Install
+
+**Install** opens the install dialog. It names the plugin's version and authors,
+its repository and whether its checksum was verified, and it lists every
+permission the plugin asks for. **View source** opens the repository in your
+browser. Nothing is installed until you press **Install**.
+
+Official plugins are not part of the app, and neither is any key or account they
+need. For the official plugins Parla:
+
+1. looks the plugin up in the signed plugin index, a list of official plugin
+   releases signed with a key built into Parla;
+2. picks the newest version that works with the Parla you are running;
+3. downloads that package from the plugin's own GitHub release;
+4. checks its SHA-256 checksum and only then installs it.
+
+A download that does not match installs nothing. If the index cannot be reached
+and Parla has no saved copy, the plugin shows as unavailable; plugins you have
+already installed keep working.
+
+[GIPHY and KLIPY](/parla/docs/gifs/) and the
+[GitHub plugin](/parla/docs/plugins/github-previews/) and the
+[Linear plugin](/parla/docs/plugins/linear-previews/) are installed this way.
+Nothing runs and nothing leaves your computer until the plugin is installed and
+turned on. Keys, such as a GIF provider's API key, are stored in the system keychain (in a debug build, in the development credentials file), never in `settings.json`.
+
+### Install from a file
+
+**Install from file…** installs a package (`.parlaclientplugin`) from your
+computer. A file has no checksum to check, so the dialog marks it **Unverified
+file** and lists every permission its `plugin.toml` asks for. The plugin gets
+exactly those. A file that is not a valid package, is over the size limit, asks
+to run programs on your computer or uses the id of an official plugin is refused
+with the reason, and nothing is written.
+
+Plugins installed this way are listed under **Installed from files** with their
+version, a **Local file** label and **Uninstall**. They never update on their
+own.
+
+## Update
+
+An installed plugin's card shows its version and, when the signed plugin index has a newer version that works with this version of Parla, an **Update to x.y.z** chip that opens the install
+dialog. **Updates** in the plugin store lists them all.
+
+Once per launch, when Parla first loads its plugins, it installs a newer version of each official plugin on its channel if that version asks for no new permissions, and shows a toast. A version that asks for more waits for the **Update to x.y.z** chip and the
+install dialog, and a toast with **Review** tells you so. Pinned and turned-off plugins, and plugins installed from a file, are never updated automatically.
+
+To turn this off, use the **Update plugins automatically** switch on **Settings > Plugins**, or set `"plugins": { "auto_update": false }` in `settings.json`.
+
+## Choose a channel and version
+
+An installed official plugin's card has a **Channel** switch and a **Version**
+menu.
+
+- **Stable** follows the released versions. **Beta** also offers test versions
+  before they are released, and may be less reliable. Changing the channel
+  installs that channel's newest version at once, after the install dialog, even
+  when it is older than the one you have (from Beta back to Stable, for example).
+- **Version** lists the versions Parla can run, newest first, marked **latest**,
+  **beta** and **installed**. Picking one opens the install dialog for that
+  version. Choosing any version but the newest pins the plugin to it: Parla stops
+  offering updates, and the plugin store hides it from **Updates**. **Unpin**
+  removes the pin; the **Update to x.y.z** chip returns when a newer version
+  exists.
+- When the channel's newest version is already the one installed, changing the
+  channel installs nothing and only removes a pin. Cancelling the install
+  dialog puts the channel back as it was.
+- Without a connection to the plugin index the menu lists only the installed
+  version, and changing the channel does nothing but show a note: the channel
+  and any pin stay as they were.
+- While an install runs, the channel switch and the version menu wait.
+
+If a pinned version can no longer run (a newer Parla needs a newer plugin, or the
+version was withdrawn), Parla unpins the plugin, installs the newest version that
+works and shows a notice naming both versions. The plugin store shows each
+installed plugin's version and channel but does not change them, and plugins
+installed from files show their version only.
+
+## Turn a plugin off
+
+Each plugin has its own settings and a switch on its card. A plugin that is off
+does nothing. The [GitHub plugin](/parla/docs/plugins/github-previews/#settings)
+and the [GIF providers](/parla/docs/gifs/) document theirs.
+
+## When a plugin misbehaves
+
+If a plugin goes over its memory limit, takes too long or crashes, Parla keeps
+running and its card says it stopped and why:
+
+- **View log** shows the log folder.
+- **Disable** turns the plugin off.
+- **Restart** loads it fresh the next time it is used.
+
+When a plugin tries something its permissions do not allow, a notice names the
+plugin and what it tried. **Review** opens Settings, Plugins. One notice per
+plugin and permission shows until you dismiss it.
+
+A plugin that checks messages before they are sent never blocks you: one that
+does not answer quickly is skipped for that message.
+
+## When the plugin index blocks a plugin
+
+The signed plugin index can name a plugin, or one version of it, that must not
+run, for example because it leaks data. When Parla learns of that, it stops the
+plugin and turns it off, shows a notice ("GIPHY was turned off. Reason: it leaks keys")
+with **Learn more** when the index links an advisory, and the plugin's card
+shows the reason and the same link instead of the switch. A blocked plugin
+cannot be turned back on or updated in place. Parla keeps it blocked at every
+launch, from the saved index, and also when no signed index can be read; only a
+signed index that no longer lists the plugin lifts the block, and that takes
+effect at the next launch. Uninstall it, or install a version the index does not
+block.
+
+## When the plugin list is out of date
+
+The signed plugin index carries an expiry date, which Parla renews every week. If
+Parla cannot reach a fresh index for about a month, it stops installing and
+updating plugins, by hand and by itself, and says so at the top of the plugin
+store: "The plugin list is out of date, so Parla can't install or update
+plugins." Installed plugins keep running, and the block list still applies. The GIF picker's Install button says the same. A wrong date or time on your
+device can cause this, so check it too. Once Parla reads a fresh index, installs
+and updates work again. Installing a plugin from a file is not affected.
+
+## Remove
+
+**Uninstall** on the plugin's card removes its files, its settings, its saved
+keys and its permission grant. Installing it again starts clean.
+
+## Privacy
+
+A plugin can reach only the hosts it declared. See
+[Privacy](/parla/docs/privacy/) for what Parla itself sends.

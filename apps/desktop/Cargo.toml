@@ -104,14 +104,14 @@ image.workspace = true
 
 [dev-dependencies]
 wiremock.workspace = true
-minisign = "0.10"
+minisign = "0.11"
 domain = { path = "../../crates/core/domain", features = ["test-support"] }
 mcp = { path = "../../crates/desktop/mcp", features = ["test-support"] }
 gpui = { workspace = true, features = ["test-support"] }
 store = { path = "../../crates/core/store", features = ["test-support"] }
 store_sqlite = { path = "../../crates/core/store_sqlite", features = ["test-support"] }
 toml.workspace = true
-rmcp = { version = "=3.12.1", default-features = false, features = ["client", "transport-async-rw"] }
+rmcp = { version = "=3.16.0", default-features = false, features = ["client", "transport-async-rw"] }
 parla = { path = ".", features = ["fixture"] }
 redact = { path = "../../crates/core/redact" }
 slack_api = { path = "../../crates/providers/slack/api" }
@@ -139,7 +139,9 @@ png = "0.18"
 gpui_platform = { workspace = true, features = ["windows-manifest-provided-by-host"] }
 # Keeps the share border window out of captures and clicks (the HWND behind a GPUI window).
 raw-window-handle = "0.6"
-windows = { version = "0.62", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }
+# Win32_System_Console: a release parla.exe (GUI subsystem) reattaches to the
+# console of the terminal that started it (src/main.rs).
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_System_Console", "Win32_UI_WindowsAndMessaging"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # The tray icon as a StatusNotifierItem over D-Bus, in pure Rust. `async-io`
@@ -260,6 +262,9 @@ languages = ["English", "Spanish", "Catalan"]
 # cargo-packager 0.11.8 spells this key in camelCase only (its kebab alias is
 # the singular custom-language-file).
 customLanguageFiles = { Catalan = "windows/Catalan.nsh" }
+# Our copy of the packager's template: it asks to close a running Parla on the
+# wizard's thread, where the box cannot lock the wizard (PAR-177).
+template = "windows/installer.nsi"
 
 [package.metadata.packager.macos]
 minimum-system-version = "14.0"

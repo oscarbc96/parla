@@ -200,8 +200,13 @@ async fn add_sends_a_reminder_item_with_a_fresh_client_id() {
     assert_eq!(&*r.text, "lorem ipsum");
     assert_eq!(r.due, Some(1_797_179_154));
     assert_eq!(&*r.for_user.0, "U0000001");
-    let body =
-        String::from_utf8_lossy(&server.received_requests().await.unwrap()[0].body).into_owned();
+    // Startup sends its own requests in the background, so the add need not be the first.
+    let requests = server.received_requests().await.unwrap();
+    let add = requests
+        .iter()
+        .find(|r| r.url.path() == "/api/saved.add")
+        .unwrap();
+    let body = String::from_utf8_lossy(&add.body).into_owned();
     let id = body
         .split("name=\"client_id\"\r\n\r\n")
         .nth(1)

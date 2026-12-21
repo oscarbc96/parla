@@ -3440,6 +3440,10 @@ fn settings_capture_rows(
                     page,
                 )
                 .with_recent_audit(rows)
+                .with_cli_installer(mcp::cli_install::Installer::new(
+                    "/example/Parla",
+                    "/example/.local/bin/parla",
+                ))
             })
         },
     );
