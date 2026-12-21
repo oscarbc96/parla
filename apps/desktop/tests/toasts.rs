@@ -56,18 +56,19 @@ fn draw(cx: &mut VisualTestContext) {
     cx.update(|window, cx| window.draw(cx).clear(cx));
 }
 
-/// `metrics::SPACE_6`, the gap a toast keeps to the pane's edge and composer.
-const GAP: f32 = 12.0;
-
 /// The toast `n` sits just above the composer whose frame is `frame`, inside
 /// `right` minus the gap, and never over it.
 fn assert_docked(cx: &mut VisualTestContext, toast: &'static str, right: gpui::Pixels) {
+    let space = f32::from(themes::metrics::SPACE_6);
     let b = cx.debug_bounds(toast).expect("toast painted");
     let frame = cx.debug_bounds("composer-frame").expect("composer");
     assert!(b.bottom() <= frame.top(), "never covers the composer");
     let gap = f32::from(frame.top() - b.bottom());
-    assert!((GAP..=GAP + 24.0).contains(&gap), "just above it: {gap}");
-    assert_eq!(f32::from(right - b.right()), GAP, "at the right edge");
+    assert!(
+        (space..=space + 24.0).contains(&gap),
+        "just above it: {gap}"
+    );
+    assert_eq!(f32::from(right - b.right()), space, "at the right edge");
 }
 
 #[gpui::test]
@@ -125,7 +126,7 @@ async fn a_toast_stays_out_of_the_thread_panel(cx: &mut TestAppContext) {
     draw(cx);
     let side = cx.debug_bounds("side-panel").expect("thread panel");
     let b = cx.debug_bounds("toast-0").expect("toast painted");
-    assert_eq!(f32::from(side.left() - b.right()), GAP);
+    assert_eq!(side.left() - b.right(), themes::metrics::SPACE_6);
 }
 
 #[gpui::test]
