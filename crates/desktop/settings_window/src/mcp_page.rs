@@ -139,9 +139,8 @@ fn finish_cli_operation(
         Ok(()) => view.error = None,
         Err(error) => {
             let l = i18n::gpui::localizer(cx);
-            view.error = Some(
-                t!(l, "settings-mcp-cli-error", reason = error.to_string()).into_owned(),
-            );
+            view.error =
+                Some(t!(l, "settings-mcp-cli-error", reason = error.to_string()).into_owned());
         }
     }
     cx.notify();
@@ -271,8 +270,7 @@ impl SettingsView {
                 action_id,
                 l.format("parla", action_label, None).into_owned(),
                 ButtonKind::Secondary,
-                installer.is_some()
-                    && install_status != mcp::cli_install::InstallStatus::Occupied,
+                installer.is_some() && install_status != mcp::cli_install::InstallStatus::Occupied,
                 &colors,
             ))
             .when(self.a11y, |el| {

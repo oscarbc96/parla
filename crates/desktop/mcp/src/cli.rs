@@ -4,10 +4,10 @@
 
 use std::ffi::OsString;
 
+use rmcp::ServiceExt;
 use rmcp::model::{
     CallToolRequestParams, CallToolResult, ClientCapabilities, ClientConfig, Implementation,
 };
-use rmcp::ServiceExt;
 use serde_json::{Map, Value};
 use tokio::io::{AsyncRead, AsyncWrite};
 
@@ -22,19 +22,71 @@ pub struct Command {
 }
 
 const COMMANDS: &[Command] = &[
-    Command { tool: "list_workspaces", aliases: &[], positional: &[] },
-    Command { tool: "list_channels", aliases: &[], positional: &[] },
-    Command { tool: "get_unreads", aliases: &[], positional: &[] },
-    Command { tool: "read_channel", aliases: &["read"], positional: &["conversation"] },
-    Command { tool: "read_thread", aliases: &[], positional: &["conversation", "ts"] },
-    Command { tool: "search_messages", aliases: &["search"], positional: &["query"] },
-    Command { tool: "get_user", aliases: &[], positional: &["user"] },
-    Command { tool: "search_users", aliases: &[], positional: &["query"] },
-    Command { tool: "list_scheduled", aliases: &[], positional: &[] },
-    Command { tool: "send_message", aliases: &[], positional: &["conversation", "text"] },
-    Command { tool: "schedule_message", aliases: &[], positional: &["conversation", "at", "text"] },
-    Command { tool: "add_reaction", aliases: &[], positional: &["conversation", "ts", "emoji"] },
-    Command { tool: "set_status", aliases: &[], positional: &["text"] },
+    Command {
+        tool: "list_workspaces",
+        aliases: &[],
+        positional: &[],
+    },
+    Command {
+        tool: "list_channels",
+        aliases: &[],
+        positional: &[],
+    },
+    Command {
+        tool: "get_unreads",
+        aliases: &[],
+        positional: &[],
+    },
+    Command {
+        tool: "read_channel",
+        aliases: &["read"],
+        positional: &["conversation"],
+    },
+    Command {
+        tool: "read_thread",
+        aliases: &[],
+        positional: &["conversation", "ts"],
+    },
+    Command {
+        tool: "search_messages",
+        aliases: &["search"],
+        positional: &["query"],
+    },
+    Command {
+        tool: "get_user",
+        aliases: &[],
+        positional: &["user"],
+    },
+    Command {
+        tool: "search_users",
+        aliases: &[],
+        positional: &["query"],
+    },
+    Command {
+        tool: "list_scheduled",
+        aliases: &[],
+        positional: &[],
+    },
+    Command {
+        tool: "send_message",
+        aliases: &[],
+        positional: &["conversation", "text"],
+    },
+    Command {
+        tool: "schedule_message",
+        aliases: &[],
+        positional: &["conversation", "at", "text"],
+    },
+    Command {
+        tool: "add_reaction",
+        aliases: &[],
+        positional: &["conversation", "ts", "emoji"],
+    },
+    Command {
+        tool: "set_status",
+        aliases: &[],
+        positional: &["text"],
+    },
 ];
 
 /// The CLI command registered for an MCP tool, if one exists.
@@ -100,7 +152,12 @@ fn option_value(field: &str, text: &str, kind: OptionKind) -> Result<Value, Stri
         OptionKind::Integer => text
             .parse::<u64>()
             .map(|number| Value::Number(number.into()))
-            .map_err(|_| format!("--{} expects a non-negative integer", field.replace('_', "-"))),
+            .map_err(|_| {
+                format!(
+                    "--{} expects a non-negative integer",
+                    field.replace('_', "-")
+                )
+            }),
         OptionKind::Boolean => text
             .parse::<bool>()
             .map(Value::Bool)
@@ -170,7 +227,10 @@ pub fn parse(args: &[String]) -> Result<Option<Invocation>, String> {
         }
     }
     if positional.len() > command.positional.len() {
-        return Err(format!("too many positional arguments for {}", command.tool));
+        return Err(format!(
+            "too many positional arguments for {}",
+            command.tool
+        ));
     }
     for (field, text) in command.positional.iter().zip(positional) {
         let kind = option_kind(&schema, field)
@@ -242,9 +302,9 @@ where
                     .to_string(),
             ));
         };
-        let key = workspace["workspace"].as_str().ok_or_else(|| {
-            CliError("the app returned a workspace without a key".to_string())
-        })?;
+        let key = workspace["workspace"]
+            .as_str()
+            .ok_or_else(|| CliError("the app returned a workspace without a key".to_string()))?;
         arguments.insert("workspace".to_string(), Value::String(key.to_string()));
     }
     let result = client
@@ -329,8 +389,7 @@ fn result_value(result: &CallToolResult) -> Result<Value, CliError> {
         return Ok(value["structuredContent"].clone());
     }
     let text = value["content"][0]["text"].as_str().unwrap_or_default();
-    Ok(serde_json::from_str(text)
-        .unwrap_or_else(|_| Value::String(text.to_string())))
+    Ok(serde_json::from_str(text).unwrap_or_else(|_| Value::String(text.to_string())))
 }
 
 fn usage(command: &Command) -> String {
@@ -348,9 +407,7 @@ fn usage(command: &Command) -> String {
 
 fn connection_error(error: &IpcError) -> String {
     match error {
-        IpcError::McpOff => {
-            "Parla's MCP server is off. Turn it on in Settings, MCP.".to_string()
-        }
+        IpcError::McpOff => "Parla's MCP server is off. Turn it on in Settings, MCP.".to_string(),
         IpcError::NotFound | IpcError::Refused => {
             "Parla did not start or accept the local connection.".to_string()
         }
@@ -383,7 +440,10 @@ fn run(invocation: Invocation) -> u8 {
                 let failed = result.is_error == Some(true);
                 match result_value(&result) {
                     Ok(value) if invocation.json => {
-                        println!("{}", serde_json::to_string_pretty(&value).unwrap_or_default());
+                        println!(
+                            "{}",
+                            serde_json::to_string_pretty(&value).unwrap_or_default()
+                        );
                     }
                     Ok(value) if failed => eprintln!("{}", human_text(&value)),
                     Ok(value) => println!("{}", human_text(&value)),
@@ -420,7 +480,11 @@ pub fn dispatch(args: Vec<OsString>) -> Option<u8> {
             return Some(2);
         }
     };
-    if args.iter().skip(command_index + 1).any(|arg| arg == "--help") {
+    if args
+        .iter()
+        .skip(command_index + 1)
+        .any(|arg| arg == "--help")
+    {
         println!("{}", usage(command));
         return Some(0);
     }

@@ -62,8 +62,5 @@ fn windows_path_update_adds_and_removes_only_the_install_dir() {
         mcp::cli_install::windows_path_with(r"C:\Tools", bin),
         r"C:\Tools;C:\Apps\Parla\bin"
     );
-    assert_eq!(
-        mcp::cli_install::windows_path_with(existing, bin),
-        existing
-    );
+    assert_eq!(mcp::cli_install::windows_path_with(existing, bin), existing);
 }

@@ -33,9 +33,7 @@ impl Installer {
         #[cfg(windows)]
         let link = std::env::var_os("LOCALAPPDATA")
             .map(PathBuf::from)
-            .ok_or_else(|| {
-                io::Error::new(io::ErrorKind::NotFound, "LOCALAPPDATA is not set")
-            })?
+            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "LOCALAPPDATA is not set"))?
             .join("Parla")
             .join("bin")
             .join("parla.exe");
@@ -110,7 +108,10 @@ impl Installer {
             InstallStatus::Occupied => {
                 return Err(io::Error::new(
                     io::ErrorKind::AlreadyExists,
-                    format!("{} is not managed by this copy of Parla", self.link.display()),
+                    format!(
+                        "{} is not managed by this copy of Parla",
+                        self.link.display()
+                    ),
                 ));
             }
             InstallStatus::Installed => {}
@@ -155,7 +156,10 @@ fn windows_entry_matches(entry: &str, bin: &Path) -> bool {
 /// unit test; the running installer calls it only on Windows.
 #[doc(hidden)]
 pub fn windows_path_with(existing: &str, bin: &Path) -> String {
-    if existing.split(';').any(|entry| windows_entry_matches(entry, bin)) {
+    if existing
+        .split(';')
+        .any(|entry| windows_entry_matches(entry, bin))
+    {
         return existing.to_string();
     }
     let bin = bin.to_string_lossy();

@@ -53,11 +53,7 @@ fn examples() -> Vec<(&'static str, Value, Vec<&'static str>)> {
             json!({"workspace": "fake/W1", "conversation": "C1", "ts": "0.000100"}),
             vec!["C1", "0.000100", "--workspace", "fake/W1"],
         ),
-        (
-            "search_messages",
-            json!({"query": "hello"}),
-            vec!["hello"],
-        ),
+        ("search_messages", json!({"query": "hello"}), vec!["hello"]),
         (
             "get_user",
             json!({"workspace": "fake/W1", "user": "U2"}),
@@ -81,7 +77,13 @@ fn examples() -> Vec<(&'static str, Value, Vec<&'static str>)> {
         (
             "schedule_message",
             json!({"workspace": "fake/W1", "conversation": "C1", "text": "hello", "at": "2030-01-31T09:00:00+01:00"}),
-            vec!["C1", "2030-01-31T09:00:00+01:00", "hello", "--workspace", "fake/W1"],
+            vec![
+                "C1",
+                "2030-01-31T09:00:00+01:00",
+                "hello",
+                "--workspace",
+                "fake/W1",
+            ],
         ),
         (
             "add_reaction",
@@ -172,13 +174,7 @@ async fn cli_write_uses_the_same_confirmation_and_audit_as_mcp() {
     let args = json!({"workspace": "fake/W1", "conversation": "C1", "text": "hello"});
     let mcp_result = w.client.call("send_message", args).await;
     payload(&mcp_result);
-    let invocation = command(&[
-        "send_message",
-        "C1",
-        "hello",
-        "--workspace",
-        "fake/W1",
-    ]);
+    let invocation = command(&["send_message", "C1", "hello", "--workspace", "fake/W1"]);
     let cli_result = mcp::cli::call(w.cli_stream().await, &invocation)
         .await
         .unwrap();

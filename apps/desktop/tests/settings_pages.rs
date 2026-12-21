@@ -301,11 +301,17 @@ fn mcp_command_line_installs_and_uninstalls_from_settings(cx: &mut TestAppContex
     assert!(vcx.debug_bounds("settings-mcp-cli-install").is_some());
     click(vcx, "settings-mcp-cli-install");
     assert_eq!(std::fs::read_link(&link).unwrap(), exe);
-    assert_eq!(installer.status(), mcp::cli_install::InstallStatus::Installed);
+    assert_eq!(
+        installer.status(),
+        mcp::cli_install::InstallStatus::Installed
+    );
     assert!(vcx.debug_bounds("settings-mcp-cli-show-path").is_some());
 
     click(vcx, "settings-mcp-cli-uninstall");
-    assert_eq!(installer.status(), mcp::cli_install::InstallStatus::NotInstalled);
+    assert_eq!(
+        installer.status(),
+        mcp::cli_install::InstallStatus::NotInstalled
+    );
     assert!(vcx.debug_bounds("settings-mcp-cli-install").is_some());
 }
 

@@ -76,10 +76,7 @@ async fn parla_tool_runs_over_ipc_without_starting_gpui() {
     let dir = data_dir();
     let sock = dir.path().join("run").join("mcp.sock");
     let backend = Arc::new(mcp::test_support::FakeBackend::new(vec![Arc::new(
-        domain::test_support::FakeProvider::new(
-            "W1",
-            domain::test_support::uid("u1"),
-        ),
+        domain::test_support::FakeProvider::new("W1", domain::test_support::uid("u1")),
     )]));
     let settings = Arc::new(Enabled(settings::McpSettings {
         enabled: true,
