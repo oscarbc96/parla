@@ -1,6 +1,6 @@
 # Split view: panes in one window
 
-Status: design, awaiting the owner's review (PAR-159). No product code yet.
+Status: approved by the owner (PAR-159). No product code yet; implementation follows the plan below.
 
 Parla's main window shows one thing in its centre: a conversation, or a
 screen such as Threads or Reminders, with an optional right panel. This
@@ -26,8 +26,9 @@ looks and costs exactly what it does today.
 
 ## Non-goals
 
-- Tabs inside a pane, or dragging panes between windows (pop-outs already
-  cover "another window").
+- Tabs inside a pane, or dragging panes between main windows. A pane moves to
+  a window of its own and back with Pop Out and Move Back (see "Pop a pane
+  out and back").
 - Splitting the sidebar or the rail. They stay window chrome.
 - The same conversation in two panes of one window (see "Opening something
   already shown").
@@ -168,6 +169,7 @@ Actions live in the `pane` namespace, so users can rebind them.
 | `pane::ResizeLeft/Right/Up/Down` | ⌘⌥⇧ ←→↑↓ | Ctrl+Alt+Shift arrows | moves the nearest divider by one step (`SPACE_32`) |
 | `pane::Equalize` | ⌘⌥= | Ctrl+Alt+= | all ratios to 0.5 |
 | `pane::ToggleZoom` | ⌘⇧Enter | Ctrl+Shift+Enter | the focused pane fills the centre; the others are not drawn |
+| `pane::PopOut` / `window::MoveToMainWindow` | ⌘⇧O | Ctrl+Shift+O | ⌘⇧O already pops out a conversation (`PopOutConversation`, `PopOutThread`); in a split it pops out the focused pane; in a pop-out it moves the window back as a pane |
 | `picker::ConfirmInSplit` | ⌘Enter in ⌘K | Ctrl+Enter | opens the pick in a new pane to the right |
 | F6 / ⇧F6 | unchanged | unchanged | cycle becomes rail, sidebar, then each pane in reading order (timeline, composer, right panel inside it) |
 
@@ -204,10 +206,54 @@ same draft (`DraftKey` is per conversation) and two read markers fighting
 over one `open_marker`. The pop-out keeps its own rule (it may show a
 conversation the main window also shows), unchanged.
 
-**Empty pane.** ⌘D and ⌘⇧D create an `Empty` pane and open ⌘K scoped to it.
-Escape leaves the pane empty; it shows the recent conversations of its
-workspace (the `recent_open_items` list ⌘K already builds) as a list to click,
-and "Press ⌘K to open a conversation". ⌘W closes it.
+**Empty pane.** ⌘D and ⌘⇧D create an `Empty` pane and open the ⌘K
+destination switcher (PAR-157) targeted at it. It is the same switcher, not a
+second picker: one index of destinations (conversations, threads, screens,
+Settings pages, plugin panels, workspaces, people, and "Search messages for
+..."). So anything ⌘K can reach can open in a pane: a pick that is a
+conversation, thread or screen becomes the pane's `PaneContent`. The few
+destinations that are not pane content (Settings, which has its own window,
+and a workspace switch) behave as they do from ⌘K today, and the pane stays
+empty. Escape leaves the pane empty; it shows the switcher's recent items (the
+empty-query list PAR-157 defines) to click, and "Press ⌘K to open anything".
+⌘W closes it. Until PAR-157 lands, the switcher lists conversations only; the
+pane needs no change when it does, because the switcher's pick type is what
+`PaneContent` is built from.
+
+## Pop a pane out and back
+
+Any pane can leave the window and become an independent window, and come
+back:
+
+- **Pop Out** (`pane::PopOut`, ⌘⇧O; the pane header menu; the command
+  palette). The focused pane's content opens in a pop-out window and the pane
+  closes, its sibling taking the space as with ⌘W. With one pane left, Pop
+  Out opens the window and leaves the main window's pane on the
+  conversation, which is today's pop-out behaviour. An `Empty` pane cannot pop
+  out (the action is disabled).
+- **Move Back** (`window::MoveToMainWindow`, ⌘⇧O in a pop-out; its title
+  menu; the command palette). The pop-out closes and its content opens in a
+  new pane split to the right of the focused pane of the front main window.
+  At the cap (4) the content replaces the focused pane's content instead,
+  with a notice ("Pane limit reached: replaced the focused pane"), so the
+  action never fails. With no main window open, one opens.
+- **Independent window.** A popped-out pane is a pop-out window like the ones
+  today, with its own size, position and persistence (`PopOutTarget` in
+  `window_state.rs`). Pop-outs today hold a conversation or a thread; this
+  adds `PopOutTarget::Screen`, so a screen pane pops out too. `PaneContent`
+  and `PopOutTarget` share one enum (minus `Empty`), so moving content either
+  way is a plain value copy.
+- **What moves with it.** Unsent text moves through the draft store
+  (`save_drafts` before, `restore_draft` after; the same path a workspace
+  switch uses). The scroll position moves as the top visible message's id
+  (`pending_reveal`), so the timeline reopens where it was. Views are rebuilt
+  in the new window, not moved: GPUI views subscribe per window
+  (`subscribe_in`), and rebuilding keeps that rule simple.
+- **Read state.** A pop-out window reports focus for its conversation while
+  it is the active window, as today. Moving back hands focus to the new pane.
+- **Same conversation twice.** Moving back a conversation that a pane already
+  shows focuses that pane and closes the pop-out (draft kept), following
+  "Opening something already shown".
 
 ## Unread and read state
 
@@ -479,14 +525,15 @@ is shippable after every merge.
 | T1 | `open_marker` per conversation | domain: key `open_marker` by conversation, bounded by open holders; `OpenUnfocused` keeps its own marker | `domain/tests/open_marker.rs`: two conversations opened (one unfocused) both keep a marker | none |
 | T2 | Split tree model | `apps/desktop/src/split/tree.rs`: `Tree`, `Node`, `split`, `close`, `neighbour`, `resize` (clamped), `equalize`, `MAX_PANES`, serde | unit tests: split at cap fails, close collapses to sibling, neighbour picks the facing pane, resize clamps at minimums, round trip through JSON | none |
 | T3 | Extract the pane from `Ready` | move `chat`, `collection`, `pins`, `right` into `PaneView`; `RootView` renders a one-leaf tree. Behaviour unchanged | existing root_view and visual tests stay green; new test: `RootView` has one pane and its focus handle contains the composer | T2 |
-| T4 | Split, close, focus (same workspace) | `pane::*` actions, keymaps (Pause notifications to ⌘⌥⇧D on macOS), View menu, command palette, F6 order, Empty pane with ⌘K, cap and "no room" notices, i18n, site docs; `split_two` scenario | gpui tests: ⌘D gives two panes and focuses the new one; ⌘W closes it and focus returns; ⌘W on the last pane closes the window; ⌘⌥← moves focus; a fifth split is refused | T3 |
+| T4 | Split, close, focus (same workspace) | `pane::*` actions, keymaps (Pause notifications to ⌘⌥⇧D on macOS), View menu, command palette, F6 order, Empty pane with the PAR-157 ⌘K switcher, cap and "no room" notices, i18n, site docs; `split_two` scenario | gpui tests: ⌘D gives two panes and focuses the new one; ⌘W closes it and focus returns; ⌘W on the last pane closes the window; ⌘⌥← moves focus; a fifth split is refused | T3 |
 | T5 | Routing and read state | sidebar, ⌘K (Enter, ⌘Enter), search, Threads rows target the focused pane; unfocused panes use `open_unfocused`; only the focused pane reports `session.focus`; already-shown target focuses its pane; per-pane history | tests: sidebar click opens in the focused pane only; a message in an unfocused pane stays unread; opening a conversation shown in pane 1 from pane 2 focuses pane 1 | T1, T4 |
 | T6 | Resize | generalise `sidebar_handle` to a divider (both axes), drag, keyboard, double-click reset, `pane::Resize*`, `pane::Equalize`, token `layout.split-min-height` | tests: drag changes the ratio and clamps at the minimum; arrow on a focused divider moves it `SPACE_32`; layout does not jump on window resize | T4 |
 | T7 | Threads and screens in panes | `PaneContent::Thread` and `Screen`; "Open in Split" and "Open thread in split"; per-pane right panel with the narrow-pane cover rule; one plugin panel per window; `split_thread` scenario | tests: thread opened from a message opens in that pane's panel; narrow pane covers; "Open thread in split" adds a Thread pane | T5 |
 | T8 | Cross-workspace panes | pane workspace key; sidebar and rail follow the focused pane; rail click switches only the focused pane; `Workspaces` holder count (lean mode); `navigate` / `navigate_thread` routing across windows and panes | tests: focusing a pane of workspace B swaps the sidebar to B; a workspace shown only in an unfocused pane does not go lean; a notification for a shown conversation focuses its pane | T5 |
 | T9 | Persistence | `main.json` `panes`; lazy restore; unknown kinds as Empty; workspace removal closes its panes | tests: save and restore a three-pane tree; old file without `panes` gives one pane; unknown kind restores Empty | T7, T8 |
 | T10 | Perf scenario and budget | `split4` perf scenario; measured `mem.split` row in `perf_budget.toml` (reviewed); render isolation test (a message in pane A does not re-render pane B) | the isolation test and the scenario | T8 |
-| T11 | Optional: zoom and drag to swap | `pane::ToggleZoom` (only the zoomed pane renders); drag a pane header onto another to swap | tests: zoom draws one pane; unzoom restores ratios | T9 |
+| T11 | Pop a pane out and back | `pane::PopOut`, `window::MoveToMainWindow`, `PopOutTarget::Screen`, shared content enum, draft and scroll hand-over, cap fallback (replace focused pane), menus, i18n, docs | tests: Pop Out closes the pane and opens a pop-out on the same content with its draft; Move Back adds a pane right of the focused one; at the cap it replaces the focused pane; an Empty pane cannot pop out | T7, T9 |
+| T12 | Optional: zoom and drag to swap | `pane::ToggleZoom` (only the zoomed pane renders); drag a pane header onto another to swap | tests: zoom draws one pane; unzoom restores ratios | T9 |
 
 T1 and T2 are independent and can run in parallel. T3 is the risky
 refactor and deserves a reviewer before anything builds on it.
@@ -505,7 +552,7 @@ refactor and deserves a reviewer before anything builds on it.
 
 ## Decisions
 
-The three choices this design takes (PAR-159), pending the owner's review of the whole design:
+The owner approved this design with these decisions (PAR-159):
 
 1. **⌘⇧D splits down.** On macOS, Pause notifications moves from ⌘⇧D to
    ⌘⌥⇧D, in the same PR as the split keys (T4), with the keymap docs and the
@@ -516,3 +563,7 @@ The three choices this design takes (PAR-159), pending the owner's review of the
    reviewed edit after T10 measures the per-pane cost.
 3. **Visible but unfocused panes do not mark read.** Only the focused pane of
    the active window reports `session.focus`.
+4. **A new or empty pane's picker is the ⌘K destination switcher (PAR-157),**
+   so any destination can open in a pane (see "Empty pane").
+5. **Any pane pops out into its own independent window, and moves back**
+   (see "Pop a pane out and back").
