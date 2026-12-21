@@ -23,7 +23,7 @@ edition = "2024"
 license = "MPL-2.0"
 
 [workspace.dependencies]
-wit-bindgen = { version = "=0.64.0", default-features = false, features = ["macros", "realloc"] }
+wit-bindgen = { version = "=0.64.1", default-features = false, features = ["macros", "realloc"] }
 parla_client_plugin_sdk = { path = "sdk-rust" }
 # The SDK fake host reads a plugin.toml for its grants (feature `testing`).
 toml = { version = "1", default-features = false, features = ["parse", "std", "serde"] }
