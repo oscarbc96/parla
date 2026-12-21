@@ -1375,7 +1375,7 @@ fn list_members(
 
 fn overview(conn: &Connection, ws: &str, actor: &str, now: u64) -> Result<Value> {
     require_admin(conn, ws, actor)?;
-    let n = |sql: &str, p: &[&dyn rusqlite::ToSql]| -> Result<i64> {
+    let n = |sql: &str, p: &[&dyn crate::db::ToSql]| -> Result<i64> {
         Ok(conn.query_row(sql, p, |r| r.get(0))?)
     };
     let members = n(
