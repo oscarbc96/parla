@@ -74,7 +74,11 @@ function Fail($msg) { Log "FAIL: $msg"; $script:failures += $msg }
 function Shot($hwnd, $name) {
   $script:shot++
   $r = New-Object W+RECT
-  if (-not [W]::GetWindowRect($hwnd, [ref]$r)) { return }
+  if ($hwnd -eq [IntPtr]::Zero) {
+    # The whole primary screen.
+    $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+    $r.L = $b.Left; $r.T = $b.Top; $r.R = $b.Right; $r.B = $b.Bottom
+  } elseif (-not [W]::GetWindowRect($hwnd, [ref]$r)) { return }
   $w = $r.R - $r.L; $h = $r.B - $r.T
   if ($w -le 0 -or $h -le 0) { return }
   $bmp = New-Object System.Drawing.Bitmap $w, $h
@@ -313,10 +317,24 @@ foreach ($how in @("cancel", "close")) {
 if (-not $SkipApp -and (Test-Path (Join-Path (InstallDir) "parla.exe"))) {
   $exe = Join-Path (InstallDir) "parla.exe"
   $env:PARLA_LOG = "debug"
-  $p = Start-Process $exe -PassThru
+  $p = Start-Process $exe -PassThru -RedirectStandardOutput (Join-Path $OutDir "app-stdout.txt") -RedirectStandardError (Join-Path $OutDir "app-stderr.txt")
   $el = MainWindow $p 90
   if ($null -eq $el) {
-    Fail "app: no window within 90 s (exited: $($p.HasExited))"
+    $code = if ($p.HasExited) { "0x{0:X8}" -f $p.ExitCode } else { "still running" }
+    Fail "app: no window within 90 s (exit code: $code)"
+    Shot ([IntPtr]::Zero) "app-none"
+    foreach ($f in @("app-stdout.txt", "app-stderr.txt")) {
+      Get-Content (Join-Path $OutDir $f) -Tail 40 -ErrorAction SilentlyContinue | ForEach-Object { Log "  $f`: $_" }
+    }
+    Get-ChildItem (Join-Path $env:APPDATA "parla") -Recurse -File -ErrorAction SilentlyContinue |
+      Where-Object { $_.Name -match "\.(log|txt|json)$" -and $_.Length -lt 2MB } |
+      ForEach-Object {
+        Log "  file $($_.FullName) ($($_.Length) bytes)"
+        if ($_.Name -match "log|crash") { Get-Content $_.FullName -Tail 40 | ForEach-Object { Log "    $_" } }
+      }
+    Get-WinEvent -FilterHashtable @{ LogName = "Application"; StartTime = (Get-Date).AddMinutes(-5) } -ErrorAction SilentlyContinue |
+      Where-Object { $_.Message -match "parla" } | Select-Object -First 5 |
+      ForEach-Object { Log "  event $($_.Id) $($_.ProviderName): $($_.Message -replace "\s+", " ")" }
   } else {
     $hwnd = [IntPtr]$el.Current.NativeWindowHandle
     Log "app: window '$($el.Current.Name)'"
