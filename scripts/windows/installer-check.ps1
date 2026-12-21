@@ -259,14 +259,8 @@ else {
       Start-Sleep -Milliseconds 500
     }
     $text = PageText $el
-    # The finish page: leave the app closed here; step 4 starts it.
-    $run = $el.FindAll($Tree::Descendants, (New-Object System.Windows.Automation.PropertyCondition($UIA::ControlTypeProperty, [System.Windows.Automation.ControlType]::CheckBox)))
-    foreach ($c in $run) {
-      if ($c.Current.Name -match "Parla") {
-        $t = $c.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
-        if ($t.Current.ToggleState -eq "On") { $t.Toggle() }
-      }
-    }
+    # The finish page keeps "Run Parla" checked, as most users leave it:
+    # step 4 checks the app it starts.
     if (-not (Advance $p $el 1 "page $page")) { break }
   }
   if (WaitExit $p 30 "interactive finish") { Log "interactive: finished after $page pages" }
@@ -313,45 +307,86 @@ foreach ($how in @("cancel", "close")) {
   }
 }
 
-# 4. The installed app opens, stays responsive with no input, and exits.
-if (-not $SkipApp -and (Test-Path (Join-Path (InstallDir) "parla.exe"))) {
-  $exe = Join-Path (InstallDir) "parla.exe"
-  $env:PARLA_LOG = "debug"
-  # Debug lines in parla.log for the report.
-  $dataDir = Join-Path $env:APPDATA "parla"
-  New-Item -ItemType Directory -Force -Path $dataDir | Out-Null
-  if (-not (Test-Path (Join-Path $dataDir "settings.json"))) {
-    Set-Content -Path (Join-Path $dataDir "settings.json") -Value '{ "log": { "level": "debug" } }'
-  }
-  $p = Start-Process $exe -PassThru -RedirectStandardOutput (Join-Path $OutDir "app-stdout.txt") -RedirectStandardError (Join-Path $OutDir "app-stderr.txt")
-  $null = $p.Handle # keeps the exit code readable after exit
-  $el = MainWindow $p 90
-  if ($null -eq $el) {
-    $code = if ($p.HasExited) { "0x{0:X8}" -f $p.ExitCode } else { "still running" }
-    Get-Process parla -ErrorAction SilentlyContinue | ForEach-Object { Log "  running: parla pid $($_.Id), $([int]($_.WorkingSet64 / 1KB)) KB, window '$($_.MainWindowTitle)'" }
-    Fail "app: no window within 90 s (exit code: $code)"
-    Shot ([IntPtr]::Zero) "app-none"
-    foreach ($f in @("app-stdout.txt", "app-stderr.txt")) {
-      Get-Content (Join-Path $OutDir $f) -Tail 40 -ErrorAction SilentlyContinue | ForEach-Object { Log "  $f`: $_" }
+# 4. The installed app: the one the finish page started (or a fresh launch)
+# opens a window that keeps answering messages with no input.
+function AppWindow([int]$sec) {
+  $deadline = (Get-Date).AddSeconds($sec)
+  while ((Get-Date) -lt $deadline) {
+    foreach ($ap in Get-Process parla -ErrorAction SilentlyContinue) {
+      $w = MainWindow $ap 1
+      if ($null -ne $w) { return @($ap, $w) }
     }
-    Get-ChildItem (Join-Path $env:APPDATA "parla") -Recurse -File -ErrorAction SilentlyContinue |
-      Where-Object { $_.Name -match "\.(log|txt|json)$" -and $_.Length -lt 2MB } |
-      ForEach-Object {
-        Log "  file $($_.FullName) ($($_.Length) bytes)"
-        if ($_.Name -match "log|crash|main_window|settings.json") { Get-Content $_.FullName -Tail 40 | ForEach-Object { Log "    $_" } }
-      }
-    Get-WinEvent -FilterHashtable @{ LogName = "Application"; StartTime = (Get-Date).AddMinutes(-5) } -ErrorAction SilentlyContinue |
-      Where-Object { $_.Message -match "parla" } | Select-Object -First 5 |
-      ForEach-Object { Log "  event $($_.Id) $($_.ProviderName): $($_.Message -replace "\s+", " ")" }
+    Start-Sleep -Milliseconds 500
+  }
+  return $null
+}
+
+function AppReport {
+  Get-Process parla -ErrorAction SilentlyContinue | ForEach-Object { Log "  running: parla pid $($_.Id), $([int]($_.WorkingSet64 / 1KB)) KB, window '$($_.MainWindowTitle)'" }
+  Get-ChildItem (Join-Path $env:APPDATA "parla") -Filter "*.log" -Recurse -File -ErrorAction SilentlyContinue |
+    ForEach-Object { Log "  $($_.FullName):"; Get-Content $_.FullName -Tail 30 | ForEach-Object { Log "    $_" } }
+}
+
+if (-not $SkipApp -and (Test-Path (Join-Path (InstallDir) "parla.exe"))) {
+  $found = AppWindow 30
+  if ($null -eq $found) {
+    Log "app: the finish page started none; launching parla.exe"
+    $p = Start-Process (Join-Path (InstallDir) "parla.exe") -PassThru
+    $found = AppWindow 90
+  }
+  if ($null -eq $found) {
+    Fail "app: no window within 90 s"
+    Shot ([IntPtr]::Zero) "app-none"
+    AppReport
   } else {
+    $ap = $found[0]; $el = $found[1]
     $hwnd = [IntPtr]$el.Current.NativeWindowHandle
-    Log "app: window '$($el.Current.Name)'"
+    Log "app: pid $($ap.Id), window '$($el.Current.Name)'"
     Shot $hwnd "app-open"
     if (AssertResponsive $hwnd "app idle" 20) { Log "app: responsive for 20 s with no input" }
-    Shot $hwnd "app-idle"
-    [W]::PostMessage($hwnd, $WM_CLOSE, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
-    Start-Sleep 3
-    Log "app: after close, exited=$($p.HasExited)"
+    Shot ([IntPtr]::Zero) "app-idle-screen"
+
+    # 5. Setup again while the app runs (an update or a second try): the
+    # installer must offer to close the app, close it and finish.
+    $p = Start-Process $Setup -PassThru
+    $iel = MainWindow $p 60
+    if ($null -eq $iel) { Fail "setup over a running app: no installer window" }
+    else {
+      $page = 0
+      while (-not $p.HasExited -and $page -lt 12) {
+        $page++
+        Shot ([IntPtr]$iel.Current.NativeWindowHandle) "rerun-page-$page"
+        # A box from this process other than the wizard ("Parla is running"): OK.
+        $cond = New-Object System.Windows.Automation.PropertyCondition($UIA::ProcessIdProperty, $p.Id)
+        foreach ($w in $UIA::RootElement.FindAll($Tree::Children, $cond)) {
+          if ($w.Current.NativeWindowHandle -ne $iel.Current.NativeWindowHandle) {
+            Log "setup over a running app: box '$((PageText $w) -replace "`n", " / ")'"
+            Shot ([IntPtr]$w.Current.NativeWindowHandle) "rerun-box"
+            $ok = Button $w 1
+            if ($null -ne $ok) { Invoke $ok; Start-Sleep 2 }
+          }
+        }
+        $next = Button $iel 1
+        $deadline = (Get-Date).AddSeconds(120)
+        while (-not $p.HasExited -and $null -ne $next -and -not [W]::IsWindowEnabled([IntPtr]$next.Current.NativeWindowHandle) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 500 }
+        if ($p.HasExited) { break }
+        if (-not (Advance $p $iel 1 "rerun page $page")) { break }
+      }
+      if (WaitExit $p 60 "setup over a running app") { Log "setup over a running app: finished after $page pages" }
+    }
+    $found = AppWindow 60
+    if ($null -ne $found) { Log "app after the rerun: pid $($found[0].Id) running" }
+
+    # Close: the window's close button (WM_CLOSE). Parla may keep running in
+    # the notification area; log what happens.
+    $ap = Get-Process parla -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($null -ne $found) {
+      [W]::PostMessage([IntPtr]$found[1].Current.NativeWindowHandle, $WM_CLOSE, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
+      Start-Sleep 5
+      $left = @(Get-Process parla -ErrorAction SilentlyContinue)
+      Log "app: after closing its window, parla processes left: $($left.Count)"
+    }
+    AppReport
   }
   Get-Process parla -ErrorAction SilentlyContinue | Stop-Process -Force
 }
