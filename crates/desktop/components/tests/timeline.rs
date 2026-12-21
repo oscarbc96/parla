@@ -2129,7 +2129,7 @@ fn hovering_a_grouped_row_shows_its_time_in_the_gutter(cx: &mut TestAppContext) 
     vcx.simulate_mouse_move(point(px(0.), px(0.)), None, gpui::Modifiers::none());
     vcx.run_until_parked();
     assert!(vcx.debug_bounds("message-gutter-time").is_none());
-} 
+}
 /// Every row of the message "More actions" menu is named after its label
 /// (PAR-146).
 #[gpui::test]
