@@ -4043,9 +4043,6 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             for (i, a) in s.authors.iter().enumerate() {
                 stack = stack.child(
                     div()
-                        // Every avatar's id is "avatar": scope each one, or the
-                        // accessibility tree drops all but the first.
-                        .id(("thread-summary-avatar", i))
                         .when(i > 0, |d| d.ml(-themes::metrics::SPACE_3))
                         .rounded(themes::metrics::RADIUS_AVATAR)
                         // The stack's ring is the ground it sits on, not a layout border.
@@ -4056,7 +4053,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                             spread_radius: themes::metrics::SPACE_1,
                             inset: false,
                         }])
-                        .child(crate::message_row::avatar_sized_with(
+                        .child(crate::message_row::avatar_decorative(
                             a.name.clone(),
                             a.initials.clone(),
                             &theme,

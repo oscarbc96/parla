@@ -411,8 +411,22 @@ fn avatar_box_with(
     strength: f32,
     ground: gpui::Hsla,
 ) -> gpui::Div {
+    div().flex_none().size(size).child(avatar_face(
+        name, initials, theme, size, image, strength, ground,
+    ))
+}
+
+fn avatar_face(
+    name: SharedString,
+    initials: SharedString,
+    theme: &Theme,
+    size: Pixels,
+    image: Option<&ImageRef>,
+    strength: f32,
+    ground: gpui::Hsla,
+) -> AvatarFace {
     let fill = themes::avatar_fill(crate::badge::hue(&name), theme);
-    div().flex_none().size(size).child(AvatarFace {
+    AvatarFace {
         name,
         initials,
         size,
@@ -422,7 +436,34 @@ fn avatar_box_with(
         edge: parla_tokens(theme).border_subtle,
         strength,
         ground,
-    })
+        decorative: false,
+    }
+}
+
+/// [`avatar_sized_with`] inside a control that already has its own name: the
+/// picture is no accessibility node, so a stack of them shares no element id.
+pub(crate) fn avatar_decorative(
+    name: SharedString,
+    initials: SharedString,
+    theme: &Theme,
+    size: Pixels,
+    image: Option<&ImageRef>,
+) -> AnyElement {
+    let ground = theme.colors().editor_background;
+    let mut face = avatar_face(name, initials, theme, size, image, 1.0, ground);
+    face.decorative = true;
+    div().flex_none().size(size).child(face).into_any_element()
+}
+
+/// The face's accessibility node: an image named after the person.
+fn named_face(face: gpui::Div, name: SharedString, decorative: bool) -> AnyElement {
+    if decorative {
+        return face.into_any_element();
+    }
+    face.id("avatar")
+        .role(gpui::Role::Image)
+        .aria_label(name)
+        .into_any_element()
 }
 
 /// What an avatar shows. Initials on the name's colour always draw first and
@@ -446,6 +487,8 @@ struct AvatarFace {
     strength: f32,
     /// What the avatar is drawn over (the row's ground).
     ground: gpui::Hsla,
+    /// No accessibility node (see [`avatar_decorative`]).
+    decorative: bool,
 }
 
 impl RenderOnce for AvatarFace {
@@ -471,10 +514,7 @@ impl RenderOnce for AvatarFace {
             None => None,
         };
         if let Some(image) = loaded {
-            return div()
-                .id("avatar")
-                .role(gpui::Role::Image)
-                .aria_label(self.name)
+            let face = div()
                 .relative()
                 .size_full()
                 .rounded(radius)
@@ -498,14 +538,11 @@ impl RenderOnce for AvatarFace {
                         .rounded(radius)
                         .border_1()
                         .border_color(fade(self.edge)),
-                )
-                .into_any_element();
+                );
+            return named_face(face, self.name, self.decorative);
         }
         let font = avatar_font(self.size);
-        div()
-            .id("avatar")
-            .role(gpui::Role::Image)
-            .aria_label(self.name)
+        let face = div()
             .debug_selector(|| "avatar-initials".into())
             .flex()
             .items_center()
@@ -516,8 +553,8 @@ impl RenderOnce for AvatarFace {
             .text_color(fade(self.text))
             .text_size(font)
             .font_weight(themes::metrics::FONT_WEIGHT_BOLD)
-            .child(self.initials)
-            .into_any_element()
+            .child(self.initials);
+        named_face(face, self.name, self.decorative)
     }
 }
 
