@@ -7160,7 +7160,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                     format!("composer-code-{n}"),
                     language,
                     text.into(),
-                    &l,
+                    l,
                 )
             })
             .collect::<Vec<_>>();
