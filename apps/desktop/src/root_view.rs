@@ -6579,7 +6579,7 @@ impl RootView {
             })
     }
 
-    fn center(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+    fn center(&self, cx: &mut Context<Self>) -> AnyElement {
         let colors = *cx.theme().colors();
         let message = |text: &str| {
             div()
@@ -7156,7 +7156,7 @@ impl Render for RootView {
                     .clone()
                     .cached(gpui::StyleRefinement::default().size_full())
                     .into_any_element(),
-                None => self.center(window, cx),
+                None => self.center(cx),
             }))
             // Toasts: bottom right of the pane; above a composer they dock in
             // its column instead (`center`).
