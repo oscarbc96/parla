@@ -49,7 +49,7 @@ async fn start(cx: &mut TestAppContext) -> (gpui::Entity<RootView>, &mut VisualT
         components::SidebarSource::open(s, cid("C1"), cx)
     });
     frames(cx);
-    (view, cx)
+    cx
 }
 
 fn right_click(cx: &mut VisualTestContext, at: Point<Pixels>) {
@@ -72,43 +72,25 @@ fn assert_opens_at(cx: &mut VisualTestContext, menu: &'static str, at: Point<Pix
 #[gpui::test]
 async fn a_message_menu_opens_at_the_pointer(cx: &mut TestAppContext) {
     let _dir = init(cx);
-    let (view, cx) = start(cx).await;
-    // A row of the scrolled list, right of the sidebar, high enough for the
-    // menu to fit under the pointer.
+    let cx = start(cx).await;
+    // A row of the scrolled list, right of the sidebar, below the header and
+    // high enough for the menu to fit under the pointer.
     let row = (0..60)
         .filter_map(|i| {
             let sel = format!("timeline-row-{}.000001", 2_000_000 + i * 600);
             cx.debug_bounds(sel.leak())
         })
-        .find(|b| b.top() > px(100.) && b.top() < px(300.))
+        .find(|b| b.top() > px(250.) && b.top() < px(400.))
         .expect("a row in the upper part of the window");
     let at = point(row.left() + px(120.), row.center().y);
     right_click(cx, at);
-    cx.update(|w, _| eprintln!("DBG window {:?} row {row:?} at {at:?}", w.viewport_size()));
-    let t = view.read_with(cx, |v, _| v.timeline().unwrap().clone());
-    t.read_with(cx, |t, _| {
-        eprintln!(
-            "DBG menu {:?} selected {:?}",
-            t.menu_open_for(),
-            t.selected()
-        )
-    });
-    for s in [
-        "timeline-row-2000000.000001",
-        "message-actions",
-        "message-more",
-        "header-title-menu",
-    ] {
-        let b = cx.debug_bounds(s);
-        eprintln!("DBG {s} {b:?}");
-    }
     assert_opens_at(cx, "message-actions", at);
 }
 
 #[gpui::test]
 async fn a_sidebar_row_menu_opens_at_the_pointer(cx: &mut TestAppContext) {
     let _dir = init(cx);
-    let (_view, cx) = start(cx).await;
+    let cx = start(cx).await;
     let row = cx.debug_bounds("sidebar-row-C1").expect("the row");
     let at = point(row.left() + px(40.), row.center().y);
     right_click(cx, at);
@@ -118,7 +100,7 @@ async fn a_sidebar_row_menu_opens_at_the_pointer(cx: &mut TestAppContext) {
 #[gpui::test]
 async fn a_rail_menu_opens_at_the_pointer(cx: &mut TestAppContext) {
     let _dir = init(cx);
-    let (_view, cx) = start(cx).await;
+    let cx = start(cx).await;
     let badge = cx.debug_bounds("rail-workspace-w1").expect("the badge");
     let at = badge.center() + point(px(3.), px(2.));
     right_click(cx, at);
