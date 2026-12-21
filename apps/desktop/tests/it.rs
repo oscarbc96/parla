@@ -112,6 +112,7 @@ mod settings_plugin_auto_update;
 mod settings_plugin_versions;
 mod settings_readout;
 mod settings_triggers;
+mod switcher_destinations;
 mod settings_window;
 mod shell;
 mod shortcuts;
