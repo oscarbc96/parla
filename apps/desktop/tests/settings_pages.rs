@@ -1745,3 +1745,63 @@ fn picker_tabs_follow_the_order_with_my_gifs(cx: &mut TestAppContext) {
     assert_eq!(ids, ["giphy", "my-gifs"]);
     assert_eq!(tabs[1].state, GifTabState::Ready);
 }
+
+/// A host with one connected workspace whose cache is `store`.
+struct OneWorkspace(parla::settings_window::StoreStatus);
+
+impl parla::settings_window::SettingsHost for OneWorkspace {
+    fn accounts(&self, _: &gpui::App) -> Vec<parla::settings_window::AccountRow> {
+        vec![parla::settings_window::AccountRow {
+            info: domain::AccountInfo {
+                key: WorkspaceKey::new("fake", "w1"),
+                name: "Example".into(),
+                org: None,
+                icon: None,
+            },
+            status: parla::settings_window::AccountStatus::Connected,
+            user: None,
+            store: self.0,
+        }]
+    }
+}
+
+fn store_badges(
+    cx: &mut TestAppContext,
+    store: parla::settings_window::StoreStatus,
+) -> (bool, bool) {
+    let e = support::env(cx, "{}");
+    cx.update(|cx| {
+        i18n::gpui::set_pref(cx, LocalePref::Code("en".parse().unwrap()));
+        parla::settings_window::install(cx, Arc::new(OneWorkspace(store)));
+    });
+    let vcx = open_accounts(cx, &e);
+    (
+        drawn(vcx, "settings-store-encrypted"),
+        drawn(vcx, "settings-store-not-open"),
+    )
+}
+
+/// PAR-148: the Local store card said "Encrypted" while the cache could not be
+/// opened and every conversation loaded from the server.
+#[gpui::test]
+async fn the_store_badge_says_not_open_while_a_cache_is_closed(cx: &mut TestAppContext) {
+    let (encrypted, not_open) = store_badges(cx, parla::settings_window::StoreStatus::NotOpen);
+    assert!(not_open, "a closed cache shows Not open");
+    assert!(!encrypted, "no Encrypted badge while a cache is closed");
+}
+
+#[gpui::test]
+async fn the_store_badge_says_encrypted_while_every_cache_is_open(cx: &mut TestAppContext) {
+    let (encrypted, not_open) = store_badges(cx, parla::settings_window::StoreStatus::Open);
+    assert!(encrypted);
+    assert!(!not_open);
+}
+
+#[test]
+fn a_session_store_health_maps_to_the_badge() {
+    use parla::session::StoreHealth as H;
+    use parla::settings_window::{StoreStatus as S, store_status};
+    assert_eq!(store_status(H::Ok), S::Open);
+    assert_eq!(store_status(H::Unreadable), S::NotOpen);
+    assert_eq!(store_status(H::Unavailable), S::NotOpen);
+}

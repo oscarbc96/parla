@@ -359,3 +359,18 @@ pub trait Store: Send + Sync + 'static {
         Box::pin(async { Ok(()) })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::StoreError;
+
+    /// The open failure lands in the log as is: it names its kind and what
+    /// can cause it, never a path or a key (PAR-148).
+    #[test]
+    fn unreadable_names_its_kind_in_the_log() {
+        assert_eq!(
+            StoreError::Unreadable.to_string(),
+            "store unreadable: wrong key or damaged file"
+        );
+    }
+}

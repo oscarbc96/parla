@@ -396,11 +396,14 @@ impl SettingsView {
                             .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
                             .child(t!(l, "settings-store-title").into_owned()),
                     )
-                    .child(status_pill(
-                        t!(l, "settings-accounts-encrypted").into_owned(),
-                        tokens.success_soft,
-                        success,
-                    )),
+                    .child(
+                        status_pill(
+                            t!(l, "settings-accounts-encrypted").into_owned(),
+                            tokens.success_soft,
+                            success,
+                        )
+                        .debug_selector(|| "settings-store-encrypted".into()),
+                    ),
             )
             .child(
                 div()
