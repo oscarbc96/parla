@@ -317,10 +317,18 @@ foreach ($how in @("cancel", "close")) {
 if (-not $SkipApp -and (Test-Path (Join-Path (InstallDir) "parla.exe"))) {
   $exe = Join-Path (InstallDir) "parla.exe"
   $env:PARLA_LOG = "debug"
+  # Debug lines in parla.log for the report.
+  $dataDir = Join-Path $env:APPDATA "parla"
+  New-Item -ItemType Directory -Force -Path $dataDir | Out-Null
+  if (-not (Test-Path (Join-Path $dataDir "settings.json"))) {
+    Set-Content -Path (Join-Path $dataDir "settings.json") -Value '{ "log": { "level": "debug" } }'
+  }
   $p = Start-Process $exe -PassThru -RedirectStandardOutput (Join-Path $OutDir "app-stdout.txt") -RedirectStandardError (Join-Path $OutDir "app-stderr.txt")
+  $null = $p.Handle # keeps the exit code readable after exit
   $el = MainWindow $p 90
   if ($null -eq $el) {
     $code = if ($p.HasExited) { "0x{0:X8}" -f $p.ExitCode } else { "still running" }
+    Get-Process parla -ErrorAction SilentlyContinue | ForEach-Object { Log "  running: parla pid $($_.Id), $([int]($_.WorkingSet64 / 1KB)) KB, window '$($_.MainWindowTitle)'" }
     Fail "app: no window within 90 s (exit code: $code)"
     Shot ([IntPtr]::Zero) "app-none"
     foreach ($f in @("app-stdout.txt", "app-stderr.txt")) {
@@ -330,7 +338,7 @@ if (-not $SkipApp -and (Test-Path (Join-Path (InstallDir) "parla.exe"))) {
       Where-Object { $_.Name -match "\.(log|txt|json)$" -and $_.Length -lt 2MB } |
       ForEach-Object {
         Log "  file $($_.FullName) ($($_.Length) bytes)"
-        if ($_.Name -match "log|crash") { Get-Content $_.FullName -Tail 40 | ForEach-Object { Log "    $_" } }
+        if ($_.Name -match "log|crash|main_window|settings.json") { Get-Content $_.FullName -Tail 40 | ForEach-Object { Log "    $_" } }
       }
     Get-WinEvent -FilterHashtable @{ LogName = "Application"; StartTime = (Get-Date).AddMinutes(-5) } -ErrorAction SilentlyContinue |
       Where-Object { $_.Message -match "parla" } | Select-Object -First 5 |
