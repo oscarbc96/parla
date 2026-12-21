@@ -772,3 +772,42 @@ fn the_toolbar_clears_a_player_in_a_grouped_row(cx: &mut TestAppContext) {
 fn the_toolbar_clears_a_player_under_a_header(cx: &mut TestAppContext) {
     hover_bar_clears_the_player(cx, false);
 }
+
+/// Video, image and file attachments stay clear of the toolbar too (PAR-163).
+fn hover_bar_clears_the_card(cx: &mut TestAppContext, kind: FileKind, mime: &str) {
+    let mut file = clip_file();
+    if kind != FileKind::Video {
+        file.kind = kind;
+        file.mime = Arc::from(mime);
+        file.video = None;
+    }
+    let s = setup_row(cx, Answer::Captions, false, file, "", true);
+    s.vcx
+        .simulate_resize(gpui::size(gpui::px(420.0), gpui::px(600.0)));
+    redraw(s.vcx);
+    let card = s.vcx.debug_bounds("file-card-V1").expect("the card");
+    s.vcx
+        .simulate_mouse_move(card.center(), None, Modifiers::none());
+    redraw(s.vcx);
+    let bar = s.vcx.debug_bounds(HOVER_BAR).expect("the toolbar");
+    let card = s.vcx.debug_bounds("file-card-V1").expect("the card");
+    assert!(
+        !bar.intersects(&card),
+        "the toolbar {bar:?} covers the card {card:?}"
+    );
+}
+
+#[gpui::test]
+fn the_toolbar_clears_a_video_card(cx: &mut TestAppContext) {
+    hover_bar_clears_the_card(cx, FileKind::Video, "video/mp4");
+}
+
+#[gpui::test]
+fn the_toolbar_clears_an_image_card(cx: &mut TestAppContext) {
+    hover_bar_clears_the_card(cx, FileKind::Image, "image/png");
+}
+
+#[gpui::test]
+fn the_toolbar_clears_a_file_card(cx: &mut TestAppContext) {
+    hover_bar_clears_the_card(cx, FileKind::Other, "application/zip");
+}
