@@ -66,7 +66,7 @@ openh264 = { version = "0.9", default-features = false, features = ["libloading"
 openh264-sys2 = { version = "0.9", default-features = false, features = ["libloading"] }
 # Screen capture: the xdg-desktop-portal ScreenCast session (ashpd, the copy
 # GPUI already brings) and the PipeWire stream it hands over.
-ashpd = { version = "0.13.13", default-features = false, features = ["async-io", "screencast", "camera"] }
+ashpd = { version = "0.14.0", default-features = false, features = ["async-io", "screencast", "camera"] }
 pipewire = "0.9"
 
 [target.'cfg(target_os = "windows")'.dependencies]

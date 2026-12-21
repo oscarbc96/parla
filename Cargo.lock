@@ -378,7 +378,6 @@ dependencies = [
  "futures-util",
  "getrandom 0.4.4",
  "serde",
- "serde_repr",
  "zbus 5.19.0",
 ]
 
@@ -392,6 +391,7 @@ dependencies = [
  "futures-util",
  "getrandom 0.4.4",
  "serde",
+ "serde_repr",
  "zbus 6.6.0",
 ]
 
@@ -1143,7 +1143,7 @@ dependencies = [
 name = "calls"
 version = "0.0.30"
 dependencies = [
- "ashpd 0.13.13",
+ "ashpd 0.14.3",
  "block2 0.6.2",
  "bzip2",
  "chime_signal",
