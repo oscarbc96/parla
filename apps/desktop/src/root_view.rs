@@ -6579,7 +6579,7 @@ impl RootView {
             })
     }
 
-    fn center(&self, cx: &mut Context<Self>) -> AnyElement {
+    fn center(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let colors = *cx.theme().colors();
         let message = |text: &str| {
             div()
@@ -6811,6 +6811,7 @@ impl RootView {
                                             .cached(gpui::StyleRefinement::default().size_full()),
                                     ),
                                 )
+                                .child(components::Toasts::dock(window, cx))
                                 .children(offline)
                                 .child(chat.composer.clone()),
                         })
@@ -7156,7 +7157,7 @@ impl Render for RootView {
                     .clone()
                     .cached(gpui::StyleRefinement::default().size_full())
                     .into_any_element(),
-                None => self.center(cx),
+                None => self.center(window, cx),
             }))
             // Toasts: bottom right of the pane; above a composer they dock in
             // its column instead (`center`).
