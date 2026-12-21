@@ -141,7 +141,7 @@ gpui_platform = { workspace = true, features = ["windows-manifest-provided-by-ho
 raw-window-handle = "0.6"
 # Win32_System_Console: a release parla.exe (GUI subsystem) reattaches to the
 # console of the terminal that started it (src/main.rs).
-windows = { version = "0.62", features = ["Win32_Foundation", "Win32_System_Console", "Win32_UI_WindowsAndMessaging"] }
+windows = { version = "0.101", features = ["Win32_Foundation", "Win32_System_Console", "Win32_UI_WindowsAndMessaging"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # The tray icon as a StatusNotifierItem over D-Bus, in pure Rust. `async-io`
