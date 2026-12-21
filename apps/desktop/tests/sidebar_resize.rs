@@ -17,9 +17,8 @@ use parla::window_state::{SavedSidebar, load_panel_width, load_sidebar, main_pat
 use settings::ConfigPaths;
 use store::{MemoryStore, Store};
 use themes::metrics::{
-    LAYOUT_DETAIL_PANEL, LAYOUT_DETAIL_PANEL_MAX,
-    LAYOUT_DETAIL_PANEL_MIN, LAYOUT_RAIL, LAYOUT_SIDEBAR, LAYOUT_SIDEBAR_COLLAPSE,
-    LAYOUT_SIDEBAR_MAX, LAYOUT_SIDEBAR_MIN, SPACE_6,
+    LAYOUT_DETAIL_PANEL, LAYOUT_DETAIL_PANEL_MAX, LAYOUT_DETAIL_PANEL_MIN, LAYOUT_RAIL,
+    LAYOUT_SIDEBAR, LAYOUT_SIDEBAR_COLLAPSE, LAYOUT_SIDEBAR_MAX, LAYOUT_SIDEBAR_MIN, SPACE_6,
 };
 
 fn init(cx: &mut TestAppContext, data: &Path) -> tempfile::TempDir {

@@ -4717,12 +4717,7 @@ impl RootView {
     }
 
     /// The side panel's width on screen beside a sidebar `sidebar` wide.
-    fn panel_shown(
-        &self,
-        viewport: gpui::Pixels,
-        sidebar: gpui::Pixels,
-        cx: &App,
-    ) -> gpui::Pixels {
+    fn panel_shown(&self, viewport: gpui::Pixels, sidebar: gpui::Pixels, cx: &App) -> gpui::Pixels {
         let mut panel = self.sidebar_model.read(cx).panel;
         if let Some(w) = self.panel_drag {
             panel.set(w);
@@ -4746,7 +4741,9 @@ impl RootView {
         let mut preview = PanelWidth::default();
         preview.set(viewport - (x - self.sidebar_grab));
         // What the window can show, so a release keeps what is on screen.
-        let sidebar = self.sidebar_now(cx).shown(viewport, self.sidebar_reserved());
+        let sidebar = self
+            .sidebar_now(cx)
+            .shown(viewport, self.sidebar_reserved());
         let width = preview.shown(viewport, themes::metrics::LAYOUT_RAIL + sidebar);
         if self.panel_drag != Some(width) {
             self.panel_drag = Some(width);
@@ -4773,7 +4770,9 @@ impl RootView {
             self.sidebar_grab = g;
             return;
         }
-        let sidebar = self.sidebar_now(cx).shown(viewport, self.sidebar_reserved());
+        let sidebar = self
+            .sidebar_now(cx)
+            .shown(viewport, self.sidebar_reserved());
         let shown = self.panel_shown(viewport, sidebar, cx);
         self.edit_panel(cx, |p| match action {
             HandleAction::Reset => p.reset(),
