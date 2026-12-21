@@ -92,7 +92,7 @@ The browser app (`apps/web`) is released on its own too.
   nothing on its own. release-please
   has no `additional-paths` option at the pinned version (v5.0.0), hence the stamp.
 - Stamps are written on main, not in pull requests. `.github/workflows/stamps.yml`
-  runs on every push to `main`, recomputes the web, server and mobile
+  runs twice a day and on manual dispatch, recomputes the web, server and mobile
   (`apps/{ios,android}/bridge.sha256`, one component each) stamps with `scripts/release-stamps.ts`
   and, for each component whose stamp changed, makes one commit through the
   GitHub API (`createCommitOnBranch`, signed by GitHub) as the CI GitHub App
@@ -101,10 +101,10 @@ The browser app (`apps/web`) is released on its own too.
   that changed the component's inputs since the previous stamp commit the
   workflow wrote (breaking, `feat`, `fix`, `perf`, `revert`, other visible
   types, else `chore`; the base is found by a fixed sentence in the commit
-  body, so a human edit of a stamp does not move it). The summary is the
-  commit's own when it is the only releasable one, else "pick up N changes from
-  shared code"; every commit is listed in the body as `- <sha> <subject>`,
-  which release-please does not parse. A commit touching only the root
+  body, so a human edit of a stamp does not move it). The headline is
+  the strongest releasable commit, each other one is added as a
+  `BEGIN_NESTED_COMMIT` block (its own release note), and every commit is listed
+  in the body as `- <sha> <subject>`, which release-please does not parse. A commit touching only the root
   `Cargo.toml`, `Cargo.lock` or `mise.toml` restamps the web app but is listed
   at chore level, never titling the release, so such a change alone never cuts
   a web release; to release it on purpose, land a releasable commit
@@ -114,7 +114,7 @@ The browser app (`apps/web`) is released on its own too.
   that touched only stamp files finds every stamp current and does nothing (no
   loop; a stale one is rewritten), runs are serialised, and
   when main moved on the API refuses the commit (`expectedHeadOid`) and the run
-  ends: the newer push recomputes everything. Pull requests do not edit a stamp
+  ends: the next run recomputes everything. Pull requests do not edit a stamp
   (`mise run lint:stamps`, in lint and CI, fails one that does and says how to
   restore it from `origin/main`), so concurrent PRs do not conflict on it and
   main is never red because a stamp went stale. `mise run web:stamp`, `server:stamp` and
