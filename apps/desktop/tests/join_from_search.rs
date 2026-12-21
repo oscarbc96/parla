@@ -95,6 +95,8 @@ fn matches(view: &Entity<RootView>, cx: &mut VisualTestContext) -> Vec<(String, 
         p.delegate()
             .matches()
             .iter()
+            // Destinations and the "Search messages" row are not channels.
+            .filter(|i| !matches!(i.target, SwitchTarget::Go(_)))
             .map(|i| (i.label.to_string(), i.joined))
             .collect()
     })
@@ -247,6 +249,7 @@ fn targets(view: &Entity<RootView>, cx: &mut VisualTestContext) -> Vec<SwitchTar
             .matches()
             .iter()
             .map(|i| i.target.clone())
+            .filter(|t| !matches!(t, SwitchTarget::Go(_)))
             .collect()
     })
 }

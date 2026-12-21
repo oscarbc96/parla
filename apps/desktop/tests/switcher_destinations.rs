@@ -106,10 +106,7 @@ async fn every_sidebar_screen_and_settings_page_is_listed(cx: &mut TestAppContex
     for screen in SidebarView::ALL {
         let it = destination(&items, Destination::Screen(screen))
             .unwrap_or_else(|| panic!("{screen:?} missing from the switcher"));
-        assert_eq!(
-            it.label.as_ref(),
-            l.format("parla", screen.label_key(), None).as_ref()
-        );
+        assert_eq!(it.label, screen.label(&l));
     }
     for page in Page::ALL {
         let it = destination(&items, Destination::SettingsPage(page.id()))
@@ -117,10 +114,9 @@ async fn every_sidebar_screen_and_settings_page_is_listed(cx: &mut TestAppContex
         assert_eq!(it.label.as_ref(), page.label(&l));
         for &key in page.sections() {
             if Page::section_available(key) {
-                assert!(
-                    destination(&items, Destination::SettingsSection(page.id(), key)).is_some(),
-                    "{page:?} {key} missing from the switcher"
-                );
+                let row = destination(&items, Destination::SettingsSection(page.id(), key))
+                    .unwrap_or_else(|| panic!("{page:?} {key} missing from the switcher"));
+                assert!(!row.label.contains(key), "{key} is not translated");
             }
         }
     }

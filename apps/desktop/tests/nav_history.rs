@@ -422,7 +422,12 @@ async fn pick_activates_owning_workspace(cx: &mut TestAppContext) {
         picker.read_with(cx, |p, _| {
             use components::PickerDelegate as _;
             let m = p.delegate().matches();
-            !m.is_empty() && m.iter().all(|i| i.workspace.id.0 == "w3")
+            // The "Search messages" row belongs to the shown workspace.
+            let mut m = m
+                .iter()
+                .filter(|i| !matches!(i.target, components::SwitchTarget::Go(_)))
+                .peekable();
+            m.peek().is_some() && m.all(|i| i.workspace.id.0 == "w3")
         })
     });
     cx.simulate_keystrokes("enter");

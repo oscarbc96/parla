@@ -103,19 +103,6 @@ impl SidebarView {
         SidebarView::Files,
     ];
 
-    /// The catalog key of its name.
-    pub fn label_key(self) -> &'static str {
-        match self {
-            SidebarView::Scheduled => "sidebar-scheduled",
-            SidebarView::Reminders => "sidebar-reminders",
-            SidebarView::Threads => "sidebar-threads",
-            SidebarView::Later => "sidebar-later",
-            SidebarView::Drafts => "sidebar-drafts",
-            SidebarView::People => "sidebar-people",
-            SidebarView::Files => "sidebar-files",
-        }
-    }
-
     pub fn icon(self) -> IconName {
         match self {
             SidebarView::Scheduled => IconName::Clock,
