@@ -53,7 +53,7 @@ impl RootView {
             for view in SidebarView::ALL {
                 let held = view == SidebarView::Scheduled && s.scheduled_entry().is_some();
                 if view.available(&s.state().caps) || held {
-                    let label = l.format("parla", view.label_key(), None).into_owned();
+                    let label = view.label(&l).to_string();
                     items.push(row(Destination::Screen(view), label, view.icon(), None));
                 }
             }

@@ -153,11 +153,19 @@ impl SidebarView {
         }
     }
 
-    fn label(self, cx: &App) -> SharedString {
-        i18n::gpui::localizer(cx)
-            .format("parla", self.label_key(), None)
-            .into_owned()
-            .into()
+    /// Its localized name.
+    pub fn label(self, l: &Localizer) -> SharedString {
+        match self {
+            SidebarView::Scheduled => t!(l, "sidebar-scheduled"),
+            SidebarView::Reminders => t!(l, "sidebar-reminders"),
+            SidebarView::Threads => t!(l, "sidebar-threads"),
+            SidebarView::Later => t!(l, "sidebar-later"),
+            SidebarView::Drafts => t!(l, "sidebar-drafts"),
+            SidebarView::People => t!(l, "sidebar-people"),
+            SidebarView::Files => t!(l, "sidebar-files"),
+        }
+        .into_owned()
+        .into()
     }
 }
 
@@ -2466,7 +2474,7 @@ impl<S: SidebarSource + 'static> Render for Sidebar<S> {
                 "sidebar-scheduled",
                 SidebarEntry::Scheduled,
                 SidebarView::Scheduled.icon(),
-                SidebarView::Scheduled.label(cx),
+                SidebarView::Scheduled.label(&i18n::gpui::localizer(cx)),
                 None,
                 (n > 0).then_some(n),
             );
@@ -2479,7 +2487,7 @@ impl<S: SidebarSource + 'static> Render for Sidebar<S> {
                 "sidebar-reminders",
                 SidebarEntry::Reminders,
                 SidebarView::Reminders.icon(),
-                SidebarView::Reminders.label(cx),
+                SidebarView::Reminders.label(&i18n::gpui::localizer(cx)),
                 None,
                 (n > 0).then_some(n),
             );
@@ -2492,7 +2500,7 @@ impl<S: SidebarSource + 'static> Render for Sidebar<S> {
                 "sidebar-threads",
                 SidebarEntry::Threads,
                 SidebarView::Threads.icon(),
-                SidebarView::Threads.label(cx),
+                SidebarView::Threads.label(&i18n::gpui::localizer(cx)),
                 (n > 0).then(|| u32::try_from(n).unwrap_or(u32::MAX)),
                 None,
             );
@@ -2505,7 +2513,7 @@ impl<S: SidebarSource + 'static> Render for Sidebar<S> {
                 "sidebar-later",
                 SidebarEntry::Later,
                 SidebarView::Later.icon(),
-                SidebarView::Later.label(cx),
+                SidebarView::Later.label(&i18n::gpui::localizer(cx)),
                 None,
                 (n > 0).then_some(n),
             );
@@ -2515,7 +2523,7 @@ impl<S: SidebarSource + 'static> Render for Sidebar<S> {
         });
         // As on the board: a pencil, "Drafts" and the count at the end.
         let drafts = self.drafts.map(|n| {
-            let drafts_label = SidebarView::Drafts.label(cx);
+            let drafts_label = SidebarView::Drafts.label(&i18n::gpui::localizer(cx));
             div()
                 .id("sidebar-drafts")
                 .debug_selector(|| "sidebar-drafts".to_string())
@@ -2575,7 +2583,7 @@ impl<S: SidebarSource + 'static> Render for Sidebar<S> {
                 quick_link(
                     "sidebar-people",
                     SidebarView::People.icon(),
-                    SidebarView::People.label(cx),
+                    SidebarView::People.label(&i18n::gpui::localizer(cx)),
                     open_view == Some(SidebarView::People),
                     row_h,
                     outlined,
@@ -2592,7 +2600,7 @@ impl<S: SidebarSource + 'static> Render for Sidebar<S> {
                 quick_link(
                     "sidebar-files",
                     SidebarView::Files.icon(),
-                    SidebarView::Files.label(cx),
+                    SidebarView::Files.label(&i18n::gpui::localizer(cx)),
                     open_view == Some(SidebarView::Files),
                     row_h,
                     outlined,
