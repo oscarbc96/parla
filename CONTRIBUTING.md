@@ -655,12 +655,13 @@ release PR must merge only after the PR that adds `release-web.yml`.
 `mise run web:stamp`, `server:stamp` or `mobile:bridge-stamp` for a PR (they
 remain for the workflow and for local inspection), do not commit a stamp edit
 (`mise run lint:stamps`, part of `mise run lint` and CI, fails a PR that touches one). This includes Renovate bumps. Twice a day (04:37 and
-16:37 UTC), and on manual dispatch, the workflow recomputes the stamps and, per component whose stamp changed,
-makes one signed commit as the CI GitHub App (`createCommitOnBranch`). The commit
+16:37 UTC), and on manual dispatch, the workflow recomputes the stamps and, per component whose stamp changed
+and whose inputs saw a releasable change (`feat`, `fix`, `perf` or breaking)
+since its last stamp commit, makes one signed commit as the CI GitHub App (`createCommitOnBranch`). The commit
 is a Conventional Commit scoped to the component (`fix(web): ...`) with the
 strongest type among the commits that changed its inputs since the last
 restamp commit the workflow wrote (breaking, then `feat`, `fix`, `perf`,
-`revert`, the other visible types; `chore` when none releases), with every
+`revert`, the other visible types), with every
 commit listed in the body and each further releasable one added as a
 `BEGIN_NESTED_COMMIT` block, so release-please releases the component for the
 right reason and the changelog keeps one line per change. Commits that already
@@ -669,9 +670,11 @@ files runs none of the heavy CI jobs and, being queued apart, never replaces a
 pending real run. If main moves on during a run, the run ends and the next one
 redoes it. Until a run, a stamp lags main: a Release PR merged in between ships
 the newest shared code without listing it, and the next run lists it in a
-further release, so dispatch `Stamps` first (`gh workflow run stamps.yml`). A change touching only the root `Cargo.toml`, `Cargo.lock`
-or `mise.toml` restamps the web app but never cuts a release by itself (the
-restamp is listed at chore level). To release it deliberately, land a
+further release, so dispatch `Stamps` first (`gh workflow run stamps.yml`).
+Chore, refactor, test, ci, docs and revert changes to shared code add no stamp
+commit on their own; the next stamp commit lists them. A change touching only the root `Cargo.toml`, `Cargo.lock`
+or `mise.toml` adds no stamp commit and never cuts a web release by itself. To
+release it deliberately, land a
 releasable commit (`fix(web): ...`, `feat(web): ...`) that changes a file under
 `apps/web`, as for any other change to that component; release-please then
 releases it. iOS and Android are restamped separately. A PR that still
