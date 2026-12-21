@@ -7,6 +7,7 @@ mod buffer;
 mod caret_view;
 mod element;
 mod history;
+mod scroll;
 
 use std::ops::Range;
 use std::rc::Rc;
@@ -16,6 +17,7 @@ use gpui::{
     Focusable, IntoElement, KeyBinding, Pixels, Point, Render, SharedString, UTF16Selection,
     Window, actions, div, prelude::*, px,
 };
+use gpui_base::scrollbar::{Scrollbar, ScrollbarMode};
 use themes::ActiveTheme;
 
 use crate::keys::binding;
@@ -27,6 +29,7 @@ pub use buffer::{Buffer, Selection};
 use caret_view::Caret;
 use element::{Laid, TextElement};
 use history::{History, Snapshot};
+use scroll::InputScroll;
 
 actions!(
     text_input,
@@ -190,8 +193,13 @@ pub struct TextInput {
     /// is the same offset as the start of the next row, so the caret keeps
     /// its row only while the head is still there.
     upstream_at: Option<usize>,
-    scroll_y: Pixels,
+    scroll: InputScroll,
+    /// The caret state the scroll last followed; the wheel and the scrollbar
+    /// move the text freely until it changes.
+    followed: Option<Followed>,
     selecting: bool,
+    /// Where a selection drag is held, above or below a scrollable box.
+    drag: Option<Point<Pixels>>,
     /// The host shows a popup that owns Down: the input leaves that key to it.
     intercept_down: bool,
     /// Shown as bullets; copy, cut and IME reads of the value are refused.
@@ -228,6 +236,9 @@ pub struct TextInput {
     /// Repaints on a code font change, so the looks rebuild with it.
     _settings: gpui::Subscription,
 }
+
+/// Selection generation, text revision, End-of-row affinity and box size.
+type Followed = (u64, u64, bool, gpui::Size<Pixels>);
 
 /// A span of the text drawn as a token: its own font and colour over a
 /// rounded fill.
@@ -267,8 +278,10 @@ impl TextInput {
             laid: None,
             vertical_x: None,
             upstream_at: None,
-            scroll_y: px(0.0),
+            scroll: InputScroll::default(),
+            followed: None,
             selecting: false,
+            drag: None,
             intercept_down: false,
             masked: false,
             single_line: false,
@@ -840,7 +853,7 @@ impl TextInput {
 
     #[doc(hidden)]
     pub fn scroll_y_for_test(&self) -> Pixels {
-        self.scroll_y
+        self.scroll.get().y
     }
 
     #[doc(hidden)]
@@ -1090,6 +1103,15 @@ impl TextInput {
         if !self.selecting {
             return;
         }
+        // Past the edge of a scrollable box each frame scrolls and selects
+        // (see the text element), so a pointer held still keeps going.
+        let s = self.scroll.get();
+        let outside = p.y < s.viewport.top() || p.y > s.viewport.bottom();
+        self.drag = (outside && s.max() > px(0.0)).then_some(p);
+        if self.drag.is_some() {
+            cx.notify();
+            return;
+        }
         if let Some(i) = self.fresh_layout().map(|l| l.index_at(p)) {
             let a = self.buf.selection().anchor;
             self.buf.set_selection(a, i);
@@ -1099,6 +1121,20 @@ impl TextInput {
 
     pub(crate) fn mouse_up(&mut self) {
         self.selecting = false;
+        self.drag = None;
+    }
+
+    /// The wheel over the box. A box that scrolls keeps the event, also at its
+    /// ends, so whatever is around it does not move.
+    pub(crate) fn wheel(&mut self, dy: Pixels, cx: &mut Context<Self>) -> bool {
+        let s = self.scroll.get();
+        if s.max() <= px(0.0) {
+            return false;
+        }
+        if self.scroll.scroll_to(s.y - dy) {
+            cx.notify();
+        }
+        true
     }
 
     fn select_range(&mut self, r: Range<usize>, cx: &mut Context<Self>) {
@@ -1107,9 +1143,8 @@ impl TextInput {
         cx.notify();
     }
 
-    fn set_laid(&mut self, laid: Laid, scroll_y: Pixels) {
+    fn set_laid(&mut self, laid: Laid) {
         self.laid = Some(laid);
-        self.scroll_y = scroll_y;
     }
 }
 
@@ -1330,7 +1365,18 @@ impl Render for TextInput {
             Undo => |t, cx| t.undo(cx),
             Redo => |t, cx| t.redo(cx),
         );
-        let root = root.child(TextElement::new(me, MAX_ROWS, blinking));
+        let mut root = root.child(TextElement::new(me, MAX_ROWS, blinking));
+        if !self.single_line {
+            // Shows while scrolling or under the pointer, and only when the
+            // text is taller than the box.
+            root = root.child(
+                div().absolute().inset_0().child(
+                    Scrollbar::vertical(&self.scroll)
+                        .id("text-input-scrollbar")
+                        .mode(ScrollbarMode::Hover),
+                ),
+            );
+        }
         if blinking {
             root.child(self.caret.clone())
         } else {

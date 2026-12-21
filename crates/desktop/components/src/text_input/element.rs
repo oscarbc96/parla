@@ -8,13 +8,14 @@ use gpui::{
     AnyElement, App, AvailableSpace, Bounds, ContentMask, CursorStyle, Element, ElementId,
     ElementInputHandler, Entity, GlobalElementId, Hitbox, HitboxBehavior, InspectorElementId,
     IntoElement, LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels,
-    Point, SharedString, Size, Style, TextAlign, TextRun, UnderlineStyle, Window, WrappedLine,
-    fill, point, px, relative, size,
+    Point, ScrollWheelEvent, SharedString, Size, Style, TextAlign, TextRun, UnderlineStyle, Window,
+    WrappedLine, fill, point, px, relative, size,
 };
 use themes::ActiveTheme;
 use unicode_segmentation::UnicodeSegmentation;
 
 use super::TextInput;
+use super::scroll::ScrollState;
 use media::MediaImage;
 
 use crate::live_format::StyleKind;
@@ -1023,7 +1024,6 @@ impl TextElement {
 
 pub struct Prepaint {
     laid: Option<Laid>,
-    scroll_y: Pixels,
     hitbox: Hitbox,
     selection: Vec<Bounds<Pixels>>,
     /// A solid caret, when the caret view is not blinking it.
@@ -1117,7 +1117,17 @@ impl Element for TextElement {
             let i = self.input.read(cx);
             (i.focus.clone(), i.caret_slot.clone())
         };
-        let (display, placeholder, placeholder_color, marked, sel, scroll, upstream, token, format) = {
+        let (
+            display,
+            placeholder,
+            placeholder_color,
+            marked,
+            mut sel,
+            scroll,
+            upstream,
+            token,
+            format,
+        ) = {
             let i = self.input.read(cx);
             let display = Display::new(i, cx);
             let token = Self::token_disp(i, &display);
@@ -1128,7 +1138,7 @@ impl Element for TextElement {
                 i.placeholder_color,
                 i.buf.marked(),
                 i.buf.selection(),
-                i.scroll_y,
+                i.scroll.get().y,
                 i.caret_upstream(),
                 token,
                 format,
@@ -1169,7 +1179,6 @@ impl Element for TextElement {
             caret_slot.place(None, cx);
             return Prepaint {
                 laid: None,
-                scroll_y: scroll,
                 hitbox: window.insert_hitbox(bounds, HitboxBehavior::Normal),
                 selection: Vec::new(),
                 caret: None,
@@ -1179,30 +1188,75 @@ impl Element for TextElement {
                 bars: Vec::new(),
             };
         };
-        // Keep the caret in view when the text is taller than the box.
         let content_h = shaped.size().height;
-        let mut scroll_y = scroll.min((content_h - bounds.size.height).max(px(0.0)));
+        let max_y = (content_h - bounds.size.height).max(px(0.0));
+        let mut scroll_y = scroll.clamp(px(0.0), max_y);
         let mut laid = Laid {
             shaped,
             display,
             origin: bounds.origin,
             line_height,
         };
-        let caret_row = if empty {
-            None
-        } else {
-            laid.shaped
-                .visual_position_for_byte_index(laid.display.disp(sel.head), upstream)
+        let (follow, drag) = {
+            let i = self.input.read(cx);
+            let follow = (i.buf.selection_generation(), i.rev, upstream, bounds.size);
+            (
+                (i.followed != Some(follow)).then_some(follow),
+                i.drag.filter(|_| i.selecting && max_y > px(0.0)),
+            )
         };
-        if let Some(p) = caret_row {
+        // Keep the caret in view when it moved, the text changed or the box
+        // did; otherwise the wheel and the scrollbar own the offset.
+        if follow.is_some()
+            && !empty
+            && let Some(p) = laid
+                .shaped
+                .visual_position_for_byte_index(laid.display.disp(sel.head), upstream)
+        {
             if p.y < scroll_y {
                 scroll_y = p.y;
             } else if p.y + line_height > scroll_y + bounds.size.height {
                 scroll_y = p.y + line_height - bounds.size.height;
             }
+            scroll_y = scroll_y.clamp(px(0.0), max_y);
         }
-        scroll_y = scroll_y.max(px(0.0));
+        // A selection drag held past an edge: scroll part of a row a frame and
+        // take the selection to the edge row.
+        let mut dragged = None;
+        if let Some(p) = drag {
+            let past = if p.y < bounds.top() {
+                p.y - bounds.top()
+            } else {
+                (p.y - bounds.bottom()).max(px(0.0))
+            };
+            let next =
+                (scroll_y + past.clamp(-line_height, line_height) * 0.5).clamp(px(0.0), max_y);
+            if next != scroll_y {
+                scroll_y = next;
+                window.request_animation_frame();
+            }
+            laid.origin = bounds.origin - point(px(0.0), scroll_y);
+            let inset = themes::metrics::SPACE_1;
+            let y = p.y.clamp(bounds.top() + inset, bounds.bottom() - inset);
+            dragged = Some(laid.index_at(point(p.x, y)));
+        }
         laid.origin = bounds.origin - point(px(0.0), scroll_y);
+        self.input.update(cx, |i, _| {
+            i.scroll.set(ScrollState {
+                y: scroll_y,
+                content_height: content_h,
+                viewport: bounds,
+            });
+            if let Some(head) = dragged {
+                let anchor = i.buf.selection().anchor;
+                i.buf.set_selection(anchor, head);
+                sel = i.buf.selection();
+            }
+            let generation = i.buf.selection_generation();
+            if follow.is_some() || dragged.is_some() {
+                i.followed = Some((generation, i.rev, upstream, bounds.size));
+            }
+        });
         let (selection, caret) = if empty {
             (
                 Vec::new(),
@@ -1257,7 +1311,6 @@ impl Element for TextElement {
         let hitbox = window.insert_hitbox(bounds, HitboxBehavior::Normal);
         Prepaint {
             laid: Some(laid),
-            scroll_y,
             hitbox,
             selection,
             caret,
@@ -1330,8 +1383,19 @@ impl Element for TextElement {
                 window.paint_quad(fill(c, text_color));
             }
         });
-        let scroll_y = pre.scroll_y;
-        self.input.update(cx, |i, _| i.set_laid(laid, scroll_y));
+        let line_height = laid.line_height;
+        self.input.update(cx, |i, _| i.set_laid(laid));
+
+        let hit = pre.hitbox.clone();
+        let input = self.input.clone();
+        window.on_mouse_event(move |e: &ScrollWheelEvent, phase, window, cx| {
+            if phase.bubble() && hit.should_handle_scroll(window) {
+                let d = e.delta.pixel_delta(line_height);
+                if d.y.abs() >= d.x.abs() && input.update(cx, |i, cx| i.wheel(d.y, cx)) {
+                    cx.stop_propagation();
+                }
+            }
+        });
 
         let hit = pre.hitbox.clone();
         let input = self.input.clone();

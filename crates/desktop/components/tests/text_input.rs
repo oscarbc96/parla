@@ -628,7 +628,10 @@ fn range_bounds_is_none_before_paint(cx: &mut TestAppContext) {
 // Scrolling a full input (PAR-203).
 
 fn long_text() -> String {
-    (0..40).map(|n| format!("line {n}")).collect::<Vec<_>>().join("\n")
+    (0..40)
+        .map(|n| format!("line {n}"))
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 fn scroll_y(i: &Entity<TextInput>, vcx: &mut VisualTestContext) -> Pixels {
@@ -700,7 +703,10 @@ fn drag_past_the_edge_auto_scrolls(cx: &mut TestAppContext) {
         vcx.run_until_parked();
     }
     let later = scroll_y(&i, vcx);
-    assert!(first < bottom && later < first, "{bottom:?} {first:?} {later:?}");
+    assert!(
+        first < bottom && later < first,
+        "{bottom:?} {first:?} {later:?}"
+    );
     for _ in 0..200 {
         i.update(vcx, |_, cx| cx.notify());
         vcx.run_until_parked();
