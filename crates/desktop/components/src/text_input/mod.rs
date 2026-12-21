@@ -839,6 +839,11 @@ impl TextInput {
     }
 
     #[doc(hidden)]
+    pub fn scroll_y_for_test(&self) -> Pixels {
+        self.scroll_y
+    }
+
+    #[doc(hidden)]
     pub fn caret_row_for_test(&self) -> Option<usize> {
         self.fresh_layout()?
             .row_of(self.buf.selection().head, self.caret_upstream())
