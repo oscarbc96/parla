@@ -1,0 +1,59 @@
+---
+title: Excalidraw whiteboards
+description: Preview Excalidraw links as cards, open whiteboards in a panel or window, and start a live whiteboard with /excalidraw.
+---
+
+The **Excalidraw** plugin turns Excalidraw links in messages into cards, opens
+whiteboards inside Parla and starts a new live whiteboard with `/excalidraw`.
+It is official, but it is not bundled with Parla: the app carries only its
+catalog entry. It needs no account, no API key and no local program.
+
+Parla is not affiliated with, endorsed by or supported by Excalidraw, and the
+plugin ships no Excalidraw logo. [Excalidraw](https://github.com/excalidraw/excalidraw)
+is MIT licensed; the plugin follows its link formats and share-link encoding.
+
+## Install it
+
+Open **Settings > Plugins**, find **Excalidraw** in the **Link previews**
+section and choose **Install**. Parla finds the plugin in the signed plugin
+index, downloads its package, verifies its SHA-256 checksum and only then
+installs it.
+
+The card shows the permission block before and after installing: it talks to
+`json.excalidraw.com` (to fetch a shared drawing), loads whiteboards from
+`excalidraw.com` in the app's web view, and opens a side panel and windows.
+
+## Links it previews
+
+- `https://excalidraw.com/#json=<id>,<key>` is a shared drawing (a snapshot).
+  The card shows a thumbnail when the drawing can be fetched and read. If the
+  request or the decryption fails, the card simply has no thumbnail. Drawings
+  whose scene is larger than 512 KiB are not previewed.
+- `https://excalidraw.com/#room=<id>,<key>` is a live whiteboard. The card
+  makes no request: it only offers to open the room.
+
+Each card has **Open in panel**, **Open in window** and **Open in browser**.
+
+## The panel and the window
+
+The whiteboard is Excalidraw's own page, shown in the app's embedded web view.
+**Open in panel** and **Open in window** exist only where the app has that web
+view, today on macOS. On other systems the cards show **Open in browser**,
+which works everywhere and opens the link in your default browser.
+
+## Start a live whiteboard
+
+`/excalidraw` puts a new live whiteboard link in the composer. You press Send
+to share it, and the plugin opens it in the panel where that is available. The
+room id and key are made on your machine with random bytes; no request is sent.
+
+## Privacy
+
+The decryption key of a link lives in its fragment (the part after the comma
+that follows `#json=` or `#room=`). It is never sent to any server and never
+logged. For a `#json=` link, only the snapshot id goes to `json.excalidraw.com`;
+the encrypted drawing comes back and is decrypted on your machine. A `#room=`
+card sends nothing. Opening a whiteboard loads `excalidraw.com` in the web view,
+as opening it in a browser would.
+
+Nothing polls and no timer runs. The plugin keeps no cache of drawings.

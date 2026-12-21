@@ -1,0 +1,326 @@
+---
+title: GitHub previews
+description: Preview GitHub pull requests, issues, commits and files over the GitHub API, sign in with a device code, and reply, review or file an issue from the panel.
+---
+
+The **GitHub** plugin turns GitHub links in messages into previews. It is
+official, but it is not bundled with Parla: the app carries only its
+catalog entry. It talks to GitHub's REST API over HTTPS with your own
+device-flow sign-in. Parla keeps the token in your system keychain and never
+runs a local program for it.
+
+## Install it
+
+Open **Settings > Plugins**, find **GitHub** in the **Link previews**
+section and choose **Install**. As with GIPHY and KLIPY, Parla finds the
+plugin in the signed plugin index, downloads its package from the plugin's own
+GitHub release, verifies its SHA-256 checksum and only then installs it. A
+download that does not match installs nothing. No local `gh` is needed.
+
+The card shows the same permission block before and after installing:
+
+- **This plugin talks to GitHub for you** — `api.github.com`, `github.com` and
+  `raw.githubusercontent.com`, over HTTPS only.
+- **Shows previews for** — pull requests, issues, commits, file links, workflow
+  runs and gists, one pattern per line. Blob links of every depth are shown as
+  `github.com/*/*/blob/*`.
+- **Opens a side panel** — for pull requests, with the pull request view, the **New issue**
+  form and the sign-in panel.
+- **Copies to the clipboard when you press a copy button** — the checkout
+  command and the device code.
+
+## Sign in
+
+The first preview, or the **Sign in to GitHub** button on its card, opens the
+sign-in panel. The official plugin carries Parla's own GitHub OAuth app client
+ID. It is public and already built in: there is nothing to paste or configure,
+and the plugin does not accept another one. Sign-in uses GitHub's device flow:
+
+1. The panel shows a code. Open [github.com/login/device](https://github.com/login/device),
+   enter the code and authorize Parla.
+2. Parla checks again every few seconds. When GitHub accepts, the token goes to
+   the system keychain and the panel shows the signed-in state.
+
+The code lasts 15 minutes. If it expires or you cancel, the panel offers
+**Try again**. **Sign out** removes the token from the keychain; a revoked or
+expired token brings the sign-in card back. A development build without Parla's
+client ID shows a configuration message instead.
+
+The token carries the `repo` and `gist` scopes. `repo` is needed to write to a
+private repository: merging, closing, re-running checks, approving and
+requesting changes. For a public repository, previews and replies work with
+less. If GitHub refuses an action because the token lacks a scope, the panel
+shows its reason and nothing changes.
+
+## Links it previews
+
+- `github.com/<owner>/<repo>/pull/<n>` — title, state, author, base branch,
+  checks, review decision, change counts and labels.
+- `github.com/<owner>/<repo>/issues/<n>` — title, state, who opened it and when,
+  comment count and assignees.
+- `github.com/<owner>/<repo>/commit/<sha>` — first line of the message, author,
+  when and change counts.
+- `github.com/<owner>/<repo>/blob/<ref>/<path>` — the linked lines with line
+  numbers. A fragment such as `#L40` or `#L40-L58` chooses the lines shown; up
+  to ten path segments after the ref are matched.
+- `github.com/<owner>/<repo>/actions/runs/<id>` — workflow, run number, state,
+  branch, jobs and their durations.
+- `gist.github.com/<id>` or `gist.github.com/<owner>/<id>` — description, owner,
+  file names and the first file as code.
+
+When the plugin shows a card for a link, the workspace's own preview of that
+link is hidden, so the same link is not previewed twice. While the card is still
+loading, or if it fails, the workspace's preview stays.
+
+While a card loads, a small spinner turns beside its placeholder bars. It
+appears after a short moment, so a card that is quick never flashes one, and
+it stays still when your system asks for reduced motion.
+
+A file link's card has **Open in code viewer** under its code. It opens the
+lines the card shows in Parla's code viewer, numbered as in the file (a link to
+`#L40-L58` starts at line 40), with find, wrap and copy. Nothing is fetched
+again: the viewer shows what the card already loaded, so a card cut by **Max
+lines** opens with those lines only.
+
+A message shows cards for its first three links by itself. When it has more
+GitHub links than that, its actions menu (**More actions** on the hover bar, or
+Enter on a selected message) has a **GitHub** section with **Show
+link previews**, which draws cards for the others too, up to six per message.
+The entry is shown only while the plugin is installed and on, and only while a
+link it can preview has no card yet. The same section has
+[**Create issue from message**](#create-an-issue-from-a-message).
+
+Links opened by the plugin's buttons go only to github.com and gist.github.com.
+
+A link with no matching shape shows "Cannot preview this link" without calling
+GitHub. If you are signed out, a card explains why and offers **Sign in to
+GitHub** and **Retry**. If a private org repo is not found because the org
+restricts OAuth Apps or requires SAML, the card offers **Manage GitHub access**,
+which opens the authorized-app page where you request org approval or grant SSO.
+
+## The API it calls
+
+Reads are GETs, plus one GraphQL POST for the viewed state of files, and may run
+whenever a preview or the panel is drawn. Lists that GitHub pages (commits,
+comments, the timeline) are read from their last page, so the newest entries
+show:
+
+```text
+GET /repos/<owner>/<repo>/pulls/<n>
+GET /repos/<owner>/<repo>/pulls/<n>/files
+GET /repos/<owner>/<repo>/pulls/<n>/reviews
+GET /repos/<owner>/<repo>/pulls/<n>/commits
+GET /repos/<owner>/<repo>/pulls/<n>/comments
+GET /repos/<owner>/<repo>/pulls/<n> (unified diff)
+GET /repos/<owner>/<repo>/issues/<n>
+GET /repos/<owner>/<repo>/issues/<n>/comments
+GET /repos/<owner>/<repo>/issues/<n>/timeline
+GET /repos/<owner>/<repo>/commits/<sha>/check-runs
+GET /repos/<owner>/<repo>/check-runs/<id>/annotations
+GET /repos/<owner>/<repo>/commits/<sha>/status
+GET /repos/<owner>/<repo>/commits/<sha>
+GET /repos/<owner>/<repo>/actions/runs/<id>
+GET /repos/<owner>/<repo>/actions/runs/<id>/jobs
+GET /repos/<owner>/<repo>/contents/<path>?ref=<ref>
+GET /gists/<id>
+```
+
+The writes run only after the confirmation step described below:
+
+```text
+POST /repos/<owner>/<repo>/issues/<n>/comments
+POST /repos/<owner>/<repo>/pulls/<n>/reviews
+POST /repos/<owner>/<repo>/issues
+PUT  /repos/<owner>/<repo>/pulls/<n>/merge
+PATCH /repos/<owner>/<repo>/pulls/<n>
+POST /repos/<owner>/<repo>/actions/runs/<id>/rerun-failed-jobs
+POST /repos/<owner>/<repo>/actions/jobs/<id>/rerun
+POST /graphql (convert to draft, mark or unmark a file as viewed)
+```
+
+Owners, repositories, numbers, shas, refs, paths, fragments and gist ids are
+checked before they reach a URL; injected flags and path traversal are refused.
+The token travels in the `Authorization` header, never in a URL or a log line.
+
+## The pull request panel
+
+**Open PR panel** opens a side panel. Its header shows the pull request's state
+badge (Open, Draft, Merged or Closed), a **More** menu with the actions
+described below, and a button that opens it in the browser. Three tabs follow:
+**Conversation** (description, comments and reviews, and the reply form),
+**Checks** (one row per check) and **Files**. **Files** has a file picker,
+**Previous file** and **Next file** buttons, and a **Viewed** box for the shown
+file. Large diffs are cut to fit the view, with a note when files or lines were
+left out. Changing tab calls nothing: the panel shows what it loaded, and a post
+or an action loads the pull request again.
+
+The panel opens at once, with the number and the repository and a note beside
+the spinner saying what it is loading ("Loading pull request #385…", then
+"Loading 14 changed files…"). The header, the description and the conversation
+fill in first; the **Files** and **Checks** tabs show placeholders until their
+data arrives. **Refresh** and a post keep what is shown, say "Updating…" and
+swap in the new content in one step. The plugin asks GitHub whether anything changed since it last read it, so
+reopening an unchanged pull request is cheap.
+
+The description, the comments and the reviews are GitHub-flavoured markdown and
+are drawn as such: headings, bold and italic text, inline code, code blocks
+(long lines scroll sideways), lists and task lists, quotes, alerts, small tables
+and dividers. Images are shown as their alt text. A link to github.com or
+gist.github.com can be clicked; a link to any other site is shown as text with
+its address after it and cannot be clicked, because the plugin may only open
+those two sites. A very long text is cut, with a **Show on GitHub** link.
+
+### In its own window
+
+The panel's header has a **Pop out into a window** button, left of **Close**. It
+moves the pull request into a window of its own and frees the right-hand column
+(**Open in window** does the same). The window has four tabs: **Conversation**
+(with a sidebar of reviewers, labels and milestone, and the timeline),
+**Commits** (grouped by day, each with its check state and a button that copies
+the sha), **Checks** and **Files**. In **Files**, a **Unified** or **Split**
+control picks how diffs are drawn, and Parla remembers the choice. At most two
+pull request windows are open at once. Its header has **Approve**, **Request
+changes**, copy link, open in browser and **Back to side panel**, and the same
+**More** menu, and names the plugin and the workspace. Closing the window closes
+the view. **Permissions**, in the panel and the window, opens Settings, Plugins,
+where the plugin's card lists what it may do.
+
+In **Checks**, picking a check shows its steps and its annotations, with a
+**Re-run job** button. The plugin shows annotations, not the full log: the log
+is served from a host the plugin may not reach.
+
+Turning the plugin off, uninstalling it, changing what it may reach or a crash
+closes its panels and windows at once. A post you already confirmed and that has
+started still finishes. Changing the plugin's own settings closes its open
+panels and windows too.
+
+**Copies to the clipboard** puts the `gh pr checkout <n>` command from a pull
+request on the clipboard, and the branch name, the pull request link or a commit
+sha when you press their copy buttons. The sign-in panel can also copy the
+device code.
+
+Known limits: commit day headings use UTC days; the viewed state is read for
+the first 100 files only; a file whose path is over 500 bytes cannot be marked
+viewed.
+
+## Merge, close and re-run
+
+The **More** menu of the panel and the window has **Merge**, **Convert to
+draft**, **Re-run failed checks**, **Copy branch name** and **Close pull
+request**. **Re-run job**, on a check in the window, and **Approve** and
+**Request changes** in the window's header act as you too. Each action that
+writes first draws a confirmation step:
+
+- **Merge** asks **Merge this pull request?** and merges into the base branch
+  at the commit you looked at, so a push since is refused. It is greyed, with a
+  note, for a draft, a pull request that is not ready to merge or one that is
+  not open.
+- **Close pull request** asks **Close this pull request?** and closes it without
+  merging.
+- **Convert to draft** asks **Convert to draft?**; reviewers are not asked to
+  review a draft.
+- **Re-run failed checks** asks **Re-run the failed checks?** and re-runs the
+  failed jobs of the run of the first failed check. When nothing failed, a toast
+  says so.
+- **Re-run job** asks **Re-run this job?** for the check shown.
+- **Approve** and **Request changes** post a review, as described below.
+
+Choose **Yes, continue** to run it or **Cancel** to send nothing. A toast says
+what happened, and the panel loads the pull request again. **Copy branch name**
+only copies.
+
+## Reply and review
+
+The **Conversation** tab ends with a **Reply** field and, under it, the buttons
+**Reply**, **Approve** and **Request changes**. They act as you over the GitHub API: what they post appears on GitHub under
+your account.
+
+- **Reply** posts the text as a comment on the pull request. With an empty
+  field it does nothing.
+- **Approve** approves the pull request. The text in the field, if any, is sent
+  as the review's comment.
+- **Request changes** asks for changes. It needs a text: without one the panel
+  shows "Write what should change first." and does nothing.
+
+The first press checks the text and draws a confirmation step in the panel:
+**Post this as you?** with **Post** and **Keep editing**. **Keep editing**
+returns to the form with your text still there. **Post** sends it. Every post
+asks: there is no "post without asking".
+
+If you choose **Keep editing**, nothing is sent. If GitHub refuses, the panel
+shows its reason above the field (that GitHub is not reachable, that there were
+too many requests, that the pull request was not found, or the first line of
+GitHub's message, such as that you cannot approve your own pull request) and
+keeps your text.
+
+When GitHub accepts it, a toast says "Reply posted", "Pull request approved" or
+"Changes requested", the panel loads the pull request again and the field is
+emptied. The preview of that pull request under the message is fetched again
+too.
+
+Writes never run while a preview is drawn, when a card refreshes itself or in
+the background.
+
+## Create an issue from a message
+
+A message's actions menu (**More actions** on the hover bar, or Enter on a
+selected message) has **Create issue from message** in its **GitHub**
+section. The entry is shown only while the plugin is installed and on.
+
+It opens the **New issue** panel, filled in from the message. Nothing is sent
+to GitHub yet:
+
+- **Repository** — the repositories of the message's GitHub links, the first
+  one picked. **Or another repository** takes any other one, typed as
+  `owner/repo`; a typed one wins. A message without GitHub links has only that
+  field.
+- **Title** — the first line of the message, up to 256 characters.
+- **Description** — the whole message and, under it, the link back to the
+  message.
+
+Change any of them, then press **Create issue**. The panel shows **Create this
+issue as you?** with **Create issue** and **Keep editing**. Only after the
+second press does Parla POST the issue. Without a repository, a title or a
+description the panel says what is missing and sends nothing.
+
+When GitHub creates the issue, a toast says "Issue created" and the panel shows
+the new issue's address with **Open on GitHub**. If GitHub refuses, the panel
+shows why, as for a reply. **Cancel** closes the panel and sends nothing.
+
+## Settings
+
+In **Settings > Plugins > Link previews**, the installed card has switches for
+**Auto-expand previews** and **Show code for file links** and a stepper for
+**Max lines**. The defaults and the 5–200 range come from the plugin's manifest:
+
+| Key                                 | What it does                                       |
+| ----------------------------------- | -------------------------------------------------- |
+| `plugins.github.config.auto_expand` | On by default; when off, show a **Preview** button |
+| `plugins.github.config.show_code`   | On by default; when off, show metadata only        |
+| `plugins.github.config.max_lines`   | Lines shown at once, 5–200; 40 by default          |
+
+The plugin's id used to be `github-previewer`. If you installed it under that
+id, Parla moves it to `github` the next time it loads your plugins: it
+installs the new package with the permissions you already accepted, keeps your
+settings, your `gh` path and whether it was on, and removes the old one. If the
+download fails, Parla tries again on the next launch.
+
+## Uninstall
+
+Choose **Uninstall** on the plugin in **Settings > Plugins**. That removes its
+files, its settings and the permission grant. Installing it again downloads the
+plugin again. The GitHub token is separate: **Sign out** in its panel removes
+it from the keychain.
+
+## Limits
+
+- A blob link's first path segment is the ref: in `blob/feature/foo/README.md`
+  the ref is `feature`. Refs containing `/` are not supported.
+- File paths deeper than ten segments after the ref are not previewed.
+- The official plugin's client ID is Parla's own and cannot be replaced from
+  the app. A development build without it shows a configuration message.
+- A revoked or expired token brings the sign-in card back.
+- Check logs are not shown in full, only their steps and annotations.
+- Writes to a private repository need the `repo` scope.
+
+See [Settings](/parla/docs/settings/) for every plugin key.
