@@ -739,12 +739,12 @@ fn hover_bar_clears_the_player(cx: &mut TestAppContext, grouped: bool) {
     s.vcx
         .simulate_resize(gpui::size(gpui::px(420.0), gpui::px(600.0)));
     redraw(s.vcx);
-    let card = s.vcx.debug_bounds("clip-audio").expect("the player");
+    let card = s.vcx.debug_bounds("file-card-V1").expect("the player");
     s.vcx
         .simulate_mouse_move(card.center(), None, Modifiers::none());
     redraw(s.vcx);
     let bar = s.vcx.debug_bounds(HOVER_BAR).expect("the toolbar");
-    let card = s.vcx.debug_bounds("clip-audio").expect("the player");
+    let card = s.vcx.debug_bounds("file-card-V1").expect("the player");
     assert!(
         !bar.intersects(&card),
         "the toolbar {bar:?} covers the player {card:?}"
