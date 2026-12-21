@@ -38,6 +38,11 @@ final class SessionEnvironment {
         workspaces.tap(key: key, target: target)
     }
 
+    /// The saved workspace `key` names, from the core's snapshot (memory only).
+    func entry(key: String) -> WorkspaceEntry? {
+        workspaces.entry(key: key)
+    }
+
     /// The session of `entry`. `Workspaces.open` reads account files, so the
     /// model opens it off the main thread and binds its listener afterwards.
     func model(for entry: WorkspaceEntry) -> SessionModel {

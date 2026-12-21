@@ -51,11 +51,60 @@ final class TapRouteTests: XCTestCase {
         }
     }
 
-    func testAnUnknownWorkspaceDoesNothing() async {
+    private func saved(_ key: String, _ status: WorkspaceStatus = .ready) -> WorkspaceEntry {
+        WorkspaceEntry(key: key, provider: "p", name: key, org: nil, initials: "X", status: status)
+    }
+
+    /// The lookup a saved `W9` answers.
+    private let lookup: (String) -> WorkspaceEntry? = { key in
+        key == "W9"
+            ? WorkspaceEntry(key: "W9", provider: "p", name: "W9", org: nil, initials: "X", status: .ready) : nil
+    }
+
+    func testAConversationOfAnUnshownSavedWorkspaceSwitchesToIt() async {
         let s = await readySession()
-        guard case .none = RootView.follow(open("C1", workspace: "W9"), shown: [s], path: [.session(s)]) else {
-            return XCTFail("expected none")
-        }
+        let action = open("C1", workspace: "W9", message: "1.1")
+        let step = RootView.follow(action, shown: [s], path: [.session(s)], entry: lookup)
+        guard case .switchTo(let entry, let replay) = step else { return XCTFail("\(step)") }
+        XCTAssertEqual(entry.key, "W9")
+        XCTAssertEqual(replay, action)
+    }
+
+    func testAnUnknownWorkspaceWithoutAnEntryDoesNothing() async {
+        let s = await readySession()
+        guard case .none = RootView.follow(open("C1", workspace: "W8"), shown: [s], path: [.session(s)], entry: lookup)
+        else { return XCTFail("expected none") }
+    }
+
+    func testAShownWorkspaceStillRoutesWhenItHasAnEntry() async {
+        let s = await readySession()
+        let step = RootView.follow(open("C2"), shown: [s], path: [.session(s)], entry: { self.saved($0) })
+        guard case .show = step else { return XCTFail("\(step)") }
+    }
+
+    // MARK: The replay guard
+
+    func testAReplayHoldsWhileTheGenerationAndTheSessionAreCurrent() async {
+        let s = await readySession(key: "W9")
+        XCTAssertTrue(RootView.shouldReplay(generation: 3, current: 3, path: [.session(s)], session: s, entry: saved("W9")))
+    }
+
+    func testANewerTapDropsThePendingReplay() async {
+        let s = await readySession(key: "W9")
+        XCTAssertFalse(RootView.shouldReplay(generation: 3, current: 4, path: [.session(s)], session: s, entry: saved("W9")))
+    }
+
+    func testNavigatingAwayDropsTheReplay() async {
+        let s = await readySession(key: "W9")
+        let other = await readySession()
+        XCTAssertFalse(RootView.shouldReplay(generation: 1, current: 1, path: [.session(other)], session: s, entry: saved("W9")))
+        XCTAssertFalse(RootView.shouldReplay(generation: 1, current: 1, path: [], session: s, entry: saved("W9")))
+    }
+
+    func testAnExpiredWorkspaceDoesNotReplay() async {
+        let s = await readySession(key: "W9")
+        XCTAssertFalse(
+            RootView.shouldReplay(generation: 1, current: 1, path: [.session(s)], session: s, entry: saved("W9", .expired)))
     }
 
     func testAConversationOpensOnTopOfItsSession() async {
@@ -228,11 +277,13 @@ final class TapRouteTests: XCTestCase {
         XCTAssertEqual(jump, "5.4")
     }
 
-    func testAThreadOfAnUnknownWorkspaceDoesNothing() async {
+    func testAThreadOfAnUnshownSavedWorkspaceSwitchesToIt() async {
         let s = await readySession()
-        guard case .none = RootView.follow(thread("5.1", workspace: "W9"), shown: [s], path: [.session(s)]) else {
-            return XCTFail("expected none")
-        }
+        let action = thread("5.1", reply: "5.3", workspace: "W9")
+        let step = RootView.follow(action, shown: [s], path: [.session(s)], entry: lookup)
+        guard case .switchTo(let entry, let replay) = step else { return XCTFail("\(step)") }
+        XCTAssertEqual(entry.key, "W9")
+        XCTAssertEqual(replay, action)
     }
 
     func testPerformShowsTheThreadAndJumpsOnTheOpenOne() async {
@@ -309,11 +360,13 @@ final class TapRouteTests: XCTestCase {
         XCTAssertEqual(path, before)
     }
 
-    func testAPersonOfAnUnknownWorkspaceDoesNothing() async {
+    func testAPersonOfAnUnshownSavedWorkspaceSwitchesToIt() async {
         let s = await readySession()
-        guard case .none = RootView.follow(person("U2", workspace: "W9"), shown: [s], path: [.session(s)]) else {
-            return XCTFail("expected none")
-        }
+        let action = person("U2", workspace: "W9")
+        let step = RootView.follow(action, shown: [s], path: [.session(s)], entry: lookup)
+        guard case .switchTo(let entry, let replay) = step else { return XCTFail("\(step)") }
+        XCTAssertEqual(entry.key, "W9")
+        XCTAssertEqual(replay, action)
     }
 
     func testAConversationLinkDropsTheProfilesOfItsSession() async {

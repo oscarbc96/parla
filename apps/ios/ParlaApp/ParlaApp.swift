@@ -46,6 +46,9 @@ enum TapStep {
     case showThread(SessionModel, ConversationModel, ThreadModel, path: [Route], jump: String?)
     /// Show `profile` with this route stack.
     case showProfile(SessionModel, ProfileModel, path: [Route])
+    /// The action names a saved workspace that is not shown: switch to it, then
+    /// carry out the same action once it is open.
+    case switchTo(WorkspaceEntry, TapAction)
     case none
 }
 
@@ -91,6 +94,8 @@ struct RootView: View {
     @State private var openThreads: [OpenThread] = []
     /// The profiles on the route stack, to close the ones that left it.
     @State private var openProfiles: [OpenProfile] = []
+    /// Counts taps: a replay after a workspace switch only applies to the latest.
+    @State private var tapGeneration = 0
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.openURL) private var openURL
     @State private var path: [Route] = RootView.startPath(StartRoute.parse(ProcessInfo.processInfo.arguments))
@@ -105,13 +110,22 @@ struct RootView: View {
     /// Where a core `TapAction` takes the stack (pure but for taking the conversation's model). `None` does nothing. A conversation replaces the session's conversation
     /// on top, so stacking links never grows the stack; it is titled by the
     /// sidebar's label, else its id.
-    static func follow(_ action: TapAction, shown: [SessionModel], path: [Route]) -> TapStep {
+    /// An action of a workspace that is not shown switches to it when `entry`
+    /// (the core's saved-workspace lookup) knows it.
+    static func follow(
+        _ action: TapAction, shown: [SessionModel], path: [Route],
+        entry: (String) -> WorkspaceEntry? = { _ in nil }
+    ) -> TapStep {
+        func switching(_ workspace: String) -> TapStep {
+            guard let saved = entry(workspace) else { return .none }
+            return .switchTo(saved, action)
+        }
         switch action {
         case .openUrl(let url):
             guard let url = URL(string: url) else { return .none }
             return .openURL(url)
         case .openConversation(let workspace, let id, let message):
-            guard let session = shown.first(where: { $0.key == workspace }) else { return .none }
+            guard let session = shown.first(where: { $0.key == workspace }) else { return switching(workspace) }
             guard let conversation = session.conversation(id: id, title: session.label(of: id) ?? id) else {
                 return .none
             }
@@ -120,7 +134,7 @@ struct RootView: View {
             let next = kept.contains(.session(session)) ? kept + [route] : [.session(session), route]
             return .show(session, conversation, path: next, jump: message)
         case .openThread(let workspace, let id, let root, let reply):
-            guard let session = shown.first(where: { $0.key == workspace }) else { return .none }
+            guard let session = shown.first(where: { $0.key == workspace }) else { return switching(workspace) }
             if case .thread(let owner, let open)? = path.last, owner === session,
                 open.shows(conversation: id, root: root),
                 case .conversation(_, let conversation)? = path.dropLast().last
@@ -136,7 +150,7 @@ struct RootView: View {
             let next = (base.contains(route) ? base : base + [route]) + [.thread(session, thread)]
             return .showThread(session, conversation, thread, path: next, jump: nil)
         case .showPerson(let workspace, let user):
-            guard let session = shown.first(where: { $0.key == workspace }) else { return .none }
+            guard let session = shown.first(where: { $0.key == workspace }) else { return switching(workspace) }
             if case .profile(let owner, let open)? = path.last, owner === session, open.user == user {
                 return .showProfile(session, open, path: path)
             }
@@ -177,38 +191,65 @@ struct RootView: View {
             // A session failure pops the profile with the rest of its stack.
             owner.dismissConversation = { [owner] in dismiss(owner) }
             return next
-        case .none:
+        case .switchTo, .none:
             return path
         }
+    }
+
+    /// Whether the replay of a tap still applies once the switched-to session
+    /// opened: no newer tap came (`generation` is the tap's, `current` the
+    /// latest), the stack still starts with that session, and the workspace is
+    /// signed in (an expired one stays on its sign-in-again state).
+    static func shouldReplay(
+        generation: Int, current: Int, path: [Route], session: SessionModel, entry: WorkspaceEntry
+    ) -> Bool {
+        guard generation == current, entry.status == .ready else { return false }
+        if case .session(let first)? = path.first { return first === session }
+        return false
     }
 
     /// A tap in a message of `session`: the core says what it does.
     private func tapped(_ target: RunTarget, in session: SessionModel) {
         guard let sessions else { return }
-        let step = RootView.follow(sessions.tap(key: session.key, target: target), shown: shown, path: path)
-        path = RootView.perform(step, path: path, openURL: { openURL($0) }) { owner in
-            path = RootView.removingConversations(of: owner, from: path)
-        }
+        apply(sessions.tap(key: session.key, target: target))
     }
 
     /// A tap on a thread summary of `conversation`: the same step as a link to it.
     private func openThread(_ root: String, of conversation: ConversationModel, in session: SessionModel) {
         guard !path.isEmpty else { return }
-        let step = RootView.follow(
-            .openThread(workspace: session.key, conversation: conversation.id, root: root, reply: nil),
-            shown: shown, path: path)
-        path = RootView.perform(step, path: path, openURL: { openURL($0) }) { owner in
-            path = RootView.removingConversations(of: owner, from: path)
-        }
+        apply(.openThread(workspace: session.key, conversation: conversation.id, root: root, reply: nil))
     }
 
     /// A conversation a profile's "Message" opens: the same step as a link to it.
     private func openConversation(_ id: String, in session: SessionModel) {
         guard !path.isEmpty else { return }
-        let step = RootView.follow(
-            .openConversation(workspace: session.key, conversation: id, message: nil), shown: shown, path: path)
-        path = RootView.perform(step, path: path, openURL: { openURL($0) }) { owner in
-            path = RootView.removingConversations(of: owner, from: path)
+        apply(.openConversation(workspace: session.key, conversation: id, message: nil))
+    }
+
+    /// Carries out what the core said. An action of another signed-in workspace
+    /// switches to it and replays once it is open; a newer tap drops that replay.
+    private func apply(_ action: TapAction) {
+        tapGeneration += 1
+        let generation = tapGeneration
+        let step = RootView.follow(action, shown: shown, path: path, entry: { sessions?.entry(key: $0) })
+        guard case .switchTo(let entry, let replay) = step, let sessions else {
+            path = RootView.perform(step, path: path, openURL: { openURL($0) }) { owner in
+                path = RootView.removingConversations(of: owner, from: path)
+            }
+            return
+        }
+        let model = sessions.model(for: entry)
+        path = [.session(model)]
+        Task { @MainActor in
+            await model.opened()
+            guard
+                RootView.shouldReplay(
+                    generation: generation, current: tapGeneration, path: path, session: model, entry: entry)
+            else { return }
+            let next = RootView.follow(replay, shown: RootView.sessions(in: path), path: path)
+            path = RootView.perform(next, path: path, openURL: { openURL($0) }) { owner in
+                path = RootView.removingConversations(of: owner, from: path)
+            }
         }
     }
 
