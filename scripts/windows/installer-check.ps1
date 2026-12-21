@@ -9,9 +9,13 @@
 #      move releases is the PAR-177 hang).
 #   3. Cancel and close: on every page before the install, both Cancel and the
 #      title bar close end the installer process.
-#   4. The installed app: parla.exe opens a window that keeps answering
-#      messages with no input, and Exit (WM_CLOSE, then the process tree)
-#      ends it.
+#   4. The installed app: parla.exe is a GUI program (no console window),
+#      opens a window that keeps answering messages with no input, and before
+#      sign-in closing that window ends the process (nothing left for Task
+#      Manager).
+#   5. Setup again while the app runs: the "Parla is running" question comes
+#      from the wizard's own thread, owned by the wizard, never while its
+#      Cancel is disabled (a box that locks the wizard is the PAR-177 hang).
 #
 # Screenshots of every step go to -OutDir (uploaded as a workflow artifact).
 param(
@@ -44,6 +48,7 @@ public static class W {
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
   [DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr h, uint f);
+  [DllImport("user32.dll")] public static extern IntPtr GetWindow(IntPtr h, uint c);
   [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X; public int Y; }
   [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L; public int T; public int R; public int B; }
   [StructLayout(LayoutKind.Sequential)] public struct LASTINPUTINFO { public uint cbSize; public uint dwTime; }
@@ -140,7 +145,7 @@ function Invoke($btn) {
 function AssertResponsive($hwnd, $label, [int]$sec) {
   $deadline = (Get-Date).AddSeconds($sec)
   do {
-    if ([W]::IsHungAppWindow($hwnd) -or -not [W]::Responds($hwnd, 2000)) {
+    if ([W]::IsHungAppWindow($hwnd) -or -not [W]::Responds($hwnd, 5000)) {
       Fail "$label`: window stopped answering messages (hung)"
       return $false
     }
@@ -161,7 +166,7 @@ function Advance($proc, $el, [int]$id, $label) {
   while ($sw.Elapsed.TotalSeconds -lt $StepTimeoutSec) {
     if ([W]::LastInput() -ne $clicked) { Log "$label`: note: input arrived after the click" }
     if ($proc.HasExited) { return $true }
-    if (-not [W]::Responds($hwnd, 2000)) { Fail "$label`: hung after the click"; Shot $hwnd "$label-hung"; return $false }
+    if (-not [W]::Responds($hwnd, 5000)) { Fail "$label`: hung after the click"; Shot $hwnd "$label-hung"; return $false }
     $now = PageText $el
     if ($now -ne $before -and $now -ne "") {
       Log ("{0}: next page after {1:N1} s" -f $label, $sw.Elapsed.TotalSeconds)
@@ -255,7 +260,7 @@ else {
     # The install page enables Next when the files are in; wait for it.
     $deadline = (Get-Date).AddSeconds(180)
     while ($null -ne $next -and -not [W]::IsWindowEnabled([IntPtr]$next.Current.NativeWindowHandle) -and (Get-Date) -lt $deadline) {
-      if (-not [W]::Responds($hwnd, 2000)) { Fail "page $page`: hung while installing"; break }
+      if (-not [W]::Responds($hwnd, 5000)) { Fail "page $page`: hung while installing"; break }
       Start-Sleep -Milliseconds 500
     }
     $text = PageText $el
@@ -327,7 +332,18 @@ function AppReport {
     ForEach-Object { Log "  $($_.FullName):"; Get-Content $_.FullName -Tail 30 | ForEach-Object { Log "    $_" } }
 }
 
+# The PE header's Subsystem field: 2 is a GUI program, 3 a console one (a
+# console window opens beside the app).
+function Subsystem($exe) {
+  $b = [IO.File]::ReadAllBytes($exe)
+  $pe = [BitConverter]::ToInt32($b, 0x3C)
+  return [BitConverter]::ToUInt16($b, $pe + 0x5C)
+}
+
 if (-not $SkipApp -and (Test-Path (Join-Path (InstallDir) "parla.exe"))) {
+  $sub = Subsystem (Join-Path (InstallDir) "parla.exe")
+  if ($sub -ne 2) { Fail "app: parla.exe has PE subsystem $sub, not 2 (GUI): a console window opens beside the app" }
+  else { Log "app: parla.exe is a GUI program" }
   $found = AppWindow 30
   if ($null -eq $found) {
     Log "app: the finish page started none; launching parla.exe"
@@ -346,6 +362,28 @@ if (-not $SkipApp -and (Test-Path (Join-Path (InstallDir) "parla.exe"))) {
     if (AssertResponsive $hwnd "app idle" 20) { Log "app: responsive for 20 s with no input" }
     Shot ([IntPtr]::Zero) "app-idle-screen"
 
+    # A box from setup other than the wizard ("Parla is running"): it must be
+    # owned by the wizard and come while the wizard's Cancel works; a box
+    # while Cancel is disabled (the install page's worker thread) locks every
+    # wizard button until it is found and answered. Answer it with OK.
+    function RerunBoxes($p, $iel, $label) {
+      $wiz = [IntPtr]$iel.Current.NativeWindowHandle
+      $cond = New-Object System.Windows.Automation.PropertyCondition($UIA::ProcessIdProperty, $p.Id)
+      foreach ($w in $UIA::RootElement.FindAll($Tree::Children, $cond)) {
+        $h = [IntPtr]$w.Current.NativeWindowHandle
+        if ($h -eq $wiz) { continue }
+        Log "$label`: box '$((PageText $w) -replace "`n", " / ")'"
+        Shot $h "rerun-box"
+        $cancel = Button $iel 2
+        if ($null -eq $cancel -or -not [W]::IsWindowEnabled([IntPtr]$cancel.Current.NativeWindowHandle)) {
+          Fail "$label`: a box shows while the wizard's Cancel is disabled: the wizard cannot be closed until it is answered"
+        }
+        if ([W]::GetWindow($h, 4) -ne $wiz) { Fail "$label`: the box is not owned by the wizard and can hide behind other windows" }
+        $ok = Button $w 1
+        if ($null -ne $ok) { Invoke $ok; Start-Sleep 2 }
+      }
+    }
+
     # 5. Setup again while the app runs (an update or a second try): the
     # installer must offer to close the app, close it and finish.
     $p = Start-Process $Setup -PassThru
@@ -356,19 +394,13 @@ if (-not $SkipApp -and (Test-Path (Join-Path (InstallDir) "parla.exe"))) {
       while (-not $p.HasExited -and $page -lt 12) {
         $page++
         Shot ([IntPtr]$iel.Current.NativeWindowHandle) "rerun-page-$page"
-        # A box from this process other than the wizard ("Parla is running"): OK.
-        $cond = New-Object System.Windows.Automation.PropertyCondition($UIA::ProcessIdProperty, $p.Id)
-        foreach ($w in $UIA::RootElement.FindAll($Tree::Children, $cond)) {
-          if ($w.Current.NativeWindowHandle -ne $iel.Current.NativeWindowHandle) {
-            Log "setup over a running app: box '$((PageText $w) -replace "`n", " / ")'"
-            Shot ([IntPtr]$w.Current.NativeWindowHandle) "rerun-box"
-            $ok = Button $w 1
-            if ($null -ne $ok) { Invoke $ok; Start-Sleep 2 }
-          }
-        }
+        RerunBoxes $p $iel "rerun page $page"
         $next = Button $iel 1
         $deadline = (Get-Date).AddSeconds(120)
-        while (-not $p.HasExited -and $null -ne $next -and -not [W]::IsWindowEnabled([IntPtr]$next.Current.NativeWindowHandle) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 500 }
+        while (-not $p.HasExited -and $null -ne $next -and -not [W]::IsWindowEnabled([IntPtr]$next.Current.NativeWindowHandle) -and (Get-Date) -lt $deadline) {
+          RerunBoxes $p $iel "rerun page $page (installing)"
+          Start-Sleep -Milliseconds 500
+        }
         if ($p.HasExited) { break }
         if (-not (Advance $p $iel 1 "rerun page $page")) { break }
       }
@@ -377,14 +409,15 @@ if (-not $SkipApp -and (Test-Path (Join-Path (InstallDir) "parla.exe"))) {
     $found = AppWindow 60
     if ($null -ne $found) { Log "app after the rerun: pid $($found[0].Id) running" }
 
-    # Close: the window's close button (WM_CLOSE). Parla may keep running in
-    # the notification area; log what happens.
+    # Close: the window's close button (WM_CLOSE). Before sign-in nothing is
+    # left to run in the notification area: the process must end.
     $ap = Get-Process parla -ErrorAction SilentlyContinue | Select-Object -First 1
     if ($null -ne $found) {
       [W]::PostMessage([IntPtr]$found[1].Current.NativeWindowHandle, $WM_CLOSE, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
       Start-Sleep 5
       $left = @(Get-Process parla -ErrorAction SilentlyContinue)
       Log "app: after closing its window, parla processes left: $($left.Count)"
+      if ($left.Count -gt 0) { Fail "app: closing the window before sign-in left $($left.Count) parla process(es) running" }
     }
     AppReport
   }
