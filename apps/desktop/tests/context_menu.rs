@@ -30,7 +30,7 @@ fn frames(cx: &mut VisualTestContext) {
     }
 }
 
-async fn start(cx: &mut TestAppContext) -> (gpui::Entity<RootView>, &mut VisualTestContext) {
+async fn start(cx: &mut TestAppContext) -> &mut VisualTestContext {
     let p = Arc::new(FakeProvider::new("w1", uid("u1")));
     p.add_conversation(conv("C1", "general"));
     p.add_member(member("u1", "Me"));
