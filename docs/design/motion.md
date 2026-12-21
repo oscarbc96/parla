@@ -1,0 +1,184 @@
+# Motion
+
+Parla is warm and playful: navy `#211E4C` with amber, orange and coral. Its
+motion should feel the same way. Things you do answer back quickly, and nothing
+makes you wait for an animation. This page is the plan: what moves today, the
+rules every animation follows, and every place a small animation would help,
+with its tokens and its reduced-motion fallback. The work is filed as tickets
+PAR-177 to PAR-186 (see [Tickets](#tickets)).
+
+## Principles
+
+1. **Quick.** Enter in `fast` (120 ms) or `base` (180 ms). Leave in `fast`.
+   `slow` (260 ms) is only for travel wider than a sidebar (a pane split).
+   Nothing over 240 ms that you have to wait for.
+2. **Never in the way.** Input is never blocked. A click on something that is
+   still animating acts on its final state, and a new change starts from where
+   the old one is (no snap back to the start).
+3. **Caused by you or by news.** Motion answers a state change: you sent, you
+   reacted, someone wrote, a menu opened. It runs once and stops. Nothing loops
+   while idle (the typing dots and the spinner loop only while their state
+   holds, and both already stop).
+4. **Small.** Scale 0.96 to 1, or 0.6 to 1 for a pop; slides of 4 to 8 px
+   (`SPACE_2` to `SPACE_4`), or the panel's own width. No rotation over 180
+   degrees, no bounce on position or size, so text never jumps.
+5. **Reduced motion is a first-class path.** Under reduced motion a spatial
+   animation (slide, scale, size) finishes at once; a short opacity fade of
+   `fast` or less may stay (it is not motion). Every row of the inventory
+   names its fallback.
+6. **Cheap.** Animations count against frame time (`frame.scroll`,
+   `frame.type`) and `cpu.anim` in `apps/desktop/tests/perf_budget.toml`.
+   An animation that ends draws no more frames, so `cpu.idle`, `wake.idle` and
+   `idle.frames` stay at their idle values.
+
+## Tokens
+
+All in `parla.tokens.json` under `motion`, mirrored in `themes::metrics`
+(checked by `crates/desktop/themes/tests/metrics.rs`).
+
+| Token | Value | Rust | Use |
+| --- | --- | --- | --- |
+| `motion.duration.fast` | 120 ms | `DURATION_FAST` | small things appear, every exit, hover fades |
+| `motion.duration.base` | 180 ms | `DURATION_BASE` | panels, toasts, pops, page slides |
+| `motion.duration.slow` | 260 ms | `DURATION_SLOW` | wide travel only (a pane split) |
+| `motion.duration.feedback` | 1500 ms | `DURATION_FEEDBACK` | how long "Copied" or a check mark stays |
+| `motion.duration.spinner-delay` | 150 ms | `DURATION_SPINNER_DELAY` | a spinner waits this long before it shows |
+| `motion.duration.spinner-turn` | 1000 ms | `DURATION_SPINNER_TURN` | one spinner turn |
+| `motion.duration.typing-pulse` | 1200 ms | `DURATION_TYPING_PULSE` | one cycle of the typing dots |
+| `motion.easing.standard` | `cubic-bezier(0.2, 0, 0, 1)` | `EASING_STANDARD` | everything that enters or moves |
+| `motion.easing.exit` | `cubic-bezier(0.4, 0, 1, 1)` | `EASING_EXIT` | everything that leaves |
+| `motion.easing.pop` | `cubic-bezier(0.34, 1.56, 0.64, 1)` | `EASING_POP` | scale only: a reaction, a badge, a check mark (peaks near 1.1) |
+
+`motion.easing.pop` is new with this plan; the other tokens already existed.
+Distances come from the spacing scale (`SPACE_2` 4 px, `SPACE_4` 8 px).
+
+## What moves today
+
+| Where | What | How | Reduced motion |
+| --- | --- | --- | --- |
+| `components/src/composer.rs` (`sync_typing`, `typing_view`) | the "is typing" line grows in (`base`, standard) and shrinks out (`fast`, exit) | `with_animation`, one timer per transition | shown or hidden at once |
+| `components/src/typing_dots.rs` | three dots brighten in turn | `with_animation(..).repeat()`, only while someone types | still dots |
+| `components/src/spinner.rs` | spinner turns after a 150 ms delay | `with_animation(..).repeat()` while loading | a still glyph |
+| `components/src/copy_feedback.rs` | "Copied" fades in (`base`), back after `feedback` | `with_animation`, one timer | no fade |
+| `components/src/nav_stack.rs` (onboarding pages) | horizontal page slide (`base`) | GPUI Base `NavStackState` | `NavMotion::Immediate` |
+| `components/src/caret.rs`, `text_input/caret_view.rs` | caret blink with a `fast` fade | one timer per blink phase, stops when unfocused | caret stays on |
+| `media` (animated GIF and emoji) | frame clock | `media::clock`, `Motion::Frozen` stops it | first frame |
+| `components/src/load_state.rs` | skeleton blocks | **still on purpose**: a shimmer would repaint every frame while waiting | nothing to do |
+| `components/src/ring_banner.rs` | the call ring "pulse" | drawn still | nothing to do |
+
+Everything else (popovers, menus, toasts, panels, the sidebar, badges,
+reactions, new messages, the pane split) appears and disappears in one frame.
+
+## How to animate in GPUI
+
+The rules below are also in the `gpui-pitfalls` skill (section Motion).
+
+- **Is motion on?** Parla has two switches: `components::motion(cx)`
+  (`Motion::Frozen` for screenshots and visual baselines) and
+  `cx.reduce_motion()` (the `reduce_motion` setting or the OS, set by
+  `parla::app_state::apply_reduce_motion`). Check both. Today each view
+  writes `crate::motion(cx) == Motion::Frozen || cx.reduce_motion()`;
+  PAR-177 replaces that with one helper.
+- **One-shot on a state change: `with_animation`.** Give the element an id
+  that changes with the event (for a reaction: the message, the emoji and a
+  counter), so a new event restarts it and a plain re-render does not. GPUI's
+  `AnimationElement` already renders the end state under `cx.reduce_motion()`
+  and schedules no frames after the end. In the animator return the element
+  untouched once `t >= 1.0`, so the settled element is the normal one.
+- **Mount and unmount (popovers, toasts, panels): GPUI Base `Presence`.**
+  `gpui_base::Presence::new(id, open).transition(Transition::new(DURATION_..))`
+  keeps a closing element drawn through its exit and reports
+  `should_render() == false` when it is gone. Spatial transitions use
+  `ReducedMotion::Finish` (the default); a pure fade may use `Continue`.
+- **A value that moves (a width, an offset): GPUI Base `Transition` on the
+  value**, not a timer and a field. It reverses from where it is when the
+  target flips mid-way.
+- **Curves.** `with_easing(|t| themes::metrics::cubic_bezier(EASING_STANDARD, t))`;
+  `EASING_POP` only on scale.
+- **No idle work.** No timer, `repeat()` or `request_animation_frame` without
+  a state that ends it. A loop (`repeat`) is only allowed while a state holds
+  that the user can see (someone types, something loads), and it stops when
+  the state ends. A finished animation leaves no element state that asks for
+  frames. Animations in hidden or inactive windows draw nothing (`cpu.anim`).
+- **No layout bounce.** Animate opacity, scale and translation. Animate a size
+  only when the thing itself opens (the typing line, a panel), with
+  `overflow_hidden`, and never with `EASING_POP`.
+- **Retained views.** Animate inside the view that changed; do not notify a
+  parent to drive a child's animation (`gpui-pitfalls`, Repaint only what
+  changed). Keep the timeline and sidebar rows retained: an animation on one
+  row must not repaint the list.
+- **Tests.** Each animated thing gets a GPUI test that (1) the end state is
+  drawn after `DURATION_*` on the test executor, (2) under
+  `cx.set_reduce_motion(true)` the end state is drawn on the first frame, and
+  (3) after the end no frame is requested (`run_until_parked` returns and a
+  second draw paints nothing new). Visual baselines run with
+  `Motion::Frozen`, so they always show the end state.
+
+## Inventory
+
+One row per place. Durations and curves are the tokens above. "Fallback" is
+what reduced motion does. Ticket is the group it is filed under.
+
+| Place | Trigger | Purpose | Animation | Duration, curve | Fallback | Ticket |
+| --- | --- | --- | --- | --- | --- | --- |
+| Popovers and menus (`popover.rs`, `notify_menu.rs`, `conversation_menu.rs`, `submenu.rs`, `dnd_menu.rs`, `pins_popover.rs`) | open, close | show where it came from | fade in plus scale 0.96 to 1 from the anchor side, 4 px slide from the anchor; out: fade | in `fast` standard, out `fast` exit | fade only (`fast`) | PAR-178 |
+| Send-later chevron (`send_later.rs`, composer send button) | its menu opens or closes | tie the chevron to its menu | chevron turns 180 degrees; the menu opens as a popover above | `fast` standard | chevron flips at once | PAR-178 |
+| Slash menu, completion, quick switcher (`slash_menu.rs`, `completion.rs`, `quick_switcher.rs`) | open | appear under your typing without a flash | fade plus 4 px rise; the selected row's highlight slides between rows | in `fast` standard, highlight `fast` standard | no slide; fade only | PAR-178 |
+| Emoji picker (`emoji_picker.rs`, `gif_picker`) | open; category tab change | a friendly open; show which category you jumped to | popover open as above; the tab underline slides to the new tab | `fast` standard | no slide | PAR-178 |
+| Tooltips (`reactions.rs` tooltips) | hover settles | soften the pop-in | fade in | `fast` standard | none (instant) | PAR-178 |
+| Reaction added (`reactions.rs`, `message_row.rs`) | you add one, or a new emoji arrives | the reward for reacting | the new pill pops: scale 0.6 to 1 | `base`, `EASING_POP` | appears at once | PAR-179 |
+| Reaction count changes | someone else reacts | notice without noise | the count crossfades with a 4 px rise | `fast` standard | number swaps | PAR-179 |
+| Your own reaction toggled | you click a pill | confirm it is now yours | background and text crossfade to `accent.soft`, a 0.9 to 1 press | `fast` standard, press `fast` pop | colour swaps | PAR-179 |
+| Reaction removed | count reaches 0 | leave without a jump | pill fades and narrows out | `fast` exit | removed at once | PAR-179 |
+| Toasts (`toast_stack.rs`, `apps/desktop/src/toast.rs`) | shown, dismissed, timed out | arrive without startling | slide up 8 px plus fade; out: fade plus 4 px drop; the stack below moves with standard | in `base` standard, out `fast` exit | fade only | PAR-180 |
+| A successful action (reminder set, saved, link copied, scheduled) | the action succeeds | say "done" kindly | a check mark pops beside the label, then `feedback` later the control goes back (as `copy_feedback.rs` does) | `base` pop, hold `feedback` | the check shows without the pop | PAR-180 |
+| Unread badge appears (`sidebar.rs` `RowBadges`, `rail.rs`) | 0 to 1 unread or mention | catch the eye once | badge pops: scale 0.6 to 1 | `base`, `EASING_POP` | appears at once | PAR-181 |
+| Unread count changes | count goes up | notice, not nag | number crossfades with a 4 px rise | `fast` standard | number swaps | PAR-181 |
+| Row becomes unread | first unread | the bold weight does not snap | text colour crossfades to `sidebar.text-strong` | `fast` standard | swaps | PAR-181 |
+| Badge clears | you read it | the reward for catching up | badge fades and scales to 0.8 | `fast` exit | removed at once | PAR-181 |
+| Sending a message (`timeline.rs`, `message_row.rs`, `composer.rs`) | you press Send | the message leaves the composer and lands | your new row fades in with a 4 px rise at the bottom; while pending it is drawn at `opacity.dimmed`, and it fades to full when the provider confirms | in `base` standard, confirm `fast` standard | row appears at once; dimmed then full | PAR-182 |
+| A message fails to send | provider error | make the failure clear | the row's error line fades in; no shake | `fast` standard | appears at once | PAR-182 |
+| New message arriving | a live message while you are at the bottom | notice life in the channel | the new row fades in with a 4 px rise; only for live events in view, never for history, scrollback or a channel switch | `base` standard | appears at once | PAR-182 |
+| "New messages" divider and the jump-to-latest pill (`timeline_dividers.rs`) | new messages below the fold | point at what is new | pill slides up 8 px plus fade; the divider fades in | `base` standard | appears at once | PAR-182 |
+| Message hover bar (`message_actions.rs`) | hover a row | calm the toolbar flicker when the mouse crosses rows | fade in after the pointer settles; out at once | `fast` standard | no fade | PAR-184 |
+| Thread and detail panels (`thread_panel.rs`, `channel_details.rs`, `profile_panel.rs`, `search_panel.rs`) | open, close | keep your place: it came from the right | slide in from the right edge by its width plus fade; the timeline narrows with it; out reversed | in `base` standard, out `fast` exit | appears at once | PAR-183 |
+| Sidebar collapse (`sidebar_handle.rs`, `sidebar_resize.rs`) | toggle | show where the sidebar went | width transition to 0 and back; contents clipped, not reflowed | `base` standard | at once | PAR-183 |
+| Pane split (split view, `docs/design/split-panes.md`) | split, close a pane | show the new pane comes from the one you split | the new pane grows from the divider; the old one narrows; closing reverses | `slow` standard (wide travel) | at once | PAR-183 |
+| Focused pane | focus moves | show which pane is "current" | focus border crossfades | `fast` standard | swaps | PAR-183 |
+| Buttons (`controls.rs` `button`) | press | a tactile press | scale 0.97 on mouse down, back on up | `fast` standard | no scale | PAR-184 |
+| Rows and buttons hover (`controls.rs`, `sidebar.rs`, `list_view.rs`) | hover | soften hover flicker | background crossfades | `fast` standard on enter, instant on leave | instant | PAR-184 |
+| Switches and check boxes (`settings_controls.rs`) | toggle | show the change of state | switch thumb slides; check mark draws | `fast` standard | swaps | PAR-184 |
+| Long press | n/a on desktop | | hover covers it; the mobile apps follow their platform | | | none |
+| Call join (`live_call_bar.rs`, `call_bar.rs`, `call_card.rs`) | you join | you are in | call bar slides down 8 px plus fade; your tile fades in | `base` standard | appears at once | PAR-185 |
+| Someone joins or leaves a call | participant change | notice who came | their avatar pops in (scale), fades out on leave | in `base` pop, out `fast` exit | at once | PAR-185 |
+| Incoming ring (`ring_banner.rs`) | a call rings | draw the eye while it rings | the two rings pulse while ringing (a loop with an end: the ring stops); the banner slides in | pulse at `typing-pulse` length; banner `base` standard | still rings (today's look) | PAR-185 |
+| Mute, camera toggles | toggle | confirm the new state | icon crossfades | `fast` standard | swaps | PAR-185 |
+| Empty states (`timeline.rs` empty channel tile, `aggregate_views.rs`, `drafts_view.rs`, `saved_view.rs`) | first shown | a friendly hello, not a blank | the tile and its text fade in with a 4 px rise, once per mount | `base` standard | appears at once | PAR-186 |
+| "All caught up" (`catch_up.rs`, `catch_up_all.rs`, `threads_view.rs`) | you read the last item | a small celebration | the logo bubble pops once | `base` pop | still logo | PAR-186 |
+| Loading skeleton to content (`load_state.rs`, `thread_panel.rs`, `list_view.rs`) | content arrives | no flash from grey to text | content fades in over the skeleton; the skeleton itself stays still | `fast` standard | swaps | PAR-186 |
+| First sync and the tour (`onboarding.rs`, `tour.rs`) | step changes | guide the eye | the coach card moves to the next spot; the spotlight follows | `base` standard | jumps | PAR-186 |
+| Typing indicator | someone types | already done (PAR-046) | | | | done |
+| Caret | focus | already done (PAR-047, PAR-110) | | | | done |
+| Copy buttons | copy | already done (PAR-028) | | | | done |
+
+## Tickets
+
+Ordered by delight per effort. PAR-177 comes first because the others use it.
+
+| Ticket | Group | Size |
+| --- | --- | --- |
+| PAR-177 | Motion foundation: one reduced-motion helper, preset transitions, a frame-stop test helper | S |
+| PAR-178 | Popovers, menus, the send-later chevron, pickers and tooltips | S |
+| PAR-179 | Reactions pop | S |
+| PAR-180 | Toasts and success check marks | S |
+| PAR-181 | Unread badges and sidebar rows | S |
+| PAR-182 | Sending and new messages in the timeline | M |
+| PAR-183 | Panels, sidebar collapse and the pane split | M |
+| PAR-184 | Hover, press and toggle feedback | M |
+| PAR-185 | Calls: join, participants, ring | M |
+| PAR-186 | Empty states, caught up, loading handoff and the tour | S |
+
+Each ticket's PR: test first (end state, reduced motion, no frames after the
+end), `mise run test:perf` and the `scroll` and `idle` perf scenarios in the
+Performance section, before and after recordings or shots, and this page
+updated (move the row to "What moves today").
