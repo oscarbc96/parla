@@ -11,7 +11,7 @@ use super::*;
 
 /// The open thread.
 pub(super) struct ThreadPane {
-    panel: Entity<ThreadPanel<WebSession>>,
+    pub(super) panel: Entity<ThreadPanel<WebSession>>,
     _sub: Subscription,
 }
 
