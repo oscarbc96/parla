@@ -98,15 +98,16 @@ fn examples() -> Vec<(&'static str, Value, Vec<&'static str>)> {
 
 #[tokio::test]
 async fn every_tool_matches_through_mcp_and_cli() {
-    let p = provider("W1");
-    p.add_conversation(conv("C1", "general"));
-    p.add_messages(&cid("C1"), vec![text_msg("C1", 1, "hello")]);
-    let mut w = World::new(Lifecycle::Initialize, vec![p], &["W1"]).await;
-    w.warm().await;
-
     let examples = examples();
     assert_eq!(examples.len(), mcp::server::tools().len());
     for (tool, mcp_args, cli_args) in examples {
+        // A fresh world keeps the two write calls below the shared burst cap;
+        // this test compares adapters, not rate limiting.
+        let p = provider("W1");
+        p.add_conversation(conv("C1", "general"));
+        p.add_messages(&cid("C1"), vec![text_msg("C1", 1, "hello")]);
+        let mut w = World::new(Lifecycle::Initialize, vec![p], &["W1"]).await;
+        w.warm().await;
         let expected = w.client.call(tool, mcp_args).await;
         let mut full_args = vec![tool];
         full_args.extend(cli_args);
@@ -187,7 +188,8 @@ async fn cli_write_uses_the_same_confirmation_and_audit_as_mcp() {
     assert_eq!(prompts.len(), 2, "both adapters asked once");
     assert_eq!(prompts[0].workspace.key, prompts[1].workspace.key);
     assert_eq!(prompts[0].action, prompts[1].action);
-    assert_eq!(prompts[1].client.name.as_ref(), "parla-cli");
+    let client_name = format!("parla-cli {}", env!("CARGO_PKG_VERSION"));
+    assert_eq!(prompts[1].client.name.as_ref(), client_name);
     drop(prompts);
 
     w.auditor.flush().await;
@@ -201,7 +203,7 @@ async fn cli_write_uses_the_same_confirmation_and_audit_as_mcp() {
         .unwrap();
     assert_eq!(rows.len(), 2);
     let (cli, direct) = (&rows[0].entry, &rows[1].entry);
-    assert_eq!(cli.client.as_ref(), "parla-cli");
+    assert_eq!(cli.client.as_ref(), client_name);
     assert_eq!(cli.tool, direct.tool);
     assert_eq!(cli.workspace, direct.workspace);
     assert_eq!(cli.target, direct.target);
