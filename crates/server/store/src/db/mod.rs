@@ -186,6 +186,16 @@ macro_rules! db_params {
     };
 }
 
+fn owned(r: ValueRef<'_>) -> Value {
+    match r {
+        ValueRef::Null => Value::Null,
+        ValueRef::Integer(i) => Value::Integer(i),
+        ValueRef::Real(f) => Value::Real(f),
+        ValueRef::Text(t) => Value::Text(String::from_utf8_lossy(t).into_owned()),
+        ValueRef::Blob(b) => Value::Blob(b.to_vec()),
+    }
+}
+
 fn value_of<T: ToSql + ?Sized>(p: &T) -> Result<Value> {
     p.to_value()
 }
