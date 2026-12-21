@@ -1,0 +1,107 @@
+---
+title: Previsualitzacions de Linear
+description: Previsualitza enllaços de Linear amb la teva clau d'API; comenta, canvia estat o responsable, o crea un issue des d'un missatge.
+---
+
+El connector **Linear** converteix els enllaços de Linear dels missatges en
+previsualitzacions. És un connector oficial, però no ve inclòs a Parla: l'app
+només porta la seva entrada de catàleg. Es comunica amb l'API GraphQL de Linear
+per HTTPS amb la teva pròpia clau d'API personal. Parla desa la clau al clauer
+del sistema i no executa cap programa local per a això.
+
+## Instal·lar-lo
+
+Obre **Configuració > Connectors**, troba **Linear** a la secció
+**Previsualitzacions d'enllaços** i tria **Instal·la**. Igual que amb GIPHY,
+KLIPY i GitHub, Parla busca el connector a l'índex signat de connectors, baixa
+el seu paquet de la versió pròpia del connector a GitHub, en comprova la suma de
+verificació SHA-256 i només llavors l'instal·la. Una baixada que no coincideix
+no instal·la res.
+
+La targeta mostra el mateix bloc de permisos abans i després d'instal·lar:
+
+- **Aquest connector parla amb Linear per tu**: `api.linear.app` i `linear.app`,
+  només per HTTPS. No es pot arribar a res més.
+- **Mostra previsualitzacions de**: enllaços d'issues, projectes i cicles, un
+  patró per línia.
+- **Obre un panell lateral**: el d'inici de sessió, el de l'issue (l'issue
+  complet i els seus comentaris) i el de nou issue.
+
+## Iniciar sessió
+
+Mentre no hi hagi cap clau desada, la targeta de previsualització mostra un
+botó **Afegeix la clau d'API** que obre el panell d'inici de sessió. Linear
+necessita una clau d'API personal:
+
+1. A Linear, obre **Settings > Account > Security & access** i crea una clau
+   d'API personal.
+2. Enganxa-la al panell d'inici de sessió del connector a Parla i confirma.
+
+La clau va al clauer del sistema (en una compilació de depuració, al fitxer de
+credencials de desenvolupament), mai a `settings.json`. **Tanca la sessió** la
+elimina. Una clau revocada o caducada torna a mostrar la targeta d'inici de
+sessió. La clau només pot fer el que pot fer el teu compte de Linear.
+
+## Enllaços que previsualitza
+
+- `linear.app/<espai>/issue/<ID>`: identificador, títol, estat, responsable,
+  prioritat i etiquetes.
+- `linear.app/<espai>/project/<slug>`: el projecte, amb el seu estat, responsable,
+  data objectiu i progrés.
+- `linear.app/<espai>/team/<KEY>/cycle/<n>`: el cicle, amb les seves dates i el
+  seu progrés.
+
+Quan el connector mostra una targeta per a un enllaç, la previsualització pròpia
+de l'espai de treball s'amaga, perquè el mateix enllaç no es previsualitzi dues
+vegades. Mentre la targeta carrega, o si falla, es manté la de l'espai de
+treball. Si no has iniciat sessió, una targeta explica per què i ofereix afegir
+la teva clau. Un enllaç sense forma reconeguda mostra "Cannot preview this link"
+sense cridar Linear.
+
+El connector llegeix de Linear quan es dibuixa una previsualització o el panell.
+No fa sondeigs: no es descarrega res mentre no hi hagi cap targeta ni panell en
+pantalla.
+
+## El panell de l'issue
+
+Obrir un issue des de la seva targeta obre un panell lateral amb l'issue
+complet: títol, descripció, estat, responsable, prioritat, etiquetes, projecte i
+cicle, i els seus comentaris. **Actualitza** el carrega de nou. **Obre a
+Linear** obre l'issue a linear.app. Els enllaços que obren els botons del
+connector van només a linear.app.
+
+Desactivar el connector, desinstal·lar-lo, canviar a què pot arribar o una
+fallada tanca els seus panells a l'instant.
+
+## Escriptures
+
+El connector pot canviar coses a Linear com tu:
+
+- **Comentar** en un issue.
+- **Canviar l'estat** d'un issue.
+- **Canviar el responsable** d'un issue.
+- **Crear un issue des d'un missatge**, des del menú d'accions del missatge
+  (**Més accions** a la barra en passar el ratolí, o Intro en un missatge
+  seleccionat), a la seva secció **Linear**. L'entrada només apareix mentre el
+  connector està instal·lat i activat.
+
+Cada escriptura dibuixa abans un pas de confirmació que diu què s'enviarà, amb
+un botó per continuar i un altre per tornar enrere. No s'envia res abans que
+confirmis. Les escriptures mai s'executen mentre es dibuixa una previsualització,
+quan una targeta s'actualitza sola ni en segon pla. Si Linear ho rebutja, el
+panell mostra el motiu i conserva el teu text.
+
+## Desinstal·lar
+
+Tria **Desinstal·la** al connector a **Configuració > Connectors**. Això elimina
+els seus fitxers, la seva configuració i la concessió de permisos. La clau d'API
+és a part: **Tanca la sessió** al panell del connector l'elimina del clauer.
+
+## Límits
+
+- Només es previsualitzen enllaços d'issues, projectes i cicles.
+- Una clau veu el que veu el seu compte de Linear; un enllaç a alguna cosa que no
+  pot veure apareix com a no trobat.
+
+Consulta [Configuració](/parla/ca/docs/settings/) per veure totes les claus de
+connectors.
