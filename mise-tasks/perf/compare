@@ -1,0 +1,7 @@
+#!/bin/sh
+#MISE description="Compare the CPU, memory, energy, disk and network use of running apps (macOS): perf:compare -- sample|start|report --app <bundle id> ..."
+# Samples any list of running apps, by bundle id, .app path or process name,
+# and writes markdown tables under target/perf/compare/. Guide:
+# docs/perf/compare.md. The logic is scripts/perf-compare.ts.
+root=$(cd "$(dirname "$0")/../.." && pwd)
+exec bun "$root/scripts/perf-compare.ts" "$@"
