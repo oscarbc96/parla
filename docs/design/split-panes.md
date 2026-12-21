@@ -1,6 +1,6 @@
 # Split view: panes in one window
 
-Status: design, for review (PAR-159). No product code yet.
+Status: approved (PAR-159). No product code yet; implementation follows the plan below.
 
 Parla's main window shows one thing in its centre: a conversation, or a
 screen such as Threads or Reminders, with an optional right panel. This
@@ -162,7 +162,7 @@ Actions live in the `pane` namespace, so users can rebind them.
 | Action | macOS | Linux / Windows | Notes |
 |---|---|---|---|
 | `pane::SplitRight` | ⌘D | Ctrl+Alt+D | free today on every platform (macOS `ctrl-d` is the composer's emacs delete and stays) |
-| `pane::SplitDown` | ⌘⇧D | Ctrl+Alt+Shift+D | **conflict**: ⌘⇧D / Ctrl+Shift+D is `workspace::PauseNotifications` today. See open question 1 |
+| `pane::SplitDown` | ⌘⇧D | Ctrl+Alt+Shift+D | on macOS, `workspace::PauseNotifications` moves from ⌘⇧D to ⌘⌥⇧D (decision 1) |
 | `pane::Close` | ⌘W | Ctrl+W | closes the focused pane; with one pane left, closes the window (today's `app::CloseWindow`) |
 | `pane::FocusLeft/Right/Up/Down` | ⌘⌥ ←→↑↓ | Ctrl+Alt arrows | not bound today; checked against the `TextInput` and `Composer` contexts |
 | `pane::ResizeLeft/Right/Up/Down` | ⌘⌥⇧ ←→↑↓ | Ctrl+Alt+Shift arrows | moves the nearest divider by one step (`SPACE_32`) |
@@ -479,7 +479,7 @@ is shippable after every merge.
 | T1 | `open_marker` per conversation | domain: key `open_marker` by conversation, bounded by open holders; `OpenUnfocused` keeps its own marker | `domain/tests/open_marker.rs`: two conversations opened (one unfocused) both keep a marker | none |
 | T2 | Split tree model | `apps/desktop/src/split/tree.rs`: `Tree`, `Node`, `split`, `close`, `neighbour`, `resize` (clamped), `equalize`, `MAX_PANES`, serde | unit tests: split at cap fails, close collapses to sibling, neighbour picks the facing pane, resize clamps at minimums, round trip through JSON | none |
 | T3 | Extract the pane from `Ready` | move `chat`, `collection`, `pins`, `right` into `PaneView`; `RootView` renders a one-leaf tree. Behaviour unchanged | existing root_view and visual tests stay green; new test: `RootView` has one pane and its focus handle contains the composer | T2 |
-| T4 | Split, close, focus (same workspace) | `pane::*` actions, keymaps, View menu, command palette, F6 order, Empty pane with ⌘K, cap and "no room" notices, i18n, site docs; `split_two` scenario | gpui tests: ⌘D gives two panes and focuses the new one; ⌘W closes it and focus returns; ⌘W on the last pane closes the window; ⌘⌥← moves focus; a fifth split is refused | T3 |
+| T4 | Split, close, focus (same workspace) | `pane::*` actions, keymaps (Pause notifications to ⌘⌥⇧D on macOS), View menu, command palette, F6 order, Empty pane with ⌘K, cap and "no room" notices, i18n, site docs; `split_two` scenario | gpui tests: ⌘D gives two panes and focuses the new one; ⌘W closes it and focus returns; ⌘W on the last pane closes the window; ⌘⌥← moves focus; a fifth split is refused | T3 |
 | T5 | Routing and read state | sidebar, ⌘K (Enter, ⌘Enter), search, Threads rows target the focused pane; unfocused panes use `open_unfocused`; only the focused pane reports `session.focus`; already-shown target focuses its pane; per-pane history | tests: sidebar click opens in the focused pane only; a message in an unfocused pane stays unread; opening a conversation shown in pane 1 from pane 2 focuses pane 1 | T1, T4 |
 | T6 | Resize | generalise `sidebar_handle` to a divider (both axes), drag, keyboard, double-click reset, `pane::Resize*`, `pane::Equalize`, token `layout.split-min-height` | tests: drag changes the ratio and clamps at the minimum; arrow on a focused divider moves it `SPACE_32`; layout does not jump on window resize | T4 |
 | T7 | Threads and screens in panes | `PaneContent::Thread` and `Screen`; "Open in Split" and "Open thread in split"; per-pane right panel with the narrow-pane cover rule; one plugin panel per window; `split_thread` scenario | tests: thread opened from a message opens in that pane's panel; narrow pane covers; "Open thread in split" adds a Thread pane | T5 |
@@ -497,23 +497,22 @@ refactor and deserves a reviewer before anything builds on it.
 |---|---|---|
 | `root_view.rs` refactor (T3) | 8,200 lines with `ready.chat` / `ready.right` read in many places (`mark_shown_read`, `focus_cycle`, `pane_focus_handle`, `sync_plugin_web`, header actions) | a pure move first with no behaviour change, behind the existing tests and visual baselines; one accessor `focused_pane()` replaces direct reads, so the later tickets touch one place |
 | Single-slot assumptions in the session | `selected`, `opened`, `open_marker`, `focus`, the last-open record, the reconnect refetch (`opened` only) | T1 fixes the marker; `opened` stays the focused one (refetch after reconnect for unfocused panes uses the existing per-window live path, verify in T5); audit `selected()` callers in T5 |
-| Keymap conflict | ⌘⇧D is Pause notifications | open question 1 |
+| Keymap change | ⌘⇧D was Pause notifications on macOS | decision 1: it moves to ⌘⌥⇧D in T4, noted in the keymap docs and release note |
 | Memory budget | each pane costs a pop-out's worth | cap of 4, lazy creation, `mem.split` budget measured in T10 |
 | Focus bugs | many focus handles per pane; overlays (switcher, palette, dialogs) return focus to "previous focus" | overlays stay window-level and already store `previous_focus`; add a test per overlay that focus returns to the pane it came from |
 | Window-level things inside panes | plugin web view, call bar, pins popover anchored to the header | plugin: one per window; call bar: stays window-level; pins: per pane, anchored to its header |
 | User confusion about where things open | the focused pane is a new concept | the ring and header marker, the announcement on focus change, and "Open in Split" as the only way to add a pane from a click |
 
-## Open questions for the owner
+## Decisions
 
-1. **⌘⇧D.** It is Pause notifications today. Options: (a) split down takes
-   ⌘⇧D and Pause notifications moves to ⌘⌥⇧D (closest to the terminal habit,
-   breaks muscle memory for the old shortcut; noted in the release note);
-   (b) split down uses ⌘⌥D and nothing moves. Recommendation: (a), because
-   the split keys are the feature's point and Pause notifications is also in
-   the notify menu and the command palette.
-2. **Pane cap.** 4 per window is proposed. Rex has no cap; Parla's per-pane
-   cost is higher (a timeline and its caches). Raise to 6 only after T10
-   measures it.
-3. **Unfocused panes and read state.** Proposed: visible but unfocused does
-   not mark read. The alternative (visible at the bottom marks read) is
-   friendlier for "watch a channel" use but clears unread without attention.
+The owner approved this design with these choices (PAR-159):
+
+1. **⌘⇧D splits down.** On macOS, Pause notifications moves from ⌘⇧D to
+   ⌘⌥⇧D, in the same PR as the split keys (T4), with the keymap docs and the
+   release note. Linux and Windows keep Ctrl+Shift+D for Pause notifications;
+   split down there is Ctrl+Alt+Shift+D, so nothing moves. Users who rebound
+   either action keep their bindings.
+2. **Cap of 4 panes per window** (`split::MAX_PANES`). It changes only by a
+   reviewed edit after T10 measures the per-pane cost.
+3. **Visible but unfocused panes do not mark read.** Only the focused pane of
+   the active window reports `session.focus`.
