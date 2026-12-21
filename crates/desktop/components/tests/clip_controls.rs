@@ -757,7 +757,10 @@ fn hover_bar_clears_the_player(cx: &mut TestAppContext, grouped: bool) {
         "the seek bar takes the click: {:?}",
         calls(&s.log)
     );
-    assert!(s.vcx.debug_bounds(HOVER_BAR).is_some(), "with the bar shown");
+    assert!(
+        s.vcx.debug_bounds(HOVER_BAR).is_some(),
+        "with the bar shown"
+    );
 }
 
 #[gpui::test]
