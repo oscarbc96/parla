@@ -458,6 +458,7 @@ fn the_section_menu_items_are_named(cx: &mut TestAppContext) {
     vcx.update(|w, cx| w.focus_next(cx));
     vcx.simulate_keystrokes("enter");
     redraw(vcx);
+    vcx.update(|_, cx| i18n::gpui::set_pref(cx, i18n::LocalePref::Code("en".parse().unwrap())));
     let names = common::menu_item_names(vcx);
     for name in ["Rename", "Delete section"] {
         assert!(names.iter().any(|n| n.starts_with(name)), "{names:?}");
