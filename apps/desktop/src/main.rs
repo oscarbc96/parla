@@ -40,6 +40,11 @@ fn main() {
     if std::env::args_os().nth(1).is_some_and(|a| a == "mcp") {
         std::process::exit(i32::from(mcp::shim::main_code()));
     }
+    // Every MCP tool also has a shell command. Like the shim, this dispatches
+    // before GPUI, settings, the store and the single-instance handoff.
+    if let Some(code) = mcp::cli::dispatch(std::env::args_os().skip(1).collect()) {
+        std::process::exit(i32::from(code));
+    }
     // `parla call-window` is the call helper: before settings, store, providers
     // or the single-instance check; it exits with its own code.
     if std::env::args_os()

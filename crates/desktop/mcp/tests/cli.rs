@@ -201,7 +201,7 @@ async fn cli_write_uses_the_same_confirmation_and_audit_as_mcp() {
         .unwrap();
     assert_eq!(rows.len(), 2);
     let (cli, direct) = (&rows[0].entry, &rows[1].entry);
-    assert_eq!(cli.client, "parla-cli");
+    assert_eq!(cli.client.as_ref(), "parla-cli");
     assert_eq!(cli.tool, direct.tool);
     assert_eq!(cli.workspace, direct.workspace);
     assert_eq!(cli.target, direct.target);
