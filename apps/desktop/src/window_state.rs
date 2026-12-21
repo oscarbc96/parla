@@ -217,6 +217,9 @@ struct SidebarFile {
     width: f32,
     #[serde(default)]
     collapsed: bool,
+    /// Width of the side panel on the right, once the user set it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    panel: Option<f32>,
 }
 
 /// The sidebar as last left: the width the user chose and whether it is closed.
@@ -240,6 +243,7 @@ impl From<SavedSidebar> for SidebarFile {
         Self {
             width: s.width,
             collapsed: s.collapsed,
+            panel: None,
         }
     }
 }
@@ -261,6 +265,17 @@ pub fn saved_sidebar(cx: &gpui::App) -> Option<SavedSidebar> {
 /// The saved sidebar; `None` when missing, unreadable or never saved.
 pub fn load_sidebar(path: &Path) -> Option<SavedSidebar> {
     read_main_file(path)?.sidebar.map(Into::into)
+}
+
+/// The saved side panel width; `None` when never set.
+pub fn load_panel_width(path: &Path) -> Option<f32> {
+    read_main_file(path)?.sidebar?.panel
+}
+
+/// The side panel width saved for this run's data dir, like [`saved_sidebar`].
+pub fn saved_panel_width(cx: &gpui::App) -> Option<f32> {
+    let dirs = cx.try_global::<crate::removal::AppDirs>()?;
+    load_panel_width(&main_path_in(&dirs.data))
 }
 
 #[derive(Serialize, Deserialize)]
@@ -576,7 +591,25 @@ impl MainTracker {
     /// Sets the sidebar and writes at once. With no window to write, the
     /// windows already in the file are kept.
     fn set_sidebar(&mut self, s: SavedSidebar) {
-        self.sidebar = Some(s.into());
+        let panel = self.sidebar.and_then(|f| f.panel);
+        self.sidebar = Some(SidebarFile { panel, ..s.into() });
+        self.write_sidebar();
+    }
+
+    fn set_panel_width(&mut self, width: f32) {
+        let sidebar = self.sidebar.unwrap_or(SidebarFile {
+            width: default_sidebar_width(),
+            collapsed: false,
+            panel: None,
+        });
+        self.sidebar = Some(SidebarFile {
+            panel: Some(width),
+            ..sidebar
+        });
+        self.write_sidebar();
+    }
+
+    fn write_sidebar(&mut self) {
         self.write();
         if self.windows.iter().any(|t| t.window.is_some()) {
             return;
@@ -660,4 +693,12 @@ pub fn set_sidebar(s: SavedSidebar, cx: &mut gpui::App) {
         return;
     };
     tracker.update(cx, |t, _| t.set_sidebar(s));
+}
+
+/// Saves the app-wide side panel width at once; like [`set_sidebar`].
+pub fn set_panel_width(width: f32, cx: &mut gpui::App) {
+    let Some(tracker) = cx.try_global::<MainTrackerHandle>().map(|h| h.0.clone()) else {
+        return;
+    };
+    tracker.update(cx, |t, _| t.set_panel_width(width));
 }
