@@ -34,6 +34,18 @@ pub struct AccountRow {
     pub status: AccountStatus,
     /// The signed-in person, when the session has loaded the directory.
     pub user: Option<String>,
+    /// Whether the workspace's encrypted cache is open.
+    pub store: StoreStatus,
+}
+
+/// Whether a workspace's encrypted cache could be opened.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum StoreStatus {
+    /// Open, or no session has tried yet.
+    #[default]
+    Open,
+    /// The open failed: the session runs from memory.
+    NotOpen,
 }
 
 /// What changed in the running workspaces, for the views that show them.

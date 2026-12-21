@@ -46,4 +46,4 @@ objc2-foundation = { version = "0.3", default-features = false, features = ["std
 [dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }
 domain = { path = "../../core/domain", features = ["test-support"] }
-minisign = "0.10"
+minisign = "0.11"

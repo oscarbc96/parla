@@ -4,9 +4,13 @@
 use std::{
     io::{Read, Write},
     process::{Command, Stdio},
+    sync::Arc,
 };
 
-use mcp::ipc::{Accepted, IpcServer};
+use mcp::{
+    ipc::{Accepted, IpcServer},
+    server::{DenyAllConfirmer, ParlaServer},
+};
 
 /// `IpcServer::bind` narrows the process umask while it creates the socket, so
 /// a temp dir made by another test thread meanwhile loses its search bit.
@@ -53,6 +57,80 @@ fn parla_mcp_starts_no_gpui() {
         .map(|e| e.unwrap().file_name().to_string_lossy().to_string())
         .collect();
     assert!(names.iter().all(|n| n == "run"), "{names:?}");
+}
+
+struct Enabled(settings::McpSettings);
+
+impl mcp::policy::SettingsSource for Enabled {
+    fn mcp(&self) -> Arc<settings::McpSettings> {
+        Arc::new(self.0.clone())
+    }
+
+    fn include_content(&self) -> bool {
+        false
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn parla_tool_runs_over_ipc_without_starting_gpui() {
+    let dir = data_dir();
+    let sock = dir.path().join("run").join("mcp.sock");
+    let backend = Arc::new(mcp::test_support::FakeBackend::new(vec![Arc::new(
+        domain::test_support::FakeProvider::new("W1", domain::test_support::uid("u1")),
+    )]));
+    let settings = Arc::new(Enabled(settings::McpSettings {
+        enabled: true,
+        ..Default::default()
+    }));
+    let auditor = mcp::audit::Auditor::new(
+        Arc::new(store::MemoryAppStore::default()),
+        settings.clone(),
+        || 1,
+    );
+    let limits = Arc::new(mcp::limits::Limits::system());
+    let server = bind(&sock).run(move |a| {
+        if let Accepted::Mcp { stream, peer_pid } = a {
+            let server = ParlaServer::new(
+                backend.clone(),
+                settings.clone(),
+                limits.clone(),
+                auditor.clone(),
+                Arc::new(DenyAllConfirmer),
+                peer_pid,
+            );
+            tokio::spawn(server.serve(stream));
+        }
+    });
+
+    let mut child = Command::new(env!("CARGO_BIN_EXE_parla"))
+        .args(["list_workspaces", "--json"])
+        .env("PARLA_DATA_DIR", dir.path())
+        .env("PARLA_CONFIG_DIR", dir.path().join("config"))
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut finished = false;
+    for _ in 0..50 {
+        if child.try_wait().unwrap().is_some() {
+            finished = true;
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    if !finished {
+        child.kill().unwrap();
+    }
+    let out = child.wait_with_output().unwrap();
+    assert!(out.status.success(), "CLI did not exit through its adapter");
+    let value: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(value, serde_json::json!({"workspaces": []}));
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(!err.contains("started, log file"), "{err}");
+    assert!(!dir.path().join("config").exists());
+    assert!(!dir.path().join("parla.log").exists());
+    server.shutdown();
 }
 
 /// Resident set of a process in KiB, from `ps`.

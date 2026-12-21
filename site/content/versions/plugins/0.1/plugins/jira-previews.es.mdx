@@ -1,0 +1,88 @@
+---
+title: Vistas previas de Jira
+description: Vistas previas de incidencias de Jira Cloud, sesión con un token de API desde Ajustes, y comentar, mover o crear incidencias desde Parla.
+---
+
+El plugin **Jira** convierte los enlaces de incidencias de Jira Cloud en los
+mensajes en vistas previas. Es oficial, pero no viene incluido en Parla: la
+app solo lleva su entrada de catálogo. Habla con la API REST de Jira por HTTPS
+con tu propio correo y token de API. Parla guarda el token en el llavero del
+sistema y el plugin nunca ejecuta un programa local.
+
+## Instalarlo
+
+Abre **Ajustes > Complementos**, busca **Jira** en la sección **Vistas previas
+de enlaces** y elige **Instalar**. Parla localiza el plugin en el índice firmado
+de plugins, descarga su paquete, verifica su suma SHA-256 y solo entonces lo
+instala.
+
+La tarjeta muestra el mismo bloque de permisos antes y después de instalar:
+habla con `*.atlassian.net` (tu sitio de Jira) e `id.atlassian.com` (solo para
+abrir en el navegador la página del token de API), abre un panel lateral, lee
+el texto del mensaje desde el que creas una incidencia y copia al portapapeles
+cuando pulsas un botón de copiar.
+
+## Iniciar sesión
+
+El plugin inicia sesión desde su propia página en **Ajustes > Complementos >
+Jira**:
+
+1. Crea un token de API: el panel de inicio de sesión tiene un botón que abre
+   en el navegador la página de tokens de Atlassian.
+2. Rellena **Sitio de Jira** (como `acme.atlassian.net`), **Correo de
+   Atlassian** y **Token de API**. El token se muestra oculto y se guarda en el
+   llavero.
+3. Pulsa **Comprobar inicio de sesión** en el panel. El plugin pregunta a Jira
+   quién eres y muestra la cuenta.
+
+Solo se aceptan sitios `*.atlassian.net`, y cada petición va al sitio de
+Ajustes, nunca a un sitio que nombre un enlace. Cambiar el sitio, el correo o
+el token vacia la caché del plugin.
+
+## Enlaces que previsualiza
+
+`https://<sitio>.atlassian.net/browse/PROJ-123` muestra una tarjeta con la
+clave, el resumen, el estado, el tipo, la prioridad, la persona asignada, las
+etiquetas y el número de comentarios. **Abrir panel** muestra la incidencia
+completa, con su descripción y los últimos 20 comentarios (autor, hora y texto), además de **Actualizar** y **Abrir en el navegador**. Un enlace a otro sitio
+de Jira muestra una tarjeta para **Iniciar sesión** y no envía nada.
+
+El ajuste **Expandir vistas previas** convierte la tarjeta en un botón de una
+línea, **Vista previa**, que carga la incidencia solo al pulsarlo.
+
+## Escribir desde el panel
+
+Toda escritura pregunta antes: un paso de confirmación muestra lo que se
+enviara, con **Publicar** o **Mover ahora** y **Seguir editando**. Nada llega a
+Jira antes de pulsar el botón que confirma, y lo que confirmas es lo que se
+envía: la confirmación muestra tu texto como texto de solo lectura y **Seguir
+editando** devuelve el formulario con él. Cuando una incidencia es muy larga,
+los comentarios más antiguos se omiten con una nota («N comentarios anteriores
+sin mostrar»).
+
+- **Comentar**: escribe el texto y pulsa **Publicar**. Tras confirmar, el plugin
+  lo publica, muestra un aviso y recarga la incidencia. Si Jira lo rechaza, el
+  panel muestra el primer mensaje de Jira y conserva tu texto.
+- **Mover**: lee los movimientos disponibles de la incidencia solo cuando abres
+  el control. Elige uno y confirma.
+
+## Crear una incidencia
+
+La acción de mensaje **Crear incidencia de Jira** y el comando `/jira <resumen>`
+abren el panel de creación. Desde un mensaje, el resumen es su primera línea, la
+descripción es su texto más un enlace al mensaje, y el proyecto sale de
+cualquier enlace de Jira que contenga. En el panel elige un proyecto (o escribe
+su clave), un tipo de incidencia, un resumen y una descripción, y confirma. El
+panel muestra entonces la nueva clave con un enlace para abrirla.
+
+## La API que llama
+
+Lecturas: `GET /rest/api/3/myself`, `/rest/api/3/issue/{clave}`,
+`/rest/api/3/issue/{clave}/transitions`, `/rest/api/3/project/search` (como
+máximo 50) y `/rest/api/3/issue/createmeta/{proyecto}/issuetypes`.
+
+Escrituras, solo tras la confirmación: `POST /rest/api/3/issue/{clave}/comment`,
+`POST /rest/api/3/issue/{clave}/transitions` y `POST /rest/api/3/issue`.
+
+No hay sondeo ni temporizadores. La caché esta en memoria, limitada a 32
+entradas y 1 MB, y pertenece a un solo inicio de sesión.

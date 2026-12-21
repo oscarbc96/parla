@@ -113,6 +113,13 @@ Para usar el llavero en una compilación de depuración, define
 otra vez; una sesión que ya esté en el llavero no se copia a la compilación de
 desarrollo.
 
+Una compilación de depuración que usa el archivo guarda su caché local en
+`store-dev`, en la carpeta de datos, aparte de la carpeta `store` de una versión
+publicada, que usa el llavero. Cada una abre solo la caché cifrada con sus
+propias claves, así que usar las dos en un mismo ordenador ya no deja a ninguna
+sin su caché. El primer arranque de una compilación de depuración carga sus
+mensajes del servicio una vez.
+
 La primera vez que Parla lee un elemento del llavero, macOS puede pedirte la
 contraseña. Elige **Permitir siempre** para que no vuelva a preguntar por ese
 elemento.
@@ -180,6 +187,12 @@ para tu usuario, sin pedir permisos de administrador, y lo añade al menú Inici
 El instalador no está firmado, así que Windows SmartScreen avisa en la primera
 ejecución: haz clic en **Más información** y luego en **Ejecutar de todas
 formas**. Desinstálalo desde Configuración > Aplicaciones.
+
+Si Parla está abierto al instalarlo o actualizarlo, el instalador pide cerrarlo
+al salir de su primera página; **Cancelar** te deja en esa página. Antes de
+iniciar sesión, cerrar la ventana de Parla lo cierra del todo; con la sesión
+iniciada y el icono de la bandeja activado, cerrar la ventana lo mantiene
+abierto en el área de notificación.
 
 Para compilar cualquiera de los dos desde el código fuente, sigue «Compilar desde
 el código fuente» en ese sistema y ejecuta

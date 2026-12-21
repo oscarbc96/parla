@@ -1,0 +1,65 @@
+# Runs the Windows installer check (mise run release:installer-check,
+# PAR-177) against a published Windows setup .exe: silent install and
+# uninstall, Next through every page, Cancel and close on every page, then the
+# installed app, all with no mouse or keyboard input. It fails on a hang.
+# release-build.yml runs the same check on the installer it builds (job
+# windows-installer-check, on every pull request that changes the driver or
+# the installer); this one needs no build, so it takes minutes, and checks a
+# release users already have. A dispatch picks the release tag (empty: the
+# newest desktop release with a Windows installer).
+name: Windows installer
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Desktop release tag (desktop-v...); empty for the newest"
+        default: ""
+
+permissions: {}
+
+concurrency:
+  group: windows-installer-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  installer-check:
+    name: installer-check
+    runs-on: windows-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up
+        uses: ./.github/actions/setup
+        with:
+          tools: "aqua:jqlang/jq"
+          mise-cache-save: "false"
+      - name: Download installer
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          if [ -z "$TAG" ]; then
+            TAG=$(gh release list -R "$GITHUB_REPOSITORY" -L 40 --exclude-drafts --json tagName -q '.[].tagName' | grep '^desktop-v' | while read -r t; do
+              if grep -q 'windows-x86_64-setup.exe$' <<<"$(gh release view "$t" -R "$GITHUB_REPOSITORY" --json assets -q '.assets[].name')"; then echo "$t"; break; fi
+            done)
+          fi
+          echo "release: $TAG"
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p 'Parla-*-windows-x86_64-setup.exe' -D target/installer
+      - name: Installer check
+        run: mise run release:installer-check -- "$(ls target/installer/*-setup.exe)" target/installer-check
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: installer-check-release
+          retention-days: 7
+          path: target/installer-check

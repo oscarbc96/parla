@@ -231,18 +231,35 @@ pub fn install(cx: &mut App) {
 pub enum CloseAction {
     Close,
     HideApp,
+    Quit,
 }
 
 /// A secondary window (settings, about, pop-outs, sign-in) always closes. The
 /// last of `main_windows` main windows hides the app while the tray icon can
 /// bring it back, as its close button does, and closes otherwise; a main
-/// window that is not the last just closes.
-pub fn close_plan(is_main: bool, main_windows: usize, tray_hides: bool) -> CloseAction {
-    if is_main && main_windows <= 1 && tray_hides {
+/// window that is not the last just closes. Before any sign-in the icon has
+/// nothing to keep running, so the last main window quits instead of hiding
+/// (a first run must never leave a hidden process behind).
+pub fn close_plan(
+    is_main: bool,
+    main_windows: usize,
+    tray_hides: bool,
+    signed_in: bool,
+) -> CloseAction {
+    if !is_main || main_windows > 1 || !tray_hides {
+        CloseAction::Close
+    } else if signed_in {
         CloseAction::HideApp
     } else {
-        CloseAction::Close
+        CloseAction::Quit
     }
+}
+
+/// Whether any account is signed in. With no workspaces state yet it is not
+/// known, and it answers yes: only a known empty account list quits on close.
+pub fn signed_in(cx: &App) -> bool {
+    cx.try_global::<crate::workspaces::WorkspacesHandle>()
+        .is_none_or(|h| !h.0.read(cx).accounts().is_empty())
 }
 
 /// Close Window: the focused window, by [`close_plan`].
@@ -255,8 +272,10 @@ pub fn close_window(cx: &mut App) {
         is_main,
         main_windows(cx),
         crate::tray::Tray::hides_on_close(cx),
+        signed_in(cx),
     ) {
         CloseAction::HideApp => crate::tray::Tray::hide_for_close(cx),
+        CloseAction::Quit => cx.defer(|cx| cx.quit()),
         // Deferred: a menu action runs while the focused window is being
         // updated, and that window cannot be updated again until it returns.
         CloseAction::Close => cx.defer(move |cx| {

@@ -284,6 +284,23 @@ impl World {
         connect(lc, server).await
     }
 
+    /// A raw connection for the CLI adapter, sharing this world's backend,
+    /// policy, confirmation, idempotency and audit state with direct clients.
+    pub async fn cli_stream(&self) -> DuplexStream {
+        let (a, b) = tokio::io::duplex(1 << 20);
+        let server = ParlaServer::new(
+            self.backend.clone(),
+            self.settings.clone(),
+            self.limits.clone(),
+            self.auditor.clone(),
+            self.confirmer.clone(),
+            Some(7),
+        )
+        .with_idempotency(self.idempotency.clone());
+        tokio::spawn(server.serve(a));
+        b
+    }
+
     /// Fills the local store like a warm app: conversations, members and
     /// messages of every provider, so reads need no provider request.
     pub async fn warm(&self) {

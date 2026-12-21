@@ -13,7 +13,7 @@ Parla has one design system. Its source of truth is
 | Tokens | `docs/design/parla.tokens.json` | source of truth |
 | Built-in themes | `assets/themes/parla.json` (Parla Light, Parla Dark), `assets/themes/parla-high-contrast.json` (Parla High Contrast Light, Dark) | `brand_themes_match_design_tokens` and `high_contrast` tests |
 | Rust colours | `themes::Theme::colors()`, `status()`, `themes::parla_tokens()` | theme loader |
-| Rust sizes | `themes::metrics` (`SPACE_*`, `RADIUS_*`, `FONT_SIZE_*`, `LAYOUT_*`, `DURATION_*`) | `crates/desktop/themes/tests/metrics.rs` |
+| Rust sizes | `themes::metrics` (`SPACE_*`, `RADIUS_*`, `FONT_SIZE_*`, `LAYOUT_*`, `DURATION_*`, `EASING_*`) | `crates/desktop/themes/tests/metrics.rs` |
 | CSS (site, mockups) | `docs/design/tokens.css` | kept by hand in step with the tokens; change it in the same PR |
 | Screens | the design boards (the maintainer's reference) and the visual baselines in `crates/desktop/ui_testing/baselines` | this skill |
 
@@ -113,6 +113,13 @@ the baselines, and say so in the PR.
 | Plugins | PluginRegistry, PluginInstall, PluginPanel, PluginWindow, GithubPreview | `plugin_install.rs` (PluginInstall); the rest not built yet (spec plugin milestone) |
 | Settings | SettingsAppearance, ThemeEditor, SettingsGeneral ... SettingsAI, SettingsMCP, McpConfirm | `crates/core/settings` (model), `apps/desktop/src/write_confirm_window.rs` |
 | States and accessibility | States, ErrorStates, A11yFocus, Localised | every view |
+
+## Motion
+
+Durations and curves come from `motion.*` (`DURATION_*`, `EASING_*` with
+`metrics::cubic_bezier`). Every animation runs on a state change and stops,
+and has a reduced-motion fallback. Plan and inventory: `docs/design/motion.md`;
+GPUI rules: `gpui-pitfalls`, section Motion.
 
 ## Checks
 

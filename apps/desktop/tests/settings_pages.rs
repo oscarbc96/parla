@@ -283,6 +283,38 @@ fn mcp_controls_write_their_keys_and_apply_live(cx: &mut TestAppContext) {
     assert!(copied.contains("\"mcp\""), "{copied}");
 }
 
+#[cfg(unix)]
+#[gpui::test]
+fn mcp_command_line_installs_and_uninstalls_from_settings(cx: &mut TestAppContext) {
+    let (_dir, paths) = setup(cx);
+    let exe = PathBuf::from(env!("CARGO_BIN_EXE_parla"));
+    let link = paths.root.join("bin").join("parla");
+    let installer = mcp::cli_install::Installer::new(&exe, &link);
+    let for_view = installer.clone();
+    let path = paths.settings.clone();
+    let (_view, vcx) = cx.add_window_view(move |_, _| {
+        parla::settings_window::view_on(path, "1.2.3".into(), Page::Mcp)
+            .with_cli_installer(for_view)
+    });
+    vcx.run_until_parked();
+
+    assert!(vcx.debug_bounds("settings-mcp-cli-install").is_some());
+    click(vcx, "settings-mcp-cli-install");
+    assert_eq!(std::fs::read_link(&link).unwrap(), exe);
+    assert_eq!(
+        installer.status(),
+        mcp::cli_install::InstallStatus::Installed
+    );
+    assert!(vcx.debug_bounds("settings-mcp-cli-show-path").is_some());
+
+    click(vcx, "settings-mcp-cli-uninstall");
+    assert_eq!(
+        installer.status(),
+        mcp::cli_install::InstallStatus::NotInstalled
+    );
+    assert!(vcx.debug_bounds("settings-mcp-cli-install").is_some());
+}
+
 struct OnePackage(Vec<u8>);
 
 impl Downloader for OnePackage {
@@ -1744,4 +1776,64 @@ fn picker_tabs_follow_the_order_with_my_gifs(cx: &mut TestAppContext) {
     let ids: Vec<&str> = tabs.iter().map(|t| t.id.as_ref()).collect();
     assert_eq!(ids, ["giphy", "my-gifs"]);
     assert_eq!(tabs[1].state, GifTabState::Ready);
+}
+
+/// A host with one connected workspace whose cache is `store`.
+struct OneWorkspace(parla::settings_window::StoreStatus);
+
+impl parla::settings_window::SettingsHost for OneWorkspace {
+    fn accounts(&self, _: &gpui::App) -> Vec<parla::settings_window::AccountRow> {
+        vec![parla::settings_window::AccountRow {
+            info: domain::AccountInfo {
+                key: WorkspaceKey::new("fake", "w1"),
+                name: "Example".into(),
+                org: None,
+                icon: None,
+            },
+            status: parla::settings_window::AccountStatus::Connected,
+            user: None,
+            store: self.0,
+        }]
+    }
+}
+
+fn store_badges(
+    cx: &mut TestAppContext,
+    store: parla::settings_window::StoreStatus,
+) -> (bool, bool) {
+    let e = support::env(cx, "{}");
+    cx.update(|cx| {
+        i18n::gpui::set_pref(cx, LocalePref::Code("en".parse().unwrap()));
+        parla::settings_window::install(cx, Arc::new(OneWorkspace(store)));
+    });
+    let vcx = open_accounts(cx, &e);
+    (
+        drawn(vcx, "settings-store-encrypted"),
+        drawn(vcx, "settings-store-not-open"),
+    )
+}
+
+/// PAR-148: the Local store card said "Encrypted" while the cache could not be
+/// opened and every conversation loaded from the server.
+#[gpui::test]
+async fn the_store_badge_says_not_open_while_a_cache_is_closed(cx: &mut TestAppContext) {
+    let (encrypted, not_open) = store_badges(cx, parla::settings_window::StoreStatus::NotOpen);
+    assert!(not_open, "a closed cache shows Not open");
+    assert!(!encrypted, "no Encrypted badge while a cache is closed");
+}
+
+#[gpui::test]
+async fn the_store_badge_says_encrypted_while_every_cache_is_open(cx: &mut TestAppContext) {
+    let (encrypted, not_open) = store_badges(cx, parla::settings_window::StoreStatus::Open);
+    assert!(encrypted);
+    assert!(!not_open);
+}
+
+#[test]
+fn a_session_store_health_maps_to_the_badge() {
+    use parla::session::StoreHealth as H;
+    use parla::settings_window::{StoreStatus as S, store_status};
+    assert_eq!(store_status(H::Ok), S::Open);
+    assert_eq!(store_status(H::Unreadable), S::NotOpen);
+    assert_eq!(store_status(H::Unavailable), S::NotOpen);
 }

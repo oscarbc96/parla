@@ -784,6 +784,9 @@ pub const EASING_STANDARD: [f32; 4] = [0.2, 0.0, 0.0, 1.0];
 /// Token `motion.easing.exit`: the control points of a cubic Bezier.
 pub const EASING_EXIT: [f32; 4] = [0.4, 0.0, 1.0, 1.0];
 
+/// Token `motion.easing.pop`: ease out with a small overshoot, for scale only.
+pub const EASING_POP: [f32; 4] = [0.34, 1.56, 0.64, 1.0];
+
 /// The CSS `cubic-bezier(x1, y1, x2, y2)` curve at progress `t` (0 to 1):
 /// pass an easing token, e.g. `with_easing(|t| cubic_bezier(EASING_STANDARD, t))`.
 pub fn cubic_bezier([x1, y1, x2, y2]: [f32; 4], t: f32) -> f32 {

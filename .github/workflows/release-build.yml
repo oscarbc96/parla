@@ -67,6 +67,7 @@ on:
       - apps/desktop/macos/**
       - apps/desktop/linux/**
       - apps/desktop/windows/**
+      - scripts/windows/**
       - release-please-config.json
 
 permissions: {}
@@ -310,6 +311,46 @@ jobs:
             target/release-assets/Parla-*-linux-${{ matrix.arch }}.deb
             target/release-assets/Parla-*-linux-${{ matrix.arch }}.AppImage
             target/release-assets/Parla-*-${{ matrix.target }}.cdx.json
+
+  # The installer just built, driven the way a user does (PAR-177): silent
+  # install and uninstall, Next through every page, Cancel and close on every
+  # page, the installed app and setup over a running app, with no input
+  # between clicks. It fails on a hang (mise run release:installer-check).
+  windows-installer-check:
+    name: windows-installer-check
+    needs: [preflight, windows-build]
+    if: needs.preflight.outputs.full == 'true'
+    runs-on: windows-2025
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.ref }}
+          persist-credentials: false
+      - name: Set up
+        uses: ./.github/actions/setup
+        with:
+          mise-cache-save: "false"
+      - name: Download installer
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-windows-x86_64
+          path: target/installer
+      - name: Installer check
+        run: mise run release:installer-check -- "$(ls target/installer/*-setup.exe)" target/installer-check
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: installer-check-windows-x86_64
+          retention-days: 7
+          path: target/installer-check
 
   # The NSIS setup .exe, unsigned (SmartScreen warns on first run), for x86_64
   # and arm64, each built natively on its own runner:

@@ -137,6 +137,14 @@ describe("createSnapshot", () => {
     ).toEqual({ sections: { server: ["0.2", "0.1"], protocol: ["1"] } });
   });
 
+  test("versions.json is written the way the site lint formats it", () => {
+    const root = site(files);
+    createSnapshot(root, "server", "0.1");
+    expect(readFileSync(join(root, "content/versions.json"), "utf8")).toBe(
+      '{\n  "sections": {\n    "server": ["0.1"]\n  }\n}\n',
+    );
+  });
+
   test("an empty legacy list is migrated, a legacy list with lines is an error", () => {
     const root = site(files);
     expect(readVersionLists(root)).toEqual({});
