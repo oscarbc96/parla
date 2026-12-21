@@ -691,6 +691,9 @@ pub struct Timeline<S: TimelineSource + 'static> {
     reported: Option<(ConversationId, bool, bool)>,
     window_active: bool,
     activation: Option<gpui::Subscription>,
+    /// Where the open menu was right-clicked, in window coordinates. `None`
+    /// when More or the keyboard opened it: it hangs from the row then.
+    menu_at: Option<gpui::Point<Pixels>>,
     /// Message whose context menu is open.
     menu: Option<MessageId>,
     /// The press that is starting closed that menu from outside: its More
@@ -910,6 +913,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             window_active: true,
             activation: None,
             menu: None,
+            menu_at: None,
             menu_just_closed: Default::default(),
             date_menu: None,
             date_menu_just_closed: Default::default(),
@@ -2334,6 +2338,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
     /// is open, so the pointer can travel from one to the other.
     pub fn open_menu(&mut self, id: MessageId, cx: &mut Context<Self>) {
         self.menu = Some(id.clone());
+        self.menu_at = None;
         self.hovered = Some(id.clone());
         self.select(Some(id), cx);
     }
@@ -3102,9 +3107,18 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             .text_size(themes::metrics::FONT_SIZE_SM)
             .shadow_lg()
             .children(rows);
-        // Anchored to a zero-size box at the row's top right, so the menu's
-        // right edge lines up with the hover bar's and it never takes layout
-        // space in the list.
+        // At the pointer after a right click. Otherwise anchored to a zero-size
+        // box at the row's top right, so the menu's right edge lines up with
+        // the hover bar's. It never takes layout space in the list.
+        let anchored = match self.menu_at {
+            Some(at) => gpui::anchored().position(at),
+            None => gpui::anchored()
+                .anchor(gpui::Anchor::TopRight)
+                .offset(gpui::point(
+                    -themes::metrics::SPACE_7,
+                    themes::metrics::SPACE_8,
+                )),
+        };
         div()
             .id(("timeline-actions-anchor", ix))
             .absolute()
@@ -3113,12 +3127,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             .w(px(0.0))
             .h(px(0.0))
             .child(gpui::deferred(
-                gpui::anchored()
-                    .anchor(gpui::Anchor::TopRight)
-                    .offset(gpui::point(
-                        -themes::metrics::SPACE_7,
-                        themes::metrics::SPACE_8,
-                    ))
+                anchored
                     .snap_to_window_with_margin(themes::metrics::SPACE_2)
                     .child(menu),
             ))
@@ -3679,8 +3688,9 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 gpui::MouseButton::Right,
                 cx.listener({
                     let target = id_for_pills.clone();
-                    move |this, _, _, cx| {
+                    move |this, ev: &gpui::MouseDownEvent, _, cx| {
                         this.menu = Some(target.clone());
+                        this.menu_at = Some(ev.position);
                         this.select(Some(target.clone()), cx);
                     }
                 }),
