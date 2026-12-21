@@ -218,6 +218,19 @@ fn setup(cx: &mut TestAppContext, answer: Answer, open: bool) -> Setup<'_> {
 
 /// [`setup`] with `file` as the clip.
 fn setup_with(cx: &mut TestAppContext, answer: Answer, open: bool, file: FileRef) -> Setup<'_> {
+    setup_row(cx, answer, open, file, "clip", false)
+}
+
+/// [`setup_with`] with the clip's message saying `text`; `grouped` puts an
+/// earlier message of the same author above it, so it has no header.
+fn setup_row(
+    cx: &mut TestAppContext,
+    answer: Answer,
+    open: bool,
+    file: FileRef,
+    text: &str,
+    grouped: bool,
+) -> Setup<'_> {
     cx.update(|cx| {
         themes::init_default(cx);
         components::init(cx);
@@ -225,15 +238,21 @@ fn setup_with(cx: &mut TestAppContext, answer: Answer, open: bool, file: FileRef
     let mut state = WorkspaceState::new(WorkspaceKey::new("fake", "w1"), 1000);
     state.self_user = Some(uid("u1"));
     state.members.insert(uid("u2"), member("u2", "Bob"));
-    let mut m = msg("C1", "1000.000001", "clip");
+    let mut m = msg("C1", "1000.000001", text);
     m.author = Some(uid("u2"));
     m.files = Arc::from([file.clone()]);
+    let mut messages = vec![m];
+    if grouped {
+        let mut earlier = msg("C1", "999.000001", "werwer");
+        earlier.author = Some(uid("u2"));
+        messages.insert(0, earlier);
+    }
     reduce(
         &mut state,
         Input::HistoryLoaded {
             conversation: cid("C1"),
             page: HistoryPage {
-                messages: vec![m],
+                messages,
                 has_more: false,
                 thread_read: None,
             },
@@ -708,4 +727,45 @@ fn a_viewer_that_cannot_open_leaves_the_clip_playing_on_its_card(cx: &mut TestAp
     assert!(log.contains(&"rate 1.5".to_string()), "{log:?}");
     assert_eq!(log.last().unwrap(), "seek 30000", "{log:?}");
     assert_eq!(s.log.borrow().1, 30_000);
+}
+
+const HOVER_BAR: &str = "message-hover-bar-1000.000001";
+
+/// The hover bar of an attachment-only message never covers the player, in a
+/// narrow column either, and the seek bar stays clickable while it shows
+/// (PAR-163).
+fn hover_bar_clears_the_player(cx: &mut TestAppContext, grouped: bool) {
+    let s = setup_row(cx, Answer::Captions, true, audio_file(), "", grouped);
+    s.vcx
+        .simulate_resize(gpui::size(gpui::px(420.0), gpui::px(600.0)));
+    redraw(s.vcx);
+    let card = s.vcx.debug_bounds("clip-audio").expect("the player");
+    s.vcx
+        .simulate_mouse_move(card.center(), None, Modifiers::none());
+    redraw(s.vcx);
+    let bar = s.vcx.debug_bounds(HOVER_BAR).expect("the toolbar");
+    let card = s.vcx.debug_bounds("clip-audio").expect("the player");
+    assert!(
+        !bar.intersects(&card),
+        "the toolbar {bar:?} covers the player {card:?}"
+    );
+    let seek = s.vcx.debug_bounds("clip-seek").expect("the seek bar");
+    s.vcx.simulate_click(seek.center(), Modifiers::none());
+    redraw(s.vcx);
+    assert!(
+        calls(&s.log).iter().any(|c| c.starts_with("seek ")),
+        "the seek bar takes the click: {:?}",
+        calls(&s.log)
+    );
+    assert!(s.vcx.debug_bounds(HOVER_BAR).is_some(), "with the bar shown");
+}
+
+#[gpui::test]
+fn the_toolbar_clears_a_player_in_a_grouped_row(cx: &mut TestAppContext) {
+    hover_bar_clears_the_player(cx, true);
+}
+
+#[gpui::test]
+fn the_toolbar_clears_a_player_under_a_header(cx: &mut TestAppContext) {
+    hover_bar_clears_the_player(cx, false);
 }
