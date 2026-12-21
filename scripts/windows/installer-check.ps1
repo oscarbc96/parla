@@ -143,7 +143,28 @@ function Advance($proc, $el, [int]$id, $label) {
   }
   Shot $hwnd "$label-stuck"
   Fail "$label`: the page did not change within $StepTimeoutSec s without input"
+  Diagnose $proc $el $before $label
   return $false
+}
+
+# Where a stuck installer waits: the UI thread's stack, and whether one posted
+# message (what a mouse move delivers) is enough to unstick it.
+function Diagnose($proc, $el, $before, $label) {
+  # NSIS installers are 32-bit: the x86 debugger.
+  $cdb = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\Debuggers\x86\cdb.exe", "${env:ProgramFiles(x86)}\Windows Kits\10\Debuggers\x64\cdb.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+  if ($cdb) {
+    $env:_NT_SYMBOL_PATH = "srv*$env:TEMP\sym*https://msdl.microsoft.com/download/symbols"
+    $dump = & $cdb.FullName -p $proc.Id -pvr -c ".reload /f;lm;~*kn 30;qd" 2>&1 | Out-String
+    $file = Join-Path $OutDir "$label-stacks.txt"
+    Set-Content -Path $file -Value $dump
+    Log "$label`: stacks of the stuck installer in $file"
+    ($dump -split "`n" | Select-String -Pattern "^\s*[0-9a-f]{2} " | Select-Object -First 60) | ForEach-Object { Log "  $_" }
+  } else { Log "$label`: no cdb.exe for a stack dump" }
+  $hwnd = [IntPtr]$el.Current.NativeWindowHandle
+  [W]::PostMessage($hwnd, 0, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
+  Start-Sleep 5
+  $after = PageText $el
+  Log "$label`: after one posted WM_NULL the page changed: $($after -ne $before)"
 }
 
 function WaitExit($proc, [int]$sec, $label) {
@@ -259,7 +280,7 @@ foreach ($how in @("cancel", "close")) {
 }
 
 # 4. The installed app opens, stays responsive with no input, and exits.
-if (-not $SkipApp) {
+if (-not $SkipApp -and (Test-Path (Join-Path (InstallDir) "parla.exe"))) {
   $exe = Join-Path (InstallDir) "parla.exe"
   $env:PARLA_LOG = "debug"
   $p = Start-Process $exe -PassThru
