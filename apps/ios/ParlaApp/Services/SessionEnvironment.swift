@@ -32,12 +32,24 @@ final class SessionEnvironment {
         return nil
     }
 
+    /// What a tap on a run with `target` does in workspace `key`: the core's
+    /// rule, synchronous and cheap.
+    func tap(key: String, target: RunTarget) -> TapAction {
+        workspaces.tap(key: key, target: target)
+    }
+
+    /// The saved workspace `key` names, from the core's snapshot (memory only).
+    func entry(key: String) -> WorkspaceEntry? {
+        workspaces.entry(key: key)
+    }
+
     /// The session of `entry`. `Workspaces.open` reads account files, so the
     /// model opens it off the main thread and binds its listener afterwards.
     func model(for entry: WorkspaceEntry) -> SessionModel {
         let workspaces = workspaces
         let key = entry.key
         return SessionModel(
+            key: key,
             title: entry.name,
             open: { try workspaces.open(key: key, listener: $0) },
             failureText: { workspaces.errorText(error: $0 as? ParlaError ?? .Io(detail: "")) })

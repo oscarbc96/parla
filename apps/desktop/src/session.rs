@@ -27,7 +27,7 @@ use settings::SettingsStore;
 use store::{MemoryStore, Store, StoreError};
 use store_sqlite::SqliteStore;
 
-const HISTORY_PAGE: u32 = 50;
+use domain::HISTORY_PAGE;
 
 /// Messages kept per open conversation: `performance.message_window` with
 /// this workspace's layer (the default 200 without a settings store).
@@ -230,9 +230,7 @@ impl From<Changed> for SessionEvent {
     }
 }
 
-/// How long a change of who is on screen settles before the provider is
-/// told (scrolling or opening a profile in quick succession is one batch).
-const PRESENCE_DEBOUNCE: std::time::Duration = std::time::Duration::from_millis(300);
+use domain::PRESENCE_DEBOUNCE;
 
 /// What a queued catch-up job remembers: the store generation of the sync
 /// that planned it (a stale one still fills the open window but leaves the
@@ -266,10 +264,6 @@ pub struct WorkspaceSession {
     selected: Option<ConversationId>,
     /// The opened conversation that was unread, kept in "Unreads" while open.
     pinned_unread: Option<ConversationId>,
-    /// Read marker of the conversation as it was when last opened (before the
-    /// open marked it read): `None` inside when nothing was unread.
-    opened_marker: Option<(ConversationId, Option<domain::MessageTs>)>,
-    loading_older: HashSet<ConversationId>,
     /// Feeds the one task that applies persists in emit order (see
     /// `persist`); created on the first persist.
     persist_tx: Option<futures::channel::mpsc::UnboundedSender<PersistItem>>,
@@ -295,13 +289,8 @@ pub struct WorkspaceSession {
     disconnect_read: bool,
     /// The same for draft and sidebar fold writes (see `queue_write`).
     writes_tx: Option<futures::channel::mpsc::UnboundedSender<StoreWrite>>,
-    /// Conversations whose first history page failed to load (cleared by a
-    /// retry or a page arriving); the timeline offers Retry for them.
-    history_failed: HashSet<ConversationId>,
     /// Threads whose replies failed to load, the same for the thread panel.
     replies_failed: HashSet<MessageId>,
-    /// First history pages and thread reply fetches in flight (one at a time).
-    history_pending: HashSet<ConversationId>,
     replies_pending: HashSet<MessageId>,
     /// A store reopen (leaving lean mode) is in flight.
     reopening: bool,
@@ -688,8 +677,6 @@ impl WorkspaceSession {
             state,
             selected: None,
             pinned_unread: None,
-            opened_marker: None,
-            loading_older: HashSet::new(),
             persist_tx: None,
             sections_sync: Default::default(),
             catch_up_from: HashMap::new(),
@@ -697,9 +684,7 @@ impl WorkspaceSession {
             store_gen: 0,
             disconnect_read: false,
             writes_tx: None,
-            history_failed: HashSet::new(),
             replies_failed: HashSet::new(),
-            history_pending: HashSet::new(),
             replies_pending: HashSet::new(),
             reopening: false,
             disk: DiskLoaded::default(),
@@ -1651,27 +1636,20 @@ impl WorkspaceSession {
         {
             body = text.clone();
         }
-        let body = (!body.text.trim().is_empty()).then_some(body);
-        if body.is_some() {
+        // A blank body deletes; an unchanged body keeps its edit time.
+        let w = domain::draft_write(
+            self.drafts.get(&key).map(|(b, at)| (b, *at)),
+            body,
+            components::now_secs(cx),
+        );
+        let (body, edited, changed) = (w.body, w.edited, w.changed);
+        if let Some(b) = &body {
             self.drafts_deleted.remove(&key);
+            self.drafts.insert(key.clone(), (b.clone(), edited));
         } else {
             self.drafts_deleted.insert(key.clone());
+            self.drafts.remove(&key);
         }
-        // An unchanged body keeps its edit time.
-        let edited = match (&body, self.drafts.get(&key)) {
-            (Some(b), Some((old, at))) if old == b => *at,
-            _ => components::now_secs(cx),
-        };
-        let changed = match &body {
-            Some(b) => {
-                self.drafts
-                    .insert(key.clone(), (b.clone(), edited))
-                    .map(|(old, _)| old)
-                    .as_ref()
-                    != Some(b)
-            }
-            None => self.drafts.remove(&key).is_some(),
-        };
         if changed {
             self.sidebar_cache.borrow_mut().rows = None;
             cx.notify();
@@ -2467,7 +2445,7 @@ impl WorkspaceSession {
     /// selection (used by pop-out windows).
     pub fn open_unfocused(&mut self, c: ConversationId, cx: &mut Context<Self>) {
         self.persist_opened(&c, cx);
-        self.apply(Input::Open(c), cx);
+        self.apply(Input::OpenUnfocused(c), cx);
         self.touch_timeline(cx);
     }
 
@@ -2681,7 +2659,7 @@ impl WorkspaceSession {
             self.save_last_open(Some(id.conversation.clone()), cx);
             self.persist_opened(&id.conversation, cx);
         }
-        self.apply(Input::JumpTo(id), cx);
+        self.apply(Input::OpenAt(id), cx);
         self.touch_timeline(cx);
     }
 
@@ -2696,13 +2674,6 @@ impl WorkspaceSession {
         if next == prev {
             return false;
         }
-        self.opened_marker = Some((
-            c.clone(),
-            self.state
-                .conversations
-                .get(c)
-                .and_then(|conv| conv.unread.then(|| conv.last_read.clone()).flatten()),
-        ));
         self.pinned_unread = next.pinned;
         self.selected = next.selected;
         self.sidebar_cache.borrow_mut().rows = None;
@@ -2949,18 +2920,14 @@ impl WorkspaceSession {
 
     /// Fetches the page before the oldest loaded message, once at a time.
     pub fn load_older(&mut self, c: ConversationId, cx: &mut Context<Self>) {
-        let Some(w) = self.state.windows.get(&c) else {
-            return;
-        };
-        if !w.has_more_before() || self.loading_older.contains(&c) {
-            return;
-        }
-        let Some(before) = w.older_anchor().cloned() else {
-            return;
-        };
-        self.loading_older.insert(c.clone());
+        self.apply(Input::LoadOlder { conversation: c }, cx);
+    }
+
+    /// Runs `Effect::FetchOlder`: the page before `oldest` from the store,
+    /// else the provider.
+    fn fetch_older(&mut self, c: ConversationId, oldest: MessageTs, cx: &mut Context<Self>) {
         let (st, ws) = (self.store.clone(), self.state.workspace.clone());
-        let (conv, oldest) = (c.clone(), before);
+        let conv = c.clone();
         let lost_c = c.clone();
         self.run_or(
             cx,
@@ -2972,7 +2939,6 @@ impl WorkspaceSession {
             },
             move |s, older, cx| match older {
                 ::effects::Older::Store(messages) => {
-                    s.loading_older.remove(&c);
                     s.apply(
                         Input::OlderLoaded {
                             conversation: c,
@@ -2991,7 +2957,12 @@ impl WorkspaceSession {
                     before,
                 } => s.fetch_history(c, Some(before), cx),
                 ::effects::Older::Remote { after, before } => {
-                    s.loading_older.remove(&c);
+                    s.apply(
+                        Input::OlderFailed {
+                            conversation: c.clone(),
+                        },
+                        cx,
+                    );
                     s.run_effect(
                         Effect::FetchBetween {
                             conversation: c,
@@ -3002,8 +2973,13 @@ impl WorkspaceSession {
                     );
                 }
             },
-            move |s, _| {
-                s.loading_older.remove(&lost_c);
+            move |s, cx| {
+                s.apply(
+                    Input::OlderFailed {
+                        conversation: lost_c,
+                    },
+                    cx,
+                );
             },
         );
     }
@@ -3020,52 +2996,44 @@ impl WorkspaceSession {
         let asked_below = before.clone();
         if first_page {
             // One first page at a time; asking again shows the loading state.
-            if !self.history_pending.insert(c.clone()) {
+            if !self.state.begin_history(&c) {
                 return;
             }
-            self.history_failed.remove(&c);
             self.touch_timeline(cx);
-        }
-        if !first_page {
+        } else {
             // An older fetch (load more's, or the reducer asking again for a
             // page that did not join) holds load more until it answers.
-            self.loading_older.insert(c.clone());
+            self.state.begin_older(&c);
         }
         self.run(
             cx,
             async move { effects::history(&*p, &conv, before, HISTORY_PAGE).await },
-            move |s, r, cx| {
-                s.loading_older.remove(&c);
-                if first_page {
-                    s.history_pending.remove(&c);
+            move |s, r, cx| match r {
+                Ok(page) => {
+                    s.bump_timeline();
+                    // A page below a row is an older one, never the newest.
+                    let input = match asked_below {
+                        Some(before) => Input::OlderLoaded {
+                            conversation: c,
+                            before,
+                            page,
+                        },
+                        None => Input::HistoryLoaded {
+                            conversation: c,
+                            page,
+                        },
+                    };
+                    s.apply(input, cx)
                 }
-                match r {
-                    Ok(page) => {
-                        s.history_failed.remove(&c);
-                        s.bump_timeline();
-                        // A page below a row is an older one, never the newest.
-                        let input = match asked_below {
-                            Some(before) => Input::OlderLoaded {
-                                conversation: c,
-                                before,
-                                page,
-                            },
-                            None => Input::HistoryLoaded {
-                                conversation: c,
-                                page,
-                            },
-                        };
-                        s.apply(input, cx)
-                    }
-                    // One scrubbed line (no ids, no content) says why; a failed
-                    // first page also shows the timeline's Retry state.
-                    Err(e) => {
-                        crate::log::warn(&format!("history load failed: {}", error_kind(&e)));
-                        if first_page {
-                            s.history_failed.insert(c.clone());
-                            s.apply(Input::HistoryFailed(c), cx);
-                            s.touch_timeline(cx);
-                        }
+                // One scrubbed line (no ids, no content) says why; a failed
+                // first page also shows the timeline's Retry state.
+                Err(e) => {
+                    crate::log::warn(&format!("history load failed: {}", e.kind()));
+                    if first_page {
+                        s.apply(Input::HistoryFailed(c), cx);
+                        s.touch_timeline(cx);
+                    } else {
+                        s.apply(Input::OlderFailed { conversation: c }, cx);
                     }
                 }
             },
@@ -3074,14 +3042,12 @@ impl WorkspaceSession {
 
     /// The first history page of `c` failed to load and has not been retried.
     pub fn history_failed(&self, c: &ConversationId) -> bool {
-        self.history_failed.contains(c)
+        self.state.history_failed(c)
     }
 
     /// Asks the provider for the first history page of `c` again.
     pub fn retry_history(&mut self, c: ConversationId, cx: &mut Context<Self>) {
-        if self.history_failed.contains(&c) {
-            self.fetch_history(c, None, cx);
-        }
+        self.apply(Input::RetryHistory { conversation: c }, cx);
     }
 
     /// The replies of the thread under `root` failed to load and have not been retried.
@@ -3319,21 +3285,15 @@ impl WorkspaceSession {
     /// The people on screen: the peers of the direct-message rows shown, the
     /// open conversation's peer and the open profile (never ourselves).
     fn visible_people(&self, cx: &App) -> Vec<UserId> {
-        let mut set = std::collections::BTreeSet::new();
-        let peer = |id: &ConversationId| {
-            self.state
-                .conversations
-                .get(id)
-                .filter(|c| c.kind == domain::ConversationKind::Direct)
-                .and_then(|c| c.peer.clone())
-        };
         self.ensure_rows(cx);
-        if let Some((_, _, ids)) = &self.sidebar_cache.borrow().rows {
-            for id in ids {
-                set.extend(peer(id));
-            }
+        let mut ids: Vec<&ConversationId> = Vec::new();
+        let cache = self.sidebar_cache.borrow();
+        if let Some((_, _, rows)) = &cache.rows {
+            ids.extend(rows.iter());
         }
-        set.extend(self.selected.as_ref().and_then(peer));
+        ids.extend(self.selected.as_ref());
+        let mut set = domain::direct_peers(&self.state, ids);
+        drop(cache);
         set.extend(self.state.open_profile.clone());
         set.extend(self.directory_people.iter().cloned());
         set.retain(|u| self.state.self_user.as_ref() != Some(u));
@@ -3695,6 +3655,10 @@ impl WorkspaceSession {
                 conversation,
                 before,
             } => self.fetch_history(conversation, before, cx),
+            Effect::FetchOlder {
+                conversation,
+                before,
+            } => self.fetch_older(conversation, before, cx),
             Effect::FetchAround { target } => {
                 let p = self.provider.clone();
                 let (st, ws) = (self.store.clone(), self.state.workspace.clone());
@@ -3857,10 +3821,7 @@ impl WorkspaceSession {
                             s.apply(Input::RepliesLoaded { root, page }, cx)
                         }
                         Err(e) => {
-                            crate::log::warn(&format!(
-                                "thread replies load failed: {}",
-                                error_kind(&e)
-                            ));
+                            crate::log::warn(&format!("thread replies load failed: {}", e.kind()));
                             s.replies_pending.remove(&root);
                             // A thread closed meanwhile has no pane to show it.
                             if s.state.threads.contains_key(&root) {
@@ -3900,10 +3861,7 @@ impl WorkspaceSession {
                     async move { effects::mark_thread_read(&*p, &root, &ts).await },
                     |_, r, _| {
                         if let Err(e) = r {
-                            crate::log::warn(&format!(
-                                "mark thread read failed: {}",
-                                error_kind(&e)
-                            ));
+                            crate::log::warn(&format!("mark thread read failed: {}", e.kind()));
                         }
                     },
                 );
@@ -3939,10 +3897,9 @@ impl WorkspaceSession {
                     async move { effects::user_groups(&*p).await },
                     |s, r, cx| match r {
                         Ok(all) => s.apply(Input::UserGroupsLoaded(all), cx),
-                        Err(e) => crate::log::warn(&format!(
-                            "user groups load failed: {}",
-                            error_kind(&e)
-                        )),
+                        Err(e) => {
+                            crate::log::warn(&format!("user groups load failed: {}", e.kind()))
+                        }
                     },
                 );
             }
@@ -3957,7 +3914,7 @@ impl WorkspaceSession {
                         Err(e) => {
                             crate::log::warn(&format!(
                                 "user group members load failed: {}",
-                                error_kind(&e)
+                                e.kind()
                             ));
                             s.apply(Input::UserGroupMembersFailed(id), cx)
                         }
@@ -3977,7 +3934,7 @@ impl WorkspaceSession {
                     async move { effects::edit(&*p, &id, &text).await },
                     |s, r, cx| {
                         if let Err(e) = r {
-                            crate::log::warn(&format!("message edit failed: {}", error_kind(&e)));
+                            crate::log::warn(&format!("message edit failed: {}", e.kind()));
                             // Nothing was changed locally: the message stays as it was.
                             s.call_notice(
                                 i18n::LocalizedText::new("parla", "message-edit-failed"),
@@ -3994,7 +3951,7 @@ impl WorkspaceSession {
                     async move { effects::delete(&*p, &id).await },
                     |s, r, cx| {
                         if let Err(e) = r {
-                            crate::log::warn(&format!("message delete failed: {}", error_kind(&e)));
+                            crate::log::warn(&format!("message delete failed: {}", e.kind()));
                             s.call_notice(
                                 i18n::LocalizedText::new("parla", "message-delete-failed"),
                                 cx,
@@ -4012,7 +3969,7 @@ impl WorkspaceSession {
                         // The file shows as deleted the way a live deletion does.
                         Ok(file) => s.apply(Input::Provider(ProviderEvent::FileDeleted(file)), cx),
                         Err(e) => {
-                            crate::log::warn(&format!("file delete failed: {}", error_kind(&e)));
+                            crate::log::warn(&format!("file delete failed: {}", e.kind()));
                             // Nothing was changed locally: the file stays as it was.
                             s.call_notice(
                                 i18n::LocalizedText::new("parla", "file-delete-failed"),
@@ -4164,7 +4121,7 @@ impl WorkspaceSession {
             async move { p.mark_read(&c, &ts).await },
             move |s, r, cx| {
                 if let Err(e) = &r {
-                    crate::log::warn(&format!("mark read failed: {}", error_kind(e)));
+                    crate::log::warn(&format!("mark read failed: {}", e.kind()));
                 }
                 if let Some(f) = next.borrow_mut().take() {
                     f(s, r.is_ok(), cx);
@@ -5182,10 +5139,7 @@ impl TimelineSource for WorkspaceSession {
     }
 
     fn opened_marker(&self, id: &ConversationId) -> Option<Option<domain::MessageTs>> {
-        self.opened_marker
-            .as_ref()
-            .filter(|(c, _)| c == id)
-            .map(|(_, m)| m.clone())
+        self.state.opened_marker(id)
     }
 
     fn conversation(&self, id: &ConversationId) -> Option<&Conversation> {
@@ -6524,19 +6478,6 @@ fn gif_extension(url: &str) -> &'static str {
         Some("png") => "png",
         Some("jpg" | "jpeg") => "jpg",
         _ => "gif",
-    }
-}
-
-/// A short, content-free name for a failed provider call (no ids, no text).
-fn error_kind(e: &ProviderError) -> &'static str {
-    match e {
-        ProviderError::SessionExpired => "session_expired",
-        ProviderError::NotAllowed(_) => "not_allowed",
-        ProviderError::RateLimited => "rate_limited",
-        ProviderError::Network(_) => "network",
-        ProviderError::Unsupported => "unsupported",
-        ProviderError::TooLarge => "too_large",
-        ProviderError::Other(_) | ProviderError::Localized(_) => "provider_error",
     }
 }
 

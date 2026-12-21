@@ -9,6 +9,26 @@ use crate::model::{ConversationKind, PersistOp, ProviderError};
 use crate::reduce::{Changed, Effect};
 use crate::state::WorkspaceState;
 
+/// How long a change of who is on screen settles before the provider is told
+/// (scrolling or opening a profile in quick succession is one batch). Shared by
+/// every client that debounces the watch.
+pub const PRESENCE_DEBOUNCE: std::time::Duration = std::time::Duration::from_millis(300);
+
+/// The people to watch for the conversations `ids` on screen: the peer of each
+/// direct message among them, never the signed-in user. Pure: the host (desktop,
+/// web, phone) names what is on screen and the core decides who that means.
+pub fn direct_peers<'a>(
+    state: &WorkspaceState,
+    ids: impl IntoIterator<Item = &'a ConversationId>,
+) -> BTreeSet<UserId> {
+    ids.into_iter()
+        .filter_map(|id| state.conversations.get(id))
+        .filter(|c| c.kind == ConversationKind::Direct)
+        .filter_map(|c| c.peer.clone())
+        .filter(|u| state.self_user.as_ref() != Some(u))
+        .collect()
+}
+
 /// The people on screen changed: remember the set, drop what is no longer
 /// watched (the map stays bounded by what is on screen) and tell the provider
 /// once. Without `caps.presence_watch` nothing is kept or sent.
@@ -60,6 +80,10 @@ pub(crate) fn open_direct(state: &mut WorkspaceState, user: UserId, fx: &mut Vec
         Some(_) => false,
     };
     if ask && state.caps.open_direct {
+        if state.open_direct_failed.as_ref() == Some(&user) {
+            state.open_direct_failed = None;
+            fx.push(Effect::Changed(Changed::Profile(user.clone())));
+        }
         fx.push(Effect::Call(ProviderCall::OpenDirect(user)));
     }
 }
@@ -125,7 +149,8 @@ pub(crate) fn close_conversation(
 
 /// The answer of `OpenDirect` and `OpenGroup`: the conversation joins the list (shown, as the
 /// person just asked for it, and theirs: they are in a direct message they
-/// opened, whatever the answer says). A failure changes nothing here.
+/// opened, whatever the answer says). A failed `OpenDirect` for the open
+/// profile is flagged on it; any other failure changes nothing here.
 pub(crate) fn call_finished(
     state: &mut WorkspaceState,
     call: &ProviderCall,
@@ -140,6 +165,15 @@ pub(crate) fn call_finished(
             c.is_open = true;
             fx.push(Effect::Persist(PersistOp::Conversations(vec![c.clone()])));
             fx.push(Effect::Changed(Changed::Conversations));
+        }
+        return;
+    }
+    // A direct message opened from the profile on show that failed: the
+    // profile says so, as nothing else changes.
+    if let (ProviderCall::OpenDirect(u), Err(_)) = (call, result) {
+        if state.open_profile.as_ref() == Some(u) {
+            state.open_direct_failed = Some(u.clone());
+            fx.push(Effect::Changed(Changed::Profile(u.clone())));
         }
         return;
     }

@@ -18,6 +18,12 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -40,7 +46,11 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.activity.compose.BackHandler
 import com.justparla.parla.Strings
+import com.justparla.parla.conversation.ProfileScreen
+import com.justparla.parla.conversation.ThreadScreen
+import com.justparla.parla.conversation.TimelineScreen
 import com.justparla.parla.core.SidebarKind
 import com.justparla.parla.core.SidebarPresence
 import com.justparla.parla.core.SidebarRowView
@@ -90,6 +100,38 @@ internal fun HomeScreen(
     val colors = ParlaThemeTokens.colors
     val current = coordinator.current
     val controller = coordinator.controller
+    // Hoisted above the early return so Back finds the sidebar where it was left.
+    val listState = rememberLazyListState()
+    // An open conversation takes the screen; Back (system or header) returns to the sidebar and blurs.
+    val timeline = controller?.timeline
+    val thread = controller?.thread
+    val profile = controller?.profile
+    if (controller != null && (timeline != null || thread != null || profile != null)) {
+        BackHandler {
+            when {
+                profile != null -> controller.closeProfile()
+                thread != null -> controller.closeThread()
+                else -> controller.closeTimeline()
+            }
+        }
+        // One call site for every layer, so the timeline keeps its scroll state (its LazyListState)
+        // whatever is opened over it. What is under stays composed, hidden from accessibility and
+        // covered by the layer above, which reports nothing for it.
+        Box(Modifier.fillMaxSize()) {
+            if (timeline != null) {
+                Box(Modifier.fillMaxSize().then(if (thread != null || profile != null) Modifier.clearAndSetSemantics {} else Modifier)) {
+                    TimelineScreen(strings, timeline) { controller.closeTimeline() }
+                }
+            }
+            if (thread != null) {
+                Box(Modifier.fillMaxSize().then(if (profile != null) Modifier.clearAndSetSemantics {} else Modifier)) {
+                    ThreadScreen(strings, thread) { controller.closeThread() }
+                }
+            }
+            if (profile != null) ProfileScreen(strings, profile) { controller.closeProfile() }
+        }
+        return
+    }
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -127,11 +169,20 @@ internal fun HomeScreen(
                     )
                 }
                 val items = lines(sidebar.sections)
-                LazyColumn(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                val shown by rememberUpdatedState(items)
+                LaunchedEffect(listState, controller) {
+                    snapshotFlow {
+                        listState.layoutInfo.visibleItemsInfo.mapNotNull { (shown.getOrNull(it.index) as? Line.Row)?.row?.id }.distinct()
+                    }.distinctUntilChanged().collect { controller?.visible(it) }
+                }
+                LazyColumn(state = listState, modifier = Modifier.fillMaxWidth().weight(1f)) {
                     items(items, key = { it.key }) { line ->
                         when (line) {
                             is Line.Header -> SectionHeader(strings, line.section) { controller?.toggleSection(line.section.key) }
-                            is Line.Row -> SidebarRow(line.row, line.row.id == state.request.selected) { controller?.select(line.row.id) }
+                            is Line.Row -> SidebarRow(line.row, line.row.id == state.request.selected) {
+                                controller?.select(line.row.id)
+                                controller?.openTimeline(line.row.id, line.row.label)
+                            }
                             is Line.More -> ShowMore(line.section.more!!.label) { controller?.toggleDms() }
                         }
                     }

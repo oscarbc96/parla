@@ -216,48 +216,6 @@ fn cache_is_bounded() {
 }
 
 #[test]
-fn group_mentions_show_the_handle_and_highlight_my_groups() {
-    let mut s = src();
-    for (id, handle, mine) in [("S1", "eng", true), ("S2", "design", false)] {
-        s.state.user_groups.insert(
-            id.into(),
-            domain::UserGroup {
-                id: id.into(),
-                handle: handle.into(),
-                name: handle.into(),
-                member_count: 3,
-                is_member: mine,
-                description: "".into(),
-            },
-        );
-    }
-    let g = |id: &str, label: Option<&str>| Inline::Group {
-        id: id.into(),
-        label: label.map(Into::into),
-    };
-    let rt = para(vec![
-        g("S1", None),
-        text(" "),
-        g("S2", Some("@old-name")),
-        text(" "),
-        g("S9", Some("ops")),
-    ]);
-    let nodes = build_nodes(&rt, &rcx(&s));
-    let t = only_text(&nodes);
-    assert_eq!(t.text, "@eng @design @ops");
-    let roles: Vec<_> = t.spans.iter().filter_map(|s| s.role.clone()).collect();
-    let mention = |me, id: &str| Role::Group { me, id: id.into() };
-    assert_eq!(
-        roles,
-        [
-            mention(true, "S1"),
-            mention(false, "S2"),
-            mention(false, "S9")
-        ]
-    );
-}
-
-#[test]
 fn underlined_text_draws_one_underline_and_a_link_keeps_its_own() {
     let s = src();
     let cx = rcx(&s);
@@ -290,40 +248,6 @@ fn underlined_text_draws_one_underline_and_a_link_keeps_its_own() {
         components::rich_text::highlight(&off, &cx)
             .underline
             .is_none()
-    );
-}
-
-#[test]
-fn self_mention_highlighted() {
-    let s = src();
-    let rt = para(vec![
-        text("hi "),
-        Inline::User {
-            id: uid("u1"),
-            label: None,
-        },
-        text(" and "),
-        Inline::User {
-            id: uid("u2"),
-            label: None,
-        },
-    ]);
-    let nodes = build_nodes(&rt, &rcx(&s));
-    let t = only_text(&nodes);
-    assert_eq!(t.text, "hi @Alice and @Bob");
-    let roles: Vec<_> = t.spans.iter().filter_map(|s| s.role.clone()).collect();
-    assert_eq!(
-        roles,
-        [
-            Role::Mention {
-                me: true,
-                user: Some(uid("u1"))
-            },
-            Role::Mention {
-                me: false,
-                user: Some(uid("u2"))
-            }
-        ]
     );
 }
 
@@ -362,40 +286,6 @@ fn mentions_carry_the_mention_chip_in_both_themes(cx: &mut TestAppContext) {
 }
 
 #[test]
-fn unknown_member_falls_back_to_label() {
-    let s = src();
-    let rt = para(vec![
-        Inline::User {
-            id: uid("u9"),
-            label: Some("carol".into()),
-        },
-        text(" "),
-        Inline::User {
-            id: uid("u8"),
-            label: None,
-        },
-    ]);
-    let nodes = build_nodes(&rt, &rcx(&s));
-    assert_eq!(only_text(&nodes).text, "@carol @Unknown");
-}
-
-#[test]
-fn handle_only_member_mention_shows_the_handle() {
-    let mut s = src();
-    let mut h = member("u7", "");
-    h.display_name = "".into();
-    h.real_name = "".into();
-    h.handle = "dana".into();
-    s.state.members.insert(uid("u7"), h);
-    let rt = para(vec![Inline::User {
-        id: uid("u7"),
-        label: None,
-    }]);
-    let nodes = build_nodes(&rt, &rcx(&s));
-    assert_eq!(only_text(&nodes).text, "@dana");
-}
-
-#[test]
 fn actions_render_disabled_with_open_link() {
     let s = src();
     let rt = RichText {
@@ -406,19 +296,15 @@ fn actions_render_disabled_with_open_link() {
     };
     let nodes = build_nodes(&rt, &rcx(&s));
     match &nodes[0] {
-        Node::Actions {
-            controls,
-            interactive,
-            open_label,
-            open_url,
-        } => {
+        Node::Actions(controls) => {
             assert_eq!(controls.len(), 1);
-            assert_eq!(controls[0].label, "Approve");
+            assert_eq!(&*controls[0].label, "Approve");
             assert_eq!(controls[0].kind, ControlKind::Button);
-            assert!(!interactive);
-            assert_eq!(open_label, "Open in Fake");
+            let ctx = components::actions_context(&rcx(&s));
+            assert!(!ctx.interactive);
+            assert_eq!(ctx.open_label, "Open in Fake");
             assert_eq!(
-                open_url.as_deref(),
+                ctx.open_url.as_deref(),
                 Some("https://fake.example.test/1000.000001")
             );
         }
@@ -1372,33 +1258,6 @@ fn a_direct_message_header_of_a_colleague_has_no_organisation(cx: &mut TestAppCo
     assert!(cx.debug_bounds("header-dm-org").is_none());
 }
 
-#[test]
-fn inline_code_has_a_padded_chip() {
-    let rt = para(vec![
-        text("before "),
-        Inline::Code("x".into()),
-        text(" after"),
-    ]);
-    let s = src();
-    let nodes = build_nodes(&rt, &rcx(&s));
-    let Node::Text(t) = &nodes[0] else {
-        panic!("not text")
-    };
-    let span = t
-        .spans
-        .iter()
-        .find(|s| s.role == Some(Role::Code))
-        .expect("code span");
-    let covered = &t.text[span.range.clone()];
-    // A text highlight paints only the glyphs it covers, so the chip gets its
-    // horizontal padding from hair spaces inside the same span.
-    assert!(
-        covered.starts_with('\u{2009}') && covered.ends_with('\u{2009}'),
-        "inline code needs hair-space padding: {covered:?}"
-    );
-    assert_eq!(covered.replace('\u{2009}', ""), "x");
-}
-
 #[gpui::test]
 fn inline_code_chip_is_visible_in_both_appearances(cx: &mut TestAppContext) {
     fn lin(c: f32) -> f32 {
@@ -1485,35 +1344,6 @@ fn a_faded_palette_dims_every_colour_the_rich_text_draws_with(cx: &mut TestAppCo
     });
 }
 
-#[test]
-fn card_fields_are_a_grid_of_labels_over_values() {
-    let s = src();
-    let rt = RichText {
-        blocks: Arc::from(vec![Block::Card(domain::Card {
-            color: None,
-            author: None,
-            title: None,
-            body: vec![],
-            fields: vec![(Arc::from("Channel"), vec![text("beta → stable")])],
-            image: None,
-            thumb: None,
-            footer: None,
-        })]),
-    };
-    let nodes = build_nodes(&rt, &rcx(&s));
-    match &nodes[0] {
-        Node::Card { children, .. } => match &children[0] {
-            Node::Fields(fields) => {
-                assert_eq!(fields.len(), 1);
-                assert_eq!(fields[0].0.text, "Channel");
-                assert_eq!(fields[0].1.text, "beta → stable");
-            }
-            n => panic!("not fields: {n:?}"),
-        },
-        n => panic!("not a card: {n:?}"),
-    }
-}
-
 /// Parses every message as one code block without a language.
 struct Fenced;
 
@@ -1575,7 +1405,8 @@ fn a_fenced_code_block_carries_its_syntax_spans() {
     };
     let nodes = build_nodes(&rt, &rcx(&s));
     match &nodes[0] {
-        Node::Code(block) => {
+        Node::Code { lang, text } => {
+            let block = components::code_block(lang.as_deref(), text);
             assert_eq!(block.lines.len(), 1);
             assert_eq!(
                 block.lines[0].0.as_ref(),

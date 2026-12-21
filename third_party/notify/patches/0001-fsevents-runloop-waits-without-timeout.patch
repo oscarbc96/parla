@@ -1,0 +1,54 @@
+--- a/src/fsevent.rs
++++ b/src/fsevent.rs
+@@ -84,8 +84,16 @@
+     }
+ }
+ 
+-const RUNLOOP_STOP_RECHECK_SECONDS: cf::CFTimeInterval = 0.5;
++// Modified by the Parla contributors: the runloop waits with no timeout (the
++// upstream 0.5 s recheck woke an idle process twice a second); `stop()` repeats
++// `CFRunLoopStop` until the thread is gone instead.
++/// What `CFRunLoopRun` passes: past CF's timer limit, so no timeout timer is armed.
++const RUNLOOP_NO_TIMEOUT_SECONDS: cf::CFTimeInterval = 1.0e10;
+ 
++/// Pause between `CFRunLoopStop` retries in `stop()`, only while the thread has
++/// not yet entered its runloop (a stop sent before that is discarded).
++const RUNLOOP_STOP_RETRY: std::time::Duration = std::time::Duration::from_millis(1);
++
+ /// FSEvents-based `Watcher` implementation
+ pub struct FsEventWatcher {
+     since_when: Option<fs::FSEventStreamEventId>,
+@@ -636,8 +644,16 @@
+             // Don't wait for the runloop to become "waiting" before stopping; if the
+             // stream is under heavy load that can delay shutdown indefinitely.
+             stop_flag.store(true, Ordering::Release);
+-            runloop.stop();
+-            runloop.wake_up();
++            // A stop sent before the thread enters its runloop is discarded and
++            // the runloop then waits with no timeout: repeat until it is gone.
++            loop {
++                runloop.stop();
++                runloop.wake_up();
++                if thread_handle.is_finished() {
++                    break;
++                }
++                thread::sleep(RUNLOOP_STOP_RETRY);
++            }
+             // Wait for the thread to shut down.
+             self.since_when = Some(thread_handle.join().expect("thread to shut down"));
+         }
+@@ -914,11 +930,12 @@
+                         .expect("Unable to send runloop to watcher");
+ 
+                     // `CFRunLoopStop` is discarded if `stop()` calls it before this thread
+-                    // enters the runloop, so re-check the stop flag after each bounded run.
++                    // enters the runloop; `stop()` repeats it until this thread is gone,
++                    // so the wait needs no timeout and an idle watcher never wakes.
+                     while !stop_flag_thread.load(Ordering::Acquire) {
+                         let result = cf::CFRunLoop::run_in_mode(
+                             cf::kCFRunLoopDefaultMode,
+-                            RUNLOOP_STOP_RECHECK_SECONDS,
++                            RUNLOOP_NO_TIMEOUT_SECONDS,
+                             false,
+                         );
+                         if result == cf::CFRunLoopRunResult::Finished {

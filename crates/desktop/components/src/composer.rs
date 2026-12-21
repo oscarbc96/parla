@@ -7109,15 +7109,7 @@ const INPUT_INSET_X: gpui::Pixels = metrics::SPACE_5;
 /// The name the draft placeholder shows for a conversation: `#name` for a
 /// channel (public or private), the plain name otherwise.
 pub fn placeholder_conversation(kind: domain::ConversationKind, name: &str) -> Option<String> {
-    if name.is_empty() {
-        return None;
-    }
-    Some(match kind {
-        domain::ConversationKind::Channel | domain::ConversationKind::PrivateChannel => {
-            format!("#{name}")
-        }
-        _ => name.to_string(),
-    })
+    domain::placeholder_conversation(kind, name)
 }
 
 /// The draft placeholder: the conversation's name when the host knows it (the
@@ -7430,7 +7422,23 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                                                     this.toggle_emoji_picker(w, cx);
                                                 }
                                             }),
-                                        ),
+                                        )
+                                        // AXPress needs a press action, which a mouse-down
+                                        // handler alone does not give (PAR-145).
+                                        // Only while assistive technology listens: the
+                                        // listener is boxed every redraw.
+                                        .when(a11y, |d| {
+                                            let this = cx.entity().downgrade();
+                                            d.on_a11y_action(
+                                                gpui::AccessibleAction::Click,
+                                                move |_, w, cx| {
+                                                    this.update(cx, |c, cx| {
+                                                        c.toggle_emoji_picker(w, cx)
+                                                    })
+                                                    .ok();
+                                                },
+                                            )
+                                        }),
                                     )
                                     .when_some(emoji_picker, |d, p| {
                                         d.child(gpui::deferred(
@@ -7493,6 +7501,22 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                                                         this.toggle_gif_picker(w, cx);
                                                     }
                                                 }),
+                                            )
+                                            // AXPress needs a press action (PAR-145).
+                                            .when(
+                                                a11y,
+                                                |d| {
+                                                    let this = cx.entity().downgrade();
+                                                    d.on_a11y_action(
+                                                        gpui::AccessibleAction::Click,
+                                                        move |_, w, cx| {
+                                                            this.update(cx, |c, cx| {
+                                                                c.toggle_gif_picker(w, cx)
+                                                            })
+                                                            .ok();
+                                                        },
+                                                    )
+                                                },
                                             ),
                                         )
                                         .when_some(gif_picker, |d, p| {

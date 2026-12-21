@@ -149,7 +149,7 @@ pub use call_bar::{
     call_reaction_glyph, call_title, call_title_strip, elapsed_label, guest_link_failure_color,
     pending_label, pending_people,
 };
-pub use call_card::{CallAction, CallNode};
+pub use call_card::{CallAction, CallNode, call_node};
 pub use call_mini::{
     CallMini, CallMiniLayout, MiniFace, call_window_people, call_window_people_label,
     call_window_tools, call_window_wide,
@@ -246,9 +246,10 @@ pub use reminders_view::{
 };
 pub use render_cache::RenderCache;
 pub use rich_text::{
-    CodeHighlights, ControlNode, ControlPress, ImageHook, Node, OnControl, OpenConversation,
-    OpenGroup, OpenUrl, OpenUser, RichColors, RichTextCx, Role, Span, TextNode, break_long_tokens,
-    build_nodes, code_block_builds, render_rich_text, role_highlight,
+    ActionsContext, CodeHighlights, ControlPress, ImageHook, Node, OnControl, OpenConversation,
+    OpenGroup, OpenUrl, OpenUser, RichColors, RichTextCx, Role, Span, TextNode, actions_context,
+    break_long_tokens, build_nodes, code_block, code_block_builds, render_rich_text,
+    role_highlight,
 };
 pub use ring_banner::{RingBannerData, ring_banner};
 pub use saved_view::{

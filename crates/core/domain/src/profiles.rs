@@ -48,10 +48,75 @@ pub fn local_time(p: &Profile, now: jiff::Timestamp) -> Option<jiff::ZonedDateTi
     Some(now.to_zoned_datetime(tz))
 }
 
+/// "1 h", "1 h 30 min" or "45 min" for a positive span in minutes.
+fn amount(minutes: i64, l: &i18n::Localizer) -> String {
+    let (h, m) = (minutes / 60, minutes % 60);
+    let mut a = i18n::FluentArgs::new();
+    a.set("h", h);
+    a.set("m", m);
+    let id = match (h, m) {
+        (0, _) => "profile-amount-min",
+        (_, 0) => "profile-amount-h",
+        _ => "profile-amount-hm",
+    };
+    l.format("i18n", id, Some(&a)).into_owned()
+}
+
+/// The place a time zone is named after: "Asia/Tokyo" is "Tokyo",
+/// "America/Argentina/Buenos_Aires" is "Buenos Aires", "UTC" stays "UTC".
+pub fn zone_place(tz: &str) -> String {
+    tz.rsplit('/').next().unwrap_or(tz).replace('_', " ")
+}
+
+/// The person's wall clock, their zone's place and how far it is from
+/// `mine`: "17:42 · Tokyo (8 hours ahead)". `None` when the profile has no
+/// known zone. Shared by the desktop's profile panel and the phone apps.
+pub fn local_time_line(
+    p: &Profile,
+    now: jiff::Timestamp,
+    mine: &jiff::tz::TimeZone,
+    clock: settings::Clock,
+    l: &i18n::Localizer,
+) -> Option<String> {
+    let name = p.tz.as_deref()?;
+    let tz = jiff::tz::TimeZone::get(name).ok()?;
+    let theirs = now.to_zoned_datetime(tz.clone());
+    let time = l.time(now, &tz, crate::timeline::hour_cycle(clock));
+    let diff =
+        (i64::from(theirs.offset().seconds()) - i64::from(mine.to_offset(now).seconds())) / 60;
+    let offset = match diff {
+        0 => l.format("i18n", "profile-offset-same", None).into_owned(),
+        d => {
+            let mut a = i18n::FluentArgs::new();
+            a.set("amount", amount(d.abs(), l));
+            let id = if d > 0 {
+                "profile-offset-ahead"
+            } else {
+                "profile-offset-behind"
+            };
+            l.format("i18n", id, Some(&a)).into_owned()
+        }
+    };
+    let mut a = i18n::FluentArgs::new();
+    a.set("time", time);
+    a.set("place", zone_place(name));
+    a.set("offset", offset);
+    Some(
+        l.format("i18n", "profile-local-time", Some(&a))
+            .into_owned(),
+    )
+}
+
 impl WorkspaceState {
     /// The last load of `u`'s profile failed and nothing is cached for it.
     pub fn profile_load_failed(&self, u: &UserId) -> bool {
         self.profile_failed.contains(u)
+    }
+
+    /// Opening a direct message with `u` from the open profile failed, until
+    /// the next try or until another profile is shown.
+    pub fn open_direct_failed(&self, u: &UserId) -> bool {
+        self.open_direct_failed.as_ref() == Some(u)
     }
 
     /// A profile save is in flight.
@@ -127,7 +192,25 @@ pub(crate) fn open(state: &mut WorkspaceState, user: UserId, fx: &mut Vec<Effect
     if state.caps.dnd {
         fx.push(Effect::Load(Load::DndUsers(vec![user.clone()])));
     }
+    // Showing a profile again, the same one too, forgets a failed "Message".
+    if let Some(failed) = state.open_direct_failed.take()
+        && failed == user
+    {
+        fx.push(Effect::Changed(Changed::Profile(user.clone())));
+    }
     state.open_profile = Some(user);
+}
+
+/// The host dropped every profile load in flight: each is answered as failed.
+pub(crate) fn loads_dropped(state: &mut WorkspaceState, fx: &mut Vec<Effect>) {
+    state.profile_inflight.clear();
+    let Some(u) = state.open_profile.clone() else {
+        return;
+    };
+    if !state.profiles.contains_key(&u) && !state.profile_failed.contains(&u) {
+        remember(&mut state.profile_failed, &u);
+        fx.push(Effect::Changed(Changed::Profile(u)));
+    }
 }
 
 /// Opening a direct message: load the peer's profile (its time zone gives the

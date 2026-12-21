@@ -59,7 +59,10 @@ Tras iniciar sesión, la app abre el espacio de trabajo que acabas de añadir.
 Cuando abres la app más tarde, abre el primero que sigue con la sesión iniciada.
 Una pantalla de progreso sencilla muestra la primera sincronización y después la
 barra lateral: Sin leer, Destacados, tus propias secciones, Canales y Mensajes
-directos, en el orden y con los nombres de la app de escritorio. Las secciones se
+directos, en el orden y con los nombres de la app de escritorio. Tus secciones,
+el orden de las conversaciones y si aparece Sin leer salen de los ajustes de la
+barra lateral guardados en el teléfono. La app aún no tiene una pantalla para
+cambiarlos y no se sincronizan desde el escritorio. Las secciones se
 pueden plegar, y una sección con más filas de las que muestra termina con una fila
 "Mostrar más" (y "Mostrar menos" una vez abierta). Las filas sin leer van en
 negrita, una insignia cuenta las menciones, las silenciadas usan el color de texto
@@ -67,7 +70,7 @@ más suave y una fila muestra una marca para una llamada en directo o un canal
 compartido con otras organizaciones. El estado de una persona aparece junto a su
 nombre, con el emoji y su texto, hasta que termina. La presencia es un punto lleno
 para activo y un anillo para ausente. VoiceOver lee cada fila con las palabras del
-núcleo. Tocar una fila la selecciona; aún no hay vista de mensajes. Cuando la app
+núcleo. Tocar una fila abre su conversación (ver abajo). Cuando la app
 pasa a segundo plano la conexión se suspende, y se pone al día al volver.
 
 Si algo falla cuando la barra lateral ya se muestra, aparece un aviso encima con el
@@ -75,6 +78,38 @@ motivo y un botón "Reintentar", y la barra lateral sigue actualizándose. Si el
 inicio de sesión ha caducado, el aviso (o, antes de terminar la primera
 sincronización, toda la pantalla) ofrece "Iniciar sesión de nuevo", que te lleva de
 vuelta a elegir un servicio.
+
+## Conversaciones
+
+Tocar una fila abre los mensajes de la conversación. Los días se
+separan con un divisor (Hoy, Ayer o la fecha) y un divisor "Nuevo" marca dónde
+empiezan los mensajes sin leer. El mensaje más reciente está abajo y la lista
+empieza ahí; al subir hasta el principio carga la página anterior, y si la primera
+página falla ofrece "Reintentar". El inicio de una conversación muestra su
+introducción. Cada mensaje muestra las iniciales, el nombre y la hora del autor, y
+después el texto con negrita, cursiva, tachado, código, citas, listas, enlaces y
+menciones como los redacta el núcleo; los mensajes seguidos de la misma persona
+comparten una cabecera. Las imágenes y los archivos son marcadores con su nombre y
+tipo (no se descarga nada), y las reacciones se muestran pero
+aún no se abren. Todavía no se puede reaccionar desde el móvil. Tocar un resumen de hilo («3 respuestas») abre el hilo: su título, el mensaje raíz y después las respuestas, con un campo para responder debajo. Un hilo que aún carga lo dice, y uno que falló tiene un botón para reintentar. Cuando el hilo lo permite, un interruptor «Enviar también a #canal» sobre el campo publica además tu respuesta en la conversación; vuelve a quedar apagado tras cada envío. Un enlace a una respuesta abre el hilo en esa respuesta. Tocar un enlace lo abre en el sistema (solo enlaces web y de correo); tocar el nombre de un canal o un enlace a un mensaje del mismo espacio de trabajo abre esa conversación, desplazada al mensaje cuando el enlace lo indica. Tocar a una persona abre su perfil (ver abajo), y los enlaces de otras apps todavía no abren Parla. Un mensaje que se está enviando o no se pudo enviar lo
+indica. Los tiempos relativos ("hace 2 minutos") y "Hoy" se actualizan solos, sin
+sondeo. VoiceOver lee cada mensaje como una sola frase: autor, hora, texto,
+adjuntos, reacciones y respuestas, y ofrece cada enlace y mención del mensaje como una
+acción. Un botón "Cargar mensajes anteriores" arriba hace lo mismo que llegar
+ahí desplazándose, para quien usa VoiceOver.
+
+Abajo, un campo te deja escribir un mensaje (el botón de enviar lo envía, y
+también Comando-Intro con un teclado; el campo crece hasta cinco líneas): su texto
+de ayuda dice a dónde va, el borrador se guarda por conversación (también al
+volver atrás o cambiar de app), y un mensaje que no se puede enviar conserva tu
+texto y dice por qué. Un mensaje cuyo envío falló muestra debajo Reintentar el
+envío y Descartar mensaje.
+
+Un enlace o una mención que apunta a otro espacio de trabajo con sesión iniciada cambia a ese espacio y abre allí el destino. Uno de un espacio en el que no has iniciado sesión se abre en el navegador.
+
+## Perfil
+
+Tocar a una persona (una mención, o una persona en un campo del perfil) abre su perfil: nombre, el nombre real si es distinto, cargo y pronombres, y si está activa, ausente, en no molestar o desconectada (con una forma y una palabra, nunca solo con color), su estado con cuándo termina, su hora local si difiere de la tuya, "En una llamada" mientras lo está, y sus campos personalizados, cuyos enlaces y personas puedes tocar. Un perfil que aún se está cargando lo indica, y uno que falló tiene un botón Reintentar. El botón Mensaje abre tu mensaje directo con ella (no aparece en tu propio perfil y se atenúa si no puedes escribirle); si hay que crear antes la conversación, el perfil muestra un indicador de progreso en el botón, espera y la abre cuando existe, y dice qué falló si no puede. Las horas y los estados se actualizan solos cuando cambian, sin sondeo. VoiceOver lee la cabecera como una frase: nombre, nombre real, cargo, pronombres, presencia y estado. Anuncia un mensaje que no se pudo abrir, y cada campo personalizado es un solo elemento cuyos enlaces y personas son acciones.
 
 ## Qué funciona
 
@@ -96,7 +131,8 @@ vuelta a elegir un servicio.
 
 ## Límites
 
-- Sin mensajes, llamadas ni notificaciones.
+- Sin reacciones, imágenes ni descarga de archivos; sin llamadas ni
+  notificaciones.
 - Sin complementos; consulta [Complementos](/parla/es/docs/plugins/) para la app
   de escritorio.
 - Sin ficha en la App Store. Un mantenedor puede subir una compilación a

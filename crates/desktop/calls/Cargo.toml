@@ -69,7 +69,7 @@ openh264-sys2 = { version = "0.9", default-features = false, features = ["libloa
 # Screen capture: the xdg-desktop-portal ScreenCast session (ashpd, the copy
 # GPUI already brings) and the PipeWire stream it hands over.
 ashpd = { version = "0.13.13", default-features = false, features = ["async-io", "screencast", "camera"] }
-pipewire = "0.9"
+pipewire = "0.10"
 
 [target.'cfg(target_os = "windows")'.dependencies]
 # Screen capture: Windows.Graphics.Capture, Direct3D 11 readback, and the

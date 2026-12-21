@@ -5,7 +5,7 @@ use crate::model::PersistOp;
 use crate::model::{Conversation, ConversationKind, ConversationMeta, DeliveryState, Message};
 use crate::reduce::{Changed, Effect};
 use crate::rich::Mention;
-use crate::state::WorkspaceState;
+use crate::state::{OpenMarker, WorkspaceState};
 use crate::sync_types::ConversationCounts;
 use crate::user_groups::{UserGroups, mentions_my_group};
 
@@ -63,6 +63,16 @@ pub(crate) fn counts_as_mention(
 }
 
 impl WorkspaceState {
+    /// The new-messages marker kept for `c` when it was opened: `Some(None)`
+    /// when it had nothing unread, `None` when `c` is not the conversation
+    /// opened last.
+    pub fn opened_marker(&self, c: &ConversationId) -> Option<Option<MessageTs>> {
+        self.open_marker
+            .as_ref()
+            .filter(|m| m.conversation == *c)
+            .map(|m| m.marker.clone())
+    }
+
     pub fn totals(&self) -> UnreadTotals {
         let mut t = UnreadTotals::default();
         // Only conversations the user is in count (a previewed channel is not).
@@ -476,8 +486,48 @@ pub(crate) fn mark_read(
     fx.push(Effect::Changed(Changed::Conversations));
 }
 
+/// Keeps where `c` had been read to the first time it is shown (an unread
+/// conversation's `last_read`), before reading it moves that; showing the
+/// conversation already held leaves the slot as it is.
+pub(crate) fn capture_open_marker(state: &mut WorkspaceState, c: &ConversationId) {
+    if state
+        .open_marker
+        .as_ref()
+        .is_some_and(|m| m.conversation == *c)
+    {
+        return;
+    }
+    let marker = state
+        .conversations
+        .get(c)
+        .and_then(|conv| conv.unread.then(|| conv.last_read.clone()).flatten());
+    state.open_marker = Some(OpenMarker {
+        conversation: c.clone(),
+        marker,
+    });
+}
+
 pub(crate) fn mark_unread(state: &mut WorkspaceState, id: MessageId, fx: &mut Vec<Effect>) {
     let c = id.conversation.clone();
+    // The "New" divider moves to the marked message: the row before it.
+    if state
+        .open_marker
+        .as_ref()
+        .is_some_and(|m| m.conversation == c)
+        && let Some(w) = state.windows.get(&c)
+    {
+        let before = w
+            .messages()
+            .iter()
+            .take_while(|m| m.id != id)
+            .last()
+            .map(|m| m.id.ts.clone())
+            .or_else(|| Some(id.ts.just_before()));
+        state.open_marker = Some(OpenMarker {
+            conversation: c.clone(),
+            marker: before,
+        });
+    }
     let prev: MessageTs = state
         .windows
         .get(&c)

@@ -158,7 +158,16 @@ timeline-intro-self = Aquest és el teu espai. Desa-hi notes, esborranys i enlla
 timeline-intro-profile = Mostra el perfil
 timeline-intro-share = Comparteix un fitxer
 timeline-loading = Carregant l'historial de la memòria cau i després del servidor
+timeline-load-error-title = No s'han pogut carregar els missatges
+timeline-load-error-hint = Comprova la connexió i torna-ho a provar.
+timeline-retry = Torna-ho a provar
 message-edited = (editat)
+message-ephemeral = Només visible per a tu
+message-not-sent = No enviat.
+message-failed-maybe-sent = Pot ser que s'hagi enviat. Comprova-ho abans de tornar-ho a provar.
+# Línia tènue sobre una resposta de fil enviada també al canal; obre el fil.
+timeline-broadcast-context = Ha respost en un fil: { $snippet }
+timeline-broadcast-context-bare = Ha respost en un fil
 reactions-and-others =
     { $names } i { $count ->
         [one] 1 més
@@ -177,3 +186,16 @@ offline-queued = { $count ->
     [one] Estàs sense connexió. 1 missatge s'enviarà quan tornis a estar en línia.
    *[other] Estàs sense connexió. { $count } missatges s'enviaran quan tornis a estar en línia.
 }
+
+# A person's local time on their profile (read through domain::local_time_line), shared by the desktop and the phone apps.
+profile-local-time = { $time } · { $place } ({ $offset })
+profile-offset-same = mateixa hora
+profile-offset-ahead = { $amount } per davant
+profile-offset-behind = { $amount } per darrere
+profile-amount-min = { $m } min
+profile-amount-h =
+    { $h ->
+        [one] 1 hora
+       *[other] { $h } hores
+    }
+profile-amount-hm = { $h } h { $m } min

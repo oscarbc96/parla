@@ -4,24 +4,26 @@
 # elsewhere; each carries a stamp file (apps/web/inputs.sha256,
 # apps/server/inputs.sha256, apps/{ios,android}/bridge.sha256, restamped separately), a hash of those
 # inputs. Written by every pull request the stamp conflicted with its neighbours
-# and went stale when two merged together; written here, once per push to main,
-# it cannot.
+# and went stale when two merged together; written here, on main, it cannot.
 #
-# Each push to main recomputes the stamps and, per component whose stamp
-# changed, makes one commit through the GitHub API (createCommitOnBranch, so
+# Twice a day (and on manual dispatch: run it before merging a Release PR that
+# should list the latest shared changes) a run recomputes the stamps and, per
+# component whose stamp changed, makes one commit through the GitHub API (createCommitOnBranch, so
 # GitHub signs it) as the CI GitHub App. The commit is a Conventional Commit
 # with the strongest type of the commits that changed the inputs since the last
-# restamp (scripts/release-stamps.ts), so release-please releases the component
-# for the right reason. When main moved on in the meantime the API refuses the
-# commit (expectedHeadOid) and the run ends quietly: the newer push runs this
-# again and recomputes everything. The commit touches only stamp files and a
-# run on it finds every stamp current and plans nothing, so there is no loop.
-# Not triggered by pull requests: the token exists only on pushes to main.
+# restamp (scripts/release-stamps.ts), with one release note per releasable
+# one, so release-please releases the component for the right reason. Batching
+# rather than running per push keeps bot commits to a few a day. When main
+# moved on in the meantime the API refuses the commit (expectedHeadOid) and the
+# run ends quietly: the next run recomputes everything.
+# Not triggered by pull requests: the token exists only on main.
 name: Stamps
 
 on:
-  push:
-    branches: [main]
+  # Off the hour, which GitHub delays most.
+  schedule:
+    - cron: "37 4,16 * * *"
+  workflow_dispatch:
 
 permissions: {}
 
@@ -51,7 +53,7 @@ jobs:
         uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
         with:
           install_args: rust bun
-          # No cache: a push to main saved a 715 MB entry (the Rust toolchain)
+          # No cache: a run saved a 715 MB entry (the Rust toolchain)
           # nothing else restores, against the 10 GB repo quota.
           cache: false
       # No secret here: the plan is computed from the checked-out main alone.

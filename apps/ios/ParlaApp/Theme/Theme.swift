@@ -7,14 +7,16 @@ import UIKit
 private struct ParlaFont: ViewModifier {
     @ScaledMetric private var size: CGFloat
     private let weight: Font.Weight
+    private let design: Font.Design
 
-    init(size: CGFloat, weight: Font.Weight, relativeTo style: Font.TextStyle) {
+    init(size: CGFloat, weight: Font.Weight, relativeTo style: Font.TextStyle, design: Font.Design) {
         _size = ScaledMetric(wrappedValue: size, relativeTo: style)
         self.weight = weight
+        self.design = design
     }
 
     func body(content: Content) -> some View {
-        content.font(.system(size: size, weight: weight))
+        content.font(.system(size: size, weight: weight, design: design))
     }
 }
 
@@ -22,9 +24,10 @@ extension View {
     func parlaFont(
         _ size: CGFloat,
         _ weight: Font.Weight = .regular,
-        relativeTo style: Font.TextStyle = .body
+        relativeTo style: Font.TextStyle = .body,
+        design: Font.Design = .default
     ) -> some View {
-        modifier(ParlaFont(size: size, weight: weight, relativeTo: style))
+        modifier(ParlaFont(size: size, weight: weight, relativeTo: style, design: design))
     }
 
     /// The Liquid Glass surface on iOS 26 and later, tinted when asked to; a

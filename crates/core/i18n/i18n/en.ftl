@@ -1,4 +1,4 @@
-# unused-ok: time-just-now time-minutes-ago time-hours-ago time-days-ago signin-capability-messages signin-capability-threads signin-capability-live-calls signin-capability-calls signin-capability-files signin-planned-teams-description signin-planned-google-chat-description signin-planned-mattermost-description signin-planned-matrix-description signin-planned-discord-description signin-picker-2fa signin-picker-added signin-picker-cancel signin-picker-close signin-picker-nothing-added signin-picker-signed-out signin-picker-skip signin-picker-sso signin-picker-state-done signin-picker-state-failed signin-picker-state-needs-user signin-picker-state-signing-in signin-picker-state-skipped signin-picker-state-waiting signin-picker-updated signin-picker-updating signin-picker-title
+# unused-ok: time-just-now time-minutes-ago time-hours-ago time-days-ago signin-capability-messages signin-capability-threads signin-capability-live-calls signin-capability-calls signin-capability-files signin-planned-teams-description signin-planned-google-chat-description signin-planned-mattermost-description signin-planned-matrix-description signin-planned-discord-description signin-picker-2fa signin-picker-added signin-picker-cancel signin-picker-close signin-picker-nothing-added signin-picker-signed-out signin-picker-skip signin-picker-sso signin-picker-state-done signin-picker-state-failed signin-picker-state-needs-user signin-picker-state-signing-in signin-picker-state-skipped signin-picker-state-waiting signin-picker-updated signin-picker-updating signin-picker-title profile-amount-h profile-amount-hm profile-amount-min profile-offset-ahead profile-offset-behind
 # unused-ok: first-sync-body first-sync-channels-count first-sync-channels first-sync-done first-sync-encrypt-detail first-sync-failed first-sync-messages-count first-sync-messages first-sync-next first-sync-note first-sync-people-count first-sync-people first-sync-percent first-sync-store-opening first-sync-store first-sync-title first-sync-waiting first-sync-now
 # (the first-sync ids are read through the helpers in the domain crate, src/first_sync.rs)
 # (the relative-time ids are chosen at run time in src/format.rs; the sign-in capability ids are chosen at run time in the sign_in crate)
@@ -162,7 +162,16 @@ timeline-intro-self = This is your space. Keep notes, drafts and links here; onl
 timeline-intro-profile = View profile
 timeline-intro-share = Share a file
 timeline-loading = Loading history from cache, then the server
+timeline-load-error-title = Couldn't load messages
+timeline-load-error-hint = Check your connection, then try again.
+timeline-retry = Retry
 message-edited = (edited)
+message-ephemeral = Only visible to you
+message-not-sent = Not sent.
+message-failed-maybe-sent = May have been sent. Check before retrying.
+# Muted line above a thread reply that was also sent to the channel; it opens the thread.
+timeline-broadcast-context = Replied to a thread: { $snippet }
+timeline-broadcast-context-bare = Replied to a thread
 reactions-and-others =
     { $names } and { $count ->
         [one] 1 other
@@ -181,3 +190,16 @@ offline-queued = { $count ->
     [one] You are offline. 1 message will send when you are back online.
    *[other] You are offline. { $count } messages will send when you are back online.
 }
+
+# A person's local time on their profile (read through domain::local_time_line), shared by the desktop and the phone apps.
+profile-local-time = { $time } · { $place } ({ $offset })
+profile-offset-same = same time
+profile-offset-ahead = { $amount } ahead
+profile-offset-behind = { $amount } behind
+profile-amount-min = { $m } min
+profile-amount-h =
+    { $h ->
+        [one] 1 hour
+       *[other] { $h } hours
+    }
+profile-amount-hm = { $h } h { $m } min

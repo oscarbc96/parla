@@ -7003,6 +7003,7 @@ impl Render for RootView {
                 let (a, b, c) = (me.downgrade(), me.downgrade(), me.downgrade());
                 RailActions {
                     scroll: Default::default(),
+                    a11y: false,
                     // A workspace another window shows brings that window forward.
                     activate: std::rc::Rc::new(move |key, _, cx| {
                         w.update(cx, |w, cx| w.activate_in(Some(id), key, cx))
@@ -7030,6 +7031,7 @@ impl Render for RootView {
             })
             .clone();
         actions.aggregate_open = self.aggregate_kind();
+        actions.a11y = window.is_a11y_active();
         actions.me = rail_me;
         actions.live_call = cx
             .try_global::<crate::call_manager::CallManagerHandle>()

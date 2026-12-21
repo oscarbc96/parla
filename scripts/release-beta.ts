@@ -288,6 +288,7 @@ export const DESKTOP_CRATES = [
   "crates/providers/slack/redact",
   "third_party/gpui/gpui-fast",
   "third_party/gpui/gpui-fast-web",
+  "third_party/notify/notify",
 ];
 
 /** The crates the android and ios builds link: the ffi crate and what it depends on (derived like DESKTOP_CRATES). */
@@ -297,9 +298,11 @@ export const FFI_CRATES = [
   "crates/core/i18n",
   "crates/core/call_crypto",
   "crates/core/domain",
+  "crates/core/effects",
   "crates/core/protocol",
   "crates/core/redact",
   "crates/core/sign_in",
+  "crates/core/store",
   "crates/desktop/web_view",
   "crates/providers/native/call_member",
   "crates/providers/native/provider",
@@ -310,6 +313,7 @@ export const FFI_CRATES = [
   "crates/providers/slack/realtime",
   "crates/providers/slack/redact",
   "third_party/gpui/gpui-fast",
+  "third_party/notify/notify",
 ];
 
 interface Inputs {

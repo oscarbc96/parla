@@ -3,6 +3,14 @@ import XCTest
 @testable import Parla
 
 final class StartRouteTests: XCTestCase {
+    func testThreadParses() {
+        XCTAssertEqual(StartRoute.parse(["Parla", "-ParlaStartRoute", "thread"]), .thread)
+    }
+
+    func testProfileParses() {
+        XCTAssertEqual(StartRoute.parse(["Parla", "-ParlaStartRoute", "profile"]), .profile)
+    }
+
     func testNoArgumentStartsOnWelcome() {
         XCTAssertNil(StartRoute.parse(["Parla"]))
     }
@@ -19,5 +27,12 @@ final class StartRouteTests: XCTestCase {
     func testUnknownOrMissingValueIsIgnored() {
         XCTAssertNil(StartRoute.parse(["Parla", "-ParlaStartRoute", "nope"]))
         XCTAssertNil(StartRoute.parse(["Parla", "-ParlaStartRoute"]))
+    }
+
+    func testChannelArgumentDefaultsToC1AndCarriesAnId() {
+        XCTAssertEqual(StartRoute.parse(["Parla", "-ParlaStartRoute", "channel"]), .channel("C1"))
+        XCTAssertEqual(StartRoute.parse(["Parla", "-ParlaStartRoute", "channel:C6"]), .channel("C6"))
+        XCTAssertEqual(StartRoute.parse(["Parla", "-ParlaStartRoute", "channel:D0"]), .channel("D0"))
+        XCTAssertNil(StartRoute.parse(["Parla", "-ParlaStartRoute", "channel:"]))
     }
 }

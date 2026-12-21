@@ -82,17 +82,6 @@ profile-loading = Loading profile...
 profile-load-error-title = Couldn't load this profile
 profile-load-error-hint = Try again in a moment.
 profile-local-time-label = Local time
-profile-local-time = { $time } · { $place } ({ $offset })
-profile-offset-same = same time
-profile-offset-ahead = { $amount } ahead
-profile-offset-behind = { $amount } behind
-profile-amount-min = { $m } min
-profile-amount-h =
-    { $h ->
-        [one] 1 hour
-       *[other] { $h } hours
-    }
-profile-amount-hm = { $h } h { $m } min
 profile-presence-active = Active
 profile-presence-away = Away
 profile-dnd = Notifications

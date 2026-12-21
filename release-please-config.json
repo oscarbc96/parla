@@ -82,6 +82,7 @@
         "crates/providers/native/web",
         "crates/providers/slack/recon_cli",
         "third_party/gpui/patches",
+        "third_party/notify/patches",
         "mise-tasks/client-plugins",
         "mise-tasks/dev",
         "mise-tasks/mobile",

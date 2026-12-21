@@ -1,13 +1,24 @@
 package com.justparla.parla.firstsync
 
+import com.justparla.parla.core.ComposerRequest
+import com.justparla.parla.core.MessageOutcome
+import com.justparla.parla.core.ProfileRequest
+import com.justparla.parla.core.ProfileView
+import com.justparla.parla.core.ComposerState
+import com.justparla.parla.core.ComposerView
 import com.justparla.parla.core.FirstSyncPhase
 import com.justparla.parla.core.FirstSyncView
 import com.justparla.parla.core.ParlaException
+import com.justparla.parla.core.SendOutcome
 import com.justparla.parla.core.SessionFailure
 import com.justparla.parla.core.SessionInterface
 import com.justparla.parla.core.SessionListener
+import com.justparla.parla.core.ThreadRequest
+import com.justparla.parla.core.ThreadView
 import com.justparla.parla.core.SidebarRequest
 import com.justparla.parla.core.SidebarView
+import com.justparla.parla.core.TimelineRequest
+import com.justparla.parla.core.TimelineView
 import com.justparla.parla.core.ChangeKind
 import com.justparla.parla.core.SyncStepKind
 import com.justparla.parla.core.SyncStepState
@@ -42,6 +53,33 @@ class FirstSyncControllerTest {
         override fun close() { closes++ }
         override fun sidebar(request: SidebarRequest): SidebarView = error("unused")
         override fun select(request: SidebarRequest, id: String): SidebarRequest = error("unused")
+        override fun watchVisible(conversationIds: List<String>) {}
+        override fun open(conversation: String) {}
+        override fun focus(conversation: String, atBottom: Boolean) {}
+        override fun blur() {}
+        override fun focusMessage(conversation: String, ts: String) {}
+        override fun openThread(conversation: String, root: String, reply: String?) {}
+        override fun closeThread(conversation: String, root: String) {}
+        override fun focusThread(conversation: String, root: String, atBottom: Boolean) {}
+        override fun retryThread(conversation: String, root: String) {}
+        override fun openProfile(user: String) {}
+        override fun closeProfile(user: String) {}
+        override fun retryProfile(user: String) {}
+        override fun profile(request: ProfileRequest): ProfileView = error("unused")
+        override fun messagePerson(user: String): MessageOutcome = error("unused")
+        override fun thread(request: ThreadRequest): ThreadView = error("unused")
+        override fun loadOlder(conversation: String) {}
+        override fun retryHistory(conversation: String) {}
+        override fun composer(request: ComposerRequest): ComposerView = error("unused")
+        override fun setDraft(request: ComposerRequest, text: String): ComposerState = error("unused")
+        override fun leaveComposer(request: ComposerRequest) {}
+        override fun send(request: ComposerRequest, text: String, broadcast: Boolean): SendOutcome = error("unused")
+        override fun retrySend(clientId: String) {}
+        override fun discardSend(clientId: String) {}
+        override fun timeline(request: TimelineRequest): TimelineView = error("unused")
+        override fun nextUnread(request: SidebarRequest): String? = error("unused")
+        override fun prevUnread(request: SidebarRequest): String? = error("unused")
+        override fun adjacentConversation(request: SidebarRequest, forward: Boolean): String? = error("unused")
     }
 
     private class FakePort(
@@ -247,7 +285,7 @@ class FirstSyncControllerTest {
     fun changesAreIgnored() {
         val port = FakePort()
         val c = controller(port)
-        port.listener!!.onChanged(listOf(ChangeKind.MEMBERS))
+        port.listener!!.onChanged(listOf(ChangeKind.Members))
         drain()
         assertEquals(FirstSyncPhase.SYNCING, c.state.phase)
     }

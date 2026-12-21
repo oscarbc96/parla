@@ -225,6 +225,9 @@ pub struct RailActions {
     pub live_call: Option<RailLiveCall>,
     /// The workspace list's scroll position, kept across frames.
     pub scroll: RailScroll,
+    /// An assistive technology listens (`Window::is_a11y_active`): only then
+    /// do the tiles carry their roles and names.
+    pub a11y: bool,
 }
 
 /// The rail's "live call in progress" tile.
@@ -327,6 +330,21 @@ fn workspace_entry(w: &RailWorkspace, actions: &RailActions, cx: &App) -> AnyEle
         .debug_selector({
             let sel = format!("rail-workspace-{}", w.key.id.0);
             move || sel
+        })
+        // The tile's accessible name is its tooltip: the workspace, or that
+        // it opens in another window.
+        .when(actions.a11y, |d| {
+            let name: SharedString = if w.elsewhere {
+                let l = i18n::gpui::localizer(cx);
+                t!(l, "rail-open-elsewhere", workspace = w.name.to_string())
+                    .into_owned()
+                    .into()
+            } else {
+                w.name.clone()
+            };
+            d.role(gpui::Role::Button)
+                .aria_label(name)
+                .aria_selected(w.active)
         })
         .relative()
         .flex()
@@ -488,6 +506,17 @@ fn workspace_entry(w: &RailWorkspace, actions: &RailActions, cx: &App) -> AnyEle
     entry.into_any_element()
 }
 
+/// The name of a cross-workspace entry: its tooltip and accessible name.
+fn aggregate_label(kind: AggregateKind, l: &i18n::Localizer) -> String {
+    match kind {
+        AggregateKind::Unreads => t!(l, "rail-all-unreads"),
+        AggregateKind::Mentions => t!(l, "rail-all-mentions"),
+        AggregateKind::Scheduled => t!(l, "rail-all-scheduled"),
+        AggregateKind::Activity => t!(l, "aggregate-activity-title"),
+    }
+    .into_owned()
+}
+
 /// The three cross-workspace entries above the workspaces.
 fn aggregate_entries(actions: &RailActions, cx: &App) -> AnyElement {
     let tokens = parla_tokens(cx.theme());
@@ -523,6 +552,11 @@ fn aggregate_entries(actions: &RailActions, cx: &App) -> AnyElement {
             div()
                 .id(sel)
                 .debug_selector(move || sel.into())
+                .when(actions.a11y, |d| {
+                    d.role(gpui::Role::Button)
+                        .aria_label(aggregate_label(kind, &i18n::gpui::localizer(cx)))
+                        .aria_selected(open)
+                })
                 .size(px(32.0))
                 .flex()
                 .items_center()
@@ -541,14 +575,7 @@ fn aggregate_entries(actions: &RailActions, cx: &App) -> AnyElement {
                 })
                 .on_click(move |_, window, cx| on(kind, window, cx))
                 .tooltip(crate::reactions::tooltip_lazy(move |cx| {
-                    let l = i18n::gpui::localizer(cx);
-                    match kind {
-                        AggregateKind::Unreads => t!(l, "rail-all-unreads"),
-                        AggregateKind::Mentions => t!(l, "rail-all-mentions"),
-                        AggregateKind::Scheduled => t!(l, "rail-all-scheduled"),
-                        AggregateKind::Activity => t!(l, "aggregate-activity-title"),
-                    }
-                    .into_owned()
+                    aggregate_label(kind, &i18n::gpui::localizer(cx))
                 }))
                 .child(
                     crate::icon::Icon::new(icon)
@@ -643,6 +670,11 @@ pub fn render_rail(items: &[RailItem], actions: &RailActions, cx: &App) -> Vec<A
                 .id("rail-add")
                 .flex_none()
                 .debug_selector(|| "rail-add".into())
+                .when(actions.a11y, |d| {
+                    let l = i18n::gpui::localizer(cx);
+                    d.role(gpui::Role::Button)
+                        .aria_label(t!(l, "rail-add-workspace").into_owned())
+                })
                 .size(TILE)
                 .flex()
                 .items_center()
@@ -715,6 +747,11 @@ pub fn render_rail(items: &[RailItem], actions: &RailActions, cx: &App) -> Vec<A
                 div()
                     .id("rail-settings")
                     .debug_selector(|| "rail-settings".into())
+                    .when(actions.a11y, |d| {
+                        let l = i18n::gpui::localizer(cx);
+                        d.role(gpui::Role::Button)
+                            .aria_label(t!(l, "rail-settings").into_owned())
+                    })
                     .flex_none()
                     // An auto top margin pushes it (and the avatar) to the
                     // bottom, unless the live call tile above it already does.
@@ -759,6 +796,11 @@ pub fn render_rail(items: &[RailItem], actions: &RailActions, cx: &App) -> Vec<A
                 )
                 .id("rail-self")
                 .debug_selector(|| "rail-self".into())
+                .when(actions.a11y, |d| {
+                    let l = i18n::gpui::localizer(cx);
+                    d.role(gpui::Role::Button)
+                        .aria_label(t!(l, "rail-self", name = name.to_string()).into_owned())
+                })
                 .when(
                     actions.settings.is_none() && actions.live_call.is_none(),
                     |d| d.mt_auto(),

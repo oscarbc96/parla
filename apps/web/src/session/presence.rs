@@ -10,20 +10,18 @@ impl WebSession {
     /// Reads the conversations directly: no sidebar rows are built.
     fn visible_people(&self) -> Vec<UserId> {
         let selected = self.selected.as_ref();
-        let direct = |c: &domain::Conversation| c.kind == domain::ConversationKind::Direct;
-        let mut set: BTreeSet<UserId> = self
+        let ids = self
             .state
             .conversations
             .values()
-            .filter(|c| direct(c) && !c.is_archived && (c.is_open || selected == Some(&c.id)))
-            .filter_map(|c| c.peer.clone())
-            .collect();
-        set.extend(
-            selected
-                .and_then(|id| self.state.conversations.get(id))
-                .filter(|c| direct(c))
-                .and_then(|c| c.peer.clone()),
-        );
+            .filter(|c| {
+                c.kind == domain::ConversationKind::Direct
+                    && !c.is_archived
+                    && (c.is_open || selected == Some(&c.id))
+            })
+            .map(|c| &c.id)
+            .chain(selected);
+        let mut set = domain::direct_peers(&self.state, ids);
         set.extend(self.state.open_profile.clone());
         set.retain(|u| self.state.self_user.as_ref() != Some(u));
         set.into_iter().collect()

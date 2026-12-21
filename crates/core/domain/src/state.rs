@@ -42,6 +42,15 @@ pub enum Session {
 /// How long before the session ends the "ends soon" warning shows (2 hours).
 pub const SESSION_EXPIRY_LEAD_SECS: i64 = 2 * 60 * 60;
 
+/// Where the conversation last opened had been read to when it was opened:
+/// the "New" divider sits below it and stays while the person reads.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OpenMarker {
+    pub conversation: ConversationId,
+    /// The last message read then; `None` when nothing was unread.
+    pub marker: Option<MessageTs>,
+}
+
 #[derive(Clone, Debug)]
 pub struct WorkspaceState {
     pub workspace: WorkspaceKey,
@@ -89,6 +98,9 @@ pub struct WorkspaceState {
     pub session_expires_at: Option<i64>,
     /// Lean mode: no message windows held, counts and notifications only.
     pub lean: bool,
+    /// The app reports where a thread is read (`Input::ThreadSeen`): opening
+    /// a thread or landing its replies marks nothing read. Off on the desktop.
+    pub thread_reads_by_focus: bool,
     /// Conversations asked for by id and not yet answered (a live change to one
     /// the app does not hold), with what the change said (at most
     /// `MAX_CONVERSATION_FETCHES`).
@@ -100,9 +112,20 @@ pub struct WorkspaceState {
     /// The conversation opened last: what the user is looking at, refetched
     /// after a reconnect so edits, reactions and deletes from the gap land.
     pub opened: Option<ConversationId>,
+    /// The new-messages marker of the conversation opened last (one slot:
+    /// opening another conversation replaces it).
+    pub open_marker: Option<OpenMarker>,
     /// The conversation whose newest page was refetched after a reconnect and
     /// has not landed: rows that page lacks were deleted.
     pub(crate) refetching: Option<ConversationId>,
+    /// Conversations with an older page in flight (`Input::LoadOlder`, until
+    /// `OlderLoaded` or `OlderFailed`): one at a time per conversation.
+    pub(crate) loading_older: HashSet<ConversationId>,
+    /// Conversations whose first page a host is fetching (`begin_history`,
+    /// until `HistoryLoaded` or `HistoryFailed`).
+    pub(crate) history_pending: HashSet<ConversationId>,
+    /// Conversations whose first page failed and was not retried.
+    pub(crate) history_failed: HashSet<ConversationId>,
     /// The row the timeline scrolls to and highlights once (a jump).
     pub jump: Option<MessageId>,
     /// The pending date jump: the `FetchAround` target whose answer marks the
@@ -210,6 +233,9 @@ pub struct WorkspaceState {
     pub(crate) profile_stale: VecDeque<UserId>,
     /// Profile loads asked and not yet answered, per person.
     pub(crate) profile_inflight: HashMap<UserId, u32>,
+    /// The person whose direct message failed to open from the open profile
+    /// (at most one: only the profile on show keeps it).
+    pub(crate) open_direct_failed: Option<UserId>,
     /// In-flight optimistic own status and presence writes.
     pub(crate) profile_book: ProfileBook,
     pub(crate) member_book: crate::members_logic::MemberBook,
@@ -237,6 +263,75 @@ pub struct WorkspaceState {
 }
 
 impl WorkspaceState {
+    /// The first history page of `c` failed to load and has not been retried.
+    pub fn history_failed(&self, c: &ConversationId) -> bool {
+        self.history_failed.contains(c)
+    }
+
+    /// An older page of `c` is in flight (load more waits for it).
+    pub fn is_loading_older(&self, c: &ConversationId) -> bool {
+        self.loading_older.contains(c)
+    }
+
+    /// The first page of `c` is being fetched.
+    pub fn is_history_pending(&self, c: &ConversationId) -> bool {
+        self.history_pending.contains(c)
+    }
+
+    /// A host starts fetching the first page of `c`: false when one is
+    /// already in flight (do not ask twice); otherwise marks it pending and
+    /// clears the failed mark.
+    pub fn begin_history(&mut self, c: &ConversationId) -> bool {
+        if !self.history_pending.insert(c.clone()) {
+            return false;
+        }
+        self.history_failed.remove(c);
+        true
+    }
+
+    /// A host starts fetching an older page of `c` the reducer did not ask
+    /// for through `Input::LoadOlder` (the reducer asking again, a gap).
+    pub fn begin_older(&mut self, c: &ConversationId) {
+        self.loading_older.insert(c.clone());
+    }
+
+    /// A host is about to run `e`: marks the history fetches it starts
+    /// (`begin_history` for a first page, `begin_older` for an older one).
+    /// False when `e` is a first page already in flight: do not run it.
+    /// Every other effect is `true` and changes nothing.
+    pub fn begin_effect(&mut self, e: &crate::Effect) -> bool {
+        match e {
+            crate::Effect::FetchHistory {
+                conversation,
+                before: None,
+            } => self.begin_history(conversation),
+            crate::Effect::FetchHistory {
+                conversation,
+                before: Some(_),
+            }
+            | crate::Effect::FetchOlder { conversation, .. } => {
+                self.begin_older(conversation);
+                true
+            }
+            _ => true,
+        }
+    }
+
+    /// The input a failed older-page fetch owes the reducer, so load more may
+    /// ask again (`None` for any other effect: a failed first page settles as
+    /// `HistoryFailed`, see `effects::Settled`).
+    pub fn older_failed_input(e: &crate::Effect) -> Option<crate::Input> {
+        match e {
+            crate::Effect::FetchHistory {
+                conversation,
+                before: Some(_),
+            } => Some(crate::Input::OlderFailed {
+                conversation: conversation.clone(),
+            }),
+            _ => None,
+        }
+    }
+
     /// The held group conversation whose other members are exactly `users`
     /// (any order, the signed-in user not counted), when its members are
     /// listed.
@@ -336,8 +431,13 @@ impl WorkspaceState {
             session: Session::Valid,
             session_expires_at: None,
             lean: false,
+            thread_reads_by_focus: false,
             opened: None,
+            open_marker: None,
             refetching: None,
+            loading_older: HashSet::new(),
+            history_pending: HashSet::new(),
+            history_failed: HashSet::new(),
             jump: None,
             date_jump: None,
             conversation_fetching: HashMap::new(),
@@ -390,6 +490,7 @@ impl WorkspaceState {
             profile_failed: VecDeque::new(),
             profile_stale: VecDeque::new(),
             profile_inflight: HashMap::new(),
+            open_direct_failed: None,
             profile_book: ProfileBook::default(),
             member_book: Default::default(),
             sched: SchedBook::default(),

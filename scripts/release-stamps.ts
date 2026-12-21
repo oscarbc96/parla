@@ -1,15 +1,16 @@
 #!/usr/bin/env bun
 /**
  * Keeps the release input stamps current on main, so pull requests never edit
- * them (.github/workflows/stamps.yml runs this on every push to main).
+ * them (.github/workflows/stamps.yml runs this on a schedule, batching every
+ * merge since the last run).
  *
  * release-please attributes a commit to a component by the paths it touches,
  * and a few components build from code outside their own directory (the
  * browser app, the server, the mobile apps). Each carries a stamp file, a hash
  * of those inputs, so a change to an input changes a file under the component.
  * A stamp written by every pull request conflicted with its neighbours and went
- * stale when two merged together; written once per push to main, after the
- * merge, it cannot.
+ * stale when two merged together; written on main, after the merges, it
+ * cannot.
  *
  *   bun scripts/release-stamps.ts plan [--head <sha>] [--out <file>]
  *       recompute every stamp; print (or write) the commits to make, as JSON
@@ -82,18 +83,20 @@ function rank(c: Commit): { score: number; releasable: boolean; parsed: Parsed |
 }
 
 /**
- * The Conventional Commit for a restamp of `component`. The headline carries
- * the strongest type among `commits` (chore when none is releasable) and, when
- * that is the only releasable commit, its summary; otherwise a generic one
- * counting the releasable commits.
+ * The Conventional Commit for a restamp of `component`. The headline is the
+ * strongest releasable commit among `commits`, scoped to the component (a
+ * generic chore when none is releasable).
  * The body lists every commit as `- <sha> <subject>`, which release-please
- * reads as neither a commit nor a footer, and ends with a plain sentence.
+ * reads as neither a commit nor a footer, then a plain sentence, then each
+ * other releasable commit as a nested commit, so a batch keeps one release
+ * note per change.
  */
 export function buildMessage(component: string, commits: Commit[]): { headline: string; body: string } {
   const ranked = commits.map((c) => ({ c, ...rank(c) }));
   const releasable = ranked.filter((r) => r.releasable);
   const top = releasable.reduce((m, r) => (r.score > m.score ? r : m), releasable[0]);
   const plural = (n: number) => `pick up ${n} ${n === 1 ? "change" : "changes"} from shared code`;
+  const title = (p: Parsed) => `${p.type}(${component})${p.breaking ? "!" : ""}: ${p.summary}`;
   let headline: string;
   if (!top) {
     headline =
@@ -101,15 +104,13 @@ export function buildMessage(component: string, commits: Commit[]): { headline: 
         ? `chore(${component}): refresh the release inputs stamp`
         : `chore(${component}): ${plural(commits.length)}`;
   } else {
-    const p = top.parsed!;
-    const bang = top.score >= 10 ? "!" : "";
-    const summary = releasable.length === 1 ? p.summary : plural(releasable.length);
-    headline = `${p.type}(${component})${bang}: ${summary}`;
+    headline = title(top.parsed!);
   }
   const lines = commits.map((c) => `- ${c.sha.slice(0, 7)} ${c.subject}`);
   const body = [
     lines.length ? `Changes to code the ${component} release builds from:\n\n${lines.join("\n")}` : "",
     `${STAMP_MARKER}, so the release input stamp of the ${component} release matches main.`,
+    ...releasable.filter((r) => r !== top).map((r) => `BEGIN_NESTED_COMMIT\n${title(r.parsed!)}\nEND_NESTED_COMMIT`),
   ]
     .filter(Boolean)
     .join("\n\n");
@@ -266,7 +267,7 @@ const MUTATION = `mutation($input: CreateCommitOnBranchInput!) {
 
 /**
  * Commits each entry in turn, each on the previous one's oid. A head mismatch
- * means another push landed: stop quietly, that push runs the workflow again.
+ * means another push landed: stop quietly, the next run recomputes everything.
  */
 export async function applyPlan(
   entries: PlanEntry[],
@@ -348,7 +349,7 @@ async function main(argv: string[]): Promise<number> {
     const r = await applyPlan(entries, { repo, branch: "main", headOid: head, token });
     console.log(
       r.status === "moved"
-        ? `main moved on after ${r.commits} commit(s); the newer push runs this again`
+        ? `main moved on after ${r.commits} commit(s); the next run redoes the rest`
         : `${r.commits} stamp commit(s) on main${r.commits ? `, now ${r.oid}` : ""}`,
     );
     return 0;

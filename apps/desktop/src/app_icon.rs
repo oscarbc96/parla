@@ -148,10 +148,17 @@ pub fn apply_to_open_windows(cx: &mut App) {
     let _ = cx;
 }
 
+/// Runs when a window has opened: gives it the icon and caps its Metal
+/// drawables (`platform::limit_window_drawables`).
+fn window_opened(cx: &mut App) {
+    apply_to_open_windows(cx);
+    crate::platform::limit_window_drawables(cx);
+}
+
 /// Starts keeping the icon in step with the setting and the theme.
 pub fn init(cx: &mut App) {
     cx.observe_global::<SettingsStore>(sync).detach();
     themes::observe_theme(cx, sync);
-    components::open_window::set_opened_hook(cx, apply_to_open_windows);
+    components::open_window::set_opened_hook(cx, window_opened);
     sync(cx);
 }

@@ -10,9 +10,11 @@ on:
       - "crates/mobile/ffi/**"
       - "crates/core/call_crypto/**"
       - "crates/core/domain/**"
+      - "crates/core/effects/**"
       - "crates/core/protocol/**"
       - "crates/core/redact/**"
       - "crates/core/sign_in/**"
+      - "crates/core/store/**"
       - "crates/desktop/web_view/**"
       - "crates/providers/native/call_member/**"
       - "crates/providers/native/provider/**"
@@ -41,9 +43,11 @@ on:
       - "crates/mobile/ffi/**"
       - "crates/core/call_crypto/**"
       - "crates/core/domain/**"
+      - "crates/core/effects/**"
       - "crates/core/protocol/**"
       - "crates/core/redact/**"
       - "crates/core/sign_in/**"
+      - "crates/core/store/**"
       - "crates/desktop/web_view/**"
       - "crates/providers/native/call_member/**"
       - "crates/providers/native/provider/**"
@@ -120,6 +124,9 @@ jobs:
         run: mise run mobile:ios-project
       - name: Build the XCFramework and the simulator app
         run: mise run mobile:ios-app
+      - name: Compile the unit tests
+        # The XCFramework was built by the step above: skip its dependency.
+        run: mise run --skip-deps mobile:ios-test
       - name: Upload the XCFramework
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

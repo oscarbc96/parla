@@ -465,6 +465,13 @@ object ParlaTokens {
     val mobileSidebarGlyphColumn = 20.dp
     val mobileSidebarBadgeMin = 20.dp
     val mobileSidebarPresenceDot = 10.dp
+    val mobileProfileAvatar = 72.dp
+    val mobileProfilePresenceRing = 2.dp
+    val mobileTimelineAvatar = 36.dp
+    val mobileTimelineIndent = 16.dp
+    val mobileTimelineBar = 3.dp
+    val mobileTimelineQuotePad = 8.dp
+    val mobileTimelineImageTile = 120.dp
     val mobileStepCircle = 26.dp
     val mobileAndroidWelcomeTopPadding = 88.dp
     val mobileAndroidPlannedPaddingY = 10.dp

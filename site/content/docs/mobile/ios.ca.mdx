@@ -60,7 +60,10 @@ Després d'iniciar sessió, l'app obre l'espai de treball que acabes d'afegir.
 Quan obres l'app més tard, obre el primer que continua amb la sessió iniciada.
 Una pantalla de progrés senzilla mostra la primera sincronització i després la
 barra lateral: Sense llegir, Destacats, les teves seccions, Canals i Missatges
-directes, en l'ordre i amb els noms de l'app d'escriptori. Les seccions es poden
+directes, en l'ordre i amb els noms de l'app d'escriptori. Les teves seccions,
+l'ordre de les converses i si apareix Sense llegir surten de la configuració de
+la barra lateral desada al telèfon. L'app encara no té cap pantalla per
+canviar-la i no se sincronitza des de l'escriptori. Les seccions es poden
 plegar, i una secció amb més files de les que mostra acaba amb una fila "Mostra'n
 més" (i "Mostra'n menys" un cop oberta). Les files sense llegir van en negreta,
 una insígnia compta les mencions, les silenciades usen el color de text més suau i
@@ -68,7 +71,7 @@ una fila mostra una marca per a una trucada en directe o un canal compartit amb
 altres organitzacions. L'estat d'una persona apareix al costat del seu nom, amb
 l'emoji i el seu text, fins que acaba. La presència és un punt ple per a actiu i un
 anell per a absent. VoiceOver llegeix cada fila amb les paraules del nucli. Tocar
-una fila la selecciona; encara no hi ha vista de missatges. Quan l'app passa a
+una fila obre la seva conversa (vegeu a sota). Quan l'app passa a
 segon pla la connexió se suspèn, i es posa al dia en tornar.
 
 Si alguna cosa falla quan la barra lateral ja es mostra, apareix un avís a sobre
@@ -76,6 +79,38 @@ amb el motiu i un botó "Torna-ho a provar", i la barra lateral continua
 actualitzant-se. Si l'inici de sessió ha caducat, l'avís (o, abans d'acabar la
 primera sincronització, tota la pantalla) ofereix "Torna a iniciar sessió", que et
 porta de nou a triar un servei.
+
+## Converses
+
+Tocar una fila obre els missatges de la conversa. Els dies se
+separen amb un divisor (Avui, Ahir o la data) i un divisor "Nou" marca on
+comencen els missatges sense llegir. El missatge més recent és a baix i la llista
+comença allà; en pujar fins a l'inici carrega la pàgina anterior, i si la primera
+pàgina falla ofereix "Torna-ho a provar". L'inici d'una conversa mostra la seva
+introducció. Cada missatge mostra les inicials, el nom i l'hora de l'autor, i
+després el text amb negreta, cursiva, ratllat, codi, cites, llistes, enllaços i
+mencions tal com els redacta el nucli; els missatges seguits de la mateixa
+persona comparteixen una capçalera. Les imatges i els fitxers són marcadors amb
+el seu nom i tipus (no es baixa res), i les reaccions es mostren
+però encara no s'obren. Encara no es pot reaccionar des del mòbil. Tocar un resum de fil («3 respostes») obre el fil: el seu títol, el missatge arrel i després les respostes, amb un camp per respondre a sota. Un fil que encara carrega ho diu, i un que ha fallat té un botó per tornar-ho a provar. Quan el fil ho permet, un interruptor «Envia també a #canal» sobre el camp publica a més la teva resposta a la conversa; torna a quedar apagat després de cada enviament. Un enllaç a una resposta obre el fil en aquella resposta. Tocar un enllaç l'obre al sistema (només enllaços web i de correu); tocar el nom d'un canal o un enllaç a un missatge del mateix espai de treball obre aquesta conversa, desplaçada al missatge quan l'enllaç l'indica. Tocar una persona obre el seu perfil (vegeu a sota), i els enllaços d'altres apps encara no obren Parla. Un missatge que s'està enviant o no s'ha pogut enviar
+ho indica. Els temps relatius ("fa 2 minuts") i "Avui" s'actualitzen sols, sense
+sondeig. VoiceOver llegeix cada missatge com una sola frase: autor, hora, text,
+adjunts, reaccions i respostes, i ofereix cada enllaç i menció del missatge com una
+acció. Un botó "Carrega els missatges anteriors" a dalt fa el mateix que arribar-hi
+desplaçant-se, per a qui fa servir VoiceOver.
+
+A baix, un camp et deixa escriure un missatge (el botó d'enviar l'envia, i també
+Comanda-Retorn amb un teclat; el camp creix fins a cinc línies): el seu text
+d'ajuda diu on va, l'esborrany es desa per conversa (també en tornar enrere o
+canviar d'app), i un missatge que no es pot enviar conserva el teu text i diu per
+què. Un missatge l'enviament del qual ha fallat mostra a sota Torna a provar
+l'enviament i Descarta el missatge.
+
+Un enllaç o una menció que apunta a un altre espai de treball amb sessió iniciada canvia a aquest espai i hi obre la destinació. Un d'un espai on no has iniciat sessió s'obre al navegador.
+
+## Perfil
+
+Tocar una persona (una menció, o una persona en un camp del perfil) obre el seu perfil: nom, el nom real si és diferent, càrrec i pronoms, i si és activa, absent, en no molestar o desconnectada (amb una forma i una paraula, mai només amb color), el seu estat amb quan acaba, la seva hora local si difereix de la teva, "En una trucada" mentre hi és, i els seus camps personalitzats, els enllaços i persones dels quals pots tocar. Un perfil que encara es carrega ho indica, i un que ha fallat té un botó Torna-ho a provar. El botó Missatge obre el teu missatge directe amb ella (no apareix al teu propi perfil i s'atenua si no li pots escriure); si cal crear primer la conversa, el perfil mostra un indicador de progrés al botó, espera i l'obre quan existeix, i diu què ha fallat si no pot. Les hores i els estats s'actualitzen sols quan canvien, sense sondeig. VoiceOver llegeix la capçalera com una frase: nom, nom real, càrrec, pronoms, presència i estat. Anuncia un missatge que no s'ha pogut obrir, i cada camp personalitzat és un sol element amb els enllaços i persones com a accions.
 
 ## Què funciona
 
@@ -97,7 +132,8 @@ porta de nou a triar un servei.
 
 ## Límits
 
-- Sense missatges, trucades ni notificacions.
+- Sense reaccions, imatges ni baixada de fitxers; sense trucades ni
+  notificacions.
 - Sense connectors; consulta [Connectors](/parla/ca/docs/plugins/) per a l'app
   d'escriptori.
 - Sense fitxa a l'App Store. Un mantenidor pot pujar una compilació a TestFlight

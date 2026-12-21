@@ -129,8 +129,6 @@ action-workspace-focus-next-pane = Enfocar el panel siguiente
 action-workspace-focus-previous-pane = Enfocar el panel anterior
 
 ## Cronología: primeras líneas
-timeline-load-error-title = No se pudieron cargar los mensajes
-timeline-load-error-hint = Comprueba tu conexión e inténtalo de nuevo.
 thread-loading = Cargando las respuestas
 thread-load-error-title = No se pudieron cargar las respuestas
 load-retry = Reintentar
@@ -141,14 +139,11 @@ header-members =
     }
 
 ## Mensajes
-message-ephemeral = Solo visible para ti
 message-editing = Editando
 timeline-show-previews = Mostrar vistas previas
 timeline-enter-actions = Pulsa Intro para ver las acciones
 inline-edit-save = Guardar
 message-app-tag = APP
-message-not-sent = No enviado.
-message-failed-maybe-sent = Puede que se haya enviado. Compruébalo antes de reintentar.
 message-retry = Reintentar
 message-delete = Eliminar
 message-copy-text = Copiar texto
@@ -160,9 +155,6 @@ thread-follow = Recibir avisos de respuestas nuevas
 thread-unfollow = Desactivar los avisos de este hilo
 thread-summary-last-reply = Última respuesta { $time }
 thread-summary-open = Abrir en el panel
-# Línea tenue sobre una respuesta de hilo enviada también al canal; abre el hilo.
-timeline-broadcast-context = Respondió en un hilo: { $snippet }
-timeline-broadcast-context-bare = Respondió en un hilo
 # Etiqueta tenue en esa respuesta dentro del panel del hilo; $name es la conversación, p. ej. "#general".
 thread-broadcast-label = También enviado a { $name }
 

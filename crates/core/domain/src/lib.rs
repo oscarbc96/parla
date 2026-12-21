@@ -17,6 +17,7 @@ mod collections;
 mod compose;
 mod content;
 mod dnd_logic;
+mod drafts;
 pub mod error_text;
 mod ext;
 mod files;
@@ -27,6 +28,7 @@ mod initials;
 mod interact;
 mod jump;
 mod lean;
+pub mod links;
 mod list_doc;
 mod live_call;
 mod live_calls_logic;
@@ -49,6 +51,7 @@ mod remind_when;
 mod reminder;
 mod reminders_logic;
 mod rich;
+pub mod rich_view;
 mod saved;
 mod schedule;
 mod scheduling;
@@ -104,6 +107,10 @@ pub use compose::{
 pub use content::{ContentParser, ExtCodec, ExtKind, NoExtCodec, PlainParser};
 pub use dnd_logic::{DndDay, DndEnds, dnd_ends, dnd_starts};
 pub use dnd_logic::{NotifyOverride, next_mute_deadline, notify_overrides};
+pub use drafts::{
+    DraftWrite, SHRUG, SHRUG_TEXT, can_send, draft_write, expand_shrug, placeholder_conversation,
+    words_after,
+};
 pub use ext::ProviderExt;
 pub use files::{
     ClipKind, FileKind, FileRef, Rendition, Upload, UploadSource, VideoInfo,
@@ -132,9 +139,10 @@ pub use people::{
     ConversationPrefs, DndStatus, MAX_PROFILE_FIELD_DEFS, NotifyExtras, NotifyLevel,
     PresenceSetting, Profile, ProfileEdit, ProfileField, ProfileFieldDef, ProfileWriteKind, Status,
 };
+pub use presence_logic::{PRESENCE_DEBOUNCE, direct_peers};
 #[cfg(feature = "test-support")]
 pub use profiles::PROFILE_CACHE;
-pub use profiles::{local_time, status_visible};
+pub use profiles::{local_time, local_time_line, status_visible, zone_place};
 pub use provider::{AROUND_MAX_PAGES, ChatProvider, ParsedPermalink, ProviderFactory};
 pub use reactions::{CustomEmoji, Reaction};
 pub use reduce::{Changed, Effect, Input, reduce};
@@ -167,7 +175,10 @@ pub use slash::{
     MessageTarget, MsgTo, REMIND_USAGE, RemindTarget, SlashAction, SlashCommand, SlashError,
     parse_slash, slash_to_input,
 };
-pub use state::{Connection, SESSION_EXPIRY_LEAD_SECS, Session, WorkspaceState};
+/// Messages asked for per history page.
+pub const HISTORY_PAGE: u32 = 50;
+
+pub use state::{Connection, OpenMarker, SESSION_EXPIRY_LEAD_SECS, Session, WorkspaceState};
 pub use sync_types::{Above, ConversationCounts, Gap, SearchHit};
 pub use thread_follow::MAX_THREAD_FOLLOW;
 pub use threads::ThreadWindow;

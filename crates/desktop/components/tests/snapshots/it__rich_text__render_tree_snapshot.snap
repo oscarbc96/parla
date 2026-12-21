@@ -56,25 +56,10 @@ expression: "build_nodes(&rt, &rcx(&s))"
             ),
         ],
     ),
-    Code(
-        CodeBlock {
-            lines: [
-                (
-                    "let a = 1;",
-                    [
-                        (
-                            0..3,
-                            Keyword,
-                        ),
-                        (
-                            8..9,
-                            Number,
-                        ),
-                    ],
-                ),
-            ],
-        },
-    ),
+    Code {
+        lang: None,
+        text: "let a = 1;",
+    },
     List {
         indent: 0,
         items: [

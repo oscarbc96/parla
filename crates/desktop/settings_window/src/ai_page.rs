@@ -12,6 +12,7 @@
 //! no timer.
 
 use ai::AiError;
+use components::a11y::Named as _;
 use components::ai_problem::{AiProblemActions, ai_problem_card};
 use components::controls::{ButtonKind, button, compact, small_button_with_icon};
 use components::icon::{Icon, IconName};
@@ -519,8 +520,11 @@ impl SettingsView {
         let key_failed = ui.key_failed;
 
         let master = self.wire(
-            switch("settings-ai-enabled", on, &colors, tokens.switch_thumb)
-                .aria_label(t!(l, "settings-ai-enabled").into_owned()),
+            switch("settings-ai-enabled", on, &colors, tokens.switch_thumb).a11y_switch(
+                self.a11y,
+                || t!(l, "settings-ai-enabled").into_owned(),
+                on,
+            ),
             cx,
             |v, _, cx| {
                 let on = !v.settings(cx).ai.enabled;
@@ -579,8 +583,7 @@ impl SettingsView {
                 &colors,
                 subtle,
             )
-            .role(gpui::Role::RadioButton)
-            .aria_label(ai_backend::provider_name(l, p));
+            .a11y_radio(self.a11y, || ai_backend::provider_name(l, p), selected);
             let card = self.wire(card, cx, move |v, window, cx| {
                 v.press_ai_provider(p, window, cx)
             });
@@ -767,6 +770,9 @@ impl SettingsView {
             &colors,
         )
         .flex_none()
+        .when(self.a11y, |el| {
+            el.a11y_button(true, || t!(l, "settings-ai-refresh").into_owned())
+        })
         .debug_selector(|| "settings-ai-refresh".into());
         let refresh = if on {
             self.wire(refresh, cx, |v, _, cx| v.ask_ai(false, cx))
@@ -1043,7 +1049,12 @@ impl SettingsView {
         let shown = chosen
             .clone()
             .unwrap_or_else(|| t!(l, "settings-ai-model-none").into_owned());
-        let trigger = select_trigger(id, shown, open, &colors).debug_selector(move || id.into());
+        let trigger = select_trigger(id, shown.clone(), open, &colors)
+            .debug_selector(move || id.into())
+            .when(self.a11y, |el| {
+                let name = l.format("parla", id, None).into_owned();
+                el.a11y_select(true, || name, || shown, open)
+            });
         let trigger = if on {
             self.wire(trigger, cx, move |v, _, cx| v.toggle_ai_select(which, cx))
         } else {
@@ -1055,7 +1066,10 @@ impl SettingsView {
                 let selected = chosen.as_deref() == Some(name.as_str());
                 let option_id = format!("{id}-{i}");
                 let el = select_option(option_id.clone(), name.clone(), selected, &colors)
-                    .debug_selector(move || option_id.clone());
+                    .debug_selector(move || option_id.clone())
+                    .when(self.a11y, |el| {
+                        el.a11y_option(true, || name.clone(), selected)
+                    });
                 let name = name.clone();
                 options.push(self.wire(el, cx, move |v, _, cx| {
                     v.apply(change(Some(name.clone())), cx);
@@ -1071,7 +1085,10 @@ impl SettingsView {
                     t!(l, "settings-ai-no-models").into_owned(),
                     false,
                     &colors,
-                );
+                )
+                .when(self.a11y, |el| {
+                    el.a11y_option(true, || t!(l, "settings-ai-no-models").into_owned(), false)
+                });
                 options.push(disabled(el, l));
             }
             options
@@ -1120,7 +1137,11 @@ impl SettingsView {
             &colors,
             tokens.switch_thumb,
         )
-        .aria_label(t!(l, "settings-ai-semantic").into_owned());
+        .a11y_switch(
+            self.a11y,
+            || t!(l, "settings-ai-semantic").into_owned(),
+            s.semantic_search,
+        );
         let toggle = if usable || s.semantic_search {
             self.wire(toggle, cx, |v, _, cx| {
                 let on = !v.settings(cx).ai.semantic_search;

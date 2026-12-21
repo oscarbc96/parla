@@ -607,11 +607,13 @@ describe("mobile pipeline", () => {
     expect(BRIDGE_CRATES).toEqual([
       "crates/core/call_crypto",
       "crates/core/domain",
+      "crates/core/effects",
       "crates/core/i18n",
       "crates/core/protocol",
       "crates/core/redact",
       "crates/core/settings",
       "crates/core/sign_in",
+      "crates/core/store",
       "crates/desktop/web_view",
       "crates/mobile/ffi",
       "crates/providers/native/call_member",

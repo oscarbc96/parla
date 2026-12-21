@@ -11,6 +11,7 @@
 //! ordinary settings keys, written through [`SettingChange`] like the other
 //! pages'.
 
+use components::a11y::Named as _;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
@@ -783,7 +784,10 @@ impl SettingsView {
                 r.enabled,
                 &colors,
                 themes::parla_tokens(cx.theme()).switch_thumb,
-            );
+            )
+            .when(self.a11y, |el| {
+                el.a11y_switch(true, || r.title.clone(), r.enabled)
+            });
             let enabled = if r.installed {
                 self.wire(toggle, cx, move |v, _, cx| {
                     let now = v
@@ -1031,6 +1035,10 @@ impl SettingsView {
                         .text_size(metrics::FONT_SIZE_SM)
                         .text_color(colors.text_accent)
                         .hover(|s| s.underline())
+                        .when(self.a11y, |el| {
+                            el.role(gpui::Role::Link)
+                                .aria_label(t!(l, "settings-gif-get-key").into_owned())
+                        })
                         .child(t!(l, "settings-gif-get-key").into_owned())
                         .on_click(move |_, _, cx| cx.open_url(&url)),
                 );
@@ -1054,10 +1062,11 @@ impl SettingsView {
                           selected: bool| {
             let el = segment(
                 format!("settings-gif-rating-{value}"),
-                label,
+                label.clone(),
                 selected,
                 &colors,
-            );
+            )
+            .when(this.a11y, |el| el.a11y_radio(true, || label, selected));
             this.wire(el, cx, move |v, _, cx| {
                 v.apply(GifChange::Rating(value), cx)
             })
@@ -1076,7 +1085,9 @@ impl SettingsView {
                         value: GifSendAs,
                         id: &'static str,
                         label: String| {
-            let el = segment(id, label, s.gifs.send_as == value, &colors);
+            let on = s.gifs.send_as == value;
+            let el = segment(id, label.clone(), on, &colors)
+                .when(this.a11y, |el| el.a11y_radio(true, || label, on));
             this.wire(el, cx, move |v, _, cx| {
                 v.apply(GifChange::SendAs(value), cx)
             })
@@ -1311,6 +1322,10 @@ impl SettingsView {
                     .role(gpui::Role::Button)
                     .when(state == InstallState::Idle, |d| {
                         d.cursor_pointer().tab_stop(true).focusable()
+                    })
+                    .when(self.a11y, |el| {
+                        let name = t!(l, "settings-gif-update", version = latest.to_string());
+                        el.aria_label(name.into_owned())
                     })
                     .children(spinner)
                     .child(t!(l, "settings-gif-update", version = latest.to_string()).into_owned());
@@ -1570,6 +1585,9 @@ impl SettingsView {
                 &colors,
             )
             .flex_none()
+            .when(self.a11y, |el| {
+                el.a11y_button(true, || t!(l, "settings-plugins-browse").into_owned())
+            })
             .debug_selector(|| "settings-plugins-browse".into()),
             cx,
             |v, _, cx| v.open_plugin_browser(cx),
@@ -1829,6 +1847,9 @@ impl SettingsView {
                 &colors,
             )
             .flex_none()
+            .when(self.a11y, |el| {
+                el.a11y_button(true, || t!(l, "settings-open-plugins-folder").into_owned())
+            })
             .debug_selector(|| "settings-open-plugins-folder".into()),
             move |_, cx| match super::plugins_folder(&settings_file) {
                 Ok(dir) => cx.reveal_path(&dir),
@@ -2150,7 +2171,10 @@ impl SettingsView {
             enabled,
             &colors,
             themes::parla_tokens(cx.theme()).switch_thumb,
-        );
+        )
+        .when(self.a11y, |el| {
+            el.a11y_switch(true, || gh_text(l, "settings-title"), enabled)
+        });
         let enabled_control = if installed {
             self.wire(toggle, cx, move |v, _, cx| {
                 let now = v
@@ -2415,7 +2439,8 @@ impl SettingsView {
                                 on,
                                 &colors,
                                 tokens.switch_thumb,
-                            ),
+                            )
+                            .when(self.a11y, |el| el.a11y_switch(true, || label.clone(), on)),
                             cx,
                             move |v, _, cx| {
                                 let now = config_bool(&v.settings(cx), &key, default);

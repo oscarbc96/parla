@@ -13,25 +13,36 @@
 
 use std::path::PathBuf;
 use std::str::FromStr;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
 
 use settings::{ConfigPaths, Settings, SettingsStore, WorkspaceKey};
 
+mod composer;
 #[cfg(feature = "fixture")]
 mod fixture;
+mod profile;
 mod providers;
 mod session;
 mod sidebar;
 mod signin;
+mod taps;
+mod thread;
+mod timeline;
 mod web;
 mod welcome;
+pub use composer::{ComposerRequest, ComposerState, ComposerView, SendOutcome};
+pub use profile::{
+    MessageOutcome, PresenceKind, PresenceView, ProfileFieldView, ProfileRequest, ProfileTop,
+    ProfileView, StatusView,
+};
 pub use providers::{
     MANUAL_FORM, SignInOption, SignInSections, sign_in_selection, wired_secret_store,
 };
 pub use session::{
     ChangeKind, FirstSyncList, FirstSyncListView, FirstSyncPhase, FirstSyncRowView, FirstSyncView,
     Session, SessionFailure, SessionListener, SessionProviders, SessionSource, SyncStepKind,
-    SyncStepState, SyncStepView, WorkspaceEntry, WorkspaceStatus, Workspaces, sidebar_affected,
+    SyncStepState, SyncStepView, WorkspaceEntry, WorkspaceStatus, Workspaces, profile_affected,
+    sidebar_affected, thread_affected, timeline_affected,
 };
 pub use sidebar::{
     SidebarKind, SidebarLevel, SidebarPresence, SidebarRequest, SidebarRowView, SidebarSectionKey,
@@ -48,6 +59,13 @@ pub use signin::{
     CandidateView, KeychainAdapter, KeychainEntry, KeychainFailure, PlatformHost, PlatformKeychain,
     ProviderEntry, ProviderFactory, SignInChoice, SignInFieldKind, SignInForm, SignInFormField,
     SignInListener, SignInService, SignInSession,
+};
+pub use taps::TapAction;
+pub use thread::{ThreadRequest, ThreadView};
+pub use timeline::{
+    BroadcastContext, Delivery, FilePart, FilePartKind, MessageRow, ReactionView, RunBlock,
+    RunBlockKind, RunTarget, ScrollTo, TextRun, ThreadSummaryView, TimelineItem, TimelineItemKind,
+    TimelineRequest, TimelineView, TopEdgeView,
 };
 pub use web::{CookiesResult, EvalResult, SignInWebView, WebFailure};
 pub use welcome::{MobilePlatform, WelcomeFeature};
@@ -92,7 +110,9 @@ pub struct WorkspaceSummary {
 #[derive(uniffi::Object)]
 pub struct ParlaCore {
     paths: ConfigPaths,
-    settings: Mutex<SettingsStore>,
+    settings: session::SharedSettings,
+    /// The services made here, told when the settings are loaded again.
+    services: Mutex<Vec<Weak<Workspaces>>>,
     localizer: Mutex<i18n::Localizer>,
     /// The code `localizer` was built for, shared with sign-in services so
     /// their strings follow `set_locale`.
@@ -126,6 +146,26 @@ impl ParlaCore {
         WorkspaceKey::from_str(key).map_err(|detail| ParlaError::InvalidInput { detail })
     }
 
+    /// A `Workspaces` over the providers `source` builds, reading this core's
+    /// settings.
+    #[doc(hidden)]
+    pub fn workspaces_with(
+        &self,
+        source: SessionSource,
+        state_dir: Option<PathBuf>,
+    ) -> Result<Arc<Workspaces>, ParlaError> {
+        let service = Workspaces::build(
+            self.locale.clone(),
+            source,
+            state_dir,
+            Some(self.settings.clone()),
+        )?;
+        let mut services = self.services.lock().unwrap_or_else(|p| p.into_inner());
+        services.retain(|s| s.strong_count() > 0);
+        services.push(Arc::downgrade(&service));
+        Ok(service)
+    }
+
     fn settings(&self) -> std::sync::MutexGuard<'_, SettingsStore> {
         self.settings
             .lock()
@@ -151,7 +191,8 @@ impl ParlaCore {
         let settings = SettingsStore::load(paths.clone());
         Ok(Arc::new(Self {
             paths,
-            settings: Mutex::new(settings),
+            settings: Arc::new(Mutex::new(settings)),
+            services: Mutex::new(Vec::new()),
             localizer: Mutex::new(localizer_for("en")),
             locale: Arc::new(Mutex::new("en".to_string())),
             providers: std::sync::OnceLock::new(),
@@ -251,8 +292,7 @@ impl ParlaCore {
     ) -> Result<Arc<Workspaces>, ParlaError> {
         let data_dir = self.paths.root.clone();
         let state_dir = data_dir.clone();
-        Workspaces::with_providers_at(
-            self.locale.clone(),
+        self.workspaces_with(
             Box::new(move |rt| providers::session_providers(rt, &data_dir, keychain)),
             Some(state_dir),
         )
@@ -312,11 +352,29 @@ impl ParlaCore {
         self.reload()
     }
 
-    /// Re-reads `settings.json` after an external edit (an app coming back to
-    /// the foreground, a file synced by the user).
+    /// Re-reads `settings.json` and the workspace files after an external edit
+    /// (an app coming back to the foreground, a file synced by the user). An
+    /// open session whose sidebar settings changed reports
+    /// `ChangeKind::SidebarSettings`.
     pub fn reload(&self) -> Result<(), ParlaError> {
-        let mut settings = self.settings();
-        match settings.reload() {
+        let outcome = {
+            let mut settings = self.settings();
+            let outcome = settings.reload();
+            // Drops the cached workspace layers, which `reload` does not read.
+            settings.note_workspace_changed();
+            outcome
+        };
+        let services: Vec<_> = self
+            .services
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .iter()
+            .filter_map(Weak::upgrade)
+            .collect();
+        for service in services {
+            service.settings_changed();
+        }
+        match outcome {
             settings::ReloadOutcome::Rejected(error) => Err(ParlaError::Settings {
                 detail: error.to_string(),
             }),

@@ -92,7 +92,7 @@
   },
   "motion": {
     "duration": { "$type": "duration", "fast": { "$value": "120ms" }, "base": { "$value": "180ms" }, "slow": { "$value": "260ms" }, "feedback": { "$value": "1500ms", "$description": "How long a confirmation such as \"Copied\" shows before the control goes back." }, "spinner-delay": { "$value": "150ms", "$description": "How long a loading spinner waits before it appears, so a fast load never flashes one." }, "spinner-turn": { "$value": "1000ms", "$description": "One full turn of a loading spinner." }, "typing-pulse": { "$value": "1200ms", "$description": "One cycle of the typing indicator: its three dots brighten in turn." } },
-    "easing": { "$type": "cubicBezier", "standard": { "$value": [0.2, 0, 0, 1] }, "exit": { "$value": [0.4, 0, 1, 1] } }
+    "easing": { "$type": "cubicBezier", "standard": { "$value": [0.2, 0, 0, 1] }, "exit": { "$value": [0.4, 0, 1, 1] }, "pop": { "$value": [0.34, 1.56, 0.64, 1], "$description": "Ease out with a small overshoot (about 10%): a thing that arrives because of you, such as a reaction you add or a badge that appears. Only on scale, never on position or size, so layout does not bounce. See docs/design/motion.md." } }
   },
   "icon-size": {
     "$type": "dimension",
@@ -413,6 +413,17 @@
       "glyph-column": { "$value": "{space.7}", "$description": "Width of the conversation glyph column on a sidebar row (it scales with the text size)." },
       "badge-min": { "$value": "{space.7}", "$description": "Smallest side of a mentions badge on a sidebar row." },
       "presence-dot": { "$value": "{layout.indicator-dot}", "$description": "Side of a sidebar row's presence mark." }
+    },
+    "profile": {
+      "avatar": { "$value": "{layout.avatar-lg}", "$description": "Side of the avatar on a profile screen." },
+      "presence-ring": { "$value": "{space.1}", "$description": "Stroke of the profile presence mark's ring and bar (away, do not disturb, offline), so the shape reads beside a filled dot." }
+    },
+    "timeline": {
+      "avatar": { "$value": "36px", "$description": "Side of the initials avatar on a message row of the phone timeline (it scales with the text size)." },
+      "indent": { "$value": "{space.6}", "$description": "One level of indent: a list item's depth, a quote's bar spacing." },
+      "bar": { "$value": "3px", "$description": "Width of a quote bar or the colour bar of a card on a message." },
+      "quote-pad": { "$value": "{space.4}", "$description": "Space between a quote bar and the quoted text." },
+      "image-tile": { "$value": "120px", "$description": "Height of the placeholder drawn for a picture on a message (pictures are not fetched yet)." }
     },
     "step-circle": { "$value": "26px", "$description": "Diameter of a numbered step's circle on the iOS Sign in screen (board IosSignIn)." },
     "android": {

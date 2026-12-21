@@ -8,7 +8,10 @@ use i18n::{HourCycle, Localizer};
 use jiff::{Timestamp, civil::Date, tz::TimeZone};
 use settings::Clock;
 
-use crate::{ClientMsgId, DeliveryState, Member, Message, MessageId, MessageTs, UserId};
+use crate::{
+    ClientMsgId, ConversationId, DeliveryState, Member, Message, MessageId, MessageTs,
+    MessageWindow, UserId, WorkspaceState,
+};
 
 /// Consecutive messages from one author within this many seconds share a header.
 pub const GROUP_WINDOW_SECS: i64 = 5 * 60;
@@ -125,6 +128,111 @@ pub enum DayLabel {
 pub struct Lead {
     pub day: Option<DayLabel>,
     pub new: bool,
+}
+
+/// What a host lays out for one message row: the dividers above it and
+/// whether it renders without a header.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct RowLayout {
+    pub lead: Lead,
+    /// Grouped under the row above, or a system line (see [`group_flags`]).
+    pub grouped: bool,
+}
+
+/// What sits above the first row (or in its place when there are none).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum TopEdge {
+    /// Nothing: the first page has not landed yet but rows are held.
+    None,
+    /// The first page is in flight.
+    Loading,
+    /// The first page failed (offer a retry).
+    Failed,
+    /// History arrived and holds nothing.
+    Empty,
+    /// Older history exists above the window.
+    LoadOlder,
+    /// An older page is being fetched.
+    LoadingOlder,
+    /// The start of history: the conversation intro.
+    Intro,
+}
+
+/// The history requests of one conversation, as the reducer tracks them.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct HistoryStatus {
+    /// The first page is being fetched.
+    pub pending: bool,
+    /// The first page failed and has not been retried.
+    pub failed: bool,
+    /// An older page is in flight.
+    pub loading_older: bool,
+}
+
+/// The history requests of `c` in `s`.
+pub fn history_status(s: &WorkspaceState, c: &ConversationId) -> HistoryStatus {
+    HistoryStatus {
+        pending: s.is_history_pending(c),
+        failed: s.history_failed(c),
+        loading_older: s.is_loading_older(c),
+    }
+}
+
+/// The layout of a window: one [`RowLayout`] per message and the top edge.
+///
+/// `marker` is the read marker the conversation was opened with. With older
+/// history unloaded the first unread message is not known until the window
+/// reaches the marker, so no "New" divider is drawn before that. Pure, so a
+/// host runs it when the window, the marker or the local day changes, not per
+/// frame.
+pub fn layout(
+    w: Option<&MessageWindow>,
+    h: HistoryStatus,
+    marker: Option<&MessageTs>,
+    me: Option<&UserId>,
+    tz: &TimeZone,
+    now: i64,
+) -> (Vec<RowLayout>, TopEdge) {
+    let Some(w) = w else {
+        return (Vec::new(), first_page_edge(h));
+    };
+    let msgs = w.messages();
+    let reached =
+        !w.has_more_before() || marker.is_some_and(|r| msgs.first().is_some_and(|m| m.id.ts <= *r));
+    let leads = compute(msgs, tz, now, marker.filter(|_| reached), me);
+    let rows = leads
+        .into_iter()
+        .enumerate()
+        .map(|(i, lead)| RowLayout {
+            lead,
+            grouped: headerless(&msgs[i]) || (i > 0 && continues(&msgs[i - 1], &msgs[i])),
+        })
+        .collect();
+    let top = if !w.is_loaded() {
+        if msgs.is_empty() {
+            first_page_edge(h)
+        } else {
+            // A live message before the first page is not the start of history.
+            TopEdge::None
+        }
+    } else if msgs.is_empty() {
+        TopEdge::Empty
+    } else if !w.has_more_before() {
+        TopEdge::Intro
+    } else if h.loading_older {
+        TopEdge::LoadingOlder
+    } else {
+        TopEdge::LoadOlder
+    };
+    (rows, top)
+}
+
+fn first_page_edge(h: HistoryStatus) -> TopEdge {
+    if h.failed && !h.pending {
+        TopEdge::Failed
+    } else {
+        TopEdge::Loading
+    }
 }
 
 /// The local civil date of `secs` in `tz` (changes at local midnight).
@@ -278,6 +386,139 @@ pub fn row_key(m: &Message) -> RowKey {
     }
 }
 
+/// One entry of the flat timeline a host draws: the dividers and the message
+/// rows, in drawing order.
+#[derive(Clone, Copy, Debug)]
+pub enum Item<'a> {
+    /// A day divider; `date` is the local civil day it names.
+    Day { date: Date, label: DayLabel },
+    /// The "New" divider.
+    New,
+    /// A message row.
+    Message { m: &'a Message, layout: RowLayout },
+}
+
+impl Item<'_> {
+    /// The identity of this entry across window changes.
+    pub fn key(&self) -> ItemKey {
+        match self {
+            Item::Day { date, .. } => ItemKey::Day(*date),
+            Item::New => ItemKey::New,
+            Item::Message { m, .. } => ItemKey::Row(row_key(m)),
+        }
+    }
+}
+
+/// What an [`Item`] is, across its life. A day keeps its key when its label
+/// moves on (Today to Yesterday); a sent row keeps its client key when the
+/// server confirms it.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum ItemKey {
+    Day(Date),
+    New,
+    Row(RowKey),
+}
+
+impl std::fmt::Display for ItemKey {
+    /// `d/2023-11-14`, `new`, `c/<client_msg_id>` or `m/<ts>`: never a raw ts.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            ItemKey::Day(d) => write!(f, "d/{d}"),
+            ItemKey::New => f.write_str("new"),
+            ItemKey::Row(RowKey::Client(c)) => write!(f, "c/{}", c.0),
+            ItemKey::Row(RowKey::Id(id)) => write!(f, "m/{}", id.ts.0),
+        }
+    }
+}
+
+/// The flat timeline of `msgs` from their `rows` (see [`layout`]): above each
+/// message its day divider, then its "New" divider, then the row itself. A
+/// message without a row (the layout is not yet recomputed) gets the default
+/// one. The conversation intro and the top edge are not items: the host adds
+/// them. Borrows the messages.
+pub fn items<'a>(msgs: &'a [Message], rows: &[RowLayout], tz: &TimeZone) -> Vec<Item<'a>> {
+    let dividers = rows
+        .iter()
+        .filter(|r| r.lead.day.is_some() || r.lead.new)
+        .count();
+    let mut out = Vec::with_capacity(msgs.len() + dividers);
+    for (ix, m) in msgs.iter().enumerate() {
+        let row = rows.get(ix).copied().unwrap_or_default();
+        if let Some(label) = row.lead.day
+            && let Some(date) = secs(&m.id.ts).and_then(|s| local_day(s, tz))
+        {
+            out.push(Item::Day { date, label });
+        }
+        if row.lead.new {
+            out.push(Item::New);
+        }
+        out.push(Item::Message { m, layout: row });
+    }
+    debug_assert!(
+        {
+            let mut seen = std::collections::HashSet::with_capacity(out.len());
+            out.iter().all(|i| seen.insert(i.key()))
+        },
+        "timeline item keys must be unique"
+    );
+    out
+}
+
+/// The earliest future moment a clock-derived text of `w` changes: a status
+/// expiry among its authors (`member` resolves one), a thread summary's next
+/// relative time step (with `threads`) or the next local midnight.
+pub fn next_change<'a>(
+    w: &MessageWindow,
+    member: impl Fn(&UserId) -> Option<&'a Member>,
+    threads: bool,
+    now: i64,
+    tz: &TimeZone,
+) -> Option<i64> {
+    let status = w
+        .messages()
+        .iter()
+        .filter_map(|m| m.author.as_ref())
+        .filter_map(&member)
+        .filter_map(|mem| mem.status.as_ref()?.expires)
+        .filter(|e| *e > now)
+        .min();
+    // "Last reply 5 minutes ago" moves on at the next minute, hour or day
+    // step of the summaries shown.
+    let summary = if threads {
+        w.messages()
+            .iter()
+            .filter(|m| crate::threads::has_summary(m))
+            .filter_map(|m| next_latest_change(m, now))
+            .filter(|at| *at > now)
+            .min()
+    } else {
+        None
+    };
+    // The day dividers say "Today" and "Yesterday": they move at the next
+    // local midnight (only with messages, so an empty pane sets no timer).
+    let midnight = if w.messages().is_empty() {
+        None
+    } else {
+        next_midnight(now, tz)
+    };
+    status.into_iter().chain(summary).chain(midnight).min()
+}
+
+/// The title of the error shown when the first page fails to load.
+pub fn load_error_title(l: &Localizer) -> Cow<'_, str> {
+    l.format("i18n", "timeline-load-error-title", None)
+}
+
+/// The hint under [`load_error_title`].
+pub fn load_error_hint(l: &Localizer) -> Cow<'_, str> {
+    l.format("i18n", "timeline-load-error-hint", None)
+}
+
+/// The label of the retry button of that error.
+pub fn retry_text(l: &Localizer) -> Cow<'_, str> {
+    l.format("i18n", "timeline-retry", None)
+}
+
 /// The text of a day divider.
 pub fn day_text(day: DayLabel, tz: &TimeZone, l: &Localizer) -> String {
     match day {
@@ -349,6 +590,53 @@ pub fn group_intro_count(others: usize, l: &Localizer) -> Cow<'_, str> {
     l.format("i18n", "timeline-intro-group-count", Some(&args))
 }
 
+/// The words of a conversation's intro: a heading and the line under it.
+/// Buttons and avatars are the client's.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Intro {
+    pub title: String,
+    pub line: String,
+}
+
+/// The intro of conversation `c`. A channel reads "This is the start of
+/// #name" and a hint; a direct message, group or self conversation shows its
+/// name as the header does and its own line. Without the workspace state the
+/// name falls back to the conversation's own.
+pub fn intro_text(state: Option<&WorkspaceState>, c: &crate::Conversation, l: &Localizer) -> Intro {
+    use crate::ConversationKind as K;
+    if matches!(c.kind, K::Channel | K::PrivateChannel) {
+        let hashed = format!("#{}", c.name);
+        return Intro {
+            title: channel_intro_heading(&hashed, l).into_owned(),
+            line: channel_intro_detail(l).into_owned(),
+        };
+    }
+    let Some(state) = state else {
+        let title = c.name.to_string();
+        let line = direct_intro_line(&title, l).into_owned();
+        return Intro { title, line };
+    };
+    let index = if c.kind == K::Group && crate::sidebar::group_member_names(state, c).is_none() {
+        crate::sidebar::MemberIndex::build(state)
+    } else {
+        crate::sidebar::MemberIndex::default()
+    };
+    let title = crate::sidebar::label_text(
+        &crate::sidebar::conversation_label(state, &index, c),
+        &crate::sidebar::unknown_name(l),
+    )
+    .to_string();
+    let own = c.kind == K::Direct && c.peer.is_some() && c.peer == state.self_user;
+    let line = if own {
+        self_intro_line(l).into_owned()
+    } else if c.kind == K::Group {
+        group_intro_line(&title, l).into_owned()
+    } else {
+        direct_intro_line(&title, l).into_owned()
+    };
+    Intro { title, line }
+}
+
 /// A button of a conversation's intro.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum IntroAction {
@@ -416,12 +704,102 @@ pub fn row_name<T: Clone + From<std::sync::Arc<str>>>(m: &Message, author: &T) -
     }
 }
 
+/// The line under a message that could not be sent.
+pub fn not_sent_text(l: &Localizer) -> Cow<'_, str> {
+    l.format("i18n", "message-not-sent", None)
+}
+
+/// The warning after [`not_sent_text`] when a send was cut short by quitting
+/// ([`crate::RESTART_REASON`]) and may have gone through; `None` for any
+/// other state.
+pub fn failed_note<'a>(state: &DeliveryState, l: &'a Localizer) -> Option<Cow<'a, str>> {
+    matches!(state, DeliveryState::Failed(r) if r == crate::RESTART_REASON)
+        .then(|| l.format("i18n", "message-failed-maybe-sent", None))
+}
+
+/// The line under a private reply.
+pub fn ephemeral_text(l: &Localizer) -> Cow<'_, str> {
+    l.format("i18n", "message-ephemeral", None)
+}
+
+/// The context line above a thread reply also sent to the channel; `snippet`
+/// is the start of the thread's root, when it is known and not empty.
+pub fn broadcast_context_text(snippet: Option<&str>, l: &Localizer) -> String {
+    match snippet.filter(|s| !s.is_empty()) {
+        Some(s) => {
+            let mut args = i18n::FluentArgs::new();
+            args.set("snippet", s.to_string());
+            l.format("i18n", "timeline-broadcast-context", Some(&args))
+                .into_owned()
+        }
+        None => l
+            .format("i18n", "timeline-broadcast-context-bare", None)
+            .into_owned(),
+    }
+}
+
+/// Whether `m` mentions `me` by name.
+pub fn mentions_user(m: &Message, me: Option<&UserId>) -> bool {
+    me.is_some_and(|me| {
+        m.mentions
+            .iter()
+            .any(|x| matches!(x, crate::Mention::User(u) if u == me))
+    })
+}
+
+/// Longest preview text, in characters, before it is cut with an ellipsis.
+pub const PREVIEW_CHARS: usize = 160;
+
+/// The plain text of `m` on one line, at most [`PREVIEW_CHARS`] characters:
+/// an "All unreads" preview, a search hit in context or a broadcast reply's
+/// root snippet.
+pub fn preview_text(
+    parser: &dyn crate::ContentParser,
+    m: &Message,
+    groups: &crate::UserGroups,
+) -> String {
+    let plain = parser.parse_text(&m.text).plain_text();
+    // A label-less group token reads as its id; show the handle.
+    let plain = crate::resolve_group_text(&plain, &m.mentions, groups);
+    let flat = plain.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut text: String = flat.chars().take(PREVIEW_CHARS).collect();
+    if flat.chars().count() > PREVIEW_CHARS {
+        text.push('\u{2026}');
+    }
+    text
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn date(y: i16, m: i8, d: i8) -> Date {
         Date::new(y, m, d).unwrap()
+    }
+
+    fn en() -> Localizer {
+        Localizer::new(vec!["en".parse().unwrap()], &[]).unwrap()
+    }
+
+    #[test]
+    fn only_a_send_cut_short_by_quitting_adds_the_maybe_sent_note() {
+        let l = en();
+        assert_eq!(not_sent_text(&l), "Not sent.");
+        assert!(failed_note(&DeliveryState::Delivered, &l).is_none());
+        assert!(failed_note(&DeliveryState::Failed("HTTP 500".into()), &l).is_none());
+        let note = failed_note(&DeliveryState::Failed(crate::RESTART_REASON.into()), &l);
+        assert!(note.is_some_and(|n| !n.contains("may have been sent; check")));
+    }
+
+    #[test]
+    fn the_broadcast_line_quotes_the_root_or_stays_bare() {
+        let l = en();
+        assert_eq!(
+            broadcast_context_text(Some("the root"), &l),
+            "Replied to a thread: the root"
+        );
+        assert_eq!(broadcast_context_text(Some(""), &l), "Replied to a thread");
+        assert_eq!(broadcast_context_text(None, &l), "Replied to a thread");
     }
 
     #[test]

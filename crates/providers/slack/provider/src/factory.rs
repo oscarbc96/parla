@@ -188,6 +188,13 @@ impl ProviderFactory for SlackFactory {
         !matches!(self.creds.load(ws).now_or_never(), Some(Ok(None)))
     }
 
+    fn account_web_origin(&self, ws: &WorkspaceKey) -> Option<String> {
+        let index = AccountIndex::load(&self.accounts_path).ok()?;
+        let account = index.accounts().iter().find(|a| &a.workspace == ws)?;
+        // The form the running provider reports (`web_origin`).
+        Some(account.url.as_str().trim_end_matches('/').to_string())
+    }
+
     fn account_info(&self) -> Vec<AccountInfo> {
         let Ok(index) = AccountIndex::load(&self.accounts_path) else {
             return Vec::new();

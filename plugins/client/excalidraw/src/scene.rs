@@ -128,8 +128,9 @@ fn decrypt(key: &[u8; KEY_BYTES], iv: &[u8], data: &[u8]) -> Result<Vec<u8>, Sce
     if iv.len() != IV_BYTES {
         return Err(SceneError::Malformed("iv length"));
     }
+    let nonce = Nonce::try_from(iv).map_err(|_| SceneError::Malformed("iv length"))?;
     Aes128Gcm::new(key.into())
-        .decrypt(Nonce::from_slice(iv), data)
+        .decrypt(&nonce, data)
         .map_err(|_| SceneError::Decrypt)
 }
 
@@ -602,7 +603,7 @@ pub(crate) mod testing {
 
     pub fn encrypt(key: &str, iv: &[u8; 12], data: &[u8]) -> Vec<u8> {
         let cipher = Aes128Gcm::new(&key_bytes(key).into());
-        cipher.encrypt(Nonce::from_slice(iv), data).unwrap()
+        cipher.encrypt(&Nonce::from(*iv), data).unwrap()
     }
 
     pub fn concat(chunks: &[&[u8]]) -> Vec<u8> {

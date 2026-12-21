@@ -21,3 +21,33 @@ pub fn localizer(code: &str) -> Localizer {
 pub fn en() -> Localizer {
     localizer("en")
 }
+
+/// Turns accessibility on for `vcx`'s window, draws it again and returns its
+/// accessibility tree as `(role, label)` pairs, the role as AccessKit names
+/// it (`"Button"`) and the label empty when the node has none.
+pub fn a11y_nodes(vcx: &mut gpui::VisualTestContext) -> Vec<(String, String)> {
+    if !vcx.update(|w, _| w.is_a11y_active()) {
+        vcx.simulate_accessibility_activation();
+    }
+    vcx.update(|w, _| w.refresh());
+    vcx.run_until_parked();
+    let json = vcx
+        .update(|w, _| w.debug_a11y_tree_json())
+        .expect("accessibility is active");
+    let tree: serde_json::Value = serde_json::from_str(&json).expect("tree dump is json");
+    tree["nodes"]
+        .as_object()
+        .expect("nodes")
+        .values()
+        .map(|n| {
+            let aria = &n["aria"];
+            let s = |k: &str| aria[k].as_str().unwrap_or_default().to_string();
+            (s("role"), s("label"))
+        })
+        .collect()
+}
+
+/// Whether `nodes` holds a node with `role` named `label`.
+pub fn has_node(nodes: &[(String, String)], role: &str, label: &str) -> bool {
+    nodes.iter().any(|(r, l)| r == role && l == label)
+}

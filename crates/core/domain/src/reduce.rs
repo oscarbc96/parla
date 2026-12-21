@@ -61,7 +61,34 @@ pub enum Input {
         before: MessageTs,
         page: HistoryPage,
     },
+    /// Load the page before the oldest held row of a conversation (load more).
+    /// Does nothing without a window, without history before it, while an
+    /// older page is already in flight or without a row to ask below;
+    /// otherwise marks it loading and asks `Effect::FetchOlder`.
+    LoadOlder {
+        conversation: ConversationId,
+    },
+    /// Try the first page of a conversation again. Only after
+    /// `HistoryFailed`, and not while that page is being fetched: asks
+    /// `Effect::FetchHistory { before: None }` and clears the failed mark.
+    RetryHistory {
+        conversation: ConversationId,
+    },
+    /// The older page `Effect::FetchOlder` (or the older `FetchHistory`)
+    /// asked for will not arrive (lost, failed, or answered by a gap fill):
+    /// load more may ask again.
+    OlderFailed {
+        conversation: ConversationId,
+    },
+    /// The host shows this conversation in its main view: loads it, reads it
+    /// and keeps its new-messages marker (`WorkspaceState::opened_marker`).
     Open(ConversationId),
+    /// As `Open` for a conversation shown beside the main view (a pop-out):
+    /// the main view's new-messages marker stays.
+    OpenUnfocused(ConversationId),
+    /// `JumpTo` for a message of the conversation the host just showed in its
+    /// main view: keeps that conversation's new-messages marker first.
+    OpenAt(MessageId),
     /// Fetches the newest page of a conversation whose window was painted from
     /// a cache, so edits, reactions and deletes that happened while the host
     /// was away land as after a reconnect (`Provider(Connected { reconnect })`
@@ -152,6 +179,13 @@ pub enum Input {
     },
     OpenThread(MessageId),
     CloseThread(MessageId),
+    /// The user saw the thread under `root` up to `ts` (the app's focus, with
+    /// `WorkspaceState::thread_reads_by_focus`): its mentions up to `ts`
+    /// leave the badge and the provider is told, once per newest reply.
+    ThreadSeen {
+        root: MessageId,
+        ts: MessageTs,
+    },
     /// Ascending, root first when it was requested without `after`.
     RepliesLoaded {
         root: MessageId,
@@ -505,6 +539,9 @@ pub enum Input {
     OpenProfile(crate::ids::UserId),
     /// The profile view closed.
     CloseProfile,
+    /// The host dropped the profile loads in flight (the provider went away):
+    /// each settles as failed, so the open profile offers a retry.
+    ProfileLoadsDropped,
     /// Wall and monotonic time, sent before each batch of provider events.
     Clock {
         unix: i64,
@@ -599,6 +636,14 @@ pub enum Effect {
     FetchHistory {
         conversation: ConversationId,
         before: Option<MessageTs>,
+    },
+    /// Load more: the host fetches the page before `before` (the window's
+    /// `older_anchor`), from its store first and the provider otherwise, and
+    /// answers `OlderLoaded`, a gap fill or `OlderFailed`. The conversation is
+    /// already marked loading.
+    FetchOlder {
+        conversation: ConversationId,
+        before: MessageTs,
     },
     /// Gap filling: messages strictly between `after` and `before`.
     FetchBetween {
@@ -766,15 +811,37 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
             fx.push(Effect::Changed(Changed::Members));
         }
         Input::Provider(e) => provider(state, e, &mut fx),
+        Input::LoadOlder { conversation } => load_older(state, conversation, &mut fx),
+        Input::RetryHistory { conversation } => {
+            if state.history_failed.contains(&conversation)
+                && !state.history_pending.contains(&conversation)
+            {
+                state.history_failed.remove(&conversation);
+                fx.push(Effect::FetchHistory {
+                    conversation,
+                    before: None,
+                });
+            }
+        }
+        Input::OlderFailed { conversation } => {
+            state.loading_older.remove(&conversation);
+        }
         Input::HistoryLoaded { conversation, page } => {
+            state.history_pending.remove(&conversation);
+            state.history_failed.remove(&conversation);
             history_loaded(state, conversation, page, false, &mut fx)
         }
         Input::OlderLoaded {
             conversation,
             before,
             page,
-        } => older_loaded(state, conversation, before, page, &mut fx),
+        } => {
+            state.loading_older.remove(&conversation);
+            older_loaded(state, conversation, before, page, &mut fx)
+        }
         Input::HistoryFailed(c) => {
+            state.history_pending.remove(&c);
+            state.history_failed.insert(c.clone());
             if state.refetching.as_ref() == Some(&c) {
                 state.refetching = None;
             }
@@ -789,6 +856,10 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
         }
         Input::SetLean(on) => crate::lean::set_lean(state, on, &mut fx),
         Input::JumpTo(id) => crate::jump::jump_to(state, id, &mut fx),
+        Input::OpenAt(id) => {
+            unread::capture_open_marker(state, &id.conversation);
+            crate::jump::jump_to(state, id, &mut fx)
+        }
         Input::JumpToDate { conversation, at } => {
             crate::jump::jump_to_date(state, conversation, at, &mut fx)
         }
@@ -913,7 +984,11 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
                 fx.push(Effect::Changed(Changed::NotifyPrefs));
             }
         }
-        Input::Open(c) => open(state, c, &mut fx),
+        Input::Open(c) => {
+            unread::capture_open_marker(state, &c);
+            open(state, c, &mut fx)
+        }
+        Input::OpenUnfocused(c) => open(state, c, &mut fx),
         Input::Refetch(c) => refetch(state, &c, &mut fx),
         Input::Preview(c) => preview(state, c, &mut fx),
         Input::CatchUpFailed {
@@ -1127,6 +1202,7 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
             crate::thread_follow::set(state, root, follow, &mut fx)
         }
         Input::CloseThread(root) => threads::close(state, &root, &mut fx),
+        Input::ThreadSeen { root, ts } => threads::seen(state, root, ts, &mut fx),
         Input::RepliesLoaded { root, page } => threads::loaded(state, root, page, &mut fx),
         Input::React { id, emoji, add } => reactions_logic::react(state, id, emoji, add, &mut fx),
         Input::ReactFinished {
@@ -1352,7 +1428,11 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
         }
         Input::DismissInteractFailure => crate::interact::dismiss_failure(state, &mut fx),
         Input::OpenProfile(u) => profiles::open(state, u, &mut fx),
-        Input::CloseProfile => state.open_profile = None,
+        Input::CloseProfile => {
+            state.open_profile = None;
+            state.open_direct_failed = None;
+        }
+        Input::ProfileLoadsDropped => profiles::loads_dropped(state, &mut fx),
         Input::Edit { id, text } => fx.push(Effect::CallEdit { id, text }),
         Input::Delete(id) => fx.push(Effect::CallDelete { id }),
         Input::DeleteFile(file) => {
@@ -1516,7 +1596,9 @@ fn keep_nominated(state: &mut WorkspaceState, input: &Input) {
                 touched.push(&c.id);
             }
         }
-        Input::Send { conversation, .. } | Input::Open(conversation) => touched.push(conversation),
+        Input::Send { conversation, .. }
+        | Input::Open(conversation)
+        | Input::OpenUnfocused(conversation) => touched.push(conversation),
         _ => {}
     }
     for c in touched {
@@ -1542,6 +1624,13 @@ fn conversations_gone(state: &mut WorkspaceState, ids: Vec<ConversationId>, fx: 
         any = true;
         state.gone_asked.remove(&id);
         state.conversations.remove(&id);
+        if state
+            .open_marker
+            .as_ref()
+            .is_some_and(|m| m.conversation == id)
+        {
+            state.open_marker = None;
+        }
         state.windows.remove(&id);
         state.threads.retain(|k, _| k.conversation != id);
         state.thread_reads.retain(|k, _| k.conversation != id);
@@ -1582,6 +1671,25 @@ fn preview(state: &mut WorkspaceState, mut c: crate::model::Conversation, fx: &m
     c.mentions = 0;
     state.conversations.insert(c.id.clone(), c);
     fx.push(Effect::Changed(Changed::Conversations));
+}
+
+/// Load more: asks the page below the window's oldest row once, unless one is
+/// in flight, nothing is held before it or no window is open.
+fn load_older(state: &mut WorkspaceState, conversation: ConversationId, fx: &mut Vec<Effect>) {
+    let Some(w) = state.windows.get(&conversation) else {
+        return;
+    };
+    if !w.has_more_before() || state.loading_older.contains(&conversation) {
+        return;
+    }
+    let Some(before) = w.older_anchor().cloned() else {
+        return;
+    };
+    state.loading_older.insert(conversation.clone());
+    fx.push(Effect::FetchOlder {
+        conversation,
+        before,
+    });
 }
 
 /// An older page (`Input::OlderLoaded`): joined to the row the window asks
@@ -1751,7 +1859,11 @@ fn history_loaded(
         conversation: conversation.clone(),
         messages: page.messages,
     }));
-    fx.push(Effect::Changed(Changed::Timeline(conversation)));
+    fx.push(Effect::Changed(Changed::Timeline(conversation.clone())));
+    // The newest page under the focus is read, as after a jump to the latest.
+    if !older {
+        unread::maybe_mark_read(state, &conversation, fx);
+    }
 }
 
 /// After a reconnect: fetches the newest page of the conversation opened

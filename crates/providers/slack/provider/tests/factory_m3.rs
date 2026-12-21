@@ -77,6 +77,18 @@ async fn account_info_groups_enterprise() {
 }
 
 #[tokio::test]
+async fn account_web_origin_is_the_saved_url_origin() {
+    let dir = tempfile::tempdir().unwrap();
+    let (f, _) = setup(dir.path(), vec![account("T0000001", None, None)]).await;
+    // The same form the running provider reports (no trailing slash).
+    assert_eq!(
+        f.account_web_origin(&key("T0000001")).as_deref(),
+        Some("https://example.slack.com")
+    );
+    assert_eq!(f.account_web_origin(&key("T0000009")), None);
+}
+
+#[tokio::test]
 async fn remove_deletes_token_and_row() {
     let dir = tempfile::tempdir().unwrap();
     let (f, store) = setup(

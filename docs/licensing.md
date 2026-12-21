@@ -107,6 +107,10 @@ file in each crate, no upstream NOTICE); the build change is explained in
 `third_party/gpui/patches`, which states the modification as Apache-2.0 section
 4(b) asks. The directory is not a workspace member and keeps its upstream
 licence, not `MPL-2.0`.
+`notify` 9.0.0 is vendored under `third_party/notify` (CC0-1.0,
+`third_party/notify/notify/LICENSE-CC0`) with one patch in
+`third_party/notify/patches`, explained in `third_party/notify/README.md`; it is
+not a workspace member either and keeps its CC0-1.0 licence.
 
 ## JavaScript dependencies
 

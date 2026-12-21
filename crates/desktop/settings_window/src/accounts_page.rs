@@ -6,6 +6,7 @@
 //! limits are read when Parla starts, so they say so. Lock store when idle
 //! and the crash report mode apply at once.
 
+use components::a11y::Named as _;
 use components::controls::{ButtonKind, small_button_with_icon};
 use components::settings_controls::{segment, segmented_group, settings_row, status_pill};
 use gpui::{Context, div, prelude::*};
@@ -157,6 +158,9 @@ impl SettingsView {
                     ButtonKind::Primary,
                     &colors,
                 )
+                .when(self.a11y, |el| {
+                    el.a11y_button(true, || t!(l, "settings-accounts-sign-in").into_owned())
+                })
                 .debug_selector(move || sel.clone());
                 actions = actions.child(self.wire(el, cx, move |_, _, cx| {
                     let key = key.clone();
@@ -174,6 +178,9 @@ impl SettingsView {
                 ButtonKind::Secondary,
                 &colors,
             )
+            .when(self.a11y, |el| {
+                el.a11y_button(true, || t!(l, "settings-accounts-sign-out").into_owned())
+            })
             .debug_selector(move || sel.clone());
             actions = actions.child(self.wire(el, cx, move |v, window, cx| {
                 let l = i18n::gpui::localizer(cx);
@@ -316,6 +323,9 @@ impl SettingsView {
                 &colors,
                 cx.theme().status().error,
             )
+            .when(self.a11y, |el| {
+                el.a11y_button(true, || t!(l, "settings-store-clear").into_owned())
+            })
             .debug_selector(|| "settings-clear-cache".into()),
             cx,
             |v, window, cx| {
@@ -409,6 +419,9 @@ impl SettingsView {
                 ButtonKind::Secondary,
                 &colors,
             )
+            .when(self.a11y, |el| {
+                el.a11y_button(true, || t!(l, "settings-accounts-export").into_owned())
+            })
             .debug_selector(|| "settings-accounts-export".into()),
             cx,
             |v, _, cx| v.export_diagnostics(cx),
@@ -550,6 +563,9 @@ impl SettingsView {
                 ButtonKind::Primary,
                 &colors,
             )
+            .when(self.a11y, |el| {
+                el.a11y_button(true, || t!(l, "settings-accounts-add").into_owned())
+            })
             .debug_selector(|| "settings-add-workspace".into()),
             cx,
             |_, _, cx| {
@@ -600,7 +616,9 @@ impl SettingsView {
                     t!(l, "settings-lock-minutes", n = n).into_owned(),
                 ),
             };
-            let el = segment(id, label, s.storage.lock_after_minutes == m, &colors);
+            let on = s.storage.lock_after_minutes == m;
+            let el = segment(id, label.clone(), on, &colors)
+                .when(self.a11y, |el| el.a11y_radio(true, || label, on));
             lock_segments.push(self.wire(el, cx, move |v, _, cx| {
                 v.apply(PrivacyChange::LockAfterMinutes(m), cx)
             }));
@@ -623,7 +641,9 @@ impl SettingsView {
                 t!(l, "settings-crash-local").into_owned(),
             ),
         ] {
-            let el = segment(id, label, s.crash_reports == mode, &colors);
+            let on = s.crash_reports == mode;
+            let el = segment(id, label.clone(), on, &colors)
+                .when(self.a11y, |el| el.a11y_radio(true, || label, on));
             crash_segments.push(self.wire(el, cx, move |v, _, cx| {
                 v.apply(PrivacyChange::CrashReports(mode), cx)
             }));

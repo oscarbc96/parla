@@ -5,8 +5,11 @@
 # reports of `mise run perf:measure` (`<scenario>.<metric>`, lower is better).
 
 [budgets]
-"mem.idle1" = "<= 60 MB"
-"mem.idle3" = "<= 80 MB"
+# mem.idle1/idle3 and idle.mem_mb raised from 60/80/60 MB (PAR-122, owner decision):
+# measured 78.8 MB (1 workspace) and 87.7 MB (3) after capping Metal drawables
+# and parsing fallback locales lazily; further cuts are a follow-up ticket.
+"mem.idle1" = "<= 85 MB"
+"mem.idle3" = "<= 95 MB"
 "mem.ws" = "lean <= +8 MB; shown <= +15 MB"
 "mem.scroll" = "<= 120 MB"
 "mem.soak" = "memory at 8 h within +10 MB of the 1 h value; live heap after idle within 2 % of the 1 h value"
@@ -52,7 +55,7 @@ heap_ws_lean_bytes = 3200000
 heap_call_cycles_bytes = 3514
 
 [limits]
-"idle.mem_mb" = 60.0
+"idle.mem_mb" = 85.0
 "idle.cpu_pct" = 0.1
 "idle.wakeups_per_s" = 1.5
 "idle.frames" = 0.0

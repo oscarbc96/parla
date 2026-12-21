@@ -6,6 +6,7 @@
 use std::sync::Arc;
 
 use domain::Capabilities;
+pub use domain::{SHRUG, SHRUG_TEXT, expand_shrug, words_after};
 use gpui::{App, Global, SharedString};
 use i18n::Localizer;
 
@@ -101,58 +102,8 @@ const COMMANDS: [(&str, Enabled); 14] = [
     (SHRUG, |_| true),
 ];
 
-/// The command that appends [`SHRUG_TEXT`] to a message.
-pub const SHRUG: &str = "shrug";
-
 /// The command that opens the GIF picker.
 pub const GIF: &str = "gif";
-
-/// What `/shrug` appends.
-pub const SHRUG_TEXT: &str = "\u{af}\\_(\u{30c4})_/\u{af}";
-
-/// The text of `body` after its first `words` whitespace-separated words,
-/// trimmed, with the spans inside it moved back by the removed prefix (those
-/// in the prefix are dropped). `None` when `body` has fewer words.
-pub fn words_after(body: &domain::ComposedText, words: usize) -> Option<domain::ComposedText> {
-    let mut rest = body.text.as_ref();
-    for _ in 0..words {
-        rest = rest.trim_start();
-        if rest.is_empty() {
-            return None;
-        }
-        rest = &rest[rest.find(char::is_whitespace).unwrap_or(rest.len())..];
-    }
-    let arg = rest.trim_start();
-    let removed = body.text.len() - arg.len();
-    let arg = arg.trim_end();
-    let spans = body
-        .spans
-        .iter()
-        .filter(|s| s.range.start >= removed && s.range.end <= removed + arg.len())
-        .map(|s| domain::ComposedSpan {
-            range: s.range.start - removed..s.range.end - removed,
-            inline: s.inline.clone(),
-        })
-        .collect();
-    Some(domain::ComposedText::new(arg, spans))
-}
-
-/// `text` of a `/shrug [text]` line with the shrug appended, or `None` when the
-/// line is another command. The text after the name keeps its spans.
-pub fn expand_shrug(body: &domain::ComposedText) -> Option<domain::ComposedText> {
-    let rest = body.text.strip_prefix('/')?;
-    let name_len = rest.find(char::is_whitespace).unwrap_or(rest.len());
-    if !rest[..name_len].eq_ignore_ascii_case(SHRUG) {
-        return None;
-    }
-    let arg = words_after(body, 1)?;
-    let mut text = arg.text.to_string();
-    if !text.is_empty() {
-        text.push(' ');
-    }
-    text.push_str(SHRUG_TEXT);
-    Some(domain::ComposedText::new(&text, arg.spans))
-}
 
 /// Whether the provider supports the built-in command `name` (any case).
 pub fn available(caps: &Capabilities, name: &str) -> bool {

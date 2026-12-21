@@ -46,6 +46,8 @@ final class FakeWorkspaceSession: SessionProtocol, @unchecked Sendable {
     private(set) var maxInFlight = 0
     private(set) var ranOnMain: [Bool] = []
     private(set) var selects: [String] = []
+    /// The rows the sidebar view carries (one channels section).
+    var sidebarRows: [SidebarRowView] = []
     /// The rows that are unread: the core's pin rule needs to know.
     var unreadIds: Set<String> = ["a"]
     /// When set, a `sidebar` call signals `entered` and waits for `gate`.
@@ -86,9 +88,13 @@ final class FakeWorkspaceSession: SessionProtocol, @unchecked Sendable {
         let title =
             "\(request.selected ?? "-")|\(request.pinned ?? "-")|\(request.collapsed.count)|\(request.dmsExpanded)|\(n)"
         return SidebarView(
-            sections: [section(.channels, rows: [], more: nil).with(title: title)],
+            sections: [section(.channels, rows: sidebarRows, more: nil).with(title: title)],
             nextExpiry: expiries[n])
     }
+
+    func nextUnread(request: SidebarRequest) -> String? { fatalError("unused") }
+    func prevUnread(request: SidebarRequest) -> String? { fatalError("unused") }
+    func adjacentConversation(request: SidebarRequest, forward: Bool) -> String? { fatalError("unused") }
 
     /// The core's rule: what is shown changes nothing; an unread row is pinned.
     func select(request: SidebarRequest, id: String) -> SidebarRequest {
@@ -114,6 +120,180 @@ final class FakeWorkspaceSession: SessionProtocol, @unchecked Sendable {
     func pause() { lock.withLock { pauses += 1 } }
     func resume() { lock.withLock { resumes += 1 } }
     func end() { lock.withLock { ends += 1 } }
+    func watchVisible(conversationIds: [String]) {}
+
+    // The conversation calls, recorded in order as short words ("open C1", "focus C1 true", "blur").
+    private var recordedCalls: [String] = []
+    private var timelineRequests: [TimelineRequest] = []
+    private var timelineRanOnMain: [Bool] = []
+    /// Scripts the nth timeline call (1-based); the default is an empty view of the asked conversation.
+    var timelineScript: [Int: ParlaKit.TimelineView] = [:]
+    /// When set, a `timeline` call signals `timelineEntered` and waits for `timelineGate`.
+    var timelineBlocking = false
+    let timelineEntered = DispatchSemaphore(value: 0)
+    let timelineGate = DispatchSemaphore(value: 0)
+    private var timelineCalls = 0
+    private var timelineInFlight = 0
+    private(set) var timelineMaxInFlight = 0
+    var log: [String] { lock.withLock { recordedCalls } }
+    /// `log` without the composer calls (the conversation tests that predate the composer).
+    var conversationLog: [String] {
+        let composerWords = ["composer ", "draft ", "leave-composer ", "send ", "retry-send ", "discard-send ", "open-thread ", "close-thread ", "focus-thread ", "retry-thread ", "thread ", "open-profile ", "close-profile ", "retry-profile ", "profile ", "message-person "]
+        return log.filter { call in !composerWords.contains { call.hasPrefix($0) } }
+    }
+    var timelineAsks: [TimelineRequest] { lock.withLock { timelineRequests } }
+    var timelineOnMain: [Bool] { lock.withLock { timelineRanOnMain } }
+
+    func open(conversation: String) { lock.withLock { recordedCalls.append("open \(conversation)") } }
+    func focus(conversation: String, atBottom: Bool) {
+        lock.withLock { recordedCalls.append("focus \(conversation) \(atBottom)") }
+    }
+    func blur() { lock.withLock { recordedCalls.append("blur") } }
+    func focusMessage(conversation: String, ts: String) {
+        lock.withLock { recordedCalls.append("jump \(conversation) \(ts)") }
+    }
+    func openThread(conversation: String, root: String, reply: String?) {
+        lock.withLock { recordedCalls.append("open-thread \(conversation) \(root) \(reply ?? "-")") }
+    }
+    func closeThread(conversation: String, root: String) {
+        lock.withLock { recordedCalls.append("close-thread \(conversation) \(root)") }
+    }
+    func focusThread(conversation: String, root: String, atBottom: Bool) {
+        lock.withLock { recordedCalls.append("focus-thread \(conversation) \(root) \(atBottom)") }
+    }
+    func retryThread(conversation: String, root: String) {
+        lock.withLock { recordedCalls.append("retry-thread \(conversation) \(root)") }
+    }
+    func openProfile(user: String) { lock.withLock { recordedCalls.append("open-profile \(user)") } }
+    func closeProfile(user: String) { lock.withLock { recordedCalls.append("close-profile \(user)") } }
+    func retryProfile(user: String) { lock.withLock { recordedCalls.append("retry-profile \(user)") } }
+    /// Scripts the nth profile call (1-based); the default is a loaded profile of the asked person.
+    var profileScript: [Int: ParlaKit.ProfileView] = [:]
+    private var profileCalls = 0
+    private var profileRequests: [ProfileRequest] = []
+    var profileAsks: [ProfileRequest] { lock.withLock { profileRequests } }
+    func profile(request: ProfileRequest) -> ParlaKit.ProfileView {
+        let n = lock.withLock { () -> Int in
+            recordedCalls.append("profile \(request.user)")
+            profileRequests.append(request)
+            profileCalls += 1
+            return profileCalls
+        }
+        // A held call (the nth) waits here, so a view can land late.
+        lock.withLock { profileGate[n] }?.wait()
+        return lock.withLock { profileScript[n] } ?? sampleProfile(name: request.user)
+    }
+    /// Makes the nth profile call wait until the test signals the semaphore.
+    var profileGate: [Int: DispatchSemaphore] = [:]
+    /// Makes `messagePerson` wait until the test signals the semaphore.
+    var messageGate: DispatchSemaphore?
+    /// What `messagePerson` answers.
+    var messageOutcome = MessageOutcome.pending
+    func messagePerson(user: String) -> MessageOutcome {
+        messageGate?.wait()
+        return lock.withLock {
+            recordedCalls.append("message-person \(user)")
+            return messageOutcome
+        }
+    }
+    /// Scripts the nth thread call (1-based); the default is an empty view titled "Thread".
+    var threadScript: [Int: ParlaKit.ThreadView] = [:]
+    private var threadCalls = 0
+    private var threadRequests: [ThreadRequest] = []
+    var threadAsks: [ThreadRequest] { lock.withLock { threadRequests } }
+    func thread(request: ThreadRequest) -> ParlaKit.ThreadView {
+        let n = lock.withLock { () -> Int in
+            recordedCalls.append("thread \(request.conversation) \(request.root)")
+            threadRequests.append(request)
+            threadCalls += 1
+            return threadCalls
+        }
+        return lock.withLock { threadScript[n] }
+            ?? ParlaKit.ThreadView(root: nil, top: .none, items: [], scrollTo: nil, title: "Thread", refreshAt: nil, live: true)
+    }
+    func loadOlder(conversation: String) { lock.withLock { recordedCalls.append("older \(conversation)") } }
+    func retryHistory(conversation: String) { lock.withLock { recordedCalls.append("retry \(conversation)") } }
+    func timeline(request: TimelineRequest) -> ParlaKit.TimelineView {
+        let (block, n): (Bool, Int) = lock.withLock {
+            timelineRequests.append(request)
+            timelineRanOnMain.append(Thread.isMainThread)
+            timelineInFlight += 1
+            timelineMaxInFlight = max(timelineMaxInFlight, timelineInFlight)
+            timelineCalls += 1
+            return (timelineBlocking, timelineCalls)
+        }
+        if block {
+            timelineEntered.signal()
+            timelineGate.wait()
+        }
+        lock.withLock { timelineInFlight -= 1 }
+        return lock.withLock { timelineScript[n] }
+            ?? ParlaKit.TimelineView(conversation: request.conversation, top: .none, items: [], live: true, refreshAt: nil, scrollTo: nil)
+    }
+
+    func waitUntilTimelineEntered() async {
+        await withCheckedContinuation { c in
+            DispatchQueue.global().async {
+                self.timelineEntered.wait()
+                c.resume()
+            }
+        }
+    }
+
+    // The composer calls, recorded in `log`: "composer C1", "draft C1 hi", "leave-composer C1",
+    // "send C1 hi false", "retry-send x", "discard-send x".
+    /// What `composer` answers.
+    var composerView = ComposerView(draft: "", placeholder: "Message #general", canSend: false, alsoSendLabel: nil)
+    /// What `setDraft` answers for a text; the default can send any non-empty text.
+    var draftState: @Sendable (String) -> ComposerState = { ComposerState(canSend: !$0.isEmpty) }
+    /// What `send` answers.
+    var sendOutcome = SendOutcome.sent(clientId: "k1")
+    /// When set, a `send` call signals `sendEntered` and waits for `sendGate`.
+    var sendBlocking = false
+    let sendEntered = DispatchSemaphore(value: 0)
+    let sendGate = DispatchSemaphore(value: 0)
+
+    private var composerRequests: [ComposerRequest] = []
+    var composerAsks: [ComposerRequest] { lock.withLock { composerRequests } }
+    func composer(request: ComposerRequest) -> ComposerView {
+        lock.withLock {
+            composerRequests.append(request)
+            recordedCalls.append("composer \(request.conversation)")
+            return composerView
+        }
+    }
+    func setDraft(request: ComposerRequest, text: String) -> ComposerState {
+        let answer = lock.withLock { () -> @Sendable (String) -> ComposerState in
+            recordedCalls.append("draft \(request.conversation) \(text)")
+            return draftState
+        }
+        return answer(text)
+    }
+    func leaveComposer(request: ComposerRequest) {
+        lock.withLock { recordedCalls.append("leave-composer \(request.conversation)") }
+    }
+    func send(request: ComposerRequest, text: String, broadcast: Bool) -> SendOutcome {
+        let (block, outcome) = lock.withLock { () -> (Bool, SendOutcome) in
+            recordedCalls.append("send \(request.conversation) \(text) \(broadcast)")
+            return (sendBlocking, sendOutcome)
+        }
+        if block {
+            sendEntered.signal()
+            sendGate.wait()
+        }
+        return outcome
+    }
+    func retrySend(clientId: String) { lock.withLock { recordedCalls.append("retry-send \(clientId)") } }
+    func discardSend(clientId: String) { lock.withLock { recordedCalls.append("discard-send \(clientId)") } }
+
+    func waitUntilSendEntered() async {
+        await withCheckedContinuation { c in
+            DispatchQueue.global().async {
+                self.sendEntered.wait()
+                c.resume()
+            }
+        }
+    }
 }
 
 /// A wait the test releases by hand: records each requested duration, and
@@ -217,6 +397,16 @@ final class SessionModelTests: XCTestCase {
     }
 
     private var title: (SessionModel) -> String? { { $0.sidebar?.sections.first?.title } }
+
+    // MARK: Selecting by id
+
+    func testSelectingAConversationByIdAsksTheCore() async {
+        let model = await readyModel()
+        model.select(id: "b")
+        await model.idle()
+        XCTAssertEqual(session.selects, ["b"])
+        XCTAssertEqual(model.request.selected, "b")
+    }
 
     // MARK: Opening
 
@@ -406,6 +596,25 @@ final class SessionModelTests: XCTestCase {
         XCTAssertEqual(model.banner?.text, "Offline")
         model.retry()
         XCTAssertNil(model.banner)
+    }
+
+    func testFailureAfterReadyDismissesTheOpenConversationOnly() async {
+        let model = await readyModel()
+        var dismissed = 0
+        model.dismissConversation = { dismissed += 1 }
+        box.listener?.onFailed(failure: SessionFailure(text: "Offline", expired: false, canRetry: true))
+        await drain()
+        XCTAssertEqual(dismissed, 1)
+        XCTAssertEqual(model.banner?.text, "Offline")
+    }
+
+    func testFailureBeforeReadyDoesNotDismissAnything() async {
+        let model = await openedModel()
+        var dismissed = 0
+        model.dismissConversation = { dismissed += 1 }
+        box.listener?.onFailed(failure: SessionFailure(text: "No network", expired: false, canRetry: true))
+        await drain()
+        XCTAssertEqual(dismissed, 0)
     }
 
     func testAFirstSyncCallbackAfterReadyDoesNotReplaceTheSidebar() async {

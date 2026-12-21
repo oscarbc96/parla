@@ -158,7 +158,16 @@ timeline-intro-self = Este es tu espacio. Guarda notas, borradores y enlaces; so
 timeline-intro-profile = Ver perfil
 timeline-intro-share = Compartir un archivo
 timeline-loading = Cargando el historial de la caché y luego del servidor
+timeline-load-error-title = No se pudieron cargar los mensajes
+timeline-load-error-hint = Comprueba tu conexión e inténtalo de nuevo.
+timeline-retry = Reintentar
 message-edited = (editado)
+message-ephemeral = Solo visible para ti
+message-not-sent = No enviado.
+message-failed-maybe-sent = Puede que se haya enviado. Compruébalo antes de reintentar.
+# Línea tenue sobre una respuesta de hilo enviada también al canal; abre el hilo.
+timeline-broadcast-context = Respondió en un hilo: { $snippet }
+timeline-broadcast-context-bare = Respondió en un hilo
 reactions-and-others =
     { $names } y { $count ->
         [one] 1 más
@@ -177,3 +186,16 @@ offline-queued = { $count ->
     [one] Estás sin conexión. 1 mensaje se enviará cuando vuelvas a estar en línea.
    *[other] Estás sin conexión. { $count } mensajes se enviarán cuando vuelvas a estar en línea.
 }
+
+# A person's local time on their profile (read through domain::local_time_line), shared by the desktop and the phone apps.
+profile-local-time = { $time } · { $place } ({ $offset })
+profile-offset-same = misma hora
+profile-offset-ahead = { $amount } por delante
+profile-offset-behind = { $amount } por detrás
+profile-amount-min = { $m } min
+profile-amount-h =
+    { $h ->
+        [one] 1 hora
+       *[other] { $h } horas
+    }
+profile-amount-hm = { $h } h { $m } min

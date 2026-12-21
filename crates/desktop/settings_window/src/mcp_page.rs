@@ -4,6 +4,7 @@
 //! write), the tool list and a link to the audit log. The policy keys are read by the MCP host on every
 //! reload, so a change applies at once.
 
+use components::a11y::Named as _;
 use std::path::Path;
 
 use components::controls::{ButtonKind, button, compact, on_activate_app};
@@ -129,6 +130,22 @@ fn card(
         .child(body)
 }
 
+fn finish_cli_operation(
+    view: &mut SettingsView,
+    result: std::io::Result<()>,
+    cx: &mut Context<SettingsView>,
+) {
+    match result {
+        Ok(()) => view.error = None,
+        Err(error) => {
+            let l = i18n::gpui::localizer(cx);
+            view.error =
+                Some(t!(l, "settings-mcp-cli-error", reason = error.to_string()).into_owned());
+        }
+    }
+    cx.notify();
+}
+
 impl SettingsView {
     pub(super) fn mcp_page(&mut self, l: &i18n::Localizer, cx: &mut Context<Self>) -> gpui::Div {
         // Opened straight on this page: read the audit table's rows once.
@@ -148,7 +165,11 @@ impl SettingsView {
                 &colors,
                 themes::parla_tokens(cx.theme()).switch_thumb,
             )
-            .aria_label(t!(l, "settings-mcp-enabled").into_owned()),
+            .a11y_switch(
+                self.a11y,
+                || t!(l, "settings-mcp-enabled").into_owned(),
+                s.mcp.enabled,
+            ),
             cx,
             |v, _, cx| {
                 let on = !v.settings(cx).mcp.enabled;
@@ -197,6 +218,9 @@ impl SettingsView {
                 cx.theme(),
                 cx,
             )
+            .when(self.a11y, |el| {
+                el.a11y_button(true, || t!(l, "settings-mcp-copy-config").into_owned())
+            })
             .debug_selector(|| "settings-mcp-copy-config".into()),
             cx,
             |_, _, cx| {
@@ -223,6 +247,119 @@ impl SettingsView {
                         .child(t!(l, "settings-mcp-config-help").into_owned()),
                 )
                 .child(div().self_start().child(copy)),
+        );
+
+        let installer = self
+            .cli_installer
+            .clone()
+            .or_else(|| mcp::cli_install::Installer::discover().ok());
+        let install_status = installer
+            .as_ref()
+            .map_or(mcp::cli_install::InstallStatus::Occupied, |installer| {
+                installer.status()
+            });
+        let installed = install_status == mcp::cli_install::InstallStatus::Installed;
+        let (action_id, action_label) = if installed {
+            ("settings-mcp-cli-uninstall", "settings-mcp-cli-uninstall")
+        } else {
+            ("settings-mcp-cli-install", "settings-mcp-cli-install")
+        };
+        let action_enabled =
+            installer.is_some() && install_status != mcp::cli_install::InstallStatus::Occupied;
+        let action_installer = installer.clone();
+        let action = self.wire(
+            compact(button(
+                action_id,
+                l.format("parla", action_label, None).into_owned(),
+                ButtonKind::Secondary,
+                action_enabled,
+                &colors,
+            ))
+            .when(self.a11y, |el| {
+                el.a11y_button(true, || {
+                    components::a11y::disabled_label(
+                        l.format("parla", action_label, None).into_owned(),
+                        !action_enabled,
+                        l,
+                    )
+                })
+            })
+            .debug_selector(move || action_id.into()),
+            cx,
+            move |view, _, cx| {
+                let Some(installer) = &action_installer else {
+                    return;
+                };
+                let result = if installed {
+                    installer.uninstall()
+                } else {
+                    installer.install()
+                };
+                finish_cli_operation(view, result, cx);
+            },
+        );
+        let mut cli_buttons = div().flex().flex_wrap().gap(metrics::SPACE_3).child(action);
+        if installed && let Some(installer) = &installer {
+            let link = installer.link().to_path_buf();
+            let show = self.wire(
+                compact(button(
+                    "settings-mcp-cli-show-path",
+                    t!(l, "settings-mcp-cli-show-path").into_owned(),
+                    ButtonKind::Secondary,
+                    true,
+                    &colors,
+                ))
+                .when(self.a11y, |el| {
+                    el.a11y_button(true, || t!(l, "settings-mcp-cli-show-path").into_owned())
+                })
+                .debug_selector(|| "settings-mcp-cli-show-path".into()),
+                cx,
+                move |_, _, cx| cx.reveal_path(&link),
+            );
+            cli_buttons = cli_buttons.child(show);
+        }
+        let cli_path = installer
+            .as_ref()
+            .map_or_else(|| "parla".into(), |i| i.link().display().to_string());
+        let mut cli_body = div()
+            .flex()
+            .flex_col()
+            .gap(metrics::SPACE_4)
+            .child(
+                div()
+                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_color(subtle)
+                    .child(t!(l, "settings-mcp-cli-desc").into_owned()),
+            )
+            .child(
+                div()
+                    .debug_selector(|| "settings-mcp-cli-path".into())
+                    .truncate()
+                    .font_family(components::live_settings::code_font(cx))
+                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_color(colors.text)
+                    .child(cli_path),
+            );
+        if installer.is_none() {
+            cli_body = cli_body.child(
+                div()
+                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_color(status_colors.warning)
+                    .child(t!(l, "settings-mcp-cli-unavailable").into_owned()),
+            );
+        } else if install_status == mcp::cli_install::InstallStatus::Occupied {
+            cli_body = cli_body.child(
+                div()
+                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_color(status_colors.warning)
+                    .child(t!(l, "settings-mcp-cli-occupied").into_owned()),
+            );
+        }
+        let cli_card = card(
+            &colors,
+            subtle,
+            t!(l, "settings-mcp-cli-title").into_owned(),
+            cli_body.child(cli_buttons),
         );
 
         let rows = workspace_rows(&s, cx);
@@ -271,7 +408,9 @@ impl SettingsView {
                         &colors,
                         themes::parla_tokens(cx.theme()).switch_thumb,
                     )
-                    .aria_label(l.format("parla", label, None).into_owned()),
+                    .when(self.a11y, |el| {
+                        el.a11y_switch(true, || l.format("parla", label, None).into_owned(), on)
+                    }),
                     cx,
                     move |v, _, cx| {
                         let now = v
@@ -426,6 +565,7 @@ impl SettingsView {
                     .child(transport_card)
                     .child(workspaces_card),
             )
+            .child(cli_card)
             .child(
                 div()
                     .flex()

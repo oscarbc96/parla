@@ -27,6 +27,10 @@ comentaris, així que l'aplicació en marxa ho aplica com una edició manual. Si
 fitxer es rebutja, per exemple perquè un valor té el tipus equivocat, la pàgina diu
 per què i manté els últims paràmetres vàlids fins que ho arreglis.
 
+Els lectors de pantalla i altres tecnologies d'assistència veuen la llista de
+pàgines, el camp de cerca i cada botó, interruptor, opció i menú amb el seu
+nom i estat.
+
 ## General
 
 | Control                                          | Què fa                                                                                                               |
@@ -401,6 +405,40 @@ claude mcp add parla -- /Applications/Parla.app/Contents/MacOS/parla mcp
 Per a Zed, afegeix un servidor de context a `context_servers` amb la mateixa ordre
 i `["mcp"]` com a arguments. El camí ha d'apuntar a la teva còpia de Parla;
 **Copia la configuració del client** omple la correcta.
+
+### Usar la línia d'ordres
+
+La targeta **Línia d'ordres** instal·la les mateixes eines per a shells i scripts.
+**Instal·la l'ordre** crea un enllaç simbòlic `parla` a aquesta aplicació a
+`~/.local/bin` en macOS i Linux, o `%LOCALAPPDATA%\Parla\bin` en Windows. No calen
+drets d'administrador. Windows també afegeix aquell directori al PATH de
+l'usuari; obre una terminal nova després d'instal·lar-la o desinstal·lar-la. En
+macOS i Linux, assegura't que `~/.local/bin` sigui al PATH del teu shell.
+**Mostra el camí** revela l'ordre i **Desinstal·la l'ordre** elimina només
+l'enllaç gestionat per aquesta còpia de Parla.
+
+Cada eina de sota té una ordre amb el mateix nom. `search` és un àlies de
+`search_messages`, i `read` ho és de `read_channel`. Els valors obligatoris poden
+ser posicionals; tots els arguments també estan disponibles com a opcions amb
+guionets, com ara `--thread-ts` i `--unread-only`. `--help` mostra els arguments
+d'una ordre.
+
+```sh
+parla search "hello"
+parla read C123 --workspace "<provider>/<id>"
+parla search_messages "hello" --json
+parla send_message C123 "hello" --workspace "<provider>/<id>"
+```
+
+Si una eina necessita un espai de treball i només n'hi ha un de compartit, pots
+ometre `--workspace`. Si n'hi ha més d'un, passa la clau que mostra
+`parla list_workspaces`. La sortida és text llegible per defecte. `--json`
+imprimeix el resultat estructurat de l'eina, útil per a scripts.
+
+Les crides de la CLI usen la mateixa aplicació en marxa, les mateixes polítiques
+d'espais de treball i els mateixos límits que els clients MCP. Les escriptures
+obren la mateixa finestra de confirmació i apareixen al mateix registre
+d'auditoria amb `parla-cli` com a client.
 
 ### Eines
 

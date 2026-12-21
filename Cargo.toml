@@ -30,12 +30,12 @@ license = "MPL-2.0"
 # Shared, reference-counted request bodies (no second copy of an upload).
 bytes = "1"
 log = "0.4"
-gpui = { package = "gpui-fast", version = "=0.1.22", default-features = false, features = ["font-kit"] }
-gpui_platform = { package = "gpui-fast-platform", version = "=0.1.22", default-features = false, features = ["font-kit"] }
+gpui = { package = "gpui-fast", version = "=0.1.23", default-features = false, features = ["font-kit"] }
+gpui_platform = { package = "gpui-fast-platform", version = "=0.1.23", default-features = false, features = ["font-kit"] }
 # GPUI Base foundations (gpui-kit), exact pin like GPUI itself. `gpui-fast` makes its
 # primitives use our GPUI tree; its optional heavy parts (decimal, inspector,
 # test-support) stay off.
-gpui_base = { package = "gpui-base", version = "=0.13.0", default-features = false, features = [
+gpui_base = { package = "gpui-base", version = "=1.0.0", default-features = false, features = [
   "gpui-fast",
 ] }
 serde_json_lenient = "0.2"
@@ -62,7 +62,7 @@ url = "2"
 minisign-verify = "0.3"
 wry = "0.58.0"
 dirs = "7.0.0"
-notify = "9.0.0"
+notify = "=9.0.0"
 tempfile = "3"
 toml = "1"
 
@@ -139,12 +139,15 @@ governor = { version = "0.10.4", default-features = false, features = [
   "dashmap",
 ] }
 
-# GPUI Fast and its web platform are vendored unmodified from crates.io 0.1.22 under
+# GPUI Fast and its web platform are vendored unmodified from crates.io 0.1.23 under
 # third_party/gpui (see its README); the `=` pins above still hold. Patches go in
 # third_party/gpui/patches.
 [patch.crates-io]
 gpui-fast = { path = "third_party/gpui/gpui-fast" }
 gpui-fast-web = { path = "third_party/gpui/gpui-fast-web" }
+# notify 9.0.0, vendored with one patch under third_party/notify (see its README):
+# its FSEvents thread no longer wakes twice a second while idle (PAR-138).
+notify = { path = "third_party/notify/notify" }
 
 # Keep debug builds small on disk: line tables keep backtraces readable,
 # dependencies carry no debug info.

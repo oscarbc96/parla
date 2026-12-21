@@ -16,6 +16,7 @@ use gpui::{
 };
 use themes::{ActiveTheme as _, ThemeColors, metrics};
 
+use crate::a11y::Named as _;
 use crate::controls::focus_style;
 use crate::text_input::TextInput;
 use crate::truncate::Ellipsize as _;
@@ -1117,7 +1118,15 @@ pub fn searchable_select(
     cx: &mut App,
 ) -> Div {
     let id = id.into();
-    let row = |i: usize| select_option(option_id(i), items[i].clone(), selected == Some(i), colors);
+    let a11y = window.is_a11y_active();
+    let row = |i: usize| {
+        let chosen = selected == Some(i);
+        select_option(option_id(i), items[i].clone(), chosen, colors).a11y_option(
+            a11y,
+            || items[i].clone(),
+            chosen,
+        )
+    };
     let on_pick = Rc::new(on_pick);
     let wire = |i: usize| {
         let on_pick = on_pick.clone();

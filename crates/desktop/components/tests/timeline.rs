@@ -1253,6 +1253,26 @@ fn day_labels_follow_the_local_date_without_a_timer(cx: &mut TestAppContext) {
     );
 }
 
+/// A notice or broadcast flip changes grouping without touching the text,
+/// the id or the author: the cached layout must follow it.
+#[gpui::test]
+fn a_broadcast_flip_with_unchanged_content_regroups_the_row(cx: &mut TestAppContext) {
+    let msgs = n_msgs(2);
+    let mut a = msgs[0].clone();
+    let mut b = msgs[1].clone();
+    a.id.ts = domain::test_support::ts("1000000.000001");
+    b.id.ts = domain::test_support::ts("1000060.000001");
+    let (src, view, vcx) = setup(cx, vec![a.clone(), b.clone()], false, all_caps());
+    assert_eq!(view.read_with(vcx, |v, _| v.grouped()), [false, true]);
+    b.broadcast = true;
+    src.update(vcx, |s, cx| {
+        s.load(vec![a, b], false);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert_eq!(view.read_with(vcx, |v, _| v.grouped()), [false, false]);
+}
+
 fn direct_c1() -> domain::Conversation {
     let mut c = domain::test_support::conv("C1", "Bob");
     c.kind = domain::ConversationKind::Direct;
@@ -1389,15 +1409,17 @@ fn intro_copy_follows_the_header() {
     let mut g = domain::test_support::conv("G1", "mpdm-bob--carla-1");
     g.kind = domain::ConversationKind::Group;
     g.participants = Arc::from([Arc::<str>::from("bob"), Arc::from("carla")]);
-    let (name, line) = components::timeline::intro_copy(&st, &g, &l);
+    let domain::timeline::Intro { title: name, line } =
+        domain::timeline::intro_text(Some(&st), &g, &l);
     assert_eq!(name, components::header_info(&st, &g, &l).title);
     assert!(line.contains(&name), "{line}");
     let mut own = domain::test_support::conv("D9", "me");
     own.kind = domain::ConversationKind::Direct;
     own.peer = Some(uid("u1"));
-    let (_, line) = components::timeline::intro_copy(&st, &own, &l);
+    let line = domain::timeline::intro_text(Some(&st), &own, &l).line;
     assert!(line.starts_with("This is your space"), "{line}");
-    let (name, line) = components::timeline::intro_copy(&st, &direct_c1(), &l);
+    let domain::timeline::Intro { title: name, line } =
+        domain::timeline::intro_text(Some(&st), &direct_c1(), &l);
     assert_eq!(name, "Bob");
     assert_eq!(
         line,

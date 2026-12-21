@@ -830,3 +830,50 @@ fn clear_empties_the_recent_searches(cx: &mut TestAppContext) {
     assert!(view.read_with(vcx, |v, _| v.recent().is_empty()));
     assert!(vcx.debug_bounds("search-recent-header").is_none());
 }
+
+/// The query field is a text field named by its placeholder, in the user's
+/// language, so a screen reader can find it and type into it.
+#[gpui::test]
+fn the_query_field_is_a_named_text_field(cx: &mut TestAppContext) {
+    let (_src, _view, vcx, _) = setup(cx);
+    let nodes = common::a11y_nodes(vcx);
+    assert!(
+        common::has_node(&nodes, "TextInput", "Search messages"),
+        "no query field in {nodes:?}"
+    );
+    vcx.update(|_, cx| {
+        i18n::gpui::init(cx, &[components::catalog()], i18n::LocalePref::System);
+        i18n::gpui::set_pref(cx, i18n::LocalePref::Code("es".parse().unwrap()));
+    });
+    let nodes = common::a11y_nodes(vcx);
+    assert!(
+        common::has_node(&nodes, "TextInput", "Buscar mensajes"),
+        "no localised query field in {nodes:?}"
+    );
+}
+
+/// The context pane draws one avatar per line, and several lines are often by
+/// the same person: with accessibility on, each line's avatar must still get
+/// its own node id. Two avatars with one id panic a debug build ("Duplicate
+/// a11y node id") and drop the node in a release build (PAR-147).
+#[gpui::test]
+fn context_lines_by_one_author_have_unique_accessibility_ids(cx: &mut TestAppContext) {
+    let (src, view, vcx, _events) = setup(cx);
+    vcx.simulate_accessibility_activation();
+    view.update(vcx, |v, cx| v.set_query("deploy", cx));
+    src.update(vcx, |s, cx| {
+        s.results = SearchResults {
+            query: "deploy".into(),
+            rows: vec![row("1.000001", "deploy one")],
+            ..Default::default()
+        };
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert_eq!(view.read_with(vcx, |v, _| v.preview().len()), 3);
+    let avatars = common::a11y_nodes(vcx)
+        .into_iter()
+        .filter(|(role, label)| role == "Image" && label == "Ana")
+        .count();
+    assert_eq!(avatars, 3, "one avatar node per context line");
+}

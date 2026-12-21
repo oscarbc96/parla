@@ -106,6 +106,11 @@ Home is a thin Compose view over the session bridge (`apps/android/.../home/`):
   and keeps the folds the user holds when the answer arrives. A change the core marks
   with `sidebar_affected` pulls again; the only timer is one one-shot re-pull at
   `SidebarView.next_expiry`, replaced on every pull and cancelled by a pause. After `end` or a shut-down thread nothing runs.
+- The Home list reports the conversation ids of the visible rows
+  (`LazyListState.layoutInfo`, distinct, `snapshotFlow`) to `HomeController.visible(ids)`,
+  which forwards the whole set to `Session.watch_visible` on the bridge thread; the core
+  debounces and dedupes, so there is no Kotlin timer or diff. Presence changes arrive as
+  `on_changed(Presence)`, which `sidebar_affected` already pulls on. Nothing is sent after `end`.
 - The activity pauses the session on stop and resumes it on start, except during a
   rotation; a controller bound while the app is stopped starts paused.
 - A failure after the sidebar loaded shows a banner with Try again above it; an
@@ -114,6 +119,367 @@ Home is a thin Compose view over the session bridge (`apps/android/.../home/`):
 - Accessibility: section headers announce expanded or collapsed, the selected row has
   a leading bar and selected semantics, each row reads as the core's one phrase.
 - The ids are `mobile-home-*`, `mobile-sidebar-expanded`, `mobile-sidebar-collapsed` and `mobile-session-sign-in-again` in the mobile catalog.
+
+## Conversation (Android)
+
+Tapping a Home row opens the conversation over Home's one session
+(`apps/android/.../conversation/`); Home's `select` still runs. It is read only.
+
+- `HomeController.openTimeline(id, title)` makes a `TimelineController` over the
+  same `Session` (no second session, no second listener) and `closeTimeline()`
+  (Back, system or header) drops it. It lives in the `HomeController`, so a rotation
+  keeps it, and `end()` closes it first.
+- On enter it calls `Session.open(conversation)`, `focus(conversation, at_bottom)`
+  and pulls `Session.timeline(TimelineRequest { conversation, now, tz })` with the
+  device zone. Home's `on_changed` fans out: when `timeline_affected(kinds,
+  conversation)` is true it pulls again. The only timer is one one-shot re-pull at
+  `TimelineView.refresh_at`, replaced on every pull and dropped by a pause; resume
+  pulls once. No polling.
+- `atBottom(Boolean)` calls `focus` again only when the value changes (the list
+  reports `firstVisibleItemIndex == 0` and offset 0 of the reversed list).
+  `loadOlder()` and `retry()` forward to `load_older` and `retry_history`; leaving
+  calls `blur`. Bridge calls run on the bridge thread and results are posted to
+  main; nothing runs after leave and a shut-down executor is swallowed.
+- `TimelineScreen` is a `LazyColumn` keyed by `TimelineItem.key`, drawn with
+  `reverseLayout` so the newest row is at the bottom. The top edge is one composable
+  per `TopEdgeView` case. `LoadOlder` asks for the page when it is composed (once per
+  page of rows, so a failing page is not asked again in a loop) and keeps a button
+  for TalkBack. Rows read as `a11y_name`; blocks are `AnnotatedString`s from the
+  `TextRun` flags, and every colour and size is a `ParlaTokens` or theme value.
+- New id: `mobile-timeline-load-older`; Back is `onboarding-back`. The `Intro` edge
+  draws the core's `title` (a heading) and `line`; file chips show `FilePart.a11y_label`.
+- A new view keeps the newest message in view when the list was at the bottom
+  before it (`BottomTracker`: the insert shift is not reported as scrolled away),
+  and a failed pull keeps the refresh timer; a session failure closes the open
+  conversation so Home shows the notice.
+
+## Conversation (iOS)
+
+Tapping a sidebar row opens the conversation over the workspace's one session
+(`apps/ios/ParlaApp/Views/ConversationScreen.swift`); the row's selection (the
+core's pin rule) still runs. The Android screen above is its peer: every rule is
+the core's, the screen is a thin view over `Session.timeline` and the composer calls.
+
+- `SessionModel.conversation(for:)` returns a `ConversationModel` (one per open
+  conversation, Hashable by identity, held weakly by the session model); the route
+  stack holds it as `Route.conversation`. Popping the screen calls
+  `SessionModel.close(_:)`, which ends the model and calls `blur` only while it is
+  still the current one (a conversation opened meanwhile keeps the focus). Ending
+  the session ends it too, and a session failure after the sidebar was shown pops
+  the conversation (`SessionModel.dismissConversation`, as on Android) so the
+  sidebar shows its banner.
+- `start()` (from the screen's `.task`) calls `open(conversation)`, then
+  `focus(conversation, at_bottom)`, then pulls, but only once the session called
+  `on_ready` (`open` is ignored before it): a model made earlier waits for
+  `sessionReady()`.
+- A pull builds a fresh `TimelineRequest` (the injected clock and
+  `TimeZone.current.identifier`) and runs `Session.timeline` off the main thread:
+  one in flight, a change meanwhile pulls again, and a result is published only if
+  nothing changed since and it names this conversation. `on_changed` fans out from
+  `SessionModel`; the core's `timeline_affected(kinds, conversation)` decides.
+- The only timer is one `OneShotTimer` wait until `refresh_at` (the same type the
+  sidebar's status expiry uses), replaced on every pull, dropped by a pause or
+  leaving; resume pulls once. No polling.
+- `setAtBottom` calls `focus` only when the value changes. A `BottomTracker`
+  ignores the shift a new last row causes (as Android's); the bottom marker
+  coming back into view ends it. `loadOlder()` (the "Load older messages" button,
+  id `mobile-timeline-load-older`) forwards only while the top edge is
+  `LoadOlder`; `autoLoadOlder()` (the top marker) also waits until the list first
+  reached the newest message (`positioned`, so iOS 16's first scroll is not
+  yanked) and asks once per row count, like Android's `requestedAt`, so a failed
+  page is not asked again in a loop. `retry()` forwards `retry_history`, and its
+  button is drawn only when the core sends a text for it.
+- The screen is a `ScrollView` and `LazyVStack` keyed by `TimelineItem.key`. It
+  starts at the newest row (`defaultScrollAnchor(.bottom)` from iOS 17; earlier it
+  scrolls once), follows the newest row while live and at the bottom, and keeps
+  the first message (by item kind, not the day divider) in place when older rows
+  are added above while reading up. A message is one accessibility element
+  reading `a11y_name`, with one action per tappable run (the core's `action_label`). The avatar and code
+  text scale with Dynamic Type, and the avatar column is dropped at accessibility
+  sizes.
+- `RunText` turns `TextRun`s into an `AttributedString` (bold, italic, code,
+  strike, underline, muted, mention colours). There is no scheme list in Swift:
+  every run with a target links to `x-parla-run:<index>` (its place in the
+  block's runs); `RunText.target(for:in:)` maps a tapped address back, and
+  `RunText.actions` lists the VoiceOver actions from `action_label` (a person's
+  action is offered but opens nothing yet: `ShowPerson` is not wired). Pictures
+  and files are placeholders, reactions do not open yet.
+- Taps: the block's `OpenURLAction` hands the run's `RunTarget` up
+  (`ConversationScreen` -> `MessageRowView` -> `onTap`) to `RootView`, which asks
+  `Workspaces.tap(key, target)` (`SessionEnvironment.tap`, synchronous) and routes
+  the `TapAction` with `RootView.follow` (no side effects but taking the
+  conversation's model; `RootView.perform` selects the row, jumps and opens
+  addresses): `OpenUrl` goes to the system
+  (`openURL`); `OpenConversation` takes the conversation's model
+  (title: the sidebar label, else the id), drops the
+  session's conversation routes and pushes the new one (so stacking never leaves
+  two), and with a message calls `ConversationModel.jump(to:)`. `jump` calls
+  `Session.focus_message` at once when the conversation began, else after its
+  `open` and `focus`. The screen scrolls to `TimelineView.scroll_to` once per
+  `seq` (`pendingScroll()`), centred, with no timers. `OpenThread`, `ShowPerson`
+  and links arriving from outside the app (`open_link`, a URL scheme) are not
+  wired yet; those taps do nothing.
+- Cross-workspace taps (iOS): `RootView.follow` takes an `entry` lookup
+  (`SessionEnvironment.entry(key:)`, the core's memory-only snapshot). An action
+  whose workspace is not shown but is saved gives `TapStep.switchTo(entry,
+  action)`: `RootView.apply` makes the stack `[.session(model)]` (the old session
+  leaves it and ends as today), awaits `opened()`, and replays the same action
+  when `RootView.shouldReplay` holds: no newer tap (a generation counter), the
+  stack still starts with that session, and the workspace is not expired (it
+  stays on its sign-in-again state). No entry: nothing (the core sent the
+  browser case as `OpenUrl`). No prompt and no way back to the previous workspace.
+- The composer (`ComposerModel`, owned by `ConversationModel`, the iOS peer of
+  Android's `ComposerController`; the thread composer is not wired yet) holds the
+  text field and nothing else. Every bridge call runs on one private serial queue,
+  so a `set_draft` queued before a pause stays ahead of its `leave_composer`.
+  `begin()` (after `on_ready`) calls `composer` once for the draft, the placeholder
+  and `can_send`; the field is disabled until then. Each edit calls `set_draft`
+  (ignored before ready or after leaving; only the latest edit may set `can_send`)
+  and clears the core's rejection line. `send` ignores a tap while sending or while
+  `can_send` is false (the blank rule is the core's, none in Swift) and calls
+  `send(request, text, false)`: `Sent` clears the field only if the text is still
+  what was sent (text typed after the tap stays), queues `set_draft("")`, and the
+  screen scrolls to the newest row (`sendCount`); `Rejected` keeps the draft and
+  shows the core's line (announced to VoiceOver). `pause()` and `leave()` call
+  `leave_composer` (`leave` once, nothing after). A failed row (`MessageRow.client_id`)
+  gets Retry and Discard buttons below it (`retry_send`, `discard_send`; ids
+  `mobile-composer-retry`, `mobile-composer-discard`); the field is
+  `mobile-composer-field` and the send button `mobile-composer-send` (Command-Return
+  sends). No timers, no polling.
+- Debug builds: `-ParlaStartRoute channel` (the demo's C1) or
+  `channel:<id>` (`C6` empty, `D0` direct message).
+  `-ParlaStartRoute thread` opens the demo's "Kicking off the roadmap thread".
+- `ParlaTests` runs on a simulator with `xcodebuild test`; CI compiles it with
+  `mise run mobile:ios-test`.
+
+## Threads
+
+The shared core of thread replies (the screens are "Thread screen (iOS)" and
+"Thread (Android)" below). A thread is named by its conversation id and the root's ts.
+
+- `Session.open_thread(conversation, root, reply)` opens it
+  (`Input::OpenThread`): the core fetches the replies and `on_changed` reports
+  `ChangeKind::Thread { conversation, root }`. With `reply` the next
+  `thread` carries `scroll_to` for that reply, with the timeline's semantics:
+  `ScrollTo { key, seq }`, `seq` from the session counter shared with
+  `focus_message`, set once the row is in `items`, scroll when `seq` differs
+  from the one last handled; apps never build keys. Every `open_thread` call
+  is one viewer and pairs with one `Session.close_thread` (a close without an
+  open is ignored; `end` releases all that are open). A call with `reply` moves
+  the jump; one without leaves a pending jump alone. The jump ends with the
+  last close or when another thread is focused, not at `blur`. Call order:
+  `open_thread`, then `focus_thread`; `close_thread` when the screen goes. A
+  reconnect fetches every open thread again (a fetch in flight when the
+  connection stopped is dropped). `TapAction::OpenThread` stays as is: apps
+  call `open_thread` with its `reply`.
+- `Session.thread(ThreadRequest { conversation, root, now, tz })` returns
+  `ThreadView { root, top, items, scroll_to, title, refresh_at, live }`. The
+  root row and the replies come from the timeline's own row builder, with its
+  day dividers and the same `MessageRow`/`TimelineItem` records. `title` is
+  "Thread in #general" (`mobile-thread-title`). `top` is `Loading` until the
+  first page lands, `Failed` (draw the retry button calling
+  `Session.retry_thread`) when it failed, else `None`. `refresh_at` and `live`
+  read as in `TimelineView`.
+- Paging: the core fetches one page of replies per thread (`FetchReplies`
+  with an `after` cursor for what is newer than the newest held reply; the
+  reducer never asks for a following or an older page, and the desktop panel
+  works the same). So `thread` returns every reply the core holds and has no
+  load-older edge or `load_older_thread`.
+- `thread_affected(kinds, conversation, root)` is true for that thread's
+  `Thread` kind and for `Members` and `Conversations` (the title after a
+  rename). A reply also changes the root's reply count
+  in the conversation, which reports its usual `Timeline` kind.
+- `Session.focus_thread(conversation, root, at_bottom)`: with `at_bottom` the
+  thread is read up to its newest held reply, once per newest reply: the
+  conversation's thread mentions drop and the provider is told (`Input::ThreadSeen`,
+  `MarkThreadRead`). With `false` nothing is marked, locally or at the
+  provider: the session sets `WorkspaceState::thread_reads_by_focus`, so
+  opening a thread or landing its page marks nothing (the desktop keeps its
+  mark at open). A paused session marks nothing; `resume` applies the focus. `blur` ends the thread focus as well as the timeline's.
+- Composer: see `ComposerView.also_send_label` and the thread placeholder
+  above. Strings: `mobile-thread-title`, `mobile-thread-placeholder`,
+  `mobile-thread-also-send`.
+
+### Thread screen (iOS)
+
+`ThreadModel` (shaped like `ConversationModel`, sharing `ScrollState` with it)
+and `ThreadScreen`. Opened by a tap on a message's thread summary (the row is one
+accessibility element, so VoiceOver reaches the thread through an accessibility
+action named by the core's text) or by
+`TapAction::OpenThread`; both go through `RootView.follow`, which pushes the
+conversation if it is not on the stack, replaces any thread of the session
+already there, and pushes `Route.thread`. A link to a reply of the thread
+already on top calls `ThreadModel.jump(to:)` (`open_thread` with the reply,
+then `close_thread`, so the viewer count holds); a new thread takes the reply
+with its own `open_thread`.
+
+- `begin` (after `on_ready`): `open_thread(conversation, root, reply)`, then
+  `focus_thread(.., false)` always, then the composer and the first `thread`
+  pull, off the main thread. `thread_affected` decides each later pull;
+  `refresh_at` is one `OneShotTimer`, cancelled on pause.
+- The tracker reports the bottom marker to `focus_thread(at_bottom)` only when
+  it changes; the background is the session's `pause`, which marks nothing.
+  Marker reports are gated: they are ignored until the first published view
+  whose top is not `Loading` and, when the thread opened at a reply (or
+  `jump(to:)` moved it), until `scrollStep` returned `.jump` for that reply's
+  `scroll_to`. A non-loading view with no unhandled `scroll_to` (the core never
+  found the reply) opens the gate too, so it never stays shut. A `jump(to:)`
+  on an open thread closes the gate again; an unrelated publish without a
+  target before the core answers can open it early. The screen re-keys its
+  marker when the gate opens (`markerEpoch`), so a marker already on screen
+  reports its real state.
+- The thread list has no bottom anchor: it starts at the root, and a growing
+  composer can push the newest reply up; reading pauses until the person scrolls.
+- `leave` (route popped, session ended) sends the one `close_thread`; a thread
+  that never opened sends none.
+- The screen: title from `ThreadView.title`, the root row, a rule, the top edge
+  (`Loading` with its text, `Failed` with the core's retry button calling
+  `retry_thread`, id `mobile-thread-retry`), the replies as the timeline's
+  `ItemView`, the bottom marker, and the composer (`ComposerRequest.thread`).
+  `ComposerView.also_send_label` becomes a switch (id `mobile-thread-also-send`)
+  whose state goes to `send(..., broadcast)` and resets after a send.
+  No reply paging.
+
+### Thread (Android)
+
+`ThreadController` and `ThreadScreen` show one open thread over Home's session. Home
+opens the new controller before leaving the old one (a link to the open thread keeps
+its viewers above zero) and the leave does not blur, so the new thread keeps the
+focus. The thread opens with `focus_thread(false)`; position reports reach the core
+only once the first page has landed and a requested jump to a reply has been scrolled
+to (or the page has no row for it; a failed page keeps waiting), so nothing is marked
+read early. A cancelled scroll still releases the jump. The conversation stays
+composed, hidden, under the thread so Back finds its scroll position; it reports
+nothing meanwhile, and Back calls `refocus` on it. `ScrollPlan` picks one scroll per
+update: the core's jump wins over following the newest reply.
+
+## Profiles
+
+The shared core of a person's profile. A person is named by
+their user id.
+
+- `Session.open_profile(user)` and `Session.close_profile(user)`: one viewer per
+  open, one release per close (a close without an open is ignored; `end` releases
+  all). The core holds one open profile, so the latest one still viewed is the
+  core's `open_profile`, and only that person has presence watched.
+- `Session.profile(ProfileRequest { user, now, tz })` returns `ProfileView { top,
+  name, secondary_name, title, pronouns, avatar, presence, status,
+  local_time_label, in_live_call_label, fields, is_own, can_message,
+  deactivated_label, message_label, message_error, message_pending,
+  message_busy_label, dm_conversation, accessibility_label, refresh_at }`. `accessibility_label` is one
+  phrase: name, secondary name, title, pronouns, presence, status. `message_label` is the "Message" button's text and `message_busy_label` what a screen reader hears for its spinner while `message_pending`. `ProfileRequest.tz` is the viewer's zone (the local time
+  shows only when the person's differs). `secondary_name` is the real name when
+  it differs from the shown `name`. `top` is `Loading` until
+  the profile lands, `Failed { line, retry_label }` (draw a retry button labelled `retry_label` calling
+  `Session.retry_profile`, which takes effect once the provider is connected
+  again) when the load failed, else `Loaded`. `avatar` is the
+  initials only.
+- `presence` is a `PresenceView { kind, label }`, first match wins: `Offline` for
+  a deactivated account (it wins over everything), then `Dnd`, then `Unknown`
+  when the provider has not said, else `Active` or `Away`.
+- `status` is `Some` only while it is visible (not expired); `until_label` is
+  "Until ...". `local_time_label` is `None` when the person's offset equals the
+  request's `tz` or their zone is unknown (text from `domain::local_time_line`,
+  shared with the desktop panel; its ids live in the core i18n catalog).
+- `fields` are `ProfileFieldView { label, value }` with `value` as tappable
+  `TextRun`s.
+- `refresh_at` is the earliest of the next local-time minute, the status expiry,
+  the next local midnight while the status end shows its date (it then reads
+  time-only) and the next do-not-disturb change.
+- `Session.message_person(user)` returns `MessageOutcome`: `Open { conversation }`
+  when a direct message exists (a closed one is reopened first), `Pending` while
+  one is opened (the answer reports `Conversations`; if the provider fails it
+  reports `Profile` and `message_error` is set until the next call, which
+  clears it whatever it answers; it is also hidden once the direct message
+  exists). Before `Pending` returns, `message_pending` is true (and an older
+  `message_error` is hidden); it clears when the direct message exists, the
+  error lands, the provider stops, or the app closes the profile or shows
+  another one (the close or open call ends it before it returns), and every
+  flip reports `Profile`. An ask for a person whose direct message is already
+  being opened waits for that call instead of starting another. While the
+  provider is not connected the call is `Rejected` (not ready). Apps draw their wait from it alone, `Rejected { text }` when not ready, for the own user, for a
+  deactivated person with no direct message (`can_message` is false and
+  `deactivated_label` is set; with one, `Open` as on the desktop) or when the
+  provider cannot open one.
+- A profile load dropped because the provider went away settles as failed, so
+  `Failed` with a retry shows instead of loading forever.
+- `profile_affected(kinds, user)` is true for that user's `Profile` kind and for
+  `Members`, `Presence` and `Conversations`.
+- Strings: `mobile-profile-*`.
+
+## Cross-workspace links (Android)
+
+A tap that opens a conversation, a thread or a person in another saved workspace
+(`TapAction` naming a workspace other than the shown one) switches to it. The
+controller looks the key up with `Workspaces.entry(key)` (memory only, called on the
+bridge thread after `tap`); `null` does nothing. Otherwise `HomeCoordinator.follow`
+switches the way the picker does and keeps that one action as its pending action; it
+is applied once the new session has reported ready, is bound and has loaded its
+first sidebar (so the conversation has its title; never before `on_ready`). A newer link
+replaces it. A switch elsewhere, `end`, a failure (including a session that cannot
+open, so a later Try again applies nothing) or the user selecting or opening anything in
+the new workspace first drops it. An expired workspace lands on Home's expired notice
+(Sign in again) and the action is dropped. A paused session still applies it. An
+unknown conversation id still opens (the core's `OpenConversation` stands). Back does
+not return to the previous workspace. No timer and no queue: one optional value.
+
+## Profile (Android)
+
+`ProfileController` (`conversation/`) and `ProfileScreen` show one profile over
+the conversation or thread it was opened from; `HomeController.profile` holds
+it and `TapAction.ShowPerson` for the open workspace opens it over the conversation
+or thread (a profile opened from a profile replaces it, no stack). Back returns to
+the conversation or thread underneath, keeping its scroll. The layers under stay
+composed in one `Box` (one call site, so scroll state survives), covered: the
+profile swallows every touch, and each layer under is told `focus(false)` /
+`focus_thread(false)` on open (never `blur`) and re-sends its kept position on close. Each open calls `open_profile` and each
+leave `close_profile` (a same-person reopen opens the new one first). It pulls
+`profile(ProfileRequest)` on `ChangeKind` batches where `profile_affected` is
+true and at `refresh_at` (one one-shot, dropped by a pause; no polling). Failed
+shows the core's line with Retry (`retry_profile`, the core's `retry_label`). Message
+(`message_label`) is disabled from the tap itself; `Open` closes the profile (and
+thread) and shows the conversation; `Pending` shows a spinner (`message_busy_label`)
+driven by `message_pending` until a profile view carries `dm_conversation` (go there);
+the core's `message_error` is hidden meanwhile; `Rejected` shows its text. Presence is a shape plus the core's label.
+
+### Profile screen (iOS)
+
+`ProfileModel` (shaped like `ThreadModel`) and `ProfileScreen`. Opened by
+`TapAction::ShowPerson`, through `RootView.follow`: the session is pushed if it
+is not on the stack, a profile of the session already on top is replaced (a
+profile of the same person is kept as it is), and `Route.profile` is pushed;
+a link to a conversation drops the session's profiles as it does its threads.
+
+- `begin` (after `on_ready`): `open_profile(user)` and the first `profile`
+  pull, off the main thread. `profile_affected` decides each later pull;
+  `refresh_at` is one `OneShotTimer`, cancelled on pause.
+- `SessionModel.profile(user:)` hands back the model on screen for the same
+  person, so a repeat tap never opens a second viewer. `leave` (route popped,
+  session ended) sends the one `close_profile`; a profile that never opened
+  sends none, and a profile never blurs the session's conversation.
+- `retry()` calls `retry_profile` (the core's button, id `mobile-profile-retry`,
+  from `ProfileTop::Failed { retry_label }`).
+- `message()` calls `message_person`: `Open` navigates like a link to the
+  conversation; `Pending` is remembered by this screen (`awaitingDM`) and the
+  first view that carries `dm_conversation` navigates (a direct message that
+  appears without this screen asking opens nothing); a view that shows
+  `!message_pending` and no `dm_conversation` ends the wait; `Rejected { text }`
+  shows its text inline until the next try. The button (id
+  `mobile-profile-message`, text `message_label`) is hidden for the own profile
+  and disabled when `can_message` is false or this screen is opening or
+  `message_pending` is true; then a spinner (labelled `message_busy_label`)
+  shows beside the label. A
+  `message_error` or a `Rejected` text is announced to VoiceOver.
+- The screen draws only what the core carries: avatar initials, `name`,
+  `secondary_name`, `title`, `pronouns`, the presence as a shape and its label
+  (never colour alone), `status` with `until_label`, `local_time_label`,
+  `in_live_call_label`, `deactivated_label`, and the `fields` as tappable runs
+  through the same `Workspaces.tap` path as messages. The header is one
+  accessibility element read with `accessibility_label` (the presence and
+  status rows inside it are hidden from VoiceOver as duplicates); each field is
+  one element (label and value) with the links as custom actions. At
+  accessibility text sizes the header stacks vertically.
+- `-ParlaStartRoute profile` (debug) opens the demo workspace's first person.
 
 ## Sign-in bridge
 
@@ -471,6 +837,21 @@ encrypted store and the sidebar snapshot come later.
   initials, status }`. `status` is `Expired` when the credential is missing or
   the session expired in this process, else `Ready`. It reads account files:
   call it off the main thread.
+- `Workspaces.entry(key)` is the same `WorkspaceEntry` from the snapshot
+  below, synchronously (memory only, main thread allowed), so an app can switch
+  to a saved workspace without an async `list()`. `None` for a key the snapshot
+  does not hold (not saved, or no `list()` or `open()` yet).
+- The core keeps a snapshot of the saved workspaces (key, entry and the web
+  origin of the saved account, `ProviderFactory::account_web_origin`): each
+  `list()` replaces it wholesale and `open(key)` updates that key's row. It is
+  bounded by the saved accounts, refreshed by no timer, and is what `tap` and
+  `open_link` match links against, so call `list()` once at launch. It
+  refreshes on `list()` and `open()` only: a workspace added, removed or
+  expired elsewhere is seen at the next `list()`, and `entry(key)` keeps the
+  row (status included) the last of those saw. A saved origin matches with its host in any case and a trailing
+  slash (the link's team is compared as written); when two saved workspaces share an origin,
+  the first in `list()` order answers (a running workspace's own origin wins
+  over any saved one).
 - `Workspaces.launch_key()` is the workspace to open at launch: the one whose
   session was ready last while it is still saved, else the first saved one
   (`domain::launch_key`, the rule desktop uses; no "first ready"), or `None`
@@ -495,7 +876,13 @@ encrypted store and the sidebar snapshot come later.
   expired, can_retry })` (not terminal; `expired` means sign in again),
   `on_changed(kinds)` once per batch of realtime events with each
   `ChangeKind` (`Conversations`, `Members`, `Connection`, `Session`, `Sidebar`,
-  `Presence`) once and no data: pull what the screen shows. `Sidebar` is a
+  `Presence`, `SidebarSettings`, `Timeline { conversation }`) once and no data:
+  pull what the screen shows. `ChangeKind` is a data enum, so Swift gets
+  `.timeline(conversation:)` and Kotlin a sealed class (`ChangeKind.Sidebar`,
+  `ChangeKind.Timeline(conversation)`; the constants are no longer upper case).
+  `timeline_affected(kinds, conversation)` says whether a batch changed that
+  conversation's timeline, as `sidebar_affected` does for the sidebar (it is
+  also true for `Members`, which carries the author names). `Sidebar` is a
   notification level or mute, or a live call, changing; `Presence` is someone
   becoming active or away. Stars arrive as `Conversations`, names as `Members`.
 - `Session.sidebar(request)` returns the sidebar, built only from
@@ -532,7 +919,11 @@ encrypted store and the sidebar snapshot come later.
   conversation: `selected` is `id` and `pinned` is `id` when it was unread
   and not muted (so it stays in "Unreads" while open); opening the one
   already shown changes nothing. Keep the answer as the app's request (the
-  rule is `domain::sidebar::select`, the desktop's too). The free function
+  rule is `domain::sidebar::select`, the desktop's too). `Session.next_unread(request)`, `Session.prev_unread(request)` and
+  `Session.adjacent_conversation(request, forward)` return the id of the
+  conversation to open from `request.selected`, over the rows `sidebar(request)`
+  lists, or `None` when there is none to move to (the order is
+  `domain::sidebar`'s, the desktop's too); call them off the main thread. The free function
   `sidebar_affected(kinds)` says whether an `on_changed` batch can change the
   sidebar (`Conversations`, `Members`, `Sidebar`, `Presence`): call it
   instead of copying the list.
@@ -543,17 +934,236 @@ encrypted store and the sidebar snapshot come later.
   defaults (none, false, empty), so a call may name only what it sets.
   `sidebar` holds the session's state lock while it builds the member index
   and sorts: call it off the main thread, as `list()` is called.
-  Open item: presence and `ChangeKind::Presence` stay empty until the bridge
-  serves `WatchPresence` and the provider calls (it serves neither yet). The
+  `Session.watch_visible(conversation_ids)` is how the dots go live: pass the
+  ids of every row on screen (the whole set each time; empty stops watching).
+  The core turns them into people (`domain::direct_peers`: the peer of each
+  direct message, never you; the desktop and web use the same function), runs
+  `Input::WatchPresence` and tells the provider (`watch_presence`) only when
+  the set changed and the provider has `presence_watch`; `on_changed(Presence)`
+  follows as people go active or away. Calls are debounced like the desktop's
+  (`domain::PRESENCE_DEBOUNCE`, 300 ms): each change of the set resets one
+  one-shot timer on the session thread and the provider hears the set once it
+  stops changing, so a scroll is one watch. No timer runs while nothing
+  changes. It is a command to the session thread, so it never blocks: before
+  the start finishes or while paused the latest set is held and applied (with
+  no wait) once the start succeeds or on `resume()`; a pause drops a pending
+  timer. Rows the core does not know yet are picked up when a batch of events
+  changes conversations (the bridge does not load unknown conversations
+  yet). Only `WatchPresence` is served from the reducer's provider calls for
+  now; the
+  other calls are still dropped.
+
+  The bridge is the first host of `effects::Runner` (the desktop and web hosts
+  have their own bookkeeping). The session keeps a `Runner` over an in-memory
+  store that is never written (`Persist` is not served, so it stays empty),
+  a `MarkReadQueue` that coalesces read markers per conversation, and an
+  in-flight set polled by one more arm of the session loop (a `FuturesUnordered`,
+  so there is no polling and no idle timer). Only history pages, older and
+  newer pages, gap fills, read markers, sends and replies (`CallSend`,
+  `CallReply`), typing (`SendTyping`) and the outbox retry (`RetryOutbox`: one
+  one-shot sleep on the session loop, replaced by a newer effect, never
+  repeating; it fires `Input::OutboxRetry`, so a send that failed on the
+  network while online goes again without a resume) are run (a window pushed past its capacity
+  comes back live through a newer fetch; `begin_effect` marks the fetches
+  pending so a first page is never asked twice, and a failed older page lets
+  load more ask again); every other effect is still dropped. The
+  conversation calls are commands to the session thread and are ignored until
+  `on_ready`:
+  - `Session.open(conversation)` is `Input::Open`: it loads the first page,
+    captures the New marker and marks the conversation read up to its latest
+    known message whatever the focus (while paused, the request goes out on
+    `resume`).
+  - `Session.focus(conversation, at_bottom)` is `Input::Focus` with
+    `window_active` true while resumed. Whether that marks the conversation
+    read stays the core's rule (`unread::is_attentive`); a newest page that
+    arrives under the focus is read too (`history_loaded` calls
+    `maybe_mark_read`), so the app need not focus again.
+    `Session.blur()` clears the focus.
+  - `Session.load_older(conversation)` is `Input::LoadOlder`;
+    `Session.retry_history(conversation)` is `Input::RetryHistory` after a
+    failed first page.
+  - `Session.timeline(TimelineRequest { conversation, now, tz })` returns the
+    ready-to-draw `TimelineView { conversation, top, items, live, refresh_at, scroll_to }`
+    (`now` in unix seconds, `tz` an IANA zone; an unknown zone reads as UTC and
+    the last parsed zone is the only one kept). Pull it off the main thread when
+    `timeline_affected(kinds, conversation)` says so and at `refresh_at`; that
+    is the one deadline when a text next changes (a status ending, a relative
+    time stepping on, midnight moving "Today"), so the app sets one timer and
+    never polls. `items` run oldest first; each `TimelineItem { key, kind }`
+    has a stable `key` (`d/<date>`, `new`, `c/<client id>`, `m/<ts>`; a sent
+    message keeps its key when the server confirms it) to use as the list
+    identity, and a kind `Day { label }`, `New { text }` or `Message { row }`.
+    `top` is `TopEdgeView`: `None`, `Loading { text }`, `Failed { title, hint,
+    retry }` (the retry button calls `Session.retry_history`), `Empty { text }`,
+    `LoadOlder` and `LoadingOlder` (`Session.load_older`) and `Intro { title,
+    line }` (the heading and the line under it: the channel's "start of
+    #name", or the name and line of a direct message, group or self
+    conversation; the avatar and buttons are the app's). A
+    `MessageRow` carries `ts`, `author`, `author_id`, `initials`, `time_text`,
+    `grouped` (draw it without a header), `notice`, `broadcast`, `ephemeral`,
+    `ephemeral_text` (the muted line under a private reply), `broadcast_context`
+    (`{ root_ts, text }`: the line above a reply also sent to the channel),
+    `mentions_me` (draw it on the mention ground), `edited`, `client_id` (outbox rows only), `delivery`
+    (`Sent`, `Sending`, `Failed { text, note }`: `text` is "Not sent." and
+    `note` the "may have been sent" warning after a quit, never the raw
+    reason), `a11y_name`
+    (one localised line for a screen reader), `blocks`, `files`, `reactions`
+    and `thread`. `blocks` are the body from `domain::rich_view::flatten`:
+    each `RunBlock { quote, card, color, kind }` has the depth of quotes and
+    cards around it and a kind (`Text`, `Heading`, `CardTitle`, `Context`,
+    `ListItem`, `CheckItem`, `Code`, `Divider`, `Field`, `TableRow`, `Image`,
+    `Call`, `Fallback`); text kinds hold `TextRun`s with style flags (`bold`,
+    `italic`, `strike`, `underline`, `code`, `subtle`) and a `target` (`Link`,
+    `User`, `Broadcast`, `Group`, `Conversation`) for a tap. An `Image` block
+    and a `FilePart { name, kind, kind_label, a11y_label, removed }` are placeholders:
+    nothing is fetched until the media bridge exists. `ReactionView { emoji,
+    count, mine, a11y_label }` (`a11y_label` is the line a screen reader says, also
+    joined into `a11y_name`) and `ThreadSummaryView { root_ts, reply_count, text, latest,
+    authors }` (only when the provider has threads) need no logic in the apps. The
+    rules are `domain::timeline` and `domain::rich_view`, the desktop's too;
+    the words come from the core catalog (`timeline-*`, `thread-replies`,
+    `message-edited`, `message-not-sent`, `message-ephemeral`) and the mobile one (`mobile-timeline-*`). Zone names resolve against a bundled time zone
+    database on the phones (an unknown name reads as UTC and is logged). The
+    clock (12 or 24 hours) is read from the settings on each call; no change
+    kind covers it, so pull the timeline again after the person changes it.
+    `timeline_affected` is also true for `Members`. It is false for
+    `Conversations`, which comes with every message anywhere; a renamed
+    conversation named in a text shows at the next timeline change.
+    Known gaps against the desktop timeline: status emoji next to a name, the
+    bot or app tag, the external organisation label and rich call cards
+    (calls are a line of text).
+  - Taps. `TextRun.action_label` is the localised accessibility action name
+    of a run a tap acts on ("Open link example.com", "Show Ana", "Open
+    #general"; `mobile-timeline-action-*`), `None` for `@here`, a user group,
+    a link the core refuses (`javascript:`) and plain text; the apps add it as the run's custom action and keep no rule
+    of their own. `Workspaces.tap(key, target)` says what a tap on a run's
+    `RunTarget` does, as a `TapAction`: `OpenUrl { url }` (hand it to the
+    system: only `https`, `http` and `mailto` pass; `javascript:`, `file:` and
+    the like give `None`), `OpenConversation { workspace, conversation,
+    message }` (then `Session.focus_message` when `message` is set),
+    `OpenThread { workspace, conversation, root, reply }` (ts values),
+    `ShowPerson { workspace, user }` and `None`. A link to a message or thread
+    of any saved workspace opens in the app (the rule is `domain::links`,
+    shared with the desktop and run through each provider's `parse_permalink`;
+    the workspace is matched by id, then by the web origin of its running
+    provider, then by the saved account's origin, so a workspace that is not
+    open, or whose credential expired, still matches); any other allowed link
+    opens outside. `TapAction.workspace` may therefore name a saved workspace
+    that is not open: the app switches to it (`Workspaces.entry(key)` gives its
+    row), then applies the same action once that session is ready, never before
+    `on_ready`. A newer tap replaces a pending one, a `None` entry means
+    nothing happens, and an expired workspace lands on its sign-in-again
+    state. A user opens their profile, a user group only when its id is a
+    known member, `@here` does nothing, a conversation name opens the
+    conversation whatever its id (as on the desktop, an id the loaded state
+    does not know still opens). `Workspaces.open_link(url)` answers the same for an incoming
+    `parla://` link or a provider app link (a workspace that is not saved gives
+    `None`).
+    Both are synchronous and read memory only (no store, no network), so the
+    main thread may call them.
+  - `Session.focus_message(conversation, ts)` shows a conversation at a
+    message, as the desktop's `navigate` with a message does: the core sends
+    `Input::OpenAt` (the conversation opens around the message, fetched when
+    not loaded, keeping its New marker) and reports `Timeline`. The next
+    `TimelineView.scroll_to { key, seq }` names the row to bring into view
+    (`key` is a `TimelineItem.key`, built by the core, so the apps never build
+    `m/<ts>`); it is `None` until the row is in `items`. `seq` is one more per
+    `focus_message`, so a repeated jump to the same row scrolls again: scroll
+    when `seq` is not the one handled (the counter is shared by every session of
+    the `Workspaces`, so a reopened session never repeats a `seq`). The jump
+    stays through repeated `focus` calls of the same conversation (the
+    at-bottom changes) and ends at `blur` or at the `open` or `focus` of
+    another conversation, so `focus_message` may be called before or after the
+    screen's own `open` and `focus`. Before `on_ready` the call is ignored. A
+    message outside the loaded window is fetched around: `scroll_to` is `None`
+    until its row arrives, then a `Timeline` change follows. A message that is
+    a reply in a thread and not broadcast to the channel is no row of the
+    channel: open the thread instead (`TapAction::OpenThread`), and the
+    channel's `scroll_to` stays `None`. The core seeds nothing from a store
+    yet (the bridge keeps none). After `Session.end` (or a session that
+    stopped), the workspace stays saved, so `tap` and `open_link` still
+    resolve it (by id or its saved origin); only its live origin is forgotten.
+    A workspace removed from the accounts stops matching at the next `list()`.
+  - `pause()` focuses as inactive (nothing is marked read in the background,
+    and round trips wait) and `resume()` as active; what changed meanwhile is
+    reported on resume.
+  - `on_changed` carries `Timeline { conversation }` for a first or older
+    page, load more starting, a read marker, and a failed first or older page (it also carries
+    `Conversations`, which the sidebar already pulls on). The
   sidebar settings are the defaults for now (the stored settings are PAR-133).
   The words come from the core
   catalog (`sidebar-*` ids, `sidebar-a11y-*` and `name-unknown`), shared with the desktop.
+- Composer: the apps hold the text field and nothing else; the core owns the
+  draft, the send rules and the texts. A composer is named by
+  `ComposerRequest { conversation, thread }` (`thread` is the root's ts for a
+  thread reply). Call these off the main thread: they read or write the store.
+  - `Session.composer(request)` returns `ComposerView { draft, placeholder,
+    can_send, also_send_label }` when the composer opens: `draft` is the unsaved text, else the
+    saved draft, as plain text; `placeholder` is "Message #general" (the
+    person's name in a direct message, `domain::placeholder_conversation`, the
+    desktop's rule; "Write a message" without a name) or "Reply…" in a
+    thread (`mobile-thread-placeholder`), from `mobile-composer-placeholder*`.
+    `also_send_label` is `Some("Also send to #general")`
+    (`mobile-thread-also-send`) only for a thread's composer: the label of the
+    switch whose value is `send`'s `broadcast`.
+  - `Session.set_draft(request, text)` is called on each change and returns
+    `ComposerState { can_send }` (`domain::can_send`: not blank after a trim).
+    The latest text is kept in memory per conversation and thread, with no
+    timer and no store write. It tells the provider the user is typing
+    (`Input::Typed`, throttled by the core) only when the text changed and is
+    not blank.
+  - `Session.leave_composer(request)` saves that text to the store. `pause()`
+    and `end()` save every unsaved draft, and so does `Workspaces.open` of a key
+    that is already open (the old session's drafts are saved before it closes). The save rule is
+    `domain::draft_write`, the desktop's too: a blank text deletes the draft
+    and an unchanged text keeps its edit time. The map of unsaved texts holds
+    only the composers touched since the last save. The store is in memory
+    until the persistent one lands, so drafts last as long as the `Workspaces`.
+  - `Session.send(request, text, broadcast)` returns `SendOutcome`. `Sent { client_id }`:
+    the trimmed text, encoded by the provider's `ContentEncoder`, is an
+    `Input::Send` (or `Input::Reply` with a `thread`) in the outbox with a new
+    client id, shows at once in the timeline as `Sending` (`on_changed`
+    `Timeline`) and goes out in order when the connection is up; the draft is
+    cleared and deleted once the session took the message. `broadcast` also
+    posts a thread reply to the conversation (`Input::Reply.broadcast`); it is
+    ignored outside a thread. `/shrug [text]` is the text with a shrug after
+    it, as on the desktop (`domain::expand_shrug`, shared). `Rejected { text }`:
+    nothing was sent, the draft stays and `text` says why in the current
+    language: a blank text, any other slash command (the bridge serves none
+    of them yet, so every `/command`, and a bare `/`, reads "/name is not
+    supported in Parla"), or a session that is not connected (not ready yet,
+    or ended: "Not connected yet"). Call it after `on_ready`. A late
+    `set_draft` with the text that was just sent is ignored, and a flush never
+    runs between a send and its clear (one lock covers the unsaved text and
+    the store writes), so a sent draft does not come back. Drafts are kept on
+    the device only: they are not synced to the provider yet.
+  - `MessageRow.client_id` is `Some` while a message is in the outbox (sending
+    or failed) and is what the two calls below take. `Session.retry_send(client_id)`
+    is `Input::Retry` (a failed send goes again) and
+    `Session.discard_send(client_id)` is `Input::Discard` (it leaves the outbox
+    and the timeline). A send that failed on the network stays queued and goes
+    on the next connect, and one that failed on the network while online is
+    retried after the core's backoff (`RetryOutbox`, above).
+  - Android (`ComposerController`, shown under `TimelineScreen`): `composer` on
+    open, `set_draft` on each change, `leave_composer` on Back, a switch and
+    pause, `send(request, text, broadcast)` from the button or the IME action (`broadcast`
+    is `false` in a conversation; in a thread it is the "also send" choice, only when
+    `also_send_label` is given), and
+    Retry and Discard on a failed row (`MessageRow.client_id`). The thread composer is
+    the same controller with a `thread` root (see "Thread (Android)"). The strings are `mobile-composer-send`, `-retry` and `-discard`.
+  - iOS (`ComposerModel`, see "Conversation (iOS)"): the same calls, from the
+    send button and Command-Return, with Retry and Discard under a failed row.
 - Demo workspace for screenshots: with the cargo feature `fixture`,
   `ParlaCore.fixture_workspaces()` returns a `Workspaces` whose one saved
   workspace, "Northwind" (`fake/northwind`), runs on the domain's
   `FakeProvider` with synthetic people and channels (unread, mentions, muted,
   shared, private, a group, a live call, a star, a status that ends
-  in 3 hours, 25 direct messages so "Show more" appears). It goes through the
+  in 3 hours, 25 direct messages so "Show more" appears). It also has
+  timeline history, fixed in time: `C1` (general) holds 60 messages over two
+  days (day dividers, "Load older", a "New" divider, a mention of you, an edit,
+  reactions, a thread, files with one removed, a code block, a link, a quote,
+  a notice), `C6` (roadmap) is empty, and `D0` (a direct message) is short, so
+  its intro shows. It goes through the
   real `open`, first sync, `sidebar` and `select`, so nothing is re-implemented
   in the apps. `mise run mobile:ios` enables the feature for every profile but
   `mobile-release` (the App Store build, `ios-store`), and the Swift side is

@@ -23,7 +23,8 @@ Never copy code from GPL-licensed projects such as Zed.
    and paste `target/perf/suite.md` into the Performance section;
    `mise run perf:ab` measures the merge base and your branch with the same
    arguments and writes a before/after table to `target/perf/ab.md` (flags
-   more than 10% worse or over budget). `mise run test:affected` runs nextest
+   more than 10% worse, past a per-metric absolute floor, or over budget;
+   medians from noisy runs only are not judged). `mise run test:affected` runs nextest
    for only the changed crates and their dependents. Set `PARLA_SCCACHE=1`
    (with `sccache` installed) to opt in to sccache as the rustc wrapper; it
    is off by default. `mise run check:windows` compile-checks and lints the
@@ -166,6 +167,14 @@ To bump the pin:
 Commit the pristine import apart from the patches where the history allows it.
 Repo linters skip `third_party/`; the licence is the upstream Apache-2.0
 (`docs/licensing.md`).
+
+## Vendored notify
+
+`notify` 9.0.0 lives in `third_party/notify` with one patch (its FSEvents
+thread waits without a timeout, so an idle watcher never wakes the app); the
+root `Cargo.toml` pins `=9.0.0` and points `[patch.crates-io]` at it, and
+Renovate leaves it alone. Bump it by hand as `third_party/notify/README.md`
+describes.
 
 ## Browser app (preview)
 
@@ -645,20 +654,22 @@ release PR must merge only after the PR that adds `release-web.yml`.
 `Stamps` workflow on main, never by a pull request: do not run
 `mise run web:stamp`, `server:stamp` or `mobile:bridge-stamp` for a PR (they
 remain for the workflow and for local inspection), do not commit a stamp edit
-(`mise run lint:stamps`, part of `mise run lint` and CI, fails a PR that touches one). This includes Renovate bumps. After every push to
-main (a push whose diff is only these stamp files runs none of the heavy CI
-jobs and, being queued apart, never replaces a pending real run) the workflow recomputes the stamps and, per component whose stamp changed,
+(`mise run lint:stamps`, part of `mise run lint` and CI, fails a PR that touches one). This includes Renovate bumps. Twice a day (04:37 and
+16:37 UTC), and on manual dispatch, the workflow recomputes the stamps and, per component whose stamp changed,
 makes one signed commit as the CI GitHub App (`createCommitOnBranch`). The commit
 is a Conventional Commit scoped to the component (`fix(web): ...`) with the
 strongest type among the commits that changed its inputs since the last
 restamp commit the workflow wrote (breaking, then `feat`, `fix`, `perf`,
-`revert`, the other visible types; `chore` when none releases), the summary of
-the commit when it is the only releasable one (else "pick up N changes from
-shared code"), and every commit listed in the body, so
-release-please releases the component for the right reason and the changelog
-reads like the change. Commits that already touch the component's own
-directory are not repeated. If main moves on during a run, the run ends and the
-newer push redoes it. A change touching only the root `Cargo.toml`, `Cargo.lock`
+`revert`, the other visible types; `chore` when none releases), with every
+commit listed in the body and each further releasable one added as a
+`BEGIN_NESTED_COMMIT` block, so release-please releases the component for the
+right reason and the changelog keeps one line per change. Commits that already
+touch the component's own directory are not repeated. A push of only stamp
+files runs none of the heavy CI jobs and, being queued apart, never replaces a
+pending real run. If main moves on during a run, the run ends and the next one
+redoes it. Until a run, a stamp lags main: a Release PR merged in between ships
+the newest shared code without listing it, and the next run lists it in a
+further release, so dispatch `Stamps` first (`gh workflow run stamps.yml`). A change touching only the root `Cargo.toml`, `Cargo.lock`
 or `mise.toml` restamps the web app but never cuts a release by itself (the
 restamp is listed at chore level). To release it deliberately, land a
 releasable commit (`fix(web): ...`, `feat(web): ...`) that changes a file under

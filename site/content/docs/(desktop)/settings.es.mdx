@@ -28,6 +28,10 @@ comentarios, así que la aplicación en marcha lo aplica como una edición manua
 el archivo se rechaza, por ejemplo porque un valor tiene el tipo equivocado, la
 página dice por qué y mantiene los últimos ajustes válidos hasta que lo arregles.
 
+Los lectores de pantalla y otras tecnologías de asistencia ven la lista de
+páginas, el campo de búsqueda y cada botón, interruptor, opción y menú con su
+nombre y su estado.
+
 ## General
 
 | Control                                  | Qué hace                                                                                                             |
@@ -410,6 +414,40 @@ claude mcp add parla -- /Applications/Parla.app/Contents/MacOS/parla mcp
 Para Zed, añade un servidor de contexto en `context_servers` con el mismo comando
 y `["mcp"]` como argumentos. La ruta debe apuntar a tu copia de Parla; **Copiar configuración
 del cliente** rellena la correcta.
+
+### Usar la línea de comandos
+
+La tarjeta **Línea de comandos** instala las mismas herramientas para shells y
+scripts. **Instalar comando** crea un enlace simbólico `parla` a esta aplicación
+en `~/.local/bin` en macOS y Linux, o `%LOCALAPPDATA%\Parla\bin` en Windows. No
+necesita derechos de administrador. Windows también añade ese directorio al PATH
+del usuario; abre una terminal nueva después de instalarlo o desinstalarlo. En
+macOS y Linux, asegúrate de que `~/.local/bin` esté en el PATH de tu shell.
+**Mostrar ruta** revela el comando y **Desinstalar comando** elimina solo el
+enlace gestionado por esta copia de Parla.
+
+Cada herramienta de abajo tiene un comando con el mismo nombre. `search` es un
+alias de `search_messages`, y `read` lo es de `read_channel`. Los valores
+obligatorios pueden ser posicionales; todos los argumentos también están
+disponibles como opciones con guiones, como `--thread-ts` y `--unread-only`.
+`--help` muestra los argumentos de un comando.
+
+```sh
+parla search "hello"
+parla read C123 --workspace "<provider>/<id>"
+parla search_messages "hello" --json
+parla send_message C123 "hello" --workspace "<provider>/<id>"
+```
+
+Si una herramienta necesita un espacio de trabajo y solo hay uno compartido,
+puedes omitir `--workspace`. Si hay más de uno, pasa la clave que muestra
+`parla list_workspaces`. La salida es texto legible de forma predeterminada.
+`--json` imprime el resultado estructurado de la herramienta, útil para scripts.
+
+Las llamadas de la CLI usan la misma aplicación en marcha, las mismas políticas
+de espacios de trabajo y los mismos límites que los clientes MCP. Las escrituras
+abren la misma ventana de confirmación y aparecen en el mismo registro de
+auditoría con `parla-cli` como cliente.
 
 ### Herramientas
 

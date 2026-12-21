@@ -26,6 +26,8 @@ final class SessionModel: ObservableObject, Hashable {
     @Published private(set) var banner: SessionFailure?
     /// The workspace's name, for the screen title.
     let title: String
+    /// The workspace key (`WorkspaceEntry.key`): what a tap action names.
+    let key: String
 
     private var session: SessionProtocol?
     private(set) var ended = false
@@ -37,8 +39,18 @@ final class SessionModel: ObservableObject, Hashable {
     private var pulling = false
     private var dirty = false
     private var wantedSelection: String?
+    /// The conversation on screen, if any (the screen holds it).
+    private weak var current: ConversationModel?
+    /// The thread on screen, if any (the screen holds it).
+    private weak var currentThread: ThreadModel?
+    /// The profile on screen, if any (the screen holds it).
+    private weak var currentProfile: ProfileModel?
+    /// Set by the screen that owns the route stack: pops this session's
+    /// conversation when a failure arrives after the sidebar was shown, so the
+    /// sidebar with its banner is what the person sees (as on Android).
+    var dismissConversation: (() -> Void)?
     /// The one pending re-pull, for the earliest status that ends on screen.
-    private let expiry = ExpiryTimer()
+    private let expiry = OneShotTimer()
     private let now: @Sendable () -> Date
     private let sleep: @Sendable (Duration) async throws -> Void
 
@@ -47,12 +59,14 @@ final class SessionModel: ObservableObject, Hashable {
     /// A failed open shows as a failure. `now` and `sleep` are the clock and the
     /// wait the status expiry uses (tests replace them).
     init(
+        key: String = "",
         title: String,
         open: @escaping @Sendable (SessionListener) throws -> SessionProtocol,
         failureText: @escaping (Error) -> String,
         now: @escaping @Sendable () -> Date = Date.init,
         sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     ) {
+        self.key = key
         self.title = title
         self.now = now
         self.sleep = sleep
@@ -110,10 +124,95 @@ final class SessionModel: ObservableObject, Hashable {
 
     /// Opens a row: the core says what the request becomes (the selection and
     /// the pin), and it is asked off the main thread with the next pull.
-    func select(_ row: SidebarRowView) {
+    func select(_ row: SidebarRowView) { select(id: row.id) }
+
+    /// Selects a conversation by id (a tap on a link to it).
+    func select(id: String) {
         guard !ended else { return }
-        wantedSelection = row.id
+        wantedSelection = id
         pull()
+    }
+
+    /// The sidebar's label of conversation `id`, when the sidebar has the row.
+    func label(of id: String) -> String? {
+        sidebar?.sections.lazy.flatMap(\.rows).first { $0.id == id }?.label
+    }
+
+    /// Opens a row: selects it (the core's pin rule) and returns the model of
+    /// its conversation. `nil` while the session is not open yet.
+    func conversation(for row: SidebarRowView) -> ConversationModel? {
+        guard !ended, session != nil else { return nil }
+        select(row)
+        return conversation(id: row.id, title: row.label)
+    }
+
+    /// The model of conversation `id`, the one on screen when it is that one.
+    /// The title follows the sidebar's label once a pull carries it.
+    func conversation(id: String, title: String) -> ConversationModel? {
+        guard !ended, let session else { return nil }
+        if let current, !current.ended, current.id == id { return current }
+        var ready = false
+        if case .ready = phase { ready = true }
+        let model = ConversationModel(
+            id: id, title: title, session: session, ready: ready,
+            now: now, sleep: sleep)
+        if paused { model.pause() }
+        current = model
+        return model
+    }
+
+    /// The conversation screen left the route stack: it ends, and the core
+    /// hears the blur unless another conversation took the focus meanwhile.
+    func close(_ model: ConversationModel) {
+        let wasBegun = model.begun
+        model.leave()
+        guard current === model else { return }
+        current = nil
+        if wasBegun, !ended { session?.blur() }
+    }
+
+    /// The model of thread `root` of `conversation`, the one on screen when it
+    /// is that one; `reply` is the message to show (a tapped link).
+    func thread(conversation: String, root: String, reply: String?) -> ThreadModel? {
+        guard !ended, let session else { return nil }
+        if let currentThread, !currentThread.ended, currentThread.shows(conversation: conversation, root: root) {
+            return currentThread
+        }
+        var ready = false
+        if case .ready = phase { ready = true }
+        let model = ThreadModel(
+            conversation: conversation, root: root, reply: reply, session: session, ready: ready,
+            now: now, sleep: sleep)
+        if paused { model.pause() }
+        currentThread = model
+        return model
+    }
+
+    /// The thread screen left the route stack: it ends and the core hears its
+    /// one `close_thread`.
+    func close(_ model: ThreadModel) {
+        model.leave()
+        if currentThread === model { currentThread = nil }
+    }
+
+    /// The model of `user`'s profile, the one on screen when it is that person
+    /// (a repeat tap must not open a second viewer).
+    func profile(user: String) -> ProfileModel? {
+        guard !ended, let session else { return nil }
+        if let currentProfile, !currentProfile.ended, currentProfile.user == user { return currentProfile }
+        var ready = false
+        if case .ready = phase { ready = true }
+        let model = ProfileModel(user: user, session: session, ready: ready, now: now, sleep: sleep)
+        if paused { model.pause() }
+        currentProfile = model
+        return model
+    }
+
+    /// The profile screen left the route stack: it ends and the core hears its
+    /// one `close_profile`.
+    func close(_ model: ProfileModel) {
+        model.leave()
+        if currentProfile === model { currentProfile = nil }
     }
 
     func retry() {
@@ -127,6 +226,9 @@ final class SessionModel: ObservableObject, Hashable {
         guard !ended else { return }
         paused = true
         expiry.cancel()
+        current?.pause()
+        currentThread?.pause()
+        currentProfile?.pause()
         session?.pause()
     }
 
@@ -135,6 +237,9 @@ final class SessionModel: ObservableObject, Hashable {
         guard !ended else { return }
         paused = false
         session?.resume()
+        current?.resume()
+        currentThread?.resume()
+        currentProfile?.resume()
         // A status may have ended while in the background.
         pull()
     }
@@ -145,6 +250,12 @@ final class SessionModel: ObservableObject, Hashable {
         guard !ended else { return }
         ended = true
         expiry.cancel()
+        current?.leave()
+        current = nil
+        currentThread?.leave()
+        currentThread = nil
+        currentProfile?.leave()
+        currentProfile = nil
         session?.end()
     }
 
@@ -181,6 +292,11 @@ final class SessionModel: ObservableObject, Hashable {
             guard !ended else { return }
             if !dirty {
                 sidebar = view
+                if let open = self.current,
+                    let row = view.sections.lazy.flatMap(\.rows).first(where: { $0.id == open.id })
+                {
+                    open.rename(row.label)
+                }
                 scheduleExpiry(view.nextExpiry)
             }
         } while dirty && !ended
@@ -222,6 +338,9 @@ final class SessionModel: ObservableObject, Hashable {
         guard !ended else { return }
         banner = nil
         phase = .ready
+        current?.sessionReady()
+        currentThread?.sessionReady()
+        currentProfile?.sessionReady()
         pull()
     }
 
@@ -229,25 +348,20 @@ final class SessionModel: ObservableObject, Hashable {
         guard !ended else { return }
         if case .ready = phase {
             banner = failure
+            dismissConversation?()
         } else {
             phase = .failed(failure)
         }
     }
 
     fileprivate func changed(_ kinds: [ChangeKind]) {
-        guard !ended, sidebarAffected(kinds: kinds) else { return }
+        guard !ended else { return }
+        current?.changed(kinds)
+        currentThread?.changed(kinds)
+        currentProfile?.changed(kinds)
+        guard sidebarAffected(kinds: kinds) else { return }
         pull()
     }
-}
-
-/// Holds the pending expiry wait and cancels it when the model goes away.
-private final class ExpiryTimer: @unchecked Sendable {
-    var task: Task<Void, Never>?
-    func cancel() {
-        task?.cancel()
-        task = nil
-    }
-    deinit { task?.cancel() }
 }
 
 /// Receives the session's callbacks on a bridge thread and hands them to the

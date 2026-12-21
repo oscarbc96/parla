@@ -324,7 +324,7 @@ fn tl(live: bool) -> Tl {
     }
 }
 
-fn nodes(s: &Tl, card: CallCard) -> Vec<Node> {
+fn nodes(s: &Tl, card: CallCard) -> Vec<components::CallNode> {
     let mut cx = RichTextCx::new(
         s,
         RichColors::default(),
@@ -339,6 +339,12 @@ fn nodes(s: &Tl, card: CallCard) -> Vec<Node> {
         },
         &cx,
     )
+    .iter()
+    .map(|n| match n {
+        Node::Call(card) => components::call_node(card, &cx),
+        n => panic!("not a call: {n:?}"),
+    })
+    .collect()
 }
 
 fn card(kind: CallKind, ended: Option<i64>) -> CallCard {
@@ -356,9 +362,7 @@ fn card(kind: CallKind, ended: Option<i64>) -> CallCard {
 #[test]
 fn live_and_ended_live_call_cards() {
     let live = nodes(&tl(true), card(CallKind::Live, None));
-    let Node::Call(c) = &live[0] else {
-        panic!("{:?}", live[0])
-    };
+    let c = &live[0];
     // The board's live card: "Call in #general", a LIVE pill, who is here.
     assert_eq!(c.heading, "Call in #general");
     assert_eq!(c.pill.as_deref(), Some("LIVE"));
@@ -372,7 +376,7 @@ fn live_and_ended_live_call_cards() {
 
     // Ended: "Call ended", how long it lasted and how many joined, no Join.
     let ended = nodes(&tl(false), card(CallKind::Live, Some(NOW - 600 + 15 * 60)));
-    let Node::Call(c) = &ended[0] else { panic!() };
+    let c = &ended[0];
     assert_eq!(c.heading, "Call ended");
     assert_eq!(c.pill, None);
     assert_eq!(c.detail, "Lasted 15 min \u{b7} 2 people joined");
@@ -381,7 +385,7 @@ fn live_and_ended_live_call_cards() {
     // A card that never recorded an end, for a live call that is gone: no Join,
     // no claim that it is live.
     let stale = nodes(&tl(false), card(CallKind::Live, None));
-    let Node::Call(c) = &stale[0] else { panic!() };
+    let c = &stale[0];
     assert_eq!(c.heading, "Call ended");
     assert_eq!(c.detail, "2 people joined");
     assert_eq!(c.pill, None);
@@ -393,7 +397,7 @@ fn a_live_call_card_shows_three_avatars_then_more() {
     let mut c = card(CallKind::Live, Some(NOW));
     c.participants = Arc::from([uid("u2"), uid("u3"), uid("u4"), uid("u5"), uid("u6")]);
     let n = nodes(&tl(false), c);
-    let Node::Call(c) = &n[0] else { panic!() };
+    let c = &n[0];
     assert_eq!(c.people.len(), 5);
     assert_eq!(components::call_card::MAX_CARD_AVATARS, 3);
     assert_eq!(c.more.as_deref(), Some("+2"));
@@ -405,7 +409,7 @@ fn a_direct_message_live_call_card_is_just_live_call() {
     let mut s = tl(true);
     s.state.conversations.clear();
     let n = nodes(&s, card(CallKind::Live, None));
-    let Node::Call(c) = &n[0] else { panic!() };
+    let c = &n[0];
     assert_eq!(c.heading, "Call");
 }
 
@@ -415,10 +419,10 @@ fn live_call_card_names_the_creator_not_the_sender() {
     let mut c = card(CallKind::Live, None);
     c.created_by = Some(uid("u2"));
     let n = nodes(&tl(true), c);
-    let Node::Call(c) = &n[0] else { panic!() };
+    let c = &n[0];
     assert_eq!(c.detail, "Started by Bob \u{b7} 2 here");
     let n = nodes(&tl(true), card(CallKind::Live, None));
-    let Node::Call(c) = &n[0] else { panic!() };
+    let c = &n[0];
     assert_eq!(c.detail, "2 here");
 }
 
@@ -433,7 +437,7 @@ fn external_call_card_opens_externally() {
     ext.title = Some(Arc::from("Weekly sync"));
     ext.join_url = Some(Arc::from("https://meet.example.com/abc"));
     let n = nodes(&tl(false), ext.clone());
-    let Node::Call(c) = &n[0] else { panic!() };
+    let c = &n[0];
     assert_eq!(c.heading, "Weekly sync");
     assert_eq!(c.detail, "Meetly");
     assert!(!c.live_call);
@@ -448,7 +452,7 @@ fn external_call_card_opens_externally() {
     // Only safe links open; anything else gets no button.
     ext.join_url = Some(Arc::from("javascript:alert(1)"));
     let n = nodes(&tl(false), ext);
-    let Node::Call(c) = &n[0] else { panic!() };
+    let c = &n[0];
     assert!(c.join.is_none());
 }
 

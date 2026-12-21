@@ -471,7 +471,11 @@ fn font_weight_matches_tokens() {
 #[test]
 fn easings_match_tokens() {
     let root = tokens();
-    let table: &[(&str, [f32; 4])] = &[("standard", EASING_STANDARD), ("exit", EASING_EXIT)];
+    let table: &[(&str, [f32; 4])] = &[
+        ("standard", EASING_STANDARD),
+        ("exit", EASING_EXIT),
+        ("pop", EASING_POP),
+    ];
     let path = ["motion", "easing"];
     let have: BTreeSet<String> = table.iter().map(|(k, _)| k.to_string()).collect();
     assert_eq!(group_keys(&root, &path), have);
@@ -504,6 +508,16 @@ fn cubic_bezier_runs_from_zero_to_one_along_its_curve() {
     assert!(cubic_bezier(EASING_EXIT, 0.25) < 0.25);
     // The linear curve is the identity.
     assert!((cubic_bezier([0.0, 0.0, 1.0, 1.0], 0.3) - 0.3).abs() < 1e-3);
+}
+
+#[test]
+fn pop_overshoots_a_little_and_settles_at_one() {
+    assert!(cubic_bezier(EASING_POP, 0.0).abs() < 1e-4);
+    assert!((cubic_bezier(EASING_POP, 1.0) - 1.0).abs() < 1e-4);
+    let peak = (0..=100)
+        .map(|i| cubic_bezier(EASING_POP, i as f32 / 100.0))
+        .fold(0.0_f32, f32::max);
+    assert!(peak > 1.05 && peak < 1.15, "peak {peak}");
 }
 
 #[test]
