@@ -283,6 +283,32 @@ fn mcp_controls_write_their_keys_and_apply_live(cx: &mut TestAppContext) {
     assert!(copied.contains("\"mcp\""), "{copied}");
 }
 
+#[cfg(unix)]
+#[gpui::test]
+fn mcp_command_line_installs_and_uninstalls_from_settings(cx: &mut TestAppContext) {
+    let (_dir, paths) = setup(cx);
+    let exe = PathBuf::from(env!("CARGO_BIN_EXE_parla"));
+    let link = paths.root.join("bin").join("parla");
+    let installer = mcp::cli_install::Installer::new(&exe, &link);
+    let for_view = installer.clone();
+    let path = paths.settings.clone();
+    let (_view, vcx) = cx.add_window_view(move |_, _| {
+        parla::settings_window::view_on(path, "1.2.3".into(), Page::Mcp)
+            .with_cli_installer(for_view)
+    });
+    vcx.run_until_parked();
+
+    assert!(vcx.debug_bounds("settings-mcp-cli-install").is_some());
+    click(vcx, "settings-mcp-cli-install");
+    assert_eq!(std::fs::read_link(&link).unwrap(), exe);
+    assert_eq!(installer.status(), mcp::cli_install::InstallStatus::Installed);
+    assert!(vcx.debug_bounds("settings-mcp-cli-show-path").is_some());
+
+    click(vcx, "settings-mcp-cli-uninstall");
+    assert_eq!(installer.status(), mcp::cli_install::InstallStatus::NotInstalled);
+    assert!(vcx.debug_bounds("settings-mcp-cli-install").is_some());
+}
+
 struct OnePackage(Vec<u8>);
 
 impl Downloader for OnePackage {
