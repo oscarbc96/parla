@@ -703,15 +703,21 @@ organisation show nothing.
 
 ## Move around
 
-- **Quick switcher:** `cmd-k`. Type to filter channels, direct messages, groups
-  and people in every workspace. Results are grouped into channels, people and
-  recents, with an avatar or icon and the matching letters highlighted. Recents
-  mix the conversations, threads and files you opened lately, newest first (the
-  last 20 across workspaces, kept until you quit): a thread reads as "Thread in
-  #channel" and the first words of its first message, a file shows its name and
-  type. Enter opens the selected item, a thread in the thread panel and a file
-  in its viewer, and Escape closes. Start with `@` to list only people
-  and direct messages, or with `>` to switch to the command palette.
+- **Quick switcher:** `cmd-k`, the sidebar's **Jump or search** field or the
+  titlebar's search control. One box finds channels, direct messages, groups and
+  people in every workspace, the sidebar's screens (Scheduled, Reminders,
+  Threads, Later, Drafts, People, Files), every Settings page and section,
+  loaded threads by the text of their first message, saved messages by their
+  text, open plugin panels, app shortcuts and your other workspaces. Results are
+  grouped under headings, with an avatar or icon and the matching letters
+  highlighted. With nothing typed it lists what you opened lately, newest first
+  (the last 20 across workspaces, kept until you quit): a thread reads as
+  "Thread in #channel" and the first words of its first message, a file shows
+  its name and type. Enter opens the selected item, a thread in the thread panel
+  and a file in its viewer, and Escape closes. A Settings section opens its
+  page. Threads and saved messages are only those already loaded; the last row,
+  **Search messages for …**, searches everything. Start with `@` to list only
+  people and direct messages, or with `>` to switch to the command palette.
 - **Back and forward:** `cmd-[` and `cmd-]`.
 - **Command palette:** `cmd-shift-p`. It lists the actions you can run, with
   their keys.
@@ -726,7 +732,7 @@ organisation show nothing.
 - **Shortcuts sheet:** `cmd-/`.
 
 On macOS the titlebar has back and forward arrows, a search control with its
-search icon and `cmd-shift-f` hint, a help button that opens this documentation, and a
+search icon and `cmd-k` hint that opens the quick switcher, a help button that opens this documentation, and a
 bell that opens the pause-notifications menu for the current workspace. While
 notifications are paused the bell is crossed out.
 

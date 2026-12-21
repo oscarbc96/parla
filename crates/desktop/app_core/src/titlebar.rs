@@ -149,13 +149,8 @@ pub fn bar(actions: BarActions, cx: &App) -> Div {
     };
     let search = actions.search.clone();
     // Keys are drawn as glyphs, never as text: the UI font has no ⌘ or ⇧.
-    // The pill opens Search (`cmd-shift-f`), not the quick switcher (`cmd-k`).
-    let search_key: SharedString = format!(
-        "{}{}F",
-        components::keycap::COMMAND,
-        components::keycap::SHIFT
-    )
-    .into();
+    // The pill opens the quick switcher (`cmd-k`), like the sidebar's field.
+    let search_key: SharedString = format!("{}K", components::keycap::COMMAND).into();
     div()
         .debug_selector(|| "titlebar".into())
         .window_control_area(WindowControlArea::Drag)

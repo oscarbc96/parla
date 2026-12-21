@@ -91,7 +91,9 @@ fn matches(view: &gpui::Entity<RootView>, cx: &mut VisualTestContext) -> Vec<Swi
 }
 
 fn destination(items: &[SwitchItem], d: Destination) -> Option<&SwitchItem> {
-    items.iter().find(|i| i.target == SwitchTarget::Go(d.clone()))
+    items
+        .iter()
+        .find(|i| i.target == SwitchTarget::Go(d.clone()))
 }
 
 #[gpui::test]
@@ -130,7 +132,11 @@ async fn enter_opens_a_screen_and_it_becomes_recent(cx: &mut TestAppContext) {
     let (view, cx) = window(cx);
     open_switcher(&view, cx);
     assert!(
-        destination(&matches(&view, cx), Destination::Screen(SidebarView::Scheduled)).is_none(),
+        destination(
+            &matches(&view, cx),
+            Destination::Screen(SidebarView::Scheduled)
+        )
+        .is_none(),
         "an empty query shows only what was opened"
     );
     cx.simulate_input("Scheduled");
@@ -145,7 +151,13 @@ async fn enter_opens_a_screen_and_it_becomes_recent(cx: &mut TestAppContext) {
         assert_eq!(v.open_collection_kind(), Some(SidebarView::Scheduled));
     });
     open_switcher(&view, cx);
-    assert!(destination(&matches(&view, cx), Destination::Screen(SidebarView::Scheduled)).is_some());
+    assert!(
+        destination(
+            &matches(&view, cx),
+            Destination::Screen(SidebarView::Scheduled)
+        )
+        .is_some()
+    );
 }
 
 #[gpui::test]
@@ -186,4 +198,18 @@ async fn the_last_row_searches_messages_for_the_query(cx: &mut TestAppContext) {
     cx.run_until_parked();
     let panel = view.read_with(cx, |v, _| v.search_panel().cloned().expect("search"));
     assert_eq!(panel.read_with(cx, |p, _| p.query().to_string()), "zzzz");
+}
+
+/// The titlebar is drawn only on macOS.
+#[cfg(target_os = "macos")]
+#[gpui::test]
+async fn the_titlebar_search_pill_opens_the_switcher(cx: &mut TestAppContext) {
+    let _dir = init(cx);
+    let (view, cx) = window(cx);
+    let pill = cx
+        .debug_bounds("titlebar-search")
+        .expect("the pill is drawn");
+    cx.simulate_click(pill.center(), gpui::Modifiers::default());
+    cx.run_until_parked();
+    assert!(view.read_with(cx, |v, _| v.quick_switcher().is_some()));
 }

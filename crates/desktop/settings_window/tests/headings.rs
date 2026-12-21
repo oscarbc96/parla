@@ -38,7 +38,10 @@ fn every_section_call_is_registered() {
             if let (Some(title), Some(desc)) = (literal(pair[0]), literal(pair[1]))
                 && desc.ends_with("-desc")
             {
-                assert!(registered.contains(title), "{title} is in no Page::sections");
+                assert!(
+                    registered.contains(title),
+                    "{title} is in no Page::sections"
+                );
             }
         }
     }

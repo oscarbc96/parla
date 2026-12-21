@@ -3,6 +3,7 @@
 
 mod channel_admin;
 pub(crate) mod chat_pane;
+mod destinations;
 mod interact;
 
 use std::rc::Rc;
@@ -1393,7 +1394,7 @@ impl RootView {
                     }),
                     search: Rc::new(move |_, window, cx| {
                         search
-                            .update(cx, |this, cx| this.open_search(window, cx))
+                            .update(cx, |this, cx| this.open_quick_switcher(window, cx))
                             .ok();
                     }),
                     pause: Rc::new(move |_, window, cx| {
@@ -4875,28 +4876,31 @@ impl RootView {
         let items = self.scoped_switch_items(scope, cx);
         let recent = self.nav.recent();
         let root = cx.entity().downgrade();
-        let delegate = SwitchDelegate::new(items, recent)
-            .with_scope(scope)
-            .with_paste_handler(Rc::new(
-                move |text: String, window: &mut Window, cx: &mut App| {
-                    let Some(trimmed) = crate::links::lone_pasted_link(&text) else {
-                        return components::PasteOutcome::Insert;
-                    };
-                    let resolved = crate::links::resolve_url(trimmed, cx);
-                    match resolved {
-                        crate::links::ResolvedLink::Jump { .. }
-                        | crate::links::ResolvedLink::OpenThread { .. }
-                        | crate::links::ResolvedLink::OpenBrowser(_) => {
-                            root.update(cx, |root, cx| {
-                                root.open_link_url(trimmed.to_string(), window, cx)
-                            })
-                            .ok();
-                            components::PasteOutcome::Close
-                        }
-                        crate::links::ResolvedLink::Ignored => components::PasteOutcome::Insert,
+        let mut delegate = SwitchDelegate::new(items, recent).with_scope(scope);
+        let shown = self.workspaces.read(cx).shown_in(self.window_id).cloned();
+        if let Some(ws) = shown.filter(|_| scope == components::SwitchScope::All) {
+            delegate = delegate.with_search_row(ws);
+        }
+        let delegate = delegate.with_paste_handler(Rc::new(
+            move |text: String, window: &mut Window, cx: &mut App| {
+                let Some(trimmed) = crate::links::lone_pasted_link(&text) else {
+                    return components::PasteOutcome::Insert;
+                };
+                let resolved = crate::links::resolve_url(trimmed, cx);
+                match resolved {
+                    crate::links::ResolvedLink::Jump { .. }
+                    | crate::links::ResolvedLink::OpenThread { .. }
+                    | crate::links::ResolvedLink::OpenBrowser(_) => {
+                        root.update(cx, |root, cx| {
+                            root.open_link_url(trimmed.to_string(), window, cx)
+                        })
+                        .ok();
+                        components::PasteOutcome::Close
                     }
-                },
-            ));
+                    crate::links::ResolvedLink::Ignored => components::PasteOutcome::Insert,
+                }
+            },
+        ));
         let picker = cx.new(|cx| components::QuickSwitcher::new(delegate, cx));
         let sub = cx.subscribe_in(
             &picker,
@@ -5077,6 +5081,7 @@ impl RootView {
                 group: components::SwitchGroup::default(),
                 meta: gpui::SharedString::default(),
                 highlights: Vec::new(),
+                keywords: gpui::SharedString::default(),
             })
             .collect();
         p.found = found;
@@ -6157,6 +6162,7 @@ impl RootView {
                 self.navigate_thread(item.workspace, root, None, window, cx)
             }
             SwitchTarget::File(_) => self.reopen_file(&item, window, cx),
+            SwitchTarget::Go(to) => self.go_to_destination(item.workspace, to, window, cx),
             // Only New message offers it, through `pick_scoped`.
             SwitchTarget::NewGroup => {}
             SwitchTarget::Person(u) => {
@@ -6238,7 +6244,8 @@ impl RootView {
             SwitchTarget::Conversation(_)
             | SwitchTarget::Thread(_)
             | SwitchTarget::File(_)
-            | SwitchTarget::NewGroup => self.pick(item, window, cx),
+            | SwitchTarget::NewGroup
+            | SwitchTarget::Go(_) => self.pick(item, window, cx),
         }
         // The composer of what opens gets the keyboard once it is on screen.
         cx.defer_in(window, |this, window, cx| this.focus_composer(window, cx));
@@ -6252,6 +6259,7 @@ impl RootView {
         let mut items = self.switch_items(cx);
         if scope == SwitchScope::All {
             items.extend(self.recent_open_items(cx));
+            items.extend(self.destination_items(cx));
             return items;
         }
         let w = self.workspaces.read(cx);
@@ -6277,7 +6285,8 @@ impl RootView {
                     SwitchTarget::Person(_)
                     | SwitchTarget::Thread(_)
                     | SwitchTarget::File(_)
-                    | SwitchTarget::NewGroup => false,
+                    | SwitchTarget::NewGroup
+                    | SwitchTarget::Go(_) => false,
                 };
                 match scope {
                     SwitchScope::Channels => channel,
@@ -6326,7 +6335,7 @@ impl RootView {
                 gpui::SharedString::default()
             };
             match opened {
-                Opened::Conversation(_) => {}
+                Opened::Conversation(_) | Opened::Destination(_) => {}
                 Opened::Thread { root, snippet } => {
                     let state = session.read(cx).state();
                     let Some(c) = state.conversations.get(&root.conversation) else {
@@ -6343,14 +6352,16 @@ impl RootView {
                     );
                     let fresh = thread_snippet(&session, root, cx);
                     let snippet = fresh.as_ref().or(snippet.as_ref());
-                    items.push(components::quick_switcher::thread_item(
+                    let mut item = components::quick_switcher::thread_item(
                         ws.clone(),
                         name,
                         root.clone(),
                         place.as_ref(),
                         snippet.map(|s| s.as_ref()),
                         &l,
-                    ));
+                    );
+                    item.keywords = snippet.map(|s| s.to_lowercase().into()).unwrap_or_default();
+                    items.push(item);
                 }
                 Opened::File { gallery, .. } => {
                     if let Some(item) = gallery.current() {
@@ -6467,6 +6478,7 @@ impl RootView {
                     group: components::SwitchGroup::default(),
                     meta: gpui::SharedString::default(),
                     highlights: Vec::new(),
+                    keywords: gpui::SharedString::default(),
                 });
             }
             // People without a direct message: picking one starts it (or
@@ -6501,6 +6513,7 @@ impl RootView {
                     group: components::SwitchGroup::default(),
                     meta: gpui::SharedString::default(),
                     highlights: Vec::new(),
+                    keywords: gpui::SharedString::default(),
                 });
             }
         }

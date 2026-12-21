@@ -117,7 +117,10 @@ impl Shell {
                 true
             }
             SwitchTarget::Person(u) => s.open_direct(u, cx),
-            SwitchTarget::Thread(_) | SwitchTarget::File(_) | SwitchTarget::NewGroup => false,
+            SwitchTarget::Thread(_)
+            | SwitchTarget::File(_)
+            | SwitchTarget::NewGroup
+            | SwitchTarget::Go(_) => false,
         });
     }
 
@@ -182,6 +185,7 @@ impl Shell {
                 group: SwitchGroup::default(),
                 meta: Default::default(),
                 highlights: Vec::new(),
+                keywords: Default::default(),
             });
         }
         if !state.caps.open_direct {
@@ -215,6 +219,7 @@ impl Shell {
                 group: SwitchGroup::default(),
                 meta: Default::default(),
                 highlights: Vec::new(),
+                keywords: Default::default(),
             });
         }
         items

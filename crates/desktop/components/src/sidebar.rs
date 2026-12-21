@@ -1,3 +1,4 @@
+use crate::icon::IconName;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::ops::Range;
 use std::sync::Arc;
@@ -87,6 +88,77 @@ pub enum SidebarView {
     Drafts,
     People,
     Files,
+}
+
+impl SidebarView {
+    /// Every workspace view with a sidebar row, in the sidebar's order. The
+    /// quick switcher lists them from here.
+    pub const ALL: [SidebarView; 7] = [
+        SidebarView::Scheduled,
+        SidebarView::Reminders,
+        SidebarView::Threads,
+        SidebarView::Later,
+        SidebarView::Drafts,
+        SidebarView::People,
+        SidebarView::Files,
+    ];
+
+    /// The catalog key of its name.
+    pub fn label_key(self) -> &'static str {
+        match self {
+            SidebarView::Scheduled => "sidebar-scheduled",
+            SidebarView::Reminders => "sidebar-reminders",
+            SidebarView::Threads => "sidebar-threads",
+            SidebarView::Later => "sidebar-later",
+            SidebarView::Drafts => "sidebar-drafts",
+            SidebarView::People => "sidebar-people",
+            SidebarView::Files => "sidebar-files",
+        }
+    }
+
+    pub fn icon(self) -> IconName {
+        match self {
+            SidebarView::Scheduled => IconName::Clock,
+            SidebarView::Reminders => IconName::Bell,
+            SidebarView::Threads => IconName::Threads,
+            SidebarView::Later => IconName::Bookmark,
+            SidebarView::Drafts => IconName::Pencil,
+            SidebarView::People => IconName::Users,
+            SidebarView::Files => IconName::File,
+        }
+    }
+
+    /// Whether the provider has what the view shows. A count of zero does not
+    /// hide it.
+    pub fn available(self, caps: &domain::Capabilities) -> bool {
+        match self {
+            SidebarView::Scheduled => caps.scheduled_send,
+            SidebarView::Threads => caps.thread_inbox,
+            SidebarView::Later => caps.saved,
+            SidebarView::Files => caps.list_files,
+            SidebarView::Reminders | SidebarView::Drafts | SidebarView::People => true,
+        }
+    }
+
+    /// Opens the view, as its sidebar row does.
+    pub fn open<S: SidebarSource>(self, session: &mut S, cx: &mut App) {
+        match self {
+            SidebarView::Scheduled => session.open_scheduled(cx),
+            SidebarView::Reminders => session.open_reminders(cx),
+            SidebarView::Threads => session.open_threads(cx),
+            SidebarView::Later => session.open_later(cx),
+            SidebarView::Drafts => session.open_drafts(cx),
+            SidebarView::People => session.open_people(cx),
+            SidebarView::Files => session.open_files(cx),
+        }
+    }
+
+    fn label(self, cx: &App) -> SharedString {
+        i18n::gpui::localizer(cx)
+            .format("parla", self.label_key(), None)
+            .into_owned()
+            .into()
+    }
 }
 
 impl SidebarEntry {
@@ -954,20 +1026,7 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
     /// Opens a quick-link row's view, by click or by Enter or Space while it
     /// has the focus (the sidebar's `Open` binding wins over element handlers).
     fn open_entry(&mut self, entry: SidebarEntry, cx: &mut Context<Self>) {
-        match entry {
-            SidebarEntry::Scheduled => {
-                self.session.update(cx, |s, cx| s.open_scheduled(cx));
-            }
-            SidebarEntry::Reminders => {
-                self.session.update(cx, |s, cx| s.open_reminders(cx));
-            }
-            SidebarEntry::Threads => {
-                self.session.update(cx, |s, cx| s.open_threads(cx));
-            }
-            SidebarEntry::Later => {
-                self.session.update(cx, |s, cx| s.open_later(cx));
-            }
-        }
+        self.session.update(cx, |s, cx| entry.view().open(s, cx));
     }
 
     /// Whether organise mode is on.
@@ -2028,7 +2087,7 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
                                 .debug_selector(|| format!("sidebar-draft-icon-{ix}"))
                                 .flex_none()
                                 .child(
-                                    crate::icon::Icon::new(crate::icon::IconName::Pencil)
+                                    crate::icon::Icon::new(SidebarView::Drafts.icon())
                                         .size(themes::metrics::ICON_SIZE_SM)
                                         .color(tokens.sidebar_muted),
                                 ),
@@ -2406,8 +2465,8 @@ impl<S: SidebarSource + 'static> Render for Sidebar<S> {
             let row = entry_row(
                 "sidebar-scheduled",
                 SidebarEntry::Scheduled,
-                crate::icon::IconName::Clock,
-                SharedString::new(&*t!(cx, "sidebar-scheduled")),
+                SidebarView::Scheduled.icon(),
+                SidebarView::Scheduled.label(cx),
                 None,
                 (n > 0).then_some(n),
             );
@@ -2419,8 +2478,8 @@ impl<S: SidebarSource + 'static> Render for Sidebar<S> {
             let row = entry_row(
                 "sidebar-reminders",
                 SidebarEntry::Reminders,
-                crate::icon::IconName::Bell,
-                SharedString::new(&*t!(cx, "sidebar-reminders")),
+                SidebarView::Reminders.icon(),
+                SidebarView::Reminders.label(cx),
                 None,
                 (n > 0).then_some(n),
             );
@@ -2432,8 +2491,8 @@ impl<S: SidebarSource + 'static> Render for Sidebar<S> {
             let row = entry_row(
                 "sidebar-threads",
                 SidebarEntry::Threads,
-                crate::icon::IconName::Threads,
-                SharedString::new(&*t!(cx, "sidebar-threads")),
+                SidebarView::Threads.icon(),
+                SidebarView::Threads.label(cx),
                 (n > 0).then(|| u32::try_from(n).unwrap_or(u32::MAX)),
                 None,
             );
@@ -2445,8 +2504,8 @@ impl<S: SidebarSource + 'static> Render for Sidebar<S> {
             let row = entry_row(
                 "sidebar-later",
                 SidebarEntry::Later,
-                crate::icon::IconName::Bookmark,
-                SharedString::new(&*t!(cx, "sidebar-later")),
+                SidebarView::Later.icon(),
+                SidebarView::Later.label(cx),
                 None,
                 (n > 0).then_some(n),
             );
@@ -2456,7 +2515,7 @@ impl<S: SidebarSource + 'static> Render for Sidebar<S> {
         });
         // As on the board: a pencil, "Drafts" and the count at the end.
         let drafts = self.drafts.map(|n| {
-            let drafts_label: SharedString = t!(cx, "sidebar-drafts").into_owned().into();
+            let drafts_label = SidebarView::Drafts.label(cx);
             div()
                 .id("sidebar-drafts")
                 .debug_selector(|| "sidebar-drafts".to_string())
@@ -2515,8 +2574,8 @@ impl<S: SidebarSource + 'static> Render for Sidebar<S> {
             crate::controls::on_activate(
                 quick_link(
                     "sidebar-people",
-                    crate::icon::IconName::Users,
-                    SharedString::new(&*t!(cx, "sidebar-people")),
+                    SidebarView::People.icon(),
+                    SidebarView::People.label(cx),
                     open_view == Some(SidebarView::People),
                     row_h,
                     outlined,
@@ -2532,8 +2591,8 @@ impl<S: SidebarSource + 'static> Render for Sidebar<S> {
             crate::controls::on_activate(
                 quick_link(
                     "sidebar-files",
-                    crate::icon::IconName::File,
-                    SharedString::new(&*t!(cx, "sidebar-files")),
+                    SidebarView::Files.icon(),
+                    SidebarView::Files.label(cx),
                     open_view == Some(SidebarView::Files),
                     row_h,
                     outlined,

@@ -231,8 +231,9 @@ pub use profile_panel::{
     next_presence, picture_menu_remove_color, profile_model, zone_place,
 };
 pub use quick_switcher::{
-    GoBack, GoForward, QuickSwitch, QuickSwitcher, RecentKey, SwitchDelegate, SwitchGroup,
-    SwitchItem, SwitchKind, SwitchScope, SwitchTarget, label_highlights, person_context, rank,
+    Destination, GoBack, GoForward, QuickSwitch, QuickSwitcher, RecentKey, SwitchDelegate,
+    SwitchGroup, SwitchItem, SwitchKind, SwitchScope, SwitchTarget, destination_item,
+    label_highlights, person_context, rank,
 };
 pub use reactions::{
     MAX_TOOLTIP_NAMES, Pill, glyph, pill_image, pill_label, tooltip_text, tooltip_view,

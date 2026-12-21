@@ -35,6 +35,7 @@ fn item(w: &str, c: &str, label: &str, unread: bool) -> SwitchItem {
         group: SwitchGroup::default(),
         meta: Default::default(),
         highlights: Vec::new(),
+        keywords: Default::default(),
     }
 }
 
