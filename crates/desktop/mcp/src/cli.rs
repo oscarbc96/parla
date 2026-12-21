@@ -7,7 +7,7 @@ use std::ffi::OsString;
 use rmcp::model::{
     CallToolRequestParams, CallToolResult, ClientCapabilities, ClientConfig, Implementation,
 };
-use rmcp::{RoleClient, ServiceExt};
+use rmcp::ServiceExt;
 use serde_json::{Map, Value};
 use tokio::io::{AsyncRead, AsyncWrite};
 
