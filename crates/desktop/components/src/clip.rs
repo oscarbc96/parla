@@ -1756,6 +1756,7 @@ fn keep_focus(el: Stateful<gpui::Div>) -> Stateful<gpui::Div> {
 
 /// An icon button of the player; `toggled` draws a toggle (muted,
 /// captions on) on a light ground so its state reads at a glance.
+#[allow(clippy::too_many_arguments)]
 fn icon_control(
     id: &'static str,
     icon: IconName,
