@@ -250,7 +250,7 @@ impl Page {
 
     /// Whether this computer draws the heading: the dock and tray sections
     /// depend on the platform.
-    pub fn section_available(self, key: &str) -> bool {
+    pub fn section_available(key: &str) -> bool {
         match key {
             "settings-dock-title" => DesktopIcon::current() == DesktopIcon::Dock,
             "settings-tray-title" => DesktopIcon::current() == DesktopIcon::Tray,

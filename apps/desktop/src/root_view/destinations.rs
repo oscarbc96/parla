@@ -223,7 +223,7 @@ impl RootView {
             Destination::Search(query) => {
                 self.open_search(window, cx);
                 if let Some(panel) = self.search_panel().cloned() {
-                    panel.update(cx, |p, cx| p.set_query(&query, cx));
+                    panel.update(cx, |p, cx| p.set_query(&*query, cx));
                 }
             }
             Destination::Shortcut(name) => {
