@@ -743,7 +743,7 @@ fn dragging_the_scrollbar_thumb_scrolls(cx: &mut TestAppContext) {
     let (i, vcx, bottom) = full(cx);
     let b = input_bounds(vcx);
     // The thumb sits in the inset right of the text, at the bottom.
-    let thumb = point(b.right() + px(8.), b.bottom() - px(6.));
+    let thumb = point(b.right() + px(4.), b.bottom() - px(6.));
     vcx.simulate_mouse_move(thumb, None, Modifiers::none());
     vcx.run_until_parked();
     vcx.simulate_mouse_down(thumb, gpui::MouseButton::Left, Modifiers::none());
