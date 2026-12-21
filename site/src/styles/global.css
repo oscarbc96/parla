@@ -18,6 +18,10 @@
 @source not "../../node_modules/fumadocs-ui/dist/layouts/flux";
 @source not "../../node_modules/fumadocs-ui/dist/layouts/glass";
 @source not "../../node_modules/fumadocs-ui/dist/style.css";
+/* The image lightbox (unused here) and its vendored library: its class names
+   would push the stylesheet over the CSS budget. */
+@source not "../../node_modules/fumadocs-ui/dist/components/image-zoom.js";
+@source not "../../node_modules/fumadocs-ui/dist/vendor";
 
 /*
  * Self-hosted variable fonts, Latin and Latin Extended only (every site
