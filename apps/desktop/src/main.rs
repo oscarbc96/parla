@@ -1,3 +1,8 @@
+// A release build on Windows is a GUI program: started from the installer, the
+// Start menu or Explorer it opens no console window beside the app (PAR-177).
+// From a terminal, `attach_parent_console` gives its output back.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 //! The `parla` desktop app: opens the window, wires the providers, stores and
 //! settings, and runs the GPUI event loop.
 
@@ -22,7 +27,46 @@ static ALLOC: parla::perf::CountingAlloc = parla::perf::CountingAlloc;
 /// Runs once the first main window exists.
 type FirstWindow = Box<dyn FnOnce(WindowHandle<RootView>, &mut App)>;
 
+/// A GUI-subsystem parla.exe gets no console. Started from a terminal with
+/// nothing redirected, it writes to that terminal's console, so
+/// `parla --print-actions` and the logs still show there; a redirected or
+/// piped handle (the `parla mcp` stdio shim) is left as it is.
+#[cfg(windows)]
+fn attach_parent_console() {
+    use windows::Win32::Foundation::HANDLE;
+    use windows::Win32::System::Console::{
+        ATTACH_PARENT_PROCESS, AttachConsole, GetStdHandle, STD_ERROR_HANDLE, STD_HANDLE,
+        STD_OUTPUT_HANDLE, SetStdHandle,
+    };
+    fn missing(which: STD_HANDLE) -> bool {
+        // SAFETY: GetStdHandle only reads the process's standard handle slot.
+        !unsafe { GetStdHandle(which) }.is_ok_and(|h| !h.is_invalid())
+    }
+    let wanted: Vec<STD_HANDLE> = [STD_OUTPUT_HANDLE, STD_ERROR_HANDLE]
+        .into_iter()
+        .filter(|&h| missing(h))
+        .collect();
+    // SAFETY: plain Win32 call; it fails when the parent has no console.
+    if wanted.is_empty() || unsafe { AttachConsole(ATTACH_PARENT_PROCESS) }.is_err() {
+        return;
+    }
+    for which in wanted {
+        if !missing(which) {
+            continue;
+        }
+        let Ok(out) = std::fs::OpenOptions::new().write(true).open("CONOUT$") else {
+            return;
+        };
+        let raw = std::os::windows::io::IntoRawHandle::into_raw_handle(out);
+        // SAFETY: `raw` is an open console handle this process now owns for
+        // its lifetime as the standard handle.
+        let _ = unsafe { SetStdHandle(which, HANDLE(raw)) };
+    }
+}
+
 fn main() {
+    #[cfg(windows)]
+    attach_parent_console();
     if std::env::args_os().any(|a| a == "--print-actions") {
         print!("{}", parla::actions::print_actions_json());
         return;
@@ -39,6 +83,11 @@ fn main() {
     // `parla mcp` is the stdio shim: it runs before any GPUI, settings or log init.
     if std::env::args_os().nth(1).is_some_and(|a| a == "mcp") {
         std::process::exit(i32::from(mcp::shim::main_code()));
+    }
+    // Every MCP tool also has a shell command. Like the shim, this dispatches
+    // before GPUI, settings, the store and the single-instance handoff.
+    if let Some(code) = mcp::cli::dispatch(std::env::args_os().skip(1).collect()) {
+        std::process::exit(i32::from(code));
     }
     // `parla call-window` is the call helper: before settings, store, providers
     // or the single-instance check; it exits with its own code.

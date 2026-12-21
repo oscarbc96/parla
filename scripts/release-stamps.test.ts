@@ -72,37 +72,45 @@ describe("buildMessage", () => {
     );
     expect(buildMessage("web", []).headline).toBe("chore(web): refresh the release inputs stamp");
   });
-  test("several at the strongest type: a generic summary, every subject in the body", () => {
-    const m = buildMessage("web", [c("fix(a): one"), c("fix(b): two"), c("chore(c): three")]);
-    expect(m.headline).toBe("fix(web): pick up 2 changes from shared code");
-    for (const s of ["fix(a): one", "fix(b): two", "chore(c): three"]) expect(m.body).toContain(s);
+  const nested = (body: string) => [...body.matchAll(/^BEGIN_NESTED_COMMIT\n(.*)\nEND_NESTED_COMMIT$/gm)].map((m) => m[1]);
+  test("several releasable commits: each keeps its release note, the strongest as the headline, the rest nested", () => {
+    const m = buildMessage("web", [c("fix(a): one"), c("feat(b): two"), c("chore(c): three"), c("fix(d)!: four")]);
+    expect(m.headline).toBe("fix(web)!: four");
+    // release-please reads each nested block as a changelog entry of its own.
+    expect(nested(m.body)).toEqual(["fix(web): one", "feat(web): two"]);
+    for (const s of ["fix(a): one", "feat(b): two", "chore(c): three"]) expect(m.body).toContain(s);
   });
   test("the single releasable commit keeps its summary, whatever else is listed", () => {
     const m = buildMessage("web", [c("feat(a): add the thing"), c("chore(b): two")]);
     expect(m.headline).toBe("feat(web): add the thing");
+    expect(nested(m.body)).toEqual([]);
   });
   test("a releasable commit is not lost when a breaking non-release type wins", () => {
     const m = buildMessage("web", [c("chore(x)!: drop it"), c("fix(y): real fix")]);
-    expect(m.headline).toBe("chore(web)!: pick up 2 changes from shared code");
-    expect(m.body).toContain("fix(y): real fix");
+    expect(m.headline).toBe("chore(web)!: drop it");
+    expect(nested(m.body)).toEqual(["fix(web): real fix"]);
     expect(buildMessage("web", [c("chore(x)!: drop it"), c("refactor: z")]).headline).toBe("chore(web)!: drop it");
-    expect(buildMessage("web", [c("feat(a): add"), c("fix(b): two")]).headline).toBe("feat(web): pick up 2 changes from shared code");
+  });
+  test("weak and hidden commits are never nested", () => {
+    const w: Commit = { ...c("feat(x): unrelated"), weak: true };
+    expect(nested(buildMessage("web", [c("fix(a): one"), w, c("ci(b): two")]).body)).toEqual([]);
   });
   test("weak commits (whole-repo manifests) never title the release", () => {
     const w = (subject: string): Commit => ({ ...c(subject), weak: true });
     expect(buildMessage("web", [w("feat(x): unrelated")]).headline).toBe("chore(web): pick up 1 change from shared code");
     expect(buildMessage("web", [w("feat(x): unrelated"), c("fix(y): real")]).headline).toBe("fix(web): real");
   });
-  test("body lines never read as conventional commits or footers to release-please", () => {
+  test("body lines outside nested blocks never read as conventional commits or footers to release-please", () => {
     const m = buildMessage("web", [c("fix(a): one"), c("feat(b): two")]);
-    for (const line of m.body.split("\n").filter(Boolean)) {
+    const outside = m.body.replace(/^BEGIN_NESTED_COMMIT\n[\s\S]*?^END_NESTED_COMMIT$/gm, "").trimEnd();
+    for (const line of outside.split("\n").filter(Boolean)) {
       expect(line).not.toMatch(/^(feat|fix|perf)(\(|!|:)/);
       expect(line).not.toMatch(/^[\w-]+: /); // git trailer `token: value`
       expect(line).not.toMatch(/^[\w-]+ #/); // git trailer `token #value`
       expect(line).not.toMatch(/BREAKING[ -]CHANGE/i);
     }
     // The last paragraph is plain text, never a footer block.
-    const last = m.body.trimEnd().split("\n\n").pop()!;
+    const last = outside.split("\n\n").pop()!;
     expect(last).not.toMatch(/^[-*]/);
   });
 });
@@ -242,12 +250,62 @@ describe("planFor", () => {
     const { dir, comp } = setup("fresh\n");
     expect(await planFor(dir, [comp])).toEqual([]);
   });
-  test("a stamp-only head with a stale stamp (a human edit) is still restamped", async () => {
+  test("a stale stamp with no input commit since the last stamp is left alone", async () => {
     const { dir, comp } = setup("human edit\n");
-    const got = await planFor(dir, [comp]);
-    expect(got.map((e) => e.component)).toEqual(["app"]);
-    expect(got[0].files).toEqual({ "app/stamp": "fresh\n" });
+    expect(await planFor(dir, [comp])).toEqual([]);
   });
+});
+
+describe("planFor releasable filter", () => {
+  const run = async (commits: { subject: string; body?: string; file?: string }[]) => {
+    const dir = mkdtempSync(join(tmpdir(), "stamps-"));
+    const sh = (...a: string[]) => {
+      const r = Bun.spawnSync(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...a], { cwd: dir });
+      if (r.exitCode !== 0) throw new Error(r.stderr.toString());
+    };
+    sh("init", "-q");
+    mkdirSync(join(dir, "app"));
+    mkdirSync(join(dir, "lib"));
+    writeFileSync(join(dir, "lib/a.txt"), "0");
+    writeFileSync(join(dir, "app/stamp"), "old\n");
+    sh("add", "-A");
+    sh("commit", "-qm", "chore: init");
+    commits.forEach((x, i) => {
+      writeFileSync(join(dir, x.file ?? "lib/a.txt"), `${i + 1}`);
+      sh("add", "-A");
+      sh("commit", "-qm", x.subject, ...(x.body ? ["-m", x.body] : []));
+    });
+    return planFor(dir, [
+      {
+        name: "app",
+        ownPaths: ["app"],
+        stampFiles: ["app/stamp"],
+        inputPaths: async () => ["lib"],
+        weakPaths: ["Cargo.lock"],
+        contents: async () => ({ "app/stamp": "fresh\n" }),
+      },
+    ]);
+  };
+  test("chore, refactor, test, ci, docs and revert changes add no stamp", async () => {
+    const subjects = ["chore(deps): a", "refactor(x): b", "test(x): c", "ci(x): d", "docs(x): e", "revert(x): f", "not conventional"];
+    expect(await run(subjects.map((subject) => ({ subject })))).toEqual([]);
+  });
+  test("a releasable commit on a whole-repo manifest only adds no stamp", async () => {
+    expect(await run([{ subject: "feat(other): lock churn", file: "Cargo.lock" }])).toEqual([]);
+  });
+  for (const x of [
+    { subject: "feat(x): a" },
+    { subject: "fix(x): a" },
+    { subject: "perf(x): a" },
+    { subject: "refactor(x)!: a" },
+    { subject: "chore(x): a", body: "BREAKING CHANGE: the wire changed" },
+  ]) {
+    test(`${x.subject}${x.body ? " with a BREAKING CHANGE note" : ""} adds a stamp, listing the quiet commits too`, async () => {
+      const got = await run([{ subject: "chore(y): quiet" }, x]);
+      expect(got.map((e) => e.component)).toEqual(["app"]);
+      expect(got[0].body).toContain("chore(y): quiet");
+    });
+  }
 });
 
 describe("planFor loop backstop", () => {
@@ -337,9 +395,11 @@ describe("applyPlan", () => {
 
 describe("stamps.yml", () => {
   const text = Bun.file(join(import.meta.dir, "../.github/workflows/stamps.yml")).text();
-  test("runs on pushes to main only, serialised, with no write permission for the job token", async () => {
+  test("batches on a schedule (and by hand), never per push, serialised, with no write permission for the job token", async () => {
     const wf = Bun.YAML.parse(await text) as any;
-    expect(wf.on).toEqual({ push: { branches: ["main"] } });
+    // A push trigger meant up to one bot commit per component for every merge (PAR-150).
+    expect(Object.keys(wf.on).sort()).toEqual(["schedule", "workflow_dispatch"]);
+    expect(wf.on.schedule).toEqual([{ cron: "37 4,16 * * *" }]);
     expect(wf.permissions).toEqual({});
     expect(wf.concurrency).toEqual({ group: "stamps", "cancel-in-progress": false });
     expect(wf.jobs.stamps.permissions).toEqual({ contents: "read" });

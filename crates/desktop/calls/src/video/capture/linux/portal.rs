@@ -11,7 +11,6 @@ use ashpd::desktop::screencast::{
     StartCastOptions,
 };
 use ashpd::desktop::{CreateSessionOptions, PersistMode, ResponseError, Session};
-use ashpd::enumflags2::BitFlags;
 use ashpd::{Error, PortalError};
 
 use super::super::portal::{RestoreSlot, any_source_types, cursor_mode, window_offered};
@@ -121,10 +120,10 @@ async fn start(
         .map(|modes| modes.bits())
         .unwrap_or(0);
     let cursor = match cursor_mode(request.show_cursor, available) {
-        2 => CursorMode::Embedded,
-        _ => CursorMode::Hidden,
+        2 => CursorMode::EMBEDDED,
+        _ => CursorMode::HIDDEN,
     };
-    let source: BitFlags<SourceType> = match pick {
+    let source: SourceType = match pick {
         SystemPick::Window => {
             // A portal that cannot share windows would show a dialog with
             // nothing to pick (or the wrong kind); say so before it opens.
@@ -136,16 +135,16 @@ async fn start(
                     "this desktop's screen share portal cannot share a single window".into(),
                 ));
             }
-            SourceType::Window.into()
+            SourceType::WINDOW
         }
-        SystemPick::Display => SourceType::Monitor.into(),
+        SystemPick::Display => SourceType::MONITOR,
         SystemPick::Any => {
             let available = screencast
                 .available_source_types()
                 .await
                 .ok()
                 .map(|types| types.bits());
-            BitFlags::from_bits_truncate(any_source_types(available))
+            SourceType::from_bits_truncate(any_source_types(available))
         }
     };
     let display = region_display(request);

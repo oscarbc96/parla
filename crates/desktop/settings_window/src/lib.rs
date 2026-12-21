@@ -718,6 +718,9 @@ pub struct SettingsView {
     /// The MCP page's newest audit entries, read when the page opens.
     pub(crate) mcp_recent: Option<Vec<store::AuditRow>>,
     pub(crate) _mcp_recent_task: Option<gpui::Task<()>>,
+    /// The command installer shown on the MCP page. Tests and visual fixtures
+    /// supply one in a temporary or synthetic directory.
+    cli_installer: Option<mcp::cli_install::Installer>,
     pending: Vec<Pending>,
     /// Why the last edit did not reach the file, shown above the page.
     error: Option<String>,
@@ -803,6 +806,13 @@ impl SettingsView {
         self
     }
 
+    /// Uses `installer` for the Command line card instead of the current app
+    /// and the user's real command directory.
+    pub fn with_cli_installer(mut self, installer: mcp::cli_install::Installer) -> Self {
+        self.cli_installer = Some(installer);
+        self
+    }
+
     /// Shows another platform's icon section (the tests render Linux's on
     /// any machine).
     pub fn with_desktop_icon(mut self, desktop_icon: DesktopIcon) -> Self {
@@ -847,6 +857,7 @@ impl SettingsView {
             a11y: false,
             mcp_recent: None,
             _mcp_recent_task: None,
+            cli_installer: None,
             pending: Vec::new(),
             error: None,
             inputs: None,

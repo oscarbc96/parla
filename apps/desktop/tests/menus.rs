@@ -230,12 +230,23 @@ fn labels_are_translated_in_every_locale() {
 #[test]
 fn close_plan_routes_by_window_kind() {
     // A secondary window always closes; the main window hides with the icon on.
-    assert_eq!(close_plan(false, 1, true), CloseAction::Close);
-    assert_eq!(close_plan(false, 1, false), CloseAction::Close);
-    assert_eq!(close_plan(true, 1, true), CloseAction::HideApp);
-    assert_eq!(close_plan(true, 1, false), CloseAction::Close);
+    assert_eq!(close_plan(false, 1, true, true), CloseAction::Close);
+    assert_eq!(close_plan(false, 1, false, true), CloseAction::Close);
+    assert_eq!(close_plan(true, 1, true, true), CloseAction::HideApp);
+    assert_eq!(close_plan(true, 1, false, true), CloseAction::Close);
     // With several main windows, one that is not the last just closes.
-    assert_eq!(close_plan(true, 2, true), CloseAction::Close);
+    assert_eq!(close_plan(true, 2, true, true), CloseAction::Close);
+}
+
+#[test]
+fn close_plan_quits_before_sign_in() {
+    // Before any sign-in there is nothing for the icon to keep running: closing
+    // the last main window quits, so a first run never leaves a hidden process
+    // (PAR-177: the installer's "Run Parla" left one only Task Manager ended).
+    assert_eq!(close_plan(true, 1, true, false), CloseAction::Quit);
+    assert_eq!(close_plan(true, 1, false, false), CloseAction::Close);
+    assert_eq!(close_plan(false, 1, true, false), CloseAction::Close);
+    assert_eq!(close_plan(true, 2, true, false), CloseAction::Close);
 }
 
 struct Secondary;

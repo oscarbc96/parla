@@ -1598,6 +1598,9 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
             let is_hit = hit.as_ref() == Some(&p.id);
             lines = lines.child(
                 div()
+                    // Each line's avatar needs its own accessibility id: the
+                    // lines are often by one person (PAR-147).
+                    .id(("search-preview-line", n))
                     .debug_selector(move || format!("search-preview-line-{n}"))
                     .flex()
                     .gap(SPACE_5)

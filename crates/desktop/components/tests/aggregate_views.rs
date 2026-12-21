@@ -1044,3 +1044,33 @@ fn the_activity_view_has_its_own_empty_text(cx: &mut TestAppContext) {
     vcx.run_until_parked();
     assert!(vcx.debug_bounds("aggregate-row-0").is_none());
 }
+
+/// A row's preview lines are often by one person: with accessibility on, each
+/// line's avatar still gets its own node id (PAR-147: two avatars with one id
+/// panic a debug build and drop the node in a release build).
+#[gpui::test]
+fn preview_lines_by_one_author_have_unique_accessibility_ids(cx: &mut TestAppContext) {
+    let mut src = Src {
+        unreads: vec![unread("w1", "Alpha", "C1", 0, "8.000001")],
+        ..Default::default()
+    };
+    let line = |ts: &str| PreviewLine {
+        id: domain::test_support::mid("C1", ts),
+        author: "Ana Reyes".into(),
+        avatar: None,
+        time: "10:02".into(),
+        text: "Idle CPU is back under budget".into(),
+        mention: false,
+    };
+    src.previews
+        .insert(cid("C1"), vec![line("6.000001"), line("7.000001")]);
+    let (_s, v, _events, vcx) = setup(cx, AggregateKind::Unreads, src);
+    vcx.simulate_accessibility_activation();
+    vcx.run_until_parked();
+    assert_eq!(v.read_with(vcx, |v, _| v.rows()[0].previews.len()), 2);
+    let avatars = crate::common::a11y_nodes(vcx)
+        .into_iter()
+        .filter(|(role, label)| role == "Image" && label == "Ana Reyes")
+        .count();
+    assert_eq!(avatars, 2, "one avatar node per preview line");
+}

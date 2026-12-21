@@ -11,10 +11,10 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 parla_client_plugin_sdk.workspace = true
-aes-gcm = { version = "0.10", default-features = false, features = ["aes", "alloc"] }
-base64 = { version = "0.22", default-features = false, features = ["alloc"] }
-getrandom = "0.3"
-miniz_oxide = { version = "0.8", default-features = false, features = ["with-alloc"] }
+aes-gcm = { version = "0.11", default-features = false, features = ["aes", "alloc"] }
+base64 = { version = "0.23", default-features = false, features = ["alloc"] }
+getrandom = "0.4"
+miniz_oxide = { version = "0.9", default-features = false, features = ["with-alloc"] }
 serde = { version = "1", default-features = false, features = ["alloc", "derive"] }
 serde_json.workspace = true
 

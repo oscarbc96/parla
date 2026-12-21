@@ -629,15 +629,27 @@ impl Tray {
     }
 
     /// Closing the window hides the app while the icon can bring it back;
-    /// otherwise the window closes as usual.
+    /// otherwise the window closes as usual. Before any sign-in it quits
+    /// ([`crate::menus::close_plan`]).
     pub fn guard_window(window: &mut Window, cx: &App) {
         window.on_window_should_close(cx, |_, cx| {
-            // Not the last main window: it just closes.
-            if !Tray::hides_on_close(cx) || crate::menus::main_windows(cx) > 1 {
-                return true;
+            use crate::menus::{CloseAction, close_plan, main_windows, signed_in};
+            match close_plan(
+                true,
+                main_windows(cx),
+                Tray::hides_on_close(cx),
+                signed_in(cx),
+            ) {
+                CloseAction::Close => true,
+                CloseAction::HideApp => {
+                    Tray::hide_for_close(cx);
+                    false
+                }
+                CloseAction::Quit => {
+                    cx.defer(|cx| cx.quit());
+                    true
+                }
             }
-            Tray::hide_for_close(cx);
-            false
         });
     }
 
