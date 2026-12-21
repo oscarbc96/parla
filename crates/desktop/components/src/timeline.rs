@@ -693,7 +693,7 @@ pub struct Timeline<S: TimelineSource + 'static> {
     activation: Option<gpui::Subscription>,
     /// Where the open menu was right-clicked, in window coordinates. `None`
     /// when More or the keyboard opened it: it hangs from the row then.
-    menu_at: Option<gpui::Point<Pixels>>,
+    menu_at: Option<gpui::Point<gpui::Pixels>>,
     /// Message whose context menu is open.
     menu: Option<MessageId>,
     /// The press that is starting closed that menu from outside: its More
