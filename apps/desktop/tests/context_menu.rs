@@ -4,7 +4,6 @@
 use std::sync::Arc;
 
 use domain::test_support::*;
-use domain::*;
 use gpui::{
     Modifiers, MouseButton, Pixels, Point, TestAppContext, VisualTestContext, point, px, size,
 };
