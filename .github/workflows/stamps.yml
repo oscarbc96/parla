@@ -8,7 +8,8 @@
 #
 # Twice a day (and on manual dispatch: run it before merging a Release PR that
 # should list the latest shared changes) a run recomputes the stamps and, per
-# component whose stamp changed, makes one commit through the GitHub API (createCommitOnBranch, so
+# component whose stamp changed and whose inputs saw a releasable change (feat,
+# fix, perf or breaking) since its last stamp, makes one commit through the GitHub API (createCommitOnBranch, so
 # GitHub signs it) as the CI GitHub App. The commit is a Conventional Commit
 # with the strongest type of the commits that changed the inputs since the last
 # restamp (scripts/release-stamps.ts), with one release note per releasable

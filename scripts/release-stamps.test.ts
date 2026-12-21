@@ -250,12 +250,62 @@ describe("planFor", () => {
     const { dir, comp } = setup("fresh\n");
     expect(await planFor(dir, [comp])).toEqual([]);
   });
-  test("a stamp-only head with a stale stamp (a human edit) is still restamped", async () => {
+  test("a stale stamp with no input commit since the last stamp is left alone", async () => {
     const { dir, comp } = setup("human edit\n");
-    const got = await planFor(dir, [comp]);
-    expect(got.map((e) => e.component)).toEqual(["app"]);
-    expect(got[0].files).toEqual({ "app/stamp": "fresh\n" });
+    expect(await planFor(dir, [comp])).toEqual([]);
   });
+});
+
+describe("planFor releasable filter", () => {
+  const run = async (commits: { subject: string; body?: string; file?: string }[]) => {
+    const dir = mkdtempSync(join(tmpdir(), "stamps-"));
+    const sh = (...a: string[]) => {
+      const r = Bun.spawnSync(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...a], { cwd: dir });
+      if (r.exitCode !== 0) throw new Error(r.stderr.toString());
+    };
+    sh("init", "-q");
+    mkdirSync(join(dir, "app"));
+    mkdirSync(join(dir, "lib"));
+    writeFileSync(join(dir, "lib/a.txt"), "0");
+    writeFileSync(join(dir, "app/stamp"), "old\n");
+    sh("add", "-A");
+    sh("commit", "-qm", "chore: init");
+    commits.forEach((x, i) => {
+      writeFileSync(join(dir, x.file ?? "lib/a.txt"), `${i + 1}`);
+      sh("add", "-A");
+      sh("commit", "-qm", x.subject, ...(x.body ? ["-m", x.body] : []));
+    });
+    return planFor(dir, [
+      {
+        name: "app",
+        ownPaths: ["app"],
+        stampFiles: ["app/stamp"],
+        inputPaths: async () => ["lib"],
+        weakPaths: ["Cargo.lock"],
+        contents: async () => ({ "app/stamp": "fresh\n" }),
+      },
+    ]);
+  };
+  test("chore, refactor, test, ci, docs and revert changes add no stamp", async () => {
+    const subjects = ["chore(deps): a", "refactor(x): b", "test(x): c", "ci(x): d", "docs(x): e", "revert(x): f", "not conventional"];
+    expect(await run(subjects.map((subject) => ({ subject })))).toEqual([]);
+  });
+  test("a releasable commit on a whole-repo manifest only adds no stamp", async () => {
+    expect(await run([{ subject: "feat(other): lock churn", file: "Cargo.lock" }])).toEqual([]);
+  });
+  for (const x of [
+    { subject: "feat(x): a" },
+    { subject: "fix(x): a" },
+    { subject: "perf(x): a" },
+    { subject: "refactor(x)!: a" },
+    { subject: "chore(x): a", body: "BREAKING CHANGE: the wire changed" },
+  ]) {
+    test(`${x.subject}${x.body ? " with a BREAKING CHANGE note" : ""} adds a stamp, listing the quiet commits too`, async () => {
+      const got = await run([{ subject: "chore(y): quiet" }, x]);
+      expect(got.map((e) => e.component)).toEqual(["app"]);
+      expect(got[0].body).toContain("chore(y): quiet");
+    });
+  }
 });
 
 describe("planFor loop backstop", () => {

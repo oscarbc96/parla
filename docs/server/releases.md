@@ -94,25 +94,26 @@ The browser app (`apps/web`) is released on its own too.
 - Stamps are written on main, not in pull requests. `.github/workflows/stamps.yml`
   runs twice a day and on manual dispatch, recomputes the web, server and mobile
   (`apps/{ios,android}/bridge.sha256`, one component each) stamps with `scripts/release-stamps.ts`
-  and, for each component whose stamp changed, makes one commit through the
+  and, for each component whose stamp changed and whose inputs saw a releasable
+  change (`feat`, `fix`, `perf` or breaking) since its last stamp commit, makes one commit through the
   GitHub API (`createCommitOnBranch`, signed by GitHub) as the CI GitHub App
   (`PARLA_CI_APP_ID`, `PARLA_CI_APP_PRIVATE_KEY` from the `ci-app` environment, contents write). The commit is
   `type(component): summary`, where the type is the strongest among the commits
   that changed the component's inputs since the previous stamp commit the
   workflow wrote (breaking, `feat`, `fix`, `perf`, `revert`, other visible
-  types, else `chore`; the base is found by a fixed sentence in the commit
+  types; the base is found by a fixed sentence in the commit
   body, so a human edit of a stamp does not move it). The headline is
   the strongest releasable commit, each other one is added as a
   `BEGIN_NESTED_COMMIT` block (its own release note), and every commit is listed
   in the body as `- <sha> <subject>`, which release-please does not parse. A commit touching only the root
-  `Cargo.toml`, `Cargo.lock` or `mise.toml` restamps the web app but is listed
-  at chore level, never titling the release, so such a change alone never cuts
-  a web release; to release it on purpose, land a releasable commit
+  `Cargo.toml`, `Cargo.lock` or `mise.toml` adds no stamp commit, so such a
+  change alone never cuts a web release; to release it on purpose, land a releasable commit
   (`fix(web): ...`, `feat(web): ...`) that changes a file under `apps/web`, the
   same way as any change to that component. Commits that already touch the component's own
-  directory are left out, so a change is never listed twice. A run on a commit
-  that touched only stamp files finds every stamp current and does nothing (no
-  loop; a stale one is rewritten), runs are serialised, and
+  directory are left out, so a change is never listed twice. Chore, refactor,
+  test, ci, docs and revert changes add no stamp commit on their own (the next
+  one lists them). A run on a commit that touched only stamp files does nothing
+  (no loop), runs are serialised, and
   when main moved on the API refuses the commit (`expectedHeadOid`) and the run
   ends: the next run recomputes everything. Pull requests do not edit a stamp
   (`mise run lint:stamps`, in lint and CI, fails one that does and says how to
