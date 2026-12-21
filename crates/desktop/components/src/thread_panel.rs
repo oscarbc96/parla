@@ -695,7 +695,7 @@ fn thread_subtitle<S: TimelineSource>(source: &S, root: &MessageId) -> Option<St
 }
 
 impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> Render for ThreadPanel<S> {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
         let colors = theme.colors();
         // Replies still in flight (a skeleton) or failed (Retry) show under
