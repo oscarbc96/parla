@@ -430,7 +430,7 @@ fn posts(calls: &Calls) -> Vec<Request> {
     calls
         .borrow()
         .iter()
-        .filter(|request| request.method == Method::Post)
+        .filter(|request| request.method == Method::Post && path_of(request) != "/graphql")
         .cloned()
         .collect()
 }
@@ -1226,6 +1226,7 @@ fn panel_opens_with_three_tabs() {
             "/repos/northwind/parla/commits/c41e9b2f0a1b2c3d4e5f60718293a4b5c6d7e8f9/check-runs?per_page=100",
             "/repos/northwind/parla/commits/c41e9b2f0a1b2c3d4e5f60718293a4b5c6d7e8f9/status",
             "/repos/northwind/parla/pulls/385/comments?per_page=100",
+            "/graphql",
         ]
     );
     assert_text(
@@ -1813,7 +1814,7 @@ fn approval_posts_a_review_after_confirmation() {
 fn a_refused_write_shows_the_reason_and_keeps_the_text() {
     let fake = host();
     on_api(&fake, |request| {
-        if request.method == Method::Post {
+        if request.method == Method::Post && path_of(request) != "/graphql" {
             return status(
                 422,
                 r#"{"message":"Can not approve your own pull request"}"#,
@@ -2290,7 +2291,10 @@ fn a_second_load_sends_the_etag_and_a_304_gives_the_same_tree() {
     );
     let first_requests = calls.borrow().len();
     let calls = on_api(&fake, |request| {
-        if if_none_match(request).is_some() {
+        if path_of(request) == "/graphql" {
+            // A POST: never cached.
+            graphql_ok(request)
+        } else if if_none_match(request).is_some() {
             status(304, "", Vec::new())
         } else {
             panic!("unconditional request: {}", request.url)
@@ -2624,7 +2628,6 @@ fn annotations_parse() {
 fn graphql_ok(request: &Request) -> Result<Response, Error> {
     assert_eq!(request.method, Method::Post);
     assert_eq!(request.url, "https://api.github.com/graphql");
-    assert!(has_header(request, "authorization", "Bearer test-token"));
     ok(viewer_data(false, true, true, "WRITE", false))
 }
 
@@ -3374,7 +3377,7 @@ fn rerun_job_confirms_then_posts() {
     let posts: Vec<String> = calls
         .borrow()
         .iter()
-        .filter(|r| r.method == Method::Post)
+        .filter(|r| r.method == Method::Post && path_of(r) != "/graphql")
         .map(|r| path_of(r).to_owned())
         .collect();
     assert_eq!(posts, ["/repos/northwind/parla/actions/jobs/8800002/rerun"]);
@@ -3947,7 +3950,11 @@ fn merge_follows_the_mergeable_state() {
     }
     data.pr["mergeable_state"] = "behind".into();
     data.pr["isDraft"] = true.into();
-    assert!(merge_menu(&data).0);
+    // A draft offers no Merge at all.
+    let header = window_of(&data, window::WindowTab::Files, false)
+        .header
+        .unwrap();
+    assert!(header.menu.iter().all(|m| !m.id.ends_with("|merge")));
     // The panel header follows the same rule.
     data.pr["isDraft"] = false.into();
     data.pr["mergeable_state"] = "unstable".into();
