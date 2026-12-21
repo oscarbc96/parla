@@ -113,6 +113,13 @@ Para usar el llavero en una compilación de depuración, define
 otra vez; una sesión que ya esté en el llavero no se copia a la compilación de
 desarrollo.
 
+Una compilación de depuración que usa el archivo guarda su caché local en
+`store-dev`, en la carpeta de datos, aparte de la carpeta `store` de una versión
+publicada, que usa el llavero. Cada una abre solo la caché cifrada con sus
+propias claves, así que usar las dos en un mismo ordenador ya no deja a ninguna
+sin su caché. El primer arranque de una compilación de depuración carga sus
+mensajes del servicio una vez.
+
 La primera vez que Parla lee un elemento del llavero, macOS puede pedirte la
 contraseña. Elige **Permitir siempre** para que no vuelva a preguntar por ese
 elemento.

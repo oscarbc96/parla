@@ -2129,4 +2129,23 @@ fn hovering_a_grouped_row_shows_its_time_in_the_gutter(cx: &mut TestAppContext) 
     vcx.simulate_mouse_move(point(px(0.), px(0.)), None, gpui::Modifiers::none());
     vcx.run_until_parked();
     assert!(vcx.debug_bounds("message-gutter-time").is_none());
+} 
+/// Every row of the message "More actions" menu is named after its label
+/// (PAR-146).
+#[gpui::test]
+fn every_message_menu_item_is_named_by_its_label(cx: &mut TestAppContext) {
+    let mine = m("2000000.000001", "u1");
+    let (_src, view, vcx) = setup(cx, vec![mine.clone()], false, all_caps());
+    view.update(vcx, |v, cx| v.open_menu(mine.id.clone(), cx));
+    vcx.run_until_parked();
+    let l = common::en();
+    let mut labels: Vec<String> = view.read_with(vcx, |v, cx| {
+        v.actions(&mine.id, cx)
+            .into_iter()
+            .map(|a| a.label(&l))
+            .collect()
+    });
+    labels.sort();
+    assert!(labels.len() > 1, "{labels:?}");
+    assert_eq!(common::menu_item_names(vcx), labels);
 }

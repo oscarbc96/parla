@@ -3054,6 +3054,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 .id(("timeline-action", ix.wrapping_mul(16).wrapping_add(slot)))
                 .debug_selector(move || format!("message-action-{a:?}"))
                 .role(gpui::Role::MenuItem)
+                .aria_label(label.clone())
                 .flex()
                 .items_center()
                 .gap(themes::metrics::SPACE_5)
