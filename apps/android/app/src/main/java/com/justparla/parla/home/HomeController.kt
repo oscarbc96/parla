@@ -50,6 +50,9 @@ internal interface HomePort : SessionPort {
 
     /** What a tap on [target] does in the workspace [key]. Cheap, but call it off the main thread. */
     fun tap(key: String, target: RunTarget): TapAction
+
+    /** The saved workspace [key] from the core's snapshot (memory only), or null when it holds none. */
+    fun entry(key: String): WorkspaceEntry?
 }
 
 internal class WorkspacesHomePort(
@@ -74,6 +77,9 @@ internal class WorkspacesHomePort(
 
     override fun tap(key: String, target: RunTarget): TapAction =
         (workspaces() ?: throw ParlaException.Io("the session bridge did not start")).tap(key, target)
+
+    override fun entry(key: String): WorkspaceEntry? =
+        (workspaces() ?: throw ParlaException.Io("the session bridge did not start")).entry(key)
 }
 
 /** One delayed task on the main thread; the result cancels it. */
@@ -119,6 +125,14 @@ internal class HomeController(
     private val post: (Runnable) -> Unit,
     private val background: Executor,
     private val scheduler: Scheduler,
+    /** A tap named another saved workspace: the coordinator switches to it and applies the action once it is ready. */
+    private val crossWorkspace: (WorkspaceEntry, TapAction) -> Unit = { _, _ -> },
+    /** The session is ready, bound and its first sidebar has landed: the coordinator applies its pending action. */
+    private val sessionReady: (HomeController) -> Unit = {},
+    /** The session failed (it could not open, or it reported a failure). */
+    private val sessionFailed: (HomeController) -> Unit = {},
+    /** The user selected or opened something here: the coordinator drops a pending action. */
+    private val userActed: (HomeController) -> Unit = {},
     private val nowMillis: () -> Long,
 ) {
     var state by mutableStateOf(HomeState())
@@ -130,6 +144,8 @@ internal class HomeController(
     private var ended = false
     private var paused = false
     private var pullWhenBound = false
+    private var ready = false
+    private var reported = false
     private var generation = 0
     private var cancelExpiry: (() -> Unit)? = null
 
@@ -182,7 +198,10 @@ internal class HomeController(
                 val text = try { port.errorText(e as? Exception ?: ParlaException.Io("")) } catch (_: Throwable) { "" }
                 post(Runnable {
                     opening = false
-                    if (!ended) state = state.copy(failure = SessionFailure(text, expired = false, canRetry = true))
+                    if (!ended) {
+                        state = state.copy(failure = SessionFailure(text, expired = false, canRetry = true))
+                        sessionFailed(this)
+                    }
                 })
             }
         }
@@ -199,11 +218,17 @@ internal class HomeController(
         val mine = ++generation
         val request = state.request
         submit {
-            val view = try { s.sidebar(request) } catch (_: Throwable) { null } ?: return@submit
+            val view = try { s.sidebar(request) } catch (_: Throwable) { null }
+            if (view == null) {
+                // A link still waiting for the first sidebar is dropped, not applied by a much later pull.
+                post(Runnable { if (!ended && !reported) sessionFailed(this) })
+                return@submit
+            }
             post(Runnable {
                 if (ended || mine != generation) return@Runnable
                 state = state.copy(sidebar = view)
                 scheduleExpiry(view)
+                reportReady()
             })
         }
     }
@@ -230,6 +255,7 @@ internal class HomeController(
     fun select(id: String) {
         val s = session
         if (ended || s == null) return
+        userActed(this)
         val request = state.request
         submit {
             val next = try { s.select(request, id) } catch (_: Throwable) { null } ?: return@submit
@@ -250,6 +276,7 @@ internal class HomeController(
     fun openTimeline(id: String, title: String) {
         val s = session
         if (ended || s == null) return
+        userActed(this)
         closeThread(refocus = false)
         timeline?.leave()
         lateinit var next: TimelineController
@@ -273,6 +300,7 @@ internal class HomeController(
     fun openThread(conversation: String, root: String, reply: String?) {
         val s = session
         if (ended || s == null) return
+        userActed(this)
         val old = thread
         lateinit var next: ThreadController
         next = ThreadController(
@@ -306,6 +334,7 @@ internal class HomeController(
     fun openProfile(user: String) {
         val s = session
         if (ended || s == null) return
+        userActed(this)
         val old = profile
         lateinit var next: ProfileController
         next = ProfileController(
@@ -353,7 +382,7 @@ internal class HomeController(
 
     /**
      * A tap on a run: the core's answer, off the main thread, is carried out on the main
-     * one. [openUrl] opens a url. A person opens their profile; another workspace and "nothing" do nothing yet.
+     * one. [openUrl] opens a url. A person opens their profile; another saved workspace is switched to by the coordinator, an unknown one and "nothing" do nothing.
      * After [end], or once the user has left or switched the conversation or thread,
      * nothing happens.
      */
@@ -367,11 +396,33 @@ internal class HomeController(
         if (from != null && from !== origin) return
         submit {
             val action = try { port.tap(key, target) } catch (_: Throwable) { null } ?: return@submit
-            post(Runnable { if (!ended && (profile ?: thread ?: timeline) === origin) act(action, openUrl) })
+            // Another saved workspace is looked up here, off the main thread; none saved means nothing happens.
+            val other = other(action)
+            val saved = if (other == null) null else try { port.entry(other) } catch (_: Throwable) { null }
+            post(Runnable { if (!ended && (profile ?: thread ?: timeline) === origin) act(action, saved, openUrl) })
         }
     }
 
-    private fun act(action: TapAction, openUrl: (String) -> Unit) {
+    /** Tells the coordinator once: ready, bound and the first sidebar shown, so a link's conversation has its title. */
+    private fun reportReady() {
+        if (reported || !ready || session == null || state.sidebar == null) return
+        reported = true
+        sessionReady(this)
+    }
+
+    /** Carries out a link's action in this workspace; used for the pending action once the session is ready. */
+    fun apply(action: TapAction) {
+        if (!ended && other(action) == null) act(action, null) {}
+    }
+
+    /** The workspace [action] names when it is not this one. */
+    private fun other(action: TapAction): String? = action.namedWorkspace()?.takeIf { it != key }
+
+    private fun act(action: TapAction, saved: WorkspaceEntry?, openUrl: (String) -> Unit) {
+        if (other(action) != null) {
+            if (saved != null) crossWorkspace(saved, action)
+            return
+        }
         when (action) {
             is TapAction.OpenUrl -> openUrl(action.url)
             is TapAction.OpenConversation -> {
@@ -379,23 +430,16 @@ internal class HomeController(
                 show(action.workspace, action.conversation, action.message)
             }
             is TapAction.OpenThread -> {
-                // Another workspace has no path from here yet.
-                if (action.workspace == key) {
-                    closeProfile(refocus = false)
-                    openThread(action.conversation, action.root, action.reply)
-                }
+                closeProfile(refocus = false)
+                openThread(action.conversation, action.root, action.reply)
             }
-            is TapAction.ShowPerson -> {
-                // Another workspace has no path from here yet.
-                if (action.workspace == key) openProfile(action.user)
-            }
+            is TapAction.ShowPerson -> openProfile(action.user)
             TapAction.None -> Unit
         }
     }
 
     private fun show(workspace: String, conversation: String, message: String?) {
         val s = session
-        // Another workspace has no path from here yet.
         if (s == null || workspace != key) return
         if (timeline?.conversation != conversation) {
             val title = state.sidebar?.sections?.flatMap { it.rows }?.firstOrNull { it.id == conversation }?.label.orEmpty()
@@ -519,10 +563,15 @@ internal class HomeController(
         override fun onFirstSync(view: FirstSyncView) = onMain { state = state.copy(syncing = view) }
         override fun onReady() = onMain {
             state = state.copy(syncing = null, failure = null)
+            ready = true
             pull()
+            reportReady()
         }
         override fun onFailed(failure: SessionFailure) = onMain {
             state = state.copy(failure = failure)
+            ready = false
+            reported = false
+            sessionFailed(this@HomeController)
             // The notice and sign-in again live on the sidebar screen.
             closeTimeline()
         }
@@ -540,4 +589,12 @@ internal class HomeController(
             }
         }
     }
+}
+
+/** The workspace a link names, or null for an action that names none. */
+private fun TapAction.namedWorkspace(): String? = when (this) {
+    is TapAction.OpenConversation -> workspace
+    is TapAction.OpenThread -> workspace
+    is TapAction.ShowPerson -> workspace
+    else -> null
 }

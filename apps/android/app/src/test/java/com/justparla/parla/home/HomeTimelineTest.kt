@@ -698,4 +698,219 @@ class HomeTimelineTest {
         drain()
         assertFalse(s.events.contains("focus:C1:true"))
     }
+
+    // Cross-workspace links: the coordinator switches, then applies the one pending action once ready.
+    private fun coordinator(vararg e: com.justparla.parla.core.WorkspaceEntry): HomeCoordinator {
+        port.entries = e.toList()
+        val c = HomeCoordinator(port, { main.execute(it) }, bg, scheduler) { 1_000_000L }
+        c.launch {}
+        drain()
+        return c
+    }
+
+    private fun tapIn(c: HomeCoordinator, action: TapAction) {
+        val home = c.controller!!
+        home.openTimeline("C1", "general")
+        drain()
+        port.tapResult = { action }
+        home.timeline!!.tap(RunTarget.Link("https://example.com")) {}
+        drain()
+    }
+
+    private fun ready() {
+        port.listener!!.onReady()
+        drain()
+    }
+
+    @Test
+    fun crossWorkspaceOpenConversationSwitchesThenShowsAfterReady() {
+        val c = coordinator(entry("demo/1"), entry("demo/2"))
+        tapIn(c, TapAction.OpenConversation("demo/2", "C9", "1.5"))
+        assertEquals("demo/2", c.current?.key)
+        assertEquals(listOf("demo/1", "demo/2"), port.opened)
+        val s = port.sessions.getValue("demo/2")
+        assertTrue(s.opens.isEmpty())
+        ready()
+        assertEquals("C9", c.controller?.timeline?.conversation)
+        assertEquals(listOf("C9"), s.opens)
+        assertEquals(listOf("C9" to "1.5"), s.focusedMessages)
+    }
+
+    @Test
+    fun crossWorkspaceOpenThreadSwitchesThenOpensAfterReady() {
+        val c = coordinator(entry("demo/1"), entry("demo/2"))
+        tapIn(c, TapAction.OpenThread("demo/2", "C9", "3.0", "3.5"))
+        val s = port.sessions.getValue("demo/2")
+        assertTrue(s.openedThreads.isEmpty())
+        ready()
+        assertEquals("3.0", c.controller?.thread?.root)
+        assertEquals(listOf(Triple("C9", "3.0", "3.5" as String?)), s.openedThreads)
+    }
+
+    @Test
+    fun crossWorkspaceShowPersonSwitchesThenOpensTheProfileAfterReady() {
+        val c = coordinator(entry("demo/1"), entry("demo/2"))
+        tapIn(c, TapAction.ShowPerson("demo/2", "U7"))
+        val s = port.sessions.getValue("demo/2")
+        assertTrue(s.openedProfiles.isEmpty())
+        ready()
+        assertEquals("U7", c.controller?.profile?.user)
+        assertEquals(listOf("U7"), s.openedProfiles)
+    }
+
+    @Test
+    fun anUnknownWorkspaceDoesNothing() {
+        val c = coordinator(entry("demo/1"))
+        tapIn(c, TapAction.OpenConversation("nope/1", "C9", null))
+        assertEquals("demo/1", c.current?.key)
+        assertEquals(listOf("demo/1"), port.opened)
+        assertEquals("C1", c.controller?.timeline?.conversation)
+    }
+
+    @Test
+    fun aNewerLinkReplacesThePendingOne() {
+        val c = coordinator(entry("demo/1"), entry("demo/2"), entry("demo/3"))
+        tapIn(c, TapAction.OpenConversation("demo/2", "C8", null))
+        c.follow(entry("demo/3"), TapAction.OpenConversation("demo/3", "C9", null))
+        drain()
+        ready()
+        assertEquals("demo/3", c.current?.key)
+        assertEquals(listOf("C9"), port.sessions.getValue("demo/3").opens)
+        assertTrue(port.sessions.getValue("demo/2").opens.isEmpty())
+    }
+
+    @Test
+    fun theLinkedConversationHasItsTitleFromTheFirstSidebar() {
+        val c = coordinator(entry("demo/1"), entry("demo/2"))
+        port.sessions["demo/2"] = FakeSession("demo/2").apply { view = sidebar(row("C9")) }
+        tapIn(c, TapAction.OpenConversation("demo/2", "C9", null))
+        ready()
+        assertEquals("C9", c.controller?.timeline?.title)
+    }
+
+    @Test
+    fun openFailingThenRetryDoesNotApplyTheStaleAction() {
+        val c = coordinator(entry("demo/1"), entry("demo/2"))
+        port.failOpen = true
+        tapIn(c, TapAction.OpenConversation("demo/2", "C9", null))
+        assertNotNull(c.controller?.state?.failure)
+        port.failOpen = false
+        c.controller!!.retry()
+        drain()
+        ready()
+        assertTrue(port.sessions.getValue("demo/2").opens.isEmpty())
+        assertNull(c.controller?.timeline)
+    }
+
+    @Test
+    fun aSidebarPullThatThrowsAfterReadyDropsThePendingAction() {
+        val c = coordinator(entry("demo/1"), entry("demo/2"))
+        val s = FakeSession("demo/2").apply { failSidebar = true }
+        port.sessions["demo/2"] = s
+        tapIn(c, TapAction.OpenConversation("demo/2", "C9", null))
+        ready()
+        assertTrue(s.opens.isEmpty())
+        s.failSidebar = false
+        port.listener!!.onChanged(listOf(ChangeKind.Sidebar))
+        drain()
+        assertNotNull(c.controller?.state?.sidebar)
+        assertTrue(s.opens.isEmpty())
+        assertNull(c.controller?.timeline)
+    }
+
+    @Test
+    fun endDropsThePendingAction() {
+        val c = coordinator(entry("demo/1"), entry("demo/2"))
+        tapIn(c, TapAction.OpenConversation("demo/2", "C9", null))
+        val s = port.sessions.getValue("demo/2")
+        c.end()
+        drain()
+        ready()
+        assertTrue(s.opens.isEmpty())
+        assertNull(c.controller)
+    }
+
+    @Test
+    fun userActivityInTheNewWorkspaceBeforeReadyDropsThePendingAction() {
+        val c = coordinator(entry("demo/1"), entry("demo/2"))
+        tapIn(c, TapAction.OpenConversation("demo/2", "C9", null))
+        val s = port.sessions.getValue("demo/2")
+        c.controller!!.openTimeline("C1", "general")
+        drain()
+        ready()
+        assertEquals(listOf("C1"), s.opens)
+        assertEquals("C1", c.controller?.timeline?.conversation)
+    }
+
+    @Test
+    fun readyTwiceAppliesOnce() {
+        val c = coordinator(entry("demo/1"), entry("demo/2"))
+        tapIn(c, TapAction.OpenConversation("demo/2", "C9", "1.5"))
+        ready()
+        c.controller!!.closeTimeline()
+        ready()
+        assertEquals(listOf("C9"), port.sessions.getValue("demo/2").opens)
+        assertEquals(1, port.sessions.getValue("demo/2").focusedMessages.size)
+        assertNull(c.controller?.timeline)
+    }
+
+    @Test
+    fun aPausedSessionStillAppliesThePendingAction() {
+        val c = coordinator(entry("demo/1"), entry("demo/2"))
+        tapIn(c, TapAction.OpenConversation("demo/2", "C9", null))
+        c.controller!!.pause()
+        drain()
+        ready()
+        assertEquals(listOf("C9"), port.sessions.getValue("demo/2").opens)
+    }
+
+    @Test
+    fun aFailedSessionDropsThePendingAction() {
+        val c = coordinator(entry("demo/1"), entry("demo/2"))
+        tapIn(c, TapAction.OpenConversation("demo/2", "C9", null))
+        port.listener!!.onFailed(SessionFailure("down", expired = false, canRetry = true))
+        drain()
+        ready()
+        assertTrue(port.sessions.getValue("demo/2").opens.isEmpty())
+        assertNull(c.controller?.timeline)
+    }
+
+    @Test
+    fun switchingElsewhereDropsThePendingAction() {
+        val c = coordinator(entry("demo/1"), entry("demo/2"), entry("demo/3"))
+        tapIn(c, TapAction.OpenConversation("demo/2", "C9", null))
+        c.switchTo("demo/3")
+        drain()
+        ready()
+        assertEquals("demo/3", c.current?.key)
+        assertTrue(port.sessions.getValue("demo/2").opens.isEmpty())
+        assertTrue(port.sessions.getValue("demo/3").opens.isEmpty())
+        c.switchTo("demo/2")
+        drain()
+        ready()
+        assertTrue(port.sessions.getValue("demo/2").opens.isEmpty())
+    }
+
+    @Test
+    fun anExpiredWorkspaceLandsOnTheExpiredNoticeAndDropsTheAction() {
+        val c = coordinator(entry("demo/1"), entry("demo/2", com.justparla.parla.core.WorkspaceStatus.EXPIRED))
+        tapIn(c, TapAction.OpenConversation("demo/2", "C9", null))
+        assertEquals("demo/2", c.current?.key)
+        assertNull(c.controller)
+        assertEquals(listOf("demo/1"), port.opened)
+        // Later switch back to the first, then to the (now fresh) second one: nothing is applied.
+        c.switchTo("demo/1")
+        drain()
+        ready()
+        assertNull(c.controller?.timeline)
+        assertTrue(port.sessions["demo/2"] == null || port.sessions.getValue("demo/2").opens.isEmpty())
+    }
+
+    @Test
+    fun readyBeforeTheSessionIsBoundStillAppliesOnce() {
+        val c = coordinator(entry("demo/1"), entry("demo/2"))
+        port.duringOpen = { it.onReady() }
+        tapIn(c, TapAction.OpenConversation("demo/2", "C9", null))
+        assertEquals(listOf("C9"), port.sessions.getValue("demo/2").opens)
+    }
 }
