@@ -180,13 +180,14 @@ async fn cli_write_uses_the_same_confirmation_and_audit_as_mcp() {
         .unwrap();
     assert_ne!(cli_result.is_error, Some(true));
 
-    let prompts = prompts.lock().unwrap();
-    assert_eq!(prompts.len(), 2, "both adapters asked once");
-    assert_eq!(prompts[0].workspace.key, prompts[1].workspace.key);
-    assert_eq!(prompts[0].action, prompts[1].action);
     let client_name = format!("parla-cli {}", env!("CARGO_PKG_VERSION"));
-    assert_eq!(prompts[1].client.name.as_ref(), client_name);
-    drop(prompts);
+    {
+        let prompts = prompts.lock().unwrap();
+        assert_eq!(prompts.len(), 2, "both adapters asked once");
+        assert_eq!(prompts[0].workspace.key, prompts[1].workspace.key);
+        assert_eq!(prompts[0].action, prompts[1].action);
+        assert_eq!(prompts[1].client.name.as_ref(), client_name);
+    }
 
     w.auditor.flush().await;
     let rows = w
