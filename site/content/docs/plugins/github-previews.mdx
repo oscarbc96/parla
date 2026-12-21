@@ -100,7 +100,8 @@ which opens the authorized-app page where you request org approval or grant SSO.
 
 ## The API it calls
 
-Reads are GETs, plus one GraphQL POST for the viewed state of files, and may run
+Reads are GETs, plus one GraphQL POST for the viewed state of files and your permissions on
+the pull request, and may run
 whenever a preview or the panel is drawn. Lists that GitHub pages (commits,
 comments, the timeline) are read from their last page, so the newest entries
 show:
@@ -205,18 +206,31 @@ viewed.
 
 ## Merge, close and re-run
 
-The **More** menu of the panel and the window has **Merge**, **Convert to
-draft**, **Re-run failed checks**, **Copy branch name** and **Close pull
-request**. **Re-run job**, on a check in the window, and **Approve** and
-**Request changes** in the window's header act as you too. Each action that
-writes first draws a confirmation step:
+The **More** menu of the panel and the window, the window header and the reply
+form offer only what the pull request's state and your access allow. Parla asks
+GitHub who you are to the pull request and what you may do in its repository.
+
+| Action | Offered when |
+| --- | --- |
+| **Merge** | Open, not a draft, and you have write access |
+| **Convert to draft** | Open, not a draft, and you wrote it or have write access |
+| **Re-run failed checks**, **Re-run job** | You have write access; a check failed, or the shown check has finished |
+| **Close pull request** | Open, and GitHub lets you close it |
+| **Reopen pull request** | Closed without merging, and GitHub lets you reopen it |
+| **Approve**, **Request changes** | Open (drafts included) and you did not write it |
+| **Reply** | Always, except in a locked conversation without write access |
+
+**Copy branch name** and **Open in browser** are always there. An archived
+repository offers no writes at all. When GitHub does not say who you are to the
+pull request, only **Reply** is offered. Each action that writes first draws a
+confirmation step:
 
 - **Merge** asks **Merge this pull request?** and merges into the base branch
   at the commit you looked at, so a push since is refused. It is greyed, with a
-  note, for a draft, a pull request that is not ready to merge or one that is
-  not open.
+  note, for a pull request that is not ready to merge.
 - **Close pull request** asks **Close this pull request?** and closes it without
   merging.
+- **Reopen pull request** asks **Reopen this pull request?** and opens it again.
 - **Convert to draft** asks **Convert to draft?**; reviewers are not asked to
   review a draft.
 - **Re-run failed checks** asks **Re-run the failed checks?** and re-runs the

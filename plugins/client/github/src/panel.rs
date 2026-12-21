@@ -16,6 +16,7 @@ use crate::api::{Failure, ReviewComment};
 use crate::cards::{self, CheckState, list, login, n, s};
 use crate::ids::MenuAction;
 use crate::markdown::{self, Limits};
+use crate::permissions::{self, Allowed, Viewer};
 use crate::target::Repo;
 use crate::{ids, strings, time};
 
@@ -190,6 +191,8 @@ pub struct PanelData {
     pub diff: Option<Vec<DiffFile>>,
     pub comments: Vec<ReviewComment>,
     pub viewed: HashMap<String, bool>,
+    /// Who the user is to the pull request; `None` until GitHub says.
+    pub viewer: Option<Viewer>,
     pub selected: usize,
     /// The files and the checks are still loading: skeletons stand in.
     pub pending: bool,
@@ -207,9 +210,15 @@ impl PanelData {
             diff: diff.map(parse_diff),
             comments,
             viewed,
+            viewer: None,
             selected: 0,
             pending: false,
         }
+    }
+
+    /// The actions this pull request offers the user.
+    pub fn allowed(&self) -> Allowed {
+        permissions::allowed(&self.pr, self.viewer.as_ref())
     }
 
     pub(crate) fn files(&self) -> &[DiffFile] {
@@ -275,7 +284,8 @@ fn state_badge(pr: &Value) -> (String, Tone) {
 }
 
 /// The header both the panel and the window start from: state badge,
-/// `#n · head → base` and the More menu.
+/// `#n · head → base` and the More menu, with only the actions the user may
+/// take on it now.
 pub(crate) fn header_base(data: &PanelData, repo: &Repo, number: &str) -> view::HeaderBuilder {
     let pr = &data.pr;
     let (text, tone) = state_badge(pr);
@@ -283,58 +293,42 @@ pub(crate) fn header_base(data: &PanelData, repo: &Repo, number: &str) -> view::
         code: true,
         ..span(text)
     };
-    let open = pr_is_open(pr);
-    let draft = pr_is_draft(pr);
-    let merge_note = if open {
-        merge_block(pr)
-    } else {
-        Some(strings::t("pr-note-not-open"))
+    let allowed = data.allowed();
+    let item = |action: MenuAction, label: &str| {
+        menu_item(ids::menu(repo, number, action), strings::t(label))
     };
-    let mut merge = menu_item(
-        ids::menu(repo, number, MenuAction::Merge),
-        strings::t("pr-menu-merge"),
-    )
-    .disabled(merge_note.is_some());
-    if let Some(note) = merge_note {
-        merge = merge.note(note);
+    let mut header = view::header().badge(text, tone).subtitle([
+        span(format!("#{number} \u{b7} ")),
+        code(s(pr, "headRefName")),
+        span(" \u{2192} "),
+        code(s(pr, "baseRefName")),
+    ]);
+    if allowed.merge {
+        let note = merge_block(pr);
+        let mut merge = item(MenuAction::Merge, "pr-menu-merge").disabled(note.is_some());
+        if let Some(note) = note {
+            merge = merge.note(note);
+        }
+        header = header.menu_item(merge);
     }
-    let mut rerun = menu_item(
-        ids::menu(repo, number, MenuAction::RerunFailed),
-        strings::t("pr-menu-rerun"),
-    );
-    if failed_run(pr).is_none() {
-        rerun = rerun.disabled(true).note(strings::t("pr-note-no-failed"));
+    if allowed.draft {
+        header = header.menu_item(item(MenuAction::ConvertToDraft, "pr-menu-draft"));
     }
-    view::header()
-        .badge(text, tone)
-        .subtitle([
-            span(format!("#{number} \u{b7} ")),
-            code(s(pr, "headRefName")),
-            span(" \u{2192} "),
-            code(s(pr, "baseRefName")),
-        ])
-        .menu_item(merge)
-        .menu_item(
-            menu_item(
-                ids::menu(repo, number, MenuAction::ConvertToDraft),
-                strings::t("pr-menu-draft"),
-            )
-            .disabled(!open || draft),
-        )
-        .menu_item(rerun)
-        .menu_item(menu_item(
-            ids::menu(repo, number, MenuAction::CopyBranch),
-            strings::t("pr-menu-copy-branch"),
-        ))
-        .menu_item(
-            menu_item(
-                ids::menu(repo, number, MenuAction::Close),
-                strings::t("pr-menu-close"),
-            )
-            .danger()
-            .disabled(!open)
-            .separator_before(),
-        )
+    if allowed.rerun && failed_run(pr).is_some() {
+        header = header.menu_item(item(MenuAction::RerunFailed, "pr-menu-rerun"));
+    }
+    header = header.menu_item(item(MenuAction::CopyBranch, "pr-menu-copy-branch"));
+    if allowed.reopen {
+        header = header.menu_item(item(MenuAction::Reopen, "pr-menu-reopen").separator_before());
+    }
+    if allowed.close {
+        header = header.menu_item(
+            item(MenuAction::Close, "pr-menu-close")
+                .danger()
+                .separator_before(),
+        );
+    }
+    header
 }
 
 /// The panel's header: the base, Open in browser, and Pop out, which opens
@@ -555,10 +549,21 @@ pub fn write_failure(failure: &Failure) -> Notice {
 /// before any of them runs; nothing here confirms.
 ///
 /// The text field keeps its id and its (empty) value in every state, so the
-/// host keeps what the user typed while this node is drawn again.
-pub fn compose(repo: &Repo, number: &str, notice: Option<&Notice>) -> Builder {
+/// host keeps what the user typed while this node is drawn again. Only the
+/// posts in `allowed` are offered; with none there is no form.
+pub fn compose(repo: &Repo, number: &str, allowed: &Allowed, notice: Option<&Notice>) -> Builder {
+    if !allowed.comment {
+        return column().id(ids::COMPOSE);
+    }
     let field =
         input(ids::BODY, strings::t("reply-label")).placeholder(strings::t("reply-placeholder"));
+    let mut buttons =
+        row().child(button(ids::REPLY, strings::t("reply")).look(ButtonLook::Primary));
+    if allowed.review {
+        buttons = buttons
+            .child(button(ids::APPROVE, strings::t("approve")))
+            .child(button(ids::REQUEST_CHANGES, strings::t("request-changes")));
+    }
     column()
         .id(ids::COMPOSE)
         .children(notice.map(|notice| match notice {
@@ -568,12 +573,9 @@ pub fn compose(repo: &Repo, number: &str, notice: Option<&Notice>) -> Builder {
             }
         }))
         .child(
-            form(ids::compose_form(repo, number)).child(field).child(
-                row()
-                    .child(button(ids::REPLY, strings::t("reply")).look(ButtonLook::Primary))
-                    .child(button(ids::APPROVE, strings::t("approve")))
-                    .child(button(ids::REQUEST_CHANGES, strings::t("request-changes"))),
-            ),
+            form(ids::compose_form(repo, number))
+                .child(field)
+                .child(buttons),
         )
         .child(caption(strings::t("posted-as-you")))
 }
@@ -717,9 +719,10 @@ fn build(
         conversation =
             conversation.children(markdown::render(remark.body.trim(), COMMENT_LIMITS, whole));
     }
-    conversation = conversation
-        .child(divider())
-        .child(compose(repo, number, None));
+    conversation =
+        conversation
+            .child(divider())
+            .child(compose(repo, number, &data.allowed(), None));
 
     let failed = cards::count_checks(&checks, CheckState::Failed);
     column()
@@ -806,6 +809,7 @@ pub fn confirm_menu(repo: &Repo, number: &str, item: MenuAction, base: &str) -> 
         ),
         MenuAction::ConvertToDraft => ("pr-confirm-draft-title", strings::t("pr-confirm-draft")),
         MenuAction::RerunFailed => ("pr-confirm-rerun-title", strings::t("pr-confirm-rerun")),
+        MenuAction::Reopen => ("pr-confirm-reopen-title", strings::t("pr-confirm-reopen")),
         _ => ("pr-confirm-close-title", strings::t("pr-confirm-close")),
     };
     // Closing is the one step that is hard to take back: it reads as danger.

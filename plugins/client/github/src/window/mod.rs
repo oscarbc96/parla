@@ -171,7 +171,7 @@ pub fn fetch(repo: &Repo, number: &str, need: &Need) -> (Loaded, Option<Failure>
 /// The header every tab shares: the panel's badge, subtitle and menu, and
 /// the window's actions.
 fn header(data: &PanelData, repo: &Repo, number: &str, url: &str) -> HeaderBuilder {
-    panel::header_base(data, repo, number)
+    let header = panel::header_base(data, repo, number)
         .action(
             header_action(ids::copy_link(url), strings::t("pr-action-copy-link"))
                 .icon("link")
@@ -189,7 +189,11 @@ fn header(data: &PanelData, repo: &Repo, number: &str, url: &str) -> HeaderBuild
             )
             .icon("panel-right")
             .icon_only(),
-        )
+        );
+    if !data.allowed().review {
+        return header;
+    }
+    header
         .action(header_action(
             ids::review(repo, number, crate::api::Review::RequestChanges),
             strings::t("request-changes"),

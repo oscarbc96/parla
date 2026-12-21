@@ -1319,12 +1319,11 @@ fn panel_header_has_state_badge_and_menu() {
         [
             ("menu|northwind/parla|385|merge", true, false),
             ("menu|northwind/parla|385|draft", false, false),
-            ("menu|northwind/parla|385|rerun-failed", true, false),
             ("menu|northwind/parla|385|copy-branch", false, false),
             ("menu|northwind/parla|385|close", false, true),
         ]
     );
-    assert!(header.menu[4].separator_before);
+    assert!(header.menu[3].separator_before);
     // The fixture has no mergeable state yet: GitHub is still working it out.
     assert_eq!(
         header.menu[0].note.as_deref(),
@@ -1344,12 +1343,14 @@ fn panel_header_has_state_badge_and_menu() {
     });
     let header = draft.header.as_ref().unwrap();
     assert_eq!(header.badge.as_ref().unwrap().text, "Draft");
-    assert!(header.menu[0].disabled);
+    let menu: Vec<&str> = header.menu.iter().map(|m| m.id.as_str()).collect();
     assert_eq!(
-        header.menu[0].note.as_deref(),
-        Some("A draft cannot be merged")
+        menu,
+        [
+            "menu|northwind/parla|385|copy-branch",
+            "menu|northwind/parla|385|close",
+        ]
     );
-    assert!(header.menu[1].disabled, "already a draft");
 }
 
 fn first_path(tree: &ViewTree) -> String {
@@ -2656,7 +2657,7 @@ fn viewed_files_reads_the_graphql_node() {
             {"path":"b.rs","viewerViewedState":"UNVIEWED"},
             {"path":"c.rs","viewerViewedState":"DISMISSED"}]}}}}"#)
     });
-    let map = api::viewed_files("PR_node1").unwrap();
+    let (map, _) = api::viewed_files("PR_node1").unwrap();
     assert_eq!(map.len(), 3);
     assert!(map["a.rs"]);
     assert!(!map["b.rs"]);
@@ -2907,12 +2908,11 @@ fn window_header_same_on_every_tab() {
         [
             "menu|northwind/parla|385|merge",
             "menu|northwind/parla|385|draft",
-            "menu|northwind/parla|385|rerun-failed",
             "menu|northwind/parla|385|copy-branch",
             "menu|northwind/parla|385|close",
         ]
     );
-    assert!(first.menu[4].danger && first.menu[4].separator_before);
+    assert!(first.menu[3].danger && first.menu[3].separator_before);
 }
 
 #[test]
@@ -2933,18 +2933,18 @@ fn merge_disabled_when_blocked() {
 }
 
 #[test]
-fn merge_disabled_when_draft() {
+fn merge_hidden_when_draft() {
     let fake = host();
     let mut data = window_data(&fake);
     data.pr["mergeable_state"] = "clean".into();
     data.pr["isDraft"] = true.into();
-    let header = window_of(&data, window::WindowTab::Files, false)
-        .header
-        .unwrap();
-    assert!(header.menu[0].disabled);
-    assert_eq!(
-        header.menu[0].note.as_deref(),
-        Some("A draft cannot be merged")
+    let tree = window_of(&data, window::WindowTab::Conversation, false);
+    let header = tree.header.as_ref().unwrap();
+    assert!(header.menu.iter().all(|m| !m.id.ends_with("|merge")));
+    assert!(
+        buttons(&tree)
+            .iter()
+            .all(|(id, _)| !id.starts_with("banner-merge"))
     );
 }
 
@@ -4234,6 +4234,15 @@ fn respond_as(
 ) -> impl Fn(&Request) -> Result<Response, Error> + 'static {
     move |request| {
         let path = path_of(request);
+        if path.ends_with("/check-runs?per_page=100") {
+            return ok(PR_CHECKS_FAILED);
+        }
+        if path.contains("/actions/runs/7700002048/jobs") {
+            return ok(JOBS_FAILED);
+        }
+        if path.ends_with("/annotations?per_page=100") {
+            return ok(ANNOTATIONS);
+        }
         if path == "/graphql" {
             return if who.unknown {
                 ok(r#"{"data":null,"errors":[{"type":"FORBIDDEN","message":"no"}]}"#)
@@ -4302,14 +4311,7 @@ fn sorted(menu: &[&str], extra: &[&str]) -> Vec<String> {
 }
 
 /// (state, who, menu items, reply, review, re-run job)
-type Row = (
-    PrState,
-    Who,
-    &'static [&'static str],
-    bool,
-    bool,
-    bool,
-);
+type Row = (PrState, Who, &'static [&'static str], bool, bool, bool);
 
 #[rustfmt::skip]
 fn table() -> Vec<Row> {
@@ -4359,7 +4361,10 @@ fn panel_and_window_offer_only_what_is_allowed() {
         let got = offered(&shown(&fake, &panel));
         let want = sorted(menu, &extra);
         if got != want {
-            wrong.push(format!("panel {state:?} {}: {got:?}, want {want:?}", who.name));
+            wrong.push(format!(
+                "panel {state:?} {}: {got:?}, want {want:?}",
+                who.name
+            ));
         }
 
         click(&fake, VIEW, "open-window|northwind/parla|385").unwrap();
@@ -4382,7 +4387,10 @@ fn panel_and_window_offer_only_what_is_allowed() {
         let got = offered(&fake.view_tree(&window).unwrap());
         let want = sorted(menu, &extra);
         if got != want {
-            wrong.push(format!("window {state:?} {}: {got:?}, want {want:?}", who.name));
+            wrong.push(format!(
+                "window {state:?} {}: {got:?}, want {want:?}",
+                who.name
+            ));
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
