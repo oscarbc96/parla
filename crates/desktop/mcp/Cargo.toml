@@ -26,6 +26,7 @@ path = "tests/it.rs"
 
 [dependencies]
 domain = { path = "../../core/domain" }
+dirs.workspace = true
 store = { path = "../../core/store" }
 settings = { path = "../../core/settings", default-features = false, features = ["fs"] }
 write_confirm = { path = "../../core/write_confirm" }

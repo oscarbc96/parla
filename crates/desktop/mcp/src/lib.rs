@@ -5,6 +5,7 @@
 
 pub mod audit;
 pub mod backend;
+pub mod cli_install;
 pub mod confirm;
 pub mod dto;
 pub mod errors;
