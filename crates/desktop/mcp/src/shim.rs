@@ -144,7 +144,7 @@ fn not_listening(e: &IpcError) -> bool {
 }
 
 /// Connects, starting the app once if nothing listens.
-async fn connect_or_start(path: &std::path::Path) -> Result<IpcStream, IpcError> {
+pub(crate) async fn connect_or_start(path: &std::path::Path) -> Result<IpcStream, IpcError> {
     match connect(path, "mcp").await {
         Err(e) if not_listening(&e) => {}
         other => return other,

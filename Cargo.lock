@@ -6298,6 +6298,7 @@ version = "0.0.30"
 dependencies = [
  "base64 0.23.1",
  "domain",
+ "dirs 7.0.0",
  "futures",
  "governor",
  "insta",

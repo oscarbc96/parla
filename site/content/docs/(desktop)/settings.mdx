@@ -388,6 +388,38 @@ For Zed, add a context server under `context_servers` with the same command and
 `["mcp"]` as its arguments. The path must point at your copy of Parla; **Copy
 client config** fills in the right one.
 
+### Use the command line
+
+The **Command line** card installs the same tools for shells and scripts.
+**Install command** creates a `parla` symlink to this app in `~/.local/bin` on
+macOS and Linux, or `%LOCALAPPDATA%\Parla\bin` on Windows. It needs no
+administrator rights. Windows also adds that directory to your user PATH; open
+a new terminal after installing or uninstalling. On macOS and Linux, make sure
+`~/.local/bin` is in your shell's PATH. **Show path** reveals the command and
+**Uninstall command** removes only the link managed by this copy of Parla.
+
+Every tool below has a command with the same name. `search` is an alias for
+`search_messages`, and `read` is an alias for `read_channel`. Required values
+can be positional; all arguments are also available as options whose names use
+hyphens, such as `--thread-ts` and `--unread-only`. A command's `--help` shows
+its arguments.
+
+```sh
+parla search "hello"
+parla read C123 --workspace "<provider>/<id>"
+parla search_messages "hello" --json
+parla send_message C123 "hello" --workspace "<provider>/<id>"
+```
+
+If a tool needs a workspace and exactly one workspace is shared, `--workspace`
+may be omitted. With more than one, pass the key shown by
+`parla list_workspaces`. Output is human-readable text by default. `--json`
+prints the tool's structured result, which is convenient for scripts.
+
+CLI calls use the same running app, workspace policies and limits as MCP
+clients. Writes open the same confirmation window and appear in the same audit
+log with `parla-cli` as the client.
+
 ### Tools
 
 | Tool               | Kind  |

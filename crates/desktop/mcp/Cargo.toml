@@ -26,10 +26,11 @@ path = "tests/it.rs"
 
 [dependencies]
 domain = { path = "../../core/domain" }
+dirs.workspace = true
 store = { path = "../../core/store" }
 settings = { path = "../../core/settings", default-features = false, features = ["fs"] }
 write_confirm = { path = "../../core/write_confirm" }
-rmcp = { version = "=3.16.0", default-features = false, features = ["server", "schemars", "transport-async-rw", "transport-io", "base64"] }
+rmcp = { version = "=3.16.0", default-features = false, features = ["client", "server", "schemars", "transport-async-rw", "transport-io", "base64"] }
 base64 = "0.23"
 futures.workspace = true
 governor.workspace = true
