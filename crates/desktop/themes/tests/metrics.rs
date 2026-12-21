@@ -543,3 +543,10 @@ fn px_const_context_works() {
 fn header_total_is_the_strip_plus_the_tab_row() {
     assert_eq!(LAYOUT_HEADER_TOTAL, LAYOUT_HEADER + LAYOUT_TAB_HEIGHT);
 }
+
+#[test]
+fn shares_match_tokens() {
+    let root = tokens();
+    let v = raw(&root, &["share"], "popup-height").as_f64().unwrap() as f32;
+    assert_eq!(SHARE_POPUP_HEIGHT, v, "share.popup-height");
+}
