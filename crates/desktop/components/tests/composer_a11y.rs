@@ -125,3 +125,39 @@ fn enter_on_the_focused_emoji_button_opens_the_picker(cx: &mut TestAppContext) {
     }
     panic!("no Tab stop opens the emoji picker with Enter");
 }
+
+/// Every button in the composer's accessibility tree offers the press action:
+/// VoiceOver's "press" (AXPress) does nothing on a button without it. The
+/// emoji and GIF buttons open their pickers on mouse down, which gives them
+/// no click listener and so no press action (PAR-145).
+#[gpui::test]
+fn every_composer_button_can_be_pressed_by_assistive_technology(cx: &mut TestAppContext) {
+    let (_v, vcx) = setup(cx);
+    vcx.simulate_accessibility_activation();
+    vcx.update(|w, _| w.refresh());
+    vcx.run_until_parked();
+    let json = vcx
+        .update(|w, _| w.debug_a11y_tree_json())
+        .expect("accessibility is active");
+    let tree: serde_json::Value = serde_json::from_str(&json).expect("tree dump is json");
+    let mut buttons = 0;
+    let mut not_pressable = Vec::new();
+    for n in tree["nodes"].as_object().expect("nodes").values() {
+        let aria = &n["aria"];
+        if aria["role"].as_str() != Some("Button") {
+            continue;
+        }
+        buttons += 1;
+        let pressable = aria["on_action"]
+            .as_array()
+            .is_some_and(|a| a.iter().any(|x| x.as_str() == Some("Click")));
+        if !pressable {
+            not_pressable.push(aria["label"].as_str().unwrap_or_default().to_string());
+        }
+    }
+    assert!(buttons > 0, "the composer draws buttons");
+    assert!(
+        not_pressable.is_empty(),
+        "buttons without the press action: {not_pressable:?}"
+    );
+}
