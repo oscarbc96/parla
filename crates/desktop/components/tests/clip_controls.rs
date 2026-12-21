@@ -223,14 +223,14 @@ fn setup_with(cx: &mut TestAppContext, answer: Answer, open: bool, file: FileRef
 
 /// [`setup_with`] with the clip's message saying `text`; `grouped` puts an
 /// earlier message of the same author above it, so it has no header.
-fn setup_row(
-    cx: &mut TestAppContext,
+fn setup_row<'a>(
+    cx: &'a mut TestAppContext,
     answer: Answer,
     open: bool,
     file: FileRef,
     text: &str,
     grouped: bool,
-) -> Setup<'_> {
+) -> Setup<'a> {
     cx.update(|cx| {
         themes::init_default(cx);
         components::init(cx);
