@@ -5644,7 +5644,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                 )
                 .child(what)
         };
-        let mut list = div()
+        let list = div()
             .debug_selector(|| "slash-menu".into())
             .flex()
             .flex_col()

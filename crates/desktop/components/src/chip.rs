@@ -5,7 +5,7 @@ use std::ops::Range;
 
 use gpui::{
     AnyElement, App, Bounds, Element, ElementId, GlobalElementId, Hsla, InspectorElementId,
-    IntoElement, LayoutId, PaintQuad, Pixels, Point, TextLayout, Window, fill, point, px, size,
+    LayoutId, PaintQuad, Pixels, Point, TextLayout, Window, fill, point, px, size,
 };
 use themes::metrics::{RADIUS_FULL, SPACE_1};
 
@@ -61,14 +61,6 @@ pub(crate) struct ChipText {
     pub layout: TextLayout,
     pub chips: Vec<(Range<usize>, Hsla)>,
     pub child: AnyElement,
-}
-
-impl IntoElement for ChipText {
-    type Element = Self;
-
-    fn into_element(self) -> Self {
-        self
-    }
 }
 
 impl Element for ChipText {
