@@ -1,5 +1,5 @@
 //! The toast stack in the main window (FakeProvider): `Toasts::push` shows a
-//! toast at the bottom left, its action runs and dismisses, it goes by itself.
+//! toast at the bottom right above the composer, its action runs and dismisses, it goes by itself.
 
 use crate::support;
 
@@ -19,7 +19,15 @@ use store::{MemoryStore, Store};
 
 fn window(cx: &mut TestAppContext) -> (tempfile::TempDir, &mut VisualTestContext) {
     let dir = tempfile::tempdir().unwrap();
-    let paths = ConfigPaths::at(dir.path());
+    let (_, vcx) = window_in(cx, dir.path());
+    (dir, vcx)
+}
+
+fn window_in<'a>(
+    cx: &'a mut TestAppContext,
+    dir: &std::path::Path,
+) -> (gpui::Entity<RootView>, &'a mut VisualTestContext) {
+    let paths = ConfigPaths::at(dir);
     cx.update(|cx| {
         parla::init_without_watcher(cx, paths);
         i18n::gpui::set_pref(cx, i18n::LocalePref::Code("en".parse().unwrap()));
@@ -27,6 +35,11 @@ fn window(cx: &mut TestAppContext) -> (tempfile::TempDir, &mut VisualTestContext
     let provider = Arc::new(FakeProvider::new("w1", uid("u1")));
     provider.add_conversation(conv("C1", "general"));
     provider.add_member(member("u1", "Me"));
+    provider.add_message(domain::test_support::msg("C1", "1.000000", "hi"));
+    provider.add_file(
+        domain::RemoteUrl(Arc::from("https://files.example/F1/report.pdf")),
+        b"pdf".to_vec(),
+    );
     let mut registry = ProviderRegistry::new();
     registry.add(FakeFactory::default().with_provider(provider));
     let st: Arc<dyn Store> = Arc::new(MemoryStore::default());
@@ -35,7 +48,7 @@ fn window(cx: &mut TestAppContext) -> (tempfile::TempDir, &mut VisualTestContext
     let session = view.read_with(vcx, |v, _| v.session().unwrap().clone());
     session.update(vcx, |s, cx| s.open(cid("C1"), cx));
     vcx.run_until_parked();
-    (dir, vcx)
+    (view, vcx)
 }
 
 fn draw(cx: &mut VisualTestContext) {
@@ -43,8 +56,22 @@ fn draw(cx: &mut VisualTestContext) {
     cx.update(|window, cx| window.draw(cx).clear(cx));
 }
 
+/// `metrics::SPACE_6`, the gap a toast keeps to the pane's edge and composer.
+const GAP: f32 = 12.0;
+
+/// The toast `n` sits just above the composer whose frame is `frame`, inside
+/// `right` minus the gap, and never over it.
+fn assert_docked(cx: &mut VisualTestContext, toast: &'static str, right: gpui::Pixels) {
+    let b = cx.debug_bounds(toast).expect("toast painted");
+    let frame = cx.debug_bounds("composer-frame").expect("composer");
+    assert!(b.bottom() <= frame.top(), "never covers the composer");
+    let gap = f32::from(frame.top() - b.bottom());
+    assert!((GAP..=GAP + 24.0).contains(&gap), "just above it: {gap}");
+    assert_eq!(f32::from(right - b.right()), GAP, "at the right edge");
+}
+
 #[gpui::test]
-async fn a_pushed_toast_shows_at_the_bottom_left(cx: &mut TestAppContext) {
+async fn a_toast_sits_at_the_bottom_right_above_the_composer(cx: &mut TestAppContext) {
     let (_dir, cx) = window(cx);
     draw(cx);
     assert!(cx.debug_bounds("toast-0").is_none());
@@ -52,17 +79,88 @@ async fn a_pushed_toast_shows_at_the_bottom_left(cx: &mut TestAppContext) {
         Toasts::push(cx, Toast::new(ToastKind::Info, "Link copied"));
     });
     draw(cx);
-    let b = cx.debug_bounds("toast-0").expect("toast painted");
-    let win = cx.update(|w, _| w.bounds());
-    assert!(
-        b.bottom_right().y <= win.bottom_right().y,
-        "inside the window"
-    );
-    assert!(b.bottom_right().y > win.center().y, "in the lower half");
-    assert!(b.center().x < win.center().x, "on the left");
-    // Past the rail and the sidebar: it never hides the workspace switcher.
+    let right = cx.update(|w, _| w.viewport_size().width);
+    assert_docked(cx, "toast-0", right);
     let rail = cx.debug_bounds("workspace-rail").expect("rail");
-    assert!(b.origin.x >= rail.bottom_right().x);
+    let b = cx.debug_bounds("toast-0").unwrap();
+    assert!(b.left() >= rail.right());
+}
+
+#[gpui::test]
+async fn toasts_follow_the_composer_as_it_grows_and_stack_upward(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (view, cx) = window_in(cx, dir.path());
+    cx.update(|_, cx| {
+        Toasts::push(cx, Toast::new(ToastKind::Info, "one"));
+        Toasts::push(cx, Toast::new(ToastKind::Info, "two"));
+    });
+    draw(cx);
+    let (first, second) = (
+        cx.debug_bounds("toast-0").unwrap(),
+        cx.debug_bounds("toast-1").unwrap(),
+    );
+    assert!(first.bottom() <= second.top(), "the newest is lowest");
+    let composer = view.read_with(cx, |v, _| v.composer().unwrap().clone());
+    let before = cx.debug_bounds("composer-frame").unwrap().top();
+    composer.update(cx, |c, cx| c.set_text("a\nb\nc\nd\ne".into(), cx));
+    draw(cx);
+    draw(cx);
+    assert!(cx.debug_bounds("composer-frame").unwrap().top() < before);
+    let right = cx.update(|w, _| w.viewport_size().width);
+    assert_docked(cx, "toast-1", right);
+}
+
+#[gpui::test]
+async fn a_toast_stays_out_of_the_thread_panel(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (view, cx) = window_in(cx, dir.path());
+    let root = domain::MessageId {
+        conversation: cid("C1"),
+        ts: domain::MessageTs("1.000000".into()),
+    };
+    cx.update(|window, cx| {
+        view.update(cx, |v, cx| v.open_thread_panel(root, window, cx));
+        Toasts::push(cx, Toast::new(ToastKind::Info, "Link copied"));
+    });
+    draw(cx);
+    let side = cx.debug_bounds("side-panel").expect("thread panel");
+    let b = cx.debug_bounds("toast-0").expect("toast painted");
+    assert_eq!(f32::from(side.left() - b.right()), GAP);
+}
+
+#[gpui::test]
+async fn a_saved_file_is_a_toast_with_show_in_folder(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (view, cx) = window_in(cx, dir.path());
+    let session = view.read_with(cx, |v, _| v.session().unwrap().clone());
+    let url = domain::RemoteUrl(Arc::from("https://files.example/F1/report.pdf"));
+    session.update(cx, |s, _| s.set_download_dir(dir.path().to_path_buf()));
+    let file = domain::FileRef {
+        id: domain::FileId(Arc::from("F1")),
+        name: Arc::from("report.pdf"),
+        title: None,
+        mime: Arc::from("application/pdf"),
+        size: 3,
+        kind: domain::FileKind::Pdf,
+        thumbs: Arc::from([]),
+        animated: [].into(),
+        download: Some(url),
+        preview: None,
+        video: None,
+        tombstone: false,
+        lines: None,
+        ext: domain::ProviderExt::none(),
+    };
+    session.update(cx, |s, cx| s.download(&file, cx));
+    draw(cx);
+    let stack = cx.update(|window, cx| Toasts::host(window, cx));
+    let titles: Vec<String> = stack.read_with(cx, |s, _| {
+        s.visible().iter().map(|t| t.title.to_string()).collect()
+    });
+    assert_eq!(titles.len(), 1);
+    assert!(titles[0].contains("report.pdf"), "{titles:?}");
+    assert!(cx.debug_bounds("toast-action-0").is_some(), "Show in folder");
+    assert!(cx.debug_bounds("toast-dismiss-0").is_some(), "Dismiss");
 }
 
 #[gpui::test]
@@ -177,4 +275,54 @@ async fn copy_link_in_a_popout_toasts_in_the_popout(cx: &mut TestAppContext) {
     };
     assert_eq!(titles(&pop_stack, main), ["Link copied"]);
     assert!(titles(&main_stack, main).is_empty());
+    let mut pop = VisualTestContext::from_window(handle.into(), main);
+    draw(&mut pop);
+    let right = pop.update(|w, _| w.viewport_size().width);
+    assert_docked(&mut pop, "toast-0", right);
+}
+
+#[gpui::test]
+async fn a_toast_in_a_thread_popout_sits_above_its_composer(cx: &mut TestAppContext) {
+    use parla::window_state::PopOutTarget;
+    use parla::workspaces::WorkspacesHandle;
+
+    let e = support::env(cx, "{}");
+    let dir = tempfile::tempdir().unwrap();
+    let paths = ConfigPaths::at(dir.path().join("config"));
+    std::fs::create_dir_all(dir.path().join("config")).unwrap();
+    cx.update(|cx| parla::init_without_watcher(cx, paths));
+    let w = support::workspaces(cx, &e);
+    cx.update(|cx| {
+        cx.set_global(parla::removal::AppDirs {
+            data: dir.path().join("data"),
+            cache: dir.path().join("cache"),
+        });
+        cx.set_global(WorkspacesHandle(w.clone()));
+    });
+    let (_view, main) = cx.add_window_view(|window, cx| {
+        let w = cx.global::<WorkspacesHandle>().0.clone();
+        RootView::with_workspaces(&e.registry, w, window, cx)
+    });
+    support::settle(main);
+    let target = PopOutTarget::thread(
+        e.providers[0].workspace().clone(),
+        cid("D1"),
+        domain::MessageTs("1.000000".into()),
+    );
+    main.update(|_, cx| parla::popout::open(target, cx));
+    let handle = support::last_popout(main);
+    support::settle(main);
+    main.update(|_, cx| {
+        handle
+            .update(cx, |_, window, _| window.activate_window())
+            .unwrap()
+    });
+    let mut pop = VisualTestContext::from_window(handle.into(), main);
+    draw(&mut pop);
+    pop.update(|_, cx| {
+        Toasts::push(cx, Toast::new(ToastKind::Info, "Link copied"));
+    });
+    draw(&mut pop);
+    let right = pop.update(|w, _| w.viewport_size().width);
+    assert_docked(&mut pop, "toast-0", right);
 }
