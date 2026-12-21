@@ -74,7 +74,12 @@ async fn download_unique_name_never_opens(cx: &mut TestAppContext) {
     session.read_with(cx, |s, _| assert_eq!(s.file_notice(), None));
     let titles: Vec<String> = cx.update(|cx| {
         let stack = components::Toasts::target(cx).expect("a toast");
-        stack.read(cx).visible().iter().map(|t| t.title.to_string()).collect()
+        stack
+            .read(cx)
+            .visible()
+            .iter()
+            .map(|t| t.title.to_string())
+            .collect()
     });
     assert_eq!(titles.len(), 2);
     assert!(titles[1].contains("report (1).pdf"), "{titles:?}");

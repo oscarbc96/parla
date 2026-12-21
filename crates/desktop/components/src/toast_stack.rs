@@ -1,6 +1,6 @@
 //! The toast stack (board States, "Toast stack"): short messages at the bottom
-//! left of the main window, each with optional actions (View scheduled, Undo)
-//! and a close button. Bounded: at most [`MAX_VISIBLE_TOASTS`] show, up to
+//! right of the conversation pane, above the composer, growing upward, each
+//! with optional actions (View scheduled, Undo) and a close button. Bounded: at most [`MAX_VISIBLE_TOASTS`] show, up to
 //! [`MAX_QUEUED_TOASTS`] more wait. Each shown toast owns one timer that ends
 //! with it and is dropped while the pointer or the keyboard focus is on the
 //! toast; nothing runs while the stack is empty. Every window that hosts a
@@ -323,7 +323,8 @@ impl Render for ToastStack {
             .flex()
             .flex_col()
             .gap(metrics::SPACE_4)
-            .w(metrics::LAYOUT_TOAST_WIDTH);
+            .w(metrics::LAYOUT_TOAST_WIDTH)
+            .max_w_full();
         if self.shown.is_empty() {
             return col;
         }
@@ -535,14 +536,30 @@ impl Toasts {
         e
     }
 
-    /// The bottom-left overlay of `window`: draw it last in the window's root
-    /// (which must be `relative`) so it paints over the content.
+    /// The bottom-right overlay of a pane with no composer: draw it last in the
+    /// pane (which must be `relative`) so it paints over the content.
     pub fn overlay(window: &Window, cx: &mut App) -> gpui::Div {
         div()
             .absolute()
             .bottom(metrics::SPACE_6)
             .left(metrics::SPACE_6)
+            .right(metrics::SPACE_6)
+            .flex()
+            .justify_end()
             .child(Self::host(window, cx))
+    }
+
+    /// The stack above a composer: put it in the pane's column just before the
+    /// composer. It takes no height, so the toasts grow upward over what is
+    /// above and follow the composer as it grows. A window draws either this or
+    /// [`Self::overlay`], never both.
+    pub fn dock(window: &Window, cx: &mut App) -> gpui::Div {
+        div()
+            .relative()
+            .flex_none()
+            .w_full()
+            .h_0()
+            .child(Self::overlay(window, cx))
     }
 
     /// The stack a push would use now: the active window's, else the first

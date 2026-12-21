@@ -763,6 +763,7 @@ impl Render for PopoutView {
                             .cached(gpui::StyleRefinement::default().size_full()),
                     ),
                 )
+                .child(components::Toasts::dock(window, cx))
                 .child(composer.clone())
                 .into_any_element()
             }

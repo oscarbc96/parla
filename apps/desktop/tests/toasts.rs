@@ -159,7 +159,10 @@ async fn a_saved_file_is_a_toast_with_show_in_folder(cx: &mut TestAppContext) {
     });
     assert_eq!(titles.len(), 1);
     assert!(titles[0].contains("report.pdf"), "{titles:?}");
-    assert!(cx.debug_bounds("toast-action-0").is_some(), "Show in folder");
+    assert!(
+        cx.debug_bounds("toast-action-0").is_some(),
+        "Show in folder"
+    );
     assert!(cx.debug_bounds("toast-dismiss-0").is_some(), "Dismiss");
 }
 

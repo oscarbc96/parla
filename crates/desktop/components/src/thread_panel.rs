@@ -86,6 +86,8 @@ pub struct ThreadPanel<S: ThreadSource + ComposerSource + TimelineSource + 'stat
     /// Draw the panel's own header (title, pop-out, close); a host with its own
     /// header turns it off.
     show_header: bool,
+    /// Draws the window's toasts above the composer (see [`Self::set_dock_toasts`]).
+    dock_toasts: bool,
     /// Offer the pop-out button; a host that cannot open a window turns it off.
     can_pop_out: bool,
     _subs: Vec<Subscription>,
@@ -197,6 +199,7 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> ThreadPanel<S>
             code_font: crate::live_settings::code_font(cx),
             show_avatars: crate::live_settings::display(cx).is_none_or(|d| d.show_avatars),
             show_header: true,
+            dock_toasts: false,
             can_pop_out: true,
             _subs: subs,
         };
@@ -210,6 +213,12 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> ThreadPanel<S>
     }
 
     /// Shows or hides the panel's own header.
+    /// For a host where the panel takes the conversation's place: the toasts
+    /// dock above the panel's composer. A popped-out thread does this by itself.
+    pub fn set_dock_toasts(&mut self, dock: bool) {
+        self.dock_toasts = dock;
+    }
+
     pub fn set_show_header(&mut self, show: bool) {
         self.show_header = show;
     }
@@ -866,6 +875,10 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> Render for Thr
                         .h(themes::metrics::LAYOUT_LOAD_STATE_HEIGHT)
                         .child(el),
                 )
+            })
+            // A popped-out thread is the whole window: its toasts sit here.
+            .when(!self.show_header || self.dock_toasts, |d| {
+                d.child(crate::toast_stack::Toasts::dock(window, cx))
             })
             // The popped-out window separates the composer with a rule and
             // sits it on the board's own padding (PopoutThread).
