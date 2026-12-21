@@ -10,7 +10,8 @@ use domain::{
 };
 use gpui::{
     AnyElement, App, Context, Entity, EventEmitter, FocusHandle, Focusable, IntoElement,
-    ListAlignment, ListState, Render, SharedString, Window, actions, div, list, prelude::*, px,
+    ListAlignment, ListState, Pixels, Render, SharedString, Window, actions, div, list, prelude::*,
+    px,
 };
 use i18n::Translate as _;
 use jiff::tz::TimeZone;
