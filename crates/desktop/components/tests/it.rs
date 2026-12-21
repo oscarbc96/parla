@@ -18,6 +18,7 @@ mod call_bar;
 mod catch_up;
 mod channel_admin;
 mod channel_details;
+mod chip;
 mod clip;
 mod clip_controls;
 mod clip_recorder;

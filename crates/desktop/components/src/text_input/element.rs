@@ -750,8 +750,7 @@ struct Deco {
 }
 
 impl Format {
-    /// The rects under the text: code and mention chips per row (flush with their
-    /// glyphs, so they never reach a neighbour), code blocks over the full width and a
+    /// The rects under the text: code and mention pills per row, code blocks over the full width and a
     /// little beyond it, and the quote bars (a bar sits in the margin left of its lines).
     fn decos(&self, laid: &Laid, width: Pixels) -> (Vec<Deco>, Vec<(Bounds<Pixels>, gpui::Hsla)>) {
         let c = &self.colors;
@@ -767,10 +766,10 @@ impl Format {
                     };
                     for b in laid.shaped.selection_bounds(l.range.clone()) {
                         decos.push(Deco {
-                            rect: Bounds::new(laid.origin + b.origin, b.size),
+                            rect: crate::chip::pill(Bounds::new(laid.origin + b.origin, b.size)),
                             bg,
                             border: None,
-                            radius: themes::metrics::RADIUS_XS,
+                            radius: themes::metrics::RADIUS_FULL,
                         });
                     }
                 }
@@ -1244,13 +1243,7 @@ impl Element for TextElement {
                 laid.shaped
                     .selection_bounds(r)
                     .into_iter()
-                    .map(|b| {
-                        // A little air either side of the glyphs.
-                        let pad = themes::metrics::SPACE_1;
-                        let origin = laid.origin + b.origin - point(pad, px(0.0));
-                        let size = size(b.size.width + pad * 2.0, b.size.height);
-                        (Bounds::new(origin, size), t.background)
-                    })
+                    .map(|b| (Bounds::new(laid.origin + b.origin, b.size), t.background))
                     .collect()
             })
             .unwrap_or_default();
@@ -1313,10 +1306,18 @@ impl Element for TextElement {
                 }
             });
         }
-        window.with_content_mask(Some(ContentMask { bounds }), |window| {
+        // A pill's padding reaches just past the text's own edge.
+        let pad = themes::metrics::SPACE_1;
+        let padded = Bounds::new(
+            bounds.origin - point(pad, px(0.0)),
+            size(bounds.size.width + pad * 2.0, bounds.size.height),
+        );
+        window.with_content_mask(Some(ContentMask { bounds: padded }), |window| {
             for (r, bg) in &pre.token {
-                window.paint_quad(fill(*r, *bg).corner_radii(themes::metrics::RADIUS_XS));
+                window.paint_quad(crate::chip::quad(*r, *bg));
             }
+        });
+        window.with_content_mask(Some(ContentMask { bounds }), |window| {
             if focused {
                 for r in &pre.selection {
                     window.paint_quad(fill(*r, colors.text_accent.opacity(0.3)));

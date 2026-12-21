@@ -720,7 +720,9 @@ fn slash_menu_scrolls_to_the_selected_row(cx: &mut TestAppContext) {
     vcx.run_until_parked();
     let list = vcx.debug_bounds("slash-list").expect("list");
     let last = vcx
-        .debug_bounds(Box::leak(format!("slash-row-{}", rows - 1).into_boxed_str()))
+        .debug_bounds(Box::leak(
+            format!("slash-row-{}", rows - 1).into_boxed_str(),
+        ))
         .expect("row");
     assert!(
         last.top() >= list.top() && last.bottom() <= list.bottom(),

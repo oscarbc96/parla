@@ -7903,6 +7903,14 @@ pub fn all() -> Vec<Scenario> {
                 ..Default::default()
             }),
         ),
+        composer(
+            "composer_slash_all",
+            Some(Draft {
+                text: "/".into(),
+                typed: true,
+                ..Default::default()
+            }),
+        ),
         composer_slash_plugin(),
         composer_slash_app(),
         message_ephemeral_reply(),
