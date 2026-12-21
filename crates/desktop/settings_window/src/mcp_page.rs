@@ -269,14 +269,14 @@ impl SettingsView {
         let action = self.wire(
             compact(button(
                 action_id,
-                t!(l, action_label).into_owned(),
+                l.format("parla", action_label, None).into_owned(),
                 ButtonKind::Secondary,
                 installer.is_some()
                     && install_status != mcp::cli_install::InstallStatus::Occupied,
                 &colors,
             ))
             .when(self.a11y, |el| {
-                el.a11y_button(true, || t!(l, action_label).into_owned())
+                el.a11y_button(true, || l.format("parla", action_label, None).into_owned())
             })
             .debug_selector(move || action_id.into()),
             cx,
