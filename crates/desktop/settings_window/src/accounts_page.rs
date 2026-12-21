@@ -13,7 +13,7 @@ use gpui::{Context, div, prelude::*};
 use settings::CrashReports;
 use themes::{ActiveTheme as _, metrics};
 
-use super::{AccountStatus, SettingChange, SettingsView, json_text, owned};
+use super::{AccountStatus, SettingChange, SettingsView, StoreStatus, json_text, owned};
 
 /// Steps of the cache limit, in MB.
 pub const CACHE_MB_STEPS: &[u32] = &[4, 8, 16, 32, 64, 128];
@@ -114,6 +114,9 @@ impl SettingsView {
         // One card of workspace rows, as on the board.
         let mut rows = div().flex().flex_col();
         let accounts = super::accounts(cx);
+        // "Encrypted" only while every running workspace's cache is open: a
+        // closed one runs from memory and keeps nothing on disk (PAR-148).
+        let store_open = accounts.iter().all(|a| a.store == StoreStatus::Open);
         if accounts.is_empty() {
             rows = rows.child(
                 div()
@@ -387,7 +390,7 @@ impl SettingsView {
                     .child(
                         components::icon::Icon::new(components::icon::IconName::Shield)
                             .size(metrics::ICON_SIZE_LG)
-                            .color(success),
+                            .color(if store_open { success } else { warning }),
                     )
                     .child(
                         div()
@@ -396,14 +399,21 @@ impl SettingsView {
                             .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
                             .child(t!(l, "settings-store-title").into_owned()),
                     )
-                    .child(
+                    .child(if store_open {
                         status_pill(
                             t!(l, "settings-accounts-encrypted").into_owned(),
                             tokens.success_soft,
                             success,
                         )
-                        .debug_selector(|| "settings-store-encrypted".into()),
-                    ),
+                        .debug_selector(|| "settings-store-encrypted".into())
+                    } else {
+                        status_pill(
+                            t!(l, "settings-store-not-open").into_owned(),
+                            tokens.warning_soft,
+                            warning,
+                        )
+                        .debug_selector(|| "settings-store-not-open".into())
+                    }),
             )
             .child(
                 div()

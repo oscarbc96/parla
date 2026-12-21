@@ -492,6 +492,7 @@ settings-accounts-export-help = Registres i temps. Els testimonis, els noms i el
 settings-accounts-export = Exporta
 settings-store-title = Magatzem local
 settings-store-desc = Els missatges es desen a la memòria cau en una base de dades xifrada per espai de treball.
+settings-store-not-open = No obert
 settings-store-cache = Límit de la memòria cau
 settings-store-retention = Desa els missatges durant
 settings-store-clear-label = Buida la memòria cau

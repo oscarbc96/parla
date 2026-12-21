@@ -68,8 +68,25 @@ pub fn choose<T>(
 }
 
 /// The encrypted store's directory for `backend` under `data_dir`.
-pub fn store_dir(data_dir: &Path, _backend: Backend) -> PathBuf {
-    data_dir.join("store")
+///
+/// The keychain and the file never hold the same key, so a release build
+/// and a debug build sharing one data dir each keep their own databases: a
+/// file sealed with the other backend's key can never be opened (PAR-148).
+pub fn store_dir(data_dir: &Path, backend: Backend) -> PathBuf {
+    data_dir.join(match backend {
+        Backend::Keychain => "store",
+        Backend::DevFile => "store-dev",
+    })
+}
+
+/// The log line naming where this launch keeps its store keys. No path.
+pub fn store_keys_notice(backend: Backend) -> &'static str {
+    match backend {
+        Backend::Keychain => "store keys in the keychain, store dir \"store\"",
+        Backend::DevFile => {
+            "store keys in the development credentials file, store dir \"store-dev\""
+        }
+    }
 }
 
 /// The startup notice for the file backend. Names the path, never contents.

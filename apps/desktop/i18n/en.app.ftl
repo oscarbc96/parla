@@ -493,6 +493,7 @@ settings-accounts-export-help = Logs and timings. Tokens, names and message text
 settings-accounts-export = Export
 settings-store-title = Local store
 settings-store-desc = Messages are cached in an encrypted database per workspace.
+settings-store-not-open = Not open
 settings-store-cache = Cache limit
 settings-store-retention = Keep messages for
 settings-store-clear-label = Clear cache

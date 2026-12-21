@@ -492,6 +492,7 @@ settings-accounts-export-help = Registros y tiempos. Los tokens, nombres y texto
 settings-accounts-export = Exportar
 settings-store-title = Almacén local
 settings-store-desc = Los mensajes se guardan en caché en una base de datos cifrada por espacio de trabajo.
+settings-store-not-open = No abierto
 settings-store-cache = Límite de la caché
 settings-store-retention = Guardar los mensajes durante
 settings-store-clear-label = Vaciar la caché

@@ -111,6 +111,14 @@ Per usar el clauer en una compilació de depuració, defineix
 sessió de nou; una sessió que ja és al clauer no es copia a la compilació de
 desenvolupament.
 
+Una compilació de depuració que fa servir el fitxer desa la memòria cau local a
+`store-dev`, a la carpeta de dades, a part de la carpeta `store` d'una versió
+publicada, que fa servir el clauer. Cadascuna obre només la memòria cau xifrada
+amb les seves pròpies claus, de manera que fer servir les dues en un mateix
+ordinador ja no deixa cap de les dues sense la seva memòria cau. La primera
+arrencada d'una compilació de depuració carrega els missatges del servei una
+vegada.
+
 El primer cop que Parla llegeix un element del clauer, macOS et pot demanar la
 contrasenya. Tria **Permetre sempre** perquè no torni a preguntar per aquell
 element.

@@ -37,7 +37,7 @@ pub enum StoreError {
     #[error("store closed")]
     Closed,
     /// Wrong key or corrupt file (SQLCipher cannot tell them apart).
-    #[error("store unreadable")]
+    #[error("store unreadable: wrong key or damaged file")]
     Unreadable,
     #[error("migration failed: {0}")]
     Migration(String),

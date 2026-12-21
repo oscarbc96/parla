@@ -139,9 +139,9 @@ impl SettingsHost for AppHost {
                         .and_then(|u| st.members.get(u))
                         .map(|m| m.display_name.to_string())
                 });
-                let store = session
-                    .as_ref()
-                    .map_or(StoreStatus::Open, |s| store_status(s.read(cx).store_health()));
+                let store = session.as_ref().map_or(StoreStatus::Open, |s| {
+                    store_status(s.read(cx).store_health())
+                });
                 AccountRow {
                     info: account.clone(),
                     status,

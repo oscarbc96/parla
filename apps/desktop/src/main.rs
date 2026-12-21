@@ -218,8 +218,8 @@ fn main() {
             .collect();
         parla::link_handler::LinkHandlers::install_real(cx, link_schemes);
         let cache_mb = cx.global::<SettingsStore>().current().storage.cache_mb;
-        let store_dir =
-            parla::dev_credentials::store_dir(&settings::paths::data_dir(), backend);
+        let store_dir = parla::dev_credentials::store_dir(&settings::paths::data_dir(), backend);
+        parla::log::info(parla::dev_credentials::store_keys_notice(backend));
         // Shared with the idle lock, which empties its cache when it locks.
         let store_keys: Arc<dyn KeySource> =
             Arc::new(CachingKeySource::new(parla::dev_credentials::choose::<
