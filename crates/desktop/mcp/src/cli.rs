@@ -175,6 +175,9 @@ pub fn parse(args: &[String]) -> Result<Option<Invocation>, String> {
     for (field, text) in command.positional.iter().zip(positional) {
         let kind = option_kind(&schema, field)
             .ok_or_else(|| format!("CLI positional {field} is not in the tool schema"))?;
+        if arguments.contains_key(*field) {
+            return Err(format!("argument {field} was given more than once"));
+        }
         arguments.insert((*field).to_string(), option_value(field, &text, kind)?);
     }
     let required = schema
@@ -430,4 +433,3 @@ pub fn dispatch(args: Vec<OsString>) -> Option<u8> {
         }
     }
 }
-

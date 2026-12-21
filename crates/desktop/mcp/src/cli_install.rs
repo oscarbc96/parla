@@ -102,7 +102,11 @@ impl Installer {
     /// is a no-op.
     pub fn uninstall(&self) -> io::Result<()> {
         match self.status() {
-            InstallStatus::NotInstalled => return Ok(()),
+            InstallStatus::NotInstalled => {
+                #[cfg(windows)]
+                self.remove_from_user_path()?;
+                return Ok(());
+            }
             InstallStatus::Occupied => {
                 return Err(io::Error::new(
                     io::ErrorKind::AlreadyExists,

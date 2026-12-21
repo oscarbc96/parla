@@ -219,6 +219,16 @@ fn short_commands_and_json_output_are_supported() {
     assert!(search.json);
     let read = command(&["read", "C1", "--workspace", "fake/W1"]);
     assert_eq!(read.tool, "read_channel");
+    let duplicate = mcp::cli::parse(&[
+        "read_channel".into(),
+        "C1".into(),
+        "--conversation".into(),
+        "C2".into(),
+        "--workspace".into(),
+        "fake/W1".into(),
+    ])
+    .unwrap_err();
+    assert!(duplicate.contains("more than once"), "{duplicate}");
     assert_eq!(
         mcp::cli::human_text(&json!({"workspaces": [{"workspace": "fake/W1"}]})),
         "workspaces:\n  - workspace: fake/W1"
