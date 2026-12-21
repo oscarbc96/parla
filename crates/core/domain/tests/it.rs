@@ -10,6 +10,7 @@ mod boundaries;
 mod call_surface;
 mod canvas;
 mod caps;
+mod code_fence;
 mod channel_admin;
 mod collections;
 mod draft_spans;
