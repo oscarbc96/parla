@@ -685,3 +685,45 @@ fn words_after_keeps_the_spans_of_the_rest() {
     assert_eq!(rest.spans.len(), 1);
     assert_eq!(rest.spans[0].range, 4..8);
 }
+
+/// PAR-156: the menu floats over the conversation, never taking layout space.
+#[gpui::test]
+fn slash_menu_floats_without_moving_the_composer(cx: &mut TestAppContext) {
+    let (_v, _e, _l, vcx) = setup(cx, all_caps());
+    vcx.run_until_parked();
+    let before = vcx.debug_bounds("composer-frame").expect("composer");
+    vcx.simulate_input("/");
+    vcx.run_until_parked();
+    let menu = vcx.debug_bounds("slash-menu").expect("menu");
+    let after = vcx.debug_bounds("composer-frame").expect("composer");
+    assert_eq!(after, before, "the composer must not move");
+    assert!(menu.bottom() <= after.top(), "{menu:?} over {after:?}");
+    assert_eq!(menu.size.width, after.size.width);
+}
+
+/// PAR-156: at most a share of the window tall; the selected row scrolls into view.
+#[gpui::test]
+fn slash_menu_scrolls_to_the_selected_row(cx: &mut TestAppContext) {
+    let (v, _e, _l, vcx) = setup(cx, all_caps());
+    vcx.simulate_input("/");
+    vcx.run_until_parked();
+    let window = vcx.update(|w, _| w.viewport_size().height);
+    let menu = vcx.debug_bounds("slash-menu").expect("menu");
+    assert!(
+        menu.size.height <= window * themes::metrics::SHARE_POPUP_HEIGHT,
+        "{menu:?} in {window:?}"
+    );
+    let rows = v.read_with(vcx, |c, _| c.slash_items().map_or(0, <[_]>::len));
+    for _ in 1..rows {
+        vcx.simulate_keystrokes("down");
+    }
+    vcx.run_until_parked();
+    let list = vcx.debug_bounds("slash-list").expect("list");
+    let last = vcx
+        .debug_bounds(Box::leak(format!("slash-row-{}", rows - 1).into_boxed_str()))
+        .expect("row");
+    assert!(
+        last.top() >= list.top() && last.bottom() <= list.bottom(),
+        "{last:?} in {list:?}"
+    );
+}
