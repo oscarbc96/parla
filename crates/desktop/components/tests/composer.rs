@@ -812,9 +812,9 @@ fn the_cancel_button_and_the_send_button_while_editing(cx: &mut TestAppContext) 
 fn a_code_block_in_the_draft_has_its_header(cx: &mut TestAppContext) {
     let (view, _events, vcx) = setup(cx, edit_caps());
     view.update(vcx, |c, cx| {
-        c.input()
-            .clone()
-            .update(cx, |i, cx| i.set_composed_markup("```json\n{}\n```", &[], cx));
+        c.input().clone().update(cx, |i, cx| {
+            i.set_composed_markup("```json\n{}\n```", &[], cx)
+        });
     });
     vcx.run_until_parked();
     vcx.update(|w, cx| w.draw(cx).clear(cx));

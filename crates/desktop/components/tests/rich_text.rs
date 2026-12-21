@@ -1678,7 +1678,8 @@ fn a_code_block_has_a_language_label_and_a_copy_button(cx: &mut TestAppContext) 
         },
     );
     let e = cx.new(|_| s);
-    let (_view, vcx) = cx.add_window_view(move |_w, cx| Timeline::new(e, cid("C1"), Clock::H24, cx));
+    let (_view, vcx) =
+        cx.add_window_view(move |_w, cx| Timeline::new(e, cid("C1"), Clock::H24, cx));
     vcx.run_until_parked();
     vcx.update(|w, cx| w.draw(cx).clear(cx));
     assert!(vcx.debug_bounds("code-language-rust").is_some(), "label");
