@@ -4043,6 +4043,9 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             for (i, a) in s.authors.iter().enumerate() {
                 stack = stack.child(
                     div()
+                        // Every avatar's id is "avatar": scope each one, or the
+                        // accessibility tree drops all but the first.
+                        .id(("thread-summary-avatar", i))
                         .when(i > 0, |d| d.ml(-themes::metrics::SPACE_3))
                         .rounded(themes::metrics::RADIUS_AVATAR)
                         // The stack's ring is the ground it sits on, not a layout border.
@@ -4065,6 +4068,8 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             let pill = div()
                 .id(("thread-summary", ix))
                 .debug_selector(|| format!("thread-open-{}", id_for_pills.ts.0))
+                .role(gpui::Role::Button)
+                .aria_label(s.label.clone())
                 .flex()
                 .items_center()
                 .gap(themes::metrics::SPACE_4)
