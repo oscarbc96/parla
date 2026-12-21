@@ -625,7 +625,7 @@ pub fn serialize_with(
                     class: 0,
                     len_key: 0,
                     kind_key: 1,
-                    text: QUOTE_PREFIX,
+                    text: QUOTE_PREFIX.into(),
                 });
             }
             ls = le + 1;
@@ -638,7 +638,7 @@ pub fn serialize_with(
     let mut spans_out = spans.to_vec();
     for i in &ins {
         out.push_str(&text[at..i.pos]);
-        out.push_str(i.text);
+        out.push_str(&i.text);
         at = i.pos;
         for (sp, orig) in spans_out.iter_mut().zip(spans) {
             if orig.range.start >= i.pos {
@@ -742,7 +742,7 @@ struct Parser<'a> {
     langs: Vec<(usize, &'static str)>,
 }
 
-impl Parser<'_> {
+impl<'a> Parser<'a> {
     /// The closer of the pair opened at `i` in the region `..e`, skipping mentions and
     /// whole code runs (their markers are not ours).
     fn find_closer(&self, e: usize, i: usize, m: u8) -> Option<usize> {

@@ -4,10 +4,11 @@
 use std::sync::Arc;
 
 use gpui::{App, ElementId, IntoElement, RenderOnce, SharedString, Window, div, prelude::*};
-use i18n::{Localizer, t};
+use i18n::Localizer;
 use themes::{ActiveTheme as _, metrics, parla_tokens};
 
 use crate::controls::IconButtonSize;
+use crate::t;
 use crate::snippet::Language;
 
 /// The header of one code block; `key` keys its copy button's "Copied".
