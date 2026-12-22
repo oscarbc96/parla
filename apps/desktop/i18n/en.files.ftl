@@ -28,8 +28,12 @@ media-viewer-position-in = { $index } of { $count } in { $place }
 media-viewer-loading = Loading image
 media-viewer-failed = This image cannot be shown here. Open it in your default app instead.
 media-viewer-pdf = PDF · { $size }
-media-viewer-pdf-page = PDF · first page shown · { $size }
-media-viewer-pdf-note = Parla does not draw PDF pages. Open the file in your default app to read it.
+media-viewer-fit-width = Fit width
+media-viewer-copy-text = Copy text
+media-viewer-pdf-position = Page { $page } of { $count }
+media-viewer-pdf-encrypted = This PDF is protected by a password. Open it in your default app to read it.
+media-viewer-pdf-too-large = This PDF is too large to show here. Open it in your default app to read it.
+media-viewer-pdf-broken = Parla could not open this PDF. Try your default app.
 
 ## About
 about-version = Parla { $version }

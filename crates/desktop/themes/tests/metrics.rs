@@ -246,8 +246,6 @@ fn layout_matches_tokens() {
             ("clip-thumb-height", LAYOUT_CLIP_THUMB_HEIGHT),
             ("rec-dot", LAYOUT_REC_DOT),
             ("wave-bar", LAYOUT_WAVE_BAR),
-            ("pdf-page-width", LAYOUT_PDF_PAGE_WIDTH),
-            ("pdf-page-height", LAYOUT_PDF_PAGE_HEIGHT),
             ("caret", LAYOUT_CARET),
             ("field-xs", LAYOUT_FIELD_XS),
             ("field-sm", LAYOUT_FIELD_SM),

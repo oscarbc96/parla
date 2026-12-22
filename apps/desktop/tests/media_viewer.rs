@@ -1,6 +1,9 @@
 //! The media viewer window: keys step through the gallery and zoom, the
 //! buttons reach the workspace, and Esc closes the window.
 
+#[path = "../../../crates/desktop/media/tests/support/pdf_fixture.rs"]
+mod pdf_fixture;
+
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -330,8 +333,18 @@ fn the_fitted_image_keeps_clear_of_the_step_buttons(cx: &mut TestAppContext) {
     assert!(image.top() > stage.top() && image.bottom() < stage.bottom());
 }
 
-#[gpui::test]
-fn a_pdf_with_a_first_page_picture_shows_the_page(cx: &mut TestAppContext) {
+/// Serves the same bytes for every address.
+struct Bytes(Vec<u8>);
+
+impl MediaFetcher for Bytes {
+    fn fetch(&self, _: &ImageRef, _: u64) -> BoxFuture<'static, Result<Vec<u8>, MediaError>> {
+        let b = self.0.clone();
+        Box::pin(async move { Ok(b) })
+    }
+}
+
+/// The viewer on a PDF of `bytes`, loaded and drawn.
+fn open_pdf(cx: &mut TestAppContext, bytes: Vec<u8>) -> WindowHandle<MediaViewer> {
     cx.update(|cx| {
         themes::init_default(cx);
         components::init(cx);
@@ -340,7 +353,7 @@ fn a_pdf_with_a_first_page_picture_shows_the_page(cx: &mut TestAppContext) {
     pdf.name = Arc::from("brand-guide.pdf");
     pdf.mime = Arc::from("application/pdf");
     pdf.kind = FileKind::Pdf;
-    let page = ImageRef::Provider(pdf.thumbs[0].url.clone());
+    pdf.download = Some(url("https://files.example/P/brand-guide.pdf"));
     let gallery = Gallery::new(
         vec![ViewerItem {
             file: pdf,
@@ -350,30 +363,111 @@ fn a_pdf_with_a_first_page_picture_shows_the_page(cx: &mut TestAppContext) {
         }],
         0,
     );
-    let dir = std::env::temp_dir().join(format!("parla-viewer-pdf-{}", std::process::id()));
     let w = cx.add_window(move |_, cx| {
         let host: Rc<dyn ViewerHost> = Rc::new(Host::default());
-        MediaViewer::new(gallery, ViewerCache::new(Arc::new(Pending), dir), host, cx)
+        MediaViewer::new(
+            gallery,
+            ViewerCache::new(Arc::new(Bytes(bytes)), Default::default()),
+            host,
+            cx,
+        )
     });
-    cx.run_until_parked();
+    w.update(cx, |v, window, cx| v.focus(window, cx)).unwrap();
+    settle(cx, w);
+    w
+}
+
+/// Draws until the pages in view have arrived.
+fn settle(cx: &mut TestAppContext, w: WindowHandle<MediaViewer>) {
     let mut vcx = gpui::VisualTestContext::from_window(w.into(), cx);
-    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    for _ in 0..8 {
+        vcx.run_until_parked();
+        vcx.update(|w, cx| w.draw(cx).clear(cx));
+    }
+}
+
+fn position(cx: &mut TestAppContext, w: WindowHandle<MediaViewer>) -> (usize, usize) {
+    w.read_with(cx, |v, _| v.pdf_position().expect("an open PDF"))
+        .unwrap()
+}
+
+#[gpui::test]
+fn a_pdf_shows_its_pages_and_scrolls_by_keyboard(cx: &mut TestAppContext) {
+    let w = open_pdf(cx, pdf_fixture::sample(100));
+    assert_eq!(position(cx, w), (1, 100));
+    let mut vcx = gpui::VisualTestContext::from_window(w.into(), cx);
+    assert!(vcx.debug_bounds("media-viewer-pdf-page-0").is_some());
     assert!(
-        vcx.debug_bounds("media-viewer-pdf-page").is_none(),
-        "no page until its picture arrives"
+        vcx.debug_bounds("media-viewer-pdf-page-50").is_none(),
+        "lazy"
     );
-    w.update(&mut vcx, |v, _, cx| {
-        v.images_mut()
-            .insert_thumb_ready(&page, ViewerImage::solid(84, 108, [240, 240, 240, 255]));
-        cx.notify();
-    })
-    .unwrap();
-    vcx.update(|w, cx| w.draw(cx).clear(cx));
-    let p = vcx
-        .debug_bounds("media-viewer-pdf-page")
-        .expect("page drawn");
-    assert_eq!(p.size.width, themes::metrics::LAYOUT_PDF_PAGE_WIDTH);
+    assert!(vcx.debug_bounds("media-viewer-pdf-position").is_some());
+    cx.simulate_keystrokes(w.into(), "end");
+    settle(cx, w);
+    assert_eq!(position(cx, w).0, 100);
+    let held = w.read_with(cx, |v, _| v.pdf_cache_bytes()).unwrap();
+    assert!(held > 0 && held <= media::pdf::PDF_CACHE_BYTES);
+    cx.simulate_keystrokes(w.into(), "home pagedown pagedown");
+    settle(cx, w);
+    let at = position(cx, w).0;
+    assert!((2..=4).contains(&at), "{at}");
+}
+
+#[gpui::test]
+fn zoom_keys_resize_the_pages(cx: &mut TestAppContext) {
+    let w = open_pdf(cx, pdf_fixture::sample(2));
+    let width = |cx: &mut TestAppContext| {
+        settle(cx, w);
+        gpui::VisualTestContext::from_window(w.into(), cx)
+            .debug_bounds("media-viewer-pdf-page-0")
+            .expect("page")
+            .size
+            .width
+    };
+    let fit = width(cx);
+    cx.simulate_keystrokes(w.into(), "=");
+    assert!(width(cx) > fit);
+    cx.simulate_keystrokes(w.into(), "- -");
+    assert!(width(cx) < fit);
+    cx.simulate_keystrokes(w.into(), "0");
+    assert_eq!(width(cx), gpui::px(612.0));
+    cx.simulate_keystrokes(w.into(), "f");
+    assert_eq!(width(cx), fit);
+}
+
+#[gpui::test]
+fn a_pdf_link_opens_only_on_a_click_and_text_copies(cx: &mut TestAppContext) {
+    let w = open_pdf(cx, pdf_fixture::sample(1));
+    assert_eq!(cx.opened_url(), None, "nothing opens by itself");
+    cx.simulate_keystrokes(w.into(), "0");
+    settle(cx, w);
+    let mut vcx = gpui::VisualTestContext::from_window(w.into(), cx);
+    let link = vcx.debug_bounds("media-viewer-pdf-link-0-0").expect("link");
+    assert!(vcx.debug_bounds("media-viewer-pdf-link-0-1").is_none());
+    let page = vcx.debug_bounds("media-viewer-pdf-page-0").expect("page");
+    // The line of text is 72 points down and starts 72 points in.
+    let from = gpui::point(page.left() + gpui::px(73.0), page.top() + gpui::px(66.0));
+    let to = gpui::point(page.left() + gpui::px(500.0), from.y);
+    vcx.simulate_mouse_down(from, gpui::MouseButton::Left, gpui::Modifiers::none());
+    vcx.simulate_mouse_move(to, gpui::MouseButton::Left, gpui::Modifiers::none());
+    vcx.simulate_mouse_up(to, gpui::MouseButton::Left, gpui::Modifiers::none());
+    vcx.simulate_keystrokes("cmd-c");
+    vcx.run_until_parked();
+    assert_eq!(
+        cx.read_from_clipboard().and_then(|c| c.text()),
+        Some("Hello page 1".into())
+    );
+    let mut vcx = gpui::VisualTestContext::from_window(w.into(), cx);
+    vcx.simulate_click(link.center(), gpui::Modifiers::none());
+    assert_eq!(cx.opened_url(), Some("https://example.com/a".into()));
+}
+
+#[gpui::test]
+fn a_broken_pdf_offers_the_default_app(cx: &mut TestAppContext) {
+    let w = open_pdf(cx, b"nonsense".to_vec());
+    let mut vcx = gpui::VisualTestContext::from_window(w.into(), cx);
     assert!(vcx.debug_bounds("media-viewer-card-open").is_some());
+    assert!(vcx.debug_bounds("media-viewer-pdf").is_none());
 }
 
 /// A player that only remembers where it was sent.

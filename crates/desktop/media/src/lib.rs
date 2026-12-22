@@ -11,6 +11,8 @@ pub mod caches;
 pub mod clock;
 pub mod decode;
 mod element;
+#[cfg(feature = "pdf")]
+pub mod pdf;
 pub mod viewer;
 
 use domain::ImageRef;

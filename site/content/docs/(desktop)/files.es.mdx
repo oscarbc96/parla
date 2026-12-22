@@ -9,8 +9,8 @@ Los archivos compartidos en una conversación aparecen como tarjetas bajo el
 mensaje:
 
 - **Imágenes**: se muestran en línea, ajustadas a un recuadro.
-- **PDF**: muestran la miniatura que proporciona el servicio. Parla no dibuja las
-  páginas del PDF.
+- **PDF**: muestran la miniatura que proporciona el servicio. Ábrelo para leer
+  todas las páginas en el visor multimedia.
 - **Fragmentos**: muestran el nombre del archivo, el lenguaje, los números de
   línea y las primeras líneas. Un diff o un parche también cuenta las líneas
   añadidas y quitadas (**+3 −2**) y las tiñe de verde y rojo. Un archivo de
@@ -43,8 +43,22 @@ nombre del archivo, quién lo envió, cuándo y su tamaño.
   que la ventana.
 - **Copiar imagen**, **Descargar**, **Abrir en la app predeterminada** y **Abrir
   en el canal** están en la barra de herramientas. Escape cierra el visor.
-- Un PDF muestra la imagen de su primera página que proporciona el servicio,
-  cuando la hay, con **Abrir en la app predeterminada** para leer el resto.
+
+### Archivos PDF
+
+El visor descarga el PDF y dibuja sus páginas en tu ordenador. Cada página se
+dibuja cuando llegas a ella.
+
+- Desplázate, o usa las flechas, Re Pág, Av Pág, Espacio, Mayús+Espacio, Inicio y
+  Fin. Un contador indica la página en la que estás.
+- Las páginas se ajustan al ancho de la ventana. `+` y `-` cambian el zoom, `F`
+  vuelve a ajustar al ancho y `0` muestra el tamaño real.
+- Arrastra para seleccionar texto y usa **Copiar texto**. Una página escaneada no
+  tiene texto que seleccionar.
+- Un enlace web o de correo solo se abre si haces clic en él. Los scripts del PDF
+  no se ejecutan nunca y dibujar una página no hace ninguna petición de red.
+- Los archivos protegidos con contraseña, dañados o de más de 50 MB no se
+  muestran: usa **Abrir en la app predeterminada**.
 
 Haz clic en un canvas para leerlo en su propia ventana, de solo lectura: el
 título y el contenido, con encabezados, listas, enlaces y listas de tareas (un

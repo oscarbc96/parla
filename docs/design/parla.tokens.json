@@ -189,8 +189,6 @@
     "clip-thumb-height": { "$value": "96px", "$description": "Height of the recorded clip's player on the composer's review card." },
     "rec-dot": { "$value": "10px", "$description": "Side of the clip recorder's record dot and of the Stop button's square." },
     "wave-bar": { "$value": "3px", "$description": "Width of one bar of the clip recorder's level waveform." },
-    "pdf-page-width": { "$value": "84px", "$description": "Width of a PDF first page preview in the media viewer." },
-    "pdf-page-height": { "$value": "108px", "$description": "Height of a PDF first page preview in the media viewer." },
     "caret": { "$value": "1.5px", "$description": "Text input caret width." },
     "command-name": { "$value": "90px", "$description": "Minimum width of the command name column in the slash menu, so the descriptions align." },
     "field-xs": { "$value": "120px", "$description": "Narrow inline input, for example the send-later date and time." },
