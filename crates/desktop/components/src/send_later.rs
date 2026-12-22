@@ -1,6 +1,6 @@
 //! Send later: the presets menu and its computed times.
 
-use i18n::{Localizer, t};
+use i18n::Localizer;
 use jiff::ZonedDateTime;
 use jiff::tz::TimeZone;
 use settings::Clock;
