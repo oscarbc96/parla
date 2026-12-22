@@ -7142,7 +7142,13 @@ pub fn tooltip_over(name: &'static str, kind: &str) -> Scenario {
             FileKind::Video,
         ),
         "image" => file("F8", "diagram.png", "image/png", 240_000, FileKind::Image),
-        _ => file("F7", "notes.zip", "application/zip", 52_000, FileKind::Other),
+        _ => file(
+            "F7",
+            "notes.zip",
+            "application/zip",
+            52_000,
+            FileKind::Other,
+        ),
     };
     m.files = Arc::from([attachment]);
     let mut s = general(name, vec![before, m]);
