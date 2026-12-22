@@ -660,3 +660,16 @@ fn the_bot_team_is_carried_in_the_container() {
         json(r#"{"type":"message","bot_id":"B1","bot_team_id":"T7"}"#)
     );
 }
+
+#[test]
+fn preformatted_language_is_read_and_written_back() {
+    let j = r#"[{"type":"rich_text","elements":[{"type":"rich_text_preformatted","language":"python","elements":[{"type":"text","text":"x = 1"}]}]}]"#;
+    let b = parse_blocks(&raw(j));
+    assert_eq!(
+        b,
+        vec![Block::Code {
+            lang: Some("python".into()),
+            text: "x = 1".into()
+        }]
+    );
+}

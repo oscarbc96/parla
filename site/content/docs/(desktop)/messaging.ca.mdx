@@ -461,7 +461,15 @@ totes dues queda amb estil:
 - `> ` al començament d'una línia inicia una cita. Una línia nova continua a la cita; una
   línia nova en una línia citada buida, o Retrocés al començament d'una línia
   citada, l'acaba.
-- Tres accents greus i Retorn inicien un bloc de codi.
+- Tres accents greus i Retorn inicien un bloc de codi. Si escrius un llenguatge
+  després dels accents (` ```json `), el bloc s'acoloreix com aquest llenguatge.
+
+Un bloc de codi enviat té una capçalera amb el llenguatge i un botó **Copia**;
+mentre escrius, el bloc amb el cursor la mostra damunt del camp. Sense etiqueta, el llenguatge s'endevina o el bloc queda com a
+text sense format. S'acoloreixen les primeres 400 línies. Es reconeixen Rust,
+Python, JavaScript, TypeScript, Go, Java, C, C++, C#, Ruby, Shell, SQL, JSON,
+YAML, TOML, Kotlin, Swift, PHP, HTML i CSS, amb noms curts com `rs`, `py`, `js`
+i `sh`.
 
 Els botons de la barra i les dreceres de dalt activen o desactiven els mateixos
 estils sobre la selecció, o sobre el que escriguis a continuació, sense escriure
