@@ -915,7 +915,8 @@ async fn window_memory_is_bounded(cx: &mut TestAppContext) {
         cx.run_until_parked();
     }
     s.read_with(cx, |s, _| {
-        assert_eq!(s.state().windows.len(), 50);
+        // 50 opened, only the recent ones held; each at most `cap` messages.
+        assert_eq!(s.state().windows.len(), domain::MAX_HELD_WINDOWS);
         for (c, w) in &s.state().windows {
             assert!(
                 w.messages().len() <= cap,
