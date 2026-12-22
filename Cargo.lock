@@ -6299,8 +6299,8 @@ version = "0.0.30"
 dependencies = [
  "base64 0.23.1",
  "clap",
- "domain",
  "dirs 7.0.0",
+ "domain",
  "futures",
  "governor",
  "insta",
@@ -7942,6 +7942,7 @@ dependencies = [
  "uuid",
  "wasm-encoder",
  "wasmparser",
+ "web_view",
  "windows 0.101.0",
  "wiremock",
  "write_confirm",
@@ -12586,6 +12587,12 @@ dependencies = [
 name = "web_view"
 version = "0.0.30"
 dependencies = [
+ "block2 0.6.2",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
+ "objc2-web-kit",
+ "socket2",
  "url",
  "wry",
 ]

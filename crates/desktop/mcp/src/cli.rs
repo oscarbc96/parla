@@ -79,7 +79,8 @@ fn is_required(tool: &Tool, field: &str) -> bool {
 fn subcommand(spec: &ToolSpec, tool: &Tool) -> clap::Command {
     let mut command = clap::Command::new(spec.name)
         .about(spec.description)
-        .visible_aliases(spec.aliases.iter().copied());
+        .visible_aliases(spec.aliases.iter().copied())
+        .after_help(format!("Examples:\n  {}", spec.examples.join("\n  ")));
     for (field, property) in properties(tool) {
         let kind = kind(property);
         let help = property["description"]

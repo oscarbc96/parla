@@ -737,8 +737,23 @@ reason = "sample author name on the Appearance live preview, not translated"
 
 [[allow]]
 path = "crates/desktop/components/src/search_panel.rs"
-literal = "{q} {prefix}"
-reason = "search query syntax: appends a filter prefix (in:, from:) to the query text, not a sentence"
+literal = "{prefix} {first}"
+reason = "search query syntax: a filter button shows its prefix (in:, from:) and the chosen value"
+
+[[allow]]
+path = "crates/desktop/components/src/search_panel.rs"
+literal = "{prefix} {first} +{}"
+reason = "search query syntax: a filter button shows its prefix, first value and how many more"
+
+[[allow]]
+path = "crates/desktop/components/src/search_panel.rs"
+literal = "{label} · {day}"
+reason = "a localized date filter label and the date it stands for; no words"
+
+[[allow]]
+path = "apps/desktop/src/root_view/destinations.rs"
+literal = "{settings} · {name}"
+reason = "switcher row: the localized Settings label and page name joined by a separator; no words"
 
 [[allow]]
 path = "apps/desktop/src/tray.rs"

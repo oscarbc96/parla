@@ -11,6 +11,7 @@ mod ai_problem;
 mod app_commands;
 mod app_controls;
 mod app_form;
+mod attachment_strip;
 mod audit_log;
 mod avatar;
 mod badge;

@@ -372,6 +372,17 @@ impl PluginUi {
         self.panels.get(view)
     }
 
+    /// The open panels and their titles, by view id.
+    pub fn open_panels(&self, cx: &App) -> Vec<(ViewId, SharedString)> {
+        let mut open: Vec<_> = self
+            .panels
+            .iter()
+            .map(|(id, p)| (id.clone(), p.read(cx).title().clone()))
+            .collect();
+        open.sort();
+        open
+    }
+
     pub fn has_panel(&self, view: &ViewId) -> bool {
         self.panels.contains_key(view)
     }

@@ -446,6 +446,16 @@ d'espais de treball i els mateixos límits que els clients MCP. Les escriptures
 obren la mateixa finestra de confirmació i apareixen al mateix registre
 d'auditoria amb `parla-cli` com a client.
 
+**Instal·la la skill per a agents**, sota l'ordre, ensenya als agents de
+programació a fer-la servir. Parla llista els agents que troba (Claude Code,
+opencode i Codex); marca els que vulguis. Escriu `parla/SKILL.md` a
+`~/.claude/skills`, `~/.config/opencode/skills` o `~/.agents/skills` (la carpeta
+que llegeix Codex). La skill llista cada ordre amb els arguments i exemples, i
+les regles per a les escriptures, amb el mateix text que `parla --help` i les
+instruccions del servidor MCP. Després d'una actualització, Parla torna a
+escriure les còpies que va instal·lar. Mai no canvia un fitxer de skill que no
+hagi escrit, i **Treu la skill per a agents** només esborra els seus.
+
 ### Eines
 
 | Eina               | Tipus      |

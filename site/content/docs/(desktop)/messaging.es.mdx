@@ -608,9 +608,11 @@ lo rechaza, un aviso lo indica.
 
 ## Búsqueda
 
-Pulsa `cmd-shift-f` para abrir la búsqueda en el panel derecho. Desde una
-conversación, el campo empieza con `in:#nombre`, así que la búsqueda se queda
-ahí; bórralo para buscar en todas partes.
+Pulsa `cmd-shift-f` para abrir la búsqueda, una pantalla propia en lugar de la
+conversación; el selector rápido también la abre, como **Búsqueda avanzada** o
+**Buscar mensajes con …**. Desde una conversación, el campo empieza con
+`in:#nombre`, así que la búsqueda se queda ahí; bórralo para buscar en todas
+partes.
 
 Escribe para buscar. Los mensajes guardados en este dispositivo aparecen
 primero. Cuando el servicio puede buscar en su servidor, sus resultados aparecen
@@ -635,20 +637,25 @@ Los filtros funcionan como palabras en el campo:
 - Una palabra que empieza por `-` deja fuera los mensajes que la contienen:
   `-staging`, o `-"rolled back"` para una frase.
 
-Los botones bajo el campo añaden `in:`, `from:`, `before:` (fecha de fin),
-`after:` (fecha de inicio) o `has:` para que lo completes. Un filtro que el campo ya tiene muestra su valor en su botón; haz clic
-en él para quitarlo. La **x** del campo lo vacía. El recuento sobre los
-resultados indica cuántos vienen del servidor y cuántos de este dispositivo.
+Cada botón bajo el campo (`in:`, `from:`, `before:` la fecha de fin, `after:`
+la fecha de inicio y `has:`) abre una lista con un campo de búsqueda. Escribe
+para acotarla, muévete con las flechas y pulsa Intro o haz clic para marcar un
+valor; Intro en el campo marca la primera coincidencia, y Escape la cierra.
+`in:`, `from:` y `has:` admiten varios valores. Las listas de fechas ofrecen hoy,
+los últimos 7 o 30 días y este año, o cualquier fecha que escribas como
+`2026-11-01`. Un filtro en uso muestra sus valores en su botón. La **x** del
+campo lo vacía. El recuento sobre los resultados indica cuántos vienen del
+servidor y cuántos de este dispositivo.
 
 **Ordenar**, al final de esa fila, ordena los resultados de mensajes y archivos
 por **Más relevantes**, **Más recientes** o **Más antiguos**. Los mensajes de
 este dispositivo se leen en ese orden. Un orden por fecha mezcla los resultados
 del dispositivo y los del servidor. El servidor devuelve sus resultados de más
 reciente a más antiguo; cuando tiene más que dar y no puede aplicar el orden
-elegido, el panel indica **Ordenado dentro de los resultados cargados**: solo lo
+elegido, la pantalla indica **Ordenado dentro de los resultados cargados**: solo lo
 que se ha cargado hasta ahora sigue ese orden.
 
-Mientras el campo está vacío, el panel lista tus búsquedas recientes (las diez
+Mientras el campo está vacío, la pantalla lista tus búsquedas recientes (las diez
 últimas con las que abriste un resultado, la más reciente primero) en lugar de
 la pista. Haz clic en una, o selecciónala con las flechas y pulsa Intro, para
 repetirla. **Borrar**, al final del encabezado, las olvida. Se guardan en este
@@ -656,7 +663,7 @@ dispositivo, por espacio de trabajo.
 
 Usa las flechas para moverte por los resultados e Intro para abrir uno. Un
 mensaje abre su conversación desplazada hasta él. Una persona abre su perfil.
-Escape cierra el panel.
+Escape cierra la pantalla.
 
 Cuando la ventana tiene sitio, **En contexto**, junto a los resultados, muestra
 el mensaje elegido entre los de su alrededor. **Ir al mensaje** lo abre, el botón
@@ -802,17 +809,23 @@ no muestran nada.
 
 ## Moverse por Parla
 
-- **Selector rápido:** `cmd-k`. Escribe para filtrar canales, mensajes directos,
-  grupos y personas de todos los espacios. Los resultados se agrupan en canales,
-  personas y recientes, con un avatar o icono y las letras coincidentes
-  resaltadas. Los recientes mezclan las conversaciones, los hilos y los archivos
-  que abriste hace poco, del más nuevo al más antiguo (los 20 últimos de todos
-  los espacios, hasta que cierras la app): un hilo se lee "Hilo en #canal" y las
-  primeras palabras de su primer mensaje, un archivo muestra su nombre y su
-  tipo. Intro abre el elemento seleccionado, un hilo en el panel del hilo y un
-  archivo en su visor, y Escape lo cierra. Empieza con
-  `@` para listar solo personas y mensajes directos, o con `>` para pasar a la
-  paleta de comandos.
+- **Selector rápido:** `cmd-k`, el campo **Ir a o buscar** de la barra lateral o
+  el control de búsqueda de la barra de título. Un solo campo encuentra canales,
+  mensajes directos, grupos y personas de todos los espacios, las pantallas de la
+  barra lateral (Programados, Recordatorios, Hilos, Más tarde, Borradores,
+  Personas, Archivos), cada página y sección de Ajustes, los hilos cargados por
+  el texto de su primer mensaje, los mensajes guardados por su texto, los paneles
+  de plugins abiertos, los atajos de apps y tus otros espacios. Los resultados se
+  agrupan por apartados, con un avatar o icono y las letras coincidentes
+  resaltadas. Sin escribir nada muestra lo que abriste hace poco, del más nuevo
+  al más antiguo (los 20 últimos de todos los espacios, hasta que cierras la
+  app): un hilo se lee "Hilo en #canal" y las primeras palabras de su primer
+  mensaje, un archivo muestra su nombre y su tipo. Intro abre el elemento
+  seleccionado, un hilo en el panel del hilo y un archivo en su visor, y Escape
+  lo cierra. Una sección de Ajustes abre su página. Los hilos y mensajes
+  guardados son solo los ya cargados; la última fila, **Buscar “…” en los
+  mensajes**, busca en todo. Empieza con `@` para listar solo personas y
+  mensajes directos, o con `>` para pasar a la paleta de comandos.
 - **Atrás y adelante:** `cmd-[` y `cmd-]`.
 - **Paleta de comandos:** `cmd-shift-p`. Enumera las acciones que puedes
   ejecutar, con sus teclas.
@@ -828,7 +841,7 @@ no muestran nada.
 - **Hoja de atajos:** `cmd-/`.
 
 En macOS, la barra de título tiene flechas de atrás y adelante, un control de
-búsqueda con su icono y la pista `cmd-shift-f`, un botón de ayuda que abre esta
+búsqueda con su icono y la pista `cmd-k` que abre el selector rápido, un botón de ayuda que abre esta
 documentación y una campana que abre el menú de pausa de notificaciones del
 espacio actual. Mientras las notificaciones están en pausa, la campana aparece
 tachada.

@@ -138,7 +138,8 @@ async fn search_person_hit_opens_the_profile(cx: &mut TestAppContext) {
     });
     cx.run_until_parked();
     assert_eq!(shown(&view, cx).as_deref(), Some("Zed Zorro"));
-    view.read_with(cx, |v, _| assert!(v.search_panel().is_none()));
+    // Search is a screen of its own: the profile opens beside it.
+    view.read_with(cx, |v, _| assert!(v.search_panel().is_some()));
 }
 
 #[gpui::test]

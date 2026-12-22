@@ -96,10 +96,10 @@
             "font_style": "italic"
           },
           "string": {
-            "color": "#0f5a3cff"
+            "color": "#0e573aff"
           },
           "keyword": {
-            "color": "#8f2a07ff"
+            "color": "#8c2907ff"
           },
           "function": {
             "color": "#2e2a66ff"

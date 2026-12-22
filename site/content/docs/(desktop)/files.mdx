@@ -27,6 +27,17 @@ The **Inline images** setting in Settings, General controls when images load:
 **Always**, **On click** or **Never**. The default is **On click**. Images over
 10 MB are not loaded inline, and animated images play only while visible.
 
+### Several attachments
+
+A message with two or more files shows an **N attachments** line with a toggle
+that hides them and **Download all**. The files sit in one row of equal tiles,
+with images cropped to fill theirs. When the row is wider than the message,
+scroll it sideways (trackpad, or Shift and the mouse wheel) or use the arrows
+that show on hover. Point at a tile to **Download** it or open **More** (the
+message's actions); click it to open the viewer on that file. Clips and code
+snippets keep their own cards under the row, and a message with one file looks
+as before.
+
 ## Open a file
 
 Click an image to open it in the media viewer. The viewer shows the file name,
@@ -52,6 +63,19 @@ numbers, wrapping, copy and download. The status bar names the encoding, the
 line ends (LF or CRLF), the indentation, the size, the lines and the language.
 `cmd-f` opens find inside the file; Escape closes find, and a second Escape
 closes the window.
+
+On macOS 15.4 or later an HTML file opens rendered. **Preview** and **Code** in the toolbar
+switch between the page and its source; `cmd-f` goes to the source to search it.
+The page comes from someone else, so the preview is locked down: scripts are
+off, nothing is loaded from the network, and the page cannot reach your files,
+your session or Parla itself. Images, styles and fonts show only when they are
+inside the file, video and audio do not play, and a deck or chart that needs
+JavaScript shows only its static part. If you trust the sender, use **Download**
+and open the file in your browser, where none of these limits apply. A web link
+opens in your browser when you click it, a link to a place in the page goes
+there, and other links do nothing. With the keyboard, Tab moves into the page and
+from link to link, and Return opens one. On Windows, Linux and older macOS versions, or if the page cannot be shown, the viewer shows
+the source and the status bar says why.
 
 **Open in editor** opens a copy of the file in your own editor: the command in
 `composer.external_editor` (see [Settings](/parla/docs/settings/#composer)) when

@@ -1067,6 +1067,7 @@ impl Renderer<'_> {
             .flex()
             .flex_col();
         let mut first_line = true;
+        let lit = crate::snippet::DiffHighlighter::new(diff.title.as_deref());
         // Unified rows show an old and a new number; each split column one.
         let gutters = if diff.split { 1 } else { 2 };
         for hunk in &diff.hunks {
@@ -1083,9 +1084,9 @@ impl Renderer<'_> {
                     DiffRow::Line { old, new } if diff.split => {
                         let marks = first_line.then(|| name.clone());
                         first_line = false;
-                        self.diff_split_row(old, new, marks)
+                        self.diff_split_row(old, new, marks, lit.row())
                     }
-                    DiffRow::Line { old, new } => self.diff_unified_row(old, new),
+                    DiffRow::Line { old, new } => self.diff_unified_row(old, new, lit.row()),
                 });
             }
         }
@@ -1216,14 +1217,19 @@ impl Renderer<'_> {
     }
 
     /// One side of a line: number, mark and text on the kind's soft ground.
-    fn diff_cell(&self, cell: Option<DiffCell<'_>>) -> Div {
+    fn diff_cell(&self, cell: Option<DiffCell<'_>>, lit: crate::snippet::DiffRowColors) -> Div {
         let numbers = [cell.and_then(|c| c.number)];
-        self.diff_cell_numbered(cell, &numbers)
+        self.diff_cell_numbered(cell, &numbers, lit)
     }
 
     /// [`Self::diff_cell`] with its own number gutters (unified rows: old
     /// and new).
-    fn diff_cell_numbered(&self, cell: Option<DiffCell<'_>>, numbers: &[Option<u32>]) -> Div {
+    fn diff_cell_numbered(
+        &self,
+        cell: Option<DiffCell<'_>>,
+        numbers: &[Option<u32>],
+        lit: crate::snippet::DiffRowColors,
+    ) -> Div {
         let status = self.theme.status();
         let Some(cell) = cell else {
             return div().flex().flex_1().min_w_0();
@@ -1233,7 +1239,6 @@ impl Renderer<'_> {
             DiffLineKind::Added => ("+", Some(self.tokens.success_soft), status.success),
             DiffLineKind::Removed => ("\u{2212}", Some(self.tokens.danger_soft), status.error),
         };
-        let text = if cell.text.is_empty() { " " } else { cell.text };
         div()
             .flex()
             .flex_1()
@@ -1255,15 +1260,24 @@ impl Renderer<'_> {
                     .min_w_0()
                     .whitespace_nowrap()
                     .pr(metrics::SPACE_4)
-                    .child(SharedString::from(text.to_string())),
+                    .child(crate::snippet::code_line(
+                        cell.text,
+                        &lit.spans(cell.text),
+                        &self.tokens,
+                    )),
             )
     }
 
-    fn diff_unified_row(&self, old: Option<DiffCell<'_>>, new: Option<DiffCell<'_>>) -> Div {
+    fn diff_unified_row(
+        &self,
+        old: Option<DiffCell<'_>>,
+        new: Option<DiffCell<'_>>,
+        lit: crate::snippet::DiffRowColors,
+    ) -> Div {
         let numbers = [old.and_then(|c| c.number), new.and_then(|c| c.number)];
         div()
             .flex()
-            .child(self.diff_cell_numbered(old.or(new), &numbers))
+            .child(self.diff_cell_numbered(old.or(new), &numbers, lit))
     }
 
     /// An old and a new column. `marks` names the column selectors (the
@@ -1273,8 +1287,9 @@ impl Renderer<'_> {
         old: Option<DiffCell<'_>>,
         new: Option<DiffCell<'_>>,
         marks: Option<String>,
+        lit: crate::snippet::DiffRowColors,
     ) -> Div {
-        let (mut left, mut right) = (self.diff_cell(old), self.diff_cell(new));
+        let (mut left, mut right) = (self.diff_cell(old, lit), self.diff_cell(new, lit));
         if let Some(name) = marks {
             let (a, b) = (format!("{name}-split-old"), format!("{name}-split-new"));
             left = left.debug_selector(move || a.clone());

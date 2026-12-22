@@ -729,6 +729,7 @@ plain_tests!(
     snippet_card_copied,
     snippet_diff,
     code_file_card,
+    timeline_attachment_strip,
     clip_controls,
     clip_speed_menu,
     audio_clip,
@@ -985,6 +986,7 @@ fn quick_switcher_open() {
         group: components::SwitchGroup::default(),
         meta: Default::default(),
         highlights: Vec::new(),
+        keywords: Default::default(),
     };
     let items = || {
         vec![
@@ -1049,6 +1051,7 @@ fn forward_dialog_open() {
         group: SwitchGroup::default(),
         meta: Default::default(),
         highlights: Vec::new(),
+        keywords: Default::default(),
     };
     for v in Variant::defaults("forward_dialog_open") {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
@@ -1104,6 +1107,7 @@ fn quick_switcher_long_match() {
             group: components::SwitchGroup::default(),
             meta: Default::default(),
             highlights: Vec::new(),
+            keywords: Default::default(),
         }]
     };
     switcher_test("quick_switcher_long_match", items, "re");
@@ -3468,6 +3472,12 @@ fn settings_capture_rows(
             .update(|cx| cx.set_global(settings::SettingsStore::load(paths)));
         dir
     });
+    // Two agents found, nothing installed; only their names render.
+    let home = tempfile::tempdir().unwrap();
+    for agent in [".claude", ".codex"] {
+        std::fs::create_dir(home.path().join(agent)).unwrap();
+    }
+    let skills = mcp::skill::SkillInstaller::new(home.path(), home.path().join("skills.json"));
     let w = h.open_sized(
         themes::metrics::LAYOUT_WINDOW_SETTINGS_WIDTH.into(),
         themes::metrics::LAYOUT_WINDOW_SETTINGS_HEIGHT.into(),
@@ -3483,6 +3493,7 @@ fn settings_capture_rows(
                     "/example/Parla",
                     "/example/.local/bin/parla",
                 ))
+                .with_skill_installer(skills.clone())
             })
         },
     );
@@ -4178,6 +4189,9 @@ enum ViewerShot {
     Loading,
     Failed,
     Pdf,
+    /// Zoomed, with the pointer on a title bar button so its tooltip drops
+    /// over the picture.
+    Tooltip,
 }
 
 const SWATCHES: [[u8; 4]; 8] = [
@@ -4337,16 +4351,39 @@ fn media_viewer_capture(name: &str, shot: ViewerShot) {
             },
         );
         h.settle();
-        if shot == ViewerShot::Zoomed {
+        if matches!(shot, ViewerShot::Zoomed | ViewerShot::Tooltip) {
             w.update(h.app(), |viewer, window, cx| {
                 viewer.actual_size(window, cx);
                 viewer.pan_for_tests((240.0, 120.0), window, cx);
             })
             .unwrap();
         }
+        if shot == ViewerShot::Tooltip {
+            h.settle();
+            h.app()
+                .update_window(w.into(), |_, window, cx| {
+                    window.dispatch_event(
+                        gpui::PlatformInput::MouseMove(gpui::MouseMoveEvent {
+                            // The "1:1" button, near its lower edge.
+                            position: gpui::point(gpui::px(833.0), gpui::px(36.0)),
+                            pressed_button: None,
+                            modifiers: gpui::Modifiers::none(),
+                        }),
+                        cx,
+                    );
+                })
+                .unwrap();
+            h.settle();
+            h.advance_clock(std::time::Duration::from_millis(600));
+        }
         let img = h.capture(w.into()).unwrap();
         assert_matches(SUITE, name, &v, &img, Tolerance::default());
     }
+}
+
+#[test]
+fn media_viewer_tooltip() {
+    media_viewer_capture("media_viewer_tooltip", ViewerShot::Tooltip);
 }
 
 #[test]
@@ -4966,6 +5003,104 @@ fn code_viewer_capture(name: &str, narrow_pseudo: bool, editor_failed: bool) {
         if editor_failed {
             w.update(h.app(), |viewer, _, cx| viewer.open_in_editor(cx))
                 .unwrap();
+            h.settle();
+        }
+        let img = h.capture(w.into()).unwrap();
+        assert_matches(SUITE, name, &v, &img, Tolerance::default());
+    }
+}
+
+const HTML_DECK: &str = r#"<!doctype html>
+<html lang="en">
+<head>
+  <title>Quarterly review</title>
+  <style>h1 { font: 600 32px system-ui }</style>
+</head>
+<body>
+  <h1>Quarterly review</h1>
+  <p>Three things went well.</p>
+</body>
+</html>
+"#;
+
+/// An HTML file shown rendered: the Preview / Code choice and the status bar
+/// note. The page itself is a native view, which a headless capture cannot
+/// show, so the body is empty here.
+#[test]
+fn code_viewer_html() {
+    html_viewer_capture("code_viewer_html", true, false);
+}
+
+/// The code of an HTML file at the minimum width in the `en-XA`
+/// pseudo-locale: the choice fits beside the other tools.
+#[test]
+fn code_viewer_html_code_en_xa() {
+    html_viewer_capture("code_viewer_html_code_en_xa", true, true);
+}
+
+/// An HTML file where there is no web view (Windows and Linux): its code,
+/// and why in the status bar.
+#[test]
+fn code_viewer_html_unavailable() {
+    html_viewer_capture("code_viewer_html_unavailable", false, false);
+}
+
+fn html_viewer_capture(name: &str, available: bool, narrow_code: bool) {
+    use parla::html_preview::{Factory, Previews};
+    struct Page;
+    impl components::plugin_web::WebSurface for Page {
+        fn set_bounds(&self, _: gpui::Bounds<gpui::Pixels>) {}
+        fn set_visible(&self, _: bool) {}
+        fn load_url(&self, _: &str) {}
+    }
+    struct NoHost;
+    impl parla::code_viewer::CodeHost for NoHost {
+        fn download(&self, _: &domain::FileRef, _: &mut gpui::App) {}
+    }
+    for v in Variant::defaults(name) {
+        let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
+        h.app().update(|cx| {
+            let page: Factory = std::rc::Rc::new(|_, _, _, _| Some(Box::new(Page)));
+            cx.set_global(Previews(available.then_some(page)));
+            if narrow_code {
+                let xa: i18n::LanguageIdentifier = i18n::PSEUDO.parse().unwrap();
+                assert!(i18n::gpui::set_pref_with_os(
+                    cx,
+                    i18n::LocalePref::Code(xa),
+                    &[]
+                ));
+            }
+        });
+        let (width, height) = if narrow_code {
+            (
+                themes::metrics::LAYOUT_WINDOW_MEDIA_MIN_WIDTH,
+                themes::metrics::LAYOUT_WINDOW_MEDIA_MIN_HEIGHT,
+            )
+        } else {
+            (
+                themes::metrics::LAYOUT_WINDOW_MEDIA_WIDTH,
+                themes::metrics::LAYOUT_WINDOW_MEDIA_HEIGHT,
+            )
+        };
+        let w = h.open_sized(width.into(), height.into(), move |window, app| {
+            app.new(|cx| {
+                let mut item = viewer_gallery().current().unwrap().clone();
+                item.file.name = std::sync::Arc::from("quarterly-review.html");
+                item.file.mime = std::sync::Arc::from("text/html");
+                item.file.kind = domain::FileKind::Other;
+                item.file.size = HTML_DECK.len() as u64;
+                item.file.preview = Some(std::sync::Arc::from(HTML_DECK));
+                let g = components::media_viewer::Gallery::new(vec![item], 0)
+                    .with_place(Some("#eng-desktop".into()));
+                parla::code_viewer::CodeViewer::new(g, None, std::rc::Rc::new(NoHost), window, cx)
+            })
+        });
+        h.settle();
+        if narrow_code {
+            w.update(h.app(), |viewer, window, cx| {
+                viewer.set_preview(false, window, cx)
+            })
+            .unwrap();
             h.settle();
         }
         let img = h.capture(w.into()).unwrap();

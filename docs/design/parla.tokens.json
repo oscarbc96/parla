@@ -223,6 +223,8 @@
     "dialog-sm": { "$value": "420px", "$description": "Width of a small dialog and of the About body." },
     "call-card-max": { "$value": "420px", "$description": "Maximum width of a call card." },
     "call-title-min": { "$value": "96px", "$description": "Minimum width of the call bar's title and status before it truncates." },
+    "attachment-tile-width": { "$value": "220px", "$description": "Width of a tile in a message's attachment strip." },
+    "attachment-tile-height": { "$value": "160px", "$description": "Height of a tile in a message's attachment strip." },
     "video-tile": { "$value": "160px", "$description": "Height of a camera tile in a call's video grid (16:9 at this height)." },
     "video-tile-width": { "$value": "284px", "$description": "Width of a camera tile in a call's video grid." },
     "video-stage": { "$value": "360px", "$description": "Height of the large view of a shared screen in a call." },
@@ -277,6 +279,7 @@
     "code-viewer-status": { "$value": "28px", "$description": "Height of the code viewer status bar." },
     "code-viewer-find-input": { "$value": "160px", "$description": "Width of the code viewer's find field." },
     "code-viewer-find-count": { "$value": "64px", "$description": "Minimum width of the find match count (\"2 of 3\"). Wider than the board's 42px so longer locales and \"10000+\" fit." },
+    "code-viewer-narrow": { "$value": "880px", "$description": "Below this window width the code toolbar of an HTML file, which also holds Preview and Code, shows Copy, Download and Open in editor as icons." },
     "window-audit-width": { "$value": "980px", "$description": "Agent audit window width." },
     "window-audit-height": { "$value": "560px", "$description": "Agent audit window height." },
     "window-confirm-min-width": { "$value": "480px", "$description": "Minimum width of the write confirmation window." },
@@ -476,7 +479,7 @@
       "avatar": { "$type": "color", "text": { "$value": "#FFFFFF", "$description": "Text on a workspace avatar whose colour is computed from its name." } },
       "switch": { "$type": "color", "thumb": { "$value": "#FFFFFF", "$description": "Thumb of a switch, on and off (white, with shadow.sm)." } },
       "code": { "$type": "color", "bg": { "$value": "{color.sand.100}" }, "text": { "$value": "{color.ink.800}" }, "border": { "$value": "{color.sand.200}" },
-        "keyword": { "$value": "#B83A0F" }, "string": { "$value": "#1F7A55" }, "function": { "$value": "#4F4C99" }, "comment": { "$value": "#6F6A62" }, "number": { "$value": "#A15C00" }, "type": { "$value": "#B5163A" } },
+        "keyword": { "$value": "#B83A0F" }, "string": { "$value": "#1E7652" }, "function": { "$value": "#4F4C99" }, "comment": { "$value": "#6C6760" }, "number": { "$value": "#9A5800" }, "type": { "$value": "#B5163A" } },
       "shadow": {
         "$type": "shadow",
         "sm": { "$value": "0 1px 2px #1A19170F" },
@@ -520,7 +523,7 @@
       "avatar": { "$type": "color", "text": { "$value": "#FFFFFF", "$description": "Text on a workspace avatar whose colour is computed from its name." } },
       "switch": { "$type": "color", "thumb": { "$value": "#FFFFFF", "$description": "Thumb of a switch, on and off (white, with shadow.sm)." } },
       "code": { "$type": "color", "bg": { "$value": "{color.slate.950}" }, "text": { "$value": "{color.orange.200}" }, "border": { "$value": "{color.slate.700}" },
-        "keyword": { "$value": "#FF9A6B" }, "string": { "$value": "#3DD68C" }, "function": { "$value": "#A9A6E8" }, "comment": { "$value": "#8A8A99" }, "number": { "$value": "#FFC966" }, "type": { "$value": "#FF5C7A" } },
+        "keyword": { "$value": "#FF9A6B" }, "string": { "$value": "#3DD68C" }, "function": { "$value": "#A9A6E8" }, "comment": { "$value": "#9595A3" }, "number": { "$value": "#FFC966" }, "type": { "$value": "#FF5C7A" } },
       "shadow": {
         "$type": "shadow",
         "sm": { "$value": "0 1px 2px #00000066" },
@@ -543,7 +546,7 @@
       "status": { "$type": "color", "success": { "$value": "#0F5A3C" }, "success-soft": { "$value": "#E3F4EC" }, "warning": { "$value": "#6B3D00" }, "warning-soft": { "$value": "#FFF1D6" }, "danger": { "$value": "#8A0F2B" }, "danger-soft": { "$value": "#FFE1E7" }, "info": { "$value": "#2E2A66" }, "info-soft": { "$value": "#E8E7F5" }, "danger-text": { "$value": "#FFFFFF", "$description": "Text on a danger-coloured count badge." }, "warning-text": { "$value": "#FFFFFF", "$description": "Text on a warning-coloured badge." } },
       "avatar": { "$type": "color", "text": { "$value": "#FFFFFF", "$description": "Text on a workspace avatar whose colour is computed from its name." } },
       "switch": { "$type": "color", "thumb": { "$value": "#FFFFFF", "$description": "Thumb of a switch, on and off (white, with shadow.sm)." } },
-      "code": { "$type": "color", "bg": { "$value": "#F2F2F2" }, "text": { "$value": "#000000" }, "border": { "$value": "#595959" }, "keyword": { "$value": "#8F2A07" }, "string": { "$value": "#0F5A3C" }, "function": { "$value": "#2E2A66" }, "comment": { "$value": "#3D3A36" }, "number": { "$value": "#6B3D00" }, "type": { "$value": "#8A0F2B" } },
+      "code": { "$type": "color", "bg": { "$value": "#F2F2F2" }, "text": { "$value": "#000000" }, "border": { "$value": "#595959" }, "keyword": { "$value": "#8C2907" }, "string": { "$value": "#0E573A" }, "function": { "$value": "#2E2A66" }, "comment": { "$value": "#3D3A36" }, "number": { "$value": "#6B3D00" }, "type": { "$value": "#8A0F2B" } },
       "shadow": {
         "$type": "shadow",
         "sm": { "$value": "0 1px 2px #1A19170F" },
