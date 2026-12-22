@@ -118,7 +118,7 @@ describe("licensing", () => {
     const notice = read("NOTICE").replace(/\s+/g, " ");
     expect(notice).toContain("third_party/gpui");
     expect(read("docs/licensing.md")).toContain("third_party/gpui");
-    for (const name of ["gpui-fast", "gpui-fast-web"]) {
+    for (const name of ["gpui-fast", "gpui-fast-web", "gpui-fast-macos"]) {
       const manifest = read(`third_party/gpui/${name}/Cargo.toml`);
       expect(manifest, name).toMatch(/^license = "Apache-2\.0"$/m);
       expect(read(`third_party/gpui/${name}/LICENSE`), name).toContain("Apache License");

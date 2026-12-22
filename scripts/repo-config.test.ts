@@ -905,6 +905,7 @@ describe("vendored GPUI Fast (third_party/gpui)", () => {
     const attrs = read(".gitattributes");
     expect(attrs).toContain("third_party/gpui/gpui-fast/** -text");
     expect(attrs).toContain("third_party/gpui/gpui-fast-web/** -text");
+    expect(attrs).toContain("third_party/gpui/gpui-fast-macos/** -text");
   });
 });
 

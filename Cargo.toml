@@ -139,12 +139,13 @@ governor = { version = "0.10.4", default-features = false, features = [
   "dashmap",
 ] }
 
-# GPUI Fast and its web platform are vendored unmodified from crates.io 0.1.23 under
+# GPUI Fast and its web and macOS platforms are vendored from crates.io 0.1.23 under
 # third_party/gpui (see its README); the `=` pins above still hold. Patches go in
 # third_party/gpui/patches.
 [patch.crates-io]
 gpui-fast = { path = "third_party/gpui/gpui-fast" }
 gpui-fast-web = { path = "third_party/gpui/gpui-fast-web" }
+gpui-fast-macos = { path = "third_party/gpui/gpui-fast-macos" }
 # notify 9.0.0, vendored with one patch under third_party/notify (see its README):
 # its FSEvents thread no longer wakes twice a second while idle (PAR-138).
 notify = { path = "third_party/notify/notify" }
