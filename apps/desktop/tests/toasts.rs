@@ -373,3 +373,21 @@ async fn toasts_stack_above_the_update_card(cx: &mut TestAppContext) {
     update_card(cx, false);
     assert_eq!(cx.debug_bounds("toast-0").unwrap(), plain);
 }
+
+#[gpui::test]
+async fn with_no_composer_a_toast_keeps_a_gap_above_the_bottom_edge(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (view, cx) = window_in(cx, dir.path());
+    cx.update(|window, cx| {
+        view.update(cx, |v, cx| {
+            v.open_aggregate(components::AggregateKind::Unreads, window, cx)
+        });
+        Toasts::push(cx, Toast::new(ToastKind::Info, "Link copied"));
+    });
+    draw(cx);
+    assert!(cx.debug_bounds("composer-frame").is_none(), "no composer");
+    let size = cx.update(|w, _| w.viewport_size());
+    let b = cx.debug_bounds("toast-0").expect("toast painted");
+    assert_eq!(size.height - b.bottom(), themes::metrics::SPACE_6);
+    assert_eq!(size.width - b.right(), themes::metrics::SPACE_6);
+}
