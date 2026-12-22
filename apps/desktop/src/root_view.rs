@@ -7467,7 +7467,7 @@ impl Render for RootView {
             // Only with a resizable panel: two listeners a frame the sidebar's
             // redraw budget does not pay for.
             .when(
-                self.has_sized_panel() || self.sidebar.panel_drag.is_some(),
+                self.has_sized_panel() || self.panel_drag.is_some(),
                 |root| {
                     root.on_drag_move(cx.listener(
                         |this, ev: &gpui::DragMoveEvent<PanelEdgeDrag>, window, cx| {
