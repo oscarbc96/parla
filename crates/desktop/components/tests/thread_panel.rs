@@ -896,3 +896,58 @@ fn ordinary_replies_carry_no_broadcast_label(cx: &mut TestAppContext) {
     let (_src, _view, vcx) = panel(cx);
     assert!(vcx.debug_bounds("thread-broadcast-label").is_none());
 }
+
+#[gpui::test]
+fn hovering_a_grouped_reply_shows_its_time_in_the_gutter(cx: &mut TestAppContext) {
+    init(cx);
+    let mut s = new_src(threads_caps());
+    let mut r3 = msg("C1", "1210.000001", "third reply");
+    r3.thread_root = Some(root_id().ts);
+    r3.author = Some(uid("u3"));
+    reduce(
+        &mut s.state,
+        Input::RepliesLoaded {
+            root: root_id(),
+            page: HistoryPage {
+                messages: vec![r3],
+                has_more: false,
+                thread_read: None,
+            },
+        },
+    );
+    let src = cx.new(|_| s);
+    let (_view, vcx) =
+        cx.add_window_view(move |_w, cx| ThreadPanel::new(src, root_id(), Clock::H24, cx));
+    vcx.run_until_parked();
+    let row = vcx
+        .debug_bounds("thread-row-1210.000001")
+        .expect("the grouped reply");
+    assert!(vcx.debug_bounds("message-gutter-time").is_none());
+    vcx.simulate_mouse_move(row.center(), None, gpui::Modifiers::none());
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("message-gutter-time").is_some());
+    assert_eq!(vcx.debug_bounds("thread-row-1210.000001").unwrap(), row);
+    vcx.simulate_mouse_move(
+        gpui::point(gpui::px(0.), gpui::px(0.)),
+        None,
+        Default::default(),
+    );
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("message-gutter-time").is_none());
+}
+
+/// The thread summary under a root is a named, pressable button for assistive
+/// technology (PAR-149).
+#[gpui::test]
+fn the_thread_summary_is_a_named_button(cx: &mut TestAppContext) {
+    init(cx);
+    let src = cx.new(|_| new_src(threads_caps()));
+    let (_view, vcx) =
+        cx.add_window_view(move |_w, cx| Timeline::new(src, cid("C1"), Clock::H24, cx));
+    vcx.run_until_parked();
+    let buttons = common::a11y_buttons(vcx);
+    assert!(
+        buttons.contains(&("2 replies".to_string(), true)),
+        "{buttons:?}"
+    );
+}

@@ -690,6 +690,7 @@ fn item(
         .id(id)
         .debug_selector(move || sel)
         .role(gpui::Role::MenuItem)
+        .aria_label(label.clone())
         .flex()
         .items_center()
         .gap(themes::metrics::SPACE_5)
@@ -760,6 +761,7 @@ pub(crate) fn radio_item(
         .id(id)
         .debug_selector(move || sel)
         .role(gpui::Role::MenuItemRadio)
+        .aria_label(label.clone())
         .aria_toggled(if checked {
             gpui::Toggled::True
         } else {
@@ -854,6 +856,7 @@ pub(crate) fn icon_item_tinted(
         .id(id)
         .debug_selector(move || sel)
         .role(gpui::Role::MenuItem)
+        .aria_label(label.clone())
         .flex()
         .items_center()
         .gap(themes::metrics::SPACE_5)
@@ -947,6 +950,7 @@ fn sound_item(
         .id("notify-sound")
         .debug_selector(|| "notify-sound".into())
         .role(gpui::Role::MenuItem)
+        .aria_label(label.clone())
         .aria_expanded(open)
         .relative()
         .flex()

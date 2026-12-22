@@ -108,7 +108,7 @@ demanar l'aprovació de l'organització o concedir SSO.
 ## L'API que crida
 
 Les lectures són GET, més un POST de GraphQL per a l'estat de vist dels
-fitxers, i es poden executar sempre que es dibuixa una previsualització o el
+fitxers i els teus permisos sobre la pull request, i es poden executar sempre que es dibuixa una previsualització o el
 panell. Les llistes que GitHub pagina (commits, comentaris, cronologia) es llegeixen
 de la seva darrera pàgina, per mostrar el més recent:
 
@@ -220,18 +220,34 @@ de 500 bytes no es pot marcar com a vist.
 
 ## Fusionar, tancar i repetir
 
-El menú **Més** del panell i de la finestra té **Fusiona**, **Converteix en
-esborrany**, **Repeteix les comprovacions fallides**, **Copia el nom de la
-branca** i **Tanca la pull request**. **Torna a executar la tasca**, en una
-comprovació de la finestra, i **Aprova** i **Demana canvis** a la seva capçalera
-també actuen com tu. Cada acció que escriu dibuixa abans un pas de confirmació:
+El menú **Més** del panell i de la finestra, la capçalera de la finestra i el
+formulari de resposta només ofereixen el que permeten l'estat de la pull request
+i el teu accés. Parla pregunta a GitHub qui ets per a la pull request i què pots
+fer al seu repositori.
+
+| Acció                                                                  | S'ofereix quan                                                                       |
+| ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| **Fusiona**                                                            | És oberta, no és un esborrany i tens permís d'escriptura                             |
+| **Converteix en esborrany**                                            | És oberta, no és un esborrany i l'has escrit tu o tens permís d'escriptura           |
+| **Repeteix les comprovacions fallides**, **Torna a executar la tasca** | Tens permís d'escriptura; alguna cosa ha fallat, o la comprovació mostrada ha acabat |
+| **Tanca la pull request**                                              | És oberta i GitHub et deixa tancar-la                                                |
+| **Reobre la pull request**                                             | És tancada sense fusionar i GitHub et deixa reobrir-la                               |
+| **Aprova**, **Demana canvis**                                          | És oberta (també un esborrany) i no l'has escrit tu                                  |
+| **Respon**                                                             | Sempre, tret d'una conversa bloquejada sense permís d'escriptura                     |
+
+**Copia el nom de la branca** i **Obre al navegador** hi són sempre. Un
+repositori arxivat no ofereix cap escriptura. Si GitHub no diu qui ets per a la
+pull request, només s'ofereix **Respon**. Cada acció que escriu dibuixa abans un
+pas de confirmació:
 
 - **Fusiona** pregunta **Vols fusionar aquesta pull request?** i fusiona a la
   branca base en el commit que vas veure, de manera que un push posterior es
-  rebutja. Apareix atenuada, amb una nota, si és un esborrany, si no està
-  llesta per fusionar o si no està oberta.
+  rebutja. Apareix atenuada, amb una nota, si la pull request no està llesta per
+  fusionar.
 - **Tanca la pull request** pregunta **Vols tancar aquesta pull request?** i la
   tanca sense fusionar.
+- **Reobre la pull request** pregunta **Vols reobrir aquesta pull request?** i la
+  torna a obrir.
 - **Converteix en esborrany** pregunta **Vols convertir-la en esborrany?**; als
   revisors no se'ls demana revisar un esborrany.
 - **Repeteix les comprovacions fallides** pregunta **Vols repetir les

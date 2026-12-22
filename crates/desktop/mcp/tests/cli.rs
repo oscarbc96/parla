@@ -3,9 +3,12 @@
 
 use std::sync::{Arc, Mutex};
 
+use clap::error::ErrorKind;
 use domain::test_support::{cid, conv};
 use futures::future::{BoxFuture, ready};
 use mcp::confirm::{Confirmation, Confirmer, WriteRequest};
+use rmcp::ServiceExt;
+use rmcp::model::{ClientCapabilities, ClientConfig, Implementation};
 use serde_json::{Value, json};
 use store::{AppStore, AuditQuery};
 
@@ -20,7 +23,9 @@ fn command(args: &[&str]) -> mcp::cli::Invocation {
 fn every_backend_tool_has_a_cli_command() {
     for tool in mcp::server::tools() {
         assert!(
-            mcp::cli::command_for_tool(tool.name.as_ref()).is_some(),
+            mcp::cli::app()
+                .find_subcommand(tool.name.as_ref())
+                .is_some(),
             "backend tool {} has no CLI command",
             tool.name
         );
@@ -225,9 +230,91 @@ fn short_commands_and_json_output_are_supported() {
         "fake/W1".into(),
     ])
     .unwrap_err();
-    assert!(duplicate.contains("more than once"), "{duplicate}");
+    assert_eq!(duplicate.kind(), ErrorKind::ArgumentConflict, "{duplicate}");
     assert_eq!(
         mcp::cli::human_text(&json!({"workspaces": [{"workspace": "fake/W1"}]})),
         "workspaces:\n  - workspace: fake/W1"
+    );
+}
+
+#[test]
+fn help_and_tool_descriptions_are_one_text() {
+    let mut app = mcp::cli::app();
+    let instructions = mcp::server::INSTRUCTIONS;
+    assert_eq!(app.get_about().unwrap().to_string(), instructions);
+    let overall = app.render_help().to_string();
+    assert!(overall.contains(instructions), "{overall}");
+    for tool in mcp::server::tools() {
+        let description = tool.description.as_deref().unwrap();
+        assert!(overall.contains(description), "{}: {overall}", tool.name);
+        let command = app.find_subcommand_mut(tool.name.as_ref()).unwrap();
+        assert_eq!(command.get_about().unwrap().to_string(), description);
+        let help = command.render_help().to_string();
+        assert!(help.contains(description), "{}: {help}", tool.name);
+        let properties = tool.input_schema.get("properties");
+        for (field, property) in properties.and_then(Value::as_object).into_iter().flatten() {
+            let arg = command
+                .get_arguments()
+                .find(|arg| arg.get_id() == field.as_str())
+                .unwrap_or_else(|| panic!("{}: no argument {field}", tool.name));
+            assert_eq!(
+                arg.get_help().map(ToString::to_string).as_deref(),
+                property["description"].as_str(),
+                "{}: {field}",
+                tool.name
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn the_server_instructions_are_the_help_text() {
+    let w = World::new(Lifecycle::Initialize, vec![provider("W1")], &["W1"]).await;
+    let client = ClientConfig::new(
+        ClientCapabilities::default(),
+        Implementation::new("test", "0"),
+    )
+    .serve(w.cli_stream().await)
+    .await
+    .unwrap();
+    let served = client.peer_info().unwrap().instructions.clone().unwrap();
+    assert_eq!(served, mcp::cli::app().get_about().unwrap().to_string());
+}
+
+#[test]
+fn help_is_answered_by_the_cli_and_app_flags_are_not() {
+    for args in [
+        &["--help"][..],
+        &["-h"],
+        &["help"],
+        &["help", "read"],
+        &["read", "--help"],
+    ] {
+        let args = args.iter().map(|s| (*s).to_string()).collect::<Vec<_>>();
+        let help = mcp::cli::parse(&args).unwrap_err();
+        assert_eq!(help.kind(), ErrorKind::DisplayHelp, "{args:?}");
+    }
+    for args in [&[][..], &["--hidden"], &["--headless"]] {
+        let args = args.iter().map(|s| (*s).to_string()).collect::<Vec<_>>();
+        assert!(mcp::cli::parse(&args).unwrap().is_none(), "{args:?}");
+    }
+}
+
+#[test]
+fn booleans_and_hyphen_values_parse_as_options() {
+    let search = command(&["search", "hello", "--remote=false", "--limit", "3"]);
+    assert_eq!(
+        Value::Object(search.arguments),
+        json!({"query": "hello", "remote": false, "limit": 3})
+    );
+    let unread = command(&["list_channels", "--unread-only"]);
+    assert_eq!(
+        Value::Object(unread.arguments),
+        json!({"unread_only": true})
+    );
+    let send = command(&["send_message", "C1", "--text", "- item"]);
+    assert_eq!(
+        Value::Object(send.arguments),
+        json!({"conversation": "C1", "text": "- item"})
     );
 }

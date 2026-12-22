@@ -12,9 +12,10 @@ pub(crate) mod pg;
 
 use std::marker::PhantomData;
 
+pub use crate::db_params as params;
+pub use rusqlite::OptionalExtension;
 pub use rusqlite::types::Value;
-use rusqlite::types::{FromSql, ToSqlOutput, ValueRef};
-pub use rusqlite::{OptionalExtension, ToSql, params};
+use rusqlite::types::{FromSql, ValueRef};
 
 pub type Result<T> = rusqlite::Result<T>;
 
@@ -96,6 +97,95 @@ pub trait Params {
     fn bind(self) -> Result<Vec<Value>>;
 }
 
+/// A value this layer can bind. rusqlite's own `ToSql` writes straight into a
+/// SQLite statement, so it cannot produce the owned [`Value`] that also goes
+/// to PostgreSQL.
+pub trait ToSql {
+    fn to_value(&self) -> Result<Value>;
+}
+
+macro_rules! to_sql_from {
+    ($($t:ty)+) => {$(
+        impl ToSql for $t {
+            fn to_value(&self) -> Result<Value> {
+                Ok(Value::from(*self))
+            }
+        }
+    )+};
+}
+to_sql_from!(bool i8 i16 i32 i64 u8 u16 u32 f32 f64);
+
+macro_rules! to_sql_checked_int {
+    ($($t:ty)+) => {$(
+        impl ToSql for $t {
+            fn to_value(&self) -> Result<Value> {
+                i64::try_from(*self)
+                    .map(Value::Integer)
+                    .map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))
+            }
+        }
+    )+};
+}
+to_sql_checked_int!(u64 usize isize);
+
+impl ToSql for str {
+    fn to_value(&self) -> Result<Value> {
+        Ok(Value::Text(self.to_owned()))
+    }
+}
+impl ToSql for String {
+    fn to_value(&self) -> Result<Value> {
+        self.as_str().to_value()
+    }
+}
+impl ToSql for [u8] {
+    fn to_value(&self) -> Result<Value> {
+        Ok(Value::Blob(self.to_vec()))
+    }
+}
+impl<const N: usize> ToSql for [u8; N] {
+    fn to_value(&self) -> Result<Value> {
+        self.as_slice().to_value()
+    }
+}
+impl ToSql for Vec<u8> {
+    fn to_value(&self) -> Result<Value> {
+        self.as_slice().to_value()
+    }
+}
+impl ToSql for Value {
+    fn to_value(&self) -> Result<Value> {
+        Ok(self.clone())
+    }
+}
+impl<T: ToSql> ToSql for Option<T> {
+    fn to_value(&self) -> Result<Value> {
+        self.as_ref().map_or(Ok(Value::Null), ToSql::to_value)
+    }
+}
+impl<T: ToSql + ?Sized> ToSql for &T {
+    fn to_value(&self) -> Result<Value> {
+        (**self).to_value()
+    }
+}
+impl<T: ToSql + ToOwned + ?Sized> ToSql for std::borrow::Cow<'_, T> {
+    fn to_value(&self) -> Result<Value> {
+        self.as_ref().to_value()
+    }
+}
+
+/// `rusqlite::params!` for this layer's [`ToSql`]; import it as `db::params`.
+#[macro_export]
+#[doc(hidden)]
+macro_rules! db_params {
+    () => {
+        &[] as &[&dyn $crate::db::ToSql]
+    };
+    ($($param:expr),+ $(,)?) => {
+        &[$(&$param as &dyn $crate::db::ToSql),+] as &[&dyn $crate::db::ToSql]
+    };
+}
+
 fn owned(r: ValueRef<'_>) -> Value {
     match r {
         ValueRef::Null => Value::Null,
@@ -107,11 +197,7 @@ fn owned(r: ValueRef<'_>) -> Value {
 }
 
 fn value_of<T: ToSql + ?Sized>(p: &T) -> Result<Value> {
-    match p.to_sql()? {
-        ToSqlOutput::Owned(v) => Ok(v),
-        ToSqlOutput::Borrowed(r) => Ok(owned(r)),
-        _ => Err(rusqlite::Error::InvalidParameterCount(0, 0)),
-    }
+    p.to_value()
 }
 
 impl Params for &[&dyn ToSql] {
@@ -323,5 +409,32 @@ impl Conn for rusqlite::Transaction<'_> {
     }
     fn dialect(&self) -> Dialect {
         Dialect::Sqlite
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Params, Value, params};
+
+    #[test]
+    fn params_bind_the_values_rusqlite_bound() {
+        let (name, none) = (String::from("a"), None::<i64>);
+        let bound = params![name, "b", &name, true, 7_u32, none, Some(2.5), vec![1_u8]]
+            .bind()
+            .unwrap();
+        assert_eq!(
+            bound,
+            vec![
+                Value::Text("a".into()),
+                Value::Text("b".into()),
+                Value::Text("a".into()),
+                Value::Integer(1),
+                Value::Integer(7),
+                Value::Null,
+                Value::Real(2.5),
+                Value::Blob(vec![1]),
+            ]
+        );
+        assert!(params![u64::MAX].bind().is_err());
     }
 }

@@ -33,18 +33,18 @@ nom i estat.
 
 ## General
 
-| Control                                          | Què fa                                                                                                               |
-| ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------- |
-| Idioma de la interfície                          | Sistema (mostra l'idioma en ús), anglès, espanyol o català. S'aplica a l'instant                                     |
-| Obre Parla en iniciar la sessió                  | Inicia Parla en entrar. Amb la icona de la barra de menús activa, s'inicia amagat                                    |
-| Restaura les finestres de l'última sessió        | Reobre cada finestra principal al seu espai de treball, i les finestres emergents, amb la seva última mida i posició |
-| Dock i barra de menús                            | macOS: tots dos, Dock només amb una finestra oberta, o només barra de menús                                          |
-| Icona de la safata                               | Linux: mostra Parla a la safata del sistema; tancar la finestra la manté en marxa allà                               |
-| Obre els enllaços de converses a Parla           | Desactivat per defecte. Envia a Parla els enllaços de l'app del teu servei de xat (vegeu més avall)                  |
-| Rellotge                                         | 24 o 12 hores als missatges                                                                                          |
-| Imatges en línia                                 | Sempre, En fer clic o Mai                                                                                            |
-| Comprova si hi ha actualitzacions automàticament | Consulta GitHub Releases com a màxim una vegada al dia                                                               |
-| Canal d'actualitzacions                          | Estable (per defecte) o Beta, compilacions de cada canvi fusionat a main que poden fallar (vegeu Actualitzacions)    |
+| Control                                          | Què fa                                                                                                                                |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------- |
+| Idioma de la interfície                          | Sistema (mostra l'idioma en ús), anglès, espanyol o català. S'aplica a l'instant                                                      |
+| Obre Parla en iniciar la sessió                  | Inicia Parla en entrar. Amb la icona de la barra de menús activa, s'inicia amagat                                                     |
+| Restaura les finestres de l'última sessió        | Reobre cada finestra principal al seu espai de treball, i les finestres emergents, amb la seva última mida i posició                  |
+| Dock i barra de menús                            | macOS: tots dos, Dock només amb una finestra oberta, o només barra de menús                                                           |
+| Icona de la safata                               | Linux: mostra Parla a la safata del sistema; tancar la finestra la manté en marxa allà un cop has iniciat la sessió (abans, la tanca) |
+| Obre els enllaços de converses a Parla           | Desactivat per defecte. Envia a Parla els enllaços de l'app del teu servei de xat (vegeu més avall)                                   |
+| Rellotge                                         | 24 o 12 hores als missatges                                                                                                           |
+| Imatges en línia                                 | Sempre, En fer clic o Mai                                                                                                             |
+| Comprova si hi ha actualitzacions automàticament | Consulta GitHub Releases com a màxim una vegada al dia                                                                                |
+| Canal d'actualitzacions                          | Estable (per defecte) o Beta, compilacions de cada canvi fusionat a main que poden fallar (vegeu Actualitzacions)                     |
 
 **Comprova ara** executa una comprovació d'actualitzacions a l'instant. La línia
 del costat diu si tens la darrera versió i quan va comprovar Parla per última
@@ -249,6 +249,9 @@ estat: connectat, sessió caducada o no connectat. **Afegeix un espai de treball
 obre el flux d'inici de sessió. **Inicia la sessió de nou** torna a iniciar la
 sessió d'un espai, i **Tanca la sessió** pregunta primer.
 
+La targeta **Magatzem local** mostra **Xifrat** mentre la memòria cau de cada
+espai és oberta, i **No obert** mentre un funciona sense la seva memòria cau.
+
 | Control                             | Què fa                                                                                                                                                                                                     |
 | ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Límit de memòria cau                | Memòria que pot usar la base de dades local                                                                                                                                                                |
@@ -420,8 +423,11 @@ l'enllaç gestionat per aquesta còpia de Parla.
 Cada eina de sota té una ordre amb el mateix nom. `search` és un àlies de
 `search_messages`, i `read` ho és de `read_channel`. Els valors obligatoris poden
 ser posicionals; tots els arguments també estan disponibles com a opcions amb
-guionets, com ara `--thread-ts` i `--unread-only`. `--help` mostra els arguments
-d'una ordre.
+guionets, com ara `--thread-ts` i `--unread-only`. Un interruptor queda activat si
+s'indica sol; desactiva'l amb `=`, com a `--remote=false`. Escriu `--` abans d'un
+valor posicional que comenci amb un guionet. `parla --help` llista les ordres i
+`parla <command> --help` mostra els arguments d'una ordre, amb les mateixes
+descripcions que veuen els clients MCP.
 
 ```sh
 parla search "hello"

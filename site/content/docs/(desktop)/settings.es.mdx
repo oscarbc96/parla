@@ -34,18 +34,18 @@ nombre y su estado.
 
 ## General
 
-| Control                                  | Qué hace                                                                                                             |
-| ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| Idioma de la interfaz                    | Sistema (muestra el idioma en uso), inglés, español o catalán. Se aplica al instante                                 |
-| Abrir Parla al iniciar sesión            | Inicia Parla al entrar. Con el icono de la barra de menús activo, se inicia oculto                                   |
-| Restaurar ventanas de la última sesión   | Reabre cada ventana principal en su espacio de trabajo, y las ventanas emergentes, con su último tamaño y posición   |
-| Dock y barra de menús                    | macOS: ambos, Dock solo con una ventana abierta, o solo barra de menús                                               |
-| Icono de la bandeja                      | Linux: muestra Parla en la bandeja del sistema; cerrar la ventana la mantiene en marcha ahí                          |
-| Abrir enlaces de conversaciones en Parla | Desactivado por defecto. Envía a Parla los enlaces de la app de tu servicio de chat (ver abajo)                      |
-| Reloj                                    | 24 o 12 horas en los mensajes                                                                                        |
-| Imágenes en línea                        | Siempre, Al hacer clic o Nunca                                                                                       |
-| Buscar actualizaciones automáticamente   | Comprueba GitHub Releases como mucho una vez al día                                                                  |
-| Canal de actualizaciones                 | Estable (por defecto) o Beta, compilaciones de cada cambio fusionado en main que pueden fallar (ver Actualizaciones) |
+| Control                                  | Qué hace                                                                                                                                  |
+| ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| Idioma de la interfaz                    | Sistema (muestra el idioma en uso), inglés, español o catalán. Se aplica al instante                                                      |
+| Abrir Parla al iniciar sesión            | Inicia Parla al entrar. Con el icono de la barra de menús activo, se inicia oculto                                                        |
+| Restaurar ventanas de la última sesión   | Reabre cada ventana principal en su espacio de trabajo, y las ventanas emergentes, con su último tamaño y posición                        |
+| Dock y barra de menús                    | macOS: ambos, Dock solo con una ventana abierta, o solo barra de menús                                                                    |
+| Icono de la bandeja                      | Linux: muestra Parla en la bandeja del sistema; cerrar la ventana la mantiene en marcha ahí una vez iniciada la sesión (antes, la cierra) |
+| Abrir enlaces de conversaciones en Parla | Desactivado por defecto. Envía a Parla los enlaces de la app de tu servicio de chat (ver abajo)                                           |
+| Reloj                                    | 24 o 12 horas en los mensajes                                                                                                             |
+| Imágenes en línea                        | Siempre, Al hacer clic o Nunca                                                                                                            |
+| Buscar actualizaciones automáticamente   | Comprueba GitHub Releases como mucho una vez al día                                                                                       |
+| Canal de actualizaciones                 | Estable (por defecto) o Beta, compilaciones de cada cambio fusionado en main que pueden fallar (ver Actualizaciones)                      |
 
 **Comprobar ahora** ejecuta una comprobación de actualizaciones al instante. La
 línea de al lado dice si tienes la última versión y cuándo comprobó Parla por
@@ -256,6 +256,9 @@ estado: conectado, sesión caducada o no conectado. **Añadir espacio de trabajo
 abre el flujo de inicio de sesión. **Iniciar sesión de nuevo** vuelve a iniciar
 la sesión de un espacio, y **Cerrar sesión** pregunta primero.
 
+La tarjeta **Almacén local** muestra **Cifrado** mientras la caché de cada
+espacio está abierta, y **No abierto** mientras uno funciona sin su caché.
+
 | Control                            | Qué hace                                                                                                                                                                                            |
 | ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Límite de caché                    | Memoria que puede usar la base de datos local                                                                                                                                                       |
@@ -429,8 +432,11 @@ enlace gestionado por esta copia de Parla.
 Cada herramienta de abajo tiene un comando con el mismo nombre. `search` es un
 alias de `search_messages`, y `read` lo es de `read_channel`. Los valores
 obligatorios pueden ser posicionales; todos los argumentos también están
-disponibles como opciones con guiones, como `--thread-ts` y `--unread-only`.
-`--help` muestra los argumentos de un comando.
+disponibles como opciones con guiones, como `--thread-ts` y `--unread-only`. Un
+interruptor queda activado si se indica solo; desactívalo con `=`, como en
+`--remote=false`. Escribe `--` antes de un valor posicional que empiece por un
+guion. `parla --help` enumera los comandos y `parla <command> --help` muestra los
+argumentos de un comando, con las mismas descripciones que ven los clientes MCP.
 
 ```sh
 parla search "hello"

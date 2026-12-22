@@ -33,7 +33,7 @@ licence field.
 | `assets/brand/logo*.svg` | Parla logo | Original | MPL-2.0 | `NOTICE` |
 | `assets/icons/app/*.png`, `Parla.icon`, `Assets.car` | App icons, and the macOS 26 icon bundle with its compiled catalog | Generated from the logo | MPL-2.0 | `NOTICE` |
 | `assets/icons/tray/*` | Tray icons | Generated from the logo | MPL-2.0 | `NOTICE` |
-| `assets/icons/ui/*.svg` | 102 line icons | Original, drawn for Parla | MPL-2.0 | `NOTICE` |
+| `assets/icons/ui/*.svg` | 106 line icons | Original, drawn for Parla | MPL-2.0 | `NOTICE` |
 | `assets/themes/*.json` | Built-in themes | Original | MPL-2.0 | `NOTICE` |
 | `assets/keymaps/*.json` | Default keymaps | Original, Zed file format | MPL-2.0 | `NOTICE` |
 | `assets/settings/*` | Settings templates | Original | MPL-2.0 | `NOTICE` |

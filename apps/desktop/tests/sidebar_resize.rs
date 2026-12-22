@@ -13,12 +13,12 @@ use gpui::{
 use parla::providers::ProviderRegistry;
 use parla::removal::AppDirs;
 use parla::root_view::RootView;
-use parla::window_state::{SavedSidebar, load_sidebar, main_path_in, track_main};
+use parla::window_state::{SavedSidebar, load_panel_width, load_sidebar, main_path_in, track_main};
 use settings::ConfigPaths;
 use store::{MemoryStore, Store};
 use themes::metrics::{
-    LAYOUT_CENTER_MIN, LAYOUT_DETAIL_PANEL, LAYOUT_RAIL, LAYOUT_SIDEBAR, LAYOUT_SIDEBAR_COLLAPSE,
-    LAYOUT_SIDEBAR_MAX, LAYOUT_SIDEBAR_MIN, SPACE_6,
+    LAYOUT_DETAIL_PANEL, LAYOUT_DETAIL_PANEL_MAX, LAYOUT_DETAIL_PANEL_MIN, LAYOUT_RAIL,
+    LAYOUT_SIDEBAR, LAYOUT_SIDEBAR_COLLAPSE, LAYOUT_SIDEBAR_MAX, LAYOUT_SIDEBAR_MIN, SPACE_6,
 };
 
 fn init(cx: &mut TestAppContext, data: &Path) -> tempfile::TempDir {
@@ -466,31 +466,117 @@ async fn a_double_click_on_a_closed_sidebar_reopens_it_at_the_default(cx: &mut T
 }
 
 #[gpui::test]
-async fn an_open_panel_takes_room_from_the_sidebar_before_the_timeline(cx: &mut TestAppContext) {
+async fn an_open_panel_takes_room_but_neither_edge_freezes(cx: &mut TestAppContext) {
     let data = tempfile::tempdir().unwrap();
     let _d = init(cx, data.path());
     let (view, cx) = open(cx, data.path());
-    view.update(cx, |v, cx| {
-        v.set_sidebar_for_test(
-            components::sidebar_resize::SidebarWidth::restore(480.0, false),
-            cx,
-        );
-    });
-    cx.simulate_resize(size(px(1000.0), px(700.0)));
+    open_details(cx, &view, 1000.0);
+    // 1000 - 68 - 320 (panel minimum) - 320 (timeline) is the sidebar's room.
+    let w = width_after_drag_to(cx, 1000.0);
+    assert!(near(w, px(292.0)), "{w:?}");
+    assert!(near(panel_width(cx), LAYOUT_DETAIL_PANEL_MIN));
+    let w = width_after_drag_to(cx, 68.0 + 220.0);
+    assert!(near(w, px(220.0)), "{w:?}");
+    // 1000 - 68 - 220 - 320: the panel takes what the sidebar gave back.
+    assert!(near(panel_width(cx), px(392.0)), "{:?}", panel_width(cx));
+}
+
+/// PAR-153: in a 960 px window with a thread or details open the sidebar was
+/// stuck at its minimum, so dragging its edge did nothing.
+#[gpui::test]
+async fn the_sidebar_resizes_in_a_narrow_window_with_a_panel_open(cx: &mut TestAppContext) {
+    let data = tempfile::tempdir().unwrap();
+    let _d = init(cx, data.path());
+    let (view, cx) = open(cx, data.path());
+    open_details(cx, &view, 960.0);
+    let w = width_after_drag_to(cx, 68.0 + 210.0);
+    assert!(near(w, px(210.0)), "{w:?}");
+    let w = width_after_drag_to(cx, 68.0 + 240.0);
+    assert!(near(w, px(240.0)), "{w:?}");
+}
+
+#[gpui::test]
+async fn dragging_the_panel_edge_resizes_it_clamped_and_persisted(cx: &mut TestAppContext) {
+    let data = tempfile::tempdir().unwrap();
+    let _d = init(cx, data.path());
+    let (view, cx) = open(cx, data.path());
+    open_details(cx, &view, 1600.0);
+    assert!(near(panel_width(cx), LAYOUT_DETAIL_PANEL));
+    drag_panel_to(cx, 1600.0 - 500.0);
+    assert!(near(panel_width(cx), px(500.0)), "{:?}", panel_width(cx));
+    drag_panel_to(cx, 100.0);
+    assert!(near(panel_width(cx), LAYOUT_DETAIL_PANEL_MAX));
+    drag_panel_to(cx, 1590.0);
+    assert!(near(panel_width(cx), LAYOUT_DETAIL_PANEL_MIN));
+    drag_panel_to(cx, 1600.0 - 450.0);
+    let saved = load_panel_width(&main_path_in(data.path()));
+    assert_eq!(saved, Some(450.0));
+
+    // A restart reads it back.
+    let (view, cx) = open(cx, data.path());
+    open_details(cx, &view, 1600.0);
+    assert!(near(panel_width(cx), px(450.0)), "{:?}", panel_width(cx));
+}
+
+#[gpui::test]
+async fn the_panel_handle_takes_keys_and_a_double_click(cx: &mut TestAppContext) {
+    let data = tempfile::tempdir().unwrap();
+    let _d = init(cx, data.path());
+    let (view, cx) = open(cx, data.path());
+    open_details(cx, &view, 1600.0);
+    let at = panel_handle_center(cx);
+    cx.simulate_click(at, Modifiers::none());
+    // The edge is on the panel's left: left widens it.
+    cx.simulate_keystrokes("left");
+    assert!(near(panel_width(cx), LAYOUT_DETAIL_PANEL + SPACE_6));
+    cx.simulate_keystrokes("right right");
+    assert!(near(panel_width(cx), LAYOUT_DETAIL_PANEL - SPACE_6));
+    let at = panel_handle_center(cx);
+    for count in [1, 2] {
+        cx.simulate_event(MouseDownEvent {
+            position: at,
+            modifiers: Modifiers::none(),
+            button: MouseButton::Left,
+            click_count: count,
+            first_mouse: false,
+        });
+        cx.simulate_event(MouseUpEvent {
+            position: at,
+            modifiers: Modifiers::none(),
+            button: MouseButton::Left,
+            click_count: count,
+        });
+    }
+    assert!(near(panel_width(cx), LAYOUT_DETAIL_PANEL));
+}
+
+fn open_details(cx: &mut VisualTestContext, view: &Entity<RootView>, window_width: f32) {
+    cx.simulate_resize(size(px(window_width), px(700.0)));
     cx.update(|window, cx| view.update(cx, |v, cx| v.toggle_details(window, cx)));
     cx.run_until_parked();
-    let side = cx
-        .debug_bounds("side-panel")
-        .expect("the details panel is open");
-    let sidebar = sidebar_width(cx).expect("open");
-    let timeline = px(1000.0) - LAYOUT_RAIL - sidebar - side.size.width;
-    assert!(
-        timeline >= LAYOUT_CENTER_MIN - px(1.0) || near(sidebar, LAYOUT_SIDEBAR_MIN),
-        "sidebar {sidebar:?}, timeline {timeline:?}, panel {:?}",
-        side.size.width
-    );
-    assert!(near(side.size.width, LAYOUT_DETAIL_PANEL));
-    assert!(near(sidebar, LAYOUT_SIDEBAR_MIN), "{sidebar:?}");
+}
+
+fn panel_width(cx: &mut VisualTestContext) -> Pixels {
+    cx.debug_bounds("side-panel")
+        .expect("the panel is open")
+        .size
+        .width
+}
+
+fn panel_handle_center(cx: &mut VisualTestContext) -> gpui::Point<Pixels> {
+    cx.debug_bounds("side-panel-resize-handle")
+        .expect("the panel's handle is drawn")
+        .center()
+}
+
+fn drag_panel_to(cx: &mut VisualTestContext, x: f32) {
+    let from = panel_handle_center(cx);
+    cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
+    let to = point(px(x), from.y);
+    for p in [point(from.x - px(6.0), from.y), to] {
+        cx.simulate_mouse_move(p, MouseButton::Left, Modifiers::none());
+    }
+    cx.simulate_mouse_up(to, MouseButton::Left, Modifiers::none());
 }
 
 #[gpui::test]

@@ -916,3 +916,20 @@ fn sound_submenu_keyboard(cx: &mut TestAppContext) {
     vcx.simulate_keystrokes("escape");
     assert!(dismissed.get());
 }
+
+#[gpui::test]
+fn the_notification_menu_items_are_named(cx: &mut TestAppContext) {
+    let calls = Rc::<RefCell<Calls>>::default();
+    let (_m, vcx) = setup(cx, src(&calls), MenuKind::Workspace, vec![]);
+    let names = common::menu_item_names(vcx);
+    assert!(names.len() > 1, "{names:?}");
+}
+
+#[gpui::test]
+fn the_conversation_menu_items_are_named(cx: &mut TestAppContext) {
+    let calls = Rc::<RefCell<Calls>>::default();
+    let kind = MenuKind::Conversation(cid("C1"));
+    let (_m, vcx) = setup(cx, src(&calls), kind, vec![]);
+    let names = common::menu_item_names(vcx);
+    assert!(names.len() > 1, "{names:?}");
+}
