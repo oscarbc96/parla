@@ -821,3 +821,30 @@ fn a_code_block_in_the_draft_has_its_header(cx: &mut TestAppContext) {
     assert!(vcx.debug_bounds("code-language-json").is_some());
     assert!(vcx.debug_bounds("code-copy").is_some());
 }
+
+#[gpui::test]
+fn only_the_code_block_with_the_caret_has_a_header(cx: &mut TestAppContext) {
+    let (view, _events, vcx) = setup(cx, edit_caps());
+    view.update(vcx, |c, cx| {
+        c.input().clone().update(cx, |i, cx| {
+            i.set_composed_markup("```json\n{}\n```\nplain\n```rust\nfn a() {}\n```", &[], cx)
+        });
+    });
+    for (at, json, rust) in [(0, true, false), (4, false, false), (10, false, true)] {
+        view.update(vcx, |c, cx| {
+            c.input().clone().update(cx, |i, cx| i.select(at..at, cx));
+        });
+        vcx.run_until_parked();
+        vcx.update(|w, cx| w.draw(cx).clear(cx));
+        assert_eq!(
+            vcx.debug_bounds("code-language-json").is_some(),
+            json,
+            "{at}"
+        );
+        assert_eq!(
+            vcx.debug_bounds("code-language-rust").is_some(),
+            rust,
+            "{at}"
+        );
+    }
+}

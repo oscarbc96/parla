@@ -7140,16 +7140,20 @@ pub(crate) fn placeholder_text(
 }
 
 impl<S: ComposerSource + 'static> Composer<S> {
-    /// The header of each code block in the draft, the one sent messages have.
+    /// The header sent messages have, for the draft's code block holding the caret.
     fn code_headers(&self, cx: &App) -> impl IntoElement + use<S> {
         let input = self.input.read(cx);
         let l = cx.localizer();
+        let head = input.selection().head;
         let headers = input
             .styles()
             .ranges(crate::live_format::StyleKind::CodeBlock)
             .iter()
             .enumerate()
-            .filter(|(_, r)| !r.is_empty())
+            .filter(|(_, r)| {
+                let end = r.start + input.text()[(*r).clone()].trim_end_matches('\n').len();
+                !r.is_empty() && (r.start..=end).contains(&head)
+            })
             .map(|(n, r)| {
                 let text = &input.text()[r.clone()];
                 let language = match input.styles().language(r.start) {
@@ -7157,7 +7161,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                     None => Some(crate::snippet::detect_language(text)),
                 };
                 crate::code_block_header::CodeBlockHeader::new(
-                    format!("composer-code-{n}"),
+                    format!("composer-code-{}-{n}", self.input.entity_id()),
                     language,
                     text.into(),
                     l,
