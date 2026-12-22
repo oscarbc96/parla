@@ -49,7 +49,10 @@ fn failure(error: &Value) -> Failure {
     }
 }
 
+/// The viewed state of the files, and who the viewer is to the pull request.
 pub const VIEWED_FILES: &str = "query($id: ID!) { node(id: $id) { ... on PullRequest { \
+    viewerDidAuthor viewerCanClose viewerCanReopen \
+    repository { viewerPermission isArchived } \
     files(first:100) { nodes { path viewerViewedState } } } } }";
 pub const CONVERT_TO_DRAFT: &str = "mutation($id: ID!) { \
     convertPullRequestToDraft(input: {pullRequestId: $id}) { pullRequest { id } } }";

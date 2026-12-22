@@ -1,0 +1,83 @@
+---
+title: Jira previews
+description: Preview Jira Cloud issue links, sign in with an API token from Settings, and comment, move or create issues from Parla.
+---
+
+The **Jira** plugin turns Jira Cloud issue links in messages into previews. It
+is official, but it is not bundled with Parla: the app carries only its
+catalog entry. It talks to Jira's REST API over HTTPS with your own email and
+API token. Parla keeps the token in your system keychain and the plugin never
+runs a local program.
+
+## Install it
+
+Open **Settings > Plugins**, find **Jira** in the **Link previews** section and
+choose **Install**. Parla finds the plugin in the signed plugin index,
+downloads its package, verifies its SHA-256 checksum and only then installs it.
+
+The card shows the permission block before and after installing: it talks to
+`*.atlassian.net` (your Jira site) and `id.atlassian.com` (only to open the
+API token page in your browser), opens a side panel, reads the text of the
+message you create an issue from, and copies to the clipboard when you press a
+copy button.
+
+## Sign in
+
+The plugin signs in from its own page in **Settings > Plugins > Jira**:
+
+1. Create an API token: the sign-in panel has a button that opens Atlassian's
+   token page in your browser.
+2. Fill in **Jira site** (like `acme.atlassian.net`), **Atlassian email** and
+   **API token**. The token is shown masked and kept in the keychain.
+3. Press **Check sign-in** in the sign-in panel. The plugin asks Jira who you
+   are and shows the account.
+
+Only `*.atlassian.net` sites are accepted, and every request goes to the site
+in Settings, never to a site named by a link. Changing the site, the email or
+the token empties the plugin's cache.
+
+## Links it previews
+
+`https://<site>.atlassian.net/browse/PROJ-123` shows a card with the key,
+summary, status, type, priority, assignee, labels and comment count. **Open
+panel** shows the full issue, with its description and the latest 20 comments (author,
+time and text), plus **Refresh** and **Open in browser**. A link
+to another Jira site shows a **Sign in** card and sends nothing.
+
+The **Auto-expand previews** setting turns the card into a one-line **Preview**
+button that loads the issue only when pressed.
+
+## Write from the panel
+
+Every write asks first: a confirmation step shows what will be sent, with
+**Post** or **Move now** and **Keep editing**. Nothing reaches Jira before you
+press the confirming button, and what you confirm is what is sent: the
+confirmation shows your text as read-only text, and **Keep editing** brings back
+the form with it. When the issue is very long, the oldest comments are left out
+with a note ("N earlier comments not shown").
+
+- **Comment**: type text and press **Post**. After the confirmation the plugin
+  posts it, shows a toast and reloads the issue. If Jira refuses, the panel
+  shows Jira's first message and keeps your text.
+- **Move**: **Move** reads the moves open to the issue only when you open the
+  control. Pick one and confirm.
+
+## Create an issue
+
+The **Create Jira issue** message action and the `/jira <summary>` command open
+the create panel. From a message, the summary is its first line, the
+description is its text and a link back to it, and the project is taken from
+any Jira link in it. In the panel pick a project (or type its key), an issue
+type, a summary and a description, then confirm. The panel then shows the new
+key with a link to open it.
+
+## The API it calls
+
+Reads: `GET /rest/api/3/myself`, `/rest/api/3/issue/{key}`,
+`/rest/api/3/issue/{key}/transitions`, `/rest/api/3/project/search` (at most 50) and `/rest/api/3/issue/createmeta/{project}/issuetypes`.
+
+Writes, only after the confirmation: `POST /rest/api/3/issue/{key}/comment`,
+`POST /rest/api/3/issue/{key}/transitions` and `POST /rest/api/3/issue`.
+
+Nothing polls and no timer runs. The cache is in memory, bounded to 32 entries
+and 1 MB, and belongs to one sign-in.

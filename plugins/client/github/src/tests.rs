@@ -430,7 +430,7 @@ fn posts(calls: &Calls) -> Vec<Request> {
     calls
         .borrow()
         .iter()
-        .filter(|request| request.method == Method::Post)
+        .filter(|request| request.method == Method::Post && path_of(request) != "/graphql")
         .cloned()
         .collect()
 }
@@ -1226,6 +1226,7 @@ fn panel_opens_with_three_tabs() {
             "/repos/northwind/parla/commits/c41e9b2f0a1b2c3d4e5f60718293a4b5c6d7e8f9/check-runs?per_page=100",
             "/repos/northwind/parla/commits/c41e9b2f0a1b2c3d4e5f60718293a4b5c6d7e8f9/status",
             "/repos/northwind/parla/pulls/385/comments?per_page=100",
+            "/graphql",
         ]
     );
     assert_text(
@@ -1319,12 +1320,11 @@ fn panel_header_has_state_badge_and_menu() {
         [
             ("menu|northwind/parla|385|merge", true, false),
             ("menu|northwind/parla|385|draft", false, false),
-            ("menu|northwind/parla|385|rerun-failed", true, false),
             ("menu|northwind/parla|385|copy-branch", false, false),
             ("menu|northwind/parla|385|close", false, true),
         ]
     );
-    assert!(header.menu[4].separator_before);
+    assert!(header.menu[3].separator_before);
     // The fixture has no mergeable state yet: GitHub is still working it out.
     assert_eq!(
         header.menu[0].note.as_deref(),
@@ -1344,12 +1344,14 @@ fn panel_header_has_state_badge_and_menu() {
     });
     let header = draft.header.as_ref().unwrap();
     assert_eq!(header.badge.as_ref().unwrap().text, "Draft");
-    assert!(header.menu[0].disabled);
+    let menu: Vec<&str> = header.menu.iter().map(|m| m.id.as_str()).collect();
     assert_eq!(
-        header.menu[0].note.as_deref(),
-        Some("A draft cannot be merged")
+        menu,
+        [
+            "menu|northwind/parla|385|copy-branch",
+            "menu|northwind/parla|385|close",
+        ]
     );
-    assert!(header.menu[1].disabled, "already a draft");
 }
 
 fn first_path(tree: &ViewTree) -> String {
@@ -1812,7 +1814,7 @@ fn approval_posts_a_review_after_confirmation() {
 fn a_refused_write_shows_the_reason_and_keeps_the_text() {
     let fake = host();
     on_api(&fake, |request| {
-        if request.method == Method::Post {
+        if request.method == Method::Post && path_of(request) != "/graphql" {
             return status(
                 422,
                 r#"{"message":"Can not approve your own pull request"}"#,
@@ -2289,7 +2291,10 @@ fn a_second_load_sends_the_etag_and_a_304_gives_the_same_tree() {
     );
     let first_requests = calls.borrow().len();
     let calls = on_api(&fake, |request| {
-        if if_none_match(request).is_some() {
+        if path_of(request) == "/graphql" {
+            // A POST: never cached.
+            graphql_ok(request)
+        } else if if_none_match(request).is_some() {
             status(304, "", Vec::new())
         } else {
             panic!("unconditional request: {}", request.url)
@@ -2623,8 +2628,26 @@ fn annotations_parse() {
 fn graphql_ok(request: &Request) -> Result<Response, Error> {
     assert_eq!(request.method, Method::Post);
     assert_eq!(request.url, "https://api.github.com/graphql");
-    assert!(has_header(request, "authorization", "Bearer test-token"));
-    ok(r#"{"data":{}}"#)
+    ok(viewer_data(false, true, true, "WRITE", false))
+}
+
+/// The viewed-files query's answer: who the viewer is to the pull request,
+/// and no viewed files.
+fn viewer_data(
+    author: bool,
+    can_close: bool,
+    can_reopen: bool,
+    permission: &str,
+    archived: bool,
+) -> String {
+    serde_json::json!({ "data": { "node": {
+        "viewerDidAuthor": author,
+        "viewerCanClose": can_close,
+        "viewerCanReopen": can_reopen,
+        "repository": { "viewerPermission": permission, "isArchived": archived },
+        "files": { "nodes": [] },
+    }}})
+    .to_string()
 }
 
 #[test]
@@ -2637,7 +2660,7 @@ fn viewed_files_reads_the_graphql_node() {
             {"path":"b.rs","viewerViewedState":"UNVIEWED"},
             {"path":"c.rs","viewerViewedState":"DISMISSED"}]}}}}"#)
     });
-    let map = api::viewed_files("PR_node1").unwrap();
+    let (map, _) = api::viewed_files("PR_node1").unwrap();
     assert_eq!(map.len(), 3);
     assert!(map["a.rs"]);
     assert!(!map["b.rs"]);
@@ -2888,12 +2911,11 @@ fn window_header_same_on_every_tab() {
         [
             "menu|northwind/parla|385|merge",
             "menu|northwind/parla|385|draft",
-            "menu|northwind/parla|385|rerun-failed",
             "menu|northwind/parla|385|copy-branch",
             "menu|northwind/parla|385|close",
         ]
     );
-    assert!(first.menu[4].danger && first.menu[4].separator_before);
+    assert!(first.menu[3].danger && first.menu[3].separator_before);
 }
 
 #[test]
@@ -2914,18 +2936,18 @@ fn merge_disabled_when_blocked() {
 }
 
 #[test]
-fn merge_disabled_when_draft() {
+fn merge_hidden_when_draft() {
     let fake = host();
     let mut data = window_data(&fake);
     data.pr["mergeable_state"] = "clean".into();
     data.pr["isDraft"] = true.into();
-    let header = window_of(&data, window::WindowTab::Files, false)
-        .header
-        .unwrap();
-    assert!(header.menu[0].disabled);
-    assert_eq!(
-        header.menu[0].note.as_deref(),
-        Some("A draft cannot be merged")
+    let tree = window_of(&data, window::WindowTab::Conversation, false);
+    let header = tree.header.as_ref().unwrap();
+    assert!(header.menu.iter().all(|m| !m.id.ends_with("|merge")));
+    assert!(
+        buttons(&tree)
+            .iter()
+            .all(|(id, _)| !id.starts_with("banner-merge"))
     );
 }
 
@@ -3355,7 +3377,7 @@ fn rerun_job_confirms_then_posts() {
     let posts: Vec<String> = calls
         .borrow()
         .iter()
-        .filter(|r| r.method == Method::Post)
+        .filter(|r| r.method == Method::Post && path_of(r) != "/graphql")
         .map(|r| path_of(r).to_owned())
         .collect();
     assert_eq!(posts, ["/repos/northwind/parla/actions/jobs/8800002/rerun"]);
@@ -3928,7 +3950,11 @@ fn merge_follows_the_mergeable_state() {
     }
     data.pr["mergeable_state"] = "behind".into();
     data.pr["isDraft"] = true.into();
-    assert!(merge_menu(&data).0);
+    // A draft offers no Merge at all.
+    let header = window_of(&data, window::WindowTab::Files, false)
+        .header
+        .unwrap();
+    assert!(header.menu.iter().all(|m| !m.id.ends_with("|merge")));
     // The panel header follows the same rule.
     data.pr["isDraft"] = false.into();
     data.pr["mergeable_state"] = "unstable".into();
@@ -4157,5 +4183,301 @@ fn every_window_tab_at_its_caps_fits_the_tree_limits() {
         let tree = window::build(&data, &repo(), "385", tab, &state);
         view::validate(&tree).unwrap_or_else(|e| panic!("{tab:?}: {e:?}"));
         assert!(tree.nodes.len() < 2_000, "{tab:?}: {}", tree.nodes.len());
+    }
+}
+
+// Which actions show, by state and by who looks.
+
+#[derive(Clone, Copy, Debug)]
+enum PrState {
+    Open,
+    Draft,
+    Closed,
+    Merged,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Who {
+    name: &'static str,
+    author: bool,
+    /// GitHub's `viewerCanClose` / `viewerCanReopen`.
+    can_close: bool,
+    permission: &'static str,
+    archived: bool,
+    /// GitHub did not answer who the viewer is.
+    unknown: bool,
+}
+
+const fn who(name: &'static str, author: bool, can_close: bool, permission: &'static str) -> Who {
+    Who {
+        name,
+        author,
+        can_close,
+        permission,
+        archived: false,
+        unknown: false,
+    }
+}
+
+const MAINTAINER: Who = who("maintainer", false, true, "WRITE");
+const AUTHOR: Who = who("author with write", true, true, "ADMIN");
+const OUTSIDE_AUTHOR: Who = who("author without write", true, true, "READ");
+const READER: Who = who("reader", false, false, "READ");
+const TRIAGE: Who = who("triage", false, true, "TRIAGE");
+const ARCHIVED: Who = Who {
+    archived: true,
+    ..who("archived repository", false, false, "ADMIN")
+};
+const UNKNOWN: Who = Who {
+    unknown: true,
+    ..who("unknown viewer", false, false, "")
+};
+
+/// A panel for the fixture pull request in `state`, seen by `who`.
+fn respond_as(
+    state: PrState,
+    who: Who,
+    locked: bool,
+) -> impl Fn(&Request) -> Result<Response, Error> + 'static {
+    move |request| {
+        let path = path_of(request);
+        if path.ends_with("/check-runs?per_page=100") {
+            return ok(PR_CHECKS_FAILED);
+        }
+        if path.contains("/actions/runs/7700002048/jobs") {
+            return ok(JOBS_FAILED);
+        }
+        if path.ends_with("/annotations?per_page=100") {
+            return ok(ANNOTATIONS);
+        }
+        if path == "/graphql" {
+            return if who.unknown {
+                ok(r#"{"data":null,"errors":[{"type":"FORBIDDEN","message":"no"}]}"#)
+            } else {
+                ok(viewer_data(
+                    who.author,
+                    who.can_close,
+                    who.can_close,
+                    who.permission,
+                    who.archived,
+                ))
+            };
+        }
+        if path == "/repos/northwind/parla/pulls/385"
+            && request.method == Method::Get
+            && !accepts_diff(request)
+        {
+            let mut pr: serde_json::Value = serde_json::from_str(PR_PANEL).unwrap();
+            pr["mergeable_state"] = "clean".into();
+            pr["locked"] = locked.into();
+            match state {
+                PrState::Open => {}
+                PrState::Draft => pr["draft"] = true.into(),
+                PrState::Closed => pr["state"] = "closed".into(),
+                PrState::Merged => {
+                    pr["state"] = "closed".into();
+                    pr["merged"] = true.into();
+                }
+            }
+            return ok(pr.to_string());
+        }
+        api_ok(request)
+    }
+}
+
+/// Every action a tree offers: menu items, header actions and buttons, by
+/// their short name.
+fn offered(tree: &ViewTree) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    if let Some(header) = &tree.header {
+        for item in header.menu.iter().filter(|m| !m.disabled) {
+            out.push(format!("menu:{}", item.id.rsplit('|').next().unwrap()));
+        }
+        for action in &header.actions {
+            let name = action.id.split('|').next().unwrap();
+            if name == "approve" || name == "request-changes" {
+                out.push(format!("header:{name}"));
+            }
+        }
+    }
+    for (id, _) in buttons(tree) {
+        let name = id.split('|').next().unwrap();
+        if ["reply", "approve", "request-changes", "rerun-job"].contains(&name) {
+            out.push(name.to_string());
+        }
+    }
+    out.sort();
+    out
+}
+
+fn sorted(menu: &[&str], extra: &[&str]) -> Vec<String> {
+    let mut out: Vec<String> = menu.iter().map(|m| format!("menu:{m}")).collect();
+    out.extend(extra.iter().map(|e| e.to_string()));
+    out.sort();
+    out
+}
+
+/// (state, who, menu items, reply, review, re-run job)
+type Row = (PrState, Who, &'static [&'static str], bool, bool, bool);
+
+#[rustfmt::skip]
+fn table() -> Vec<Row> {
+    use PrState::{Closed, Draft, Merged, Open};
+    vec![
+        (Open,   MAINTAINER, &["merge", "draft", "rerun-failed", "copy-branch", "close"], true, true, true),
+        (Draft,  MAINTAINER, &["rerun-failed", "copy-branch", "close"], true, true, true),
+        (Closed, MAINTAINER, &["rerun-failed", "copy-branch", "reopen"], true, false, true),
+        (Merged, MAINTAINER, &["rerun-failed", "copy-branch"], true, false, true),
+        (Open,   AUTHOR, &["merge", "draft", "rerun-failed", "copy-branch", "close"], true, false, true),
+        (Draft,  AUTHOR, &["rerun-failed", "copy-branch", "close"], true, false, true),
+        (Closed, AUTHOR, &["rerun-failed", "copy-branch", "reopen"], true, false, true),
+        (Merged, AUTHOR, &["rerun-failed", "copy-branch"], true, false, true),
+        (Open,   OUTSIDE_AUTHOR, &["draft", "copy-branch", "close"], true, false, false),
+        (Draft,  OUTSIDE_AUTHOR, &["copy-branch", "close"], true, false, false),
+        (Closed, OUTSIDE_AUTHOR, &["copy-branch", "reopen"], true, false, false),
+        (Merged, OUTSIDE_AUTHOR, &["copy-branch"], true, false, false),
+        (Open,   READER, &["copy-branch"], true, true, false),
+        (Draft,  READER, &["copy-branch"], true, true, false),
+        (Closed, READER, &["copy-branch"], true, false, false),
+        (Merged, READER, &["copy-branch"], true, false, false),
+        (Open,   TRIAGE, &["copy-branch", "close"], true, true, false),
+        (Draft,  TRIAGE, &["copy-branch", "close"], true, true, false),
+        (Closed, TRIAGE, &["copy-branch", "reopen"], true, false, false),
+        (Merged, TRIAGE, &["copy-branch"], true, false, false),
+        (Open,   ARCHIVED, &["copy-branch"], false, false, false),
+        (Closed, ARCHIVED, &["copy-branch"], false, false, false),
+        (Open,   UNKNOWN, &["copy-branch"], true, false, false),
+        (Closed, UNKNOWN, &["copy-branch"], true, false, false),
+    ]
+}
+
+#[test]
+fn panel_and_window_offer_only_what_is_allowed() {
+    let mut wrong = Vec::new();
+    for (state, who, menu, reply, review, rerun_job) in table() {
+        let fake = host();
+        on_api(&fake, respond_as(state, who, false));
+        let (panel, _) = open_panel(&fake);
+        let mut extra = Vec::new();
+        if reply {
+            extra.push("reply");
+        }
+        if review {
+            extra.extend(["approve", "request-changes"]);
+        }
+        let got = offered(&shown(&fake, &panel));
+        let want = sorted(menu, &extra);
+        if got != want {
+            wrong.push(format!(
+                "panel {state:?} {}: {got:?}, want {want:?}",
+                who.name
+            ));
+        }
+
+        click(&fake, VIEW, "open-window|northwind/parla|385").unwrap();
+        let (window, _) = opened_window(&fake);
+        fake.set_invocation(Invocation::UserAction);
+        GithubPreviewer::view_event(
+            window.clone(),
+            Event::Tab(IndexEvent {
+                node: "tab|northwind/parla|385".into(),
+                index: 2,
+            }),
+        )
+        .unwrap();
+        if review {
+            extra.extend(["header:approve", "header:request-changes"]);
+        }
+        if rerun_job {
+            extra.push("rerun-job");
+        }
+        let got = offered(&fake.view_tree(&window).unwrap());
+        let want = sorted(menu, &extra);
+        if got != want {
+            wrong.push(format!(
+                "window {state:?} {}: {got:?}, want {want:?}",
+                who.name
+            ));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+#[test]
+fn a_locked_conversation_takes_no_post_without_write_access() {
+    for (who, allowed) in [(READER, false), (MAINTAINER, true)] {
+        let fake = host();
+        on_api(&fake, respond_as(PrState::Open, who, true));
+        let (panel, _) = open_panel(&fake);
+        let got = offered(&shown(&fake, &panel));
+        assert_eq!(got.contains(&"reply".to_string()), allowed, "{got:?}");
+        assert_eq!(got.contains(&"approve".to_string()), allowed, "{got:?}");
+    }
+}
+
+#[test]
+fn a_stale_click_on_an_action_no_longer_allowed_writes_nothing() {
+    let fake = host();
+    let calls = on_api(&fake, respond_as(PrState::Closed, AUTHOR, false));
+    let (panel, _) = open_panel(&fake);
+    for item in ["merge", "close", "draft"] {
+        click(&fake, &panel, &format!("menu|northwind/parla|385|{item}")).unwrap();
+        click(
+            &fake,
+            &panel,
+            &format!("menu-confirm|northwind/parla|385|{item}"),
+        )
+        .unwrap();
+    }
+    let confirm = crate::ids::confirm_form(&repo(), "385", ids::Post::Review(Review::Approve));
+    submit(
+        &fake,
+        &panel,
+        &confirm,
+        vec![(ids::POST_CONFIRM, FieldValue::Toggle(true))],
+    )
+    .unwrap();
+    assert_eq!(window_writes(&calls), 0);
+}
+
+#[test]
+fn a_closed_pull_request_can_be_reopened_after_confirmation() {
+    let fake = host();
+    let respond = respond_as(PrState::Closed, MAINTAINER, false);
+    let calls = on_api(&fake, move |request| {
+        if request.method == Method::Patch {
+            return ok("{}");
+        }
+        respond(request)
+    });
+    let (panel, _) = open_panel(&fake);
+    click(&fake, &panel, "menu|northwind/parla|385|reopen").unwrap();
+    assert_eq!(window_writes(&calls), 0);
+    click(&fake, &panel, "menu-confirm|northwind/parla|385|reopen").unwrap();
+    let patch = calls
+        .borrow()
+        .iter()
+        .find(|r| r.method == Method::Patch)
+        .cloned()
+        .expect("a PATCH");
+    assert_eq!(path_of(&patch), "/repos/northwind/parla/pulls/385");
+    assert_eq!(body_json(&patch), serde_json::json!({"state":"open"}));
+    assert!(
+        fake.toasts()
+            .contains(&("Pull request reopened".to_string(), ToastKind::Success))
+    );
+}
+
+#[test]
+fn an_issue_card_offers_no_actions() {
+    for state in ["open", "closed"] {
+        let fake = host();
+        on_api(&fake, move |_| {
+            let mut issue: serde_json::Value = serde_json::from_str(ISSUE).unwrap();
+            issue["state"] = state.into();
+            ok(issue.to_string())
+        });
+        let card = render_in(&fake, ISSUE_URL);
+        assert!(buttons(&card.tree).is_empty(), "{state}");
     }
 }

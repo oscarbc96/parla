@@ -74,6 +74,31 @@ the cited names.
   `parla/src/workspaces.rs` (lean timer), `chime_signal/src/machine.rs`
   `next_deadline`.
 
+## Motion
+
+Plan, tokens and inventory: `docs/design/motion.md`.
+
+- **Check both switches.** `components::motion(cx) == Motion::Frozen`
+  (screenshots, baselines) or `cx.reduce_motion()` (setting or OS, set by
+  `parla::app_state::apply_reduce_motion`). Under either, spatial motion
+  finishes at once. Why: baselines must be deterministic and reduced motion
+  is an accessibility setting.
+- **Run only on a state change, then stop.** One-shot: `with_animation` with
+  an id that changes per event (a re-render must not restart it); return the
+  element untouched once `t >= 1.0`. Mount and unmount: `gpui_base::Presence`
+  with a `Transition` from `DURATION_*`. A moving value: `gpui_base::Transition`.
+  `repeat()` only while a visible state holds (someone types, something
+  loads) and dropped when it ends (`typing_dots.rs`, `spinner.rs`). Why: the
+  idle budgets (`cpu.idle`, `wake.idle`, `idle.frames` 0) and `cpu.anim`.
+- **Tokens only.** Durations `DURATION_FAST`/`BASE` (`SLOW` for wide travel),
+  curves `cubic_bezier(EASING_STANDARD | EASING_EXIT | EASING_POP, t)`;
+  `EASING_POP` overshoots, so use it on scale only, never on a size or offset.
+  Examples: `composer.rs` typing line, `copy_feedback.rs`.
+- **Animate inside the view that changed.** Never notify a parent or a list
+  to drive a row's animation; a retained list must not repaint for one row.
+- **Test it.** End state after the duration, end state on the first frame
+  with `cx.set_reduce_motion(true)`, and no frame requested after the end.
+
 ## Secrets
 
 - **Wipe and redact.** Hold secrets in a type that zeroizes on drop and has a

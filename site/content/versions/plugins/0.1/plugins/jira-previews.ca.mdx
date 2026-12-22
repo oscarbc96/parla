@@ -1,0 +1,86 @@
+---
+title: Vistes prèvies de Jira
+description: Vistes prèvies d'incidències de Jira Cloud, sessió amb un token d'API des de Configuració, i comentar, moure o crear incidències des de Parla.
+---
+
+El connector **Jira** converteix els enllaços d'incidències de Jira Cloud dels
+missatges en vistes prèvies. És oficial, però no ve inclòs a Parla: l'app només
+porta la seva entrada de catàleg. Parla amb l'API REST de Jira per HTTPS amb el
+teu propi correu i token d'API. Parla desa el token al clauer del
+sistema i el connector mai executa cap programa local.
+
+## Instal·lar-lo
+
+Obre **Configuració > Connectors**, cerca **Jira** a la secció **Vistes prèvies
+d'enllaços** i tria **Instal·la**. Parla troba el connector a l'índex signat de
+connectors, baixa el paquet, verifica la suma SHA-256 i només llavors
+l'instal·la.
+
+La targeta mostra el mateix bloc de permisos abans i després d'instal·lar:
+parla amb `*.atlassian.net` (el teu lloc de Jira) i `id.atlassian.com` (només
+per obrir al navegador la pàgina del token d'API), obre un tauler lateral,
+llegeix el text del missatge des del qual crees una incidència i copia al porta-
+retalls quan prems un botó de copiar.
+
+## Inicia la sessió
+
+El connector inicia la sessió des de la seva pròpia pàgina a **Configuració >
+Connectors > Jira**:
+
+1. Crea un token d'API: el tauler d'inici de sessió té un botó que obre al
+   navegador la pàgina de tokens d'Atlassian.
+2. Omple **Lloc de Jira** (com `acme.atlassian.net`), **Correu d'Atlassian** i
+   **Token d'API**. El token es mostra ocult i es desa al clauer.
+3. Prem **Comprova l'inici de sessió** al tauler. El connector pregunta a Jira
+   qui ets i mostra el compte.
+
+Només s'accepten llocs `*.atlassian.net`, i cada petició va al lloc de
+Configuració, mai a un lloc que anomeni un enllaç. Canviar el lloc, el correu o
+el token buida la memòria cau del connector.
+
+## Enllaços que previsualitza
+
+`https://<lloc>.atlassian.net/browse/PROJ-123` mostra una targeta amb la clau,
+el resum, l'estat, el tipus, la prioritat, la persona assignada, les etiquetes i
+el nombre de comentaris. **Obre el tauler** mostra la incidència completa, amb la descripció i els últims 20 comentaris (autor, hora i text), a més de
+**Actualitza** i **Obre al navegador**. Un enllaç a un altre lloc de Jira mostra
+una targeta per **Iniciar la sessió** i no envia res.
+
+L'ajust **Expandeix les vistes prèvies** converteix la targeta en un botó d'una
+línia, **Vista prèvia**, que carrega la incidència només en prémer-lo.
+
+## Escriure des del tauler
+
+Tota escriptura pregunta abans: un pas de confirmació mostra el que s'enviarà,
+amb **Publica** o **Mou ara** i **Segueix editant**. Res no arriba a Jira abans
+de prémer el botó que confirma, i el que confirmes és el que s'envia: la
+confirmació mostra el teu text com a text de només lectura i **Segueix editant**
+el torna al formulari. Quan una incidència és molt llarga, els comentaris més
+antics s'ometen amb una nota («N comentaris anteriors sense mostrar»).
+
+- **Comentar**: escriu el text i prem **Publica**. Després de confirmar, el
+  connector el publica, mostra un avís i recarrega la incidència. Si Jira el
+  rebutja, el tauler mostra el primer missatge de Jira i conserva el teu text.
+- **Moure**: llegeix els moviments disponibles de la incidència només quan
+  obres el control. Tria'n un i confirma.
+
+## Crear una incidència
+
+L'acció de missatge **Crea una incidència de Jira** i l'ordre `/jira <resum>`
+obren el tauler de creació. Des d'un missatge, el resum és la primera línia, la
+descripció és el text més un enllaç al missatge, i el projecte surt de qualsevol
+enllaç de Jira que contingui. Al tauler tria un projecte (o escriu-ne la clau),
+un tipus d'incidència, un resum i una descripció, i confirma. El tauler mostra
+llavors la clau nova amb un enllaç per obrir-la.
+
+## L'API que crida
+
+Lectures: `GET /rest/api/3/myself`, `/rest/api/3/issue/{clau}`,
+`/rest/api/3/issue/{clau}/transitions`, `/rest/api/3/project/search` (com a
+màxim 50) i `/rest/api/3/issue/createmeta/{projecte}/issuetypes`.
+
+Escriptures, només després de la confirmació: `POST /rest/api/3/issue/{clau}/comment`,
+`POST /rest/api/3/issue/{clau}/transitions` i `POST /rest/api/3/issue`.
+
+No hi ha sondeig ni temporitzadors. La memòria cau és en memòria, limitada a 32
+entrades i 1 MB, i pertany a un sol inici de sessió.

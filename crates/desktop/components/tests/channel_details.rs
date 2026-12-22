@@ -671,3 +671,10 @@ fn the_member_menu_offers_remove_only_when_allowed(cx: &mut TestAppContext) {
     click(vcx, "details-member-more-u1");
     assert!(vcx.debug_bounds("details-member-remove").is_none());
 }
+
+#[gpui::test]
+fn the_member_menu_items_are_named(cx: &mut TestAppContext) {
+    let (_s, _panel, vcx) = menu_setup(cx, true);
+    click(vcx, "details-member-more-u2");
+    assert_eq!(common::menu_item_names(vcx), ["Message", "View profile"]);
+}

@@ -16,12 +16,14 @@
 use std::mem::ManuallyDrop;
 use std::sync::OnceLock;
 
-use windows::Win32::Foundation::E_INVALIDARG;
+use windows::Win32::Foundation::{E_INVALIDARG, VARIANT_BOOL};
 use windows::Win32::Media::MediaFoundation::*;
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize,
 };
-use windows::Win32::System::Variant::VARIANT;
+use windows::Win32::System::Variant::{
+    VARENUM, VARIANT, VARIANT_0, VARIANT_0_0, VARIANT_0_0_0, VT_BOOL, VT_I4, VT_UI4,
+};
 use windows::core::{GUID, Interface};
 
 use super::VideoError;
@@ -133,12 +135,50 @@ fn video_type(subtype: &GUID, width: u32, height: u32) -> windows::core::Result<
     }
 }
 
+/// A plain value the codec properties take. None owns memory, so the VARIANT
+/// built from it needs no `VariantClear`.
+trait CodecValue {
+    fn variant(self) -> VARIANT;
+}
+
+impl CodecValue for bool {
+    fn variant(self) -> VARIANT {
+        let value = VARIANT_BOOL(if self { -1 } else { 0 });
+        variant(VT_BOOL, VARIANT_0_0_0 { boolVal: value })
+    }
+}
+
+impl CodecValue for u32 {
+    fn variant(self) -> VARIANT {
+        variant(VT_UI4, VARIANT_0_0_0 { ulVal: self })
+    }
+}
+
+impl CodecValue for i32 {
+    fn variant(self) -> VARIANT {
+        variant(VT_I4, VARIANT_0_0_0 { lVal: self })
+    }
+}
+
+/// A VARIANT of type `vt` holding `value`, which must be that type's field.
+fn variant(vt: VARENUM, value: VARIANT_0_0_0) -> VARIANT {
+    VARIANT {
+        Anonymous: VARIANT_0 {
+            Anonymous: ManuallyDrop::new(VARIANT_0_0 {
+                vt,
+                Anonymous: value,
+                ..Default::default()
+            }),
+        },
+    }
+}
+
 fn set_codec_value(
     api: &ICodecAPI,
     key: &GUID,
-    value: impl Into<VARIANT>,
+    value: impl CodecValue,
 ) -> windows::core::Result<()> {
-    let value: VARIANT = value.into();
+    let value = value.variant();
     // SAFETY: a live interface, a framework property key and a live VARIANT.
     unsafe { api.SetValue(key, &value) }
 }

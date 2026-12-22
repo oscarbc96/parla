@@ -21,6 +21,7 @@ use serde_json::{Value, json};
 
 use crate::cards::CheckState;
 use crate::graphql;
+use crate::permissions::Viewer;
 use crate::target::Repo;
 
 const API: &str = "https://api.github.com";
@@ -763,21 +764,22 @@ pub fn annotations(repo: &Repo, check_run_id: u64) -> Result<Vec<Annotation>, Fa
         .collect())
 }
 
-/// The viewed state of the first 100 files of a pull request, by path.
-/// `DISMISSED` (changed since viewed) counts as not viewed.
-pub fn viewed_files(node_id: &str) -> Result<HashMap<String, bool>, Failure> {
+/// The viewed state of the first 100 files of a pull request, by path
+/// (`DISMISSED`, changed since viewed, counts as not viewed), and who the
+/// viewer is to it.
+pub fn viewed_files(node_id: &str) -> Result<(HashMap<String, bool>, Option<Viewer>), Failure> {
     let data = graphql::run(graphql::VIEWED_FILES, json!({ "id": node_id }))?;
-    Ok(
-        array(data.pointer("/node/files/nodes").unwrap_or(&Value::Null))
-            .iter()
-            .map(|file| {
-                (
-                    text(file, "path"),
-                    file.get("viewerViewedState").and_then(Value::as_str) == Some("VIEWED"),
-                )
-            })
-            .collect(),
-    )
+    let viewer = data.get("node").and_then(Viewer::from_node);
+    let viewed = array(data.pointer("/node/files/nodes").unwrap_or(&Value::Null))
+        .iter()
+        .map(|file| {
+            (
+                text(file, "path"),
+                file.get("viewerViewedState").and_then(Value::as_str) == Some("VIEWED"),
+            )
+        })
+        .collect();
+    Ok((viewed, viewer))
 }
 
 /// `PUT /pulls/{n}/merge` at `sha`, so a push since the user looked is refused.
@@ -794,6 +796,12 @@ pub fn merge(repo: &Repo, number: &str, sha: &str) -> Result<(), Failure> {
 pub fn close(repo: &Repo, number: &str) -> Result<(), Failure> {
     let path = format!("/repos/{}/pulls/{number}", repo.slug());
     write(Method::Patch, &path, Some(&json!({ "state": "closed" })))
+}
+
+/// `PATCH /pulls/{n}` to open a closed one again.
+pub fn reopen(repo: &Repo, number: &str) -> Result<(), Failure> {
+    let path = format!("/repos/{}/pulls/{number}", repo.slug());
+    write(Method::Patch, &path, Some(&json!({ "state": "open" })))
 }
 
 pub fn rerun_failed(repo: &Repo, run_id: u64) -> Result<(), Failure> {

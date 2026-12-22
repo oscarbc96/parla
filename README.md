@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/logo-dark.svg">
-    <img src="assets/brand/logo-light.svg" alt="Parla logo" width="120" height="120">
+    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/logo-mark-dark.svg">
+    <img src="assets/brand/logo-mark-light.svg" alt="Parla logo" width="96" height="96">
   </picture>
 </p>
 

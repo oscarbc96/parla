@@ -67,6 +67,28 @@ pub fn choose<T>(
     }
 }
 
+/// The encrypted store's directory for `backend` under `data_dir`.
+///
+/// The keychain and the file never hold the same key, so a release build
+/// and a debug build sharing one data dir each keep their own databases: a
+/// file sealed with the other backend's key can never be opened (PAR-148).
+pub fn store_dir(data_dir: &Path, backend: Backend) -> PathBuf {
+    data_dir.join(match backend {
+        Backend::Keychain => "store",
+        Backend::DevFile => "store-dev",
+    })
+}
+
+/// Logs where this launch keeps its store keys. No path.
+pub fn log_store_keys(backend: Backend) {
+    match backend {
+        Backend::Keychain => crate::log::info("store keys in the keychain, store dir \"store\""),
+        Backend::DevFile => crate::log::info(
+            "store keys in the development credentials file, store dir \"store-dev\"",
+        ),
+    }
+}
+
 /// The startup notice for the file backend. Names the path, never contents.
 pub fn startup_notice(path: &Path) -> String {
     format!(
@@ -343,6 +365,15 @@ mod tests {
             || dev.set(dev.get() + 1),
         );
         assert_eq!((touched.get(), dev.get()), (1, 1));
+    }
+
+    /// PAR-148: the keychain and the file never hold the same key, so a
+    /// release and a debug build on one data dir keep separate stores.
+    #[test]
+    fn each_key_backend_has_its_own_store_dir() {
+        let data = Path::new("/d");
+        assert_eq!(store_dir(data, Backend::Keychain), Path::new("/d/store"));
+        assert_eq!(store_dir(data, Backend::DevFile), Path::new("/d/store-dev"));
     }
 
     #[test]
