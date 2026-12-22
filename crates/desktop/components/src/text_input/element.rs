@@ -1394,16 +1394,19 @@ impl Element for TextElement {
         let line_height = laid.line_height;
         self.input.update(cx, |i, _| i.set_laid(laid));
 
-        let hit = pre.hitbox.clone();
-        let input = self.input.clone();
-        window.on_mouse_event(move |e: &ScrollEvent, phase, window, cx| {
-            if phase.bubble() && hit.should_handle_scroll(window) {
-                let d = e.delta.pixel_delta(line_height);
-                if d.y.abs() >= d.x.abs() && input.update(cx, |i, cx| i.wheel(d.y, cx)) {
-                    cx.stop_propagation();
+        // Only a box that scrolls listens: a listener is an allocation a frame.
+        if self.input.read(cx).scroll.get().max() > px(0.0) {
+            let hit = pre.hitbox.clone();
+            let input = self.input.clone();
+            window.on_mouse_event(move |e: &ScrollEvent, phase, window, cx| {
+                if phase.bubble() && hit.should_handle_scroll(window) {
+                    let d = e.delta.pixel_delta(line_height);
+                    if d.y.abs() >= d.x.abs() && input.update(cx, |i, cx| i.wheel(d.y, cx)) {
+                        cx.stop_propagation();
+                    }
                 }
-            }
-        });
+            });
+        }
 
         let hit = pre.hitbox.clone();
         let input = self.input.clone();
