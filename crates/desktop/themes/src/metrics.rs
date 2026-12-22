@@ -1031,12 +1031,6 @@ pub const LAYOUT_REC_DOT: Pixels = px(10.0);
 /// Token `layout.wave-bar`.
 pub const LAYOUT_WAVE_BAR: Pixels = px(3.0);
 
-/// Token `layout.pdf-page-width`.
-pub const LAYOUT_PDF_PAGE_WIDTH: Pixels = px(84.0);
-
-/// Token `layout.pdf-page-height`.
-pub const LAYOUT_PDF_PAGE_HEIGHT: Pixels = px(108.0);
-
 /// Token `layout.code-gutter`.
 pub const LAYOUT_CODE_GUTTER: Pixels = px(40.0);
 

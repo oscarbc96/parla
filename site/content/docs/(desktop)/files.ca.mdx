@@ -8,8 +8,8 @@ description: Previsualitza, obre, baixa i puja fitxers, llegeix fragments de cod
 Els fitxers compartits en una conversa apareixen com a targetes sota el missatge:
 
 - **Imatges**: es mostren en línia, ajustades a un requadre.
-- **PDF**: mostren la miniatura que proporciona el servei. Parla no dibuixa les
-  pàgines del PDF.
+- **PDF**: mostren la miniatura que proporciona el servei. Obre'l per llegir
+  totes les pàgines al visor multimèdia.
 - **Fragments**: mostren el nom del fitxer, el llenguatge, els números de línia i
   les primeres línies. Un diff o un pedaç també compta les línies afegides i
   tretes (**+3 −2**) i les tenyeix de verd i vermell. Un fitxer de codi compartit
@@ -54,8 +54,23 @@ fitxer, qui el va enviar, quan i la seva mida.
   finestra.
 - **Copia la imatge**, **Baixa**, **Obre a l'app predeterminada** i **Obre al
   canal** són a la barra d'eines. Escape tanca el visor.
-- Un PDF mostra la imatge de la primera pàgina que proporciona el servei, quan
-  n'hi ha, amb **Obre a l'app predeterminada** per llegir la resta.
+
+### Fitxers PDF
+
+El visor baixa el PDF i en dibuixa les pàgines al teu ordinador. Cada pàgina es
+dibuixa quan hi arribes.
+
+- Desplaça't, o usa les fletxes, Re Pàg, Av Pàg, Espai, Maj+Espai, Inici i Fi. Un
+  comptador indica la pàgina on ets.
+- Les pàgines s'ajusten a l'amplada de la finestra. `+` i `-` canvien el zoom,
+  `F` torna a ajustar a l'amplada i `0` mostra la mida real.
+- Arrossega per seleccionar text, o prem Cmd+A (Ctrl+A) per seleccionar-lo tot, i
+  usa **Copia el text**. Una pàgina escanejada no té text per seleccionar.
+- Maj+Esquerra i Maj+Dreta desplacen de costat una pàgina ampliada.
+- Un enllaç web o de correu només s'obre si hi fas clic. Els scripts del PDF no
+  s'executen mai i dibuixar una pàgina no fa cap petició de xarxa.
+- Els fitxers protegits amb contrasenya, malmesos o de més de 50 MB no es
+  mostren: usa **Obre a l'app predeterminada**.
 
 Fes clic en un canvas per llegir-lo a la seva pròpia finestra, de només lectura:
 el títol i el contingut, amb capçaleres, llistes, enllaços i llistes de tasques
