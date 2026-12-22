@@ -73,6 +73,8 @@ pub struct ThreadPanel<S: ThreadSource + ComposerSource + TimelineSource + 'stat
     last_revealed: Option<MessageId>,
     /// The reply the composer is editing: its row is marked.
     editing: Option<MessageId>,
+    /// The row under the pointer: a grouped one shows its time.
+    hovered: Option<MessageId>,
     composer: Entity<Composer<S>>,
     focus: FocusHandle,
     /// The header bell's focus.
@@ -189,6 +191,7 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> ThreadPanel<S>
             reveal: None,
             last_revealed: None,
             editing: None,
+            hovered: None,
             composer,
             focus: cx.focus_handle(),
             follow_focus: cx.focus_handle().tab_stop(true),
@@ -510,6 +513,9 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> ThreadPanel<S>
         rcx.id = crate::rich_text::element_key(&m.id);
         rcx.suffix = edited_mark.as_deref();
         rcx.code = Some(&code);
+        let gutter_tip = (grouped && self.hovered.as_ref() == Some(&m.id)).then(|| {
+            crate::message_row::format_date_time(&m.id.ts, self.clock, &self.tz, l).into()
+        });
         let row = MessageRow {
             rich: Some({
                 let el = render_rich_text(&rich, &rcx);
@@ -573,6 +579,7 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> ThreadPanel<S>
             inset,
             pad_y: (is_root && !self.show_header)
                 .then_some(themes::metrics::LAYOUT_MSG_PAD_THREAD_ROOT),
+            gutter_tip,
         }
         .render(&theme, l);
         let divider = divider_count.map(|n| replies_divider(n, &theme, l, !self.show_header));
@@ -580,7 +587,22 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> ThreadPanel<S>
         let broadcast = (!is_root && m.broadcast)
             .then(|| broadcast_text(s, &self.root, l))
             .flatten();
+        let hover_id = m.id.clone();
+        let hover_ts = m.id.ts.0.clone();
         let mut el = div()
+            .id(("thread-row", ix))
+            .debug_selector(|| format!("thread-row-{}", hover_ts))
+            .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
+                if *hovered {
+                    if this.hovered.as_ref() != Some(&hover_id) {
+                        this.hovered = Some(hover_id.clone());
+                        cx.notify();
+                    }
+                } else if this.hovered.as_ref() == Some(&hover_id) {
+                    this.hovered = None;
+                    cx.notify();
+                }
+            }))
             .w_full()
             .when(m.broadcast && !is_root, |d| {
                 d.bg(parla_tokens(&theme).bg_broadcast)

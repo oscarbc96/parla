@@ -184,6 +184,10 @@ pub struct MessageRow {
     pub inset: Pixels,
     /// Vertical padding override for this row (a popped-out thread's root).
     pub pad_y: Option<Pixels>,
+    /// The full date and time of a hovered row: a grouped one shows its
+    /// short time in the avatar gutter, with this as its tooltip. `None`
+    /// (every row the pointer is not on) draws nothing.
+    pub gutter_tip: Option<SharedString>,
 }
 
 /// Left inset of everything under the author line: row padding, avatar, gap.
@@ -605,6 +609,9 @@ fn app_tag(theme: &Theme, l: &Localizer) -> AnyElement {
         .into_any_element()
 }
 
+/// Line height of a message body, in font sizes.
+const BODY_LINE_HEIGHT: f32 = 1.55;
+
 impl MessageRow {
     pub fn render(mut self, theme: &Theme, l: &Localizer) -> AnyElement {
         let colors = theme.colors();
@@ -696,6 +703,13 @@ impl MessageRow {
             crate::density::message_pad(self.density)
         });
         let inset = self.inset;
+        // Out of the flow, so nothing moves when it appears. A queued or
+        // edited row puts a label above its first line, so it has none.
+        let gutter = self
+            .gutter_tip
+            .take()
+            .filter(|_| self.grouped && !queued && !self.editing)
+            .map(|full| gutter_time(self.time.clone(), full, theme, alpha));
         // Block layout, avatar placed absolutely: a flex row costs more layout
         // work per row (allocation budget).
         div()
@@ -705,7 +719,7 @@ impl MessageRow {
             .pr(inset)
             .py(pad)
             .text_size(themes::metrics::FONT_SIZE_MD)
-            .line_height(relative(1.55))
+            .line_height(relative(BODY_LINE_HEIGHT))
             .text_color(colors.text.opacity(alpha))
             // The subtle selected surface, not the saturated sidebar accent:
             // the text and metadata keep their contrast in light and dark.
@@ -727,9 +741,40 @@ impl MessageRow {
                     avatar_shared(self.author.clone(), theme, self.avatar.as_ref())
                 }))
             })
+            .when_some(gutter, |d, g| {
+                d.child(
+                    div()
+                        .absolute()
+                        .left(inset)
+                        .top(pad)
+                        .w(themes::metrics::LAYOUT_MSG_AVATAR)
+                        .flex()
+                        .justify_center()
+                        .child(g),
+                )
+            })
             .child(body)
             .into_any_element()
     }
+}
+
+/// The short time of a grouped row, as tall as one line of its text so the two
+/// line up.
+fn gutter_time(time: SharedString, full: SharedString, theme: &Theme, alpha: f32) -> AnyElement {
+    let line = themes::metrics::FONT_SIZE_MD * BODY_LINE_HEIGHT;
+    div()
+        .id("message-gutter-time")
+        .debug_selector(|| "message-gutter-time".into())
+        .flex_none()
+        .whitespace_nowrap()
+        .h(line)
+        .line_height(line)
+        .text_size(themes::metrics::FONT_SIZE_2XS)
+        .text_color(theme.colors().text_muted.opacity(alpha))
+        .aria_label(full.clone())
+        .tooltip(crate::reactions::tooltip_shared(full))
+        .child(time)
+        .into_any_element()
 }
 
 /// One clickable action of the failed strip: a tab stop with the focus ring,
