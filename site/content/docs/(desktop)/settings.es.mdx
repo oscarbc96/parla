@@ -432,8 +432,11 @@ enlace gestionado por esta copia de Parla.
 Cada herramienta de abajo tiene un comando con el mismo nombre. `search` es un
 alias de `search_messages`, y `read` lo es de `read_channel`. Los valores
 obligatorios pueden ser posicionales; todos los argumentos también están
-disponibles como opciones con guiones, como `--thread-ts` y `--unread-only`.
-`--help` muestra los argumentos de un comando.
+disponibles como opciones con guiones, como `--thread-ts` y `--unread-only`. Un
+interruptor queda activado si se indica solo; desactívalo con `=`, como en
+`--remote=false`. Escribe `--` antes de un valor posicional que empiece por un
+guion. `parla --help` enumera los comandos y `parla <command> --help` muestra los
+argumentos de un comando, con las mismas descripciones que ven los clientes MCP.
 
 ```sh
 parla search "hello"
