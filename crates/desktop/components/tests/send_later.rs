@@ -12,7 +12,10 @@ use domain::{
     Capabilities, ComposedText, ConversationId, FixedNow, LocalSchedule, LocalScheduleState,
     MessageWindow, ScheduleId, ScheduledMessage, UserId,
 };
-use gpui::{App, AppContext as _, Entity, Focusable as _, TestAppContext, VisualTestContext};
+use gpui::{
+    App, AppContext as _, Entity, Focusable as _, IntoElement, ParentElement as _, Styled as _,
+    TestAppContext, VisualTestContext, div,
+};
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use settings::Clock;
@@ -112,6 +115,20 @@ impl ComposerSource for Src {
 
 type Events = Rc<RefCell<Vec<ComposerEvent>>>;
 
+/// The composer where the app puts it: at the bottom of the window.
+struct Bottom(Entity<Composer<Src>>);
+
+impl gpui::Render for Bottom {
+    fn render(&mut self, _: &mut gpui::Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .justify_end()
+            .child(self.0.clone())
+    }
+}
+
 fn setup(
     cx: &mut TestAppContext,
     server: bool,
@@ -129,7 +146,9 @@ fn setup(
         cfg: config(server),
         windows: Default::default(),
     });
-    let (view, vcx) = cx.add_window_view(move |_w, cx| Composer::new(src, cid("C1"), cx));
+    let composer = cx.new(|cx| Composer::new(src, cid("C1"), cx));
+    let view = composer.clone();
+    let (_, vcx) = cx.add_window_view(move |_w, _| Bottom(composer));
     let events: Events = Rc::default();
     let sink = events.clone();
     vcx.update(|w, cx| {
