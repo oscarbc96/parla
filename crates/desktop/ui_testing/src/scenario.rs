@@ -7127,6 +7127,31 @@ fn audio_clip_menu() -> Scenario {
     s
 }
 
+/// One attachment under a grouped line of text, for the hover bar's tooltip
+/// shots: `kind` is `audio` (an open player), `video`, `image` or `file`.
+pub fn tooltip_over(name: &'static str, kind: &str) -> Scenario {
+    let before = from("C1", &at(T0, 0), "u3", "Two things about the release.");
+    let mut m = from("C1", &at(T0, 1), "u3", "Here it is.");
+    let attachment = match kind {
+        "audio" => voice_note(),
+        "video" => file(
+            "F6",
+            "walkthrough.mp4",
+            "video/mp4",
+            8_100_000,
+            FileKind::Video,
+        ),
+        "image" => file("F8", "diagram.png", "image/png", 240_000, FileKind::Image),
+        _ => file("F7", "notes.zip", "application/zip", 52_000, FileKind::Other),
+    };
+    m.files = Arc::from([attachment]);
+    let mut s = general(name, vec![before, m]);
+    if kind == "audio" {
+        s.clip = audio_clip_open().clip;
+    }
+    s
+}
+
 /// The same clip with its speed menu open (0.75x to 2x, 1.5x checked).
 fn clip_speed_menu() -> Scenario {
     let mut s = clip_controls();
