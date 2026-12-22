@@ -24,6 +24,7 @@ mod ext;
 mod files;
 pub mod first_sync;
 mod flight;
+mod held;
 mod ids;
 mod initials;
 mod interact;
@@ -179,6 +180,7 @@ pub use slash::{
 /// Messages asked for per history page.
 pub const HISTORY_PAGE: u32 = 50;
 
+pub use held::MAX_HELD_WINDOWS;
 pub use state::{Connection, OpenMarker, SESSION_EXPIRY_LEAD_SECS, Session, WorkspaceState};
 pub use sync_types::{Above, ConversationCounts, Gap, SearchHit};
 pub use thread_follow::MAX_THREAD_FOLLOW;

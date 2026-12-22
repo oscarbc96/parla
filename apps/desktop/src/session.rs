@@ -2449,6 +2449,12 @@ impl WorkspaceSession {
         self.touch_timeline(cx);
     }
 
+    /// The pop-out of `c` closed: its messages are no longer kept beyond the
+    /// recently opened conversations.
+    pub fn close_unfocused(&mut self, c: ConversationId, cx: &mut Context<Self>) {
+        self.apply(Input::CloseUnfocused(c), cx);
+    }
+
     /// Shows the profile of `user` in the right panel (the window opens it).
     pub fn show_profile(&mut self, user: UserId, cx: &mut Context<Self>) {
         self.apply(Input::OpenProfile(user), cx);

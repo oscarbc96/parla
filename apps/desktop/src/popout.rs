@@ -1203,6 +1203,12 @@ fn build_view(
             PopOutTarget::Conversation { id, .. } => {
                 let conversation = id.clone();
                 session.update(cx, |s, cx| s.open_unfocused(conversation.clone(), cx));
+                // Closed: the conversation's messages go with the recent ones.
+                let (weak, closed) = (session.downgrade(), conversation.clone());
+                cx.on_release(move |_, cx| {
+                    let _ = weak.update(cx, |s, cx| s.close_unfocused(closed, cx));
+                })
+                .detach();
                 let pane = crate::root_view::chat_pane::ChatPane::new(
                     session.clone(),
                     conversation,
