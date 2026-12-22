@@ -14,6 +14,28 @@ path = "src/lib.rs"
 name = "it"
 path = "tests/it.rs"
 
+[[test]]
+name = "preview_probe"
+path = "tests/preview_probe.rs"
+# WebKit runs on the main thread only, so the sandbox probe runs from `main`
+# instead of a libtest worker thread.
+harness = false
+
 [dependencies]
 url.workspace = true
 wry.workspace = true
+
+# The HTML preview's own WKWebView (already in the tree through wry).
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6"
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", features = ["NSApplication", "NSDragging", "NSEvent", "NSGraphics", "NSMenu", "NSResponder", "NSView", "NSWindow", "objc2-core-foundation"] }
+objc2-foundation = { version = "0.3", features = ["NSArray", "NSBundle", "NSData", "NSDate", "NSDictionary", "NSError", "NSGeometry", "NSProcessInfo", "NSRunLoop", "NSString", "NSURL", "NSURLRequest", "NSURLResponse"] }
+objc2-web-kit = { version = "0.3", features = ["WKContentRuleList", "WKContentRuleListStore", "WKFrameInfo", "WKNavigation", "WKNavigationAction", "WKNavigationDelegate", "WKNavigationResponse", "WKPreferences", "WKURLSchemeHandler", "WKURLSchemeTask", "WKUserContentController", "WKWebView", "WKWebViewConfiguration", "WKWebpagePreferences", "WKWebsiteDataStore", "block2", "objc2-app-kit"] }
+
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+# The probe's own windows and pictures.
+objc2-app-kit = { version = "0.3", features = ["NSBitmapImageRep", "NSColor", "NSImage", "NSImageRep"] }
+objc2-web-kit = { version = "0.3", features = ["WKSnapshotConfiguration"] }
+# Hears multicast DNS lookups in the sandbox probe.
+socket2 = { version = "0.6", features = ["all"] }

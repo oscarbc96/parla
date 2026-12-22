@@ -721,6 +721,11 @@ pub struct SettingsView {
     /// The command installer shown on the MCP page. Tests and visual fixtures
     /// supply one in a temporary or synthetic directory.
     cli_installer: Option<mcp::cli_install::Installer>,
+    /// The agent skill installer of the same card; tests supply one in a
+    /// temporary directory.
+    skill_installer: Option<mcp::skill::SkillInstaller>,
+    /// Found agents whose box is unticked.
+    pub(crate) skill_unticked: Vec<mcp::skill::Agent>,
     pending: Vec<Pending>,
     /// Why the last edit did not reach the file, shown above the page.
     error: Option<String>,
@@ -813,6 +818,13 @@ impl SettingsView {
         self
     }
 
+    /// Uses `installer` for the agent skill instead of the agents' folders
+    /// of the current user.
+    pub fn with_skill_installer(mut self, installer: mcp::skill::SkillInstaller) -> Self {
+        self.skill_installer = Some(installer);
+        self
+    }
+
     /// Shows another platform's icon section (the tests render Linux's on
     /// any machine).
     pub fn with_desktop_icon(mut self, desktop_icon: DesktopIcon) -> Self {
@@ -858,6 +870,8 @@ impl SettingsView {
             mcp_recent: None,
             _mcp_recent_task: None,
             cli_installer: None,
+            skill_installer: None,
+            skill_unticked: Vec::new(),
             pending: Vec::new(),
             error: None,
             inputs: None,

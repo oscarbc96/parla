@@ -401,6 +401,15 @@ fn main() {
             cx,
         );
         parla::mcp_host::McpHost::install(cx, rt.clone());
+        // Installed agent skills follow the app's version.
+        cx.background_executor()
+            .spawn(async {
+                let refreshed = mcp::skill::SkillInstaller::discover().and_then(|i| i.refresh());
+                if let Err(error) = refreshed {
+                    parla::log::error(&format!("could not update the agent skill: {error}"));
+                }
+            })
+            .detach();
         parla::ask::install(cx);
         parla::updates::install(cx);
         let catalogs = registry.catalogs();
@@ -426,6 +435,10 @@ fn main() {
         cx.defer(|cx| {
             parla::popout::restore_default(cx);
         });
+        #[cfg(feature = "fixture")]
+        if std::env::var("PARLA_FIXTURE").is_ok_and(|k| k == "html") {
+            cx.defer(parla::html_preview::open_fixture);
+        }
     });
 }
 

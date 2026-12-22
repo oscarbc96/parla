@@ -32,7 +32,7 @@ pub fn ring(colors: &ThemeColors) -> Vec<BoxShadow> {
 
 /// Style applied while a control has the keyboard focus: the frame border goes
 /// transparent and the ring shows inside it (the board's `.input:focus`).
-pub(crate) fn focus_style(colors: &ThemeColors) -> impl FnOnce(StyleRefinement) -> StyleRefinement {
+pub fn focus_style(colors: &ThemeColors) -> impl FnOnce(StyleRefinement) -> StyleRefinement {
     let colors = *colors;
     move |s| {
         s.border_color(gpui::transparent_black())
@@ -446,7 +446,7 @@ pub fn on_activate_app(
 
 /// A check box: ticked shows a check mark on the accent fill. `border` is the
 /// theme's `border_control` colour (3:1 on every ground) for the unticked box.
-pub(crate) fn check_box(ticked: bool, colors: &ThemeColors, border: Colour) -> Div {
+pub fn check_box(ticked: bool, colors: &ThemeColors, border: Colour) -> Div {
     check_box_sized(ticked, metrics::SPACE_7, metrics::RADIUS_SM, colors, border)
 }
 

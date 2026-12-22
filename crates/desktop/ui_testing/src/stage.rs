@@ -821,6 +821,11 @@ impl Stage {
         for key in &s.copied {
             components::copy_feedback::mark_copied(*key, cx);
         }
+        if s.images_inline {
+            timeline.update(cx, |t, cx| {
+                t.set_inline_images(settings::InlineImages::Always, cx)
+            });
+        }
         for id in &s.expanded_snippets {
             let id = domain::FileId(std::sync::Arc::from(*id));
             timeline.update(cx, |t, cx| t.toggle_snippet(id, cx));
@@ -1191,6 +1196,7 @@ impl Stage {
             || s.people.is_some()
             || s.group.is_some()
             || s.custom_emoji_capability
+            || s.images_inline
             || s.draft.as_ref().is_some_and(|d| d.gif_picker.is_some())
             || s.profile
                 .as_ref()

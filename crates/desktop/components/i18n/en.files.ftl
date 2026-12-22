@@ -3,6 +3,16 @@ file-deleted = File deleted
 file-click-to-show = Click to show
 file-download = Download
 file-play-inline = Play inline
+file-attachments =
+    { $count ->
+        [one] 1 attachment
+       *[other] { $count } attachments
+    }
+file-attachments-hide = Hide attachments
+file-attachments-show = Show attachments
+file-download-all = Download all
+file-scroll-previous = Scroll to earlier attachments
+file-scroll-next = Scroll to later attachments
 file-saved = Saved { $name }
 file-show-in-folder = Show in folder
 file-dismiss = Dismiss

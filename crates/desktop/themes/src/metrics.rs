@@ -274,6 +274,12 @@ pub const LAYOUT_FILTER_BUTTON: Pixels = px(30.0);
 /// Token `layout.filter-button-max`.
 pub const LAYOUT_FILTER_BUTTON_MAX: Pixels = px(200.0);
 
+/// Token `layout.attachment-tile-width`.
+pub const LAYOUT_ATTACHMENT_TILE_WIDTH: Pixels = px(220.0);
+
+/// Token `layout.attachment-tile-height`.
+pub const LAYOUT_ATTACHMENT_TILE_HEIGHT: Pixels = px(160.0);
+
 /// Token `layout.group-header`.
 pub const LAYOUT_GROUP_HEADER: Pixels = px(44.0);
 
@@ -922,6 +928,9 @@ pub const LAYOUT_CODE_VIEWER_FIND_INPUT: Pixels = px(160.0);
 
 /// Token `layout.code-viewer-find-count`.
 pub const LAYOUT_CODE_VIEWER_FIND_COUNT: Pixels = px(64.0);
+
+/// Token `layout.code-viewer-narrow`.
+pub const LAYOUT_CODE_VIEWER_NARROW: Pixels = px(880.0);
 
 /// Token `layout.window-about-min-width`.
 pub const LAYOUT_WINDOW_ABOUT_MIN_WIDTH: Pixels = px(440.0);

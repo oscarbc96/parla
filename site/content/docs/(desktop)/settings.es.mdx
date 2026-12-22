@@ -455,6 +455,16 @@ de espacios de trabajo y los mismos límites que los clientes MCP. Las escritura
 abren la misma ventana de confirmación y aparecen en el mismo registro de
 auditoría con `parla-cli` como cliente.
 
+**Instalar skill para agentes**, debajo del comando, enseña a los agentes de
+programación a usarlo. Parla enumera los agentes que encuentra (Claude Code,
+opencode y Codex); marca los que quieras. Escribe `parla/SKILL.md` en
+`~/.claude/skills`, `~/.config/opencode/skills` o `~/.agents/skills` (la carpeta
+que lee Codex). La skill enumera cada comando con sus argumentos y ejemplos, y
+las reglas para las escrituras, con el mismo texto que `parla --help` y las
+instrucciones del servidor MCP. Después de una actualización, Parla reescribe
+las copias que instaló. Nunca cambia un archivo de skill que no haya escrito, y
+**Quitar skill para agentes** borra solo los suyos.
+
 ### Herramientas
 
 | Herramienta        | Tipo      |
