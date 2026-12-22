@@ -131,7 +131,7 @@ impl Shared {
         let stamp = frame
             .SystemRelativeTime()
             .ok()
-            .and_then(|t| u64::try_from(t.Duration).ok())
+            .and_then(|t| u64::try_from(t.duration).ok())
             .map(|ticks| ticks / 10)
             .unwrap_or_else(|| self.slot.epoch.elapsed().as_micros() as u64);
         if !self.slot.is_active() || state.failed || !state.pacer.admit(stamp) {
@@ -458,7 +458,7 @@ fn open(request: ScreenRequest, events: CaptureEvents) -> Result<Screen, VideoEr
     // system's yellow capture border may then show. Not fatal.
     let _ = session.SetIsBorderRequired(false);
     let _ = session.SetMinUpdateInterval(TimeSpan {
-        Duration: 10_000_000 / i64::from(fps),
+        duration: 10_000_000 / i64::from(fps),
     });
 
     let slot = Arc::new(FrameSlot::new(output.0, output.1, events));

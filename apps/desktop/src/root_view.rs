@@ -53,8 +53,8 @@ use components::rail::{
     ActivateWorkspace5, ActivateWorkspace6, ActivateWorkspace7, ActivateWorkspace8,
     ActivateWorkspace9, NextWorkspace, PreviousWorkspace, RailActions, RailItem,
 };
-use components::sidebar_handle::{HandleAction, SidebarEdgeDrag, SidebarHandle};
-use components::sidebar_resize::{DragPreview, SidebarWidth};
+use components::sidebar_handle::{HandleAction, PanelEdgeDrag, SidebarEdgeDrag, SidebarHandle};
+use components::sidebar_resize::{DragPreview, PanelWidth, SidebarWidth};
 use components::{NextConversation, NextUnread, PrevConversation, PrevUnread};
 
 /// The committed sidebar (chosen width, closed or not), one for the whole
@@ -62,6 +62,7 @@ use components::{NextConversation, NextUnread, PrevConversation, PrevUnread};
 /// app-wide too. A drag in progress stays in its own view.
 pub struct SidebarModel {
     width: SidebarWidth,
+    panel: PanelWidth,
 }
 
 struct SharedSidebar(Entity<SidebarModel>);
@@ -76,7 +77,10 @@ fn shared_sidebar(cx: &mut App) -> Entity<SidebarModel> {
     let width = crate::window_state::saved_sidebar(cx)
         .map(|s| SidebarWidth::restore(s.width, s.collapsed))
         .unwrap_or_default();
-    let model = cx.new(|_| SidebarModel { width });
+    let panel = crate::window_state::saved_panel_width(cx)
+        .map(PanelWidth::restore)
+        .unwrap_or_default();
+    let model = cx.new(|_| SidebarModel { width, panel });
     cx.set_global(SharedSidebar(model.clone()));
     model
 }
@@ -678,6 +682,8 @@ pub struct RootView {
     /// What the edge drag in progress would do when released; `None` when
     /// no drag runs. The view repaints per move only while this is set.
     sidebar_drag: Option<DragPreview>,
+    /// The width the side panel's edge drag previews; `None` when none runs.
+    panel_drag: Option<gpui::Pixels>,
     sidebar_labels: components::sidebar_handle::SidebarLabels,
     /// Closed (`false`) or opened (`true`) by the last change, for the live
     /// region; `None` until the sidebar first changes state.
@@ -856,6 +862,7 @@ impl RootView {
             _sidebar_locale_sub: sidebar_locale_sub,
             sidebar_grab: themes::metrics::SPACE_0,
             sidebar_drag: None,
+            panel_drag: None,
             sidebar_labels: components::sidebar_handle::SidebarLabels::new(cx),
             sidebar_announce: None,
             command_palette: None,
@@ -4685,19 +4692,100 @@ impl RootView {
         now
     }
 
-    /// Width outside the sidebar and the timeline: the rail and a fixed-width
-    /// panel on the right (the search panel sizes itself around the sidebar).
+    /// The side panel takes the panel width, which the user sets: every one
+    /// but the search panel, which sizes itself around the sidebar.
+    fn has_sized_panel(&self) -> bool {
+        self.aggregate.is_none()
+            && !matches!(
+                self.ready.as_ref().and_then(|r| r.right.as_ref()),
+                None | Some(RightPanel::Search(_))
+            )
+    }
+
+    /// What [`SidebarWidth::shown`] keeps free besides the conversation's
+    /// `LAYOUT_CENTER_MIN`: the rail, and beside an open panel the panel's
+    /// minimum, where the conversation makes do with `LAYOUT_TIMELINE_MIN` so
+    /// the edge still moves in a narrow window.
     fn sidebar_reserved(&self) -> gpui::Pixels {
         use themes::metrics as m;
-        let panel = if self.aggregate.is_some() {
-            m::SPACE_0
+        if self.has_sized_panel() {
+            m::LAYOUT_RAIL + m::LAYOUT_DETAIL_PANEL_MIN
+                - (m::LAYOUT_CENTER_MIN - m::LAYOUT_TIMELINE_MIN)
         } else {
-            match self.ready.as_ref().and_then(|r| r.right.as_ref()) {
-                None | Some(RightPanel::Search(_)) => m::SPACE_0,
-                Some(_) => m::LAYOUT_DETAIL_PANEL,
-            }
+            m::LAYOUT_RAIL
+        }
+    }
+
+    /// The side panel's width on screen beside a sidebar `sidebar` wide.
+    fn panel_shown(&self, viewport: gpui::Pixels, sidebar: gpui::Pixels, cx: &App) -> gpui::Pixels {
+        let mut panel = self.sidebar_model.read(cx).panel;
+        if let Some(w) = self.panel_drag {
+            panel.set(w);
+        }
+        panel.shown(viewport, themes::metrics::LAYOUT_RAIL + sidebar)
+    }
+
+    /// Changes the shared panel width and saves it once.
+    fn edit_panel(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&mut PanelWidth)) {
+        self.sidebar_model.update(cx, |m, cx| {
+            f(&mut m.panel);
+            cx.notify();
+        });
+        let width = self.sidebar_model.read(cx).panel.chosen();
+        crate::window_state::set_panel_width(f32::from(width), cx);
+        cx.notify();
+    }
+
+    /// The pointer is at window x `x` during a drag of the panel's edge.
+    fn drag_panel_to(&mut self, x: gpui::Pixels, viewport: gpui::Pixels, cx: &mut Context<Self>) {
+        let mut preview = PanelWidth::default();
+        preview.set(viewport - (x - self.sidebar_grab));
+        // What the window can show, so a release keeps what is on screen.
+        let sidebar = self
+            .sidebar_now(cx)
+            .shown(viewport, self.sidebar_reserved());
+        let width = preview.shown(viewport, themes::metrics::LAYOUT_RAIL + sidebar);
+        if self.panel_drag != Some(width) {
+            self.panel_drag = Some(width);
+            cx.notify();
+        }
+    }
+
+    fn end_panel_drag(&mut self, cx: &mut Context<Self>) {
+        let Some(width) = self.panel_drag.take() else {
+            return;
         };
-        m::LAYOUT_RAIL + panel
+        self.sidebar_grab = themes::metrics::SPACE_0;
+        self.edit_panel(cx, |p| p.set(width));
+    }
+
+    /// A key, double click or grab on the side panel's handle.
+    fn panel_handle_action(
+        &mut self,
+        action: HandleAction,
+        viewport: gpui::Pixels,
+        cx: &mut Context<Self>,
+    ) {
+        if let HandleAction::Grab(g) = action {
+            self.sidebar_grab = g;
+            return;
+        }
+        let sidebar = self
+            .sidebar_now(cx)
+            .shown(viewport, self.sidebar_reserved());
+        let shown = self.panel_shown(viewport, sidebar, cx);
+        self.edit_panel(cx, |p| match action {
+            HandleAction::Reset => p.reset(),
+            // Right narrows: the edge is on the panel's left. Steps start
+            // from the width on screen.
+            HandleAction::Step(n) => {
+                p.set(shown);
+                p.step(-n);
+            }
+            HandleAction::Min => p.set(themes::metrics::LAYOUT_DETAIL_PANEL_MIN),
+            HandleAction::Max => p.set(themes::metrics::LAYOUT_DETAIL_PANEL_MAX),
+            HandleAction::Grab(_) => {}
+        });
     }
 
     /// The sidebar as the user set it (width chosen, closed or not).
@@ -4770,10 +4858,11 @@ impl RootView {
     /// window) or the pointer moved with no button held: the drag is over,
     /// in the view and in GPUI, so nothing else follows the pointer.
     fn finish_sidebar_drag(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.sidebar_drag.is_none() {
+        if self.sidebar_drag.is_none() && self.panel_drag.is_none() {
             return;
         }
         self.end_sidebar_drag(cx);
+        self.end_panel_drag(cx);
         cx.stop_active_drag(window);
     }
 
@@ -7191,12 +7280,27 @@ impl Render for RootView {
                     RightPanel::Plugin(p) => p.panel.clone().into_any_element(),
                 })
         };
+        let panel_w = self.panel_shown(window.viewport_size().width, sidebar_w, cx);
+        let panel_handle = self.has_sized_panel().then(|| {
+            let me = cx.entity();
+            components::sidebar_handle::panel_handle(
+                panel_w,
+                self.panel_drag.is_some(),
+                &self.sidebar_labels,
+                components::sidebar_handle::handle_left(window.viewport_size().width - panel_w),
+                cx,
+                move |action, window, cx| {
+                    let width = window.viewport_size().width;
+                    me.update(cx, |this, cx| this.panel_handle_action(action, width, cx))
+                },
+            )
+        });
         // Empty until a thread, search or profile opens: the timeline takes the width.
         let panel = side.map(|p| {
             div()
                 .debug_selector(|| "side-panel".into())
                 .flex_none()
-                .when(!sized, |d| d.w(themes::metrics::LAYOUT_DETAIL_PANEL))
+                .when(!sized, |d| d.w(panel_w))
                 .h_full()
                 .bg(colors.panel_background)
                 .border_l_1()
@@ -7360,7 +7464,28 @@ impl Render for RootView {
                 }),
             )
             .on_drop(cx.listener(|this, _: &SidebarEdgeDrag, _, cx| this.end_sidebar_drag(cx)))
-            .when(self.sidebar_drag.is_some(), |d| d.cursor_col_resize())
+            // Only with a resizable panel: two listeners a frame the sidebar's
+            // redraw budget does not pay for.
+            .when(
+                self.has_sized_panel() || self.panel_drag.is_some(),
+                |root| {
+                    root.on_drag_move(cx.listener(
+                        |this, ev: &gpui::DragMoveEvent<PanelEdgeDrag>, window, cx| {
+                            if ev.event.pressed_button == Some(gpui::MouseButton::Left) {
+                                let viewport = window.viewport_size().width;
+                                this.drag_panel_to(ev.event.position.x, viewport, cx);
+                            } else {
+                                this.finish_sidebar_drag(window, cx);
+                            }
+                        },
+                    ))
+                    .on_drop(cx.listener(|this, _: &PanelEdgeDrag, _, cx| this.end_panel_drag(cx)))
+                },
+            )
+            .when(
+                self.sidebar_drag.is_some() || self.panel_drag.is_some(),
+                |d| d.cursor_col_resize(),
+            )
             .on_action(
                 cx.listener(|this, _: &crate::actions::FocusNextPane, window, cx| {
                     this.cycle_focus(true, window, cx)
@@ -7509,6 +7634,7 @@ impl Render for RootView {
                     .child(center)
                     .children(panel)
                     .child(resize_handle)
+                    .children(panel_handle)
                     .child(components::sidebar_handle::sidebar_announcement(
                         self.sidebar_announce,
                         &self.sidebar_labels,

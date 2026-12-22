@@ -223,17 +223,20 @@ pub fn body(
         main = entry(main, e, now, url);
     }
 
+    let allowed = data.allowed();
     if let Some(reason) = merge_block(pr) {
         main = main
             .child(divider())
-            .child(callout(Tone::Warning, reason).title(strings::t("pr-merge-blocked-title")))
-            .child(
+            .child(callout(Tone::Warning, reason).title(strings::t("pr-merge-blocked-title")));
+        if allowed.merge {
+            main = main.child(
                 button(ids::banner_merge(repo, number), strings::t("pr-menu-merge")).disabled(true),
             );
+        }
     }
     main = main
         .child(divider())
-        .child(panel::compose(repo, number, None));
+        .child(panel::compose(repo, number, &allowed, None));
 
     column().child(split(ids::CONVERSATION_SPLIT).child(main).child(side(pr)))
 }

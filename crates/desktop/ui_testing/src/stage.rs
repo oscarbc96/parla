@@ -829,6 +829,13 @@ impl Stage {
             };
             timeline.update(cx, |t, cx| t.select(Some(id), cx));
         }
+        if let Some(ts) = &s.hovered {
+            let id = MessageId {
+                conversation: open.clone(),
+                ts: ts.clone(),
+            };
+            timeline.update(cx, |t, cx| t.hover(id, cx));
+        }
         let scheduled = s.scheduled.as_ref().filter(|x| x.view).map(|x| {
             let ss = session.clone();
             let view = cx.new(|cx| components::ScheduledView::new(ss, cx));

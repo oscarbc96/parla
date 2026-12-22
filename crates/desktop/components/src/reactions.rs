@@ -28,6 +28,7 @@ impl Render for TextTooltip {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = cx.theme().colors();
         div()
+            .debug_selector(|| format!("tooltip-{}", self.0))
             .px_2()
             .py_1()
             .rounded_md()

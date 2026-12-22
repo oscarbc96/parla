@@ -118,3 +118,13 @@ fn small_icon_button_has_a_small_glyph_and_fits_a_chip(cx: &mut TestAppContext) 
     assert_eq!(glyph.size.width, metrics::ICON_SIZE_SM);
     assert_eq!(glyph.size.height, metrics::ICON_SIZE_SM);
 }
+
+/// PAR-152: a plugin's "open in browser" header action draws `external`; the
+/// panel's own "pop out into a window" button must not look the same.
+#[test]
+fn plugin_panel_pop_out_does_not_look_like_open_in_browser() {
+    let browser = components::plugin_view::icon_named("external");
+    let pop_out = components::plugin_panel::POP_OUT_ICON;
+    assert_ne!(pop_out, browser);
+    assert_ne!(pop_out.svg(), browser.svg());
+}

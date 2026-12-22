@@ -108,7 +108,7 @@ donde pedir la aprobación de la organización o conceder SSO.
 ## La API que llama
 
 Las lecturas son GET, más un POST de GraphQL para el estado de visto de los
-archivos, y pueden ejecutarse siempre que se dibuja una vista previa o el panel.
+archivos y tus permisos sobre la pull request, y pueden ejecutarse siempre que se dibuja una vista previa o el panel.
 Las listas que GitHub pagina (commits, comentarios, cronología) se leen desde su
 última página, para mostrar lo más reciente:
 
@@ -220,18 +220,33 @@ ruta de más de 500 bytes no se puede marcar como visto.
 
 ## Fusionar, cerrar y repetir
 
-El menú **Más** del panel y de la ventana tiene **Fusionar**, **Convertir en
-borrador**, **Repetir las comprobaciones fallidas**, **Copiar el nombre de la
-rama** y **Cerrar la pull request**. **Reejecutar trabajo**, en una comprobación
-de la ventana, y **Aprobar** y **Pedir cambios** en su cabecera también actúan
-como tú. Cada acción que escribe dibuja antes un paso de confirmación:
+El menú **Más** del panel y de la ventana, la cabecera de la ventana y el
+formulario de respuesta solo ofrecen lo que permiten el estado de la pull request
+y tu acceso. Parla pregunta a GitHub quién eres para la pull request y qué puedes
+hacer en su repositorio.
+
+| Acción                                                          | Se ofrece cuando                                                              |
+| --------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| **Fusionar**                                                    | Está abierta, no es un borrador y tienes permiso de escritura                 |
+| **Convertir en borrador**                                       | Está abierta, no es un borrador y la escribiste o tienes permiso de escritura |
+| **Repetir las comprobaciones fallidas**, **Reejecutar trabajo** | Tienes permiso de escritura; algo falló, o la comprobación mostrada terminó   |
+| **Cerrar la pull request**                                      | Está abierta y GitHub te deja cerrarla                                        |
+| **Reabrir la pull request**                                     | Está cerrada sin fusionar y GitHub te deja reabrirla                          |
+| **Aprobar**, **Pedir cambios**                                  | Está abierta (también un borrador) y no la escribiste tú                      |
+| **Responder**                                                   | Siempre, salvo en una conversación bloqueada sin permiso de escritura         |
+
+**Copiar el nombre de la rama** y **Abrir en el navegador** están siempre. Un
+repositorio archivado no ofrece ninguna escritura. Si GitHub no dice quién eres
+para la pull request, solo se ofrece **Responder**. Cada acción que escribe
+dibuja antes un paso de confirmación:
 
 - **Fusionar** pregunta **¿Fusionar esta pull request?** y fusiona en la rama
   base en el commit que viste, así que un push posterior se rechaza. Aparece
-  atenuada, con una nota, si es un borrador, si no está lista para fusionar o si
-  no está abierta.
+  atenuada, con una nota, si la pull request no está lista para fusionar.
 - **Cerrar la pull request** pregunta **¿Cerrar esta pull request?** y la cierra
   sin fusionar.
+- **Reabrir la pull request** pregunta **¿Reabrir esta pull request?** y la
+  vuelve a abrir.
 - **Convertir en borrador** pregunta **¿Convertir en borrador?**; a los
   revisores no se les pide revisar un borrador.
 - **Repetir las comprobaciones fallidas** pregunta **¿Repetir las comprobaciones

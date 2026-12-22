@@ -214,13 +214,14 @@ describe("the version switcher lists only its section's versions", () => {
     }
     // Desktop pages link Server and Protocol to their defaults only.
     const desktopNext = await read("docs/next/install/index.html");
-    // The sidebar tree travels as island props, with escaped quotes.
-    expect(desktopNext).toContain(`&quot;${base}/docs/server&quot;`);
+    // The sidebar tree travels as island props: a JSON string inside JSON, so
+    // its quotes are backslash-escaped.
+    expect(desktopNext).toContain(`\\&quot;${base}/docs/server\\&quot;`);
     expect(desktopNext).not.toContain("/docs/server/next/");
     expect(desktopNext).not.toContain("/docs/protocol/next/");
     // A frozen Server page links the other sections to their defaults.
     const serverNext = await read("docs/server/next/backup/index.html");
-    expect(serverNext).toContain(`&quot;${base}/docs/protocol&quot;`);
+    expect(serverNext).toContain(`\\&quot;${base}/docs/protocol\\&quot;`);
     expect(serverNext).not.toContain("/docs/next/");
     expect(serverNext).not.toContain("/docs/protocol/next/");
   });

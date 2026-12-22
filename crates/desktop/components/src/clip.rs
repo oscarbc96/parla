@@ -11,7 +11,7 @@ use std::rc::Rc;
 
 use domain::{FileKind, FileRef, ImageRef, RemoteUrl};
 use gpui::{
-    AnyElement, App, Bounds, FocusHandle, IntoElement, KeyDownEvent, MouseButton, Pixels,
+    AnyElement, App, Bounds, FocusHandle, Hsla, IntoElement, KeyDownEvent, MouseButton, Pixels,
     SharedString, Stateful, Window, div, prelude::*, px, relative,
 };
 use i18n::{LanguageIdentifier, Localizer};
@@ -1074,7 +1074,7 @@ fn player_sized(
         .w(size.width)
         .max_w_full()
         .h(size.height)
-        .rounded(metrics::RADIUS_LG)
+        .rounded(metrics::RADIUS_SM)
         .overflow_hidden()
         .border_1()
         .border_color(theme.colors().border)
@@ -1083,11 +1083,11 @@ fn player_sized(
         .text_color(tokens.viewer_text)
 }
 
-/// The compact player of an audio clip: the same ground, border and radius
-/// as [`player`] with no picture area; its height comes from its content.
+/// The compact player of an audio clip: the surface, border and radius of the
+/// other attachment cards; its height comes from its content.
 /// Nothing clips, so the speed menu can open above the row.
 fn audio_player(theme: &Theme, id: impl Into<gpui::ElementId>) -> Stateful<gpui::Div> {
-    let tokens = themes::parla_tokens(theme);
+    let colors = theme.colors();
     div()
         .id(id)
         .debug_selector(|| "clip-audio".into())
@@ -1096,13 +1096,49 @@ fn audio_player(theme: &Theme, id: impl Into<gpui::ElementId>) -> Stateful<gpui:
         .flex_none()
         .w(metrics::LAYOUT_CLIP_WIDTH)
         .max_w_full()
-        .rounded(metrics::RADIUS_LG)
+        .rounded(metrics::RADIUS_SM)
         .border_1()
-        .border_color(theme.colors().border)
-        .bg(tokens.viewer_bg)
+        .border_color(colors.border)
+        .bg(colors.surface_background)
         .text_xs()
-        .text_color(tokens.viewer_text)
+        .text_color(colors.text)
         .my_1()
+}
+
+/// The colours of the controls: the viewer's over a picture, the theme's on
+/// the audio player's surface.
+#[derive(Clone, Copy)]
+struct Skin {
+    text: Hsla,
+    track: Hsla,
+    hover: Hsla,
+    /// The played part of the seek bar.
+    accent: Hsla,
+    thumb: Hsla,
+}
+
+impl Skin {
+    fn new(theme: &Theme, over_picture: bool) -> Self {
+        let colors = theme.colors();
+        if over_picture {
+            let tokens = themes::parla_tokens(theme);
+            Self {
+                text: tokens.viewer_text,
+                track: tokens.viewer_border,
+                hover: tokens.viewer_control_hover,
+                accent: tokens.signal,
+                thumb: tokens.viewer_text,
+            }
+        } else {
+            Self {
+                text: colors.text,
+                track: colors.border,
+                hover: colors.element_hover,
+                accent: colors.text_accent,
+                thumb: colors.text_accent,
+            }
+        }
+    }
 }
 
 /// A picture centred on the player ground.
@@ -1265,7 +1301,7 @@ fn render_audio_clip(
     l: &Localizer,
     id: impl Into<gpui::ElementId>,
 ) -> Stateful<gpui::Div> {
-    let tokens = themes::parla_tokens(theme);
+    let colors = theme.colors();
     let label = control_label(state, l);
     let fallback = matches!(state, ClipState::Fallback(_));
     let button = div()
@@ -1276,7 +1312,7 @@ fn render_audio_clip(
         .justify_center()
         .size(metrics::SPACE_10)
         .rounded_full()
-        .bg(tokens.signal)
+        .bg(colors.text_accent)
         .child(
             crate::icon::Icon::new(if fallback {
                 IconName::External
@@ -1284,21 +1320,21 @@ fn render_audio_clip(
                 IconName::Play
             })
             .size(metrics::ICON_SIZE_LG)
-            .color(tokens.viewer_bg),
+            .color(colors.surface_background),
         );
     let detail = match state {
         ClipState::Poster => duration_ms.map(|d| {
             div()
                 .debug_selector(|| "clip-duration".into())
-                .text_color(tokens.viewer_muted)
+                .text_color(colors.text_muted)
                 .child(format_time(d))
         }),
         ClipState::Fallback(why) => Some(
             div()
-                .text_color(tokens.viewer_muted)
+                .text_color(colors.text_muted)
                 .child(format!("{label}: {}", failure_text(why, l))),
         ),
-        _ => Some(div().text_color(tokens.viewer_muted).child(label.clone())),
+        _ => Some(div().text_color(colors.text_muted).child(label.clone())),
     };
     audio_player(theme, id)
         .role(gpui::Role::Button)
@@ -1501,14 +1537,14 @@ fn audio_open(
     theme: &Theme,
     id: impl Into<gpui::ElementId>,
 ) -> Stateful<gpui::Div> {
-    let tokens = themes::parla_tokens(theme);
+    let colors = theme.colors();
     let caption = ctl.captions_on().then(|| {
         div()
             .debug_selector(|| "clip-caption".into())
             .px(metrics::SPACE_4)
             .py(metrics::SPACE_2)
             .rounded(metrics::RADIUS_SM)
-            .bg(tokens.viewer_nav_bg)
+            .bg(colors.editor_background)
             .text_size(metrics::FONT_SIZE_SM)
             .text_center()
             .children(ctl.caption().cloned())
@@ -1516,7 +1552,7 @@ fn audio_open(
     let error = ctl.captions_error().then(|| {
         div()
             .debug_selector(|| "clip-captions-error".into())
-            .text_color(tokens.viewer_muted)
+            .text_color(colors.text_muted)
             .child(labels.captions_error.clone())
     });
     audio_player(theme, id)
@@ -1573,6 +1609,7 @@ fn controls(
     overlay: bool,
 ) -> gpui::Div {
     let tokens = themes::parla_tokens(theme);
+    let skin = Skin::new(theme, overlay);
     let fraction = match ctl.duration_ms() {
         Some(d) if d > 0 => (ctl.position_ms() as f32 / d as f32).clamp(0.0, 1.0),
         _ => 0.0,
@@ -1585,6 +1622,7 @@ fn controls(
         &ctl.bars.seek,
         Some(seek_focus),
         theme,
+        skin,
         on,
     );
     let volume = if ctl.muted() { 0.0 } else { ctl.volume() };
@@ -1610,6 +1648,7 @@ fn controls(
             labels.play.clone(),
             None,
             theme,
+            skin,
             on,
             ClipControl::PlayPause,
         ))
@@ -1619,6 +1658,7 @@ fn controls(
             labels.mute.clone(),
             Some(ctl.muted()),
             theme,
+            skin,
             on,
             ClipControl::Mute,
         ))
@@ -1630,6 +1670,7 @@ fn controls(
             &ctl.bars.volume,
             None,
             theme,
+            skin,
             on,
         ))
         .child(
@@ -1647,11 +1688,19 @@ fn controls(
                 labels.captions.clone(),
                 Some(ctl.captions_on()),
                 theme,
+                skin,
                 on,
                 ClipControl::Captions,
             )
         }))
-        .child(speed_control(labels, theme, on, ctl.speed_menu, ctl.speed))
+        .child(speed_control(
+            labels,
+            theme,
+            skin,
+            on,
+            ctl.speed_menu,
+            ctl.speed,
+        ))
         .when(ctl.place == Place::Card, |row| {
             row.child(icon_control(
                 "clip-open-viewer",
@@ -1659,6 +1708,7 @@ fn controls(
                 labels.open_viewer.clone(),
                 None,
                 theme,
+                skin,
                 on,
                 ClipControl::OpenInViewer,
             ))
@@ -1670,6 +1720,7 @@ fn controls(
                 labels.full_screen.clone(),
                 (ctl.place == Place::Viewer).then_some(ctl.full_screen),
                 theme,
+                skin,
                 on,
                 ClipControl::FullScreen,
             ))
@@ -1678,7 +1729,7 @@ fn controls(
         .flex()
         .flex_col()
         .gap(metrics::SPACE_1)
-        .text_color(tokens.viewer_text)
+        .text_color(skin.text)
         .when(overlay, |d| {
             d.absolute()
                 .left_0()
@@ -1703,28 +1754,29 @@ fn keep_focus(el: Stateful<gpui::Div>) -> Stateful<gpui::Div> {
     el.on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
 }
 
-/// A white icon button over the picture; `toggled` draws a toggle (muted,
+/// An icon button of the player; `toggled` draws a toggle (muted,
 /// captions on) on a light ground so its state reads at a glance.
+#[allow(clippy::too_many_arguments)]
 fn icon_control(
     id: &'static str,
     icon: IconName,
     label: SharedString,
     toggled: Option<bool>,
     theme: &Theme,
+    skin: Skin,
     on: &OnClipControl,
     control: ClipControl,
 ) -> Stateful<gpui::Div> {
     let colors = theme.colors();
-    let tokens = themes::parla_tokens(theme);
     let pressed = toggled == Some(true);
-    let hover = tokens.viewer_control_hover;
+    let hover = skin.hover;
     let on = on.clone();
     let el = icon_button_styled_hover(
         id,
         icon,
         label.clone(),
         IconButtonSize::Small,
-        Some(tokens.viewer_text),
+        Some(skin.text),
         false,
         hover,
         colors,
@@ -1738,7 +1790,7 @@ fn icon_control(
     .aria_label(label)
     .size(metrics::LAYOUT_ICON_TILE)
     .rounded(metrics::RADIUS_CHROME)
-    .when(pressed, |d| d.bg(tokens.viewer_control_hover))
+    .when(pressed, |d| d.bg(skin.hover))
     .when_some(toggled, |d, t| {
         d.aria_toggled(if t {
             gpui::Toggled::True
@@ -1754,11 +1806,12 @@ fn icon_control(
 fn speed_control(
     labels: &ClipLabels,
     theme: &Theme,
+    skin: Skin,
     on: &OnClipControl,
     menu_open: bool,
     current: usize,
 ) -> gpui::Div {
-    let button = speed_button(labels, theme, on);
+    let button = speed_button(labels, theme, skin, on);
     let menu = menu_open.then(|| {
         let tokens = themes::parla_tokens(theme);
         let colors = theme.colors();
@@ -1818,10 +1871,14 @@ fn speed_control(
 }
 
 /// The speed button itself.
-fn speed_button(labels: &ClipLabels, theme: &Theme, on: &OnClipControl) -> Stateful<gpui::Div> {
+fn speed_button(
+    labels: &ClipLabels,
+    theme: &Theme,
+    skin: Skin,
+    on: &OnClipControl,
+) -> Stateful<gpui::Div> {
     let colors = theme.colors();
-    let tokens = themes::parla_tokens(theme);
-    let hover = tokens.viewer_control_hover;
+    let hover = skin.hover;
     let on = on.clone();
     let el = on_activate_app(
         div()
@@ -1837,7 +1894,7 @@ fn speed_button(labels: &ClipLabels, theme: &Theme, on: &OnClipControl) -> State
             .cursor_pointer()
             .text_size(metrics::FONT_SIZE_XS)
             .font_weight(metrics::FONT_WEIGHT_BOLD)
-            .text_color(tokens.viewer_text)
+            .text_color(skin.text)
             .hover(move |s| s.bg(hover))
             .tab_stop(true)
             .focusable()
@@ -1899,16 +1956,16 @@ fn bar(
     state: &Bar,
     focus: Option<&FocusHandle>,
     theme: &Theme,
+    skin: Skin,
     on: &OnClipControl,
 ) -> Stateful<gpui::Div> {
     let colors = theme.colors();
-    let tokens = themes::parla_tokens(theme);
     let record = state.bounds.clone();
-    // Seek: the played part in signal and a white thumb with a signal halo.
-    // Volume: filled in white, no thumb.
+    // Seek: the played part on the accent and a thumb with its halo.
+    // Volume: filled in the text colour, no thumb.
     let fill = match kind {
-        BarKind::Seek => tokens.signal,
-        BarKind::Volume => tokens.viewer_text,
+        BarKind::Seek => skin.accent,
+        BarKind::Volume => skin.text,
     };
     let thumb = (kind == BarKind::Seek).then(|| {
         div()
@@ -1919,9 +1976,9 @@ fn bar(
             .ml(-metrics::SPACE_3)
             .size(metrics::SPACE_5)
             .rounded_full()
-            .bg(tokens.viewer_text)
+            .bg(skin.thumb)
             .shadow(vec![gpui::BoxShadow {
-                color: tokens.signal.opacity(0.4),
+                color: skin.accent.opacity(0.4),
                 offset: gpui::point(px(0.0), px(0.0)),
                 blur_radius: px(0.0),
                 spread_radius: metrics::SPACE_1 + px(1.0),
@@ -1933,7 +1990,7 @@ fn bar(
         .w_full()
         .h(metrics::SPACE_2)
         .rounded(metrics::RADIUS_FULL)
-        .bg(tokens.viewer_border)
+        .bg(skin.track)
         .child(
             div()
                 .debug_selector(move || format!("{}-fill", kind.id()))

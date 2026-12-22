@@ -21,6 +21,7 @@ export interface Ui {
     license: string;
     source: string;
     privacy: string;
+    codeSigning: string;
     llms: string;
     /** Colophon line: what the site itself is built with. */
     colophon: string;

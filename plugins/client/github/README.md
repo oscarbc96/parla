@@ -34,6 +34,13 @@ The Conversation tab ends with a reply field: **Reply** posts the text as a
 comment, **Approve** and **Request changes** submit a review with the text as
 its comment (optional for an approval, required for a request for changes).
 
+Only the actions the pull request's state and the user allow are offered
+(`src/permissions.rs`, from `viewerDidAuthor`, `viewerCanClose`,
+`viewerCanReopen`, `repository.viewerPermission` and `isArchived`, read with the
+viewed state of the files): a closed one offers Reopen, your own offers no
+review, and merging and re-running need write access. Without that answer only
+Reply is offered.
+
 Every write first draws a confirmation step in the panel. **Post** sends it,
 **Keep editing** leaves the text where it was. A success shows a toast and
 loads the pull request again; a refusal shows GitHub's own first line above
