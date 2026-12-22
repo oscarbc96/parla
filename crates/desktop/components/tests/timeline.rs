@@ -941,6 +941,73 @@ fn more_toggles_the_actions_menu(cx: &mut TestAppContext) {
     }
 }
 
+fn right_click(vcx: &mut gpui::VisualTestContext, at: gpui::Point<gpui::Pixels>) {
+    vcx.simulate_mouse_move(at, None, gpui::Modifiers::none());
+    vcx.simulate_mouse_down(at, gpui::MouseButton::Right, gpui::Modifiers::none());
+    vcx.simulate_mouse_up(at, gpui::MouseButton::Right, gpui::Modifiers::none());
+    vcx.run_until_parked();
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+}
+
+/// A right click opens the menu at the pointer, not at a fixed place in the
+/// row; near the window's bottom right it is pushed back inside; a menu
+/// opened by the keyboard afterwards does not reuse the old point.
+#[gpui::test]
+fn a_right_click_opens_the_menu_at_the_pointer(cx: &mut TestAppContext) {
+    let (_src, view, vcx) = setup(cx, n_msgs(40), false, all_caps());
+    let window = gpui::size(px(900.), px(900.));
+    vcx.simulate_resize(window);
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    let rows: Vec<_> = (0..40)
+        .filter_map(|i| {
+            let sel = format!("timeline-row-{}.000001", 1_000_000 + i * 600);
+            vcx.debug_bounds(sel.leak())
+        })
+        .filter(|b| b.top() >= px(0.) && b.bottom() <= window.height)
+        .collect();
+    let high = rows
+        .iter()
+        .find(|b| b.top() > px(40.) && b.top() < px(250.))
+        .expect("a row high in the window");
+    let at = gpui::point(high.left() + px(137.), high.center().y);
+    right_click(vcx, at);
+    let menu = vcx.debug_bounds("message-actions").expect("the menu");
+    assert!(
+        (menu.origin.x - at.x).abs() <= px(1.) && (menu.origin.y - at.y).abs() <= px(1.),
+        "menu at {:?}, clicked {at:?}",
+        menu.origin
+    );
+
+    vcx.simulate_keystrokes("escape");
+    let low = rows
+        .iter()
+        .max_by(|a, b| a.top().partial_cmp(&b.top()).unwrap())
+        .unwrap();
+    let edge = gpui::point(low.right() - px(3.), low.center().y);
+    right_click(vcx, edge);
+    let menu = vcx.debug_bounds("message-actions").expect("the menu");
+    assert!(
+        menu.right() <= window.width && menu.bottom() <= window.height,
+        "menu {menu:?} leaves the window"
+    );
+    assert!(menu.left() >= px(0.) && menu.top() >= px(0.));
+    assert!(
+        menu.right() > window.width - px(16.) && menu.bottom() > window.height - px(16.),
+        "menu {menu:?} is not clamped to the edge next to {edge:?}"
+    );
+
+    vcx.simulate_keystrokes("escape");
+    let id = view.read_with(vcx, |v, _| v.selected().cloned()).unwrap();
+    view.update(vcx, |v, cx| v.open_menu(id, cx));
+    vcx.run_until_parked();
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    let menu = vcx.debug_bounds("message-actions").expect("the menu");
+    assert!(
+        menu.right() < edge.x - px(8.),
+        "menu kept the point: {menu:?}"
+    );
+}
+
 /// Escape closes the menu without running anything.
 #[gpui::test]
 fn escape_closes_the_actions_menu(cx: &mut TestAppContext) {
