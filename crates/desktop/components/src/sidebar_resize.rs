@@ -4,8 +4,9 @@
 
 use gpui::{Pixels, px};
 use themes::metrics::{
-    LAYOUT_CENTER_MIN, LAYOUT_SIDEBAR, LAYOUT_SIDEBAR_COLLAPSE, LAYOUT_SIDEBAR_MAX,
-    LAYOUT_SIDEBAR_MIN, SPACE_6,
+    LAYOUT_CENTER_MIN, LAYOUT_DETAIL_PANEL, LAYOUT_DETAIL_PANEL_MAX, LAYOUT_DETAIL_PANEL_MIN,
+    LAYOUT_SIDEBAR, LAYOUT_SIDEBAR_COLLAPSE, LAYOUT_SIDEBAR_MAX, LAYOUT_SIDEBAR_MIN,
+    LAYOUT_TIMELINE_MIN, SPACE_6,
 };
 
 /// Width change of one keyboard step.
@@ -120,5 +121,62 @@ impl SidebarWidth {
 
     pub fn toggle(&mut self) {
         self.collapsed = !self.collapsed;
+    }
+}
+
+/// The width the user chose for the side panel on the right.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PanelWidth {
+    chosen: Pixels,
+}
+
+impl Default for PanelWidth {
+    fn default() -> Self {
+        Self {
+            chosen: LAYOUT_DETAIL_PANEL,
+        }
+    }
+}
+
+fn clamp_panel(w: Pixels) -> Pixels {
+    w.max(LAYOUT_DETAIL_PANEL_MIN).min(LAYOUT_DETAIL_PANEL_MAX)
+}
+
+impl PanelWidth {
+    /// From a saved width (any value: clamped, non-finite gives the default).
+    pub fn restore(width: f32) -> Self {
+        if width.is_finite() {
+            Self {
+                chosen: clamp_panel(px(width)),
+            }
+        } else {
+            Self::default()
+        }
+    }
+
+    pub fn chosen(&self) -> Pixels {
+        self.chosen
+    }
+
+    /// The width to lay out in a window `viewport` wide where `taken` is the
+    /// rail and sidebar: the chosen one, reduced so the conversation keeps
+    /// its minimum, but never under the panel minimum.
+    pub fn shown(&self, viewport: Pixels, taken: Pixels) -> Pixels {
+        let room = (viewport - taken - LAYOUT_TIMELINE_MIN).max(LAYOUT_DETAIL_PANEL_MIN);
+        self.chosen.min(room)
+    }
+
+    pub fn set(&mut self, width: Pixels) {
+        self.chosen = clamp_panel(width);
+    }
+
+    /// Back to the default width (double click).
+    pub fn reset(&mut self) {
+        self.chosen = LAYOUT_DETAIL_PANEL;
+    }
+
+    /// Widens (positive) or narrows by `delta_steps` times [`STEP`].
+    pub fn step(&mut self, delta_steps: i32) {
+        self.set(self.chosen + STEP * delta_steps as f32);
     }
 }

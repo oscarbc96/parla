@@ -179,6 +179,10 @@ pub const LAYOUT_SIDEBAR_COLLAPSE: Pixels = px(120.0);
 
 /// Token `layout.detail-panel`.
 pub const LAYOUT_DETAIL_PANEL: Pixels = px(400.0);
+/// Narrowest width of the side panel.
+pub const LAYOUT_DETAIL_PANEL_MIN: Pixels = px(320.0);
+/// Widest width of the side panel.
+pub const LAYOUT_DETAIL_PANEL_MAX: Pixels = px(640.0);
 
 /// Token `layout.lock-text`: the lock screen's explanation width.
 pub const LAYOUT_LOCK_TEXT: Pixels = px(400.0);

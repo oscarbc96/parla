@@ -20,6 +20,12 @@ pub const TOGGLE_SELECTOR: &str = "sidebar-toggle";
 /// `on_drag_move::<SidebarEdgeDrag>` on its root and `on_drop` to end it.
 pub struct SidebarEdgeDrag;
 
+/// Debug selector of the side panel's resize handle.
+pub const PANEL_HANDLE_SELECTOR: &str = "side-panel-resize-handle";
+
+/// Payload of a drag that started on the side panel's handle.
+pub struct PanelEdgeDrag;
+
 /// What the handle asks the host for besides dragging.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum HandleAction {
@@ -59,6 +65,7 @@ impl SidebarHandle {
 #[derive(Clone)]
 pub struct SidebarLabels {
     resize: SharedString,
+    resize_panel: SharedString,
     show: SharedString,
     hide: SharedString,
     announce_shown: SharedString,
@@ -70,6 +77,7 @@ impl SidebarLabels {
         let l = i18n::gpui::localizer(cx);
         Self {
             resize: t!(l, "sidebar-resize-label").into_owned().into(),
+            resize_panel: t!(l, "panel-resize-label").into_owned().into(),
             show: t!(l, "sidebar-show").into_owned().into(),
             hide: t!(l, "sidebar-hide").into_owned().into(),
             announce_shown: t!(l, "sidebar-announce-shown").into_owned().into(),
@@ -107,27 +115,90 @@ pub fn sidebar_handle(
     cx: &App,
     on_action: impl Fn(HandleAction, &mut Window, &mut App) + 'static,
 ) -> Stateful<Div> {
+    edge_handle(
+        Edge {
+            selector: HANDLE_SELECTOR,
+            label: labels.resize.clone(),
+            expanded: Some(!state.collapsed),
+            value: state.accessible_value(),
+            range: (metrics::LAYOUT_SIDEBAR_MIN, metrics::LAYOUT_SIDEBAR_MAX),
+            dragging: state.dragging,
+            drag: || SidebarEdgeDrag,
+        },
+        left,
+        cx,
+        on_action,
+    )
+}
+
+/// The same splitter on the side panel's left edge. `width` is what is on
+/// screen. [`HandleAction::Step`] counts arrow presses to the right, so a
+/// positive step narrows this panel.
+pub fn panel_handle(
+    width: Pixels,
+    dragging: bool,
+    labels: &SidebarLabels,
+    left: Pixels,
+    cx: &App,
+    on_action: impl Fn(HandleAction, &mut Window, &mut App) + 'static,
+) -> Stateful<Div> {
+    edge_handle(
+        Edge {
+            selector: PANEL_HANDLE_SELECTOR,
+            label: labels.resize_panel.clone(),
+            expanded: None,
+            value: Some(width),
+            range: (
+                metrics::LAYOUT_DETAIL_PANEL_MIN,
+                metrics::LAYOUT_DETAIL_PANEL_MAX,
+            ),
+            dragging,
+            drag: || PanelEdgeDrag,
+        },
+        left,
+        cx,
+        on_action,
+    )
+}
+
+/// What one draggable edge shows and reports.
+struct Edge<D> {
+    selector: &'static str,
+    label: SharedString,
+    expanded: Option<bool>,
+    value: Option<Pixels>,
+    range: (Pixels, Pixels),
+    dragging: bool,
+    drag: fn() -> D,
+}
+
+fn edge_handle<D: 'static>(
+    edge: Edge<D>,
+    left: Pixels,
+    cx: &App,
+    on_action: impl Fn(HandleAction, &mut Window, &mut App) + 'static,
+) -> Stateful<Div> {
     let theme = cx.theme();
     let colors = theme.colors();
     let line = colors.border_focused;
-    let label = labels.resize.clone();
     let on_action = std::rc::Rc::new(on_action);
     let on_click = on_action.clone();
     let on_down = on_action.clone();
-    let dragging = state.dragging;
+    let (selector, dragging, drag) = (edge.selector, edge.dragging, edge.drag);
+    let (min, max) = edge.range;
     div()
-        .id("sidebar-resize-handle")
-        .debug_selector(|| HANDLE_SELECTOR.into())
-        .group("sidebar-resize-handle")
+        .id(selector)
+        .debug_selector(move || selector.into())
+        .group(selector)
         .role(gpui::Role::Splitter)
-        .aria_label(label)
+        .aria_label(edge.label)
         .aria_orientation(gpui::accesskit::Orientation::Vertical)
-        .aria_expanded(!state.collapsed)
+        .when_some(edge.expanded, |d, open| d.aria_expanded(open))
         // Closed, there is no width to report (a value under the minimum).
-        .when_some(state.accessible_value(), |d, width| {
+        .when_some(edge.value, |d, width| {
             d.aria_numeric_value(f64::from(width))
-                .aria_min_numeric_value(f64::from(metrics::LAYOUT_SIDEBAR_MIN))
-                .aria_max_numeric_value(f64::from(metrics::LAYOUT_SIDEBAR_MAX))
+                .aria_min_numeric_value(f64::from(min))
+                .aria_max_numeric_value(f64::from(max))
         })
         .absolute()
         .top_0()
@@ -145,13 +216,13 @@ pub fn sidebar_handle(
                 .h_full()
                 .w(metrics::SPACE_1)
                 .when(dragging, |d| d.bg(line))
-                .group_hover("sidebar-resize-handle", move |s| s.bg(line)),
+                .group_hover(selector, move |s| s.bg(line)),
         )
         .on_mouse_down(gpui::MouseButton::Left, move |ev, window, cx| {
             let edge = left + HIT_WIDTH / 2.0;
             on_down(HandleAction::Grab(ev.position.x - edge), window, cx);
         })
-        .on_drag(SidebarEdgeDrag, |_, _, _, cx| cx.new(|_| NoGhost))
+        .on_drag(drag(), |_, _, _, cx| cx.new(|_| NoGhost))
         .on_click(move |ev, window, cx| {
             if ev.click_count() >= 2 {
                 on_click(HandleAction::Reset, window, cx);
