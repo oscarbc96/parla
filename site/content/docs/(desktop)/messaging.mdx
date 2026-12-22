@@ -304,6 +304,11 @@ line. With **Send key** set to Command-Enter in Settings, Appearance, Enter
 makes a new line and `cmd-enter` sends. Sending scrolls the timeline down to
 your message, even when you had scrolled up to read older ones.
 
+A message taller than the box scrolls inside it, with the wheel, the trackpad or
+the scrollbar that shows while you scroll or point at it; dragging a selection
+past the top or bottom scrolls too. Typing and the arrow keys bring the cursor
+back into view. The thread box and the message being edited scroll the same way.
+
 The footer under the box has the tools on the left: **+** attaches files, then
 the emoji picker, **@** for a mention, and **/** for commands. On the right are
 the send key hint and a split **Send** button: the arrow sends the message now
@@ -421,7 +426,14 @@ turn into pictures. Type the closing marker and the text between becomes styled:
 - `` `text` `` is inline code.
 - `> ` at the start of a line starts a quote. A new line stays in the quote; a new line on an
   empty quoted line, or Backspace at the start of a quoted line, ends it.
-- Three backticks and Enter start a code block.
+- Three backticks and Enter start a code block. Name a language after the
+  backticks (` ```json `) and the block is coloured as that language.
+
+A sent code block has a header with its language and a **Copy** button; while you
+write, the block holding the cursor shows it above the input. Without a tag the language is guessed, or the block stays plain
+text. The first 400 lines are coloured. Rust, Python, JavaScript, TypeScript,
+Go, Java, C, C++, C#, Ruby, Shell, SQL, JSON, YAML, TOML, Kotlin, Swift, PHP,
+HTML and CSS are known, with short names such as `rs`, `py`, `js` and `sh`.
 
 The toolbar buttons and the shortcuts above toggle the same styles on the
 selection, or on what you type next, without writing any markers.
