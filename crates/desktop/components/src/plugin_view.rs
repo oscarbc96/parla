@@ -1084,9 +1084,9 @@ impl Renderer<'_> {
                     DiffRow::Line { old, new } if diff.split => {
                         let marks = first_line.then(|| name.clone());
                         first_line = false;
-                        self.diff_split_row(old, new, marks, &lit)
+                        self.diff_split_row(old, new, marks, lit.row())
                     }
-                    DiffRow::Line { old, new } => self.diff_unified_row(old, new, &lit),
+                    DiffRow::Line { old, new } => self.diff_unified_row(old, new, lit.row()),
                 });
             }
         }
@@ -1217,7 +1217,7 @@ impl Renderer<'_> {
     }
 
     /// One side of a line: number, mark and text on the kind's soft ground.
-    fn diff_cell(&self, cell: Option<DiffCell<'_>>, lit: &crate::snippet::DiffHighlighter) -> Div {
+    fn diff_cell(&self, cell: Option<DiffCell<'_>>, lit: crate::snippet::DiffRowColors) -> Div {
         let numbers = [cell.and_then(|c| c.number)];
         self.diff_cell_numbered(cell, &numbers, lit)
     }
@@ -1228,7 +1228,7 @@ impl Renderer<'_> {
         &self,
         cell: Option<DiffCell<'_>>,
         numbers: &[Option<u32>],
-        lit: &crate::snippet::DiffHighlighter,
+        lit: crate::snippet::DiffRowColors,
     ) -> Div {
         let status = self.theme.status();
         let Some(cell) = cell else {
@@ -1272,7 +1272,7 @@ impl Renderer<'_> {
         &self,
         old: Option<DiffCell<'_>>,
         new: Option<DiffCell<'_>>,
-        lit: &crate::snippet::DiffHighlighter,
+        lit: crate::snippet::DiffRowColors,
     ) -> Div {
         let numbers = [old.and_then(|c| c.number), new.and_then(|c| c.number)];
         div()
@@ -1287,7 +1287,7 @@ impl Renderer<'_> {
         old: Option<DiffCell<'_>>,
         new: Option<DiffCell<'_>>,
         marks: Option<String>,
-        lit: &crate::snippet::DiffHighlighter,
+        lit: crate::snippet::DiffRowColors,
     ) -> Div {
         let (mut left, mut right) = (self.diff_cell(old, lit), self.diff_cell(new, lit));
         if let Some(name) = marks {

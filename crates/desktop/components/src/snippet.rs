@@ -511,13 +511,17 @@ impl SnippetCard {
     }
 }
 
-/// Colours the lines of one diff block by the language of its file, up to
-/// [`MAX_LINES`] lines; the rest are drawn plain. Built per paint: it holds
-/// no cache.
+/// Colours the rows of one diff block by the language of its file, up to
+/// [`MAX_LINES`] rows; the rest are drawn plain. Built per paint: it holds no
+/// cache.
 pub struct DiffHighlighter {
     language: Option<&'static Language>,
     left: std::cell::Cell<usize>,
 }
+
+/// One row of a diff: both sides of a split row share it.
+#[derive(Clone, Copy)]
+pub struct DiffRowColors(Option<&'static Language>);
 
 impl DiffHighlighter {
     /// The language comes from the extension of the block's title, a file path.
@@ -528,13 +532,18 @@ impl DiffHighlighter {
         }
     }
 
-    /// The spans of the next drawn line.
+    /// The colours of the next drawn row.
+    pub fn row(&self) -> DiffRowColors {
+        let left = self.left.get().checked_sub(1);
+        self.left.set(left.unwrap_or(0));
+        DiffRowColors(self.language.filter(|_| left.is_some()))
+    }
+}
+
+impl DiffRowColors {
+    /// The spans of one side's text.
     pub fn spans(&self, line: &str) -> Vec<(std::ops::Range<usize>, Class)> {
-        let (Some(language), Some(left)) = (self.language, self.left.get().checked_sub(1)) else {
-            return Vec::new();
-        };
-        self.left.set(left);
-        highlight(language, line)
+        self.0.map_or_else(Vec::new, |l| highlight(l, line))
     }
 }
 
