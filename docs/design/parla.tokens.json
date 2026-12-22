@@ -223,6 +223,8 @@
     "dialog-sm": { "$value": "420px", "$description": "Width of a small dialog and of the About body." },
     "call-card-max": { "$value": "420px", "$description": "Maximum width of a call card." },
     "call-title-min": { "$value": "96px", "$description": "Minimum width of the call bar's title and status before it truncates." },
+    "attachment-tile-width": { "$value": "220px", "$description": "Width of a tile in a message's attachment strip." },
+    "attachment-tile-height": { "$value": "160px", "$description": "Height of a tile in a message's attachment strip." },
     "video-tile": { "$value": "160px", "$description": "Height of a camera tile in a call's video grid (16:9 at this height)." },
     "video-tile-width": { "$value": "284px", "$description": "Width of a camera tile in a call's video grid." },
     "video-stage": { "$value": "360px", "$description": "Height of the large view of a shared screen in a call." },

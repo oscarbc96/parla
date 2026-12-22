@@ -271,6 +271,8 @@ fn layout_matches_tokens() {
             ("dialog-sm", LAYOUT_DIALOG_SM),
             ("call-card-max", LAYOUT_CALL_CARD_MAX),
             ("call-title-min", LAYOUT_CALL_TITLE_MIN),
+            ("attachment-tile-width", LAYOUT_ATTACHMENT_TILE_WIDTH),
+            ("attachment-tile-height", LAYOUT_ATTACHMENT_TILE_HEIGHT),
             ("video-tile", LAYOUT_VIDEO_TILE),
             ("video-tile-width", LAYOUT_VIDEO_TILE_WIDTH),
             ("video-stage", LAYOUT_VIDEO_STAGE),

@@ -127,8 +127,8 @@ glob = "crates/desktop/components/src/files_tab.rs"
 scenarios = ["files_tab*"]
 
 [[map]]
-glob = "crates/desktop/components/src/{files,upload}.rs"
-scenarios = ["files*", "composer_attachments", "snippet_card*"]
+glob = "crates/desktop/components/src/{files,upload,attachment_strip}.rs"
+scenarios = ["timeline_attachment_strip", "files*", "composer_attachments", "snippet_card*"]
 
 [[map]]
 glob = "crates/desktop/components/src/copy_feedback.rs"
