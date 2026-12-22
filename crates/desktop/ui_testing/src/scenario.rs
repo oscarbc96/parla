@@ -6834,6 +6834,19 @@ fn timeline_attachment_strip() -> Scenario {
         image("F5", "thread.png"),
         image("F6", "settings.png"),
     ]);
+    // Every file can be saved, so the header offers Download all.
+    m.files = m
+        .files
+        .iter()
+        .cloned()
+        .map(|mut f| {
+            f.download = Some(domain::RemoteUrl(Arc::from(format!(
+                "https://files.example.test/{}",
+                f.name
+            ))));
+            f
+        })
+        .collect();
     let mut s = general("timeline_attachment_strip", vec![m]);
     s.images_inline = true;
     s

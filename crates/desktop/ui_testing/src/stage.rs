@@ -1196,6 +1196,7 @@ impl Stage {
             || s.people.is_some()
             || s.group.is_some()
             || s.custom_emoji_capability
+            || s.images_inline
             || s.draft.as_ref().is_some_and(|d| d.gif_picker.is_some())
             || s.profile
                 .as_ref()
