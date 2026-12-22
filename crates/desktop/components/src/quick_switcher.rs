@@ -57,6 +57,8 @@ pub enum Destination {
     Shortcut(Arc<str>),
     /// Another signed-in workspace (the row's `workspace`).
     Workspace,
+    /// The advanced search screen.
+    AdvancedSearch,
     /// The last row: search messages for the query.
     Search(SharedString),
 }
@@ -428,7 +430,7 @@ fn group_for(it: &SwitchItem, recent: &[RecentKey]) -> SwitchGroup {
     }
     if let SwitchTarget::Go(d) = &it.target {
         return match d {
-            Destination::Screen(_) => SwitchGroup::Screens,
+            Destination::Screen(_) | Destination::AdvancedSearch => SwitchGroup::Screens,
             Destination::SettingsPage(_) | Destination::SettingsSection(..) => {
                 SwitchGroup::Settings
             }

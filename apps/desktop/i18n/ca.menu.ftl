@@ -27,6 +27,7 @@ shell-switch-to = Canvia a { $workspace }
 shell-dm-unsupported = Encara no es pot escriure a { $person } des d'aquí.
 shell-dm-failed = No s'ha pogut obrir una conversa amb { $person }: { $reason }
 switcher-new-group = Escriu a diverses persones…
+switcher-advanced-search = Cerca avançada
 switcher-settings = Configuració
 switcher-workspace-switch = Canvia d’espai de treball
 shell-group-title = Missatge nou

@@ -149,7 +149,18 @@ search-filter-from = Filtra per autor
 search-filter-before = Filtra per data de fi
 search-filter-after = Filtra per data d'inici
 search-filter-has = Filtra per contingut
-search-filter-remove = Treu el filtre: { $filter }
+search-date-today = Avui
+search-date-week = Darrers 7 dies
+search-date-month = Darrers 30 dies
+search-date-year = Aquest any
+search-date-before-today = Abans d’avui
+search-date-before-week = Fa més de 7 dies
+search-date-before-month = Fa més de 30 dies
+search-date-before-year = Abans d’aquest any
+search-has-file = Un fitxer
+search-has-link = Un enllaç
+search-has-reaction = Una reacció
+search-has-pin = Un element fixat
 search-results-sources =
     { $count ->
         [one] 1 resultat

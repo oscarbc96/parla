@@ -350,6 +350,10 @@ impl WebSession {
 }
 
 impl SearchSource for WebSession {
+    fn filter_choices(&self, prefix: &str) -> Vec<components::FilterChoice> {
+        components::workspace_choices(&self.state, prefix)
+    }
+
     fn search(&mut self, scope: SearchScope, input: String, sort: SearchSort, cx: &mut App) {
         self.defer_to(cx, move |s, cx| s.search_sorted(scope, input, sort, cx));
     }

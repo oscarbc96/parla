@@ -569,9 +569,10 @@ per enviar, o Escape per tancar. La pestanya **Fitxers** té el mateix botó
 
 ## Cerca
 
-Prem `cmd-shift-f` per obrir la cerca al panell dret. Des d'una conversa, el camp
-comença amb `in:#nom`, així que la cerca s'hi queda; esborra-ho per cercar a tot
-arreu.
+Prem `cmd-shift-f` per obrir la cerca, una pantalla pròpia en lloc de la
+conversa; el selector ràpid també l'obre, com a **Cerca avançada** o
+**Cerca missatges amb …**. Des d'una conversa, el camp comença amb `in:#nom`,
+així que la cerca s'hi queda; esborra-ho per cercar a tot arreu.
 
 Escriu per cercar. Els missatges desats en aquest dispositiu apareixen primer. Quan
 el servei pot cercar al seu servidor, els seus resultats apareixen després sota una
@@ -596,20 +597,25 @@ Els filtres funcionen com a paraules al camp:
 - Una paraula que comença per `-` deixa fora els missatges que la contenen:
   `-staging`, o `-"rolled back"` per a una frase.
 
-Els botons sota el camp afegeixen `in:`, `from:`, `before:` (data de fi),
-`after:` (data d'inici) o `has:` perquè ho completis. Un filtre que el camp ja té mostra el seu valor al botó; fes-hi clic
-per treure'l. La **x** del camp el buida. El recompte sobre els resultats indica
-quants vénen del servidor i quants d'aquest dispositiu.
+Cada botó sota el camp (`in:`, `from:`, `before:` la data de fi, `after:` la
+data d'inici i `has:`) obre una llista amb un camp de cerca. Escriu per
+acotar-la, mou-te amb les fletxes i prem Retorn o fes-hi clic per marcar un
+valor; Retorn al camp marca la primera coincidència, i Escape la tanca. `in:`,
+`from:` i `has:` admeten diversos valors. Les llistes de dates ofereixen avui,
+els darrers 7 o 30 dies i aquest any, o qualsevol data que escriguis com
+`2026-11-01`. Un filtre en ús mostra els seus valors al botó. La **x** del camp
+el buida. El recompte sobre els resultats indica quants vénen del servidor i
+quants d'aquest dispositiu.
 
 **Ordena**, al final d'aquesta fila, ordena els resultats de missatges i fitxers
 per **Més rellevants**, **Més recents** o **Més antics**. Els missatges d'aquest
 dispositiu es llegeixen en aquest ordre. Un ordre per data barreja els resultats
 del dispositiu i els del servidor. El servidor retorna els resultats del més
-recent al més antic; quan en té més i no pot aplicar l'ordre triat, el panell
+recent al més antic; quan en té més i no pot aplicar l'ordre triat, la pantalla
 indica **Ordenat dins dels resultats carregats**: només el que s'ha carregat fins
 ara segueix aquest ordre.
 
-Mentre el camp és buit, el panell llista les teves cerques recents (les deu
+Mentre el camp és buit, la pantalla llista les teves cerques recents (les deu
 últimes amb què has obert un resultat, la més recent primer) en lloc de la
 pista. Fes clic en una, o selecciona-la amb les fletxes i prem Retorn, per
 repetir-la. **Esborra**, al final de la capçalera, les oblida. Es guarden en
@@ -617,7 +623,7 @@ aquest dispositiu, per espai de treball.
 
 Usa les fletxes per moure't pels resultats i Retorn per obrir-ne un. Un missatge
 obre la seva conversa desplaçada fins a ell. Una persona obre el seu perfil.
-Escape tanca el panell.
+Escape tanca la pantalla.
 
 Quan la finestra té lloc, **En context**, al costat dels resultats, mostra el
 missatge triat entre els del seu voltant. **Ves al missatge** l'obre, el botó

@@ -58,6 +58,12 @@ impl RootView {
                 }
             }
         }
+        items.push(row(
+            Destination::AdvancedSearch,
+            t!(l, "switcher-advanced-search").into_owned(),
+            IconName::Search,
+            None,
+        ));
         let settings: SharedString = t!(l, "switcher-settings").into_owned().into();
         for page in Page::ALL {
             let name = page.label(&l);
@@ -220,6 +226,9 @@ impl RootView {
                     crate::app_state::open_settings_page(cx, page);
                 }
             }
+            Destination::AdvancedSearch => self.in_workspace(ws, window, cx, |this, window, cx| {
+                this.open_search(window, cx)
+            }),
             Destination::Search(query) => {
                 self.open_search(window, cx);
                 if let Some(panel) = self.search_panel().cloned() {

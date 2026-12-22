@@ -149,7 +149,18 @@ search-filter-from = Filtrar por autor
 search-filter-before = Filtrar por fecha de fin
 search-filter-after = Filtrar por fecha de inicio
 search-filter-has = Filtrar por contenido
-search-filter-remove = Quitar el filtro: { $filter }
+search-date-today = Hoy
+search-date-week = Últimos 7 días
+search-date-month = Últimos 30 días
+search-date-year = Este año
+search-date-before-today = Antes de hoy
+search-date-before-week = Hace más de 7 días
+search-date-before-month = Hace más de 30 días
+search-date-before-year = Antes de este año
+search-has-file = Un archivo
+search-has-link = Un enlace
+search-has-reaction = Una reacción
+search-has-pin = Un fijado
 search-results-sources =
     { $count ->
         [one] 1 resultado

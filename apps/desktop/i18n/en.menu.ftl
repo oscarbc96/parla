@@ -27,6 +27,7 @@ shell-switch-to = Switch to { $workspace }
 shell-dm-unsupported = { $person } cannot be messaged from here yet.
 shell-dm-failed = Could not open a conversation with { $person }: { $reason }
 switcher-new-group = Message several people…
+switcher-advanced-search = Advanced search
 switcher-settings = Settings
 switcher-workspace-switch = Switch workspace
 shell-group-title = New message

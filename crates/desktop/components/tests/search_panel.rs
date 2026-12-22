@@ -5,10 +5,9 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use components::{
-    PreviewLine, SearchPanel, SearchPanelEvent, SearchResults, SearchRow, SearchScope,
-    SearchSource, format_date_time, highlight_spans, query_filter, resolve_user_ids,
-    results_count_label, results_label, without_filter,
-    FilterChoice, filter_values, toggle_value,
+    FilterChoice, PreviewLine, SearchPanel, SearchPanelEvent, SearchResults, SearchRow,
+    SearchScope, SearchSource, filter_values, format_date_time, highlight_spans, query_filter,
+    resolve_user_ids, results_count_label, results_label, toggle_value, without_filter,
 };
 use domain::SearchSort;
 use domain::test_support::mid;
@@ -420,7 +419,9 @@ fn the_count_line_says_where_results_came_from() {
 
 /// Clicks what is drawn under `selector`.
 fn press(vcx: &mut VisualTestContext, selector: &'static str) {
-    let b = vcx.debug_bounds(selector).unwrap_or_else(|| panic!("{selector} drawn"));
+    let b = vcx
+        .debug_bounds(selector)
+        .unwrap_or_else(|| panic!("{selector} drawn"));
     vcx.simulate_click(b.center(), gpui::Modifiers::none());
     vcx.run_until_parked();
 }
@@ -437,7 +438,10 @@ fn quoted_filter_values_are_listed_and_toggled() {
         toggle_value(q, "in:", "#general"),
         r#"deploy IN:"@Ana Ruiz" from:bob"#
     );
-    assert_eq!(toggle_value("deploy", "in:", "@Ana Ruiz"), r#"deploy in:"@Ana Ruiz""#);
+    assert_eq!(
+        toggle_value("deploy", "in:", "@Ana Ruiz"),
+        r#"deploy in:"@Ana Ruiz""#
+    );
     // A date bound holds one value: picking another replaces it.
     assert_eq!(
         toggle_value("x after:2024-01-01", "after:", "2024-02-02"),
@@ -452,11 +456,17 @@ fn a_filter_is_a_searchable_multi_select(cx: &mut TestAppContext) {
     vcx.run_until_parked();
     // in:, from:, before:, after:, has:
     press(vcx, "search-filter-0");
-    assert!(vcx.debug_bounds("search-filter-0-search").is_some(), "a search field");
+    assert!(
+        vcx.debug_bounds("search-filter-0-search").is_some(),
+        "a search field"
+    );
     press(vcx, "search-choice-0");
     press(vcx, "search-choice-1");
     assert_eq!(query(&view, vcx), "deploy in:#general in:#random");
-    assert!(vcx.debug_bounds("search-filter-0-list").is_some(), "stays open");
+    assert!(
+        vcx.debug_bounds("search-filter-0-list").is_some(),
+        "stays open"
+    );
     press(vcx, "search-choice-0");
     assert_eq!(query(&view, vcx), "deploy in:#random");
 }

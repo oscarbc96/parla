@@ -277,7 +277,6 @@ struct Ready {
 
 /// What fills the right column. Only one at a time.
 enum RightPanel {
-    Search(SearchPane),
     Profile(ProfilePane),
     /// A user group: its description and members (read-only).
     Group(GroupPane),
@@ -296,7 +295,6 @@ struct PluginPane {
 impl RightPanel {
     fn focus_handle(&self, cx: &App) -> gpui::FocusHandle {
         match self {
-            RightPanel::Search(p) => p.panel.focus_handle(cx),
             RightPanel::Profile(p) => p.panel.focus_handle(cx),
             RightPanel::Group(p) => p.panel.focus_handle(cx),
             RightPanel::Details(p) => p.panel.focus_handle(cx),
@@ -398,6 +396,8 @@ enum CollectionKind {
     Drafts(Entity<components::DraftsView<WorkspaceSession>>),
     People(Entity<components::PeopleDirectory<WorkspaceSession>>),
     Files(Entity<components::FilesPage<WorkspaceSession>>),
+    /// Advanced search, a screen of its own.
+    Search(Entity<SearchPanel<WorkspaceSession>>),
     /// The catch-up and its model requests (dropped with it, which cancels them).
     CatchUp(
         Entity<components::catch_up::CatchUpView>,
@@ -422,7 +422,9 @@ impl CollectionKind {
             CollectionKind::Drafts(_) => Some(V::Drafts),
             CollectionKind::People(_) => Some(V::People),
             CollectionKind::Files(_) => Some(V::Files),
-            CollectionKind::CatchUp(..) | CollectionKind::CatchUpAll(..) => None,
+            CollectionKind::Search(_)
+            | CollectionKind::CatchUp(..)
+            | CollectionKind::CatchUpAll(..) => None,
         }
     }
 
@@ -436,6 +438,7 @@ impl CollectionKind {
             CollectionKind::Drafts(v) => v.focus_handle(cx),
             CollectionKind::People(v) => v.read(cx).search_focus(cx),
             CollectionKind::Files(v) => v.read(cx).list_focus(cx),
+            CollectionKind::Search(v) => v.focus_handle(cx),
             CollectionKind::CatchUp(v, _) => v.focus_handle(cx),
             CollectionKind::CatchUpAll(v, _) => v.focus_handle(cx),
         }
@@ -450,6 +453,7 @@ impl CollectionKind {
             CollectionKind::Drafts(v) => v.clone().into_any_element(),
             CollectionKind::People(v) => v.clone().into_any_element(),
             CollectionKind::Files(v) => v.clone().into_any_element(),
+            CollectionKind::Search(v) => v.clone().into_any_element(),
             CollectionKind::CatchUp(v, _) => v.clone().into_any_element(),
             CollectionKind::CatchUpAll(v, _) => v.clone().into_any_element(),
         }
@@ -490,11 +494,6 @@ struct StatusPane {
 /// The profile editor, over the window.
 struct ProfileEditorPane {
     dialog: Entity<components::ProfileEditor<WorkspaceSession>>,
-    _sub: Subscription,
-}
-
-struct SearchPane {
-    panel: Entity<SearchPanel<WorkspaceSession>>,
     _sub: Subscription,
 }
 
@@ -2934,15 +2933,12 @@ impl RootView {
         }
     }
 
-    /// The open search panel, if any.
+    /// The open search screen, if any.
     pub fn search_panel(&self) -> Option<&Entity<SearchPanel<WorkspaceSession>>> {
-        self.ready
-            .as_ref()
-            .and_then(|r| match &r.right {
-                Some(RightPanel::Search(s)) => Some(s),
-                _ => None,
-            })
-            .map(|s| &s.panel)
+        match &self.ready.as_ref()?.collection.as_ref()?.kind {
+            CollectionKind::Search(panel) => Some(panel),
+            _ => None,
+        }
     }
 
     /// The open delete confirmation, if any.
@@ -3944,14 +3940,18 @@ impl RootView {
         .detach();
     }
 
-    /// `workspace::Search`: opens the search panel in the right column (or
+    /// `workspace::Search`: opens the search screen in the centre column (or
     /// focuses it when already open).
     pub fn open_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(ready) = self.ready.as_mut() else {
+        if self.ready.is_none() {
             return;
-        };
-        if !matches!(ready.right, Some(RightPanel::Search(_))) {
-            ready.close_right(cx);
+        }
+        if self.search_panel().is_none() {
+            self.aggregate = None;
+            let Some(ready) = self.ready.as_mut() else {
+                return;
+            };
+            ready.prepare_centre_view(cx);
             let session = ready.session.clone();
             let shown = ready
                 .chat
@@ -3962,38 +3962,59 @@ impl RootView {
                     | domain::ConversationKind::PrivateChannel => format!("#{}", c.name),
                     _ => format!("@{}", c.name),
                 });
-            let panel = cx.new(|cx| match &shown {
-                Some(name) => SearchPanel::in_conversation(session, name, cx),
-                None => SearchPanel::new(session, cx),
+            let panel = cx.new(|cx| {
+                let mut panel = match &shown {
+                    Some(name) => SearchPanel::in_conversation(session, name, cx),
+                    None => SearchPanel::new(session, cx),
+                };
+                panel.set_full();
+                panel
             });
             let sub = cx.subscribe_in(
                 &panel,
                 window,
                 |this, _, ev: &SearchPanelEvent, window, cx| match ev {
-                    SearchPanelEvent::Open(id) => this.open_hit(id.clone(), cx),
-                    SearchPanelEvent::OpenConversation(c) => this.open_result(c.clone(), cx),
+                    SearchPanelEvent::Open(id) => {
+                        this.leave_search(cx);
+                        this.open_hit(id.clone(), cx);
+                        this.focus_composer(window, cx);
+                    }
+                    SearchPanelEvent::OpenConversation(c) => {
+                        this.leave_search(cx);
+                        this.open_result(c.clone(), cx);
+                        this.focus_composer(window, cx);
+                    }
                     SearchPanelEvent::OpenPerson(u) => this.open_person(u.clone(), cx),
                     SearchPanelEvent::Close => this.close_search(window, cx),
                 },
             );
-            ready.right = Some(RightPanel::Search(SearchPane { panel, _sub: sub }));
+            if let Some(ready) = self.ready.as_mut() {
+                ready.set_collection(
+                    Some(CollectionPane {
+                        kind: CollectionKind::Search(panel),
+                        _sub: sub,
+                    }),
+                    cx,
+                );
+            }
         }
-        if let Some(RightPanel::Search(pane)) = &ready.right {
-            let focus = pane.panel.read(cx).focus_handle(cx);
-            window.focus(&focus, cx);
-        }
+        self.focus_collection(window, cx);
         cx.notify();
     }
 
-    fn close_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(ready) = self.ready.as_mut() else {
-            return;
-        };
-        if matches!(ready.right, Some(RightPanel::Search(_))) {
-            ready.right = None;
+    /// Takes the search screen down, if it is the centre view.
+    fn leave_search(&mut self, cx: &mut Context<Self>) {
+        if self.search_panel().is_some()
+            && let Some(ready) = self.ready.as_mut()
+        {
+            ready.set_collection(None, cx);
+            cx.notify();
         }
+    }
+
+    fn close_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.leave_search(cx);
         self.focus_composer(window, cx);
-        cx.notify();
     }
 
     /// Shows the hit's conversation with the message brought into view and
@@ -4694,7 +4715,7 @@ impl RootView {
             m::SPACE_0
         } else {
             match self.ready.as_ref().and_then(|r| r.right.as_ref()) {
-                None | Some(RightPanel::Search(_)) => m::SPACE_0,
+                None => m::SPACE_0,
                 Some(_) => m::LAYOUT_DETAIL_PANEL,
             }
         };
@@ -7177,18 +7198,12 @@ impl Render for RootView {
                         )
                     }),
             );
-        // The search panel sizes itself (the hits, and the hit in context
-        // beside them); every other panel takes the detail width.
-        let sized = match self.ready.as_ref().and_then(|r| r.right.as_ref()) {
-            Some(RightPanel::Search(p)) => {
-                // The context pane takes only what the timeline can spare.
-                let avail = window.viewport_size().width - themes::metrics::LAYOUT_RAIL - sidebar_w;
-                let width = components::search_context_width(avail);
-                p.panel.update(cx, |p, _| p.set_context_width(width));
-                true
-            }
-            _ => false,
-        };
+        if let Some(panel) = self.search_panel() {
+            // The context pane takes only what the hits can spare.
+            let avail = window.viewport_size().width - themes::metrics::LAYOUT_RAIL - sidebar_w;
+            let width = components::search_context_width(avail);
+            panel.update(cx, |p, _| p.set_context_width(width));
+        }
         let side: Option<AnyElement> = if self.aggregate.is_some() {
             None
         } else {
@@ -7196,7 +7211,6 @@ impl Render for RootView {
                 .as_ref()
                 .and_then(|r| r.right.as_ref())
                 .map(|p| match p {
-                    RightPanel::Search(p) => p.panel.clone().into_any_element(),
                     RightPanel::Profile(p) => p.panel.clone().into_any_element(),
                     RightPanel::Group(p) => p.panel.clone().into_any_element(),
                     RightPanel::Details(p) => p.panel.clone().into_any_element(),
@@ -7209,7 +7223,7 @@ impl Render for RootView {
             div()
                 .debug_selector(|| "side-panel".into())
                 .flex_none()
-                .when(!sized, |d| d.w(themes::metrics::LAYOUT_DETAIL_PANEL))
+                .w(themes::metrics::LAYOUT_DETAIL_PANEL)
                 .h_full()
                 .bg(colors.panel_background)
                 .border_l_1()
