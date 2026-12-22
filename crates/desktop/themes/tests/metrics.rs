@@ -330,6 +330,7 @@ fn layout_matches_tokens() {
             ("code-viewer-status", LAYOUT_CODE_VIEWER_STATUS),
             ("code-viewer-find-input", LAYOUT_CODE_VIEWER_FIND_INPUT),
             ("code-viewer-find-count", LAYOUT_CODE_VIEWER_FIND_COUNT),
+            ("code-viewer-narrow", LAYOUT_CODE_VIEWER_NARROW),
             ("window-audit-width", LAYOUT_WINDOW_AUDIT_WIDTH),
             ("window-audit-height", LAYOUT_WINDOW_AUDIT_HEIGHT),
             ("window-confirm-min-width", LAYOUT_WINDOW_CONFIRM_MIN_WIDTH),

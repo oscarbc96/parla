@@ -163,6 +163,7 @@ impl NavHistory {
             .with_place(gallery.place.clone())
             .with_time(gallery.clock, gallery.tz.clone());
         one.first_line = gallery.first_line;
+        one.excerpt = gallery.excerpt;
         self.push_recent(ws, Opened::File { gallery: one, code });
     }
 

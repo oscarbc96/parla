@@ -929,6 +929,9 @@ pub const LAYOUT_CODE_VIEWER_FIND_INPUT: Pixels = px(160.0);
 /// Token `layout.code-viewer-find-count`.
 pub const LAYOUT_CODE_VIEWER_FIND_COUNT: Pixels = px(64.0);
 
+/// Token `layout.code-viewer-narrow`.
+pub const LAYOUT_CODE_VIEWER_NARROW: Pixels = px(880.0);
+
 /// Token `layout.window-about-min-width`.
 pub const LAYOUT_WINDOW_ABOUT_MIN_WIDTH: Pixels = px(440.0);
 

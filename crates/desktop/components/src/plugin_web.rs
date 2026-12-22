@@ -26,6 +26,8 @@ pub trait WebSurface {
     fn set_visible(&self, visible: bool);
     /// Loads `url` in the surface.
     fn load_url(&self, url: &str);
+    /// Gives the surface the keyboard, where it can take it.
+    fn focus(&self) {}
 }
 
 /// Makes the surface for the page at `url` in `window`, or `None` when it
@@ -115,6 +117,14 @@ impl WebBody {
         inner.url = url.to_owned();
         if let Some(surface) = &inner.surface {
             surface.load_url(url);
+        }
+    }
+
+    /// Gives the page the keyboard, once it is shown.
+    pub fn focus(&self) {
+        let inner = self.0.borrow();
+        if let (Some(surface), true) = (&inner.surface, inner.visible()) {
+            surface.focus();
         }
     }
 

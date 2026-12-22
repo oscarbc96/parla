@@ -279,6 +279,7 @@
     "code-viewer-status": { "$value": "28px", "$description": "Height of the code viewer status bar." },
     "code-viewer-find-input": { "$value": "160px", "$description": "Width of the code viewer's find field." },
     "code-viewer-find-count": { "$value": "64px", "$description": "Minimum width of the find match count (\"2 of 3\"). Wider than the board's 42px so longer locales and \"10000+\" fit." },
+    "code-viewer-narrow": { "$value": "880px", "$description": "Below this window width the code toolbar of an HTML file, which also holds Preview and Code, shows Copy, Download and Open in editor as icons." },
     "window-audit-width": { "$value": "980px", "$description": "Agent audit window width." },
     "window-audit-height": { "$value": "560px", "$description": "Agent audit window height." },
     "window-confirm-min-width": { "$value": "480px", "$description": "Minimum width of the write confirmation window." },

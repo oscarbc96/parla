@@ -114,6 +114,9 @@ pub struct Gallery {
     /// The code viewer's number for the first line: past 1 for an excerpt
     /// of a longer file (a link preview's lines).
     pub first_line: usize,
+    /// The text is a piece of a file someone linked to, wherever it starts:
+    /// the code viewer shows it as code, never rendered.
+    pub excerpt: bool,
 }
 
 impl Gallery {
@@ -127,6 +130,7 @@ impl Gallery {
             clock: Clock::H24,
             tz: TimeZone::UTC,
             first_line: 1,
+            excerpt: false,
         }
     }
 

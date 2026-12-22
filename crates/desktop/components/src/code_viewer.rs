@@ -72,6 +72,12 @@ impl std::ops::Deref for CodeText {
     }
 }
 
+impl AsRef<str> for CodeText {
+    fn as_ref(&self) -> &str {
+        self
+    }
+}
+
 /// How a document's lines end.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LineEnding {

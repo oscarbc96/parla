@@ -435,6 +435,10 @@ fn main() {
         cx.defer(|cx| {
             parla::popout::restore_default(cx);
         });
+        #[cfg(feature = "fixture")]
+        if std::env::var("PARLA_FIXTURE").is_ok_and(|k| k == "html") {
+            cx.defer(parla::html_preview::open_fixture);
+        }
     });
 }
 

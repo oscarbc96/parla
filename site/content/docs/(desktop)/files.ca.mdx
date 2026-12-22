@@ -69,6 +69,20 @@ d'estat indica la codificació, els finals de línia (LF o CRLF), el sagnat, la
 mida, les línies i el llenguatge. `cmd-f` obre la cerca dins del fitxer; Escape
 tanca la cerca i un segon Escape tanca la finestra.
 
+Al macOS 15.4 o posterior un fitxer HTML s'obre ja renderitzat. **Previsualització**
+i **Codi** a la barra d'eines canvien entre la pàgina i el seu codi font; `cmd-f`
+va al codi per cercar-hi. La pàgina ve d'una altra persona, així que la
+previsualització està aïllada: els scripts estan desactivats, no es carrega res de
+la xarxa i la pàgina no pot accedir als teus fitxers, a la teva sessió ni a Parla.
+Les imatges, els estils i els tipus de lletra només es mostren si són dins del
+fitxer, el vídeo i l'àudio no es reprodueixen, i una presentació o un gràfic que
+necessiti JavaScript mostra només la part estàtica. Si confies en qui l'envia, fes
+servir **Baixa** i obre el fitxer al navegador, on no s'aplica cap d'aquests
+límits. Un enllaç web s'obre al navegador quan hi fas clic, un enllaç a un altre
+lloc de la pàgina hi porta i els altres no fan res. Amb el teclat, Tab entra a la
+pàgina i va d'enllaç en enllaç, i Retorn n'obre un. Al Windows, al Linux i en versions anteriors del macOS, o si la pàgina no
+es pot mostrar, el visor mostra el codi i la barra d'estat indica per què.
+
 **Obre a l'editor** obre una còpia del fitxer al teu propi editor: l'ordre de
 `composer.external_editor` (consulta [Paràmetres](/parla/ca/docs/settings/#compositor))
 si n'has configurat una, i si no l'app predeterminada del sistema per a aquest
