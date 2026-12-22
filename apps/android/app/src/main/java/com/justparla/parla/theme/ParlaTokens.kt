@@ -156,10 +156,10 @@ val ParlaLight = ParlaColors(
     codeText = Color(0xFF2E2A66),
     codeBorder = Color(0xFFE5E2DD),
     codeKeyword = Color(0xFFB83A0F),
-    codeString = Color(0xFF1F7A55),
+    codeString = Color(0xFF1E7652),
     codeFunction = Color(0xFF4F4C99),
-    codeComment = Color(0xFF6F6A62),
-    codeNumber = Color(0xFFA15C00),
+    codeComment = Color(0xFF6C6760),
+    codeNumber = Color(0xFF9A5800),
     codeType = Color(0xFFB5163A),
 )
 
@@ -235,7 +235,7 @@ val ParlaDark = ParlaColors(
     codeKeyword = Color(0xFFFF9A6B),
     codeString = Color(0xFF3DD68C),
     codeFunction = Color(0xFFA9A6E8),
-    codeComment = Color(0xFF8A8A99),
+    codeComment = Color(0xFF9595A3),
     codeNumber = Color(0xFFFFC966),
     codeType = Color(0xFFFF5C7A),
 )
@@ -309,8 +309,8 @@ val ParlaHighContrastLight = ParlaColors(
     codeBg = Color(0xFFF2F2F2),
     codeText = Color(0xFF000000),
     codeBorder = Color(0xFF595959),
-    codeKeyword = Color(0xFF8F2A07),
-    codeString = Color(0xFF0F5A3C),
+    codeKeyword = Color(0xFF8C2907),
+    codeString = Color(0xFF0E573A),
     codeFunction = Color(0xFF2E2A66),
     codeComment = Color(0xFF3D3A36),
     codeNumber = Color(0xFF6B3D00),
