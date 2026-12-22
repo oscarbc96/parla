@@ -617,15 +617,22 @@ impl SwitchDelegate {
             .take(MAX_MATCHES)
             .map(|i| self.items[i].clone())
             .collect();
-        // Found channels follow what the user is in.
+        // Found channels follow what the user is in, and go ahead of a
+        // destination that matches worse than the channel's name.
         let room = MAX_MATCHES.saturating_sub(matches.len());
         if !people_only {
-            matches.extend(
-                rank(&self.found, query, &[])
-                    .into_iter()
-                    .take(room)
-                    .map(|i| self.found[i].clone()),
-            );
+            for i in rank(&self.found, query, &[]).into_iter().take(room) {
+                let found = self.found[i].clone();
+                let score = fuzzy_score(query.trim(), &found.label);
+                let at = matches
+                    .iter()
+                    .position(|m| {
+                        matches!(m.kind, SwitchKind::Icon(_))
+                            && fuzzy_score(query.trim(), &m.label) < score
+                    })
+                    .unwrap_or(matches.len());
+                matches.insert(at, found);
+            }
         }
         for it in &mut matches {
             it.group = group_for(it, &self.recent);

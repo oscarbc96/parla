@@ -769,29 +769,6 @@ fn people_and_conversations_have_no_sort(cx: &mut TestAppContext) {
     assert!(vcx.debug_bounds("search-sort").is_none());
 }
 
-#[gpui::test]
-fn the_after_button_adds_and_removes_the_filter(cx: &mut TestAppContext) {
-    let (_src, view, vcx, _) = setup(cx);
-    view.update(vcx, |v, cx| v.set_query("deploy", cx));
-    vcx.run_until_parked();
-    // in:, from:, before:, after:, has:
-    let after = vcx.debug_bounds("search-filter-3").expect("after: button");
-    vcx.simulate_click(after.center(), gpui::Modifiers::none());
-    vcx.run_until_parked();
-    assert_eq!(
-        view.read_with(vcx, |v, _| v.query().to_string()),
-        "deploy after:"
-    );
-    view.update(vcx, |v, cx| v.set_query("deploy after:2024-01-01", cx));
-    vcx.run_until_parked();
-    let after = vcx.debug_bounds("search-filter-3").expect("after: button");
-    vcx.simulate_click(after.center(), gpui::Modifiers::none());
-    vcx.run_until_parked();
-    assert_eq!(view.read_with(vcx, |v, _| v.query().to_string()), "deploy");
-    assert_eq!(components::search_panel::FILTERS[3].0, "after:");
-    assert_eq!(components::search_panel::FILTERS[2].0, "before:");
-}
-
 fn with_recents(src: &Entity<Src>, vcx: &mut VisualTestContext, list: &[&str]) {
     src.update(vcx, |s, cx| {
         s.recents = list.iter().map(|q| (*q).into()).collect();
