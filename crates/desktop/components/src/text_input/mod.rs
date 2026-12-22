@@ -1290,7 +1290,9 @@ impl Render for TextInput {
         let acted = (self.buf.selection(), self.buf.marked(), self.rev);
         if self.seen.as_ref() != Some(&acted) {
             self.seen = Some(acted);
-            if self.buf.selection().is_empty() {
+            // A key restarted the caret before this draw, which then shows it
+            // solid already: a second restart would cost every key a frame.
+            if self.buf.selection().is_empty() && !self.caret_slot.restarted() {
                 self.restart_caret_after_draw(cx);
             }
             // A selection places no caret, so its view drops the timer.

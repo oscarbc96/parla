@@ -48,6 +48,8 @@ alloc_per_sidebar_redraw = 3140
 alloc_per_lean_event = 17
 # alloc.mention: measured 163 allocations for one `@` completion over 30,000 members (worst of the empty and the one-letter query, debug test build); 180017 when every member was lowercased and formatted and the whole list sorted.
 alloc_per_mention_completion = 200
+# alloc.key: measured 1369 allocations per key typed into a 500-character draft, drawn (debug test build); 1815 when a key redrew the whole window every second time.
+alloc_per_typed_key = 1500
 # mem.ws (counter form): measured +2.66 MB shown, +2.64 MB lean per extra perf workspace (debug test build, counting store).
 heap_ws_shown_bytes = 3200000
 heap_ws_lean_bytes = 3200000
