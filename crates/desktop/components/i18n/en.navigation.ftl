@@ -6,6 +6,7 @@ rail-self = Your profile: { $name }
 
 ## Sidebar handle and toggle
 sidebar-resize-label = Resize sidebar
+panel-resize-label = Resize side panel
 sidebar-show = Show sidebar
 sidebar-hide = Hide sidebar
 sidebar-announce-hidden = Sidebar hidden

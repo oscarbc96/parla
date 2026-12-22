@@ -69,6 +69,17 @@ Every release on
 - **Windows** x86_64 and arm64: a `setup.exe` installer for your user. Not signed, so
   SmartScreen warns on the first run.
 
+## Code signing policy
+
+Parla is applying for free Windows code signing from SignPath Foundation.
+Windows releases are not signed yet. Read the
+[code signing policy](docs/CODE_SIGNING.md), also on the website in
+[English](https://oscarbc96.github.io/parla/docs/code-signing/),
+[Español](https://oscarbc96.github.io/parla/es/docs/code-signing/) and
+[Català](https://oscarbc96.github.io/parla/ca/docs/code-signing/).
+
+## Checksums and installing
+
 `SHA256SUMS` in each release lists the checksums. The
 [install guide](https://oscarbc96.github.io/parla/docs/install/) covers the
 first launch on each system and building from source.

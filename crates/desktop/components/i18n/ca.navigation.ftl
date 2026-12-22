@@ -6,6 +6,7 @@ rail-self = El teu perfil: { $name }
 
 ## Sidebar handle and toggle
 sidebar-resize-label = Canvia l'amplada de la barra lateral
+panel-resize-label = Canvia l'amplada del tauler lateral
 sidebar-show = Mostra la barra lateral
 sidebar-hide = Amaga la barra lateral
 sidebar-announce-hidden = Barra lateral amagada

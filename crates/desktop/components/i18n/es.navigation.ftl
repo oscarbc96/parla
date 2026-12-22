@@ -6,6 +6,7 @@ rail-self = Tu perfil: { $name }
 
 ## Sidebar handle and toggle
 sidebar-resize-label = Cambiar el ancho de la barra lateral
+panel-resize-label = Cambiar el ancho del panel lateral
 sidebar-show = Mostrar la barra lateral
 sidebar-hide = Ocultar la barra lateral
 sidebar-announce-hidden = Barra lateral oculta

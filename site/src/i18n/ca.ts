@@ -20,6 +20,7 @@ export const ca: Ui = {
     license: "Parla és codi obert sota la MPL-2.0.",
     source: "Codi a GitHub",
     privacy: "Privadesa",
+    codeSigning: "Política de signatura de codi",
     llms: "llms.txt",
     colophon: "Aquest lloc està fet amb Astro i Fumadocs.",
   },

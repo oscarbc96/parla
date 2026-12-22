@@ -20,6 +20,7 @@ export const en: Ui = {
     license: "Parla is open source under MPL-2.0.",
     source: "Source on GitHub",
     privacy: "Privacy",
+    codeSigning: "Code signing policy",
     llms: "llms.txt",
     colophon: "This site is built with Astro and Fumadocs.",
   },

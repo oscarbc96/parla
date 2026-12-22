@@ -146,19 +146,30 @@ impl<S: CollectionsSource + 'static> Render for ThreadsView<S> {
                     .flatten()
                     .collect::<Vec<_>>()
                     .join(" \u{b7} ");
-                    body = body.child(
-                        row_card(("threads-row", ix), &theme)
-                            .debug_selector(move || format!("threads-row-{ix}"))
-                            .child(row_shell(
-                                &r.root,
-                                Some(meta).filter(|m| !m.is_empty()),
-                                colors,
-                                subtle,
-                            ))
-                            .on_click(
-                                cx.listener(move |this, _, _, cx| this.open(root.clone(), cx)),
-                            ),
-                    );
+                    // Assistive technology gets the card as one button.
+                    let name = std::iter::once(r.root.author.as_ref())
+                        .chain(Some(meta.as_str()))
+                        .filter(|s| !s.is_empty())
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    let card = row_card(("threads-row", ix), &theme)
+                        .debug_selector(move || format!("threads-row-{ix}"))
+                        .role(gpui::Role::Button)
+                        .aria_label(name)
+                        .tab_stop(true)
+                        .focusable()
+                        .focus_visible(crate::controls::focus_style(colors))
+                        .child(row_shell(
+                            &r.root,
+                            Some(meta).filter(|m| !m.is_empty()),
+                            colors,
+                            subtle,
+                        ));
+                    body = body.child(crate::controls::on_activate(
+                        card,
+                        cx,
+                        move |this, _, cx| this.open(root.clone(), cx),
+                    ));
                 }
                 if has_more {
                     body = body.child(

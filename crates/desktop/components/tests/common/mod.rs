@@ -68,3 +68,29 @@ pub fn menu_item_names(vcx: &mut gpui::VisualTestContext) -> Vec<String> {
     names.sort();
     names
 }
+
+/// The buttons in `vcx`'s accessibility tree as `(label, pressable)`,
+/// `pressable` when assistive technology can press it.
+pub fn a11y_buttons(vcx: &mut gpui::VisualTestContext) -> Vec<(String, bool)> {
+    a11y_nodes(vcx);
+    let json = vcx
+        .update(|w, _| w.debug_a11y_tree_json())
+        .expect("accessibility is active");
+    let tree: serde_json::Value = serde_json::from_str(&json).expect("tree dump is json");
+    tree["nodes"]
+        .as_object()
+        .expect("nodes")
+        .values()
+        .map(|n| &n["aria"])
+        .filter(|a| a["role"].as_str() == Some("Button"))
+        .map(|a| {
+            let pressable = a["on_action"]
+                .as_array()
+                .is_some_and(|x| x.iter().any(|x| x.as_str() == Some("Click")));
+            (
+                a["label"].as_str().unwrap_or_default().to_string(),
+                pressable,
+            )
+        })
+        .collect()
+}
