@@ -60,6 +60,8 @@ enum ParlaTokens {
     static let viewerControlHover = dynamic(0x14FFFFFF, 0x14FFFFFF, 0x26FFFFFF, 0x26FFFFFF)
     static let viewerNavBg = dynamic(0xB8121027, 0xB8121027, 0xE6121027, 0xE6121027)
     static let viewerFocus = dynamic(0xFFFFA611, 0xFFFFA611, 0xFFFFA611, 0xFFFFA611)
+    static let viewerPaperSelection = dynamic(0x592F6BFF, 0x592F6BFF, 0x592F6BFF, 0x592F6BFF)
+    static let viewerPaperFocus = dynamic(0xFF1D4ED8, 0xFF1D4ED8, 0xFF1D4ED8, 0xFF1D4ED8)
     static let sidebarBg = dynamic(0xFF211E4C, 0xFF17162F, 0xFFF2F2F2, 0xFF000000)
     static let sidebarText = dynamic(0xFFD7D5EE, 0xFFC9C7E6, 0xFF000000, 0xFFFFFFFF)
     static let sidebarTextStrong = dynamic(0xFFFFFFFF, 0xFFFFFFFF, 0xFF000000, 0xFFFFFFFF)
