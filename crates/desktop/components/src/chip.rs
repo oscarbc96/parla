@@ -22,9 +22,16 @@ pub fn pill(row: Bounds<Pixels>) -> Bounds<Pixels> {
     )
 }
 
+/// Fully round ends for `pill`: half its shorter side, since `paint_quad` does
+/// not clamp an oversized radius (it paints nothing).
+pub fn pill_radius(pill: Bounds<Pixels>) -> Pixels {
+    RADIUS_FULL.min(pill.size.width.min(pill.size.height) / 2.0)
+}
+
 /// The quad that paints the pill of `row` in `color`.
 pub fn quad(row: Bounds<Pixels>, color: Hsla) -> PaintQuad {
-    fill(pill(row), color).corner_radii(RADIUS_FULL)
+    let bounds = pill(row);
+    fill(bounds, color).corner_radii(pill_radius(bounds))
 }
 
 /// The line boxes of `range` of `text`, one per row it covers. `position` gives

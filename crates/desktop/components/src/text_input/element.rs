@@ -765,11 +765,12 @@ impl Format {
                         c.code_bg
                     };
                     for b in laid.shaped.selection_bounds(l.range.clone()) {
+                        let rect = crate::chip::pill(Bounds::new(laid.origin + b.origin, b.size));
                         decos.push(Deco {
-                            rect: crate::chip::pill(Bounds::new(laid.origin + b.origin, b.size)),
+                            rect,
                             bg,
                             border: None,
-                            radius: themes::metrics::RADIUS_FULL,
+                            radius: crate::chip::pill_radius(rect),
                         });
                     }
                 }
