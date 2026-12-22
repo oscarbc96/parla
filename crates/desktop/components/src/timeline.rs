@@ -1695,6 +1695,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         };
         let mut g = self.placed(crate::media_viewer::Gallery::new(vec![item], 0), cx);
         g.first_line = code.first_line;
+        g.excerpt = true;
         self.session.update(cx, |s, cx| s.open_code(g, cx));
     }
 

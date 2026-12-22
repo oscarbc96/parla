@@ -177,7 +177,7 @@ pub fn registry_in<C: CredentialBackend + native::SecretStore + 'static>(
 }
 
 /// The synthetic `perf` workspace when `PARLA_FIXTURE=perf` is
-/// set (`perf3` registers three); shared instances, so the perf driver can push
+/// set (`perf3` registers three, `html` also opens a rendered HTML file); shared instances, so the perf driver can push
 /// events into them.
 #[cfg(feature = "fixture")]
 pub fn fixture_providers() -> Option<Vec<Arc<domain::test_support::FakeProvider>>> {
@@ -186,7 +186,7 @@ pub fn fixture_providers() -> Option<Vec<Arc<domain::test_support::FakeProvider>
     let kind = std::env::var("PARLA_FIXTURE").ok()?;
     matches!(
         kind.as_str(),
-        "perf" | "perf3" | "rail-scale" | "sidebar-scale" | "names"
+        "perf" | "perf3" | "rail-scale" | "sidebar-scale" | "names" | "html"
     )
     .then(|| {
         FIXTURE
