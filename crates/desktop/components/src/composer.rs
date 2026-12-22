@@ -7141,7 +7141,8 @@ pub(crate) fn placeholder_text(
 
 impl<S: ComposerSource + 'static> Composer<S> {
     /// The header sent messages have, for the draft's code block holding the caret.
-    fn code_headers(&self, cx: &App) -> impl IntoElement + use<S> {
+    /// `None` without one, so a redraw boxes no empty wrapper.
+    fn code_headers(&self, cx: &App) -> Option<gpui::Div> {
         let input = self.input.read(cx);
         let l = cx.localizer();
         let head = input.selection().head;
@@ -7168,7 +7169,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                 )
             })
             .collect::<Vec<_>>();
-        div().flex().flex_col().children(headers)
+        (!headers.is_empty()).then(|| div().flex().flex_col().children(headers))
     }
 }
 
@@ -7368,7 +7369,12 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                     .children(external_banner)
                     .children(snippet_offer)
                     .children(staged_row)
-                    .children(external_text.is_none().then(|| self.code_headers(cx)))
+                    .children(
+                        external_text
+                            .is_none()
+                            .then(|| self.code_headers(cx))
+                            .flatten(),
+                    )
                     .child(
                         div()
                             .debug_selector(|| "composer-input".into())
