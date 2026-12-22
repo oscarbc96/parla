@@ -1082,6 +1082,7 @@ impl<S: AggregateSource + 'static> AggregateView<S> {
                     .id(("aggregate-ws-item", n))
                     .debug_selector(move || format!("aggregate-ws-item-{n}"))
                     .role(gpui::Role::MenuItem)
+                    .aria_label(name.clone())
                     .h(m::LAYOUT_MENU_ROW)
                     .px(m::SPACE_5)
                     .flex()
@@ -1428,6 +1429,9 @@ impl<S: AggregateSource + 'static> Render for AggregateView<S> {
                     let spans = mention_spans(&p.text);
                     block = block.child(
                         div()
+                            // Each line's avatar needs its own accessibility
+                            // id: the lines are often by one person (PAR-147).
+                            .id(("aggregate-preview", n))
                             .debug_selector(move || format!("aggregate-preview-{i}-{n}"))
                             .flex()
                             .gap(m::SPACE_5)

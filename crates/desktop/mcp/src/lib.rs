@@ -5,6 +5,8 @@
 
 pub mod audit;
 pub mod backend;
+pub mod cli;
+pub mod cli_install;
 pub mod confirm;
 pub mod dto;
 pub mod errors;
@@ -15,6 +17,7 @@ pub mod limits;
 mod line_cap;
 pub mod local;
 pub mod policy;
+mod registry;
 pub mod render;
 pub mod resources;
 pub mod server;

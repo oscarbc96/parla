@@ -851,3 +851,29 @@ fn the_query_field_is_a_named_text_field(cx: &mut TestAppContext) {
         "no localised query field in {nodes:?}"
     );
 }
+
+/// The context pane draws one avatar per line, and several lines are often by
+/// the same person: with accessibility on, each line's avatar must still get
+/// its own node id. Two avatars with one id panic a debug build ("Duplicate
+/// a11y node id") and drop the node in a release build (PAR-147).
+#[gpui::test]
+fn context_lines_by_one_author_have_unique_accessibility_ids(cx: &mut TestAppContext) {
+    let (src, view, vcx, _events) = setup(cx);
+    vcx.simulate_accessibility_activation();
+    view.update(vcx, |v, cx| v.set_query("deploy", cx));
+    src.update(vcx, |s, cx| {
+        s.results = SearchResults {
+            query: "deploy".into(),
+            rows: vec![row("1.000001", "deploy one")],
+            ..Default::default()
+        };
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert_eq!(view.read_with(vcx, |v, _| v.preview().len()), 3);
+    let avatars = common::a11y_nodes(vcx)
+        .into_iter()
+        .filter(|(role, label)| role == "Image" && label == "Ana")
+        .count();
+    assert_eq!(avatars, 3, "one avatar node per context line");
+}

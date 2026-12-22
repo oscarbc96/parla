@@ -31,6 +31,16 @@ pub fn install_host(cx: &mut App) {
 
 struct AppHost;
 
+/// What the Workspaces page says about a session's cache.
+pub fn store_status(health: crate::session::StoreHealth) -> StoreStatus {
+    match health {
+        crate::session::StoreHealth::Ok => StoreStatus::Open,
+        crate::session::StoreHealth::Unreadable | crate::session::StoreHealth::Unavailable => {
+            StoreStatus::NotOpen
+        }
+    }
+}
+
 /// Runs `f` on the main window's view, later in this frame; nothing when
 /// there is no main window.
 fn with_root(
@@ -73,6 +83,8 @@ fn watch_sessions(
                 E::NotifyPrefs => on(WorkspaceSignal::NotifyPrefs, cx),
                 E::Session => on(WorkspaceSignal::Session, cx),
                 E::Connection => on(WorkspaceSignal::Connection, cx),
+                // The cache opened, failed to open or was rebuilt.
+                E::Store => on(WorkspaceSignal::Changed, cx),
                 _ => {}
             })
         })
@@ -127,10 +139,14 @@ impl SettingsHost for AppHost {
                         .and_then(|u| st.members.get(u))
                         .map(|m| m.display_name.to_string())
                 });
+                let store = session.as_ref().map_or(StoreStatus::Open, |s| {
+                    store_status(s.read(cx).store_health())
+                });
                 AccountRow {
                     info: account.clone(),
                     status,
                     user,
+                    store,
                 }
             })
             .collect()

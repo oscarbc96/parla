@@ -106,6 +106,12 @@ To use the keychain in a debug build instead, set `PARLA_DEV_USE_KEYCHAIN=1` and
 run `mise run dev:cert` once. Sign in again; an existing keychain session is not
 copied into the development build.
 
+A debug build that uses the file keeps its local cache in `store-dev` in the
+data folder, apart from the `store` folder of a release build, which uses the
+keychain. Each opens only the cache sealed with its own keys, so running both on
+one computer no longer leaves either one without its cache. The first launch of
+a debug build loads its messages from the service once.
+
 The first time Parla reads a keychain item, macOS may ask for your password.
 Choose **Always Allow** so it does not ask again for that item.
 
@@ -164,6 +170,11 @@ Download `Parla-<version>-windows-x86_64-setup.exe`, or
 for your user only, with no administrator prompt, and adds it to the Start menu.
 The installer is not signed, so Windows SmartScreen warns on the first run:
 click **More info**, then **Run anyway**. Uninstall it from Settings > Apps.
+
+If Parla is running when you install or update it, the installer asks to close
+it as you leave its first page; **Cancel** keeps you on that page. Before you
+sign in, closing Parla's window quits it; once signed in, with the tray icon on,
+closing the window keeps Parla running in the notification area.
 
 To build either from source, follow [Build from source](#build-from-source) on
 that system and run `mise run release:linux` or `mise run release:windows`; the

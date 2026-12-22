@@ -446,3 +446,21 @@ fn the_new_section_field_follows_a_short_list(cx: &mut TestAppContext) {
         "not at the foot"
     );
 }
+
+#[gpui::test]
+fn the_section_menu_items_are_named(cx: &mut TestAppContext) {
+    let (_src, view, vcx) = setup(cx, vec![focus(1, "Focus", &["C2"])]);
+    let head = view.read_with(vcx, |v, _| {
+        v.section_focus(components::SidebarSection::Custom(1))
+    });
+    vcx.update(|w, cx| w.focus(&head, cx));
+    redraw(vcx);
+    vcx.update(|w, cx| w.focus_next(cx));
+    vcx.simulate_keystrokes("enter");
+    redraw(vcx);
+    vcx.update(|_, cx| i18n::gpui::set_pref(cx, i18n::LocalePref::Code("en".parse().unwrap())));
+    let names = common::menu_item_names(vcx);
+    for name in ["Rename", "Delete section"] {
+        assert!(names.iter().any(|n| n.starts_with(name)), "{names:?}");
+    }
+}

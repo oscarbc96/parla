@@ -51,3 +51,20 @@ pub fn a11y_nodes(vcx: &mut gpui::VisualTestContext) -> Vec<(String, String)> {
 pub fn has_node(nodes: &[(String, String)], role: &str, label: &str) -> bool {
     nodes.iter().any(|(r, l)| r == role && l == label)
 }
+
+/// The names of the menu items (plain, radio or checkbox) in `vcx`'s
+/// accessibility tree, sorted. Panics if any has no name.
+pub fn menu_item_names(vcx: &mut gpui::VisualTestContext) -> Vec<String> {
+    let nodes = a11y_nodes(vcx);
+    let mut names: Vec<String> = nodes
+        .iter()
+        .filter(|(role, _)| role.starts_with("MenuItem"))
+        .map(|(_, name)| name.clone())
+        .collect();
+    assert!(
+        names.iter().all(|n| !n.is_empty()),
+        "unnamed menu items: {names:?}"
+    );
+    names.sort();
+    names
+}

@@ -1,0 +1,421 @@
+//! The shell adapter for the MCP tools. clap subcommands are built from the
+//! tool registry and each tool's JSON schema, then the running app is called as
+//! an ordinary MCP client over the same authenticated IPC as `parla mcp`.
+
+use std::ffi::OsString;
+
+use clap::error::ErrorKind;
+use clap::{Arg, ArgAction, ArgMatches, value_parser};
+use rmcp::ServiceExt;
+use rmcp::model::{
+    CallToolRequestParams, CallToolResult, ClientCapabilities, ClientConfig, Implementation, Tool,
+};
+use serde_json::{Map, Value};
+use tokio::io::{AsyncRead, AsyncWrite};
+
+use crate::ipc::IpcError;
+use crate::registry::{self, ToolSpec};
+
+/// One parsed tool invocation.
+#[derive(Clone, Debug)]
+pub struct Invocation {
+    pub tool: String,
+    pub arguments: Map<String, Value>,
+    pub json: bool,
+    infer_workspace: bool,
+}
+
+#[derive(Clone, Copy)]
+enum Kind {
+    String,
+    Integer,
+    Boolean,
+}
+
+fn kind(property: &Value) -> Kind {
+    let is = |name: &str| match property.get("type") {
+        Some(Value::String(kind)) => kind == name,
+        Some(Value::Array(kinds)) => kinds.iter().any(|kind| kind == name),
+        _ => false,
+    };
+    if is("boolean") {
+        Kind::Boolean
+    } else if is("integer") {
+        Kind::Integer
+    } else {
+        Kind::String
+    }
+}
+
+fn typed(arg: Arg, kind: Kind) -> Arg {
+    match kind {
+        Kind::String => arg,
+        Kind::Integer => arg.value_parser(value_parser!(u64)),
+        Kind::Boolean => arg.value_parser(value_parser!(bool)),
+    }
+}
+
+/// The id of the positional form of `field`; its `--` form has the field's
+/// own name.
+fn position_id(field: &str) -> String {
+    format!("@{field}")
+}
+
+fn properties(tool: &Tool) -> impl Iterator<Item = (&String, &Value)> {
+    tool.input_schema
+        .get("properties")
+        .and_then(Value::as_object)
+        .into_iter()
+        .flatten()
+}
+
+fn is_required(tool: &Tool, field: &str) -> bool {
+    tool.input_schema
+        .get("required")
+        .and_then(Value::as_array)
+        .is_some_and(|required| required.iter().any(|name| name == field))
+}
+
+fn subcommand(spec: &ToolSpec, tool: &Tool) -> clap::Command {
+    let mut command = clap::Command::new(spec.name)
+        .about(spec.description)
+        .visible_aliases(spec.aliases.iter().copied());
+    for (field, property) in properties(tool) {
+        let kind = kind(property);
+        let help = property["description"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string();
+        let name = field.replace('_', "-");
+        let position = spec.positional.iter().position(|p| p == field);
+        let mut option = typed(Arg::new(field.clone()).long(name.clone()), kind)
+            .value_name(name.to_uppercase())
+            .help(help.clone());
+        option = match kind {
+            // Bare `--flag` means true; a value needs `=`.
+            Kind::Boolean => option
+                .num_args(0..=1)
+                .require_equals(true)
+                .default_missing_value("true"),
+            Kind::String => option.allow_hyphen_values(true),
+            Kind::Integer => option,
+        };
+        // `workspace` may be left out: `call` infers it. Positional fields are
+        // listed once in the help, in their positional form.
+        if let Some(index) = position {
+            option = option.hide(true);
+            let mut argument = typed(Arg::new(position_id(field)).index(index + 1), kind)
+                .value_name(name.to_uppercase())
+                .help(help)
+                .conflicts_with(field.clone());
+            if is_required(tool, field) {
+                argument = argument.required_unless_present(field.clone());
+            }
+            command = command.arg(argument);
+        } else if is_required(tool, field) && field != "workspace" {
+            option = option.required(true);
+        }
+        command = command.arg(option);
+    }
+    command
+}
+
+/// The `parla` command line: one subcommand per tool.
+pub fn app() -> clap::Command {
+    let mut app = clap::Command::new("parla")
+        .bin_name("parla")
+        .no_binary_name(true)
+        .about(registry::INSTRUCTIONS)
+        .subcommand_required(true)
+        .arg(
+            Arg::new("json")
+                .long("json")
+                .global(true)
+                .action(ArgAction::SetTrue)
+                .help("Print the structured tool result"),
+        );
+    for (spec, tool) in registry::TOOLS.iter().zip(crate::server::tools()) {
+        app = app.subcommand(subcommand(spec, &tool));
+    }
+    app
+}
+
+/// Whether the arguments are for the command line rather than the desktop app:
+/// a tool command or a request for help, optionally after `--json`.
+fn is_cli<S: AsRef<std::ffi::OsStr>>(args: &[S]) -> bool {
+    args.iter()
+        .map(AsRef::as_ref)
+        .find(|arg| *arg != "--json")
+        .and_then(|arg| arg.to_str())
+        .is_some_and(|first| {
+            matches!(first, "-h" | "--help" | "help")
+                || registry::TOOLS
+                    .iter()
+                    .any(|spec| spec.name == first || spec.aliases.contains(&first))
+        })
+}
+
+fn value(matches: &ArgMatches, id: &str, kind: Kind) -> Option<Value> {
+    match kind {
+        Kind::String => matches.get_one::<String>(id).cloned().map(Value::String),
+        Kind::Integer => matches.get_one::<u64>(id).map(|n| Value::from(*n)),
+        Kind::Boolean => matches.get_one::<bool>(id).map(|b| Value::Bool(*b)),
+    }
+}
+
+/// Parses arguments after the executable name. `Ok(None)` means they are not
+/// for the command line and the desktop app should start normally. A help
+/// request is an error of kind [`ErrorKind::DisplayHelp`], as clap reports it.
+pub fn parse(args: &[String]) -> Result<Option<Invocation>, clap::Error> {
+    if !is_cli(args) {
+        return Ok(None);
+    }
+    let mut app = app();
+    let matches = app.try_get_matches_from_mut(args)?;
+    let Some((name, matches)) = matches.subcommand() else {
+        return Err(app.error(ErrorKind::MissingSubcommand, "a command is required"));
+    };
+    let tool = crate::server::tools()
+        .into_iter()
+        .find(|tool| tool.name == name)
+        .expect("every subcommand is a tool");
+    let spec = registry::TOOLS
+        .iter()
+        .find(|spec| spec.name == name)
+        .expect("every subcommand is a tool");
+    let mut arguments = Map::new();
+    for (field, property) in properties(&tool) {
+        let kind = kind(property);
+        let given = value(matches, field, kind).or_else(|| {
+            spec.positional
+                .contains(&field.as_str())
+                .then(|| value(matches, &position_id(field), kind))
+                .flatten()
+        });
+        if let Some(given) = given {
+            arguments.insert(field.clone(), given);
+        }
+    }
+    let infer_workspace = is_required(&tool, "workspace") && !arguments.contains_key("workspace");
+    Ok(Some(Invocation {
+        tool: name.to_string(),
+        arguments,
+        json: matches.get_flag("json"),
+        infer_workspace,
+    }))
+}
+
+/// A transport or protocol failure. Tool failures are returned normally as a
+/// [`CallToolResult`] with `is_error` set, just as MCP reports them.
+#[derive(Debug, thiserror::Error)]
+#[error("{0}")]
+pub struct CliError(String);
+
+/// Calls one tool over `stream`, inferring the workspace only when the tool
+/// requires it and exactly one workspace is shared.
+pub async fn call<S>(stream: S, invocation: &Invocation) -> Result<CallToolResult, CliError>
+where
+    S: AsyncRead + AsyncWrite + Send + Unpin + 'static,
+{
+    let config = ClientConfig::new(
+        ClientCapabilities::default(),
+        Implementation::new("parla-cli", env!("CARGO_PKG_VERSION")),
+    );
+    let client = config
+        .serve(stream)
+        .await
+        .map_err(|error| CliError(format!("could not initialize the Parla CLI: {error}")))?;
+    let mut arguments = invocation.arguments.clone();
+    if invocation.infer_workspace {
+        let listed = client
+            .call_tool(CallToolRequestParams::new("list_workspaces"))
+            .await
+            .map_err(|error| CliError(format!("could not list shared workspaces: {error}")))?;
+        let value = serde_json::to_value(listed)
+            .map_err(|error| CliError(format!("could not read the workspace list: {error}")))?;
+        let workspaces = value["structuredContent"]["workspaces"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
+        let [workspace] = workspaces.as_slice() else {
+            return Err(CliError(
+                "more than one or no workspace is shared; pass --workspace with a key from `parla list_workspaces`"
+                    .to_string(),
+            ));
+        };
+        let key = workspace["workspace"]
+            .as_str()
+            .ok_or_else(|| CliError("the app returned a workspace without a key".to_string()))?;
+        arguments.insert("workspace".to_string(), Value::String(key.to_string()));
+    }
+    let result = client
+        .call_tool(CallToolRequestParams::new(invocation.tool.clone()).with_arguments(arguments))
+        .await
+        .map_err(|error| CliError(format!("tool call failed: {error}")))?;
+    let _ = client.cancel().await;
+    Ok(result)
+}
+
+fn scalar(value: &Value) -> Option<String> {
+    match value {
+        Value::String(text) => Some(text.clone()),
+        Value::Number(_) | Value::Bool(_) => Some(value.to_string()),
+        Value::Null => Some("null".to_string()),
+        Value::Array(items) if items.is_empty() => Some("[]".to_string()),
+        Value::Object(fields) if fields.is_empty() => Some("{}".to_string()),
+        _ => None,
+    }
+}
+
+fn render(value: &Value, indent: usize, out: &mut String) {
+    let pad = " ".repeat(indent);
+    if let Some(text) = scalar(value) {
+        out.push_str(&pad);
+        out.push_str(&text);
+        out.push('\n');
+        return;
+    }
+    match value {
+        Value::Object(fields) => {
+            for (key, value) in fields {
+                if let Some(text) = scalar(value) {
+                    out.push_str(&format!("{pad}{key}: {text}\n"));
+                } else {
+                    out.push_str(&format!("{pad}{key}:\n"));
+                    render(value, indent + 2, out);
+                }
+            }
+        }
+        Value::Array(items) => {
+            for item in items {
+                if let Some(text) = scalar(item) {
+                    out.push_str(&format!("{pad}- {text}\n"));
+                } else {
+                    let mut nested = String::new();
+                    render(item, indent + 2, &mut nested);
+                    let mut lines = nested.lines();
+                    if let Some(first) = lines.next() {
+                        out.push_str(&format!("{pad}- {}\n", first.trim_start()));
+                        for line in lines {
+                            out.push_str(line);
+                            out.push('\n');
+                        }
+                    }
+                }
+            }
+        }
+        _ => unreachable!("scalars returned above"),
+    }
+}
+
+/// The default shell representation of a structured tool result.
+pub fn human_text(value: &Value) -> String {
+    if let Some(error) = value.get("error")
+        && let Some(message) = error.get("message").and_then(Value::as_str)
+    {
+        return match error.get("code").and_then(Value::as_str) {
+            Some(code) => format!("{message} [{code}]"),
+            None => message.to_string(),
+        };
+    }
+    let mut out = String::new();
+    render(value, 0, &mut out);
+    out.trim_end().to_string()
+}
+
+fn result_value(result: &CallToolResult) -> Result<Value, CliError> {
+    let value = serde_json::to_value(result)
+        .map_err(|error| CliError(format!("could not format the tool result: {error}")))?;
+    if !value["structuredContent"].is_null() {
+        return Ok(value["structuredContent"].clone());
+    }
+    let text = value["content"][0]["text"].as_str().unwrap_or_default();
+    Ok(serde_json::from_str(text).unwrap_or_else(|_| Value::String(text.to_string())))
+}
+
+fn connection_error(error: &IpcError) -> String {
+    match error {
+        IpcError::McpOff => "Parla's MCP server is off. Turn it on in Settings, MCP.".to_string(),
+        IpcError::NotFound | IpcError::Refused => {
+            "Parla did not start or accept the local connection.".to_string()
+        }
+        _ => format!("could not reach Parla over its local connection: {error}"),
+    }
+}
+
+fn run(invocation: Invocation) -> u8 {
+    let path = settings::paths::mcp_socket_path();
+    let rt = match tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+    {
+        Ok(rt) => rt,
+        Err(error) => {
+            eprintln!("could not start the Parla CLI: {error}");
+            return 5;
+        }
+    };
+    let code = rt.block_on(async {
+        let stream = match crate::shim::connect_or_start(&path).await {
+            Ok(stream) => stream,
+            Err(error) => {
+                eprintln!("{}", connection_error(&error));
+                return 5;
+            }
+        };
+        match call(stream, &invocation).await {
+            Ok(result) => {
+                let failed = result.is_error == Some(true);
+                match result_value(&result) {
+                    Ok(value) if invocation.json => {
+                        println!(
+                            "{}",
+                            serde_json::to_string_pretty(&value).unwrap_or_default()
+                        );
+                    }
+                    Ok(value) if failed => eprintln!("{}", human_text(&value)),
+                    Ok(value) => println!("{}", human_text(&value)),
+                    Err(error) => {
+                        eprintln!("{error}");
+                        return 5;
+                    }
+                }
+                u8::from(failed)
+            }
+            Err(error) => {
+                eprintln!("{error}");
+                5
+            }
+        }
+    });
+    rt.shutdown_background();
+    code
+}
+
+/// Dispatches a tool command or a help request. `None` leaves every other
+/// invocation on the normal desktop startup path.
+pub fn dispatch(args: Vec<OsString>) -> Option<u8> {
+    if !is_cli(&args) {
+        return None;
+    }
+    let args = match args
+        .into_iter()
+        .map(|arg| arg.into_string())
+        .collect::<Result<Vec<_>, _>>()
+    {
+        Ok(args) => args,
+        Err(_) => {
+            eprintln!("Parla CLI arguments must be valid UTF-8");
+            return Some(2);
+        }
+    };
+    match parse(&args) {
+        Ok(Some(invocation)) => Some(run(invocation)),
+        Ok(None) => None,
+        Err(error) => {
+            // Help goes to stdout, usage errors to stderr.
+            let _ = error.print();
+            Some(u8::try_from(error.exit_code()).unwrap_or(2))
+        }
+    }
+}

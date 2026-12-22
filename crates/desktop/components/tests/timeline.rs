@@ -2080,3 +2080,72 @@ mod date_menu {
         assert_eq!(v.read_with(vcx, |v, _| v.date_menu_view()), None);
     }
 }
+
+/// A grouped follow-up shows its time in the gutter only while hovered, with
+/// the full date in the time's tooltip, and without moving the row.
+#[gpui::test]
+fn hovering_a_grouped_row_shows_its_time_in_the_gutter(cx: &mut TestAppContext) {
+    let ms = vec![m("2000000.000001", "u2"), m("2000060.000001", "u2")];
+    let (_src, _view, vcx) = setup(cx, ms, false, every_capability());
+    let head = vcx.debug_bounds("timeline-row-2000000.000001").unwrap();
+    let row = vcx.debug_bounds("timeline-row-2000060.000001").unwrap();
+    assert!(vcx.debug_bounds("message-gutter-time").is_none());
+    vcx.simulate_mouse_move(head.center(), None, gpui::Modifiers::none());
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("message-gutter-time").is_none(),
+        "the first message of a group already shows its time"
+    );
+    vcx.simulate_mouse_move(row.center(), None, gpui::Modifiers::none());
+    vcx.run_until_parked();
+    let time = vcx
+        .debug_bounds("message-gutter-time")
+        .expect("gutter time");
+    assert!(
+        time.right() <= row.left() + px(80.),
+        "it sits in the gutter"
+    );
+    assert!(time.top() >= row.top() && time.bottom() <= row.bottom());
+    assert_eq!(
+        vcx.debug_bounds("timeline-row-2000060.000001").unwrap(),
+        row,
+        "no layout shift"
+    );
+    let full = components::format_date_time(
+        &domain::test_support::ts("2000060.000001"),
+        Clock::H24,
+        &TimeZone::system(),
+        &common::en(),
+    );
+    vcx.simulate_mouse_move(time.center(), None, gpui::Modifiers::none());
+    vcx.run_until_parked();
+    vcx.executor().advance_clock(Duration::from_secs(1));
+    vcx.run_until_parked();
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    assert!(
+        vcx.debug_bounds(format!("tooltip-{full}").leak()).is_some(),
+        "the tooltip holds {full}"
+    );
+    vcx.simulate_mouse_move(point(px(0.), px(0.)), None, gpui::Modifiers::none());
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("message-gutter-time").is_none());
+}
+/// Every row of the message "More actions" menu is named after its label
+/// (PAR-146).
+#[gpui::test]
+fn every_message_menu_item_is_named_by_its_label(cx: &mut TestAppContext) {
+    let mine = m("2000000.000001", "u1");
+    let (_src, view, vcx) = setup(cx, vec![mine.clone()], false, all_caps());
+    view.update(vcx, |v, cx| v.open_menu(mine.id.clone(), cx));
+    vcx.run_until_parked();
+    let l = common::en();
+    let mut labels: Vec<String> = view.read_with(vcx, |v, cx| {
+        v.actions(&mine.id, cx)
+            .into_iter()
+            .map(|a| a.label(&l))
+            .collect()
+    });
+    labels.sort();
+    assert!(labels.len() > 1, "{labels:?}");
+    assert_eq!(common::menu_item_names(vcx), labels);
+}

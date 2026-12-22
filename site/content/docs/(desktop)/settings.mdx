@@ -31,18 +31,18 @@ field, and every button, switch, choice and menu with its name and state.
 
 ## General
 
-| Control                           | What it does                                                                                  |
-| --------------------------------- | --------------------------------------------------------------------------------------------- |
-| Interface language                | System (shows the language in use), English, Spanish or Catalan. Applies at once              |
-| Open Parla at login               | Starts Parla when you sign in. With the menu-bar icon on, it starts hidden                    |
-| Restore windows from last session | Reopens every main window on its workspace, and the pop-outs, at their last size and position |
-| Dock and menu bar                 | macOS: both, Dock only while a window is open, or menu bar only                               |
-| Tray icon                         | Linux: shows Parla in the system tray; closing the window keeps it running there              |
-| Open conversation links in Parla  | Off by default. Sends your chat service's app links to Parla (see below)                      |
-| Clock                             | 24-hour or 12-hour in messages                                                                |
-| Inline images                     | Always, On click or Never                                                                     |
-| Check for updates automatically   | Checks GitHub Releases at most once a day                                                     |
-| Update channel                    | Stable (default) or Beta, builds from every merge to main that may break (see Updates)        |
+| Control                           | What it does                                                                                                               |
+| --------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| Interface language                | System (shows the language in use), English, Spanish or Catalan. Applies at once                                           |
+| Open Parla at login               | Starts Parla when you sign in. With the menu-bar icon on, it starts hidden                                                 |
+| Restore windows from last session | Reopens every main window on its workspace, and the pop-outs, at their last size and position                              |
+| Dock and menu bar                 | macOS: both, Dock only while a window is open, or menu bar only                                                            |
+| Tray icon                         | Linux: shows Parla in the system tray; closing the window keeps it running there once you are signed in (before, it quits) |
+| Open conversation links in Parla  | Off by default. Sends your chat service's app links to Parla (see below)                                                   |
+| Clock                             | 24-hour or 12-hour in messages                                                                                             |
+| Inline images                     | Always, On click or Never                                                                                                  |
+| Check for updates automatically   | Checks GitHub Releases at most once a day                                                                                  |
+| Update channel                    | Stable (default) or Beta, builds from every merge to main that may break (see Updates)                                     |
 
 **Check now** runs an update check immediately. The line beside it says whether
 you are on the latest version and when Parla last checked.
@@ -238,6 +238,9 @@ The top of the page lists every signed-in workspace with its state: connected,
 session expired or not connected. **Add workspace** opens the sign-in flow.
 **Sign in again** signs a workspace back in, and **Sign out** asks first.
 
+The **Local store** card shows **Encrypted** while every workspace's cache is
+open, and **Not open** while one runs without its cache (see Troubleshooting).
+
 | Control              | What it does                                                                                                                                                                        |
 | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Cache limit          | Memory the local database may use                                                                                                                                                   |
@@ -387,6 +390,41 @@ claude mcp add parla -- /Applications/Parla.app/Contents/MacOS/parla mcp
 For Zed, add a context server under `context_servers` with the same command and
 `["mcp"]` as its arguments. The path must point at your copy of Parla; **Copy
 client config** fills in the right one.
+
+### Use the command line
+
+The **Command line** card installs the same tools for shells and scripts.
+**Install command** creates a `parla` symlink to this app in `~/.local/bin` on
+macOS and Linux, or `%LOCALAPPDATA%\Parla\bin` on Windows. It needs no
+administrator rights. Windows also adds that directory to your user PATH; open
+a new terminal after installing or uninstalling. On macOS and Linux, make sure
+`~/.local/bin` is in your shell's PATH. **Show path** reveals the command and
+**Uninstall command** removes only the link managed by this copy of Parla.
+
+Every tool below has a command with the same name. `search` is an alias for
+`search_messages`, and `read` is an alias for `read_channel`. Required values
+can be positional; all arguments are also available as options whose names use
+hyphens, such as `--thread-ts` and `--unread-only`. A switch is on when given
+bare; turn one off with `=`, as in `--remote=false`. Put `--` before a positional
+value that starts with a hyphen. `parla --help` lists the commands and
+`parla <command> --help` shows a command's arguments, with the same descriptions
+that MCP clients see.
+
+```sh
+parla search "hello"
+parla read C123 --workspace "<provider>/<id>"
+parla search_messages "hello" --json
+parla send_message C123 "hello" --workspace "<provider>/<id>"
+```
+
+If a tool needs a workspace and exactly one workspace is shared, `--workspace`
+may be omitted. With more than one, pass the key shown by
+`parla list_workspaces`. Output is human-readable text by default. `--json`
+prints the tool's structured result, which is convenient for scripts.
+
+CLI calls use the same running app, workspace policies and limits as MCP
+clients. Writes open the same confirmation window and appear in the same audit
+log with `parla-cli` as the client.
 
 ### Tools
 
