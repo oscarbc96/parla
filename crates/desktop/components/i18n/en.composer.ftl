@@ -161,3 +161,4 @@ slash-plugin-failed = { $plugin } could not run /{ $name }: { $error }
 slash-plugin-args-too-long = /{ $name } takes at most { $max } bytes of arguments
 slash-note-label = { $plugin }, only you see this
 slash-note-dismiss = Dismiss
+composer-code-language = Language of this code block: { $language }

@@ -465,6 +465,30 @@ impl Display {
 }
 
 impl Laid {
+    /// The ground of the code block holding `r`: air round the glyphs, more at the
+    /// edge of the text, less where a line of other text sits right against it.
+    fn code_rect(&self, r: Range<usize>, width: Pixels) -> Option<Bounds<Pixels>> {
+        let block = self.block_rect(r.clone(), width)?;
+        let above = if r.start > 0 {
+            themes::metrics::SPACE_1
+        } else {
+            themes::metrics::SPACE_2
+        };
+        let below = if r.end < self.shaped.text.len() {
+            themes::metrics::SPACE_1
+        } else {
+            themes::metrics::SPACE_2
+        };
+        let side = themes::metrics::SPACE_2;
+        Some(Bounds::new(
+            point(block.origin.x - side, block.origin.y - above),
+            size(
+                block.size.width + side * 2.0,
+                block.size.height + above + below,
+            ),
+        ))
+    }
+
     /// Whether this layout was made for `text`.
     pub fn matches(&self, text: &str) -> bool {
         self.display.real.as_ref() == text
@@ -571,6 +595,8 @@ struct LookRange {
 /// are drawn with. Empty looks when live formatting is off or nothing is styled.
 struct Format {
     looks: Vec<LookRange>,
+    /// Each code block: its start in the text, its painted range and its language.
+    blocks: Vec<(usize, Range<usize>, &'static crate::snippet::Language)>,
     colors: RichColors,
     code_font: SharedString,
 }
@@ -680,6 +706,7 @@ impl Format {
             }
         }
         // After the block's own look, so a token's colour wins.
+        let mut blocks = Vec::new();
         for r in i.styles().ranges(StyleKind::CodeBlock) {
             let block = &i.text()[r.clone()];
             let language = match i.styles().language(r.start) {
@@ -687,6 +714,11 @@ impl Format {
                 None => Some(crate::snippet::detect_language(block)),
             };
             let Some(language) = language else { continue };
+            blocks.push((
+                r.start,
+                display.disp(r.start)..display.disp(r.end),
+                language,
+            ));
             let mut at = r.start;
             for line in block.split('\n').take(crate::snippet::MAX_LINES) {
                 for (s, class) in crate::snippet_highlight::highlight(language, line) {
@@ -703,6 +735,7 @@ impl Format {
         }
         Some(Self {
             looks,
+            blocks,
             colors,
             code_font,
         })
@@ -798,26 +831,9 @@ impl Format {
                     }
                 }
                 Look::Style(StyleKind::CodeBlock) => {
-                    if let Some(r) = laid.block_rect(l.range.clone(), width) {
-                        let len = laid.shaped.text.len();
-                        // Air round the glyphs: more at the edge of the text, less
-                        // where a line of other text sits right against the block.
-                        let above = if l.range.start > 0 {
-                            themes::metrics::SPACE_1
-                        } else {
-                            themes::metrics::SPACE_2
-                        };
-                        let below = if l.range.end < len {
-                            themes::metrics::SPACE_1
-                        } else {
-                            themes::metrics::SPACE_2
-                        };
-                        let side = themes::metrics::SPACE_2;
+                    if let Some(rect) = laid.code_rect(l.range.clone(), width) {
                         decos.push(Deco {
-                            rect: Bounds::new(
-                                point(r.origin.x - side, r.origin.y - above),
-                                size(r.size.width + side * 2.0, r.size.height + above + below),
-                            ),
+                            rect,
                             bg: c.code_bg,
                             border: Some(c.code_border),
                             radius: themes::metrics::RADIUS_MD,
@@ -1009,6 +1025,44 @@ impl TextElement {
 
     /// Lays out and prepaints the custom emoji images over their placeholders:
     /// a square, centred on the line and on the placeholder glyph.
+    fn labels(
+        &self,
+        format: &Format,
+        laid: &Laid,
+        bounds: Bounds<Pixels>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Vec<AnyElement> {
+        let open = self.input.read(cx).code_menu;
+        let mut labels = Vec::with_capacity(format.blocks.len());
+        for (start, range, language) in &format.blocks {
+            let Some(rect) = laid.code_rect(range.clone(), bounds.size.width) else {
+                continue;
+            };
+            let mut label = super::code_label::code_label(
+                &self.input,
+                *start,
+                language,
+                open == Some(*start),
+                cx,
+            );
+            let min = size(AvailableSpace::MinContent, AvailableSpace::MinContent);
+            let drawn = label.layout_as_root(min, window, cx);
+            let origin = point(
+                rect.right() - drawn.width - themes::metrics::SPACE_1,
+                rect.top() + px(1.0),
+            );
+            window.with_content_mask(
+                Some(ContentMask {
+                    bounds: reach(bounds),
+                }),
+                |window| label.prepaint_at(origin, window, cx),
+            );
+            labels.push(label);
+        }
+        labels
+    }
+
     fn images(
         laid: &Laid,
         font_size: Pixels,
@@ -1044,6 +1098,15 @@ impl TextElement {
     }
 }
 
+/// `bounds` with the composer's inset, which bars and code blocks reach into.
+fn reach(bounds: Bounds<Pixels>) -> Bounds<Pixels> {
+    let (mx, my) = (themes::metrics::SPACE_5, themes::metrics::SPACE_2);
+    Bounds::new(
+        bounds.origin - point(mx, my),
+        size(bounds.size.width + mx * 2.0, bounds.size.height + my * 2.0),
+    )
+}
+
 pub struct Prepaint {
     laid: Option<Laid>,
     hitbox: Hitbox,
@@ -1057,6 +1120,8 @@ pub struct Prepaint {
     /// Live formatting: chips and code blocks under the text, quote bars in the margin.
     decos: Vec<Deco>,
     bars: Vec<(Bounds<Pixels>, gpui::Hsla)>,
+    /// The language labels of the code blocks, over their top right corner.
+    labels: Vec<AnyElement>,
 }
 
 impl Element for TextElement {
@@ -1208,6 +1273,7 @@ impl Element for TextElement {
                 token: Vec::new(),
                 decos: Vec::new(),
                 bars: Vec::new(),
+                labels: Vec::new(),
             };
         };
         let content_h = shaped.size().height;
@@ -1316,6 +1382,10 @@ impl Element for TextElement {
             .map(|f| f.decos(&laid, bounds.size.width))
             .unwrap_or_default();
         let images = Self::images(&laid, font_size, window, cx);
+        let labels = format
+            .as_ref()
+            .map(|f| self.labels(f, &laid, bounds, window, cx))
+            .unwrap_or_default();
         // The caret view, drawn after this element, paints at these bounds.
         let at = caret
             .filter(|_| self.blinking && focus.is_focused(window))
@@ -1342,6 +1412,7 @@ impl Element for TextElement {
             token: token_rects,
             decos,
             bars,
+            labels,
         }
     }
 
@@ -1369,14 +1440,10 @@ impl Element for TextElement {
             return;
         };
         let origin = laid.origin;
+        let mut labels = std::mem::take(&mut pre.labels);
         let images = &mut pre.images;
         if !pre.bars.is_empty() || !pre.decos.is_empty() {
-            // Bars and code blocks reach into the composer's inset: the mask does too.
-            let (mx, my) = (themes::metrics::SPACE_5, themes::metrics::SPACE_2);
-            let wide = Bounds::new(
-                bounds.origin - point(mx, my),
-                size(bounds.size.width + mx * 2.0, bounds.size.height + my * 2.0),
-            );
+            let wide = reach(bounds);
             window.with_content_mask(Some(ContentMask { bounds: wide }), |window| {
                 for (r, color) in &pre.bars {
                     window.paint_quad(fill(*r, *color));
@@ -1415,6 +1482,16 @@ impl Element for TextElement {
                 window.paint_quad(fill(c, text_color));
             }
         });
+        if !labels.is_empty() {
+            let mask = Some(ContentMask {
+                bounds: reach(bounds),
+            });
+            window.with_content_mask(mask, |window| {
+                for label in &mut labels {
+                    label.paint(window, cx);
+                }
+            });
+        }
         let line_height = laid.line_height;
         self.input.update(cx, |i, _| i.set_laid(laid));
 

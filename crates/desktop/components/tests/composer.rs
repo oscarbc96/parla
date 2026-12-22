@@ -808,43 +808,71 @@ fn the_cancel_button_and_the_send_button_while_editing(cx: &mut TestAppContext) 
     assert_eq!(ev.borrow().last(), Some(&ComposerEvent::Cancel));
 }
 
-#[gpui::test]
-fn a_code_block_in_the_draft_has_its_header(cx: &mut TestAppContext) {
-    let (view, _events, vcx) = setup(cx, edit_caps());
-    view.update(vcx, |c, cx| {
-        c.input().clone().update(cx, |i, cx| {
-            i.set_composed_markup("```json\n{}\n```", &[], cx)
-        });
+fn load_markup(v: &Entity<Composer<Src>>, vcx: &mut VisualTestContext, markup: &str) {
+    v.update(vcx, |c, cx| {
+        c.input()
+            .clone()
+            .update(cx, |i, cx| i.set_composed_markup(markup, &[], cx))
     });
+    redraw(vcx);
+}
+
+fn redraw(vcx: &mut VisualTestContext) {
     vcx.run_until_parked();
     vcx.update(|w, cx| w.draw(cx).clear(cx));
-    assert!(vcx.debug_bounds("code-language-json").is_some());
-    assert!(vcx.debug_bounds("code-copy").is_some());
+}
+
+fn press(vcx: &mut VisualTestContext, selector: &'static str) {
+    click(vcx, selector);
+    redraw(vcx);
+}
+
+fn markup(v: &Entity<Composer<Src>>, vcx: &mut VisualTestContext) -> String {
+    v.read_with(vcx, |c, cx| c.input().read(cx).composed_markup().0)
+}
+
+const TWO_BLOCKS: &str = "```json\n{}\n```\nplain\n```rust\nfn a() {}\n```";
+
+#[gpui::test]
+fn each_code_block_in_the_draft_has_its_own_label(cx: &mut TestAppContext) {
+    let (v, _ev, vcx) = setup(cx, edit_caps());
+    load_markup(&v, vcx, TWO_BLOCKS);
+    let input = vcx.debug_bounds("composer-input").unwrap();
+    let json = vcx.debug_bounds("code-language-json").unwrap();
+    let rust = vcx.debug_bounds("code-language-rust").unwrap();
+    assert!(json.left() > input.center().x, "top right: {json:?}");
+    assert!(rust.left() > input.center().x, "top right: {rust:?}");
+    assert!(json.bottom() <= rust.top(), "{json:?} {rust:?}");
+    assert!(vcx.debug_bounds("code-copy").is_none());
 }
 
 #[gpui::test]
-fn only_the_code_block_with_the_caret_has_a_header(cx: &mut TestAppContext) {
-    let (view, _events, vcx) = setup(cx, edit_caps());
-    view.update(vcx, |c, cx| {
-        c.input().clone().update(cx, |i, cx| {
-            i.set_composed_markup("```json\n{}\n```\nplain\n```rust\nfn a() {}\n```", &[], cx)
-        });
-    });
-    for (at, json, rust) in [(0, true, false), (4, false, false), (10, false, true)] {
-        view.update(vcx, |c, cx| {
-            c.input().clone().update(cx, |i, cx| i.select(at..at, cx));
-        });
-        vcx.run_until_parked();
-        vcx.update(|w, cx| w.draw(cx).clear(cx));
-        assert_eq!(
-            vcx.debug_bounds("code-language-json").is_some(),
-            json,
-            "{at}"
-        );
-        assert_eq!(
-            vcx.debug_bounds("code-language-rust").is_some(),
-            rust,
-            "{at}"
-        );
-    }
+fn changing_one_code_block_language_leaves_the_other(cx: &mut TestAppContext) {
+    let (v, _ev, vcx) = setup(cx, edit_caps());
+    load_markup(&v, vcx, TWO_BLOCKS);
+    press(vcx, "code-language-rust");
+    press(vcx, "code-language-option-python");
+    assert!(vcx.debug_bounds("code-language-menu").is_none());
+    assert!(vcx.debug_bounds("code-language-json").is_some());
+    assert!(vcx.debug_bounds("code-language-python").is_some());
+    assert!(vcx.debug_bounds("code-language-rust").is_none());
+    assert_eq!(
+        markup(&v, vcx),
+        "```json\n{}\n```\nplain\n```python\nfn a() {}\n```"
+    );
+}
+
+#[gpui::test]
+fn the_code_language_menu_closes_on_its_label_and_on_escape(cx: &mut TestAppContext) {
+    let (v, _ev, vcx) = setup(cx, edit_caps());
+    load_markup(&v, vcx, TWO_BLOCKS);
+    press(vcx, "code-language-json");
+    assert!(vcx.debug_bounds("code-language-menu").is_some());
+    press(vcx, "code-language-json");
+    assert!(vcx.debug_bounds("code-language-menu").is_none());
+    press(vcx, "code-language-json");
+    vcx.simulate_keystrokes("escape");
+    redraw(vcx);
+    assert!(vcx.debug_bounds("code-language-menu").is_none());
+    assert_eq!(markup(&v, vcx), TWO_BLOCKS);
 }
