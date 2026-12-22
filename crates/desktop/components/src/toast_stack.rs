@@ -510,14 +510,6 @@ struct Lift {
     child: AnyElement,
 }
 
-impl IntoElement for Lift {
-    type Element = Self;
-
-    fn into_element(self) -> Self {
-        self
-    }
-}
-
 impl Element for Lift {
     type RequestLayoutState = ();
     type PrepaintState = ();
