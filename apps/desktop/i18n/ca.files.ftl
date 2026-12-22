@@ -31,9 +31,11 @@ media-viewer-pdf = PDF · { $size }
 media-viewer-fit-width = Ajusta a l’amplada
 media-viewer-copy-text = Copia el text
 media-viewer-pdf-position = Pàgina { $page } de { $count }
-media-viewer-pdf-encrypted = Aquest PDF està protegit amb contrasenya. Obre’l amb l’aplicació per defecte per llegir-lo.
-media-viewer-pdf-too-large = Aquest PDF és massa gran per mostrar-lo aquí. Obre’l amb l’aplicació per defecte per llegir-lo.
-media-viewer-pdf-broken = Parla no ha pogut obrir aquest PDF. Prova-ho amb l’aplicació per defecte.
+media-viewer-pdf-encrypted = Aquest PDF està protegit amb contrasenya. Obre’l amb l’app predeterminada per llegir-lo.
+media-viewer-pdf-too-large = Aquest PDF és massa gran per mostrar-lo aquí. Obre’l amb l’app predeterminada per llegir-lo.
+media-viewer-pdf-broken = Parla no ha pogut obrir aquest PDF. Prova-ho amb l’app predeterminada.
+media-viewer-pdf-loading = S'està carregant el PDF
+media-viewer-pdf-page-failed = No s'ha pogut dibuixar aquesta pàgina.
 
 ## Quant a
 about-version = Parla { $version }

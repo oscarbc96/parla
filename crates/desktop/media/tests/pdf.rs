@@ -64,6 +64,8 @@ fn text_is_found_where_it_is_drawn_and_can_be_selected() {
         y: 66.0,
     };
     assert_eq!(selected_text(|p| doc.text(p), five, from), "Hello");
+    let all = selected_text(|p| doc.text(p), PdfPoint::START, PdfPoint::end_of(0));
+    assert_eq!(all, "Hello page 1");
 }
 
 #[test]

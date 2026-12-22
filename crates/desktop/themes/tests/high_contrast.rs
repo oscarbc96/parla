@@ -262,6 +262,11 @@ fn high_contrast_themes_meet_their_ratios_on_every_ground(cx: &mut TestAppContex
             3.0,
         );
         k.each(&[("viewer focus", t.viewer_focus)], &viewer, 4.5);
+        k.each(
+            &[("page focus", t.viewer_paper_focus)],
+            &[("paper", gpui::white())],
+            4.5,
+        );
 
         // Borders, badges and indicators: 3:1 on every ground.
         k.each(

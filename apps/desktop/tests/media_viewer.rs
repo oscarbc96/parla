@@ -458,6 +458,14 @@ fn a_pdf_link_opens_only_on_a_click_and_text_copies(cx: &mut TestAppContext) {
         cx.read_from_clipboard().and_then(|c| c.text()),
         Some("Hello page 1".into())
     );
+    cx.write_to_clipboard(gpui::ClipboardItem::new_string(String::new()));
+    cx.simulate_keystrokes(w.into(), "cmd-a cmd-c");
+    cx.run_until_parked();
+    assert_eq!(
+        cx.read_from_clipboard().and_then(|c| c.text()),
+        Some("Hello page 1".into()),
+        "the keyboard alone selects and copies"
+    );
     let mut vcx = gpui::VisualTestContext::from_window(w.into(), cx);
     vcx.simulate_click(link.center(), gpui::Modifiers::none());
     assert_eq!(cx.opened_url(), Some("https://example.com/a".into()));

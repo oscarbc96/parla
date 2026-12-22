@@ -34,6 +34,8 @@ media-viewer-pdf-position = Page { $page } of { $count }
 media-viewer-pdf-encrypted = This PDF is protected by a password. Open it in your default app to read it.
 media-viewer-pdf-too-large = This PDF is too large to show here. Open it in your default app to read it.
 media-viewer-pdf-broken = Parla could not open this PDF. Try your default app.
+media-viewer-pdf-loading = Loading PDF
+media-viewer-pdf-page-failed = This page could not be drawn.
 
 ## About
 about-version = Parla { $version }

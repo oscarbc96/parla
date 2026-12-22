@@ -505,6 +505,7 @@ impl MediaViewer {
             "escape" if window.is_fullscreen() => self.toggle_full_screen(window, cx),
             "escape" => window.remove_window(),
             "c" if cmd => self.copy(cx),
+            "a" if cmd && self.pdf_ready() => self.pdf_select_all(cx),
             "w" if cmd => window.remove_window(),
             _ if cmd || k.modifiers.alt => return,
             key if self.pdf_key(key, k.modifiers.shift, cx) => {}
@@ -981,7 +982,7 @@ impl Render for MediaViewer {
                         .debug_selector(|| "media-viewer-loading".into())
                         .text_size(m::FONT_SIZE_SM)
                         .text_color(tokens.viewer_muted)
-                        .child(t!(l, "media-viewer-loading").into_owned())
+                        .child(t!(l, "media-viewer-pdf-loading").into_owned())
                         .into_any_element(),
                     failure => card(
                         name.clone(),

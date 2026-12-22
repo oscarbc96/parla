@@ -261,6 +261,16 @@ impl MediaViewer {
         cx.notify();
     }
 
+    /// Selects the text of every page.
+    pub(super) fn pdf_select_all(&mut self, cx: &mut Context<Self>) {
+        let Some(v) = self.pdf.as_mut() else { return };
+        let Some(last) = v.doc().map(|d| d.page_count().saturating_sub(1)) else {
+            return;
+        };
+        v.selection = Some((PdfPoint::START, PdfPoint::end_of(last)));
+        cx.notify();
+    }
+
     /// Scrolling keys; returns whether `key` was one.
     pub(super) fn pdf_key(&mut self, key: &str, shift: bool, cx: &mut Context<Self>) -> bool {
         let Some(v) = self.pdf.as_ref().filter(|p| p.doc().is_some()) else {
@@ -270,8 +280,8 @@ impl MediaViewer {
         let (dx, dy) = match key {
             "up" => (0.0, -LINE_STEP),
             "down" => (0.0, LINE_STEP),
-            "left" if self.gallery.len() <= 1 => (-LINE_STEP, 0.0),
-            "right" if self.gallery.len() <= 1 => (LINE_STEP, 0.0),
+            "left" if shift || self.gallery.len() <= 1 => (-LINE_STEP, 0.0),
+            "right" if shift || self.gallery.len() <= 1 => (LINE_STEP, 0.0),
             "pageup" => (0.0, -screen),
             "pagedown" => (0.0, screen),
             "space" => (0.0, if shift { -screen } else { screen }),
@@ -373,8 +383,12 @@ impl MediaViewer {
         let l = v.layout(doc);
         let scale = v.scale(doc);
         let colors = *cx.theme().colors();
-        let highlight = cx.theme().colors().element_selected.opacity(0.45);
-        let paper = themes::parla_tokens(cx.theme()).viewer_nav_bg;
+        let tokens = themes::parla_tokens(cx.theme());
+        let highlight = tokens.viewer_paper_selection;
+        let paper = tokens.viewer_nav_bg;
+        let mut on_paper = colors;
+        on_paper.border_focused = tokens.viewer_paper_focus;
+        let l10n = i18n::gpui::localizer(cx);
 
         let mut pages = Vec::new();
         for page in l.visible(v.scroll.1, v.stage.1) {
@@ -389,7 +403,15 @@ impl MediaViewer {
                 .h(px(h))
                 .bg(paper)
                 .shadow_2xl()
-                .children(v.cache.any(page).map(|i| img(i).size_full()));
+                .children(v.cache.any(page).map(|i| img(i).size_full()))
+                .when(v.broken.contains(&page), |d| {
+                    d.flex()
+                        .items_center()
+                        .justify_center()
+                        .text_size(m::FONT_SIZE_SM)
+                        .text_color(tokens.viewer_muted)
+                        .child(t!(l10n, "media-viewer-pdf-page-failed").into_owned())
+                });
             if let Some(info) = v.info.get(&page) {
                 if let Some((a, b)) = v.selection {
                     for g in &info.text[selection_range(&info.text, page, a, b)] {
@@ -407,7 +429,7 @@ impl MediaViewer {
                 }
                 for (i, link) in info.links.iter().enumerate() {
                     let url = link.url.clone();
-                    let r = components::controls::ring(&colors);
+                    let r = components::controls::ring(&on_paper);
                     el = el.child(on_activate_app(
                         div()
                             .id(("media-viewer-pdf-link", page * 10_000 + i))
@@ -419,6 +441,8 @@ impl MediaViewer {
                             .w(px((link.rect.x1 - link.rect.x0) * scale))
                             .h(px((link.rect.y1 - link.rect.y0) * scale))
                             .cursor_pointer()
+                            .role(gpui::Role::Link)
+                            .aria_label(url.clone())
                             .tab_stop(true)
                             .focusable()
                             .focus_visible(move |s| s.shadow(r.clone()))

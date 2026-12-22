@@ -89,6 +89,24 @@ pub struct PdfPoint {
     pub y: f32,
 }
 
+impl PdfPoint {
+    /// Before the first glyph of the first page.
+    pub const START: PdfPoint = PdfPoint {
+        page: 0,
+        x: f32::NEG_INFINITY,
+        y: f32::NEG_INFINITY,
+    };
+
+    /// After the last glyph of `page`.
+    pub fn end_of(page: usize) -> PdfPoint {
+        PdfPoint {
+            page,
+            x: f32::INFINITY,
+            y: f32::INFINITY,
+        }
+    }
+}
+
 /// An open PDF. Cheap to share with background threads; each call reads the
 /// page afresh, so nothing grows with the pages visited.
 #[derive(Clone)]
@@ -292,8 +310,13 @@ pub fn selection_range(glyphs: &[PdfGlyph], page: usize, a: PdfPoint, b: PdfPoin
     if page < from.page || page > to.page || glyphs.is_empty() {
         return 0..0;
     }
-    let start = (page == from.page).then(|| nearest(glyphs, from.x, from.y).unwrap_or(0));
-    let end = (page == to.page).then(|| nearest(glyphs, to.x, to.y).unwrap_or(0));
+    let at = |p: PdfPoint| match p.y {
+        y if y == f32::NEG_INFINITY => 0,
+        y if y == f32::INFINITY => glyphs.len() - 1,
+        _ => nearest(glyphs, p.x, p.y).unwrap_or(0),
+    };
+    let start = (page == from.page).then(|| at(from));
+    let end = (page == to.page).then(|| at(to));
     match (start, end) {
         (Some(s), Some(e)) => s.min(e)..s.max(e) + 1,
         (Some(s), None) => s..glyphs.len(),
