@@ -428,6 +428,9 @@ pub fn workspace_choices(state: &WorkspaceState, prefix: &str) -> Vec<FilterChoi
     out
 }
 
+/// Most rows a filter list draws; typing narrows to the rest.
+const MAX_CHOICE_ROWS: usize = 50;
+
 /// Whether the filter holds one value (a date bound), not a set.
 fn single_valued(prefix: &str) -> bool {
     matches!(prefix, "before:" | "after:")
@@ -1169,6 +1172,7 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
         let labels: Vec<SharedString> = menu.choices.iter().map(|c| c.label.clone()).collect();
         crate::settings_controls::select_matches(&labels, self.menu_input.read(cx).text())
             .into_iter()
+            .take(MAX_CHOICE_ROWS)
             .map(|i| menu.choices[i].clone())
             .collect()
     }
@@ -1213,7 +1217,12 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
             .id(("search-filter", ix))
             .debug_selector(move || format!("search-filter-{ix}"))
             .role(gpui::Role::Button)
-            .aria_label(filter_label(prefix, &l))
+            // The chosen values are part of the name, so they are announced.
+            .aria_label(if on {
+                [filter_label(prefix, &l), values.join(", ")].join(" ")
+            } else {
+                filter_label(prefix, &l)
+            })
             .aria_expanded(open)
             .flex()
             .items_center()

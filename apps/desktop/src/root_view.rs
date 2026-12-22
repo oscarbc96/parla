@@ -5202,12 +5202,17 @@ impl RootView {
         if let Some(a) = p.loading {
             a.abort();
         }
-        match self.ready.as_ref().and_then(|r| r.chat.as_ref()) {
-            Some(chat) => {
-                let focus = chat.composer.read(cx).focus_handle(cx);
-                window.focus(&focus, cx);
+        let ready = self.ready.as_ref();
+        if ready.is_some_and(|r| r.collection.is_some()) {
+            self.focus_collection(window, cx);
+        } else {
+            match ready.and_then(|r| r.chat.as_ref()) {
+                Some(chat) => {
+                    let focus = chat.composer.read(cx).focus_handle(cx);
+                    window.focus(&focus, cx);
+                }
+                None => window.focus(&self.focus, cx),
             }
-            None => window.focus(&self.focus, cx),
         }
         cx.notify();
     }
@@ -7284,7 +7289,13 @@ impl Render for RootView {
             );
         if let Some(panel) = self.search_panel() {
             // The context pane takes only what the hits can spare.
-            let avail = window.viewport_size().width - themes::metrics::LAYOUT_RAIL - sidebar_w;
+            let beside = if self.has_sized_panel() {
+                self.panel_shown(window.viewport_size().width, sidebar_w, cx)
+            } else {
+                themes::metrics::SPACE_0
+            };
+            let avail =
+                window.viewport_size().width - themes::metrics::LAYOUT_RAIL - sidebar_w - beside;
             let width = components::search_context_width(avail);
             panel.update(cx, |p, _| p.set_context_width(width));
         }

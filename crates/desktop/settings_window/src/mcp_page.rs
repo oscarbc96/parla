@@ -102,12 +102,12 @@ fn workspace_rows(s: &Settings, cx: &gpui::App) -> Vec<(String, String)> {
     rows
 }
 
-/// A card of the MCP page: the board's caps title over `body`.
 /// How many tools the server offers (the tools heading names it).
 pub(super) fn tool_count() -> usize {
     mcp::server::tool_kinds().len()
 }
 
+/// A card of the MCP page: the board's caps title over `body`.
 fn card(
     colors: &themes::ThemeColors,
     subtle: gpui::Hsla,
