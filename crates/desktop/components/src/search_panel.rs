@@ -1135,7 +1135,9 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
         if !single_valued(prefix) {
             return;
         }
-        let today = crate::now(cx).to_zoned(crate::time_zone(cx)).date();
+        let today = crate::now(cx)
+            .to_zoned_datetime(crate::time_zone(cx))
+            .date();
         let typed = self.menu_input.read(cx).text().to_string();
         let choices = date_choices(prefix, today, &typed, &i18n::gpui::localizer(cx));
         if let Some(menu) = self.menu.as_mut() {
