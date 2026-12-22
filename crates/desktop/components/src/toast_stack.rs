@@ -554,12 +554,19 @@ impl Toasts {
     /// above and follow the composer as it grows. A window draws either this or
     /// [`Self::overlay`], never both.
     pub fn dock(window: &Window, cx: &mut App) -> gpui::Div {
+        // One element, not a wrapper around `overlay`: it is in every redraw
+        // of a conversation, and those allocations are budgeted.
         div()
             .relative()
+            .bottom(metrics::SPACE_6)
+            .flex()
             .flex_none()
             .w_full()
             .h_0()
-            .child(Self::overlay(window, cx))
+            .px(metrics::SPACE_6)
+            .items_end()
+            .justify_end()
+            .child(Self::host(window, cx))
     }
 
     /// The stack a push would use now: the active window's, else the first
