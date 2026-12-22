@@ -511,6 +511,33 @@ impl SnippetCard {
     }
 }
 
+/// Colours the lines of one diff block by the language of its file, up to
+/// [`MAX_LINES`] lines; the rest are drawn plain. Built per paint: it holds
+/// no cache.
+pub struct DiffHighlighter {
+    language: Option<&'static Language>,
+    left: std::cell::Cell<usize>,
+}
+
+impl DiffHighlighter {
+    /// The language comes from the extension of the block's title, a file path.
+    pub fn new(title: Option<&str>) -> Self {
+        Self {
+            language: title.and_then(language_for_name),
+            left: std::cell::Cell::new(MAX_LINES),
+        }
+    }
+
+    /// The spans of the next drawn line.
+    pub fn spans(&self, line: &str) -> Vec<(std::ops::Range<usize>, Class)> {
+        let (Some(language), Some(left)) = (self.language, self.left.get().checked_sub(1)) else {
+            return Vec::new();
+        };
+        self.left.set(left);
+        highlight(language, line)
+    }
+}
+
 /// The colour of a highlight class.
 pub fn class_color(t: &themes::ParlaTokens, c: Class) -> gpui::Hsla {
     match c {
