@@ -696,6 +696,7 @@ plain_tests!(
     clip_speed_menu,
     audio_clip,
     audio_clip_open,
+    audio_clip_menu,
     video_upload,
     files,
     files_tab,

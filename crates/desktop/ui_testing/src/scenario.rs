@@ -7072,6 +7072,11 @@ fn video_upload() -> Scenario {
 /// A voice clip (audio) at its poster: one compact row, no picture area.
 fn audio_clip() -> Scenario {
     let mut m = from("C1", &at(T0, 1), "u3", "Voice note about the release.");
+    m.files = Arc::from([voice_note()]);
+    general("audio_clip", vec![m])
+}
+
+fn voice_note() -> domain::FileRef {
     let mut f = file(
         "F9",
         "voice-note.m4a",
@@ -7086,8 +7091,7 @@ fn audio_clip() -> Scenario {
         duration_ms: Some(42_000),
         ..Default::default()
     });
-    m.files = Arc::from([f]);
-    general("audio_clip", vec![m])
+    f
 }
 
 /// The same voice clip open and paused: seek bar and controls under its name.
@@ -7102,6 +7106,23 @@ fn audio_clip_open() -> Scenario {
         volume: 0.6,
         captions: None,
         focus_seek: false,
+    });
+    s
+}
+
+/// An open audio clip in a message with no text, its actions menu and hover
+/// bar open: both draw above the player (PAR-163).
+fn audio_clip_menu() -> Scenario {
+    let clip = audio_clip_open().clip;
+    let before = from("C1", &at(T0, 0), "u3", "Voice note about the release.");
+    let mut m = from("C1", &at(T0, 1), "u3", "");
+    m.files = Arc::from([voice_note()]);
+    let ts = m.id.ts.clone();
+    let mut s = general("audio_clip_menu", vec![before, m]);
+    s.clip = clip;
+    s.collections = Some(Collections {
+        menu: Some(ts),
+        ..Default::default()
     });
     s
 }
@@ -8224,6 +8245,7 @@ pub fn all() -> Vec<Scenario> {
         clip_speed_menu(),
         audio_clip(),
         audio_clip_open(),
+        audio_clip_menu(),
         video_upload(),
         composer_snippet_offer(),
         composer_snippet_languages(),

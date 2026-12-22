@@ -10,7 +10,8 @@ use domain::{
 };
 use gpui::{
     AnyElement, App, Context, Entity, EventEmitter, FocusHandle, Focusable, IntoElement,
-    ListAlignment, ListState, Render, SharedString, Window, actions, div, list, prelude::*, px,
+    ListAlignment, ListState, Pixels, Render, SharedString, Window, actions, div, list, prelude::*,
+    px,
 };
 use i18n::Translate as _;
 use jiff::tz::TimeZone;
@@ -3413,6 +3414,9 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         let id_for_pills = m.id.clone();
         let has_reactions = !m.reactions.is_empty();
         let msg_files = m.files.clone();
+        // Attachments are the first thing in the row: the hover bar at its top
+        // right would cover them.
+        let bare = m.text.is_empty();
         let parser = session.content();
         let (rich, code) = self.cache.get_or_parse_with_code(m, parser.as_ref());
         // The "(edited)" mark is appended inline to the body's last text run.
@@ -3677,9 +3681,6 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                         .child(domain::timeline::ephemeral_text(&l).into_owned()),
                 )
             })
-            .children(hover_bar)
-            .children(enter_hint)
-            .children(actions_menu)
             .on_click(cx.listener(move |this, ev: &gpui::ClickEvent, _, cx| {
                 if ev.modifiers().alt {
                     this.mark_unread(id.clone(), cx);
@@ -3700,7 +3701,11 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         if !msg_files.is_empty() {
             let mut cards = div()
                 .pl(crate::message_row::body_indent())
-                .pr(themes::metrics::SPACE_7)
+                .pr(if bare {
+                    themes::metrics::SPACE_7 + hover_bar_width()
+                } else {
+                    themes::metrics::SPACE_7
+                })
                 .flex()
                 .flex_col();
             for (fi, f) in msg_files.iter().enumerate() {
@@ -4120,6 +4125,11 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                     )),
             );
         }
+        // Last, so the floating bar and the menu paint above attachments.
+        el = el
+            .children(hover_bar)
+            .children(enter_hint)
+            .children(actions_menu);
         let lead = self.layout.get(ix).map(|r| r.lead).unwrap_or_default();
         // The intro needs the first page in: a live message that arrives
         // before it is not the start of history.
@@ -4161,6 +4171,12 @@ fn root_snippet<S: TimelineSource>(s: &S, root: &Message) -> String {
     let none = domain::UserGroups::default();
     let groups = s.workspace_state().map_or(&none, |w| &w.user_groups);
     crate::message_row::preview_text(s.content().as_ref(), root, groups)
+}
+
+/// The width of the hover bar at its widest: four buttons, the gaps, the
+/// padding and the border.
+fn hover_bar_width() -> Pixels {
+    themes::metrics::LAYOUT_TITLEBAR_BUTTON * 4.0 + themes::metrics::SPACE_1 * 5.0 + px(1.0) * 2.0
 }
 
 /// One icon button of the message hover bar: a tab stop with the focus ring,
