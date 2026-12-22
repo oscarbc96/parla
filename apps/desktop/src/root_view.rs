@@ -7464,17 +7464,24 @@ impl Render for RootView {
                 }),
             )
             .on_drop(cx.listener(|this, _: &SidebarEdgeDrag, _, cx| this.end_sidebar_drag(cx)))
-            .on_drag_move(cx.listener(
-                |this, ev: &gpui::DragMoveEvent<PanelEdgeDrag>, window, cx| {
-                    if ev.event.pressed_button == Some(gpui::MouseButton::Left) {
-                        let viewport = window.viewport_size().width;
-                        this.drag_panel_to(ev.event.position.x, viewport, cx);
-                    } else {
-                        this.finish_sidebar_drag(window, cx);
-                    }
+            // Only with a resizable panel: two listeners a frame the sidebar's
+            // redraw budget does not pay for.
+            .when(
+                self.has_sized_panel() || self.sidebar.panel_drag.is_some(),
+                |root| {
+                    root.on_drag_move(cx.listener(
+                        |this, ev: &gpui::DragMoveEvent<PanelEdgeDrag>, window, cx| {
+                            if ev.event.pressed_button == Some(gpui::MouseButton::Left) {
+                                let viewport = window.viewport_size().width;
+                                this.drag_panel_to(ev.event.position.x, viewport, cx);
+                            } else {
+                                this.finish_sidebar_drag(window, cx);
+                            }
+                        },
+                    ))
+                    .on_drop(cx.listener(|this, _: &PanelEdgeDrag, _, cx| this.end_panel_drag(cx)))
                 },
-            ))
-            .on_drop(cx.listener(|this, _: &PanelEdgeDrag, _, cx| this.end_panel_drag(cx)))
+            )
             .when(
                 self.sidebar_drag.is_some() || self.panel_drag.is_some(),
                 |d| d.cursor_col_resize(),
