@@ -176,6 +176,13 @@ Para abrirla de nuevo, elige **Mostrar la barra lateral** al final del raíl, pu
 `cmd-shift-s` (`ctrl-shift-s` en Linux y Windows) o arrastra desde el borde del
 raíl. Parla recuerda el ancho y si la barra lateral está cerrada.
 
+El panel de la derecha (un hilo, los detalles, un perfil o un plugin) se
+redimensiona igual: arrastra su borde izquierdo, entre 320 y 640 píxeles, haz
+doble clic para volver al ancho predeterminado, o enfócalo y usa las flechas,
+Inicio y Fin. Parla también recuerda este ancho. En una ventana estrecha el
+panel cede, hasta 320 píxeles, para que la barra lateral se pueda seguir
+redimensionando.
+
 ## Una ventana por espacio de trabajo
 
 Cada ventana principal muestra un espacio de trabajo y cambia por su cuenta: la
@@ -215,9 +222,13 @@ Para marcar un mensaje como no leído, selecciónalo y pulsa `cmd-shift-u`, haz
 clic derecho y elige **Marcar como no leído**, o haz clic con Alt. El marcador de
 leído vuelve a ese mensaje.
 
+Un mensaje que sigue a otro de la misma persona no lleva nombre ni imagen. Pasa
+el cursor por encima para ver su hora donde iría la imagen, y sobre la hora para
+ver la fecha completa.
+
 Pasa el puntero por un mensaje para ver su barra de acciones: **Responder en el
 hilo**, **Añadir reacción**, **Guardar para más tarde** y **Más**. El mismo menú
-se abre con el botón derecho. Incluye Responder en el hilo, Añadir reacción,
+se abre en el puntero con el botón derecho, sin salirse de la ventana. Incluye Responder en el hilo, Añadir reacción,
 Guardar para más tarde, Recordármelo, Copiar enlace, Marcar como no leído, Fijar
 en la conversación y Abrir en una ventana nueva, y en tus propios mensajes Editar
 mensaje y Eliminar mensaje. Cada entrada muestra la tecla que la ejecuta cuando
@@ -229,6 +240,9 @@ incluyen **Eliminar archivo** (o **Eliminar** y el nombre del archivo si hay
 varios). Parla pregunta antes. Al confirmar, la tarjeta del archivo muestra
 "Archivo eliminado". Si el servicio lo rechaza, un aviso dice que el archivo
 sigue ahí y no cambia nada.
+
+Los lectores de pantalla llegan al recuento de respuestas bajo un mensaje, y a
+cada hilo de la vista **Hilos**, como un botón.
 
 Una respuesta de hilo enviada con la opción **Enviar también a** aparece además en
 la conversación. Una línea tenue sobre ella, "Respondió en un hilo" con el inicio
@@ -327,6 +341,12 @@ Mayús-Intro hace una línea nueva. Con **Tecla de envío** en Comando-Intro en
 Ajustes, Apariencia, Intro hace una línea nueva y `cmd-enter` envía. Al enviar,
 la cronología baja hasta tu mensaje, aunque hubieras subido para leer otros más
 antiguos.
+
+Un mensaje más alto que el cuadro se desplaza dentro de él, con la rueda, el
+panel táctil o la barra de desplazamiento que aparece al desplazar o al pasar el
+puntero; arrastrar una selección más allá del borde superior o inferior también
+desplaza. Al escribir o usar las flechas, el cursor vuelve a la vista. El cuadro
+del hilo y el del mensaje que editas se desplazan igual.
 
 El pie bajo la caja tiene las herramientas a la izquierda: **+** adjunta
 archivos, luego el selector de emoji, **@** para una mención y **/** para
@@ -452,7 +472,14 @@ ambas queda con estilo:
 - `> ` al principio de una línea inicia una cita. Una línea nueva sigue en la cita; una línea
   nueva en una línea citada vacía, o Retroceso al principio de una línea citada,
   la termina.
-- Tres comillas invertidas y Intro inician un bloque de código.
+- Tres comillas invertidas y Intro inician un bloque de código. Si escribes un
+  lenguaje tras las comillas (` ```json `), el bloque se colorea como ese lenguaje.
+
+Un bloque de código enviado tiene una cabecera con su lenguaje y un botón
+**Copiar**; mientras escribes, el bloque con el cursor la muestra sobre el campo. Sin etiqueta, el lenguaje se adivina o el bloque queda como
+texto sin formato. Se colorean las primeras 400 líneas. Se reconocen Rust, Python,
+JavaScript, TypeScript, Go, Java, C, C++, C#, Ruby, Shell, SQL, JSON, YAML, TOML,
+Kotlin, Swift, PHP, HTML y CSS, con nombres cortos como `rs`, `py`, `js` y `sh`.
 
 Los botones de la barra y los atajos de arriba activan o desactivan los mismos
 estilos sobre la selección, o sobre lo que escribas a continuación, sin escribir

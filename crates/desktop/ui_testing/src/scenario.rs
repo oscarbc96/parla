@@ -427,6 +427,8 @@ pub struct Scenario {
     pub replies: LoadStage,
     /// Message selected in the timeline (as after a click on it).
     pub selected: Option<MessageTs>,
+    /// Message under the pointer in the timeline.
+    pub hovered: Option<MessageTs>,
     pub draft: Option<Draft>,
     pub uploads: Vec<(String, UploadState)>,
     /// Snippet cards (by file id) shown expanded.
@@ -682,6 +684,7 @@ fn scenario(name: &'static str, provider: FakeProvider) -> Scenario {
         history: LoadStage::Loaded,
         replies: LoadStage::Loaded,
         selected: None,
+        hovered: None,
         draft: None,
         uploads: Vec::new(),
         expanded_snippets: Vec::new(),
@@ -4741,6 +4744,26 @@ fn timeline_selected() -> Scenario {
     s
 }
 
+/// The pointer on a grouped follow-up: its time shows in the avatar gutter.
+fn timeline_hover_grouped() -> Scenario {
+    let pointed = at(T0 + 120, 1);
+    let mut s = general(
+        "timeline_hover_grouped",
+        vec![
+            from("C1", &at(T0, 1), "u2", "Is the release branch cut yet?"),
+            from("C1", &at(T0 + 60, 1), "u2", "I can start the notes."),
+            from(
+                "C1",
+                &pointed,
+                "u2",
+                "Ping me when it is, I will run the smoke tests.",
+            ),
+        ],
+    );
+    s.hovered = Some(ts(&pointed));
+    s
+}
+
 fn reactions() -> Scenario {
     let mut m = from("C1", &at(T0, 1), "u2", "Shipped the new onboarding flow.");
     m.reactions = Arc::from([
@@ -6599,6 +6622,21 @@ fn composer_live_formatting() -> Scenario {
     )
 }
 
+/// A draft taller than the composer, scrolled to its caret with the scrollbar.
+fn composer_scrolled() -> Scenario {
+    let text = (1..=24)
+        .map(|n| format!("Release checklist, step {n}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    composer(
+        "composer_scrolled",
+        Some(Draft {
+            text,
+            ..Default::default()
+        }),
+    )
+}
+
 /// The composer's emoji button picker on the Custom tab, over many custom emoji.
 fn emoji_picker_custom() -> Scenario {
     let mut s = composer(
@@ -7049,6 +7087,11 @@ fn video_upload() -> Scenario {
 /// A voice clip (audio) at its poster: one compact row, no picture area.
 fn audio_clip() -> Scenario {
     let mut m = from("C1", &at(T0, 1), "u3", "Voice note about the release.");
+    m.files = Arc::from([voice_note()]);
+    general("audio_clip", vec![m])
+}
+
+fn voice_note() -> domain::FileRef {
     let mut f = file(
         "F9",
         "voice-note.m4a",
@@ -7063,8 +7106,7 @@ fn audio_clip() -> Scenario {
         duration_ms: Some(42_000),
         ..Default::default()
     });
-    m.files = Arc::from([f]);
-    general("audio_clip", vec![m])
+    f
 }
 
 /// The same voice clip open and paused: seek bar and controls under its name.
@@ -7080,6 +7122,64 @@ fn audio_clip_open() -> Scenario {
         captions: None,
         focus_seek: false,
     });
+    s
+}
+
+/// An open audio clip in a message with no text, its actions menu and hover
+/// bar open: both draw above the player (PAR-163).
+fn audio_clip_menu() -> Scenario {
+    let clip = audio_clip_open().clip;
+    let before = from("C1", &at(T0, 0), "u3", "Voice note about the release.");
+    let mut m = from("C1", &at(T0, 1), "u3", "");
+    m.files = Arc::from([voice_note()]);
+    let ts = m.id.ts.clone();
+    let mut s = general("audio_clip_menu", vec![before, m]);
+    s.clip = clip;
+    s.collections = Some(Collections {
+        menu: Some(ts),
+        ..Default::default()
+    });
+    s
+}
+
+/// One attachment under a grouped line of text, for the hover bar's tooltip
+/// shots: `kind` is `audio` (an open player), `video`, `image` or `file`.
+pub fn tooltip_over(name: &'static str, kind: &str) -> Scenario {
+    let before = from("C1", &at(T0, 0), "u3", "Two things about the release.");
+    let mut m = from("C1", &at(T0, 1), "u3", "Here it is.");
+    let attachment = match kind {
+        "audio" => voice_note(),
+        "video" => file(
+            "F6",
+            "walkthrough.mp4",
+            "video/mp4",
+            8_100_000,
+            FileKind::Video,
+        ),
+        "image" => file("F8", "diagram.png", "image/png", 240_000, FileKind::Image),
+        _ => file(
+            "F7",
+            "notes.zip",
+            "application/zip",
+            52_000,
+            FileKind::Other,
+        ),
+    };
+    let mut attachment = attachment;
+    if kind == "video" {
+        attachment.video = Some(domain::VideoInfo {
+            mp4_low: Some(domain::RemoteUrl(Arc::from(
+                "https://files.example/low.mp4",
+            ))),
+            duration_ms: Some(95_000),
+            ..Default::default()
+        });
+    }
+    m.files = Arc::from([attachment]);
+    let mut s = general(name, vec![before, m]);
+    if kind == "audio" {
+        s.clip = audio_clip_open().clip;
+    }
     s
 }
 
@@ -7827,6 +7927,7 @@ pub fn all() -> Vec<Scenario> {
         timeline_offline(),
         composer_session_expired(),
         timeline_selected(),
+        timeline_hover_grouped(),
         plugin_link_previews(),
         plugin_link_preview_loading(),
         plugin_linear_previews(),
@@ -7951,6 +8052,7 @@ pub fn all() -> Vec<Scenario> {
         ),
         composer_custom_emoji(),
         composer_live_formatting(),
+        composer_scrolled(),
         composer_presend_check(),
         composer_plugin_slash_note(),
         composer_open_in_editor(),
@@ -8208,6 +8310,7 @@ pub fn all() -> Vec<Scenario> {
         clip_speed_menu(),
         audio_clip(),
         audio_clip_open(),
+        audio_clip_menu(),
         video_upload(),
         composer_snippet_offer(),
         composer_snippet_languages(),

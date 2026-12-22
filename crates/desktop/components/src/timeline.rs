@@ -10,7 +10,8 @@ use domain::{
 };
 use gpui::{
     AnyElement, App, Context, Entity, EventEmitter, FocusHandle, Focusable, IntoElement,
-    ListAlignment, ListState, Render, SharedString, Window, actions, div, list, prelude::*, px,
+    ListAlignment, ListState, Pixels, Render, SharedString, Window, actions, div, list, prelude::*,
+    px,
 };
 use i18n::Translate as _;
 use jiff::tz::TimeZone;
@@ -691,6 +692,9 @@ pub struct Timeline<S: TimelineSource + 'static> {
     reported: Option<(ConversationId, bool, bool)>,
     window_active: bool,
     activation: Option<gpui::Subscription>,
+    /// Where the open menu was right-clicked, in window coordinates. `None`
+    /// when More or the keyboard opened it: it hangs from the row then.
+    menu_at: Option<gpui::Point<gpui::Pixels>>,
     /// Message whose context menu is open.
     menu: Option<MessageId>,
     /// The press that is starting closed that menu from outside: its More
@@ -910,6 +914,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             window_active: true,
             activation: None,
             menu: None,
+            menu_at: None,
             menu_just_closed: Default::default(),
             date_menu: None,
             date_menu_just_closed: Default::default(),
@@ -2334,8 +2339,16 @@ impl<S: TimelineSource + 'static> Timeline<S> {
     /// is open, so the pointer can travel from one to the other.
     pub fn open_menu(&mut self, id: MessageId, cx: &mut Context<Self>) {
         self.menu = Some(id.clone());
+        self.menu_at = None;
         self.hovered = Some(id.clone());
         self.select(Some(id), cx);
+    }
+
+    /// Puts the pointer on message `id`, for a host with no pointer (the
+    /// visual baselines).
+    pub fn hover(&mut self, id: MessageId, cx: &mut Context<Self>) {
+        self.hovered = Some(id);
+        cx.notify();
     }
 
     /// The message whose actions menu is open, if one is.
@@ -3103,9 +3116,18 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             .text_size(themes::metrics::FONT_SIZE_SM)
             .shadow_lg()
             .children(rows);
-        // Anchored to a zero-size box at the row's top right, so the menu's
-        // right edge lines up with the hover bar's and it never takes layout
-        // space in the list.
+        // At the pointer after a right click. Otherwise anchored to a zero-size
+        // box at the row's top right, so the menu's right edge lines up with
+        // the hover bar's. It never takes layout space in the list.
+        let anchored = match self.menu_at {
+            Some(at) => gpui::anchored().position(at),
+            None => gpui::anchored()
+                .anchor(gpui::Anchor::TopRight)
+                .offset(gpui::point(
+                    -themes::metrics::SPACE_7,
+                    themes::metrics::SPACE_8,
+                )),
+        };
         div()
             .id(("timeline-actions-anchor", ix))
             .absolute()
@@ -3114,12 +3136,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             .w(px(0.0))
             .h(px(0.0))
             .child(gpui::deferred(
-                gpui::anchored()
-                    .anchor(gpui::Anchor::TopRight)
-                    .offset(gpui::point(
-                        -themes::metrics::SPACE_7,
-                        themes::metrics::SPACE_8,
-                    ))
+                anchored
                     .snap_to_window_with_margin(themes::metrics::SPACE_2)
                     .child(menu),
             ))
@@ -3406,6 +3423,9 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         let id_for_pills = m.id.clone();
         let has_reactions = !m.reactions.is_empty();
         let msg_files = m.files.clone();
+        // Attachments are the first thing in the row: the hover bar at its top
+        // right would cover them.
+        let bare = m.text.is_empty();
         let parser = session.content();
         let (rich, code) = self.cache.get_or_parse_with_code(m, parser.as_ref());
         // The "(edited)" mark is appended inline to the body's last text run.
@@ -3531,6 +3551,9 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             .as_ref()
             .filter(|_| self.editing.as_ref() == Some(&m.id))
             .map(|(e, _)| e.clone().into_any_element());
+        let gutter_tip = (grouped && self.hovered.as_ref() == Some(&m.id)).then(|| {
+            crate::message_row::format_date_time(&m.id.ts, self.clock, &self.tz, &l).into()
+        });
         let row = MessageRow {
             rich: Some(inline.unwrap_or_else(|| {
                 let el = render_rich_text(&rich, &rcx);
@@ -3566,6 +3589,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             bot,
             inset: themes::metrics::SPACE_7,
             pad_y: None,
+            gutter_tip,
         }
         .render(&theme, &l);
         let colors = theme.colors();
@@ -3666,9 +3690,6 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                         .child(domain::timeline::ephemeral_text(&l).into_owned()),
                 )
             })
-            .children(hover_bar)
-            .children(enter_hint)
-            .children(actions_menu)
             .on_click(cx.listener(move |this, ev: &gpui::ClickEvent, _, cx| {
                 if ev.modifiers().alt {
                     this.mark_unread(id.clone(), cx);
@@ -3680,8 +3701,9 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 gpui::MouseButton::Right,
                 cx.listener({
                     let target = id_for_pills.clone();
-                    move |this, _, _, cx| {
+                    move |this, ev: &gpui::MouseDownEvent, _, cx| {
                         this.menu = Some(target.clone());
+                        this.menu_at = Some(ev.position);
                         this.select(Some(target.clone()), cx);
                     }
                 }),
@@ -3689,7 +3711,11 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         if !msg_files.is_empty() {
             let mut cards = div()
                 .pl(crate::message_row::body_indent())
-                .pr(themes::metrics::SPACE_7)
+                .pr(if bare {
+                    themes::metrics::SPACE_7 + hover_bar_width()
+                } else {
+                    themes::metrics::SPACE_7
+                })
                 .flex()
                 .flex_col();
             for (fi, f) in msg_files.iter().enumerate() {
@@ -4037,7 +4063,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                             spread_radius: themes::metrics::SPACE_1,
                             inset: false,
                         }])
-                        .child(crate::message_row::avatar_sized_with(
+                        .child(crate::message_row::avatar_decorative(
                             a.name.clone(),
                             a.initials.clone(),
                             &theme,
@@ -4049,6 +4075,8 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             let pill = div()
                 .id(("thread-summary", ix))
                 .debug_selector(|| format!("thread-open-{}", id_for_pills.ts.0))
+                .role(gpui::Role::Button)
+                .aria_label(s.label.clone())
                 .flex()
                 .items_center()
                 .gap(themes::metrics::SPACE_4)
@@ -4109,6 +4137,11 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                     )),
             );
         }
+        // Last, so the floating bar and the menu paint above attachments.
+        el = el
+            .children(hover_bar)
+            .children(enter_hint)
+            .children(actions_menu);
         let lead = self.layout.get(ix).map(|r| r.lead).unwrap_or_default();
         // The intro needs the first page in: a live message that arrives
         // before it is not the start of history.
@@ -4150,6 +4183,12 @@ fn root_snippet<S: TimelineSource>(s: &S, root: &Message) -> String {
     let none = domain::UserGroups::default();
     let groups = s.workspace_state().map_or(&none, |w| &w.user_groups);
     crate::message_row::preview_text(s.content().as_ref(), root, groups)
+}
+
+/// The width of the hover bar at its widest: four buttons, the gaps, the
+/// padding and the border.
+fn hover_bar_width() -> Pixels {
+    themes::metrics::LAYOUT_TITLEBAR_BUTTON * 4.0 + themes::metrics::SPACE_1 * 5.0 + px(1.0) * 2.0
 }
 
 /// One icon button of the message hover bar: a tab stop with the focus ring,

@@ -960,7 +960,7 @@ impl Renderer<'_> {
 
     fn code(&self, ix: usize, code: &CodeBlock) -> Div {
         let language = code.language.as_deref().and_then(|name| {
-            crate::snippet::language_by_id(name)
+            crate::snippet::fence_language(name)
                 .or_else(|| crate::snippet::language_for_name(&format!("x.{name}")))
         });
         let lit = |n: u32| code.highlight.is_some_and(|(a, b)| a <= n && n <= b);

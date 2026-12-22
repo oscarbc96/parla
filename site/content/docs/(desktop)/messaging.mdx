@@ -156,6 +156,12 @@ To open it again, choose **Show sidebar** at the bottom of the rail, press
 `cmd-shift-s` (`ctrl-shift-s` on Linux and Windows), or drag from the rail's
 edge. Parla remembers the width and whether the sidebar is closed.
 
+The panel on the right (a thread, details, a profile or a plugin) resizes the
+same way: drag its left edge, between 320 and 640 pixels, double click it for
+the default width, or focus it and use the arrows, Home and End. Parla
+remembers this width too. In a narrow window the panel gives way, down to 320
+pixels, so the sidebar can still be resized.
+
 ## One window per workspace
 
 Each main window shows one workspace and switches on its own: the rail and
@@ -192,8 +198,13 @@ To mark a message unread, select it and press `cmd-shift-u`, right-click it and
 choose **Mark unread**, or alt-click it. The read marker moves back to that
 message.
 
+A message that follows another from the same person has no name or picture.
+Hover it to see its time where the picture would be, and hover the time for
+the full date.
+
 Hover a message for its action bar: **Reply in thread**, **Add reaction**,
-**Save for later** and **More**. The same menu opens with a right-click. It lists Reply in
+**Save for later** and **More**. A right-click opens the same menu at the
+pointer, kept inside the window. It lists Reply in
 thread, Add reaction, Save for later, Remind me about this, Copy link, Mark
 unread, Pin to conversation and Open in new window, and on your own messages
 Edit message and Delete message. Each entry shows the key that runs it when one
@@ -203,6 +214,9 @@ When the service lets you delete files, your own messages that carry files also
 list **Delete file** (or **Delete** and the file's name when there are several).
 Parla asks first. After you confirm, the file card shows "File deleted". If the
 service refuses, a notice says the file is still there and nothing changes.
+
+Screen readers reach the reply count under a message, and each thread in the
+**Threads** view, as a button.
 
 A thread reply sent with the **Also send to** option also appears in the
 conversation. A muted line above it, "Replied to a thread" with the start of the
@@ -289,6 +303,11 @@ Click the composer and type. By default, Enter sends and Shift-Enter makes a new
 line. With **Send key** set to Command-Enter in Settings, Appearance, Enter
 makes a new line and `cmd-enter` sends. Sending scrolls the timeline down to
 your message, even when you had scrolled up to read older ones.
+
+A message taller than the box scrolls inside it, with the wheel, the trackpad or
+the scrollbar that shows while you scroll or point at it; dragging a selection
+past the top or bottom scrolls too. Typing and the arrow keys bring the cursor
+back into view. The thread box and the message being edited scroll the same way.
 
 The footer under the box has the tools on the left: **+** attaches files, then
 the emoji picker, **@** for a mention, and **/** for commands. On the right are
@@ -407,7 +426,14 @@ turn into pictures. Type the closing marker and the text between becomes styled:
 - `` `text` `` is inline code.
 - `> ` at the start of a line starts a quote. A new line stays in the quote; a new line on an
   empty quoted line, or Backspace at the start of a quoted line, ends it.
-- Three backticks and Enter start a code block.
+- Three backticks and Enter start a code block. Name a language after the
+  backticks (` ```json `) and the block is coloured as that language.
+
+A sent code block has a header with its language and a **Copy** button; while you
+write, the block holding the cursor shows it above the input. Without a tag the language is guessed, or the block stays plain
+text. The first 400 lines are coloured. Rust, Python, JavaScript, TypeScript,
+Go, Java, C, C++, C#, Ruby, Shell, SQL, JSON, YAML, TOML, Kotlin, Swift, PHP,
+HTML and CSS are known, with short names such as `rs`, `py`, `js` and `sh`.
 
 The toolbar buttons and the shortcuts above toggle the same styles on the
 selection, or on what you type next, without writing any markers.

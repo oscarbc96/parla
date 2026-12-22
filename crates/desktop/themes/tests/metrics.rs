@@ -157,6 +157,8 @@ fn layout_matches_tokens() {
             ("sidebar-max", LAYOUT_SIDEBAR_MAX),
             ("sidebar-collapse", LAYOUT_SIDEBAR_COLLAPSE),
             ("detail-panel", LAYOUT_DETAIL_PANEL),
+            ("detail-panel-min", LAYOUT_DETAIL_PANEL_MIN),
+            ("detail-panel-max", LAYOUT_DETAIL_PANEL_MAX),
             ("lock-text", LAYOUT_LOCK_TEXT),
             ("composer-min", LAYOUT_COMPOSER_MIN),
             ("row-compact", LAYOUT_ROW_COMPACT),

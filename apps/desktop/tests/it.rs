@@ -25,6 +25,7 @@ mod cli;
 mod code_viewer;
 mod collection_views;
 mod collections_wiring;
+mod context_menu;
 mod crash;
 mod delete_all;
 mod delete_confirm;

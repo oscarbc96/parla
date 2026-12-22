@@ -26,6 +26,7 @@ pub mod channel_details;
 pub mod chip;
 pub mod clip;
 pub mod clip_recorder;
+pub mod code_block_header;
 pub mod code_viewer;
 pub mod command_palette;
 pub mod completion;

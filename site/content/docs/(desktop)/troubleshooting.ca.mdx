@@ -101,6 +101,18 @@ macOS, Windows i Linux; a Linux ambdós necessiten l'OpenH264 de Cisco, i una
 plataforma que no pot enviar alguna cosa s'uneix igualment a la trucada. Consulta [Trucades](/parla/ca/docs/calls/) per als controls i
 els permisos.
 
+## Windows avisa sobre l'instal·lador
+
+Les versions per a Windows encara no estan signades, així que SmartScreen mostra
+**Windows ha protegit el PC** en la primera execució, i algun antivirus pot
+marcar el fitxer. Baixa'l només de
+[GitHub Releases](https://github.com/oscarbc96/parla/releases), comprova'l amb
+`SHA256SUMS`, i fes clic a **Més informació** i a **Executa igualment**.
+
+La signatura no traurà els avisos de seguida. SmartScreen també valora la
+reputació, que creix a mesura que més gent instal·la versions signades.
+Consulta la [política de signatura de codi](/parla/ca/docs/code-signing/).
+
 ## Una actualització falla
 
 Parla deixa intacta l'aplicació instal·lada i diu quin pas ha fallat. Tria
@@ -160,11 +172,10 @@ insígnia, i pots canviar amb la barra, `cmd-1` a `cmd-9` o el selector ràpid.
 
 ### Parla és compatible amb Windows i Linux?
 
-El codi té com a objectiu macOS, Windows i Linux. CI compila macOS i Linux, i
-comprova la compilació del codi exclusiu de Windows. Les compilacions de macOS
-són a GitHub Releases; no hi ha instal·ladors per a Windows ni Linux, així que
-compila'ls des del codi font. macOS és la plataforma amb suport per ara, i
-algunes funcions depenen de macOS.
+El codi té com a objectiu macOS, Windows i Linux. GitHub Releases té paquets per
+a tots tres; els de Windows i Linux no estan signats (consulta
+[Instal·lació](/parla/ca/docs/install/)). macOS és la plataforma amb suport per
+ara, i algunes funcions depenen de macOS.
 
 ### Parla admet videotrucades?
 

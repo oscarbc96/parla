@@ -11,6 +11,7 @@ mod call_surface;
 mod canvas;
 mod caps;
 mod channel_admin;
+mod code_fence;
 mod collections;
 mod draft_spans;
 mod drafts;
