@@ -506,22 +506,22 @@ fn tooltip_over(name: &'static str, kind: &str, y: f32) {
 
 #[test]
 fn tooltip_over_audio() {
-    tooltip_over("tooltip_over_audio", "audio", 344.0);
+    tooltip_over("tooltip_over_audio", "audio", 352.0);
 }
 
 #[test]
 fn tooltip_over_video() {
-    tooltip_over("tooltip_over_video", "video", 200.0);
+    tooltip_over("tooltip_over_video", "video", 174.0);
 }
 
 #[test]
 fn tooltip_over_image() {
-    tooltip_over("tooltip_over_image", "image", 344.0);
+    tooltip_over("tooltip_over_image", "image", 386.0);
 }
 
 #[test]
 fn tooltip_over_file() {
-    tooltip_over("tooltip_over_file", "file", 376.0);
+    tooltip_over("tooltip_over_file", "file", 386.0);
 }
 
 macro_rules! plain_tests {

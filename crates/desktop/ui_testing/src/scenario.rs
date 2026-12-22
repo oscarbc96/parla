@@ -7150,6 +7150,16 @@ pub fn tooltip_over(name: &'static str, kind: &str) -> Scenario {
             FileKind::Other,
         ),
     };
+    let mut attachment = attachment;
+    if kind == "video" {
+        attachment.video = Some(domain::VideoInfo {
+            mp4_low: Some(domain::RemoteUrl(Arc::from(
+                "https://files.example/low.mp4",
+            ))),
+            duration_ms: Some(95_000),
+            ..Default::default()
+        });
+    }
     m.files = Arc::from([attachment]);
     let mut s = general(name, vec![before, m]);
     if kind == "audio" {
