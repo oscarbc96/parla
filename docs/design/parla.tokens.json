@@ -74,6 +74,10 @@
     "$type": "number",
     "dimmed": { "$value": 0.5, "$description": "A disabled or not-yet-available control: its fill, border and label at half strength (desktop controls and the mobile planned services and disabled buttons)." }
   },
+  "share": {
+    "$type": "number",
+    "popup-height": { "$value": 0.4, "$description": "Largest share of the window a composer popup is tall; its list scrolls inside." }
+  },
   "space": {
     "$type": "dimension",
     "0": { "$value": "0px" }, "1": { "$value": "2px" }, "2": { "$value": "4px" }, "3": { "$value": "6px" },

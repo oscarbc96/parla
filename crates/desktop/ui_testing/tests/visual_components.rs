@@ -614,6 +614,7 @@ plain_tests!(
     composer_editing,
     composer_selection,
     composer_slash_menu,
+    composer_slash_all,
     composer_slash_plugin,
     composer_slash_app,
     message_ephemeral_reply,
