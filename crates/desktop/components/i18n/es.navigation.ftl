@@ -41,7 +41,34 @@ command-palette-empty = No hay acciones que coincidan.
 ## Enviar más tarde y Programados
 send-later-button = Enviar más tarde
 send-later-title = Enviar más tarde
-send-later-custom = Personalizado...
+send-later-custom = Personalizado…
+send-later-today = Hoy a las { $time }
+send-later-tomorrow = Mañana a las { $time }
+send-later-weekday =
+    { $day ->
+        [mon] Lunes
+        [tue] Martes
+        [wed] Miércoles
+        [thu] Jueves
+        [fri] Viernes
+        [sat] Sábado
+       *[sun] Domingo
+    } a las { $time }
+send-later-in-minutes =
+    { $count ->
+        [one] En 1 minuto
+       *[other] En { $count } minutos
+    }
+send-later-in-hours =
+    { $count ->
+        [one] En 1 hora
+       *[other] En { $count } horas
+    }
+send-later-in-days =
+    { $count ->
+        [one] En 1 día
+       *[other] En { $count } días
+    }
 send-later-local = Programar en local (Parla debe estar abierto)
 send-later-past = Esa hora ya ha pasado.
 send-later-too-far = Las programaciones pueden ser como máximo a { $days } días.

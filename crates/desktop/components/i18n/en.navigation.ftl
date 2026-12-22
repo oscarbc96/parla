@@ -41,7 +41,34 @@ command-palette-empty = No matching actions.
 ## Send later and Scheduled
 send-later-button = Send later
 send-later-title = Send later
-send-later-custom = Custom...
+send-later-custom = Custom…
+send-later-today = Today at { $time }
+send-later-tomorrow = Tomorrow at { $time }
+send-later-weekday =
+    { $day ->
+        [mon] Monday
+        [tue] Tuesday
+        [wed] Wednesday
+        [thu] Thursday
+        [fri] Friday
+        [sat] Saturday
+       *[sun] Sunday
+    } at { $time }
+send-later-in-minutes =
+    { $count ->
+        [one] In 1 minute
+       *[other] In { $count } minutes
+    }
+send-later-in-hours =
+    { $count ->
+        [one] In 1 hour
+       *[other] In { $count } hours
+    }
+send-later-in-days =
+    { $count ->
+        [one] In 1 day
+       *[other] In { $count } days
+    }
 send-later-local = Schedule locally (Parla must be open)
 send-later-past = That time has already passed.
 send-later-too-far = Schedules can be at most { $days } days ahead.

@@ -238,12 +238,8 @@ fn files_force_local_with_label() {
 }
 
 #[test]
-fn preset_labels_keep_the_users_words_and_raise_the_first() {
-    use components::send_later::{preset_icon, preset_label, preset_names_time};
-    assert_eq!(preset_label("tomorrow 09:00"), "Tomorrow at 09:00");
-    assert_eq!(preset_label("monday 09:00"), "Monday 09:00");
-    assert_eq!(preset_label("in 2h"), "In 2 hours");
-    assert_eq!(preset_label(""), "");
+fn preset_icons_and_times() {
+    use components::send_later::{preset_icon, preset_names_time};
     assert_eq!(preset_icon("monday 09:00"), components::IconName::Calendar);
     assert_eq!(preset_icon("tomorrow 09:00"), components::IconName::Clock);
     assert!(preset_names_time("tomorrow 09:00"));
@@ -739,9 +735,7 @@ fn preset_labels_are_full_and_localised(cx: &mut TestAppContext) {
         ("ca", "Demà a les ", "D'aquí a 2 hores", "Personalitzat…"),
         ("es", "Mañana a las ", "En 2 horas", "Personalizado…"),
     ] {
-        vcx.update(|_, cx| {
-            i18n::gpui::set_pref(cx, i18n::LocalePref::Code(code.parse().unwrap()))
-        });
+        vcx.update(|_, cx| i18n::gpui::set_pref(cx, i18n::LocalePref::Code(code.parse().unwrap())));
         let rows = v
             .read_with(vcx, |c, cx| c.send_later_rows(cx))
             .expect("menu open");
