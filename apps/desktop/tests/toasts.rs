@@ -330,3 +330,46 @@ async fn a_toast_in_a_thread_popout_sits_above_its_composer(cx: &mut TestAppCont
     let right = pop.update(|w, _| w.viewport_size().width);
     assert_docked(&mut pop, "toast-0", right);
 }
+
+/// Shows, or puts away, the card an installed update floats bottom right.
+fn update_card(cx: &mut VisualTestContext, shown: bool) {
+    cx.update(|_, cx| {
+        let notice = shown.then(|| {
+            parla::updates::notice_for(
+                cx,
+                &semver::Version::new(0, 6, 0),
+                &url::Url::parse("https://example.test/releases/v0.6.0").unwrap(),
+                parla::updates::UpdatePhase::Ready,
+                true,
+                None,
+            )
+        });
+        cx.global_mut::<parla::toast::ConfigBanner>().update = notice;
+        cx.refresh_windows();
+    });
+    // One frame measures the card, the next places the toasts.
+    draw(cx);
+    draw(cx);
+}
+
+#[gpui::test]
+async fn toasts_stack_above_the_update_card(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (_view, cx) = window_in(cx, dir.path());
+    cx.update(|_, cx| {
+        Toasts::push(cx, Toast::new(ToastKind::Info, "Link copied"));
+    });
+    draw(cx);
+    let plain = cx.debug_bounds("toast-0").expect("toast painted");
+
+    update_card(cx, true);
+    let card = cx.debug_bounds("update-ready-card").expect("the card");
+    let b = cx.debug_bounds("toast-0").expect("toast painted");
+    assert!(b.bottom() <= card.top(), "above the card: {b:?} {card:?}");
+    let frame = cx.debug_bounds("composer-frame").expect("composer");
+    assert!(b.bottom() <= frame.top(), "never covers the composer");
+    assert_eq!(b.right(), plain.right(), "still at the right edge");
+
+    update_card(cx, false);
+    assert_eq!(cx.debug_bounds("toast-0").unwrap(), plain);
+}
