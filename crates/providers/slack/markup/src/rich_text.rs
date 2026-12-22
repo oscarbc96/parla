@@ -18,7 +18,9 @@ fn element(e: &Value) -> Option<Block> {
         "rich_text_section" => Some(Block::Paragraph(inlines())),
         "rich_text_quote" => Some(Block::Quote(vec![Block::Paragraph(inlines())])),
         "rich_text_preformatted" => Some(Block::Code {
-            lang: None,
+            lang: s(e, "language")
+                .filter(|l| !l.is_empty())
+                .map(|l| domain::code_fence::language_id(l).unwrap_or(l).into()),
             text: raw_text(e.get("elements")).into(),
         }),
         "rich_text_list" => {

@@ -38,6 +38,9 @@ pub type ToastsFn = Box<dyn Fn(&mut App) -> Vec<components::Toast>>;
 /// What the stage shows on top of the scenario's own state.
 #[derive(Default)]
 pub struct StageOptions {
+    /// Rest the pointer here (logical points) in a narrow window and wait for
+    /// the tooltip under it.
+    pub tooltip_at: Option<(f32, f32)>,
     /// Open the emoji picker on the newest message, searching "kissing".
     pub picker: bool,
     /// Strip drawn above the timeline.
@@ -2064,7 +2067,10 @@ pub fn capture_frames(
     } else {
         None
     };
-    let width = if let Some((w, _)) = call_size {
+    let tooltip_at = opts.tooltip_at;
+    let width = if tooltip_at.is_some() {
+        TOOLTIP_STAGE_WIDTH
+    } else if let Some((w, _)) = call_size {
         w.as_f32()
     } else if s.details.is_some() {
         DETAILS_STAGE_WIDTH
@@ -2107,6 +2113,24 @@ pub fn capture_frames(
             themes::metrics::DURATION_SPINNER_DELAY + std::time::Duration::from_millis(1),
         );
     }
+    if let Some((x, y)) = tooltip_at {
+        // The first move shows the hover bar, the second lands on its button.
+        for dx in [-1.0, 0.0] {
+            h.settle();
+            h.app().update_window(w.into(), |_, window, cx| {
+                window.dispatch_event(
+                    gpui::PlatformInput::MouseMove(gpui::MouseMoveEvent {
+                        position: gpui::point(px(x + dx), px(y)),
+                        pressed_button: None,
+                        modifiers: gpui::Modifiers::none(),
+                    }),
+                    cx,
+                );
+            })?;
+        }
+        h.settle();
+        h.advance_clock(TOOLTIP_WAIT);
+    }
     let mut out = vec![h.capture(w.into())?];
     for _ in 1..frames {
         h.app().update(|app| {
@@ -2116,6 +2140,12 @@ pub fn capture_frames(
     }
     Ok(out)
 }
+
+/// Logical width of the stage for a tooltip shot: narrow, so the card reaches
+/// under the hover bar.
+pub const TOOLTIP_STAGE_WIDTH: f32 = 640.0;
+/// Longer than GPUI's tooltip delay.
+const TOOLTIP_WAIT: std::time::Duration = std::time::Duration::from_millis(600);
 
 /// Logical height of the stage for the reminder editor scenario.
 pub const EDIT_STAGE_HEIGHT: f32 = 800.0;

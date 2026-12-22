@@ -160,6 +160,31 @@ pub fn language_by_id(id: &str) -> Option<&'static Language> {
     LANGUAGES.iter().find(|l| l.id.eq_ignore_ascii_case(id))
 }
 
+/// Languages a fence or a file can name that the snippet picker does not offer.
+const EXTRA_LANGUAGES: &[Language] = &[
+    Language {
+        id: "kotlin",
+        label: "Kotlin",
+        ext: "kt",
+    },
+    Language {
+        id: "swift",
+        label: "Swift",
+        ext: "swift",
+    },
+    Language {
+        id: "php",
+        label: "PHP",
+        ext: "php",
+    },
+];
+
+/// The language a code fence or a `code` node names, by id or alias.
+pub fn fence_language(tag: &str) -> Option<&'static Language> {
+    let id = domain::code_fence::language_id(tag).unwrap_or(tag);
+    language_by_id(id).or_else(|| EXTRA_LANGUAGES.iter().find(|l| l.id == id))
+}
+
 /// The language of a file name, by its extension.
 pub fn language_for_name(name: &str) -> Option<&'static Language> {
     let ext = std::path::Path::new(name).extension()?.to_str()?;
