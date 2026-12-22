@@ -7141,8 +7141,8 @@ pub(crate) fn placeholder_text(
 
 impl<S: ComposerSource + 'static> Composer<S> {
     /// The header sent messages have, for the draft's code block holding the caret.
-    /// None without one: an empty wrapper costs an allocation on every redraw.
-    fn code_headers(&self, cx: &App) -> Option<impl IntoElement + use<S>> {
+    /// `None` without one, so a redraw boxes no empty wrapper.
+    fn code_headers(&self, cx: &App) -> Option<gpui::Div> {
         let input = self.input.read(cx);
         let l = cx.localizer();
         let head = input.selection().head;
