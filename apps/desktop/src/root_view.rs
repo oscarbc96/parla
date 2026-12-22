@@ -2513,6 +2513,15 @@ impl RootView {
             .and_then(|a| a.icon);
     }
 
+    /// Perf driver: empties the right column the way switching panels does.
+    #[cfg(feature = "fixture")]
+    pub fn perf_close_right(&mut self, cx: &mut Context<Self>) {
+        if let Some(ready) = self.ready.as_mut() {
+            ready.close_right(cx);
+        }
+        cx.notify();
+    }
+
     /// Perf driver: fills the composer with `text` and focuses it.
     #[cfg(feature = "fixture")]
     pub fn perf_prepare_composer(
