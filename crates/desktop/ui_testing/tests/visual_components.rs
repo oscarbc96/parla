@@ -4177,6 +4177,9 @@ enum ViewerShot {
     Loading,
     Failed,
     Pdf,
+    /// Zoomed, with the pointer on a title bar button so its tooltip drops
+    /// over the picture.
+    Tooltip,
 }
 
 const SWATCHES: [[u8; 4]; 8] = [
@@ -4336,16 +4339,39 @@ fn media_viewer_capture(name: &str, shot: ViewerShot) {
             },
         );
         h.settle();
-        if shot == ViewerShot::Zoomed {
+        if matches!(shot, ViewerShot::Zoomed | ViewerShot::Tooltip) {
             w.update(h.app(), |viewer, window, cx| {
                 viewer.actual_size(window, cx);
                 viewer.pan_for_tests((240.0, 120.0), window, cx);
             })
             .unwrap();
         }
+        if shot == ViewerShot::Tooltip {
+            h.settle();
+            h.app()
+                .update_window(w.into(), |_, window, cx| {
+                    window.dispatch_event(
+                        gpui::PlatformInput::MouseMove(gpui::MouseMoveEvent {
+                            // The "1:1" button, near its lower edge.
+                            position: gpui::point(gpui::px(833.0), gpui::px(36.0)),
+                            pressed_button: None,
+                            modifiers: gpui::Modifiers::none(),
+                        }),
+                        cx,
+                    );
+                })
+                .unwrap();
+            h.settle();
+            h.advance_clock(std::time::Duration::from_millis(600));
+        }
         let img = h.capture(w.into()).unwrap();
         assert_matches(SUITE, name, &v, &img, Tolerance::default());
     }
+}
+
+#[test]
+fn media_viewer_tooltip() {
+    media_viewer_capture("media_viewer_tooltip", ViewerShot::Tooltip);
 }
 
 #[test]
