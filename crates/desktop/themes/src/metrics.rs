@@ -274,6 +274,12 @@ pub const LAYOUT_FILTER_BUTTON: Pixels = px(30.0);
 /// Token `layout.filter-button-max`.
 pub const LAYOUT_FILTER_BUTTON_MAX: Pixels = px(200.0);
 
+/// Token `layout.attachment-tile-width`.
+pub const LAYOUT_ATTACHMENT_TILE_WIDTH: Pixels = px(220.0);
+
+/// Token `layout.attachment-tile-height`.
+pub const LAYOUT_ATTACHMENT_TILE_HEIGHT: Pixels = px(160.0);
+
 /// Token `layout.group-header`.
 pub const LAYOUT_GROUP_HEADER: Pixels = px(44.0);
 

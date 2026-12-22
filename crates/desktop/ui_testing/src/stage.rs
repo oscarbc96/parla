@@ -821,6 +821,11 @@ impl Stage {
         for key in &s.copied {
             components::copy_feedback::mark_copied(*key, cx);
         }
+        if s.images_inline {
+            timeline.update(cx, |t, cx| {
+                t.set_inline_images(settings::InlineImages::Always, cx)
+            });
+        }
         for id in &s.expanded_snippets {
             let id = domain::FileId(std::sync::Arc::from(*id));
             timeline.update(cx, |t, cx| t.toggle_snippet(id, cx));

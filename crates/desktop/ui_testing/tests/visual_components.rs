@@ -728,6 +728,7 @@ plain_tests!(
     snippet_card_copied,
     snippet_diff,
     code_file_card,
+    timeline_attachment_strip,
     clip_controls,
     clip_speed_menu,
     audio_clip,

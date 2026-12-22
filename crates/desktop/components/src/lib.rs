@@ -9,6 +9,7 @@ pub mod ai_problem;
 pub(crate) mod app_controls;
 pub mod app_form;
 pub mod ask;
+pub mod attachment_strip;
 pub mod audit_log;
 pub mod badge;
 pub mod bookmarks_bar;
