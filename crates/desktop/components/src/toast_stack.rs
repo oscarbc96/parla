@@ -591,7 +591,9 @@ impl Toasts {
         // Every redraw comes through here, and allocations are budgeted: with
         // only this window's stack there is nothing to prune, so do not list
         // the windows.
-        if let [(Some(k), e)] = registry(cx).stacks.as_slice()
+        // Read only: taking the global mutably while drawing makes the next
+        // frame rebuild the views that read it.
+        if let Some([(Some(k), e)]) = cx.try_global::<Registry>().map(|r| r.stacks.as_slice())
             && *k == wid
         {
             return e.clone();
