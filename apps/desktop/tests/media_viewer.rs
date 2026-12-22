@@ -407,7 +407,8 @@ fn a_pdf_shows_its_pages_and_scrolls_by_keyboard(cx: &mut TestAppContext) {
     assert_eq!(position(cx, w).0, 100);
     let held = w.read_with(cx, |v, _| v.pdf_cache_bytes()).unwrap();
     assert!(held > 0 && held <= media::pdf::PDF_CACHE_BYTES);
-    cx.simulate_keystrokes(w.into(), "home pagedown pagedown");
+    // At actual size a page is shorter than two screens.
+    cx.simulate_keystrokes(w.into(), "0 home pagedown pagedown");
     settle(cx, w);
     let at = position(cx, w).0;
     assert!((2..=4).contains(&at), "{at}");
