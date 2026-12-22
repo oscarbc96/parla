@@ -7,7 +7,8 @@ use std::time::Duration;
 use components::{
     PreviewLine, SearchPanel, SearchPanelEvent, SearchResults, SearchRow, SearchScope,
     SearchSource, format_date_time, highlight_spans, query_filter, resolve_user_ids,
-    results_count_label, results_label, with_filter, without_filter,
+    results_count_label, results_label, without_filter,
+    FilterChoice, filter_values, toggle_value,
 };
 use domain::SearchSort;
 use domain::test_support::mid;
@@ -38,6 +39,17 @@ impl SearchSource for Src {
         self.results.query = query.clone().into();
         self.queries.push(query);
         self.sorts.push(sort);
+    }
+    fn filter_choices(&self, prefix: &str) -> Vec<FilterChoice> {
+        let pairs: &[(&str, &str)] = match prefix {
+            "in:" => &[("#general", "#general"), ("#random", "#random")],
+            "from:" => &[("@ana", "Ana"), ("@bruno", "Bruno")],
+            _ => &[],
+        };
+        pairs
+            .iter()
+            .map(|(v, l)| FilterChoice::new(*v, *l))
+            .collect()
     }
     fn server_sorts(&self) -> &[SearchSort] {
         self.server_sorts
@@ -377,14 +389,12 @@ fn the_context_pane_yields_before_the_timeline() {
 }
 
 #[test]
-fn query_filters_are_found_added_and_removed() {
+fn query_filters_are_found_and_removed() {
     assert_eq!(query_filter("deploy in:#general", "in:"), Some("#general"));
     assert_eq!(query_filter("deploy IN:#general", "in:"), Some("#general"));
     assert_eq!(query_filter("deploy in:", "in:"), Some(""));
     assert_eq!(query_filter("deploy inbox", "in:"), None);
     assert_eq!(query_filter("from:@ana x", "in:"), None);
-    assert_eq!(with_filter("deploy ", "from:"), "deploy from:");
-    assert_eq!(with_filter("", "has:"), "has:");
     assert_eq!(
         without_filter("in:#general deploy  from:@ana", "in:"),
         "deploy from:@ana"
@@ -408,24 +418,89 @@ fn the_count_line_says_where_results_came_from() {
     );
 }
 
+/// Clicks what is drawn under `selector`.
+fn press(vcx: &mut VisualTestContext, selector: &'static str) {
+    let b = vcx.debug_bounds(selector).unwrap_or_else(|| panic!("{selector} drawn"));
+    vcx.simulate_click(b.center(), gpui::Modifiers::none());
+    vcx.run_until_parked();
+}
+
+fn query(view: &Entity<SearchPanel<Src>>, vcx: &mut VisualTestContext) -> String {
+    view.read_with(vcx, |v, _| v.query().to_string())
+}
+
+#[test]
+fn quoted_filter_values_are_listed_and_toggled() {
+    let q = r#"deploy in:#general IN:"@Ana Ruiz" from:bob"#;
+    assert_eq!(filter_values(q, "in:"), ["#general", "@Ana Ruiz"]);
+    assert_eq!(
+        toggle_value(q, "in:", "#general"),
+        r#"deploy IN:"@Ana Ruiz" from:bob"#
+    );
+    assert_eq!(toggle_value("deploy", "in:", "@Ana Ruiz"), r#"deploy in:"@Ana Ruiz""#);
+    // A date bound holds one value: picking another replaces it.
+    assert_eq!(
+        toggle_value("x after:2024-01-01", "after:", "2024-02-02"),
+        "x after:2024-02-02"
+    );
+}
+
 #[gpui::test]
-fn filter_buttons_add_and_remove_filters(cx: &mut TestAppContext) {
+fn a_filter_is_a_searchable_multi_select(cx: &mut TestAppContext) {
     let (_src, view, vcx, _) = setup(cx);
     view.update(vcx, |v, cx| v.set_query("deploy", cx));
     vcx.run_until_parked();
-    let from = vcx.debug_bounds("search-filter-1").expect("from: button");
-    vcx.simulate_click(from.center(), gpui::Modifiers::none());
+    // in:, from:, before:, after:, has:
+    press(vcx, "search-filter-0");
+    assert!(vcx.debug_bounds("search-filter-0-search").is_some(), "a search field");
+    press(vcx, "search-choice-0");
+    press(vcx, "search-choice-1");
+    assert_eq!(query(&view, vcx), "deploy in:#general in:#random");
+    assert!(vcx.debug_bounds("search-filter-0-list").is_some(), "stays open");
+    press(vcx, "search-choice-0");
+    assert_eq!(query(&view, vcx), "deploy in:#random");
+}
+
+#[gpui::test]
+fn typing_narrows_the_choices_and_enter_picks_the_first(cx: &mut TestAppContext) {
+    let (_src, view, vcx, _) = setup(cx);
+    view.update(vcx, |v, cx| v.set_query("deploy", cx));
     vcx.run_until_parked();
-    assert_eq!(
-        view.read_with(vcx, |v, _| v.query().to_string()),
-        "deploy from:"
-    );
-    view.update(vcx, |v, cx| v.set_query("deploy in:#general", cx));
+    press(vcx, "search-filter-1");
+    vcx.simulate_input("bru");
     vcx.run_until_parked();
-    let inside = vcx.debug_bounds("search-filter-0").expect("in: button");
-    vcx.simulate_click(inside.center(), gpui::Modifiers::none());
+    assert!(vcx.debug_bounds("search-choice-1").is_none(), "only Bruno");
+    vcx.simulate_keystrokes("enter");
     vcx.run_until_parked();
-    assert_eq!(view.read_with(vcx, |v, _| v.query().to_string()), "deploy");
+    assert_eq!(query(&view, vcx), "deploy from:@bruno");
+}
+
+#[gpui::test]
+fn the_choices_are_walked_with_the_keyboard_and_escape_closes(cx: &mut TestAppContext) {
+    let (_src, view, vcx, _) = setup(cx);
+    view.update(vcx, |v, cx| v.set_query("deploy", cx));
+    vcx.run_until_parked();
+    press(vcx, "search-filter-4");
+    vcx.simulate_keystrokes("down down enter");
+    vcx.run_until_parked();
+    assert_eq!(query(&view, vcx), "deploy has:link");
+    vcx.simulate_keystrokes("escape");
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("search-filter-4-list").is_none());
+}
+
+#[gpui::test]
+fn a_date_filter_offers_ranges(cx: &mut TestAppContext) {
+    let (_src, view, vcx, _) = setup(cx);
+    view.update(vcx, |v, cx| v.set_query("deploy", cx));
+    vcx.run_until_parked();
+    press(vcx, "search-filter-3");
+    press(vcx, "search-choice-0");
+    let q = query(&view, vcx);
+    let day = q.strip_prefix("deploy after:").expect("an after: filter");
+    assert_eq!(day.len(), 10, "{q}");
+    assert_eq!(components::search_panel::FILTERS[3].0, "after:");
+    assert_eq!(components::search_panel::FILTERS[2].0, "before:");
 }
 
 #[gpui::test]

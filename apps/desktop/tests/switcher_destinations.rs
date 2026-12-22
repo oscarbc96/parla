@@ -196,6 +196,24 @@ async fn the_last_row_searches_messages_for_the_query(cx: &mut TestAppContext) {
     assert_eq!(panel.read_with(cx, |p, _| p.query().to_string()), "zzzz");
 }
 
+#[gpui::test]
+async fn advanced_search_is_a_screen_of_the_switcher(cx: &mut TestAppContext) {
+    let _dir = init(cx);
+    let (view, cx) = window(cx);
+    open_switcher(&view, cx);
+    cx.simulate_input("advanced search");
+    cx.run_until_parked();
+    assert_eq!(
+        matches(&view, cx)[0].target,
+        SwitchTarget::Go(Destination::AdvancedSearch)
+    );
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    view.read_with(cx, |v, _| {
+        assert!(v.search_panel().is_some() && v.collection_open());
+    });
+}
+
 /// The titlebar is drawn only on macOS.
 #[cfg(target_os = "macos")]
 #[gpui::test]
