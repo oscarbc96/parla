@@ -63,6 +63,14 @@ pub const KEY_CONTEXT: &str = "Timeline";
 /// Snippet cards the timeline keeps built at most.
 const SNIPPET_CACHE_MAX: usize = 64;
 
+/// What a message's attachment strip keeps between frames: where it is scrolled
+/// and, per file, the focus of the tile (with its buttons) and of its surface.
+#[derive(Default)]
+struct Strip {
+    scroll: ScrollHandle,
+    focus: HashMap<domain::FileId, (FocusHandle, FocusHandle)>,
+}
+
 /// Most messages whose attachment strip keeps its fold or scroll state.
 const ATTACHMENT_STATE_MAX: usize = 64;
 
@@ -675,7 +683,7 @@ pub struct Timeline<S: TimelineSource + 'static> {
     folded: HashSet<MessageId>,
     /// The scroll position of each attachment strip drawn so far; at most
     /// [`ATTACHMENT_STATE_MAX`], emptied when it fills.
-    strips: HashMap<MessageId, ScrollHandle>,
+    strips: HashMap<MessageId, Strip>,
     /// Uploaded videos the user chose to play inline (shown as a compact row
     /// until then).
     videos_inline: HashSet<FileId>,
@@ -1724,7 +1732,18 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         if self.strips.len() >= ATTACHMENT_STATE_MAX && !self.strips.contains_key(id) {
             self.strips.clear();
         }
-        let handle = self.strips.entry(id.clone()).or_default().clone();
+        let state = self.strips.entry(id.clone()).or_default();
+        let handle = state.scroll.clone();
+        let focus: Vec<(FocusHandle, FocusHandle)> = tiles
+            .iter()
+            .map(|(_, f)| {
+                let handles = state
+                    .focus
+                    .entry(f.id.clone())
+                    .or_insert_with(|| (cx.focus_handle(), cx.focus_handle()));
+                handles.clone()
+            })
+            .collect();
         let mut viewport = handle.bounds().size.width;
         if viewport <= px(0.0) {
             // Not painted yet (the list state is borrowed while rows render, so
@@ -1732,7 +1751,23 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             viewport = window.viewport_size().width;
         }
         let viewport = viewport.as_f32();
-        let x = handle.offset().x.as_f32();
+        let mut x = handle.offset().x.as_f32();
+        // Tabbing to a clipped tile brings it into view; a pointer scroll is
+        // left where the user put it.
+        let keyboard = window.last_input_was_keyboard();
+        if keyboard
+            && let Some(n) = focus
+                .iter()
+                .position(|(tile, _)| tile.contains_focused(window, cx))
+        {
+            let left = n as f32 * strip::step();
+            let right = left + LAYOUT_ATTACHMENT_TILE_WIDTH.as_f32();
+            let shown = x.min(-left).max(viewport - right);
+            if shown != x {
+                x = shown;
+                handle.set_offset(gpui::point(px(x), handle.offset().y));
+            }
+        }
         let content = strip::content_width(tiles.len());
         let near = strip::visible(x, viewport, tiles.len());
         let mut row = div()
@@ -1756,6 +1791,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             let wrap = div()
                 .debug_selector(move || format!("file-card-{sel}"))
                 .group("attachment-tile")
+                .track_focus(&focus[n].0)
                 .relative()
                 .flex_none()
                 .w(LAYOUT_ATTACHMENT_TILE_WIDTH)
@@ -1767,9 +1803,17 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             let (file, msg, key_file, key_msg) = (f.clone(), id.clone(), f.clone(), id.clone());
             surface = surface
                 .cursor_pointer()
-                .tab_stop(true)
-                .focusable()
-                .focus_visible(crate::controls::focus_style(theme.colors()))
+                .track_focus(&focus[n].1.clone().tab_stop(true))
+                .relative()
+                // Over the picture: a ring on the tile itself paints under it.
+                .children((keyboard && focus[n].1.is_focused(window)).then(|| {
+                    div()
+                        .debug_selector(|| "attachment-focus-ring".into())
+                        .absolute()
+                        .inset_0()
+                        .rounded(RADIUS_MD)
+                        .shadow(crate::controls::ring(theme.colors()))
+                }))
                 .role(gpui::Role::Button)
                 .aria_label(SharedString::from(f.display_name().to_string()))
                 .on_action(cx.listener(move |this, _: &OpenActions, _, cx| {

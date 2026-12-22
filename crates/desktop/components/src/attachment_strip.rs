@@ -14,7 +14,7 @@ use crate::files::{Card, format_size, type_badge_text};
 use crate::icon::{Icon, IconName};
 
 /// Width of a tile and the gap to the next one.
-fn step() -> f32 {
+pub(crate) fn step() -> f32 {
     LAYOUT_ATTACHMENT_TILE_WIDTH.as_f32() + SPACE_4.as_f32()
 }
 

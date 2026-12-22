@@ -275,3 +275,33 @@ fn paging_stays_inside_the_strip() {
     assert!(page(0.0, 500.0, 2000.0, true) < 0.0);
     assert_eq!(page(-1490.0, 500.0, 2000.0, true), -1500.0);
 }
+
+#[gpui::test]
+fn keyboard_focus_reveals_a_clipped_tile_with_a_ring_over_it(cx: &mut TestAppContext) {
+    let s = stage(
+        cx,
+        &[
+            "A", "B", "C", "D", "E", "F", "G", "I", "J", "K", "L", "M", "N", "H",
+        ],
+    );
+    let width = s.vcx.update(|w, _| w.viewport_size().width);
+    let right = |vcx: &mut VisualTestContext| vcx.debug_bounds("file-card-H").map(|b| b.right());
+    assert!(right(s.vcx).expect("laid out") > width, "H starts clipped");
+    assert!(s.vcx.debug_bounds("attachment-focus-ring").is_none());
+
+    for _ in 0..90 {
+        s.vcx.update(|w, cx| w.focus_next(cx));
+        // Any key press marks the focus as the keyboard's.
+        s.vcx.simulate_keystrokes("f19");
+        draw(s.vcx);
+        draw(s.vcx);
+        if right(s.vcx).is_some_and(|r| r <= width) {
+            break;
+        }
+    }
+    assert!(
+        right(s.vcx).unwrap() <= width,
+        "tabbing scrolls H into view"
+    );
+    assert!(s.vcx.debug_bounds("attachment-focus-ring").is_some());
+}
