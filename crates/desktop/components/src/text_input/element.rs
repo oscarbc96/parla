@@ -1241,12 +1241,20 @@ impl Element for TextElement {
             dragged = Some(laid.index_at(point(p.x, y)));
         }
         laid.origin = bounds.origin - point(px(0.0), scroll_y);
-        self.input.update(cx, |i, _| {
+        self.input.update(cx, |i, cx| {
+            let overflowed = i.scroll.get().max() > px(0.0);
             i.scroll.set(ScrollState {
                 y: scroll_y,
                 content_height: content_h,
                 viewport: bounds,
             });
+            // The scrollbar is built by `render`, before the text is measured:
+            // draw once more when it has to appear or go. A notify during a
+            // draw schedules no frame, so it waits for the draw to end.
+            if overflowed != (i.scroll.get().max() > px(0.0)) {
+                cx.spawn(async move |this, cx| this.update(cx, |_, cx| cx.notify()))
+                    .detach();
+            }
             if let Some(head) = dragged {
                 let anchor = i.buf.selection().anchor;
                 i.buf.set_selection(anchor, head);

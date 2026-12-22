@@ -1366,15 +1366,24 @@ impl Render for TextInput {
             Redo => |t, cx| t.redo(cx),
         );
         let mut root = root.child(TextElement::new(me, MAX_ROWS, blinking));
-        if !self.single_line {
-            // Shows while scrolling or under the pointer, and only when the
-            // text is taller than the box.
+        if !self.single_line && self.scroll.get().max() > px(0.0) {
+            // Shows while scrolling or under the pointer. With motion frozen it
+            // stays up, so screenshots do not depend on the clock.
+            let mode = if motion(cx) == Motion::Frozen {
+                ScrollbarMode::Always
+            } else {
+                ScrollbarMode::Hover
+            };
             root = root.child(
-                div().absolute().inset_0().debug_selector(|| "text-input-scrollbar".into()).child(
-                    Scrollbar::vertical(&self.scroll)
-                        .id("text-input-scrollbar")
-                        .mode(ScrollbarMode::Hover),
-                ),
+                div()
+                    .absolute()
+                    .inset_0()
+                    .debug_selector(|| "text-input-scrollbar".into())
+                    .child(
+                        Scrollbar::vertical(&self.scroll)
+                            .id("text-input-scrollbar")
+                            .mode(mode),
+                    ),
             );
         }
         if blinking {
