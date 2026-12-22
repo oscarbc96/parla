@@ -553,3 +553,42 @@ fn match_text_stays_legible_on_the_find_match_ground(cx: &mut TestAppContext) {
     assert!(c.failures.is_empty(), "{}", c.failures.join("\n"));
     assert_eq!(c.checked, 8);
 }
+
+/// Diff views draw code colours on the soft added and removed grounds.
+#[gpui::test]
+fn code_colours_read_on_diff_grounds(cx: &mut TestAppContext) {
+    let registry = setup(cx);
+    for (name, min) in [
+        (DEFAULT_LIGHT, 4.5),
+        (DEFAULT_DARK, 4.5),
+        (HIGH_CONTRAST_LIGHT, 7.0),
+        (HIGH_CONTRAST_DARK, 7.0),
+    ] {
+        let theme = registry
+            .get(name)
+            .unwrap_or_else(|_| panic!("{name} not registered"));
+        let c = *theme.colors();
+        let t = parla_tokens(&theme);
+        let mut k = Checker {
+            theme: name.into(),
+            failures: Vec::new(),
+            checked: 0,
+        };
+        k.each(
+            &[
+                ("keyword", t.code_keyword),
+                ("string", t.code_string),
+                ("function", t.code_function),
+                ("comment", t.code_comment),
+                ("number", t.code_number),
+                ("type", t.code_type),
+            ],
+            &[
+                ("added", over(t.success_soft, c.surface_background)),
+                ("removed", over(t.danger_soft, c.surface_background)),
+            ],
+            min,
+        );
+        assert!(k.failures.is_empty(), "{:#?}", k.failures);
+    }
+}

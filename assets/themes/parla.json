@@ -92,11 +92,11 @@
         ],
         "syntax": {
           "comment": {
-            "color": "#6f6a62ff",
+            "color": "#6c6760ff",
             "font_style": "italic"
           },
           "string": {
-            "color": "#1f7a55ff"
+            "color": "#1e7652ff"
           },
           "keyword": {
             "color": "#b83a0fff"
@@ -105,7 +105,7 @@
             "color": "#4f4c99ff"
           },
           "number": {
-            "color": "#a15c00ff"
+            "color": "#9a5800ff"
           },
           "type": {
             "color": "#b5163aff"
@@ -256,7 +256,7 @@
         ],
         "syntax": {
           "comment": {
-            "color": "#8a8a99ff",
+            "color": "#9595a3ff",
             "font_style": "italic"
           },
           "string": {
