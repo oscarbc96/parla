@@ -470,6 +470,12 @@ pub trait ComposerSource {
     fn can_upload(&self) -> bool {
         true
     }
+    /// Whether [`Self::take_restored_text`] has text to hand back; override both together.
+    /// Every render asks this first, because updating the session while drawing makes the
+    /// next frame rebuild every view that read it.
+    fn has_restored_text(&self, _c: &ConversationId, _thread: Option<&MessageTs>) -> bool {
+        false
+    }
     /// Comment text of a removed failed upload, handed back once to go into the draft again.
     fn take_restored_text(
         &mut self,
@@ -4240,6 +4246,13 @@ impl<S: ComposerSource + 'static> Composer<S> {
     /// was typed since.
     fn take_restored_text(&mut self, cx: &mut Context<Self>) {
         let (c, thread) = (self.conversation.clone(), self.thread_ts());
+        if !self
+            .session
+            .read(cx)
+            .has_restored_text(&c, thread.as_ref())
+        {
+            return;
+        }
         let Some(text) = self
             .session
             .update(cx, |s, _| s.take_restored_text(&c, thread.as_ref()))

@@ -766,6 +766,42 @@ async fn thread_rows_are_cheap_to_redraw(cx: &mut TestAppContext) {
     );
 }
 
+/// A key in the message box draws the message box, not the window around it:
+/// the root view (sidebar, header, timeline) keeps its last frame.
+#[gpui::test]
+async fn a_typed_key_redraws_the_message_box_only(cx: &mut TestAppContext) {
+    let _dir = init(cx);
+    let p = Arc::new(perf_workspace(1));
+    let st = CountingStore::new(true);
+    let (view, cx) = window(cx, p.clone(), st.clone()).await;
+    let session = view.read_with(cx, |v, _| v.session().unwrap().clone());
+    session.update(cx, |s, cx| s.open(cid(&conversation_id(0)), cx));
+    cx.run_until_parked();
+    cx.update(|window, _| window.activate_window());
+    view.update_in(cx, |v, window, cx| {
+        v.perf_prepare_composer(&"x".repeat(500), window, cx)
+    });
+    cx.run_until_parked();
+    // Past the first key's typing notice to the provider.
+    cx.simulate_keystrokes("a");
+    cx.run_until_parked();
+
+    const KEYS: u64 = 20;
+    let (frames, allocs) = (frames_drawn(), allocations());
+    for _ in 0..KEYS {
+        cx.simulate_keystrokes("b");
+    }
+    let per_key = (allocations() - allocs) / KEYS;
+    let root = frames_drawn() - frames;
+    println!("alloc.key measured: {per_key} allocations/key, {root} root renders in {KEYS} keys");
+    assert_eq!(root, 0, "typing redraws the whole window");
+    assert!(
+        per_key <= ceiling("alloc_per_typed_key"),
+        "alloc.key: {per_key} > ceiling {}",
+        ceiling("alloc_per_typed_key")
+    );
+}
+
 /// A redraw of sidebar rows that changed nothing must not rebuild what the
 /// rows show: the avatar name and initials, the group size, the mention and
 /// the live call counts are built when the rows change, not per frame. The

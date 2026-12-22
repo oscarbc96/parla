@@ -47,6 +47,9 @@ impl ComposerSource for Src {
     fn pick_files(&mut self, _: ConversationId, _: Option<MessageTs>, _: &mut gpui::App) {
         self.log.borrow_mut().push("pick".into());
     }
+    fn has_restored_text(&self, _: &ConversationId, _: Option<&MessageTs>) -> bool {
+        self.restored.is_some()
+    }
     fn take_restored_text(&mut self, _: &ConversationId, _: Option<&MessageTs>) -> Option<String> {
         self.restored.take()
     }
