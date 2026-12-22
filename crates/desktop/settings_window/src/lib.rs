@@ -150,7 +150,8 @@ impl Page {
         }
     }
 
-    fn label(self, l: &i18n::Localizer) -> String {
+    /// The page's name, as the navigation shows it.
+    pub fn label(self, l: &i18n::Localizer) -> String {
         let key = match self {
             Page::General => "settings-page-general",
             Page::Appearance => "settings-page-appearance",
@@ -165,6 +166,96 @@ impl Page {
             Page::Advanced => "settings-page-advanced",
         };
         l.format("parla", key, None).into_owned()
+    }
+
+    /// The catalog keys of the page's section headings, in the order it draws
+    /// them. The quick switcher lists them; `tests/headings.rs` keeps the list
+    /// in step with the pages.
+    pub fn sections(self) -> &'static [&'static str] {
+        match self {
+            Page::General => &[
+                "settings-language-title",
+                "settings-startup-title",
+                "settings-dock-title",
+                "settings-tray-title",
+                "settings-links-title",
+                "settings-messages-title",
+                "settings-updates-title",
+            ],
+            Page::Appearance => &[
+                "settings-theme-title",
+                "settings-accent-title",
+                "settings-app-icon-title",
+                "settings-density-title",
+                "settings-typography-title",
+                "settings-sidebar-title",
+                "settings-composer-title",
+                "settings-motion-title",
+            ],
+            Page::Notifications => &[
+                "settings-desktop-title",
+                "settings-keywords-title",
+                "settings-sound-title",
+                "settings-quiet-title",
+                "settings-overrides-title",
+                "settings-live-calls-title",
+            ],
+            Page::Keymap => &[],
+            Page::Workspaces => &["settings-accounts-list-title"],
+            Page::Privacy => &[
+                "settings-store-title",
+                "settings-accounts-credentials-title",
+                "settings-accounts-export-title",
+                "settings-danger-title",
+            ],
+            Page::Calls => &[
+                "settings-calls-ringing-title",
+                "settings-calls-join-title",
+                "settings-calls-devices-title",
+            ],
+            Page::Ai => &[
+                "settings-ai-switch-title",
+                "settings-ai-providers-title",
+                "settings-ai-connection-title",
+                "settings-ai-semantic-title",
+                "settings-ai-privacy-title",
+            ],
+            Page::Plugins => &[
+                "settings-plugins-local-heading",
+                "settings-plugin-renderer-heading",
+                "settings-gif-providers-title",
+            ],
+            Page::Mcp => &[
+                "settings-mcp-workspaces-title",
+                "settings-mcp-tools-title",
+                "settings-mcp-audit-title",
+            ],
+            Page::Advanced => &[
+                "settings-memory-title",
+                "settings-readout-title",
+                "settings-logs-title",
+                "settings-danger-title",
+            ],
+        }
+    }
+
+    /// A heading of [`Page::sections`] as the page shows it.
+    pub fn section_label(key: &str, l: &i18n::Localizer) -> String {
+        if key == "settings-mcp-tools-title" {
+            let count = mcp_page::tool_count();
+            return t!(l, "settings-mcp-tools-title", count = count).into_owned();
+        }
+        l.format("parla", key, None).into_owned()
+    }
+
+    /// Whether this computer draws the heading: the dock and tray sections
+    /// depend on the platform.
+    pub fn section_available(key: &str) -> bool {
+        match key {
+            "settings-dock-title" => DesktopIcon::current() == DesktopIcon::Dock,
+            "settings-tray-title" => DesktopIcon::current() == DesktopIcon::Tray,
+            _ => true,
+        }
     }
 
     /// The board's icon for the page, drawn in the navigation.

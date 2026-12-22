@@ -61,7 +61,7 @@ pub struct ParsedQuery {
 }
 
 /// Splits on whitespace; a double-quoted run stays inside one token.
-fn tokens(input: &str) -> Vec<&str> {
+pub fn query_tokens(input: &str) -> Vec<&str> {
     let mut out = Vec::new();
     let mut start = None;
     let mut quoted = false;
@@ -191,7 +191,7 @@ fn apply(p: &mut ParsedQuery, key: &str, value: &str) -> bool {
 pub fn parse_query(input: &str) -> ParsedQuery {
     let mut p = ParsedQuery::default();
     let mut text: Vec<&str> = Vec::new();
-    for tok in tokens(input) {
+    for tok in query_tokens(input) {
         let Some((key, value)) = tok.split_once(':') else {
             text.push(tok);
             continue;

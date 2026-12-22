@@ -4693,6 +4693,10 @@ impl WorkspaceSession {
 }
 
 impl SearchSource for WorkspaceSession {
+    fn filter_choices(&self, prefix: &str) -> Vec<components::FilterChoice> {
+        components::workspace_choices(&self.state, prefix)
+    }
+
     fn context(&self, id: &MessageId, cx: &App) -> Vec<components::PreviewLine> {
         use components::TimelineSource as _;
         let Some(msgs) = self.search_context_messages(id) else {

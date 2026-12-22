@@ -35,6 +35,7 @@ fn item(id: &str, label: &str, kind: SwitchKind) -> SwitchItem {
         group: SwitchGroup::default(),
         meta: "".into(),
         highlights: Vec::new(),
+        keywords: Default::default(),
     }
 }
 

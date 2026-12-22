@@ -168,7 +168,7 @@ pub use search::{
     AroundPage, FileHit, FileListQuery, Has, HitSource, MessageHit, Page, SearchQuery, SearchSort,
 };
 pub use search_query::{
-    ParsedQuery, fold_diacritics, local_query, merge_hits, parse_query, resolve_query,
+    ParsedQuery, fold_diacritics, local_query, merge_hits, parse_query, query_tokens, resolve_query,
 };
 pub use secret::SecretText;
 pub use sections::{RemoteSection, RemoteSectionId, SectionChange};

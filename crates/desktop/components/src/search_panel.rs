@@ -6,13 +6,16 @@ use std::ops::Range;
 use std::sync::Arc;
 use std::time::Duration;
 
-use domain::{ConversationId, Message, MessageId, SearchSort, UserId};
+use domain::{
+    ConversationId, ConversationKind, Message, MessageId, SearchSort, UserId, WorkspaceState,
+};
 use gpui::{
     App, Context, Entity, EventEmitter, FocusHandle, Focusable, HighlightStyle, IntoElement,
     KeyDownEvent, Render, ScrollHandle, SharedString, StyledText, Subscription, Task, Window,
     actions, div, prelude::*,
 };
 use i18n::{Localizer, Translate as _};
+use jiff::civil::Date;
 use themes::metrics::{
     FONT_SIZE_2XS, FONT_SIZE_LG, FONT_SIZE_MD, FONT_SIZE_SM, FONT_SIZE_XS, FONT_WEIGHT_BOLD,
     FONT_WEIGHT_MEDIUM, FONT_WEIGHT_SEMIBOLD, RADIUS_MD, SPACE_1, SPACE_2, SPACE_3, SPACE_4,
@@ -133,6 +136,11 @@ pub trait SearchSource {
     /// A blank query clears the results and never reaches the server. `sort`
     /// is the order the user picked; the panel orders what is loaded itself.
     fn search(&mut self, scope: SearchScope, input: String, sort: SearchSort, cx: &mut App);
+    /// The values the `in:` and `from:` selects offer (see
+    /// [`workspace_choices`]); the other filters are the panel's own.
+    fn filter_choices(&self, _prefix: &str) -> Vec<FilterChoice> {
+        Vec::new()
+    }
     /// The orders the provider's server applies to message search; with any
     /// other the panel says it sorted only the loaded hits.
     fn server_sorts(&self) -> &[SearchSort] {
@@ -354,8 +362,8 @@ fn display_order(r: &SearchResults, sort: SearchSort) -> Vec<usize> {
     order
 }
 
-/// The filter row under the field (board Search): each button adds or
-/// removes one query filter of the local index's syntax.
+/// The filter row under the field (board Search): each button opens a
+/// searchable select of the values of one query filter.
 pub const FILTERS: [(&str, IconName); 5] = [
     ("in:", IconName::Hash),
     ("from:", IconName::User),
@@ -364,33 +372,186 @@ pub const FILTERS: [(&str, IconName); 5] = [
     ("has:", IconName::Paperclip),
 ];
 
+/// One value a filter's select offers.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FilterChoice {
+    /// What goes after the prefix, unquoted (`#general`, `@ana`).
+    pub value: SharedString,
+    pub label: SharedString,
+}
+
+impl FilterChoice {
+    pub fn new(value: impl Into<SharedString>, label: impl Into<SharedString>) -> Self {
+        Self {
+            value: value.into(),
+            label: label.into(),
+        }
+    }
+}
+
+/// The conversations (`in:`) or people (`from:`) of `state`, by label.
+pub fn workspace_choices(state: &WorkspaceState, prefix: &str) -> Vec<FilterChoice> {
+    let name = |u: &UserId| {
+        let m = state.members.get(u)?;
+        let value = if m.handle.is_empty() {
+            &m.display_name
+        } else {
+            &m.handle
+        };
+        Some((format!("@{value}"), m.display_name.to_string()))
+    };
+    let mut out: Vec<FilterChoice> = match prefix {
+        "in:" => state
+            .conversations
+            .values()
+            .filter_map(|c| match c.kind {
+                ConversationKind::Channel | ConversationKind::PrivateChannel => {
+                    let v = format!("#{}", c.name);
+                    Some(FilterChoice::new(v.clone(), v))
+                }
+                ConversationKind::Direct => {
+                    let (value, label) = name(c.peer.as_ref()?)?;
+                    Some(FilterChoice::new(value, format!("@{label}")))
+                }
+                _ => Some(FilterChoice::new(c.name.to_string(), c.name.to_string())),
+            })
+            .collect(),
+        "from:" => state
+            .members
+            .keys()
+            .filter_map(&name)
+            .map(|(value, label)| FilterChoice::new(value, label))
+            .collect(),
+        _ => Vec::new(),
+    };
+    out.sort_by(|a, b| a.label.cmp(&b.label).then_with(|| a.value.cmp(&b.value)));
+    out
+}
+
+/// Most rows a filter list draws; typing narrows to the rest.
+const MAX_CHOICE_ROWS: usize = 50;
+
+/// Whether the filter holds one value (a date bound), not a set.
+fn single_valued(prefix: &str) -> bool {
+    matches!(prefix, "before:" | "after:")
+}
+
+/// The raw value of `token` when it is a `prefix` filter (ASCII case ignored).
+fn filter_value<'a>(token: &'a str, prefix: &str) -> Option<&'a str> {
+    let head = token.get(..prefix.len())?;
+    head.eq_ignore_ascii_case(prefix)
+        .then(|| &token[prefix.len()..])
+}
+
+fn unquoted(v: &str) -> &str {
+    let v = v.strip_prefix('"').unwrap_or(v);
+    v.strip_suffix('"').unwrap_or(v)
+}
+
 /// The value of the first `prefix` filter of `query` (`in:#general` gives
 /// `#general`; a bare `in:` gives ""), the prefix matched ignoring ASCII case.
 pub fn query_filter<'a>(query: &'a str, prefix: &str) -> Option<&'a str> {
-    query.split_whitespace().find_map(|t| {
-        let head = t.get(..prefix.len())?;
-        head.eq_ignore_ascii_case(prefix)
-            .then(|| &t[prefix.len()..])
-    })
+    domain::query_tokens(query)
+        .into_iter()
+        .find_map(|t| filter_value(t, prefix))
+}
+
+/// Every non-empty value of the `prefix` filters of `query`, unquoted.
+pub fn filter_values<'a>(query: &'a str, prefix: &str) -> Vec<&'a str> {
+    domain::query_tokens(query)
+        .into_iter()
+        .filter_map(|t| filter_value(t, prefix).map(unquoted))
+        .filter(|v| !v.is_empty())
+        .collect()
 }
 
 /// `query` without its `prefix` filters, words single spaced.
 pub fn without_filter(query: &str, prefix: &str) -> String {
-    query
-        .split_whitespace()
-        .filter(|t| query_filter(t, prefix).is_none())
+    domain::query_tokens(query)
+        .into_iter()
+        .filter(|t| filter_value(t, prefix).is_none())
         .collect::<Vec<_>>()
         .join(" ")
 }
 
-/// `query` with a bare `prefix` at the end for the user to complete.
-pub fn with_filter(query: &str, prefix: &str) -> String {
-    let q = query.trim_end();
-    if q.is_empty() {
-        prefix.to_string()
-    } else {
-        format!("{q} {prefix}")
+/// `query` with `value` of filter `prefix` added, or removed when it is there.
+/// A date bound holds one value, so another one replaces it.
+pub fn toggle_value(query: &str, prefix: &str, value: &str) -> String {
+    let held = filter_values(query, prefix).contains(&value);
+    let mut out: Vec<String> = domain::query_tokens(query)
+        .into_iter()
+        .filter(|t| match filter_value(t, prefix) {
+            Some(v) => !(single_valued(prefix) || v.is_empty() || unquoted(v) == value),
+            None => true,
+        })
+        .map(str::to_string)
+        .collect();
+    if !held {
+        out.push(if value.contains(char::is_whitespace) {
+            format!("{prefix}\"{value}\"")
+        } else {
+            format!("{prefix}{value}")
+        });
     }
+    out.join(" ")
+}
+
+/// The date ranges a `before:` or `after:` select offers, plus `typed` when
+/// it is a date. Both bounds are exclusive.
+fn date_choices(prefix: &str, today: Date, typed: &str, l: &Localizer) -> Vec<FilterChoice> {
+    let back = |days: i64| today.checked_sub(jiff::Span::new().days(days)).ok();
+    let year = Date::new(today.year(), 1, 1).ok();
+    let ranges = if prefix == "after:" {
+        [
+            (t!(l, "search-date-today"), back(1)),
+            (t!(l, "search-date-week"), back(7)),
+            (t!(l, "search-date-month"), back(30)),
+            (
+                t!(l, "search-date-year"),
+                year.and_then(|d| d.yesterday().ok()),
+            ),
+        ]
+    } else {
+        [
+            (t!(l, "search-date-before-today"), Some(today)),
+            (t!(l, "search-date-before-week"), back(7)),
+            (t!(l, "search-date-before-month"), back(30)),
+            (t!(l, "search-date-before-year"), year),
+        ]
+    };
+    let typed = typed.trim().parse::<Date>().ok().map(|d| {
+        let d = d.to_string();
+        FilterChoice::new(d.clone(), d)
+    });
+    typed
+        .into_iter()
+        .chain(ranges.into_iter().filter_map(|(label, day)| {
+            let day = day?.to_string();
+            Some(FilterChoice::new(
+                day.clone(),
+                format!("{label} \u{b7} {day}"),
+            ))
+        }))
+        .collect()
+}
+
+fn has_choices(l: &Localizer) -> Vec<FilterChoice> {
+    [
+        ("file", t!(l, "search-has-file")),
+        ("link", t!(l, "search-has-link")),
+        ("reaction", t!(l, "search-has-reaction")),
+        ("pin", t!(l, "search-has-pin")),
+    ]
+    .into_iter()
+    .map(|(v, label)| FilterChoice::new(v, label.into_owned()))
+    .collect()
+}
+
+/// The open filter select.
+struct FilterMenu {
+    prefix: &'static str,
+    /// What it offers, read when it opens (never per frame).
+    choices: Vec<FilterChoice>,
 }
 
 pub struct SearchPanel<S: SearchSource + 'static> {
@@ -428,6 +589,12 @@ pub struct SearchPanel<S: SearchSource + 'static> {
     preview_link: Option<String>,
     /// The user closed the context pane; it comes back for another hit.
     context_closed: bool,
+    /// The open filter select, its search field and whether to focus it.
+    menu: Option<FilterMenu>,
+    menu_input: Entity<TextInput>,
+    _menu_sub: Subscription,
+    /// Drawn as a screen of its own: the hits take the width left.
+    full: bool,
     /// The order picked in the sort menu.
     sort: SearchSort,
     /// The sort menu is open.
@@ -476,7 +643,21 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
                 cx.notify();
             }
         });
+        let menu_input = cx.new(|cx| {
+            let mut i = TextInput::new(cx);
+            i.set_single_line(true);
+            i.set_intercept_down(true);
+            i
+        });
+        let _menu_sub = cx.subscribe(&menu_input, |this, _, _: &TextInputEvent, cx| {
+            this.refresh_date_choices(cx);
+            cx.notify();
+        });
         let mut this = Self {
+            menu: None,
+            menu_input,
+            _menu_sub,
+            full: false,
             session,
             query: String::new(),
             scope: SearchScope::Messages,
@@ -911,15 +1092,218 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
         }
     }
 
-    /// A filter button: removes the `prefix` filter from the query when it
-    /// has one, else adds a bare `prefix` to complete.
-    pub fn toggle_filter(&mut self, prefix: &str, cx: &mut Context<Self>) {
-        let q = if query_filter(&self.query, prefix).is_some() {
-            without_filter(&self.query, prefix)
-        } else {
-            with_filter(&self.query, prefix)
+    /// Draws the panel as a full screen rather than a side panel.
+    pub fn set_full(&mut self) {
+        self.full = true;
+    }
+
+    /// A filter button: opens its select, or closes it when it is open.
+    pub fn toggle_filter_menu(
+        &mut self,
+        prefix: &'static str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.menu.take().is_some_and(|m| m.prefix == prefix) {
+            cx.notify();
+            return;
+        }
+        self.sort_open = false;
+        self.menu_input.update(cx, |i, cx| i.set_text("", cx));
+        let l = i18n::gpui::localizer(cx);
+        let mut choices = match prefix {
+            "has:" => has_choices(&l),
+            "before:" | "after:" => Vec::new(),
+            _ => self.session.read(cx).filter_choices(prefix),
         };
+        if !single_valued(prefix) {
+            // A value typed by hand is offered too, so it can be unticked.
+            for v in filter_values(&self.query, prefix) {
+                if !choices.iter().any(|c| c.value == v) {
+                    choices.push(FilterChoice::new(v.to_string(), v.to_string()));
+                }
+            }
+        }
+        self.menu = Some(FilterMenu { prefix, choices });
+        self.refresh_date_choices(cx);
+        self.focus_menu_field(window, cx);
+        cx.notify();
+    }
+
+    /// The date selects follow what is typed in their field.
+    fn refresh_date_choices(&mut self, cx: &mut Context<Self>) {
+        let Some(prefix) = self.menu.as_ref().map(|m| m.prefix) else {
+            return;
+        };
+        if !single_valued(prefix) {
+            return;
+        }
+        let today = crate::now(cx)
+            .to_zoned_datetime(crate::time_zone(cx))
+            .date();
+        let typed = self.menu_input.read(cx).text().to_string();
+        let choices = date_choices(prefix, today, &typed, &i18n::gpui::localizer(cx));
+        if let Some(menu) = self.menu.as_mut() {
+            menu.choices = choices;
+        }
+    }
+
+    fn focus_menu_field(&self, window: &mut Window, cx: &mut Context<Self>) {
+        let field = self.menu_input.read(cx).focus_handle(cx);
+        window.defer(cx, move |window, cx| window.focus(&field, cx));
+    }
+
+    /// Ticks or unticks `value` of the open select, which stays open.
+    fn pick(&mut self, value: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(prefix) = self.menu.as_ref().map(|m| m.prefix) else {
+            return;
+        };
+        let q = toggle_value(&self.query, prefix, value);
         self.set_query(q, cx);
+        self.focus_menu_field(window, cx);
+    }
+
+    /// The choices of the open select matching its field: a date typed there
+    /// is always kept.
+    fn menu_matches(&self, cx: &App) -> Vec<FilterChoice> {
+        let Some(menu) = &self.menu else {
+            return Vec::new();
+        };
+        let labels: Vec<SharedString> = menu.choices.iter().map(|c| c.label.clone()).collect();
+        crate::settings_controls::select_matches(&labels, self.menu_input.read(cx).text())
+            .into_iter()
+            .take(MAX_CHOICE_ROWS)
+            .map(|i| menu.choices[i].clone())
+            .collect()
+    }
+
+    /// The button of filter `ix` and, while open, its select.
+    fn render_filter(&self, ix: usize, window: &mut Window, cx: &mut Context<Self>) -> gpui::Div {
+        use themes::metrics as m;
+        let (prefix, icon) = FILTERS[ix];
+        let theme = cx.theme().clone();
+        let colors = *theme.colors();
+        let tokens = parla_tokens(&theme);
+        let l = i18n::gpui::localizer(cx);
+        let values = filter_values(&self.query, prefix);
+        let on = !values.is_empty();
+        let label: SharedString = match values.split_first() {
+            Some((first, rest)) => {
+                let first = first.trim_start_matches(['#', '@']);
+                if rest.is_empty() {
+                    format!("{prefix} {first}").into()
+                } else {
+                    format!("{prefix} {first} +{}", rest.len()).into()
+                }
+            }
+            None => SharedString::new_static(prefix),
+        };
+        let (fg, bg, border) = if on {
+            (
+                tokens.accent_soft_text,
+                colors.accent_soft,
+                gpui::transparent_black(),
+            )
+        } else {
+            (
+                colors.text_muted,
+                colors.surface_background,
+                colors.border_strong,
+            )
+        };
+        let hover = colors.element_hover;
+        let open = self.menu.as_ref().is_some_and(|m| m.prefix == prefix);
+        let trigger = div()
+            .id(("search-filter", ix))
+            .debug_selector(move || format!("search-filter-{ix}"))
+            .role(gpui::Role::Button)
+            // The chosen values are part of the name, so they are announced.
+            .aria_label(if on {
+                [filter_label(prefix, &l), values.join(", ")].join(" ")
+            } else {
+                filter_label(prefix, &l)
+            })
+            .aria_expanded(open)
+            .flex()
+            .items_center()
+            .gap(SPACE_3)
+            .h(m::LAYOUT_FILTER_BUTTON)
+            .px(SPACE_5)
+            .rounded(RADIUS_MD)
+            .border_1()
+            .border_color(border)
+            .bg(bg)
+            .text_color(fg)
+            .text_size(FONT_SIZE_SM)
+            .font_weight(FONT_WEIGHT_MEDIUM)
+            .cursor_pointer()
+            .tab_stop(true)
+            .focusable()
+            .focus_visible(crate::controls::focus_style(&colors))
+            .when(!on, move |d| d.hover(move |d| d.bg(hover)))
+            .child(Icon::new(icon).size(m::ICON_SIZE_SM).color(fg))
+            .child(label)
+            .child(
+                Icon::new(IconName::ChevDown)
+                    .size(m::ICON_SIZE_SM)
+                    .color(fg),
+            );
+        let trigger = crate::controls::on_activate(trigger, cx, move |this, window, cx| {
+            this.toggle_filter_menu(prefix, window, cx)
+        });
+        let matches = if open {
+            self.menu_matches(cx)
+        } else {
+            Vec::new()
+        };
+        let rows = open.then(|| {
+            let a11y = window.is_a11y_active();
+            matches
+                .iter()
+                .enumerate()
+                .map(|(n, c)| {
+                    use crate::a11y::Named as _;
+                    let chosen = values.contains(&&*c.value);
+                    let value = c.value.clone();
+                    let el = crate::settings_controls::select_option(
+                        format!("search-choice-{n}"),
+                        c.label.clone(),
+                        chosen,
+                        &colors,
+                    )
+                    .debug_selector(move || format!("search-choice-{n}"))
+                    .a11y_option(a11y, || c.label.clone(), chosen);
+                    crate::controls::on_activate(el, cx, move |this, window, cx| {
+                        this.pick(&value, window, cx)
+                    })
+                })
+                .collect()
+        });
+        let this = cx.entity();
+        let first = matches.first().map(|c| {
+            let (this, value) = (this.clone(), c.value.clone());
+            std::rc::Rc::new(move |window: &mut Window, cx: &mut App| {
+                this.update(cx, |p, cx| p.pick(&value, window, cx))
+            }) as crate::settings_controls::PickFn
+        });
+        crate::settings_controls::select_with_field(
+            format!("search-filter-{ix}"),
+            trigger,
+            m::LAYOUT_FILTER_BUTTON,
+            rows,
+            &self.menu_input,
+            first,
+            t!(l, "select-no-matches").into_owned().into(),
+            &colors,
+            move |_, cx| {
+                this.update(cx, |p, cx| {
+                    p.menu = None;
+                    cx.notify();
+                })
+            },
+            window,
+            cx,
+        )
     }
 
     /// The field's clear button.
@@ -1386,8 +1770,8 @@ impl<S: SearchSource + 'static> Render for SearchPanel<S> {
             )
             .child(div().flex_1().min_w_0().child(self.input.clone()))
             .children(clear);
-        // The filter row: one button per filter; a filter the query holds
-        // shows its value on the accent ground and removes it on a click.
+        // The filter row: one select per filter; a filter the query holds
+        // shows its values on the accent ground.
         let mut filters = div()
             .flex()
             .flex_none()
@@ -1397,66 +1781,16 @@ impl<S: SearchSource + 'static> Render for SearchPanel<S> {
             .mx(SPACE_6)
             .mt(SPACE_5)
             .mb(SPACE_2);
-        for (i, (prefix, icon)) in FILTERS.into_iter().enumerate() {
-            let value = query_filter(&self.query, prefix).filter(|v| !v.is_empty());
-            let on = value.is_some();
-            let label: SharedString = match value {
-                Some(v) => format!("{prefix} {}", v.trim_start_matches(['#', '@'])).into(),
-                None => SharedString::new_static(prefix),
-            };
-            let (fg, bg, border) = if on {
-                (
-                    tokens.accent_soft_text,
-                    colors.accent_soft,
-                    gpui::transparent_black(),
-                )
-            } else {
-                (
-                    colors.text_muted,
-                    colors.surface_background,
-                    colors.border_strong,
-                )
-            };
-            let hover = colors.element_hover;
-            let button = div()
-                .id(("search-filter", i))
-                .debug_selector(move || format!("search-filter-{i}"))
-                .role(gpui::Role::Button)
-                .aria_label(filter_label(prefix, on, cx.localizer()))
-                .flex()
-                .items_center()
-                .gap(SPACE_3)
-                .h(m::LAYOUT_FILTER_BUTTON)
-                .px(SPACE_5)
-                .rounded(RADIUS_MD)
-                .border_1()
-                .border_color(border)
-                .bg(bg)
-                .text_color(fg)
-                .text_size(FONT_SIZE_SM)
-                .font_weight(FONT_WEIGHT_MEDIUM)
-                .cursor_pointer()
-                .tab_stop(true)
-                .focusable()
-                .focus_visible(crate::controls::focus_style(colors))
-                .when(!on, move |d| d.hover(move |d| d.bg(hover)))
-                .child(Icon::new(icon).size(m::ICON_SIZE_SM).color(fg))
-                .child(label)
-                .child(
-                    Icon::new(if on { IconName::X } else { IconName::ChevDown })
-                        .size(m::ICON_SIZE_SM)
-                        .color(fg),
-                );
-            let button = crate::controls::no_focus_on_click(button);
-            filters = filters.child(crate::controls::on_activate(
-                button,
-                cx,
-                move |this, window, cx| {
-                    this.toggle_filter(prefix, cx);
-                    let f = this.input.read(cx).focus_handle(cx);
-                    window.focus(&f, cx);
-                },
-            ));
+        let (placeholder, aria) = (
+            t!(cx, "select-search-placeholder").into_owned(),
+            t!(cx, "select-search-label").into_owned(),
+        );
+        self.menu_input.update(cx, |i, _| {
+            i.set_placeholder(placeholder);
+            i.set_aria_label(aria);
+        });
+        for ix in 0..FILTERS.len() {
+            filters = filters.child(self.render_filter(ix, window, cx));
         }
         // The sort at the row's end (board Search: "Sort  Most relevant ⌄").
         if self.scope.sortable() {
@@ -1478,9 +1812,15 @@ impl<S: SearchSource + 'static> Render for SearchPanel<S> {
         let list = div()
             .flex()
             .flex_col()
-            .flex_none()
-            .flex_shrink_0()
-            .w(themes::metrics::LAYOUT_DETAIL_PANEL)
+            .map(|d| {
+                if self.full {
+                    d.flex_1().min_w_0()
+                } else {
+                    d.flex_none()
+                        .flex_shrink_0()
+                        .w(themes::metrics::LAYOUT_DETAIL_PANEL)
+                }
+            })
             .h_full()
             .bg(colors.editor_background)
             .child(
@@ -1516,6 +1856,9 @@ impl<S: SearchSource + 'static> Render for SearchPanel<S> {
         div()
             .key_context(KEY_CONTEXT)
             .on_key_down(cx.listener(Self::on_key_down))
+            .when(self.full, |d| {
+                d.debug_selector(|| "search-screen".into()).size_full()
+            })
             .flex()
             .h_full()
             .min_w_0()
@@ -1784,9 +2127,8 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
     }
 }
 
-/// The aria label of a filter button: what it filters by, or that a click
-/// removes the filter.
-fn filter_label(prefix: &str, on: bool, l: &Localizer) -> String {
+/// The aria label of a filter button: what it filters by.
+fn filter_label(prefix: &str, l: &Localizer) -> String {
     let what = match prefix {
         "in:" => t!(l, "search-filter-in"),
         "from:" => t!(l, "search-filter-from"),
@@ -1794,11 +2136,7 @@ fn filter_label(prefix: &str, on: bool, l: &Localizer) -> String {
         "after:" => t!(l, "search-filter-after"),
         _ => t!(l, "search-filter-has"),
     };
-    if on {
-        t!(l, "search-filter-remove", filter = what.as_ref()).into_owned()
-    } else {
-        what.into_owned()
-    }
+    what.into_owned()
 }
 
 /// The count line over the hits: "N results", and where they came from when

@@ -986,6 +986,7 @@ fn quick_switcher_open() {
         group: components::SwitchGroup::default(),
         meta: Default::default(),
         highlights: Vec::new(),
+        keywords: Default::default(),
     };
     let items = || {
         vec![
@@ -1050,6 +1051,7 @@ fn forward_dialog_open() {
         group: SwitchGroup::default(),
         meta: Default::default(),
         highlights: Vec::new(),
+        keywords: Default::default(),
     };
     for v in Variant::defaults("forward_dialog_open") {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
@@ -1105,6 +1107,7 @@ fn quick_switcher_long_match() {
             group: components::SwitchGroup::default(),
             meta: Default::default(),
             highlights: Vec::new(),
+            keywords: Default::default(),
         }]
     };
     switcher_test("quick_switcher_long_match", items, "re");
