@@ -3468,6 +3468,12 @@ fn settings_capture_rows(
             .update(|cx| cx.set_global(settings::SettingsStore::load(paths)));
         dir
     });
+    // Two agents found, nothing installed; only their names render.
+    let home = tempfile::tempdir().unwrap();
+    for agent in [".claude", ".codex"] {
+        std::fs::create_dir(home.path().join(agent)).unwrap();
+    }
+    let skills = mcp::skill::SkillInstaller::new(home.path(), home.path().join("skills.json"));
     let w = h.open_sized(
         themes::metrics::LAYOUT_WINDOW_SETTINGS_WIDTH.into(),
         themes::metrics::LAYOUT_WINDOW_SETTINGS_HEIGHT.into(),
@@ -3483,6 +3489,7 @@ fn settings_capture_rows(
                     "/example/Parla",
                     "/example/.local/bin/parla",
                 ))
+                .with_skill_installer(skills.clone())
             })
         },
     );

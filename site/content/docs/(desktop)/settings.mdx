@@ -426,6 +426,15 @@ CLI calls use the same running app, workspace policies and limits as MCP
 clients. Writes open the same confirmation window and appear in the same audit
 log with `parla-cli` as the client.
 
+**Install agent skill**, below the command, teaches coding agents to use it.
+Parla lists the agents it finds (Claude Code, opencode and Codex); tick the ones
+you want. It writes `parla/SKILL.md` to `~/.claude/skills`,
+`~/.config/opencode/skills` or `~/.agents/skills` (the folder Codex reads). The
+skill lists every command with its arguments and examples, and the rules for
+writes, from the same text as `parla --help` and the MCP server's instructions.
+After an update Parla rewrites the copies it installed. It never changes a skill
+file it did not write, and **Remove agent skill** deletes only its own.
+
 ### Tools
 
 | Tool               | Kind  |

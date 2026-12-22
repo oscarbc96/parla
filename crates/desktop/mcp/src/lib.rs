@@ -22,6 +22,7 @@ pub mod render;
 pub mod resources;
 pub mod server;
 pub mod shim;
+pub mod skill;
 #[cfg(feature = "test-support")]
 pub mod test_support;
 pub mod tools;
