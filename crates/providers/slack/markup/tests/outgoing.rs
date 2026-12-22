@@ -338,3 +338,18 @@ fn edit_text_keeps_every_style_through_an_outgoing_round_trip() {
         assert_eq!(a, b, "{wire:?} -> {text:?}");
     }
 }
+
+#[test]
+fn a_fence_tag_is_sent_as_the_code_block_language() {
+    assert_eq!(
+        elements("```json\n{}\n```"),
+        json!([{"type": "rich_text_preformatted", "language": "json",
+            "elements": [{"type": "text", "text": "{}"}], "border": 0}])
+    );
+}
+
+#[test]
+fn edit_text_keeps_the_code_block_language() {
+    let code = r#"[{"type":"rich_text","elements":[{"type":"rich_text_preformatted","language":"json","elements":[{"type":"text","text":"{}"}]}]}]"#;
+    assert_eq!(from_blocks(code).as_deref(), Some("```json\n{}\n```"));
+}

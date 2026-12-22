@@ -242,6 +242,16 @@ reason = "programming language name, a proper noun shown as is"
 
 [[allow]]
 path = "crates/desktop/components/src/snippet.rs"
+literal = "Kotlin"
+reason = "programming language name, a proper noun shown as is"
+
+[[allow]]
+path = "crates/desktop/components/src/snippet.rs"
+literal = "Swift"
+reason = "programming language name, a proper noun shown as is"
+
+[[allow]]
+path = "crates/desktop/components/src/snippet.rs"
 literal = "Go"
 reason = "programming language name, a proper noun shown as is"
 

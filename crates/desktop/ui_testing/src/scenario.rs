@@ -6622,6 +6622,21 @@ fn composer_live_formatting() -> Scenario {
     )
 }
 
+/// A draft taller than the composer, scrolled to its caret with the scrollbar.
+fn composer_scrolled() -> Scenario {
+    let text = (1..=24)
+        .map(|n| format!("Release checklist, step {n}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    composer(
+        "composer_scrolled",
+        Some(Draft {
+            text,
+            ..Default::default()
+        }),
+    )
+}
+
 /// The composer's emoji button picker on the Custom tab, over many custom emoji.
 fn emoji_picker_custom() -> Scenario {
     let mut s = composer(
@@ -7124,6 +7139,47 @@ fn audio_clip_menu() -> Scenario {
         menu: Some(ts),
         ..Default::default()
     });
+    s
+}
+
+/// One attachment under a grouped line of text, for the hover bar's tooltip
+/// shots: `kind` is `audio` (an open player), `video`, `image` or `file`.
+pub fn tooltip_over(name: &'static str, kind: &str) -> Scenario {
+    let before = from("C1", &at(T0, 0), "u3", "Two things about the release.");
+    let mut m = from("C1", &at(T0, 1), "u3", "Here it is.");
+    let attachment = match kind {
+        "audio" => voice_note(),
+        "video" => file(
+            "F6",
+            "walkthrough.mp4",
+            "video/mp4",
+            8_100_000,
+            FileKind::Video,
+        ),
+        "image" => file("F8", "diagram.png", "image/png", 240_000, FileKind::Image),
+        _ => file(
+            "F7",
+            "notes.zip",
+            "application/zip",
+            52_000,
+            FileKind::Other,
+        ),
+    };
+    let mut attachment = attachment;
+    if kind == "video" {
+        attachment.video = Some(domain::VideoInfo {
+            mp4_low: Some(domain::RemoteUrl(Arc::from(
+                "https://files.example/low.mp4",
+            ))),
+            duration_ms: Some(95_000),
+            ..Default::default()
+        });
+    }
+    m.files = Arc::from([attachment]);
+    let mut s = general(name, vec![before, m]);
+    if kind == "audio" {
+        s.clip = audio_clip_open().clip;
+    }
     s
 }
 
@@ -7988,6 +8044,7 @@ pub fn all() -> Vec<Scenario> {
         ),
         composer_custom_emoji(),
         composer_live_formatting(),
+        composer_scrolled(),
         composer_presend_check(),
         composer_plugin_slash_note(),
         composer_open_in_editor(),

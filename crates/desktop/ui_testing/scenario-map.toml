@@ -36,7 +36,7 @@ scenarios = ["composer_open_in_editor", "code_viewer", "code_viewer_en_xa", "cod
 
 [[map]]
 glob = "crates/desktop/components/src/text_input/**"
-scenarios = ["composer_custom_emoji", "composer_live_formatting"]
+scenarios = ["composer_custom_emoji", "composer_live_formatting", "composer_scrolled"]
 
 [[map]]
 glob = "crates/desktop/components/src/{live_format.rs,live_format/**}"
@@ -288,7 +288,7 @@ scenarios = ["lock_screen*"]
 
 [[map]]
 glob = "crates/desktop/components/src/{clip,vtt}.rs"
-scenarios = ["clip_controls", "clip_speed_menu", "audio_clip", "audio_clip_open", "audio_clip_menu"]
+scenarios = ["clip_controls", "clip_speed_menu", "audio_clip", "audio_clip_open", "audio_clip_menu", "tooltip_over_*"]
 
 [[map]]
 glob = "apps/desktop/src/{update_banner,updates/mod,updates/flow}.rs"

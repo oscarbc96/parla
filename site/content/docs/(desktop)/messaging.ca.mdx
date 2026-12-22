@@ -332,6 +332,12 @@ una línia nova. Amb **Tecla d'enviament** a Comanda-Retorn a Paràmetres, Apare
 Retorn fa una línia nova i `cmd-enter` envia. En enviar, la cronologia baixa fins
 al teu missatge, encara que haguessis pujat per llegir-ne de més antics.
 
+Un missatge més alt que el quadre es desplaça a dins, amb la roda, el trackpad o
+la barra de desplaçament que apareix en desplaçar o en passar-hi el punter;
+arrossegar una selecció més enllà de la vora superior o inferior també
+desplaça. En escriure o fer servir les fletxes, el cursor torna a la vista. El
+quadre del fil i el del missatge que edites es desplacen igual.
+
 El peu sota la caixa té les eines a l'esquerra: **+** adjunta fitxers, després el
 selector d'emoji, **@** per a una menció i **/** per a ordres. A la dreta hi ha la
 pista de la tecla d'enviament i un botó **Envia** dividit: la fletxa envia el
@@ -455,7 +461,15 @@ totes dues queda amb estil:
 - `> ` al començament d'una línia inicia una cita. Una línia nova continua a la cita; una
   línia nova en una línia citada buida, o Retrocés al començament d'una línia
   citada, l'acaba.
-- Tres accents greus i Retorn inicien un bloc de codi.
+- Tres accents greus i Retorn inicien un bloc de codi. Si escrius un llenguatge
+  després dels accents (` ```json `), el bloc s'acoloreix com aquest llenguatge.
+
+Un bloc de codi enviat té una capçalera amb el llenguatge i un botó **Copia**;
+mentre escrius, el bloc amb el cursor la mostra damunt del camp. Sense etiqueta, el llenguatge s'endevina o el bloc queda com a
+text sense format. S'acoloreixen les primeres 400 línies. Es reconeixen Rust,
+Python, JavaScript, TypeScript, Go, Java, C, C++, C#, Ruby, Shell, SQL, JSON,
+YAML, TOML, Kotlin, Swift, PHP, HTML i CSS, amb noms curts com `rs`, `py`, `js`
+i `sh`.
 
 Els botons de la barra i les dreceres de dalt activen o desactiven els mateixos
 estils sobre la selecció, o sobre el que escriguis a continuació, sense escriure

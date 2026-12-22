@@ -636,3 +636,15 @@ fn unpaired_underline_marker_is_dropped_never_shown() {
     let any = plain_text(&format!("x {m}y {m}z `{m}c` ```\n{m}d\n```"));
     assert!(!any.contains('\u{2}'), "{any:?}");
 }
+
+#[test]
+fn a_fence_language_tag_is_not_code() {
+    let b = blocks("```json\n{}\n```");
+    assert_eq!(
+        b,
+        vec![Block::Code {
+            lang: Some("json".into()),
+            text: "{}".into()
+        }]
+    );
+}

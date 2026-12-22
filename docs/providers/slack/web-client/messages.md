@@ -48,6 +48,9 @@ only. An empty message has no `blocks`.
 - `rich_text_list`: `style` `bullet` or `ordered`, `indent` (nesting depth), `offset` (first
   number minus one, only when above 0), `border` 0, and one `rich_text_section` per item.
 - `rich_text_quote` and `rich_text_preformatted`: `elements` and `border` 0.
+  `rich_text_preformatted` also takes an optional `language` (documented by Slack's
+  Block Kit reference, not captured from the web client): it is sent for a tagged
+  fence (```` ```json ````) and read back for highlighting.
 
 An incoming `style.underline` shows as underline. The server-written `text` loses formatting
 the composer needs: it drops underline, writes bold italic as `_*x*_` (italic outside), a
