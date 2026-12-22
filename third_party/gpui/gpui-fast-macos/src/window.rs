@@ -1,4 +1,5 @@
 // Modified by Longbridge for gpui-fast.
+// Modified by the Parla contributors.
 use crate::{
     BoolExt, MacDisplay, NSRange, NSStringExt, TISCopyCurrentKeyboardInputSource,
     TISGetInputSourceProperty, WindowFrameSource, events::platform_input_from_native,
@@ -676,7 +677,8 @@ pub(crate) struct MacWindowState {
     cursor_style: CursorStyle,
     cursor_visible: Arc<AtomicBool>,
     pub(crate) frame_source: FrameSource,
-    pub(crate) renderer: renderer::Renderer,
+    /// `None` once the window closed ([`release_renderer`]).
+    pub(crate) renderer: Option<renderer::Renderer>,
     request_frame_callback: Option<Box<dyn FnMut(RequestFrameOptions)>>,
     pub(crate) event_callback: Option<Box<dyn FnMut(PlatformInput) -> gpui::DispatchEventResult>>,
     activate_callback: Option<Box<dyn FnMut(bool)>>,
@@ -1203,7 +1205,7 @@ impl MacWindow {
                     cursor_style: CursorStyle::Arrow,
                     cursor_visible,
                     frame_source,
-                    renderer,
+                    renderer: Some(renderer),
                     request_frame_callback: None,
                     event_callback: None,
                     activate_callback: None,
@@ -1505,7 +1507,9 @@ impl Drop for MacWindow {
         // the adapter here so the native view, its `CAMetalLayer` and the
         // renderer's command queue are actually released with the window.
         drop(this.accesskit_adapter.take());
-        this.renderer.destroy();
+        if let Some(renderer) = &this.renderer {
+            renderer.destroy();
+        }
         let window = this.native_window;
         let sheet_parent = this.sheet_parent.take();
         match &mut this.frame_source {
@@ -1519,6 +1523,7 @@ impl Drop for MacWindow {
         // A delivery task queued by `report_visibility` may still run after the
         // GPUI window is gone; without a callback it has nothing to notify.
         this.visibility_callback.take();
+        let window_state = self.0.clone();
         this.foreground_executor
             .spawn(async move {
                 unsafe {
@@ -1526,11 +1531,39 @@ impl Drop for MacWindow {
                         let _: () = msg_send![parent, endSheet: window];
                     }
                     let _: () = msg_send![window, close];
+                    release_renderer(&window_state);
+                    drop(window_state);
                     let _: *mut AnyObject = msg_send![window, autorelease];
                 }
             })
             .detach();
     }
+}
+
+/// Frees a closed window's renderer: its drawables (each the size of the
+/// window), atlas and depth texture.
+///
+/// They would otherwise live until AppKit deallocates the `NSWindow`, whose last
+/// release waits in an autorelease pool that the run loop drains with the next
+/// event, so an idle app kept them for as long as it stayed idle.
+///
+/// Must be called on the main thread, after the window closed and before its
+/// last release.
+unsafe fn release_renderer(window_state: &Rc<Mutex<MacWindowState>>) {
+    // Drains here what the calls below autorelease, for the same reason.
+    autoreleasepool(|_| {
+        let (renderer, native_view) = {
+            let mut state = window_state.lock();
+            (state.renderer.take(), state.native_view)
+        };
+        // The view retains its `CAMetalLayer`, which retains the drawables. AppKit
+        // can call back into the view here, so the state is not locked.
+        unsafe {
+            let layer: *mut AnyObject = msg_send![class!(CALayer), layer];
+            let _: () = msg_send![native_view.as_ptr(), setLayer: layer];
+        }
+        drop(renderer);
+    });
 }
 
 /// Calls `f` if the window is not closed.
@@ -1991,7 +2024,9 @@ impl PlatformWindow for MacWindow {
         this.background_appearance = background_appearance;
 
         let opaque = background_appearance == WindowBackgroundAppearance::Opaque;
-        this.renderer.update_transparency(!opaque);
+        if let Some(renderer) = &mut this.renderer {
+            renderer.update_transparency(!opaque);
+        }
 
         unsafe {
             let _: () = msg_send![this.native_window, setOpaque: opaque.to_objc()];
@@ -2292,7 +2327,9 @@ impl PlatformWindow for MacWindow {
         native_views::update_background(&mut this, scene);
         native_views::scene_drawn(&mut this, scene);
         crate::fast::anchored_popup::drawn(&this);
-        this.renderer.draw(scene);
+        if let Some(renderer) = &mut this.renderer {
+            renderer.draw(scene);
+        }
         crate::fast::missed_present::after_draw(&this, self.2.as_ref());
         drop(this);
         native_views::apply_layout(&self.0, native_view_layout);
@@ -2372,7 +2409,13 @@ impl PlatformWindow for MacWindow {
     }
 
     fn sprite_atlas(&self) -> Arc<dyn PlatformAtlas> {
-        self.0.lock().renderer.sprite_atlas().clone()
+        let state = self.0.lock();
+        let renderer = state.renderer.as_ref();
+        // Only `Drop` gives the renderer up.
+        renderer
+            .expect("an open window has a renderer")
+            .sprite_atlas()
+            .clone()
     }
 
     fn gpu_specs(&self) -> Option<gpui::GpuSpecs> {
@@ -2384,7 +2427,7 @@ impl PlatformWindow for MacWindow {
         let window = state.native_window();
         let screen: *mut AnyObject = unsafe { msg_send![state.native_window, screen] };
         let frame = window.frame();
-        let layer = state.renderer.layer().map(|layer| {
+        let layer = state.renderer.as_ref().and_then(|r| r.layer()).map(|layer| {
             let drawable_size = layer.drawableSize();
             serde_json::json!({
                 "drawable_size": [drawable_size.width, drawable_size.height],
@@ -2422,7 +2465,10 @@ impl PlatformWindow for MacWindow {
                 }),
             },
             "renderer": {
-                "presents_with_transaction": state.renderer.presents_with_transaction(),
+                "presents_with_transaction": state
+                    .renderer
+                    .as_ref()
+                    .is_some_and(|r| r.presents_with_transaction()),
                 "layer": layer,
             },
             "request_frame_callback_installed": state.request_frame_callback.is_some(),
@@ -2649,7 +2695,10 @@ impl PlatformWindow for MacWindow {
     #[cfg(any(test, feature = "test-support"))]
     fn render_to_image(&self, scene: &gpui::Scene) -> Result<RgbaImage> {
         let mut this = self.0.lock();
-        this.renderer.render_to_image(scene)
+        this.renderer
+            .as_mut()
+            .ok_or_else(|| anyhow::anyhow!("the window is closed"))?
+            .render_to_image(scene)
     }
 
     fn a11y_init(&self, callbacks: gpui::A11yCallbacks) {
@@ -3537,7 +3586,11 @@ fn update_window_scale_factor(window_state: &Rc<Mutex<MacWindowState>>) {
     let scale_factor = lock.scale_factor();
     let size = lock.content_size();
     let drawable_size = size.to_device_pixels(scale_factor);
-    let layer = lock.renderer.layer_ptr().cast::<AnyObject>();
+    // AppKit can still move a closed window's view, which has no renderer.
+    let Some(renderer) = &mut lock.renderer else {
+        return;
+    };
+    let layer = renderer.layer_ptr().cast::<AnyObject>();
     if !layer.is_null() {
         unsafe {
             let _: () = msg_send![
@@ -3547,7 +3600,7 @@ fn update_window_scale_factor(window_state: &Rc<Mutex<MacWindowState>>) {
         }
     }
 
-    lock.renderer.update_drawable_size(drawable_size);
+    renderer.update_drawable_size(drawable_size);
     crate::fast::composition::scale_factor_changed(&mut lock, scale_factor, drawable_size);
 
     if let Some(mut callback) = lock.resize_callback.take() {
@@ -3723,7 +3776,10 @@ extern "C" fn close_window(this: &AnyObject, _: Sel) {
 extern "C" fn make_backing_layer(this: &AnyObject, _: Sel) -> *mut AnyObject {
     let window_state = unsafe { get_window_state(this) };
     let window_state = window_state.as_ref().lock();
-    window_state.renderer.layer_ptr() as *mut AnyObject
+    window_state
+        .renderer
+        .as_ref()
+        .map_or(ptr::null_mut(), |renderer| renderer.layer_ptr().cast())
 }
 
 extern "C" fn view_did_change_backing_properties(this: &AnyObject, _: Sel) {
@@ -3758,7 +3814,10 @@ extern "C" fn set_frame_size(this: &AnyObject, _: Sel, size: NSSize) {
 
     let scale_factor = lock.scale_factor();
     let drawable_size = new_size.to_device_pixels(scale_factor);
-    lock.renderer.update_drawable_size(drawable_size);
+    let Some(renderer) = &mut lock.renderer else {
+        return;
+    };
+    renderer.update_drawable_size(drawable_size);
     crate::fast::composition::drawable_size_changed(&mut lock, drawable_size);
 
     if let Some(mut callback) = lock.resize_callback.take() {

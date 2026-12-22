@@ -1,4 +1,5 @@
 // Modified by Longbridge for gpui-fast.
+// Modified by the Parla contributors.
 //! Window composition on AppKit: native views between GPUI's base content
 //! and its overlays.
 //!
@@ -844,7 +845,9 @@ fn draw_surfaces(window_state: &Rc<Mutex<MacWindowState>>, scene: ComposedScene<
     let mut lock = window_state.lock();
     let state = &mut *lock;
     let Some(base_surface) = state.fast_composition.base_surface else {
-        state.renderer.draw(scene.scene());
+        if let Some(renderer) = &mut state.renderer {
+            renderer.draw(scene.scene());
+        }
         return;
     };
     let whole_scene = whole_scene_layer(scene.scene(), scene.layers());
@@ -864,7 +867,9 @@ fn draw_surfaces(window_state: &Rc<Mutex<MacWindowState>>, scene: ComposedScene<
             }
         };
         if layer.surface == base_surface {
-            state.renderer.draw(surface_scene);
+            if let Some(renderer) = &mut state.renderer {
+                renderer.draw(surface_scene);
+            }
         } else if let Some(surface) = state.fast_composition.gpui_surfaces.get_mut(&layer.surface) {
             let moved = {
                 let hitboxes = scene.layer_hitboxes(layer);
@@ -1156,7 +1161,7 @@ unsafe fn create_gpui_surface(
     // view holding the window state behind.
     let mut renderer = renderer::new_overlay_renderer(
         state.fast_composition.renderer_context.clone(),
-        &state.renderer,
+        state.renderer.as_ref().context("the window is closed")?,
     )?;
     renderer.set_presents_with_transaction(state.fast_composition.presents_with_transaction);
     let input_regions = Rc::new(RefCell::new(Vec::<gpui::Hitbox>::new()));
@@ -1269,7 +1274,9 @@ pub(crate) fn present_for_native_views(state: &mut MacWindowState) {
 /// for the window to draw.
 pub(crate) fn set_presents_with_transaction(state: &mut MacWindowState, enabled: bool) {
     state.fast_composition.presents_with_transaction = enabled;
-    state.renderer.set_presents_with_transaction(enabled);
+    if let Some(renderer) = &mut state.renderer {
+        renderer.set_presents_with_transaction(enabled);
+    }
     for surface in state.fast_composition.gpui_surfaces.values_mut() {
         surface.renderer.set_presents_with_transaction(enabled);
     }

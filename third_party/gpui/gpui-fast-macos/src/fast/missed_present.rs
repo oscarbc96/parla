@@ -1,4 +1,5 @@
 // Modified by Longbridge for gpui-fast.
+// Modified by the Parla contributors.
 //! Presenting again after a frame got no drawable (longbridge/gpui-kit#4418).
 //!
 //! The renderer records a present whose `nextDrawable` returned nil (see
@@ -27,6 +28,9 @@ pub(crate) fn after_draw(state: &MacWindowState, view_frames: Option<&Rc<Display
 /// Whether the latest frame has yet to reach the screen, so a view link tick
 /// must present even if nothing re-rendered.
 pub(crate) fn require_presentation(state: &MacWindowState) -> bool {
-    state.renderer.fast_missed_present()
+    state
+        .renderer
+        .as_ref()
+        .is_some_and(|renderer| renderer.fast_missed_present())
         || crate::fast::composition::surfaces_missed_present(&state.fast_composition)
 }

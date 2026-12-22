@@ -1,4 +1,5 @@
 // Modified by Longbridge for gpui-fast.
+// Modified by the Parla contributors.
 //! Popups shown beyond a window (`gpui::PlatformPopupHost`) on AppKit.
 //!
 //! Each popup a window shows beyond itself is a borderless, non-activating,
@@ -432,7 +433,7 @@ unsafe fn create_panel(window_state: &Rc<Mutex<MacWindowState>>) -> Option<Panel
         let state = window_state.lock();
         renderer::new_overlay_renderer(
             state.fast_composition.renderer_context.clone(),
-            &state.renderer,
+            state.renderer.as_ref()?,
         )
         .inspect_err(|error| log::error!("popup renderer: {error:#}"))
         .ok()?
