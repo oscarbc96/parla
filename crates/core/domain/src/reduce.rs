@@ -86,6 +86,9 @@ pub enum Input {
     /// As `Open` for a conversation shown beside the main view (a pop-out):
     /// the main view's new-messages marker stays.
     OpenUnfocused(ConversationId),
+    /// The pop-out showing this conversation closed: its window is no longer
+    /// kept beyond the recent ones.
+    CloseUnfocused(ConversationId),
     /// `JumpTo` for a message of the conversation the host just showed in its
     /// main view: keeps that conversation's new-messages marker first.
     OpenAt(MessageId),
@@ -988,7 +991,13 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
             unread::capture_open_marker(state, &c);
             open(state, c, &mut fx)
         }
-        Input::OpenUnfocused(c) => open(state, c, &mut fx),
+        Input::OpenUnfocused(c) => {
+            state.unfocused.insert(c.clone());
+            open(state, c, &mut fx)
+        }
+        Input::CloseUnfocused(c) => {
+            state.unfocused.remove(&c);
+        }
         Input::Refetch(c) => refetch(state, &c, &mut fx),
         Input::Preview(c) => preview(state, c, &mut fx),
         Input::CatchUpFailed {
@@ -1926,6 +1935,7 @@ fn open(state: &mut WorkspaceState, c: ConversationId, fx: &mut Vec<Effect>) {
     // (older rows flagged) and a detached one are left as they are.
     let unfetched = w.is_empty() || (!w.is_loaded() && !w.has_more_before() && w.is_live());
     let newest = w.newest_ts().cloned().or(latest);
+    crate::held::opened(state, &c);
     if unfetched {
         fx.push(Effect::FetchHistory {
             conversation: c.clone(),

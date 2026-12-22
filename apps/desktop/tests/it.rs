@@ -124,6 +124,7 @@ mod starred;
 mod start_order;
 mod store_usage;
 mod store_wiring;
+mod switcher_destinations;
 mod theme_editor;
 mod timeline_repaints;
 mod title_menu;

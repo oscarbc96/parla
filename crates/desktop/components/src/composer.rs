@@ -470,6 +470,12 @@ pub trait ComposerSource {
     fn can_upload(&self) -> bool {
         true
     }
+    /// Whether [`Self::take_restored_text`] has text to hand back; override both together.
+    /// Every render asks this first, because updating the session while drawing makes the
+    /// next frame rebuild every view that read it.
+    fn has_restored_text(&self, _c: &ConversationId, _thread: Option<&MessageTs>) -> bool {
+        false
+    }
     /// Comment text of a removed failed upload, handed back once to go into the draft again.
     fn take_restored_text(
         &mut self,
@@ -799,6 +805,8 @@ pub struct Composer<S: ComposerSource + 'static> {
     quiet: bool,
     /// The open `/` command menu.
     slash: Option<SlashState>,
+    /// The slash menu's list, scrolled to keep the selected row in view.
+    slash_scroll: gpui::ScrollHandle,
     /// The user closed the menu with Escape; it stays closed until the text stops being a command name.
     slash_dismissed: bool,
     /// Why the last slash command did not run, with the text it was typed as.
@@ -1116,6 +1124,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
             quiet: false,
             quiet_slash: false,
             slash: None,
+            slash_scroll: gpui::ScrollHandle::new(),
             slash_dismissed: false,
             slash_notice: None,
             app_command_task: None,
@@ -2277,6 +2286,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
         } else if let Some(m) = &mut self.slash {
             let n = m.items.len() as isize;
             m.selected = (m.selected as isize + delta).rem_euclid(n) as usize;
+            self.slash_scroll.scroll_to_item(m.selected);
             cx.notify();
         }
     }
@@ -2349,6 +2359,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                 .as_ref()
                 .map_or(0, |m| m.selected)
                 .min(items.len() - 1);
+            self.slash_scroll.scroll_to_item(selected);
             self.slash = Some(SlashState { items, selected });
         }
         self.sync_intercept(cx);
@@ -4240,6 +4251,9 @@ impl<S: ComposerSource + 'static> Composer<S> {
     /// was typed since.
     fn take_restored_text(&mut self, cx: &mut Context<Self>) {
         let (c, thread) = (self.conversation.clone(), self.thread_ts());
+        if !self.session.read(cx).has_restored_text(&c, thread.as_ref()) {
+            return;
+        }
         let Some(text) = self
             .session
             .update(cx, |s, _| s.take_restored_text(&c, thread.as_ref()))
@@ -5610,6 +5624,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
     fn render_slash_menu(
         &self,
         m: &SlashState,
+        max_height: Pixels,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<S> {
         let theme = cx.theme().clone();
@@ -5638,12 +5653,12 @@ impl<S: ComposerSource + 'static> Composer<S> {
                 )
                 .child(what)
         };
-        let mut list = div()
+        let list = div()
             .debug_selector(|| "slash-menu".into())
             .flex()
             .flex_col()
             .w_full()
-            .mb_1()
+            .max_h(max_height)
             .p_1p5()
             .rounded(themes::metrics::RADIUS_LG)
             .border_1()
@@ -5653,6 +5668,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
             .child(
                 div()
                     .debug_selector(|| "slash-header".into())
+                    .flex_none()
                     .px_3()
                     .pt_1()
                     .pb_1()
@@ -5661,15 +5677,25 @@ impl<S: ComposerSource + 'static> Composer<S> {
                     .text_color(tokens.text_subtle)
                     .child(header.to_uppercase()),
             );
+        // The rows scroll between the header and the footer.
+        let mut rows = div()
+            .id("slash-list")
+            .debug_selector(|| "slash-list".into())
+            .flex()
+            .flex_col()
+            .min_h_0()
+            .overflow_y_scroll()
+            .track_scroll(&self.slash_scroll);
         for (i, e) in m.items.iter().enumerate() {
             let selected = i == m.selected;
-            list = list.child(
+            rows = rows.child(
                 div()
                     .id(("slash", i))
                     .debug_selector(move || format!("slash-row-{i}"))
                     .flex()
                     .items_center()
                     .gap_3()
+                    .flex_none()
                     .h(themes::metrics::LAYOUT_SLASH_ROW)
                     .px_3()
                     .rounded(themes::metrics::RADIUS_CHROME)
@@ -5742,9 +5768,10 @@ impl<S: ComposerSource + 'static> Composer<S> {
                     })),
             );
         }
-        list.child(
+        list.child(rows).child(
             div()
                 .debug_selector(|| "slash-footer".into())
+                .flex_none()
                 .flex()
                 .flex_wrap()
                 .gap_3()
@@ -7233,7 +7260,11 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
         let external_banner = self.render_external(cx);
         let edit_strip = self.render_edit_strip(cx);
         let external_text = self.external.as_ref().map(|e| e.shown.clone());
-        let slash_menu = self.slash.as_ref().map(|m| self.render_slash_menu(m, cx));
+        let max_height = window.viewport_size().height * metrics::SHARE_POPUP_HEIGHT;
+        let slash_menu = self
+            .slash
+            .as_ref()
+            .map(|m| float_over(self.render_slash_menu(m, max_height, cx).into_any_element()));
         use crate::icon::IconName;
         let toolbar = self.render_toolbar(window.is_a11y_active(), cx);
         let emoji_picker = self.emoji_picker.clone();
@@ -7962,6 +7993,25 @@ fn fade_in(el: gpui::Div, cx: &App) -> gpui::AnyElement {
         |el, t| el.opacity(t),
     )
     .into_any_element()
+}
+
+/// Floats `card` above the composer at the composer's own width: a zero-height
+/// line at the composer's top carries it, so it takes no layout space.
+fn float_over(card: gpui::AnyElement) -> gpui::AnyElement {
+    div()
+        .relative()
+        .w_full()
+        .h_0()
+        .child(gpui::deferred(
+            div()
+                .absolute()
+                .left_0()
+                .right_0()
+                .bottom(metrics::SPACE_2)
+                .occlude()
+                .child(card),
+        ))
+        .into_any_element()
 }
 
 /// Floats `card` at `bounds` (window coordinates; a link or a selection): above its top

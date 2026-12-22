@@ -1,5 +1,8 @@
 //! one golden image per component state, light and dark.
 
+#[path = "../../media/tests/support/pdf_fixture.rs"]
+mod pdf_fixture;
+
 use gpui::{AnyElement, AppContext as _, IntoElement as _, ParentElement as _, Styled as _};
 use themes::ActiveTheme as _;
 use ui_testing::stage::{self, BannerFn, StageOptions};
@@ -611,6 +614,7 @@ plain_tests!(
     composer_editing,
     composer_selection,
     composer_slash_menu,
+    composer_slash_all,
     composer_slash_plugin,
     composer_slash_app,
     message_ephemeral_reply,
@@ -986,6 +990,7 @@ fn quick_switcher_open() {
         group: components::SwitchGroup::default(),
         meta: Default::default(),
         highlights: Vec::new(),
+        keywords: Default::default(),
     };
     let items = || {
         vec![
@@ -1050,6 +1055,7 @@ fn forward_dialog_open() {
         group: SwitchGroup::default(),
         meta: Default::default(),
         highlights: Vec::new(),
+        keywords: Default::default(),
     };
     for v in Variant::defaults("forward_dialog_open") {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
@@ -1105,6 +1111,7 @@ fn quick_switcher_long_match() {
             group: components::SwitchGroup::default(),
             meta: Default::default(),
             highlights: Vec::new(),
+            keywords: Default::default(),
         }]
     };
     switcher_test("quick_switcher_long_match", items, "re");
@@ -4186,6 +4193,9 @@ enum ViewerShot {
     Loading,
     Failed,
     Pdf,
+    /// Zoomed, with the pointer on a title bar button so its tooltip drops
+    /// over the picture.
+    Tooltip,
 }
 
 const SWATCHES: [[u8; 4]; 8] = [
@@ -4256,6 +4266,19 @@ impl ::media::MediaFetcher for ViewerFetcher {
     }
 }
 
+/// Serves a small three-page PDF for any file.
+struct PdfFetcher;
+
+impl ::media::MediaFetcher for PdfFetcher {
+    fn fetch(
+        &self,
+        _: &domain::ImageRef,
+        _: u64,
+    ) -> futures::future::BoxFuture<'static, Result<Vec<u8>, ::media::MediaError>> {
+        Box::pin(futures::future::ready(Ok(pdf_fixture::sample(3))))
+    }
+}
+
 fn viewer_gallery() -> components::media_viewer::Gallery {
     use std::sync::Arc;
     let items = (0..8)
@@ -4300,7 +4323,6 @@ fn pdf_gallery() -> components::media_viewer::Gallery {
     let mut item = g.current().unwrap().clone();
     item.file.name = std::sync::Arc::from("brand-guide.pdf");
     item.file.mime = std::sync::Arc::from("application/pdf");
-    // The provider's picture of the first page, shown beside the name.
     item.file.kind = domain::FileKind::Pdf;
     g = components::media_viewer::Gallery::new(vec![item], 0)
         .with_place(Some("#design-system".into()));
@@ -4308,7 +4330,7 @@ fn pdf_gallery() -> components::media_viewer::Gallery {
 }
 
 /// The media viewer window at its own size on the third of eight images:
-/// fitted, at actual size and panned, loading, failed, or a PDF's card.
+/// fitted, at actual size and panned, loading, failed, or a PDF's pages.
 fn media_viewer_capture(name: &str, shot: ViewerShot) {
     for v in Variant::defaults(name) {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
@@ -4328,6 +4350,7 @@ fn media_viewer_capture(name: &str, shot: ViewerShot) {
                     let fetcher: std::sync::Arc<dyn ::media::MediaFetcher> = match shot {
                         ViewerShot::Loading => std::sync::Arc::new(StalledFetcher),
                         ViewerShot::Failed => std::sync::Arc::new(FailingFetcher),
+                        ViewerShot::Pdf => std::sync::Arc::new(PdfFetcher),
                         _ => std::sync::Arc::new(ViewerFetcher),
                     };
                     let gallery = if shot == ViewerShot::Pdf {
@@ -4345,16 +4368,39 @@ fn media_viewer_capture(name: &str, shot: ViewerShot) {
             },
         );
         h.settle();
-        if shot == ViewerShot::Zoomed {
+        if matches!(shot, ViewerShot::Zoomed | ViewerShot::Tooltip) {
             w.update(h.app(), |viewer, window, cx| {
                 viewer.actual_size(window, cx);
                 viewer.pan_for_tests((240.0, 120.0), window, cx);
             })
             .unwrap();
         }
+        if shot == ViewerShot::Tooltip {
+            h.settle();
+            h.app()
+                .update_window(w.into(), |_, window, cx| {
+                    window.dispatch_event(
+                        gpui::PlatformInput::MouseMove(gpui::MouseMoveEvent {
+                            // The "1:1" button, near its lower edge.
+                            position: gpui::point(gpui::px(833.0), gpui::px(36.0)),
+                            pressed_button: None,
+                            modifiers: gpui::Modifiers::none(),
+                        }),
+                        cx,
+                    );
+                })
+                .unwrap();
+            h.settle();
+            h.advance_clock(std::time::Duration::from_millis(600));
+        }
         let img = h.capture(w.into()).unwrap();
         assert_matches(SUITE, name, &v, &img, Tolerance::default());
     }
+}
+
+#[test]
+fn media_viewer_tooltip() {
+    media_viewer_capture("media_viewer_tooltip", ViewerShot::Tooltip);
 }
 
 #[test]

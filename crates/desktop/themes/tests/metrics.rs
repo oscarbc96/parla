@@ -246,8 +246,6 @@ fn layout_matches_tokens() {
             ("clip-thumb-height", LAYOUT_CLIP_THUMB_HEIGHT),
             ("rec-dot", LAYOUT_REC_DOT),
             ("wave-bar", LAYOUT_WAVE_BAR),
-            ("pdf-page-width", LAYOUT_PDF_PAGE_WIDTH),
-            ("pdf-page-height", LAYOUT_PDF_PAGE_HEIGHT),
             ("caret", LAYOUT_CARET),
             ("field-xs", LAYOUT_FIELD_XS),
             ("field-sm", LAYOUT_FIELD_SM),
@@ -561,4 +559,11 @@ fn px_const_context_works() {
 #[test]
 fn header_total_is_the_strip_plus_the_tab_row() {
     assert_eq!(LAYOUT_HEADER_TOTAL, LAYOUT_HEADER + LAYOUT_TAB_HEIGHT);
+}
+
+#[test]
+fn shares_match_tokens() {
+    let root = tokens();
+    let v = raw(&root, &["share"], "popup-height").as_f64().unwrap() as f32;
+    assert_eq!(SHARE_POPUP_HEIGHT, v, "share.popup-height");
 }

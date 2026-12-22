@@ -61,6 +61,7 @@ fn switch_item() -> SwitchItem {
         group: SwitchGroup::default(),
         meta: Default::default(),
         highlights: Vec::new(),
+        keywords: Default::default(),
     }
 }
 

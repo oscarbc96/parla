@@ -8,8 +8,8 @@ description: Preview, open, download and upload files, read snippets, and record
 Files shared in a conversation appear as cards under the message:
 
 - **Images** show inline, fitted to a box.
-- **PDFs** show the thumbnail the service supplies. Parla does not render PDF
-  pages itself.
+- **PDFs** show the thumbnail the service supplies. Open one to read every page
+  in the media viewer.
 - **Snippets** show the file name, language, line numbers and the first lines.
   A diff or patch also counts its added and removed lines (**+3 −2**) and tints
   them green and red. A source file shared as a file gets the same card, with
@@ -49,8 +49,23 @@ who sent it, when and its size.
   Drag or scroll to pan when the image is larger than the window.
 - **Copy image**, **Download**, **Open in default app** and **Open in channel**
   are in the toolbar. Escape closes the viewer.
-- A PDF shows the picture of its first page the service supplies, when there is
-  one, with **Open in default app** to read the rest.
+
+### PDF files
+
+The viewer downloads the PDF and draws its pages on your computer. Pages are
+drawn as you reach them.
+
+- Scroll, or use the arrow keys, Page Up, Page Down, Space, Shift+Space, Home and
+  End. A counter shows the page you are on.
+- Pages fit the window width. `+` and `-` zoom, `F` returns to fit width and `0`
+  shows actual size.
+- Drag to select text, or press Cmd+A (Ctrl+A) to select all of it, then use
+  **Copy text**. A scanned page has no text to select.
+- Shift+Left and Shift+Right move a zoomed page sideways.
+- A web or email link opens only when you click it. Scripts in the PDF never run,
+  and drawing a page makes no network request.
+- Password-protected, damaged or larger than 50 MB files are not shown: use
+  **Open in default app**.
 
 Click a canvas to read it in its own window, read-only: the title and the
 content, with headings, lists, links and check lists (a ticked item shows a
@@ -165,6 +180,7 @@ The camera is the one chosen in Settings › Calls.
 
 **Download** saves the file to your downloads folder under a unique name, so
 nothing is overwritten. A toast confirms the save and offers **Show in folder**.
+Toasts stack at the bottom right of the conversation, above the message box.
 
 **Open in default app** saves the file first, then opens only PNG, JPEG, GIF,
 WebP, HEIC and PDF files whose name and type agree. Any other file is only

@@ -763,6 +763,7 @@ impl Render for PopoutView {
                             .cached(gpui::StyleRefinement::default().size_full()),
                     ),
                 )
+                .child(components::Toasts::dock(window, cx))
                 .child(composer.clone())
                 .into_any_element()
             }
@@ -856,8 +857,6 @@ impl Render for PopoutView {
             .text_size(ui_size)
             .relative()
             .child(content)
-            // Toasts pushed while this window is the active one show here.
-            .child(components::Toasts::overlay(window, cx))
             .children(
                 self.delete_confirm
                     .as_ref()
@@ -1203,6 +1202,12 @@ fn build_view(
             PopOutTarget::Conversation { id, .. } => {
                 let conversation = id.clone();
                 session.update(cx, |s, cx| s.open_unfocused(conversation.clone(), cx));
+                // Closed: the conversation's messages go with the recent ones.
+                let (weak, closed) = (session.downgrade(), conversation.clone());
+                cx.on_release(move |_, cx| {
+                    let _ = weak.update(cx, |s, cx| s.close_unfocused(closed, cx));
+                })
+                .detach();
                 let pane = crate::root_view::chat_pane::ChatPane::new(
                     session.clone(),
                     conversation,

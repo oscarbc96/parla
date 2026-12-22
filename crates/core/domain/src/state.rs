@@ -126,6 +126,13 @@ pub struct WorkspaceState {
     pub(crate) history_pending: HashSet<ConversationId>,
     /// Conversations whose first page failed and was not retried.
     pub(crate) history_failed: HashSet<ConversationId>,
+    /// Conversations opened most recently, newest last (at most
+    /// `MAX_HELD_WINDOWS`): their message windows are kept, older ones go
+    /// (`held::trim`).
+    pub(crate) recent: VecDeque<ConversationId>,
+    /// Conversations shown beside the main view (pop-outs), held until
+    /// `Input::CloseUnfocused`.
+    pub(crate) unfocused: HashSet<ConversationId>,
     /// The row the timeline scrolls to and highlights once (a jump).
     pub jump: Option<MessageId>,
     /// The pending date jump: the `FetchAround` target whose answer marks the
@@ -438,6 +445,8 @@ impl WorkspaceState {
             loading_older: HashSet::new(),
             history_pending: HashSet::new(),
             history_failed: HashSet::new(),
+            recent: VecDeque::new(),
+            unfocused: HashSet::new(),
             jump: None,
             date_jump: None,
             conversation_fetching: HashMap::new(),

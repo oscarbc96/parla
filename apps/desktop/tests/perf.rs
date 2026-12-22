@@ -766,6 +766,42 @@ async fn thread_rows_are_cheap_to_redraw(cx: &mut TestAppContext) {
     );
 }
 
+/// A key in the message box draws the message box, not the window around it:
+/// the root view (sidebar, header, timeline) keeps its last frame.
+#[gpui::test]
+async fn a_typed_key_redraws_the_message_box_only(cx: &mut TestAppContext) {
+    let _dir = init(cx);
+    let p = Arc::new(perf_workspace(1));
+    let st = CountingStore::new(true);
+    let (view, cx) = window(cx, p.clone(), st.clone()).await;
+    let session = view.read_with(cx, |v, _| v.session().unwrap().clone());
+    session.update(cx, |s, cx| s.open(cid(&conversation_id(0)), cx));
+    cx.run_until_parked();
+    cx.update(|window, _| window.activate_window());
+    view.update_in(cx, |v, window, cx| {
+        v.perf_prepare_composer(&"x".repeat(500), window, cx)
+    });
+    cx.run_until_parked();
+    // Past the first key's typing notice to the provider.
+    cx.simulate_keystrokes("a");
+    cx.run_until_parked();
+
+    const KEYS: u64 = 20;
+    let (frames, allocs) = (frames_drawn(), allocations());
+    for _ in 0..KEYS {
+        cx.simulate_keystrokes("b");
+    }
+    let per_key = (allocations() - allocs) / KEYS;
+    let root = frames_drawn() - frames;
+    println!("alloc.key measured: {per_key} allocations/key, {root} root renders in {KEYS} keys");
+    assert_eq!(root, 0, "typing redraws the whole window");
+    assert!(
+        per_key <= ceiling("alloc_per_typed_key"),
+        "alloc.key: {per_key} > ceiling {}",
+        ceiling("alloc_per_typed_key")
+    );
+}
+
 /// A redraw of sidebar rows that changed nothing must not rebuild what the
 /// rows show: the avatar name and initials, the group size, the mention and
 /// the live call counts are built when the rows change, not per frame. The
@@ -915,7 +951,8 @@ async fn window_memory_is_bounded(cx: &mut TestAppContext) {
         cx.run_until_parked();
     }
     s.read_with(cx, |s, _| {
-        assert_eq!(s.state().windows.len(), 50);
+        // 50 opened, only the recent ones held; each at most `cap` messages.
+        assert_eq!(s.state().windows.len(), domain::MAX_HELD_WINDOWS);
         for (c, w) in &s.state().windows {
             assert!(
                 w.messages().len() <= cap,
@@ -1440,4 +1477,35 @@ async fn extra_workspace_heap_within_ceiling(cx: &mut TestAppContext) {
         "mem.ws lean: +{lean} B > {}",
         ceiling("heap_ws_lean_bytes")
     );
+}
+
+#[gpui::test]
+async fn browsing_conversations_holds_only_recent_windows(cx: &mut TestAppContext) {
+    // mem.browse (counter form): a shown workspace keeps the messages of the
+    // recently opened conversations only, however many were visited
+    // (`perf:measure -- browse` has the footprint).
+    let _dir = init(cx);
+    let p = Arc::new(perf_workspace(24));
+    let st = CountingStore::new(true);
+    let s = session(cx, &p, &st);
+    p.push_event(ProviderEvent::Connected { reconnect: false });
+    for i in 0..60 {
+        s.update(cx, |s, cx| s.open(cid(&conversation_id(i)), cx));
+        cx.run_until_parked();
+    }
+    s.update(cx, |s, cx| s.open(cid(&conversation_id(0)), cx));
+    cx.run_until_parked();
+    let (windows, held, first): (usize, usize, usize) = s.read_with(cx, |s, _| {
+        let w = &s.state().windows;
+        let first = w
+            .get(&cid(&conversation_id(0)))
+            .map_or(0, |w| w.messages().len());
+        (w.len(), w.values().map(|w| w.messages().len()).sum(), first)
+    });
+    println!("mem.browse measured: {windows} windows, {held} messages held");
+    assert!(
+        windows <= domain::MAX_HELD_WINDOWS,
+        "mem.browse: {windows} windows held after visiting 60"
+    );
+    assert!(first > 0, "the conversation opened again was fetched again");
 }

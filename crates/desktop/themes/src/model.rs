@@ -106,6 +106,8 @@ pub struct ParlaOverrides {
     pub viewer_control_hover: Option<Hsla>,
     pub viewer_nav_bg: Option<Hsla>,
     pub viewer_focus: Option<Hsla>,
+    pub viewer_paper_selection: Option<Hsla>,
+    pub viewer_paper_focus: Option<Hsla>,
     pub code_keyword: Option<Hsla>,
     pub code_string: Option<Hsla>,
     pub code_function: Option<Hsla>,

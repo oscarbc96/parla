@@ -28,8 +28,14 @@ media-viewer-position-in = { $index } de { $count } a { $place }
 media-viewer-loading = S'està carregant la imatge
 media-viewer-failed = Aquesta imatge no es pot mostrar aquí. Obre-la a l'app predeterminada.
 media-viewer-pdf = PDF · { $size }
-media-viewer-pdf-page = PDF · es mostra la primera pàgina · { $size }
-media-viewer-pdf-note = Parla no dibuixa les pàgines d'un PDF. Obre el fitxer a l'app predeterminada per llegir-lo.
+media-viewer-fit-width = Ajusta a l’amplada
+media-viewer-copy-text = Copia el text
+media-viewer-pdf-position = Pàgina { $page } de { $count }
+media-viewer-pdf-encrypted = Aquest PDF està protegit amb contrasenya. Obre’l amb l’app predeterminada per llegir-lo.
+media-viewer-pdf-too-large = Aquest PDF és massa gran per mostrar-lo aquí. Obre’l amb l’app predeterminada per llegir-lo.
+media-viewer-pdf-broken = Parla no ha pogut obrir aquest PDF. Prova-ho amb l’app predeterminada.
+media-viewer-pdf-loading = S'està carregant el PDF
+media-viewer-pdf-page-failed = No s'ha pogut dibuixar aquesta pàgina.
 
 ## Quant a
 about-version = Parla { $version }

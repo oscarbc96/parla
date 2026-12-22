@@ -3,6 +3,7 @@
 
 mod channel_admin;
 pub(crate) mod chat_pane;
+mod destinations;
 mod interact;
 
 use std::rc::Rc;
@@ -280,7 +281,6 @@ struct Ready {
 
 /// What fills the right column. Only one at a time.
 enum RightPanel {
-    Search(SearchPane),
     Profile(ProfilePane),
     /// A user group: its description and members (read-only).
     Group(GroupPane),
@@ -299,7 +299,6 @@ struct PluginPane {
 impl RightPanel {
     fn focus_handle(&self, cx: &App) -> gpui::FocusHandle {
         match self {
-            RightPanel::Search(p) => p.panel.focus_handle(cx),
             RightPanel::Profile(p) => p.panel.focus_handle(cx),
             RightPanel::Group(p) => p.panel.focus_handle(cx),
             RightPanel::Details(p) => p.panel.focus_handle(cx),
@@ -401,6 +400,8 @@ enum CollectionKind {
     Drafts(Entity<components::DraftsView<WorkspaceSession>>),
     People(Entity<components::PeopleDirectory<WorkspaceSession>>),
     Files(Entity<components::FilesPage<WorkspaceSession>>),
+    /// Advanced search, a screen of its own.
+    Search(Entity<SearchPanel<WorkspaceSession>>),
     /// The catch-up and its model requests (dropped with it, which cancels them).
     CatchUp(
         Entity<components::catch_up::CatchUpView>,
@@ -425,7 +426,9 @@ impl CollectionKind {
             CollectionKind::Drafts(_) => Some(V::Drafts),
             CollectionKind::People(_) => Some(V::People),
             CollectionKind::Files(_) => Some(V::Files),
-            CollectionKind::CatchUp(..) | CollectionKind::CatchUpAll(..) => None,
+            CollectionKind::Search(_)
+            | CollectionKind::CatchUp(..)
+            | CollectionKind::CatchUpAll(..) => None,
         }
     }
 
@@ -439,6 +442,7 @@ impl CollectionKind {
             CollectionKind::Drafts(v) => v.focus_handle(cx),
             CollectionKind::People(v) => v.read(cx).search_focus(cx),
             CollectionKind::Files(v) => v.read(cx).list_focus(cx),
+            CollectionKind::Search(v) => v.focus_handle(cx),
             CollectionKind::CatchUp(v, _) => v.focus_handle(cx),
             CollectionKind::CatchUpAll(v, _) => v.focus_handle(cx),
         }
@@ -453,6 +457,7 @@ impl CollectionKind {
             CollectionKind::Drafts(v) => v.clone().into_any_element(),
             CollectionKind::People(v) => v.clone().into_any_element(),
             CollectionKind::Files(v) => v.clone().into_any_element(),
+            CollectionKind::Search(v) => v.clone().into_any_element(),
             CollectionKind::CatchUp(v, _) => v.clone().into_any_element(),
             CollectionKind::CatchUpAll(v, _) => v.clone().into_any_element(),
         }
@@ -493,11 +498,6 @@ struct StatusPane {
 /// The profile editor, over the window.
 struct ProfileEditorPane {
     dialog: Entity<components::ProfileEditor<WorkspaceSession>>,
-    _sub: Subscription,
-}
-
-struct SearchPane {
-    panel: Entity<SearchPanel<WorkspaceSession>>,
     _sub: Subscription,
 }
 
@@ -1400,7 +1400,7 @@ impl RootView {
                     }),
                     search: Rc::new(move |_, window, cx| {
                         search
-                            .update(cx, |this, cx| this.open_search(window, cx))
+                            .update(cx, |this, cx| this.open_quick_switcher(window, cx))
                             .ok();
                     }),
                     pause: Rc::new(move |_, window, cx| {
@@ -2513,6 +2513,15 @@ impl RootView {
             .and_then(|a| a.icon);
     }
 
+    /// Perf driver: empties the right column the way switching panels does.
+    #[cfg(feature = "fixture")]
+    pub fn perf_close_right(&mut self, cx: &mut Context<Self>) {
+        if let Some(ready) = self.ready.as_mut() {
+            ready.close_right(cx);
+        }
+        cx.notify();
+    }
+
     /// Perf driver: fills the composer with `text` and focuses it.
     #[cfg(feature = "fixture")]
     pub fn perf_prepare_composer(
@@ -2940,15 +2949,12 @@ impl RootView {
         }
     }
 
-    /// The open search panel, if any.
+    /// The open search screen, if any.
     pub fn search_panel(&self) -> Option<&Entity<SearchPanel<WorkspaceSession>>> {
-        self.ready
-            .as_ref()
-            .and_then(|r| match &r.right {
-                Some(RightPanel::Search(s)) => Some(s),
-                _ => None,
-            })
-            .map(|s| &s.panel)
+        match &self.ready.as_ref()?.collection.as_ref()?.kind {
+            CollectionKind::Search(panel) => Some(panel),
+            _ => None,
+        }
     }
 
     /// The open delete confirmation, if any.
@@ -3950,14 +3956,18 @@ impl RootView {
         .detach();
     }
 
-    /// `workspace::Search`: opens the search panel in the right column (or
+    /// `workspace::Search`: opens the search screen in the centre column (or
     /// focuses it when already open).
     pub fn open_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(ready) = self.ready.as_mut() else {
+        if self.ready.is_none() {
             return;
-        };
-        if !matches!(ready.right, Some(RightPanel::Search(_))) {
-            ready.close_right(cx);
+        }
+        if self.search_panel().is_none() {
+            self.aggregate = None;
+            let Some(ready) = self.ready.as_mut() else {
+                return;
+            };
+            ready.prepare_centre_view(cx);
             let session = ready.session.clone();
             let shown = ready
                 .chat
@@ -3968,38 +3978,59 @@ impl RootView {
                     | domain::ConversationKind::PrivateChannel => format!("#{}", c.name),
                     _ => format!("@{}", c.name),
                 });
-            let panel = cx.new(|cx| match &shown {
-                Some(name) => SearchPanel::in_conversation(session, name, cx),
-                None => SearchPanel::new(session, cx),
+            let panel = cx.new(|cx| {
+                let mut panel = match &shown {
+                    Some(name) => SearchPanel::in_conversation(session, name, cx),
+                    None => SearchPanel::new(session, cx),
+                };
+                panel.set_full();
+                panel
             });
             let sub = cx.subscribe_in(
                 &panel,
                 window,
                 |this, _, ev: &SearchPanelEvent, window, cx| match ev {
-                    SearchPanelEvent::Open(id) => this.open_hit(id.clone(), cx),
-                    SearchPanelEvent::OpenConversation(c) => this.open_result(c.clone(), cx),
+                    SearchPanelEvent::Open(id) => {
+                        this.leave_search(cx);
+                        this.open_hit(id.clone(), cx);
+                        this.focus_composer(window, cx);
+                    }
+                    SearchPanelEvent::OpenConversation(c) => {
+                        this.leave_search(cx);
+                        this.open_result(c.clone(), cx);
+                        this.focus_composer(window, cx);
+                    }
                     SearchPanelEvent::OpenPerson(u) => this.open_person(u.clone(), cx),
                     SearchPanelEvent::Close => this.close_search(window, cx),
                 },
             );
-            ready.right = Some(RightPanel::Search(SearchPane { panel, _sub: sub }));
+            if let Some(ready) = self.ready.as_mut() {
+                ready.set_collection(
+                    Some(CollectionPane {
+                        kind: CollectionKind::Search(panel),
+                        _sub: sub,
+                    }),
+                    cx,
+                );
+            }
         }
-        if let Some(RightPanel::Search(pane)) = &ready.right {
-            let focus = pane.panel.read(cx).focus_handle(cx);
-            window.focus(&focus, cx);
-        }
+        self.focus_collection(window, cx);
         cx.notify();
     }
 
-    fn close_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(ready) = self.ready.as_mut() else {
-            return;
-        };
-        if matches!(ready.right, Some(RightPanel::Search(_))) {
-            ready.right = None;
+    /// Takes the search screen down, if it is the centre view.
+    fn leave_search(&mut self, cx: &mut Context<Self>) {
+        if self.search_panel().is_some()
+            && let Some(ready) = self.ready.as_mut()
+        {
+            ready.set_collection(None, cx);
+            cx.notify();
         }
+    }
+
+    fn close_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.leave_search(cx);
         self.focus_composer(window, cx);
-        cx.notify();
     }
 
     /// Shows the hit's conversation with the message brought into view and
@@ -4692,14 +4723,9 @@ impl RootView {
         now
     }
 
-    /// The side panel takes the panel width, which the user sets: every one
-    /// but the search panel, which sizes itself around the sidebar.
+    /// The side panel takes the panel width, which the user sets.
     fn has_sized_panel(&self) -> bool {
-        self.aggregate.is_none()
-            && !matches!(
-                self.ready.as_ref().and_then(|r| r.right.as_ref()),
-                None | Some(RightPanel::Search(_))
-            )
+        self.aggregate.is_none() && self.ready.as_ref().is_some_and(|r| r.right.is_some())
     }
 
     /// What [`SidebarWidth::shown`] keeps free besides the conversation's
@@ -4964,28 +4990,31 @@ impl RootView {
         let items = self.scoped_switch_items(scope, cx);
         let recent = self.nav.recent();
         let root = cx.entity().downgrade();
-        let delegate = SwitchDelegate::new(items, recent)
-            .with_scope(scope)
-            .with_paste_handler(Rc::new(
-                move |text: String, window: &mut Window, cx: &mut App| {
-                    let Some(trimmed) = crate::links::lone_pasted_link(&text) else {
-                        return components::PasteOutcome::Insert;
-                    };
-                    let resolved = crate::links::resolve_url(trimmed, cx);
-                    match resolved {
-                        crate::links::ResolvedLink::Jump { .. }
-                        | crate::links::ResolvedLink::OpenThread { .. }
-                        | crate::links::ResolvedLink::OpenBrowser(_) => {
-                            root.update(cx, |root, cx| {
-                                root.open_link_url(trimmed.to_string(), window, cx)
-                            })
-                            .ok();
-                            components::PasteOutcome::Close
-                        }
-                        crate::links::ResolvedLink::Ignored => components::PasteOutcome::Insert,
+        let mut delegate = SwitchDelegate::new(items, recent).with_scope(scope);
+        let shown = self.workspaces.read(cx).shown_in(self.window_id).cloned();
+        if let Some(ws) = shown.filter(|_| scope == components::SwitchScope::All) {
+            delegate = delegate.with_search_row(ws);
+        }
+        let delegate = delegate.with_paste_handler(Rc::new(
+            move |text: String, window: &mut Window, cx: &mut App| {
+                let Some(trimmed) = crate::links::lone_pasted_link(&text) else {
+                    return components::PasteOutcome::Insert;
+                };
+                let resolved = crate::links::resolve_url(trimmed, cx);
+                match resolved {
+                    crate::links::ResolvedLink::Jump { .. }
+                    | crate::links::ResolvedLink::OpenThread { .. }
+                    | crate::links::ResolvedLink::OpenBrowser(_) => {
+                        root.update(cx, |root, cx| {
+                            root.open_link_url(trimmed.to_string(), window, cx)
+                        })
+                        .ok();
+                        components::PasteOutcome::Close
                     }
-                },
-            ));
+                    crate::links::ResolvedLink::Ignored => components::PasteOutcome::Insert,
+                }
+            },
+        ));
         let picker = cx.new(|cx| components::QuickSwitcher::new(delegate, cx));
         let sub = cx.subscribe_in(
             &picker,
@@ -5166,6 +5195,7 @@ impl RootView {
                 group: components::SwitchGroup::default(),
                 meta: gpui::SharedString::default(),
                 highlights: Vec::new(),
+                keywords: gpui::SharedString::default(),
             })
             .collect();
         p.found = found;
@@ -5181,12 +5211,17 @@ impl RootView {
         if let Some(a) = p.loading {
             a.abort();
         }
-        match self.ready.as_ref().and_then(|r| r.chat.as_ref()) {
-            Some(chat) => {
-                let focus = chat.composer.read(cx).focus_handle(cx);
-                window.focus(&focus, cx);
+        let ready = self.ready.as_ref();
+        if ready.is_some_and(|r| r.collection.is_some()) {
+            self.focus_collection(window, cx);
+        } else {
+            match ready.and_then(|r| r.chat.as_ref()) {
+                Some(chat) => {
+                    let focus = chat.composer.read(cx).focus_handle(cx);
+                    window.focus(&focus, cx);
+                }
+                None => window.focus(&self.focus, cx),
             }
-            None => window.focus(&self.focus, cx),
         }
         cx.notify();
     }
@@ -6246,6 +6281,7 @@ impl RootView {
                 self.navigate_thread(item.workspace, root, None, window, cx)
             }
             SwitchTarget::File(_) => self.reopen_file(&item, window, cx),
+            SwitchTarget::Go(to) => self.go_to_destination(item.workspace, to, window, cx),
             // Only New message offers it, through `pick_scoped`.
             SwitchTarget::NewGroup => {}
             SwitchTarget::Person(u) => {
@@ -6327,7 +6363,8 @@ impl RootView {
             SwitchTarget::Conversation(_)
             | SwitchTarget::Thread(_)
             | SwitchTarget::File(_)
-            | SwitchTarget::NewGroup => self.pick(item, window, cx),
+            | SwitchTarget::NewGroup
+            | SwitchTarget::Go(_) => self.pick(item, window, cx),
         }
         // The composer of what opens gets the keyboard once it is on screen.
         cx.defer_in(window, |this, window, cx| this.focus_composer(window, cx));
@@ -6341,6 +6378,7 @@ impl RootView {
         let mut items = self.switch_items(cx);
         if scope == SwitchScope::All {
             items.extend(self.recent_open_items(cx));
+            items.extend(self.destination_items(cx));
             return items;
         }
         let w = self.workspaces.read(cx);
@@ -6366,7 +6404,8 @@ impl RootView {
                     SwitchTarget::Person(_)
                     | SwitchTarget::Thread(_)
                     | SwitchTarget::File(_)
-                    | SwitchTarget::NewGroup => false,
+                    | SwitchTarget::NewGroup
+                    | SwitchTarget::Go(_) => false,
                 };
                 match scope {
                     SwitchScope::Channels => channel,
@@ -6415,7 +6454,7 @@ impl RootView {
                 gpui::SharedString::default()
             };
             match opened {
-                Opened::Conversation(_) => {}
+                Opened::Conversation(_) | Opened::Destination(_) => {}
                 Opened::Thread { root, snippet } => {
                     let state = session.read(cx).state();
                     let Some(c) = state.conversations.get(&root.conversation) else {
@@ -6432,14 +6471,16 @@ impl RootView {
                     );
                     let fresh = thread_snippet(&session, root, cx);
                     let snippet = fresh.as_ref().or(snippet.as_ref());
-                    items.push(components::quick_switcher::thread_item(
+                    let mut item = components::quick_switcher::thread_item(
                         ws.clone(),
                         name,
                         root.clone(),
                         place.as_ref(),
                         snippet.map(|s| s.as_ref()),
                         &l,
-                    ));
+                    );
+                    item.keywords = snippet.map(|s| s.to_lowercase().into()).unwrap_or_default();
+                    items.push(item);
                 }
                 Opened::File { gallery, .. } => {
                     if let Some(item) = gallery.current() {
@@ -6556,6 +6597,7 @@ impl RootView {
                     group: components::SwitchGroup::default(),
                     meta: gpui::SharedString::default(),
                     highlights: Vec::new(),
+                    keywords: gpui::SharedString::default(),
                 });
             }
             // People without a direct message: picking one starts it (or
@@ -6590,6 +6632,7 @@ impl RootView {
                     group: components::SwitchGroup::default(),
                     meta: gpui::SharedString::default(),
                     highlights: Vec::new(),
+                    keywords: gpui::SharedString::default(),
                 });
             }
         }
@@ -6656,7 +6699,19 @@ impl RootView {
         cx.notify();
     }
 
-    fn center(&self, cx: &mut Context<Self>) -> AnyElement {
+    /// Whether the center pane draws a composer (its toasts dock above it).
+    fn composer_shown(&self) -> bool {
+        matches!(self.phase, Phase::Ready)
+            && self.aggregate.is_none()
+            && self.ready.as_ref().is_some_and(|r| {
+                r.collection.is_none()
+                    && r.chat
+                        .as_ref()
+                        .is_some_and(|c| c.files.is_none() && c.canvas_view.is_none())
+            })
+    }
+
+    fn center(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let colors = *cx.theme().colors();
         let message = |text: &str| {
             div()
@@ -6781,10 +6836,7 @@ impl RootView {
                 }
                 // Offline: a strip above the composer when one shows (the
                 // MessageStates board), else at the top of the pane.
-                let composer_shown = r.collection.is_none()
-                    && r.chat
-                        .as_ref()
-                        .is_some_and(|c| c.files.is_none() && c.canvas_view.is_none());
+                let composer_shown = self.composer_shown();
                 let mut offline = None;
                 if self.offline_banner_visible(cx) {
                     let session = r.session.clone();
@@ -6891,6 +6943,7 @@ impl RootView {
                                             .cached(gpui::StyleRefinement::default().size_full()),
                                     ),
                                 )
+                                .child(components::Toasts::dock(window, cx))
                                 .children(offline)
                                 .child(chat.composer.clone()),
                         })
@@ -7236,10 +7289,13 @@ impl Render for RootView {
                     .clone()
                     .cached(gpui::StyleRefinement::default().size_full())
                     .into_any_element(),
-                None => self.center(cx),
+                None => self.center(window, cx),
             }))
-            // Toasts: bottom left of the main pane, past the rail and sidebar.
-            .child(components::Toasts::overlay(window, cx))
+            // Toasts: bottom right of the pane; above a composer they dock in
+            // its column instead (`center`).
+            .when(!self.composer_shown(), |d| {
+                d.child(components::Toasts::overlay(window, cx))
+            })
             // The incoming ring floats over the top of the main pane.
             .children(
                 cx.try_global::<crate::ringer::Ringer>()
@@ -7253,18 +7309,18 @@ impl Render for RootView {
                         )
                     }),
             );
-        // The search panel sizes itself (the hits, and the hit in context
-        // beside them); every other panel takes the detail width.
-        let sized = match self.ready.as_ref().and_then(|r| r.right.as_ref()) {
-            Some(RightPanel::Search(p)) => {
-                // The context pane takes only what the timeline can spare.
-                let avail = window.viewport_size().width - themes::metrics::LAYOUT_RAIL - sidebar_w;
-                let width = components::search_context_width(avail);
-                p.panel.update(cx, |p, _| p.set_context_width(width));
-                true
-            }
-            _ => false,
-        };
+        if let Some(panel) = self.search_panel() {
+            // The context pane takes only what the hits can spare.
+            let beside = if self.has_sized_panel() {
+                self.panel_shown(window.viewport_size().width, sidebar_w, cx)
+            } else {
+                themes::metrics::SPACE_0
+            };
+            let avail =
+                window.viewport_size().width - themes::metrics::LAYOUT_RAIL - sidebar_w - beside;
+            let width = components::search_context_width(avail);
+            panel.update(cx, |p, _| p.set_context_width(width));
+        }
         let side: Option<AnyElement> = if self.aggregate.is_some() {
             None
         } else {
@@ -7272,7 +7328,6 @@ impl Render for RootView {
                 .as_ref()
                 .and_then(|r| r.right.as_ref())
                 .map(|p| match p {
-                    RightPanel::Search(p) => p.panel.clone().into_any_element(),
                     RightPanel::Profile(p) => p.panel.clone().into_any_element(),
                     RightPanel::Group(p) => p.panel.clone().into_any_element(),
                     RightPanel::Details(p) => p.panel.clone().into_any_element(),
@@ -7300,7 +7355,7 @@ impl Render for RootView {
             div()
                 .debug_selector(|| "side-panel".into())
                 .flex_none()
-                .when(!sized, |d| d.w(panel_w))
+                .w(panel_w)
                 .h_full()
                 .bg(colors.panel_background)
                 .border_l_1()
@@ -7404,7 +7459,18 @@ impl Render for RootView {
                             size.width - themes::metrics::SPACE_6,
                             size.height - themes::metrics::SPACE_6,
                         ))
-                        .child(crate::update_banner::update_ready_card(cx, update)),
+                        // Toasts stack above the card: tell them where it is.
+                        .child(
+                            div()
+                                .on_children_prepainted(|bounds, window, cx| {
+                                    components::Toasts::set_floating_card(
+                                        window,
+                                        bounds.first().copied(),
+                                        cx,
+                                    )
+                                })
+                                .child(crate::update_banner::update_ready_card(cx, update)),
+                        ),
                 )
                 .priority(1),
             );
@@ -7414,6 +7480,9 @@ impl Render for RootView {
             banner_el = Some(dismissable(line));
         } else if let Some(line) = banner_line {
             banner_el = Some(dismissable(line));
+        }
+        if update_card.is_none() {
+            components::Toasts::set_floating_card(window, None, cx);
         }
         root.track_focus(&self.focus)
             // Painted before the menu, so this runs before its press-outside:

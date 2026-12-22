@@ -77,6 +77,7 @@ pub fn forward_items(session: &WorkspaceSession, cx: &App) -> Vec<SwitchItem> {
             group: components::SwitchGroup::default(),
             meta: gpui::SharedString::default(),
             highlights: Vec::new(),
+            keywords: Default::default(),
         });
     }
     items

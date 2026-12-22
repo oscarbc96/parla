@@ -4,12 +4,14 @@
 use std::path::PathBuf;
 
 use domain::{FileKind, FileRef, ImageRef};
-use gpui::{IntoElement, SharedString, Stateful, div, prelude::*, px};
+use gpui::{App, IntoElement, SharedString, Stateful, div, prelude::*, px};
 use i18n::Localizer;
 use settings::InlineImages;
 use themes::Theme;
 
 use media::MediaImage;
+
+use crate::toast_stack::{Toast, ToastKind, Toasts};
 
 /// Preview width asked of the provider and the box an inline image fits into.
 pub const PREVIEW_W: u32 = 360;
@@ -200,13 +202,27 @@ pub fn upload_progress(bytes: u64, progress: f32, l: &Localizer) -> String {
     .into_owned()
 }
 
-/// Outcome of a file action, shown as a toast under the timeline.
+/// A failed file action, shown under the timeline. A saved file is a toast
+/// ([`toast_saved`]).
 #[derive(Clone, Debug, PartialEq)]
 pub enum FileNotice {
-    /// Saved here; the toast offers "Show in folder".
-    Downloaded(PathBuf),
     /// Catalog text from any namespace, rendered in the active language.
     Error(i18n::LocalizedText),
+}
+
+/// Says a file was saved at `path`, offering to show it in its folder.
+pub fn toast_saved(path: PathBuf, cx: &mut App) {
+    let l = i18n::gpui::localizer(cx);
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let title = t!(l, "file-saved", name = name.as_str()).into_owned();
+    let show = t!(l, "file-show-in-folder").into_owned();
+    Toasts::push(
+        cx,
+        Toast::new(ToastKind::Success, title).action(show, move |cx| cx.reveal_path(&path)),
+    );
 }
 
 /// Where a staged file is on its way out.

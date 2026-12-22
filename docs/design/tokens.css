@@ -19,7 +19,7 @@
   --success: #1F7A55; --success-soft: #E3F4EC; --warning: #A15C00; --warning-soft: #FFF1D6;
   --danger: #B5163A; --danger-soft: #FFE1E7; --info: #4F4C99; --info-soft: #E8E7F5;
   --code-bg: #F1EFEC; --code-text: #2E2A66; --code-border: #E5E2DD;
-  --code-keyword: #B83A0F; --code-string: #1F7A55; --code-function: #4F4C99; --code-comment: #6F6A62; --code-number: #A15C00; --code-type: #B5163A;
+  --code-keyword: #B83A0F; --code-string: #1E7652; --code-function: #4F4C99; --code-comment: #6C6760; --code-number: #9A5800; --code-type: #B5163A;
   --shadow-sm: 0 1px 2px rgba(26,25,23,.06);
   --shadow-md: 0 4px 12px rgba(26,25,23,.08), 0 1px 2px rgba(26,25,23,.06);
   --shadow-lg: 0 18px 48px rgba(18,16,39,.18), 0 2px 6px rgba(18,16,39,.08);
@@ -41,7 +41,7 @@
   --success: #3DD68C; --success-soft: rgba(61,214,140,.14); --warning: #FFB840; --warning-soft: rgba(255,166,17,.14);
   --danger: #FF5C7A; --danger-soft: rgba(253,52,89,.14); --info: #A9A6E8; --info-soft: rgba(79,76,153,.25);
   --code-bg: #0E0E11; --code-text: #FFB08F; --code-border: #2A2A33;
-  --code-keyword: #FF9A6B; --code-string: #3DD68C; --code-function: #A9A6E8; --code-comment: #8A8A99; --code-number: #FFC966; --code-type: #FF5C7A;
+  --code-keyword: #FF9A6B; --code-string: #3DD68C; --code-function: #A9A6E8; --code-comment: #9595A3; --code-number: #FFC966; --code-type: #FF5C7A;
   --shadow-sm: 0 1px 2px rgba(0,0,0,.4);
   --shadow-md: 0 6px 16px rgba(0,0,0,.45), 0 1px 2px rgba(0,0,0,.4);
   --shadow-lg: 0 24px 64px rgba(0,0,0,.62), 0 2px 8px rgba(0,0,0,.5);
@@ -65,7 +65,7 @@
   --success: #0F5A3C; --success-soft: #E3F4EC; --warning: #6B3D00; --warning-soft: #FFF1D6;
   --danger: #8A0F2B; --danger-soft: #FFE1E7; --info: #2E2A66; --info-soft: #E8E7F5;
   --code-bg: #F2F2F2; --code-text: #000000; --code-border: #595959;
-  --code-keyword: #8F2A07; --code-string: #0F5A3C; --code-function: #2E2A66; --code-comment: #3D3A36; --code-number: #6B3D00; --code-type: #8A0F2B;
+  --code-keyword: #8C2907; --code-string: #0E573A; --code-function: #2E2A66; --code-comment: #3D3A36; --code-number: #6B3D00; --code-type: #8A0F2B;
   /* shadows: the Parla Light ones (from :root); borders carry every edge */
   color-scheme: light;
 }

@@ -191,8 +191,8 @@ async fn focus_cycles_through_every_pane(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(focused(&view, cx), "composer");
 
-    // Open a right panel (search) and verify it joins the cycle.
-    view.update_in(cx, |v, window, cx| v.open_search(window, cx));
+    // Open a right panel (channel details) and verify it joins the cycle.
+    view.update_in(cx, |v, window, cx| v.toggle_details(window, cx));
     for _ in 0..30 {
         cx.run_until_parked();
         std::thread::sleep(std::time::Duration::from_millis(5));

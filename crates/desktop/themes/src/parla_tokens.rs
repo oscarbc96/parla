@@ -127,6 +127,11 @@ pub struct ParlaTokens {
     pub viewer_nav_bg: Hsla,
     /// Focus ring on the viewer's dark surface (`viewer.focus`).
     pub viewer_focus: Hsla,
+    /// Selected text on a document page, which is white in every theme
+    /// (`viewer.paper-selection`).
+    pub viewer_paper_selection: Hsla,
+    /// Focus ring on a document page (`viewer.paper-focus`).
+    pub viewer_paper_focus: Hsla,
     /// Syntax colours of code (`code.keyword` ... `code.type`).
     pub code_keyword: Hsla,
     pub code_string: Hsla,
@@ -214,6 +219,8 @@ pub(crate) fn resolve(
             .viewer_nav_bg
             .unwrap_or(colors.elevated_surface_background),
         viewer_focus: o.viewer_focus.unwrap_or(colors.border_focused),
+        viewer_paper_selection: o.viewer_paper_selection.unwrap_or(colors.element_selected),
+        viewer_paper_focus: o.viewer_paper_focus.unwrap_or(colors.border_focused),
         code_keyword: o.code_keyword.unwrap_or(colors.text_accent),
         code_string: o.code_string.unwrap_or(status.success),
         code_function: o.code_function.unwrap_or(colors.text),
