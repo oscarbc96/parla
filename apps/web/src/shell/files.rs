@@ -329,10 +329,7 @@ impl Render for FileViewer {
 
         let this_close = this.clone();
         let this_download = this.clone();
-        let notice = self.notice.clone().and_then(|n| match n {
-            FileNotice::Error(t) => Some(say(t)),
-            FileNotice::Downloaded(_) => None,
-        });
+        let notice = self.notice.clone().map(|FileNotice::Error(t)| say(t));
         let session_dismiss = self.session.clone();
         div()
             .id("file-viewer")

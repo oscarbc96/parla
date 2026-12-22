@@ -251,7 +251,8 @@ impl WorkspaceSession {
                                 None => cx.open_with_system(&dest),
                             }
                         }
-                        s.files.notice = Some(FileNotice::Downloaded(dest));
+                        s.files.notice = None;
+                        components::toast_saved(dest, cx);
                     }
                     Err(e) => {
                         let _ = std::fs::remove_file(&dest);

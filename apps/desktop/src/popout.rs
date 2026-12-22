@@ -763,6 +763,7 @@ impl Render for PopoutView {
                             .cached(gpui::StyleRefinement::default().size_full()),
                     ),
                 )
+                .child(components::Toasts::dock(window, cx))
                 .child(composer.clone())
                 .into_any_element()
             }
@@ -856,8 +857,6 @@ impl Render for PopoutView {
             .text_size(ui_size)
             .relative()
             .child(content)
-            // Toasts pushed while this window is the active one show here.
-            .child(components::Toasts::overlay(window, cx))
             .children(
                 self.delete_confirm
                     .as_ref()
