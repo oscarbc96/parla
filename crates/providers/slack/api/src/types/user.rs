@@ -91,6 +91,7 @@ pub struct Bot {
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default)]
 pub struct BotIcons {
+    pub image_36: Option<String>,
     pub image_48: Option<String>,
     pub image_72: Option<String>,
 }

@@ -177,8 +177,8 @@ pub struct MessageRow {
     pub show_avatar: bool,
     /// The author's picture; initials until it loads and when it has none.
     pub avatar: Option<ImageRef>,
-    /// The author is a bot or app: its avatar is a mark on the soft accent, not
-    /// initials (board AppMessagesDrafts).
+    /// The author is a bot or app: without a picture its avatar is a mark on the
+    /// soft accent, not initials (board AppMessagesDrafts).
     pub bot: bool,
     /// The row's horizontal inset (the timeline's 20 px or a thread's 16 px).
     pub inset: Pixels,
@@ -207,7 +207,7 @@ pub fn avatar_shared(name: SharedString, theme: &Theme, image: Option<&ImageRef>
     avatar_dimmed(name, theme, image, 1.0, theme.colors().editor_background)
 }
 
-/// The avatar of a bot or app author: a server mark on the soft accent ground,
+/// The avatar of a bot or app author with no picture: a server mark on the soft accent ground,
 /// not initials (board AppMessagesDrafts). Sized like a message avatar.
 pub fn app_avatar(name: &str, theme: &Theme) -> AnyElement {
     let tokens = parla_tokens(theme);
@@ -764,19 +764,21 @@ impl MessageRow {
                 d.bg(colors.element_selected.opacity(alpha))
             })
             .when(!self.grouped && self.show_avatar, |d| {
-                d.child(div().absolute().left(inset).top(pad).child(if self.bot {
-                    app_avatar(&self.author, theme)
-                } else if alpha < 1.0 {
-                    avatar_dimmed(
-                        self.author.clone(),
-                        theme,
-                        self.avatar.as_ref(),
-                        alpha,
-                        self.ground,
-                    )
-                } else {
-                    avatar_shared(self.author.clone(), theme, self.avatar.as_ref())
-                }))
+                d.child(div().absolute().left(inset).top(pad).child(
+                    if self.bot && self.avatar.is_none() {
+                        app_avatar(&self.author, theme)
+                    } else if alpha < 1.0 {
+                        avatar_dimmed(
+                            self.author.clone(),
+                            theme,
+                            self.avatar.as_ref(),
+                            alpha,
+                            self.ground,
+                        )
+                    } else {
+                        avatar_shared(self.author.clone(), theme, self.avatar.as_ref())
+                    },
+                ))
             })
             .when_some(gutter, |d, g| {
                 d.child(

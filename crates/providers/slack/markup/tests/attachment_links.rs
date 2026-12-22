@@ -92,3 +92,27 @@ fn title_and_author_decode_entities() {
     assert_eq!(c.title, Some(link("https://x.test/t", "Fix <tag> & more")));
     assert_eq!(c.author, Some(vec![txt("A & B")]));
 }
+
+fn title_of(json: &str) -> Inline {
+    let b = parse_attachments(&raw(json));
+    let Block::Card(c) = &b[0] else {
+        panic!("{:?}", b[0])
+    };
+    c.title.clone().expect("title")
+}
+
+#[test]
+fn title_written_as_a_link_renders_as_a_link() {
+    let t = title_of(
+        r#"[{"title":"<https://x.test/pr/1?a=1&amp;b=2|#1 Update a &amp; b>","text":"t"}]"#,
+    );
+    assert_eq!(t, link("https://x.test/pr/1?a=1&b=2", "#1 Update a & b"));
+}
+
+#[test]
+fn title_link_wins_over_a_link_inside_the_title() {
+    let t = title_of(
+        r#"[{"title":"Fix <https://x.test/a|a &lt;1&gt;>","title_link":"https://x.test/b"}]"#,
+    );
+    assert_eq!(t, link("https://x.test/b", "Fix a <1>"));
+}

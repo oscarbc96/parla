@@ -179,7 +179,12 @@ is already used for single users.
   provider reports `members_partial`, since `users.list` stops at its page cap.
 - Bot messages name their author themselves: `bot_profile.name`, else `username`, next to
   `bot_id`. The provider announces that once per bot as a member (`MemberUpdated`, id =
-  the `bot_id`), from history, replies and live frames. This needs no call.
+  the `bot_id`), from history, replies and live frames. This needs no call when the message
+  has an icon: `bot_profile.icons`, else the message's `icons` (`image_72`, `image_48`,
+  `image_36`). Without one, `bots.info` is read once for the bot's `icons` (unverified, as
+  above); on failure the placeholder stays.
+- An attachment `title` may itself be `<url|label>` (seen from a code-hosting app); it shows
+  as a link labelled `label`, and `title_link`, when present, wins as the target.
 - Anything still unknown is looked up on demand by the domain (`Load::Members`, at most 50
   ids per request): `users.info` (form `user`) per user id, `bots.info` (form `bot`, response
   `bot.name`) per id starting with `B`, four in flight, over the shared limiter. An id that

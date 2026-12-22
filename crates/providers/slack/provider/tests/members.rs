@@ -198,3 +198,85 @@ async fn bot_messages_announce_their_own_name_once() {
         "a bot's icon comes from bot_profile.icons"
     );
 }
+
+/// PAR-207: a bot's avatar comes from `bot_profile.icons`, else the message's
+/// `icons`, else `bots.info`; an attachment title `<url|label>` is a link.
+#[tokio::test]
+async fn bot_avatars_and_attachment_title_links() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/conversations.history"))
+        .respond_with(json(fixture("conversations/history_bot_icons.json")))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api/bots.info"))
+        .and(Field("bot", "B0000012"))
+        .respond_with(json(fixture("bots/info_icons.json")))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let (p, _ws) = provider(&server).await;
+    let mut events = p.events();
+    let c = ConversationId(Arc::from("C0000001"));
+    let mut page = None;
+    for _ in 0..2 {
+        page = Some(p.history(&c, None, 10).await.unwrap());
+    }
+    let title = page
+        .unwrap()
+        .messages
+        .iter()
+        .flat_map(|m| {
+            domain::ContentParser::parse(&slack::SlackParser, m)
+                .blocks
+                .to_vec()
+        })
+        .find_map(|b| match b {
+            domain::Block::Card(c) => c.title,
+            _ => None,
+        })
+        .expect("card title");
+    assert_eq!(
+        title,
+        domain::Inline::Link {
+            url: "https://git.example.test/o/r/pull/1?a=1&b=2".into(),
+            label: Some("#1 Update a & b".into()),
+            style: domain::Style::default(),
+        }
+    );
+    let mut avatars = std::collections::BTreeMap::new();
+    while let Ok(Some(e)) = tokio::time::timeout(Duration::from_millis(500), events.next()).await {
+        if let ProviderEvent::MemberUpdated(m) = e
+            && m.is_bot
+        {
+            avatars.insert(
+                m.id.0.to_string(),
+                (m.display_name.to_string(), m.avatar_for(36.0).cloned()),
+            );
+        }
+    }
+    let web = |name: &str, url: &str| {
+        (
+            name.to_string(),
+            Some(domain::ImageRef::Web(url.to_string().into())),
+        )
+    };
+    assert_eq!(
+        avatars.into_iter().collect::<Vec<_>>(),
+        vec![
+            (
+                "B0000010".to_string(),
+                web("Code Host", "https://files.example.test/host-72.png")
+            ),
+            (
+                "B0000011".to_string(),
+                web("Own Icon", "https://files.example.test/own-48.png")
+            ),
+            (
+                "B0000012".to_string(),
+                web("No Icon", "https://files.example.test/info-72.png")
+            ),
+        ]
+    );
+}
