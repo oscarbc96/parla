@@ -619,6 +619,7 @@ plain_tests!(
     composer_emoji_button_picker,
     composer_custom_emoji,
     composer_live_formatting,
+    composer_scrolled,
     composer_send_later_menu,
     composer_send_later_custom,
     scheduled_view,

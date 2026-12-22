@@ -799,3 +799,26 @@ fn parse_many_failing_lines_is_not_cubic() {
     );
     assert_eq!(serialize(&out, &parse(&text, &[]).1, &[]).0, text);
 }
+
+#[test]
+fn a_tagged_fence_makes_a_code_block_with_its_language() {
+    let (t, s, caret) = convert("a\n```js\n", 8, &Styles::default()).unwrap();
+    assert_eq!((t.as_str(), caret), ("a\n", 2));
+    assert_eq!(s.ranges(CodeBlock), &[2..2]);
+    assert_eq!(s.language(2), Some("javascript"));
+}
+
+#[test]
+fn a_tagged_block_round_trips_and_keeps_its_tag_through_edits() {
+    let (o, mut s) = parsed("a\n```json\n{}\n```");
+    assert_eq!(o, "a\n{}");
+    assert_eq!(s.language(2), Some("json"));
+    assert_eq!(ser(&o, &s), "a\n```json\n{}\n```");
+    s.on_replace(0..0, 1, StyleSet::EMPTY);
+    s.normalize("xa\n{}");
+    assert_eq!(s.language(3), Some("json"));
+    assert_eq!(s.slice(3..5).language(0), Some("json"));
+    // Only a canonical tag is a fence, so loading never rewrites the text.
+    let (o, s) = parsed("```js\nx\n```");
+    assert_eq!(ser(&o, &s), "```js\nx\n```");
+}
