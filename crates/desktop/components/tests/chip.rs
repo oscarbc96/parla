@@ -1,4 +1,4 @@
-use components::chip::{pill, row_rects};
+use components::chip::{pill, quad, row_rects};
 use gpui::{Bounds, point, px, size};
 use themes::metrics::SPACE_1;
 
@@ -24,4 +24,16 @@ fn a_range_has_one_rect_per_row_it_wraps_over() {
     let r = |x, y, w| Bounds::new(point(px(x), px(y)), size(px(w), px(20.0)));
     assert_eq!(rects, vec![r(20.0, 0.0, 20.0), r(0.0, 20.0, 20.0)]);
     assert!(row_rects("abcdefgh", 3..3, pos, px(0.0), px(20.0)).is_empty());
+}
+
+#[test]
+fn a_pill_is_rounded_no_further_than_half_its_side() {
+    // `paint_quad` does not clamp: an oversized radius paints nothing.
+    for width in [px(50.0), px(2.0)] {
+        let row = Bounds::new(point(px(0.0), px(0.0)), size(width, px(20.0)));
+        let q = quad(row, gpui::red());
+        let max = q.bounds.size.width.min(q.bounds.size.height) / 2.0;
+        assert_eq!(q.corner_radii.top_left, max);
+        assert_eq!(q.corner_radii.bottom_right, max);
+    }
 }
