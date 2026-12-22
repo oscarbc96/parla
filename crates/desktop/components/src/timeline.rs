@@ -4053,7 +4053,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                             spread_radius: themes::metrics::SPACE_1,
                             inset: false,
                         }])
-                        .child(crate::message_row::avatar_sized_with(
+                        .child(crate::message_row::avatar_decorative(
                             a.name.clone(),
                             a.initials.clone(),
                             &theme,
@@ -4065,6 +4065,8 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             let pill = div()
                 .id(("thread-summary", ix))
                 .debug_selector(|| format!("thread-open-{}", id_for_pills.ts.0))
+                .role(gpui::Role::Button)
+                .aria_label(s.label.clone())
                 .flex()
                 .items_center()
                 .gap(themes::metrics::SPACE_4)

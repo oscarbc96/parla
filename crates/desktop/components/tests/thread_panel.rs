@@ -935,3 +935,19 @@ fn hovering_a_grouped_reply_shows_its_time_in_the_gutter(cx: &mut TestAppContext
     vcx.run_until_parked();
     assert!(vcx.debug_bounds("message-gutter-time").is_none());
 }
+
+/// The thread summary under a root is a named, pressable button for assistive
+/// technology (PAR-149).
+#[gpui::test]
+fn the_thread_summary_is_a_named_button(cx: &mut TestAppContext) {
+    init(cx);
+    let src = cx.new(|_| new_src(threads_caps()));
+    let (_view, vcx) =
+        cx.add_window_view(move |_w, cx| Timeline::new(src, cid("C1"), Clock::H24, cx));
+    vcx.run_until_parked();
+    let buttons = common::a11y_buttons(vcx);
+    assert!(
+        buttons.contains(&("2 replies".to_string(), true)),
+        "{buttons:?}"
+    );
+}
