@@ -48,6 +48,7 @@ macro_rules! icons {
 
 icons! {
     Alert => "alert",
+    AppWindow => "app-window",
     Archive => "archive",
     ArrowDown => "arrow-down",
     ArrowLeft => "arrow-left",

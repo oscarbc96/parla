@@ -25,6 +25,10 @@ use crate::rich_text::OpenUrl;
 use crate::spinner::Spinner;
 use crate::thread_panel::{ClosePanel, KEY_CONTEXT};
 
+/// The pop-out button's icon: a window, unlike the `external` arrow a plugin
+/// uses for "open in browser" in the same header.
+pub const POP_OUT_ICON: IconName = IconName::AppWindow;
+
 /// How long a step may last before the row says the plugin is slow and
 /// offers Cancel.
 pub const SLOW_AFTER: Duration = Duration::from_secs(5);
@@ -649,7 +653,7 @@ impl Render for PluginPanel {
                 d.child(
                     crate::controls::icon_button(
                         "plugin-panel-pop-out",
-                        IconName::External,
+                        POP_OUT_ICON,
                         t!(l, "plugin-panel-pop-out").into_owned(),
                         &colors,
                         {
