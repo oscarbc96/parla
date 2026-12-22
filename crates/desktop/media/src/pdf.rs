@@ -158,7 +158,7 @@ impl PdfDoc {
             },
         );
         let mut bgra = pixmap.data_as_u8_slice().to_vec();
-        for p in bgra.chunks_exact_mut(4) {
+        for p in bgra.as_chunks_mut::<4>().0 {
             p.swap(0, 2);
         }
         let img = RgbaImage::from_raw(pixmap.width().into(), pixmap.height().into(), bgra)?;
