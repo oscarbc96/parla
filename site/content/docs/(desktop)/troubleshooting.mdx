@@ -95,6 +95,18 @@ Windows and Linux; on Linux both need Cisco's OpenH264, and a platform that
 cannot send something still joins the call. See
 [Calls](/parla/docs/calls/) for the controls and permissions.
 
+## Windows warns about the installer
+
+Windows releases are not code-signed yet, so SmartScreen shows **Windows
+protected your PC** on the first run, and some antivirus tools may flag the file.
+Download it only from
+[GitHub Releases](https://github.com/oscarbc96/parla/releases), check it against
+`SHA256SUMS`, then click **More info** and **Run anyway**.
+
+Signing will not end the warnings at once. SmartScreen also rates reputation,
+which builds as more people install signed releases. See the
+[code signing policy](/parla/docs/code-signing/).
+
 ## An update fails
 
 Parla leaves the installed app untouched and says which step failed. Choose
@@ -152,10 +164,10 @@ switch with the rail, `cmd-1` to `cmd-9` or the quick switcher.
 
 ### Does Parla support Windows and Linux?
 
-The code targets macOS, Windows and Linux. CI builds macOS and Linux, and
-compile-checks the Windows-only code. macOS builds are on GitHub Releases; there
-are no Windows or Linux installers, so build those from source. macOS is the
-supported platform for now, and some features depend on macOS.
+The code targets macOS, Windows and Linux. GitHub Releases has packages for all
+three; the Windows and Linux ones are not code-signed (see
+[Install](/parla/docs/install/)). macOS is the supported platform for now, and
+some features depend on macOS.
 
 ### Does Parla support video calls?
 

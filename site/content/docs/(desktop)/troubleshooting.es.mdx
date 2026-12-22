@@ -103,6 +103,18 @@ Windows y Linux; en Linux ambos necesitan el OpenH264 de Cisco, y una
 plataforma que no puede enviar algo se une igualmente a la llamada. Consulta [Llamadas](/parla/es/docs/calls/) para los
 controles y los permisos.
 
+## Windows avisa sobre el instalador
+
+Las versiones para Windows aún no están firmadas, así que SmartScreen muestra
+**Windows protegió su PC** en la primera ejecución, y algún antivirus puede
+marcar el archivo. Descárgalo solo de
+[GitHub Releases](https://github.com/oscarbc96/parla/releases), compruébalo con
+`SHA256SUMS`, y haz clic en **Más información** y en **Ejecutar de todas formas**.
+
+La firma no quitará los avisos de inmediato. SmartScreen también valora la
+reputación, que crece a medida que más personas instalan versiones firmadas.
+Consulta la [política de firma de código](/parla/es/docs/code-signing/).
+
 ## Una actualización falla
 
 Parla deja intacta la aplicación instalada y dice qué paso ha fallado. Elige
@@ -162,11 +174,10 @@ puedes cambiar con la barra, `cmd-1` a `cmd-9` o el selector rápido.
 
 ### ¿Parla es compatible con Windows y Linux?
 
-El código tiene como objetivo macOS, Windows y Linux. CI compila macOS y Linux,
-y comprueba la compilación del código exclusivo de Windows. Las compilaciones de
-macOS están en GitHub Releases; no hay instaladores para Windows ni Linux, así
-que compílalos desde el código fuente. macOS es la plataforma con soporte por
-ahora, y algunas funciones dependen de macOS.
+El código está pensado para macOS, Windows y Linux. GitHub Releases tiene
+paquetes para los tres; los de Windows y Linux no están firmados (consulta
+[Instalación](/parla/es/docs/install/)). Por ahora macOS es la plataforma
+admitida, y algunas funciones dependen de macOS.
 
 ### ¿Parla admite videollamadas?
 
