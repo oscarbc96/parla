@@ -588,6 +588,14 @@ impl Toasts {
     /// theirs.
     pub fn host(window: &Window, cx: &mut App) -> Entity<ToastStack> {
         let wid = window.window_handle().window_id();
+        // Every redraw comes through here, and allocations are budgeted: with
+        // only this window's stack there is nothing to prune, so do not list
+        // the windows.
+        if let [(Some(k), e)] = registry(cx).stacks.as_slice()
+            && *k == wid
+        {
+            return e.clone();
+        }
         let live: Vec<WindowId> = cx.windows().iter().map(|w| w.window_id()).collect();
         let reg = registry(cx);
         reg.stacks
