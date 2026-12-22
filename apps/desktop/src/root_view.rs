@@ -7313,7 +7313,18 @@ impl Render for RootView {
                             size.width - themes::metrics::SPACE_6,
                             size.height - themes::metrics::SPACE_6,
                         ))
-                        .child(crate::update_banner::update_ready_card(cx, update)),
+                        // Toasts stack above the card: tell them where it is.
+                        .child(
+                            div()
+                                .on_children_prepainted(|bounds, window, cx| {
+                                    components::Toasts::set_floating_card(
+                                        window,
+                                        bounds.first().copied(),
+                                        cx,
+                                    )
+                                })
+                                .child(crate::update_banner::update_ready_card(cx, update)),
+                        ),
                 )
                 .priority(1),
             );
@@ -7323,6 +7334,9 @@ impl Render for RootView {
             banner_el = Some(dismissable(line));
         } else if let Some(line) = banner_line {
             banner_el = Some(dismissable(line));
+        }
+        if update_card.is_none() {
+            components::Toasts::set_floating_card(window, None, cx);
         }
         root.track_focus(&self.focus)
             // Painted before the menu, so this runs before its press-outside:

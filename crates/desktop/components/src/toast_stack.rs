@@ -11,8 +11,9 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use gpui::{
-    App, Context, Entity, FocusHandle, Global, IntoElement, Render, SharedString, Subscription,
-    Task, Window, WindowId, div, prelude::*,
+    AnyElement, App, Bounds, Context, Element, ElementId, Entity, FocusHandle, Global,
+    GlobalElementId, InspectorElementId, IntoElement, LayoutId, Pixels, Render, SharedString,
+    Subscription, Task, Window, WindowId, div, point, prelude::*,
 };
 use themes::{ActiveTheme, metrics};
 
@@ -488,6 +489,9 @@ impl Render for ToastStack {
 #[derive(Default)]
 struct Registry {
     stacks: Vec<(Option<WindowId>, Entity<ToastStack>)>,
+    /// Where each window's floating card was last drawn (the update-ready
+    /// card): that window's toasts stack above it.
+    cards: Vec<(WindowId, Bounds<Pixels>)>,
 }
 
 impl Global for Registry {}
@@ -497,6 +501,78 @@ fn registry(cx: &mut App) -> &mut Registry {
         cx.set_global(Registry::default());
     }
     cx.global_mut::<Registry>()
+}
+
+/// Draws `child` where layout puts it, moved up as far as it takes to clear
+/// `card` when the two would overlap.
+struct Lift {
+    card: Bounds<Pixels>,
+    child: AnyElement,
+}
+
+impl IntoElement for Lift {
+    type Element = Self;
+
+    fn into_element(self) -> Self {
+        self
+    }
+}
+
+impl Element for Lift {
+    type RequestLayoutState = ();
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, ()) {
+        (self.child.request_layout(window, cx), ())
+    }
+
+    fn prepaint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        _: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let overlaps = bounds.right() > self.card.left();
+        let limit = self.card.top() - metrics::SPACE_4;
+        let up = if overlaps && bounds.bottom() > limit {
+            bounds.bottom() - limit
+        } else {
+            Pixels::ZERO
+        };
+        window.with_element_offset(point(Pixels::ZERO, -up), |window| {
+            self.child.prepaint(window, cx)
+        });
+    }
+
+    fn paint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        _: Bounds<Pixels>,
+        _: &mut (),
+        _: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        self.child.paint(window, cx);
+    }
 }
 
 /// Entry points for showing a toast from anywhere.
@@ -536,6 +612,39 @@ impl Toasts {
         e
     }
 
+    /// Where the card floating over `window`'s bottom right corner is, or
+    /// `None` without one. The window redraws when it moves, so call it on
+    /// every frame that has or drops the card.
+    pub fn set_floating_card(window: &Window, card: Option<Bounds<Pixels>>, cx: &mut App) {
+        let wid = window.window_handle().window_id();
+        if card == Self::floating_card(window, cx) {
+            return;
+        }
+        let cards = &mut registry(cx).cards;
+        cards.retain(|(k, _)| *k != wid);
+        cards.extend(card.map(|c| (wid, c)));
+        cx.defer(|cx| cx.refresh_windows());
+    }
+
+    fn floating_card(window: &Window, cx: &App) -> Option<Bounds<Pixels>> {
+        let wid = window.window_handle().window_id();
+        let cards = &cx.try_global::<Registry>()?.cards;
+        cards.iter().find(|(k, _)| *k == wid).map(|(_, c)| *c)
+    }
+
+    /// The host, lifted over the floating card when there is one.
+    fn lifted(window: &Window, cx: &mut App) -> AnyElement {
+        let host = Self::host(window, cx);
+        match Self::floating_card(window, cx) {
+            Some(card) => Lift {
+                card,
+                child: host.into_any_element(),
+            }
+            .into_any_element(),
+            None => host.into_any_element(),
+        }
+    }
+
     /// The bottom-right overlay of a pane with no composer: draw it last in the
     /// pane (which must be `relative`) so it paints over the content.
     pub fn overlay(window: &Window, cx: &mut App) -> gpui::Div {
@@ -546,7 +655,7 @@ impl Toasts {
             .right(metrics::SPACE_6)
             .flex()
             .justify_end()
-            .child(Self::host(window, cx))
+            .child(Self::lifted(window, cx))
     }
 
     /// The stack above a composer: put it in the pane's column just before the
@@ -566,7 +675,7 @@ impl Toasts {
             .px(metrics::SPACE_6)
             .items_end()
             .justify_end()
-            .child(Self::host(window, cx))
+            .child(Self::lifted(window, cx))
     }
 
     /// The stack a push would use now: the active window's, else the first

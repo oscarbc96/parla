@@ -5040,7 +5040,10 @@ impl<S: TimelineSource + 'static> Render for Timeline<S> {
             })
             .child(self.render_footer(cx))
             .when_some(self.picker.clone(), |d, p| {
-                d.child(div().absolute().bottom_4().right_4().child(p))
+                // Over the toasts docked below the timeline.
+                d.child(gpui::deferred(
+                    div().absolute().bottom_4().right_4().child(p),
+                ))
             })
     }
 }

@@ -45,7 +45,7 @@ pub struct StageOptions {
     /// Draw `banner` between the timeline and the composer instead, inset
     /// to the composer's margins (the offline strip).
     pub banner_above_composer: bool,
-    /// Toasts in the stack, bottom left of the main pane.
+    /// Toasts in the stack, bottom right of the main pane.
     pub toasts: Option<ToastsFn>,
     /// Open the quick switcher over the window with these items, typed with the query.
     pub switcher: Option<(Vec<components::SwitchItem>, String)>,
