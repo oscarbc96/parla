@@ -2034,3 +2034,25 @@ fn a_spinner_node_is_the_animated_spinner(cx: &mut TestAppContext) {
     past_spinner_delay(vcx);
     assert!(vcx.debug_bounds("spinner-glyph").is_some());
 }
+
+#[test]
+fn a_diff_is_coloured_by_the_language_of_its_title_path() {
+    use components::snippet::DiffHighlighter;
+    use components::snippet_highlight::Class;
+    let line = "let x = 1;";
+    let rust = DiffHighlighter::new(Some("crates/core/domain/src/a.rs"));
+    assert!(rust.spans(line).contains(&(0..3, Class::Keyword)));
+    for plain in [None, Some("notes"), Some("a.unknown")] {
+        assert!(DiffHighlighter::new(plain).spans(line).is_empty());
+    }
+}
+
+#[test]
+fn a_diff_colours_at_most_the_capped_number_of_lines() {
+    use components::snippet::{DiffHighlighter, MAX_LINES};
+    let rust = DiffHighlighter::new(Some("a.rs"));
+    for _ in 0..MAX_LINES {
+        assert!(!rust.spans("let x = 1;").is_empty());
+    }
+    assert!(rust.spans("let x = 1;").is_empty());
+}
