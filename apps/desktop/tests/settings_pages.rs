@@ -315,6 +315,35 @@ fn mcp_command_line_installs_and_uninstalls_from_settings(cx: &mut TestAppContex
     assert!(vcx.debug_bounds("settings-mcp-cli-install").is_some());
 }
 
+#[gpui::test]
+fn mcp_agent_skill_installs_for_the_ticked_agents_from_settings(cx: &mut TestAppContext) {
+    let (_dir, paths) = setup(cx);
+    let home = paths.root.join("home");
+    std::fs::create_dir_all(home.join(".claude")).unwrap();
+    std::fs::create_dir_all(home.join(".codex")).unwrap();
+    let installer = mcp::skill::SkillInstaller::new(&home, paths.root.join("skills.json"));
+    let for_view = installer.clone();
+    let path = paths.settings.clone();
+    let (_view, vcx) = cx.add_window_view(move |_, _| {
+        parla::settings_window::view_on(path, "1.2.3".into(), Page::Mcp)
+            .with_skill_installer(for_view)
+    });
+    vcx.run_until_parked();
+
+    assert!(vcx.debug_bounds("settings-mcp-skill-opencode").is_none());
+    assert!(vcx.debug_bounds("settings-mcp-skill-uninstall").is_none());
+    click(vcx, "settings-mcp-skill-codex");
+    click(vcx, "settings-mcp-skill-install");
+    assert!(installer.is_installed(mcp::skill::Agent::ClaudeCode));
+    assert!(
+        !installer.is_installed(mcp::skill::Agent::Codex),
+        "unticked"
+    );
+
+    click(vcx, "settings-mcp-skill-uninstall");
+    assert!(!installer.any_installed());
+}
+
 struct OnePackage(Vec<u8>);
 
 impl Downloader for OnePackage {
