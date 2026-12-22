@@ -179,7 +179,7 @@ impl SettingsView {
         let colors = *cx.theme().colors();
         let tokens = themes::parla_tokens(cx.theme());
         let (subtle, border) = (tokens.text_subtle, tokens.border_control);
-        let (soft, signal) = (tokens.signal_soft, tokens.signal_text);
+        let soft = tokens.success_soft;
         let border_subtle = tokens.border_subtle;
         let installer = self
             .skill_installer
@@ -218,6 +218,10 @@ impl SettingsView {
                 ticked.push(agent);
             }
             let id = skill_box_id(agent);
+            let installed = installer
+                .is_installed(agent)
+                .then(|| t!(l, "settings-mcp-skill-installed").into_owned());
+            let description = installed.clone();
             let row = self.wire(
                 div()
                     .id(id)
@@ -230,9 +234,11 @@ impl SettingsView {
                             } else {
                                 gpui::Toggled::False
                             })
+                            .when_some(description, |el, text| el.aria_description(text))
                     })
                     .flex()
                     .self_start()
+                    .p(metrics::SPACE_2)
                     .items_center()
                     .gap(metrics::SPACE_4)
                     .rounded(metrics::RADIUS_SM)
@@ -247,13 +253,7 @@ impl SettingsView {
                             .text_color(colors.text)
                             .child(agent.name()),
                     )
-                    .children(installer.is_installed(agent).then(|| {
-                        tag(
-                            t!(l, "settings-mcp-skill-installed").into_owned(),
-                            soft,
-                            signal,
-                        )
-                    })),
+                    .children(installed.map(|text| tag(text, soft, colors.text))),
                 cx,
                 move |view, _, cx| {
                     if let Some(at) = view.skill_unticked.iter().position(|a| *a == agent) {
