@@ -4246,11 +4246,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
     /// was typed since.
     fn take_restored_text(&mut self, cx: &mut Context<Self>) {
         let (c, thread) = (self.conversation.clone(), self.thread_ts());
-        if !self
-            .session
-            .read(cx)
-            .has_restored_text(&c, thread.as_ref())
-        {
+        if !self.session.read(cx).has_restored_text(&c, thread.as_ref()) {
             return;
         }
         let Some(text) = self
