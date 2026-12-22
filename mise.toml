@@ -171,7 +171,7 @@ run = "bun test ./scripts"
 run_windows = "echo test:repo skipped on Windows: the repo scripts are Unix tooling, tested on Linux"
 
 [tasks."vendor:gpui"]
-description = "Vendor gpui-fast and gpui-fast-web into third_party/gpui from crates.io (sha256 checked): vendor:gpui -- <version> | --check (re-download the pinned version and compare it with UPSTREAM.toml)"
+description = "Vendor gpui-fast, gpui-fast-web and gpui-fast-macos into third_party/gpui from crates.io (sha256 checked): vendor:gpui -- <version> | --check (re-download the pinned version and compare it with UPSTREAM.toml)"
 run = "bun scripts/vendor-gpui.ts"
 
 [tasks."docs:keymap"]

@@ -6,6 +6,7 @@ pub mod fixture;
 mod catalog;
 pub use catalog::fake_catalog;
 
+use std::borrow::Cow;
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -674,15 +675,20 @@ pub enum Call {
 /// ([`FakeProvider::add_lazy_messages`]): its messages are generated the first
 /// time anything reads or changes them, like a server that only builds a page
 /// when one is asked for. A large fixture then costs memory only for the
-/// conversations a scenario actually opens.
+/// conversations a scenario actually opens. A generated one
+/// ([`FakeProvider::add_generated_messages`]) keeps nothing between reads until
+/// it is changed, so a memory scenario measures the app and not this server.
 #[derive(Default)]
 struct History(HashMap<ConversationId, Slot>);
 
 type Generator = Box<dyn FnOnce() -> Vec<Message> + Send>;
+type Regenerator = Box<dyn Fn() -> Vec<Message> + Send>;
 
 #[derive(Default)]
 struct Slot {
     generate: std::cell::RefCell<Option<Generator>>,
+    /// Builds the messages again for every read; `None` once they are changed.
+    regenerate: Option<Regenerator>,
     items: std::cell::OnceCell<Vec<Message>>,
 }
 
@@ -693,23 +699,34 @@ impl Slot {
             generate.map(|g| g()).unwrap_or_default()
         })
     }
+
+    fn read(&self) -> Cow<'_, [Message]> {
+        match &self.regenerate {
+            Some(g) => Cow::Owned(g()),
+            None => Cow::Borrowed(self.force()),
+        }
+    }
+
+    fn edit(&mut self) -> &mut Vec<Message> {
+        if let Some(g) = self.regenerate.take() {
+            self.items = g().into();
+        }
+        self.force();
+        self.items.get_mut().expect("forced above")
+    }
 }
 
 impl History {
-    fn get(&self, c: &ConversationId) -> Option<&Vec<Message>> {
-        self.0.get(c).map(Slot::force)
+    fn get(&self, c: &ConversationId) -> Option<Cow<'_, [Message]>> {
+        self.0.get(c).map(Slot::read)
     }
 
     fn get_mut(&mut self, c: &ConversationId) -> Option<&mut Vec<Message>> {
-        let slot = self.0.get_mut(c)?;
-        slot.force();
-        slot.items.get_mut()
+        self.0.get_mut(c).map(Slot::edit)
     }
 
     fn entry_or_default(&mut self, c: &ConversationId) -> &mut Vec<Message> {
-        let slot = self.0.entry(c.clone()).or_default();
-        slot.force();
-        slot.items.get_mut().expect("forced above")
+        self.0.entry(c.clone()).or_default().edit()
     }
 }
 
@@ -967,6 +984,20 @@ impl FakeProvider {
         let slot = g.messages.0.entry(c.clone()).or_default();
         debug_assert!(slot.items.get().is_none(), "history already forced");
         *slot.generate.borrow_mut() = Some(Box::new(generate));
+    }
+
+    /// Script the history of one conversation, built by `generate` again for
+    /// every read and held only from the first change on. `generate` must be
+    /// deterministic and return the messages ascending by timestamp.
+    pub fn add_generated_messages(
+        &self,
+        c: &ConversationId,
+        generate: impl Fn() -> Vec<Message> + Send + 'static,
+    ) {
+        let mut g = self.lock();
+        let slot = g.messages.0.entry(c.clone()).or_default();
+        debug_assert!(slot.items.get().is_none(), "history already forced");
+        slot.regenerate = Some(Box::new(generate));
     }
 
     /// Set what `app_shortcuts` answers.
@@ -1383,8 +1414,7 @@ impl FakeProvider {
         let latest = g
             .messages
             .get(c)
-            .and_then(|v| v.last())
-            .map(|m| m.id.ts.clone());
+            .and_then(|v| v.last().map(|m| m.id.ts.clone()));
         let t = loop {
             g.next_ts += 1;
             let t = MessageTs(Arc::from(format!(
@@ -1541,7 +1571,7 @@ impl ChatProvider for FakeProvider {
         let r = match Self::take_error(&mut g, Op::History) {
             Some(e) => Err(e),
             None => {
-                let all = g.messages.get(c).map(Vec::as_slice).unwrap_or(&[]);
+                let all = g.messages.get(c).unwrap_or_default();
                 let older: Vec<&Message> = all
                     .iter()
                     .filter(|m| before.as_ref().is_none_or(|b| m.id.ts < *b))
@@ -1674,8 +1704,7 @@ impl ChatProvider for FakeProvider {
                 let mut v: Vec<Message> = g
                     .messages
                     .get(c)
-                    .map(Vec::as_slice)
-                    .unwrap_or(&[])
+                    .unwrap_or_default()
                     .iter()
                     .filter(|m| m.id.ts > after && before.as_ref().is_none_or(|b| m.id.ts < *b))
                     .cloned()
@@ -1707,8 +1736,7 @@ impl ChatProvider for FakeProvider {
                 let mut v: Vec<Message> = g
                     .messages
                     .get(c)
-                    .map(Vec::as_slice)
-                    .unwrap_or(&[])
+                    .unwrap_or_default()
                     .iter()
                     .filter(|m| {
                         let is_root = m.id.ts == *root;
@@ -3328,8 +3356,7 @@ impl ChatProvider for FakeProvider {
         let r = self.m3(true, Op::Message, move |g| {
             g.messages
                 .get(&id.conversation)
-                .and_then(|v| v.iter().find(|m| m.id == id))
-                .cloned()
+                .and_then(|v| v.iter().find(|m| m.id == id).cloned())
                 .ok_or_else(|| ProviderError::Other("not found".into()))
         });
         Box::pin(async move { r.await? })

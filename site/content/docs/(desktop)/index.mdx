@@ -28,7 +28,9 @@ build from source; macOS is the supported platform for now.
 - **Stays fast.** Parla renders on the GPU. There is no resident webview and no
   JavaScript runtime.
 - **Uses little memory.** One process, one interface thread and a bounded local
-  cache. A workspace you are not looking at releases its messages after a while.
+  cache. A workspace you are not looking at releases its messages after a while,
+  and the one you are looking at keeps only the conversations you opened
+  recently: an older one loads again when you open it.
 - **Keeps many workspaces open.** Every signed-in workspace stays connected,
   with its own badge and a combined list of unreads.
 - **Works from the keyboard.** A quick switcher, a command palette, a shortcuts

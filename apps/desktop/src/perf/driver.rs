@@ -34,6 +34,7 @@ pub const SCENARIOS: &[&str] = &[
     "scroll-input",
     "type",
     "switch",
+    "browse",
     "start",
     "start-cold",
     "soak",
@@ -818,6 +819,206 @@ async fn switch(env: &mut Env, opts: &Options) -> Result<Report, String> {
     ))
 }
 
+/// One reading of the `browse` scenario.
+#[derive(Clone, Copy, Debug)]
+struct Mark {
+    mem_mb: f64,
+    heap_mb: f64,
+    images_mb: f64,
+    windows: usize,
+    threads: usize,
+    /// Windows AppKit holds, closed ones included until freed.
+    ns_windows: usize,
+}
+
+/// Windows AppKit still holds (closed ones included until deallocated).
+#[cfg(target_os = "macos")]
+fn ns_windows() -> usize {
+    use objc2::msg_send;
+    use objc2::runtime::{AnyClass, AnyObject};
+    let Some(class) = AnyClass::get(c"NSApplication") else {
+        return 0;
+    };
+    // SAFETY: plain AppKit getters on the main thread (the driver runs there).
+    unsafe {
+        let app: *mut AnyObject = msg_send![class, sharedApplication];
+        let windows: *mut AnyObject = msg_send![app, windows];
+        msg_send![windows, count]
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn ns_windows() -> usize {
+    0
+}
+
+/// Conversations one `browse` round opens.
+const BROWSE_CONVERSATIONS: usize = 60;
+
+/// Rounds of browse-then-close: growth that repeats every round is a leak,
+/// growth only in the first is a cache filling to its cap.
+const BROWSE_ROUNDS: usize = 3;
+
+impl Env {
+    /// Footprint, live heap, decoded images and the session's message and
+    /// thread windows; also saves `footprint` and `vmmap -summary` output as
+    /// `browse-<label>.txt` next to the report, for the region breakdown.
+    async fn mark(&mut self, opts: &Options, label: &str) -> Result<Mark, String> {
+        // Let deferred drops and the allocator settle, then draw once.
+        self.sleep(Duration::from_secs(3)).await;
+        let _ = self.next_frame().await;
+        let (windows, threads) = self
+            .read(|_, s| (s.state().windows.len(), s.state().threads.len()))
+            .unwrap_or_default();
+        let images_mb = self.cx.update(|cx| {
+            cx.try_global::<media::ImageCaches>()
+                .map_or(0.0, |c| c.used_bytes() as f64 / 1e6)
+        });
+        let m = Mark {
+            mem_mb: sample().ok_or("no process sampler on this OS")?.memory_mb,
+            heap_mb: crate::perf::live_heap() as f64 / 1e6,
+            images_mb,
+            windows,
+            threads,
+            ns_windows: ns_windows(),
+        };
+        eprintln!("browse {label}: {m:?}");
+        if cfg!(target_os = "macos") {
+            let pid = std::process::id().to_string();
+            let mut text = String::new();
+            for (prog, args) in [
+                ("footprint", vec![pid.as_str()]),
+                ("vmmap", vec!["-summary", pid.as_str()]),
+                (
+                    "sh",
+                    vec![
+                        "-c",
+                        &format!("vmmap {pid} | grep -E '^IOSurface|^IOAccelerator'"),
+                    ],
+                ),
+            ] {
+                if let Ok(o) = std::process::Command::new(prog).args(&args).output() {
+                    text.push_str(&String::from_utf8_lossy(&o.stdout));
+                }
+            }
+            let _ = std::fs::create_dir_all(&opts.out);
+            let _ = std::fs::write(opts.out.join(format!("browse-{label}.txt")), text);
+        }
+        Ok(m)
+    }
+}
+
+/// Browsing, then closing everything: opens [`BROWSE_CONVERSATIONS`]
+/// conversations, a thread, a profile, a search and a conversation pop-out,
+/// closes them and goes back to the first conversation; [`BROWSE_ROUNDS`]
+/// times. Reports the footprint before, after the first round and after the
+/// last, so a leak (growth every round) and a filling cache (growth once)
+/// tell apart.
+async fn browse(env: &mut Env, opts: &Options) -> Result<Report, String> {
+    // `PARLA_PERF_BROWSE=convs,thread,profile,search,popout` (the default: all)
+    // picks the steps, to attribute growth to one of them.
+    let steps = std::env::var("PARLA_PERF_BROWSE")
+        .unwrap_or_else(|_| "convs,thread,profile,search,popout".into());
+    let step = |name: &str| steps.split(',').any(|s| s == name);
+    let first = conversation_id(0);
+    env.open(&first).await?;
+    let start = env.mark(opts, "start").await?;
+    let mut after = Vec::new();
+    for round in 0..BROWSE_ROUNDS {
+        for i in (0..BROWSE_CONVERSATIONS).filter(|_| step("convs")) {
+            env.open(&conversation_id((round * 7 + i) % 300)).await?;
+        }
+        env.open(&first).await?;
+        if step("thread") {
+            let root = env
+                .read(|_, s| {
+                    s.state()
+                        .windows
+                        .get(&ConversationId(Arc::from(first.as_str())))
+                        .and_then(|w| w.messages().iter().rev().find(|m| m.reply_count > 0))
+                        .map(|m| m.id.clone())
+                })
+                .flatten()
+                .ok_or("no thread root in the first conversation")?;
+            env.window
+                .update(&mut env.cx, |root_view, window, cx| {
+                    root_view.open_thread_panel(root, window, cx)
+                })
+                .map_err(|e| e.to_string())?;
+            env.sleep(Duration::from_millis(500)).await;
+            env.next_frame().await?;
+        }
+        if step("profile") {
+            env.window
+                .update(&mut env.cx, |root_view, window, cx| {
+                    if let Some(s) = root_view.session().cloned() {
+                        s.update(cx, |s, cx| {
+                            s.show_profile(domain::UserId(Arc::from(member_id(3 + round))), cx)
+                        });
+                    }
+                    root_view.open_profile_panel(window, cx);
+                })
+                .map_err(|e| e.to_string())?;
+            env.sleep(Duration::from_millis(500)).await;
+            env.next_frame().await?;
+        }
+        if step("search") {
+            env.window
+                .update(&mut env.cx, |root_view, window, cx| {
+                    root_view.open_search(window, cx);
+                    if let Some(p) = root_view.search_panel().cloned() {
+                        p.update(cx, |p, cx| p.set_query("deploy", cx));
+                    }
+                })
+                .map_err(|e| e.to_string())?;
+            env.sleep(Duration::from_secs(1)).await;
+            env.next_frame().await?;
+        }
+        if step("popout") {
+            let ws = env
+                .read(|_, s| s.state().workspace.clone())
+                .ok_or("no session")?;
+            let pop = ConversationId(Arc::from(conversation_id(1).as_str()));
+            env.cx
+                .update(|cx| crate::popout::open_conversation(ws, pop, cx));
+            env.sleep(Duration::from_secs(2)).await;
+        }
+        env.window
+            .update(&mut env.cx, |root_view, _, cx| {
+                root_view.perf_close_right(cx)
+            })
+            .map_err(|e| e.to_string())?;
+        env.cx.update(|cx| crate::popout::close_all(cx, false));
+        env.open(&first).await?;
+        after.push(env.mark(opts, &format!("closed{}", round + 1)).await?);
+    }
+    let (one, last) = (after[0], after[after.len() - 1]);
+    Ok(report(
+        opts,
+        "browse",
+        0.0,
+        &[
+            ("mem_mb", last.mem_mb),
+            ("mem_start_mb", start.mem_mb),
+            ("mem_growth_mb", last.mem_mb - start.mem_mb),
+            (
+                "mem_per_round_mb",
+                (last.mem_mb - one.mem_mb) / (after.len() - 1).max(1) as f64,
+            ),
+            ("heap_start_mb", start.heap_mb),
+            ("heap_growth_mb", last.heap_mb - start.heap_mb),
+            (
+                "heap_per_round_mb",
+                (last.heap_mb - one.heap_mb) / (after.len() - 1).max(1) as f64,
+            ),
+            ("images_mb", last.images_mb),
+            ("windows", last.windows as f64),
+            ("threads", last.threads as f64),
+            ("ns_windows", last.ns_windows as f64),
+        ],
+    ))
+}
+
 async fn start(env: &mut Env, opts: &Options) -> Result<Report, String> {
     let t0 = process_start();
     let paint = crate::perf::first_frame()
@@ -901,6 +1102,7 @@ pub fn spawn(opts: Options, window: Window, provider: Arc<FakeProvider>, cx: &mu
                 "scroll-input" => scroll_input(&mut env, &opts).await,
                 "type" => typing(&mut env, &opts).await,
                 "switch" => switch(&mut env, &opts).await,
+                "browse" => browse(&mut env, &opts).await,
                 "start" | "start-cold" => start(&mut env, &opts).await,
                 "warm" => warm(&mut env, &opts).await,
                 "soak" => soak(&mut env, &opts).await,

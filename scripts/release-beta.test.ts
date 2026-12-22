@@ -150,7 +150,7 @@ describe("setVersion", () => {
     expect(l.length).toBeGreaterThan(0);
     const parsed = Bun.TOML.parse(realLock) as any;
     const want = parsed.package.filter(
-      (p: any) => !p.source && p.version !== "0.0.0" && p.name !== "gpui-fast" && p.name !== "gpui-fast-web",
+      (p: any) => !p.source && p.version !== "0.0.0" && p.name !== "gpui-fast" && p.name !== "gpui-fast-web" && p.name !== "gpui-fast-macos",
     ).length;
     expect(l.length).toBe(want);
     for (const [before, after] of l) {

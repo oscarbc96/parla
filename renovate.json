@@ -91,7 +91,7 @@
       "enabled": false
     },
     {
-      "description": "gpui-fast snapshots are exact pins that move together, resvg and accesskit follow gpui-fast. gpui-fast and gpui-fast-web are vendored (third_party/gpui), so Renovate only bumps the pins: run `mise run vendor:gpui -- <version>` in the same PR.",
+      "description": "gpui-fast snapshots are exact pins that move together, resvg and accesskit follow gpui-fast. gpui-fast, gpui-fast-web and gpui-fast-macos are vendored (third_party/gpui), so Renovate only bumps the pins: run `mise run vendor:gpui -- <version>` in the same PR.",
       "matchPackageNames": ["gpui-fast", "gpui-fast-*", "gpui-base", "resvg", "accesskit", "accesskit_*"],
       "groupName": "gpui"
     },
