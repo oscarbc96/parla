@@ -1370,7 +1370,7 @@ impl Render for TextInput {
             // Shows while scrolling or under the pointer, and only when the
             // text is taller than the box.
             root = root.child(
-                div().absolute().inset_0().child(
+                div().absolute().inset_0().debug_selector(|| "text-input-scrollbar".into()).child(
                     Scrollbar::vertical(&self.scroll)
                         .id("text-input-scrollbar")
                         .mode(ScrollbarMode::Hover),

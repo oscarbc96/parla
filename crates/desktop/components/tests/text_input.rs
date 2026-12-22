@@ -678,6 +678,19 @@ fn full(cx: &mut TestAppContext) -> (Entity<TextInput>, &mut VisualTestContext, 
 }
 
 #[gpui::test]
+fn scrollbar_exists_only_while_the_text_overflows(cx: &mut TestAppContext) {
+    let (host, vcx) = hosted(cx);
+    let i = host.read_with(vcx, |h, _| h.input.clone());
+    assert_eq!(vcx.debug_bounds("text-input-scrollbar"), None);
+    i.update(vcx, |t, cx| t.set_text(&long_text(), cx));
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("text-input-scrollbar").is_some());
+    i.update(vcx, |t, cx| t.set_text("short", cx));
+    vcx.run_until_parked();
+    assert_eq!(vcx.debug_bounds("text-input-scrollbar"), None);
+}
+
+#[gpui::test]
 fn wheel_scrolls_a_full_input(cx: &mut TestAppContext) {
     let (i, vcx, bottom) = full(cx);
     let at = input_bounds(vcx).center();
