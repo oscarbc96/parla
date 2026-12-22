@@ -35,6 +35,7 @@ pub mod expiring_banner;
 pub mod expiry_banner;
 pub mod files;
 pub mod fonts;
+pub mod html_preview;
 pub mod idle_lock;
 pub mod instance;
 mod last_open;

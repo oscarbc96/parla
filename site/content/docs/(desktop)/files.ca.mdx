@@ -30,6 +30,18 @@ El paràmetre **Imatges en línia** a Paràmetres, General controla quan es carr
 Les imatges de més de 10 MB no es carreguen en línia, i les animades només es
 reprodueixen mentre són visibles.
 
+### Diversos adjunts
+
+Un missatge amb dos o més fitxers mostra una línia **N adjunts** amb un botó per
+amagar-los i **Baixa-ho tot**. Els fitxers apareixen en una fila de mosaics
+iguals, amb les imatges retallades per omplir el seu. Quan la fila és més ampla
+que el missatge, desplaça-la en horitzontal (ratolí tàctil, o Maj i la roda del
+ratolí) o usa les fletxes que apareixen en passar-hi el punter. Passa el punter
+per un mosaic per **Baixar** el fitxer o obrir **Més** (les accions del
+missatge); fes-hi clic per obrir el visor en aquest fitxer. Els clips i els
+fragments de codi conserven les seves targetes sota la fila, i un missatge amb
+un sol fitxer es veu com abans.
+
 ## Obrir un fitxer
 
 Fes clic en una imatge per obrir-la al visor multimèdia. El visor mostra el nom del
@@ -56,6 +68,20 @@ on i quan, amb números de línia, ajustament de línia, copiar i baixar. La bar
 d'estat indica la codificació, els finals de línia (LF o CRLF), el sagnat, la
 mida, les línies i el llenguatge. `cmd-f` obre la cerca dins del fitxer; Escape
 tanca la cerca i un segon Escape tanca la finestra.
+
+Al macOS 15.4 o posterior un fitxer HTML s'obre ja renderitzat. **Previsualització**
+i **Codi** a la barra d'eines canvien entre la pàgina i el seu codi font; `cmd-f`
+va al codi per cercar-hi. La pàgina ve d'una altra persona, així que la
+previsualització està aïllada: els scripts estan desactivats, no es carrega res de
+la xarxa i la pàgina no pot accedir als teus fitxers, a la teva sessió ni a Parla.
+Les imatges, els estils i els tipus de lletra només es mostren si són dins del
+fitxer, el vídeo i l'àudio no es reprodueixen, i una presentació o un gràfic que
+necessiti JavaScript mostra només la part estàtica. Si confies en qui l'envia, fes
+servir **Baixa** i obre el fitxer al navegador, on no s'aplica cap d'aquests
+límits. Un enllaç web s'obre al navegador quan hi fas clic, un enllaç a un altre
+lloc de la pàgina hi porta i els altres no fan res. Amb el teclat, Tab entra a la
+pàgina i va d'enllaç en enllaç, i Retorn n'obre un. Al Windows, al Linux i en versions anteriors del macOS, o si la pàgina no
+es pot mostrar, el visor mostra el codi i la barra d'estat indica per què.
 
 **Obre a l'editor** obre una còpia del fitxer al teu propi editor: l'ordre de
 `composer.external_editor` (consulta [Paràmetres](/parla/ca/docs/settings/#compositor))

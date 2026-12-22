@@ -433,6 +433,8 @@ pub struct Scenario {
     pub uploads: Vec<(String, UploadState)>,
     /// Snippet cards (by file id) shown expanded.
     pub expanded_snippets: Vec<&'static str>,
+    /// Images show inline without a click.
+    pub images_inline: bool,
     /// Copy buttons showing "Copied" (`components::copy_feedback` keys; a
     /// snippet card's key is its file id).
     pub copied: Vec<&'static str>,
@@ -688,6 +690,7 @@ fn scenario(name: &'static str, provider: FakeProvider) -> Scenario {
         draft: None,
         uploads: Vec::new(),
         expanded_snippets: Vec::new(),
+        images_inline: false,
         copied: Vec::new(),
         clip: None,
         dms_expanded: false,
@@ -6810,6 +6813,60 @@ fn files(name: &'static str, uploads: Vec<(String, UploadState)>) -> Scenario {
     s
 }
 
+/// A message with several attachments: the header and one row of tiles that
+/// overflows, with images, a PDF and a binary export.
+fn timeline_attachment_strip() -> Scenario {
+    let mut m = from("C1", &at(T0, 1), "u2", "Screens from the review.");
+    // Thumbnails are the harness's generated pictures, so cropping shows.
+    let image = |id: &str, name: &str| {
+        let mut f = file(id, name, "image/png", 48_000, FileKind::Image);
+        f.thumbs = Arc::from([domain::Rendition {
+            url: domain::RemoteUrl(Arc::from(format!(
+                "https://avatars.example.test/edge-wide-{id}"
+            ))),
+            width: 360,
+            height: 240,
+        }]);
+        f
+    };
+    m.files = Arc::from([
+        image("F1", "sidebar.png"),
+        image("F2", "composer.png"),
+        file(
+            "F3",
+            "report-q3.pdf",
+            "application/pdf",
+            2_400_000,
+            FileKind::Pdf,
+        ),
+        file(
+            "F4",
+            "export.bin",
+            "application/octet-stream",
+            12_345,
+            FileKind::Other,
+        ),
+        image("F5", "thread.png"),
+        image("F6", "settings.png"),
+    ]);
+    // Every file can be saved, so the header offers Download all.
+    m.files = m
+        .files
+        .iter()
+        .cloned()
+        .map(|mut f| {
+            f.download = Some(domain::RemoteUrl(Arc::from(format!(
+                "https://files.example.test/{}",
+                f.name
+            ))));
+            f
+        })
+        .collect();
+    let mut s = general("timeline_attachment_strip", vec![m]);
+    s.images_inline = true;
+    s
+}
+
 /// A List file in its viewer window: the sample list (text, people, dates,
 /// choices, a check box, numbers and links) as a table.
 fn list_view() -> Scenario {
@@ -8306,6 +8363,7 @@ pub fn all() -> Vec<Scenario> {
         snippet_card_with("snippet_card_copied", false, true),
         snippet_diff(),
         code_file_card(),
+        timeline_attachment_strip(),
         clip_controls(),
         clip_speed_menu(),
         audio_clip(),

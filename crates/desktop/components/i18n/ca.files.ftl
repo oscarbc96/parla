@@ -6,6 +6,16 @@ file-show-in-folder = Mostra a la carpeta
 file-dismiss = Descarta
 file-download = Baixa
 file-play-inline = Reprodueix aquí
+file-attachments =
+    { $count ->
+        [one] 1 adjunt
+       *[other] { $count } adjunts
+    }
+file-attachments-hide = Amaga els adjunts
+file-attachments-show = Mostra els adjunts
+file-download-all = Baixa-ho tot
+file-scroll-previous = Mostra els adjunts anteriors
+file-scroll-next = Mostra els adjunts següents
 toast-dismiss = Tanca la notificació
 toast-link-copied = Enllaç copiat
 size-bytes = { $value } B
