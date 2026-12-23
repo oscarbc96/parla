@@ -42,6 +42,7 @@ mod high_contrast;
 mod idle_lock;
 mod instance;
 mod join_from_search;
+mod keymap_reload;
 mod link_handler;
 mod link_preview_urls;
 mod links;

@@ -162,6 +162,12 @@ impl Buffer {
         }
     }
 
+    /// Sets the fence language of the code block starting at `start`.
+    pub fn set_code_language(&mut self, start: usize, id: &'static str) {
+        self.styles.set_language(start, Some(id));
+        self.touch();
+    }
+
     /// Applies a typed-marker conversion; typing goes on unstyled after it.
     pub fn apply_conversion(&mut self, c: &Conversion) {
         c.apply(&mut self.text, &mut self.styles, &mut self.spans);

@@ -21,6 +21,10 @@ const TESTS: &[(&str, fn())] = &[
         mac::the_preview_reaches_nothing,
     ),
     (
+        "remote_content_loads_pictures_styles_and_fonts_only",
+        mac::remote_content_loads_pictures_styles_and_fonts_only,
+    ),
+    (
         "a_meta_refresh_goes_nowhere",
         mac::a_meta_refresh_goes_nowhere,
     ),

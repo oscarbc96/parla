@@ -2108,7 +2108,7 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
                                 .px_1()
                                 .text_xs()
                                 .child(
-                                    crate::icon::Icon::new(crate::icon::IconName::Headphones)
+                                    crate::icon::Icon::new(crate::icon::IconName::Phone)
                                         .size(themes::metrics::ICON_SIZE_SM)
                                         .color(tokens.presence_active),
                                 )
@@ -2875,6 +2875,7 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
                         .children(body),
                 ),
         )
+        .beyond_window()
         .priority(1);
         match at {
             Some(_) => card.into_any_element(),

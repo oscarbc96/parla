@@ -1008,6 +1008,7 @@ fn select_core(
                         .offset(gpui::point(gpui::px(0.), height))
                         .child(div().py(metrics::SPACE_1).occlude().child(list)),
                 )
+                .beyond_window()
                 .priority(1),
             ),
         )

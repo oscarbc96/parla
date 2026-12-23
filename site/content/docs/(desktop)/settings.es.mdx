@@ -431,25 +431,27 @@ macOS y Linux, asegúrate de que `~/.local/bin` esté en el PATH de tu shell.
 **Mostrar ruta** revela el comando y **Desinstalar comando** elimina solo el
 enlace gestionado por esta copia de Parla.
 
-Cada herramienta de abajo tiene un comando con el mismo nombre. `search` es un
-alias de `search_messages`, y `read` lo es de `read_channel`. Los valores
+Cada herramienta de abajo tiene un comando con el mismo nombre, escrito con
+guiones (`list-workspaces` para `list_workspaces`); el nombre con guion bajo
+sigue funcionando. `search` es un alias de `search-messages`, y `read` lo es de
+`read-channel`. Los valores
 obligatorios pueden ser posicionales; todos los argumentos también están
 disponibles como opciones con guiones, como `--thread-ts` y `--unread-only`. Un
 interruptor queda activado si se indica solo; desactívalo con `=`, como en
 `--remote=false`. Escribe `--` antes de un valor posicional que empiece por un
 guion. `parla --help` enumera los comandos y `parla <command> --help` muestra los
-argumentos de un comando, con la descripción de cada uno.
+argumentos de un comando, con la descripción de cada uno. `parla --version` muestra la versión.
 
 ```sh
 parla search "hello"
 parla read C123 --workspace "<provider>/<id>"
-parla search_messages "hello" --json
-parla send_message C123 "hello" --workspace "<provider>/<id>"
+parla search-messages "hello" --json
+parla send-message C123 "hello" --workspace "<provider>/<id>"
 ```
 
 Si una herramienta necesita un espacio de trabajo y solo hay uno compartido,
 puedes omitir `--workspace`. Si hay más de uno, pasa la clave que muestra
-`parla list_workspaces`. La salida es texto legible de forma predeterminada.
+`parla list-workspaces`. La salida es texto legible de forma predeterminada.
 `--json` imprime el resultado estructurado de la herramienta, útil para scripts.
 
 Las llamadas de la CLI usan la misma aplicación en marcha, las mismas políticas
@@ -468,21 +470,21 @@ las copias que instaló. Nunca cambia un archivo de skill que no haya escrito, y
 
 ### Herramientas
 
-| Herramienta        | Tipo      |
-| ------------------ | --------- |
-| `list_workspaces`  | Lectura   |
-| `list_channels`    | Lectura   |
-| `get_unreads`      | Lectura   |
-| `read_channel`     | Lectura   |
-| `read_thread`      | Lectura   |
-| `search_messages`  | Lectura   |
-| `get_user`         | Lectura   |
-| `search_users`     | Lectura   |
-| `list_scheduled`   | Lectura   |
-| `send_message`     | Escritura |
-| `schedule_message` | Escritura |
-| `add_reaction`     | Escritura |
-| `set_status`       | Escritura |
+| Herramienta        | Comando            | Tipo      |
+| ------------------ | ------------------ | --------- |
+| `list_workspaces`  | `list-workspaces`  | Lectura   |
+| `list_channels`    | `list-channels`    | Lectura   |
+| `get_unreads`      | `get-unreads`      | Lectura   |
+| `read_channel`     | `read-channel`     | Lectura   |
+| `read_thread`      | `read-thread`      | Lectura   |
+| `search_messages`  | `search-messages`  | Lectura   |
+| `get_user`         | `get-user`         | Lectura   |
+| `search_users`     | `search-users`     | Lectura   |
+| `list_scheduled`   | `list-scheduled`   | Lectura   |
+| `send_message`     | `send-message`     | Escritura |
+| `schedule_message` | `schedule-message` | Escritura |
+| `add_reaction`     | `add-reaction`     | Escritura |
+| `set_status`       | `set-status`       | Escritura |
 
 Los clientes MCP también pueden adjuntar una conversación o un hilo por URI:
 `parla://<provider>/<workspace>/conversation/<conversation>` y

@@ -403,24 +403,27 @@ a new terminal after installing or uninstalling. On macOS and Linux, make sure
 `~/.local/bin` is in your shell's PATH. **Show path** reveals the command and
 **Uninstall command** removes only the link managed by this copy of Parla.
 
-Every tool below has a command with the same name. `search` is an alias for
-`search_messages`, and `read` is an alias for `read_channel`. Required values
+Every tool below has a command with the same name, written with hyphens
+(`list-workspaces` for `list_workspaces`); the underscore name still works.
+`search` is an alias for `search-messages`, and `read` is an alias for
+`read-channel`. Required values
 can be positional; all arguments are also available as options whose names use
 hyphens, such as `--thread-ts` and `--unread-only`. A switch is on when given
 bare; turn one off with `=`, as in `--remote=false`. Put `--` before a positional
 value that starts with a hyphen. `parla --help` lists the commands and
 `parla <command> --help` shows a command's arguments, with a description of each.
+`parla --version` prints the version.
 
 ```sh
 parla search "hello"
 parla read C123 --workspace "<provider>/<id>"
-parla search_messages "hello" --json
-parla send_message C123 "hello" --workspace "<provider>/<id>"
+parla search-messages "hello" --json
+parla send-message C123 "hello" --workspace "<provider>/<id>"
 ```
 
 If a tool needs a workspace and exactly one workspace is shared, `--workspace`
 may be omitted. With more than one, pass the key shown by
-`parla list_workspaces`. Output is human-readable text by default. `--json`
+`parla list-workspaces`. Output is human-readable text by default. `--json`
 prints the tool's structured result, which is convenient for scripts.
 
 CLI calls use the same running app, workspace policies and limits as every
@@ -438,21 +441,21 @@ file it did not write, and **Remove agent skill** deletes only its own.
 
 ### Tools
 
-| Tool               | Kind  |
-| ------------------ | ----- |
-| `list_workspaces`  | Read  |
-| `list_channels`    | Read  |
-| `get_unreads`      | Read  |
-| `read_channel`     | Read  |
-| `read_thread`      | Read  |
-| `search_messages`  | Read  |
-| `get_user`         | Read  |
-| `search_users`     | Read  |
-| `list_scheduled`   | Read  |
-| `send_message`     | Write |
-| `schedule_message` | Write |
-| `add_reaction`     | Write |
-| `set_status`       | Write |
+| Tool               | Command            | Kind  |
+| ------------------ | ------------------ | ----- |
+| `list_workspaces`  | `list-workspaces`  | Read  |
+| `list_channels`    | `list-channels`    | Read  |
+| `get_unreads`      | `get-unreads`      | Read  |
+| `read_channel`     | `read-channel`     | Read  |
+| `read_thread`      | `read-thread`      | Read  |
+| `search_messages`  | `search-messages`  | Read  |
+| `get_user`         | `get-user`         | Read  |
+| `search_users`     | `search-users`     | Read  |
+| `list_scheduled`   | `list-scheduled`   | Read  |
+| `send_message`     | `send-message`     | Write |
+| `schedule_message` | `schedule-message` | Write |
+| `add_reaction`     | `add-reaction`     | Write |
+| `set_status`       | `set-status`       | Write |
 
 MCP clients can also attach a conversation or thread by URI:
 `parla://<provider>/<workspace>/conversation/<conversation>` and

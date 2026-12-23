@@ -1,5 +1,4 @@
-//! The strip on top of a code block, the same in messages and in the composer:
-//! the language and a copy button.
+//! The strip on top of a code block in a message: the language and a copy button.
 
 use std::sync::Arc;
 

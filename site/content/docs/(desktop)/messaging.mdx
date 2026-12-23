@@ -204,7 +204,8 @@ the full date.
 
 Hover a message for its action bar: **Reply in thread**, **Add reaction**,
 **Save for later** and **More**. A right-click opens the same menu at the
-pointer, kept inside the window. It lists Reply in
+pointer. In a small window a menu can extend past the window's edge, up to the
+edge of the screen; in the browser it stays inside the window. It lists Reply in
 thread, Add reaction, Save for later, Remind me about this, Copy link, Mark
 unread, Pin to conversation and Open in new window, and on your own messages
 Edit message and Delete message. Each entry shows the key that runs it when one
@@ -431,8 +432,12 @@ turn into pictures. Type the closing marker and the text between becomes styled:
 - Three backticks and Enter start a code block. Name a language after the
   backticks (` ```json `) and the block is coloured as that language.
 
-A sent code block has a header with its language and a **Copy** button; while you
-write, the block holding the cursor shows it above the input. Without a tag the language is guessed, or the block stays plain
+A sent code block has a header with its language and a **Copy** button. While you
+write, each code block shows its language at its top right; click it to choose
+another one for that block. In that list the arrow keys and Tab move between
+languages, Enter or Space picks one, and Escape or a click outside closes it
+and returns you to your draft. In a small window the list can reach past the
+window's edge where the system allows it. Without a tag the language is guessed, or the block stays plain
 text. The first 400 lines are coloured. Rust, Python, JavaScript, TypeScript,
 Go, Java, C, C++, C#, Ruby, Shell, SQL, JSON, YAML, TOML, Kotlin, Swift, PHP,
 HTML and CSS are known, with short names such as `rs`, `py`, `js` and `sh`.
@@ -777,7 +782,7 @@ the window.
 
 ## Calls
 
-When a call is live in a conversation, its sidebar row shows headphones in
+When a call is live in a conversation, its sidebar row shows a phone handset in
 presence green and the number of people in it. A bar above the timeline lists up to five people,
 how long ago the call started, and **Join**.
 

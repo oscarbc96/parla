@@ -411,6 +411,8 @@ pub struct Scenario {
     pub sign_in_form: bool,
     /// With `sign_in`: a sign-in ran and failed, so the error shows.
     pub sign_in_error: bool,
+    /// With `sign_in`: the provider's page is open, under the browser bar.
+    pub sign_in_waiting: bool,
     /// With `sign_in`: provider strings about 40% longer, for the pseudo-locale goldens.
     pub sign_in_long: bool,
     /// Show the native workspace picker instead of a workspace.
@@ -677,6 +679,7 @@ fn scenario(name: &'static str, provider: FakeProvider) -> Scenario {
         sign_in: false,
         sign_in_form: false,
         sign_in_error: false,
+        sign_in_waiting: false,
         sign_in_long: false,
         workspace_picker: None,
         open: None,
@@ -1875,6 +1878,13 @@ fn sign_in_error() -> Scenario {
     let mut s = scenario("sign_in_error", FakeProvider::new("w0", uid(SELF)));
     s.sign_in = true;
     s.sign_in_error = true;
+    s
+}
+
+fn sign_in_waiting() -> Scenario {
+    let mut s = scenario("sign_in_waiting", FakeProvider::new("w0", uid(SELF)));
+    s.sign_in = true;
+    s.sign_in_waiting = true;
     s
 }
 
@@ -6671,6 +6681,19 @@ fn composer_live_formatting() -> Scenario {
     )
 }
 
+/// A draft with two code blocks, each with its own language label.
+fn composer_code_blocks() -> Scenario {
+    let text = "Both ends:\n```javascript\nconst shipped = true;\n```\nand\n```python\nshipped = True\n```";
+    composer(
+        "composer_code_blocks",
+        Some(Draft {
+            text: text.into(),
+            markup: true,
+            ..Default::default()
+        }),
+    )
+}
+
 /// A draft taller than the composer, scrolled to its caret with the scrollbar.
 fn composer_scrolled() -> Scenario {
     let text = (1..=24)
@@ -8008,6 +8031,7 @@ pub fn all() -> Vec<Scenario> {
         sign_in(),
         sign_in_form(),
         sign_in_error(),
+        sign_in_waiting(),
         sign_in_long(),
         sign_in_form_long(),
         workspace_picker(),
@@ -8156,6 +8180,7 @@ pub fn all() -> Vec<Scenario> {
         ),
         composer_custom_emoji(),
         composer_live_formatting(),
+        composer_code_blocks(),
         composer_scrolled(),
         composer_presend_check(),
         composer_plugin_slash_note(),

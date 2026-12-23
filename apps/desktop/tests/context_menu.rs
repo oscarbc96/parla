@@ -1,11 +1,13 @@
 //! Right-click menus open with their top left at the pointer, in window
-//! coordinates, and stay inside the window near its edges.
+//! coordinates. Near an edge they go past it where the platform shows popups
+//! beyond the window, and stay inside the window elsewhere.
 
 use std::sync::Arc;
 
 use domain::test_support::*;
 use gpui::{
-    Modifiers, MouseButton, Pixels, Point, TestAppContext, VisualTestContext, point, px, size,
+    Bounds, Modifiers, MouseButton, Pixels, Point, TestAppContext, VisualTestContext, point, px,
+    size,
 };
 use parla::providers::ProviderRegistry;
 use parla::root_view::RootView;
@@ -104,4 +106,68 @@ async fn a_rail_menu_opens_at_the_pointer(cx: &mut TestAppContext) {
     let at = badge.center() + point(px(3.), px(2.));
     right_click(cx, at);
     assert_opens_at(cx, "notify-menu-host", at);
+}
+
+/// Opens the row menu low in a small window and its Notifications submenu.
+/// Returns the bounds of both.
+fn row_menu_and_submenu(cx: &mut VisualTestContext) -> (Bounds<Pixels>, Bounds<Pixels>) {
+    let row = cx.debug_bounds("sidebar-row-C1").expect("the row");
+    right_click(cx, point(row.left() + px(40.), row.center().y));
+    let levels = cx.debug_bounds("notify-levels").expect("Notifications");
+    cx.simulate_click(levels.center(), Modifiers::none());
+    frames(cx);
+    (
+        cx.debug_bounds("notify-menu-host").expect("the menu"),
+        cx.debug_bounds("notify-submenu").expect("the submenu"),
+    )
+}
+
+#[gpui::test]
+async fn a_row_menu_and_its_submenu_open_past_the_window(cx: &mut TestAppContext) {
+    let _dir = init(cx);
+    let cx = start(cx).await;
+    let window = size(px(400.), px(300.));
+    cx.simulate_resize(window);
+    let screen = Bounds::new(point(px(-200.), px(-200.)), size(px(1600.), px(1000.)));
+    cx.update(|w, _| w.simulate_popup_room(Some(screen)));
+    frames(cx);
+    let (menu, sub) = row_menu_and_submenu(cx);
+    assert!(menu.bottom() > window.height, "menu {menu:?}");
+    assert!(sub.left() >= menu.right(), "{sub:?} beside {menu:?}");
+    assert!(sub.right() > window.width, "submenu {sub:?}");
+    assert!(sub.right() <= screen.right() && sub.bottom() <= screen.bottom());
+
+    // Escape steps out of the submenu, then closes the menu.
+    cx.simulate_keystrokes("escape");
+    frames(cx);
+    assert!(cx.debug_bounds("notify-submenu").is_none());
+    assert!(cx.debug_bounds("notify-menu-host").is_some());
+    // The keyboard opens and closes the submenu too.
+    cx.simulate_keystrokes("right");
+    frames(cx);
+    assert!(cx.debug_bounds("notify-submenu").is_some(), "Right");
+    cx.simulate_keystrokes("left");
+    frames(cx);
+    assert!(cx.debug_bounds("notify-submenu").is_none(), "Left");
+    cx.simulate_keystrokes("escape");
+    frames(cx);
+    assert!(cx.debug_bounds("notify-menu-host").is_none());
+}
+
+/// The browser app and any platform without popups: as before, in the window.
+#[gpui::test]
+async fn without_popup_support_menus_stay_in_the_window(cx: &mut TestAppContext) {
+    let _dir = init(cx);
+    let cx = start(cx).await;
+    let window = size(px(800.), px(480.));
+    cx.simulate_resize(window);
+    frames(cx);
+    let (menu, sub) = row_menu_and_submenu(cx);
+    for b in [menu, sub] {
+        assert!(b.left() >= px(0.) && b.top() >= px(0.), "{b:?}");
+        assert!(
+            b.right() <= window.width && b.bottom() <= window.height,
+            "{b:?}"
+        );
+    }
 }

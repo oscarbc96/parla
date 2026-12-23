@@ -270,7 +270,7 @@ impl Page {
             Page::Keymap => IconName::Keyboard,
             Page::Workspaces => IconName::Layers,
             Page::Privacy => IconName::Shield,
-            Page::Calls => IconName::Headphones,
+            Page::Calls => IconName::Phone,
             Page::Ai => IconName::Zap,
             Page::Plugins => IconName::Plug,
             Page::Mcp => IconName::Server,
