@@ -80,6 +80,13 @@ inputs:
       `0` keeps the Cargo cache entries inside the repo quota. Part of the
       cache key, so jobs that share a key must pass the same value.
     default: "0"
+  test-build:
+    description: >-
+      Cargo settings for jobs that run the test suites: dependencies at
+      `opt-level = 1` (rendering, font and image code dominates the visual
+      tests) and LLD as the linker on Windows. Part of the cache key, so jobs
+      that share a key must pass the same value.
+    default: "false"
   bun-install:
     description: Directory to run `bun install --frozen-lockfile` in (with a download cache).
     default: ""
@@ -122,6 +129,23 @@ runs:
           echo "CARGO_PROFILE_DEV_DEBUG=$DEBUG_INFO"
           echo "CARGO_PROFILE_TEST_DEBUG=$DEBUG_INFO"
         } >> "$GITHUB_ENV"
+    # Cargo reads a profile's per-package settings only from a config file, not
+    # from CARGO_* variables. rust-cache does not hash this file, so its
+    # checksum goes into a CARGO_* variable, which it does hash (Cargo ignores
+    # the name). Workspace crates stay unoptimised: every run builds them.
+    - name: Cargo settings for test builds
+      if: inputs.rust == 'true' && inputs.test-build == 'true'
+      shell: bash
+      run: |
+        config="$RUNNER_TEMP/test-build.toml"
+        printf '[profile.dev.package."*"]\nopt-level = 1\n' > "$config"
+        if [ "$RUNNER_OS" = Windows ]; then
+          printf '[target.x86_64-pc-windows-msvc]\nlinker = "rust-lld.exe"\n' >> "$config"
+        fi
+        home="${CARGO_HOME:-$HOME/.cargo}"
+        mkdir -p "$home"
+        cat "$config" >> "$home/config.toml"
+        echo "CARGO_TEST_BUILD_SUM=$(cksum < "$config" | tr ' ' '-')" >> "$GITHUB_ENV"
     # mise file tasks are POSIX sh scripts, and inline tasks use sh quoting
     # (clippy's `--exclude 'test-guest-*'`): run both with Git for Windows'
     # bash instead of cmd, with errexit like mise's Unix default. The vendored

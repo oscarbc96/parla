@@ -191,7 +191,7 @@ jobs:
             visual: true
           - os: windows-latest
             test-profile: ci-windows
-            visual: true
+            visual: false
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -204,9 +204,7 @@ jobs:
           # The Cargo cache entry keeps the job's old id, so main's saved
           # entries still serve after the rename from `rust` to `test`.
           rust-cache-key: rust
-          # Mesa's software Vulkan (lavapipe) for the visual tests on
-          # Windows; a no-op on macOS (Metal).
-          vulkan: ${{ matrix.visual && 'true' || 'false' }}
+          test-build: "true"
       - name: Clippy
         run: mise run clippy
       - name: Test
@@ -216,7 +214,9 @@ jobs:
         env:
           TEST_PROFILE: ${{ matrix.test-profile }}
         run: mise run test -- --profile "$TEST_PROFILE" --locked
-      # Each OS compares with its own baselines. `!cancelled()` runs them even
+      # macOS renders here, in one job: it compiles the tree once and macOS
+      # runners are scarce. Linux and Windows render in the ui job, beside this
+      # one. Each OS compares with its own baselines. `!cancelled()` runs them even
       # after a failed test, so one run reports every failure, as the separate
       # ui jobs did. POSIX shell on every OS.
       - name: Visual tests
@@ -324,7 +324,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest]
+        os: [ubuntu-latest, windows-latest]
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -334,14 +334,18 @@ jobs:
         uses: ./.github/actions/setup
         with:
           rust: "true"
-          # The test job's entry for Linux: it builds every crate ui builds,
-          # so one entry serves both and only test saves it.
+          # The test job's entry for this OS: it builds every dependency ui
+          # builds, so one entry serves both and only test saves it.
           rust-cache-key: rust
           rust-cache-save: "false"
+          test-build: "true"
           vulkan: "true"
+      # Windows' default shell is PowerShell.
       - name: Visual tests
+        shell: bash
         run: mise run test:visual
       - name: E2E tests
+        shell: bash
         run: mise run test:e2e
       # No artifact uploads: the report goes to the job summary.
       - name: Visual report summary
