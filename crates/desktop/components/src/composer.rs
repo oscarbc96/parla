@@ -7953,8 +7953,7 @@ fn float_above_button(card: impl IntoElement) -> gpui::Deferred {
 }
 
 /// Floats `card` above the parent's position, right-aligned to it (the Send
-/// later menu over its chevron). It flips when it would leave the screen
-/// (or the window, where popups cannot go past it).
+/// later menu over its chevron). It flips when it would leave the window.
 fn float_above_end(card: gpui::AnyElement) -> gpui::AnyElement {
     gpui::deferred(
         gpui::anchored()
@@ -7962,7 +7961,6 @@ fn float_above_end(card: gpui::AnyElement) -> gpui::AnyElement {
             .offset(gpui::point(gpui::px(0.0), -themes::metrics::SPACE_2))
             .child(div().occlude().child(card)),
     )
-    .beyond_window()
     .into_any_element()
 }
 

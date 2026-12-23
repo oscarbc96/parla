@@ -7756,6 +7756,14 @@ impl Render for RootView {
                         div()
                             .w(themes::metrics::LAYOUT_DIALOG_STATUS)
                             .on_mouse_down_out(cx.listener(|this, _, window, cx| {
+                                // The "Clear after" list hangs outside this box
+                                // and takes the press itself.
+                                if this
+                                    .status_dialog()
+                                    .is_some_and(|d| d.read(cx).expiry_menu_open())
+                                {
+                                    return;
+                                }
                                 this.close_status_dialog(window, cx)
                             }))
                             .child(s.dialog.clone()),
