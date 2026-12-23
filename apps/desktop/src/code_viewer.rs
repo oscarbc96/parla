@@ -219,6 +219,8 @@ struct Labels {
     view_code: SharedString,
     remote: SharedString,
     remote_load: SharedString,
+    /// Load, for a screen reader: with what it tells the sender.
+    remote_load_aria: SharedString,
     remote_cancel: SharedString,
 }
 
@@ -499,7 +501,8 @@ impl CodeViewer {
         self.remote_ask = true;
         // The question takes the place of an older notice.
         self.editor_error = None;
-        window.focus(&self.controls.remote_load, cx);
+        // Not on Load: a second press must not answer an unread question.
+        window.focus(&self.controls.remote_cancel, cx);
         self.relabel(cx);
         cx.notify();
     }
@@ -1145,6 +1148,12 @@ impl CodeViewer {
             view_code: s(t!(l, "code-viewer-view-code")),
             remote: s(t!(l, "code-viewer-remote")),
             remote_load: s(t!(l, "code-viewer-remote-load")),
+            remote_load_aria: format!(
+                "{}. {}",
+                t!(l, "code-viewer-remote"),
+                t!(l, "code-viewer-remote-warning")
+            )
+            .into(),
             remote_cancel: s(t!(l, "code-viewer-remote-cancel")),
         };
     }
@@ -1814,7 +1823,8 @@ impl Render for CodeViewer {
                     &c.remote_load,
                     &lb.remote_load,
                     |v, window, cx| v.answer_remote(true, window, cx),
-                ),
+                )
+                .aria_label(lb.remote_load_aria.clone()),
                 remote_tool(
                     "code-viewer-remote-cancel",
                     &c.remote_cancel,
@@ -1869,7 +1879,13 @@ impl Render for CodeViewer {
                                 .role(gpui::Role::Status)
                                 .aria_label(text.clone())
                                 .min_w_0()
-                                .when(!self.remote_ask, |d| d.truncate())
+                                .map(|d| {
+                                    if self.remote_ask {
+                                        d.text_color(colors.text)
+                                    } else {
+                                        d.truncate()
+                                    }
+                                })
                                 .child(text)
                         }),
                 )

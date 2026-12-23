@@ -568,11 +568,15 @@ pub fn remote_content_loads_pictures_styles_and_fonts_only() {
     let trap = Trap::new(|_| String::new());
     // A host of its own, so that a bare connection to it shows.
     let hint = Trap::new(|_| String::new());
-    let html = hostile(trap.port, &dns.name).replace(
-        &format!(r#"rel="preconnect" href="http://127.0.0.1:{}""#, trap.port),
-        &format!(r#"rel="preconnect" href="http://127.0.0.1:{}""#, hint.port),
-    );
-    assert!(html.contains(&hint.port.to_string()));
+    // The lookup names http, as only that could pass the wider rules.
+    let lookup = format!(r#"href="http://{}.local""#, dns.name);
+    let html = hostile(trap.port, &dns.name)
+        .replace(
+            &format!(r#"rel="preconnect" href="http://127.0.0.1:{}""#, trap.port),
+            &format!(r#"rel="preconnect" href="http://127.0.0.1:{}""#, hint.port),
+        )
+        .replace(&format!(r#"href="//{}.local""#, dns.name), &lookup);
+    assert!(html.contains(&hint.port.to_string()) && html.contains(&lookup));
     let page = open_with(html, RemoteContent::Allowed);
     pump(SETTLE, || false);
     let mut seen = trap.seen();
@@ -605,6 +609,9 @@ pub fn remote_content_loads_pictures_styles_and_fonts_only() {
     }
     assert_eq!(hint.seen(), Vec::<String>::new(), "a preconnect got out");
     assert!(!dns.saw(), "a DNS lookup got out");
+    if !DnsTrap::host_can_hear() {
+        println!("NOT CHECKED: this host hides DNS lookups from the trap");
+    }
     assert_eq!(page.title(), "probe", "a script ran");
     assert_eq!(eval(page.web(), "1 + 1"), Err(JAVASCRIPT_EXCEPTION));
     assert!(!*page.failed.borrow());

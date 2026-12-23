@@ -1358,7 +1358,13 @@ fn the_keyboard_loads_remote_content(cx: &mut TestAppContext) {
         "still open"
     );
     assert_eq!(pages.made.borrow().len(), 1);
+    // Return twice only takes the question back: Load is a step away.
     press(vcx, "enter");
+    press(vcx, "enter");
+    assert_eq!(*pages.remote.borrow(), [RemoteContent::Blocked]);
+    assert!(vcx.debug_bounds("code-viewer-remote").is_some());
+    press(vcx, "enter");
+    vcx.update(|w, cx| w.focus_prev(cx));
     press(vcx, "enter");
     assert_eq!(pages.remote.borrow().last(), Some(&RemoteContent::Allowed));
     assert!(vcx.debug_bounds("code-viewer-remote-on").is_some());
@@ -1381,6 +1387,12 @@ fn the_remote_content_warning_fits_a_narrow_window(cx: &mut TestAppContext) {
     let vcx = draw(cx, w);
     let width = m::LAYOUT_WINDOW_MEDIA_MIN_WIDTH;
     vcx.simulate_resize(gpui::size(width, m::LAYOUT_WINDOW_MEDIA_MIN_HEIGHT));
+    // The offer and the facts about the file share the bar.
+    let offer = vcx.debug_bounds("code-viewer-remote").unwrap();
+    let facts = vcx.debug_bounds("code-viewer-encoding").unwrap();
+    let lines = vcx.debug_bounds("code-viewer-lines").unwrap();
+    assert!(offer.right() <= facts.left(), "{offer:?} {facts:?}");
+    assert!(lines.right() < width, "{lines:?}");
     click(vcx, "code-viewer-remote");
     let cancel = vcx.debug_bounds("code-viewer-remote-cancel").unwrap();
     // Room is left over, so nothing before it was squeezed.
