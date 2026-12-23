@@ -566,6 +566,7 @@ impl Render for WorkspacePicker {
                 .flex()
                 .items_center()
                 .flex_grow(LEFT_GROW)
+                .min_w_0()
                 .gap(metrics::SPACE_4)
                 .child(on_activate(
                     arrow(
@@ -589,7 +590,12 @@ impl Render for WorkspacePicker {
                         None,
                     )
                     // A link: no border, fill or button padding, muted
-                    // label; the hover fill and full-strength label.
+                    // label; the hover fill and full-strength label. It alone
+                    // gives way (ellipsis) if the row is still too narrow.
+                    .min_w_0()
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .text_ellipsis()
                     .px(metrics::SPACE_1)
                     .text_size(metrics::FONT_SIZE_SM)
                     .border_color(gpui::transparent_black())
