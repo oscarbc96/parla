@@ -4,11 +4,13 @@
 mod accounts;
 mod discover;
 mod error;
+mod legacy;
 mod manual;
 mod store;
 mod verify;
 
 pub use accounts::{Account, AccountIndex};
+pub use legacy::{LEGACY_MARKER, remove_legacy_items};
 pub use store::{
     CredentialStore, KeychainStore, MemoryStore, WorkspaceCredentials, decode_credentials,
     encode_credentials, entry_url,

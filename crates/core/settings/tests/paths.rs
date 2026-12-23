@@ -28,3 +28,15 @@ fn file_io_is_a_default_feature() {
     // The desktop app relies on `fs` (config dirs and watching); only the web build turns it off.
     const { assert!(cfg!(feature = "fs")) };
 }
+
+#[test]
+fn every_provider_names_its_keychain_item_the_same_way() {
+    assert_eq!(
+        settings::WorkspaceKey::new("fake", "W1").keychain_url(),
+        "parla://account/fake/W1"
+    );
+    assert_eq!(
+        settings::WorkspaceKey::new("other", "W1").keychain_url(),
+        "parla://account/other/W1"
+    );
+}

@@ -109,4 +109,5 @@ pub fn submenu(
             }
         },
     )))
+    .beyond_window()
 }

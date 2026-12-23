@@ -3468,11 +3468,14 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             .right_0()
             .w(px(0.0))
             .h(px(0.0))
-            .child(gpui::deferred(
-                anchored
-                    .snap_to_window_with_margin(themes::metrics::SPACE_2)
-                    .child(menu),
-            ))
+            .child(
+                gpui::deferred(
+                    anchored
+                        .snap_to_window_with_margin(themes::metrics::SPACE_2)
+                        .child(menu),
+                )
+                .beyond_window(),
+            )
             .into_any_element()
     }
 
@@ -4908,7 +4911,11 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 themes::metrics::SPACE_2,
             ))
             .snap_to_window_with_margin(themes::metrics::SPACE_2);
-        Some(gpui::deferred(at.child(menu)).into_any_element())
+        Some(
+            gpui::deferred(at.child(menu))
+                .beyond_window()
+                .into_any_element(),
+        )
     }
 
     /// The start of a direct message or group: avatar, name, a line, and View

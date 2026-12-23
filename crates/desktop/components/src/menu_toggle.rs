@@ -37,6 +37,11 @@ impl<K: PartialEq> JustClosed<K> {
         self.0.take().as_ref() == Some(key)
     }
 
+    /// Whether a mark is waiting for its button or the next press.
+    pub fn is_marked(&self) -> bool {
+        self.0.is_some()
+    }
+
     /// A new press started: call it from the view root's
     /// `capture_any_mouse_down`, so a mark from an earlier press that never
     /// reached a button does not swallow a later one.

@@ -140,7 +140,7 @@ fn load_join(team: &str, channel: &str) -> Result<NativeCallJoin, String> {
     let json: serde_json::Value =
         serde_json::from_slice(&raw).map_err(|_| "credentials file is not json".to_string())?;
     let entry = json
-        .get(format!("parla://workspace/{team}"))
+        .get(slack_auth::entry_url(&WorkspaceKey::new("slack", team)))
         .ok_or("no credentials entry for the team")?;
     let user = entry["user"].as_str().unwrap_or("");
     let value = entry["value"].as_str().unwrap_or("");

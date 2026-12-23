@@ -45,6 +45,12 @@ impl WorkspaceKey {
         }
         (safe(&self.provider.0), safe(&self.id.0))
     }
+
+    /// The name of the account's sign-in in the OS keychain, the same for every
+    /// provider: one item per account, `parla://account/<provider>/<id>`.
+    pub fn keychain_url(&self) -> String {
+        format!("parla://account/{}/{}", self.provider.0, self.id.0)
+    }
 }
 
 impl std::fmt::Display for WorkspaceKey {

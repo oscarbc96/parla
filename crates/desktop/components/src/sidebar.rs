@@ -2875,6 +2875,7 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
                         .children(body),
                 ),
         )
+        .beyond_window()
         .priority(1);
         match at {
             Some(_) => card.into_any_element(),

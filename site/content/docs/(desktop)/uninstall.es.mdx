@@ -61,13 +61,18 @@ página de IA.
 
 En las compilaciones release, Parla guarda los inicios de sesión y las claves de
 cifrado del almacén en el llavero del sistema como contraseñas de internet cuyo
-servidor empieza por `parla://`. Incluyen `parla://workspace/<id>` para los
+servidor empieza por `parla://`. Incluyen `parla://account/<provider>/<id>` para los
 inicios de sesión, `parla://store/app` y `parla://store/<provider>/<id>` para
 las claves de cifrado del almacén, `parla://app/ai/<host>:<port>` para la clave
 de API de un servidor de IA, con `parla://app` como su lista, y
 `parla://plugin/<id>/<key>` para los secretos de un complemento, como la clave
 de API de un proveedor de GIF, con `parla://plugin/<id>` como su lista. **Borrar
 todos los datos** elimina todas estas entradas.
+
+Las versiones anteriores guardaban los inicios de sesión de Slack como
+`parla://workspace/<id>`. Parla ya no lee esas entradas: las borra la primera vez
+que se abre la versión nueva, y tienes que volver a iniciar sesión una vez en cada
+espacio de trabajo de Slack.
 
 Después de borrar los datos de Parla, abre Acceso a Llaveros y busca `parla://`
 para quitar las entradas que queden si quieres eliminar por completo las
