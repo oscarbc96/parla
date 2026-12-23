@@ -159,3 +159,5 @@ slash-plugin-args-too-long = /{ $name } admet com a màxim { $max } bytes d'argu
 slash-note-label = { $plugin }, només ho veus tu
 slash-note-dismiss = Descarta
 composer-code-language = Llenguatge d'aquest bloc de codi: { $language }
+composer-code-language-search = Cerca llenguatges
+composer-code-language-none = Cap llenguatge coincideix

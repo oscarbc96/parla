@@ -77,8 +77,16 @@ pub const KEY_CONTEXT: &str = "TextInput";
 /// draft's runs for them.
 pub(crate) fn bind_focus_keys(cx: &mut App) {
     cx.bind_keys(
-        ["up", "down", "tab", "shift-tab", "escape", "shift-enter"]
-            .map(|k| KeyBinding::new(k, gpui::NoAction, Some(code_label::KEY_CONTEXT))),
+        [
+            "up",
+            "down",
+            "tab",
+            "shift-tab",
+            "escape",
+            "shift-enter",
+            "backspace",
+        ]
+        .map(|k| KeyBinding::new(k, gpui::NoAction, Some(code_label::KEY_CONTEXT))),
     );
 }
 
@@ -395,6 +403,37 @@ impl TextInput {
             }
         }
         cx.notify();
+    }
+
+    /// Opens the language list of the first code block with `query` typed, for
+    /// screenshots.
+    #[doc(hidden)]
+    pub fn open_code_language_search(
+        &mut self,
+        query: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let styles = self.buf.styles();
+        let Some(start) = styles.ranges(StyleKind::CodeBlock).first().map(|r| r.start) else {
+            return;
+        };
+        let current = styles.language(start).unwrap_or("text");
+        self.toggle_code_menu(start, current, window, cx);
+        self.search_code_languages(query.to_string(), window, cx);
+    }
+
+    /// Filters the open language list by `query`.
+    pub(super) fn search_code_languages(
+        &mut self,
+        query: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(list) = self.code_menu_focus.as_mut() {
+            list.filter(query, window, cx);
+            cx.notify();
+        }
     }
 
     /// Closes the open language list; false when none was open.

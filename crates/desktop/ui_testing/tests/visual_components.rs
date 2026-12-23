@@ -632,6 +632,7 @@ plain_tests!(
     composer_custom_emoji,
     composer_live_formatting,
     composer_code_blocks,
+    composer_code_language_search,
     composer_scrolled,
     composer_send_later_menu,
     composer_send_later_custom,
