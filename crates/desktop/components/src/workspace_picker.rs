@@ -592,10 +592,7 @@ impl Render for WorkspacePicker {
                     // A link: no border, fill or button padding, muted
                     // label; the hover fill and full-strength label. It alone
                     // gives way (ellipsis) if the row is still too narrow.
-                    .min_w_0()
-                    .overflow_hidden()
-                    .whitespace_nowrap()
-                    .text_ellipsis()
+                    .ellipsize()
                     .px(metrics::SPACE_1)
                     .text_size(metrics::FONT_SIZE_SM)
                     .border_color(gpui::transparent_black())
