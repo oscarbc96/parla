@@ -599,10 +599,10 @@ impl Render for WorkspacePicker {
                     cx,
                     |this, _, cx| this.cancel(cx),
                 ))
-                .child(div().flex_1())
                 .child(
                     div()
                         .debug_selector(|| "workspace-picker-selected".into())
+                        .ml_auto()
                         .flex_none()
                         .text_size(metrics::FONT_SIZE_XS)
                         .text_color(themes::parla_tokens(cx.theme()).text_subtle)

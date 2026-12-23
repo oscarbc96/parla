@@ -412,7 +412,11 @@ fn the_footer_is_one_row_or_a_deliberate_stack(cx: &mut gpui::TestAppContext) {
             let add = bounds("workspace-picker-add");
             let at = format!("{code} at {width:?}: {back:?} {link:?} {count:?} {add:?}");
             assert_eq!(back.center().y, link.center().y, "{at}");
-            assert_eq!(back.center().y, count.center().y, "{at}");
+            // The text box has a fractional height: allow for centring it.
+            assert!(
+                (back.center().y - count.center().y).abs() <= gpui::px(1.0),
+                "{at}"
+            );
             assert_eq!(back.left(), row.left(), "{at}");
             assert!(back.right() <= link.left(), "{at}");
             assert!(link.right() <= count.left(), "{at}");
