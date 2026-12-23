@@ -257,9 +257,23 @@ fn help_and_tool_descriptions_are_one_text() {
                 .get_arguments()
                 .find(|arg| arg.get_id() == field.as_str())
                 .unwrap_or_else(|| panic!("{}: no argument {field}", tool.name));
+            // The CLI writes the tool names as commands and says how to turn
+            // off a switch that is on by default.
+            let mut expected = property["description"].as_str().map(|text| {
+                mcp::server::tools()
+                    .iter()
+                    .fold(text.to_string(), |text, tool| {
+                        text.replace(tool.name.as_ref(), &kebab(&tool.name))
+                    })
+            });
+            if let Some(expected) = &mut expected
+                && field == "remote"
+            {
+                expected.push_str(" Turn off with --remote=false.");
+            }
             assert_eq!(
-                arg.get_help().map(ToString::to_string).as_deref(),
-                property["description"].as_str(),
+                arg.get_help().map(ToString::to_string),
+                expected,
                 "{}: {field}",
                 tool.name
             );
