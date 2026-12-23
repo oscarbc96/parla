@@ -3493,7 +3493,8 @@ fn settings_capture_rows(
     let skills = mcp::skill::SkillInstaller::new(home.path(), home.path().join("skills.json"));
     let w = h.open_sized(
         themes::metrics::LAYOUT_WINDOW_SETTINGS_WIDTH.into(),
-        themes::metrics::LAYOUT_WINDOW_SETTINGS_HEIGHT.into(),
+        // Taller than the window, so all three sections of the page render.
+        (themes::metrics::LAYOUT_WINDOW_SETTINGS_HEIGHT * 2.2).into(),
         move |_, app| {
             app.new(|_| {
                 parla::settings_window::view_on(

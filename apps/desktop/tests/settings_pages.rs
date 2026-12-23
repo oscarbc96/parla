@@ -283,6 +283,48 @@ fn mcp_controls_write_their_keys_and_apply_live(cx: &mut TestAppContext) {
     assert!(copied.contains("\"mcp\""), "{copied}");
 }
 
+/// The page is "External AI integrations" in three parts, top to bottom: what
+/// both ways share, the MCP server and the command line.
+#[gpui::test]
+fn external_ai_page_has_shared_server_and_command_line_sections(cx: &mut TestAppContext) {
+    let (_dir, paths) = setup(cx);
+    let chain = i18n::chain(
+        &LocalePref::Code("en".parse().unwrap()),
+        &[],
+        i18n::LocaleSet::embedded(),
+    );
+    let l = i18n::Localizer::new(chain, &[parla::catalog()]).unwrap();
+    assert_eq!(Page::Mcp.label(&l), "External AI integrations");
+    let labels: Vec<String> = Page::Mcp
+        .sections()
+        .iter()
+        .map(|key| Page::section_label(key, &l))
+        .collect();
+    for name in ["Shared", "MCP server", "Command line"] {
+        assert!(
+            labels.iter().any(|label| label == name),
+            "{name}: {labels:?}"
+        );
+    }
+    let (_view, vcx) = open_on(cx, &paths, Page::Mcp);
+    let mut top = |id: &'static str| {
+        vcx.debug_bounds(id)
+            .unwrap_or_else(|| panic!("{id} is drawn"))
+            .origin
+            .y
+    };
+    let shared = top("settings-mcp-section-shared");
+    let server = top("settings-mcp-section-server");
+    let cli = top("settings-mcp-section-cli");
+    assert!(shared < server && server < cli);
+    assert!(top("settings-mcp-enabled") < server, "the switch is shared");
+    assert!(top("settings-mcp-tool-send_message") < server);
+    assert!(top("settings-mcp-audit") < server);
+    let copy = top("settings-mcp-copy-config");
+    assert!(server < copy && copy < cli);
+    assert!(cli < top("settings-mcp-cli-path"));
+}
+
 #[cfg(unix)]
 #[gpui::test]
 fn mcp_command_line_installs_and_uninstalls_from_settings(cx: &mut TestAppContext) {
