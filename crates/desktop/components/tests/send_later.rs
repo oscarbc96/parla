@@ -803,4 +803,5 @@ fn the_chevron_appears_at_once_under_reduce_motion(cx: &mut TestAppContext) {
     vcx.simulate_input("x");
     vcx.run_until_parked();
     assert!(vcx.debug_bounds("composer-send-later").is_some());
+    crate::common::assert_no_frames(vcx);
 }

@@ -8,6 +8,8 @@ use domain::test_support::{cid, member, mid, uid};
 use domain::{Capabilities, ConversationId, Member, MessageTs, MessageWindow, UserId};
 use gpui::{AppContext as _, Entity, Focusable as _, TestAppContext, VisualTestContext};
 
+use crate::common::assert_no_frames;
+
 type Sent = Rc<RefCell<Vec<(ConversationId, Option<MessageTs>)>>>;
 
 struct Src {
@@ -217,6 +219,8 @@ fn the_line_grows_in_to_its_settled_height(cx: &mut TestAppContext) {
     );
     let settled = height(vcx, "composer-typing").expect("drawn");
     assert!(start < settled, "{start:?} grows to {settled:?}");
+    // The dots keep pulsing on their own timer, but the grow is over.
+    assert_no_frames(vcx);
     // The cap does not clip: the frozen line has the same height.
     vcx.update(|_, cx| components::set_motion(cx, components::Motion::Frozen));
     v.update(vcx, |_, cx| cx.notify());
@@ -245,6 +249,7 @@ fn the_line_fades_out_when_typing_stops(cx: &mut TestAppContext) {
     assert!(vcx.debug_bounds("composer-typing-leaving").is_none());
     assert!(vcx.debug_bounds("composer-typing").is_none());
     assert!(vcx.debug_bounds("typing-dots").is_none());
+    assert_no_frames(vcx);
 }
 
 #[gpui::test]
@@ -271,6 +276,7 @@ fn reduced_motion_removes_the_line_at_once(cx: &mut TestAppContext) {
     assert!(vcx.debug_bounds("composer-typing").is_none());
     assert!(vcx.debug_bounds("composer-typing-leaving").is_none());
     assert!(vcx.debug_bounds("typing-dots").is_none());
+    assert_no_frames(vcx);
 }
 
 #[gpui::test]
@@ -281,6 +287,7 @@ fn frozen_motion_removes_the_line_at_once(cx: &mut TestAppContext) {
     set_typers(&v, &src, &[], vcx);
     assert!(vcx.debug_bounds("composer-typing").is_none());
     assert!(vcx.debug_bounds("composer-typing-leaving").is_none());
+    assert_no_frames(vcx);
 }
 
 #[gpui::test]
