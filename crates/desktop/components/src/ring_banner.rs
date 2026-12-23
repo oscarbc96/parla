@@ -101,7 +101,7 @@ where
                         .text_size(metrics::FONT_SIZE_XS)
                         .text_color(colors.text_muted)
                         .child(
-                            Icon::new(IconName::Headphones)
+                            Icon::new(IconName::Phone)
                                 .size(metrics::ICON_SIZE_SM)
                                 .color(colors.text_muted),
                         )
@@ -153,7 +153,7 @@ where
                 .cursor_pointer()
                 .hover(|s| s.opacity(0.9))
                 .child(
-                    Icon::new(IconName::Headphones)
+                    Icon::new(IconName::Phone)
                         .size(metrics::ICON_SIZE_MD)
                         .color(colors.text_on_accent),
                 )

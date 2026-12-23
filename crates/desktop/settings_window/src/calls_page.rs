@@ -183,7 +183,7 @@ impl SettingsView {
                     self,
                     cx,
                     "settings-calls-join-native",
-                    IconName::Headphones,
+                    IconName::Phone,
                     t!(l, "settings-calls-join-native").into_owned(),
                     JoinWith::Native,
                 ),

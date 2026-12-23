@@ -1,4 +1,4 @@
-//! The call bar: a headphones tile, the running live call's title ("#general
+//! The call bar: a handset tile, the running live call's title ("#general
 //! live call"), whether it is connecting or live with the time since the live call
 //! started, who is in it (overlapping avatars, the speaker ringed and named),
 //! and icon buttons for Mute, the camera and screen share (calls with video),
@@ -1331,7 +1331,7 @@ impl Render for CallBar {
                 )
             })
             .child(status_line);
-        // The leading tile (board `.hb`): headphones on a tint of the phase
+        // The leading tile (board `.hb`): a handset on a tint of the phase
         // colour. The call window's row has none.
         let tile = (!in_window).then(|| {
             div()
@@ -1344,7 +1344,7 @@ impl Render for CallBar {
                 .rounded(metrics::RADIUS_MD)
                 .bg(mark.opacity(0.16))
                 .child(
-                    Icon::new(IconName::Headphones)
+                    Icon::new(IconName::Phone)
                         .size(metrics::ICON_SIZE_LG)
                         .color(mark),
                 )
