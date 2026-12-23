@@ -445,6 +445,7 @@ fn bind_keymap(cx: &mut App, paths: &ConfigPaths) -> Vec<String> {
         }
     }
     cx.bind_keys(keys);
+    components::bind_focus_keys(cx);
     warnings
 }
 
