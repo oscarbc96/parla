@@ -2088,3 +2088,30 @@ fn a_selectable_row_is_a_button_named_by_its_text(cx: &mut TestAppContext) {
         "no button named {name:?} in {nodes:?}"
     );
 }
+
+#[gpui::test]
+fn a_selectable_row_is_reached_and_opened_with_the_keyboard(cx: &mut TestAppContext) {
+    let list = NodeKind::List(client_plugin_view::ListBlock {
+        selectable: true,
+        load_more: false,
+    });
+    let (_view, events, vcx) = host(
+        cx,
+        tree(vec![
+            node(None, None, NodeKind::Column),
+            node(Some("card"), Some(0), list),
+            node(None, Some(1), plain("Brand themes")),
+        ]),
+    );
+    vcx.update(|w, cx| w.focus_next(cx));
+    vcx.run_until_parked();
+    vcx.simulate_keystrokes("enter");
+    vcx.run_until_parked();
+    assert_eq!(
+        *events.borrow(),
+        [ViewEvent::Select {
+            node: "card".into(),
+            index: 0
+        }]
+    );
+}
