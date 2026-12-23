@@ -2919,6 +2919,23 @@ fn window_header_same_on_every_tab() {
 }
 
 #[test]
+fn window_diff_toggle_only_on_the_files_tab() {
+    let fake = host();
+    let data = window_data(&fake);
+    for tab in TABS {
+        let tree = window_of(&data, tab, false);
+        view::validate(&tree).unwrap();
+        let toggles = tree
+            .nodes
+            .iter()
+            .filter(|n| matches!(n.kind, NodeKind::Segmented(_)))
+            .count();
+        let expected = usize::from(tab == window::WindowTab::Files);
+        assert_eq!(toggles, expected, "{tab:?}");
+    }
+}
+
+#[test]
 fn merge_disabled_when_blocked() {
     let fake = host();
     let mut data = window_data(&fake);
@@ -3020,6 +3037,15 @@ fn diff_mode_persists() {
         NodeKind::Diff(d) => !d.split,
         _ => true,
     }));
+    // The control is on the Files tab only.
+    GithubPreviewer::view_event(
+        window.clone(),
+        Event::Tab(IndexEvent {
+            node: "tab|northwind/parla|385".into(),
+            index: 3,
+        }),
+    )
+    .unwrap();
     fake.set_invocation(Invocation::UserAction);
     GithubPreviewer::view_event(
         window.clone(),
