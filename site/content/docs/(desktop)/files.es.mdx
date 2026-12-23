@@ -91,9 +91,9 @@ En macOS 15.4 o posterior un archivo HTML se abre ya renderizado. **Vista previa
 y **Código** en la barra de herramientas cambian entre la página y su código
 fuente; `cmd-f` va al código para buscar en él. La página viene de otra persona,
 así que la vista previa está aislada: los scripts están desactivados, no se carga
-nada de la red y la página no puede acceder a tus archivos, a tu sesión ni a
+nada de la red si no lo pides y la página no puede acceder a tus archivos, a tu sesión ni a
 Parla. Las imágenes, los estilos y las fuentes solo se muestran si están dentro
-del archivo, el vídeo y el audio no se reproducen, y una presentación o un gráfico
+del archivo o si los cargas, el vídeo y el audio no se reproducen, y una presentación o un gráfico
 que necesite JavaScript muestra solo su parte estática. Si confías en quien lo
 envía, usa **Descargar** y abre el archivo en tu navegador, donde no se aplica
 ninguno de estos límites. Un enlace web se abre en tu navegador al hacer clic, un
@@ -102,6 +102,16 @@ teclado, Tab entra en la página y pasa de enlace en enlace, e Intro abre uno. E
 Windows, Linux y versiones anteriores de macOS, o
 si la página no se puede mostrar, el visor muestra el código y la barra de estado
 indica por qué.
+
+Si una página necesita imágenes, estilos o fuentes de la web, elige **Cargar
+contenido remoto** en la barra de estado. Parla te avisa antes de lo que eso
+revela: el remitente podrá ver tu dirección IP y que has abierto el archivo.
+Mientras está abierta, la página puede pedir más, por ejemplo cuando el puntero
+pasa sobre una parte, y el remitente también puede verlo.
+**Cargar** muestra la página de nuevo con ellos y **Cancelar** (o Escape) la deja
+como estaba. Vale solo para ese archivo y no se recuerda: si lo abres otra vez,
+empieza bloqueado. Los scripts, el vídeo, el audio y las páginas incrustadas
+siguen desactivados en cualquier caso.
 
 **Abrir en el editor** abre una copia del archivo en tu propio editor: el comando
 de `composer.external_editor` (consulta [Ajustes](/parla/es/docs/settings/#compositor))

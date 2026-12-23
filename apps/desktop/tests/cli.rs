@@ -277,3 +277,16 @@ async fn call_window_skips_single_instance() {
     assert_eq!(shown.load(std::sync::atomic::Ordering::SeqCst), 0);
     drop(server);
 }
+
+#[test]
+fn parla_version_prints_the_version() {
+    let out = Command::new(env!("CARGO_BIN_EXE_parla"))
+        .arg("--version")
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout),
+        format!("parla {}\n", env!("CARGO_PKG_VERSION"))
+    );
+}

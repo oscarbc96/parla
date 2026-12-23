@@ -106,6 +106,8 @@ pub struct StageOptions {
 struct ExampleSignIn {
     /// Strings about 40% longer, as in a pseudo-locale.
     long: bool,
+    /// A sign-in that never finishes, so the screen stays on the browser bar.
+    waiting: bool,
 }
 
 impl SignIn for ExampleSignIn {
@@ -210,6 +212,9 @@ impl SignIn for ExampleSignIn {
         _: futures::channel::mpsc::UnboundedSender<RefreshStep>,
         _: &dyn components::sign_in::SignInHost,
     ) -> components::sign_in::HostTask<Result<SignInResult, SignInError>> {
+        if self.waiting {
+            return Box::pin(std::future::pending());
+        }
         components::sign_in::host_ready(Ok(SignInResult::Workspaces(Vec::new())))
     }
     fn sign_out(&self, _: &WorkspaceKey) -> components::sign_in::HostTask<Result<(), String>> {
@@ -560,11 +565,17 @@ impl Stage {
                 SignInScreen::new(
                     Rc::new(ExampleSignIn {
                         long: s.sign_in_long,
+                        waiting: s.sign_in_waiting,
                     }),
                     cx,
                 )
             });
-            if s.sign_in_form || s.sign_in_error {
+            if s.sign_in_waiting {
+                screen.update(cx, |screen, cx| {
+                    screen.set_consent(true, cx);
+                    screen.choose("window", window, cx);
+                });
+            } else if s.sign_in_form || s.sign_in_error {
                 let option = if s.sign_in_form { "paste" } else { "window" };
                 screen.update(cx, |screen, cx| {
                     screen.set_page_insets(0.0, themes::metrics::LAYOUT_SIGN_IN_ASIDE.as_f32());

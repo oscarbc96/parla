@@ -24,7 +24,8 @@ fn skill_cli_help_and_instructions_are_one_text() {
     for tool in mcp::server::tools() {
         let name = tool.name.as_ref();
         let description = tool.description.as_deref().unwrap();
-        assert!(skill.contains(&format!("### {name}\n")), "{name}: {skill}");
+        let heading = format!("### {}\n", name.replace('_', "-"));
+        assert!(skill.contains(&heading), "{name}: {skill}");
         assert!(skill.contains(description), "{name}: {skill}");
         let help = app.find_subcommand_mut(name).unwrap().render_long_help();
         let help = help.to_string();

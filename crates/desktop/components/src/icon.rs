@@ -118,6 +118,7 @@ icons! {
     Paperclip => "paperclip",
     Pause => "pause",
     Pencil => "pencil",
+    Phone => "phone",
     PhoneOff => "phone-off",
     Pin => "pin",
     Play => "play",
@@ -327,6 +328,19 @@ mod tests {
             let s = std::str::from_utf8(i.svg()).unwrap();
             assert!(s.contains("viewBox=\"0 0 24 24\""), "{i:?} viewBox");
             assert!(s.contains("currentColor"), "{i:?} stroke");
+        }
+    }
+
+    #[test]
+    fn the_call_handset_is_drawn_like_its_neighbours() {
+        let s = std::str::from_utf8(IconName::Phone.svg()).unwrap();
+        for attr in [
+            "stroke-width=\"1.75\"",
+            "stroke-linecap=\"round\"",
+            "stroke-linejoin=\"round\"",
+            "fill=\"none\"",
+        ] {
+            assert!(s.contains(attr), "{attr}");
         }
     }
 }

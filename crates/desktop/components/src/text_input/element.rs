@@ -1077,7 +1077,10 @@ impl TextElement {
         window: &mut Window,
         cx: &mut App,
     ) -> Vec<AnyElement> {
-        let open = self.input.read(cx).code_menu;
+        let (open, list) = {
+            let input = self.input.read(cx);
+            (input.code_menu, input.code_menu_focus.clone())
+        };
         let mut labels = Vec::with_capacity(format.blocks.len());
         for (start, range, language) in &format.blocks {
             let Some(rect) = laid.code_rect(range.clone(), bounds.size.width) else {
@@ -1087,7 +1090,7 @@ impl TextElement {
                 &self.input,
                 *start,
                 language,
-                open == Some(*start),
+                list.as_ref().filter(|_| open == Some(*start)),
                 cx,
             );
             let min = size(AvailableSpace::MinContent, AvailableSpace::MinContent);

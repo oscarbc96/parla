@@ -728,7 +728,7 @@ pub fn render_rail(items: &[RailItem], actions: &RailActions, cx: &App) -> Vec<A
                     .aria_label(label.clone())
                     .tooltip(crate::reactions::tooltip_lazy(move |_| label.clone()))
                     .child(
-                        crate::icon::Icon::new(crate::icon::IconName::Headphones)
+                        crate::icon::Icon::new(crate::icon::IconName::Phone)
                             .size(themes::metrics::ICON_SIZE_XL)
                             .color(cx.theme().status().success),
                     )

@@ -802,7 +802,7 @@ pub fn conversation_header(
     if let Some(join) = actions.live_call.clone() {
         let id = c.id.clone();
         let label = t!(&l, "header-live-call").into_owned();
-        let lead = Icon::new(IconName::Headphones)
+        let lead = Icon::new(IconName::Phone)
             .size(themes::metrics::ICON_SIZE_BASE)
             .color(colors.text)
             .into_any_element();
@@ -821,7 +821,7 @@ pub fn conversation_header(
                     "header-live-call",
                     join_label.clone(),
                     join_label.into(),
-                    Icon::new(IconName::Headphones)
+                    Icon::new(IconName::Phone)
                         .size(themes::metrics::ICON_SIZE_SM)
                         .color(on)
                         .into_any_element(),
@@ -861,7 +861,7 @@ pub fn conversation_header(
                 outlined_button(
                     "header-live-call",
                     label,
-                    Icon::new(IconName::Headphones)
+                    Icon::new(IconName::Phone)
                         .size(themes::metrics::ICON_SIZE_MD)
                         .color(colors.text_muted)
                         .into_any_element(),

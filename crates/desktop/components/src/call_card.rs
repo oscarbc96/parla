@@ -38,7 +38,7 @@ pub struct CallNode {
     pub people: Vec<String>,
     /// "+N" for the people past [`MAX_CARD_AVATARS`].
     pub more: Option<String>,
-    /// A live call (it gets the headphones tile), not a third-party call.
+    /// A live call (it gets the call tile), not a third-party call.
     pub live_call: bool,
     pub live: bool,
     /// Button label and action; `None` when there is nothing to join.
@@ -180,7 +180,7 @@ pub(crate) fn live_pill(text: String, success: Hsla, soft: Hsla) -> Div {
         .child(text)
 }
 
-/// The framed card on the surface ground: a headphones tile for a live call
+/// The framed card on the surface ground: a handset tile for a live call
 /// (success tint while live, sunken once ended), the heading with the LIVE
 /// pill, the detail line, an overlapping avatar stack and Join. A live call
 /// takes the success border with a soft success glow and a success Join
@@ -262,7 +262,7 @@ pub(crate) fn render_call(
                 .rounded(metrics::RADIUS_MD)
                 .bg(if live_call { c.success_soft } else { c.code_bg })
                 .child(
-                    Icon::new(IconName::Headphones)
+                    Icon::new(IconName::Phone)
                         .size(metrics::ICON_SIZE_XL)
                         .color(if live_call { c.success } else { c.muted }),
                 ),
