@@ -2059,3 +2059,32 @@ fn a_diff_colours_at_most_the_capped_number_of_rows() {
     }
     assert!(rust.row().spans("let x = 1;").is_empty());
 }
+
+#[gpui::test]
+fn a_selectable_row_is_a_button_named_by_its_text(cx: &mut TestAppContext) {
+    let list = NodeKind::List(client_plugin_view::ListBlock {
+        selectable: true,
+        load_more: false,
+    });
+    let (_view, _events, vcx) = host(
+        cx,
+        tree(vec![
+            node(None, None, NodeKind::Column),
+            node(Some("card"), Some(0), list),
+            node(None, Some(1), NodeKind::Column),
+            node(
+                None,
+                Some(2),
+                NodeKind::Caption("northwind/parla · #385".into()),
+            ),
+            node(None, Some(2), NodeKind::Heading("Brand themes".into())),
+            node(None, Some(2), plain("jweber wants to merge")),
+        ]),
+    );
+    let nodes = crate::common::a11y_nodes(vcx);
+    let name = "northwind/parla · #385, Brand themes, jweber wants to merge";
+    assert!(
+        crate::common::has_node(&nodes, "Button", name),
+        "no button named {name:?} in {nodes:?}"
+    );
+}
