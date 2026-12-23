@@ -222,8 +222,6 @@ pub fn build(
         number: number.into(),
     }
     .url();
-    let failed =
-        crate::cards::count_checks(&crate::cards::checks(pr), crate::cards::CheckState::Failed);
     column()
         .header(header(data, repo, number, &url))
         .child(heading(panel::clip(s(pr, "title"), 300)))
