@@ -19,7 +19,7 @@ pub const INSTRUCTIONS: &str = "Tools read and write the user's own chat workspa
 pub(crate) const WHEN_TO_USE: &str = "Use when asked to read, search, send, schedule or react to messages, check unreads or set a status in the user's chat workspaces through the `parla` command.";
 
 /// What only a shell user of the tools needs to know.
-pub(crate) const CLI_GUIDE: &str = "Run each tool as a `parla` command with the app's local server on (Settings, MCP). If `parla` is not found, ask the user to press Install command there. `--workspace` may be left out when exactly one workspace is shared; `parla list-workspaces` lists the keys. Add `--json` for structured output. `parla <command> --help` shows one command.";
+pub(crate) const CLI_GUIDE: &str = "Run each tool as a `parla` command with the app's local server on (Settings, External AI integrations). If `parla` is not found, ask the user to press Install command there. `--workspace` may be left out when exactly one workspace is shared; `parla list-workspaces` lists the keys. Add `--json` for structured output. `parla <command> --help` shows one command.";
 
 /// One tool, in both adapters.
 pub(crate) struct ToolSpec {

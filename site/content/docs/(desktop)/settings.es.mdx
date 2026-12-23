@@ -1,6 +1,6 @@
 ---
 title: Ajustes
-description: La ventana de ajustes, los temas, el mapa de teclas, las notificaciones, la privacidad, el almacenamiento, MCP y las opciones avanzadas.
+description: La ventana de ajustes, los temas, el mapa de teclas, las notificaciones, la privacidad, el almacenamiento, las integraciones de IA externas y las opciones avanzadas.
 ---
 
 Parla guarda su configuración en archivos JSONC normales. No hay una base de
@@ -15,7 +15,8 @@ trabajo. Parla tiene una sola ventana de ajustes; el atajo la trae al frente si 
 está abierta.
 
 Las páginas son General, Apariencia, Notificaciones, Teclas, Espacios de trabajo,
-Privacidad y almacenamiento, Llamadas, IA, Complementos, MCP y Avanzado. Espacios
+Privacidad y almacenamiento, Llamadas, IA, Complementos, Integraciones de
+IA externas y Avanzado. Espacios
 de trabajo y Privacidad y almacenamiento muestran la misma página. La página de
 IA se describe en [IA](/parla/es/docs/ai/).
 
@@ -378,18 +379,19 @@ permisos; **Cancelar** (o Escape) borra el paquete descargado y no cambia nada.
 | `gifs.rating`          | Clasificación máxima que mostrar: `g`, `pg`, `pg-13` o `r`                                       |
 | `gifs.send_as`         | `upload` (por defecto) descarga el GIF y lo envía como archivo; `link` envía su dirección        |
 
-## IA y MCP
+## Integraciones de IA externas
 
-Parla incluye un servidor MCP local para que las herramientas de IA de tu
-ordenador puedan leer los espacios que elijas y, si lo permites, escribir en
-ellos. Está desactivado por defecto, y también cada espacio. Nunca escucha en la
+Las herramientas de IA de tu ordenador pueden leer los espacios que elijas y,
+si lo permites, escribir en ellos, como clientes MCP o con el comando `parla`.
+Está desactivado por defecto, y también cada espacio. Parla nunca escucha en la
 red.
 
-### Activarlo
+### Ajustes compartidos
 
-1. Abre Ajustes, MCP y activa el interruptor junto a **Servidor MCP local**.
+1. Abre Ajustes, Integraciones de IA externas y activa el interruptor de arriba
+   (**Ejecutar el servidor local**).
 2. En **Espacios de trabajo**, activa el interruptor junto a cada espacio que
-   quieras compartir (**Compartir con clientes MCP**).
+   quieras compartir (**Compartir con herramientas externas**).
 3. Activa **Permitir acciones de escritura** si el cliente puede enviar mensajes,
    programar mensajes, añadir reacciones o establecer tu estado. Déjalo
    desactivado para acceso de solo lectura.
@@ -400,7 +402,7 @@ La página enumera cada espacio con sesión iniciada y cualquier otro espacio qu
 tenga una política en `settings.json`. Ahí, cada espacio se identifica con
 `<provider>/<id>`; `list_workspaces` muestra las claves exactas.
 
-### Conectar un cliente
+### Servidor MCP
 
 **Copiar configuración del cliente** copia al portapapeles una entrada
 `mcpServers` que inicia esta copia de Parla con `mcp`. Usa esa entrada en tu
@@ -418,9 +420,9 @@ Para Zed, añade un servidor de contexto en `context_servers` con el mismo coman
 y `["mcp"]` como argumentos. La ruta debe apuntar a tu copia de Parla; **Copiar configuración
 del cliente** rellena la correcta.
 
-### Usar la línea de comandos
+### Línea de comandos
 
-La tarjeta **Línea de comandos** instala las mismas herramientas para shells y
+La sección **Línea de comandos** instala las mismas herramientas para shells y
 scripts. **Instalar comando** crea un enlace simbólico `parla` a esta aplicación
 en `~/.local/bin` en macOS y Linux, o `%LOCALAPPDATA%\Parla\bin` en Windows. No
 necesita derechos de administrador. Windows también añade ese directorio al PATH
@@ -438,7 +440,7 @@ disponibles como opciones con guiones, como `--thread-ts` y `--unread-only`. Un
 interruptor queda activado si se indica solo; desactívalo con `=`, como en
 `--remote=false`. Escribe `--` antes de un valor posicional que empiece por un
 guion. `parla --help` enumera los comandos y `parla <command> --help` muestra los
-argumentos de un comando, con las mismas descripciones que ven los clientes MCP. `parla --version` muestra la versión.
+argumentos de un comando, con la descripción de cada uno. `parla --version` muestra la versión.
 
 ```sh
 parla search "hello"
@@ -453,7 +455,7 @@ puedes omitir `--workspace`. Si hay más de uno, pasa la clave que muestra
 `--json` imprime el resultado estructurado de la herramienta, útil para scripts.
 
 Las llamadas de la CLI usan la misma aplicación en marcha, las mismas políticas
-de espacios de trabajo y los mismos límites que los clientes MCP. Las escrituras
+de espacios de trabajo y los mismos límites que cualquier otra herramienta externa. Las escrituras
 abren la misma ventana de confirmación y aparecen en el mismo registro de
 auditoría con `parla-cli` como cliente.
 
@@ -462,8 +464,7 @@ programación a usarlo. Parla enumera los agentes que encuentra (Claude Code,
 opencode y Codex); marca los que quieras. Escribe `parla/SKILL.md` en
 `~/.claude/skills`, `~/.config/opencode/skills` o `~/.agents/skills` (la carpeta
 que lee Codex). La skill enumera cada comando con sus argumentos y ejemplos, y
-las reglas para las escrituras, con el mismo texto que `parla --help` y las
-instrucciones del servidor MCP. Después de una actualización, Parla reescribe
+las reglas para las escrituras, con el mismo texto que `parla --help`. Después de una actualización, Parla reescribe
 las copias que instaló. Nunca cambia un archivo de skill que no haya escrito, y
 **Quitar skill para agentes** borra solo los suyos.
 
@@ -521,7 +522,7 @@ Los clientes MCP también pueden adjuntar una conversación o un hilo por URI:
 
 ### Registro de auditoría
 
-La página MCP lista las cinco llamadas más recientes (hora, herramienta, cliente
+La página Integraciones de IA externas lista las cinco llamadas más recientes (hora, herramienta, cliente
 y resultado) encima de **Abrir el registro**.
 
 Cada llamada se registra en local con la herramienta, el cliente, el espacio, el
@@ -529,7 +530,7 @@ destino, el resultado, la decisión y la duración. El registro está cifrado co
 tus otros datos locales y nunca sale de tu dispositivo. El texto de los mensajes
 solo se registra si activas `log.include_content`.
 
-Abre **Actividad del agente** desde la página MCP o la paleta de comandos. Puedes filtrarlo por espacio,
+Abre **Actividad del agente** desde la página Integraciones de IA externas o la paleta de comandos. Puedes filtrarlo por espacio,
 herramienta o solo escrituras, y vaciarlo ahí. Las entradas anteriores a
 `audit_retention_days` (90 por defecto) se eliminan en el siguiente inicio.
 

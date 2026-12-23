@@ -185,7 +185,7 @@ mismas que ofrece el servidor MCP: `search_messages`,
 `read_channel`, `read_thread`, `list_channels`, `get_unreads` y las de personas.
 Leen todos los espacios de trabajo con sesión iniciada, mensajes directos
 incluidos, primero de la copia local. Preguntar no está limitado por los ajustes
-de MCP: lee todo lo que puedes leer en Parla, incluidos tus mensajes directos, y
+de Integraciones de IA externas: lee todo lo que puedes leer en Parla, incluidos tus mensajes directos, y
 envía lo que devuelven las herramientas al modelo de la página de IA.
 
 - **Traza de herramientas**: encima de la respuesta, **Se usaron 3 herramientas
@@ -198,10 +198,11 @@ envía lo que devuelven las herramientas al modelo de la página de IA.
   resultado se recorta a un tamaño fijo antes de que lo lea el modelo y una
   pregunta se detiene a los 3 minutos. **Detener** (o Escape) la termina al
   momento y conserva lo respondido hasta entonces.
-- **Las escrituras necesitan tu confirmación**: con MCP activado, Preguntar
+- **Las escrituras necesitan tu confirmación**: con el servidor local
+  activado, Preguntar
   también ofrece al modelo las herramientas de escritura (`send_message`,
   `schedule_message`, `add_reaction`, `set_status`), pero solo en los espacios
-  de trabajo donde los ajustes de MCP permiten escribir, y solo en las
+  de trabajo donde los ajustes de Integraciones de IA externas permiten escribir, y solo en las
   conversaciones donde podría escribir un cliente MCP. Cada escritura abre la
   misma ventana de confirmación que reciben los clientes MCP, con **Preguntar (en Parla)** como cliente, aunque **Preguntar
   antes de cada escritura** esté desactivado; no se envía nada hasta que eliges
@@ -211,7 +212,8 @@ envía lo que devuelven las herramientas al modelo de la página de IA.
   **Denegado**. **Siempre en esta sesión** dura hasta que termina la pregunta.
   Las escrituras cuentan en las 6 llamadas a herramientas, comparten el límite
   de escritura de MCP (3 seguidas, 10 por minuto) y se registran en **Actividad
-  de agentes**; las lecturas no. Con MCP desactivado, Preguntar solo lee.
+  de agentes**; las lecturas no. Con el servidor
+  local desactivado, Preguntar solo lee.
 - **Historial**: las preguntas de esta sesión se listan a la izquierda, en
   **Hoy** y **Esta semana**. Se guardan solo en memoria, como máximo 20
   conversaciones, y desaparecen al cerrar Parla. Nada de una pregunta ni de su
