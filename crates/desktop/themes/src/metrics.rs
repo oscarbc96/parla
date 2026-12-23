@@ -983,6 +983,9 @@ pub const LAYOUT_CANVAS_MAX_W: Pixels = px(720.0);
 /// Token `layout.clip-volume`.
 pub const LAYOUT_CLIP_VOLUME: Pixels = px(64.0);
 
+/// Token `share.popup-height`.
+pub const SHARE_POPUP_HEIGHT: f32 = 0.4;
+
 /// Token `layout.slash-row`.
 pub const LAYOUT_SLASH_ROW: Pixels = px(34.0);
 

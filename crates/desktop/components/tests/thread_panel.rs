@@ -951,3 +951,38 @@ fn the_thread_summary_is_a_named_button(cx: &mut TestAppContext) {
         "{buttons:?}"
     );
 }
+
+/// A shell that shows the thread panel in place of the conversation (the web
+/// app when narrow) docks the toasts above the thread's composer.
+#[gpui::test]
+fn a_docked_thread_panel_shows_toasts_above_its_composer(cx: &mut TestAppContext) {
+    let (_src, view, vcx) = panel(cx);
+    vcx.update(|_, cx| {
+        components::Toasts::push(
+            cx,
+            components::Toast::new(components::ToastKind::Info, "Link copied"),
+        );
+    });
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("toast-0").is_none(),
+        "not docked by default"
+    );
+    view.update(vcx, |p, cx| {
+        p.set_dock_toasts(true);
+        cx.notify();
+    });
+    vcx.update(|_, cx| {
+        components::Toasts::push(
+            cx,
+            components::Toast::new(components::ToastKind::Info, "Saved"),
+        );
+    });
+    vcx.run_until_parked();
+    let toast = vcx.debug_bounds("toast-0").expect("toast painted");
+    let composer = vcx.debug_bounds("composer-frame").expect("composer");
+    assert!(
+        toast.bottom() <= composer.top(),
+        "never covers the composer"
+    );
+}

@@ -665,10 +665,23 @@ fn text_element(t: &TextNode, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement 
     }
     let broken = break_long_tokens(t);
     let t = &*broken;
+    // The mention and code grounds are pills painted under the text, not the
+    // text system's square fills.
+    let mut chips = Vec::new();
     let highlights: Vec<_> = t
         .spans
         .iter()
-        .map(|s| (s.range.clone(), highlight(s, cx)))
+        .map(|s| {
+            let mut h = highlight(s, cx);
+            if matches!(
+                s.role,
+                Some(Role::Code | Role::Mention { .. } | Role::Group { .. })
+            ) && let Some(bg) = h.background_color.take()
+            {
+                chips.push((s.range.clone(), bg));
+            }
+            (s.range.clone(), h)
+        })
         .collect();
     let code: Vec<_> = t
         .spans
@@ -704,11 +717,25 @@ fn text_element(t: &TextNode, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement 
         Cow::Owned(n) => n.text,
         Cow::Borrowed(b) => b.text.clone(),
     };
-    let styled = StyledText::new(text)
+    let shown = SharedString::from(text);
+    let styled = StyledText::new(shown.clone())
         .with_highlights(highlights)
         .with_font_family_overrides(code);
+    let layout = styled.layout().clone();
+    let pills = |child: AnyElement| {
+        if chips.is_empty() {
+            return child;
+        }
+        crate::chip::ChipText {
+            text: shown,
+            layout,
+            chips,
+            child,
+        }
+        .into_any_element()
+    };
     if ranges.is_empty() {
-        return styled.into_any_element();
+        return pills(styled.into_any_element());
     }
     let open = cx.on_open_conversation.clone();
     let open_user = cx.on_open_user.clone();
@@ -736,7 +763,10 @@ fn text_element(t: &TextNode, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement 
             }
         });
     // `InteractiveText` sets the pointing-hand cursor over clickable ranges.
-    div().relative().child(text).into_any_element()
+    div()
+        .relative()
+        .child(pills(text.into_any_element()))
+        .into_any_element()
 }
 
 /// The theme colour of a syntax class (`code.*` tokens).

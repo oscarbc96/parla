@@ -24,6 +24,7 @@ pub mod catch_up;
 pub mod catch_up_all;
 pub mod channel_admin;
 pub mod channel_details;
+pub mod chip;
 pub mod clip;
 pub mod clip_recorder;
 pub mod code_block_header;
@@ -190,7 +191,7 @@ pub use emoji_picker::{
     Confirm as PickerConfirm, Dismiss as PickerDismiss, EmojiPicked, EmojiPicker, PickerCategory,
     PickerDismissed, PickerTab, SelectLeft, SelectRight, fuzzy_score,
 };
-pub use files::{FileNotice, StagedFile, StagedSnippet, StagedState};
+pub use files::{FileNotice, StagedFile, StagedSnippet, StagedState, toast_saved};
 pub use files_page::{FilesPage, FilesPageEvent};
 pub use files_tab::{
     FileOpen, FilesDone, FilesLoad, FilesScope, FilesSource, FilesTab, FilesTabEvent,

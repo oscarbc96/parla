@@ -6699,7 +6699,19 @@ impl RootView {
         cx.notify();
     }
 
-    fn center(&self, cx: &mut Context<Self>) -> AnyElement {
+    /// Whether the center pane draws a composer (its toasts dock above it).
+    fn composer_shown(&self) -> bool {
+        matches!(self.phase, Phase::Ready)
+            && self.aggregate.is_none()
+            && self.ready.as_ref().is_some_and(|r| {
+                r.collection.is_none()
+                    && r.chat
+                        .as_ref()
+                        .is_some_and(|c| c.files.is_none() && c.canvas_view.is_none())
+            })
+    }
+
+    fn center(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let colors = *cx.theme().colors();
         let message = |text: &str| {
             div()
@@ -6824,10 +6836,7 @@ impl RootView {
                 }
                 // Offline: a strip above the composer when one shows (the
                 // MessageStates board), else at the top of the pane.
-                let composer_shown = r.collection.is_none()
-                    && r.chat
-                        .as_ref()
-                        .is_some_and(|c| c.files.is_none() && c.canvas_view.is_none());
+                let composer_shown = self.composer_shown();
                 let mut offline = None;
                 if self.offline_banner_visible(cx) {
                     let session = r.session.clone();
@@ -6934,6 +6943,7 @@ impl RootView {
                                             .cached(gpui::StyleRefinement::default().size_full()),
                                     ),
                                 )
+                                .child(components::Toasts::dock(window, cx))
                                 .children(offline)
                                 .child(chat.composer.clone()),
                         })
@@ -7279,10 +7289,13 @@ impl Render for RootView {
                     .clone()
                     .cached(gpui::StyleRefinement::default().size_full())
                     .into_any_element(),
-                None => self.center(cx),
+                None => self.center(window, cx),
             }))
-            // Toasts: bottom left of the main pane, past the rail and sidebar.
-            .child(components::Toasts::overlay(window, cx))
+            // Toasts: bottom right of the pane; above a composer they dock in
+            // its column instead (`center`).
+            .when(!self.composer_shown(), |d| {
+                d.child(components::Toasts::overlay(window, cx))
+            })
             // The incoming ring floats over the top of the main pane.
             .children(
                 cx.try_global::<crate::ringer::Ringer>()
@@ -7446,7 +7459,18 @@ impl Render for RootView {
                             size.width - themes::metrics::SPACE_6,
                             size.height - themes::metrics::SPACE_6,
                         ))
-                        .child(crate::update_banner::update_ready_card(cx, update)),
+                        // Toasts stack above the card: tell them where it is.
+                        .child(
+                            div()
+                                .on_children_prepainted(|bounds, window, cx| {
+                                    components::Toasts::set_floating_card(
+                                        window,
+                                        bounds.first().copied(),
+                                        cx,
+                                    )
+                                })
+                                .child(crate::update_banner::update_ready_card(cx, update)),
+                        ),
                 )
                 .priority(1),
             );
@@ -7456,6 +7480,9 @@ impl Render for RootView {
             banner_el = Some(dismissable(line));
         } else if let Some(line) = banner_line {
             banner_el = Some(dismissable(line));
+        }
+        if update_card.is_none() {
+            components::Toasts::set_floating_card(window, None, cx);
         }
         root.track_focus(&self.focus)
             // Painted before the menu, so this runs before its press-outside:

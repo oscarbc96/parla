@@ -9,7 +9,7 @@ use components::{
 };
 use gpui::{AppContext as _, Entity, Modifiers, TestAppContext, VisualTestContext, point, px};
 
-/// A window that draws the stack at the bottom left, as the app does.
+/// A window that draws the stack at the bottom right, as the app does.
 struct Host(Entity<ToastStack>);
 
 impl gpui::Render for Host {
@@ -22,7 +22,7 @@ impl gpui::Render for Host {
         div().size_full().relative().child(
             div()
                 .absolute()
-                .left(px(20.0))
+                .right(px(20.0))
                 .bottom(px(20.0))
                 .child(self.0.clone()),
         )

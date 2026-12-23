@@ -5227,9 +5227,8 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         col.into_any_element()
     }
 
-    /// The file toast and attach refusals, under the list.
+    /// File failures and attach refusals, under the list.
     fn render_footer(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let colors = *cx.theme().colors();
         let error = cx.theme().status().error;
         let l = i18n::gpui::localizer(cx);
         let notice = self.src(cx).file_notice();
@@ -5243,61 +5242,22 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         if let Some(n) = self.upload_notice(&l) {
             col = col.child(div().text_color(error).child(n));
         }
-        match notice {
-            Some(FileNotice::Downloaded(path)) => {
-                let shown = path.clone();
-                col = col.child(
-                    div()
-                        .flex()
-                        .gap_3()
-                        .text_color(colors.text)
-                        .child(
-                            t!(
-                                l,
-                                "file-saved",
-                                name = path
-                                    .file_name()
-                                    .map(|n| n.to_string_lossy())
-                                    .unwrap_or_default()
-                                    .as_ref()
-                            )
-                            .into_owned(),
-                        )
-                        .child(
-                            div()
-                                .id("file-reveal")
-                                .text_color(colors.text_accent)
-                                .child(t!(l, "file-show-in-folder").into_owned())
-                                .on_click(cx.listener(move |_, _, _, cx| cx.reveal_path(&shown))),
-                        )
-                        .child(
-                            div()
-                                .id("file-notice-dismiss")
-                                .child(t!(l, "file-dismiss").into_owned())
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.session.update(cx, |s, cx| s.dismiss_file_notice(cx))
-                                })),
-                        ),
-                );
-            }
-            Some(FileNotice::Error(e)) => {
-                col = col.child(
-                    div()
-                        .flex()
-                        .gap_3()
-                        .text_color(error)
-                        .child(l.text(&e).into_owned())
-                        .child(
-                            div()
-                                .id("file-notice-dismiss")
-                                .child(t!(l, "file-dismiss").into_owned())
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.session.update(cx, |s, cx| s.dismiss_file_notice(cx))
-                                })),
-                        ),
-                );
-            }
-            None => {}
+        if let Some(FileNotice::Error(e)) = notice {
+            col = col.child(
+                div()
+                    .flex()
+                    .gap_3()
+                    .text_color(error)
+                    .child(l.text(&e).into_owned())
+                    .child(
+                        div()
+                            .id("file-notice-dismiss")
+                            .child(t!(l, "file-dismiss").into_owned())
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.session.update(cx, |s, cx| s.dismiss_file_notice(cx))
+                            })),
+                    ),
+            );
         }
         col
     }
@@ -5490,7 +5450,10 @@ impl<S: TimelineSource + 'static> Render for Timeline<S> {
             })
             .child(self.render_footer(cx))
             .when_some(self.picker.clone(), |d, p| {
-                d.child(div().absolute().bottom_4().right_4().child(p))
+                // Over the toasts docked below the timeline.
+                d.child(gpui::deferred(
+                    div().absolute().bottom_4().right_4().child(p),
+                ))
             })
     }
 }

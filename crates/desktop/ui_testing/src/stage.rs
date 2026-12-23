@@ -48,7 +48,7 @@ pub struct StageOptions {
     /// Draw `banner` between the timeline and the composer instead, inset
     /// to the composer's margins (the offline strip).
     pub banner_above_composer: bool,
-    /// Toasts in the stack, bottom left of the main pane.
+    /// Toasts in the stack, bottom right of the main pane.
     pub toasts: Option<ToastsFn>,
     /// Open the quick switcher over the window with these items, typed with the query.
     pub switcher: Option<(Vec<components::SwitchItem>, String)>,
@@ -1744,6 +1744,15 @@ impl Render for Stage {
                     Some(t) => t.track(part, el).into_any_element(),
                     None => el,
                 };
+                // As the app: toasts dock above a composer, else they sit at
+                // the bottom right of the centre column.
+                let docked = full.is_none()
+                    && aggregate.is_none()
+                    && collection.is_none()
+                    && files.is_none()
+                    && canvas.is_none();
+                let dock = docked.then(|| components::Toasts::dock(window, cx).into_any_element());
+                let corner = (!docked).then(|| components::Toasts::overlay(window, cx));
                 let mut root = root
                     .children(
                         rail.filter(|_| !popout_conversation)
@@ -1819,6 +1828,7 @@ impl Render for Stage {
                                                     .into_any_element(),
                                             ]
                                             .into_iter()
+                                            .chain(dock)
                                             .chain(above_composer)
                                             .chain([composer.clone().into_any_element()])
                                             .collect::<Vec<_>>(),
@@ -1837,8 +1847,8 @@ impl Render for Stage {
                                     }))
                                     .collect(),
                             })
-                            // Last, so it paints over the composer.
-                            .child(components::Toasts::overlay(window, cx)),
+                            // Last, so it paints over the content.
+                            .children(corner),
                     );
                 // The app's resize handle on the sidebar edge: invisible at
                 // rest, the action does nothing here.
