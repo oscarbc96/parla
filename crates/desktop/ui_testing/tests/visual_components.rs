@@ -540,6 +540,7 @@ plain_tests!(
     sign_in,
     sign_in_form,
     sign_in_error,
+    sign_in_waiting,
     sign_in_long,
     sign_in_form_long,
     workspace_picker,
