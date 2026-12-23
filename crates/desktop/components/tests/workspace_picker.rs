@@ -369,3 +369,63 @@ fn a_very_long_workspace_name_stays_on_one_line_in_its_row(cx: &mut gpui::TestAp
         name.size.height
     );
 }
+
+/// PAR-219: at any width and in every language the footer is one row, or the
+/// primary button alone on top at full width with the rest on one row below.
+#[gpui::test]
+fn the_footer_is_one_row_or_a_deliberate_stack(cx: &mut gpui::TestAppContext) {
+    use components::workspace_picker::WorkspacePicker;
+    use std::rc::Rc;
+
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+    });
+    let rows = vec![choice("T1", false, false, false, false, false)];
+    let (view, cx) = cx.add_window_view(|_, cx| {
+        WorkspacePicker::new(
+            WorkspacePickerModel::new(rows),
+            Rc::new(NoAdd),
+            Vec::new(),
+            Vec::new(),
+            cx,
+        )
+    });
+    let widths = [
+        themes::metrics::LAYOUT_SIGN_IN_MIN_WIDTH,
+        themes::metrics::LAYOUT_SIGN_IN_WIDTH,
+    ];
+    for code in ["en", "es", "ca"] {
+        cx.update(|_, cx| i18n::gpui::set_pref(cx, i18n::LocalePref::Code(code.parse().unwrap())));
+        for width in widths {
+            cx.simulate_resize(gpui::size(width, themes::metrics::LAYOUT_SIGN_IN_HEIGHT));
+            view.update(cx, |_, cx| cx.notify());
+            cx.update(|window, cx| window.draw(cx).clear(cx));
+            let mut bounds = |id: &'static str| {
+                cx.debug_bounds(id)
+                    .unwrap_or_else(|| panic!("{id} painted"))
+            };
+            let row = bounds("workspace-picker-row-T1");
+            let back = bounds("workspace-picker-back");
+            let link = bounds("workspace-picker-another-account");
+            let count = bounds("workspace-picker-selected");
+            let add = bounds("workspace-picker-add");
+            let at = format!("{code} at {width:?}: {back:?} {link:?} {count:?} {add:?}");
+            assert_eq!(back.center().y, link.center().y, "{at}");
+            assert_eq!(back.center().y, count.center().y, "{at}");
+            assert_eq!(back.left(), row.left(), "{at}");
+            assert!(back.right() <= link.left(), "{at}");
+            assert!(link.right() <= count.left(), "{at}");
+            if add.center().y == back.center().y {
+                assert!(count.right() <= add.left(), "{at}");
+                assert!((add.right() - row.right()).abs() <= gpui::px(1.0), "{at}");
+                assert!(add.size.width < row.size.width / 2.0, "{at}");
+            } else {
+                assert!(add.bottom() <= back.top(), "{at}");
+                assert_eq!(add.left(), row.left(), "{at}");
+                assert_eq!(add.right(), row.right(), "{at}");
+                assert!((count.right() - row.right()).abs() <= gpui::px(1.0), "{at}");
+            }
+        }
+    }
+}
