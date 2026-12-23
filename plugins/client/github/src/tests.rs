@@ -2938,7 +2938,10 @@ fn window_diff_toggle_only_on_the_files_tab() {
 #[test]
 fn window_diff_toggle_leaves_before_the_next_tab_loads() {
     let fake = Rc::new(host());
-    let (_, window, _) = open_window_with(&fake, |_| {});
+    // Failed checks have a job, so the Checks tab has something to read.
+    on_api(&fake, failed_checks_api);
+    click(&fake, VIEW, "open-window|northwind/parla|385").unwrap();
+    let (window, _) = opened_window(&fake);
     let toggles = |tree: &ViewTree| {
         tree.nodes
             .iter()
@@ -2952,7 +2955,7 @@ fn window_diff_toggle_leaves_before_the_next_tab_loads() {
         let fake = probe.upgrade().expect("the host");
         let tree = fake.view_tree(&view).expect("a tree");
         seen.borrow_mut().push(toggles(&tree));
-        api_ok(request)
+        failed_checks_api(request)
     });
     let pick = |index| {
         fake.set_invocation(Invocation::UserAction);
