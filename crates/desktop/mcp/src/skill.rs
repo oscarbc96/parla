@@ -24,13 +24,14 @@ pub fn skill_md() -> String {
     let mut app = crate::cli::app();
     app.build();
     for spec in registry::TOOLS {
+        let name = crate::cli::command_name(spec.name);
         let command = app
-            .find_subcommand_mut(spec.name)
+            .find_subcommand_mut(&name)
             .expect("every tool is a subcommand");
         let help = command.render_long_help().to_string();
         out.push_str(&format!(
             "\n### {}\n\n```text\n{}\n```\n",
-            spec.name,
+            name,
             help.trim_end()
         ));
     }
