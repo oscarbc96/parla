@@ -1008,6 +1008,142 @@ fn a_right_click_opens_the_menu_at_the_pointer(cx: &mut TestAppContext) {
     );
 }
 
+/// A press no part of the window sees: its title bar, another application.
+fn press_outside_the_window(vcx: &mut gpui::VisualTestContext) {
+    let gpui::PlatformInput::MouseDown(press) = gpui::PopupFrame::outside_press() else {
+        panic!("not a press");
+    };
+    vcx.simulate_event(press);
+    vcx.run_until_parked();
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+}
+
+/// Where the platform shows popups beyond the window, the menu opens at the
+/// pointer at its full size past the window's edge, inside the screen. The
+/// window keeps the focus, and the menu's entries, Escape and a press outside
+/// (of the menu or of the window) work as inside it.
+#[gpui::test]
+fn in_a_small_window_the_menu_opens_past_its_edge(cx: &mut TestAppContext) {
+    let (_src, view, vcx) = setup(cx, n_msgs(40), false, all_caps());
+    let events = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let ev = events.clone();
+    vcx.update(|_, cx| {
+        cx.subscribe(&view, move |_, e: &TimelineEvent, _| {
+            ev.lock().unwrap().push(e.clone())
+        })
+        .detach()
+    });
+    let window = gpui::size(px(400.), px(300.));
+    let screen = gpui::Bounds::new(
+        gpui::point(px(-300.), px(-200.)),
+        gpui::size(px(1600.), px(1000.)),
+    );
+    vcx.simulate_resize(window);
+    vcx.update(|w, cx| {
+        w.simulate_popup_room(Some(screen));
+        w.focus(&view.read(cx).focus_handle(cx), cx);
+        w.draw(cx).clear(cx);
+    });
+    let row = (0..40)
+        .filter_map(|i| {
+            let sel = format!("timeline-row-{}.000001", 1_000_000 + i * 600);
+            vcx.debug_bounds(sel.leak())
+        })
+        .filter(|b| b.top() >= px(0.) && b.top() < window.height - px(10.))
+        .max_by(|a, b| a.top().partial_cmp(&b.top()).unwrap())
+        .expect("a row at the bottom of the window");
+    let at = gpui::point(px(380.), row.top() + px(5.));
+
+    right_click(vcx, at);
+    let menu = vcx.debug_bounds("message-actions").expect("the menu");
+    assert!(
+        (menu.origin.x - at.x).abs() <= px(1.) && (menu.origin.y - at.y).abs() <= px(1.),
+        "menu at {:?}, clicked {at:?}",
+        menu.origin
+    );
+    assert!(
+        menu.right() > window.width && menu.bottom() > window.height,
+        "menu {menu:?} stays in the window"
+    );
+    assert!(
+        menu.right() <= screen.right() && menu.bottom() <= screen.bottom(),
+        "menu {menu:?} leaves the screen"
+    );
+    vcx.update(|w, cx| {
+        assert!(
+            view.read(cx).focus_handle(cx).contains_focused(w, cx),
+            "the window keeps the focus"
+        );
+    });
+
+    vcx.simulate_keystrokes("escape");
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    assert!(vcx.debug_bounds("message-actions").is_none(), "Escape");
+
+    right_click(vcx, at);
+    assert!(vcx.debug_bounds("message-actions").is_some());
+    press_outside_the_window(vcx);
+    assert!(
+        vcx.debug_bounds("message-actions").is_none(),
+        "a press outside the window"
+    );
+
+    right_click(vcx, at);
+    vcx.simulate_click(gpui::point(px(20.), px(20.)), gpui::Modifiers::none());
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    assert!(
+        vcx.debug_bounds("message-actions").is_none(),
+        "a press elsewhere in the window"
+    );
+
+    right_click(vcx, at);
+    let nodes = common::a11y_nodes(vcx);
+    assert!(
+        common::has_node(&nodes, "MenuItem", "Open in new window"),
+        "a screen reader finds the entries: {nodes:?}"
+    );
+    let entry = vcx
+        .debug_bounds("message-action-OpenInNewWindow")
+        .expect("the entry");
+    assert!(entry.center().y > window.height || entry.center().x > window.width);
+    vcx.simulate_click(entry.center(), gpui::Modifiers::none());
+    vcx.run_until_parked();
+    assert!(
+        events
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|e| matches!(e, TimelineEvent::OpenInNewWindow(_))),
+        "an entry past the edge runs"
+    );
+}
+
+/// Near the screen's own edge the menu is pushed back inside the screen.
+#[gpui::test]
+fn the_menu_stays_inside_the_screen(cx: &mut TestAppContext) {
+    let (_src, _view, vcx) = setup(cx, n_msgs(40), false, all_caps());
+    vcx.simulate_resize(gpui::size(px(400.), px(300.)));
+    // The window sits 50 px from the screen's right and bottom edges.
+    let screen = gpui::Bounds::from_corners(
+        gpui::point(px(-1000.), px(-700.)),
+        gpui::point(px(450.), px(350.)),
+    );
+    vcx.update(|w, cx| {
+        w.simulate_popup_room(Some(screen));
+        w.draw(cx).clear(cx);
+    });
+    right_click(vcx, gpui::point(px(390.), px(200.)));
+    let menu = vcx.debug_bounds("message-actions").expect("the menu");
+    assert!(
+        menu.right() <= screen.right() && menu.bottom() <= screen.bottom(),
+        "menu {menu:?} leaves the screen"
+    );
+    assert!(
+        menu.right() > px(400.) && menu.bottom() > px(300.),
+        "menu {menu:?} is held in the window"
+    );
+}
+
 /// Escape closes the menu without running anything.
 #[gpui::test]
 fn escape_closes_the_actions_menu(cx: &mut TestAppContext) {

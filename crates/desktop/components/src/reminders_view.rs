@@ -1211,6 +1211,7 @@ fn snooze_menu<S: RemindersSource + 'static>(
             .snap_to_window_with_margin(SPACE_2)
             .child(menu),
     )
+    .beyond_window()
 }
 
 impl<S: RemindersSource + 'static> Focusable for RemindersView<S> {

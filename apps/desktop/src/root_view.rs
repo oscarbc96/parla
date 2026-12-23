@@ -7744,6 +7744,7 @@ impl Render for RootView {
                                 .child(m.menu.clone()),
                         ),
                 )
+                .beyond_window()
                 .priority(1)
             }))
             .children(self.status.as_ref().map(|s| {

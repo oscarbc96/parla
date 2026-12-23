@@ -7512,33 +7512,17 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                                         }),
                                     )
                                     .when_some(emoji_picker, |d, p| {
-                                        d.child(gpui::deferred(
-                                            gpui::anchored()
-                                                .anchor(gpui::Anchor::BottomLeft)
-                                                // Above the button: the anchor is below it.
-                                                .offset(gpui::point(
-                                                    gpui::px(0.),
-                                                    -themes::metrics::LAYOUT_ROW_COMPACT,
-                                                ))
-                                                .snap_to_window_with_margin(
-                                                    themes::metrics::SPACE_2,
-                                                )
-                                                .child(
-                                                    div()
-                                                        .debug_selector(|| {
-                                                            "composer-emoji-picker".into()
-                                                        })
-                                                        .id("composer-emoji-picker")
-                                                        .role(gpui::Role::Dialog)
-                                                        .aria_label(tool_text.emoji.clone())
-                                                        .pb_1()
-                                                        .on_mouse_down_out(cx.listener(
-                                                            |this, _, _, cx| {
-                                                                this.close_emoji_picker_by_click(cx)
-                                                            },
-                                                        ))
-                                                        .child(p),
-                                                ),
+                                        d.child(float_above_button(
+                                            div()
+                                                .debug_selector(|| "composer-emoji-picker".into())
+                                                .id("composer-emoji-picker")
+                                                .role(gpui::Role::Dialog)
+                                                .aria_label(tool_text.emoji.clone())
+                                                .pb_1()
+                                                .on_mouse_down_out(cx.listener(|this, _, _, cx| {
+                                                    this.close_emoji_picker_by_click(cx)
+                                                }))
+                                                .child(p),
                                         ))
                                     }),
                             )
@@ -7591,35 +7575,19 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                                             ),
                                         )
                                         .when_some(gif_picker, |d, p| {
-                                            d.child(gpui::deferred(
-                                                gpui::anchored()
-                                                    .anchor(gpui::Anchor::BottomLeft)
-                                                    // Above the button: the anchor is below it.
-                                                    .offset(gpui::point(
-                                                        gpui::px(0.),
-                                                        -themes::metrics::LAYOUT_ROW_COMPACT,
+                                            d.child(float_above_button(
+                                                div()
+                                                    .debug_selector(|| "composer-gif-picker".into())
+                                                    .id("composer-gif-picker")
+                                                    .role(gpui::Role::Dialog)
+                                                    .aria_label(tool_text.gif.clone())
+                                                    .pb_1()
+                                                    .on_mouse_down_out(cx.listener(
+                                                        |this, _, _, cx| {
+                                                            this.close_gif_picker_by_click(cx)
+                                                        },
                                                     ))
-                                                    .snap_to_window_with_margin(
-                                                        themes::metrics::SPACE_2,
-                                                    )
-                                                    .child(
-                                                        div()
-                                                            .debug_selector(|| {
-                                                                "composer-gif-picker".into()
-                                                            })
-                                                            .id("composer-gif-picker")
-                                                            .role(gpui::Role::Dialog)
-                                                            .aria_label(tool_text.gif.clone())
-                                                            .pb_1()
-                                                            .on_mouse_down_out(cx.listener(
-                                                                |this, _, _, cx| {
-                                                                    this.close_gif_picker_by_click(
-                                                                        cx,
-                                                                    )
-                                                                },
-                                                            ))
-                                                            .child(p),
-                                                    ),
+                                                    .child(p),
                                             ))
                                         }),
                                 )
@@ -7968,8 +7936,25 @@ fn float_above(card: gpui::AnyElement) -> gpui::AnyElement {
     .into_any_element()
 }
 
+/// Floats a picker above the button it opens from, left-aligned to it.
+fn float_above_button(card: impl IntoElement) -> gpui::Deferred {
+    gpui::deferred(
+        gpui::anchored()
+            .anchor(gpui::Anchor::BottomLeft)
+            // Above the button: the anchor is below it.
+            .offset(gpui::point(
+                gpui::px(0.),
+                -themes::metrics::LAYOUT_ROW_COMPACT,
+            ))
+            .snap_to_window_with_margin(themes::metrics::SPACE_2)
+            .child(card),
+    )
+    .beyond_window()
+}
+
 /// Floats `card` above the parent's position, right-aligned to it (the Send
-/// later menu over its chevron). It flips when it would leave the window.
+/// later menu over its chevron). It flips when it would leave the screen
+/// (or the window, where popups cannot go past it).
 fn float_above_end(card: gpui::AnyElement) -> gpui::AnyElement {
     gpui::deferred(
         gpui::anchored()
@@ -7977,6 +7962,7 @@ fn float_above_end(card: gpui::AnyElement) -> gpui::AnyElement {
             .offset(gpui::point(gpui::px(0.0), -themes::metrics::SPACE_2))
             .child(div().occlude().child(card)),
     )
+    .beyond_window()
     .into_any_element()
 }
 

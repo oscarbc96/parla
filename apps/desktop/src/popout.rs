@@ -906,6 +906,7 @@ impl Render for PopoutView {
                                     .child(m.menu.clone()),
                             ),
                     )
+                    .beyond_window()
                     .priority(1)
                 }));
         }
