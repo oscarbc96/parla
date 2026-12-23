@@ -350,6 +350,7 @@ impl TextInput {
     pub fn toggle_style(&mut self, kind: StyleKind, cx: &mut Context<Self>) {
         let before = self.snapshot();
         if self.buf.toggle_style(kind).is_some() {
+            self.code_menu = None;
             self.history.record(before, false);
             self.user_edit = true;
             self.last_typed = None;

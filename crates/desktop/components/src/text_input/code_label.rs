@@ -52,7 +52,7 @@ pub(super) fn code_label(
         move |_, cx| toggle.update(cx, |i, cx| i.toggle_code_menu(start, cx)),
     )
     // The press is the label's alone: the caret stays where it is.
-    .occlude()
+    .block_mouse_except_scroll()
     .on_mouse_down(gpui::MouseButton::Left, |_, window, cx| {
         window.prevent_default();
         cx.stop_propagation();

@@ -1216,14 +1216,14 @@ impl Element for TextElement {
         );
         let mut style = Style::default();
         style.size.width = relative(1.0).into();
-        let blocks = block_starts(format.as_deref().filter(|_| !empty));
+        let blocks = block_starts(format.as_deref());
         let id = window.request_measured_layout(style, move |known, available, window, _| {
             let width = known.width.or(match available.width {
                 gpui::AvailableSpace::Definite(w) => Some(w),
                 _ => None,
             });
             let h = if shown.is_empty() {
-                line_height
+                line_height * (1 + blocks.len()) as f32
             } else {
                 Shaped::shape(
                     window,
@@ -1317,7 +1317,7 @@ impl Element for TextElement {
             &runs,
             Some(bounds.size.width),
             line_height,
-            &block_starts(format.as_deref().filter(|_| !empty)),
+            &block_starts(format.as_deref()),
         ) else {
             caret_slot.place(None, cx);
             return Prepaint {
@@ -1357,8 +1357,13 @@ impl Element for TextElement {
                 .shaped
                 .visual_position_for_byte_index(laid.display.disp(sel.head), upstream)
         {
-            if p.y < scroll_y {
-                scroll_y = p.y;
+            // A block's first row brings its label into view with it.
+            let strip = laid
+                .shaped
+                .row_for_index(laid.display.disp(sel.head), upstream)
+                .map_or(px(0.0), |row| laid.shaped.strip(row.index));
+            if p.y - strip < scroll_y {
+                scroll_y = p.y - strip;
             } else if p.y + line_height > scroll_y + bounds.size.height {
                 scroll_y = p.y + line_height - bounds.size.height;
             }
@@ -1413,7 +1418,7 @@ impl Element for TextElement {
             (
                 Vec::new(),
                 Some(Bounds::new(
-                    bounds.origin,
+                    bounds.origin + point(px(0.0), laid.shaped.strip(0)),
                     size(themes::metrics::LAYOUT_CARET, line_height),
                 )),
             )
@@ -1438,6 +1443,8 @@ impl Element for TextElement {
             .map(|f| f.decos(&laid, bounds.size.width))
             .unwrap_or_default();
         let images = Self::images(&laid, font_size, window, cx);
+        // Under the labels' hitboxes: a press on one is not a press on the text.
+        let hitbox = window.insert_hitbox(bounds, HitboxBehavior::Normal);
         let labels = format
             .as_ref()
             .map(|f| self.labels(f, &laid, bounds, window, cx))
@@ -1458,7 +1465,6 @@ impl Element for TextElement {
                     .collect()
             })
             .unwrap_or_default();
-        let hitbox = window.insert_hitbox(bounds, HitboxBehavior::Normal);
         Prepaint {
             laid: Some(laid),
             hitbox,

@@ -964,3 +964,31 @@ fn the_code_language_list_is_an_accessible_menu(cx: &mut TestAppContext) {
             .any(|(role, label)| role == "Menu" && !label.is_empty())
     );
 }
+
+#[gpui::test]
+fn a_code_label_press_leaves_the_selection_alone(cx: &mut TestAppContext) {
+    let (v, vcx) = setup_at_the_foot(cx);
+    load_markup(&v, vcx, TWO_BLOCKS);
+    let input = v.read_with(vcx, |c, _| c.input().clone());
+    input.update(vcx, |i, cx| i.select(0..1, cx));
+    redraw(vcx);
+    press(vcx, "code-language-rust");
+    assert_eq!(input.read_with(vcx, |i, _| i.selection().range()), 0..1);
+    press(vcx, "code-language-option-python");
+    assert_eq!(input.read_with(vcx, |i, _| i.selection().range()), 0..1);
+}
+
+#[gpui::test]
+fn an_empty_code_block_has_its_label_above_the_caret(cx: &mut TestAppContext) {
+    let (v, _ev, vcx) = setup(cx, edit_caps());
+    let input = v.read_with(vcx, |c, _| c.input().clone());
+    input.update(vcx, |i, cx| {
+        i.toggle_style(components::live_format::StyleKind::CodeBlock, cx)
+    });
+    redraw(vcx);
+    let label = vcx.debug_bounds("code-language-text").expect("a label");
+    let caret = input.update_in(vcx, |i, w, cx| {
+        gpui::EntityInputHandler::bounds_for_range(i, 0..0, Default::default(), w, cx).unwrap()
+    });
+    assert!(label.bottom() <= caret.top(), "{label:?} {caret:?}");
+}
