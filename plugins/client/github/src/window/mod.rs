@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use parla_client_plugin_sdk::view::{ButtonLook, HeaderBuilder};
+use parla_client_plugin_sdk::view::{Builder, ButtonLook, HeaderBuilder};
 use parla_client_plugin_sdk::view::{
     Choice, ViewTree, caption, column, header_action, heading, segmented, tabs,
 };
@@ -224,49 +224,61 @@ pub fn build(
     .url();
     let failed =
         crate::cards::count_checks(&crate::cards::checks(pr), crate::cards::CheckState::Failed);
-    let mode = if state.diff_split { "split" } else { "unified" };
-    let control = segmented(
-        ids::DIFF_MODE,
-        strings::t("pr-diff-view"),
-        vec![
-            Choice {
-                value: "unified".into(),
-                label: strings::t("pr-diff-unified"),
-            },
-            Choice {
-                value: "split".into(),
-                label: strings::t("pr-diff-split"),
-            },
-        ],
-    )
-    .value(mode);
     column()
         .header(header(data, repo, number, &url))
         .child(heading(panel::clip(s(pr, "title"), 300)))
         .child(caption(repo.slug()))
         .child(column().id(ids::MENU_SLOT))
-        .child(
-            tabs(
-                ids::tabs(repo, number),
-                [
-                    strings::t("pr-tab-conversation"),
-                    strings::t("pr-tab-commits"),
-                    strings::tab_with_count(&strings::t("pr-tab-checks"), failed),
-                    strings::tab_with_count(&strings::t("pr-tab-files"), n(pr, "changedFiles")),
-                ],
-            )
-            .child(conversation::body(data, repo, number, &url, state))
-            .child(commits::body(state))
-            .child(checks::body(data, repo, number, state))
-            .child(files::body(
-                data,
-                repo,
-                number,
-                &url,
-                tab == WindowTab::Files,
-                state,
-            ))
-            .child(control),
-        )
+        .child(tab_row(data, repo, number, &url, tab, state))
         .build()
+}
+
+/// The four tabs, and on Files the Unified or Split control at the right end
+/// of their row.
+fn tab_row(
+    data: &PanelData,
+    repo: &Repo,
+    number: &str,
+    url: &str,
+    tab: WindowTab,
+    state: &WindowState,
+) -> Builder {
+    let pr = &data.pr;
+    let failed =
+        crate::cards::count_checks(&crate::cards::checks(pr), crate::cards::CheckState::Failed);
+    let files = tab == WindowTab::Files;
+    let row = tabs(
+        ids::tabs(repo, number),
+        [
+            strings::t("pr-tab-conversation"),
+            strings::t("pr-tab-commits"),
+            strings::tab_with_count(&strings::t("pr-tab-checks"), failed),
+            strings::tab_with_count(&strings::t("pr-tab-files"), n(pr, "changedFiles")),
+        ],
+    )
+    .child(conversation::body(data, repo, number, url, state))
+    .child(commits::body(state))
+    .child(checks::body(data, repo, number, state))
+    .child(files::body(data, repo, number, url, files, state));
+    if !files {
+        return row;
+    }
+    let mode = if state.diff_split { "split" } else { "unified" };
+    row.child(
+        segmented(
+            ids::DIFF_MODE,
+            strings::t("pr-diff-view"),
+            vec![
+                Choice {
+                    value: "unified".into(),
+                    label: strings::t("pr-diff-unified"),
+                },
+                Choice {
+                    value: "split".into(),
+                    label: strings::t("pr-diff-split"),
+                },
+            ],
+        )
+        .value(mode),
+    )
 }
