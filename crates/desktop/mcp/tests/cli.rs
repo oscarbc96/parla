@@ -318,3 +318,75 @@ fn booleans_and_hyphen_values_parse_as_options() {
         json!({"conversation": "C1", "text": "- item"})
     );
 }
+
+fn kebab(name: &str) -> String {
+    name.replace('_', "-")
+}
+
+#[test]
+fn commands_are_kebab_case_and_snake_case_is_a_hidden_alias() {
+    let help = mcp::cli::app().render_long_help().to_string();
+    for tool in mcp::server::tools() {
+        let name = tool.name.as_ref();
+        assert!(
+            name == kebab(name) || !help.contains(name),
+            "{name}: {help}"
+        );
+        assert!(help.contains(&kebab(name)), "{name}: {help}");
+        assert_eq!(
+            mcp::cli::app().find_subcommand(name).unwrap().get_name(),
+            kebab(name)
+        );
+    }
+    for name in ["list-workspaces", "list_workspaces"] {
+        assert_eq!(command(&[name]).tool, "list_workspaces");
+        let error = mcp::cli::parse(&[name.to_string(), "--help".to_string()]).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::DisplayHelp);
+    }
+}
+
+#[test]
+fn help_names_commands_in_kebab_case() {
+    let mut app = mcp::cli::app();
+    app.build();
+    for tool in mcp::server::tools() {
+        let command = app.find_subcommand_mut(tool.name.as_ref()).unwrap();
+        let help = command.render_long_help().to_string();
+        for other in mcp::server::tools() {
+            let name = other.name.as_ref();
+            assert!(name == kebab(name) || !help.contains(name), "{help}");
+        }
+    }
+}
+
+#[test]
+fn version_is_printed() {
+    for flag in ["--version", "-V"] {
+        let error = mcp::cli::parse(&[flag.to_string()]).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::DisplayVersion);
+        assert_eq!(
+            error.to_string(),
+            format!("parla {}\n", env!("CARGO_PKG_VERSION"))
+        );
+    }
+}
+
+#[test]
+fn boolean_options_are_plain_switches() {
+    let mut app = mcp::cli::app();
+    app.build();
+    let help = app
+        .find_subcommand_mut("list-channels")
+        .unwrap()
+        .render_long_help()
+        .to_string();
+    assert!(help.contains("--unread-only\n"), "{help}");
+    assert!(!help.contains("UNREAD-ONLY"), "{help}");
+    let on = command(&["list-channels", "--unread-only"]);
+    assert_eq!(on.arguments["unread_only"], json!(true));
+    // A value with `=` still works, so a switch that is on by default can be turned off.
+    let off = command(&["search", "hello", "--remote=false"]);
+    assert_eq!(off.arguments["remote"], json!(false));
+    let text = command(&["send-message", "C1", "--", "--remote=false"]);
+    assert_eq!(text.arguments["text"], json!("--remote=false"));
+}

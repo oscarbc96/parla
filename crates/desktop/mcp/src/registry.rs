@@ -19,7 +19,7 @@ pub const INSTRUCTIONS: &str = "Tools read and write the user's own chat workspa
 pub(crate) const WHEN_TO_USE: &str = "Use when asked to read, search, send, schedule or react to messages, check unreads or set a status in the user's chat workspaces through the `parla` command.";
 
 /// What only a shell user of the tools needs to know.
-pub(crate) const CLI_GUIDE: &str = "Run each tool as a `parla` command with the app's local server on (Settings, MCP). If `parla` is not found, ask the user to press Install command there. `--workspace` may be left out when exactly one workspace is shared; `parla list_workspaces` lists the keys. Add `--json` for structured output. `parla <command> --help` shows one command.";
+pub(crate) const CLI_GUIDE: &str = "Run each tool as a `parla` command with the app's local server on (Settings, MCP). If `parla` is not found, ask the user to press Install command there. `--workspace` may be left out when exactly one workspace is shared; `parla list-workspaces` lists the keys. Add `--json` for structured output. `parla <command> --help` shows one command.";
 
 /// One tool, in both adapters.
 pub(crate) struct ToolSpec {
@@ -83,17 +83,17 @@ pub(crate) const TOOLS: &[ToolSpec] = &[
         "list_workspaces",
         "List the workspaces the user shared with MCP clients, with whether writes are allowed.",
     )
-    .examples(&["parla list_workspaces"]),
+    .examples(&["parla list-workspaces"]),
     read::<ListChannelsArgs>(
         "list_channels",
         "List visible conversations (channels, private channels, direct messages, groups), unread first.",
     )
-    .examples(&["parla list_channels --json"]),
+    .examples(&["parla list-channels --json"]),
     read::<GetUnreadsArgs>(
         "get_unreads",
         "Unread conversations across workspaces, mentions first, with their newest unread messages.",
     )
-    .examples(&["parla get_unreads"]),
+    .examples(&["parla get-unreads"]),
     read::<ReadChannelArgs>(
         "read_channel",
         "Read a conversation's messages, newest first, one page at a time.",
@@ -106,7 +106,7 @@ pub(crate) const TOOLS: &[ToolSpec] = &[
         "Read a thread: the root message, then its replies oldest first.",
     )
     .positional(&["conversation", "ts"])
-    .examples(&["parla read_thread C123 1700000000.000100"]),
+    .examples(&["parla read-thread C123 1700000000.000100"]),
     read::<SearchMessagesArgs>(
         "search_messages",
         "Search messages by words: the local copy first, then the chat service when local results fall short.",
@@ -115,40 +115,40 @@ pub(crate) const TOOLS: &[ToolSpec] = &[
     .positional(&["query"])
     .examples(&[r#"parla search "release notes""#]),
     read::<GetUserArgs>("get_user", "Look up one user by id.").positional(&["user"])
-    .examples(&["parla get_user U123"]),
+    .examples(&["parla get-user U123"]),
     read::<SearchUsersArgs>(
         "search_users",
         "Find users whose display name or real name contains the query.",
     )
     .positional(&["query"])
-    .examples(&["parla search_users ada"]),
+    .examples(&["parla search-users ada"]),
     read::<ListScheduledArgs>(
         "list_scheduled",
         "List the user's scheduled messages in visible conversations.",
     )
-    .examples(&["parla list_scheduled"]),
+    .examples(&["parla list-scheduled"]),
     write::<SendMessageArgs>(
         "send_message",
         "Send a message as the user, or a thread reply. The user may be asked to confirm and may decline; the text is sent exactly as given.",
     )
     .positional(&["conversation", "text"])
-    .examples(&[r#"parla send_message C123 "Hello""#, r#"parla send_message C123 "On it" --thread-ts 1700000000.000100"#]),
+    .examples(&[r#"parla send-message C123 "Hello""#, r#"parla send-message C123 "On it" --thread-ts 1700000000.000100"#]),
     write::<ScheduleMessageArgs>(
         "schedule_message",
         "Schedule a message to be sent later as the user. The user may be asked to confirm and may decline.",
     )
     .positional(&["conversation", "at", "text"])
-    .examples(&[r#"parla schedule_message C123 2030-01-02T09:00:00Z "Good morning""#]),
+    .examples(&[r#"parla schedule-message C123 2030-01-02T09:00:00Z "Good morning""#]),
     write::<AddReactionArgs>(
         "add_reaction",
         "Add an emoji reaction to a message as the user. The user may be asked to confirm and may decline.",
     )
     .positional(&["conversation", "ts", "emoji"])
-    .examples(&["parla add_reaction C123 1700000000.000100 eyes"]),
+    .examples(&["parla add-reaction C123 1700000000.000100 eyes"]),
     write::<SetStatusArgs>(
         "set_status",
         "Set or clear the user's status. The user may be asked to confirm and may decline.",
     )
     .positional(&["text"])
-    .examples(&[r#"parla set_status "In a meeting""#]),
+    .examples(&[r#"parla set-status "In a meeting""#]),
 ];
