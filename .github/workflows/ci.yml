@@ -191,7 +191,7 @@ jobs:
             visual: true
           - os: windows-latest
             test-profile: ci-windows
-            visual: true
+            visual: false
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -204,9 +204,7 @@ jobs:
           # The Cargo cache entry keeps the job's old id, so main's saved
           # entries still serve after the rename from `rust` to `test`.
           rust-cache-key: rust
-          # Mesa's software Vulkan (lavapipe) for the visual tests on
-          # Windows; a no-op on macOS (Metal).
-          vulkan: ${{ matrix.visual && 'true' || 'false' }}
+          test-build: "true"
       - name: Clippy
         run: mise run clippy
       - name: Test
@@ -216,7 +214,9 @@ jobs:
         env:
           TEST_PROFILE: ${{ matrix.test-profile }}
         run: mise run test -- --profile "$TEST_PROFILE" --locked
-      # Each OS compares with its own baselines. `!cancelled()` runs them even
+      # macOS renders here, in one job: it compiles the tree once and macOS
+      # runners are scarce. Linux and Windows render in the ui job, beside this
+      # one. Each OS compares with its own baselines. `!cancelled()` runs them even
       # after a failed test, so one run reports every failure, as the separate
       # ui jobs did. POSIX shell on every OS.
       - name: Visual tests
@@ -316,7 +316,7 @@ jobs:
   # (lavapipe, installed by the setup action), against the Linux baselines.
   # macOS (Metal) and Windows run the same two tasks inside their `test` job.
   ui:
-    name: ui-${{ matrix.os }}
+    name: ui-${{ matrix.name }}
     needs: changes
     if: needs.changes.outputs.rust == 'true' && needs.changes.outputs.lean != 'true'
     runs-on: ${{ matrix.os }}
@@ -324,7 +324,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest]
+        # Two halves on Windows: its slower runner type needs over 20 minutes
+        # for all of them, and Windows runners do not queue.
+        include:
+          - { name: ubuntu-latest, os: ubuntu-latest, partition: "count:1/1" }
+          - { name: windows-latest-1, os: windows-latest, partition: "count:1/2" }
+          - { name: windows-latest-2, os: windows-latest, partition: "count:2/2" }
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -334,14 +339,20 @@ jobs:
         uses: ./.github/actions/setup
         with:
           rust: "true"
-          # The test job's entry for Linux: it builds every crate ui builds,
-          # so one entry serves both and only test saves it.
+          # The test job's entry for this OS: it builds every dependency ui
+          # builds, so one entry serves both and only test saves it.
           rust-cache-key: rust
           rust-cache-save: "false"
+          test-build: "true"
           vulkan: "true"
+      # Windows' default shell is PowerShell.
       - name: Visual tests
-        run: mise run test:visual
+        shell: bash
+        env:
+          PARTITION: ${{ matrix.partition }}
+        run: mise run test:visual -- --partition "$PARTITION"
       - name: E2E tests
+        shell: bash
         run: mise run test:e2e
       # No artifact uploads: the report goes to the job summary.
       - name: Visual report summary

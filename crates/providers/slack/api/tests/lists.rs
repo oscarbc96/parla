@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use slack_api::{ClientConfig, SessionCookie, WebClient, XoxcToken};
+use slack_api::{ClientConfig, RateLimits, SessionCookie, WebClient, XoxcToken};
 use url::Url;
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, Request, ResponseTemplate};
@@ -17,9 +17,14 @@ fn fixture(name: &str) -> String {
 }
 
 fn client(server: &MockServer) -> WebClient {
+    client_with_limits(server, RateLimits::default())
+}
+
+fn client_with_limits(server: &MockServer, limits: RateLimits) -> WebClient {
     let mut cfg = ClientConfig::for_workspace(&Url::parse(&server.uri()).unwrap());
     cfg.timeout = Duration::from_secs(5);
     cfg.retry_base_delay = Duration::from_millis(10);
+    cfg.limits = limits;
     WebClient::new(
         cfg,
         XoxcToken::parse("xoxc-1-2-3-abcdef").unwrap(),
@@ -221,7 +226,18 @@ async fn hitting_the_page_cap_with_a_cursor_left_is_truncated() {
         .respond_with(json(page(1, 0, "again")))
         .mount(&server)
         .await;
-    let (records, truncated) = client(&server).list_records("F1", 5000).await.unwrap();
+    // 200 pages at the default rate limit took three real minutes; the pacing
+    // itself is tested in limit.rs.
+    let unpaced = RateLimits {
+        t1: 60_000,
+        t2: 60_000,
+        t3: 60_000,
+        t4: 60_000,
+    };
+    let (records, truncated) = client_with_limits(&server, unpaced)
+        .list_records("F1", 5000)
+        .await
+        .unwrap();
     assert!(truncated);
     assert_eq!(records.len(), 200);
 }
