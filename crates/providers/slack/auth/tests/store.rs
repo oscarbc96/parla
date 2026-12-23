@@ -45,7 +45,7 @@ async fn memory_store_is_per_workspace() {
 fn entry_url_is_per_team() {
     assert_eq!(
         entry_url(&WorkspaceKey::new("slack", "T0000001")),
-        "parla://workspace/T0000001"
+        "parla://account/slack/T0000001"
     );
 }
 

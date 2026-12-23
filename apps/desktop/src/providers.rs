@@ -222,6 +222,72 @@ pub fn fixture_provider() -> Option<Arc<domain::test_support::FakeProvider>> {
     fixture_providers().and_then(|v| v.first().cloned())
 }
 
+/// Deletes, once and in the background, the sign-ins older versions stored
+/// under another name. They are never read: those accounts sign in again.
+pub fn remove_legacy_credentials(
+    backend: crate::dev_credentials::Backend,
+    dev_file: Arc<crate::dev_credentials::DevFile>,
+    cx: &mut App,
+) {
+    let data_dir = settings::paths::data_dir();
+    cx.spawn(async move |cx| {
+        let done = match backend {
+            crate::dev_credentials::Backend::DevFile => {
+                remove_legacy_dev_items(&dev_file, &data_dir).await
+            }
+            crate::dev_credentials::Backend::Keychain => {
+                slack_auth::remove_legacy_items(
+                    &data_dir.join("accounts.json"),
+                    &data_dir.join(slack_auth::LEGACY_MARKER),
+                    async |url| delete_legacy_item(url, cx).await,
+                )
+                .await
+            }
+        };
+        match done {
+            Ok(0) => {}
+            Ok(n) => crate::log::info(&format!("deleted {n} sign-ins stored under the old name")),
+            Err(e) => crate::log::warn(&format!("old sign-ins: {e}")),
+        }
+    })
+    .detach();
+}
+
+/// The development file shares the data dir with the keychain, so it has its
+/// own marker.
+async fn remove_legacy_dev_items(
+    file: &crate::dev_credentials::DevFile,
+    data_dir: &std::path::Path,
+) -> Result<usize, AuthError> {
+    slack_auth::remove_legacy_items(
+        &data_dir.join("accounts.json"),
+        &data_dir.join(format!("{}_dev", slack_auth::LEGACY_MARKER)),
+        async |url| file.remove(&url).map_err(|e| e.to_string()),
+    )
+    .await
+}
+
+/// GPUI's delete is refused on macOS for an item another build of the app
+/// stored, which every old item is.
+#[cfg(target_os = "macos")]
+async fn delete_legacy_item(url: String, cx: &mut gpui::AsyncApp) -> Result<(), String> {
+    cx.background_executor()
+        .spawn(async move { crate::legacy_keychain::delete_item(&url) })
+        .await
+        .map_err(|status| status.to_string())
+}
+
+#[cfg(not(target_os = "macos"))]
+async fn delete_legacy_item(url: String, cx: &mut gpui::AsyncApp) -> Result<(), String> {
+    match cx.update(|cx| cx.delete_credentials(&url)).await {
+        Ok(()) => Ok(()),
+        // Windows reports a missing item as an error, so trying again at every
+        // start would never end.
+        Err(_) if cfg!(target_os = "windows") => Ok(()),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
 type Reply<T> = oneshot::Sender<Result<T, AuthError>>;
 
 enum Request {
@@ -726,6 +792,46 @@ mod dev_tests {
                 *key.to_hex()
             );
         });
+    }
+
+    #[test]
+    fn old_names_leave_the_development_file_once() {
+        let dir = tempfile::tempdir().unwrap();
+        slack_auth::AccountIndex::update(&dir.path().join("accounts.json"), |idx| {
+            idx.upsert(slack_auth::Account {
+                workspace: ws(),
+                name: "Example".into(),
+                url: "https://example.slack.com/".parse().unwrap(),
+                user_id: "U1".into(),
+                enterprise_id: None,
+                enterprise_name: None,
+                icon_url: None,
+            })
+        })
+        .unwrap();
+        let f = DevFile::new(dir.path().join(FILE_NAME));
+        f.put("parla://workspace/T1", "U1", b"old").unwrap();
+        let c = DevCredentials(f.clone());
+        futures::executor::block_on(async {
+            assert!(CredentialSource::load(&c, &ws()).await.unwrap().is_none());
+            CredentialBackend::save(&c, &creds()).await.unwrap();
+            let n = remove_legacy_dev_items(&f, dir.path()).await.unwrap();
+            assert_eq!(n, 1);
+            assert!(f.get("parla://workspace/T1").unwrap().is_none());
+            assert!(CredentialSource::load(&c, &ws()).await.unwrap().is_some());
+            assert_eq!(remove_legacy_dev_items(&f, dir.path()).await.unwrap(), 0);
+        });
+        // The keychain of the same data dir is cleaned on its own.
+        assert!(!dir.path().join(slack_auth::LEGACY_MARKER).exists());
+    }
+
+    #[test]
+    fn both_providers_name_their_items_alike() {
+        assert_eq!(credentials_url(&ws()), "parla://account/slack/T1");
+        assert_eq!(
+            secret_url(&WorkspaceKey::new("native", "a1")),
+            "parla://account/native/a1"
+        );
     }
 
     #[cfg(unix)]

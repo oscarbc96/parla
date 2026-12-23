@@ -159,8 +159,9 @@ store or logs. Debug and display output redact them, and crash reports remove
 values that look like tokens.
 
 Parla reads each keychain item once per session and keeps it in memory, so macOS
-asks at most once per item. Choose **Always Allow** and it stops asking. If you
-build Parla yourself, run `mise run dev:cert` once so rebuilds keep the same
+asks at most once per item. Choose **Always Allow** and it stops asking for that
+version. Parla's releases are self-signed, and macOS ties the permission to one
+build, so it asks again after an update. If you build Parla yourself, run `mise run dev:cert` once so rebuilds keep the same
 signature; see [Install](/parla/docs/install/).
 
 Debug builds are the exception: they keep secrets in an unencrypted, user-only

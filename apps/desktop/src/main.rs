@@ -253,6 +253,7 @@ fn main() {
         if backend == parla::dev_credentials::Backend::DevFile {
             parla::log::stderr_line(&parla::dev_credentials::startup_notice(dev_file.path()));
         }
+        parla::providers::remove_legacy_credentials(backend, dev_file.clone(), cx);
         let creds = CachingCredentials::new(parla::dev_credentials::choose(
             backend,
             || AppCredentials::Keychain(KeychainCredentials::new(cx)),
