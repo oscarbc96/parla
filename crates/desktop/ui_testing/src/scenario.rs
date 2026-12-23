@@ -2231,11 +2231,21 @@ fn vdiff_line(kind: DiffLineKind, text: &str) -> DiffLine {
 /// and the actions a read-only preview offers.
 fn preview_pull_request() -> Arc<ViewTree> {
     let mut t = TreeBuilder::new(ViewNodeKind::Column);
-    t.add(
+    // The body is one selectable list row: clicking it opens the panel.
+    let list = t.id(
         0,
+        "open-panel",
+        ViewNodeKind::List(client_plugin_view::ListBlock {
+            selectable: true,
+            load_more: false,
+        }),
+    );
+    let body = t.add(list, ViewNodeKind::Column);
+    t.add(
+        body,
         vheading("feat(themes): Parla Light and Parla Dark brand themes as defaults"),
     );
-    let state = t.add(0, ViewNodeKind::Row);
+    let state = t.add(body, ViewNodeKind::Row);
     t.id(state, "state", vbadge("Open", Tone::Success));
     t.add(
         state,
@@ -2248,8 +2258,8 @@ fn preview_pull_request() -> Arc<ViewTree> {
             vcode_span("main"),
         ]),
     );
-    t.add(0, ViewNodeKind::Divider);
-    let checks = t.add(0, ViewNodeKind::Row);
+    t.add(body, ViewNodeKind::Divider);
+    let checks = t.add(body, ViewNodeKind::Row);
     t.add(checks, vicon("check-circle", Tone::Success));
     t.add(checks, vtext("12 passed"));
     t.add(checks, vicon("alert", Tone::Danger));
@@ -2258,17 +2268,12 @@ fn preview_pull_request() -> Arc<ViewTree> {
     t.add(checks, vicon("eye", Tone::Warning));
     t.add(checks, vtext("Review required"));
     t.add(checks, vcaption("+142 −37 · 14 files"));
-    let labels = t.add(0, ViewNodeKind::Row);
+    let labels = t.add(body, ViewNodeKind::Row);
     t.add(labels, vchip("themes"));
     t.add(labels, vchip("design"));
     t.add(labels, vchip("needs-docs"));
     t.add(0, ViewNodeKind::Divider);
     let actions = t.add(0, ViewNodeKind::Row);
-    t.id(
-        actions,
-        "open-panel",
-        vbutton("Open PR panel", ButtonLook::Primary),
-    );
     t.id(
         actions,
         "checkout",

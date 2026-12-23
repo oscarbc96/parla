@@ -3,7 +3,7 @@
 
 use parla_client_plugin_sdk::view::{
     Builder, ButtonLook, CodeBlock, NodeKind, Span, Tone, avatar, badge, button, callout, caption,
-    chip, column, heading, node, rich, row, span, text,
+    chip, column, heading, list as view_list, node, rich, row, span, text,
 };
 use serde_json::Value;
 
@@ -333,16 +333,21 @@ fn labels(value: &Value) -> Option<Builder> {
 }
 
 pub fn pull(pr: &Value, repo: &Repo, number: &str, url: &str) -> Card {
-    let tree = column()
+    // The body is the only row of a selectable list, so the host draws it as a
+    // tab stop that opens the panel. The buttons stay outside it.
+    let body = column()
         .child(caption(strings::repo_number(&repo.slug(), number)))
         .child(heading(or(s(pr, "title"), &strings::t("no-title"))))
-        .children(pr_summary(pr))
+        .children(pr_summary(pr));
+    let tree = column()
+        .child(
+            view_list()
+                .selectable(true)
+                .id(ids::open_panel(repo, number))
+                .child(body),
+        )
         .child(
             row()
-                .child(
-                    button(ids::open_panel(repo, number), strings::t("open-panel"))
-                        .look(ButtonLook::Primary),
-                )
                 .child(button(
                     ids::copy_checkout(number),
                     strings::checkout_command(number),

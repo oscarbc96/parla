@@ -153,6 +153,11 @@ impl Plugin for GithubPreviewer {
                 Some(Action::Compose(..)) | None => Ok(()),
                 Some(action) => act(&view, action),
             },
+            // A click or Enter on a pull request card's body.
+            Event::Select(select) => match ids::parse(&select.node) {
+                Some(action @ Action::OpenPanel(..)) => act(&view, action),
+                _ => Ok(()),
+            },
             // The app hands over the message the user picked "Create issue
             // from message" on: only the form is opened.
             Event::Submit(submit) if submit.form == ids::ISSUE_DRAFT => {
