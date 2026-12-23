@@ -68,6 +68,8 @@ pub struct Draft {
     pub snippet_paste: Option<String>,
     /// With `snippet_paste`, its language list is open too.
     pub snippet_languages: bool,
+    /// The language list of the first code block is open, filtered by this.
+    pub code_language_search: Option<&'static str>,
     /// The composer has a clip recorder backend, staged in this state.
     pub clip: Option<ClipStage>,
     /// A plugin's pre-send check found these in the draft: the strip shows.
@@ -6696,6 +6698,19 @@ fn composer_code_blocks() -> Scenario {
     )
 }
 
+/// The language list of a code block, filtered by what was typed.
+fn composer_code_language_search() -> Scenario {
+    composer(
+        "composer_code_language_search",
+        Some(Draft {
+            text: "```javascript\nconst shipped = true;\n```".into(),
+            markup: true,
+            code_language_search: Some("java"),
+            ..Default::default()
+        }),
+    )
+}
+
 /// A draft taller than the composer, scrolled to its caret with the scrollbar.
 fn composer_scrolled() -> Scenario {
     let text = (1..=24)
@@ -8183,6 +8198,7 @@ pub fn all() -> Vec<Scenario> {
         composer_custom_emoji(),
         composer_live_formatting(),
         composer_code_blocks(),
+        composer_code_language_search(),
         composer_scrolled(),
         composer_presend_check(),
         composer_plugin_slash_note(),

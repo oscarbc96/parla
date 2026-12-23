@@ -162,3 +162,5 @@ slash-plugin-args-too-long = /{ $name } takes at most { $max } bytes of argument
 slash-note-label = { $plugin }, only you see this
 slash-note-dismiss = Dismiss
 composer-code-language = Language of this code block: { $language }
+composer-code-language-search = Search languages
+composer-code-language-none = No languages match

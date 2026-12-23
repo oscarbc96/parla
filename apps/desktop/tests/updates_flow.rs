@@ -555,9 +555,9 @@ async fn the_offer_has_release_notes_and_a_dismiss_button(cx: &mut TestAppContex
     );
 }
 
-/// A finished install announces itself in the toast stack with Restart.
+/// A finished install is announced once, by the card: no toast beside it.
 #[gpui::test]
-async fn ready_pushes_a_toast_with_restart(cx: &mut TestAppContext) {
+async fn ready_announces_itself_with_the_card_only(cx: &mut TestAppContext) {
     let server = MockServer::start().await;
     let k = keys();
     mount(&server, &sign(&k), None).await;
@@ -566,28 +566,17 @@ async fn ready_pushes_a_toast_with_restart(cx: &mut TestAppContext) {
     click_install(cx);
     settle(cx, |p| matches!(p, UpdatePhase::Ready)).await;
 
-    let titles = cx.update(|cx| {
-        let stack = components::Toasts::target(cx).expect("a toast stack");
-        stack
-            .read(cx)
-            .visible()
-            .iter()
-            .map(|s| s.title.to_string())
-            .collect::<Vec<_>>()
+    let toasts = cx.update(|cx| {
+        components::Toasts::target(cx).map_or_else(Vec::new, |stack| {
+            stack
+                .read(cx)
+                .visible()
+                .iter()
+                .map(|s| s.title.to_string())
+                .collect::<Vec<_>>()
+        })
     });
-    assert!(
-        titles.iter().any(|t| t.contains("0.6.0")),
-        "no update toast in {titles:?}"
-    );
-    let progress = cx.update(|cx| {
-        let stack = components::Toasts::target(cx).expect("a toast stack");
-        stack
-            .read(cx)
-            .visible()
-            .iter()
-            .any(|s| s.progress == Some(1.0))
-    });
-    assert!(progress, "the toast shows the completed bar");
+    assert!(toasts.is_empty(), "a second announcement: {toasts:?}");
 }
 
 #[gpui::test]

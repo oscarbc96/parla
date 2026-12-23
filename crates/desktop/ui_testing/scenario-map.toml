@@ -36,7 +36,7 @@ scenarios = ["composer_open_in_editor", "code_viewer", "code_viewer_en_xa", "cod
 
 [[map]]
 glob = "crates/desktop/components/src/text_input/**"
-scenarios = ["composer_custom_emoji", "composer_live_formatting", "composer_code_blocks", "composer_scrolled"]
+scenarios = ["composer_custom_emoji", "composer_live_formatting", "composer_code_blocks", "composer_code_language_search", "composer_scrolled"]
 
 [[map]]
 glob = "crates/desktop/components/src/{live_format.rs,live_format/**}"
