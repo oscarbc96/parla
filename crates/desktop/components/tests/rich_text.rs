@@ -882,6 +882,37 @@ fn titlebar_header_drags_from_its_ground_and_keeps_its_controls(cx: &mut TestApp
     assert_eq!(drags.get(), 1, "a control press does not drag");
 }
 
+/// Without a live call, Call is an icon button like its neighbours, in a
+/// channel and in a direct message: no label, no border.
+#[gpui::test]
+fn header_call_is_an_icon_button_like_its_neighbours(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+    });
+    let mut direct = domain::test_support::conv("C1", "general");
+    direct.kind = domain::ConversationKind::Direct;
+    direct.peer = Some(uid("u2"));
+    for conversation in [domain::test_support::conv("C1", "general"), direct] {
+        let actions = components::HeaderActions {
+            live_call: Some(std::rc::Rc::new(|_, _, _| {})),
+            details: Some(std::rc::Rc::new(|_, _, _| {})),
+            ..Default::default()
+        };
+        let (_v, vcx) = cx.add_window_view(|_, _| HeaderHost {
+            src: src(),
+            conversation,
+            actions,
+            offset: 0.0,
+        });
+        vcx.run_until_parked();
+        vcx.update(|window, cx| window.draw(cx).clear(cx));
+        let call = vcx.debug_bounds("header-live-call").expect("call");
+        let details = vcx.debug_bounds("header-details").expect("details");
+        assert_eq!(call.size, details.size, "same icon button as details");
+    }
+}
+
 /// A live call in the conversation shows the "LIVE CALL" pill, and its
 /// Join is the success filled "Join call"; without a live call neither shows.
 #[gpui::test]

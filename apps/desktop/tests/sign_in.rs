@@ -15,7 +15,7 @@ use domain::{
 };
 use futures::channel::mpsc::UnboundedSender;
 use futures::future::BoxFuture;
-use gpui::{App, TestAppContext, VisualTestContext};
+use gpui::{App, TestAppContext, VisualContext as _, VisualTestContext};
 use parla::providers::ProviderRegistry;
 use parla::root_view::{Phase, RootView};
 use settings::{ConfigPaths, ProviderId, WorkspaceKey};
@@ -711,4 +711,265 @@ async fn picking_a_provider_and_signing_in_through_the_window_adds_the_workspace
         assert!(v.onboarding().is_none());
         assert!(v.tour().is_none(), "no tour");
     });
+}
+
+/// PAR-218: a sign-in that ends in the workspace list. The list holds the
+/// workspaces already in Parla (the service calls them signed out, refreshed in
+/// the background in order) and one that was never added.
+struct PickerSignIn {
+    keys: Vec<WorkspaceKey>,
+    expired: Arc<AtomicBool>,
+    /// Keeps the background refresh from ending while set.
+    held: Option<Rc<RefCell<Vec<UnboundedSender<RefreshStep>>>>>,
+}
+
+struct PickerAdder {
+    keys: Vec<WorkspaceKey>,
+    expired: Arc<AtomicBool>,
+    held: Option<Rc<RefCell<Vec<UnboundedSender<RefreshStep>>>>>,
+}
+
+impl components::workspace_picker::WorkspaceAdder for PickerAdder {
+    fn refresh(
+        &self,
+        ids: Vec<String>,
+        progress: UnboundedSender<RefreshStep>,
+        _: &dyn components::sign_in::SignInHost,
+    ) -> components::sign_in::HostTask<()> {
+        self.expired.store(false, Ordering::SeqCst);
+        for id in ids {
+            let key = self.keys.iter().find(|k| k.id.0 == id).unwrap().clone();
+            let _ = progress.unbounded_send(RefreshStep {
+                id,
+                outcome: RefreshOutcome::Updated(key),
+            });
+        }
+        if let Some(held) = &self.held {
+            held.borrow_mut().push(progress);
+        }
+        components::sign_in::host_ready(())
+    }
+    fn add(
+        &self,
+        _: Vec<String>,
+        _: UnboundedSender<components::workspace_picker::AddStep>,
+        _: &dyn components::sign_in::SignInHost,
+    ) -> components::sign_in::HostTask<Result<Vec<Candidate>, SignInError>> {
+        components::sign_in::host_ready(Ok(Vec::new()))
+    }
+}
+
+impl SignIn for PickerSignIn {
+    fn provider_name(&self) -> String {
+        "Fake".into()
+    }
+    fn notice(&self) -> Vec<SignInText> {
+        vec![]
+    }
+    fn options(&self) -> Vec<SignInOption> {
+        vec![SignInOption {
+            id: "window".into(),
+            label: "Sign in with browser window".into(),
+            fields: vec![],
+            help: None,
+            copy: None,
+        }]
+    }
+    fn run(
+        &self,
+        _: &str,
+        _: Vec<(String, String)>,
+        _: UnboundedSender<RefreshStep>,
+        _: &dyn components::sign_in::SignInHost,
+    ) -> components::sign_in::HostTask<Result<SignInResult, SignInError>> {
+        let row = |id: &str, added: bool| components::workspace_picker::WorkspaceChoice {
+            id: id.into(),
+            name: id.into(),
+            domain: id.into(),
+            icon: None,
+            sso: false,
+            two_factor: false,
+            signed_out: added,
+            added,
+            updated: false,
+            updating: added,
+            update_error: false,
+            needs_sign_in: false,
+        };
+        let ids: Vec<String> = self.keys.iter().map(|k| k.id.0.to_string()).collect();
+        let mut choices: Vec<_> = ids.iter().map(|id| row(id, true)).collect();
+        choices.push(row("never-added", false));
+        components::sign_in::host_ready(Ok(SignInResult::Pick(
+            components::sign_in::WorkspacePickerSession {
+                choices,
+                adder: Rc::new(PickerAdder {
+                    keys: self.keys.clone(),
+                    expired: self.expired.clone(),
+                    held: self.held.clone(),
+                }),
+                refreshed: vec![],
+                refresh: ids,
+            },
+        )))
+    }
+    fn sign_out(&self, _: &WorkspaceKey) -> components::sign_in::HostTask<Result<(), String>> {
+        components::sign_in::host_ready(Ok(()))
+    }
+}
+
+/// Signs in through the open sign-in window up to its workspace list, and draws
+/// the list so its background refresh runs.
+fn sign_in_to_the_list(
+    view: &gpui::Entity<RootView>,
+    cx: &mut VisualTestContext,
+) -> gpui::AnyWindowHandle {
+    let wcx = sign_in_window_cx(cx);
+    let handle = wcx.window_handle();
+    let screen = view.read_with(cx, |v, _| v.sign_in_screen().unwrap().clone());
+    handle
+        .update(cx, |_, window, cx| {
+            screen.update(cx, |s, cx| s.choose("window", window, cx))
+        })
+        .unwrap();
+    cx.run_until_parked();
+    // The window is already gone when the list closed by itself.
+    let _ = handle.update(cx, |_, window, cx| window.draw(cx).clear(cx));
+    cx.run_until_parked();
+    handle
+}
+
+fn picker_registry(
+    held: Option<Rc<RefCell<Vec<UnboundedSender<RefreshStep>>>>>,
+    expired: bool,
+) -> (ProviderRegistry, Arc<FakeProvider>, Arc<AtomicU32>) {
+    let provider = Arc::new(FakeProvider::new("w1", uid("u1")));
+    provider.add_conversation(conv("C1", "general"));
+    provider.add_member(member("u1", "Me"));
+    let expired = Arc::new(AtomicBool::new(expired));
+    let starts = Arc::new(AtomicU32::new(0));
+    let mut registry = ProviderRegistry::new();
+    registry.add(LateFactory {
+        inner: FakeFactory::default(),
+        provider: provider.clone(),
+        signed_in: Arc::new(AtomicBool::new(true)),
+        expired: expired.clone(),
+        starts: starts.clone(),
+    });
+    registry.add_sign_in(Rc::new(PickerSignIn {
+        keys: vec![provider.workspace().clone()],
+        expired,
+        held,
+    }));
+    (registry, provider, starts)
+}
+
+#[gpui::test]
+async fn sign_in_again_revives_the_expired_workspace_and_closes_the_list(cx: &mut TestAppContext) {
+    let _dir = init(cx);
+    let (registry, _provider, starts) = picker_registry(None, true);
+    let (view, cx) = cx.add_window_view(|window, cx| RootView::new(&registry, store(), window, cx));
+    cx.run_until_parked();
+    assert_eq!(view.read_with(cx, |v, _| v.phase().clone()), Phase::Expired);
+    let started = starts.load(Ordering::SeqCst);
+
+    view.update_in(cx, |v, window, cx| v.sign_in_again(window, cx));
+    sign_in_to_the_list(&view, cx);
+
+    assert_eq!(
+        cx.update(|_, cx| cx.windows().len()),
+        1,
+        "the sign-in window closes by itself"
+    );
+    assert!(starts.load(Ordering::SeqCst) > started, "session restarted");
+    assert_eq!(view.read_with(cx, |v, _| v.phase().clone()), Phase::Ready);
+    assert!(!view.update(cx, |v, cx| v.expiry_banner_visible(cx)));
+    let session = view.read_with(cx, |v, _| v.session().unwrap().clone());
+    session.read_with(cx, |s, _| {
+        assert!(
+            s.state().conversations.contains_key(&cid("C1")),
+            "the sidebar has its conversations"
+        );
+    });
+}
+
+#[gpui::test]
+async fn closing_the_list_by_hand_revives_the_refreshed_workspace(cx: &mut TestAppContext) {
+    let _dir = init(cx);
+    // The refresh of the rest never ends: the list stays until it is closed.
+    let held = Rc::new(RefCell::new(Vec::new()));
+    let (registry, _provider, starts) = picker_registry(Some(held), true);
+    let (view, cx) = cx.add_window_view(|window, cx| RootView::new(&registry, store(), window, cx));
+    cx.run_until_parked();
+    let started = starts.load(Ordering::SeqCst);
+
+    view.update_in(cx, |v, window, cx| v.sign_in_again(window, cx));
+    let handle = sign_in_to_the_list(&view, cx);
+    assert_eq!(cx.update(|_, cx| cx.windows().len()), 2, "still refreshing");
+    handle
+        .update(cx, |_, window, _| window.remove_window())
+        .unwrap();
+    cx.run_until_parked();
+
+    assert!(starts.load(Ordering::SeqCst) > started, "session restarted");
+    assert_eq!(view.read_with(cx, |v, _| v.phase().clone()), Phase::Ready);
+    assert!(!view.update(cx, |v, cx| v.expiry_banner_visible(cx)));
+}
+
+#[gpui::test]
+async fn adding_a_workspace_keeps_the_list_open_after_the_refresh(cx: &mut TestAppContext) {
+    let _dir = init(cx);
+    let (registry, _provider, _) = picker_registry(None, false);
+    let (view, cx) = cx.add_window_view(|window, cx| RootView::new(&registry, store(), window, cx));
+    cx.run_until_parked();
+    view.update_in(cx, |v, window, cx| v.add_workspace(window, cx));
+    cx.run_until_parked();
+    // Past Welcome and the provider: only the screen of the window matters here.
+    view.update_in(cx, |v, _, cx| {
+        let ob = v.sign_in_window_onboarding().unwrap().clone();
+        ob.update(cx, |o, cx| {
+            o.next(cx);
+            o.next(cx);
+        });
+    });
+    sign_in_to_the_list(&view, cx);
+    assert_eq!(
+        cx.update(|_, cx| cx.windows().len()),
+        2,
+        "the user still has to choose what to add"
+    );
+}
+
+#[gpui::test]
+async fn sign_in_again_ends_on_the_expired_workspace_when_others_refresh_too(
+    cx: &mut TestAppContext,
+) {
+    let _dir = init(cx);
+    let first = Arc::new(FakeProvider::new("w1", uid("u1")));
+    let second = Arc::new(FakeProvider::new("w2", uid("u1")));
+    let mut registry = ProviderRegistry::new();
+    registry.add(
+        FakeFactory::default()
+            .with_provider(first.clone())
+            .with_provider(second.clone()),
+    );
+    registry.add_sign_in(Rc::new(PickerSignIn {
+        keys: vec![first.workspace().clone(), second.workspace().clone()],
+        expired: Arc::default(),
+        held: None,
+    }));
+    let (view, cx) = cx.add_window_view(|window, cx| RootView::new(&registry, store(), window, cx));
+    cx.run_until_parked();
+    first.push_event(ProviderEvent::SessionExpired);
+    cx.run_until_parked();
+    assert!(view.update(cx, |v, cx| v.expiry_banner_visible(cx)));
+
+    view.update_in(cx, |v, window, cx| v.sign_in_again(window, cx));
+    sign_in_to_the_list(&view, cx);
+
+    assert_eq!(cx.update(|_, cx| cx.windows().len()), 1);
+    let session = view.read_with(cx, |v, _| v.session().unwrap().clone());
+    session.read_with(cx, |s, _| {
+        assert_eq!(&s.state().workspace, first.workspace());
+    });
+    assert!(!view.update(cx, |v, cx| v.expiry_banner_visible(cx)));
 }

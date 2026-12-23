@@ -50,6 +50,9 @@ pub struct WorkspacePicker {
     pending: Option<Vec<WorkspaceKey>>,
     /// Already-added workspaces refreshed by this sign-in; always reported.
     refreshed: Vec<WorkspaceKey>,
+    /// The workspace the user is signing in to again: once it is refreshed and
+    /// the background refresh ended, the list closes by itself.
+    reauth: Option<WorkspaceKey>,
     /// Receives Escape; focused on the first render.
     focus: FocusHandle,
     focus_pending: bool,
@@ -75,9 +78,23 @@ impl WorkspacePicker {
             error: None,
             pending: None,
             refreshed,
+            reauth: None,
             focus: cx.focus_handle(),
             focus_pending: true,
         }
+    }
+
+    /// The list belongs to a sign-in again to `key`: nothing has to be chosen,
+    /// so it closes when that workspace is refreshed.
+    pub fn for_reauth(mut self, key: Option<WorkspaceKey>) -> Self {
+        self.reauth = key;
+        self
+    }
+
+    /// Every workspace saved so far (refreshed, or added and held back by a
+    /// partial add), for a host that ends the list without an event.
+    pub fn saved(&self) -> Vec<WorkspaceKey> {
+        self.with_refreshed(self.pending.clone().unwrap_or_default())
     }
 
     fn ensure_refresh_started(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -96,6 +113,7 @@ impl WorkspacePicker {
                 this.update(cx, |this, cx| this.refresh_progress(step, cx))
                     .ok();
             }
+            this.update(cx, |this, cx| this.refresh_ended(cx)).ok();
         }));
     }
 
@@ -111,6 +129,18 @@ impl WorkspacePicker {
             RefreshOutcome::Failed => self.model.refresh_failed(&step.id),
         }
         cx.notify();
+    }
+
+    /// The background refresh is over. A sign-in again that got its workspace
+    /// back is done, unless the user started adding others meanwhile.
+    fn refresh_ended(&mut self, cx: &mut Context<Self>) {
+        let done = self
+            .reauth
+            .as_ref()
+            .is_some_and(|key| self.refreshed.contains(key));
+        if done && self.running.is_none() && self.pending.is_none() {
+            cx.emit(WorkspacePickerEvent::Added(self.refreshed.clone()));
+        }
     }
 
     pub fn model(&self) -> &WorkspacePickerModel {

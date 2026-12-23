@@ -162,6 +162,8 @@ impl WorkspacePickerModel {
             self.workspaces[i].updating = false;
             self.workspaces[i].update_error = false;
             self.workspaces[i].needs_sign_in = false;
+            // Listed before the refresh; its session is back now.
+            self.workspaces[i].signed_out = false;
             self.workspaces[i].updated = true;
         }
     }
@@ -200,6 +202,7 @@ impl WorkspacePickerModel {
                 self.states[i] = AddState::Done;
                 self.workspaces[i].needs_sign_in = false;
                 self.workspaces[i].update_error = false;
+                self.workspaces[i].signed_out = false;
                 self.workspaces[i].updated = true;
             } else if !matches!(
                 self.states[i],
