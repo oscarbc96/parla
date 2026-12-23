@@ -78,7 +78,7 @@ pub const KEY_CONTEXT: &str = "TextInput";
 pub(crate) fn bind_focus_keys(cx: &mut App) {
     cx.bind_keys(
         ["up", "down", "tab", "shift-tab", "escape", "shift-enter"]
-            .map(|k| KeyBinding::new(k, gpui::NoAction, Some(code_label::LIST_CONTEXT))),
+            .map(|k| KeyBinding::new(k, gpui::NoAction, Some(code_label::KEY_CONTEXT))),
     );
 }
 

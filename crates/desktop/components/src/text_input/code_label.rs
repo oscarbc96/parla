@@ -13,7 +13,7 @@ use crate::a11y::Named as _;
 use crate::snippet::Language;
 
 /// Key context of the open list, where the draft's editing keys are unbound.
-pub(super) const LIST_CONTEXT: &str = "CodeLanguageList";
+pub(super) const KEY_CONTEXT: &str = "CodeLanguageList";
 
 /// The focus of each row of the open list, and its scroll.
 #[derive(Clone)]
@@ -169,7 +169,7 @@ pub(super) fn code_label(
         .max_h(metrics::LAYOUT_POPOVER_SM)
         .overflow_y_scroll()
         .track_scroll(&focus.scroll)
-        .key_context(LIST_CONTEXT)
+        .key_context(KEY_CONTEXT)
         .on_key_down({
             let focus = focus.clone();
             let input = input.clone();
