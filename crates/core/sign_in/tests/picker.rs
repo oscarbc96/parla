@@ -196,6 +196,25 @@ fn updating_state_transitions_for_an_added_workspace() {
     assert!(!m.workspaces()[0].updated);
 }
 
+/// PAR-218: the service listed the workspace as signed out before the refresh;
+/// once its session is saved again the row must not say so.
+#[test]
+fn an_updated_workspace_is_no_longer_signed_out() {
+    let l = en();
+    let mut row = choice("T1", true, true, false, false, false);
+    row.updating = true;
+    let mut m = WorkspacePickerModel::new(vec![row]);
+    assert_eq!(m.rows(&l)[0].badges, ["signed out"]);
+    m.refresh_updated("T1");
+    assert!(m.rows(&l)[0].badges.is_empty());
+
+    let mut m = WorkspacePickerModel::new(vec![choice("T2", false, true, false, false, false)]);
+    m.toggle("T2");
+    m.begin_add();
+    m.finish_add(&["T2".to_string()]);
+    assert!(m.rows(&l)[0].badges.is_empty());
+}
+
 fn en() -> i18n::Localizer {
     i18n::Localizer::new(vec!["en".parse().unwrap()], &[]).unwrap()
 }
