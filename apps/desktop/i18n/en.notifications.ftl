@@ -95,12 +95,4 @@ tray-tooltip-mentions =
 action-mcp-open-audit-log = Open the MCP audit log
 action-ai-ask = Ask about your conversations…
 
-## MCP status
-mcp-status-off = MCP: off
-mcp-status-on =
-    { $count ->
-        [0] MCP: on, no clients
-        [one] MCP: on, { $count } client
-       *[other] MCP: on, { $count } clients
-    }
 call-share-region-stopped = Sharing stopped: the display is no longer available

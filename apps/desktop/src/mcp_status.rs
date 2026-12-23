@@ -1,9 +1,6 @@
 //! MCP status and the audit log window.
 //!
-//! [`McpStatus`] is a small global the status strip of the main window reads:
-//! nothing until MCP has been enabled once, then "MCP: off" or "MCP: on, N
-//! clients". It changes only when the setting flips or a client connects or
-//! leaves, so it costs nothing while idle. Clicking the strip, the
+//! [`McpStatus`] is a small global counting the connected MCP clients. The
 //! `mcp::OpenAuditLog` action and the command palette open the audit log in
 //! its own window (reused when already open), which works without the main
 //! window.
@@ -18,62 +15,34 @@ use settings::WorkspaceKey;
 use crate::mcp_host::McpHost;
 use crate::workspaces::WorkspacesHandle;
 
-/// What the status strip shows.
+/// How many MCP clients are connected.
 #[derive(Default)]
 pub struct McpStatus {
-    ever_enabled: bool,
-    enabled: bool,
     clients: usize,
 }
 
 impl Global for McpStatus {}
 
 impl McpStatus {
-    /// The strip text, `None` when MCP has never been enabled.
-    pub fn text(cx: &App) -> Option<String> {
-        let s = cx.try_global::<McpStatus>()?;
-        if !s.ever_enabled {
-            return None;
-        }
-        let l = i18n::gpui::localizer(cx);
-        Some(if s.enabled {
-            t!(&l, "mcp-status-on", count = s.clients as i64).into_owned()
-        } else {
-            t!(&l, "mcp-status-off").into_owned()
-        })
-    }
-
     /// Connected clients (tests).
     pub fn clients(cx: &App) -> usize {
         cx.try_global::<McpStatus>().map_or(0, |s| s.clients)
     }
 
-    fn update(cx: &mut App, f: impl FnOnce(&mut McpStatus)) {
-        f(cx.default_global::<McpStatus>());
-        cx.refresh_windows();
-    }
-
     /// `mcp.enabled` changed (or was read at startup).
     pub fn set_enabled(cx: &mut App, on: bool) {
-        let s = cx.default_global::<McpStatus>();
-        if s.enabled == on && (s.ever_enabled || !on) {
-            return;
+        if !on {
+            cx.default_global::<McpStatus>().clients = 0;
         }
-        Self::update(cx, |s| {
-            s.enabled = on;
-            s.ever_enabled |= on;
-            if !on {
-                s.clients = 0;
-            }
-        });
     }
 
     pub fn client_connected(cx: &mut App) {
-        Self::update(cx, |s| s.clients += 1);
+        cx.default_global::<McpStatus>().clients += 1;
     }
 
     pub fn client_disconnected(cx: &mut App) {
-        Self::update(cx, |s| s.clients = s.clients.saturating_sub(1));
+        let s = cx.default_global::<McpStatus>();
+        s.clients = s.clients.saturating_sub(1);
     }
 }
 

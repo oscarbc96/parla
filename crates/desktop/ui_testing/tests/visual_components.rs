@@ -434,6 +434,12 @@ fn workspace_picker_en_xa() {
     pseudo("workspace_picker");
 }
 
+/// The longest footer: Add takes a row of its own above the rest.
+#[test]
+fn workspace_picker_ca() {
+    localized("workspace_picker", "ca");
+}
+
 #[test]
 fn timeline_unread_divider_en_xa() {
     pseudo("timeline_unread_divider");
