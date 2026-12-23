@@ -163,6 +163,9 @@ libc = "0.2"
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3", features = ["NSApplication", "NSBezierPath", "NSColor", "NSDockTile", "NSGraphics", "NSImage", "NSResponder", "NSScreen", "NSSound", "NSWorkspace", "block2", "objc2-core-foundation"] }
 objc2-foundation = { version = "0.3", features = ["NSBundle", "NSData", "NSGeometry", "NSNotification", "NSOperation", "NSString", "NSURL", "block2"] }
+# Deleting old sign-ins another build stored (already in the tree).
+objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFDictionary", "CFNumber", "CFString"] }
+objc2-security = { version = "0.3", default-features = false, features = ["std", "SecBase", "SecItem", "SecKeychainItem"] }
 # Notification permission: asked at launch and re-read on activation.
 objc2-user-notifications = { version = "0.3", default-features = false, features = ["std", "block2", "UNNotificationSettings", "UNUserNotificationCenter"] }
 # The block for the accessibility display change observer and the idle

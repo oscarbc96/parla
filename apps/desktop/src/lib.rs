@@ -39,6 +39,8 @@ pub mod html_preview;
 pub mod idle_lock;
 pub mod instance;
 mod last_open;
+#[cfg(target_os = "macos")]
+mod legacy_keychain;
 pub mod link_handler;
 pub mod links;
 pub mod list_viewer;

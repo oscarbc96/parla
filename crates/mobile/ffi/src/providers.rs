@@ -197,6 +197,7 @@ pub(crate) fn session_providers(
     keychain: Arc<dyn PlatformKeychain>,
 ) -> crate::session::SessionProviders {
     let adapter = KeychainAdapter::new(keychain);
+    remove_legacy_items(data_dir, &adapter);
     let slack_creds = Arc::new(KeychainStore::new(adapter.clone()));
     let secrets: Arc<dyn native::SecretStore> = Arc::new(native::KeychainSecrets::new(adapter));
     let mut registry = domain::ProviderRegistry::new();
@@ -211,6 +212,22 @@ pub(crate) fn session_providers(
         secrets,
     ));
     crate::session::SessionProviders::from_registry(registry)
+}
+
+/// Deletes once the sign-ins older versions stored under another name, without
+/// reading them; those accounts sign in again.
+fn remove_legacy_items(data_dir: &Path, keychain: &KeychainAdapter) {
+    use futures::FutureExt as _;
+    use sign_in::Keychain as _;
+    let done = slack_auth::remove_legacy_items(
+        &data_dir.join("accounts.json"),
+        &data_dir.join(slack_auth::LEGACY_MARKER),
+        async |url| keychain.delete(&url).await.map_err(|e| e.to_string()),
+    )
+    .now_or_never();
+    if let Some(Err(e)) = done {
+        log::warn!("old sign-ins: {e}");
+    }
 }
 
 /// The wired provider and option whose form is a manual entry with fields,
@@ -228,6 +245,7 @@ pub fn wired_secret_store(keychain: Arc<dyn PlatformKeychain>) -> Arc<dyn native
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::signin::{KeychainEntry, KeychainFailure};
     use futures::channel::mpsc;
     use sign_in::{
         CookieSnapshot, EvalOutcome, SignInError, SignInResult, UrlOpener, WebHandle, WebPolicy,
@@ -235,6 +253,48 @@ mod tests {
     };
     use std::any::Any;
     use std::cell::RefCell;
+
+    /// Fails the test on any read; records deletes.
+    #[derive(Default)]
+    struct DeleteOnly(std::sync::Mutex<Vec<String>>);
+
+    impl PlatformKeychain for DeleteOnly {
+        fn read(&self, _: String) -> Result<Option<KeychainEntry>, KeychainFailure> {
+            panic!("an old item is never read");
+        }
+        fn write(&self, _: String, _: String, _: Vec<u8>) -> Result<(), KeychainFailure> {
+            panic!("nothing is migrated");
+        }
+        fn delete(&self, url: String) -> Result<(), KeychainFailure> {
+            self.0.lock().unwrap().push(url);
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn starting_the_sessions_deletes_old_keychain_names_once() {
+        let dir = tempfile::tempdir().unwrap();
+        slack_auth::AccountIndex::update(&dir.path().join("accounts.json"), |idx| {
+            idx.upsert(slack_auth::Account {
+                workspace: settings::WorkspaceKey::new("slack", "T1"),
+                name: "Example".into(),
+                url: "https://example.slack.com/".parse().unwrap(),
+                user_id: "U1".into(),
+                enterprise_id: None,
+                enterprise_name: None,
+                icon_url: None,
+            })
+        })
+        .unwrap();
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        let kc = Arc::new(DeleteOnly::default());
+        for _ in 0..2 {
+            session_providers(rt.handle().clone(), dir.path(), kc.clone());
+        }
+        assert_eq!(*kc.0.lock().unwrap(), ["parla://workspace/T1"]);
+    }
 
     fn english() -> i18n::Localizer {
         let mut catalogs = catalogs();

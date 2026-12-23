@@ -313,7 +313,7 @@ async fn run(
         Ok(v) => v,
         Err(_) => return "FAIL credentials file is not json".into(),
     };
-    let Some(entry) = json.get(format!("parla://workspace/{team}")) else {
+    let Some(entry) = json.get(slack_auth::entry_url(&ws)) else {
         return "FAIL no credentials entry for the team".into();
     };
     let user = entry["user"].as_str().unwrap_or("").to_string();
