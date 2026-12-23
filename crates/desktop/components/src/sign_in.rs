@@ -66,6 +66,8 @@ pub struct SignInScreen {
     picker: Option<Subscription>,
     /// Refreshed workspaces reported during the current run.
     reported_refresh: Vec<WorkspaceKey>,
+    /// The workspace this screen signs in to again, if it is not a new one.
+    reauth: Option<WorkspaceKey>,
     focus: FocusHandle,
     /// Tab stops of the form's Back and Submit buttons.
     back_focus: FocusHandle,
@@ -100,6 +102,7 @@ impl SignInScreen {
             running: None,
             picker: None,
             reported_refresh: Vec::new(),
+            reauth: None,
             focus: cx.focus_handle(),
             back_focus: cx.focus_handle().tab_stop(true),
             submit_focus: cx.focus_handle().tab_stop(true),
@@ -116,9 +119,30 @@ impl SignInScreen {
         &self.reported_refresh
     }
 
-    /// Takes the refreshed workspaces reported by the running sign-in.
-    pub fn take_reported_refresh(&mut self) -> Vec<WorkspaceKey> {
-        std::mem::take(&mut self.reported_refresh)
+    /// Signs in again to `key`: a workspace list closes by itself once that
+    /// workspace is refreshed.
+    pub fn for_reauth(mut self, key: Option<WorkspaceKey>) -> Self {
+        self.reauth = key;
+        self
+    }
+
+    /// The workspace this screen signs in to again.
+    pub fn reauth(&self) -> Option<&WorkspaceKey> {
+        self.reauth.as_ref()
+    }
+
+    /// Takes the workspaces saved so far, by the running sign-in or by the open
+    /// workspace list, for a host that ends the flow without an event.
+    pub fn take_reported_refresh(&mut self, cx: &App) -> Vec<WorkspaceKey> {
+        let mut keys = std::mem::take(&mut self.reported_refresh);
+        if let Step::PickWorkspaces(picker) = &self.step {
+            for key in picker.read(cx).saved() {
+                if !keys.contains(&key) {
+                    keys.push(key);
+                }
+            }
+        }
+        keys
     }
 
     pub fn step(&self) -> &Step {
@@ -496,6 +520,7 @@ impl SignInScreen {
             }
             Ok(SignInResult::Pick(session)) => {
                 self.picker = None;
+                let reauth = self.reauth.clone();
                 let picker = cx.new(|cx| {
                     WorkspacePicker::new(
                         WorkspacePickerModel::new(session.choices),
@@ -504,6 +529,7 @@ impl SignInScreen {
                         session.refresh,
                         cx,
                     )
+                    .for_reauth(reauth)
                 });
                 let sub = cx.subscribe(&picker, |this, _, ev: &WorkspacePickerEvent, cx| {
                     match ev {
@@ -561,12 +587,12 @@ impl SignInScreen {
     /// Abandons a running sign-in (drops its task, which closes any window).
     /// Any refreshed workspaces already reported are restarted.
     pub fn cancel(&mut self, cx: &mut Context<Self>) {
+        let reported = self.take_reported_refresh(cx);
         self.running = None;
         self.inputs.clear();
         self.picker = None;
         self.step = Step::Options;
         self.error = None;
-        let reported = std::mem::take(&mut self.reported_refresh);
         if reported.is_empty() {
             cx.emit(SignInEvent::Cancelled);
         } else {
