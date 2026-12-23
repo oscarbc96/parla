@@ -316,7 +316,7 @@ jobs:
   # (lavapipe, installed by the setup action), against the Linux baselines.
   # macOS (Metal) and Windows run the same two tasks inside their `test` job.
   ui:
-    name: ui-${{ matrix.os }}
+    name: ui-${{ matrix.name }}
     needs: changes
     if: needs.changes.outputs.rust == 'true' && needs.changes.outputs.lean != 'true'
     runs-on: ${{ matrix.os }}
@@ -324,7 +324,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        # Two halves on Windows: its slower runner type needs over 20 minutes
+        # for all of them, and Windows runners do not queue.
+        include:
+          - { name: ubuntu-latest, os: ubuntu-latest, partition: "count:1/1" }
+          - { name: windows-latest-1, os: windows-latest, partition: "count:1/2" }
+          - { name: windows-latest-2, os: windows-latest, partition: "count:2/2" }
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -343,7 +348,9 @@ jobs:
       # Windows' default shell is PowerShell.
       - name: Visual tests
         shell: bash
-        run: mise run test:visual
+        env:
+          PARTITION: ${{ matrix.partition }}
+        run: mise run test:visual -- --partition "$PARTITION"
       - name: E2E tests
         shell: bash
         run: mise run test:e2e

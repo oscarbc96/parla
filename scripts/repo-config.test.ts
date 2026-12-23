@@ -451,7 +451,14 @@ describe("ci matrices", () => {
 
   test("macOS renders inside its test job, Linux and Windows in their own ui job", () => {
     // macOS runners are scarce, so one job compiles the tree once there. Only `ci-ok` is required.
-    expect(ci.jobs.ui.strategy.matrix.os).toEqual(["ubuntu-latest", "windows-latest"]);
+    // The partitions of one OS must cover the whole suite: 1/n to n/n.
+    const legs = ci.jobs.ui.strategy.matrix.include as { os: string; partition: string }[];
+    expect(legs.map((l) => `${l.os} ${l.partition}`)).toEqual([
+      "ubuntu-latest count:1/1",
+      "windows-latest count:1/2",
+      "windows-latest count:2/2",
+    ]);
+    expect(ci.jobs.ui.steps.find((s: any) => s.name === "Visual tests").run).toBe('mise run test:visual -- --partition "$PARTITION"');
     for (const s of ci.jobs.ui.steps.filter((s: any) => /test:(visual|e2e)/.test(s.run ?? ""))) expect(s.shell).toBe("bash");
     const include = ci.jobs.test.strategy.matrix.include;
     expect(include.filter((e: any) => e.visual).map((e: any) => e.os)).toEqual(["macos-latest"]);
