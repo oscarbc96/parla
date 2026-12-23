@@ -390,7 +390,7 @@ fn text_button_hover(
     )
 }
 
-/// The header's outlined action button (Live call): 30 px, a 1 px frame on the
+/// The header's outlined action button (the webinar entry): 30 px, a 1 px frame on the
 /// surface ground, muted label and medium weight, as on the Main board.
 fn outlined_button(
     id: &'static str,
@@ -802,13 +802,9 @@ pub fn conversation_header(
     if let Some(join) = actions.live_call.clone() {
         let id = c.id.clone();
         let label = t!(&l, "header-live-call").into_owned();
-        let lead = Icon::new(IconName::Phone)
-            .size(themes::metrics::ICON_SIZE_BASE)
-            .color(colors.text)
-            .into_any_element();
         // A live call draws the success-filled "Join" (board
-        // CallInChannel); otherwise a direct message draws the board's small
-        // bordered button and a channel the header's outlined action button.
+        // CallInChannel); otherwise Call is an icon button like its
+        // neighbours.
         row = row.child(guard(
             if has_live_call {
                 let success = theme.status().success;
@@ -832,41 +828,14 @@ pub fn conversation_header(
                 .bg(success)
                 .text_color(on)
                 .text_size(themes::metrics::FONT_SIZE_XS)
-            } else if peer.is_some() {
-                let hover = colors.element_hover;
-                crate::controls::on_activate_app(
-                    crate::controls::button_frame(
-                        "header-live-call",
-                        crate::controls::ButtonKind::Secondary,
-                        true,
-                        colors,
-                    )
-                    .debug_selector(|| "header-live-call".into())
-                    .aria_label(label.clone())
-                    .flex_none()
-                    .items_center()
-                    .gap(themes::metrics::SPACE_3)
-                    .h(themes::metrics::LAYOUT_TITLEBAR_BUTTON)
-                    .min_h(themes::metrics::LAYOUT_TITLEBAR_BUTTON)
-                    .px(themes::metrics::SPACE_4)
-                    .py(themes::metrics::SPACE_0)
-                    .rounded(themes::metrics::RADIUS_SM)
-                    .text_size(themes::metrics::FONT_SIZE_XS)
-                    .hover(move |d| d.bg(hover)),
-                    move |window, cx| join(&id, window, cx),
-                )
-                .child(lead)
-                .child(label)
             } else {
-                outlined_button(
+                button(
                     "header-live-call",
+                    IconName::Phone,
                     label,
-                    Icon::new(IconName::Phone)
-                        .size(themes::metrics::ICON_SIZE_MD)
-                        .color(colors.text_muted)
-                        .into_any_element(),
-                    colors,
-                    move |window, cx| join(&id, window, cx),
+                    false,
+                    None,
+                    Box::new(move |window, cx| join(&id, window, cx)),
                 )
             },
             in_titlebar,
