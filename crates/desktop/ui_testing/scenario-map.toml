@@ -244,7 +244,7 @@ scenarios = ["media_viewer_*"]
 
 [[map]]
 glob = "{apps/desktop/src/code_viewer,apps/desktop/src/html_preview,crates/desktop/components/src/code_viewer,crates/desktop/components/src/snippet_highlight}.rs"
-scenarios = ["code_viewer", "code_viewer_en_xa", "code_viewer_editor_failed", "code_viewer_html", "code_viewer_html_code_en_xa", "code_viewer_html_unavailable"]
+scenarios = ["code_viewer", "code_viewer_en_xa", "code_viewer_editor_failed", "code_viewer_html", "code_viewer_html_code_en_xa", "code_viewer_html_remote", "code_viewer_html_remote_en_xa", "code_viewer_html_remote_on", "code_viewer_html_unavailable"]
 
 [[map]]
 glob = "crates/desktop/settings_window/src/theme_editor*.rs"

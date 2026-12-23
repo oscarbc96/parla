@@ -82,15 +82,24 @@ closes the window.
 On macOS 15.4 or later an HTML file opens rendered. **Preview** and **Code** in the toolbar
 switch between the page and its source; `cmd-f` goes to the source to search it.
 The page comes from someone else, so the preview is locked down: scripts are
-off, nothing is loaded from the network, and the page cannot reach your files,
+off, nothing is loaded from the network unless you ask, and the page cannot reach your files,
 your session or Parla itself. Images, styles and fonts show only when they are
-inside the file, video and audio do not play, and a deck or chart that needs
+inside the file or you load them, video and audio do not play, and a deck or chart that needs
 JavaScript shows only its static part. If you trust the sender, use **Download**
 and open the file in your browser, where none of these limits apply. A web link
 opens in your browser when you click it, a link to a place in the page goes
 there, and other links do nothing. With the keyboard, Tab moves into the page and
 from link to link, and Return opens one. On Windows, Linux and older macOS versions, or if the page cannot be shown, the viewer shows
 the source and the status bar says why.
+
+If a page needs images, styles or fonts from the web, choose **Load remote
+content** in the status bar. Parla first tells you what that gives away: the
+sender can see your IP address and that you opened the file. While it is open
+the page can ask for more of them, for example when the pointer moves over a
+part of it, and the sender can see that too. **Load** shows the
+page again with them, **Cancel** (or Escape) leaves it as it was. This is for that
+file only, and it is not remembered: opened again, the file starts blocked.
+Scripts, video, audio and embedded pages stay off either way.
 
 **Open in editor** opens a copy of the file in your own editor: the command in
 `composer.external_editor` (see [Settings](/parla/docs/settings/#composer)) when

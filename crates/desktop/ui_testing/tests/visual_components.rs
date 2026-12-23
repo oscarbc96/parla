@@ -5050,6 +5050,26 @@ fn code_viewer_html() {
     html_viewer_capture("code_viewer_html", true, false);
 }
 
+/// "Load remote content" was pressed: the status bar says what the sender
+/// learns, and asks.
+#[test]
+fn code_viewer_html_remote() {
+    html_viewer_capture("code_viewer_html_remote", true, false);
+}
+
+/// The same question at the minimum width in the `en-XA` pseudo-locale: it
+/// has the status bar to itself.
+#[test]
+fn code_viewer_html_remote_en_xa() {
+    html_viewer_capture("code_viewer_html_remote_en_xa", true, true);
+}
+
+/// After the yes: the note says what is on, and the button is gone.
+#[test]
+fn code_viewer_html_remote_on() {
+    html_viewer_capture("code_viewer_html_remote_on", true, false);
+}
+
 /// The code of an HTML file at the minimum width in the `en-XA`
 /// pseudo-locale: the choice fits beside the other tools.
 #[test]
@@ -5064,8 +5084,11 @@ fn code_viewer_html_unavailable() {
     html_viewer_capture("code_viewer_html_unavailable", false, false);
 }
 
-fn html_viewer_capture(name: &str, available: bool, narrow_code: bool) {
+/// `narrow` is the minimum width in the `en-XA` pseudo-locale. The names with
+/// `remote` ask for remote content; the others show the code when narrow.
+fn html_viewer_capture(name: &str, available: bool, narrow: bool) {
     use parla::html_preview::{Factory, Previews};
+    let remote = name.contains("remote");
     struct Page;
     impl components::plugin_web::WebSurface for Page {
         fn set_bounds(&self, _: gpui::Bounds<gpui::Pixels>) {}
@@ -5079,9 +5102,9 @@ fn html_viewer_capture(name: &str, available: bool, narrow_code: bool) {
     for v in Variant::defaults(name) {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
         h.app().update(|cx| {
-            let page: Factory = std::rc::Rc::new(|_, _, _, _| Some(Box::new(Page)));
+            let page: Factory = std::rc::Rc::new(|_, _, _, _, _| Some(Box::new(Page)));
             cx.set_global(Previews(available.then_some(page)));
-            if narrow_code {
+            if narrow {
                 let xa: i18n::LanguageIdentifier = i18n::PSEUDO.parse().unwrap();
                 assert!(i18n::gpui::set_pref_with_os(
                     cx,
@@ -5090,7 +5113,7 @@ fn html_viewer_capture(name: &str, available: bool, narrow_code: bool) {
                 ));
             }
         });
-        let (width, height) = if narrow_code {
+        let (width, height) = if narrow {
             (
                 themes::metrics::LAYOUT_WINDOW_MEDIA_MIN_WIDTH,
                 themes::metrics::LAYOUT_WINDOW_MEDIA_MIN_HEIGHT,
@@ -5115,9 +5138,19 @@ fn html_viewer_capture(name: &str, available: bool, narrow_code: bool) {
             })
         });
         h.settle();
-        if narrow_code {
+        if narrow && !remote {
             w.update(h.app(), |viewer, window, cx| {
                 viewer.set_preview(false, window, cx)
+            })
+            .unwrap();
+            h.settle();
+        }
+        if remote {
+            w.update(h.app(), |viewer, window, cx| {
+                viewer.ask_remote(window, cx);
+                if name.ends_with("_on") {
+                    viewer.answer_remote(true, window, cx);
+                }
             })
             .unwrap();
             h.settle();
