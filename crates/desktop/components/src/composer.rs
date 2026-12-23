@@ -4696,7 +4696,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
             .choices
             .iter()
             .map(|c| SendLaterRow {
-                label: crate::send_later::preset_label(&c.preset),
+                label: crate::send_later::preset_label(&c.preset, c.at, cfg, l),
                 icon: crate::send_later::preset_icon(&c.preset),
                 // A preset that names a time shows the date; one that only
                 // offsets from now ("in 2h") needs the time of day too.
@@ -7276,7 +7276,8 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
         self.watch_tool_focus(window, cx);
         let focus = self.tool_focus.clone();
         let focused_tool = self.focused_tool(window);
-        let send_later_menu = self.render_send_later(cx).map(float_above);
+        let send_later_menu = self.render_send_later(cx).map(float_above_end);
+        let show_later = !self.input.read(cx).text().trim().is_empty();
         let slash_notice = self.slash_notice(cx.localizer());
         let slash_open = self.slash_open_label(cx);
         let link_editor = self.render_link_editor(window, cx);
@@ -7299,7 +7300,7 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
             || self.popup.is_some()
             || self.slash.is_some();
         let can_send_later = self.reply_root.is_none() && self.editing.is_none();
-        let later_enabled = can_send_later && !self.input.read(cx).text().trim().is_empty();
+        let later_enabled = can_send_later && show_later;
         let theme = cx.theme();
         let colors_v = *theme.colors();
         let error = theme.status().error;
@@ -7375,7 +7376,6 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
             .bg(self.ground(colors))
             .children(popup)
             .children(slash_menu)
-            .children(send_later_menu)
             .children(typing)
             .children(presend)
             .children(plugin_note)
@@ -7716,87 +7716,123 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                             // chevron half opens Send later.
                             .child(
                                 div()
-                                    .debug_selector(|| "composer-send-group".into())
-                                    .flex()
+                                    .relative()
                                     .flex_none()
-                                    .items_center()
-                                    .rounded(themes::metrics::RADIUS_MD)
-                                    .overflow_hidden()
-                                    .child(crate::controls::on_activate(
-                                        crate::controls::button_frame(
-                                            "composer-send",
-                                            crate::controls::ButtonKind::Primary,
-                                            send_enabled,
-                                            colors,
-                                        )
-                                        .debug_selector(|| "composer-send".into())
-                                        .role(gpui::Role::Button)
-                                        .aria_label(if editing {
-                                            t!(cx, "composer-save").into_owned()
-                                        } else {
-                                            t!(cx, "composer-send").into_owned()
-                                        })
-                                        .tooltip(crate::reactions::tooltip_lazy(move |cx| {
-                                            if editing {
-                                                t!(cx, "composer-save").into_owned()
-                                            } else {
-                                                t!(cx, "composer-send").into_owned()
-                                            }
-                                        }))
-                                        .rounded(themes::metrics::SPACE_0)
-                                        .border_color(gpui::transparent_black())
-                                        .min_h(themes::metrics::LAYOUT_ROW_COMPACT)
-                                        .py_0()
-                                        .px(themes::metrics::SPACE_5)
-                                        .child(
-                                            crate::icon::Icon::new(if editing {
-                                                IconName::Check
-                                            } else {
-                                                IconName::Send
-                                            })
-                                            .size(themes::metrics::ICON_SIZE_BASE)
-                                            .color(colors.text_on_accent),
-                                        ),
-                                        cx,
-                                        |this, w, cx| {
-                                            this.send(&Send, w, cx);
-                                            this.refocus = true;
-                                            cx.notify();
-                                        },
-                                    ))
                                     .child(
                                         div()
-                                            .debug_selector(|| "composer-send-split".into())
-                                            .w_px()
-                                            .h(themes::metrics::LAYOUT_ROW_COMPACT)
-                                            .bg(colors.text_on_accent.opacity(0.22)),
+                                            .debug_selector(|| "composer-send-group".into())
+                                            .flex()
+                                            .flex_none()
+                                            .items_center()
+                                            .rounded(themes::metrics::RADIUS_MD)
+                                            .overflow_hidden()
+                                            .child(crate::controls::on_activate(
+                                                crate::controls::button_frame(
+                                                    "composer-send",
+                                                    crate::controls::ButtonKind::Primary,
+                                                    send_enabled,
+                                                    colors,
+                                                )
+                                                .debug_selector(|| "composer-send".into())
+                                                .role(gpui::Role::Button)
+                                                .aria_label(if editing {
+                                                    t!(cx, "composer-save").into_owned()
+                                                } else {
+                                                    t!(cx, "composer-send").into_owned()
+                                                })
+                                                .tooltip(crate::reactions::tooltip_lazy(
+                                                    move |cx| {
+                                                        if editing {
+                                                            t!(cx, "composer-save").into_owned()
+                                                        } else {
+                                                            t!(cx, "composer-send").into_owned()
+                                                        }
+                                                    },
+                                                ))
+                                                .rounded(themes::metrics::SPACE_0)
+                                                .border_color(gpui::transparent_black())
+                                                .min_h(themes::metrics::LAYOUT_ROW_COMPACT)
+                                                .py_0()
+                                                .px(themes::metrics::SPACE_5)
+                                                .child(
+                                                    crate::icon::Icon::new(if editing {
+                                                        IconName::Check
+                                                    } else {
+                                                        IconName::Send
+                                                    })
+                                                    .size(themes::metrics::ICON_SIZE_BASE)
+                                                    .color(colors.text_on_accent),
+                                                ),
+                                                cx,
+                                                |this, w, cx| {
+                                                    this.send(&Send, w, cx);
+                                                    this.refocus = true;
+                                                    cx.notify();
+                                                },
+                                            ))
+                                            .when(show_later, |d| {
+                                                let half = div()
+                                                    .flex()
+                                                    .flex_none()
+                                                    .child(
+                                                        div()
+                                                            .debug_selector(|| {
+                                                                "composer-send-split".into()
+                                                            })
+                                                            .w_px()
+                                                            .h(themes::metrics::LAYOUT_ROW_COMPACT)
+                                                            .bg(colors
+                                                                .text_on_accent
+                                                                .opacity(0.22)),
+                                                    )
+                                                    .child(crate::controls::on_activate(
+                                                        crate::controls::button_frame(
+                                                            "composer-send-later",
+                                                            crate::controls::ButtonKind::Primary,
+                                                            later_enabled,
+                                                            colors,
+                                                        )
+                                                        .debug_selector(|| {
+                                                            "composer-send-later".into()
+                                                        })
+                                                        .role(gpui::Role::Button)
+                                                        .aria_label(
+                                                            t!(cx, "send-later-button")
+                                                                .into_owned(),
+                                                        )
+                                                        .tooltip(crate::reactions::tooltip_lazy(
+                                                            |cx| {
+                                                                t!(cx, "send-later-button")
+                                                                    .into_owned()
+                                                            },
+                                                        ))
+                                                        .rounded(themes::metrics::SPACE_0)
+                                                        .border_color(gpui::transparent_black())
+                                                        .min_h(themes::metrics::LAYOUT_ROW_COMPACT)
+                                                        .py_0()
+                                                        .px(themes::metrics::SPACE_3)
+                                                        .child(
+                                                            crate::icon::Icon::new(
+                                                                IconName::ChevDown,
+                                                            )
+                                                            .size(themes::metrics::ICON_SIZE_SM)
+                                                            .color(colors.text_on_accent),
+                                                        ),
+                                                        cx,
+                                                        |this, w, cx| {
+                                                            this.send_later_action(
+                                                                &SendLater, w, cx,
+                                                            )
+                                                        },
+                                                    ));
+                                                d.child(fade_in(half, cx))
+                                            }),
                                     )
-                                    .child(crate::controls::on_activate(
-                                        crate::controls::button_frame(
-                                            "composer-send-later",
-                                            crate::controls::ButtonKind::Primary,
-                                            later_enabled,
-                                            colors,
-                                        )
-                                        .debug_selector(|| "composer-send-later".into())
-                                        .role(gpui::Role::Button)
-                                        .aria_label(t!(cx, "send-later-button").into_owned())
-                                        .tooltip(crate::reactions::tooltip_lazy(|cx| {
-                                            t!(cx, "send-later-button").into_owned()
-                                        }))
-                                        .rounded(themes::metrics::SPACE_0)
-                                        .border_color(gpui::transparent_black())
-                                        .min_h(themes::metrics::LAYOUT_ROW_COMPACT)
-                                        .py_0()
-                                        .px(themes::metrics::SPACE_3)
-                                        .child(
-                                            crate::icon::Icon::new(IconName::ChevDown)
-                                                .size(themes::metrics::ICON_SIZE_SM)
-                                                .color(colors.text_on_accent),
-                                        ),
-                                        cx,
-                                        |this, w, cx| this.send_later_action(&SendLater, w, cx),
-                                    )),
+                                    // A zero-size point at the chevron's top right
+                                    // corner; the menu grows up and left from it.
+                                    .when_some(send_later_menu, |d, menu| {
+                                        d.child(div().absolute().top_0().right_0().child(menu))
+                                    }),
                             ),
                     ),
             )
@@ -7928,6 +7964,33 @@ fn float_above(card: gpui::AnyElement) -> gpui::AnyElement {
             .offset(gpui::point(gpui::px(0.0), -themes::metrics::SPACE_2))
             .snap_to_window_with_margin(themes::metrics::SPACE_2)
             .child(div().occlude().child(card)),
+    )
+    .into_any_element()
+}
+
+/// Floats `card` above the parent's position, right-aligned to it (the Send
+/// later menu over its chevron). It flips when it would leave the window.
+fn float_above_end(card: gpui::AnyElement) -> gpui::AnyElement {
+    gpui::deferred(
+        gpui::anchored()
+            .anchor(gpui::Anchor::BottomRight)
+            .offset(gpui::point(gpui::px(0.0), -themes::metrics::SPACE_2))
+            .child(div().occlude().child(card)),
+    )
+    .into_any_element()
+}
+
+/// A short fade for an element that has just appeared. Still under reduced
+/// motion and in screenshots.
+fn fade_in(el: gpui::Div, cx: &App) -> gpui::AnyElement {
+    if cx.reduce_motion() || crate::motion(cx) == crate::Motion::Frozen {
+        return el.into_any_element();
+    }
+    el.with_animation(
+        "composer-send-later-in",
+        gpui::Animation::new(metrics::DURATION_FAST)
+            .with_easing(|t| metrics::cubic_bezier(metrics::EASING_STANDARD, t)),
+        |el, t| el.opacity(t),
     )
     .into_any_element()
 }

@@ -411,7 +411,7 @@ pub const LAYOUT_POPOVER_MD: Pixels = px(300.0);
 /// Token `layout.menu-row-lg`.
 pub const LAYOUT_MENU_ROW_LG: Pixels = px(32.0);
 /// Token `layout.popover-send-later`.
-pub const LAYOUT_POPOVER_SEND_LATER: Pixels = px(252.0);
+pub const LAYOUT_POPOVER_SEND_LATER: Pixels = px(320.0);
 
 /// Token `layout.composer-read-only`.
 pub const LAYOUT_COMPOSER_READ_ONLY: Pixels = px(44.0);

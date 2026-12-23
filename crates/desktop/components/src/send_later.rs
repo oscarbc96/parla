@@ -63,14 +63,38 @@ pub struct SendLaterRow {
     pub disabled: Option<String>,
 }
 
-/// The row's label from its setting: "tomorrow 09:00" becomes "Tomorrow
-/// 09:00". Presets are the user's own text, so the words stay as written.
-pub fn preset_label(preset: &str) -> String {
-    let mut chars = preset.trim().chars();
-    match chars.next() {
-        Some(first) => first.to_uppercase().chain(chars).collect(),
-        None => String::new(),
+/// The row's label for `preset`, which falls at `at`: "Tomorrow at 09:00",
+/// "Monday at 09:00", "In 2 hours", with the time in the locale's format.
+pub fn preset_label(preset: &str, at: i64, cfg: &SendLaterConfig, l: &Localizer) -> String {
+    let lower = preset.trim().to_ascii_lowercase();
+    let mut words = lower.split_whitespace();
+    let (head, arg) = (words.next().unwrap_or(""), words.next().unwrap_or(""));
+    if head == "in" {
+        let unit = arg.chars().last().unwrap_or(' ');
+        let count: i64 = arg.trim_end_matches(unit).parse().unwrap_or(0);
+        return match unit {
+            'm' => t!(l, "send-later-in-minutes", count = count),
+            'h' => t!(l, "send-later-in-hours", count = count),
+            _ => t!(l, "send-later-in-days", count = count),
+        }
+        .into_owned();
     }
+    let time = match jiff::Timestamp::from_second(at) {
+        Ok(t) => l.time(t, &cfg.zone, crate::message_row::hour_cycle(cfg.clock)),
+        Err(_) => String::new(),
+    };
+    match head {
+        "today" => t!(l, "send-later-today", time = time),
+        "tomorrow" => t!(l, "send-later-tomorrow", time = time),
+        // `parse_preset` accepted it, so it is a weekday ("monday" or "mon").
+        day => t!(
+            l,
+            "send-later-weekday",
+            day = day.get(..3).unwrap_or(day),
+            time = time
+        ),
+    }
+    .into_owned()
 }
 
 /// Clock for a preset that names a time today or ahead, calendar for a day.

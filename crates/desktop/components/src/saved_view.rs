@@ -443,7 +443,7 @@ impl<S: CollectionsSource + 'static> SavedView<S> {
         let mut rows: Vec<DueRow> = crate::send_later::preset_choices(&cfg.presets, &now)
             .into_iter()
             .map(|c| DueRow {
-                label: crate::send_later::preset_label(&c.preset),
+                label: crate::send_later::preset_label(&c.preset, c.at, &cfg, l),
                 icon: crate::send_later::preset_icon(&c.preset),
                 detail: if crate::send_later::preset_names_time(&c.preset) {
                     crate::send_later::date_label(c.at, &cfg, l)

@@ -12,7 +12,10 @@ use domain::{
     Capabilities, ComposedText, ConversationId, FixedNow, LocalSchedule, LocalScheduleState,
     MessageWindow, ScheduleId, ScheduledMessage, UserId,
 };
-use gpui::{App, AppContext as _, Entity, Focusable as _, TestAppContext, VisualTestContext};
+use gpui::{
+    App, AppContext as _, Entity, Focusable as _, IntoElement, ParentElement as _, Styled as _,
+    TestAppContext, VisualTestContext, div,
+};
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use settings::Clock;
@@ -112,6 +115,20 @@ impl ComposerSource for Src {
 
 type Events = Rc<RefCell<Vec<ComposerEvent>>>;
 
+/// The composer where the app puts it: at the bottom of the window.
+struct Bottom(Entity<Composer<Src>>);
+
+impl gpui::Render for Bottom {
+    fn render(&mut self, _: &mut gpui::Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .justify_end()
+            .child(self.0.clone())
+    }
+}
+
 fn setup(
     cx: &mut TestAppContext,
     server: bool,
@@ -129,7 +146,9 @@ fn setup(
         cfg: config(server),
         windows: Default::default(),
     });
-    let (view, vcx) = cx.add_window_view(move |_w, cx| Composer::new(src, cid("C1"), cx));
+    let composer = cx.new(|cx| Composer::new(src, cid("C1"), cx));
+    let view = composer.clone();
+    let (_, vcx) = cx.add_window_view(move |_w, _| Bottom(composer));
     let events: Events = Rc::default();
     let sink = events.clone();
     vcx.update(|w, cx| {
@@ -154,7 +173,7 @@ fn presets_show_times_in_zone(cx: &mut TestAppContext) {
     // Two presets and Custom.
     assert_eq!(rows.len(), 3);
     assert_eq!(rows[0].at, Some(NOW - 2 * 3600 + 86_400));
-    assert_eq!(rows[0].label, "Tomorrow 09:00");
+    assert_eq!(rows[0].label, "Tomorrow at 09:00");
     assert!(
         rows[0]
             .detail
@@ -167,14 +186,14 @@ fn presets_show_times_in_zone(cx: &mut TestAppContext) {
     assert_eq!(rows[1].at, Some(NOW + 2 * 3600));
     // A preset that only offsets from now has no time in its label, so the
     // detail carries it.
-    assert_eq!(rows[1].label, "In 2h");
+    assert_eq!(rows[1].label, "In 2 hours");
     assert!(
         rows[1].detail.as_deref().unwrap_or("").contains("13:00"),
         "{:?}",
         rows[1].detail
     );
     assert_eq!(rows[2].at, None);
-    assert_eq!(rows[2].label, "Custom...");
+    assert_eq!(rows[2].label, "Custom…");
     assert_eq!(rows[2].icon, components::icon::IconName::Calendar);
     assert_eq!(v.read_with(vcx, |c, cx| c.send_later_local_label(cx)), None);
     v.update_in(vcx, |c, w, cx| c.choose_send_later(0, w, cx));
@@ -238,12 +257,8 @@ fn files_force_local_with_label() {
 }
 
 #[test]
-fn preset_labels_keep_the_users_words_and_raise_the_first() {
-    use components::send_later::{preset_icon, preset_label, preset_names_time};
-    assert_eq!(preset_label("tomorrow 09:00"), "Tomorrow 09:00");
-    assert_eq!(preset_label("monday 09:00"), "Monday 09:00");
-    assert_eq!(preset_label("in 2h"), "In 2h");
-    assert_eq!(preset_label(""), "");
+fn preset_icons_and_times() {
+    use components::send_later::{preset_icon, preset_names_time};
     assert_eq!(preset_icon("monday 09:00"), components::IconName::Calendar);
     assert_eq!(preset_icon("tomorrow 09:00"), components::IconName::Clock);
     assert!(preset_names_time("tomorrow 09:00"));
@@ -728,4 +743,64 @@ fn the_change_send_time_dialog_picks_a_day_and_saves(cx: &mut TestAppContext) {
     let save = vcx.debug_bounds("scheduled-edit-save-time").unwrap();
     vcx.simulate_click(save.center(), gpui::Modifiers::none());
     s.read_with(vcx, |s, _| assert_eq!(s.log.rescheduled.len(), 1));
+}
+
+#[gpui::test]
+fn preset_labels_are_full_and_localised(cx: &mut TestAppContext) {
+    let (v, _, vcx) = setup(cx, true);
+    vcx.simulate_input("later");
+    v.update(vcx, |c, cx| c.open_send_later(cx));
+    for (code, tomorrow, offset, custom) in [
+        ("ca", "Demà a les ", "D'aquí a 2 hores", "Personalitzat…"),
+        ("es", "Mañana a las ", "En 2 horas", "Personalizado…"),
+    ] {
+        vcx.update(|_, cx| i18n::gpui::set_pref(cx, i18n::LocalePref::Code(code.parse().unwrap())));
+        let rows = v
+            .read_with(vcx, |c, cx| c.send_later_rows(cx))
+            .expect("menu open");
+        assert!(rows[0].label.starts_with(tomorrow), "{:?}", rows[0].label);
+        assert!(rows[0].label.ends_with("9:00"), "{:?}", rows[0].label);
+        assert_eq!(rows[1].label.replace(['\u{2068}', '\u{2069}'], ""), offset);
+        assert_eq!(rows[2].label, custom);
+    }
+}
+
+#[gpui::test]
+fn the_menu_opens_above_the_chevron_right_aligned(cx: &mut TestAppContext) {
+    let (v, _, vcx) = setup(cx, true);
+    vcx.simulate_input("later");
+    v.update(vcx, |c, cx| c.open_send_later(cx));
+    vcx.run_until_parked();
+    let chevron = vcx
+        .debug_bounds("composer-send-later")
+        .expect("chevron drawn");
+    let menu = vcx.debug_bounds("send-later-menu").expect("menu drawn");
+    assert!(
+        (menu.right() - chevron.right()).abs() < gpui::px(2.),
+        "right edges line up: {menu:?} {chevron:?}"
+    );
+    assert!(menu.bottom() <= chevron.top(), "{menu:?} {chevron:?}");
+}
+
+#[gpui::test]
+fn the_chevron_shows_only_while_there_is_text(cx: &mut TestAppContext) {
+    let (_, _, vcx) = setup(cx, true);
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("composer-send-later").is_none());
+    assert!(vcx.debug_bounds("composer-send-split").is_none());
+    vcx.simulate_input("later");
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("composer-send-later").is_some());
+    vcx.simulate_keystrokes("backspace backspace backspace backspace backspace");
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("composer-send-later").is_none());
+}
+
+#[gpui::test]
+fn the_chevron_appears_at_once_under_reduce_motion(cx: &mut TestAppContext) {
+    let (_, _, vcx) = setup(cx, true);
+    vcx.update(|_, cx| cx.set_reduce_motion(true));
+    vcx.simulate_input("x");
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("composer-send-later").is_some());
 }

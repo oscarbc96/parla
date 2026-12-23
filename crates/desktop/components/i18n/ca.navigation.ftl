@@ -48,7 +48,34 @@ command-palette-empty = Cap acció no coincideix.
 ## Enviar més tard i Programats
 send-later-button = Enviar més tard
 send-later-title = Enviar més tard
-send-later-custom = Personalitzat...
+send-later-custom = Personalitzat…
+send-later-today = Avui a les { $time }
+send-later-tomorrow = Demà a les { $time }
+send-later-weekday =
+    { $day ->
+        [mon] Dilluns
+        [tue] Dimarts
+        [wed] Dimecres
+        [thu] Dijous
+        [fri] Divendres
+        [sat] Dissabte
+       *[sun] Diumenge
+    } a les { $time }
+send-later-in-minutes =
+    { $count ->
+        [one] D'aquí a 1 minut
+       *[other] D'aquí a { $count } minuts
+    }
+send-later-in-hours =
+    { $count ->
+        [one] D'aquí a 1 hora
+       *[other] D'aquí a { $count } hores
+    }
+send-later-in-days =
+    { $count ->
+        [one] D'aquí a 1 dia
+       *[other] D'aquí a { $count } dies
+    }
 send-later-local = Programa en local (Parla ha d'estar obert)
 send-later-past = Aquesta hora ja ha passat.
 send-later-too-far = Les programacions poden ser com a màxim d'aquí a { $days } dies.
