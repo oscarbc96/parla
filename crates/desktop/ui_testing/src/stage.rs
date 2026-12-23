@@ -792,6 +792,10 @@ impl Stage {
                     composer.update(cx, |c, cx| c.toggle_language_menu(window, cx));
                 }
             }
+            if let Some(query) = d.code_language_search {
+                let input = composer.read(cx).input().clone();
+                input.update(cx, |i, cx| i.open_code_language_search(query, window, cx));
+            }
             if let Some(stage) = d.clip {
                 stage_clip_recorder(&composer, stage, cx);
             }
