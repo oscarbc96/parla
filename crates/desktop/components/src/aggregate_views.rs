@@ -1106,6 +1106,7 @@ impl<S: AggregateSource + 'static> AggregateView<S> {
                     .snap_to_window_with_margin(m::SPACE_2)
                     .child(menu),
             )
+            .beyond_window()
         });
         div()
             .relative()

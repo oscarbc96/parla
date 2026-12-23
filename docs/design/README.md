@@ -66,6 +66,18 @@ Every submenu is drawn by `components::submenu` (`submenu`, `menu_panel` and the
 `SubmenuAnchor` probe on the opening row), so they all behave the same; do not lay a
 submenu out as a sibling of its menu.
 
+An anchored menu or popover may extend past the window's edge, up to the
+screen's visible area, like a native menu: `deferred(anchored()..)
+.beyond_window()`. It is drawn in a popup that never takes the focus; input,
+focus and accessibility stay in the window's own tree. Put its
+`on_mouse_down_out` inside the deferred layer, since a press outside the window
+(the title bar, another application) reaches only that layer. A host that closes
+on a press outside its own box must ignore presses while such a menu is open,
+since the menu hangs outside that box (the status dialog). Where there are no
+popups (the browser, an X11 session without a compositor) it stays in the
+window. Dialogs, scrims, toasts and the lists that open while typing stay in
+the window.
+
 ## Deviations from the boards
 
 Where the app differs from a board on purpose, the reason is recorded here.

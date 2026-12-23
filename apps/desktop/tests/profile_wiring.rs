@@ -286,3 +286,61 @@ async fn a_failed_save_keeps_the_editor_open(cx: &mut TestAppContext) {
     let edit = editor.read_with(cx, |e, cx| e.edit(cx));
     assert_eq!(edit.title.as_deref(), Some("Staff engineer"));
 }
+
+/// The status dialog closes on a press outside its box, and its "Clear after"
+/// list hangs below that box: a press on a row picks it, and a press outside
+/// closes the list first.
+#[gpui::test]
+async fn every_clear_after_row_keeps_the_status_dialog(cx: &mut TestAppContext) {
+    use gpui::{Bounds, Modifiers, point, px, size};
+    fn frames(cx: &mut gpui::VisualTestContext) {
+        for _ in 0..2 {
+            cx.update(|w, _| w.refresh());
+            cx.run_until_parked();
+        }
+    }
+    let _dir = init(cx);
+    let (view, _p, cx) = window(cx);
+    cx.simulate_resize(size(px(800.), px(480.)));
+    let screen = Bounds::new(point(px(-200.), px(-200.)), size(px(1600.), px(1000.)));
+    cx.update(|w, _| w.simulate_popup_room(Some(screen)));
+    let mut lost = Vec::new();
+    let mut lowest = px(0.);
+    for ix in 0..7 {
+        if view.read_with(cx, |v, _| v.status_dialog().is_none()) {
+            view.update_in(cx, |v, w, cx| v.set_status_action(w, cx));
+        }
+        let dialog = view
+            .read_with(cx, |v, _| v.status_dialog().cloned())
+            .expect("dialog");
+        dialog.update(cx, |d, cx| d.toggle_expiry_menu(cx));
+        frames(cx);
+        let row = cx
+            .debug_bounds(format!("status-expiry-{ix}").leak())
+            .expect("row");
+        lowest = lowest.max(row.bottom());
+        cx.simulate_click(row.center(), Modifiers::none());
+        frames(cx);
+        if view.read_with(cx, |v, _| v.status_dialog().is_none()) {
+            lost.push((ix, row.center().y));
+        } else {
+            assert!(!dialog.read_with(cx, |d, _| d.expiry_menu_open()));
+        }
+    }
+    assert!(lost.is_empty(), "the dialog closed on rows {lost:?}");
+    assert!(lowest > px(480.), "the list ends at {lowest:?}");
+
+    let dialog = view
+        .read_with(cx, |v, _| v.status_dialog().cloned())
+        .expect("dialog");
+    dialog.update(cx, |d, cx| d.toggle_expiry_menu(cx));
+    frames(cx);
+    let outside = point(px(4.), px(470.));
+    cx.simulate_click(outside, Modifiers::none());
+    frames(cx);
+    assert!(!dialog.read_with(cx, |d, _| d.expiry_menu_open()));
+    view.read_with(cx, |v, _| assert!(v.status_dialog().is_some()));
+    cx.simulate_click(outside, Modifiers::none());
+    frames(cx);
+    view.read_with(cx, |v, _| assert!(v.status_dialog().is_none()));
+}

@@ -503,6 +503,7 @@ impl StatusDialog {
                 .snap_to_window_with_margin(themes::metrics::SPACE_2)
                 .child(menu),
         )
+        .beyond_window()
         .priority(1)
     }
 }

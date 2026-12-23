@@ -368,6 +368,7 @@ impl RenderOnce for Popover {
             .offset(self.offset)
             .occlude()
             .child(content);
-        root.child(deferred(positioner)).into_any_element()
+        root.child(deferred(positioner).beyond_window())
+            .into_any_element()
     }
 }
