@@ -476,12 +476,12 @@ describe("ci matrices", () => {
       expect(setupOf(job).with["rust-cache-key"]).toBe("rust");
       expect(setupOf(job).with["test-build"]).toBe("true");
     }
-    // The settings live in a config file rust-cache does not hash: its checksum must reach the key.
+    // The settings live in a config file rust-cache does not hash: a CARGO_* variable stands for it in the key.
     const action = Bun.YAML.parse(read(".github/actions/setup/action.yml")) as any;
     const steps: any[] = action.runs.steps;
     const at = steps.findIndex((s) => s.name === "Cargo settings for test builds");
     expect(steps[at].if).toBe("inputs.rust == 'true' && inputs.test-build == 'true'");
-    expect(steps[at].run).toContain("CARGO_TEST_BUILD_SUM=");
+    expect(steps[at].run).toContain("CARGO_TEST_BUILD=");
     expect(at).toBeLessThan(steps.findIndex((s) => (s.uses ?? "").startsWith("Swatinem/rust-cache")));
   });
 
