@@ -437,7 +437,7 @@ describe("ci matrices", () => {
     expect(include).toEqual([
       { os: "ubuntu-latest", "test-profile": "ci", visual: false },
       { os: "macos-latest", "test-profile": "ci-macos", visual: true },
-      { os: "windows-latest", "test-profile": "ci-windows", visual: true },
+      { os: "windows-latest", "test-profile": "ci-windows", visual: false },
     ]);
     const steps = ci.jobs.test.steps.map((s: any) => s.run ?? "");
     expect(steps).toContain("mise run clippy");
@@ -449,13 +449,19 @@ describe("ci matrices", () => {
     expect(test.shell).toBe("bash");
   });
 
-  test("macOS and Windows render inside their test job, Linux in its own ui job", () => {
-    // One job per OS compiles the tree once; the check names are test-<os> for
-    // those two, and ui-ubuntu-latest stays. Only `ci-ok` is required.
-    expect(ci.jobs.ui.strategy.matrix.os).toEqual(["ubuntu-latest"]);
+  test("macOS renders inside its test job, Linux and Windows in their own ui job", () => {
+    // macOS runners are scarce, so one job compiles the tree once there. Only `ci-ok` is required.
+    // The partitions of one OS must cover the whole suite: 1/n to n/n.
+    const legs = ci.jobs.ui.strategy.matrix.include as { os: string; partition: string }[];
+    expect(legs.map((l) => `${l.os} ${l.partition}`)).toEqual([
+      "ubuntu-latest count:1/1",
+      "windows-latest count:1/2",
+      "windows-latest count:2/2",
+    ]);
+    expect(ci.jobs.ui.steps.find((s: any) => s.name === "Visual tests").run).toBe('mise run test:visual -- --partition "$PARTITION"');
+    for (const s of ci.jobs.ui.steps.filter((s: any) => /test:(visual|e2e)/.test(s.run ?? ""))) expect(s.shell).toBe("bash");
     const include = ci.jobs.test.strategy.matrix.include;
-    expect(include.filter((e: any) => e.visual).map((e: any) => e.os)).toEqual(["macos-latest", "windows-latest"]);
-    expect(include.find((e: any) => e.os === "ubuntu-latest").visual).toBe(false);
+    expect(include.filter((e: any) => e.visual).map((e: any) => e.os)).toEqual(["macos-latest"]);
     const steps: any[] = ci.jobs.test.steps;
     const names = steps.map((s) => s.name);
     expect(names.indexOf("Test")).toBeLessThan(names.indexOf("Visual tests"));
@@ -468,7 +474,31 @@ describe("ci matrices", () => {
       // Pushes to main only save caches (lean), and a failed test must not hide them.
       expect(step.if).toBe("${{ !cancelled() && matrix.visual && needs.changes.outputs.lean != 'true' }}");
     }
-    expect(setupOf(ci.jobs.test).with.vulkan).toBe("${{ matrix.visual && 'true' || 'false' }}");
+    expect(setupOf(ci.jobs.test).with.vulkan).toBeUndefined();
+  });
+
+  test("the jobs that share the `rust` cache entry use the same test build settings", () => {
+    const baselines = Bun.YAML.parse(read(".github/workflows/visual-baselines.yml")) as any;
+    for (const job of [ci.jobs.test, ci.jobs.ui, baselines.jobs.render]) {
+      expect(setupOf(job).with["rust-cache-key"]).toBe("rust");
+      expect(setupOf(job).with["test-build"]).toBe("true");
+    }
+    // The settings live in a config file rust-cache does not hash: a CARGO_* variable stands for it in the key.
+    const action = Bun.YAML.parse(read(".github/actions/setup/action.yml")) as any;
+    const steps: any[] = action.runs.steps;
+    const at = steps.findIndex((s) => s.name === "Cargo settings for test builds");
+    expect(steps[at].if).toBe("inputs.rust == 'true' && inputs.test-build == 'true'");
+    expect(steps[at].run).toContain("CARGO_TEST_BUILD=");
+    expect(at).toBeLessThan(steps.findIndex((s) => (s.uses ?? "").startsWith("Swatinem/rust-cache")));
+  });
+
+  test("the visual tasks resolve the same dependency features as `test`", () => {
+    // `-p ui_testing` resolves fewer features, so Cargo built the GPUI stack a second time.
+    const tasks = (Bun.TOML.parse(read("mise.toml")) as any).tasks;
+    for (const t of ["test:visual", "test:visual:update", "test:visual:shots", "test:e2e"]) {
+      expect(tasks[t].run, t).toContain("nextest run --workspace --features ui_testing/");
+      expect(tasks[t].run, t).toContain(" --test ");
+    }
   });
 
   test("ui restores the test job's Cargo cache for its OS and never saves its own", () => {
@@ -615,8 +645,6 @@ describe("setup action cache and packages", () => {
       );
     const vulkan = [...setups(ci), ...setups(visual)].filter(([, v]) => v === "true").map(([n]) => n);
     expect(vulkan.sort()).toEqual(["render", "ui"]);
-    // `test` passes it through its matrix, for the Windows visual tests only.
-    expect(setups(ci).find(([n]) => n === "test")![1]).toBe("${{ matrix.visual && 'true' || 'false' }}");
   });
 
   test("Windows runs mise file tasks with bash and builds OpenSSL with a native Perl", () => {

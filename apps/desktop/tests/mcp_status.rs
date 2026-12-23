@@ -1,25 +1,24 @@
 //! MCP status and the audit log window.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use crate::support::mcp_env::{settings_json, start};
 use crate::support::settle;
 use components::AuditLogView;
+use domain::test_support::{FakeFactory, FakeProvider, conv, uid};
 use gpui::TestAppContext;
 use parla::mcp_status::McpStatus;
+use parla::providers::ProviderRegistry;
+use parla::root_view::{Phase, RootView};
 use rmcp::ServiceExt as _;
-
-fn text(cx: &mut TestAppContext) -> Option<String> {
-    cx.update(|cx| McpStatus::text(cx))
-}
+use settings::ConfigPaths;
+use store::{MemoryStore, Store};
 
 #[gpui::test]
 async fn status_counts_connected_clients(cx: &mut TestAppContext) {
-    // Never enabled: nothing to show.
     let m = start(cx, &settings_json(false, ""));
-    assert_eq!(text(cx), None);
     m.set_settings(cx, &settings_json(true, ""));
-    let on_idle = text(cx).expect("shown once enabled");
     // Two clients connect.
     let mut clients = Vec::new();
     for _ in 0..2 {
@@ -32,7 +31,6 @@ async fn status_counts_connected_clients(cx: &mut TestAppContext) {
     }
     settle(cx);
     assert_eq!(cx.update(|cx| McpStatus::clients(cx)), 2);
-    assert!(text(cx).unwrap().contains('2'), "{:?}", text(cx));
     // One leaves.
     let gone = clients.pop().unwrap();
     m.rt.spawn(async move { gone.cancel().await.ok() })
@@ -42,12 +40,9 @@ async fn status_counts_connected_clients(cx: &mut TestAppContext) {
     cx.executor().advance_clock(Duration::from_millis(100));
     settle(cx);
     assert_eq!(cx.update(|cx| McpStatus::clients(cx)), 1);
-    assert!(text(cx).unwrap().contains('1'), "{:?}", text(cx));
-    // Turning it off keeps the strip, now saying off.
+    // Turning it off drops them all.
     m.set_settings(cx, &settings_json(false, ""));
     settle(cx);
-    let off = text(cx).expect("still shown");
-    assert_ne!(off, on_idle);
     assert_eq!(cx.update(|cx| McpStatus::clients(cx)), 0);
 }
 
@@ -116,4 +111,26 @@ async fn the_idle_lock_closes_the_audit_log(cx: &mut TestAppContext) {
     cx.update(parla::mcp_status::close_audit_log);
     settle(cx);
     assert_eq!(cx.update(|cx| cx.windows().len()), 0);
+}
+
+/// The main window gives MCP no row of its own, on or off; Settings shows it.
+#[gpui::test]
+fn the_main_window_has_no_mcp_status_bar(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    cx.update(|cx| parla::init_without_watcher(cx, ConfigPaths::at(dir.path())));
+    let provider = Arc::new(FakeProvider::new("w1", uid("u1")));
+    provider.add_conversation(conv("C1", "general"));
+    let mut registry = ProviderRegistry::new();
+    registry.add(FakeFactory::default().with_provider(provider));
+    let store: Arc<dyn Store> = Arc::new(MemoryStore::default());
+    let (view, vcx) = cx.add_window_view(|window, cx| RootView::new(&registry, store, window, cx));
+    vcx.run_until_parked();
+    view.read_with(vcx, |v, _| assert_eq!(*v.phase(), Phase::Ready));
+    for on in [true, false] {
+        vcx.update(|window, cx| {
+            McpStatus::set_enabled(cx, on);
+            window.draw(cx).clear(cx);
+        });
+        assert!(vcx.debug_bounds("mcp-status").is_none(), "MCP on: {on}");
+    }
 }

@@ -7711,22 +7711,6 @@ impl Render for RootView {
             )
             // Below the columns so it never sits under the traffic lights.
             .children(banner_el)
-            .children(crate::mcp_status::McpStatus::text(cx).map(|text| {
-                div()
-                    .id("mcp-status")
-                    .debug_selector(|| "mcp-status".into())
-                    .px_3()
-                    .py_0p5()
-                    .text_xs()
-                    .text_color(colors.text_muted)
-                    .border_t_1()
-                    .border_color(colors.border)
-                    .cursor_pointer()
-                    .on_click(|_, window, cx| {
-                        window.dispatch_action(Box::new(crate::actions::OpenAuditLog), cx)
-                    })
-                    .child(text)
-            }))
             .children(self.menu.as_ref().map(|m| {
                 gpui::deferred(
                     gpui::anchored()
