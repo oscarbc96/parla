@@ -11,6 +11,8 @@ use gpui::{
     TestAppContext, VisualTestContext, Window, div,
 };
 
+use crate::common::assert_no_frames;
+
 struct Host {
     dots: Option<Entity<TypingDots>>,
     renders: Rc<Cell<usize>>,

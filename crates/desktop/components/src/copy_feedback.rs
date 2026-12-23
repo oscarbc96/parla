@@ -7,8 +7,8 @@
 //! generation) and ONE one-shot revert timer, which exists only while
 //! something shows "Copied": no idle timer, no polling. Pressing again, on
 //! the same or another button, replaces the timer (dropping a task cancels
-//! it) and restarts the delay. Reduced motion ([`crate::Motion::Frozen`])
-//! swaps without the fade.
+//! it) and restarts the delay. Reduced motion
+//! ([`crate::motion::still`]) swaps without the fade.
 //!
 //! Every copy BUTTON goes through [`copy`], [`copy_icon_button`] or
 //! [`label`] with [`live_region`]. The deliberate exceptions, which keep
@@ -26,7 +26,6 @@ use gpui::{
 };
 use themes::{Theme, ThemeColors, metrics};
 
-use crate::Motion;
 use crate::controls::{IconButtonSize, icon_button_with_glyph};
 use crate::icon::{Icon, IconName};
 
@@ -144,7 +143,7 @@ fn live_region_element(text: SharedString) -> Stateful<Div> {
 
 /// The glyph of an icon-only copy button: `icon` while `key` is not copied,
 /// a check in the success colour while it is, fading in unless motion is
-/// frozen. The animation id carries the generation, so a repeat press plays
+/// [`still`](crate::motion::still). The animation id carries the generation, so a repeat press plays
 /// it again.
 pub fn glyph(
     key: &str,
@@ -160,7 +159,7 @@ pub fn glyph(
     let check = div()
         .debug_selector(|| "copy-feedback-copied".into())
         .child(Icon::new(IconName::Check).size(size).color(success));
-    if crate::motion(cx) == Motion::Frozen {
+    if crate::motion::still(cx) {
         return check.into_any_element();
     }
     check
