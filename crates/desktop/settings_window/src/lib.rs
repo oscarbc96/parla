@@ -226,9 +226,12 @@ impl Page {
                 "settings-gif-providers-title",
             ],
             Page::Mcp => &[
+                "settings-mcp-shared-title",
                 "settings-mcp-workspaces-title",
                 "settings-mcp-tools-title",
                 "settings-mcp-audit-title",
+                "settings-mcp-server-title",
+                "settings-mcp-cli-title",
             ],
             Page::Advanced => &[
                 "settings-memory-title",

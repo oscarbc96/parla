@@ -336,7 +336,10 @@ fn result_value(result: &CallToolResult) -> Result<Value, CliError> {
 
 fn connection_error(error: &IpcError) -> String {
     match error {
-        IpcError::McpOff => "Parla's MCP server is off. Turn it on in Settings, MCP.".to_string(),
+        IpcError::McpOff => {
+            "Parla's local server is off. Turn it on in Settings, External AI integrations."
+                .to_string()
+        }
         IpcError::NotFound | IpcError::Refused => {
             "Parla did not start or accept the local connection.".to_string()
         }
