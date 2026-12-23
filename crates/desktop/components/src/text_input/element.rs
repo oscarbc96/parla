@@ -26,6 +26,9 @@ struct Shaped {
     text: SharedString,
     lines: Vec<WrappedLine>,
     line_height: Pixels,
+    /// The first visual row of each code block, in order: a strip one row high
+    /// sits above it for the block's language label.
+    strips: Vec<usize>,
 }
 
 struct Row<'a> {
@@ -45,21 +48,44 @@ impl Shaped {
         runs: &[TextRun],
         wrap_width: Option<Pixels>,
         line_height: Pixels,
+        blocks: &[usize],
     ) -> gpui::Result<Self> {
         let lines =
             window
                 .text_system()
                 .shape_text(text.clone(), font_size, runs, wrap_width, None)?;
+        let lines: Vec<WrappedLine> = lines.into_iter().collect();
+        let mut strips = Vec::with_capacity(blocks.len());
+        if !blocks.is_empty() {
+            let (mut start, mut row) = (0, 0);
+            for line in &lines {
+                if blocks.contains(&start) {
+                    strips.push(row);
+                }
+                start += line.len() + 1;
+                row += line.wrap_boundaries().len() + 1;
+            }
+        }
         Ok(Self {
             text,
-            lines: lines.into_iter().collect(),
+            lines,
             line_height,
+            strips,
         })
+    }
+
+    /// The height of the strip above the line whose first visual row is `row`.
+    fn strip(&self, row: usize) -> Pixels {
+        if self.strips.binary_search(&row).is_ok() {
+            self.line_height
+        } else {
+            px(0.0)
+        }
     }
 
     fn size(&self) -> Size<Pixels> {
         let mut width = px(0.0);
-        let mut height = px(0.0);
+        let mut height = self.line_height * self.strips.len() as f32;
         for line in &self.lines {
             let size = line.size(self.line_height);
             width = width.max(size.width);
@@ -148,10 +174,14 @@ impl Shaped {
         }
         let mut line_y = px(0.0);
         let mut line_start = 0;
+        let mut first_row = 0;
         for line in &self.lines {
+            line_y += self.strip(first_row);
+            first_row += line.wrap_boundaries().len() + 1;
             let line_height = line.size(self.line_height).height;
             if p.y < line_y + line_height {
-                let within = point(p.x, p.y - line_y);
+                // A point in the block's strip belongs to its first row.
+                let within = point(p.x, (p.y - line_y).max(px(0.0)));
                 return match line.closest_index_for_position(within, self.line_height) {
                     Ok(i) => Ok(line_start + i),
                     Err(i) => Err(line_start + i),
@@ -193,7 +223,8 @@ impl Shaped {
     }
 
     fn row_y(&self, row: usize) -> Pixels {
-        self.line_height * row as f32
+        let strips = self.strips.partition_point(|first| *first <= row);
+        self.line_height * (row + strips) as f32
     }
 
     /// The start or end of the row holding `at`, and whether the caret there
@@ -288,7 +319,10 @@ impl Shaped {
         cx: &mut App,
     ) -> gpui::Result<()> {
         let mut origin = origin;
+        let mut first_row = 0;
         for line in &self.lines {
+            origin.y += self.strip(first_row);
+            first_row += line.wrap_boundaries().len() + 1;
             line.paint(
                 origin,
                 self.line_height,
@@ -480,11 +514,15 @@ impl Laid {
             themes::metrics::SPACE_2
         };
         let side = themes::metrics::SPACE_2;
+        let strip = self
+            .shaped
+            .row_for_index(r.start, false)
+            .map_or(px(0.0), |row| self.shaped.strip(row.index));
         Some(Bounds::new(
-            point(block.origin.x - side, block.origin.y - above),
+            point(block.origin.x - side, block.origin.y - above - strip),
             size(
                 block.size.width + side * 2.0,
-                block.size.height + above + below,
+                block.size.height + strip + above + below,
             ),
         ))
     }
@@ -873,6 +911,13 @@ impl Laid {
     }
 }
 
+/// Where each code block starts in the painted text.
+fn block_starts(format: Option<&Format>) -> Vec<usize> {
+    format.map_or_else(Vec::new, |f| {
+        f.blocks.iter().map(|(_, range, _)| range.start).collect()
+    })
+}
+
 pub struct TextElement {
     input: Entity<TextInput>,
     max_rows: f32,
@@ -1023,8 +1068,7 @@ impl TextElement {
         v
     }
 
-    /// Lays out and prepaints the custom emoji images over their placeholders:
-    /// a square, centred on the line and on the placeholder glyph.
+    /// Lays out and prepaints each code block's language label, in its strip.
     fn labels(
         &self,
         format: &Format,
@@ -1063,6 +1107,8 @@ impl TextElement {
         labels
     }
 
+    /// Lays out and prepaints the custom emoji images over their placeholders:
+    /// a square, centred on the line and on the placeholder glyph.
     fn images(
         laid: &Laid,
         font_size: Pixels,
@@ -1170,6 +1216,7 @@ impl Element for TextElement {
         );
         let mut style = Style::default();
         style.size.width = relative(1.0).into();
+        let blocks = block_starts(format.as_deref().filter(|_| !empty));
         let id = window.request_measured_layout(style, move |known, available, window, _| {
             let width = known.width.or(match available.width {
                 gpui::AvailableSpace::Definite(w) => Some(w),
@@ -1178,9 +1225,17 @@ impl Element for TextElement {
             let h = if shown.is_empty() {
                 line_height
             } else {
-                Shaped::shape(window, shown.clone(), font_size, &runs, width, line_height)
-                    .map(|s| s.size().height.max(line_height))
-                    .unwrap_or(line_height)
+                Shaped::shape(
+                    window,
+                    shown.clone(),
+                    font_size,
+                    &runs,
+                    width,
+                    line_height,
+                    &blocks,
+                )
+                .map(|s| s.size().height.max(line_height))
+                .unwrap_or(line_height)
             };
             Size {
                 width: width.unwrap_or_default(),
@@ -1262,6 +1317,7 @@ impl Element for TextElement {
             &runs,
             Some(bounds.size.width),
             line_height,
+            &block_starts(format.as_deref().filter(|_| !empty)),
         ) else {
             caret_slot.place(None, cx);
             return Prepaint {

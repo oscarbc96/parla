@@ -1,11 +1,14 @@
 //! The language label at the top right of each code block being written, and
 //! the list it opens to change that block's language.
 
-use gpui::{AnyElement, App, Entity, SharedString, anchored, deferred, div, prelude::*, px};
+use gpui::{
+    AnyElement, App, Entity, Focusable as _, SharedString, anchored, deferred, div, prelude::*,
+};
 use i18n::Translate as _;
 use themes::{ActiveTheme as _, metrics, parla_tokens};
 
 use super::TextInput;
+use crate::a11y::Named as _;
 use crate::snippet::Language;
 
 /// The label of the block starting at `start`, with its list when `open`.
@@ -22,6 +25,9 @@ pub(super) fn code_label(
     let name: SharedString = language.display(l).into();
     let id = language.id;
     let toggle = input.clone();
+    let title: SharedString = t!(l, "composer-code-language", language = name.as_ref())
+        .into_owned()
+        .into();
     let button = crate::controls::on_activate_app(
         div()
             .id(("code-language", start))
@@ -40,9 +46,8 @@ pub(super) fn code_label(
             .focusable()
             .focus_visible(crate::controls::focus_style(&colors))
             .role(gpui::Role::Button)
-            .aria_label(SharedString::from(
-                t!(l, "composer-code-language", language = name.as_ref()).into_owned(),
-            ))
+            .aria_label(title.clone())
+            .aria_expanded(open)
             .child(name),
         move |_, cx| toggle.update(cx, |i, cx| i.toggle_code_menu(start, cx)),
     )
@@ -61,9 +66,11 @@ pub(super) fn code_label(
         let pick = input.clone();
         let id = lang.id;
         let current = id == language.id;
+        let choice = lang.display(l);
         crate::controls::on_activate_app(
             div()
                 .id(id)
+                .a11y_option(true, || SharedString::from(choice.to_string()), current)
                 .debug_selector(move || format!("code-language-option-{id}"))
                 .key_context(crate::composer::BUTTON_CONTEXT)
                 .flex()
@@ -80,7 +87,7 @@ pub(super) fn code_label(
                 .tab_stop(true)
                 .focusable()
                 .focus_visible(crate::controls::focus_style(&colors))
-                .child(div().flex_1().child(lang.display(l)))
+                .child(div().flex_1().child(choice))
                 .when(current, |d| {
                     d.font_weight(metrics::FONT_WEIGHT_SEMIBOLD).child(
                         crate::icon::Icon::new(crate::icon::IconName::Check)
@@ -88,12 +95,19 @@ pub(super) fn code_label(
                             .color(tokens.accent_soft_text),
                     )
                 }),
-            move |_, cx| pick.update(cx, |i, cx| i.set_code_language(start, id, cx)),
+            move |window, cx| {
+                // The row goes with the list: the draft takes the focus back.
+                let focus = pick.read(cx).focus_handle(cx);
+                window.focus(&focus, cx);
+                pick.update(cx, |i, cx| i.set_code_language(start, id, cx));
+            },
         )
     });
     let list = div()
         .id("code-language-menu")
         .debug_selector(|| "code-language-menu".into())
+        .role(gpui::Role::Menu)
+        .aria_label(title)
         .w(metrics::LAYOUT_POPOVER_SM)
         .max_h(metrics::LAYOUT_POPOVER_SM)
         .overflow_y_scroll()
@@ -111,10 +125,15 @@ pub(super) fn code_label(
             outside.update(cx, |i, cx| i.close_code_menu_outside(cx));
         })
         .children(rows);
+    // Before the label, so the list opens from the label's top and upwards: the
+    // composer is at the foot of the window.
     div()
-        .child(button)
         .child(deferred(
-            anchored().snap_to_window_with_margin(px(8.0)).child(list),
+            anchored()
+                .anchor(gpui::Anchor::BottomLeft)
+                .snap_to_window_with_margin(metrics::SPACE_4)
+                .child(list),
         ))
+        .child(button)
         .into_any_element()
 }

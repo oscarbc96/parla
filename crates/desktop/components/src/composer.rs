@@ -4955,6 +4955,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
         }
         // Escape with a code block's language list open closes only the list.
         if self.input.update(cx, |i, cx| i.close_code_menu(cx)) {
+            window.focus(&self.input.read(cx).focus_handle(cx), cx);
             return;
         }
         // Escape with the language list open closes only the list.

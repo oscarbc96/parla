@@ -864,7 +864,7 @@ fn changing_one_code_block_language_leaves_the_other(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn the_code_language_menu_closes_on_its_label_and_on_escape(cx: &mut TestAppContext) {
-    let (v, _ev, vcx) = setup(cx, edit_caps());
+    let (v, vcx) = setup_at_the_foot(cx);
     load_markup(&v, vcx, TWO_BLOCKS);
     press(vcx, "code-language-json");
     assert!(vcx.debug_bounds("code-language-menu").is_some());
@@ -875,4 +875,92 @@ fn the_code_language_menu_closes_on_its_label_and_on_escape(cx: &mut TestAppCont
     redraw(vcx);
     assert!(vcx.debug_bounds("code-language-menu").is_none());
     assert_eq!(markup(&v, vcx), TWO_BLOCKS);
+}
+
+#[gpui::test]
+fn picking_a_code_language_keeps_typing_in_the_draft(cx: &mut TestAppContext) {
+    let (v, _ev, vcx) = setup(cx, edit_caps());
+    load_markup(&v, vcx, "```rust\nfn a() {}\n```");
+    v.update_in(vcx, |c, w, cx| {
+        let h = c.input().read(cx).focus_handle(cx);
+        w.focus(&h, cx);
+    });
+    redraw(vcx);
+    press(vcx, "code-language-rust");
+    press(vcx, "code-language-option-python");
+    let before = text(&v, vcx);
+    vcx.simulate_input("x");
+    assert_eq!(text(&v, vcx).len(), before.len() + 1);
+}
+
+/// The composer at the foot of the window, as in the app.
+struct AtTheFoot(Entity<Composer<Src>>);
+
+impl gpui::Render for AtTheFoot {
+    fn render(
+        &mut self,
+        _: &mut gpui::Window,
+        _: &mut gpui::Context<Self>,
+    ) -> impl gpui::IntoElement {
+        use gpui::{ParentElement as _, Styled as _};
+        gpui::div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .justify_end()
+            .child(self.0.clone())
+    }
+}
+
+fn setup_at_the_foot(cx: &mut TestAppContext) -> (Entity<Composer<Src>>, &mut VisualTestContext) {
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+    });
+    let src = composer_source(cx, edit_caps());
+    let (view, vcx) =
+        cx.add_window_view(move |_w, cx| AtTheFoot(cx.new(|cx| Composer::new(src, cid("C1"), cx))));
+    let v = view.read_with(vcx, |f, _| f.0.clone());
+    vcx.update(|w, cx| {
+        let handle = v.read(cx).focus_handle(cx);
+        w.focus(&handle, cx);
+    });
+    (v, vcx)
+}
+
+#[gpui::test]
+fn the_code_language_list_leaves_its_label_in_view(cx: &mut TestAppContext) {
+    let (v, vcx) = setup_at_the_foot(cx);
+    load_markup(&v, vcx, TWO_BLOCKS);
+    press(vcx, "code-language-json");
+    let label = vcx.debug_bounds("code-language-json").unwrap();
+    let menu = vcx.debug_bounds("code-language-menu").unwrap();
+    assert!(menu.bottom() <= label.top(), "{menu:?} {label:?}");
+}
+
+#[gpui::test]
+fn the_code_label_sits_above_the_code_not_over_it(cx: &mut TestAppContext) {
+    let (v, _ev, vcx) = setup(cx, edit_caps());
+    let long = "x".repeat(400);
+    load_markup(&v, vcx, &format!("```rust\n{long}\n```"));
+    let label = vcx.debug_bounds("code-language-rust").unwrap();
+    let input = v.read_with(vcx, |c, _| c.input().clone());
+    let first = input.update_in(vcx, |i, w, cx| {
+        gpui::EntityInputHandler::bounds_for_range(i, 0..1, Default::default(), w, cx).unwrap()
+    });
+    assert!(label.bottom() <= first.top(), "{label:?} {first:?}");
+}
+
+#[gpui::test]
+fn the_code_language_list_is_an_accessible_menu(cx: &mut TestAppContext) {
+    let (v, _ev, vcx) = setup(cx, edit_caps());
+    load_markup(&v, vcx, TWO_BLOCKS);
+    press(vcx, "code-language-json");
+    let names = crate::common::menu_item_names(vcx);
+    assert!(names.iter().any(|n| n == "Python"), "{names:?}");
+    assert!(
+        crate::common::a11y_nodes(vcx)
+            .iter()
+            .any(|(role, label)| role == "Menu" && !label.is_empty())
+    );
 }

@@ -650,6 +650,7 @@ impl TextInput {
         self.user_edit = false;
         self.last_typed = None;
         self.rev += 1;
+        self.code_menu = None;
         cx.emit(TextInputEvent::Changed);
         cx.notify();
     }
@@ -668,6 +669,7 @@ impl TextInput {
         self.user_edit = false;
         self.last_typed = None;
         self.rev += 1;
+        self.code_menu = None;
         cx.emit(TextInputEvent::Changed);
         cx.notify();
     }
@@ -755,6 +757,7 @@ impl TextInput {
         self.user_edit = true;
         self.last_typed = typed;
         self.rev += 1;
+        self.code_menu = None;
         if convert && self.live_format && !self.is_composing() {
             self.convert_typed();
         }
@@ -1093,6 +1096,7 @@ impl TextInput {
         self.upstream_at = None;
         self.last_typed = None;
         self.rev += 1;
+        self.code_menu = None;
         cx.emit(TextInputEvent::Changed);
         cx.notify();
     }
