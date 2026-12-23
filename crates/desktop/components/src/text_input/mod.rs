@@ -73,8 +73,18 @@ actions!(
 /// Key context of the input (the composer embeds one).
 pub const KEY_CONTEXT: &str = "TextInput";
 
+/// Keys the focused code language list takes for itself, so no binding of the
+/// draft's runs for them.
+pub(crate) fn bind_focus_keys(cx: &mut App) {
+    cx.bind_keys(
+        ["up", "down", "tab", "shift-tab", "escape", "shift-enter"]
+            .map(|k| KeyBinding::new(k, gpui::NoAction, Some(code_label::LIST_CONTEXT))),
+    );
+}
+
 /// Registers the default key bindings (the app loads the same ones from its keymap files).
 pub fn init(cx: &mut App) {
+    bind_focus_keys(cx);
     let c = Some(KEY_CONTEXT);
     let mut keys = vec![
         KeyBinding::new("left", Left, c),
@@ -231,6 +241,9 @@ pub struct TextInput {
     code_menu: Option<usize>,
     /// The press that closed that list from outside, so its label stays closed.
     code_menu_closed: crate::menu_toggle::JustClosed<usize>,
+    /// The open list's focus and scroll. Kept until the next draw, which gives
+    /// the draft back a focus left on a closed list.
+    code_menu_focus: Option<code_label::ListFocus>,
     seen: Option<(Selection, Option<Range<usize>>, u64)>,
     caret_subs: Vec<gpui::Subscription>,
     renders: usize,
@@ -300,6 +313,7 @@ impl TextInput {
             rev: 0,
             code_menu: None,
             code_menu_closed: Default::default(),
+            code_menu_focus: None,
             seen: None,
             caret_subs: Vec::new(),
             renders: 0,
@@ -359,10 +373,26 @@ impl TextInput {
         cx.notify();
     }
 
-    /// Opens the language list of the code block starting at `start`, or closes it.
-    pub(crate) fn toggle_code_menu(&mut self, start: usize, cx: &mut Context<Self>) {
+    fn code_list_focused(&self, window: &Window) -> bool {
+        self.code_menu_focus
+            .as_ref()
+            .is_some_and(|l| l.has_focus(window))
+    }
+
+    /// Opens the language list of the code block starting at `start`, focused on
+    /// its `current` language, or closes it.
+    pub(crate) fn toggle_code_menu(
+        &mut self,
+        start: usize,
+        current: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if !self.code_menu_closed.take(&start) {
             self.code_menu = (self.code_menu != Some(start)).then_some(start);
+            if self.code_menu.is_some() {
+                self.code_menu_focus = Some(code_label::ListFocus::open(current, window, cx));
+            }
         }
         cx.notify();
     }
@@ -410,6 +440,7 @@ impl TextInput {
     ) {
         let (plain, styles, spans) = live_format::parse(text, spans);
         self.buf.set_styled(&plain, styles, &spans);
+        self.code_menu = None;
         self.history.clear();
         self.vertical_x = None;
         self.upstream_at = None;
@@ -1350,6 +1381,13 @@ impl Render for TextInput {
             }
             // A selection places no caret, so its view drops the timer.
         }
+        // The language list closed with the focus still on it: the draft takes it.
+        if self.code_menu.is_none()
+            && let Some(list) = self.code_menu_focus.take()
+            && list.has_focus(window)
+        {
+            window.focus(&self.focus, cx);
+        }
         let colors = cx.theme().colors();
         let me = cx.entity();
         let mut root = div()
@@ -1374,7 +1412,12 @@ impl Render for TextInput {
         }
         macro_rules! on {
             ($($action:ident => |$t:ident, $cx:ident| $body:expr),* $(,)?) => {
-                $(root = root.on_action(cx.listener(|$t, _: &$action, _, $cx| $body));)*
+                $(root = root.on_action(cx.listener(|$t, _: &$action, window, $cx| {
+                    // An editing key on the code language list is not for the draft.
+                    if !$t.code_list_focused(window) {
+                        $body
+                    }
+                }));)*
             };
         }
         on!(
