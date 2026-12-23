@@ -23,7 +23,7 @@ use objc2_foundation::{
     NSDate, NSDictionary, NSError, NSPoint, NSProcessInfo, NSRect, NSRunLoop, NSSize, NSString,
 };
 use objc2_web_kit::WKWebView;
-use web_view::preview::HtmlPreview;
+use web_view::preview::{HtmlPreview, RemoteContent};
 use web_view::{Bounds, ChildWebView};
 use wry::raw_window_handle::{
     AppKitWindowHandle, HandleError, HasWindowHandle, RawWindowHandle, WindowHandle,
@@ -347,6 +347,10 @@ struct Opened {
 }
 
 fn open(html: String) -> Opened {
+    open_with(html, RemoteContent::Blocked)
+}
+
+fn open_with(html: String, remote: RemoteContent) -> Opened {
     let host = Host::new();
     let links: Rc<RefCell<Vec<String>>> = Rc::default();
     let failed: Rc<RefCell<bool>> = Rc::default();
@@ -354,6 +358,7 @@ fn open(html: String) -> Opened {
     let view = HtmlPreview::build_as_child(
         &host,
         Arc::new(html),
+        remote,
         move |url| l.borrow_mut().push(url.to_string()),
         move || *f.borrow_mut() = true,
     )
@@ -524,7 +529,14 @@ pub fn the_preview_reaches_nothing() {
     // or storage, or call out.
     assert_eq!(eval(page.web(), "1 + 1"), Err(JAVASCRIPT_EXCEPTION));
 
-    // Clicks: web links go to the browser, everything else goes nowhere.
+    clicks_stay_or_go_to_the_browser(&page, &trap);
+    assert_eq!(trap.seen(), Vec::<String>::new(), "requests got out");
+}
+
+/// Clicks: web links go to the browser, everything else goes nowhere, and none
+/// of them makes the page connect.
+fn clicks_stay_or_go_to_the_browser(page: &Opened, trap: &Trap) {
+    let before = trap.seen();
     let here = page.url();
     let base = format!("http://127.0.0.1:{}", trap.port);
     for (row, target) in TARGETS.iter().enumerate() {
@@ -539,14 +551,65 @@ pub fn the_preview_reaches_nothing() {
             "download" => assert!(links.iter().all(|u| *u == format!("{base}/download"))),
             _ => assert!(links.is_empty(), "{target}: {links:?}"),
         }
-        assert_eq!(trap.seen(), Vec::<String>::new(), "{target} connected");
+        assert_eq!(trap.seen(), before, "{target} connected");
         let place = if *target == "place" { "#text" } else { "" };
         assert_eq!(page.url(), format!("{here}{place}"), "{target}");
     }
     pump(Duration::from_secs(1), || false);
-    assert_eq!(trap.seen(), Vec::<String>::new(), "requests got out");
+    assert_eq!(trap.seen(), before, "requests got out");
     assert_eq!(page.title(), "probe");
     assert!(!*page.failed.borrow());
+}
+
+/// The same page after the reader asked for remote content: its pictures,
+/// style sheets and fonts load, and still nothing else does and nothing runs.
+pub fn remote_content_loads_pictures_styles_and_fonts_only() {
+    let dns = DnsTrap::new();
+    let trap = Trap::new(|_| String::new());
+    // A host of its own, so that a bare connection to it shows.
+    let hint = Trap::new(|_| String::new());
+    let html = hostile(trap.port, &dns.name).replace(
+        &format!(r#"rel="preconnect" href="http://127.0.0.1:{}""#, trap.port),
+        &format!(r#"rel="preconnect" href="http://127.0.0.1:{}""#, hint.port),
+    );
+    assert!(html.contains(&hint.port.to_string()));
+    let page = open_with(html, RemoteContent::Allowed);
+    pump(SETTLE, || false);
+    let mut seen = trap.seen();
+    seen.sort();
+    seen.dedup();
+    println!("remote content loaded: {seen:?}");
+    for path in ["/img", "/css-url", "/stylesheet", "/import", "/font"] {
+        assert!(trap.saw(path), "{path} not in {seen:?}");
+    }
+    let allowed = [
+        "connect",
+        "/css-url",
+        "/cursor",
+        "/font",
+        "/img",
+        "/import",
+        "/input-image",
+        "/list",
+        "/mask",
+        "/picture",
+        "/poster",
+        "/preload",
+        "/srcset",
+        "/stylesheet",
+        "/svg-image",
+        "/table-background",
+    ];
+    for path in &seen {
+        assert!(allowed.contains(&path.as_str()), "{path} got out");
+    }
+    assert_eq!(hint.seen(), Vec::<String>::new(), "a preconnect got out");
+    assert!(!dns.saw(), "a DNS lookup got out");
+    assert_eq!(page.title(), "probe", "a script ran");
+    assert_eq!(eval(page.web(), "1 + 1"), Err(JAVASCRIPT_EXCEPTION));
+    assert!(!*page.failed.borrow());
+    assert!(page.links.borrow().is_empty(), "a link opened by itself");
+    clicks_stay_or_go_to_the_browser(&page, &trap);
 }
 
 /// The meta refresh trap works: an ordinary web view follows it.

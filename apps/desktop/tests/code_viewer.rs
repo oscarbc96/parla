@@ -14,7 +14,7 @@ use domain::{FileId, FileKind, FileRef, ImageRef, MessageId, ProviderExt, Remote
 use futures::future::{BoxFuture, ready};
 use gpui::{App, Modifiers, TestAppContext, VisualTestContext, WindowHandle};
 use parla::code_viewer::{CodeHost, CodeViewer, View};
-use parla::html_preview::{Failed, Previews};
+use parla::html_preview::{Failed, Previews, RemoteContent};
 use themes::metrics as m;
 
 fn code_file(preview: Option<&str>, size: u64) -> FileRef {
@@ -961,6 +961,7 @@ fn focus_falls_back_to_the_viewer_when_open_in_editor_goes_away(cx: &mut TestApp
 #[derive(Clone, Default)]
 struct Pages {
     made: Rc<RefCell<Vec<String>>>,
+    remote: Rc<RefCell<Vec<RemoteContent>>>,
     live: Rc<std::cell::Cell<usize>>,
     bounds: Rc<RefCell<Option<gpui::Bounds<gpui::Pixels>>>>,
     failed: Rc<RefCell<Option<Failed>>>,
@@ -993,12 +994,15 @@ fn fake_previews(cx: &mut TestAppContext) -> Pages {
     let pages = Pages::default();
     let p = pages.clone();
     cx.update(|cx| {
-        cx.set_global(Previews(Some(Rc::new(move |html, failed, _, _| {
-            p.made.borrow_mut().push(html.to_string());
-            p.live.set(p.live.get() + 1);
-            *p.failed.borrow_mut() = Some(failed);
-            Some(Box::new(FakePage(p.clone())))
-        }))));
+        cx.set_global(Previews(Some(Rc::new(
+            move |html, remote, failed, _, _| {
+                p.made.borrow_mut().push(html.to_string());
+                p.remote.borrow_mut().push(remote);
+                p.live.set(p.live.get() + 1);
+                *p.failed.borrow_mut() = Some(failed);
+                Some(Box::new(FakePage(p.clone())))
+            },
+        ))));
     });
     pages
 }
@@ -1263,4 +1267,134 @@ fn an_excerpt_of_an_html_file_stays_code(cx: &mut TestAppContext) {
     let vcx = draw(cx, w);
     assert!(vcx.debug_bounds("code-viewer-view-preview").is_none());
     assert!(pages.made.borrow().is_empty());
+}
+
+/// Remote content is off until the reader asks, is told what the sender
+/// learns, and says yes; then this file alone shows again with it on.
+#[gpui::test]
+fn remote_content_loads_for_one_file_after_a_warning(cx: &mut TestAppContext) {
+    use RemoteContent::{Allowed, Blocked};
+    let pages = fake_previews(cx);
+    let (w, _) = open_with(cx, html_file(), Ok(Vec::new()), Host::default());
+    let vcx = draw(cx, w);
+    assert!(vcx.debug_bounds("code-viewer-remote-warning").is_none());
+
+    click(vcx, "code-viewer-remote");
+    assert!(vcx.debug_bounds("code-viewer-remote-warning").is_some());
+    assert!(vcx.debug_bounds("code-viewer-remote").is_none());
+    click(vcx, "code-viewer-remote-cancel");
+    assert!(vcx.debug_bounds("code-viewer-remote-warning").is_none());
+    assert!(vcx.debug_bounds("code-viewer-preview-limits").is_some());
+    assert_eq!(*pages.remote.borrow(), [Blocked], "asking loads nothing");
+
+    click(vcx, "code-viewer-remote");
+    click(vcx, "code-viewer-remote-load");
+    assert_eq!(*pages.remote.borrow(), [Blocked, Allowed]);
+    assert_eq!(*pages.made.borrow(), [HTML, HTML]);
+    assert_eq!(pages.live.get(), 1, "the locked page is gone");
+    assert!(vcx.debug_bounds("code-viewer-remote-on").is_some());
+    for gone in [
+        "code-viewer-remote",
+        "code-viewer-remote-load",
+        "code-viewer-remote-warning",
+        "code-viewer-preview-limits",
+    ] {
+        assert!(vcx.debug_bounds(gone).is_none(), "{gone}");
+    }
+
+    // Its code and back: still the same file.
+    click(vcx, "code-viewer-view-code");
+    assert!(vcx.debug_bounds("code-viewer-remote-on").is_none());
+    click(vcx, "code-viewer-view-preview");
+    assert_eq!(pages.remote.borrow().last(), Some(&Allowed));
+
+    // Opened again, even the same file starts blocked.
+    w.update(vcx, |v, window, cx| {
+        v.set_gallery(
+            gallery(html_file()),
+            None,
+            Rc::new(Host::default()),
+            window,
+            cx,
+        )
+    })
+    .unwrap();
+    vcx.run_until_parked();
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    assert_eq!(pages.remote.borrow().last(), Some(&Blocked));
+    assert!(vcx.debug_bounds("code-viewer-remote").is_some());
+
+    // The code has no offer, and a question left open does not wait there.
+    click(vcx, "code-viewer-remote");
+    click(vcx, "code-viewer-view-code");
+    for gone in ["code-viewer-remote", "code-viewer-remote-warning"] {
+        assert!(vcx.debug_bounds(gone).is_none(), "{gone}");
+    }
+    click(vcx, "code-viewer-view-preview");
+    assert!(vcx.debug_bounds("code-viewer-remote").is_some());
+    assert_eq!(pages.remote.borrow().last(), Some(&Blocked));
+}
+
+/// The keyboard asks, takes it back with Escape, and answers with Return.
+#[gpui::test]
+fn the_keyboard_loads_remote_content(cx: &mut TestAppContext) {
+    let pages = fake_previews(cx);
+    let (w, _) = open_with(cx, html_file(), Ok(Vec::new()), Host::default());
+    let vcx = draw(cx, w);
+    w.update(vcx, |v, window, cx| {
+        v.focus_control_for_tests("code-viewer-remote", window, cx)
+    })
+    .unwrap();
+    let press = |vcx: &mut VisualTestContext, key: &str| {
+        vcx.simulate_keystrokes(key);
+        vcx.run_until_parked();
+        vcx.update(|w, cx| w.draw(cx).clear(cx));
+    };
+    press(vcx, "enter");
+    assert!(vcx.debug_bounds("code-viewer-remote-warning").is_some());
+    press(vcx, "escape");
+    assert!(
+        vcx.debug_bounds("code-viewer-remote").is_some(),
+        "still open"
+    );
+    assert_eq!(pages.made.borrow().len(), 1);
+    press(vcx, "enter");
+    press(vcx, "enter");
+    assert_eq!(pages.remote.borrow().last(), Some(&RemoteContent::Allowed));
+    assert!(vcx.debug_bounds("code-viewer-remote-on").is_some());
+    let on = w
+        .update(vcx, |v, window, _| v.focus_state_for_tests(window))
+        .unwrap();
+    assert_eq!(on, "viewer", "focus left what is gone");
+}
+
+/// The warning is never cut short, not even in the narrowest window and in
+/// the longest of our languages.
+#[gpui::test]
+fn the_remote_content_warning_fits_a_narrow_window(cx: &mut TestAppContext) {
+    let _pages = fake_previews(cx);
+    cx.update(|cx| {
+        let ca = i18n::LocalePref::Code("ca".parse().unwrap());
+        i18n::gpui::init(cx, &[parla::catalog()], ca);
+    });
+    let (w, _) = open_with(cx, html_file(), Ok(Vec::new()), Host::default());
+    let vcx = draw(cx, w);
+    let width = m::LAYOUT_WINDOW_MEDIA_MIN_WIDTH;
+    vcx.simulate_resize(gpui::size(width, m::LAYOUT_WINDOW_MEDIA_MIN_HEIGHT));
+    click(vcx, "code-viewer-remote");
+    let cancel = vcx.debug_bounds("code-viewer-remote-cancel").unwrap();
+    // Room is left over, so nothing before it was squeezed.
+    assert!(cancel.right() < width - m::SPACE_6, "{cancel:?}");
+    // Without the room it wraps, whole, and the bar grows with it.
+    let one_line = vcx.debug_bounds("code-viewer-remote-warning").unwrap();
+    let (width, height) = (width / 2., m::LAYOUT_WINDOW_MEDIA_MIN_HEIGHT);
+    vcx.simulate_resize(gpui::size(width, height));
+    let warning = vcx.debug_bounds("code-viewer-remote-warning").unwrap();
+    let cancel = vcx.debug_bounds("code-viewer-remote-cancel").unwrap();
+    assert!(
+        warning.size.height >= one_line.size.height * 2.,
+        "{warning:?}"
+    );
+    assert!(warning.bottom() <= height, "{warning:?}");
+    assert!(cancel.right() <= width, "{cancel:?}");
 }

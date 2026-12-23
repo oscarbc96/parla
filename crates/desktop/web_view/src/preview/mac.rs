@@ -29,7 +29,8 @@ use url::Url;
 use wry::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 use super::{
-    CONTENT_RULES, DOCUMENT_URL, Navigation, SCHEME, Verdict, decide, rules_cover_lookups, serves,
+    DOCUMENT_URL, Navigation, RemoteContent, SCHEME, Verdict, content_rules, decide,
+    rules_cover_lookups, serves,
 };
 use crate::Bounds;
 
@@ -235,6 +236,7 @@ impl Guard {
 
 struct DocumentIvars {
     html: Arc<dyn AsRef<str>>,
+    remote: RemoteContent,
 }
 
 define_class!(
@@ -266,7 +268,7 @@ define_class!(
                     .unwrap_or_default();
                 let response = url
                     .filter(|_| serves(&method, &text))
-                    .and_then(|u| ok_response(&u));
+                    .and_then(|u| ok_response(&u, self.ivars().remote));
                 let Some(response) = response else {
                     task.didFailWithError(&NSError::new(0, &NSString::from_str(SCHEME)));
                     return;
@@ -285,15 +287,19 @@ define_class!(
 );
 
 impl Document {
-    fn new(mtm: MainThreadMarker, html: Arc<dyn AsRef<str>>) -> Retained<Self> {
-        let this = Self::alloc(mtm).set_ivars(DocumentIvars { html });
+    fn new(
+        mtm: MainThreadMarker,
+        html: Arc<dyn AsRef<str>>,
+        remote: RemoteContent,
+    ) -> Retained<Self> {
+        let this = Self::alloc(mtm).set_ivars(DocumentIvars { html, remote });
         // SAFETY: NSObject's plain initializer.
         unsafe { msg_send![super(this), init] }
     }
 }
 
-fn ok_response(url: &NSURL) -> Option<Retained<NSHTTPURLResponse>> {
-    let (names, values): (Vec<_>, Vec<_>) = super::response_headers()
+fn ok_response(url: &NSURL, remote: RemoteContent) -> Option<Retained<NSHTTPURLResponse>> {
+    let (names, values): (Vec<_>, Vec<_>) = super::response_headers(remote)
         .iter()
         .map(|(n, v)| (NSString::from_str(n), NSString::from_str(v)))
         .unzip();
@@ -327,13 +333,15 @@ impl HtmlPreview {
     }
 
     /// Attaches a preview of `html` to `window`, hidden until it has bounds.
-    /// The page loads once the content rules are in place. `on_link` gets
+    /// The page loads once the content rules are in place. `remote` holds for
+    /// the life of the view: to change it, build another. `on_link` gets
     /// each web link the reader clicks. `on_failed` is called at most once,
     /// later, when the rules do not compile (nothing was loaded then) or the
     /// page's process ends.
     pub fn build_as_child<W: HasWindowHandle>(
         window: &W,
         html: Arc<dyn AsRef<str>>,
+        remote: RemoteContent,
         on_link: impl Fn(&Url) + 'static,
         on_failed: impl Fn() + 'static,
     ) -> Result<Self, PreviewError> {
@@ -351,7 +359,7 @@ impl HtmlPreview {
         let store = unsafe { WKContentRuleListStore::defaultStore(mtm) }
             .ok_or(PreviewError::NoContentRules)?;
 
-        let document = Document::new(mtm, html);
+        let document = Document::new(mtm, html, remote);
         let guard = Guard::new(mtm, Box::new(on_link), Box::new(on_failed));
         // SAFETY: WebKit objects made and used on the main thread; the
         // configuration is complete before the view copies it.
@@ -418,11 +426,12 @@ impl HtmlPreview {
                 view.loadRequest(&NSURLRequest::requestWithURL(&url));
             }
         });
+        let (name, rules) = content_rules(remote);
         // SAFETY: the block takes what the handler is documented to pass.
         unsafe {
             store.compileContentRuleListForIdentifier_encodedContentRuleList_completionHandler(
-                Some(&NSString::from_str(SCHEME)),
-                Some(&NSString::from_str(CONTENT_RULES)),
+                Some(&NSString::from_str(name)),
+                Some(&NSString::from_str(rules)),
                 Some(&compiled),
             );
         }

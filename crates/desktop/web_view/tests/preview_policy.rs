@@ -2,8 +2,8 @@
 
 use url::Url;
 use web_view::preview::{
-    CONTENT_RULES, DOCUMENT_URL, Navigation, Verdict, decide, response_headers,
-    rules_cover_lookups, serves,
+    CONTENT_RULES, DOCUMENT_URL, Navigation, RemoteContent, Verdict, content_rules, decide,
+    response_headers, rules_cover_lookups, serves,
 };
 
 fn go(url: &str, main_frame: bool, clicked: bool) -> Verdict {
@@ -110,7 +110,8 @@ fn the_scheme_serves_one_url() {
 
 #[test]
 fn the_policy_header_starts_from_nothing() {
-    let headers = response_headers();
+    assert_eq!(RemoteContent::default(), RemoteContent::Blocked);
+    let headers = response_headers(RemoteContent::Blocked);
     let get = |name: &str| {
         headers
             .iter()
@@ -166,4 +167,57 @@ fn the_content_rules_block_everything_but_the_document_and_data() {
     for exception in &rules[1..] {
         assert!(exception.contains("ignore-previous-rules"));
     }
+}
+
+/// Asking for remote content opens images, styles and fonts, and only those.
+#[test]
+fn remote_content_adds_images_styles_and_fonts_only() {
+    let csp = |remote| {
+        response_headers(remote)
+            .into_iter()
+            .find(|(n, _)| *n == "Content-Security-Policy")
+            .map(|(_, v)| v.split(';').map(str::trim).collect::<Vec<_>>())
+            .unwrap()
+    };
+    let (blocked, allowed) = (csp(RemoteContent::Blocked), csp(RemoteContent::Allowed));
+    assert_eq!(blocked.len(), allowed.len());
+    for (before, after) in blocked.iter().zip(&allowed) {
+        let opened = ["style-src ", "img-src ", "font-src "]
+            .iter()
+            .any(|d| before.starts_with(d));
+        if opened {
+            assert_eq!(*after, format!("{before} http: https:"));
+        } else {
+            assert_eq!(before, after);
+        }
+    }
+    // The other headers do not move.
+    for (before, after) in response_headers(RemoteContent::Blocked)
+        .iter()
+        .zip(&response_headers(RemoteContent::Allowed))
+        .filter(|(b, _)| b.0 != "Content-Security-Policy")
+    {
+        assert_eq!(before, after);
+    }
+
+    let (blocked_name, blocked) = content_rules(RemoteContent::Blocked);
+    let (allowed_name, allowed) = content_rules(RemoteContent::Allowed);
+    assert_eq!(blocked, CONTENT_RULES);
+    assert_ne!(blocked_name, allowed_name, "one would overwrite the other");
+    let rules = |list: &'static str| -> Vec<&str> {
+        list.lines()
+            .filter(|l| l.contains("url-filter"))
+            .map(|l| l.trim_end_matches(','))
+            .collect()
+    };
+    let (blocked, allowed) = (rules(blocked), rules(allowed));
+    assert_eq!(allowed[..blocked.len()], blocked[..]);
+    assert_eq!(
+        allowed[blocked.len()..],
+        [concat!(
+            r#"{"trigger":{"url-filter":"^https?://","#,
+            r#""resource-type":["image","style-sheet","font"]},"#,
+            r#""action":{"type":"ignore-previous-rules"}}"#
+        )]
+    );
 }

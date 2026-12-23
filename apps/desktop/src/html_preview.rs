@@ -11,6 +11,7 @@ use components::code_viewer::CodeText;
 use components::plugin_web::WebSurface;
 use futures::channel::oneshot;
 use gpui::{App, Global, Window};
+pub use web_view::preview::RemoteContent;
 
 /// Tells the viewer that a preview it asked for did not work out. Cloning
 /// shares it; only the first call counts.
@@ -33,9 +34,11 @@ impl Failed {
 }
 
 /// Makes the surface that shows `html` in the window, or reports through
-/// [`Failed`] and returns `None`.
-pub type Factory =
-    Rc<dyn Fn(CodeText, Failed, &mut Window, &mut App) -> Option<Box<dyn WebSurface>>>;
+/// [`Failed`] and returns `None`. What the page may load is fixed for the
+/// life of the surface.
+pub type Factory = Rc<
+    dyn Fn(CodeText, RemoteContent, Failed, &mut Window, &mut App) -> Option<Box<dyn WebSurface>>,
+>;
 
 /// Replaces the platform's factory (tests and visual scenarios); `None` is a
 /// platform without one.
@@ -90,22 +93,27 @@ fn platform() -> Option<Factory> {
         }
     }
 
-    Some(Rc::new(|html: CodeText, failed: Failed, window, _cx| {
-        let html: Arc<dyn AsRef<str>> = Arc::new(html);
-        let report = failed.clone();
-        let made =
-            HtmlPreview::build_as_child(&*window, html, web_view::open_external, move || {
-                report.report();
-            });
-        match made {
-            Ok(view) => Some(Box::new(Surface(view)) as Box<dyn WebSurface>),
-            Err(e) => {
-                crate::log::warn(&format!("html preview: {e}"));
-                failed.report();
-                None
+    Some(Rc::new(
+        |html: CodeText, remote, failed: Failed, window, _cx| {
+            let html: Arc<dyn AsRef<str>> = Arc::new(html);
+            let report = failed.clone();
+            let made = HtmlPreview::build_as_child(
+                &*window,
+                html,
+                remote,
+                web_view::open_external,
+                move || report.report(),
+            );
+            match made {
+                Ok(view) => Some(Box::new(Surface(view)) as Box<dyn WebSurface>),
+                Err(e) => {
+                    crate::log::warn(&format!("html preview: {e}"));
+                    failed.report();
+                    None
+                }
             }
-        }
-    }))
+        },
+    ))
 }
 
 /// Opens the viewer on a synthetic slide (`PARLA_FIXTURE=html`): a native web

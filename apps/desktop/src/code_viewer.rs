@@ -5,7 +5,9 @@
 //! the next file. Esc closes find, then the window; switching workspace,
 //! signing out and the idle lock close it too. An HTML file opens rendered,
 //! in the locked-down view of `crate::html_preview`, with a Preview / Code
-//! choice; where there is none it opens as code and says so.
+//! choice; where there is none it opens as code and says so. Its remote
+//! images, styles and fonts load only for the file on show, after the reader
+//! asked and was told what the sender learns from it.
 //!
 //! The text comes from the provider's preview when that is the whole file, else
 //! the whole file is fetched once through the fetcher of the workspace that
@@ -45,7 +47,7 @@ use gpui::{
 use themes::metrics as m;
 use themes::{ActiveTheme as _, ParlaTokens, ThemeColors};
 
-use crate::html_preview;
+use crate::html_preview::{self, RemoteContent};
 
 /// What the viewer asks of the workspace it was opened from.
 pub trait CodeHost {
@@ -215,6 +217,9 @@ struct Labels {
     view: SharedString,
     view_preview: SharedString,
     view_code: SharedString,
+    remote: SharedString,
+    remote_load: SharedString,
+    remote_cancel: SharedString,
 }
 
 /// The focusable controls, so Tab reaches them and a test can focus one.
@@ -224,6 +229,9 @@ struct Controls {
     view_code: FocusHandle,
     /// The rendered page: focused, its web view has the keyboard.
     page: FocusHandle,
+    remote: FocusHandle,
+    remote_load: FocusHandle,
+    remote_cancel: FocusHandle,
     wrap: FocusHandle,
     numbers: FocusHandle,
     copy: FocusHandle,
@@ -279,6 +287,11 @@ pub struct CodeViewer {
     want_preview: bool,
     /// This file's preview did not work out: it shows as code.
     preview_failed: bool,
+    /// What the page of this file may load; never kept for the next one.
+    remote: RemoteContent,
+    /// The status bar says what loading remote content tells the sender, and
+    /// asks whether to go on.
+    remote_ask: bool,
     /// The rendered page, while it shows; dropping it closes its web view.
     page: Option<WebBody>,
     page_task: Option<Task<()>>,
@@ -323,6 +336,9 @@ impl CodeViewer {
             view_preview: control(cx),
             view_code: control(cx),
             page: control(cx),
+            remote: control(cx),
+            remote_load: control(cx),
+            remote_cancel: control(cx),
             wrap: control(cx),
             numbers: control(cx),
             copy: control(cx),
@@ -365,6 +381,8 @@ impl CodeViewer {
             editor_error: None,
             want_preview: true,
             preview_failed: false,
+            remote: RemoteContent::Blocked,
+            remote_ask: false,
             page: None,
             page_task: None,
             _subs: vec![on_input, on_settings, on_locale, on_page],
@@ -403,6 +421,9 @@ impl CodeViewer {
             (&c.page, view == View::Preview),
             (&c.view_preview, choice),
             (&c.view_code, choice),
+            (&c.remote, self.offers_remote(cx)),
+            (&c.remote_load, self.remote_ask),
+            (&c.remote_cancel, self.remote_ask),
         ];
         if undrawn
             .iter()
@@ -464,12 +485,51 @@ impl CodeViewer {
         cx.notify();
     }
 
+    /// Whether the status bar offers to load the page's remote content.
+    fn offers_remote(&self, cx: &App) -> bool {
+        self.view(cx) == View::Preview && self.remote == RemoteContent::Blocked && !self.remote_ask
+    }
+
+    /// Says what loading remote content tells the sender, and asks. Nothing
+    /// loads yet.
+    pub fn ask_remote(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.offers_remote(cx) {
+            return;
+        }
+        self.remote_ask = true;
+        // The question takes the place of an older notice.
+        self.editor_error = None;
+        window.focus(&self.controls.remote_load, cx);
+        self.relabel(cx);
+        cx.notify();
+    }
+
+    /// The answer to [`Self::ask_remote`]. Yes shows this file again in a new
+    /// page that may load remote images, styles and fonts.
+    pub fn answer_remote(&mut self, load: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.remote_ask {
+            return;
+        }
+        self.remote_ask = false;
+        if load {
+            self.remote = RemoteContent::Allowed;
+            self.page = None;
+            self.sync_page(cx);
+            window.focus(&self.focus, cx);
+        } else {
+            window.focus(&self.controls.remote, cx);
+        }
+        self.relabel(cx);
+        cx.notify();
+    }
+
     /// Makes the page when it is to show and drops it when not. Its web view
     /// comes with the first paint.
     fn sync_page(&mut self, cx: &mut Context<Self>) {
         if self.view(cx) != View::Preview {
             self.page = None;
             self.page_task = None;
+            self.remote_ask = false;
             return;
         }
         if self.page.is_some() {
@@ -478,11 +538,11 @@ impl CodeViewer {
         let (Some(doc), Some(make)) = (&self.doc, html_preview::factory(cx)) else {
             return;
         };
-        let html = doc.shared_text();
+        let (html, remote) = (doc.shared_text(), self.remote);
         let (failed, heard) = html_preview::Failed::new();
         self.page = Some(WebBody::new(
             "",
-            Rc::new(move |_, window, cx| make(html.clone(), failed.clone(), window, cx)),
+            Rc::new(move |_, window, cx| make(html.clone(), remote, failed.clone(), window, cx)),
         ));
         self.page_task = Some(cx.spawn(async move |this, cx| {
             if heard.await.is_ok() {
@@ -510,6 +570,8 @@ impl CodeViewer {
         self.page_task = None;
         self.want_preview = true;
         self.preview_failed = false;
+        self.remote = RemoteContent::Blocked;
+        self.remote_ask = false;
         let Some(f) = self.item().map(|it| it.file.clone()) else {
             self.set_doc(None, Load::Failed, cx);
             return;
@@ -621,6 +683,9 @@ impl CodeViewer {
             "code-viewer-view-preview" => &c.view_preview,
             "code-viewer-view-code" => &c.view_code,
             "code-viewer-page" => &c.page,
+            "code-viewer-remote" => &c.remote,
+            "code-viewer-remote-load" => &c.remote_load,
+            "code-viewer-remote-cancel" => &c.remote_cancel,
             "code-viewer-wrap" => &c.wrap,
             "code-viewer-numbers" => &c.numbers,
             "code-viewer-copy" => &c.copy,
@@ -765,6 +830,7 @@ impl CodeViewer {
     fn set_editor_error(&mut self, e: Option<EditorError>, cx: &mut Context<Self>) {
         if self.editor_error != e {
             self.editor_error = e;
+            self.remote_ask &= e.is_none();
             self.relabel(cx);
             cx.notify();
         }
@@ -890,6 +956,7 @@ impl CodeViewer {
             "enter" if in_field && !cmd && k.modifiers.shift => self.find_prev(cx),
             "enter" if in_field && !cmd => self.find_next(cx),
             "escape" if self.find_open => self.close_find(window, cx),
+            "escape" if self.remote_ask => self.answer_remote(false, window, cx),
             "escape" => window.remove_window(),
             _ => return,
         }
@@ -996,7 +1063,14 @@ impl CodeViewer {
             (Load::NotText, true) => {
                 Some(("code-viewer-not-text", s(t!(l, "code-viewer-not-text"))))
             }
-            (Load::Ready, true) if self.is_html() => Some(if self.view(cx) == View::Preview {
+            (Load::Ready, true) if self.is_html() => Some(if self.remote_ask {
+                (
+                    "code-viewer-remote-warning",
+                    s(t!(l, "code-viewer-remote-warning")),
+                )
+            } else if self.view(cx) == View::Preview && self.remote == RemoteContent::Allowed {
+                ("code-viewer-remote-on", s(t!(l, "code-viewer-remote-on")))
+            } else if self.view(cx) == View::Preview {
                 (
                     "code-viewer-preview-limits",
                     s(t!(l, "code-viewer-preview-limits")),
@@ -1069,6 +1143,9 @@ impl CodeViewer {
             view: s(t!(l, "code-viewer-view")),
             view_preview: s(t!(l, "code-viewer-view-preview")),
             view_code: s(t!(l, "code-viewer-view-code")),
+            remote: s(t!(l, "code-viewer-remote")),
+            remote_load: s(t!(l, "code-viewer-remote-load")),
+            remote_cancel: s(t!(l, "code-viewer-remote-cancel")),
         };
     }
 
@@ -1698,86 +1775,163 @@ impl Render for CodeViewer {
             .child(lines)
             .children(find_bar);
 
+        // Loading the page's remote content: the offer, or the answers to the
+        // question that takes the place of the note.
+        let remote_tool =
+            |id: &'static str,
+             focus: &FocusHandle,
+             label: &SharedString,
+             act: fn(&mut Self, &mut Window, &mut Context<Self>)| {
+                let this = this.clone();
+                tool_button(
+                    Tool {
+                        id,
+                        icon_only: false,
+                        focus,
+                        glyph: None,
+                        live: None,
+                        icon: None,
+                        label: label.clone(),
+                        on: None,
+                    },
+                    &colors,
+                    &tokens,
+                    move |window, cx| this.update(cx, |v, cx| act(v, window, cx)),
+                )
+                .h(m::SPACE_7)
+                .rounded(m::RADIUS_SM)
+                .border_1()
+                .border_color(colors.border_strong)
+                .bg(colors.surface_background)
+                .text_size(m::FONT_SIZE_2XS)
+                .text_color(colors.text)
+            };
+        let c = &self.controls;
+        let remote_tools: Vec<Stateful<Div>> = if self.remote_ask {
+            vec![
+                remote_tool(
+                    "code-viewer-remote-load",
+                    &c.remote_load,
+                    &lb.remote_load,
+                    |v, window, cx| v.answer_remote(true, window, cx),
+                ),
+                remote_tool(
+                    "code-viewer-remote-cancel",
+                    &c.remote_cancel,
+                    &lb.remote_cancel,
+                    |v, window, cx| v.answer_remote(false, window, cx),
+                ),
+            ]
+        } else if self.offers_remote(cx) {
+            vec![remote_tool(
+                "code-viewer-remote",
+                &c.remote,
+                &lb.remote,
+                Self::ask_remote,
+            )]
+        } else {
+            Vec::new()
+        };
+
         // Status bar: what is loading or failed, then encoding, line ends,
         // indentation, size, lines, language.
-        let status = div()
-            .flex()
-            .flex_none()
-            .items_center()
-            .gap(m::SPACE_6)
-            .h(m::LAYOUT_CODE_VIEWER_STATUS)
-            .px(m::SPACE_6)
-            .bg(colors.background)
-            .border_t_1()
-            .border_color(colors.border)
-            .text_size(m::FONT_SIZE_2XS)
-            .text_color(colors.text_muted)
-            // A launch error takes the place of the standing note about the page.
-            .children(
-                lb.note
-                    .clone()
-                    .filter(|_| view != View::Preview || lb.editor_error.is_none())
-                    .map(|(sel, text)| {
-                        div()
-                            .id("code-viewer-note")
-                            .debug_selector(move || sel.into())
-                            .tooltip(components::reactions::tooltip_shared(text.clone()))
-                            .role(gpui::Role::Status)
-                            .aria_label(text.clone())
-                            .min_w_0()
-                            .truncate()
-                            .child(text)
-                    }),
-            )
-            // Not by colour alone: the words say it failed.
-            .children(lb.editor_error.clone().map(|text| {
-                // Truncated in a narrow window: the tooltip has all of it.
-                div()
-                    .id("code-viewer-editor-failed")
-                    .tooltip(components::reactions::tooltip_shared(text.clone()))
-                    .debug_selector(|| "code-viewer-editor-failed".into())
-                    .role(gpui::Role::Alert)
-                    .aria_label(text.clone())
-                    .min_w_0()
-                    .truncate()
-                    .text_color(cx.theme().status().error)
-                    .child(text)
-            }))
-            .child(div().flex_1())
-            // Never squeezed by a long notice.
-            .child(
-                div()
-                    .flex()
-                    .flex_none()
-                    .items_center()
-                    .gap(m::SPACE_6)
-                    .when(has_doc, |d| {
-                        d.child(
+        let status =
+            div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap(m::SPACE_6)
+                .map(|d| {
+                    // The question wraps and the bar grows with it: it must
+                    // be read whole.
+                    if self.remote_ask {
+                        d.min_h(m::LAYOUT_CODE_VIEWER_STATUS).py(m::SPACE_1)
+                    } else {
+                        d.h(m::LAYOUT_CODE_VIEWER_STATUS)
+                    }
+                })
+                .px(m::SPACE_6)
+                .bg(colors.background)
+                .border_t_1()
+                .border_color(colors.border)
+                .text_size(m::FONT_SIZE_2XS)
+                .text_color(colors.text_muted)
+                // A launch error takes the place of the standing note about the page.
+                .children(
+                    lb.note
+                        .clone()
+                        .filter(|_| view != View::Preview || lb.editor_error.is_none())
+                        .map(|(sel, text)| {
                             div()
-                                .debug_selector(|| "code-viewer-encoding".into())
-                                .child(lb.encoding.clone()),
-                        )
-                    })
-                    .children(
-                        lb.line_ending
-                            .clone()
-                            .map(|e| div().debug_selector(|| "code-viewer-eol".into()).child(e)),
+                                .id("code-viewer-note")
+                                .debug_selector(move || sel.into())
+                                .tooltip(components::reactions::tooltip_shared(text.clone()))
+                                .role(gpui::Role::Status)
+                                .aria_label(text.clone())
+                                .min_w_0()
+                                .when(!self.remote_ask, |d| d.truncate())
+                                .child(text)
+                        }),
+                )
+                // Not by colour alone: the words say it failed.
+                .children(lb.editor_error.clone().map(|text| {
+                    // Truncated in a narrow window: the tooltip has all of it.
+                    div()
+                        .id("code-viewer-editor-failed")
+                        .tooltip(components::reactions::tooltip_shared(text.clone()))
+                        .debug_selector(|| "code-viewer-editor-failed".into())
+                        .role(gpui::Role::Alert)
+                        .aria_label(text.clone())
+                        .min_w_0()
+                        .truncate()
+                        .text_color(cx.theme().status().error)
+                        .child(text)
+                }))
+                .when(!remote_tools.is_empty(), |d| {
+                    d.child(
+                        div()
+                            .flex()
+                            .flex_none()
+                            .gap(m::SPACE_3)
+                            .children(remote_tools),
                     )
-                    .children(lb.indent.clone().map(|i| {
+                })
+                .child(div().flex_1())
+                // Never squeezed by a long notice. The question about remote
+                // content has the bar to itself.
+                .when(!self.remote_ask, |d| {
+                    d.child(
                         div()
-                            .debug_selector(|| "code-viewer-indent".into())
-                            .child(i)
-                    }))
-                    .children(lb.size.clone())
-                    .when(has_doc, |d| {
-                        d.child(
-                            div()
-                                .debug_selector(|| "code-viewer-lines".into())
-                                .child(lb.lines.clone()),
-                        )
-                    })
-                    .children(lb.language.clone()),
-            );
+                            .flex()
+                            .flex_none()
+                            .items_center()
+                            .gap(m::SPACE_6)
+                            .when(has_doc, |d| {
+                                d.child(
+                                    div()
+                                        .debug_selector(|| "code-viewer-encoding".into())
+                                        .child(lb.encoding.clone()),
+                                )
+                            })
+                            .children(lb.line_ending.clone().map(|e| {
+                                div().debug_selector(|| "code-viewer-eol".into()).child(e)
+                            }))
+                            .children(lb.indent.clone().map(|i| {
+                                div()
+                                    .debug_selector(|| "code-viewer-indent".into())
+                                    .child(i)
+                            }))
+                            .children(lb.size.clone())
+                            .when(has_doc, |d| {
+                                d.child(
+                                    div()
+                                        .debug_selector(|| "code-viewer-lines".into())
+                                        .child(lb.lines.clone()),
+                                )
+                            })
+                            .children(lb.language.clone()),
+                    )
+                });
 
         div()
             .id("code-viewer")
