@@ -682,6 +682,8 @@ impl Render for SignInScreen {
                 bottom: themes::metrics::LAYOUT_SIGN_IN_NOTE.as_f32(),
             });
             self.signin.layout_window(&sign_in_api::GpuiWindow(window));
+            // One height for the three controls, centred in the bar.
+            let control = themes::metrics::LAYOUT_TITLEBAR_BUTTON;
             let cancel = on_activate(
                 button(
                     "cancel",
@@ -691,7 +693,10 @@ impl Render for SignInScreen {
                     secondary,
                     true,
                     &colors,
-                ),
+                )
+                .h(control)
+                .min_h(control)
+                .py(themes::metrics::SPACE_0),
                 cx,
                 |this, _, cx| this.cancel(cx),
             );
@@ -711,7 +716,8 @@ impl Render for SignInScreen {
                         .items_center()
                         .gap(themes::metrics::SPACE_4)
                         .h(OVERLAY_TOP)
-                        .px(themes::metrics::SPACE_5)
+                        // Lines up with the macOS traffic lights above.
+                        .px(themes::metrics::SPACE_6)
                         .child(
                             div()
                                 .debug_selector(|| "sign-in-address".into())
@@ -720,7 +726,7 @@ impl Render for SignInScreen {
                                 .min_w_0()
                                 .items_center()
                                 .gap(themes::metrics::SPACE_4)
-                                .h(themes::metrics::SPACE_10)
+                                .h(control)
                                 .px(themes::metrics::SPACE_5)
                                 .rounded_full()
                                 .border_1()
@@ -752,7 +758,7 @@ impl Render for SignInScreen {
                                 .flex_none()
                                 .items_center()
                                 .gap(themes::metrics::SPACE_2)
-                                .h(themes::metrics::LAYOUT_MENU_ROW)
+                                .h(control)
                                 .px(themes::metrics::SPACE_5)
                                 .rounded_full()
                                 .border_1()
