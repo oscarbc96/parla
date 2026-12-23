@@ -5,6 +5,7 @@
 
 mod buffer;
 mod caret_view;
+mod code_label;
 mod element;
 mod history;
 mod scroll;
@@ -226,6 +227,10 @@ pub struct TextInput {
     /// Bumped on every text change; with the selection and composition it
     /// tells `render` that the user acted, so the caret restarts solid.
     rev: u64,
+    /// The code block (by its start) whose language list is open.
+    code_menu: Option<usize>,
+    /// The press that closed that list from outside, so its label stays closed.
+    code_menu_closed: crate::menu_toggle::JustClosed<usize>,
     seen: Option<(Selection, Option<Range<usize>>, u64)>,
     caret_subs: Vec<gpui::Subscription>,
     renders: usize,
@@ -293,6 +298,8 @@ impl TextInput {
             caret,
             caret_slot,
             rev: 0,
+            code_menu: None,
+            code_menu_closed: Default::default(),
             seen: None,
             caret_subs: Vec::new(),
             renders: 0,
@@ -343,11 +350,53 @@ impl TextInput {
     pub fn toggle_style(&mut self, kind: StyleKind, cx: &mut Context<Self>) {
         let before = self.snapshot();
         if self.buf.toggle_style(kind).is_some() {
+            self.code_menu = None;
             self.history.record(before, false);
             self.user_edit = true;
             self.last_typed = None;
             cx.emit(TextInputEvent::Changed);
         }
+        cx.notify();
+    }
+
+    /// Opens the language list of the code block starting at `start`, or closes it.
+    pub(crate) fn toggle_code_menu(&mut self, start: usize, cx: &mut Context<Self>) {
+        if !self.code_menu_closed.take(&start) {
+            self.code_menu = (self.code_menu != Some(start)).then_some(start);
+        }
+        cx.notify();
+    }
+
+    /// Closes the open language list; false when none was open.
+    pub(crate) fn close_code_menu(&mut self, cx: &mut Context<Self>) -> bool {
+        let open = self.code_menu.take().is_some();
+        if open {
+            cx.notify();
+        }
+        open
+    }
+
+    fn close_code_menu_outside(&mut self, cx: &mut Context<Self>) {
+        if let Some(start) = self.code_menu {
+            self.code_menu_closed.closed(start);
+            self.close_code_menu(cx);
+        }
+    }
+
+    /// Gives the code block starting at `start` the language `id` (one undo step).
+    pub(crate) fn set_code_language(
+        &mut self,
+        start: usize,
+        id: &'static str,
+        cx: &mut Context<Self>,
+    ) {
+        let before = self.snapshot();
+        self.buf.set_code_language(start, id);
+        self.history.record(before, false);
+        self.user_edit = true;
+        self.last_typed = None;
+        self.code_menu = None;
+        cx.emit(TextInputEvent::Changed);
         cx.notify();
     }
 
@@ -602,6 +651,7 @@ impl TextInput {
         self.user_edit = false;
         self.last_typed = None;
         self.rev += 1;
+        self.code_menu = None;
         cx.emit(TextInputEvent::Changed);
         cx.notify();
     }
@@ -620,6 +670,7 @@ impl TextInput {
         self.user_edit = false;
         self.last_typed = None;
         self.rev += 1;
+        self.code_menu = None;
         cx.emit(TextInputEvent::Changed);
         cx.notify();
     }
@@ -707,6 +758,7 @@ impl TextInput {
         self.user_edit = true;
         self.last_typed = typed;
         self.rev += 1;
+        self.code_menu = None;
         if convert && self.live_format && !self.is_composing() {
             self.convert_typed();
         }
@@ -1045,6 +1097,7 @@ impl TextInput {
         self.upstream_at = None;
         self.last_typed = None;
         self.rev += 1;
+        self.code_menu = None;
         cx.emit(TextInputEvent::Changed);
         cx.notify();
     }
@@ -1367,6 +1420,13 @@ impl Render for TextInput {
             Undo => |t, cx| t.undo(cx),
             Redo => |t, cx| t.redo(cx),
         );
+        // A new press: the last one's "closed" mark no longer counts. Only listens
+        // while there can be one, so an ordinary redraw allocates nothing for it.
+        let mut root = root;
+        if self.code_menu.is_some() || self.code_menu_closed.is_marked() {
+            root =
+                root.capture_any_mouse_down(cx.listener(|t, _, _, _| t.code_menu_closed.clear()));
+        }
         let mut root = root.child(TextElement::new(me, MAX_ROWS, blinking));
         if !self.single_line && self.scroll.get().max() > px(0.0) {
             // Shows while scrolling or under the pointer. With motion frozen it

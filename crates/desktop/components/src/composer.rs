@@ -328,7 +328,7 @@ const MAX_TAB_STOPS: usize = 256;
 
 /// Extra key context on the composer's own buttons and check box while one has
 /// the keyboard: Enter then activates the control instead of sending the draft.
-const BUTTON_CONTEXT: &str = "ComposerButton";
+pub(crate) const BUTTON_CONTEXT: &str = "ComposerButton";
 
 /// Registers the default composer key bindings.
 pub fn init(cx: &mut App) {
@@ -4953,6 +4953,11 @@ impl<S: ComposerSource + 'static> Composer<S> {
         if self.close_link(cx) || self.dismiss_popup(cx) || self.hide_link_card(cx) {
             return;
         }
+        // Escape with a code block's language list open closes only the list.
+        if self.input.update(cx, |i, cx| i.close_code_menu(cx)) {
+            window.focus(&self.input.read(cx).focus_handle(cx), cx);
+            return;
+        }
         // Escape with the language list open closes only the list.
         if self.snippet_offer.as_ref().is_some_and(|o| o.menu_open) {
             self.toggle_language_menu(window, cx);
@@ -7166,40 +7171,6 @@ pub(crate) fn placeholder_text(
     }
 }
 
-impl<S: ComposerSource + 'static> Composer<S> {
-    /// The header sent messages have, for the draft's code block holding the caret.
-    /// `None` without one, so a redraw boxes no empty wrapper.
-    fn code_headers(&self, cx: &App) -> Option<gpui::Div> {
-        let input = self.input.read(cx);
-        let l = cx.localizer();
-        let head = input.selection().head;
-        let headers = input
-            .styles()
-            .ranges(crate::live_format::StyleKind::CodeBlock)
-            .iter()
-            .enumerate()
-            .filter(|(_, r)| {
-                let end = r.start + input.text()[(*r).clone()].trim_end_matches('\n').len();
-                !r.is_empty() && (r.start..=end).contains(&head)
-            })
-            .map(|(n, r)| {
-                let text = &input.text()[r.clone()];
-                let language = match input.styles().language(r.start) {
-                    Some(id) => crate::snippet::fence_language(id),
-                    None => Some(crate::snippet::detect_language(text)),
-                };
-                crate::code_block_header::CodeBlockHeader::new(
-                    format!("composer-code-{}-{n}", self.input.entity_id()),
-                    language,
-                    text.into(),
-                    l,
-                )
-            })
-            .collect::<Vec<_>>();
-        (!headers.is_empty()).then(|| div().flex().flex_col().children(headers))
-    }
-}
-
 impl<S: ComposerSource + 'static> Render for Composer<S> {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // Follows a theme or code-font change, not only typing.
@@ -7400,12 +7371,6 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                     .children(external_banner)
                     .children(snippet_offer)
                     .children(staged_row)
-                    .children(
-                        external_text
-                            .is_none()
-                            .then(|| self.code_headers(cx))
-                            .flatten(),
-                    )
                     .child(
                         div()
                             .debug_selector(|| "composer-input".into())

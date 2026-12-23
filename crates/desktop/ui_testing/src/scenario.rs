@@ -6671,6 +6671,19 @@ fn composer_live_formatting() -> Scenario {
     )
 }
 
+/// A draft with two code blocks, each with its own language label.
+fn composer_code_blocks() -> Scenario {
+    let text = "Both ends:\n```javascript\nconst shipped = true;\n```\nand\n```python\nshipped = True\n```";
+    composer(
+        "composer_code_blocks",
+        Some(Draft {
+            text: text.into(),
+            markup: true,
+            ..Default::default()
+        }),
+    )
+}
+
 /// A draft taller than the composer, scrolled to its caret with the scrollbar.
 fn composer_scrolled() -> Scenario {
     let text = (1..=24)
@@ -8156,6 +8169,7 @@ pub fn all() -> Vec<Scenario> {
         ),
         composer_custom_emoji(),
         composer_live_formatting(),
+        composer_code_blocks(),
         composer_scrolled(),
         composer_presend_check(),
         composer_plugin_slash_note(),

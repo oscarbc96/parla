@@ -185,6 +185,14 @@ pub fn fence_language(tag: &str) -> Option<&'static Language> {
     language_by_id(id).or_else(|| EXTRA_LANGUAGES.iter().find(|l| l.id == id))
 }
 
+/// Every language a code fence can name, in menu order.
+pub fn fence_languages() -> impl Iterator<Item = &'static Language> {
+    LANGUAGES
+        .iter()
+        .chain(EXTRA_LANGUAGES)
+        .filter(|l| domain::code_fence::language_id(l.id) == Some(l.id))
+}
+
 /// The language of a file name, by its extension.
 pub fn language_for_name(name: &str) -> Option<&'static Language> {
     let ext = std::path::Path::new(name).extension()?.to_str()?;
