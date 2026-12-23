@@ -700,3 +700,30 @@ async fn small_window_scrolls_the_card_and_keeps_the_footer(cx: &mut TestAppCont
         "button overlaps the footer"
     );
 }
+
+#[gpui::test]
+async fn waiting_toolbar_is_evenly_spaced(cx: &mut TestAppContext) {
+    let (fake, _) = Fake::new(Ok(vec![cand("w1", true)]));
+    let (view, _, cx) = setup(cx, fake);
+    view.update_in(cx, |v, window, cx| {
+        v.set_consent(true, cx);
+        v.choose("window", window, cx)
+    });
+    let bar = cx.debug_bounds("sign-in-browser-bar").expect("bar drawn");
+    let address = cx.debug_bounds("sign-in-address").expect("address drawn");
+    let chip = cx.debug_bounds("sign-in-private-chip").expect("chip drawn");
+    let cancel = cx.debug_bounds("sign-in-cancel").expect("cancel drawn");
+
+    // The left edge lines up with the macOS traffic lights (16px), and the
+    // right margin mirrors it.
+    let margin = themes::metrics::SPACE_6;
+    assert_eq!(address.left() - bar.left(), margin);
+    assert_eq!(bar.right() - cancel.right(), margin);
+    assert_eq!(chip.left() - address.right(), cancel.left() - chip.right());
+    for control in [address, chip, cancel] {
+        assert_eq!(control.size.height, address.size.height);
+        let above = control.top() - bar.top();
+        assert!(above > themes::metrics::SPACE_0);
+        assert_eq!(bar.bottom() - control.bottom(), above);
+    }
+}

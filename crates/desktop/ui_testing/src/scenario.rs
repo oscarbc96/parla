@@ -411,6 +411,8 @@ pub struct Scenario {
     pub sign_in_form: bool,
     /// With `sign_in`: a sign-in ran and failed, so the error shows.
     pub sign_in_error: bool,
+    /// With `sign_in`: the provider's page is open, under the browser bar.
+    pub sign_in_waiting: bool,
     /// With `sign_in`: provider strings about 40% longer, for the pseudo-locale goldens.
     pub sign_in_long: bool,
     /// Show the native workspace picker instead of a workspace.
@@ -677,6 +679,7 @@ fn scenario(name: &'static str, provider: FakeProvider) -> Scenario {
         sign_in: false,
         sign_in_form: false,
         sign_in_error: false,
+        sign_in_waiting: false,
         sign_in_long: false,
         workspace_picker: None,
         open: None,
@@ -1875,6 +1878,13 @@ fn sign_in_error() -> Scenario {
     let mut s = scenario("sign_in_error", FakeProvider::new("w0", uid(SELF)));
     s.sign_in = true;
     s.sign_in_error = true;
+    s
+}
+
+fn sign_in_waiting() -> Scenario {
+    let mut s = scenario("sign_in_waiting", FakeProvider::new("w0", uid(SELF)));
+    s.sign_in = true;
+    s.sign_in_waiting = true;
     s
 }
 
@@ -8021,6 +8031,7 @@ pub fn all() -> Vec<Scenario> {
         sign_in(),
         sign_in_form(),
         sign_in_error(),
+        sign_in_waiting(),
         sign_in_long(),
         sign_in_form_long(),
         workspace_picker(),

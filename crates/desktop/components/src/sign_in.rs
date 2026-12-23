@@ -714,6 +714,7 @@ impl Render for SignInScreen {
                         .px(themes::metrics::SPACE_5)
                         .child(
                             div()
+                                .debug_selector(|| "sign-in-address".into())
                                 .flex()
                                 .flex_1()
                                 .min_w_0()
@@ -746,6 +747,7 @@ impl Render for SignInScreen {
                         )
                         .child(
                             div()
+                                .debug_selector(|| "sign-in-private-chip".into())
                                 .flex()
                                 .flex_none()
                                 .items_center()
@@ -765,7 +767,7 @@ impl Render for SignInScreen {
                                 )
                                 .child(t!(cx, "sign-in-private").into_owned()),
                         )
-                        .child(cancel),
+                        .child(cancel.debug_selector(|| "sign-in-cancel".into())),
                 )
                 .child(div().flex_1().min_h_0())
                 .child(
