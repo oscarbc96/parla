@@ -696,7 +696,15 @@ impl Renderer<'_> {
             NodeKind::Diff(diff) => block(self.diff(ix, id, diff)).into_any_element(),
             NodeKind::Table(table) => block(self.table(ix, id, table)).into_any_element(),
             NodeKind::List(list) => {
-                let rows = self.children_of(ix, depth, Place::Column, form, window, cx);
+                // Each row with its node, so a row the host drops keeps the
+                // names of the others right.
+                let rows = self.kids[ix]
+                    .iter()
+                    .filter_map(|&k| {
+                        let row = self.node(k, depth + 1, Place::Column, form, window, cx)?;
+                        Some((k, row))
+                    })
+                    .collect();
                 block(self.list(ix, id, list, rows)).into_any_element()
             }
             NodeKind::Tree(tree) => {
@@ -1362,8 +1370,35 @@ impl Renderer<'_> {
         ))
     }
 
-    /// A row of a selectable table or list: a tab stop that sends `Select`.
-    fn selectable(&self, key: ElementId, id: &NodeId, index: usize, row: Div) -> Stateful<Div> {
+    /// The text drawn under node `ix`, in order, for a row's accessible name.
+    fn row_text<'t>(&'t self, ix: usize, depth: usize, out: &mut Vec<&'t str>) {
+        let Some(node) = self.tree.nodes.get(ix).filter(|_| depth <= MAX_DEPTH) else {
+            return;
+        };
+        match &node.kind {
+            NodeKind::Heading(s)
+            | NodeKind::Label(s)
+            | NodeKind::Caption(s)
+            | NodeKind::Chip(s) => out.push(s),
+            NodeKind::Badge(b) => out.push(&b.text),
+            NodeKind::Text(spans) => out.extend(spans.iter().map(|s| s.text.as_str())),
+            _ => {}
+        }
+        for &k in &self.kids[ix] {
+            self.row_text(k, depth + 1, out);
+        }
+    }
+
+    /// A row of a selectable table or list: a tab stop that sends `Select`,
+    /// a button named `name` to assistive technology.
+    fn selectable(
+        &self,
+        key: ElementId,
+        id: &NodeId,
+        index: usize,
+        row: Div,
+        name: String,
+    ) -> Stateful<Div> {
         let hover = self.colors.element_hover;
         let sel = format!("pv-{id}-row-{index}");
         on_activate_app(
@@ -1373,7 +1408,9 @@ impl Renderer<'_> {
                 .tab_stop(true)
                 .focusable()
                 .focus_visible(controls::focus_style(&self.colors))
-                .hover(move |d| d.bg(hover)),
+                .hover(move |d| d.bg(hover))
+                .role(Role::Button)
+                .aria_label(SharedString::from(name)),
             self.send(ViewEvent::Select {
                 node: id.clone(),
                 index: index as u32,
@@ -1422,7 +1459,10 @@ impl Renderer<'_> {
                 .border_color(self.tokens.border_subtle)
                 .children(cells.iter().map(|c| cell(c)));
             frame = match id.filter(|_| table.selectable) {
-                Some(id) => frame.child(self.selectable((rows_id.clone(), i).into(), id, i, row)),
+                Some(id) => {
+                    let key = (rows_id.clone(), i).into();
+                    frame.child(self.selectable(key, id, i, row, cells.join(", ")))
+                }
                 None => frame.child(row),
             };
         }
@@ -1440,10 +1480,16 @@ impl Renderer<'_> {
         frame
     }
 
-    fn list(&self, ix: usize, id: Option<&NodeId>, list: &ListBlock, rows: Vec<AnyElement>) -> Div {
+    fn list(
+        &self,
+        ix: usize,
+        id: Option<&NodeId>,
+        list: &ListBlock,
+        rows: Vec<(usize, AnyElement)>,
+    ) -> Div {
         let mut frame = div().flex().flex_col();
         let rows_id = SharedString::from(format!("pv-row-{ix}"));
-        for (i, row) in rows.into_iter().enumerate() {
+        for (i, (node, row)) in rows.into_iter().enumerate() {
             let line = div()
                 .py(metrics::SPACE_3)
                 .when(i > 0, |d| {
@@ -1451,7 +1497,12 @@ impl Renderer<'_> {
                 })
                 .child(row);
             frame = match id.filter(|_| list.selectable) {
-                Some(id) => frame.child(self.selectable((rows_id.clone(), i).into(), id, i, line)),
+                Some(id) => {
+                    let mut text = Vec::new();
+                    self.row_text(node, 0, &mut text);
+                    let key = (rows_id.clone(), i).into();
+                    frame.child(self.selectable(key, id, i, line, text.join(", ")))
+                }
                 None => frame.child(line),
             };
         }
