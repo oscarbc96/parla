@@ -1202,3 +1202,13 @@ fn the_code_language_search_is_accessible(cx: &mut TestAppContext) {
             .any(|(role, label)| role == "SearchInput" && !label.is_empty())
     );
 }
+
+#[gpui::test]
+fn a_character_typed_with_alt_filters_the_code_languages(cx: &mut TestAppContext) {
+    let (v, vcx) = setup_at_the_foot(cx);
+    load_markup(&v, vcx, TWO_BLOCKS);
+    press(vcx, "code-language-json");
+    keys(vcx, "c alt-3->#");
+    keys(vcx, "enter");
+    assert_eq!(markup(&v, vcx), TWO_BLOCKS.replace("```json", "```csharp"));
+}

@@ -127,8 +127,8 @@ fn search_field(query: &str, l: &Localizer, cx: &App) -> AnyElement {
         .gap(metrics::SPACE_4)
         .px(metrics::SPACE_4)
         .rounded(metrics::RADIUS_MD)
-        .border_1()
-        .border_color(tokens.border_control)
+        .border_2()
+        .border_color(colors.border_focused)
         .bg(colors.surface_background)
         .text_size(metrics::FONT_SIZE_XS)
         .child(
@@ -137,9 +137,17 @@ fn search_field(query: &str, l: &Localizer, cx: &App) -> AnyElement {
                 .color(tokens.text_subtle),
         )
         .child(if query.is_empty() {
-            div().text_color(colors.text_muted).child(hint)
+            div()
+                .min_w_0()
+                .truncate()
+                .text_color(colors.text_muted)
+                .child(hint)
         } else {
-            div().text_color(colors.text).child(query.to_string())
+            div()
+                .min_w_0()
+                .truncate()
+                .text_color(colors.text)
+                .child(query.to_string())
         })
         .into_any_element()
 }
@@ -275,7 +283,9 @@ pub(super) fn code_label(
             let input = input.clone();
             move |ev: &KeyDownEvent, window, cx| {
                 let k = &ev.keystroke;
-                if k.modifiers.platform || k.modifiers.control || k.modifiers.alt {
+                // Ctrl with Alt is AltGr, and Alt alone types on macOS: both
+                // may spell a name, such as the # of C#.
+                if k.modifiers.platform || (k.modifiers.control && !k.modifiers.alt) {
                     return;
                 }
                 let search = |query: String, window: &mut Window, cx: &mut App| {
