@@ -784,7 +784,7 @@ impl Render for SignInScreen {
                         .items_center()
                         .gap(themes::metrics::SPACE_3)
                         .h(themes::metrics::LAYOUT_SIGN_IN_NOTE)
-                        .px(themes::metrics::SPACE_5)
+                        .px(themes::metrics::SPACE_6)
                         .text_size(themes::metrics::FONT_SIZE_XS)
                         .text_color(tokens.text_subtle)
                         .child(
