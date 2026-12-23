@@ -4596,6 +4596,52 @@ fn timeline_bot_alert() -> Scenario {
     s
 }
 
+/// An app message as the provider yields it: the app's own picture, and a card
+/// whose title is a link.
+fn timeline_app_card() -> Scenario {
+    let t = |s: &str| text(s, false, false, false);
+    let link = |url: &str, label: &str| Inline::Link {
+        url: Arc::from(url),
+        label: Some(Arc::from(label)),
+        style: Style::default(),
+    };
+    let card = domain::Card {
+        color: Some(0x6f42c1),
+        author: None,
+        title: Some(link(
+            "https://git.example.test/acme/infra/pull/42",
+            "#42 Update renew-tokens/prod.tfvars.json",
+        )),
+        body: vec![Block::Paragraph(vec![link(
+            "https://git.example.test/acme/infra",
+            "acme/infra",
+        )])],
+        fields: Vec::new(),
+        image: None,
+        thumb: None,
+        footer: None,
+    };
+    let mut m = from("C1", &at(T0 + 60, 1), "u5", "Pull request merged");
+    m.ext = ProviderExt::new(RichExt(RichText {
+        blocks: Arc::from(vec![
+            Block::Paragraph(vec![
+                t("Pull request merged by "),
+                link("https://git.example.test/apps/ci", "infra-bot[bot]"),
+            ]),
+            Block::Card(card),
+        ]),
+    }));
+    let mut s = general("timeline_app_card", vec![m]);
+    // Installs the stage's picture fetcher.
+    s.images_inline = true;
+    let mut app = member("u5", "Code Host");
+    app.is_bot = true;
+    let url = ImageRef::Web(Arc::from("https://avatars.example.test/edge-codehost.png"));
+    app.avatar = domain::Avatar::new(Some(url.clone()), Some(url));
+    s.provider.add_member(app);
+    s
+}
+
 /// A conversation with collapsed previews: an image file as a click-to-show
 /// card, and a bot alert whose card waits behind "Show previews".
 fn timeline_previews_collapsed() -> Scenario {
@@ -7977,6 +8023,7 @@ pub fn all() -> Vec<Scenario> {
         timeline_date_menu(),
         timeline_markup(),
         timeline_bot_alert(),
+        timeline_app_card(),
         timeline_previews_collapsed(),
         shared_channel(),
         timeline_system_line(),

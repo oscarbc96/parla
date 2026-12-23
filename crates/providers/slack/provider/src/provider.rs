@@ -121,7 +121,7 @@ pub(crate) struct Shared {
     /// One notification-prefs refetch at a time.
     prefs_read: tokio::sync::Mutex<()>,
     /// Bot ids already announced as members from a message's own name.
-    bots_seen: Mutex<HashSet<String>>,
+    bots_seen: Mutex<HashMap<String, bool>>,
     /// Conversation facts cached at bootstrap (and on open) so call titles need
     /// no network call.
     pub(crate) conversations: Mutex<HashMap<String, CachedConversation>>,
@@ -207,29 +207,49 @@ impl Shared {
     }
 
     /// A bot message names its author itself (`bot_profile.name`, `username`):
-    /// announce that once per bot as a member, so no lookup is needed.
-    pub fn note_bot(&self, m: &slack_api::Message) {
+    /// announce that once per bot as a member, so no lookup is needed. A bot
+    /// whose message carries no icon gets one `bots.info` read for it.
+    pub fn note_bot(self: &Arc<Self>, m: &slack_api::Message) {
         let Some((id, name)) = m.bot_identity() else {
             return;
         };
+        let icon = m
+            .bot_profile
+            .as_ref()
+            .and_then(|b| bot_icon(&b.icons))
+            .or_else(|| bot_icon(&m.icons));
         {
             let mut seen = self.bots_seen.lock().unwrap();
             if seen.len() >= BOTS_SEEN_CAP {
                 seen.clear();
             }
-            if !seen.insert(id.to_string()) {
-                return;
-            }
+            // Announced again only when an icon turns up after none.
+            match seen.get(id) {
+                Some(&had_icon) if had_icon || icon.is_none() => return,
+                _ => seen.insert(id.to_string(), icon.is_some()),
+            };
         }
-        let icon = crate::map::avatar_ref([
-            m.bot_profile
-                .as_ref()
-                .and_then(|b| b.icons.image_72.as_deref()),
-            m.bot_profile
-                .as_ref()
-                .and_then(|b| b.icons.image_48.as_deref()),
-        ]);
+        let lookup = icon.is_none();
         self.emit(ProviderEvent::MemberUpdated(bot_member(id, name, icon)));
+        if lookup {
+            let (sh, id, name) = (self.clone(), id.to_string(), name.to_string());
+            tokio::spawn(async move { sh.ask_bot_icon(id, name).await });
+        }
+    }
+
+    /// Best effort: a failure leaves the placeholder.
+    async fn ask_bot_icon(self: Arc<Self>, id: String, name: String) {
+        let Ok(b) = self.client.bots_info(&id).await else {
+            return;
+        };
+        if let Some(icon) = bot_icon(&b.icons) {
+            self.bots_seen.lock().unwrap().insert(id.clone(), true);
+            self.emit(ProviderEvent::MemberUpdated(bot_member(
+                &id,
+                &name,
+                Some(icon),
+            )));
+        }
     }
 
     fn messages_with_file(&self, id: &str) -> Vec<Message> {
@@ -657,7 +677,7 @@ impl SlackProvider {
             prefs_pending: AtomicBool::new(false),
             prefs_write: tokio::sync::Mutex::new(()),
             prefs_read: tokio::sync::Mutex::new(()),
-            bots_seen: Mutex::new(HashSet::new()),
+            bots_seen: Mutex::new(HashMap::new()),
             conversations: Mutex::new(HashMap::new()),
             member_names: Mutex::new(HashMap::new()),
             section_order: Mutex::new(None),
@@ -925,6 +945,14 @@ fn resolve_emoji(raw: &std::collections::BTreeMap<String, String>) -> Vec<Custom
         .collect()
 }
 
+fn bot_icon(i: &slack_api::types::BotIcons) -> Option<domain::ImageRef> {
+    crate::map::avatar_ref([
+        i.image_72.as_deref(),
+        i.image_48.as_deref(),
+        i.image_36.as_deref(),
+    ])
+}
+
 /// A bot as a member: it has no profile, only the name it posts under.
 fn bot_member(id: &str, name: &str, icon: Option<domain::ImageRef>) -> domain::Member {
     domain::Member {
@@ -951,13 +979,11 @@ impl SlackProvider {
     /// error is returned so the caller can tell transient from permanent.
     async fn member_one(&self, id: String) -> Result<domain::Member, ApiError> {
         if id.starts_with('B') {
-            self.sh.client.bots_info(&id).await.map(|b| {
-                let icon = crate::map::avatar_ref([
-                    b.icons.image_72.as_deref(),
-                    b.icons.image_48.as_deref(),
-                ]);
-                bot_member(&id, &b.name, icon)
-            })
+            self.sh
+                .client
+                .bots_info(&id)
+                .await
+                .map(|b| bot_member(&id, &b.name, bot_icon(&b.icons)))
         } else {
             let u = self.sh.client.users_info(&id).await?;
             Ok(self.sh.map_member(u))

@@ -52,6 +52,9 @@ pub struct Message {
     /// Display name some bots and integrations post under.
     pub username: Option<String>,
     pub bot_profile: Option<BotProfile>,
+    /// Icons the message was posted with, when it has no `bot_profile` ones.
+    #[serde(deserialize_with = "crate::people::null_default")]
+    pub icons: super::user::BotIcons,
     pub text: String,
     pub edited: Option<Edited>,
     pub reply_count: Option<u32>,

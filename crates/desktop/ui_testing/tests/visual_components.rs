@@ -563,6 +563,7 @@ plain_tests!(
     timeline_date_menu,
     timeline_markup,
     timeline_bot_alert,
+    timeline_app_card,
     timeline_previews_collapsed,
     shared_channel,
     timeline_system_line,
@@ -5261,6 +5262,12 @@ fn pictures_stay_inside_their_corners(name: &str, at_least: usize) {
 #[test]
 fn profile_pictures() {
     pictures_stay_inside_their_corners("profile_pictures", 12);
+}
+
+/// An app author with a picture shows it, not the server mark (PAR-207).
+#[test]
+fn app_picture_is_drawn() {
+    pictures_stay_inside_their_corners("timeline_app_card", 1);
 }
 
 /// The People cards with pictures, one of them wider than tall.
