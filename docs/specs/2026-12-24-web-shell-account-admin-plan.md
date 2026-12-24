@@ -44,7 +44,10 @@ The reading also found things the slices must handle:
 5. **`admin` covers every other scope.** Many ordinary handlers also do more
    for a token that has it (`people.rs`, `conversations.rs`, `bots.rs`,
    `exports.rs`).
-6. The app and the sign-in pages share an origin. A script running in the app
+6. **The scope table is not applied to sessions.** Only personal tokens are
+   checked against it (`extract.rs`); a browser or desktop session is limited by
+   each handler. So a list of permitted routes needs a new check.
+7. The app and the sign-in pages share an origin. A script running in the app
    could request those pages with the cookie, so a consent button alone is not
    protection either.
 
@@ -99,7 +102,9 @@ Cancel, a refusal or a failure leaves the user signed in as before.
 
 ### What a browser may administer
 
-The token is accepted on these rows of the scope table and nowhere else:
+The token is accepted on these rows of the scope table and nowhere else. The
+check is new: one place in the request extractor that every handler goes
+through, plus the event socket, which validates its token itself.
 
 - `w/admin/members`, `members.csv`, `members/{u}` and its `sign-out`,
   `force-password-reset` and `reset-second-factor`
@@ -153,7 +158,7 @@ normal sign-in still gets `chat` stays as it is.
 | Admin acts on an owner, or invites an admin without being an owner | 403, as today |
 | Demoted between consent and exchange | no token |
 | Demoted or deactivated with a live token | refused on the next request |
-| `chat` token on **every** listed route, for every role | 403 with `detail.scope = "admin"` |
+| `chat` token on **every** listed route, for every role | 403, except sending an invite where the workspace's policy lets members invite, as today |
 | Administration token on every row **not** listed, ordinary chat routes and the event socket included | 403 |
 | Admin with a live server cookie and no fresh proof | asked to sign in, no code |
 | Consent form replayed, or made for a normal sign-in | refused |
