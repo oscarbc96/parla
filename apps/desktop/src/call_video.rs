@@ -156,6 +156,11 @@ impl CallVideoView {
         self.images.len()
     }
 
+    /// The image a tile holds now (tests).
+    pub fn image(&self, key: &TileKey) -> Option<&Arc<RenderImage>> {
+        self.images.get(key)
+    }
+
     /// The tiles painted now, with the slot each reads (tests).
     pub fn shown(&self) -> &[(SharedString, TileKey)] {
         &self.shown

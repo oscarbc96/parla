@@ -582,4 +582,18 @@ mod tests {
         assert_eq!(lit_bars(1.0), METER_BARS);
         assert_eq!(lit_bars(7.0), METER_BARS);
     }
+
+    /// Settings covered by another window: no paint comes to take the
+    /// replaced frames, so a frame that was never painted is freed at once.
+    #[gpui::test]
+    fn a_covered_preview_holds_no_backlog_of_frames(cx: &mut gpui::TestAppContext) {
+        let preview = cx.new(|cx| CameraPreview::new(None, cx));
+        preview.update(cx, |p, cx| {
+            for v in 0..50 {
+                p.show(frame_image(2, 2, vec![v; 16]), cx);
+            }
+            assert!(p.image.is_some());
+            assert_eq!(p.retired.len(), 0);
+        });
+    }
 }
