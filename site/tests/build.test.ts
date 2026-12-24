@@ -321,3 +321,51 @@ describe("mobile menu", () => {
     expect(menu(ca)).toContain(">Producte<");
   });
 });
+
+describe("site chrome", () => {
+  const read = (file: string) => Bun.file(`dist/${file}`).text();
+
+  test("footer names every licence", async () => {
+    for (const file of ["index.html", "es/index.html", "ca/index.html"]) {
+      const html = await read(file);
+      const footer = html.slice(html.indexOf("<footer"));
+      for (const licence of [
+        "MPL-2.0",
+        "Elastic-2.0",
+        "Apache-2.0 OR MIT",
+        "CC-BY-4.0",
+      ]) {
+        expect(footer).toContain(licence);
+      }
+    }
+  });
+
+  test("header has a primary Download button on desktop", async () => {
+    for (const [file, label] of [
+      ["index.html", "Download"],
+      ["es/index.html", "Descargar"],
+      ["ca/index.html", "Baixa"],
+    ]) {
+      const html = await read(file);
+      const bar = html.slice(0, html.indexOf('id="site-menu"'));
+      expect(bar).toMatch(
+        new RegExp(
+          `<a[^>]*class="site-desktop-only btn btn-primary btn-sm"[^>]*>(?:\\s|<svg.*?</svg>)*${label}\\s*</a>`,
+          "s",
+        ),
+      );
+    }
+  });
+
+  test("changelog shows a feed link in each language", async () => {
+    for (const [file, href] of [
+      ["changelog/index.html", "/parla/changelog/atom.xml"],
+      ["es/changelog/index.html", "/parla/es/changelog/atom.xml"],
+      ["ca/changelog/index.html", "/parla/ca/changelog/atom.xml"],
+    ]) {
+      const html = await read(file);
+      const main = html.slice(html.indexOf("<main"), html.indexOf("</main>"));
+      expect(main).toContain(`href="${href}"`);
+    }
+  });
+});
