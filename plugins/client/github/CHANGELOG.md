@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.0.10](https://github.com/oscarbc96/parla/compare/client-plugin-github-v0.0.9...client-plugin-github-v0.0.10) (2026-12-24)
+
+
+### Fixes
+
+* **github:** show only the actions the pull request and your access allow ([#905](https://github.com/oscarbc96/parla/issues/905)) ([2f6cbd2](https://github.com/oscarbc96/parla/commit/2f6cbd27b472a14ef1f037123db3c50b3574e4d7))
+* **github:** show the Unified or Split control on the Files tab only ([#940](https://github.com/oscarbc96/parla/issues/940)) ([3da529d](https://github.com/oscarbc96/parla/commit/3da529daa87e239935cab5c766f0abe47e9da3e6))
+
 ## [0.0.9](https://github.com/oscarbc96/parla/compare/client-plugin-github-v0.1.1...client-plugin-github-v0.0.9) (2026-12-12)
 
 
