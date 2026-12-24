@@ -121,6 +121,11 @@ fn names(devices: Option<impl Iterator<Item = Device>>) -> Vec<String> {
     out
 }
 
+/// The error callback of every stream: hands failures to `report`.
+pub(super) fn report_failures(mut report: impl FnMut(String)) -> impl FnMut(cpal::Error) {
+    move |e| report(e.to_string())
+}
+
 /// The default microphone.
 pub struct CpalSource {
     device: Device,
@@ -226,7 +231,7 @@ fn build_input<T>(
     device: &Device,
     config: StreamConfig,
     mut on_pcm: impl FnMut(&[f32]) + Send + 'static,
-    mut on_error: impl FnMut(String) + Send + 'static,
+    on_error: impl FnMut(String) + Send + 'static,
 ) -> Result<Stream, PipelineError>
 where
     T: SizedSample + Send + 'static,
@@ -251,7 +256,7 @@ where
                     on_pcm(&resampled);
                 }
             },
-            move |e| on_error(e.to_string()),
+            report_failures(on_error),
             None,
         )
         .map_err(device_err)
@@ -419,7 +424,7 @@ where
                     out.demand.request();
                 }
             },
-            move |e| error_tx.report_error(e.to_string()),
+            report_failures(move |e| error_tx.report_error(e)),
             None,
         )
         .map_err(device_err)
@@ -450,6 +455,40 @@ mod permission_tests {
     fn granted_and_unsupported_do_not_ask() {
         for p in [Permission::Granted, Permission::Unsupported] {
             assert!(permit_input(p, || unreachable!("no prompt")).is_ok());
+        }
+    }
+}
+
+#[cfg(test)]
+mod stream_error_tests {
+    use super::*;
+    use cpal::{Error, ErrorKind};
+
+    fn reported(kind: ErrorKind) -> usize {
+        let mut count = 0;
+        report_failures(|_| count += 1)(Error::new(kind));
+        count
+    }
+
+    #[test]
+    fn a_stream_that_keeps_running_is_no_failure() {
+        for kind in [
+            ErrorKind::Xrun,
+            ErrorKind::DeviceChanged,
+            ErrorKind::RealtimeDenied,
+        ] {
+            assert_eq!(reported(kind), 0, "{kind:?}");
+        }
+    }
+
+    #[test]
+    fn a_stream_that_stopped_is_reported() {
+        for kind in [
+            ErrorKind::DeviceNotAvailable,
+            ErrorKind::StreamInvalidated,
+            ErrorKind::BackendError,
+        ] {
+            assert_eq!(reported(kind), 1, "{kind:?}");
         }
     }
 }
