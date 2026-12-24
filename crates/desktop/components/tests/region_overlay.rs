@@ -509,7 +509,7 @@ fn a_drag_holds_its_cursor_wherever_the_pointer_goes() {
 fn the_handle_dots_sit_on_the_rounded_outline(cx: &mut TestAppContext) {
     let (_, vcx, _) = open(cx, Some(r(100, 100, 200, 100)));
     // Where the 45 degree point of a corner's arc is, in from each edge.
-    let i = f32::from(themes::metrics::RADIUS_MD) * (1.0 - std::f32::consts::FRAC_1_SQRT_2);
+    let i = f32::from(themes::metrics::RADIUS_LG) * (1.0 - std::f32::consts::FRAC_1_SQRT_2);
     for (dot, x, y) in [
         ("region-dot-NorthWest", 100.0 + i, 100.0 + i),
         ("region-dot-NorthEast", 300.0 - i, 100.0 + i),
