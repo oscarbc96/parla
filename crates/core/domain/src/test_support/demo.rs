@@ -400,7 +400,7 @@ pub fn live_call(now: u64) -> LiveCall {
     LiveCall {
         id: LiveCallId(Arc::from("call-mobile")),
         conversation: cid(CONVERSATION),
-        participants: ["maya", CALL_SHARER, "jonas", "leo"].map(uid).into(),
+        participants: ["maya", CALL_SHARER, "jonas"].map(uid).into(),
         started: now.saturating_sub(12 * 60) as i64,
         created_by: Some(uid("maya")),
         is_dm: false,
@@ -448,10 +448,8 @@ fn open_messages(now: u64, lines: &[Line]) -> Vec<Message> {
 /// Adds `c` with `lines`, the last `unread` of them not read yet.
 fn add(p: &FakeProvider, now: u64, mut c: Conversation, lines: &[Line], unread: usize) {
     c.latest = lines.last().map(|(age, ..)| at(now, *age));
-    c.last_read = match lines.len().checked_sub(unread + 1) {
-        Some(read) => Some(at(now, lines[read].0)),
-        None => None,
-    };
+    let read = lines.len().checked_sub(unread + 1);
+    c.last_read = read.map(|read| at(now, lines[read].0));
     c.unread = unread > 0;
     let id = c.id.clone();
     p.add_conversation(c);

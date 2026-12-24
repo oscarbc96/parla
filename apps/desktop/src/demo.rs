@@ -164,6 +164,9 @@ fn show_call(
 /// `demo/shared-screen.html`.
 const SHARED_SCREEN: &[u8] = include_bytes!("demo/shared-screen.png");
 
+/// How often the shared picture is sent.
+const FRAME: Duration = Duration::from_millis(500);
+
 /// Plays the call of [`demo::live_call`]: its people, one of them speaking and
 /// one sharing a still picture.
 struct DemoEngine;
@@ -202,7 +205,7 @@ impl NativeEngine for DemoEngine {
                 .map(|user| Participant {
                     attendee_id: attendee(&user.0),
                     external_user_id: user.0.to_string(),
-                    muted: *user.0 == *"leo",
+                    muted: *user.0 == *"jonas",
                     ..Participant::default()
                 }),
         );
@@ -220,15 +223,21 @@ impl NativeEngine for DemoEngine {
             events.send(event);
         }
         let frames = Arc::new(VideoFrames::default());
-        // A still picture: sent each time the tile comes on screen.
-        let shown = Arc::downgrade(&frames);
-        frames.on_visibility(Box::new(move || {
-            if let (Some(frames), Some(picture)) = (shown.upgrade(), shared_screen())
-                && frames.wants(&screen)
-            {
-                frames.put(&screen, picture);
+        // Like a real video thread, it sends for as long as the call lasts: a
+        // window that opens later starts with no picture.
+        let sending = Arc::downgrade(&frames);
+        std::thread::spawn(move || {
+            let Some(picture) = shared_screen() else {
+                return;
+            };
+            while let Some(frames) = sending.upgrade() {
+                if frames.wants(&screen) {
+                    frames.put(&screen, picture.clone());
+                }
+                drop(frames);
+                std::thread::sleep(FRAME);
             }
-        }));
+        });
         (Box::new(DemoHandle { frames, events }), received)
     }
 }
