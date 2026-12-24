@@ -145,7 +145,9 @@ used entries past the 10 GB repo quota.
 
 Debugging what the app shows: `mise run app:shot -- --fixture` launches Parla on
 the synthetic fixture and saves a PNG of its window under `target/shots/`
-(macOS; see `.agents/skills/app-screenshot/SKILL.md`). Screenshots of a real
+(macOS; see `.agents/skills/app-screenshot/SKILL.md`). For product screenshots,
+`--env PARLA_FIXTURE=demo` opens a small English workspace of an invented company
+instead. Screenshots of a real
 account may hold private data: keep them local, never commit or attach them.
 
 ## Vendored GPUI Fast
