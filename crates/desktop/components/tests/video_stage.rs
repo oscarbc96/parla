@@ -581,3 +581,34 @@ fn a_raised_hand_and_a_reaction_show_on_their_tile_and_in_its_label(cx: &mut Tes
         "right"
     );
 }
+
+#[gpui::test]
+fn a_filled_stage_centres_the_grid_vertically_for_any_count(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+    });
+    for count in [1usize, 2, 5] {
+        let mut cameras: Vec<VideoTileModel> =
+            (1..count).map(|i| tile(&i.to_string(), false)).collect();
+        cameras.push(own());
+        let model = VideoStageModel {
+            cameras,
+            screen: None,
+            fill: true,
+            focus: None,
+            mode: StageLayout::Grid,
+        };
+        let (_v, vcx) = cx.add_window_view(move |_, _| Filled { model });
+        vcx.run_until_parked();
+        let stage = vcx.debug_bounds("video-stage").expect("the stage");
+        let grid = vcx.debug_bounds("video-grid").expect("the grid");
+        let above = grid.top() - stage.top();
+        // The stage's bottom padding is not free space.
+        let below = stage.bottom() - grid.bottom() - metrics::SPACE_3;
+        assert!(
+            (above - below).abs() <= gpui::px(1.0),
+            "{count} tiles: {above:?} above, {below:?} below"
+        );
+    }
+}

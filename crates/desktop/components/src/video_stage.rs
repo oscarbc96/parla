@@ -833,6 +833,7 @@ pub fn video_stage_full(
         .max_w_full();
     if content.fill {
         grid = grid.justify_center();
+        stage = stage.justify_center();
     } else {
         // The rows that do not fit in the capped stage scroll.
         grid = grid

@@ -807,6 +807,33 @@ fn call_window_avatars() {
 }
 
 #[test]
+fn call_window_tall_1() {
+    run("call_window_tall_1", || StageOptions {
+        call_window: true,
+        call_tall: true,
+        ..Default::default()
+    });
+}
+
+#[test]
+fn call_window_tall_2() {
+    run("call_window_tall_2", || StageOptions {
+        call_window: true,
+        call_tall: true,
+        ..Default::default()
+    });
+}
+
+#[test]
+fn call_window_tall_3() {
+    run("call_window_tall_3", || StageOptions {
+        call_window: true,
+        call_tall: true,
+        ..Default::default()
+    });
+}
+
+#[test]
 fn call_window_speaker() {
     run("call_window_speaker", || StageOptions {
         call_window: true,

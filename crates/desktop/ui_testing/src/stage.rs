@@ -86,6 +86,9 @@ pub struct StageOptions {
     pub keep_on_top: bool,
     /// With `call_window`: render at the window's minimum size.
     pub call_min_size: bool,
+    /// With `call_window`: render in a tall window (the minimum width by
+    /// `TALL_CALL_HEIGHT`), where a short grid must sit in the middle.
+    pub call_tall: bool,
     /// With `call_window`: the chat panel is open at the right of the stage,
     /// showing the scenario's thread (as `parla::call_window` draws it).
     pub call_chat: bool,
@@ -2080,6 +2083,11 @@ pub fn capture_frames(
             themes::metrics::LAYOUT_CALL_MINI_WIDTH,
             themes::metrics::LAYOUT_CALL_MINI_HEIGHT,
         ))
+    } else if opts.call_tall {
+        Some((
+            themes::metrics::LAYOUT_CALL_WINDOW_MIN_WIDTH,
+            gpui::px(TALL_CALL_HEIGHT),
+        ))
     } else if opts.keep_on_top || opts.call_min_size {
         Some((
             themes::metrics::LAYOUT_CALL_WINDOW_MIN_WIDTH,
@@ -2170,6 +2178,9 @@ const TOOLTIP_WAIT: std::time::Duration = std::time::Duration::from_millis(600);
 
 /// Logical height of the stage for the reminder editor scenario.
 pub const EDIT_STAGE_HEIGHT: f32 = 800.0;
+
+/// The height of the tall call window scenarios.
+pub const TALL_CALL_HEIGHT: f32 = 800.0;
 
 /// All unreads with saved items: wide enough for the Later aside beside it.
 fn wide_later(s: &Scenario) -> bool {
