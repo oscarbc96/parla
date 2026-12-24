@@ -1768,6 +1768,19 @@ fn call_window_avatars() -> Scenario {
     s
 }
 
+/// The call window's grid with `count` cameras, this user's last, for a tall
+/// window (the grid sits in the middle of the stage).
+fn call_window_tall(name: &'static str, count: usize) -> Scenario {
+    let mut s = call_window_avatars();
+    s.name = name;
+    if let Some(video) = &mut s.video {
+        let own = video.cameras.pop();
+        video.cameras.truncate(count - 1);
+        video.cameras.extend(own);
+    }
+    s
+}
+
 /// The call window in the speaker view: Dev (speaking, no camera) large, and
 /// Bob (camera), Cleo (muted, avatar) and this user in the strip below.
 fn call_window_speaker() -> Scenario {
@@ -8363,6 +8376,9 @@ pub fn all() -> Vec<Scenario> {
         call_window_ringing(),
         call_window_gestures(),
         call_window_avatars(),
+        call_window_tall("call_window_tall_1", 1),
+        call_window_tall("call_window_tall_2", 2),
+        call_window_tall("call_window_tall_3", 3),
         call_window_speaker(),
         call_window_on_top(),
         call_window_chat(),
