@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { ALL, classify, decide, githubOutput, MAIN, miseDiffIsNonRustTools, prePushTasks } from "./changes";
+import { ALL, classify, decide, githubOutput, isVersionOnlyRelease, MAIN, miseDiffIsNonRustTools, prePushTasks } from "./changes";
 import { STAMP_FILES } from "./stamp-files";
 
 const tasks = (files: string[]) => prePushTasks(classify(files), files);
@@ -114,9 +114,9 @@ describe("deps legs", () => {
     expect(ALL.deps).toEqual(["rust", "site"]);
   });
   test("the GitHub output is a JSON list for the matrix", () => {
-    expect(githubOutput({ rust: true, site: false, deps: ["site"] })).toEqual(["rust=true", "site=false", 'deps=["site"]', "lean=false"]);
-    expect(githubOutput({ rust: false, site: false, deps: [] })).toEqual(["rust=false", "site=false", "deps=[]", "lean=false"]);
-    expect(githubOutput(MAIN)).toEqual(["rust=true", "site=true", "deps=[]", "lean=true"]);
+    expect(githubOutput({ rust: true, site: false, deps: ["site"] })).toEqual(["rust=true", "site=false", 'deps=["site"]', "lean=false", "version_only=false"]);
+    expect(githubOutput({ rust: false, site: false, deps: [] })).toEqual(["rust=false", "site=false", "deps=[]", "lean=false", "version_only=false"]);
+    expect(githubOutput(MAIN)).toEqual(["rust=true", "site=true", "deps=[]", "lean=true", "version_only=false"]);
   });
 });
 
@@ -227,5 +227,35 @@ describe("decide with --all-unless-stamps (pushes to main)", () => {
   });
   test("--all still wins", () => {
     expect(decide([STAMP_FILES[0]], true, true)).toEqual({ ...ALL });
+  });
+});
+
+describe("version-only release PRs", () => {
+  const branch = "release-please--branches--main--components--desktop";
+  const desktop = [".release-please-manifest.json", "CHANGELOG.md", "Cargo.lock", "Cargo.toml"];
+  const bumps = ['-version = "0.0.30"', '+version = "0.0.31"'];
+  test("release-please's own bumps and changelogs count", () => {
+    expect(isVersionOnlyRelease(branch, desktop, bumps)).toBe(true);
+    const plugin = ["plugins/client/Cargo.lock", "plugins/client/github/Cargo.toml", "plugins/client/github/plugin.toml", "plugins/client/github/CHANGELOG.md"];
+    expect(isVersionOnlyRelease(branch, plugin, bumps)).toBe(true);
+    expect(isVersionOnlyRelease(branch, ["apps/web/version.txt", "apps/web/CHANGELOG.md"], [])).toBe(true);
+  });
+  test("only on a release-please branch", () => {
+    expect(isVersionOnlyRelease("chore/bump", desktop, bumps)).toBe(false);
+    expect(isVersionOnlyRelease("", desktop, bumps)).toBe(false);
+  });
+  test("any other file or manifest line runs everything", () => {
+    expect(isVersionOnlyRelease(branch, [...desktop, "crates/core/store/src/lib.rs"], bumps)).toBe(false);
+    expect(isVersionOnlyRelease(branch, desktop, [...bumps, '+checksum = "abc"'])).toBe(false);
+    expect(isVersionOnlyRelease(branch, desktop, ['+serde = { version = "1.0.0" }'])).toBe(false);
+  });
+  test("an unreadable or empty diff runs everything", () => {
+    expect(isVersionOnlyRelease(branch, null, bumps)).toBe(false);
+    expect(isVersionOnlyRelease(branch, [], bumps)).toBe(false);
+    expect(isVersionOnlyRelease(branch, desktop, null)).toBe(false);
+    expect(isVersionOnlyRelease(branch, desktop, [])).toBe(false);
+  });
+  test("the output CI reads", () => {
+    expect(githubOutput({ rust: true, site: true, deps: ["rust"], versionOnly: true })).toContain("version_only=true");
   });
 });
