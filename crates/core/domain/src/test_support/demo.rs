@@ -7,8 +7,8 @@ use std::sync::Arc;
 
 use super::{FakeProvider, cid, conv, member, uid};
 use crate::{
-    Capabilities, Conversation, ConversationId, ConversationKind, EmojiRef, HitSource, Message,
-    MessageHit, MessageId, MessageTs, ProviderEvent, Reaction, UserId,
+    Capabilities, Conversation, ConversationId, ConversationKind, EmojiRef, HitSource, LiveCall,
+    LiveCallId, Message, MessageHit, MessageId, MessageTs, ProviderEvent, Reaction, UserId,
 };
 
 /// The company, also the name the demo's provider goes by.
@@ -19,6 +19,9 @@ pub const CONVERSATION: &str = "C-mobile";
 pub const SEARCH: &str = "offline";
 /// Minutes before `now` of the message with the thread.
 const THREAD_AGE: u64 = 47;
+
+/// The person who shares their screen in [`live_call`].
+pub const CALL_SHARER: &str = "priya";
 
 const ME: &str = "robin";
 
@@ -391,6 +394,23 @@ pub fn thread_root(now: u64) -> MessageId {
     }
 }
 
+/// A call that runs in [`CONVERSATION`] and the signed-in user can join. The
+/// workspace starts without it: push it to show a call.
+pub fn live_call(now: u64) -> LiveCall {
+    LiveCall {
+        id: LiveCallId(Arc::from("call-mobile")),
+        conversation: cid(CONVERSATION),
+        participants: ["maya", CALL_SHARER, "jonas", "leo"].map(uid).into(),
+        started: now.saturating_sub(12 * 60) as i64,
+        created_by: Some(uid("maya")),
+        is_dm: false,
+        webinar: None,
+        thread: None,
+        invited: Default::default(),
+        declined: Default::default(),
+    }
+}
+
 /// The open conversation's messages: reactions, a code block and a thread.
 fn open_messages(now: u64, lines: &[Line]) -> Vec<Message> {
     let c = cid(CONVERSATION);
@@ -452,6 +472,9 @@ pub fn demo_workspace(now: u64) -> FakeProvider {
             search: true,
             pins: true,
             saved: true,
+            live_calls: true,
+            call_surface: true,
+            native_calls: true,
             ..Capabilities::default()
         })
         .with_threaded_history();

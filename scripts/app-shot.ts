@@ -47,7 +47,7 @@ export const USAGE = `usage: mise run app:shot -- [options]
   --env KEY=VAL            environment for Parla, repeatable
   --fixture                shorthand for --env PARLA_FIXTURE=perf
                            (PARLA_FIXTURE=demo: the English product demo;
-                           PARLA_DEMO_VIEW=conversation|thread|switcher|search)
+                           PARLA_DEMO_VIEW=conversation|thread|switcher|search|call)
   --attach                 capture an already running parla instead of launching
   --appearance light|dark|both   theme mode (launched runs only)
   --timeout <ms>           give up waiting after this long (default 60000)`;

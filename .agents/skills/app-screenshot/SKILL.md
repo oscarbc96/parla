@@ -19,7 +19,7 @@ look at it, before and after every UI or app-behaviour fix.
 ```sh
 mise run app:shot -- --fixture --appearance both        # synthetic data, light and dark
 mise run app:shot -- --fixture --wait-log "started" --delay 1500 --out target/shots/after.png
-mise run app:shot -- --env PARLA_FIXTURE=demo --env PARLA_DEMO_VIEW=thread --wait-log "demo view shown" # product demo in English; views: conversation, thread, switcher, search
+mise run app:shot -- --env PARLA_FIXTURE=demo --env PARLA_DEMO_VIEW=thread --wait-log "demo view shown" # product demo in English; views: conversation, thread, switcher, search, call
 mise run app:shot -- --attach --out target/shots/now.png # an already running parla
 ```
 
