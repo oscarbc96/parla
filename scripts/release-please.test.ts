@@ -138,8 +138,25 @@ describe("versions", () => {
       type: "toml",
       path: "Cargo.lock",
       jsonpath:
-        "$.package[?(!@.source && @.version.value != '0.0.0' && @.name.value != 'gpui-fast' && @.name.value != 'gpui-fast-web' && @.name.value != 'gpui-fast-macos')].version",
+        "$.package[?(!@.source && @.version.value != '0.0.0' && @.name.value != 'gpui-fast' && @.name.value != 'gpui-fast-web' && @.name.value != 'gpui-fast-macos' && @.name.value != 'notify')].version",
     });
+  });
+  test("a lock entry that matches by missing source names every vendored crate in that lock", () => {
+    // A vendored crate is sourceless too: a release that rewrites its version leaves a lock file
+    // cargo refuses with --locked, so the release pull request cannot build.
+    let checked = 0;
+    for (const [id, pkg] of Object.entries<any>(config.packages)) {
+      for (const f of pkg["extra-files"] ?? []) {
+        if (typeof f === "string" || !f.path?.endsWith("Cargo.lock") || !f.jsonpath?.includes("!@.source")) continue;
+        const lockPath = f.path.startsWith("/") ? f.path.slice(1) : id === "." ? f.path : `${id}/${f.path}`;
+        const packages = (Bun.TOML.parse(read(lockPath)) as any).package;
+        for (const p of packages.filter((x: any) => !x.source && VENDORED.has(x.name))) {
+          expect(f.jsonpath, `${id}: ${lockPath} ${p.name}`).toContain(`@.name.value != '${p.name}'`);
+          checked++;
+        }
+      }
+    }
+    expect(checked).toBeGreaterThan(0);
   });
   test("no extra-files entry reaches into another workspace's Cargo.lock for a shared crate", () => {
     // A shared crate is unversioned, so no release bumps it; an entry for one would rewrite 0.0.0.
