@@ -158,8 +158,8 @@ pub fn i420_to_nv12(
         )));
     }
     // 16.16 fixed point: 255/219 and 255/224, rounded to nearest.
-    let luma = |v: u8| ((i32::from(v) - 16) * 76_309 + 32_768 >> 16).clamp(0, 255) as u8;
-    let chroma = |v: u8| ((i32::from(v) - 128) * 74_606 + 8_421_376 >> 16).clamp(0, 255) as u8;
+    let luma = |v: u8| (((i32::from(v) - 16) * 76_309 + 32_768) >> 16).clamp(0, 255) as u8;
+    let chroma = |v: u8| (((i32::from(v) - 128) * 74_606 + 8_421_376) >> 16).clamp(0, 255) as u8;
     for (dst, src) in y.chunks_mut(y_stride).zip(frame.y().chunks_exact(w)) {
         match range {
             Range::Video => dst[..w].copy_from_slice(src),

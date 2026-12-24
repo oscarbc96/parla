@@ -6,7 +6,7 @@
 
 use std::collections::HashMap;
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use calls::frames::{TileKey, VideoFrames, VideoKind};
@@ -136,7 +136,7 @@ impl Render for Stage {
 /// The running call; dropping it ends the threads.
 pub struct CallVideo {
     window: WindowHandle<Stage>,
-    receiver: Arc<VideoReceiver>,
+    receiver: Arc<Mutex<VideoReceiver>>,
     _sender: VideoSender,
     _remote: Task<()>,
 }
@@ -178,7 +178,7 @@ impl CallVideo {
             .map_err(|e| e.to_string())?;
         let receiver =
             VideoReceiver::start(codecs.clone(), frames.clone(), Box::new(|_| {})).map_err(text)?;
-        let receiver = Arc::new(receiver);
+        let receiver = Arc::new(Mutex::new(receiver));
         let own = (0..LOOP)
             .map(|n| test_pattern(CAMERA_WIDTH, CAMERA_HEIGHT, n))
             .collect();
@@ -203,7 +203,11 @@ impl CallVideo {
         let remote = cx.background_executor().spawn(async move {
             let start = Instant::now();
             for (n, picture) in (0u32..).zip(clip.iter().cycle()) {
-                push.push(&remote, picture.data.clone(), true);
+                push.lock().unwrap_or_else(PoisonError::into_inner).push(
+                    &remote,
+                    picture.data.clone(),
+                    true,
+                );
                 let next = Duration::from_secs(1) * (n + 1) / fps;
                 executor.timer(next.saturating_sub(start.elapsed())).await;
             }
@@ -217,9 +221,10 @@ impl CallVideo {
     }
 
     pub fn counts(&self, cx: &mut AsyncApp) -> Counts {
+        let receiver = self.receiver.lock().unwrap_or_else(PoisonError::into_inner);
         let stage = self.window.update(cx, |s, _, _| s.counts);
         Counts {
-            decoded: self.receiver.stats().frames_decoded,
+            decoded: receiver.stats().frames_decoded,
             ..stage.unwrap_or_default()
         }
     }
