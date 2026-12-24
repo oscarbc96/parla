@@ -445,14 +445,16 @@ fn add(p: &FakeProvider, now: u64, mut c: Conversation, lines: &[Line], unread: 
 
 /// The demo workspace as seen at `now` (Unix seconds).
 pub fn demo_workspace(now: u64) -> FakeProvider {
-    let p = FakeProvider::new("demo", uid(ME)).with_capabilities(Capabilities {
-        threads: true,
-        presence: true,
-        search: true,
-        pins: true,
-        saved: true,
-        ..Capabilities::default()
-    });
+    let p = FakeProvider::new("demo", uid(ME))
+        .with_capabilities(Capabilities {
+            threads: true,
+            presence: true,
+            search: true,
+            pins: true,
+            saved: true,
+            ..Capabilities::default()
+        })
+        .with_threaded_history();
     p.set_workspace_name(NAME);
     for (id, name, title) in PEOPLE {
         let mut m = member(id, name);

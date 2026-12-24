@@ -862,6 +862,9 @@ pub fn fake_channel_name(typed: &str) -> crate::ChannelName {
 pub struct FakeProvider {
     key: WorkspaceKey,
     caps: Capabilities,
+    /// `history` leaves out thread replies that were not also sent to the
+    /// conversation.
+    threaded_history: bool,
     inner: Mutex<Inner>,
 }
 
@@ -870,6 +873,7 @@ impl FakeProvider {
         Self {
             key: WorkspaceKey::new("fake", workspace_id),
             caps: Capabilities::default(),
+            threaded_history: false,
             inner: Mutex::new(Inner {
                 self_user: Some(self_user),
                 name: Arc::from("Fake Workspace"),
@@ -898,6 +902,13 @@ impl FakeProvider {
 
     pub fn with_capabilities(mut self, caps: Capabilities) -> Self {
         self.caps = caps;
+        self
+    }
+
+    /// Makes `history` leave out thread replies that were not also sent to the
+    /// conversation, as a real provider does. By default it returns them all.
+    pub fn with_threaded_history(mut self) -> Self {
+        self.threaded_history = true;
         self
     }
 
@@ -1576,6 +1587,11 @@ impl ChatProvider for FakeProvider {
                 let older: Vec<&Message> = all
                     .iter()
                     .filter(|m| before.as_ref().is_none_or(|b| m.id.ts < *b))
+                    .filter(|m| {
+                        !self.threaded_history
+                            || m.broadcast
+                            || m.thread_root.as_ref().is_none_or(|r| *r == m.id.ts)
+                    })
                     .collect();
                 let keep = (limit as usize).min(older.len());
                 let start = older.len() - keep;
