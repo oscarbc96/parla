@@ -19,7 +19,8 @@ Provider logos
 --------------
 crates/providers/slack/provider/assets/provider-logo.svg is the Slack logo, a
 trademark of Slack Technologies, LLC. It is not licensed under the MPL-2.0 and
-is used only to identify the Slack service.
+is used only to identify the Slack service. It is the mark as served by
+slack.com (marketing/img/nav/logo.svg, fetched 2026-12-24), unmodified.
 
 Original Parla assets
 ---------------------
