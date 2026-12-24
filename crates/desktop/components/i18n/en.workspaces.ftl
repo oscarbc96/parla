@@ -118,6 +118,7 @@ snippet-offer-language = Language
 snippet-offer-auto = auto-detected
 snippet-offer-share = Create snippet
 snippet-offer-paste = Paste as text
+snippet-offer-code = Paste as code block
 snippet-offer-dismiss = Discard the paste
 snippet-offer-dialog-title = Create a code snippet
 snippet-offer-wrap = Wrap lines

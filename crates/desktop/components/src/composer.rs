@@ -1742,6 +1742,18 @@ impl<S: ComposerSource + 'static> Composer<S> {
         cx.notify();
     }
 
+    /// Puts the offered paste in the draft as a code block of the dialog's language.
+    pub fn paste_snippet_as_code_block(&mut self, cx: &mut Context<Self>) {
+        let Some(o) = self.snippet_offer.take() else {
+            return;
+        };
+        let lang = domain::code_fence::language_id(o.language.id).filter(|id| *id != "text");
+        self.input
+            .update(cx, |i, cx| i.insert_code_block(&o.text, lang, cx));
+        self.refocus = true;
+        cx.notify();
+    }
+
     /// Drops the offered paste.
     pub fn dismiss_snippet_offer(&mut self, cx: &mut Context<Self>) {
         if self.snippet_offer.take().is_some() {
@@ -6293,6 +6305,18 @@ impl<S: ComposerSource + 'static> Composer<S> {
                         .debug_selector(|| "composer-snippet-paste".into()),
                         cx,
                         |this, _, cx| this.paste_snippet_as_text(cx),
+                    ))
+                    .child(crate::controls::on_activate(
+                        crate::controls::button(
+                            "composer-snippet-code",
+                            t!(l, "snippet-offer-code").into_owned(),
+                            crate::controls::ButtonKind::Secondary,
+                            true,
+                            &colors,
+                        )
+                        .debug_selector(|| "composer-snippet-code".into()),
+                        cx,
+                        |this, _, cx| this.paste_snippet_as_code_block(cx),
                     ))
                     .child(crate::controls::on_activate(
                         crate::controls::button(
