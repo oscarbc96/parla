@@ -82,8 +82,8 @@ impl SignIn for WebSignIn {
         Some(LocalizedText::new("web", "provider-description").into())
     }
 
-    fn provider_logo(&self) -> Option<sign_in::ProviderLogo> {
-        Some(sign_in::ProviderLogo::Parla)
+    fn provider_logo(&self) -> Option<components::sign_in::ProviderLogo> {
+        Some(components::sign_in::ProviderLogo::Parla)
     }
 
     fn notice(&self) -> Vec<SignInText> {
