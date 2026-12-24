@@ -1226,6 +1226,7 @@ dependencies = [
  "tokio-tungstenite",
  "tracing",
  "url",
+ "vaapi",
  "windows 0.101.0",
  "wry",
  "zeroize",
@@ -12331,6 +12332,15 @@ dependencies = [
  "aligned-vec",
  "num-traits",
  "wasm-bindgen",
+]
+
+[[package]]
+name = "vaapi"
+version = "0.0.30"
+dependencies = [
+ "libc",
+ "libloading 0.8.9",
+ "tempfile",
 ]
 
 [[package]]
