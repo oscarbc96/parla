@@ -157,7 +157,11 @@ impl Default for FetchConfig {
 pub enum Kind {
     Html,
     Image,
+    /// A JSON document of at most [`MAX_JSON_BYTES`], never truncated.
+    Json,
 }
+
+pub const MAX_JSON_BYTES: usize = 512 * 1024;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum FetchError {
@@ -372,6 +376,7 @@ impl Fetcher {
         let accept = match kind {
             Kind::Html => "text/html,application/xhtml+xml;q=0.9",
             Kind::Image => "image/png,image/jpeg,image/gif,image/webp",
+            Kind::Json => "application/json",
         };
         let req = Request::builder()
             .method(Method::GET)
@@ -422,6 +427,10 @@ impl Fetcher {
                 ctype.as_str(),
                 "image/png" | "image/jpeg" | "image/gif" | "image/webp"
             ),
+            Kind::Json => matches!(
+                ctype.as_str(),
+                "application/json" | "application/jwk-set+json"
+            ),
         };
         if !ok_type {
             return Err(FetchError::ContentType);
@@ -429,6 +438,7 @@ impl Fetcher {
         let cap = match kind {
             Kind::Html => self.cfg.max_html_bytes,
             Kind::Image => self.cfg.max_image_bytes,
+            Kind::Json => MAX_JSON_BYTES,
         };
         if kind == Kind::Image
             && resp
@@ -449,7 +459,7 @@ impl Fetcher {
                 continue;
             };
             if out.len() + data.len() > cap {
-                if kind == Kind::Image {
+                if kind != Kind::Html {
                     return Err(FetchError::TooLarge);
                 }
                 out.extend_from_slice(&data[..cap - out.len()]);

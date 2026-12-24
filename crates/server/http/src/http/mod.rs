@@ -5,6 +5,7 @@ mod access_logs;
 mod activity;
 mod admin;
 mod admin_convs;
+mod agents;
 mod app_grants;
 mod apps;
 mod auth;
@@ -214,6 +215,7 @@ fn api_routes(state: &Arc<AppState>) -> Router<Arc<AppState>> {
         .route("/v1/workspaces/{w}/counts", get(read_state::counts))
         .merge(people::routes())
         .merge(bots::routes())
+        .merge(agents::routes())
         .merge(commands::routes())
         .merge(subs::routes())
         .merge(apps::routes())

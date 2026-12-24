@@ -30,6 +30,8 @@ pub struct AppState {
     pub auth: Arc<crate::auth::Auth>,
     /// Token-bucket rate limits.
     pub limiter: crate::ratelimit::RateLimiter,
+    /// Federated agents: issuer keys, used tokens (research spike).
+    pub(crate) agents: crate::auth::oidc::Agents,
     /// Link previews.
     pub previews: Arc<crate::previews::Previews>,
     /// Logs, metrics, health.
@@ -320,6 +322,7 @@ impl AppState {
             auth,
             limiter,
             previews,
+            agents: Default::default(),
             ops,
             seams,
             features,

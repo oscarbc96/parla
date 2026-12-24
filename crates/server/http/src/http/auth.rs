@@ -32,6 +32,7 @@ use crate::store::{
 };
 
 const SEC: u64 = 1_000_000;
+const JWT_BEARER: &str = "urn:ietf:params:oauth:grant-type:jwt-bearer";
 
 /// The OAuth issuer's routes (the `identity` part).
 pub fn identity_routes(prefix: &str) -> Router<Arc<AppState>> {
@@ -320,7 +321,7 @@ pub async fn metadata(
         "revocation_endpoint": format!("{url}/oauth/revoke"),
         "response_types_supported": ["code"],
         "response_modes_supported": ["query"],
-        "grant_types_supported": ["authorization_code", "refresh_token"],
+        "grant_types_supported": ["authorization_code", "refresh_token", JWT_BEARER],
         "code_challenge_methods_supported": ["S256"],
         "token_endpoint_auth_methods_supported": ["none"],
         "revocation_endpoint_auth_methods_supported": ["none"],
@@ -349,6 +350,8 @@ pub struct TokenForm {
     device_kind: Option<String>,
     client_secret: Option<String>,
     scope: Option<String>,
+    assertion: Option<String>,
+    workspace: Option<String>,
 }
 
 fn token_response(
@@ -385,10 +388,11 @@ pub async fn token(
     let resp = match f.grant_type.as_deref() {
         Some("authorization_code") => code_grant(&st, &org, f, &addr).await,
         Some("refresh_token") => refresh_grant(&st, &org, f).await,
+        Some(JWT_BEARER) => super::agents::grant(&st, &org, f.assertion, f.workspace).await,
         _ => oauth_error(
             400,
             "unsupported_grant_type",
-            "Use authorization_code or refresh_token.",
+            "Use authorization_code, refresh_token or jwt-bearer.",
         ),
     };
     if resp.status() != StatusCode::OK {

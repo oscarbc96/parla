@@ -41,7 +41,13 @@ impl Signer {
         let dir = tempfile::tempdir().unwrap();
         let out = dir.path().join("k.der");
         let ok = std::process::Command::new("openssl")
-            .args(["genpkey", "-algorithm", "RSA", "-pkeyopt", "rsa_keygen_bits:2048"])
+            .args([
+                "genpkey",
+                "-algorithm",
+                "RSA",
+                "-pkeyopt",
+                "rsa_keygen_bits:2048",
+            ])
             .args(["-outform", "DER", "-out"])
             .arg(&out)
             .output()
@@ -271,7 +277,8 @@ async fn dm(agent: &Client, other: &str) -> String {
 async fn blocked_agent_asks_a_person_and_gets_the_answer() {
     let e = env().await;
     let b = e.srv.client("bob").await;
-    e.configure("registered", json!([e.rule(&e.a.user_id)])).await;
+    e.configure("registered", json!([e.rule(&e.a.user_id)]))
+        .await;
 
     let agent = e.agent().await;
     let mut ev = agent.live().await;
@@ -281,9 +288,12 @@ async fn blocked_agent_asks_a_person_and_gets_the_answer() {
     let ts = posted.json()["ts"].as_u64().unwrap();
 
     assert_eq!(b.message(&c, ts).await.text, "Ship it?");
-    b.wpost(&format!("/conversations/{c}/messages/{ts}/actions/yes"), &json!({}))
-        .await
-        .expect(202);
+    b.wpost(
+        &format!("/conversations/{c}/messages/{ts}/actions/yes"),
+        &json!({}),
+    )
+    .await
+    .expect(202);
     let i = next_frame(&mut ev, "interaction").await;
     assert_eq!(i["user"], json!(b.user_id));
     assert_eq!(i["action"]["value"], "yes");
@@ -300,7 +310,9 @@ async fn blocked_agent_asks_a_person_and_gets_the_answer() {
     b.post(&c, "and tag the release").await;
     let frames = quiet_jsons(&mut ev).await;
     assert!(
-        frames.iter().any(|f| f.to_string().contains("and tag the release")),
+        frames
+            .iter()
+            .any(|f| f.to_string().contains("and tag the release")),
         "{frames:?}"
     );
 
@@ -340,14 +352,25 @@ async fn bad_tokens_are_rejected() {
     let headed = |h: Value| e.iss.key.jwt(&h, &base());
     let good = e.iss.key.jwt(&e.header(), &base());
 
-    let none = format!("{}.{}.", part(&json!({ "alg": "none", "kid": "k1" })), part(&base()));
+    let none = format!(
+        "{}.{}.",
+        part(&json!({ "alg": "none", "kid": "k1" })),
+        part(&base())
+    );
     let hs = {
-        let input = format!("{}.{}", part(&json!({ "alg": "HS256", "kid": "k1" })), part(&base()));
+        let input = format!(
+            "{}.{}",
+            part(&json!({ "alg": "HS256", "kid": "k1" })),
+            part(&base())
+        );
         let k = ring::hmac::Key::new(
             ring::hmac::HMAC_SHA256,
             e.iss.key.jwk("k1").to_string().as_bytes(),
         );
-        format!("{input}.{}", B64.encode(ring::hmac::sign(&k, input.as_bytes())))
+        format!(
+            "{input}.{}",
+            B64.encode(ring::hmac::sign(&k, input.as_bytes()))
+        )
     };
     let tampered = {
         let p: Vec<&str> = good.split('.').collect();
@@ -358,7 +381,10 @@ async fn bad_tokens_are_rejected() {
     };
     let cases: Vec<(&str, String)> = vec![
         ("wrong aud", with("aud", json!("https://elsewhere.example"))),
-        ("discovery names another issuer", with("iss", json!(format!("{}/liar", e.iss.url)))),
+        (
+            "discovery names another issuer",
+            with("iss", json!(format!("{}/liar", e.iss.url))),
+        ),
         ("expired", {
             let mut c = base();
             c["iat"] = json!(now - 600);
@@ -373,23 +399,40 @@ async fn bad_tokens_are_rejected() {
         ("long sub", with("sub", json!("x".repeat(256)))),
         ("alg none", none),
         ("HS256 with the public key", hs),
-        ("header alg is not the key's", headed(json!({ "alg": "RS256", "kid": "k1" }))),
-        ("crit", headed(json!({ "alg": "ES256", "kid": "k1", "crit": ["x"], "x": 1 }))),
+        (
+            "header alg is not the key's",
+            headed(json!({ "alg": "RS256", "kid": "k1" })),
+        ),
+        (
+            "crit",
+            headed(json!({ "alg": "ES256", "kid": "k1", "crit": ["x"], "x": 1 })),
+        ),
         ("no kid", headed(json!({ "alg": "ES256" }))),
-        ("unknown kid", headed(json!({ "alg": "ES256", "kid": "k9" }))),
+        (
+            "unknown kid",
+            headed(json!({ "alg": "ES256", "kid": "k9" })),
+        ),
         ("tampered payload", tampered),
         ("over 16 KiB", with("pad", json!("x".repeat(17 * 1024)))),
         ("claim mismatch", with("ref", json!("dev"))),
     ];
     for (name, token) in cases {
         let (s, v) = e.exchange(&token).await;
-        assert_eq!((s, v["error"].as_str()), (400, Some("invalid_grant")), "{name}: {v}");
+        assert_eq!(
+            (s, v["error"].as_str()),
+            (400, Some("invalid_grant")),
+            "{name}: {v}"
+        );
     }
 
     let (s, v) = e.exchange(&good).await;
     assert_eq!(s, 200, "{v}");
     let (s, v) = e.exchange(&good).await;
-    assert_eq!((s, v["error"].as_str()), (400, Some("invalid_grant")), "replay: {v}");
+    assert_eq!(
+        (s, v["error"].as_str()),
+        (400, Some("invalid_grant")),
+        "replay: {v}"
+    );
 
     // Without a jti the token itself is single use, also with the other
     // valid encoding of its ECDSA signature.
@@ -402,7 +445,8 @@ async fn bad_tokens_are_rejected() {
 #[tokio::test]
 async fn rs256_is_accepted_and_checked() {
     let e = env_with(issuer_with(Signer::rs()).await).await;
-    e.configure("registered", json!([e.rule(&e.a.user_id)])).await;
+    e.configure("registered", json!([e.rule(&e.a.user_id)]))
+        .await;
     let good = e.token("agent-1");
     let (input, _) = good.rsplit_once('.').unwrap();
     let bad = format!("{input}.{}", B64.encode([7u8; 256]));
@@ -435,7 +479,11 @@ async fn open_mode_waits_for_an_admin_and_registered_mode_records_nothing() {
     e.configure("open", json!([])).await;
     for _ in 0..2 {
         let (s, v) = e.exchange(&e.token("agent-1")).await;
-        assert_eq!((s, v["error"].as_str()), (400, Some("authorization_pending")), "{v}");
+        assert_eq!(
+            (s, v["error"].as_str()),
+            (400, Some("authorization_pending")),
+            "{v}"
+        );
     }
     let pending = e.requests().await;
     assert_eq!(pending.len(), 1, "{pending:?}");
@@ -464,7 +512,8 @@ async fn open_mode_waits_for_an_admin_and_registered_mode_records_nothing() {
 #[tokio::test]
 async fn expired_tokens_do_not_fill_the_bots_token_cap() {
     let e = env().await;
-    e.configure("registered", json!([e.rule(&e.a.user_id)])).await;
+    e.configure("registered", json!([e.rule(&e.a.user_id)]))
+        .await;
     for i in 0..12 {
         let (s, v) = e.exchange(&e.token("agent-1")).await;
         assert_eq!(s, 200, "exchange {i}: {v}");
@@ -485,14 +534,19 @@ async fn a_deactivated_sponsor_ends_the_agent() {
         .expect(200);
     agent.get("/v1/session").await.expect(401);
     let (s, v) = e.exchange(&e.token("agent-1")).await;
-    assert_eq!((s, v["error"].as_str()), (400, Some("invalid_grant")), "{v}");
+    assert_eq!(
+        (s, v["error"].as_str()),
+        (400, Some("invalid_grant")),
+        "{v}"
+    );
 }
 
 #[tokio::test]
 async fn admin_routes_refuse_members_and_bots_and_bad_settings() {
     let e = env().await;
     let b = e.srv.client("bob").await;
-    e.configure("registered", json!([e.rule(&e.a.user_id)])).await;
+    e.configure("registered", json!([e.rule(&e.a.user_id)]))
+        .await;
     let agent = e.agent().await;
     let (_, bot) = full_bot(&e.srv, &e.a, "other", None).await;
     for c in [&b, &agent, &bot] {
@@ -525,14 +579,22 @@ async fn admin_routes_refuse_members_and_bots_and_bad_settings() {
     let p = e.a.wpath("/agent-access");
     for r in rules {
         let body = json!({ "mode": "registered", "issuers": [e.iss.url], "rules": [r] });
-        e.a.send(reqwest::Method::PUT, &p, Some(serde_json::to_vec(&body).unwrap()))
-            .await
-            .expect(400);
-    }
-    let body = json!({ "mode": "registered", "issuers": ["ftp://x.example"], "rules": [] });
-    e.a.send(reqwest::Method::PUT, &p, Some(serde_json::to_vec(&body).unwrap()))
+        e.a.send(
+            reqwest::Method::PUT,
+            &p,
+            Some(serde_json::to_vec(&body).unwrap()),
+        )
         .await
         .expect(400);
+    }
+    let body = json!({ "mode": "registered", "issuers": ["ftp://x.example"], "rules": [] });
+    e.a.send(
+        reqwest::Method::PUT,
+        &p,
+        Some(serde_json::to_vec(&body).unwrap()),
+    )
+    .await
+    .expect(400);
     let got = e.a.get(&p).await.expect(200).json();
     assert_eq!(got["rules"][0]["bot"], json!(agent.user_id));
 }
@@ -545,18 +607,30 @@ async fn what_an_agent_with_the_minimal_scopes_can_and_cannot_do() {
     let b = e.srv.client("bob").await;
     let ops = e.a.create_channel("ops", "channel", &[]).await.id;
     e.a.post(&ops, "secret plans").await;
-    e.configure("registered", json!([e.rule(&e.a.user_id)])).await;
+    e.configure("registered", json!([e.rule(&e.a.user_id)]))
+        .await;
     let agent = e.agent().await;
 
     agent.get(&agent.wpath("/members")).await.expect(403);
-    agent.get(&agent.wpath("/conversations?filter=joinable")).await.expect(403);
+    agent
+        .get(&agent.wpath("/conversations?filter=joinable"))
+        .await
+        .expect(403);
     let history = agent.wpath(&format!("/conversations/{ops}/messages"));
     agent.get(&history).await.expect(404);
     agent
         .wpost(&format!("/conversations/{ops}/join"), &json!({}))
         .await
         .expect(200);
-    assert!(agent.get(&history).await.expect(200).json().to_string().contains("secret plans"));
+    assert!(
+        agent
+            .get(&history)
+            .await
+            .expect(200)
+            .json()
+            .to_string()
+            .contains("secret plans")
+    );
     agent
         .wpost(
             "/conversations",
@@ -565,11 +639,17 @@ async fn what_an_agent_with_the_minimal_scopes_can_and_cannot_do() {
         .await
         .expect(403);
     let command = agent
-        .wpost("/commands", &json!({ "name": "agentcmd", "description": "d" }))
+        .wpost(
+            "/commands",
+            &json!({ "name": "agentcmd", "description": "d" }),
+        )
         .await
         .status;
     let auto = agent
-        .wpost("/auto-replies", &json!({ "phrase": "plans", "reply": "agent says" }))
+        .wpost(
+            "/auto-replies",
+            &json!({ "phrase": "plans", "reply": "agent says" }),
+        )
         .await
         .status;
     eprintln!("register command: {command}, auto reply: {auto}");
@@ -577,7 +657,9 @@ async fn what_an_agent_with_the_minimal_scopes_can_and_cannot_do() {
     // The recipient can mute or hide the DM, not leave it; a new message
     // reopens it.
     let c = dm(&agent, &b.user_id).await;
-    let ts = agent.post_resp(&c, &question()).await.json()["ts"].as_u64().unwrap();
+    let ts = agent.post_resp(&c, &question()).await.json()["ts"]
+        .as_u64()
+        .unwrap();
     b.wpost(&format!("/conversations/{c}/leave"), &json!({}))
         .await
         .expect(403);
@@ -590,15 +672,26 @@ async fn what_an_agent_with_the_minimal_scopes_can_and_cannot_do() {
     .await
     .expect(200);
     agent.post(&c, "still here").await;
-    let conv = b.bootstrap().await.conversations.into_iter().find(|x| x.id == c);
+    let conv = b
+        .bootstrap()
+        .await
+        .conversations
+        .into_iter()
+        .find(|x| x.id == c);
     assert!(conv.is_some(), "a new message reopens the hidden DM");
 
     // Nobody is listening: the click fails for the person.
     let r = b
-        .wpost(&format!("/conversations/{c}/messages/{ts}/actions/yes"), &json!({}))
+        .wpost(
+            &format!("/conversations/{c}/messages/{ts}/actions/yes"),
+            &json!({}),
+        )
         .await;
     r.expect(503);
     let mut ev = agent.live().await;
-    assert!(common::waits::none_of(&mut ev, "interaction").await, "not replayed");
+    assert!(
+        common::waits::none_of(&mut ev, "interaction").await,
+        "not replayed"
+    );
     tokio::time::sleep(Duration::from_millis(10)).await;
 }

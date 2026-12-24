@@ -7,6 +7,7 @@
 pub mod cbor;
 pub mod mail;
 pub mod oauth;
+pub mod oidc;
 pub mod passkey;
 pub mod password;
 pub mod smtp;
