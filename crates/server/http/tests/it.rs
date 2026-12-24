@@ -3,6 +3,7 @@
 
 mod account_rules;
 mod activity;
+mod agents;
 mod api;
 mod app_scopes;
 mod auth_state;

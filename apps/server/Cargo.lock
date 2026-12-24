@@ -3845,6 +3845,7 @@ dependencies = [
  "protocol",
  "rcgen",
  "reqwest",
+ "ring",
  "rusqlite",
  "rustix",
  "rustls",

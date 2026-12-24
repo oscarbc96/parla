@@ -63,6 +63,7 @@ mail-parser = "1.0.3"
 videocall-types = "=9.0.0"
 web-transport-quinn = "0.14"
 protobuf = "=3.7.2"
+ring = "0.17"
 
 [dev-dependencies]
 test_support = { workspace = true, features = ["http"] }
