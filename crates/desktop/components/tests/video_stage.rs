@@ -691,16 +691,79 @@ fn assert_top_aligned_and_scrolls(
     );
 }
 
-#[gpui::test]
-fn a_grid_taller_than_the_stage_beside_the_chat_starts_at_the_top_and_scrolls(
-    cx: &mut TestAppContext,
-) {
-    let window = gpui::size(px(1280.0), px(600.0));
-    assert_top_aligned_and_scrolls(cx, 4, window, window.width - metrics::LAYOUT_DETAIL_PANEL);
+/// Every tile and the "+N more" item sit whole inside the stage, which is
+/// narrower than the host said (the chat panel), and the grid is centred.
+fn assert_fits_and_centres(cx: &mut TestAppContext, count: usize, chat: gpui::Pixels) {
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+    });
+    let mut cameras: Vec<VideoTileModel> =
+        (1..count).map(|i| tile(&i.to_string(), false)).collect();
+    cameras.push(own());
+    let model = VideoStageModel {
+        cameras,
+        screen: None,
+        fill: true,
+        focus: None,
+        mode: StageLayout::Grid,
+    };
+    let window = gpui::size(px(1280.0), px(700.0));
+    let (_v, vcx) = cx.add_window_view(move |_, _| Narrowed {
+        model,
+        told: window,
+        real_width: window.width - chat,
+    });
+    vcx.simulate_resize(window);
+    vcx.run_until_parked();
+    let stage = vcx.debug_bounds("video-stage").expect("the stage");
+    let grid = vcx.debug_bounds("video-grid").expect("the grid");
+    let shown = count.min(MAX_VIDEO_TILES);
+    let mut items: Vec<String> = (0..shown).map(|i| format!("video-tile-{i}")).collect();
+    if count > shown {
+        items.push("video-more".to_string());
+    }
+    for name in items {
+        let b = vcx
+            .debug_bounds(Box::leak(name.clone().into_boxed_str()))
+            .expect("an item");
+        assert!(
+            b.left() >= stage.left()
+                && b.right() <= stage.right()
+                && b.top() >= stage.top()
+                && b.bottom() <= stage.bottom(),
+            "{count} people: {name} is cut: {b:?} in {stage:?}"
+        );
+    }
+    let above = grid.top() - stage.top();
+    let below = stage.bottom() - grid.bottom() - metrics::SPACE_3;
+    assert!(
+        (above - below).abs() <= px(1.0),
+        "{count} people: {above:?} above, {below:?} below"
+    );
 }
 
 #[gpui::test]
-fn a_grid_pushed_over_by_the_more_item_starts_at_the_top_and_scrolls(cx: &mut TestAppContext) {
-    let window = gpui::size(px(1000.0), px(600.0));
+fn a_grid_beside_the_chat_fits_and_centres(cx: &mut TestAppContext) {
+    assert_fits_and_centres(cx, 4, metrics::LAYOUT_DETAIL_PANEL);
+}
+
+#[gpui::test]
+fn a_grid_with_ten_or_more_people_fits_and_centres(cx: &mut TestAppContext) {
+    assert_fits_and_centres(cx, MAX_VIDEO_TILES + 3, px(0.0));
+}
+
+#[gpui::test]
+fn a_grid_with_ten_or_more_people_beside_the_chat_fits_and_centres(cx: &mut TestAppContext) {
+    assert_fits_and_centres(cx, MAX_VIDEO_TILES + 3, metrics::LAYOUT_DETAIL_PANEL);
+}
+
+#[gpui::test]
+fn a_grid_of_minimum_tiles_that_overflows_starts_at_the_top_and_scrolls(cx: &mut TestAppContext) {
+    let window = gpui::size(px(480.0), px(200.0));
     assert_top_aligned_and_scrolls(cx, MAX_VIDEO_TILES + 3, window, window.width);
+    let vcx = gpui::VisualTestContext::from_window(cx.windows()[0], cx);
+    let mut vcx = vcx;
+    let first = vcx.debug_bounds("video-tile-0").expect("a tile");
+    assert_eq!(first.size.width, metrics::LAYOUT_VIDEO_STRIP_WIDTH);
 }
