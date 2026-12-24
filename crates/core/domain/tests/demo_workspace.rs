@@ -94,7 +94,7 @@ fn a_call_with_a_shared_screen_can_run_in_the_open_conversation() {
     assert!(caps.live_calls && caps.call_surface && caps.native_calls);
     let call = live_call(NOW);
     assert_eq!(call.conversation, cid(CONVERSATION));
-    assert!(call.started < NOW);
+    assert!(call.started < NOW as i64);
     assert!(call.participants.len() >= 3);
     let b = block_on(p.bootstrap()).unwrap();
     for user in call.participants.iter() {
