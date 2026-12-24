@@ -250,7 +250,7 @@ fn shared_screen() -> Option<VideoFrame> {
     let picture = image::load_from_memory(SHARED_SCREEN).ok()?.into_rgba8();
     let (width, height) = picture.dimensions();
     let mut bgra = picture.into_raw();
-    for pixel in bgra.chunks_exact_mut(4) {
+    for pixel in bgra.as_chunks_mut::<4>().0 {
         pixel.swap(0, 2);
     }
     Some(VideoFrame {
