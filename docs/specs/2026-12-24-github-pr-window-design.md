@@ -89,7 +89,7 @@ otherwise, and one ticket.
 | 2 | Header text, counts, totals, panel Files tab | GitHub plugin | PAR-255 |
 | 3 | Conversation side column and merge summary | GitHub plugin | 1 |
 | 4 | Commits and Checks tabs | GitHub plugin | none |
-| 5 | Word marks, one-line window header, footer | host, GitHub plugin | PAR-255 |
+| 5 | Word marks, one-line window header, footer | host, GitHub plugin | PAR-255, Q3 |
 | 6 | Ask before an API-bump reinstall adds permissions | host | none |
 | 7 | Plugin API 0.3, all plugins moved to it | API, host, SDK, plugins | 5, 6, Q1, Q2 |
 | 8 | Diff tools in the plugin | GitHub plugin | 7 |
@@ -172,9 +172,9 @@ no Viewed boxes there because GitHub records them for the whole pull request.
 Checks: a summary "1 failing, 5 successful, 1 skipped", rows grouped by
 workflow, durations on jobs and steps, and status icons using the existing
 `icon` node and names (`success`, `error`, `running`, `clock`). Skipped has no
-icon name on 0.2, so it shows the word only until slice 10. The workflow name comes
-from the jobs response (`workflow_name`); `checks()` hard-codes it empty today. Checks that are not
-from Actions sit under their app's name.
+icon name on 0.2, so it shows the word only until slice 10. The workflow name
+comes from the jobs response (`workflow_name`); `checks()` hard-codes it empty
+today. Checks that are not from Actions sit under their app's name.
 
 Acceptance:
 - One commit read per opened commit, reused from the cache on reopening.
