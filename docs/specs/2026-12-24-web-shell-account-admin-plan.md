@@ -103,8 +103,8 @@ Cancel, a refusal or a failure leaves the user signed in as before.
 ### What a browser may administer
 
 The token is accepted on these rows of the scope table and nowhere else. The
-check is new: one place in the request extractor that every handler goes
-through, plus the event socket, which validates its token itself.
+check is new and has one home, `Authed::from_token` (`extract.rs`), which both
+requests and the event socket's first frame go through.
 
 - `w/admin/members`, `members.csv`, `members/{u}` and its `sign-out`,
   `force-password-reset` and `reset-second-factor`
