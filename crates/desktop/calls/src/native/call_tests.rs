@@ -15,6 +15,7 @@ use chime_signal::proto::{
     SdkAudioStatusFrame, SdkAudioStreamIdInfo, SdkAudioStreamIdInfoFrame, SdkDataMessageFrame,
     SdkDataMessagePayload, SdkErrorFrame, SdkIndexFrame, SdkJoinAckFrame, SdkSignalFrame,
     SdkStreamDescriptor, SdkStreamMediaType, SdkStreamServiceType, SdkSubscribeAckFrame,
+    SdkTrackMapping,
 };
 use chime_signal::{decode, encode};
 use domain::{MediaCapability, NativeCallJoin, SecretText};
@@ -172,7 +173,14 @@ struct HostStats {
     /// The remote picture is still: the host sends a keyframe only when the
     /// client asks for one.
     still: AtomicBool,
+    /// A section given another stream carries it on a new source (SSRC), as
+    /// the service does for another share.
+    new_sources: AtomicBool,
 }
+
+/// The host's answer and the source of each stream it sends, as the ack
+/// carries them.
+type HostAnswer = (String, Vec<SdkTrackMapping>);
 
 /// One video frame received on the client's camera section.
 struct HostVideo {
@@ -185,7 +193,7 @@ struct HostVideo {
 #[derive(Clone)]
 struct AudioHost {
     addr: SocketAddr,
-    offers: mpsc::Sender<(String, Vec<u32>, oneshot::Sender<String>)>,
+    offers: mpsc::Sender<(String, Vec<u32>, oneshot::Sender<HostAnswer>)>,
     stats: Arc<HostStats>,
     keyframes: mpsc::UnboundedSender<()>,
 }
@@ -204,7 +212,12 @@ fn host_size(id: u32) -> (u32, u32) {
 }
 
 fn host_rtc(addr: SocketAddr) -> Rtc {
-    let mut config = Rtc::builder().clear_codecs().enable_opus(true, false);
+    // No header extensions: like the service, the host does not write a
+    // section's mid on its packets.
+    let mut config = Rtc::builder()
+        .clear_codecs()
+        .clear_extension_map()
+        .enable_opus(true, false);
     config.codec_config().add_h264(
         Pt::new_with_value(96),
         Some(Pt::new_with_value(97)),
@@ -214,6 +227,20 @@ fn host_rtc(addr: SocketAddr) -> Rtc {
     let mut rtc = config.set_ice_lite(true).build(Instant::now());
     rtc.add_local_candidate(Candidate::host(addr, "udp").unwrap());
     rtc
+}
+
+/// The answer as the service sends it: its video sections do not name their
+/// sources, only the ack's track list does.
+fn without_video_sources(sdp: &str) -> String {
+    let mut video = false;
+    sdp.split_inclusive('\n')
+        .filter(|line| {
+            if line.starts_with("m=") {
+                video = line.starts_with("m=video");
+            }
+            !(video && line.starts_with("a=ssrc"))
+        })
+        .collect()
 }
 
 /// Pictures between the host's keyframes (about a second at 15 fps).
@@ -290,7 +317,8 @@ impl HostSend {
 async fn audio_host() -> AudioHost {
     let sock = UdpSocket::bind("127.0.0.1:0").await.unwrap();
     let addr = sock.local_addr().unwrap();
-    let (offers, mut offers_rx) = mpsc::channel::<(String, Vec<u32>, oneshot::Sender<String>)>(1);
+    let (offers, mut offers_rx) =
+        mpsc::channel::<(String, Vec<u32>, oneshot::Sender<HostAnswer>)>(1);
     let (keyframes, mut keyframes_rx) = mpsc::unbounded_channel::<()>();
     let stats = Arc::new(HostStats::default());
     stats.sending.store(true, Ordering::Relaxed);
@@ -375,12 +403,49 @@ async fn audio_host() -> AudioHost {
                 Some((offer, ids, reply)) = offers_rx.recv() => {
                     match rtc.sdp_api().accept_offer(SdpOffer::from_sdp_string(&offer).unwrap()) {
                         Ok(answer) => {
+                            if task_stats.new_sources.load(Ordering::Relaxed) {
+                                // The new source starts with a keyframe, which
+                                // can arrive before the answer does.
+                                for (index, mid) in video_mids.iter().enumerate().skip(1) {
+                                    let id = ids.get(index).copied().unwrap_or(0);
+                                    let Some(old) = sections.get(mid).filter(|s| id != 0 && s.id != id)
+                                    else {
+                                        continue;
+                                    };
+                                    let mut send = HostSend::new(*mid, id);
+                                    send.time = old.time;
+                                    rtc.direct_api()
+                                        .reset_stream_tx(
+                                            *mid,
+                                            None,
+                                            (1_000_000 + id).into(),
+                                            Some((2_000_000 + id).into()),
+                                        )
+                                        .expect("a new source");
+                                    send.write(&mut rtc, Instant::now());
+                                    sections.insert(*mid, send);
+                                }
+                            }
+                            let mut tracks = Vec::new();
+                            for (index, mid) in video_mids.iter().enumerate().skip(1) {
+                                let id = ids.get(index).copied().unwrap_or(0);
+                                if id != 0
+                                    && let Some(tx) = rtc.direct_api().stream_tx_by_mid(*mid, None)
+                                {
+                                    tracks.push(SdkTrackMapping {
+                                        stream_id: Some(id),
+                                        ssrc: Some(*tx.ssrc()),
+                                        ..Default::default()
+                                    });
+                                }
+                            }
                             section_ids = ids;
-                            let _ = reply.send(answer.to_sdp_string());
+                            let sdp = without_video_sources(&answer.to_sdp_string());
+                            let _ = reply.send((sdp, tracks));
                         }
                         Err(e) => {
                             eprintln!("host: accept_offer failed: {e}");
-                            let _ = reply.send(String::new());
+                            let _ = reply.send(HostAnswer::default());
                         }
                     }
                 }
@@ -741,13 +806,14 @@ async fn serve_connection(
                 {
                     return;
                 }
-                let answer = answer.await.unwrap_or_default();
+                let (answer, tracks) = answer.await.unwrap_or_default();
                 if answer.is_empty() {
                     continue;
                 }
                 let mut ack = frame(Type::SubscribeAck);
                 ack.suback = Some(SdkSubscribeAckFrame {
                     sdp_answer: Some(answer),
+                    tracks,
                     ..Default::default()
                 });
                 let _ = tx.send(bin(&ack)).await;
@@ -2152,6 +2218,114 @@ async fn a_viewer_asks_for_the_picture_of_a_still_share() {
             .is_some_and(|f| (f.width, f.height) == (width, height))
     })
     .await;
+    live.call.leave();
+}
+
+/// A window is shared and stopped, then another one, a few times over: each
+/// takes over the section of the one before on a new source. The sources
+/// start at random sequence numbers, so several rounds are needed for one to
+/// start below the one before it.
+async fn later_shares_show(still: bool) {
+    let mut live = live_video_call().await;
+    live.stats.still.store(still, Ordering::Relaxed);
+    live.stats.new_sources.store(true, Ordering::Relaxed);
+    let frames = live.call.frames();
+    let share = tile("att-alice", VideoKind::Screen);
+    let mut from = 1;
+    for id in [3, 5, 7, 9, 11, 13] {
+        live.server.push_index(vec![video_source(
+            id,
+            "att-alice#content",
+            "ext-alice",
+            600,
+        )]);
+        until(
+            &mut live.events,
+            |e| matches!(e, CallEvent::VideoStreams(v) if !v.is_empty()),
+        )
+        .await;
+        frames.set_visible(&share, true);
+        from = wait_ids(&live.server, from, &[0, id]).await.0 + 1;
+        let (width, height) = host_size(id);
+        wait_for(|| {
+            frames
+                .take(&share)
+                .is_some_and(|f| (f.width, f.height) == (width, height))
+        })
+        .await;
+        live.server.push_index(Vec::new());
+        until(
+            &mut live.events,
+            |e| matches!(e, CallEvent::VideoStreams(v) if v.is_empty()),
+        )
+        .await;
+        frames.set_visible(&share, false);
+        from = wait_ids(&live.server, from, &[0, 0]).await.0 + 1;
+    }
+    live.call.leave();
+}
+
+#[tokio::test]
+async fn a_viewer_sees_each_moving_share_after_the_one_before_stopped() {
+    later_shares_show(false).await;
+}
+
+#[tokio::test]
+async fn a_viewer_sees_each_still_share_after_the_one_before_stopped() {
+    later_shares_show(true).await;
+}
+
+/// The media service seats every share of this person as the same attendee,
+/// so a share started right after a stop waits for the stopped one to leave.
+#[tokio::test]
+async fn a_second_share_after_a_stop_waits_for_the_first_to_leave() {
+    let host = audio_host().await;
+    let first = audio_host().await;
+    let second = audio_host().await;
+    let server = signalling(
+        Behaviour::Normal,
+        vec![host.clone(), first.clone(), second.clone()],
+    )
+    .await;
+    let (mut devices, played) = devices();
+    devices.video = Some(Arc::new(FakeCodecs));
+    let mut live = live_from(host, server, devices, played).await;
+
+    live.call.set_video(
+        VideoKind::Screen,
+        Some(crate::video::source::StillSource::input(666, 434)),
+    );
+    assert_eq!(
+        local_video(&mut live.events, VideoKind::Screen).await,
+        LocalVideoState::On
+    );
+    wait_for(|| !first.stats.camera.lock().unwrap().is_empty()).await;
+
+    // The stopped share's leave takes its timeout; the owner hears Off now.
+    live.server.hold_next_content_leave();
+    live.call.set_video(VideoKind::Screen, None);
+    assert_eq!(
+        local_video(&mut live.events, VideoKind::Screen).await,
+        LocalVideoState::Off
+    );
+    let stopped = Instant::now();
+    live.call.set_video(
+        VideoKind::Screen,
+        Some(crate::video::source::StillSource::input(320, 180)),
+    );
+    // Nothing of the stopped share is reported in between.
+    assert_eq!(
+        local_video(&mut live.events, VideoKind::Screen).await,
+        LocalVideoState::On
+    );
+    assert!(
+        stopped.elapsed() >= Duration::from_millis(800),
+        "the second share started {:?} after the stop, before the first had left",
+        stopped.elapsed()
+    );
+    wait_for(|| !second.stats.camera.lock().unwrap().is_empty()).await;
+    let shown = decode_frame(&second.stats.camera.lock().unwrap()[0].data);
+    assert_eq!((shown.width, shown.height), (320, 180));
     live.call.leave();
 }
 
