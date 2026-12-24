@@ -1,5 +1,8 @@
 import type { MarketingKey } from "@/lib/marketing";
 
+/** The text of the four marketing pages, see `src/i18n/marketing/`. */
+export type Marketing = Record<MarketingKey, MarketingPage>;
+
 /** One of the four marketing pages. */
 export interface MarketingPage {
   title: string;
@@ -122,7 +125,6 @@ export interface Ui {
     providersHeading: string;
     providers: { title: string; text: string; linkText: string }[];
   };
-  marketing: Record<MarketingKey, MarketingPage>;
   changelog: {
     title: string;
     description: string;

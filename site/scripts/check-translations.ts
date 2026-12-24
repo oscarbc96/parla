@@ -72,8 +72,15 @@ export function flattenKeys(value: unknown, prefix = ""): string[] {
   );
 }
 
-async function uiKeys(root: string, locale: string): Promise<string[] | null> {
-  const file = resolve(root, I18N, `${locale}.ts`);
+/** UI string tables, as paths under `src/i18n` without the locale file. */
+const TABLES = ["", "marketing/"];
+
+async function uiKeys(
+  root: string,
+  locale: string,
+  dir = "",
+): Promise<string[] | null> {
+  const file = resolve(root, I18N, `${dir}${locale}.ts`);
   if (!existsSync(file)) return null;
   const table = (await import(file))[locale];
   if (table === undefined) return null;
@@ -98,8 +105,7 @@ export async function checkParity(root: string): Promise<string[]> {
   const errors: string[] = [];
   const en = pages(root, loc);
   const enMeta = metaPages(root);
-  const enUi = await uiKeys(root, loc.defaultLocale);
-  if (!enUi)
+  if (!(await uiKeys(root, loc.defaultLocale)))
     errors.push(`${I18N}/${loc.defaultLocale}.ts: missing or has no export`);
 
   for (const l of loc.others) {
@@ -119,14 +125,18 @@ export async function checkParity(root: string): Promise<string[]> {
         errors.push(`${DOCS}/meta.${l}.json: unknown page "${p}"`);
     }
 
-    const keys = await uiKeys(root, l);
-    if (!keys) errors.push(`${I18N}/${l}.ts: missing or has no export`);
-    else if (enUi) {
-      const k = diff(enUi, keys);
-      for (const x of k.missing)
-        errors.push(`${I18N}/${l}.ts: missing key "${x}"`);
-      for (const x of k.extra)
-        errors.push(`${I18N}/${l}.ts: unknown key "${x}"`);
+    for (const dir of TABLES) {
+      const source = await uiKeys(root, loc.defaultLocale, dir);
+      if (!source) continue;
+      const file = `${I18N}/${dir}${l}.ts`;
+      const keys = await uiKeys(root, l, dir);
+      if (!keys) {
+        errors.push(`${file}: missing or has no export`);
+        continue;
+      }
+      const k = diff(source, keys);
+      for (const x of k.missing) errors.push(`${file}: missing key "${x}"`);
+      for (const x of k.extra) errors.push(`${file}: unknown key "${x}"`);
     }
   }
   return errors;
@@ -160,10 +170,13 @@ export function checkChangeSync(
         f,
         loc.others.map((l) => `${DOCS}/meta.${l}.json`),
       );
-    } else if (f === `${I18N}/${loc.defaultLocale}.ts`) {
+    } else if (
+      TABLES.some((d) => f === `${I18N}/${d}${loc.defaultLocale}.ts`)
+    ) {
+      const dir = f.slice(0, -`${loc.defaultLocale}.ts`.length);
       need(
         f,
-        loc.others.map((l) => `${I18N}/${l}.ts`),
+        loc.others.map((l) => `${dir}${l}.ts`),
       );
     } else if (f.startsWith(`${DOCS}/`) && f.endsWith(".mdx")) {
       const name = f.slice(DOCS.length + 1, -".mdx".length);

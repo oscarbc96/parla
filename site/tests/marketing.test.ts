@@ -1,8 +1,11 @@
 /** The marketing pages, the header and the provider-neutral home (PAR-257). Needs a build. */
 import { describe, expect, test } from "bun:test";
 import { ca } from "../src/i18n/ca";
+import { ca as caPages } from "../src/i18n/marketing/ca";
 import { en } from "../src/i18n/en";
+import { en as enPages } from "../src/i18n/marketing/en";
 import { es } from "../src/i18n/es";
+import { es as esPages } from "../src/i18n/marketing/es";
 import {
   marketingKeys,
   marketingLinks,
@@ -10,18 +13,18 @@ import {
 } from "../src/lib/marketing";
 
 const locales = [
-  { code: "en", dir: "dist", ui: en },
-  { code: "es", dir: "dist/es", ui: es },
-  { code: "ca", dir: "dist/ca", ui: ca },
+  { code: "en", dir: "dist", ui: en, pages: enPages },
+  { code: "es", dir: "dist/es", ui: es, pages: esPages },
+  { code: "ca", dir: "dist/ca", ui: ca, pages: caPages },
 ];
 
 const read = (file: string) => Bun.file(file).text();
 
 describe("marketing pages", () => {
   test("every card has a link slot in every locale", () => {
-    for (const { ui } of locales)
+    for (const { pages } of locales)
       for (const key of marketingKeys)
-        expect(ui.marketing[key].sections.map((s) => s.items.length)).toEqual(
+        expect(pages[key].sections.map((s) => s.items.length)).toEqual(
           marketingLinks[key].map((section) => section.length),
         );
   });

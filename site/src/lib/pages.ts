@@ -1,4 +1,5 @@
 import { localeCodes, getUi } from "@/i18n";
+import { getMarketing } from "@/i18n/marketing";
 import { source } from "@/lib/source";
 import { getReleasePages } from "@/lib/github";
 import { marketingKeys, marketingPath } from "@/lib/marketing";
@@ -59,8 +60,8 @@ export function getSitePages(): SitePage[] {
         locale,
         path: marketingPath(key),
         ogKey: key,
-        title: ui.marketing[key].title,
-        description: ui.marketing[key].description,
+        title: getMarketing(locale)[key].title,
+        description: getMarketing(locale)[key].description,
         kind: "marketing",
       });
     }

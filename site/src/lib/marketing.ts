@@ -1,5 +1,5 @@
 /**
- * The four marketing pages. Text is in `marketing` of `src/i18n/*.ts`; this
+ * The four marketing pages. Text is in `src/i18n/marketing/`; this
  * table gives each card its link, in the same order as the text. Every claim on
  * these pages describes something released (tests/marketing.test.ts keeps the
  * two lists in step).
