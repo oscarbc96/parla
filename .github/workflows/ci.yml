@@ -83,7 +83,10 @@ jobs:
           elif [ "$EVENT" != pull_request ]; then
             bun scripts/changes.ts --base "$BASE_SHA" --all --github-output
           else
-            bun scripts/changes.ts --base "$BASE_SHA" --head-ref "$HEAD_REF" --github-output
+            # The checkout is the PR merged into the current base, its first
+            # parent. `base.sha` can be older, and diffing against it would
+            # count main's newer commits as the pull request's.
+            bun scripts/changes.ts --base 'HEAD^1' --head-ref "$HEAD_REF" --github-output
           fi
 
   # On a push to main that changes a Cargo cache key input, deletes main's old
