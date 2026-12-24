@@ -9,4 +9,4 @@ Test-only, never packaged. Noto Emoji is SIL OFL 1.1.
   pencil glyph U+270F so it does not render as a missing-glyph box. Add code points here
   when a scenario needs more.
 - JetBrains Mono Regular and Inter (Regular, Italic, Medium, SemiBold, Bold) come from `assets/fonts`,
-  shared with the app; `themes::fonts` embeds Inter and this crate embeds JetBrains Mono from there.
+  shared with the app through `themes::fonts`.
