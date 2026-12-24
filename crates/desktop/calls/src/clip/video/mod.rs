@@ -137,7 +137,9 @@ impl From<VideoError> for VideoClipError {
             VideoError::PermissionDenied(_) => Self::PermissionDenied,
             VideoError::Source(m) => Self::NoDevice(m),
             VideoError::Cancelled => Self::Cancelled,
-            VideoError::Codec(m) | VideoError::Unsupported(m) => Self::EncoderUnavailable(m),
+            VideoError::Codec(m) | VideoError::Unsupported(m) | VideoError::Gpu(m) => {
+                Self::EncoderUnavailable(m)
+            }
             VideoError::Frame(m) | VideoError::Thread(m) => Self::Io(m),
         }
     }
