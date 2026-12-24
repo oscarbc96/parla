@@ -36,7 +36,6 @@ export interface Ui {
     getParlaIphone: string;
     getParlaAndroid: string;
     starGithub: string;
-    downloadButton: string;
     features: string;
     apps: string;
     providers: string;

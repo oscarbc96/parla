@@ -16,7 +16,6 @@ export const ca: Ui = {
     getParlaIphone: "Aconsegueix Parla per a iPhone",
     getParlaAndroid: "Aconsegueix Parla per a Android",
     starGithub: "Dona'ns una estrella a GitHub",
-    downloadButton: "Baixa",
     features: "Funcions",
     apps: "Aplicacions",
     providers: "Serveis",

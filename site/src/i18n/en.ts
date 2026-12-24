@@ -16,7 +16,6 @@ export const en: Ui = {
     getParlaIphone: "Get Parla for iPhone",
     getParlaAndroid: "Get Parla for Android",
     starGithub: "Star us on GitHub",
-    downloadButton: "Download",
     features: "Features",
     apps: "Apps",
     providers: "Providers",
