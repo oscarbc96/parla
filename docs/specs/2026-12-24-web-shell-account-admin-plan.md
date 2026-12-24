@@ -47,7 +47,13 @@ The reading also found things the slices must handle:
 6. **The scope table is not applied to sessions.** Only personal tokens are
    checked against it (`extract.rs`); a browser or desktop session is limited by
    each handler. So a list of permitted routes needs a new check.
-7. The app and the sign-in pages share an origin. A script running in the app
+7. **Two administration routes do not ask for `admin` today.** Approving and
+   denying an invite request (`invite_requests.rs`, `approve` and `deny`) check
+   only that the token can write and that the person is an owner or admin. The
+   scope table says `admin`, but see 6. So an admin's ordinary `chat` browser
+   session can already decide requests, and approving one creates an invite.
+   Protocol §9.60.4 names no scope either. Slice 6 closes this first.
+8. The app and the sign-in pages share an origin. A script running in the app
    could request those pages with the cookie, so a consent button alone is not
    protection either.
 
@@ -113,6 +119,19 @@ requests and the event socket's first frame go through.
   `w/invite-requests/{id}/approve` and `deny`
 - `v1/admin/status` (new, slice 9)
 
+Who may do what with invites, and with which token:
+
+| Action | Owner or admin | Member, where the policy lets members invite | Checked today |
+| --- | --- | --- | --- |
+| Send | `admin` | `chat`, plain members only | scope and role |
+| Resend | `admin`, any invite | `chat`, **only invites they made** | scope and role |
+| List, revoke | `admin` | no | scope and role |
+| Approve, deny a request | `admin` | no | **role only: slice 6 adds the scope** |
+| List requests | `chat`: all of them | `chat`: their own | role, unchanged |
+
+The app lists requests with the normal session and decides them with the
+administration token. The policy is `invite_workspace`.
+
 Still desktop, API or command line only: exports, ownership transfer, creating
 or deleting workspaces, organization accounts and settings, integrations,
 webhooks, and reading conversations as an admin. A route added later is refused
@@ -129,6 +148,7 @@ Every one of these is on the server; none relies on the app.
 | Consent | Bound to this exact request by `authz_digest`, extended with the administration mark. The page refuses requests that are not a top-level navigation (`Sec-Fetch-Mode`, `Sec-Fetch-Dest`), as `opener.rs` does. |
 | Exchange | Single use code, 60 seconds, PKCE. The attached `chat` token must be valid, for the same user and a `web` device. The role is checked again. |
 | Every request | Token not expired, device not revoked, route on the list, and the **current** role in that workspace. A demoted admin is refused on the next request. |
+| Approve or deny an invite request | **New:** `admin_scope` before anything is read or created, then the role as today. Applies to every kind of token. |
 | Refresh | Can never return `admin` for `parla-web`. |
 | End | Sign out, sign out everywhere and removal of the session end it with its device. A password change ends it too, even where the session itself is kept. |
 
@@ -158,7 +178,13 @@ normal sign-in still gets `chat` stays as it is.
 | Admin acts on an owner, or invites an admin without being an owner | 403, as today |
 | Demoted between consent and exchange | no token |
 | Demoted or deactivated with a live token | refused on the next request |
-| `chat` token on **every** listed route, for every role | 403, except sending an invite where the workspace's policy lets members invite, as today |
+| Owner or admin with a `chat` token approves or denies an invite request | 403 with `detail.scope = "admin"`; the request stays pending, no invite is created and no mail is sent. **Fails today** (200). |
+| The same with an administration token, or a desktop `chat admin` session | 200 |
+| Member with an `admin` scope token approves or denies | 403, by role |
+| `chat` token of an owner or admin on **every** listed route | 403 |
+| `chat` token of a member or guest on every listed route | 403, except the next row |
+| Member with a `chat` token, where the policy lets members invite | may invite a plain member and resend **their own** invite; 403 to resend another person's, to invite any other role, to list and to revoke |
+| The same member where the policy does not | 403 to send and to resend, their own included |
 | Administration token on every row **not** listed, ordinary chat routes and the event socket included | 403 |
 | Admin with a live server cookie and no fresh proof | asked to sign in, no code |
 | Consent form replayed, or made for a normal sign-in | refused |
@@ -213,7 +239,7 @@ One PR each. Order is value first, then risk. `after` names what must be merged.
 | 3 | Phone: touch and keyboard | W-02 | 2 | M |
 | 4 | Account: profile and sessions | W-21 | 1 | M |
 | 5 | Account: password, two-factor, passkeys, export | W-21 | 4 | M |
-| 6 | Server: administration on request | W-22 | decisions 1 to 3 | L |
+| 6 | Server: administration on request | W-22 | decisions 1 to 3 (its step 1 waits for none) | L |
 | 7 | Members | W-22 | 1, 6 | L |
 | 8 | Invites and roles | W-22 | 7 | M |
 | 9 | Server status | W-23 | 7, decision 5 | M |
@@ -289,6 +315,19 @@ Files: a new `apps/web/src/account.rs`, `profile_editor.rs`, native provider,
 
 ### 6. Server: administration on request
 
+**Step 1, a commit or PR of its own that can land before the decisions:** approve
+and deny require the `admin` scope.
+
+- [ ] A test in `crates/server/http/tests/invite_requests.rs` signs an admin in as
+      `parla-web` and gets 403 on both, with the request still pending and no
+      invite or mail. It is seen to fail (200) first.
+- [ ] `invite_requests.rs`: `admin_scope(&auth)?` is the first line of `approve`
+      and `deny`. The role check in the store stays.
+- [ ] A desktop admin still approves and denies; the existing tests are unchanged.
+- [ ] Protocol §9.60.4 says both need scope `admin` and the role.
+
+**Step 2:** the administration session.
+
 Files: `crates/server/http/src/http/{pages,pages_ui,auth,extract}.rs`,
 `crates/server/http/src/auth/oauth.rs`, `crates/server/base/src/auth/scopes.rs`,
 `crates/server/store/src/identity.rs`, `crates/core/protocol/src/discovery.rs`,
@@ -323,7 +362,12 @@ native provider, `domain`.
       on the next answer.
 - [ ] An invite link is shown once and never logged.
 - [ ] A plain member allowed to invite by the workspace's policy can do it from
-      the app **without** administration, since the server already allows it.
+      the app **without** administration, and can resend an invite they made. No
+      resend is offered for anyone else's, and no list or revoke.
+- [ ] The server gives members no list of their own invites, so the app offers
+      their resend beside the invite just sent, until the page is reloaded. A list
+      would need a new route; it is not part of this slice.
+- [ ] The app sends approve and deny only with the administration token.
 
 ### 9. Server status
 
