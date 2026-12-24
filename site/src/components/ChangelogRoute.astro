@@ -6,6 +6,7 @@ import { absoluteUrl, siteName } from "@/lib/seo";
 import { ChangelogPagination, ChangelogTimeline, UnreleasedSection } from "@/components/changelog";
 import { getUi, localePath } from "@/i18n";
 import { getStars, getUnreleased } from "@/lib/github";
+import { latestByProduct } from "@/lib/products";
 import type { GitHubChangelogEntry } from "@fumadocs/changelog/github";
 
 interface Props {
@@ -21,6 +22,8 @@ const { locale, page, total, entries } = Astro.props;
 const t = getUi(locale).changelog;
 const stars = await getStars();
 const unreleased = page === 1 ? await getUnreleased() : undefined;
+const latest = page === 1 ? await latestByProduct() : [];
+const productNames = { desktop: t.productDesktop, web: t.productWeb, server: t.productServer };
 const labels = {
   dateLocale: t.dateLocale,
   prerelease: t.prerelease,
@@ -56,6 +59,22 @@ const url = (n: number) => localePath(locale, pagePath(n));
         <h1 class="text-[clamp(32px,4vw,44px)] leading-[1.1] font-extrabold tracking-[-0.03em]">{t.heading}</h1>
         <p class="mt-2.5 text-base text-parla-muted">{t.notesNote}</p>
       </header>
+      {
+        latest.length > 0 && (
+          <section aria-labelledby="latest-title">
+            <h2 id="latest-title" class="parla-h3">{t.latestHeading}</h2>
+            <ul class="mt-3 grid list-none grid-cols-1 gap-3 p-0 sm:grid-cols-3">
+              {latest.map((release) => (
+                <li class="card flex flex-col gap-1 p-4">
+                  <span class="text-sm text-parla-muted">{productNames[release.product]}</span>
+                  <a class="font-mono text-base font-semibold text-parla-link no-underline hover:underline" href={release.url}>{release.version}</a>
+                  <time class="text-xs text-parla-subtle" datetime={release.date.toISOString()}>{release.date.toLocaleDateString(t.dateLocale, { dateStyle: "medium", timeZone: "UTC" })}</time>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )
+      }
       {
         unreleased && (
           <UnreleasedSection

@@ -1,0 +1,19 @@
+---
+import type { GetStaticPaths } from "astro";
+import MarketingRoute from "@/components/MarketingRoute.astro";
+import { nonDefaultLocales } from "@/i18n";
+import { marketingKeys, marketingSlugs, type MarketingKey } from "@/lib/marketing";
+
+export const getStaticPaths = (() =>
+  nonDefaultLocales.flatMap((locale) =>
+    marketingKeys.map((key) => ({
+      params: { locale, page: marketingSlugs[key] },
+      props: { pageKey: key },
+    })),
+  )) satisfies GetStaticPaths;
+
+const { locale } = Astro.params;
+const { pageKey } = Astro.props as { pageKey: MarketingKey };
+---
+
+<MarketingRoute locale={locale} pageKey={pageKey} />

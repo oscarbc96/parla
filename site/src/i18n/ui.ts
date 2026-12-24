@@ -1,3 +1,18 @@
+import type { MarketingKey } from "@/lib/marketing";
+
+/** One of the four marketing pages. */
+export interface MarketingPage {
+  title: string;
+  description: string;
+  label: string;
+  heading: string;
+  lede: string;
+  sections: {
+    heading: string;
+    items: { title: string; text: string; linkText?: string }[];
+  }[];
+}
+
 /** Shape of the UI strings every locale provides. */
 export interface Ui {
   nav: {
@@ -16,6 +31,12 @@ export interface Ui {
     getParlaIphone: string;
     getParlaAndroid: string;
     starGithub: string;
+    downloadButton: string;
+    features: string;
+    apps: string;
+    providers: string;
+    plugins: string;
+    selfHost: string;
   };
   footer: {
     license: string;
@@ -97,7 +118,11 @@ export interface Ui {
     connectBullet3: string;
     connectSignIn: string;
     connectPrivacy: string;
+    providersLabel: string;
+    providersHeading: string;
+    providers: { title: string; text: string; linkText: string }[];
   };
+  marketing: Record<MarketingKey, MarketingPage>;
   changelog: {
     title: string;
     description: string;
@@ -118,6 +143,10 @@ export interface Ui {
     older: string;
     /** BCP 47 tag used to format dates. */
     dateLocale: string;
+    latestHeading: string;
+    productDesktop: string;
+    productWeb: string;
+    productServer: string;
   };
   downloads: {
     title: string;
@@ -197,6 +226,14 @@ export interface Ui {
     betaComponentNames: Record<string, string>;
     /** Where the iOS betas go. */
     betaMobileText: string;
+    mobileTitle: string;
+    mobileText: string;
+    mobileLink: string;
+    serverWebTitle: string;
+    serverText: string;
+    serverLink: string;
+    webText: string;
+    webLink: string;
   };
   notFound: {
     title: string;
