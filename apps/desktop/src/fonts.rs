@@ -8,12 +8,12 @@ use std::borrow::Cow;
 
 use gpui::App;
 
-/// Registers [`themes::fonts::INTER_FACES`].
+/// Registers [`themes::fonts::BUNDLED_FACES`].
 ///
 /// A failure is logged, not fatal: the text system then falls back to the
 /// system UI font.
 pub fn install(cx: &mut App) {
-    let fonts = themes::fonts::INTER_FACES
+    let fonts = themes::fonts::BUNDLED_FACES
         .iter()
         .map(|bytes| Cow::Borrowed(*bytes))
         .collect();

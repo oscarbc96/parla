@@ -15,8 +15,8 @@ pub const INTER_SEMIBOLD: &[u8] = include_bytes!("../../../../assets/fonts/Inter
 /// Inter Bold (700).
 pub const INTER_BOLD: &[u8] = include_bytes!("../../../../assets/fonts/Inter-Bold.ttf");
 
-/// Every bundled Inter face, in the order the text system registers them.
-pub const INTER_FACES: [&[u8]; 5] = [
+/// Every bundled face, in the order the app registers them.
+pub const BUNDLED_FACES: &[&[u8]] = &[
     INTER_REGULAR,
     INTER_ITALIC,
     INTER_MEDIUM,
