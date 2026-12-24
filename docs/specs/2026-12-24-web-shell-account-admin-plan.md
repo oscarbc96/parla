@@ -47,15 +47,67 @@ The reading also found things the slices must handle:
 6. **The scope table is not applied to sessions.** Only personal tokens are
    checked against it (`extract.rs`); a browser or desktop session is limited by
    each handler. So a list of permitted routes needs a new check.
-7. **Two administration routes do not ask for `admin` today.** Approving and
-   denying an invite request (`invite_requests.rs`, `approve` and `deny`) check
-   only that the token can write and that the person is an owner or admin. The
-   scope table says `admin`, but see 6. So an admin's ordinary `chat` browser
-   session can already decide requests, and approving one creates an invite.
-   Protocol §9.60.4 names no scope either. Slice 6 closes this first.
+7. **34 administration operations ask only for the role, not for `admin`.** By
+   6, an admin's ordinary `chat` browser session can call every one of them
+   today. They are listed below. **PAR-272 fixes them**; this plan depends on it
+   and does not repeat the work.
 8. The app and the sign-in pages share an origin. A script running in the app
    could request those pages with the cookie, so a consent button alone is not
    protection either.
+
+### Administration open to a `chat` session today
+
+Read from every `.route(..)` in `crates/server/http/src`, following each handler
+into the store, at `ae4858563`. Files are under `crates/server/http/src/http/`.
+Paths are written as in the scope table (`w` is `/v1/workspaces/{w}`).
+
+**The scope table says `admin`, the handler does not check it (20):**
+
+| Operations | Where | Role asked for |
+| --- | --- | --- |
+| `POST w/invite-requests/{id}/approve`, `deny` | `invite_requests.rs:82`, `152` | admin |
+| `GET`, `POST w/integrations/clients` | `flows.rs:1069`, `986` | admin |
+| `PATCH`, `DELETE w/integrations/clients/{id}` | `flows.rs:1029`, `1104` | admin |
+| `POST .../clients/{id}/rotate`, `PUT .../clients/{id}/approval` | `flows.rs:1083`, `1053` | admin |
+| `POST w/integrations/requests/{id}/approve`, `deny` | `integration_requests.rs:108`, `117` | admin |
+| `GET w/app-grants`, `DELETE w/app-grants/{id}` | `app_grants.rs:49`, `72` | admin; a person may also revoke their own grant |
+| `GET w/integration-log` | `access_logs.rs:58` | admin |
+| `GET`, `PUT w/admin/link-previews` | `previews.rs:212`, `229` | admin |
+| `POST w/groups`, `PATCH`, `DELETE w/groups/{g}` | `admin_convs.rs:161`, `177`, `193` | admin |
+| `DELETE w/conversations/{c}` | `admin_convs.rs:134` | admin |
+| `POST v1/admin/workspaces` | `admin.rs:526` | organization owner, or a member where the organization allows it |
+
+**Only an admin may do it, but the scope table asks for less (14).** Here a
+personal token without `admin` passes too, so PAR-272 has to decide whether the
+table changes:
+
+| Operations | Where | Table says |
+| --- | --- | --- |
+| `GET w/members/{u}/sign-ins`, another person's | `access_logs.rs:38` | `users_read`; the handler's `require_named(["admin"])` binds personal tokens only |
+| `POST w/bots/{id}/takeover` | `bots.rs:407` | `chat_write` |
+| `POST w/workflows/{id}/takeover` | `flows.rs:194` | `workflow_steps` |
+| `POST w/auto-replies`, `PATCH`, `DELETE w/auto-replies/{id}` | `bots.rs:360`, `377`, `394` | `chat_write` |
+| `GET w/link-domains` | `apps.rs:62` | `users_read` |
+| `POST w/bots/{id}/link-domains/{d}/approve` | `apps.rs:75` | `chat_write` |
+| `GET w/storage` | `files.rs:268` | `files_read` |
+| `GET`, `POST w/subscriptions`, `PATCH`, `DELETE w/subscriptions/{id}`, `POST .../rotate` | `subs.rs:110`, `80`, `135`, `169`, `182` | `subscriptions`; a bot may manage its own |
+
+**Members may do it for what is theirs, and the role widens it to everyone's.**
+These need a rule, not a plain refusal: without `admin` an admin should count as
+a member, as `has_scope("admin")` already does for emoji and lists.
+
+- The table says `admin` (8): `GET w/integrations`, `DELETE w/integrations/{id}`
+  (`flows.rs:1119`, `1131`); `GET`, `POST w/integrations/requests`
+  (`integration_requests.rs:57`, `25`); `POST w/webhooks`, `PATCH`, `DELETE
+  w/webhooks/{id}` and its `rotate` (`creds.rs:201`, `248`, `264`, `277`).
+- The table asks for less: other people's bots, bot tokens, commands, app steps
+  and workflows, the lists of webhooks and invite requests, posting addresses,
+  files, public links, link previews on a message, documents, and who has seen a
+  message.
+
+Workspace policies set to "admins only" (creating channels, emoji, user groups
+and the like) also look at the role alone. Those are member features that a
+workspace narrowed, not administration, so this plan leaves them as they are.
 
 ## Decisions needed
 
@@ -126,16 +178,29 @@ Who may do what with invites, and with which token:
 | Send | `admin` | `chat`, plain members only | scope and role |
 | Resend | `admin`, any invite | `chat`, **only invites they made** | scope and role |
 | List, revoke | `admin` | no | scope and role |
-| Approve, deny a request | `admin` | no | **role only: slice 6 adds the scope** |
+| Approve, deny a request | `admin` | no | **role only: PAR-272 adds the scope** |
 | List requests | `chat`: all of them | `chat`: their own | role, unchanged |
 
 The app lists requests with the normal session and decides them with the
 administration token. The policy is `invite_workspace`.
 
-Still desktop, API or command line only: exports, ownership transfer, creating
-or deleting workspaces, organization accounts and settings, integrations,
-webhooks, and reading conversations as an admin. A route added later is refused
-until someone adds it to this list.
+Everything else that is administration is **meant** to stay with the desktop app,
+the API or the command line: exports, ownership transfer, creating or deleting
+workspaces, organization accounts and settings, workspace settings, analytics,
+the list of all conversations and deleting one, conversation groups, link
+previews, integrations and their clients, requests, grants and log, webhooks,
+and the rest of finding 7. A route added later is refused to the administration
+token until someone adds it to this list.
+
+**That boundary does not hold today.** The list limits only the new
+administration token. The operations in finding 7 accept the ordinary `chat`
+token of an admin, so a browser reaches them without asking for administration
+at all. Two checks make the boundary true, and both are needed:
+
+1. PAR-272: an administration operation refuses a token without `admin`.
+2. Slice 6: the administration token, which has `admin`, is refused outside the list.
+
+So slice 6 does not merge before PAR-272.
 
 ### Server checks
 
@@ -148,7 +213,7 @@ Every one of these is on the server; none relies on the app.
 | Consent | Bound to this exact request by `authz_digest`, extended with the administration mark. The page refuses requests that are not a top-level navigation (`Sec-Fetch-Mode`, `Sec-Fetch-Dest`), as `opener.rs` does. |
 | Exchange | Single use code, 60 seconds, PKCE. The attached `chat` token must be valid, for the same user and a `web` device. The role is checked again. |
 | Every request | Token not expired, device not revoked, route on the list, and the **current** role in that workspace. A demoted admin is refused on the next request. |
-| Approve or deny an invite request | **New:** `admin_scope` before anything is read or created, then the role as today. Applies to every kind of token. |
+| Any administration operation | Scope `admin` **and** the role, for every kind of token. Missing today on finding 7; PAR-272 adds it, with a guard for new routes. |
 | Refresh | Can never return `admin` for `parla-web`. |
 | End | Sign out, sign out everywhere and removal of the session end it with its device. A password change ends it too, even where the session itself is kept. |
 
@@ -178,10 +243,12 @@ normal sign-in still gets `chat` stays as it is.
 | Admin acts on an owner, or invites an admin without being an owner | 403, as today |
 | Demoted between consent and exchange | no token |
 | Demoted or deactivated with a live token | refused on the next request |
-| Owner or admin with a `chat` token approves or denies an invite request | 403 with `detail.scope = "admin"`; the request stays pending, no invite is created and no mail is sent. **Fails today** (200). |
-| The same with an administration token, or a desktop `chat admin` session | 200 |
-| Member with an `admin` scope token approves or denies | 403, by role |
-| `chat` token of an owner or admin on **every** listed route | 403 |
+| `chat` browser token of an owner or admin on **every** listed route | 403 with `detail.scope = "admin"`, nothing changed, no mail sent. Approve and deny **fail today** (200) until PAR-272. |
+| The same token on every administration operation **not** listed, each one of finding 7 included | 403 as above. **Fails today** for finding 7 until PAR-272. |
+| Administration token on those same operations | 403: it has the scope, but the route is not on the list |
+| Administration token, or a desktop `chat admin` session, approves or denies an invite request | 200 |
+| Member with an `admin` scope token on any administration operation | 403, by role |
+| Admin with a `chat` token on an operation members may do for what is theirs | what a member gets: their own only, as PAR-272 settles it |
 | `chat` token of a member or guest on every listed route | 403, except the next row |
 | Member with a `chat` token, where the policy lets members invite | may invite a plain member and resend **their own** invite; 403 to resend another person's, to invite any other role, to list and to revoke |
 | The same member where the policy does not | 403 to send and to resend, their own included |
@@ -194,8 +261,12 @@ normal sign-in still gets `chat` stays as it is.
 | Expiry, sign out, sign out everywhere, password change | refused |
 | `auth.web_admin` off | not in discovery; a request is refused |
 
-The two "every route" tests walk the scope table, so a new route cannot be
-missed. In the app: a member never sees Administration, opening its address
+PAR-272 owns the tests of each operation in finding 7: `chat` gets 403, `admin`
+passes, existing clients keep working. This plan does not write them again. Slice
+6 adds the browser's side: its "every route" tests walk the scope table with a
+real `parla-web` session and with the administration token. The table alone would
+miss the 14 operations it does not mark `admin`, so the tests also walk the
+inventory PAR-272 leaves behind. In the app: a member never sees Administration, opening its address
 directly shows a refusal and sends no administration request, and the token is
 never written to `sessionStorage`, `localStorage` or IndexedDB.
 
@@ -239,7 +310,7 @@ One PR each. Order is value first, then risk. `after` names what must be merged.
 | 3 | Phone: touch and keyboard | W-02 | 2 | M |
 | 4 | Account: profile and sessions | W-21 | 1 | M |
 | 5 | Account: password, two-factor, passkeys, export | W-21 | 4 | M |
-| 6 | Server: administration on request | W-22 | decisions 1 to 3 (its step 1 waits for none) | L |
+| 6 | Server: administration on request | W-22 | PAR-272, decisions 1 to 3 | L |
 | 7 | Members | W-22 | 1, 6 | L |
 | 8 | Invites and roles | W-22 | 7 | M |
 | 9 | Server status | W-23 | 7, decision 5 | M |
@@ -315,25 +386,18 @@ Files: a new `apps/web/src/account.rs`, `profile_editor.rs`, native provider,
 
 ### 6. Server: administration on request
 
-**Step 1, a commit or PR of its own that can land before the decisions:** approve
-and deny require the `admin` scope.
-
-- [ ] A test in `crates/server/http/tests/invite_requests.rs` signs an admin in as
-      `parla-web` and gets 403 on both, with the request still pending and no
-      invite or mail. It is seen to fail (200) first.
-- [ ] `invite_requests.rs`: `admin_scope(&auth)?` is the first line of `approve`
-      and `deny`. The role check in the store stays.
-- [ ] A desktop admin still approves and denies; the existing tests are unchanged.
-- [ ] Protocol §9.60.4 says both need scope `admin` and the role.
-
-**Step 2:** the administration session.
+Starts from PAR-272 merged: every administration operation already asks for
+`admin` and the role. This slice adds no scope check to an existing handler.
 
 Files: `crates/server/http/src/http/{pages,pages_ui,auth,extract}.rs`,
 `crates/server/http/src/auth/oauth.rs`, `crates/server/base/src/auth/scopes.rs`,
 `crates/server/store/src/identity.rs`, `crates/core/protocol/src/discovery.rs`,
 `apps/server/src/cli/settings.rs`.
 
-- [ ] Every row of "Tests for people who are not admins" is a test that failed first.
+- [ ] Every row of "Tests for people who are not admins" is a test, and those
+      PAR-272 does not already make pass were seen to fail first.
+- [ ] The administration token is refused on every operation of finding 7 except
+      approving and denying invite requests, and on the event socket.
 - [ ] Normal web and desktop sign-in behave as before; their tests are unchanged.
 - [ ] The consent page works without script, in three languages.
 - [ ] Protocol §5.1.1 and §5.3, `sign-in.mdx` and the configuration docs updated.
@@ -429,6 +493,7 @@ Files: `apps/web/web/`, web build, `web_client.rs`, scope table (public rows).
 | Risk | Answer |
 | --- | --- |
 | A script injected into the app acts as an admin | It can only while administration is on, only on the listed routes. Getting the token needs a fresh proof. The page policy still allows only the site's own scripts. |
+| An admin's `chat` browser session can already administer (finding 7) | It is so today, whatever this plan does. PAR-272 fixes it on its own, first. |
 | Real phones behave unlike the code suggests | Slice 3 starts with real devices, before the touch work is estimated. |
 | The app outgrows 20 MB | Each PR reports its change. The administration screens are last, so they can be cut without losing the rest. |
 | Two teams edit `shell.rs` (PAR-241) | Slice 1 lands first; PAR-241 adds its panels to the new bar. |
@@ -438,5 +503,7 @@ Files: `apps/web/web/`, web build, `web_client.rs`, scope table (public rows).
 - The design boards (WebChannel, WebPhoneList, WebPhoneChannel, WebWelcome,
   WebAccount, WebAdmin, WebServerAdmin) were not available. Each slice compares
   with its board before it starts.
+- Finding 7 was read in the code, not called on a running server. PAR-272's
+  failing tests are the proof.
 - Nothing was tried on a phone, and no test or build was run for this plan.
 - Whether each target browser installs an app without a service worker.
