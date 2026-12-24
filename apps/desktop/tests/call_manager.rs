@@ -357,6 +357,7 @@ async fn bar_model_follows_the_call(cx: &mut TestAppContext) {
 
 use calls::frames::{LocalVideoState, TileKey, VideoFrames, VideoKind};
 use calls::native::{CallEvent, CallEvents, DeviceChange, Participant, RemoteVideo};
+use components::DevicePanel;
 use domain::NativeCallJoin;
 use domain::test_support::Op;
 use parla::call_manager::{CallDevices, NativeEngine, NativeHandle};
@@ -389,6 +390,8 @@ struct EngineState {
     shares: Mutex<Vec<components::ShareChoice>>,
     /// The camera each camera start asked for (`None`: the system default).
     cameras: Mutex<Vec<Option<String>>>,
+    /// The connected cameras, when a test changes them.
+    camera_list: Mutex<Option<Vec<String>>>,
     /// Each hand request asked of the engine.
     hands: Mutex<Vec<bool>>,
     /// Each reaction asked of the engine.
@@ -462,6 +465,10 @@ impl NativeEngine for FakeEngine {
         *self.0.tx.lock().unwrap() = Some(tx);
         *self.0.frames.lock().unwrap() = Some(Arc::new(VideoFrames::default()));
         (Box::new(FakeHandle(self.0.clone())), rx)
+    }
+    fn camera_names(&self) -> Vec<String> {
+        let cameras = self.0.camera_list.lock().unwrap().clone();
+        cameras.unwrap_or_else(|| vec!["FaceTime HD Camera".into(), "USB Camera".into()])
     }
     fn device_names(&self) -> (Vec<String>, Vec<String>) {
         let inputs = self.0.inputs.lock().unwrap().clone();
@@ -1107,6 +1114,7 @@ async fn a_default_device_change_reopens_what_follows_the_default(cx: &mut TestA
                 default_input: true,
                 default_output: true,
                 list: false,
+                cameras: false,
             },
             cx,
         )
@@ -1155,26 +1163,26 @@ async fn picking_a_device_saves_it_and_reopens_live(cx: &mut TestAppContext) {
         .unwrap()
         .devices
         .expect("native calls offer the picker");
-    assert!(!menu.open);
-    cx.update(CallManager::toggle_devices);
+    assert_eq!(menu.open, None);
+    cx.update(|cx| CallManager::toggle_devices(DevicePanel::Audio, cx));
     cx.run_until_parked();
     let menu = bar(cx).unwrap().devices.unwrap();
-    assert!(menu.open);
+    assert_eq!(menu.open, Some(DevicePanel::Audio));
     assert_eq!(menu.inputs, ["Built-in Microphone", "USB Mic"]);
     assert_eq!(menu.outputs, ["Built-in Speakers"]);
 
     // Escape or a click outside closes it without a pick.
     cx.update(CallManager::close_devices);
     cx.run_until_parked();
-    assert!(!bar(cx).unwrap().devices.unwrap().open);
+    assert_eq!(bar(cx).unwrap().devices.unwrap().open, None);
     assert!(e.reopens().is_empty());
-    cx.update(CallManager::toggle_devices);
+    cx.update(|cx| CallManager::toggle_devices(DevicePanel::Audio, cx));
     cx.run_until_parked();
 
     cx.update(|cx| CallManager::pick_input(Some("USB Mic".into()), cx));
     cx.run_until_parked();
     let menu = bar(cx).unwrap().devices.unwrap();
-    assert!(!menu.open, "a pick closes the picker");
+    assert_eq!(menu.open, None, "a pick closes the picker");
     assert_eq!(menu.input.as_deref(), Some("USB Mic"));
     assert_eq!(e.reopens(), [(devices(Some("USB Mic"), None), true, false)]);
     let file = std::fs::read_to_string(ConfigPaths::at(r._dir.path()).settings).unwrap();
@@ -3084,4 +3092,75 @@ async fn a_reaction_shows_on_its_tile_until_it_expires(cx: &mut TestAppContext) 
         m.stage_gestures(&model, later, cx)
     });
     assert!(g.reactions.is_empty() && g.next_expiry.is_none());
+}
+
+#[gpui::test]
+async fn picking_a_camera_saves_it_and_switches_the_live_video(cx: &mut TestAppContext) {
+    let (r, e) = video_setup(cx);
+    join(&r.session, "C1", cx);
+    e.say(CallEvent::Live);
+    cx.run_until_parked();
+    cx.update(|cx| CallManager::toggle_devices(DevicePanel::Camera, cx));
+    cx.run_until_parked();
+    let menu = bar(cx).unwrap().devices.unwrap();
+    assert_eq!(menu.open, Some(DevicePanel::Camera));
+    assert_eq!(menu.cameras, ["FaceTime HD Camera", "USB Camera"]);
+
+    // With the camera off the choice is only saved.
+    cx.update(|cx| CallManager::pick_camera(Some("FaceTime HD Camera".into()), cx));
+    cx.run_until_parked();
+    assert!(e.0.video_asks.lock().unwrap().is_empty());
+    let menu = bar(cx).unwrap().devices.unwrap();
+    assert_eq!(menu.open, None);
+    assert_eq!(menu.camera.as_deref(), Some("FaceTime HD Camera"));
+
+    cx.update(CallManager::toggle_camera);
+    e.say(CallEvent::LocalVideo {
+        kind: VideoKind::Camera,
+        state: LocalVideoState::On,
+    });
+    cx.run_until_parked();
+    cx.update(|cx| CallManager::pick_camera(Some("USB Camera".into()), cx));
+    cx.run_until_parked();
+    assert_eq!(
+        *e.0.cameras.lock().unwrap(),
+        [
+            Some("FaceTime HD Camera".to_string()),
+            Some("USB Camera".to_string())
+        ],
+        "the running camera switches"
+    );
+    assert_eq!(video_controls(cx).camera, VideoControl::On);
+    assert_eq!(e.0.leaves.load(Ordering::SeqCst), 0);
+    assert!(e.reopens().is_empty());
+    let file = std::fs::read_to_string(ConfigPaths::at(r._dir.path()).settings).unwrap();
+    let v: serde_json::Value = serde_json::from_str(&file).unwrap();
+    assert_eq!(v["calls"]["camera"], "USB Camera");
+
+    cx.update(|cx| CallManager::pick_camera(None, cx));
+    cx.run_until_parked();
+    assert_eq!(e.0.cameras.lock().unwrap().last(), Some(&None));
+}
+
+#[gpui::test]
+async fn a_hot_plugged_camera_appears_in_the_open_list(cx: &mut TestAppContext) {
+    let (r, e) = video_setup(cx);
+    join(&r.session, "C1", cx);
+    e.say(CallEvent::Live);
+    cx.run_until_parked();
+    cx.update(|cx| CallManager::toggle_devices(DevicePanel::Camera, cx));
+    cx.run_until_parked();
+    *e.0.camera_list.lock().unwrap() = Some(vec!["iPhone Camera".into()]);
+    manager(cx).update(cx, |m, cx| {
+        m.audio_devices_changed(
+            DeviceChange {
+                cameras: true,
+                ..Default::default()
+            },
+            cx,
+        )
+    });
+    cx.run_until_parked();
+    assert_eq!(bar(cx).unwrap().devices.unwrap().cameras, ["iPhone Camera"]);
+    assert!(e.reopens().is_empty());
 }

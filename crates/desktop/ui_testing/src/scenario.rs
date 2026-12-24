@@ -1061,8 +1061,10 @@ fn call_bar(name: &'static str, live: bool) -> Scenario {
 /// A live native call: the people as avatars with the speaker ringed and
 /// named, a share Parla cannot show (Open in browser) and the device picker,
 /// closed or `open`.
-fn call_bar_native(name: &'static str, open: bool) -> Scenario {
-    use components::{CallBarModel, CallBarPhase, CallPerson, DeviceMenu, MediaState};
+fn call_bar_native(name: &'static str, panel: Option<components::DevicePanel>) -> Scenario {
+    use components::{
+        CallBarModel, CallBarPhase, CallPerson, DeviceMenu, MediaState, VideoControl, VideoControls,
+    };
     let mut s = general(name, Vec::new());
     for (id, n) in [
         ("u2", "Bob Reyes"),
@@ -1088,7 +1090,7 @@ fn call_bar_native(name: &'static str, open: bool) -> Scenario {
         camera: MediaState::Unsupported,
         participants: 4,
         load_slow: false,
-        screen_share_unavailable: !open,
+        screen_share_unavailable: panel.is_none(),
         show_window: false,
         people: vec![
             person("Bob Reyes", true),
@@ -1096,13 +1098,19 @@ fn call_bar_native(name: &'static str, open: bool) -> Scenario {
             person("Dev Patel", false),
         ],
         devices: Some(DeviceMenu {
-            open,
+            open: panel,
+            cameras: vec!["FaceTime HD Camera".into(), "Logi 4K Stream Edition".into()],
+            camera: Some("Logi 4K Stream Edition".into()),
             inputs: vec!["Built-in Microphone".into(), "USB Mic".into()],
             outputs: vec!["Built-in Speakers".into(), "Headphones".into()],
             input: Some("USB Mic".into()),
             output: None,
         }),
-        video: None,
+        video: Some(VideoControls {
+            camera: VideoControl::On,
+            screen: VideoControl::Off,
+            latest: None,
+        }),
     });
     s.chrome = Some(Chrome {
         me: false,
@@ -8284,8 +8292,9 @@ pub fn all() -> Vec<Scenario> {
         live_call_awareness("live_call_self_in", true),
         call_bar("call_bar_live", true),
         call_bar("call_bar_connecting", false),
-        call_bar_native("call_bar_people", false),
-        call_bar_native("call_bar_devices", true),
+        call_bar_native("call_bar_people", None),
+        call_bar_native("call_bar_devices", Some(components::DevicePanel::Audio)),
+        call_bar_native("call_bar_cameras", Some(components::DevicePanel::Camera)),
         call_video("call_video_grid", false),
         call_video("call_video_screen", true),
         call_video_live(),

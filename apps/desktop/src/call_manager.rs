@@ -30,9 +30,10 @@ use calls::native::{
 };
 use calls::{CallKey, CallPhase, CaptureState, FailReason, JoinRoute, ladder};
 use components::{
-    CallBarModel, CallBarPhase, CallPerson, DeviceMenu, MediaState, RegionOverlayEvent,
-    ShareChoice, ShareDisplay, SharePickerEvent, SharePickerModel, ShareRect, ShareSource,
-    ShareWindow, VideoControl, VideoControls, VideoSide, VideoStageModel, VideoTileModel,
+    CallBarModel, CallBarPhase, CallPerson, DeviceMenu, DevicePanel, MediaState,
+    RegionOverlayEvent, ShareChoice, ShareDisplay, SharePickerEvent, SharePickerModel, ShareRect,
+    ShareSource, ShareWindow, VideoControl, VideoControls, VideoSide, VideoStageModel,
+    VideoTileModel,
 };
 use domain::{
     ChatProvider, Connection, ConversationId, ConversationKind, MediaCapability, NativeCallJoin,
@@ -111,7 +112,7 @@ impl Drop for Fetch {
 pub struct CallDevices {
     pub input: Option<String>,
     pub output: Option<String>,
-    /// Opened when the camera starts; a change applies to the next start.
+    /// Opened when the camera starts; a change restarts a running camera.
     pub camera: Option<String>,
     /// Linux video through Cisco's OpenH264 (`calls.openh264`); read at join.
     pub openh264: bool,
@@ -228,6 +229,10 @@ pub trait NativeEngine: Send + Sync {
     /// take a moment: the manager calls it off the main thread.
     fn device_names(&self) -> (Vec<String>, Vec<String>) {
         (Vec::new(), Vec::new())
+    }
+    /// The connected cameras, by name, for the picker (as `device_names`).
+    fn camera_names(&self) -> Vec<String> {
+        Vec::new()
     }
     /// The displays and windows a screen share can show, for the share
     /// picker; `None` when the system will not list them. May block (the
@@ -362,6 +367,16 @@ impl NativeEngine for CpalEngine {
             calls::native::output_device_names(),
         )
     }
+    fn camera_names(&self) -> Vec<String> {
+        // Only where a call sends the camera.
+        if !cfg!(any(target_os = "macos", target_os = "windows")) {
+            return Vec::new();
+        }
+        calls::video::capture::list_cameras()
+            .inspect_err(|e| crate::log::warn(&format!("cameras: {e}")))
+            .map(|c| c.into_iter().map(|c| c.name).collect())
+            .unwrap_or_default()
+    }
     fn share_sources(&self) -> Option<(Vec<ShareDisplay>, Vec<ShareWindow>)> {
         use calls::video::capture;
         let content = futures::executor::block_on(capture::shareable_content(false))
@@ -476,8 +491,10 @@ struct Native {
     input: Side,
     output: Side,
     /// The picker is open, with the devices listed when it opened.
-    menu_open: bool,
+    /// The open device list, if any.
+    menu_open: Option<DevicePanel>,
     device_names: (Vec<String>, Vec<String>),
+    camera_names: Vec<String>,
     /// Watches the audio devices while the call runs.
     _watch: Option<Box<dyn Send>>,
     /// The engine sends and receives video: the bar offers the buttons.
@@ -1211,8 +1228,9 @@ impl CallManager {
             devices,
             input: Side::default(),
             output: Side::default(),
-            menu_open: false,
+            menu_open: None,
             device_names: (Vec::new(), Vec::new()),
+            camera_names: Vec::new(),
             _watch: None,
             video_ok: false,
             camera_ok: false,
@@ -2010,6 +2028,8 @@ impl CallManager {
                     outputs: n.device_names.1.iter().map(|d| d.clone().into()).collect(),
                     input: n.devices.input.clone().map(Into::into),
                     output: n.devices.output.clone().map(Into::into),
+                    cameras: n.camera_names.iter().map(|d| d.clone().into()).collect(),
+                    camera: n.devices.camera.clone().map(Into::into),
                 }),
             });
         }
@@ -2118,6 +2138,7 @@ impl CallManager {
                 acc.default_input |= c.default_input;
                 acc.default_output |= c.default_output;
                 acc.list |= c.list;
+                acc.cameras |= c.cameras;
             }
             if !q.swap(true, std::sync::atomic::Ordering::AcqRel) {
                 let _ = tx.unbounded_send(());
@@ -2171,14 +2192,21 @@ impl CallManager {
             h.reopen(&n.devices, input, output);
         }
         let named = n.devices.input.is_some() || n.devices.output.is_some();
-        if change.list && (named || n.menu_open) {
+        if (change.list && (named || n.menu_open.is_some()))
+            || (change.cameras && n.menu_open.is_some())
+        {
             self.list_devices(cx);
         }
     }
 
     /// A fresh device listing: shows it in the picker and reopens each side
     /// whose chosen device came or went since the last listing.
-    fn devices_listed(&mut self, names: (Vec<String>, Vec<String>), cx: &mut Context<Self>) {
+    fn devices_listed(
+        &mut self,
+        names: (Vec<String>, Vec<String>),
+        cameras: Vec<String>,
+        cx: &mut Context<Self>,
+    ) {
         let Some(n) = self.native.as_mut() else {
             return;
         };
@@ -2198,8 +2226,9 @@ impl CallManager {
         {
             h.reopen(&n.devices, input, output);
         }
-        if n.device_names != names {
+        if n.device_names != names || n.camera_names != cameras {
             n.device_names = names;
+            n.camera_names = cameras;
             cx.notify();
         }
     }
@@ -2228,8 +2257,17 @@ impl CallManager {
         let Some(n) = self.native.as_mut() else {
             return;
         };
-        // The camera is read when it starts: nothing to reopen.
-        n.devices.camera = devices.camera.clone();
+        // A running (or starting) camera is replaced; otherwise the choice is
+        // read when it starts.
+        if n.devices.camera != devices.camera {
+            n.devices.camera = devices.camera.clone();
+            if matches!(n.camera, Video::Starting | Video::On)
+                && let Some(h) = &n.handle
+            {
+                h.set_video(VideoKind::Camera, true, &n.devices);
+            }
+            cx.notify();
+        }
         let input = n.devices.input != devices.input;
         let output = n.devices.output != devices.output;
         if !input && !output {
@@ -2260,12 +2298,12 @@ impl CallManager {
             return;
         };
         cx.spawn(async move |this, cx| {
-            let names = cx
-                .background_spawn(async move { engine.device_names() })
+            let (names, cameras) = cx
+                .background_spawn(async move { (engine.device_names(), engine.camera_names()) })
                 .await;
             this.update(cx, |m, cx| {
                 if m.native.as_ref().is_some_and(|n| n.id == id) {
-                    m.devices_listed(names, cx);
+                    m.devices_listed(names, cameras, cx);
                 }
             })
             .ok();
@@ -2273,14 +2311,15 @@ impl CallManager {
         .detach();
     }
 
-    /// Opens or closes the call bar's device picker (`CallBarEvent::ToggleDevices`).
-    pub fn toggle_devices(cx: &mut App) {
+    /// Opens or closes one of the call bar's device lists
+    /// (`CallBarEvent::ToggleDevices`).
+    pub fn toggle_devices(panel: DevicePanel, cx: &mut App) {
         Self::native_action(cx, |m, cx| {
-            let open = m.native.as_ref().is_some_and(|n| !n.menu_open);
-            if let Some(n) = m.native.as_mut() {
-                n.menu_open = open;
-            }
-            if open {
+            let Some(n) = m.native.as_mut() else {
+                return;
+            };
+            n.menu_open = (n.menu_open != Some(panel)).then_some(panel);
+            if n.menu_open.is_some() {
                 m.list_devices(cx);
             }
         });
@@ -2290,7 +2329,7 @@ impl CallManager {
     pub fn close_devices(cx: &mut App) {
         Self::native_action(cx, |m, _| {
             if let Some(n) = m.native.as_mut() {
-                n.menu_open = false;
+                n.menu_open = None;
             }
         });
     }
@@ -2303,6 +2342,11 @@ impl CallManager {
     /// The picker chose a speaker (`None`: the system default).
     pub fn pick_output(device: Option<SharedString>, cx: &mut App) {
         Self::pick(cx, "output_device", device, |d, v| d.output = v);
+    }
+
+    /// The picker chose a camera (`None`: the system default).
+    pub fn pick_camera(device: Option<SharedString>, cx: &mut App) {
+        Self::pick(cx, "camera", device, |d, v| d.camera = v);
     }
 
     /// Saves the choice as `calls.<key>`, closes the picker and applies it
@@ -2323,7 +2367,7 @@ impl CallManager {
             let Some(n) = m.native.as_mut() else {
                 return;
             };
-            n.menu_open = false;
+            n.menu_open = None;
             let mut devices = n.devices.clone();
             set(&mut devices, value);
             m.use_devices(devices, cx);
@@ -3550,7 +3594,8 @@ impl CallManager {
             E::Leave => Self::leave(cx),
             E::ShowWindow => Self::show_window(cx),
             E::OpenInBrowser => Self::open_in_browser(cx),
-            E::ToggleDevices => Self::toggle_devices(cx),
+            E::ToggleDevices(panel) => Self::toggle_devices(panel, cx),
+            E::PickCamera(d) => Self::pick_camera(d, cx),
             E::CloseDevices => Self::close_devices(cx),
             E::PickInput(d) => Self::pick_input(d, cx),
             E::PickOutput(d) => Self::pick_output(d, cx),

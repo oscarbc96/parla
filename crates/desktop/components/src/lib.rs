@@ -146,7 +146,7 @@ pub use badge::{workspace_badge, workspace_badge_sized};
 pub use bookmarks_bar::{BookmarksBar, Chip};
 pub use call_bar::{
     CallAvatar, CallBar, CallBarEvent, CallBarLayout, CallBarModel, CallBarPhase, CallPending,
-    CallPerson, CallShortcut, CallShortcutKind, DeviceMenu, DeviceMenuView, DeviceRow,
+    CallPerson, CallShortcut, CallShortcutKind, DeviceMenu, DeviceMenuView, DevicePanel, DeviceRow,
     GuestLinkControl, GuestLinkNote, MediaState, MuteControl, VideoButton, VideoButtons,
     VideoControl, VideoControls, VideoSide, call_bar_layout, call_pending_room,
     call_reaction_glyph, call_title, call_title_strip, elapsed_label, guest_link_failure_color,
