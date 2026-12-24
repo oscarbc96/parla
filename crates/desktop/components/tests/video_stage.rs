@@ -676,6 +676,7 @@ fn assert_top_aligned_and_scrolls(
         first.top() >= stage.top(),
         "the first tile is cut: {first:?}"
     );
+    assert_eq!(first.size.width, metrics::LAYOUT_VIDEO_STRIP_WIDTH);
 
     vcx.simulate_event(gpui::ScrollEvent {
         position: stage.center(),
@@ -762,8 +763,4 @@ fn a_grid_with_ten_or_more_people_beside_the_chat_fits_and_centres(cx: &mut Test
 fn a_grid_of_minimum_tiles_that_overflows_starts_at_the_top_and_scrolls(cx: &mut TestAppContext) {
     let window = gpui::size(px(480.0), px(200.0));
     assert_top_aligned_and_scrolls(cx, MAX_VIDEO_TILES + 3, window, window.width);
-    let vcx = gpui::VisualTestContext::from_window(cx.windows()[0], cx);
-    let mut vcx = vcx;
-    let first = vcx.debug_bounds("video-tile-0").expect("a tile");
-    assert_eq!(first.size.width, metrics::LAYOUT_VIDEO_STRIP_WIDTH);
 }
