@@ -1911,6 +1911,46 @@ fn enter_opens_the_selected_message_actions(cx: &mut TestAppContext) {
     );
 }
 
+/// The hint sits centred on its row and inside it, so the last message above
+/// the composer never clips it, and a longer translation stays on one line.
+#[gpui::test]
+fn the_enter_hint_is_centred_and_inside_the_last_row(cx: &mut TestAppContext) {
+    let first = m("2000100.000001", "u2");
+    let last = m("2000101.000001", "u2");
+    let (_src, view, vcx) = setup(cx, vec![first, last.clone()], false, all_caps());
+    vcx.update(|w, cx| w.focus(&view.read(cx).focus_handle(cx), cx));
+    view.update(vcx, |v, cx| v.select(Some(last.id.clone()), cx));
+    let mut height = None;
+    for code in ["en", "es", "ca"] {
+        vcx.update(|_, cx| i18n::gpui::set_pref(cx, i18n::LocalePref::Code(code.parse().unwrap())));
+        view.update(vcx, |_, cx| cx.notify());
+        vcx.run_until_parked();
+        vcx.update(|w, cx| w.draw(cx).clear(cx));
+        let hint = vcx.debug_bounds("timeline-enter-hint").expect("hint");
+        let row = vcx
+            .debug_bounds("timeline-row-2000101.000001")
+            .expect("row");
+        let list = vcx.debug_bounds("timeline-list").expect("list");
+        assert!(
+            (hint.center().y - row.center().y).abs() <= gpui::px(0.5),
+            "{code}: centred: {hint:?} in {row:?}"
+        );
+        assert!(
+            hint.top() >= row.top() && hint.bottom() <= row.bottom(),
+            "{code}: inside the row: {hint:?} in {row:?}"
+        );
+        assert!(
+            hint.bottom() <= list.bottom() && hint.right() <= list.right(),
+            "{code}: fully visible: {hint:?} in {list:?}"
+        );
+        assert_eq!(
+            *height.get_or_insert(hint.size.height),
+            hint.size.height,
+            "{code}: one line"
+        );
+    }
+}
+
 /// Someone else deletes `id`: the source's window loses it.
 fn delete_remote(src: &Entity<Src>, vcx: &mut gpui::VisualTestContext, id: &MessageId) {
     src.update(vcx, |s, cx| {
